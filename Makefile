@@ -18,6 +18,16 @@ config:
 api:
 	buf generate --template buf.gen.yaml
 
+.PHONY: gen-client
+# regenerate the web UI's API client from the protos
+gen-client: api
+	cd webui && pnpm gen:client
+
+.PHONY: create-superuser
+# create a super administrator in the configured database (prompts)
+create-superuser:
+	go run ./cmd/server -conf ./configs create-superuser
+
 .PHONY: generate
 # run go generate (ent, wire) and tidy go.mod
 generate:

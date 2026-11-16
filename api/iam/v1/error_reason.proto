@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package iam.v1;
+
+option go_package = "github.com/aapeli/suno2api-go/api/iam/v1;v1";
+
+// Error reasons. The HTTP error body's `code` is the lowercased name
+// (INVALID_CREDENTIALS → invalid_credentials), which the web console
+// translates in webui/src/lib/api-error.ts.
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+
+  // Generic.
+  UNAUTHORIZED = 1;
+  FORBIDDEN = 2;
+  NOT_FOUND = 3;
+  VALIDATION_ERROR = 4;
+  RATE_LIMITED = 5;
+
+  // Sign-in and tokens.
+  INVALID_CREDENTIALS = 10;
+  ACCOUNT_DISABLED = 11;
+  EMAIL_NOT_VERIFIED = 12;
+  LOGIN_EXPIRED = 13;
+  TOTP_INVALID = 14;
+  TOTP_SETUP_EXPIRED = 15;
+  TOTP_ALREADY_ENABLED = 16;
+  INVALID_TOKEN = 17;
+  INVALID_PASSWORD = 18;
+  REGISTRATION_CLOSED = 19;
+  EMAIL_TAKEN = 20;
+
+  // Users and roles.
+  INSUFFICIENT_PRIVILEGE = 30;
+  UNKNOWN_ROLE = 31;
+  UNKNOWN_PERMISSION = 32;
+  ROLE_CODE_TAKEN = 33;
+  ROLE_IMMUTABLE = 34;
+  ROLE_BUILTIN = 35;
+  ROLE_IN_USE = 36;
+  CANNOT_DISABLE_SELF = 37;
+  LAST_SUPERADMIN = 38;
+}

@@ -1,0 +1,449 @@
+syntax = "proto3";
+
+package iam.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aapeli/suno2api-go/api/iam/v1;v1";
+
+// Identity and access: sign-in, the signed-in account, and the users, roles
+// and settings administrators manage.
+//
+// The web console is the client. Sessions are an HttpOnly cookie set by
+// Login / LoginTotp / Register; unsafe requests carry X-Requested-With.
+// RPC names double as the generated client's function names (getMe,
+// loginTotp, listUsers, ...), so rename them only together with the UI.
+
+// AuthService covers everything before and around a session.
+service AuthService {
+  // GetAuthConfig returns the public flags the sign-in and sign-up pages need.
+  rpc GetAuthConfig(google.protobuf.Empty) returns (AuthConfig) {
+    option (google.api.http) = {get: "/api/auth/config"};
+  }
+
+  // Login checks email and password. With two-factor authentication on it
+  // returns status "totp_required" and a short-lived cookie for LoginTotp;
+  // otherwise it starts the session.
+  rpc Login(LoginRequest) returns (LoginReply) {
+    option (google.api.http) = {
+      post: "/api/auth/login"
+      body: "*"
+    };
+  }
+
+  // LoginTotp finishes a two-factor login with an app code or a recovery code.
+  rpc LoginTotp(LoginTotpRequest) returns (LoginReply) {
+    option (google.api.http) = {
+      post: "/api/auth/login/totp"
+      body: "*"
+    };
+  }
+
+  // Logout ends the current session.
+  rpc Logout(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/auth/logout"
+      body: "*"
+    };
+  }
+
+  // GetMe returns the signed-in user, their roles and effective permissions.
+  rpc GetMe(google.protobuf.Empty) returns (Me) {
+    option (google.api.http) = {get: "/api/auth/me"};
+  }
+
+  // Register creates an account when registration is open. Status "ok"
+  // means signed in; "verification_sent" means the email must be verified
+  // first (also the answer for an address that already has an account, so
+  // the form cannot probe for accounts).
+  rpc Register(RegisterRequest) returns (RegisterReply) {
+    option (google.api.http) = {
+      post: "/api/auth/register"
+      body: "*"
+    };
+  }
+
+  // VerifyEmail consumes an email verification token.
+  rpc VerifyEmail(TokenRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/auth/verify-email"
+      body: "*"
+    };
+  }
+
+  // ResendVerification succeeds whether or not the email has an account.
+  rpc ResendVerification(EmailRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/auth/resend-verification"
+      body: "*"
+    };
+  }
+
+  // ForgotPassword succeeds whether or not the email has an account.
+  rpc ForgotPassword(EmailRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/auth/forgot-password"
+      body: "*"
+    };
+  }
+
+  // ResetPassword sets a new password from an emailed token and signs out
+  // every session of the account.
+  rpc ResetPassword(ResetPasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/auth/reset-password"
+      body: "*"
+    };
+  }
+}
+
+// AccountService is the signed-in user's own account.
+service AccountService {
+  rpc UpdateProfile(UpdateProfileRequest) returns (User) {
+    option (google.api.http) = {
+      patch: "/api/account/profile"
+      body: "*"
+    };
+  }
+
+  // ChangePassword signs out every other session.
+  rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/account/password"
+      body: "*"
+    };
+  }
+
+  rpc GetTotpStatus(google.protobuf.Empty) returns (TotpStatus) {
+    option (google.api.http) = {get: "/api/account/totp"};
+  }
+
+  // StartTotpSetup returns a new secret; it becomes active only once
+  // EnableTotp confirms a code from the app.
+  rpc StartTotpSetup(google.protobuf.Empty) returns (TotpSetup) {
+    option (google.api.http) = {
+      post: "/api/account/totp/setup"
+      body: "*"
+    };
+  }
+
+  // EnableTotp returns the recovery codes, shown only this once.
+  rpc EnableTotp(TotpCodeRequest) returns (RecoveryCodes) {
+    option (google.api.http) = {
+      post: "/api/account/totp/enable"
+      body: "*"
+    };
+  }
+
+  rpc DisableTotp(PasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/account/totp/disable"
+      body: "*"
+    };
+  }
+}
+
+// UserService manages accounts. Needs user:read / user:create / user:update.
+service UserService {
+  rpc ListUsers(ListUsersRequest) returns (UserPage) {
+    option (google.api.http) = {get: "/api/admin/users"};
+  }
+
+  rpc GetUser(GetUserRequest) returns (AdminUser) {
+    option (google.api.http) = {get: "/api/admin/users/{id}"};
+  }
+
+  // CreateUser creates an account that counts as email-verified.
+  rpc CreateUser(CreateUserRequest) returns (AdminUser) {
+    option (google.api.http) = {
+      post: "/api/admin/users"
+      body: "*"
+    };
+  }
+
+  // UpdateUser changes only the fields present in the body.
+  rpc UpdateUser(UpdateUserRequest) returns (AdminUser) {
+    option (google.api.http) = {
+      patch: "/api/admin/users/{id}"
+      body: "*"
+    };
+  }
+
+  // ResetUserTotp turns off two-factor authentication for a user who lost
+  // their device.
+  rpc ResetUserTotp(ResetUserTotpRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/admin/users/{id}/totp"};
+  }
+}
+
+// RoleService manages roles and their permissions. Needs role:*.
+service RoleService {
+  rpc ListPermissions(google.protobuf.Empty) returns (PermissionList) {
+    option (google.api.http) = {get: "/api/admin/permissions"};
+  }
+
+  rpc ListRoles(google.protobuf.Empty) returns (RoleList) {
+    option (google.api.http) = {get: "/api/admin/roles"};
+  }
+
+  rpc CreateRole(CreateRoleRequest) returns (Role) {
+    option (google.api.http) = {
+      post: "/api/admin/roles"
+      body: "*"
+    };
+  }
+
+  rpc UpdateRole(UpdateRoleRequest) returns (Role) {
+    option (google.api.http) = {
+      patch: "/api/admin/roles/{id}"
+      body: "*"
+    };
+  }
+
+  rpc DeleteRole(DeleteRoleRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/admin/roles/{id}"};
+  }
+}
+
+// SettingService holds runtime-editable system settings. Needs setting:*.
+service SettingService {
+  rpc GetSystemSettings(google.protobuf.Empty) returns (SystemSettings) {
+    option (google.api.http) = {get: "/api/admin/settings"};
+  }
+
+  rpc UpdateAuthSettings(AuthSettings) returns (AuthSettings) {
+    option (google.api.http) = {
+      put: "/api/admin/settings/auth"
+      body: "*"
+    };
+  }
+}
+
+message AuthConfig {
+  bool registration_enabled = 1;
+  bool email_verification_required = 2;
+}
+
+message LoginRequest {
+  string email = 1 [(google.api.field_behavior) = REQUIRED];
+  string password = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message LoginReply {
+  // "ok" or "totp_required".
+  string status = 1;
+}
+
+// Exactly one of code and recovery_code.
+message LoginTotpRequest {
+  string code = 1;
+  string recovery_code = 2;
+}
+
+message RegisterRequest {
+  string email = 1 [(google.api.field_behavior) = REQUIRED];
+  // 8 to 128 characters.
+  string password = 2 [(google.api.field_behavior) = REQUIRED];
+  string display_name = 3;
+}
+
+message RegisterReply {
+  // "ok" or "verification_sent".
+  string status = 1;
+}
+
+message TokenRequest {
+  string token = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message EmailRequest {
+  string email = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message ResetPasswordRequest {
+  string token = 1 [(google.api.field_behavior) = REQUIRED];
+  string password = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message User {
+  string id = 1;
+  string email = 2;
+  string display_name = 3;
+  // "active" or "disabled".
+  string status = 4;
+  bool email_verified = 5;
+  bool totp_enabled = 6;
+  // Null when the user never signed in.
+  google.protobuf.Timestamp last_login_at = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message RoleBrief {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  bool is_super = 4;
+}
+
+message Me {
+  User user = 1;
+  repeated RoleBrief roles = 2;
+  bool is_super = 3;
+  // Effective permission codes; every code for a super user.
+  repeated string permissions = 4;
+}
+
+message UpdateProfileRequest {
+  string display_name = 1;
+}
+
+message ChangePasswordRequest {
+  string current_password = 1 [(google.api.field_behavior) = REQUIRED];
+  string new_password = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message TotpStatus {
+  bool enabled = 1;
+  // Null when two-factor authentication is off.
+  google.protobuf.Timestamp enabled_at = 2;
+  int32 recovery_codes_remaining = 3;
+}
+
+message TotpSetup {
+  string secret = 1;
+  string otpauth_uri = 2;
+}
+
+message TotpCodeRequest {
+  string code = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message RecoveryCodes {
+  repeated string recovery_codes = 1;
+}
+
+message PasswordRequest {
+  string password = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message AdminUser {
+  string id = 1;
+  string email = 2;
+  string display_name = 3;
+  // "active" or "disabled".
+  string status = 4;
+  bool email_verified = 5;
+  bool totp_enabled = 6;
+  // Null when the user never signed in.
+  google.protobuf.Timestamp last_login_at = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+  repeated RoleBrief roles = 10;
+}
+
+message ListUsersRequest {
+  // 1-based; default 1.
+  int32 page = 1;
+  // 1 to 100; default 20.
+  int32 page_size = 2;
+  // Matches email or display name.
+  string q = 3;
+  // "active" or "disabled".
+  string status = 4;
+  string role_id = 5;
+}
+
+message UserPage {
+  repeated AdminUser items = 1;
+  int32 total = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+}
+
+message GetUserRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CreateUserRequest {
+  string email = 1 [(google.api.field_behavior) = REQUIRED];
+  string password = 2 [(google.api.field_behavior) = REQUIRED];
+  string display_name = 3;
+  // "active" or "disabled"; default "active".
+  string status = 4;
+  repeated string role_ids = 5;
+}
+
+// Absent fields are left unchanged.
+message UpdateUserRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  optional string display_name = 2;
+  optional string status = 3;
+  // A JSON array of role ids; absent leaves the roles unchanged.
+  google.protobuf.ListValue role_ids = 4;
+  optional string password = 5;
+}
+
+message ResetUserTotpRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message Permission {
+  string code = 1;
+  string group = 2;
+  string description = 3;
+}
+
+message PermissionList {
+  repeated Permission permissions = 1;
+}
+
+message Role {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  string description = 4;
+  bool is_builtin = 5;
+  bool is_super = 6;
+  repeated string permissions = 7;
+  int32 user_count = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+message RoleList {
+  repeated Role roles = 1;
+}
+
+message CreateRoleRequest {
+  // ^[a-z][a-z0-9_]{1,63}$
+  string code = 1 [(google.api.field_behavior) = REQUIRED];
+  string name = 2 [(google.api.field_behavior) = REQUIRED];
+  string description = 3;
+  repeated string permissions = 4;
+}
+
+// Absent fields are left unchanged.
+message UpdateRoleRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  optional string name = 2;
+  optional string description = 3;
+  // A JSON array of permission codes; absent leaves them unchanged.
+  google.protobuf.ListValue permissions = 4;
+}
+
+message DeleteRoleRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message AuthSettings {
+  bool registration_enabled = 1;
+  bool email_verification_required = 2;
+}
+
+message SystemSettings {
+  AuthSettings auth = 1;
+}

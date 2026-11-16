@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { DotsHorizontalIcon } from '@radix-ui/react-icons'
-import type { RoleOut } from '@/client/types.gen'
+import type { Role } from '@/client/types.gen'
 import { Eye, Pencil, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
@@ -30,9 +30,9 @@ const DEFAULT_PAGE_SIZE = 20
 export type RoleAction = 'edit' | 'view' | 'delete'
 
 type RolesTableProps = {
-  roles: RoleOut[] | undefined
+  roles: Role[] | undefined
   isLoading: boolean
-  onAction: (action: RoleAction, role: RoleOut) => void
+  onAction: (action: RoleAction, role: Role) => void
 }
 
 export function RolesTable({ roles, isLoading, onAction }: RolesTableProps) {

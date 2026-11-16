@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { type AdminUserOut } from '@/client/types.gen'
+import { type AdminUser } from '@/client/types.gen'
 import useDialogState from '@/hooks/use-dialog-state'
 
 type UsersDialogType = 'create' | 'edit' | 'disable' | 'reset-totp'
@@ -7,15 +7,15 @@ type UsersDialogType = 'create' | 'edit' | 'disable' | 'reset-totp'
 type UsersContextType = {
   open: UsersDialogType | null
   setOpen: (str: UsersDialogType | null) => void
-  currentRow: AdminUserOut | null
-  setCurrentRow: React.Dispatch<React.SetStateAction<AdminUserOut | null>>
+  currentRow: AdminUser | null
+  setCurrentRow: React.Dispatch<React.SetStateAction<AdminUser | null>>
 }
 
 const UsersContext = React.createContext<UsersContextType | null>(null)
 
 export function UsersProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useDialogState<UsersDialogType>(null)
-  const [currentRow, setCurrentRow] = useState<AdminUserOut | null>(null)
+  const [currentRow, setCurrentRow] = useState<AdminUser | null>(null)
 
   return (
     <UsersContext value={{ open, setOpen, currentRow, setCurrentRow }}>

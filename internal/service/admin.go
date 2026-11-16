@@ -1,0 +1,343 @@
+package service
+
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+
+	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
+	"github.com/aapeli/suno2api-go/internal/biz"
+
+	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// UserService is account administration.
+type UserService struct {
+	v1.UnimplementedUserServiceServer
+
+	uc *biz.UserUsecase
+}
+
+func NewUserService(uc *biz.UserUsecase) *UserService {
+	return &UserService{uc: uc}
+}
+
+func (s *UserService) ListUsers(ctx context.Context, req *v1.ListUsersRequest) (*v1.UserPage, error) {
+	page, size := req.GetPage(), req.GetPageSize()
+	if page == 0 {
+		page = 1
+	}
+	if size == 0 {
+		size = defaultPageSize
+	}
+	if page < 1 || size < 1 || size > maxPageSize {
+		return nil, biz.Invalid("page must be ≥ 1 and pageSize 1 to 100")
+	}
+	f := biz.UserFilter{Query: strings.TrimSpace(req.GetQ()), Offset: int((page - 1) * size), Limit: int(size)}
+	if req.GetStatus() != "" {
+		if err := validStatus(req.GetStatus()); err != nil {
+			return nil, err
+		}
+		f.Status = req.GetStatus()
+	}
+	if req.GetRoleId() != "" {
+		id, err := parseID("roleId", req.GetRoleId())
+		if err != nil {
+			return nil, err
+		}
+		f.RoleID = id
+	}
+	users, total, err := s.uc.List(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.UserPage{Items: make([]*v1.AdminUser, len(users)), Total: int32(total), Page: page, PageSize: size}
+	for i, u := range users {
+		out.Items[i] = adminUserReply(u)
+	}
+	return out, nil
+}
+
+func (s *UserService) GetUser(ctx context.Context, req *v1.GetUserRequest) (*v1.AdminUser, error) {
+	id, err := parseID("id", req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.uc.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return adminUserReply(u), nil
+}
+
+func (s *UserService) CreateUser(ctx context.Context, req *v1.CreateUserRequest) (*v1.AdminUser, error) {
+	email, err := validEmail(req.GetEmail())
+	if err != nil {
+		return nil, err
+	}
+	if err := validNewPassword("password", req.GetPassword()); err != nil {
+		return nil, err
+	}
+	name, err := validDisplayName(req.GetDisplayName())
+	if err != nil {
+		return nil, err
+	}
+	status := req.GetStatus()
+	if status == "" {
+		status = biz.UserActive
+	}
+	if err := validStatus(status); err != nil {
+		return nil, err
+	}
+	roleIDs, err := parseIDs("roleIds", req.GetRoleIds())
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.uc.Create(ctx, biz.NewUser{Email: email, Password: req.GetPassword(), DisplayName: name, Status: status, RoleIDs: roleIDs})
+	if err != nil {
+		return nil, err
+	}
+	return adminUserReply(u), nil
+}
+
+func (s *UserService) UpdateUser(ctx context.Context, req *v1.UpdateUserRequest) (*v1.AdminUser, error) {
+	id, err := parseID("id", req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	var in biz.UserUpdate
+	if req.DisplayName != nil {
+		name, err := validDisplayName(req.GetDisplayName())
+		if err != nil {
+			return nil, err
+		}
+		in.DisplayName = &name
+	}
+	if req.Status != nil {
+		if err := validStatus(req.GetStatus()); err != nil {
+			return nil, err
+		}
+		in.Status = req.Status
+	}
+	if req.RoleIds != nil {
+		raw, err := stringList("roleIds", req.GetRoleIds())
+		if err != nil {
+			return nil, err
+		}
+		ids, err := parseIDs("roleIds", raw)
+		if err != nil {
+			return nil, err
+		}
+		in.RoleIDs = &ids
+	}
+	if req.Password != nil {
+		if err := validNewPassword("password", req.GetPassword()); err != nil {
+			return nil, err
+		}
+		in.Password = req.Password
+	}
+	u, err := s.uc.Update(ctx, id, in)
+	if err != nil {
+		return nil, err
+	}
+	return adminUserReply(u), nil
+}
+
+func (s *UserService) ResetUserTotp(ctx context.Context, req *v1.ResetUserTotpRequest) (*emptypb.Empty, error) {
+	id, err := parseID("id", req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, s.uc.ResetTotp(ctx, id)
+}
+
+func adminUserReply(u *biz.User) *v1.AdminUser {
+	return &v1.AdminUser{
+		Id:            u.ID.String(),
+		Email:         u.Email,
+		DisplayName:   u.DisplayName,
+		Status:        u.Status,
+		EmailVerified: u.EmailVerified(),
+		TotpEnabled:   u.TotpEnabled(),
+		LastLoginAt:   timestampOrNil(u.LastLoginAt),
+		CreatedAt:     timestamppb.New(u.CreatedAt),
+		UpdatedAt:     timestamppb.New(u.UpdatedAt),
+		Roles:         roleBriefs(u.Roles),
+	}
+}
+
+// stringList reads a ListValue field that must hold only strings.
+func stringList(field string, l *structpb.ListValue) ([]string, error) {
+	out := make([]string, 0, len(l.GetValues()))
+	for _, v := range l.GetValues() {
+		sv, ok := v.GetKind().(*structpb.Value_StringValue)
+		if !ok {
+			return nil, biz.Invalid(field + ": must be an array of strings")
+		}
+		out = append(out, sv.StringValue)
+	}
+	return out, nil
+}
+
+// RoleService is role administration.
+type RoleService struct {
+	v1.UnimplementedRoleServiceServer
+
+	uc *biz.RoleUsecase
+}
+
+func NewRoleService(uc *biz.RoleUsecase) *RoleService {
+	return &RoleService{uc: uc}
+}
+
+func (s *RoleService) ListPermissions(ctx context.Context, _ *emptypb.Empty) (*v1.PermissionList, error) {
+	perms, err := s.uc.Permissions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.PermissionList{Permissions: make([]*v1.Permission, len(perms))}
+	for i, p := range perms {
+		out.Permissions[i] = &v1.Permission{Code: p.Code, Group: p.Group, Description: p.Description}
+	}
+	return out, nil
+}
+
+func (s *RoleService) ListRoles(ctx context.Context, _ *emptypb.Empty) (*v1.RoleList, error) {
+	roles, err := s.uc.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.RoleList{Roles: make([]*v1.Role, len(roles))}
+	for i := range roles {
+		out.Roles[i] = roleReply(&roles[i])
+	}
+	return out, nil
+}
+
+func (s *RoleService) CreateRole(ctx context.Context, req *v1.CreateRoleRequest) (*v1.Role, error) {
+	if !roleCodePattern.MatchString(req.GetCode()) {
+		return nil, biz.Invalid("code: lowercase letters, digits and _, starting with a letter, 2 to 64 characters")
+	}
+	name, err := validRoleName(req.GetName())
+	if err != nil {
+		return nil, err
+	}
+	desc, err := validRoleDescription(req.GetDescription())
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.uc.Create(ctx, biz.NewRole{Code: req.GetCode(), Name: name, Description: desc, Permissions: req.GetPermissions()})
+	if err != nil {
+		return nil, err
+	}
+	return roleReply(r), nil
+}
+
+func (s *RoleService) UpdateRole(ctx context.Context, req *v1.UpdateRoleRequest) (*v1.Role, error) {
+	id, err := parseID("id", req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	var in biz.RoleUpdate
+	if req.Name != nil {
+		name, err := validRoleName(req.GetName())
+		if err != nil {
+			return nil, err
+		}
+		in.Name = &name
+	}
+	if req.Description != nil {
+		desc, err := validRoleDescription(req.GetDescription())
+		if err != nil {
+			return nil, err
+		}
+		in.Description = &desc
+	}
+	if req.Permissions != nil {
+		codes, err := stringList("permissions", req.GetPermissions())
+		if err != nil {
+			return nil, err
+		}
+		in.Permissions = &codes
+	}
+	r, err := s.uc.Update(ctx, id, in)
+	if err != nil {
+		return nil, err
+	}
+	return roleReply(r), nil
+}
+
+func (s *RoleService) DeleteRole(ctx context.Context, req *v1.DeleteRoleRequest) (*emptypb.Empty, error) {
+	id, err := parseID("id", req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, s.uc.Delete(ctx, id)
+}
+
+func roleReply(r *biz.RoleWithCount) *v1.Role {
+	return &v1.Role{
+		Id:          r.ID.String(),
+		Code:        r.Code,
+		Name:        r.Name,
+		Description: r.Description,
+		IsBuiltin:   r.IsBuiltin,
+		IsSuper:     r.IsSuper,
+		Permissions: r.EffectivePermissions(),
+		UserCount:   int32(r.UserCount),
+		CreatedAt:   timestamppb.New(r.CreatedAt),
+		UpdatedAt:   timestamppb.New(r.UpdatedAt),
+	}
+}
+
+func validRoleName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > maxRoleName {
+		return "", biz.Invalid("name: 1 to 64 characters")
+	}
+	return name, nil
+}
+
+func validRoleDescription(desc string) (string, error) {
+	desc = strings.TrimSpace(desc)
+	if utf8.RuneCountInString(desc) > maxRoleDesc {
+		return "", biz.Invalid("description: at most 500 characters")
+	}
+	return desc, nil
+}
+
+// SettingService holds the runtime-editable settings.
+type SettingService struct {
+	v1.UnimplementedSettingServiceServer
+
+	uc *biz.SettingUsecase
+}
+
+func NewSettingService(uc *biz.SettingUsecase) *SettingService {
+	return &SettingService{uc: uc}
+}
+
+func (s *SettingService) GetSystemSettings(ctx context.Context, _ *emptypb.Empty) (*v1.SystemSettings, error) {
+	a, err := s.uc.Auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.SystemSettings{Auth: authSettingsReply(a)}, nil
+}
+
+func (s *SettingService) UpdateAuthSettings(ctx context.Context, req *v1.AuthSettings) (*v1.AuthSettings, error) {
+	a, err := s.uc.SaveAuth(ctx, biz.AuthSettings{
+		RegistrationEnabled:       req.GetRegistrationEnabled(),
+		EmailVerificationRequired: req.GetEmailVerificationRequired(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return authSettingsReply(a), nil
+}
+
+func authSettingsReply(a biz.AuthSettings) *v1.AuthSettings {
+	return &v1.AuthSettings{RegistrationEnabled: a.RegistrationEnabled, EmailVerificationRequired: a.EmailVerificationRequired}
+}

@@ -1,9 +1,9 @@
-import { type MeOut } from '@/client/types.gen'
+import { type Me } from '@/client/types.gen'
 import { describe, expect, it } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { ProfileHeader } from './profile-header'
 
-function me(user: Partial<MeOut['user']> = {}): MeOut {
+function me(user: Partial<Me['user']> = {}): Me {
   return {
     user: {
       id: '00000000-0000-7000-8000-000000000001',

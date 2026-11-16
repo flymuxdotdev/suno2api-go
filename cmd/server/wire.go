@@ -19,6 +19,11 @@ import (
 )
 
 // wireApp init kratos application.
-func wireApp(*conf.Server, *conf.Data, *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(*conf.Server, *conf.Data, *conf.Auth, *slog.Logger) (*kratos.App, func(), error) {
 	panic(wire.Build(server.ProviderSet, data.ProviderSet, biz.ProviderSet, service.ProviderSet, newApp))
+}
+
+// wireUsers builds the user usecase alone, for the create-superuser command.
+func wireUsers(*conf.Data, *conf.Auth) (*biz.UserUsecase, func(), error) {
+	panic(wire.Build(data.ProviderSet, biz.ProviderSet))
 }

@@ -4,10 +4,10 @@ import (
 	stdhttp "net/http"
 	"strings"
 
+	iamv1 "github.com/aapeli/suno2api-go/api/iam/v1"
 	v1 "github.com/aapeli/suno2api-go/api/todo/v1"
 	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/server/webui"
-	"github.com/aapeli/suno2api-go/internal/service"
 
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/middleware/validate"
@@ -18,10 +18,11 @@ import (
 
 // NewHTTPServer new an HTTP server. The JSON API lives under /api/; every
 // other path serves the embedded web UI when the binary carries it.
-func NewHTTPServer(c *conf.Server, todo *service.TodoService) *http.Server {
+func NewHTTPServer(c *conf.Server, svc *Services) *http.Server {
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
+			svc.Authenticator.Middleware(),
 			validate.Validator(func(req any) error {
 				if msg, ok := req.(proto.Message); ok {
 					if err := fieldbehavior.ValidateRequiredFields(msg); err != nil {
@@ -48,7 +49,12 @@ func NewHTTPServer(c *conf.Server, todo *service.TodoService) *http.Server {
 		opts = append(opts, http.Timeout(c.Http.Timeout.AsDuration()))
 	}
 	srv := http.NewServer(opts...)
-	v1.RegisterTodoServiceHTTPServer(srv, todo)
+	v1.RegisterTodoServiceHTTPServer(srv, svc.Todo)
+	iamv1.RegisterAuthServiceHTTPServer(srv, svc.Auth)
+	iamv1.RegisterAccountServiceHTTPServer(srv, svc.Account)
+	iamv1.RegisterUserServiceHTTPServer(srv, svc.User)
+	iamv1.RegisterRoleServiceHTTPServer(srv, svc.Role)
+	iamv1.RegisterSettingServiceHTTPServer(srv, svc.Setting)
 	return srv
 }
 

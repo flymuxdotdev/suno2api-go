@@ -4,3080 +4,362 @@ export type ClientOptions = {
     baseURL: `${string}://${string}` | (string & {});
 };
 
-/**
- * AdminUserOut
- */
-export type AdminUserOut = {
-    /**
-     * Id
-     */
+export type ListValue = Array<string>;
+
+export type AdminUser = {
     id: string;
-    /**
-     * Email
-     */
     email: string;
-    /**
-     * Displayname
-     */
     displayName: string;
     /**
-     * Status
+     * "active" or "disabled".
      */
     status: 'active' | 'disabled';
-    /**
-     * Emailverified
-     */
     emailVerified: boolean;
-    /**
-     * Totpenabled
-     */
     totpEnabled: boolean;
     /**
-     * Lastloginat
+     * Null when the user never signed in.
      */
     lastLoginAt: string | null;
-    /**
-     * Createdat
-     */
     createdAt: string;
-    /**
-     * Roles
-     */
-    roles: Array<RoleBrief>;
-    /**
-     * Updatedat
-     */
     updatedAt: string;
+    roles: Array<RoleBrief>;
 };
 
-/**
- * AuthConfig
- */
 export type AuthConfig = {
-    /**
-     * Registrationenabled
-     */
     registrationEnabled: boolean;
-    /**
-     * Emailverificationrequired
-     */
     emailVerificationRequired: boolean;
 };
 
-/**
- * AuthSettings
- */
 export type AuthSettings = {
-    /**
-     * Registrationenabled
-     */
-    registrationEnabled?: boolean;
-    /**
-     * Emailverificationrequired
-     */
-    emailVerificationRequired?: boolean;
+    registrationEnabled: boolean;
+    emailVerificationRequired: boolean;
 };
 
-/**
- * EmailRequest
- */
-export type EmailRequest = {
-    /**
-     * Email
-     */
-    email: string;
+export type ChangePasswordRequest = {
+    currentPassword: string;
+    newPassword: string;
 };
 
-/**
- * ErrorBody
- */
-export type ErrorBody = {
+export type CreateRoleRequest = {
     /**
-     * Code
+     * ^[a-z][a-z0-9_]{1,63}$
      */
     code: string;
-    /**
-     * Message
-     */
-    message: string;
-    /**
-     * Details
-     */
-    details?: unknown | null;
-};
-
-/**
- * FieldSpec
- */
-export type FieldSpec = {
-    /**
-     * Name
-     */
     name: string;
-    /**
-     * Kind
-     */
-    kind: 'string' | 'secret' | 'int' | 'select';
-    /**
-     * Required
-     */
-    required: boolean;
-    /**
-     * Default
-     */
-    default?: string | number | null;
-    /**
-     * Min
-     */
-    min?: number | null;
-    /**
-     * Max
-     */
-    max?: number | null;
-    /**
-     * Options
-     */
-    options?: Array<string | number> | null;
+    description?: string;
+    permissions?: Array<string>;
 };
 
-/**
- * GeoCountryOut
- */
-export type GeoCountryOut = {
-    /**
-     * Code
-     */
-    code: string;
-    /**
-     * Nameen
-     */
-    nameEn: string;
-    /**
-     * Namezh
-     */
-    nameZh: string;
-};
-
-/**
- * Health
- */
-export type Health = {
-    /**
-     * Status
-     */
-    status: 'ok' | 'degraded';
-    /**
-     * Database
-     */
-    database: boolean;
-    /**
-     * Redis
-     */
-    redis: boolean;
-};
-
-/**
- * LoginRequest
- */
-export type LoginRequest = {
-    /**
-     * Email
-     */
+export type CreateUserRequest = {
     email: string;
-    /**
-     * Password
-     */
     password: string;
+    displayName?: string;
+    /**
+     * "active" or "disabled"; default "active".
+     */
+    status?: 'active' | 'disabled';
+    roleIds?: Array<string>;
 };
 
-/**
- * LoginResult
- */
-export type LoginResult = {
+export type EmailRequest = {
+    email: string;
+};
+
+export type LoginReply = {
     /**
-     * Status
+     * "ok" or "totp_required".
      */
     status: 'ok' | 'totp_required';
 };
 
-/**
- * MailAccountBrief
- */
-export type MailAccountBrief = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Provider
-     */
-    provider: 'outlook' | 'mailnest';
+export type LoginRequest = {
+    email: string;
+    password: string;
 };
 
 /**
- * MailAccountCheckOut
+ * Exactly one of code and recovery_code.
  */
-export type MailAccountCheckOut = {
-    /**
-     * Ok
-     */
-    ok: boolean;
-    /**
-     * Balance
-     */
-    balance: string | null;
-    /**
-     * Error
-     */
-    error: string | null;
+export type LoginTotpRequest = {
+    code?: string;
+    recoveryCode?: string;
 };
 
-/**
- * MailAccountCreate
- */
-export type MailAccountCreate = {
-    /**
-     * Provider
-     */
-    provider: 'outlook' | 'mailnest';
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Priority
-     */
-    priority?: number;
-    /**
-     * Waitminutes
-     */
-    waitMinutes?: number | null;
-    /**
-     * Enabled
-     */
-    enabled?: boolean;
-    /**
-     * Credentials
-     */
-    credentials?: {
-        [key: string]: unknown;
-    };
-    /**
-     * Config
-     */
-    config?: {
-        [key: string]: unknown;
-    };
-    /**
-     * Note
-     */
-    note?: string;
-};
-
-/**
- * MailAccountOut
- */
-export type MailAccountOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Provider
-     */
-    provider: 'outlook' | 'mailnest';
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Priority
-     */
-    priority: number;
-    /**
-     * Waitminutes
-     */
-    waitMinutes: number | null;
-    /**
-     * Effectivewaitminutes
-     */
-    effectiveWaitMinutes: number;
-    /**
-     * Enabled
-     */
-    enabled: boolean;
-    /**
-     * State
-     */
-    state: 'active' | 'error' | 'disabled';
-    /**
-     * Errormessage
-     */
-    errorMessage: string | null;
-    /**
-     * Config
-     */
-    config: {
-        [key: string]: unknown;
-    };
-    /**
-     * Credentialhints
-     */
-    credentialHints: {
-        [key: string]: string;
-    };
-    /**
-     * Credentialsunreadable
-     */
-    credentialsUnreadable: boolean;
-    /**
-     * Mailboxcount
-     */
-    mailboxCount: number;
-    /**
-     * Activemailboxcount
-     */
-    activeMailboxCount: number;
-    /**
-     * Lastusedat
-     */
-    lastUsedAt: string | null;
-    /**
-     * Note
-     */
-    note: string;
-    /**
-     * Createdat
-     */
-    createdAt: string;
-    /**
-     * Updatedat
-     */
-    updatedAt: string;
-};
-
-/**
- * MailAccountUpdate
- */
-export type MailAccountUpdate = {
-    /**
-     * Name
-     */
-    name?: string | null;
-    /**
-     * Priority
-     */
-    priority?: number | null;
-    /**
-     * Waitminutes
-     */
-    waitMinutes?: number | null;
-    /**
-     * Enabled
-     */
-    enabled?: boolean | null;
-    /**
-     * Credentials
-     */
-    credentials?: {
-        [key: string]: unknown;
-    } | null;
-    /**
-     * Config
-     */
-    config?: {
-        [key: string]: unknown;
-    } | null;
-    /**
-     * Note
-     */
-    note?: string | null;
-};
-
-/**
- * MailClaimBatchOut
- */
-export type MailClaimBatchOut = {
-    /**
-     * Leases
-     */
-    leases: Array<MailLeaseOut>;
-    /**
-     * Reason
-     */
-    reason: string | null;
-};
-
-/**
- * MailClaimBatchRequest
- */
-export type MailClaimBatchRequest = {
-    platform: Platform;
-    /**
-     * Lifetime
-     */
-    lifetime?: 'temporary' | 'long_term' | null;
-    /**
-     * Domain
-     */
-    domain?: string | null;
-    /**
-     * Accountids
-     */
-    accountIds?: Array<string> | null;
-    /**
-     * Taskref
-     */
-    taskRef?: string | null;
-    /**
-     * Count
-     */
-    count?: number;
-};
-
-/**
- * MailClaimRequest
- */
-export type MailClaimRequest = {
-    platform: Platform;
-    /**
-     * Lifetime
-     */
-    lifetime?: 'temporary' | 'long_term' | null;
-    /**
-     * Domain
-     */
-    domain?: string | null;
-    /**
-     * Accountids
-     */
-    accountIds?: Array<string> | null;
-    /**
-     * Taskref
-     */
-    taskRef?: string | null;
-};
-
-/**
- * MailFetchOut
- */
-export type MailFetchOut = {
-    /**
-     * Ok
-     */
-    ok: boolean;
-    /**
-     * Newmail
-     */
-    newMail: number;
-    /**
-     * Busy
-     */
-    busy: boolean;
-    /**
-     * Error
-     */
-    error: string | null;
-};
-
-/**
- * MailImportRequest
- */
-export type MailImportRequest = {
-    /**
-     * Text
-     */
-    text: string;
-};
-
-/**
- * MailImportResult
- */
-export type MailImportResult = {
-    /**
-     * Created
-     */
-    created: number;
-    /**
-     * Updated
-     */
-    updated: number;
-    /**
-     * Revived
-     */
-    revived: number;
-};
-
-/**
- * MailLeaseOut
- */
-export type MailLeaseOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Mailboxid
-     */
-    mailboxId: string;
-    /**
-     * Address
-     */
-    address: string;
-    /**
-     * Lifetime
-     */
-    lifetime: 'temporary' | 'long_term';
-    /**
-     * Mailboxstatus
-     */
-    mailboxStatus: 'active' | 'dead' | 'released';
-    /**
-     * Mailboxexpiresat
-     */
-    mailboxExpiresAt: string | null;
-    /**
-     * Platform
-     */
-    platform: string;
-    /**
-     * Claimedby
-     */
-    claimedBy: string | null;
-    /**
-     * Claimedbyemail
-     */
-    claimedByEmail: string | null;
-    /**
-     * Source
-     */
-    source: 'manual' | 'task';
-    /**
-     * Taskref
-     */
-    taskRef: string | null;
-    /**
-     * State
-     */
-    state: 'waiting' | 'received' | 'no_mail' | 'voided';
-    /**
-     * Waituntil
-     */
-    waitUntil: string;
-    /**
-     * Firstmailat
-     */
-    firstMailAt: string | null;
-    /**
-     * Claimedat
-     */
-    claimedAt: string;
-    /**
-     * Endedat
-     */
-    endedAt: string | null;
-    /**
-     * Endreason
-     */
-    endReason: 'timeout' | 'cancelled' | 'mailbox_dead' | 'mailbox_released' | 'platform_rejected' | 'protocol' | null;
-    /**
-     * Latestcode
-     */
-    latestCode: string | null;
-};
-
-/**
- * MailMessageOut
- */
-export type MailMessageOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Fromemail
-     */
-    fromEmail: string;
-    /**
-     * Fromname
-     */
-    fromName: string;
-    /**
-     * Fromdomain
-     */
-    fromDomain: string;
-    /**
-     * Subject
-     */
-    subject: string;
-    /**
-     * Body
-     */
-    body: string | null;
-    /**
-     * Bodytype
-     */
-    bodyType: 'text' | 'html';
-    /**
-     * Codematch
-     */
-    codeMatch: string | null;
-    /**
-     * Receivedat
-     */
-    receivedAt: string;
-    /**
-     * Purgedat
-     */
-    purgedAt: string | null;
-    /**
-     * Platform
-     */
-    platform: string | null;
-};
-
-/**
- * MailProviderOut
- */
-export type MailProviderOut = {
-    /**
-     * Provider
-     */
-    provider: 'outlook' | 'mailnest';
-    /**
-     * Lifetimes
-     */
-    lifetimes: Array<'temporary' | 'long_term'>;
-    /**
-     * Canimport
-     */
-    canImport: boolean;
-    /**
-     * Canpurchase
-     */
-    canPurchase: boolean;
-    /**
-     * Defaultwaitminutes
-     */
-    defaultWaitMinutes: number;
-    /**
-     * Maxwaitminutes
-     */
-    maxWaitMinutes: number | null;
-    /**
-     * Credentialfields
-     */
-    credentialFields: Array<FieldSpec>;
-    /**
-     * Configfields
-     */
-    configFields: Array<FieldSpec>;
-};
-
-/**
- * MailPurchaseOut
- */
-export type MailPurchaseOut = {
-    /**
-     * Bought
-     */
-    bought: number;
-    /**
-     * Reason
-     */
-    reason: string | null;
-};
-
-/**
- * MailPurchaseRequest
- */
-export type MailPurchaseRequest = {
-    platform: Platform;
-    /**
-     * Lifetime
-     */
-    lifetime: 'temporary' | 'long_term';
-    /**
-     * Count
-     */
-    count?: number;
-};
-
-/**
- * MailSettings
- */
-export type MailSettings = {
-    /**
-     * Deadafterfailures
-     */
-    deadAfterFailures?: number;
-    /**
-     * Settleseconds
-     */
-    settleSeconds?: number;
-    /**
-     * Minremainingminutes
-     */
-    minRemainingMinutes?: number;
-    /**
-     * Maxwaitingperuser
-     */
-    maxWaitingPerUser?: number;
-    /**
-     * Purchasemaxattempts
-     */
-    purchaseMaxAttempts?: number;
-    /**
-     * Pollintervalseconds
-     */
-    pollIntervalSeconds?: number;
-    /**
-     * Retentiondays
-     */
-    retentionDays?: number;
-    /**
-     * Healthcheckenabled
-     */
-    healthCheckEnabled?: boolean;
-    /**
-     * Healthcheckintervalhours
-     */
-    healthCheckIntervalHours?: number;
-    /**
-     * Healthcheckbatch
-     */
-    healthCheckBatch?: number;
-    /**
-     * Platforms
-     */
-    platforms?: {
-        [key in Platform]?: PlatformMailPolicy;
-    };
-};
-
-/**
- * MailStockItemOut
- */
-export type MailStockItemOut = {
-    /**
-     * Lifetime
-     */
-    lifetime: 'temporary' | 'long_term';
-    /**
-     * Domain
-     */
-    domain: string | null;
-    /**
-     * Available
-     */
-    available: number;
-    /**
-     * Waitminutes
-     */
-    waitMinutes: number;
-    /**
-     * Purchasable
-     */
-    purchasable: boolean;
-};
-
-/**
- * MailboxClaimRequest
- */
-export type MailboxClaimRequest = {
-    platform: Platform;
-    /**
-     * Taskref
-     */
-    taskRef?: string | null;
-};
-
-/**
- * MailboxOut
- */
-export type MailboxOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Address
-     */
-    address: string;
-    /**
-     * Domain
-     */
-    domain: string;
-    /**
-     * Lifetime
-     */
-    lifetime: 'temporary' | 'long_term';
-    account: MailAccountBrief;
-    /**
-     * Boundplatform
-     */
-    boundPlatform: string | null;
-    /**
-     * Status
-     */
-    status: 'active' | 'dead' | 'released';
-    /**
-     * Failurestreak
-     */
-    failureStreak: number;
-    /**
-     * Deadreason
-     */
-    deadReason: string | null;
-    /**
-     * Expiresat
-     */
-    expiresAt: string | null;
-    /**
-     * Lastclaimedat
-     */
-    lastClaimedAt: string | null;
-    /**
-     * Lastfetchat
-     */
-    lastFetchAt: string | null;
-    /**
-     * Lastfetcherror
-     */
-    lastFetchError: string | null;
-    /**
-     * Claimedplatforms
-     */
-    claimedPlatforms: Array<string>;
-    /**
-     * Note
-     */
-    note: string;
-    /**
-     * Createdat
-     */
-    createdAt: string;
-};
-
-/**
- * MeOut
- */
-export type MeOut = {
-    user: UserOut;
-    /**
-     * Roles
-     */
+export type Me = {
+    user: User;
     roles: Array<RoleBrief>;
-    /**
-     * Issuper
-     */
     isSuper: boolean;
     /**
-     * Permissions
+     * Effective permission codes; every code for a super user.
      */
     permissions: Array<string>;
 };
 
-/**
- * Page[AdminUserOut]
- */
-export type PageAdminUserOut = {
-    /**
-     * Items
-     */
-    items: Array<AdminUserOut>;
-    /**
-     * Total
-     */
-    total: number;
-    /**
-     * Page
-     */
-    page: number;
-    /**
-     * Pagesize
-     */
-    pageSize: number;
-};
-
-/**
- * Page[MailAccountOut]
- */
-export type PageMailAccountOut = {
-    /**
-     * Items
-     */
-    items: Array<MailAccountOut>;
-    /**
-     * Total
-     */
-    total: number;
-    /**
-     * Page
-     */
-    page: number;
-    /**
-     * Pagesize
-     */
-    pageSize: number;
-};
-
-/**
- * Page[MailLeaseOut]
- */
-export type PageMailLeaseOut = {
-    /**
-     * Items
-     */
-    items: Array<MailLeaseOut>;
-    /**
-     * Total
-     */
-    total: number;
-    /**
-     * Page
-     */
-    page: number;
-    /**
-     * Pagesize
-     */
-    pageSize: number;
-};
-
-/**
- * Page[MailboxOut]
- */
-export type PageMailboxOut = {
-    /**
-     * Items
-     */
-    items: Array<MailboxOut>;
-    /**
-     * Total
-     */
-    total: number;
-    /**
-     * Page
-     */
-    page: number;
-    /**
-     * Pagesize
-     */
-    pageSize: number;
-};
-
-/**
- * Page[ProxyAccountOut]
- */
-export type PageProxyAccountOut = {
-    /**
-     * Items
-     */
-    items: Array<ProxyAccountOut>;
-    /**
-     * Total
-     */
-    total: number;
-    /**
-     * Page
-     */
-    page: number;
-    /**
-     * Pagesize
-     */
-    pageSize: number;
-};
-
-/**
- * Page[ProxyCheckLogOut]
- */
-export type PageProxyCheckLogOut = {
-    /**
-     * Items
-     */
-    items: Array<ProxyCheckLogOut>;
-    /**
-     * Total
-     */
-    total: number;
-    /**
-     * Page
-     */
-    page: number;
-    /**
-     * Pagesize
-     */
-    pageSize: number;
-};
-
-/**
- * Page[ProxyEndpointOut]
- */
-export type PageProxyEndpointOut = {
-    /**
-     * Items
-     */
-    items: Array<ProxyEndpointOut>;
-    /**
-     * Total
-     */
-    total: number;
-    /**
-     * Page
-     */
-    page: number;
-    /**
-     * Pagesize
-     */
-    pageSize: number;
-};
-
-/**
- * Page[ProxyLeaseOut]
- */
-export type PageProxyLeaseOut = {
-    /**
-     * Items
-     */
-    items: Array<ProxyLeaseOut>;
-    /**
-     * Total
-     */
-    total: number;
-    /**
-     * Page
-     */
-    page: number;
-    /**
-     * Pagesize
-     */
-    pageSize: number;
-};
-
-/**
- * PasswordChange
- */
-export type PasswordChange = {
-    /**
-     * Currentpassword
-     */
-    currentPassword: string;
-    /**
-     * Newpassword
-     */
-    newPassword: string;
-};
-
-/**
- * PasswordConfirm
- */
-export type PasswordConfirm = {
-    /**
-     * Password
-     */
+export type PasswordRequest = {
     password: string;
 };
 
-/**
- * PermissionOut
- */
-export type PermissionOut = {
-    /**
-     * Code
-     */
+export type Permission = {
     code: string;
-    /**
-     * Group
-     */
     group: string;
-    /**
-     * Description
-     */
     description: string;
 };
 
-/**
- * Platform
- */
-export type Platform = 'chatgpt' | 'suno';
-
-/**
- * PlatformMailPolicy
- *
- * How mailboxes are leased for one platform.
- */
-export type PlatformMailPolicy = {
-    /**
-     * Mailboxdomains
-     */
-    mailboxDomains?: Array<string>;
-    /**
-     * Autopurchase
-     */
-    autoPurchase?: Array<'temporary' | 'long_term'>;
+export type PermissionList = {
+    permissions: Array<Permission>;
 };
 
-/**
- * PlatformProxyPolicy
- *
- * How proxies are leased for one platform.
- */
-export type PlatformProxyPolicy = {
-    /**
-     * Verifyonacquire
-     */
-    verifyOnAcquire?: boolean;
-    /**
-     * Maxleasesperip
-     */
-    maxLeasesPerIp?: number;
-    /**
-     * Exitipmaxuses
-     */
-    exitIpMaxUses?: number | null;
-    /**
-     * Exitipwindowhours
-     */
-    exitIpWindowHours?: number | null;
-};
-
-/**
- * ProfileUpdate
- */
-export type ProfileUpdate = {
-    /**
-     * Displayname
-     */
-    displayName: string;
-};
-
-/**
- * ProxyAccountBrief
- */
-export type ProxyAccountBrief = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Provider
-     */
-    provider: 'cliproxy' | 'bestproxy' | 'manual';
-    /**
-     * Mode
-     */
-    mode: 'gateway' | 'extract' | 'static';
-    /**
-     * Geocountry
-     */
-    geoCountry: string | null;
-    /**
-     * Geostate
-     */
-    geoState: string | null;
-};
-
-/**
- * ProxyAccountCreate
- */
-export type ProxyAccountCreate = {
-    /**
-     * Provider
-     */
-    provider: 'cliproxy' | 'bestproxy' | 'manual';
-    /**
-     * Mode
-     */
-    mode: 'gateway' | 'extract' | 'static';
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Geocountry
-     */
-    geoCountry?: string | null;
-    /**
-     * Geostate
-     */
-    geoState?: string | null;
-    /**
-     * Priority
-     */
-    priority?: number;
-    /**
-     * Enabled
-     */
-    enabled?: boolean;
-    /**
-     * Credentials
-     */
-    credentials?: {
-        [key: string]: unknown;
-    };
-    /**
-     * Config
-     */
-    config?: {
-        [key: string]: unknown;
-    };
-    /**
-     * Note
-     */
-    note?: string;
-};
-
-/**
- * ProxyAccountOut
- */
-export type ProxyAccountOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Provider
-     */
-    provider: 'cliproxy' | 'bestproxy' | 'manual';
-    /**
-     * Mode
-     */
-    mode: 'gateway' | 'extract' | 'static';
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Geocountry
-     */
-    geoCountry: string | null;
-    /**
-     * Geostate
-     */
-    geoState: string | null;
-    /**
-     * Priority
-     */
-    priority: number;
-    /**
-     * Enabled
-     */
-    enabled: boolean;
-    /**
-     * State
-     */
-    state: 'active' | 'paused' | 'error' | 'disabled';
-    /**
-     * Errormessage
-     */
-    errorMessage: string | null;
-    /**
-     * Pauseduntil
-     */
-    pausedUntil: string | null;
-    /**
-     * Pausereason
-     */
-    pauseReason: string | null;
-    /**
-     * Failurestreak
-     */
-    failureStreak: number;
-    /**
-     * Config
-     */
-    config: {
-        [key: string]: unknown;
-    };
-    /**
-     * Credentialhints
-     */
-    credentialHints: {
-        [key: string]: string;
-    };
-    /**
-     * Credentialsunreadable
-     */
-    credentialsUnreadable: boolean;
-    /**
-     * Endpointcount
-     */
-    endpointCount: number;
-    /**
-     * Activeleasecount
-     */
-    activeLeaseCount: number;
-    /**
-     * Lastusedat
-     */
-    lastUsedAt: string | null;
-    /**
-     * Note
-     */
-    note: string;
-    /**
-     * Createdat
-     */
-    createdAt: string;
-    /**
-     * Updatedat
-     */
-    updatedAt: string;
-};
-
-/**
- * ProxyAccountUpdate
- */
-export type ProxyAccountUpdate = {
-    /**
-     * Name
-     */
-    name?: string | null;
-    /**
-     * Geocountry
-     */
-    geoCountry?: string | null;
-    /**
-     * Geostate
-     */
-    geoState?: string | null;
-    /**
-     * Priority
-     */
-    priority?: number | null;
-    /**
-     * Enabled
-     */
-    enabled?: boolean | null;
-    /**
-     * Credentials
-     */
-    credentials?: {
-        [key: string]: unknown;
-    } | null;
-    /**
-     * Config
-     */
-    config?: {
-        [key: string]: unknown;
-    } | null;
-    /**
-     * Note
-     */
-    note?: string | null;
-};
-
-/**
- * ProxyAcquireBatchOut
- */
-export type ProxyAcquireBatchOut = {
-    /**
-     * Leases
-     */
-    leases: Array<ProxyLeaseGrantOut>;
-    /**
-     * Reasons
-     */
-    reasons: {
-        [key: string]: string;
-    } | null;
-};
-
-/**
- * ProxyAcquireBatchRequest
- */
-export type ProxyAcquireBatchRequest = {
-    platform: Platform;
-    /**
-     * Accountids
-     */
-    accountIds: Array<string>;
-    /**
-     * Stickyminutes
-     */
-    stickyMinutes?: number | null;
-    /**
-     * Protocol
-     */
-    protocol?: 'http' | 'https' | 'socks5' | 'socks5h' | null;
-    /**
-     * Affinitykey
-     */
-    affinityKey?: string | null;
-    /**
-     * Purposeref
-     */
-    purposeRef?: string | null;
-    /**
-     * Count
-     */
-    count?: number;
-};
-
-/**
- * ProxyAcquireRequest
- */
-export type ProxyAcquireRequest = {
-    platform: Platform;
-    /**
-     * Accountids
-     */
-    accountIds: Array<string>;
-    /**
-     * Stickyminutes
-     */
-    stickyMinutes?: number | null;
-    /**
-     * Protocol
-     */
-    protocol?: 'http' | 'https' | 'socks5' | 'socks5h' | null;
-    /**
-     * Affinitykey
-     */
-    affinityKey?: string | null;
-    /**
-     * Purposeref
-     */
-    purposeRef?: string | null;
-};
-
-/**
- * ProxyAuthIn
- */
-export type ProxyAuthIn = {
-    /**
-     * Username
-     */
-    username: string;
-    /**
-     * Password
-     */
-    password: string;
-};
-
-/**
- * ProxyCheckLogOut
- */
-export type ProxyCheckLogOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Endpointid
-     */
-    endpointId: string | null;
-    /**
-     * Accountid
-     */
-    accountId: string | null;
-    /**
-     * Leaseid
-     */
-    leaseId: string | null;
-    /**
-     * Ok
-     */
-    ok: boolean;
-    /**
-     * Exitip
-     */
-    exitIp: string | null;
-    /**
-     * Country
-     */
-    country: string | null;
-    /**
-     * Latencyms
-     */
-    latencyMs: number | null;
-    /**
-     * Error
-     */
-    error: string | null;
-    /**
-     * Checkedat
-     */
-    checkedAt: string;
-};
-
-/**
- * ProxyCheckOut
- */
-export type ProxyCheckOut = {
-    /**
-     * Ok
-     */
-    ok: boolean;
-    /**
-     * Exitip
-     */
-    exitIp: string | null;
-    /**
-     * Country
-     */
-    country: string | null;
-    /**
-     * Latencyms
-     */
-    latencyMs: number | null;
-    /**
-     * Error
-     */
-    error: string | null;
-};
-
-/**
- * ProxyEndpointOut
- */
-export type ProxyEndpointOut = {
-    /**
-     * Id
-     */
-    id: string;
-    account: ProxyAccountBrief;
-    /**
-     * Host
-     */
-    host: string;
-    /**
-     * Port
-     */
-    port: number;
-    /**
-     * Protocols
-     */
-    protocols: Array<'http' | 'https' | 'socks5' | 'socks5h'>;
-    /**
-     * Hasauth
-     */
-    hasAuth: boolean;
-    /**
-     * State
-     */
-    state: 'active' | 'cooldown' | 'banned' | 'expired';
-    /**
-     * Failurestreak
-     */
-    failureStreak: number;
-    /**
-     * Cooldownrounds
-     */
-    cooldownRounds: number;
-    /**
-     * Cooldownuntil
-     */
-    cooldownUntil: string | null;
-    /**
-     * Expiresat
-     */
-    expiresAt: string | null;
-    /**
-     * Lastcheckat
-     */
-    lastCheckAt: string | null;
-    /**
-     * Lastcheckok
-     */
-    lastCheckOk: boolean | null;
-    /**
-     * Lastcheckerror
-     */
-    lastCheckError: string | null;
-    /**
-     * Lastlatencyms
-     */
-    lastLatencyMs: number | null;
-    /**
-     * Exitip
-     */
-    exitIp: string | null;
-    /**
-     * Exitcountry
-     */
-    exitCountry: string | null;
-    /**
-     * Exitregion
-     */
-    exitRegion: string | null;
-    /**
-     * Exitcity
-     */
-    exitCity: string | null;
-    /**
-     * Lastusedat
-     */
-    lastUsedAt: string | null;
-    /**
-     * Activeleasecount
-     */
-    activeLeaseCount: number;
-    /**
-     * Note
-     */
-    note: string;
-    /**
-     * Createdat
-     */
-    createdAt: string;
-};
-
-/**
- * ProxyEndpointSecretOut
- */
-export type ProxyEndpointSecretOut = {
-    /**
-     * Username
-     */
-    username: string | null;
-    /**
-     * Password
-     */
-    password: string | null;
-    /**
-     * Urls
-     */
-    urls: {
-        [key: string]: string;
-    };
-};
-
-/**
- * ProxyEndpointUpdate
- *
- * Only the fields sent are changed; send null to clear expiry or auth.
- */
-export type ProxyEndpointUpdate = {
-    /**
-     * Protocols
-     */
-    protocols?: Array<'http' | 'https' | 'socks5' | 'socks5h'> | null;
-    /**
-     * Expiresat
-     */
-    expiresAt?: string | null;
-    auth?: ProxyAuthIn | null;
-    /**
-     * Note
-     */
-    note?: string | null;
-};
-
-/**
- * ProxyImportRequest
- */
-export type ProxyImportRequest = {
-    /**
-     * Text
-     */
-    text: string;
-    /**
-     * Protocols
-     */
-    protocols?: Array<'http' | 'https' | 'socks5' | 'socks5h'>;
-    /**
-     * Expiresat
-     */
-    expiresAt?: string | null;
-};
-
-/**
- * ProxyImportResult
- */
-export type ProxyImportResult = {
-    /**
-     * Created
-     */
-    created: number;
-    /**
-     * Updated
-     */
-    updated: number;
-};
-
-/**
- * ProxyLeaseGrantOut
- */
-export type ProxyLeaseGrantOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Platform
-     */
-    platform: string;
-    /**
-     * Accountid
-     */
-    accountId: string | null;
-    /**
-     * Accountname
-     */
-    accountName: string | null;
-    /**
-     * Endpointid
-     */
-    endpointId: string | null;
-    /**
-     * Acquiredbyemail
-     */
-    acquiredByEmail: string | null;
-    /**
-     * Sessionkey
-     */
-    sessionKey: string | null;
-    /**
-     * Protocol
-     */
-    protocol: 'http' | 'https' | 'socks5' | 'socks5h';
-    /**
-     * Connecturlmasked
-     */
-    connectUrlMasked: string;
-    /**
-     * Geocountry
-     */
-    geoCountry: string | null;
-    /**
-     * Geostate
-     */
-    geoState: string | null;
-    /**
-     * Exitip
-     */
-    exitIp: string | null;
-    /**
-     * Exitcountry
-     */
-    exitCountry: string | null;
-    /**
-     * Affinitykey
-     */
-    affinityKey: string | null;
-    /**
-     * Purposeref
-     */
-    purposeRef: string | null;
-    /**
-     * Stickyminutes
-     */
-    stickyMinutes: number | null;
-    /**
-     * Expiresat
-     */
-    expiresAt: string;
-    /**
-     * Leasedat
-     */
-    leasedAt: string;
-    /**
-     * Releasedat
-     */
-    releasedAt: string | null;
-    /**
-     * Outcome
-     */
-    outcome: 'ok' | 'proxy_failed' | 'expired' | 'rejected' | null;
-    /**
-     * Connecturl
-     */
-    connectUrl: string;
-};
-
-/**
- * ProxyLeaseOut
- */
-export type ProxyLeaseOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Platform
-     */
-    platform: string;
-    /**
-     * Accountid
-     */
-    accountId: string | null;
-    /**
-     * Accountname
-     */
-    accountName: string | null;
-    /**
-     * Endpointid
-     */
-    endpointId: string | null;
-    /**
-     * Acquiredbyemail
-     */
-    acquiredByEmail: string | null;
-    /**
-     * Sessionkey
-     */
-    sessionKey: string | null;
-    /**
-     * Protocol
-     */
-    protocol: 'http' | 'https' | 'socks5' | 'socks5h';
-    /**
-     * Connecturlmasked
-     */
-    connectUrlMasked: string;
-    /**
-     * Geocountry
-     */
-    geoCountry: string | null;
-    /**
-     * Geostate
-     */
-    geoState: string | null;
-    /**
-     * Exitip
-     */
-    exitIp: string | null;
-    /**
-     * Exitcountry
-     */
-    exitCountry: string | null;
-    /**
-     * Affinitykey
-     */
-    affinityKey: string | null;
-    /**
-     * Purposeref
-     */
-    purposeRef: string | null;
-    /**
-     * Stickyminutes
-     */
-    stickyMinutes: number | null;
-    /**
-     * Expiresat
-     */
-    expiresAt: string;
-    /**
-     * Leasedat
-     */
-    leasedAt: string;
-    /**
-     * Releasedat
-     */
-    releasedAt: string | null;
-    /**
-     * Outcome
-     */
-    outcome: 'ok' | 'proxy_failed' | 'expired' | 'rejected' | null;
-};
-
-/**
- * ProxyLeaseSecretOut
- */
-export type ProxyLeaseSecretOut = {
-    /**
-     * Connecturl
-     */
-    connectUrl: string;
-};
-
-/**
- * ProxyProviderOut
- */
-export type ProxyProviderOut = {
-    /**
-     * Provider
-     */
-    provider: 'cliproxy' | 'bestproxy' | 'manual';
-    /**
-     * Mode
-     */
-    mode: 'gateway' | 'extract' | 'static';
-    /**
-     * Protocols
-     */
-    protocols: Array<'http' | 'https' | 'socks5' | 'socks5h'>;
-    /**
-     * Geolevels
-     */
-    geoLevels: Array<'country' | 'state'>;
-    /**
-     * Credentialfields
-     */
-    credentialFields: Array<FieldSpec>;
-    /**
-     * Configfields
-     */
-    configFields: Array<FieldSpec>;
-};
-
-/**
- * ProxyReleaseManyOut
- */
-export type ProxyReleaseManyOut = {
-    /**
-     * Released
-     */
-    released: number;
-};
-
-/**
- * ProxyReleaseManyRequest
- */
-export type ProxyReleaseManyRequest = {
-    /**
-     * Outcome
-     */
-    outcome?: 'ok' | 'proxy_failed';
-    /**
-     * Leaseids
-     */
-    leaseIds: Array<string>;
-};
-
-/**
- * ProxyReleaseRequest
- */
-export type ProxyReleaseRequest = {
-    /**
-     * Outcome
-     */
-    outcome?: 'ok' | 'proxy_failed';
-};
-
-/**
- * ProxySettings
- */
-export type ProxySettings = {
-    /**
-     * Endpointfailurethreshold
-     */
-    endpointFailureThreshold?: number;
-    /**
-     * Endpointcooldownminutes
-     */
-    endpointCooldownMinutes?: number;
-    /**
-     * Endpointbanafterrounds
-     */
-    endpointBanAfterRounds?: number;
-    /**
-     * Accountfailurethreshold
-     */
-    accountFailureThreshold?: number;
-    /**
-     * Accountpauseminutes
-     */
-    accountPauseMinutes?: number;
-    /**
-     * Providerpauseminutes
-     */
-    providerPauseMinutes?: number;
-    /**
-     * Acquiremaxattempts
-     */
-    acquireMaxAttempts?: number;
-    /**
-     * Checktimeoutseconds
-     */
-    checkTimeoutSeconds?: number;
-    /**
-     * Leasedefaultminutes
-     */
-    leaseDefaultMinutes?: number;
-    /**
-     * Checklogretentiondays
-     */
-    checkLogRetentionDays?: number;
-    /**
-     * Healthcheckenabled
-     */
-    healthCheckEnabled?: boolean;
-    /**
-     * Healthcheckintervalminutes
-     */
-    healthCheckIntervalMinutes?: number;
-    /**
-     * Healthcheckbatch
-     */
-    healthCheckBatch?: number;
-    /**
-     * Platforms
-     */
-    platforms?: {
-        [key in Platform]?: PlatformProxyPolicy;
-    };
-};
-
-/**
- * RecoveryCodes
- */
 export type RecoveryCodes = {
-    /**
-     * Recoverycodes
-     */
     recoveryCodes: Array<string>;
 };
 
-/**
- * RegisterRequest
- */
-export type RegisterRequest = {
+export type RegisterReply = {
     /**
-     * Email
-     */
-    email: string;
-    /**
-     * Password
-     */
-    password: string;
-    /**
-     * Displayname
-     */
-    displayName?: string;
-};
-
-/**
- * RegisterResult
- */
-export type RegisterResult = {
-    /**
-     * Status
+     * "ok" or "verification_sent".
      */
     status: 'ok' | 'verification_sent';
 };
 
-/**
- * ResetPasswordRequest
- */
+export type RegisterRequest = {
+    email: string;
+    /**
+     * 8 to 128 characters.
+     */
+    password: string;
+    displayName?: string;
+};
+
 export type ResetPasswordRequest = {
-    /**
-     * Token
-     */
     token: string;
-    /**
-     * Password
-     */
     password: string;
 };
 
-/**
- * RoleBrief
- */
-export type RoleBrief = {
-    /**
-     * Id
-     */
+export type Role = {
     id: string;
-    /**
-     * Code
-     */
     code: string;
-    /**
-     * Name
-     */
     name: string;
-    /**
-     * Issuper
-     */
-    isSuper: boolean;
-};
-
-/**
- * RoleCreate
- */
-export type RoleCreate = {
-    /**
-     * Code
-     */
-    code: string;
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Description
-     */
-    description?: string;
-    /**
-     * Permissions
-     */
-    permissions?: Array<string>;
-};
-
-/**
- * RoleOut
- */
-export type RoleOut = {
-    /**
-     * Id
-     */
-    id: string;
-    /**
-     * Code
-     */
-    code: string;
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Description
-     */
     description: string;
-    /**
-     * Isbuiltin
-     */
     isBuiltin: boolean;
-    /**
-     * Issuper
-     */
     isSuper: boolean;
-    /**
-     * Permissions
-     */
     permissions: Array<string>;
-    /**
-     * Usercount
-     */
     userCount: number;
-    /**
-     * Createdat
-     */
     createdAt: string;
-    /**
-     * Updatedat
-     */
     updatedAt: string;
 };
 
-/**
- * RoleUpdate
- */
-export type RoleUpdate = {
-    /**
-     * Name
-     */
-    name?: string | null;
-    /**
-     * Description
-     */
-    description?: string | null;
-    /**
-     * Permissions
-     */
-    permissions?: Array<string> | null;
+export type RoleBrief = {
+    id: string;
+    code: string;
+    name: string;
+    isSuper: boolean;
 };
 
-/**
- * SystemSettings
- */
+export type RoleList = {
+    roles: Array<Role>;
+};
+
 export type SystemSettings = {
     auth: AuthSettings;
-    proxy: ProxySettings;
-    mail: MailSettings;
 };
 
-/**
- * TokenRequest
- */
 export type TokenRequest = {
-    /**
-     * Token
-     */
     token: string;
 };
 
-/**
- * TotpCode
- */
-export type TotpCode = {
-    /**
-     * Code
-     */
+export type TotpCodeRequest = {
     code: string;
 };
 
-/**
- * TotpLoginRequest
- */
-export type TotpLoginRequest = {
-    /**
-     * Code
-     */
-    code?: string | null;
-    /**
-     * Recoverycode
-     */
-    recoveryCode?: string | null;
-};
-
-/**
- * TotpSetup
- */
 export type TotpSetup = {
-    /**
-     * Secret
-     */
     secret: string;
-    /**
-     * Otpauthuri
-     */
     otpauthUri: string;
 };
 
-/**
- * TotpStatus
- */
 export type TotpStatus = {
-    /**
-     * Enabled
-     */
     enabled: boolean;
     /**
-     * Enabledat
+     * Null when two-factor authentication is off.
      */
     enabledAt: string | null;
-    /**
-     * Recoverycodesremaining
-     */
     recoveryCodesRemaining: number;
 };
 
-/**
- * UserCreate
- */
-export type UserCreate = {
-    /**
-     * Email
-     */
-    email: string;
-    /**
-     * Password
-     */
-    password: string;
-    /**
-     * Displayname
-     */
+export type UpdateProfileRequest = {
     displayName?: string;
-    /**
-     * Status
-     */
-    status?: 'active' | 'disabled';
-    /**
-     * Roleids
-     */
-    roleIds?: Array<string>;
 };
 
 /**
- * UserOut
+ * Absent fields are left unchanged.
  */
-export type UserOut = {
+export type UpdateRoleRequest = {
+    name?: string;
+    description?: string;
     /**
-     * Id
+     * A JSON array of permission codes; absent leaves them unchanged.
      */
+    permissions?: ListValue;
+};
+
+/**
+ * Absent fields are left unchanged.
+ */
+export type UpdateUserRequest = {
+    displayName?: string;
+    status?: string;
+    /**
+     * A JSON array of role ids; absent leaves the roles unchanged.
+     */
+    roleIds?: ListValue;
+    password?: string;
+};
+
+export type User = {
     id: string;
-    /**
-     * Email
-     */
     email: string;
-    /**
-     * Displayname
-     */
     displayName: string;
     /**
-     * Status
+     * "active" or "disabled".
      */
     status: 'active' | 'disabled';
-    /**
-     * Emailverified
-     */
     emailVerified: boolean;
-    /**
-     * Totpenabled
-     */
     totpEnabled: boolean;
     /**
-     * Lastloginat
+     * Null when the user never signed in.
      */
     lastLoginAt: string | null;
-    /**
-     * Createdat
-     */
     createdAt: string;
 };
 
+export type UserPage = {
+    items: Array<AdminUser>;
+    total: number;
+    page: number;
+    pageSize: number;
+};
+
 /**
- * UserUpdate
+ * SyncTodoRequest is a single client message in the SyncTodos bidirectional
+ * stream. The action field selects which operation to perform on the server.
  */
-export type UserUpdate = {
+export type SyncTodoRequest = {
     /**
-     * Displayname
+     * The operation to perform. One of `create`, `update`, or `delete`.
      */
-    displayName?: string | null;
+    action?: string;
     /**
-     * Status
+     * Payload for `create` and `update` actions. Ignored for `delete`.
      */
-    status?: 'active' | 'disabled' | null;
+    todo?: Todo;
     /**
-     * Roleids
+     * Identifier of the target todo. Required for `delete` and `update`.
      */
-    roleIds?: Array<string> | null;
+    id?: string;
     /**
-     * Password
+     * Field mask used by `update` actions to limit which fields are overwritten.
+     * Ignored for `create` and `delete`.
      */
-    password?: string | null;
+    updateMask?: string;
 };
 
-export type HealthData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/health';
+/**
+ * Todo is the canonical representation of a todo item.
+ */
+export type Todo = {
+    /**
+     * Application-generated UUIDv7 identifier. Read-only on create.
+     */
+    id: string;
+    /**
+     * Short human-readable title.
+     */
+    title: string;
+    /**
+     * Detailed description or notes for the todo item.
+     */
+    content: string;
+    /**
+     * Whether the todo item has been completed.
+     */
+    completed: boolean;
+    /**
+     * Time at which the todo item was created. Server-assigned, read-only.
+     */
+    createdAt: string;
+    /**
+     * Time at which the todo item was last modified. Server-assigned, read-only.
+     */
+    updatedAt: string;
+    /**
+     * Lifecycle state. Server-assigned, read-only: call DeleteTodo to move an
+     * item to TODO_STATUS_DELETED.
+     */
+    status: number;
 };
 
-export type HealthErrors = {
+/**
+ * TodoEvent is a server-sent message describing a change to a todo item.
+ * It is emitted by both WatchTodos and SyncTodos streams.
+ */
+export type TodoEvent = {
     /**
-     * Bad Request
+     * The change that occurred. One of `created`, `updated`, or `deleted`.
      */
-    400: ErrorBody;
+    action: string;
     /**
-     * Unauthorized
+     * The todo item after the change. For `deleted` events only the id field
+     * is guaranteed to be populated.
      */
-    401: ErrorBody;
+    todo: Todo;
     /**
-     * Forbidden
+     * Time at which the change was observed by the server.
      */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: Health;
+    eventTime: string;
 };
 
-export type HealthError = HealthErrors[keyof HealthErrors];
-
-export type HealthResponses = {
+/**
+ * TodoSet is a paginated collection of todo items returned by ListTodos.
+ */
+export type TodoSet = {
     /**
-     * Successful Response
+     * The page of todo items in the order requested by ListTodosRequest.order_by.
      */
-    200: Health;
+    todos: Array<Todo>;
+    /**
+     * Token used to retrieve the next page via ListTodosRequest.page_token.
+     * Empty when there are no more results.
+     */
+    nextPageToken: string;
 };
-
-export type HealthResponse = HealthResponses[keyof HealthResponses];
-
-export type GetAuthConfigData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/auth/config';
-};
-
-export type GetAuthConfigErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type GetAuthConfigError = GetAuthConfigErrors[keyof GetAuthConfigErrors];
-
-export type GetAuthConfigResponses = {
-    /**
-     * Successful Response
-     */
-    200: AuthConfig;
-};
-
-export type GetAuthConfigResponse = GetAuthConfigResponses[keyof GetAuthConfigResponses];
-
-export type LoginData = {
-    body: LoginRequest;
-    path?: never;
-    query?: never;
-    url: '/api/auth/login';
-};
-
-export type LoginErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type LoginError = LoginErrors[keyof LoginErrors];
-
-export type LoginResponses = {
-    /**
-     * Successful Response
-     */
-    200: LoginResult;
-};
-
-export type LoginResponse = LoginResponses[keyof LoginResponses];
-
-export type LoginTotpData = {
-    body: TotpLoginRequest;
-    path?: never;
-    query?: never;
-    url: '/api/auth/login/totp';
-};
-
-export type LoginTotpErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type LoginTotpError = LoginTotpErrors[keyof LoginTotpErrors];
-
-export type LoginTotpResponses = {
-    /**
-     * Successful Response
-     */
-    200: LoginResult;
-};
-
-export type LoginTotpResponse = LoginTotpResponses[keyof LoginTotpResponses];
-
-export type LogoutData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/auth/logout';
-};
-
-export type LogoutErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type LogoutError = LogoutErrors[keyof LogoutErrors];
-
-export type LogoutResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type LogoutResponse = LogoutResponses[keyof LogoutResponses];
-
-export type GetMeData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/auth/me';
-};
-
-export type GetMeErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type GetMeError = GetMeErrors[keyof GetMeErrors];
-
-export type GetMeResponses = {
-    /**
-     * Successful Response
-     */
-    200: MeOut;
-};
-
-export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
-
-export type RegisterData = {
-    body: RegisterRequest;
-    path?: never;
-    query?: never;
-    url: '/api/auth/register';
-};
-
-export type RegisterErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type RegisterError = RegisterErrors[keyof RegisterErrors];
-
-export type RegisterResponses = {
-    /**
-     * Successful Response
-     */
-    200: RegisterResult;
-};
-
-export type RegisterResponse = RegisterResponses[keyof RegisterResponses];
-
-export type VerifyEmailData = {
-    body: TokenRequest;
-    path?: never;
-    query?: never;
-    url: '/api/auth/verify-email';
-};
-
-export type VerifyEmailErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type VerifyEmailError = VerifyEmailErrors[keyof VerifyEmailErrors];
-
-export type VerifyEmailResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type VerifyEmailResponse = VerifyEmailResponses[keyof VerifyEmailResponses];
-
-export type ResendVerificationData = {
-    body: EmailRequest;
-    path?: never;
-    query?: never;
-    url: '/api/auth/resend-verification';
-};
-
-export type ResendVerificationErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ResendVerificationError = ResendVerificationErrors[keyof ResendVerificationErrors];
-
-export type ResendVerificationResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type ResendVerificationResponse = ResendVerificationResponses[keyof ResendVerificationResponses];
-
-export type ForgotPasswordData = {
-    body: EmailRequest;
-    path?: never;
-    query?: never;
-    url: '/api/auth/forgot-password';
-};
-
-export type ForgotPasswordErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ForgotPasswordError = ForgotPasswordErrors[keyof ForgotPasswordErrors];
-
-export type ForgotPasswordResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type ForgotPasswordResponse = ForgotPasswordResponses[keyof ForgotPasswordResponses];
-
-export type ResetPasswordData = {
-    body: ResetPasswordRequest;
-    path?: never;
-    query?: never;
-    url: '/api/auth/reset-password';
-};
-
-export type ResetPasswordErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ResetPasswordError = ResetPasswordErrors[keyof ResetPasswordErrors];
-
-export type ResetPasswordResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type ResetPasswordResponse = ResetPasswordResponses[keyof ResetPasswordResponses];
-
-export type UpdateProfileData = {
-    body: ProfileUpdate;
-    path?: never;
-    query?: never;
-    url: '/api/account/profile';
-};
-
-export type UpdateProfileErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type UpdateProfileError = UpdateProfileErrors[keyof UpdateProfileErrors];
-
-export type UpdateProfileResponses = {
-    /**
-     * Successful Response
-     */
-    200: UserOut;
-};
-
-export type UpdateProfileResponse = UpdateProfileResponses[keyof UpdateProfileResponses];
 
 export type ChangePasswordData = {
-    body: PasswordChange;
+    body: ChangePasswordRequest;
     path?: never;
     query?: never;
     url: '/api/account/password';
 };
 
-export type ChangePasswordErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ChangePasswordError = ChangePasswordErrors[keyof ChangePasswordErrors];
-
 export type ChangePasswordResponses = {
     /**
-     * Successful Response
+     * OK
      */
-    204: void;
+    200: unknown;
 };
 
-export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+export type UpdateProfileData = {
+    body: UpdateProfileRequest;
+    path?: never;
+    query?: never;
+    url: '/api/account/profile';
+};
+
+export type UpdateProfileResponses = {
+    /**
+     * OK
+     */
+    200: User;
+};
+
+export type UpdateProfileResponse = UpdateProfileResponses[keyof UpdateProfileResponses];
 
 export type GetTotpStatusData = {
     body?: never;
@@ -3086,55 +368,44 @@ export type GetTotpStatusData = {
     url: '/api/account/totp';
 };
 
-export type GetTotpStatusErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type GetTotpStatusError = GetTotpStatusErrors[keyof GetTotpStatusErrors];
-
 export type GetTotpStatusResponses = {
     /**
-     * Successful Response
+     * OK
      */
     200: TotpStatus;
 };
 
 export type GetTotpStatusResponse = GetTotpStatusResponses[keyof GetTotpStatusResponses];
+
+export type DisableTotpData = {
+    body: PasswordRequest;
+    path?: never;
+    query?: never;
+    url: '/api/account/totp/disable';
+};
+
+export type DisableTotpResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type EnableTotpData = {
+    body: TotpCodeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/account/totp/enable';
+};
+
+export type EnableTotpResponses = {
+    /**
+     * OK
+     */
+    200: RecoveryCodes;
+};
+
+export type EnableTotpResponse = EnableTotpResponses[keyof EnableTotpResponses];
 
 export type StartTotpSetupData = {
     body?: never;
@@ -3143,490 +414,14 @@ export type StartTotpSetupData = {
     url: '/api/account/totp/setup';
 };
 
-export type StartTotpSetupErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type StartTotpSetupError = StartTotpSetupErrors[keyof StartTotpSetupErrors];
-
 export type StartTotpSetupResponses = {
     /**
-     * Successful Response
+     * OK
      */
     200: TotpSetup;
 };
 
 export type StartTotpSetupResponse = StartTotpSetupResponses[keyof StartTotpSetupResponses];
-
-export type EnableTotpData = {
-    body: TotpCode;
-    path?: never;
-    query?: never;
-    url: '/api/account/totp/enable';
-};
-
-export type EnableTotpErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type EnableTotpError = EnableTotpErrors[keyof EnableTotpErrors];
-
-export type EnableTotpResponses = {
-    /**
-     * Successful Response
-     */
-    200: RecoveryCodes;
-};
-
-export type EnableTotpResponse = EnableTotpResponses[keyof EnableTotpResponses];
-
-export type DisableTotpData = {
-    body: PasswordConfirm;
-    path?: never;
-    query?: never;
-    url: '/api/account/totp/disable';
-};
-
-export type DisableTotpErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type DisableTotpError = DisableTotpErrors[keyof DisableTotpErrors];
-
-export type DisableTotpResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type DisableTotpResponse = DisableTotpResponses[keyof DisableTotpResponses];
-
-export type ListUsersData = {
-    body?: never;
-    path?: never;
-    query?: {
-        /**
-         * Page
-         */
-        page?: number;
-        /**
-         * Pagesize
-         */
-        pageSize?: number;
-        /**
-         * Q
-         */
-        q?: string | null;
-        /**
-         * Status
-         */
-        status?: 'active' | 'disabled' | null;
-        /**
-         * Roleid
-         */
-        roleId?: string | null;
-    };
-    url: '/api/admin/users';
-};
-
-export type ListUsersErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListUsersError = ListUsersErrors[keyof ListUsersErrors];
-
-export type ListUsersResponses = {
-    /**
-     * Successful Response
-     */
-    200: PageAdminUserOut;
-};
-
-export type ListUsersResponse = ListUsersResponses[keyof ListUsersResponses];
-
-export type CreateUserData = {
-    body: UserCreate;
-    path?: never;
-    query?: never;
-    url: '/api/admin/users';
-};
-
-export type CreateUserErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type CreateUserError = CreateUserErrors[keyof CreateUserErrors];
-
-export type CreateUserResponses = {
-    /**
-     * Successful Response
-     */
-    201: AdminUserOut;
-};
-
-export type CreateUserResponse = CreateUserResponses[keyof CreateUserResponses];
-
-export type GetUserData = {
-    body?: never;
-    path: {
-        /**
-         * User Id
-         */
-        user_id: string;
-    };
-    query?: never;
-    url: '/api/admin/users/{user_id}';
-};
-
-export type GetUserErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type GetUserError = GetUserErrors[keyof GetUserErrors];
-
-export type GetUserResponses = {
-    /**
-     * Successful Response
-     */
-    200: AdminUserOut;
-};
-
-export type GetUserResponse = GetUserResponses[keyof GetUserResponses];
-
-export type UpdateUserData = {
-    body: UserUpdate;
-    path: {
-        /**
-         * User Id
-         */
-        user_id: string;
-    };
-    query?: never;
-    url: '/api/admin/users/{user_id}';
-};
-
-export type UpdateUserErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type UpdateUserError = UpdateUserErrors[keyof UpdateUserErrors];
-
-export type UpdateUserResponses = {
-    /**
-     * Successful Response
-     */
-    200: AdminUserOut;
-};
-
-export type UpdateUserResponse = UpdateUserResponses[keyof UpdateUserResponses];
-
-export type ResetUserTotpData = {
-    body?: never;
-    path: {
-        /**
-         * User Id
-         */
-        user_id: string;
-    };
-    query?: never;
-    url: '/api/admin/users/{user_id}/totp';
-};
-
-export type ResetUserTotpErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ResetUserTotpError = ResetUserTotpErrors[keyof ResetUserTotpErrors];
-
-export type ResetUserTotpResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type ResetUserTotpResponse = ResetUserTotpResponses[keyof ResetUserTotpResponses];
 
 export type ListPermissionsData = {
     body?: never;
@@ -3635,54 +430,11 @@ export type ListPermissionsData = {
     url: '/api/admin/permissions';
 };
 
-export type ListPermissionsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListPermissionsError = ListPermissionsErrors[keyof ListPermissionsErrors];
-
 export type ListPermissionsResponses = {
     /**
-     * Response List Permissions
-     *
-     * Successful Response
+     * OK
      */
-    200: Array<PermissionOut>;
+    200: PermissionList;
 };
 
 export type ListPermissionsResponse = ListPermissionsResponses[keyof ListPermissionsResponses];
@@ -3694,111 +446,27 @@ export type ListRolesData = {
     url: '/api/admin/roles';
 };
 
-export type ListRolesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListRolesError = ListRolesErrors[keyof ListRolesErrors];
-
 export type ListRolesResponses = {
     /**
-     * Response List Roles
-     *
-     * Successful Response
+     * OK
      */
-    200: Array<RoleOut>;
+    200: RoleList;
 };
 
 export type ListRolesResponse = ListRolesResponses[keyof ListRolesResponses];
 
 export type CreateRoleData = {
-    body: RoleCreate;
+    body: CreateRoleRequest;
     path?: never;
     query?: never;
     url: '/api/admin/roles';
 };
 
-export type CreateRoleErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type CreateRoleError = CreateRoleErrors[keyof CreateRoleErrors];
-
 export type CreateRoleResponses = {
     /**
-     * Successful Response
+     * OK
      */
-    201: RoleOut;
+    200: Role;
 };
 
 export type CreateRoleResponse = CreateRoleResponses[keyof CreateRoleResponses];
@@ -3806,123 +474,33 @@ export type CreateRoleResponse = CreateRoleResponses[keyof CreateRoleResponses];
 export type DeleteRoleData = {
     body?: never;
     path: {
-        /**
-         * Role Id
-         */
-        role_id: string;
+        id: string;
     };
     query?: never;
-    url: '/api/admin/roles/{role_id}';
+    url: '/api/admin/roles/{id}';
 };
-
-export type DeleteRoleErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type DeleteRoleError = DeleteRoleErrors[keyof DeleteRoleErrors];
 
 export type DeleteRoleResponses = {
     /**
-     * Successful Response
+     * OK
      */
-    204: void;
+    200: unknown;
 };
-
-export type DeleteRoleResponse = DeleteRoleResponses[keyof DeleteRoleResponses];
 
 export type UpdateRoleData = {
-    body: RoleUpdate;
+    body: UpdateRoleRequest;
     path: {
-        /**
-         * Role Id
-         */
-        role_id: string;
+        id: string;
     };
     query?: never;
-    url: '/api/admin/roles/{role_id}';
+    url: '/api/admin/roles/{id}';
 };
-
-export type UpdateRoleErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type UpdateRoleError = UpdateRoleErrors[keyof UpdateRoleErrors];
 
 export type UpdateRoleResponses = {
     /**
-     * Successful Response
+     * OK
      */
-    200: RoleOut;
+    200: Role;
 };
 
 export type UpdateRoleResponse = UpdateRoleResponses[keyof UpdateRoleResponses];
@@ -3934,50 +512,9 @@ export type GetSystemSettingsData = {
     url: '/api/admin/settings';
 };
 
-export type GetSystemSettingsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type GetSystemSettingsError = GetSystemSettingsErrors[keyof GetSystemSettingsErrors];
-
 export type GetSystemSettingsResponses = {
     /**
-     * Successful Response
+     * OK
      */
     200: SystemSettings;
 };
@@ -3991,3388 +528,438 @@ export type UpdateAuthSettingsData = {
     url: '/api/admin/settings/auth';
 };
 
-export type UpdateAuthSettingsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type UpdateAuthSettingsError = UpdateAuthSettingsErrors[keyof UpdateAuthSettingsErrors];
-
 export type UpdateAuthSettingsResponses = {
     /**
-     * Successful Response
+     * OK
      */
     200: AuthSettings;
 };
 
 export type UpdateAuthSettingsResponse = UpdateAuthSettingsResponses[keyof UpdateAuthSettingsResponses];
 
-export type UpdateProxySettingsData = {
-    body: ProxySettings;
-    path?: never;
-    query?: never;
-    url: '/api/admin/settings/proxy';
-};
-
-export type UpdateProxySettingsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type UpdateProxySettingsError = UpdateProxySettingsErrors[keyof UpdateProxySettingsErrors];
-
-export type UpdateProxySettingsResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxySettings;
-};
-
-export type UpdateProxySettingsResponse = UpdateProxySettingsResponses[keyof UpdateProxySettingsResponses];
-
-export type UpdateMailSettingsData = {
-    body: MailSettings;
-    path?: never;
-    query?: never;
-    url: '/api/admin/settings/mail';
-};
-
-export type UpdateMailSettingsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type UpdateMailSettingsError = UpdateMailSettingsErrors[keyof UpdateMailSettingsErrors];
-
-export type UpdateMailSettingsResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailSettings;
-};
-
-export type UpdateMailSettingsResponse = UpdateMailSettingsResponses[keyof UpdateMailSettingsResponses];
-
-export type ListProxyProvidersData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/admin/proxy/providers';
-};
-
-export type ListProxyProvidersErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListProxyProvidersError = ListProxyProvidersErrors[keyof ListProxyProvidersErrors];
-
-export type ListProxyProvidersResponses = {
-    /**
-     * Response List Proxy Providers
-     *
-     * Successful Response
-     */
-    200: Array<ProxyProviderOut>;
-};
-
-export type ListProxyProvidersResponse = ListProxyProvidersResponses[keyof ListProxyProvidersResponses];
-
-export type ListProxyAccountsData = {
+export type ListUsersData = {
     body?: never;
     path?: never;
     query?: {
         /**
-         * Page
+         * 1-based; default 1.
          */
         page?: number;
         /**
-         * Pagesize
+         * 1 to 100; default 20.
          */
         pageSize?: number;
         /**
-         * Provider
+         * Matches email or display name.
          */
-        provider?: 'cliproxy' | 'bestproxy' | 'manual' | null;
+        q?: string;
         /**
-         * Mode
+         * "active" or "disabled".
          */
-        mode?: 'gateway' | 'extract' | 'static' | null;
-        /**
-         * State
-         */
-        state?: 'active' | 'paused' | 'error' | 'disabled' | null;
-        /**
-         * Q
-         */
-        q?: string | null;
+        status?: string;
+        roleId?: string;
     };
-    url: '/api/admin/proxy/accounts';
+    url: '/api/admin/users';
 };
 
-export type ListProxyAccountsErrors = {
+export type ListUsersResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: UserPage;
 };
 
-export type ListProxyAccountsError = ListProxyAccountsErrors[keyof ListProxyAccountsErrors];
+export type ListUsersResponse = ListUsersResponses[keyof ListUsersResponses];
 
-export type ListProxyAccountsResponses = {
-    /**
-     * Successful Response
-     */
-    200: PageProxyAccountOut;
-};
-
-export type ListProxyAccountsResponse = ListProxyAccountsResponses[keyof ListProxyAccountsResponses];
-
-export type CreateProxyAccountData = {
-    body: ProxyAccountCreate;
+export type CreateUserData = {
+    body: CreateUserRequest;
     path?: never;
     query?: never;
-    url: '/api/admin/proxy/accounts';
+    url: '/api/admin/users';
 };
 
-export type CreateProxyAccountErrors = {
+export type CreateUserResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: AdminUser;
 };
 
-export type CreateProxyAccountError = CreateProxyAccountErrors[keyof CreateProxyAccountErrors];
+export type CreateUserResponse = CreateUserResponses[keyof CreateUserResponses];
 
-export type CreateProxyAccountResponses = {
-    /**
-     * Successful Response
-     */
-    201: ProxyAccountOut;
-};
-
-export type CreateProxyAccountResponse = CreateProxyAccountResponses[keyof CreateProxyAccountResponses];
-
-export type DeleteProxyAccountData = {
+export type GetUserData = {
     body?: never;
     path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
+        id: string;
     };
     query?: never;
-    url: '/api/admin/proxy/accounts/{account_id}';
+    url: '/api/admin/users/{id}';
 };
 
-export type DeleteProxyAccountErrors = {
+export type GetUserResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: AdminUser;
 };
 
-export type DeleteProxyAccountError = DeleteProxyAccountErrors[keyof DeleteProxyAccountErrors];
+export type GetUserResponse = GetUserResponses[keyof GetUserResponses];
 
-export type DeleteProxyAccountResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
+export type UpdateUserData = {
+    body: UpdateUserRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/users/{id}';
 };
 
-export type DeleteProxyAccountResponse = DeleteProxyAccountResponses[keyof DeleteProxyAccountResponses];
+export type UpdateUserResponses = {
+    /**
+     * OK
+     */
+    200: AdminUser;
+};
 
-export type GetProxyAccountData = {
+export type UpdateUserResponse = UpdateUserResponses[keyof UpdateUserResponses];
+
+export type ResetUserTotpData = {
     body?: never;
     path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
+        id: string;
     };
     query?: never;
-    url: '/api/admin/proxy/accounts/{account_id}';
+    url: '/api/admin/users/{id}/totp';
 };
 
-export type GetProxyAccountErrors = {
+export type ResetUserTotpResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: unknown;
 };
 
-export type GetProxyAccountError = GetProxyAccountErrors[keyof GetProxyAccountErrors];
-
-export type GetProxyAccountResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyAccountOut;
-};
-
-export type GetProxyAccountResponse = GetProxyAccountResponses[keyof GetProxyAccountResponses];
-
-export type UpdateProxyAccountData = {
-    body: ProxyAccountUpdate;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
-    query?: never;
-    url: '/api/admin/proxy/accounts/{account_id}';
-};
-
-export type UpdateProxyAccountErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type UpdateProxyAccountError = UpdateProxyAccountErrors[keyof UpdateProxyAccountErrors];
-
-export type UpdateProxyAccountResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyAccountOut;
-};
-
-export type UpdateProxyAccountResponse = UpdateProxyAccountResponses[keyof UpdateProxyAccountResponses];
-
-export type CheckProxyAccountData = {
+export type GetAuthConfigData = {
     body?: never;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
+    path?: never;
     query?: never;
-    url: '/api/admin/proxy/accounts/{account_id}/check';
+    url: '/api/auth/config';
 };
 
-export type CheckProxyAccountErrors = {
+export type GetAuthConfigResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: AuthConfig;
 };
 
-export type CheckProxyAccountError = CheckProxyAccountErrors[keyof CheckProxyAccountErrors];
+export type GetAuthConfigResponse = GetAuthConfigResponses[keyof GetAuthConfigResponses];
 
-export type CheckProxyAccountResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyCheckOut;
+export type ForgotPasswordData = {
+    body: EmailRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/forgot-password';
 };
 
-export type CheckProxyAccountResponse = CheckProxyAccountResponses[keyof CheckProxyAccountResponses];
+export type ForgotPasswordResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
 
-export type ResumeProxyAccountData = {
+export type LoginData = {
+    body: LoginRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/login';
+};
+
+export type LoginResponses = {
+    /**
+     * OK
+     */
+    200: LoginReply;
+};
+
+export type LoginResponse = LoginResponses[keyof LoginResponses];
+
+export type LoginTotpData = {
+    body: LoginTotpRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/login/totp';
+};
+
+export type LoginTotpResponses = {
+    /**
+     * OK
+     */
+    200: LoginReply;
+};
+
+export type LoginTotpResponse = LoginTotpResponses[keyof LoginTotpResponses];
+
+export type LogoutData = {
     body?: never;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
+    path?: never;
     query?: never;
-    url: '/api/admin/proxy/accounts/{account_id}/resume';
+    url: '/api/auth/logout';
 };
 
-export type ResumeProxyAccountErrors = {
+export type LogoutResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: unknown;
 };
 
-export type ResumeProxyAccountError = ResumeProxyAccountErrors[keyof ResumeProxyAccountErrors];
-
-export type ResumeProxyAccountResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyAccountOut;
-};
-
-export type ResumeProxyAccountResponse = ResumeProxyAccountResponses[keyof ResumeProxyAccountResponses];
-
-export type ImportProxyEndpointsData = {
-    body: ProxyImportRequest;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
+export type GetMeData = {
+    body?: never;
+    path?: never;
     query?: never;
-    url: '/api/admin/proxy/accounts/{account_id}/import';
+    url: '/api/auth/me';
 };
 
-export type ImportProxyEndpointsErrors = {
+export type GetMeResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: Me;
 };
 
-export type ImportProxyEndpointsError = ImportProxyEndpointsErrors[keyof ImportProxyEndpointsErrors];
+export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
 
-export type ImportProxyEndpointsResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyImportResult;
+export type RegisterData = {
+    body: RegisterRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/register';
 };
 
-export type ImportProxyEndpointsResponse = ImportProxyEndpointsResponses[keyof ImportProxyEndpointsResponses];
+export type RegisterResponses = {
+    /**
+     * OK
+     */
+    200: RegisterReply;
+};
 
-export type ListProxyEndpointsData = {
+export type RegisterResponse = RegisterResponses[keyof RegisterResponses];
+
+export type ResendVerificationData = {
+    body: EmailRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/resend-verification';
+};
+
+export type ResendVerificationResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type ResetPasswordData = {
+    body: ResetPasswordRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/reset-password';
+};
+
+export type ResetPasswordResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type VerifyEmailData = {
+    body: TokenRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/verify-email';
+};
+
+export type VerifyEmailResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type CreateTodoData = {
+    body: Todo;
+    path?: never;
+    query?: never;
+    url: '/api/v1/todos/create';
+};
+
+export type CreateTodoResponses = {
+    /**
+     * OK
+     */
+    200: Todo;
+};
+
+export type CreateTodoResponse = CreateTodoResponses[keyof CreateTodoResponses];
+
+export type ListTodosData = {
     body?: never;
     path?: never;
     query?: {
         /**
-         * Page
-         */
-        page?: number;
-        /**
-         * Pagesize
+         * Optional. Maximum number of todo items to return in a single page.
+         * The server may apply a default and a maximum when unset or out of range.
          */
         pageSize?: number;
         /**
-         * Accountid
+         * Optional. Token from a previous response's next_page_token used to fetch
+         * the next page. Leave empty to request the first page.
          */
-        accountId?: string | null;
+        pageToken?: string;
         /**
-         * State
+         * Optional. The standard list filter.
+         * Supported fields:
+         * * `title` (i.e. `title:"bug"`)
+         * * `content` (i.e. `content:"docs"`)
+         * * `completed` (i.e. `completed` or `NOT completed`)
+         * * `created_at` range (i.e. `created_at>="2026-01-01T00:00:00Z"`)
          */
-        state?: 'active' | 'cooldown' | 'banned' | 'expired' | null;
+        filter?: string;
         /**
-         * Country
+         * Optional. A comma-separated list of fields to order by.
+         * Supported fields:
+         * * `id`
+         * * `title`
+         * * `created_at`
+         * * `updated_at`
+         * Append ` desc` to a field for descending order, e.g. `created_at desc`.
+         * Defaults to ascending order when no direction is supplied.
          */
-        country?: string | null;
-        /**
-         * Protocol
-         */
-        protocol?: 'http' | 'https' | 'socks5' | 'socks5h' | null;
-        /**
-         * Q
-         */
-        q?: string | null;
+        orderBy?: string;
     };
-    url: '/api/admin/proxy/endpoints';
+    url: '/api/v1/todos/list';
 };
 
-export type ListProxyEndpointsErrors = {
+export type ListTodosResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: TodoSet;
 };
 
-export type ListProxyEndpointsError = ListProxyEndpointsErrors[keyof ListProxyEndpointsErrors];
+export type ListTodosResponse = ListTodosResponses[keyof ListTodosResponses];
 
-export type ListProxyEndpointsResponses = {
-    /**
-     * Successful Response
-     */
-    200: PageProxyEndpointOut;
-};
-
-export type ListProxyEndpointsResponse = ListProxyEndpointsResponses[keyof ListProxyEndpointsResponses];
-
-export type DeleteProxyEndpointData = {
-    body?: never;
-    path: {
-        /**
-         * Endpoint Id
-         */
-        endpoint_id: string;
-    };
+export type SyncTodosData = {
+    body: SyncTodoRequest;
+    path?: never;
     query?: never;
-    url: '/api/admin/proxy/endpoints/{endpoint_id}';
+    url: '/api/v1/todos/sync';
 };
 
-export type DeleteProxyEndpointErrors = {
+export type SyncTodosResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: TodoEvent;
 };
 
-export type DeleteProxyEndpointError = DeleteProxyEndpointErrors[keyof DeleteProxyEndpointErrors];
+export type SyncTodosResponse = SyncTodosResponses[keyof SyncTodosResponses];
 
-export type DeleteProxyEndpointResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type DeleteProxyEndpointResponse = DeleteProxyEndpointResponses[keyof DeleteProxyEndpointResponses];
-
-export type UpdateProxyEndpointData = {
-    body: ProxyEndpointUpdate;
-    path: {
+export type UpdateTodoData = {
+    body: Todo;
+    path?: never;
+    query?: {
         /**
-         * Endpoint Id
+         * Set of field paths in todo to overwrite. Fields not listed are left
+         * unchanged. Use a single path of `*` to replace every mutable field.
          */
-        endpoint_id: string;
+        updateMask?: string;
     };
-    query?: never;
-    url: '/api/admin/proxy/endpoints/{endpoint_id}';
+    url: '/api/v1/todos/update';
 };
 
-export type UpdateProxyEndpointErrors = {
+export type UpdateTodoResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: Todo;
 };
 
-export type UpdateProxyEndpointError = UpdateProxyEndpointErrors[keyof UpdateProxyEndpointErrors];
+export type UpdateTodoResponse = UpdateTodoResponses[keyof UpdateTodoResponses];
 
-export type UpdateProxyEndpointResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyEndpointOut;
-};
-
-export type UpdateProxyEndpointResponse = UpdateProxyEndpointResponses[keyof UpdateProxyEndpointResponses];
-
-export type CheckProxyEndpointData = {
-    body?: never;
-    path: {
-        /**
-         * Endpoint Id
-         */
-        endpoint_id: string;
-    };
-    query?: never;
-    url: '/api/admin/proxy/endpoints/{endpoint_id}/check';
-};
-
-export type CheckProxyEndpointErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type CheckProxyEndpointError = CheckProxyEndpointErrors[keyof CheckProxyEndpointErrors];
-
-export type CheckProxyEndpointResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyCheckOut;
-};
-
-export type CheckProxyEndpointResponse = CheckProxyEndpointResponses[keyof CheckProxyEndpointResponses];
-
-export type ReviveProxyEndpointData = {
-    body?: never;
-    path: {
-        /**
-         * Endpoint Id
-         */
-        endpoint_id: string;
-    };
-    query?: never;
-    url: '/api/admin/proxy/endpoints/{endpoint_id}/revive';
-};
-
-export type ReviveProxyEndpointErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ReviveProxyEndpointError = ReviveProxyEndpointErrors[keyof ReviveProxyEndpointErrors];
-
-export type ReviveProxyEndpointResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyEndpointOut;
-};
-
-export type ReviveProxyEndpointResponse = ReviveProxyEndpointResponses[keyof ReviveProxyEndpointResponses];
-
-export type RevealProxyEndpointData = {
-    body?: never;
-    path: {
-        /**
-         * Endpoint Id
-         */
-        endpoint_id: string;
-    };
-    query?: never;
-    url: '/api/admin/proxy/endpoints/{endpoint_id}/reveal';
-};
-
-export type RevealProxyEndpointErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type RevealProxyEndpointError = RevealProxyEndpointErrors[keyof RevealProxyEndpointErrors];
-
-export type RevealProxyEndpointResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyEndpointSecretOut;
-};
-
-export type RevealProxyEndpointResponse = RevealProxyEndpointResponses[keyof RevealProxyEndpointResponses];
-
-export type ListProxyChecksData = {
+export type WatchTodosData = {
     body?: never;
     path?: never;
     query?: {
         /**
-         * Page
-         */
-        page?: number;
-        /**
-         * Pagesize
+         * Optional. Maximum number of todo items returned in the initial snapshot
+         * before live events begin streaming.
          */
         pageSize?: number;
         /**
-         * Endpointid
+         * Optional. Page token used to resume from a prior snapshot.
          */
-        endpointId?: string | null;
+        pageToken?: string;
         /**
-         * Accountid
+         * Optional. List filter expression. Same syntax as ListTodosRequest.filter.
          */
-        accountId?: string | null;
+        filter?: string;
+        /**
+         * Optional. Order specification. Same syntax as ListTodosRequest.order_by.
+         */
+        orderBy?: string;
     };
-    url: '/api/admin/proxy/checks';
+    url: '/api/v1/todos/watch';
 };
 
-export type ListProxyChecksErrors = {
+export type WatchTodosResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: TodoEvent;
 };
 
-export type ListProxyChecksError = ListProxyChecksErrors[keyof ListProxyChecksErrors];
+export type WatchTodosResponse = WatchTodosResponses[keyof WatchTodosResponses];
 
-export type ListProxyChecksResponses = {
-    /**
-     * Successful Response
-     */
-    200: PageProxyCheckLogOut;
-};
-
-export type ListProxyChecksResponse = ListProxyChecksResponses[keyof ListProxyChecksResponses];
-
-export type ListProxyLeasesData = {
-    body?: never;
-    path?: never;
-    query?: {
-        /**
-         * Page
-         */
-        page?: number;
-        /**
-         * Pagesize
-         */
-        pageSize?: number;
-        /**
-         * Platform
-         */
-        platform?: Platform | null;
-        /**
-         * Accountid
-         */
-        accountId?: string | null;
-        /**
-         * Endpointid
-         */
-        endpointId?: string | null;
-        /**
-         * Outcome
-         */
-        outcome?: 'ok' | 'proxy_failed' | 'expired' | 'rejected' | 'active' | null;
-        /**
-         * Country
-         */
-        country?: string | null;
-        /**
-         * Affinitykey
-         */
-        affinityKey?: string | null;
-        /**
-         * Purposeref
-         */
-        purposeRef?: string | null;
-        /**
-         * Mine
-         */
-        mine?: boolean;
-    };
-    url: '/api/admin/proxy/leases';
-};
-
-export type ListProxyLeasesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListProxyLeasesError = ListProxyLeasesErrors[keyof ListProxyLeasesErrors];
-
-export type ListProxyLeasesResponses = {
-    /**
-     * Successful Response
-     */
-    200: PageProxyLeaseOut;
-};
-
-export type ListProxyLeasesResponse = ListProxyLeasesResponses[keyof ListProxyLeasesResponses];
-
-export type ListProxyAcquireAccountsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/admin/proxy/acquire/accounts';
-};
-
-export type ListProxyAcquireAccountsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListProxyAcquireAccountsError = ListProxyAcquireAccountsErrors[keyof ListProxyAcquireAccountsErrors];
-
-export type ListProxyAcquireAccountsResponses = {
-    /**
-     * Response List Proxy Acquire Accounts
-     *
-     * Successful Response
-     */
-    200: Array<ProxyAccountBrief>;
-};
-
-export type ListProxyAcquireAccountsResponse = ListProxyAcquireAccountsResponses[keyof ListProxyAcquireAccountsResponses];
-
-export type AcquireProxyLeaseData = {
-    body: ProxyAcquireRequest;
-    path?: never;
-    query?: never;
-    url: '/api/admin/proxy/acquire';
-};
-
-export type AcquireProxyLeaseErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type AcquireProxyLeaseError = AcquireProxyLeaseErrors[keyof AcquireProxyLeaseErrors];
-
-export type AcquireProxyLeaseResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyLeaseGrantOut;
-};
-
-export type AcquireProxyLeaseResponse = AcquireProxyLeaseResponses[keyof AcquireProxyLeaseResponses];
-
-export type AcquireProxyLeasesData = {
-    body: ProxyAcquireBatchRequest;
-    path?: never;
-    query?: never;
-    url: '/api/admin/proxy/acquire/batch';
-};
-
-export type AcquireProxyLeasesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type AcquireProxyLeasesError = AcquireProxyLeasesErrors[keyof AcquireProxyLeasesErrors];
-
-export type AcquireProxyLeasesResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyAcquireBatchOut;
-};
-
-export type AcquireProxyLeasesResponse = AcquireProxyLeasesResponses[keyof AcquireProxyLeasesResponses];
-
-export type ReleaseProxyLeasesData = {
-    body: ProxyReleaseManyRequest;
-    path?: never;
-    query?: never;
-    url: '/api/admin/proxy/leases/release';
-};
-
-export type ReleaseProxyLeasesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ReleaseProxyLeasesError = ReleaseProxyLeasesErrors[keyof ReleaseProxyLeasesErrors];
-
-export type ReleaseProxyLeasesResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyReleaseManyOut;
-};
-
-export type ReleaseProxyLeasesResponse = ReleaseProxyLeasesResponses[keyof ReleaseProxyLeasesResponses];
-
-export type ReleaseProxyLeaseData = {
-    body: ProxyReleaseRequest;
-    path: {
-        /**
-         * Lease Id
-         */
-        lease_id: string;
-    };
-    query?: never;
-    url: '/api/admin/proxy/leases/{lease_id}/release';
-};
-
-export type ReleaseProxyLeaseErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ReleaseProxyLeaseError = ReleaseProxyLeaseErrors[keyof ReleaseProxyLeaseErrors];
-
-export type ReleaseProxyLeaseResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyLeaseOut;
-};
-
-export type ReleaseProxyLeaseResponse = ReleaseProxyLeaseResponses[keyof ReleaseProxyLeaseResponses];
-
-export type RevealProxyLeaseData = {
+export type DeleteTodoData = {
     body?: never;
     path: {
         /**
-         * Lease Id
+         * Unique identifier of the todo item to delete.
          */
-        lease_id: string;
+        id: string;
     };
     query?: never;
-    url: '/api/admin/proxy/leases/{lease_id}/reveal';
+    url: '/api/v1/todos/{id}';
 };
 
-export type RevealProxyLeaseErrors = {
+export type DeleteTodoResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
+    200: unknown;
 };
 
-export type RevealProxyLeaseError = RevealProxyLeaseErrors[keyof RevealProxyLeaseErrors];
-
-export type RevealProxyLeaseResponses = {
-    /**
-     * Successful Response
-     */
-    200: ProxyLeaseSecretOut;
-};
-
-export type RevealProxyLeaseResponse = RevealProxyLeaseResponses[keyof RevealProxyLeaseResponses];
-
-export type ListProxyGeoCountriesData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/admin/proxy/geo/countries';
-};
-
-export type ListProxyGeoCountriesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListProxyGeoCountriesError = ListProxyGeoCountriesErrors[keyof ListProxyGeoCountriesErrors];
-
-export type ListProxyGeoCountriesResponses = {
-    /**
-     * Response List Proxy Geo Countries
-     *
-     * Successful Response
-     */
-    200: Array<GeoCountryOut>;
-};
-
-export type ListProxyGeoCountriesResponse = ListProxyGeoCountriesResponses[keyof ListProxyGeoCountriesResponses];
-
-export type ListProxyGeoStatesData = {
-    body?: never;
-    path?: never;
-    query: {
-        /**
-         * Country
-         */
-        country: string;
-    };
-    url: '/api/admin/proxy/geo/states';
-};
-
-export type ListProxyGeoStatesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListProxyGeoStatesError = ListProxyGeoStatesErrors[keyof ListProxyGeoStatesErrors];
-
-export type ListProxyGeoStatesResponses = {
-    /**
-     * Response List Proxy Geo States
-     *
-     * Successful Response
-     */
-    200: Array<string>;
-};
-
-export type ListProxyGeoStatesResponse = ListProxyGeoStatesResponses[keyof ListProxyGeoStatesResponses];
-
-export type ListMailProvidersData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/admin/mail/providers';
-};
-
-export type ListMailProvidersErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListMailProvidersError = ListMailProvidersErrors[keyof ListMailProvidersErrors];
-
-export type ListMailProvidersResponses = {
-    /**
-     * Response List Mail Providers
-     *
-     * Successful Response
-     */
-    200: Array<MailProviderOut>;
-};
-
-export type ListMailProvidersResponse = ListMailProvidersResponses[keyof ListMailProvidersResponses];
-
-export type ListMailAccountsData = {
-    body?: never;
-    path?: never;
-    query?: {
-        /**
-         * Page
-         */
-        page?: number;
-        /**
-         * Pagesize
-         */
-        pageSize?: number;
-        /**
-         * Provider
-         */
-        provider?: 'outlook' | 'mailnest' | null;
-        /**
-         * State
-         */
-        state?: 'active' | 'error' | 'disabled' | null;
-        /**
-         * Q
-         */
-        q?: string | null;
-    };
-    url: '/api/admin/mail/accounts';
-};
-
-export type ListMailAccountsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListMailAccountsError = ListMailAccountsErrors[keyof ListMailAccountsErrors];
-
-export type ListMailAccountsResponses = {
-    /**
-     * Successful Response
-     */
-    200: PageMailAccountOut;
-};
-
-export type ListMailAccountsResponse = ListMailAccountsResponses[keyof ListMailAccountsResponses];
-
-export type CreateMailAccountData = {
-    body: MailAccountCreate;
-    path?: never;
-    query?: never;
-    url: '/api/admin/mail/accounts';
-};
-
-export type CreateMailAccountErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type CreateMailAccountError = CreateMailAccountErrors[keyof CreateMailAccountErrors];
-
-export type CreateMailAccountResponses = {
-    /**
-     * Successful Response
-     */
-    201: MailAccountOut;
-};
-
-export type CreateMailAccountResponse = CreateMailAccountResponses[keyof CreateMailAccountResponses];
-
-export type DeleteMailAccountData = {
+export type GetTodoData = {
     body?: never;
     path: {
         /**
-         * Account Id
+         * Unique identifier of the todo item to retrieve.
          */
-        account_id: string;
+        id: string;
     };
     query?: never;
-    url: '/api/admin/mail/accounts/{account_id}';
+    url: '/api/v1/todos/{id}';
 };
 
-export type DeleteMailAccountErrors = {
+export type GetTodoResponses = {
     /**
-     * Bad Request
+     * OK
      */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type DeleteMailAccountError = DeleteMailAccountErrors[keyof DeleteMailAccountErrors];
-
-export type DeleteMailAccountResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type DeleteMailAccountResponse = DeleteMailAccountResponses[keyof DeleteMailAccountResponses];
-
-export type GetMailAccountData = {
-    body?: never;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/accounts/{account_id}';
-};
-
-export type GetMailAccountErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type GetMailAccountError = GetMailAccountErrors[keyof GetMailAccountErrors];
-
-export type GetMailAccountResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailAccountOut;
-};
-
-export type GetMailAccountResponse = GetMailAccountResponses[keyof GetMailAccountResponses];
-
-export type UpdateMailAccountData = {
-    body: MailAccountUpdate;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/accounts/{account_id}';
-};
-
-export type UpdateMailAccountErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type UpdateMailAccountError = UpdateMailAccountErrors[keyof UpdateMailAccountErrors];
-
-export type UpdateMailAccountResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailAccountOut;
-};
-
-export type UpdateMailAccountResponse = UpdateMailAccountResponses[keyof UpdateMailAccountResponses];
-
-export type CheckMailAccountData = {
-    body?: never;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/accounts/{account_id}/check';
-};
-
-export type CheckMailAccountErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type CheckMailAccountError = CheckMailAccountErrors[keyof CheckMailAccountErrors];
-
-export type CheckMailAccountResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailAccountCheckOut;
-};
-
-export type CheckMailAccountResponse = CheckMailAccountResponses[keyof CheckMailAccountResponses];
-
-export type ResumeMailAccountData = {
-    body?: never;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/accounts/{account_id}/resume';
-};
-
-export type ResumeMailAccountErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ResumeMailAccountError = ResumeMailAccountErrors[keyof ResumeMailAccountErrors];
-
-export type ResumeMailAccountResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailAccountOut;
-};
-
-export type ResumeMailAccountResponse = ResumeMailAccountResponses[keyof ResumeMailAccountResponses];
-
-export type ImportMailboxesData = {
-    body: MailImportRequest;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/accounts/{account_id}/import';
-};
-
-export type ImportMailboxesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ImportMailboxesError = ImportMailboxesErrors[keyof ImportMailboxesErrors];
-
-export type ImportMailboxesResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailImportResult;
-};
-
-export type ImportMailboxesResponse = ImportMailboxesResponses[keyof ImportMailboxesResponses];
-
-export type PurchaseMailboxesData = {
-    body: MailPurchaseRequest;
-    path: {
-        /**
-         * Account Id
-         */
-        account_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/accounts/{account_id}/purchase';
-};
-
-export type PurchaseMailboxesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type PurchaseMailboxesError = PurchaseMailboxesErrors[keyof PurchaseMailboxesErrors];
-
-export type PurchaseMailboxesResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailPurchaseOut;
-};
-
-export type PurchaseMailboxesResponse = PurchaseMailboxesResponses[keyof PurchaseMailboxesResponses];
-
-export type GetMailStockData = {
-    body?: never;
-    path?: never;
-    query: {
-        platform: Platform;
-    };
-    url: '/api/admin/mail/stock';
-};
-
-export type GetMailStockErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type GetMailStockError = GetMailStockErrors[keyof GetMailStockErrors];
-
-export type GetMailStockResponses = {
-    /**
-     * Response Get Mail Stock
-     *
-     * Successful Response
-     */
-    200: Array<MailStockItemOut>;
-};
-
-export type GetMailStockResponse = GetMailStockResponses[keyof GetMailStockResponses];
-
-export type ListMailClaimsData = {
-    body?: never;
-    path?: never;
-    query?: {
-        /**
-         * Page
-         */
-        page?: number;
-        /**
-         * Pagesize
-         */
-        pageSize?: number;
-        /**
-         * Platform
-         */
-        platform?: string | null;
-        /**
-         * State
-         */
-        state?: 'waiting' | 'received' | 'no_mail' | 'voided' | null;
-        /**
-         * Mine
-         */
-        mine?: boolean;
-        /**
-         * Mailboxid
-         */
-        mailboxId?: string | null;
-        /**
-         * Q
-         */
-        q?: string | null;
-    };
-    url: '/api/admin/mail/claims';
-};
-
-export type ListMailClaimsErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListMailClaimsError = ListMailClaimsErrors[keyof ListMailClaimsErrors];
-
-export type ListMailClaimsResponses = {
-    /**
-     * Successful Response
-     */
-    200: PageMailLeaseOut;
-};
-
-export type ListMailClaimsResponse = ListMailClaimsResponses[keyof ListMailClaimsResponses];
-
-export type ClaimMailboxData = {
-    body: MailClaimRequest;
-    path?: never;
-    query?: never;
-    url: '/api/admin/mail/claims';
-};
-
-export type ClaimMailboxErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ClaimMailboxError = ClaimMailboxErrors[keyof ClaimMailboxErrors];
-
-export type ClaimMailboxResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailLeaseOut;
-};
-
-export type ClaimMailboxResponse = ClaimMailboxResponses[keyof ClaimMailboxResponses];
-
-export type ClaimMailboxesData = {
-    body: MailClaimBatchRequest;
-    path?: never;
-    query?: never;
-    url: '/api/admin/mail/claims/batch';
-};
-
-export type ClaimMailboxesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ClaimMailboxesError = ClaimMailboxesErrors[keyof ClaimMailboxesErrors];
-
-export type ClaimMailboxesResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailClaimBatchOut;
-};
-
-export type ClaimMailboxesResponse = ClaimMailboxesResponses[keyof ClaimMailboxesResponses];
-
-export type GetMailClaimData = {
-    body?: never;
-    path: {
-        /**
-         * Lease Id
-         */
-        lease_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/claims/{lease_id}';
-};
-
-export type GetMailClaimErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type GetMailClaimError = GetMailClaimErrors[keyof GetMailClaimErrors];
-
-export type GetMailClaimResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailLeaseOut;
-};
-
-export type GetMailClaimResponse = GetMailClaimResponses[keyof GetMailClaimResponses];
-
-export type ListMailClaimMessagesData = {
-    body?: never;
-    path: {
-        /**
-         * Lease Id
-         */
-        lease_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/claims/{lease_id}/messages';
-};
-
-export type ListMailClaimMessagesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListMailClaimMessagesError = ListMailClaimMessagesErrors[keyof ListMailClaimMessagesErrors];
-
-export type ListMailClaimMessagesResponses = {
-    /**
-     * Response List Mail Claim Messages
-     *
-     * Successful Response
-     */
-    200: Array<MailMessageOut>;
-};
-
-export type ListMailClaimMessagesResponse = ListMailClaimMessagesResponses[keyof ListMailClaimMessagesResponses];
-
-export type FetchMailClaimData = {
-    body?: never;
-    path: {
-        /**
-         * Lease Id
-         */
-        lease_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/claims/{lease_id}/fetch';
-};
-
-export type FetchMailClaimErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type FetchMailClaimError = FetchMailClaimErrors[keyof FetchMailClaimErrors];
-
-export type FetchMailClaimResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailFetchOut;
-};
-
-export type FetchMailClaimResponse = FetchMailClaimResponses[keyof FetchMailClaimResponses];
-
-export type CancelMailClaimData = {
-    body?: never;
-    path: {
-        /**
-         * Lease Id
-         */
-        lease_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/claims/{lease_id}/cancel';
-};
-
-export type CancelMailClaimErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type CancelMailClaimError = CancelMailClaimErrors[keyof CancelMailClaimErrors];
-
-export type CancelMailClaimResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailLeaseOut;
-};
-
-export type CancelMailClaimResponse = CancelMailClaimResponses[keyof CancelMailClaimResponses];
-
-export type VoidMailClaimData = {
-    body?: never;
-    path: {
-        /**
-         * Lease Id
-         */
-        lease_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/claims/{lease_id}/void';
-};
-
-export type VoidMailClaimErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type VoidMailClaimError = VoidMailClaimErrors[keyof VoidMailClaimErrors];
-
-export type VoidMailClaimResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailLeaseOut;
-};
-
-export type VoidMailClaimResponse = VoidMailClaimResponses[keyof VoidMailClaimResponses];
-
-export type ListMailboxesData = {
-    body?: never;
-    path?: never;
-    query?: {
-        /**
-         * Page
-         */
-        page?: number;
-        /**
-         * Pagesize
-         */
-        pageSize?: number;
-        /**
-         * Accountid
-         */
-        accountId?: string | null;
-        /**
-         * Lifetime
-         */
-        lifetime?: 'temporary' | 'long_term' | null;
-        /**
-         * Domain
-         */
-        domain?: string | null;
-        /**
-         * Status
-         */
-        status?: 'active' | 'dead' | 'released' | null;
-        /**
-         * Boundplatform
-         */
-        boundPlatform?: string | null;
-        /**
-         * Claimedplatform
-         */
-        claimedPlatform?: string | null;
-        /**
-         * Q
-         */
-        q?: string | null;
-    };
-    url: '/api/admin/mail/mailboxes';
-};
-
-export type ListMailboxesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListMailboxesError = ListMailboxesErrors[keyof ListMailboxesErrors];
-
-export type ListMailboxesResponses = {
-    /**
-     * Successful Response
-     */
-    200: PageMailboxOut;
-};
-
-export type ListMailboxesResponse = ListMailboxesResponses[keyof ListMailboxesResponses];
-
-export type ClaimThisMailboxData = {
-    body: MailboxClaimRequest;
-    path: {
-        /**
-         * Mailbox Id
-         */
-        mailbox_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/claim';
-};
-
-export type ClaimThisMailboxErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ClaimThisMailboxError = ClaimThisMailboxErrors[keyof ClaimThisMailboxErrors];
-
-export type ClaimThisMailboxResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailLeaseOut;
-};
-
-export type ClaimThisMailboxResponse = ClaimThisMailboxResponses[keyof ClaimThisMailboxResponses];
-
-export type FetchMailboxNowData = {
-    body?: never;
-    path: {
-        /**
-         * Mailbox Id
-         */
-        mailbox_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/fetch';
-};
-
-export type FetchMailboxNowErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type FetchMailboxNowError = FetchMailboxNowErrors[keyof FetchMailboxNowErrors];
-
-export type FetchMailboxNowResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailFetchOut;
-};
-
-export type FetchMailboxNowResponse = FetchMailboxNowResponses[keyof FetchMailboxNowResponses];
-
-export type ListMailboxMessagesData = {
-    body?: never;
-    path: {
-        /**
-         * Mailbox Id
-         */
-        mailbox_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/messages';
-};
-
-export type ListMailboxMessagesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ListMailboxMessagesError = ListMailboxMessagesErrors[keyof ListMailboxMessagesErrors];
-
-export type ListMailboxMessagesResponses = {
-    /**
-     * Response List Mailbox Messages
-     *
-     * Successful Response
-     */
-    200: Array<MailMessageOut>;
-};
-
-export type ListMailboxMessagesResponse = ListMailboxMessagesResponses[keyof ListMailboxMessagesResponses];
-
-export type ReviveMailboxData = {
-    body?: never;
-    path: {
-        /**
-         * Mailbox Id
-         */
-        mailbox_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/revive';
-};
-
-export type ReviveMailboxErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ReviveMailboxError = ReviveMailboxErrors[keyof ReviveMailboxErrors];
-
-export type ReviveMailboxResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailboxOut;
-};
-
-export type ReviveMailboxResponse = ReviveMailboxResponses[keyof ReviveMailboxResponses];
-
-export type ReleaseMailboxData = {
-    body?: never;
-    path: {
-        /**
-         * Mailbox Id
-         */
-        mailbox_id: string;
-    };
-    query?: never;
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/release';
-};
-
-export type ReleaseMailboxErrors = {
-    /**
-     * Bad Request
-     */
-    400: ErrorBody;
-    /**
-     * Unauthorized
-     */
-    401: ErrorBody;
-    /**
-     * Forbidden
-     */
-    403: ErrorBody;
-    /**
-     * Not Found
-     */
-    404: ErrorBody;
-    /**
-     * Conflict
-     */
-    409: ErrorBody;
-    /**
-     * Unprocessable Content
-     */
-    422: ErrorBody;
-    /**
-     * Too Many Requests
-     */
-    429: ErrorBody;
-    /**
-     * Bad Gateway
-     */
-    502: ErrorBody;
-    /**
-     * Service Unavailable
-     */
-    503: ErrorBody;
-};
-
-export type ReleaseMailboxError = ReleaseMailboxErrors[keyof ReleaseMailboxErrors];
-
-export type ReleaseMailboxResponses = {
-    /**
-     * Successful Response
-     */
-    200: MailboxOut;
+    200: Todo;
 };
 
-export type ReleaseMailboxResponse = ReleaseMailboxResponses[keyof ReleaseMailboxResponses];
+export type GetTodoResponse = GetTodoResponses[keyof GetTodoResponses];

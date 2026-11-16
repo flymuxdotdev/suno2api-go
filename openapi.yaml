@@ -3,13 +3,504 @@
 
 openapi: 3.0.3
 info:
-    title: TodoService API
-    description: |-
-        TodoService provides a simple CRUD example for managing todo items.
-         It demonstrates unary, server-streaming, and bidirectional-streaming RPCs
-         together with AIP-style list filtering, ordering, and pagination.
+    title: ""
     version: 0.0.1
 paths:
+    /api/account/password:
+        post:
+            tags:
+                - AccountService
+            description: ChangePassword signs out every other session.
+            operationId: AccountService_ChangePassword
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.ChangePasswordRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/account/profile:
+        patch:
+            tags:
+                - AccountService
+            operationId: AccountService_UpdateProfile
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.UpdateProfileRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.User'
+    /api/account/totp:
+        get:
+            tags:
+                - AccountService
+            operationId: AccountService_GetTotpStatus
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.TotpStatus'
+    /api/account/totp/disable:
+        post:
+            tags:
+                - AccountService
+            operationId: AccountService_DisableTotp
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.PasswordRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/account/totp/enable:
+        post:
+            tags:
+                - AccountService
+            description: EnableTotp returns the recovery codes, shown only this once.
+            operationId: AccountService_EnableTotp
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.TotpCodeRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.RecoveryCodes'
+    /api/account/totp/setup:
+        post:
+            tags:
+                - AccountService
+            description: |-
+                StartTotpSetup returns a new secret; it becomes active only once
+                 EnableTotp confirms a code from the app.
+            operationId: AccountService_StartTotpSetup
+            requestBody:
+                content:
+                    application/json: {}
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.TotpSetup'
+    /api/admin/permissions:
+        get:
+            tags:
+                - RoleService
+            operationId: RoleService_ListPermissions
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.PermissionList'
+    /api/admin/roles:
+        get:
+            tags:
+                - RoleService
+            operationId: RoleService_ListRoles
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.RoleList'
+        post:
+            tags:
+                - RoleService
+            operationId: RoleService_CreateRole
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.CreateRoleRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.Role'
+    /api/admin/roles/{id}:
+        delete:
+            tags:
+                - RoleService
+            operationId: RoleService_DeleteRole
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+        patch:
+            tags:
+                - RoleService
+            operationId: RoleService_UpdateRole
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.UpdateRoleRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.Role'
+    /api/admin/settings:
+        get:
+            tags:
+                - SettingService
+            operationId: SettingService_GetSystemSettings
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.SystemSettings'
+    /api/admin/settings/auth:
+        put:
+            tags:
+                - SettingService
+            operationId: SettingService_UpdateAuthSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.AuthSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.AuthSettings'
+    /api/admin/users:
+        get:
+            tags:
+                - UserService
+            operationId: UserService_ListUsers
+            parameters:
+                - name: page
+                  in: query
+                  description: 1-based; default 1.
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageSize
+                  in: query
+                  description: 1 to 100; default 20.
+                  schema:
+                    type: integer
+                    format: int32
+                - name: q
+                  in: query
+                  description: Matches email or display name.
+                  schema:
+                    type: string
+                - name: status
+                  in: query
+                  description: '"active" or "disabled".'
+                  schema:
+                    type: string
+                - name: roleId
+                  in: query
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.UserPage'
+        post:
+            tags:
+                - UserService
+            description: CreateUser creates an account that counts as email-verified.
+            operationId: UserService_CreateUser
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.CreateUserRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.AdminUser'
+    /api/admin/users/{id}:
+        get:
+            tags:
+                - UserService
+            operationId: UserService_GetUser
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.AdminUser'
+        patch:
+            tags:
+                - UserService
+            description: UpdateUser changes only the fields present in the body.
+            operationId: UserService_UpdateUser
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.UpdateUserRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.AdminUser'
+    /api/admin/users/{id}/totp:
+        delete:
+            tags:
+                - UserService
+            description: |-
+                ResetUserTotp turns off two-factor authentication for a user who lost
+                 their device.
+            operationId: UserService_ResetUserTotp
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/auth/config:
+        get:
+            tags:
+                - AuthService
+            description: GetAuthConfig returns the public flags the sign-in and sign-up pages need.
+            operationId: AuthService_GetAuthConfig
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.AuthConfig'
+    /api/auth/forgot-password:
+        post:
+            tags:
+                - AuthService
+            description: ForgotPassword succeeds whether or not the email has an account.
+            operationId: AuthService_ForgotPassword
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.EmailRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/auth/login:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                Login checks email and password. With two-factor authentication on it
+                 returns status "totp_required" and a short-lived cookie for LoginTotp;
+                 otherwise it starts the session.
+            operationId: AuthService_Login
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.LoginRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.LoginReply'
+    /api/auth/login/totp:
+        post:
+            tags:
+                - AuthService
+            description: LoginTotp finishes a two-factor login with an app code or a recovery code.
+            operationId: AuthService_LoginTotp
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.LoginTotpRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.LoginReply'
+    /api/auth/logout:
+        post:
+            tags:
+                - AuthService
+            description: Logout ends the current session.
+            operationId: AuthService_Logout
+            requestBody:
+                content:
+                    application/json: {}
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/auth/me:
+        get:
+            tags:
+                - AuthService
+            description: GetMe returns the signed-in user, their roles and effective permissions.
+            operationId: AuthService_GetMe
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.Me'
+    /api/auth/register:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                Register creates an account when registration is open. Status "ok"
+                 means signed in; "verification_sent" means the email must be verified
+                 first (also the answer for an address that already has an account, so
+                 the form cannot probe for accounts).
+            operationId: AuthService_Register
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.RegisterRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.RegisterReply'
+    /api/auth/resend-verification:
+        post:
+            tags:
+                - AuthService
+            description: ResendVerification succeeds whether or not the email has an account.
+            operationId: AuthService_ResendVerification
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.EmailRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/auth/reset-password:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                ResetPassword sets a new password from an emailed token and signs out
+                 every session of the account.
+            operationId: AuthService_ResetPassword
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.ResetPasswordRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/auth/verify-email:
+        post:
+            tags:
+                - AuthService
+            description: VerifyEmail consumes an email verification token.
+            operationId: AuthService_VerifyEmail
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.TokenRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/v1/todos/create:
         post:
             tags:
@@ -227,6 +718,378 @@ paths:
                     content: {}
 components:
     schemas:
+        google.protobuf.ListValue:
+            type: object
+            properties:
+                values:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/google.protobuf.Value'
+                    description: Repeated field of dynamically typed values.
+            description: |-
+                `ListValue` is a wrapper around a repeated field of values.
+
+                 The JSON representation for `ListValue` is JSON array.
+        google.protobuf.Value:
+            description: Represents a dynamically typed value which can be either null, a number, a string, a boolean, a recursive struct value, or a list of values.
+        iam.v1.AdminUser:
+            type: object
+            properties:
+                id:
+                    type: string
+                email:
+                    type: string
+                displayName:
+                    type: string
+                status:
+                    type: string
+                    description: '"active" or "disabled".'
+                emailVerified:
+                    type: boolean
+                totpEnabled:
+                    type: boolean
+                lastLoginAt:
+                    type: string
+                    description: Null when the user never signed in.
+                    format: date-time
+                createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
+                    type: string
+                    format: date-time
+                roles:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/iam.v1.RoleBrief'
+        iam.v1.AuthConfig:
+            type: object
+            properties:
+                registrationEnabled:
+                    type: boolean
+                emailVerificationRequired:
+                    type: boolean
+        iam.v1.AuthSettings:
+            type: object
+            properties:
+                registrationEnabled:
+                    type: boolean
+                emailVerificationRequired:
+                    type: boolean
+        iam.v1.ChangePasswordRequest:
+            required:
+                - currentPassword
+                - newPassword
+            type: object
+            properties:
+                currentPassword:
+                    type: string
+                newPassword:
+                    type: string
+        iam.v1.CreateRoleRequest:
+            required:
+                - code
+                - name
+            type: object
+            properties:
+                code:
+                    type: string
+                    description: ^[a-z][a-z0-9_]{1,63}$
+                name:
+                    type: string
+                description:
+                    type: string
+                permissions:
+                    type: array
+                    items:
+                        type: string
+        iam.v1.CreateUserRequest:
+            required:
+                - email
+                - password
+            type: object
+            properties:
+                email:
+                    type: string
+                password:
+                    type: string
+                displayName:
+                    type: string
+                status:
+                    type: string
+                    description: '"active" or "disabled"; default "active".'
+                roleIds:
+                    type: array
+                    items:
+                        type: string
+        iam.v1.EmailRequest:
+            required:
+                - email
+            type: object
+            properties:
+                email:
+                    type: string
+        iam.v1.LoginReply:
+            type: object
+            properties:
+                status:
+                    type: string
+                    description: '"ok" or "totp_required".'
+        iam.v1.LoginRequest:
+            required:
+                - email
+                - password
+            type: object
+            properties:
+                email:
+                    type: string
+                password:
+                    type: string
+        iam.v1.LoginTotpRequest:
+            type: object
+            properties:
+                code:
+                    type: string
+                recoveryCode:
+                    type: string
+            description: Exactly one of code and recovery_code.
+        iam.v1.Me:
+            type: object
+            properties:
+                user:
+                    $ref: '#/components/schemas/iam.v1.User'
+                roles:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/iam.v1.RoleBrief'
+                isSuper:
+                    type: boolean
+                permissions:
+                    type: array
+                    items:
+                        type: string
+                    description: Effective permission codes; every code for a super user.
+        iam.v1.PasswordRequest:
+            required:
+                - password
+            type: object
+            properties:
+                password:
+                    type: string
+        iam.v1.Permission:
+            type: object
+            properties:
+                code:
+                    type: string
+                group:
+                    type: string
+                description:
+                    type: string
+        iam.v1.PermissionList:
+            type: object
+            properties:
+                permissions:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/iam.v1.Permission'
+        iam.v1.RecoveryCodes:
+            type: object
+            properties:
+                recoveryCodes:
+                    type: array
+                    items:
+                        type: string
+        iam.v1.RegisterReply:
+            type: object
+            properties:
+                status:
+                    type: string
+                    description: '"ok" or "verification_sent".'
+        iam.v1.RegisterRequest:
+            required:
+                - email
+                - password
+            type: object
+            properties:
+                email:
+                    type: string
+                password:
+                    type: string
+                    description: 8 to 128 characters.
+                displayName:
+                    type: string
+        iam.v1.ResetPasswordRequest:
+            required:
+                - token
+                - password
+            type: object
+            properties:
+                token:
+                    type: string
+                password:
+                    type: string
+        iam.v1.Role:
+            type: object
+            properties:
+                id:
+                    type: string
+                code:
+                    type: string
+                name:
+                    type: string
+                description:
+                    type: string
+                isBuiltin:
+                    type: boolean
+                isSuper:
+                    type: boolean
+                permissions:
+                    type: array
+                    items:
+                        type: string
+                userCount:
+                    type: integer
+                    format: int32
+                createdAt:
+                    type: string
+                    format: date-time
+                updatedAt:
+                    type: string
+                    format: date-time
+        iam.v1.RoleBrief:
+            type: object
+            properties:
+                id:
+                    type: string
+                code:
+                    type: string
+                name:
+                    type: string
+                isSuper:
+                    type: boolean
+        iam.v1.RoleList:
+            type: object
+            properties:
+                roles:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/iam.v1.Role'
+        iam.v1.SystemSettings:
+            type: object
+            properties:
+                auth:
+                    $ref: '#/components/schemas/iam.v1.AuthSettings'
+        iam.v1.TokenRequest:
+            required:
+                - token
+            type: object
+            properties:
+                token:
+                    type: string
+        iam.v1.TotpCodeRequest:
+            required:
+                - code
+            type: object
+            properties:
+                code:
+                    type: string
+        iam.v1.TotpSetup:
+            type: object
+            properties:
+                secret:
+                    type: string
+                otpauthUri:
+                    type: string
+        iam.v1.TotpStatus:
+            type: object
+            properties:
+                enabled:
+                    type: boolean
+                enabledAt:
+                    type: string
+                    description: Null when two-factor authentication is off.
+                    format: date-time
+                recoveryCodesRemaining:
+                    type: integer
+                    format: int32
+        iam.v1.UpdateProfileRequest:
+            type: object
+            properties:
+                displayName:
+                    type: string
+        iam.v1.UpdateRoleRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                description:
+                    type: string
+                permissions:
+                    allOf:
+                        - $ref: '#/components/schemas/google.protobuf.ListValue'
+                    description: A JSON array of permission codes; absent leaves them unchanged.
+            description: Absent fields are left unchanged.
+        iam.v1.UpdateUserRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                displayName:
+                    type: string
+                status:
+                    type: string
+                roleIds:
+                    allOf:
+                        - $ref: '#/components/schemas/google.protobuf.ListValue'
+                    description: A JSON array of role ids; absent leaves the roles unchanged.
+                password:
+                    type: string
+            description: Absent fields are left unchanged.
+        iam.v1.User:
+            type: object
+            properties:
+                id:
+                    type: string
+                email:
+                    type: string
+                displayName:
+                    type: string
+                status:
+                    type: string
+                    description: '"active" or "disabled".'
+                emailVerified:
+                    type: boolean
+                totpEnabled:
+                    type: boolean
+                lastLoginAt:
+                    type: string
+                    description: Null when the user never signed in.
+                    format: date-time
+                createdAt:
+                    type: string
+                    format: date-time
+        iam.v1.UserPage:
+            type: object
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/iam.v1.AdminUser'
+                total:
+                    type: integer
+                    format: int32
+                page:
+                    type: integer
+                    format: int32
+                pageSize:
+                    type: integer
+                    format: int32
         todo.v1.SyncTodoRequest:
             type: object
             properties:
@@ -313,4 +1176,18 @@ components:
                          Empty when there are no more results.
             description: TodoSet is a paginated collection of todo items returned by ListTodos.
 tags:
+    - name: AccountService
+      description: AccountService is the signed-in user's own account.
+    - name: AuthService
+      description: AuthService covers everything before and around a session.
+    - name: RoleService
+      description: RoleService manages roles and their permissions. Needs role:*.
+    - name: SettingService
+      description: SettingService holds runtime-editable system settings. Needs setting:*.
     - name: TodoService
+      description: |-
+        TodoService provides a simple CRUD example for managing todo items.
+         It demonstrates unary, server-streaming, and bidirectional-streaming RPCs
+         together with AIP-style list filtering, ordering, and pagination.
+    - name: UserService
+      description: UserService manages accounts. Needs user:read / user:create / user:update.

@@ -1,0 +1,405 @@
+package biz
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+
+	"github.com/google/uuid"
+)
+
+const settingAuth = "auth"
+
+// UserUsecase is account administration.
+type UserUsecase struct {
+	users UserRepo
+	roles RoleRepo
+	state AuthStateRepo
+}
+
+func NewUserUsecase(users UserRepo, roles RoleRepo, state AuthStateRepo) *UserUsecase {
+	return &UserUsecase{users: users, roles: roles, state: state}
+}
+
+func (uc *UserUsecase) List(ctx context.Context, f UserFilter) ([]*User, int, error) {
+	if _, err := Require(ctx, PermUserRead); err != nil {
+		return nil, 0, err
+	}
+	return uc.users.List(ctx, f)
+}
+
+func (uc *UserUsecase) Get(ctx context.Context, id uuid.UUID) (*User, error) {
+	if _, err := Require(ctx, PermUserRead); err != nil {
+		return nil, err
+	}
+	return uc.users.Get(ctx, id)
+}
+
+// NewUser is what CreateUser takes; the password is in clear.
+type NewUser struct {
+	Email       string
+	Password    string
+	DisplayName string
+	Status      string
+	RoleIDs     []uuid.UUID
+}
+
+// Create makes an account that counts as email-verified.
+func (uc *UserUsecase) Create(ctx context.Context, in NewUser) (*User, error) {
+	p, err := Require(ctx, PermUserCreate)
+	if err != nil {
+		return nil, err
+	}
+	roles, err := uc.roles.GetMany(ctx, in.RoleIDs)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureCanAssign(p.Access, roles); err != nil {
+		return nil, err
+	}
+	return uc.create(ctx, in)
+}
+
+// CreateSuperuser is for the command line: an active, verified account
+// with the superadmin role. No caller checks.
+func (uc *UserUsecase) CreateSuperuser(ctx context.Context, email, password, displayName string) (*User, error) {
+	role, err := uc.roles.GetByCode(ctx, RoleSuperadmin)
+	if err != nil {
+		return nil, err
+	}
+	return uc.create(ctx, NewUser{Email: email, Password: password, DisplayName: displayName, Status: UserActive, RoleIDs: []uuid.UUID{role.ID}})
+}
+
+func (uc *UserUsecase) create(ctx context.Context, in NewUser) (*User, error) {
+	now := time.Now()
+	status := in.Status
+	if status == "" {
+		status = UserActive
+	}
+	return uc.users.Create(ctx, &User{
+		Email:           normalizeEmail(in.Email),
+		PasswordHash:    secure.HashPassword(in.Password),
+		DisplayName:     in.DisplayName,
+		Status:          status,
+		EmailVerifiedAt: &now,
+	}, in.RoleIDs)
+}
+
+// UserUpdate is what UpdateUser takes; nil leaves a field alone.
+type UserUpdate struct {
+	DisplayName *string
+	Status      *string
+	RoleIDs     *[]uuid.UUID
+	Password    *string
+}
+
+func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) (*User, error) {
+	p, err := Require(ctx, PermUserUpdate)
+	if err != nil {
+		return nil, err
+	}
+	user, err := uc.users.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	self := user.ID == p.User.ID
+	if !self {
+		if err := uc.ensureCovers(ctx, p, user.ID); err != nil {
+			return nil, err
+		}
+	}
+
+	changes := UserChanges{DisplayName: in.DisplayName}
+	revoke := false
+	if in.Status != nil && *in.Status != user.Status {
+		if self && *in.Status == UserDisabled {
+			return nil, ErrCannotDisableSelf
+		}
+		changes.Status = in.Status
+		revoke = *in.Status == UserDisabled
+	}
+	rolesChanged := false
+	if in.RoleIDs != nil {
+		roles, err := uc.roles.GetMany(ctx, *in.RoleIDs)
+		if err != nil {
+			return nil, err
+		}
+		// Only roles being added need the actor to hold their permissions.
+		var added []*Role
+		for _, r := range roles {
+			if !slices.ContainsFunc(user.Roles, func(c *Role) bool { return c.ID == r.ID }) {
+				added = append(added, r)
+			}
+		}
+		if err := ensureCanAssign(p.Access, added); err != nil {
+			return nil, err
+		}
+		rolesChanged = len(added) > 0 || len(roles) != len(user.Roles)
+		changes.RoleIDs = in.RoleIDs
+	}
+	if in.Password != nil {
+		hash := secure.HashPassword(*in.Password)
+		changes.PasswordHash = &hash
+		revoke = true
+	}
+
+	updated, err := uc.users.Update(ctx, user.ID, changes)
+	if err != nil {
+		return nil, err
+	}
+	if rolesChanged {
+		if err := uc.state.InvalidateAccess(ctx, user.ID); err != nil {
+			return nil, err
+		}
+	}
+	if revoke {
+		if err := uc.state.RevokeSessions(ctx, user.ID, ""); err != nil {
+			return nil, err
+		}
+	}
+	return updated, nil
+}
+
+// ResetTotp turns off two-factor authentication for someone who lost
+// their device.
+func (uc *UserUsecase) ResetTotp(ctx context.Context, id uuid.UUID) error {
+	p, err := Require(ctx, PermUserUpdate)
+	if err != nil {
+		return err
+	}
+	user, err := uc.users.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if user.ID != p.User.ID {
+		if err := uc.ensureCovers(ctx, p, user.ID); err != nil {
+			return err
+		}
+	}
+	return uc.users.DisableTotp(ctx, user.ID)
+}
+
+func (uc *UserUsecase) ensureCovers(ctx context.Context, p *Principal, target uuid.UUID) error {
+	access, err := loadAccess(ctx, uc.users, uc.state, target)
+	if err != nil {
+		return err
+	}
+	return p.Access.EnsureCovers(access)
+}
+
+func ensureCanAssign(actor *Access, roles []*Role) error {
+	for _, r := range roles {
+		if r.IsSuper && !actor.IsSuper {
+			return ErrSuperRoleNeedsSuper
+		}
+		if err := actor.EnsureCanGrant(r.Permissions); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RoleWithCount is a role and how many users hold it.
+type RoleWithCount struct {
+	*Role
+	UserCount int
+}
+
+// RoleUsecase is role administration.
+type RoleUsecase struct {
+	roles RoleRepo
+	state AuthStateRepo
+}
+
+func NewRoleUsecase(roles RoleRepo, state AuthStateRepo) *RoleUsecase {
+	return &RoleUsecase{roles: roles, state: state}
+}
+
+func (uc *RoleUsecase) Permissions(ctx context.Context) ([]PermissionInfo, error) {
+	if _, err := Require(ctx, PermRoleRead); err != nil {
+		return nil, err
+	}
+	return Permissions, nil
+}
+
+func (uc *RoleUsecase) List(ctx context.Context) ([]RoleWithCount, error) {
+	if _, err := Require(ctx, PermRoleRead); err != nil {
+		return nil, err
+	}
+	roles, err := uc.roles.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return uc.withCounts(ctx, roles...)
+}
+
+// NewRole is what CreateRole takes.
+type NewRole struct {
+	Code        string
+	Name        string
+	Description string
+	Permissions []string
+}
+
+func (uc *RoleUsecase) Create(ctx context.Context, in NewRole) (*RoleWithCount, error) {
+	p, err := Require(ctx, PermRoleCreate)
+	if err != nil {
+		return nil, err
+	}
+	codes, err := validCodes(in.Permissions)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.Access.EnsureCanGrant(codes); err != nil {
+		return nil, err
+	}
+	role, err := uc.roles.Create(ctx, &Role{Code: in.Code, Name: in.Name, Description: in.Description, Permissions: codes})
+	if err != nil {
+		return nil, err
+	}
+	return &RoleWithCount{Role: role}, nil
+}
+
+// RoleUpdate is what UpdateRole takes; nil leaves a field alone.
+type RoleUpdate struct {
+	Name        *string
+	Description *string
+	Permissions *[]string
+}
+
+func (uc *RoleUsecase) Update(ctx context.Context, id uuid.UUID, in RoleUpdate) (*RoleWithCount, error) {
+	p, err := Require(ctx, PermRoleUpdate)
+	if err != nil {
+		return nil, err
+	}
+	role, err := uc.roles.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if role.IsSuper {
+		return nil, ErrRoleImmutable
+	}
+	changes := RoleChanges{Name: in.Name, Description: in.Description}
+	changed := false
+	if in.Permissions != nil {
+		codes, err := validCodes(*in.Permissions)
+		if err != nil {
+			return nil, err
+		}
+		// Only additions need the actor to hold the permission.
+		var added []string
+		for _, c := range codes {
+			if !slices.Contains(role.Permissions, c) {
+				added = append(added, c)
+			}
+		}
+		if err := p.Access.EnsureCanGrant(added); err != nil {
+			return nil, err
+		}
+		changed = !slices.Equal(codes, role.Permissions)
+		changes.Permissions = &codes
+	}
+	updated, err := uc.roles.Update(ctx, id, changes)
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		if err := uc.state.InvalidateAllAccess(ctx); err != nil {
+			return nil, err
+		}
+	}
+	out, err := uc.withCounts(ctx, updated)
+	if err != nil {
+		return nil, err
+	}
+	return &out[0], nil
+}
+
+func (uc *RoleUsecase) Delete(ctx context.Context, id uuid.UUID) error {
+	if _, err := Require(ctx, PermRoleDelete); err != nil {
+		return err
+	}
+	role, err := uc.roles.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if role.IsBuiltin {
+		return ErrRoleBuiltin
+	}
+	counts, err := uc.roles.UserCounts(ctx, []uuid.UUID{id})
+	if err != nil {
+		return err
+	}
+	if counts[id] > 0 {
+		return ErrRoleInUse
+	}
+	if err := uc.roles.Delete(ctx, id); err != nil {
+		return err
+	}
+	return uc.state.InvalidateAllAccess(ctx)
+}
+
+func (uc *RoleUsecase) withCounts(ctx context.Context, roles ...*Role) ([]RoleWithCount, error) {
+	ids := make([]uuid.UUID, len(roles))
+	for i, r := range roles {
+		ids[i] = r.ID
+	}
+	counts, err := uc.roles.UserCounts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RoleWithCount, len(roles))
+	for i, r := range roles {
+		out[i] = RoleWithCount{Role: r, UserCount: counts[r.ID]}
+	}
+	return out, nil
+}
+
+// validCodes rejects unknown codes and returns the rest sorted and unique.
+func validCodes(codes []string) ([]string, error) {
+	var unknown []string
+	out := make([]string, 0, len(codes))
+	for _, c := range codes {
+		if !IsPermissionCode(c) {
+			unknown = append(unknown, c)
+			continue
+		}
+		out = append(out, c)
+	}
+	if len(unknown) > 0 {
+		return nil, ErrUnknownPermission.WithMetadata(map[string]string{"unknown": joinSorted(unknown)})
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+func joinSorted(s []string) string {
+	slices.Sort(s)
+	return strings.Join(s, ",")
+}
+
+// SettingUsecase holds the runtime-editable settings.
+type SettingUsecase struct {
+	settings SettingRepo
+}
+
+func NewSettingUsecase(settings SettingRepo) *SettingUsecase {
+	return &SettingUsecase{settings: settings}
+}
+
+func (uc *SettingUsecase) Auth(ctx context.Context) (AuthSettings, error) {
+	if _, err := Require(ctx, PermSettingRead); err != nil {
+		return AuthSettings{}, err
+	}
+	return loadAuthSettings(ctx, uc.settings)
+}
+
+func (uc *SettingUsecase) SaveAuth(ctx context.Context, s AuthSettings) (AuthSettings, error) {
+	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+		return AuthSettings{}, err
+	}
+	return s, uc.settings.Save(ctx, settingAuth, s)
+}

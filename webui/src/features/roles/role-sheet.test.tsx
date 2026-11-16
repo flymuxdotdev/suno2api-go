@@ -1,4 +1,4 @@
-import type { PermissionOut, RoleOut } from '@/client/types.gen'
+import type { Permission, Role } from '@/client/types.gen'
 import { apiError } from '@/test-utils/api'
 import { withQueryClient } from '@/test-utils/query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,7 +18,7 @@ vi.mock('@/client/sdk.gen', async (importOriginal) => ({
   ...sdk,
 }))
 
-const PERMISSIONS: PermissionOut[] = [
+const PERMISSIONS: Permission[] = [
   { code: 'user:read', group: 'user', description: 'View users' },
   { code: 'user:create', group: 'user', description: 'Create users' },
   { code: 'role:read', group: 'role', description: 'View roles' },
@@ -26,7 +26,7 @@ const PERMISSIONS: PermissionOut[] = [
   { code: 'report:export', group: 'report', description: 'Export reports' },
 ]
 
-const role = (overrides: Partial<RoleOut>): RoleOut => ({
+const role = (overrides: Partial<Role>): Role => ({
   id: 'r1',
   code: 'support',
   name: 'Support',
@@ -43,7 +43,9 @@ const role = (overrides: Partial<RoleOut>): RoleOut => ({
 describe('RoleSheet', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    sdk.listPermissions.mockResolvedValue({ data: PERMISSIONS })
+    sdk.listPermissions.mockResolvedValue({
+      data: { permissions: PERMISSIONS },
+    })
     sdk.createRole.mockResolvedValue({ data: role({}) })
     sdk.updateRole.mockResolvedValue({ data: role({}) })
   })
@@ -153,7 +155,7 @@ describe('RoleSheet', () => {
 
     await vi.waitFor(() => expect(sdk.updateRole).toHaveBeenCalledOnce())
     expect(sdk.updateRole.mock.calls[0][0]).toMatchObject({
-      path: { role_id: 'r1' },
+      path: { id: 'r1' },
       body: {
         name: 'Support',
         description: '',

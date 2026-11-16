@@ -1,7 +1,7 @@
-import { type AdminUserOut } from '@/client/types.gen'
+import { type AdminUser } from '@/client/types.gen'
 import { msg } from '@/i18n/msg'
 
-export type UserStatus = AdminUserOut['status']
+export type UserStatus = AdminUser['status']
 
 /** Default page size of GET /api/admin/users (the backend's default too). */
 export const DEFAULT_PAGE_SIZE = 20

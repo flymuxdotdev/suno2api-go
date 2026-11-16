@@ -2,7 +2,7 @@ import { DotsHorizontalIcon } from '@radix-ui/react-icons'
 import { useMutation } from '@tanstack/react-query'
 import { type Row } from '@tanstack/react-table'
 import { updateUserMutation } from '@/client/@tanstack/react-query.gen'
-import { type AdminUserOut } from '@/client/types.gen'
+import { type AdminUser } from '@/client/types.gen'
 import { KeyRound, UserCheck, UserPen, UserX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -19,7 +19,7 @@ import { useInvalidateUsers } from '../api'
 import { useUsers } from './users-provider'
 
 type DataTableRowActionsProps = {
-  row: Row<AdminUserOut>
+  row: Row<AdminUser>
 }
 
 // Only rendered for users with `user:update` (see getUsersColumns).
@@ -75,7 +75,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
             disabled={enable.isPending}
             onClick={() =>
               enable.mutate({
-                path: { user_id: user.id },
+                path: { id: user.id },
                 body: { status: 'active' },
               })
             }

@@ -22,7 +22,7 @@
     "test:browser": "vitest",
     "test:coverage": "vitest run --coverage --browser.headless",
     "test:browser:install": "playwright install chromium --with-deps",
-    "gen:client": "openapi-ts",
+    "gen:client": "node scripts/openapi.mjs && openapi-ts",
     "i18n": "node scripts/i18n.mjs"
   },
   "dependencies": {
@@ -101,6 +101,7 @@
     "typescript-eslint": "^8.58.2",
     "vite": "^8.0.8",
     "vitest": "^4.1.4",
-    "vitest-browser-react": "^2.2.0"
+    "vitest-browser-react": "^2.2.0",
+    "yaml": "2.8.3"
   }
 }

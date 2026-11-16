@@ -8,6 +8,29 @@ import "google/protobuf/duration.proto";
 message Bootstrap {
   Server server = 1;
   Data data = 2;
+  Auth auth = 3;
+}
+
+// Sign-in, sessions and account emails.
+message Auth {
+  // Encrypts TOTP secrets at rest. At least 32 random bytes; changing it
+  // makes every enrolled authenticator unreadable. Never commit a real one.
+  string secret_key = 1;
+  // Origin users open the console at; links in emails are built from it.
+  string public_base_url = 2;
+  string session_cookie_name = 3;
+  // Sliding: a request in the second half of the TTL extends the session.
+  google.protobuf.Duration session_ttl = 4;
+  // Set the Secure flag on cookies. On wherever the console is served
+  // over HTTPS, i.e. everywhere but local development.
+  bool cookie_secure = 5;
+  // Cookie carrying a password-verified login that waits for its TOTP code.
+  string login_pending_cookie_name = 6;
+  google.protobuf.Duration login_pending_ttl = 7;
+  google.protobuf.Duration email_verify_ttl = 8;
+  google.protobuf.Duration password_reset_ttl = 9;
+  // Shown as the issuer in authenticator apps.
+  string totp_issuer = 10;
 }
 
 message Server {

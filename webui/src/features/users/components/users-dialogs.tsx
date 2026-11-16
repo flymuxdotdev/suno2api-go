@@ -3,7 +3,7 @@ import {
   resetUserTotpMutation,
   updateUserMutation,
 } from '@/client/@tanstack/react-query.gen'
-import { type AdminUserOut } from '@/client/types.gen'
+import { type AdminUser } from '@/client/types.gen'
 import { AlertTriangle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -56,7 +56,7 @@ export function UsersDialogs() {
 type RowDialogProps = {
   open: boolean
   onClose: () => void
-  user: AdminUserOut
+  user: AdminUser
 }
 
 function DisableUserDialog({ open, onClose, user }: RowDialogProps) {
@@ -86,7 +86,7 @@ function DisableUserDialog({ open, onClose, user }: RowDialogProps) {
       isLoading={disable.isPending}
       handleConfirm={() =>
         disable.mutate({
-          path: { user_id: user.id },
+          path: { id: user.id },
           body: { status: 'disabled' },
         })
       }
@@ -130,7 +130,7 @@ function ResetTotpDialog({ open, onClose, user }: RowDialogProps) {
       confirmText={t('Reset 2FA')}
       destructive
       isLoading={reset.isPending}
-      handleConfirm={() => reset.mutate({ path: { user_id: user.id } })}
+      handleConfirm={() => reset.mutate({ path: { id: user.id } })}
     />
   )
 }

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcquireProxyLeaseData, AcquireProxyLeaseErrors, AcquireProxyLeaseResponses, AcquireProxyLeasesData, AcquireProxyLeasesErrors, AcquireProxyLeasesResponses, CancelMailClaimData, CancelMailClaimErrors, CancelMailClaimResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, CheckMailAccountData, CheckMailAccountErrors, CheckMailAccountResponses, CheckProxyAccountData, CheckProxyAccountErrors, CheckProxyAccountResponses, CheckProxyEndpointData, CheckProxyEndpointErrors, CheckProxyEndpointResponses, ClaimMailboxData, ClaimMailboxErrors, ClaimMailboxesData, ClaimMailboxesErrors, ClaimMailboxesResponses, ClaimMailboxResponses, ClaimThisMailboxData, ClaimThisMailboxErrors, ClaimThisMailboxResponses, CreateMailAccountData, CreateMailAccountErrors, CreateMailAccountResponses, CreateProxyAccountData, CreateProxyAccountErrors, CreateProxyAccountResponses, CreateRoleData, CreateRoleErrors, CreateRoleResponses, CreateUserData, CreateUserErrors, CreateUserResponses, DeleteMailAccountData, DeleteMailAccountErrors, DeleteMailAccountResponses, DeleteProxyAccountData, DeleteProxyAccountErrors, DeleteProxyAccountResponses, DeleteProxyEndpointData, DeleteProxyEndpointErrors, DeleteProxyEndpointResponses, DeleteRoleData, DeleteRoleErrors, DeleteRoleResponses, DisableTotpData, DisableTotpErrors, DisableTotpResponses, EnableTotpData, EnableTotpErrors, EnableTotpResponses, FetchMailboxNowData, FetchMailboxNowErrors, FetchMailboxNowResponses, FetchMailClaimData, FetchMailClaimErrors, FetchMailClaimResponses, ForgotPasswordData, ForgotPasswordErrors, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigErrors, GetAuthConfigResponses, GetMailAccountData, GetMailAccountErrors, GetMailAccountResponses, GetMailClaimData, GetMailClaimErrors, GetMailClaimResponses, GetMailStockData, GetMailStockErrors, GetMailStockResponses, GetMeData, GetMeErrors, GetMeResponses, GetProxyAccountData, GetProxyAccountErrors, GetProxyAccountResponses, GetSystemSettingsData, GetSystemSettingsErrors, GetSystemSettingsResponses, GetTotpStatusData, GetTotpStatusErrors, GetTotpStatusResponses, GetUserData, GetUserErrors, GetUserResponses, HealthData, HealthErrors, HealthResponses, ImportMailboxesData, ImportMailboxesErrors, ImportMailboxesResponses, ImportProxyEndpointsData, ImportProxyEndpointsErrors, ImportProxyEndpointsResponses, ListMailAccountsData, ListMailAccountsErrors, ListMailAccountsResponses, ListMailboxesData, ListMailboxesErrors, ListMailboxesResponses, ListMailboxMessagesData, ListMailboxMessagesErrors, ListMailboxMessagesResponses, ListMailClaimMessagesData, ListMailClaimMessagesErrors, ListMailClaimMessagesResponses, ListMailClaimsData, ListMailClaimsErrors, ListMailClaimsResponses, ListMailProvidersData, ListMailProvidersErrors, ListMailProvidersResponses, ListPermissionsData, ListPermissionsErrors, ListPermissionsResponses, ListProxyAccountsData, ListProxyAccountsErrors, ListProxyAccountsResponses, ListProxyAcquireAccountsData, ListProxyAcquireAccountsErrors, ListProxyAcquireAccountsResponses, ListProxyChecksData, ListProxyChecksErrors, ListProxyChecksResponses, ListProxyEndpointsData, ListProxyEndpointsErrors, ListProxyEndpointsResponses, ListProxyGeoCountriesData, ListProxyGeoCountriesErrors, ListProxyGeoCountriesResponses, ListProxyGeoStatesData, ListProxyGeoStatesErrors, ListProxyGeoStatesResponses, ListProxyLeasesData, ListProxyLeasesErrors, ListProxyLeasesResponses, ListProxyProvidersData, ListProxyProvidersErrors, ListProxyProvidersResponses, ListRolesData, ListRolesErrors, ListRolesResponses, ListUsersData, ListUsersErrors, ListUsersResponses, LoginData, LoginErrors, LoginResponses, LoginTotpData, LoginTotpErrors, LoginTotpResponses, LogoutData, LogoutErrors, LogoutResponses, PurchaseMailboxesData, PurchaseMailboxesErrors, PurchaseMailboxesResponses, RegisterData, RegisterErrors, RegisterResponses, ReleaseMailboxData, ReleaseMailboxErrors, ReleaseMailboxResponses, ReleaseProxyLeaseData, ReleaseProxyLeaseErrors, ReleaseProxyLeaseResponses, ReleaseProxyLeasesData, ReleaseProxyLeasesErrors, ReleaseProxyLeasesResponses, ResendVerificationData, ResendVerificationErrors, ResendVerificationResponses, ResetPasswordData, ResetPasswordErrors, ResetPasswordResponses, ResetUserTotpData, ResetUserTotpErrors, ResetUserTotpResponses, ResumeMailAccountData, ResumeMailAccountErrors, ResumeMailAccountResponses, ResumeProxyAccountData, ResumeProxyAccountErrors, ResumeProxyAccountResponses, RevealProxyEndpointData, RevealProxyEndpointErrors, RevealProxyEndpointResponses, RevealProxyLeaseData, RevealProxyLeaseErrors, RevealProxyLeaseResponses, ReviveMailboxData, ReviveMailboxErrors, ReviveMailboxResponses, ReviveProxyEndpointData, ReviveProxyEndpointErrors, ReviveProxyEndpointResponses, StartTotpSetupData, StartTotpSetupErrors, StartTotpSetupResponses, UpdateAuthSettingsData, UpdateAuthSettingsErrors, UpdateAuthSettingsResponses, UpdateMailAccountData, UpdateMailAccountErrors, UpdateMailAccountResponses, UpdateMailSettingsData, UpdateMailSettingsErrors, UpdateMailSettingsResponses, UpdateProfileData, UpdateProfileErrors, UpdateProfileResponses, UpdateProxyAccountData, UpdateProxyAccountErrors, UpdateProxyAccountResponses, UpdateProxyEndpointData, UpdateProxyEndpointErrors, UpdateProxyEndpointResponses, UpdateProxySettingsData, UpdateProxySettingsErrors, UpdateProxySettingsResponses, UpdateRoleData, UpdateRoleErrors, UpdateRoleResponses, UpdateUserData, UpdateUserErrors, UpdateUserResponses, VerifyEmailData, VerifyEmailErrors, VerifyEmailResponses, VoidMailClaimData, VoidMailClaimErrors, VoidMailClaimResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteTodoData, DeleteTodoResponses, DisableTotpData, DisableTotpResponses, EnableTotpData, EnableTotpResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetTotpStatusData, GetTotpStatusResponses, GetUserData, GetUserResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LoginTotpData, LoginTotpResponses, LogoutData, LogoutResponses, RegisterData, RegisterResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, ResetUserTotpData, ResetUserTotpResponses, StartTotpSetupData, StartTotpSetupResponses, SyncTodosData, SyncTodosResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -19,31 +19,10 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 /**
- * Health
+ * ChangePassword signs out every other session.
  */
-export const health = <ThrowOnError extends boolean = false>(options?: Options<HealthData, ThrowOnError>): RequestResult<HealthResponses, HealthErrors, ThrowOnError> => (options?.client ?? client).get<HealthResponses, HealthErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/health',
-    ...options
-});
-
-/**
- * Get Auth Config
- *
- * Public flags the sign-in and sign-up pages need.
- */
-export const getAuthConfig = <ThrowOnError extends boolean = false>(options?: Options<GetAuthConfigData, ThrowOnError>): RequestResult<GetAuthConfigResponses, GetAuthConfigErrors, ThrowOnError> => (options?.client ?? client).get<GetAuthConfigResponses, GetAuthConfigErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/auth/config',
-    ...options
-});
-
-/**
- * Login
- */
-export const login = <ThrowOnError extends boolean = false>(options: Options<LoginData, ThrowOnError>): RequestResult<LoginResponses, LoginErrors, ThrowOnError> => (options.client ?? client).post<LoginResponses, LoginErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/auth/login',
+export const changePassword = <ThrowOnError extends boolean = false>(options: Options<ChangePasswordData, ThrowOnError>): RequestResult<ChangePasswordResponses, unknown, ThrowOnError> => (options.client ?? client).post<ChangePasswordResponses, unknown, ThrowOnError>({
+    url: '/api/account/password',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -51,104 +30,7 @@ export const login = <ThrowOnError extends boolean = false>(options: Options<Log
     }
 });
 
-/**
- * Login Totp
- *
- * Second step of a login for accounts with 2FA: a TOTP code or a recovery code.
- */
-export const loginTotp = <ThrowOnError extends boolean = false>(options: Options<LoginTotpData, ThrowOnError>): RequestResult<LoginTotpResponses, LoginTotpErrors, ThrowOnError> => (options.client ?? client).post<LoginTotpResponses, LoginTotpErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/auth/login/totp',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Logout
- */
-export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, LogoutErrors, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, LogoutErrors, ThrowOnError>({ url: '/api/auth/logout', ...options });
-
-/**
- * Get Me
- */
-export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, GetMeErrors, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, GetMeErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/auth/me',
-    ...options
-});
-
-/**
- * Register
- */
-export const register = <ThrowOnError extends boolean = false>(options: Options<RegisterData, ThrowOnError>): RequestResult<RegisterResponses, RegisterErrors, ThrowOnError> => (options.client ?? client).post<RegisterResponses, RegisterErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/auth/register',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Verify Email
- */
-export const verifyEmail = <ThrowOnError extends boolean = false>(options: Options<VerifyEmailData, ThrowOnError>): RequestResult<VerifyEmailResponses, VerifyEmailErrors, ThrowOnError> => (options.client ?? client).post<VerifyEmailResponses, VerifyEmailErrors, ThrowOnError>({
-    url: '/api/auth/verify-email',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Resend Verification
- *
- * Always 204, whether or not the email has an account.
- */
-export const resendVerification = <ThrowOnError extends boolean = false>(options: Options<ResendVerificationData, ThrowOnError>): RequestResult<ResendVerificationResponses, ResendVerificationErrors, ThrowOnError> => (options.client ?? client).post<ResendVerificationResponses, ResendVerificationErrors, ThrowOnError>({
-    url: '/api/auth/resend-verification',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Forgot Password
- *
- * Always 204, whether or not the email has an account.
- */
-export const forgotPassword = <ThrowOnError extends boolean = false>(options: Options<ForgotPasswordData, ThrowOnError>): RequestResult<ForgotPasswordResponses, ForgotPasswordErrors, ThrowOnError> => (options.client ?? client).post<ForgotPasswordResponses, ForgotPasswordErrors, ThrowOnError>({
-    url: '/api/auth/forgot-password',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Reset Password
- */
-export const resetPassword = <ThrowOnError extends boolean = false>(options: Options<ResetPasswordData, ThrowOnError>): RequestResult<ResetPasswordResponses, ResetPasswordErrors, ThrowOnError> => (options.client ?? client).post<ResetPasswordResponses, ResetPasswordErrors, ThrowOnError>({
-    url: '/api/auth/reset-password',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Update Profile
- */
-export const updateProfile = <ThrowOnError extends boolean = false>(options: Options<UpdateProfileData, ThrowOnError>): RequestResult<UpdateProfileResponses, UpdateProfileErrors, ThrowOnError> => (options.client ?? client).patch<UpdateProfileResponses, UpdateProfileErrors, ThrowOnError>({
+export const updateProfile = <ThrowOnError extends boolean = false>(options: Options<UpdateProfileData, ThrowOnError>): RequestResult<UpdateProfileResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateProfileResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/account/profile',
     ...options,
@@ -158,13 +40,14 @@ export const updateProfile = <ThrowOnError extends boolean = false>(options: Opt
     }
 });
 
-/**
- * Change Password
- *
- * Changes the password and signs out every other session.
- */
-export const changePassword = <ThrowOnError extends boolean = false>(options: Options<ChangePasswordData, ThrowOnError>): RequestResult<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError> => (options.client ?? client).post<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError>({
-    url: '/api/account/password',
+export const getTotpStatus = <ThrowOnError extends boolean = false>(options?: Options<GetTotpStatusData, ThrowOnError>): RequestResult<GetTotpStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetTotpStatusResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/account/totp',
+    ...options
+});
+
+export const disableTotp = <ThrowOnError extends boolean = false>(options: Options<DisableTotpData, ThrowOnError>): RequestResult<DisableTotpResponses, unknown, ThrowOnError> => (options.client ?? client).post<DisableTotpResponses, unknown, ThrowOnError>({
+    url: '/api/account/totp/disable',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -173,31 +56,9 @@ export const changePassword = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Get Totp Status
+ * EnableTotp returns the recovery codes, shown only this once.
  */
-export const getTotpStatus = <ThrowOnError extends boolean = false>(options?: Options<GetTotpStatusData, ThrowOnError>): RequestResult<GetTotpStatusResponses, GetTotpStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetTotpStatusResponses, GetTotpStatusErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/account/totp',
-    ...options
-});
-
-/**
- * Start Totp Setup
- *
- * Starts enrolment. The secret only becomes active after /totp/enable confirms a code.
- */
-export const startTotpSetup = <ThrowOnError extends boolean = false>(options?: Options<StartTotpSetupData, ThrowOnError>): RequestResult<StartTotpSetupResponses, StartTotpSetupErrors, ThrowOnError> => (options?.client ?? client).post<StartTotpSetupResponses, StartTotpSetupErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/account/totp/setup',
-    ...options
-});
-
-/**
- * Enable Totp
- *
- * Confirms enrolment with a code from the app. Recovery codes are shown only once.
- */
-export const enableTotp = <ThrowOnError extends boolean = false>(options: Options<EnableTotpData, ThrowOnError>): RequestResult<EnableTotpResponses, EnableTotpErrors, ThrowOnError> => (options.client ?? client).post<EnableTotpResponses, EnableTotpErrors, ThrowOnError>({
+export const enableTotp = <ThrowOnError extends boolean = false>(options: Options<EnableTotpData, ThrowOnError>): RequestResult<EnableTotpResponses, unknown, ThrowOnError> => (options.client ?? client).post<EnableTotpResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/account/totp/enable',
     ...options,
@@ -208,92 +69,28 @@ export const enableTotp = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
- * Disable Totp
+ * StartTotpSetup returns a new secret; it becomes active only once
+ * EnableTotp confirms a code from the app.
  */
-export const disableTotp = <ThrowOnError extends boolean = false>(options: Options<DisableTotpData, ThrowOnError>): RequestResult<DisableTotpResponses, DisableTotpErrors, ThrowOnError> => (options.client ?? client).post<DisableTotpResponses, DisableTotpErrors, ThrowOnError>({
-    url: '/api/account/totp/disable',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * List Users
- */
-export const listUsers = <ThrowOnError extends boolean = false>(options?: Options<ListUsersData, ThrowOnError>): RequestResult<ListUsersResponses, ListUsersErrors, ThrowOnError> => (options?.client ?? client).get<ListUsersResponses, ListUsersErrors, ThrowOnError>({
+export const startTotpSetup = <ThrowOnError extends boolean = false>(options?: Options<StartTotpSetupData, ThrowOnError>): RequestResult<StartTotpSetupResponses, unknown, ThrowOnError> => (options?.client ?? client).post<StartTotpSetupResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/users',
+    url: '/api/account/totp/setup',
     ...options
 });
 
-/**
- * Create User
- *
- * Accounts created by an administrator count as email-verified.
- */
-export const createUser = <ThrowOnError extends boolean = false>(options: Options<CreateUserData, ThrowOnError>): RequestResult<CreateUserResponses, CreateUserErrors, ThrowOnError> => (options.client ?? client).post<CreateUserResponses, CreateUserErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/users',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Get User
- */
-export const getUser = <ThrowOnError extends boolean = false>(options: Options<GetUserData, ThrowOnError>): RequestResult<GetUserResponses, GetUserErrors, ThrowOnError> => (options.client ?? client).get<GetUserResponses, GetUserErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/users/{user_id}',
-    ...options
-});
-
-/**
- * Update User
- */
-export const updateUser = <ThrowOnError extends boolean = false>(options: Options<UpdateUserData, ThrowOnError>): RequestResult<UpdateUserResponses, UpdateUserErrors, ThrowOnError> => (options.client ?? client).patch<UpdateUserResponses, UpdateUserErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/users/{user_id}',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Reset User Totp
- *
- * Turns off two-factor authentication for a user who lost their device.
- */
-export const resetUserTotp = <ThrowOnError extends boolean = false>(options: Options<ResetUserTotpData, ThrowOnError>): RequestResult<ResetUserTotpResponses, ResetUserTotpErrors, ThrowOnError> => (options.client ?? client).delete<ResetUserTotpResponses, ResetUserTotpErrors, ThrowOnError>({ url: '/api/admin/users/{user_id}/totp', ...options });
-
-/**
- * List Permissions
- */
-export const listPermissions = <ThrowOnError extends boolean = false>(options?: Options<ListPermissionsData, ThrowOnError>): RequestResult<ListPermissionsResponses, ListPermissionsErrors, ThrowOnError> => (options?.client ?? client).get<ListPermissionsResponses, ListPermissionsErrors, ThrowOnError>({
+export const listPermissions = <ThrowOnError extends boolean = false>(options?: Options<ListPermissionsData, ThrowOnError>): RequestResult<ListPermissionsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListPermissionsResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/permissions',
     ...options
 });
 
-/**
- * List Roles
- */
-export const listRoles = <ThrowOnError extends boolean = false>(options?: Options<ListRolesData, ThrowOnError>): RequestResult<ListRolesResponses, ListRolesErrors, ThrowOnError> => (options?.client ?? client).get<ListRolesResponses, ListRolesErrors, ThrowOnError>({
+export const listRoles = <ThrowOnError extends boolean = false>(options?: Options<ListRolesData, ThrowOnError>): RequestResult<ListRolesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListRolesResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/roles',
     ...options
 });
 
-/**
- * Create Role
- */
-export const createRole = <ThrowOnError extends boolean = false>(options: Options<CreateRoleData, ThrowOnError>): RequestResult<CreateRoleResponses, CreateRoleErrors, ThrowOnError> => (options.client ?? client).post<CreateRoleResponses, CreateRoleErrors, ThrowOnError>({
+export const createRole = <ThrowOnError extends boolean = false>(options: Options<CreateRoleData, ThrowOnError>): RequestResult<CreateRoleResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateRoleResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/roles',
     ...options,
@@ -303,17 +100,11 @@ export const createRole = <ThrowOnError extends boolean = false>(options: Option
     }
 });
 
-/**
- * Delete Role
- */
-export const deleteRole = <ThrowOnError extends boolean = false>(options: Options<DeleteRoleData, ThrowOnError>): RequestResult<DeleteRoleResponses, DeleteRoleErrors, ThrowOnError> => (options.client ?? client).delete<DeleteRoleResponses, DeleteRoleErrors, ThrowOnError>({ url: '/api/admin/roles/{role_id}', ...options });
+export const deleteRole = <ThrowOnError extends boolean = false>(options: Options<DeleteRoleData, ThrowOnError>): RequestResult<DeleteRoleResponses, unknown, ThrowOnError> => (options.client ?? client).delete<DeleteRoleResponses, unknown, ThrowOnError>({ url: '/api/admin/roles/{id}', ...options });
 
-/**
- * Update Role
- */
-export const updateRole = <ThrowOnError extends boolean = false>(options: Options<UpdateRoleData, ThrowOnError>): RequestResult<UpdateRoleResponses, UpdateRoleErrors, ThrowOnError> => (options.client ?? client).patch<UpdateRoleResponses, UpdateRoleErrors, ThrowOnError>({
+export const updateRole = <ThrowOnError extends boolean = false>(options: Options<UpdateRoleData, ThrowOnError>): RequestResult<UpdateRoleResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateRoleResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/roles/{role_id}',
+    url: '/api/admin/roles/{id}',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -321,19 +112,13 @@ export const updateRole = <ThrowOnError extends boolean = false>(options: Option
     }
 });
 
-/**
- * Get System Settings
- */
-export const getSystemSettings = <ThrowOnError extends boolean = false>(options?: Options<GetSystemSettingsData, ThrowOnError>): RequestResult<GetSystemSettingsResponses, GetSystemSettingsErrors, ThrowOnError> => (options?.client ?? client).get<GetSystemSettingsResponses, GetSystemSettingsErrors, ThrowOnError>({
+export const getSystemSettings = <ThrowOnError extends boolean = false>(options?: Options<GetSystemSettingsData, ThrowOnError>): RequestResult<GetSystemSettingsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetSystemSettingsResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/settings',
     ...options
 });
 
-/**
- * Update Auth Settings
- */
-export const updateAuthSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateAuthSettingsData, ThrowOnError>): RequestResult<UpdateAuthSettingsResponses, UpdateAuthSettingsErrors, ThrowOnError> => (options.client ?? client).put<UpdateAuthSettingsResponses, UpdateAuthSettingsErrors, ThrowOnError>({
+export const updateAuthSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateAuthSettingsData, ThrowOnError>): RequestResult<UpdateAuthSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateAuthSettingsResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/settings/auth',
     ...options,
@@ -343,12 +128,37 @@ export const updateAuthSettings = <ThrowOnError extends boolean = false>(options
     }
 });
 
-/**
- * Update Proxy Settings
- */
-export const updateProxySettings = <ThrowOnError extends boolean = false>(options: Options<UpdateProxySettingsData, ThrowOnError>): RequestResult<UpdateProxySettingsResponses, UpdateProxySettingsErrors, ThrowOnError> => (options.client ?? client).put<UpdateProxySettingsResponses, UpdateProxySettingsErrors, ThrowOnError>({
+export const listUsers = <ThrowOnError extends boolean = false>(options?: Options<ListUsersData, ThrowOnError>): RequestResult<ListUsersResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListUsersResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/settings/proxy',
+    url: '/api/admin/users',
+    ...options
+});
+
+/**
+ * CreateUser creates an account that counts as email-verified.
+ */
+export const createUser = <ThrowOnError extends boolean = false>(options: Options<CreateUserData, ThrowOnError>): RequestResult<CreateUserResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateUserResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/users',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const getUser = <ThrowOnError extends boolean = false>(options: Options<GetUserData, ThrowOnError>): RequestResult<GetUserResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetUserResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/users/{id}',
+    ...options
+});
+
+/**
+ * UpdateUser changes only the fields present in the body.
+ */
+export const updateUser = <ThrowOnError extends boolean = false>(options: Options<UpdateUserData, ThrowOnError>): RequestResult<UpdateUserResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateUserResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/users/{id}',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -357,11 +167,25 @@ export const updateProxySettings = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Update Mail Settings
+ * ResetUserTotp turns off two-factor authentication for a user who lost
+ * their device.
  */
-export const updateMailSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateMailSettingsData, ThrowOnError>): RequestResult<UpdateMailSettingsResponses, UpdateMailSettingsErrors, ThrowOnError> => (options.client ?? client).put<UpdateMailSettingsResponses, UpdateMailSettingsErrors, ThrowOnError>({
+export const resetUserTotp = <ThrowOnError extends boolean = false>(options: Options<ResetUserTotpData, ThrowOnError>): RequestResult<ResetUserTotpResponses, unknown, ThrowOnError> => (options.client ?? client).delete<ResetUserTotpResponses, unknown, ThrowOnError>({ url: '/api/admin/users/{id}/totp', ...options });
+
+/**
+ * GetAuthConfig returns the public flags the sign-in and sign-up pages need.
+ */
+export const getAuthConfig = <ThrowOnError extends boolean = false>(options?: Options<GetAuthConfigData, ThrowOnError>): RequestResult<GetAuthConfigResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetAuthConfigResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/settings/mail',
+    url: '/api/auth/config',
+    ...options
+});
+
+/**
+ * ForgotPassword succeeds whether or not the email has an account.
+ */
+export const forgotPassword = <ThrowOnError extends boolean = false>(options: Options<ForgotPasswordData, ThrowOnError>): RequestResult<ForgotPasswordResponses, unknown, ThrowOnError> => (options.client ?? client).post<ForgotPasswordResponses, unknown, ThrowOnError>({
+    url: '/api/auth/forgot-password',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -370,29 +194,13 @@ export const updateMailSettings = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * List Proxy Providers
+ * Login checks email and password. With two-factor authentication on it
+ * returns status "totp_required" and a short-lived cookie for LoginTotp;
+ * otherwise it starts the session.
  */
-export const listProxyProviders = <ThrowOnError extends boolean = false>(options?: Options<ListProxyProvidersData, ThrowOnError>): RequestResult<ListProxyProvidersResponses, ListProxyProvidersErrors, ThrowOnError> => (options?.client ?? client).get<ListProxyProvidersResponses, ListProxyProvidersErrors, ThrowOnError>({
+export const login = <ThrowOnError extends boolean = false>(options: Options<LoginData, ThrowOnError>): RequestResult<LoginResponses, unknown, ThrowOnError> => (options.client ?? client).post<LoginResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/proxy/providers',
-    ...options
-});
-
-/**
- * List Proxy Accounts
- */
-export const listProxyAccounts = <ThrowOnError extends boolean = false>(options?: Options<ListProxyAccountsData, ThrowOnError>): RequestResult<ListProxyAccountsResponses, ListProxyAccountsErrors, ThrowOnError> => (options?.client ?? client).get<ListProxyAccountsResponses, ListProxyAccountsErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/accounts',
-    ...options
-});
-
-/**
- * Create Proxy Account
- */
-export const createProxyAccount = <ThrowOnError extends boolean = false>(options: Options<CreateProxyAccountData, ThrowOnError>): RequestResult<CreateProxyAccountResponses, CreateProxyAccountErrors, ThrowOnError> => (options.client ?? client).post<CreateProxyAccountResponses, CreateProxyAccountErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/accounts',
+    url: '/api/auth/login',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -401,25 +209,11 @@ export const createProxyAccount = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Delete Proxy Account
+ * LoginTotp finishes a two-factor login with an app code or a recovery code.
  */
-export const deleteProxyAccount = <ThrowOnError extends boolean = false>(options: Options<DeleteProxyAccountData, ThrowOnError>): RequestResult<DeleteProxyAccountResponses, DeleteProxyAccountErrors, ThrowOnError> => (options.client ?? client).delete<DeleteProxyAccountResponses, DeleteProxyAccountErrors, ThrowOnError>({ url: '/api/admin/proxy/accounts/{account_id}', ...options });
-
-/**
- * Get Proxy Account
- */
-export const getProxyAccount = <ThrowOnError extends boolean = false>(options: Options<GetProxyAccountData, ThrowOnError>): RequestResult<GetProxyAccountResponses, GetProxyAccountErrors, ThrowOnError> => (options.client ?? client).get<GetProxyAccountResponses, GetProxyAccountErrors, ThrowOnError>({
+export const loginTotp = <ThrowOnError extends boolean = false>(options: Options<LoginTotpData, ThrowOnError>): RequestResult<LoginTotpResponses, unknown, ThrowOnError> => (options.client ?? client).post<LoginTotpResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/proxy/accounts/{account_id}',
-    ...options
-});
-
-/**
- * Update Proxy Account
- */
-export const updateProxyAccount = <ThrowOnError extends boolean = false>(options: Options<UpdateProxyAccountData, ThrowOnError>): RequestResult<UpdateProxyAccountResponses, UpdateProxyAccountErrors, ThrowOnError> => (options.client ?? client).patch<UpdateProxyAccountResponses, UpdateProxyAccountErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/accounts/{account_id}',
+    url: '/api/auth/login/totp',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -428,34 +222,28 @@ export const updateProxyAccount = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Check Proxy Account
+ * Logout ends the current session.
  */
-export const checkProxyAccount = <ThrowOnError extends boolean = false>(options: Options<CheckProxyAccountData, ThrowOnError>): RequestResult<CheckProxyAccountResponses, CheckProxyAccountErrors, ThrowOnError> => (options.client ?? client).post<CheckProxyAccountResponses, CheckProxyAccountErrors, ThrowOnError>({
+export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, unknown, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, unknown, ThrowOnError>({ url: '/api/auth/logout', ...options });
+
+/**
+ * GetMe returns the signed-in user, their roles and effective permissions.
+ */
+export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/proxy/accounts/{account_id}/check',
+    url: '/api/auth/me',
     ...options
 });
 
 /**
- * Resume Proxy Account
- *
- * Clears the account's error and pause so it is tried again.
+ * Register creates an account when registration is open. Status "ok"
+ * means signed in; "verification_sent" means the email must be verified
+ * first (also the answer for an address that already has an account, so
+ * the form cannot probe for accounts).
  */
-export const resumeProxyAccount = <ThrowOnError extends boolean = false>(options: Options<ResumeProxyAccountData, ThrowOnError>): RequestResult<ResumeProxyAccountResponses, ResumeProxyAccountErrors, ThrowOnError> => (options.client ?? client).post<ResumeProxyAccountResponses, ResumeProxyAccountErrors, ThrowOnError>({
+export const register = <ThrowOnError extends boolean = false>(options: Options<RegisterData, ThrowOnError>): RequestResult<RegisterResponses, unknown, ThrowOnError> => (options.client ?? client).post<RegisterResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/proxy/accounts/{account_id}/resume',
-    ...options
-});
-
-/**
- * Import Proxy Endpoints
- *
- * Adds pasted endpoints to a static IP pool. All lines must parse or nothing is
- * saved. The endpoints are checked in the background, so their exit country shows.
- */
-export const importProxyEndpoints = <ThrowOnError extends boolean = false>(options: Options<ImportProxyEndpointsData, ThrowOnError>): RequestResult<ImportProxyEndpointsResponses, ImportProxyEndpointsErrors, ThrowOnError> => (options.client ?? client).post<ImportProxyEndpointsResponses, ImportProxyEndpointsErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/accounts/{account_id}/import',
+    url: '/api/auth/register',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -464,25 +252,10 @@ export const importProxyEndpoints = <ThrowOnError extends boolean = false>(optio
 });
 
 /**
- * List Proxy Endpoints
+ * ResendVerification succeeds whether or not the email has an account.
  */
-export const listProxyEndpoints = <ThrowOnError extends boolean = false>(options?: Options<ListProxyEndpointsData, ThrowOnError>): RequestResult<ListProxyEndpointsResponses, ListProxyEndpointsErrors, ThrowOnError> => (options?.client ?? client).get<ListProxyEndpointsResponses, ListProxyEndpointsErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/endpoints',
-    ...options
-});
-
-/**
- * Delete Proxy Endpoint
- */
-export const deleteProxyEndpoint = <ThrowOnError extends boolean = false>(options: Options<DeleteProxyEndpointData, ThrowOnError>): RequestResult<DeleteProxyEndpointResponses, DeleteProxyEndpointErrors, ThrowOnError> => (options.client ?? client).delete<DeleteProxyEndpointResponses, DeleteProxyEndpointErrors, ThrowOnError>({ url: '/api/admin/proxy/endpoints/{endpoint_id}', ...options });
-
-/**
- * Update Proxy Endpoint
- */
-export const updateProxyEndpoint = <ThrowOnError extends boolean = false>(options: Options<UpdateProxyEndpointData, ThrowOnError>): RequestResult<UpdateProxyEndpointResponses, UpdateProxyEndpointErrors, ThrowOnError> => (options.client ?? client).patch<UpdateProxyEndpointResponses, UpdateProxyEndpointErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/endpoints/{endpoint_id}',
+export const resendVerification = <ThrowOnError extends boolean = false>(options: Options<ResendVerificationData, ThrowOnError>): RequestResult<ResendVerificationResponses, unknown, ThrowOnError> => (options.client ?? client).post<ResendVerificationResponses, unknown, ThrowOnError>({
+    url: '/api/auth/resend-verification',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -491,69 +264,11 @@ export const updateProxyEndpoint = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Check Proxy Endpoint
+ * ResetPassword sets a new password from an emailed token and signs out
+ * every session of the account.
  */
-export const checkProxyEndpoint = <ThrowOnError extends boolean = false>(options: Options<CheckProxyEndpointData, ThrowOnError>): RequestResult<CheckProxyEndpointResponses, CheckProxyEndpointErrors, ThrowOnError> => (options.client ?? client).post<CheckProxyEndpointResponses, CheckProxyEndpointErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/endpoints/{endpoint_id}/check',
-    ...options
-});
-
-/**
- * Revive Proxy Endpoint
- *
- * Puts a cooled-down or banned endpoint back into service.
- */
-export const reviveProxyEndpoint = <ThrowOnError extends boolean = false>(options: Options<ReviveProxyEndpointData, ThrowOnError>): RequestResult<ReviveProxyEndpointResponses, ReviveProxyEndpointErrors, ThrowOnError> => (options.client ?? client).post<ReviveProxyEndpointResponses, ReviveProxyEndpointErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/endpoints/{endpoint_id}/revive',
-    ...options
-});
-
-/**
- * Reveal Proxy Endpoint
- */
-export const revealProxyEndpoint = <ThrowOnError extends boolean = false>(options: Options<RevealProxyEndpointData, ThrowOnError>): RequestResult<RevealProxyEndpointResponses, RevealProxyEndpointErrors, ThrowOnError> => (options.client ?? client).post<RevealProxyEndpointResponses, RevealProxyEndpointErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/endpoints/{endpoint_id}/reveal',
-    ...options
-});
-
-/**
- * List Proxy Checks
- */
-export const listProxyChecks = <ThrowOnError extends boolean = false>(options?: Options<ListProxyChecksData, ThrowOnError>): RequestResult<ListProxyChecksResponses, ListProxyChecksErrors, ThrowOnError> => (options?.client ?? client).get<ListProxyChecksResponses, ListProxyChecksErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/checks',
-    ...options
-});
-
-/**
- * List Proxy Leases
- */
-export const listProxyLeases = <ThrowOnError extends boolean = false>(options?: Options<ListProxyLeasesData, ThrowOnError>): RequestResult<ListProxyLeasesResponses, ListProxyLeasesErrors, ThrowOnError> => (options?.client ?? client).get<ListProxyLeasesResponses, ListProxyLeasesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/leases',
-    ...options
-});
-
-/**
- * List Proxy Acquire Accounts
- *
- * The enabled accounts to lease from, without their credentials or health.
- */
-export const listProxyAcquireAccounts = <ThrowOnError extends boolean = false>(options?: Options<ListProxyAcquireAccountsData, ThrowOnError>): RequestResult<ListProxyAcquireAccountsResponses, ListProxyAcquireAccountsErrors, ThrowOnError> => (options?.client ?? client).get<ListProxyAcquireAccountsResponses, ListProxyAcquireAccountsErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/acquire/accounts',
-    ...options
-});
-
-/**
- * Acquire Proxy Lease
- */
-export const acquireProxyLease = <ThrowOnError extends boolean = false>(options: Options<AcquireProxyLeaseData, ThrowOnError>): RequestResult<AcquireProxyLeaseResponses, AcquireProxyLeaseErrors, ThrowOnError> => (options.client ?? client).post<AcquireProxyLeaseResponses, AcquireProxyLeaseErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/acquire',
+export const resetPassword = <ThrowOnError extends boolean = false>(options: Options<ResetPasswordData, ThrowOnError>): RequestResult<ResetPasswordResponses, unknown, ThrowOnError> => (options.client ?? client).post<ResetPasswordResponses, unknown, ThrowOnError>({
+    url: '/api/auth/reset-password',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -562,14 +277,10 @@ export const acquireProxyLease = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Acquire Proxy Leases
- *
- * Leases up to count proxies. Stops at the first lease the accounts cannot
- * serve and returns those already granted; fails only when none was.
+ * VerifyEmail consumes an email verification token.
  */
-export const acquireProxyLeases = <ThrowOnError extends boolean = false>(options: Options<AcquireProxyLeasesData, ThrowOnError>): RequestResult<AcquireProxyLeasesResponses, AcquireProxyLeasesErrors, ThrowOnError> => (options.client ?? client).post<AcquireProxyLeasesResponses, AcquireProxyLeasesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/acquire/batch',
+export const verifyEmail = <ThrowOnError extends boolean = false>(options: Options<VerifyEmailData, ThrowOnError>): RequestResult<VerifyEmailResponses, unknown, ThrowOnError> => (options.client ?? client).post<VerifyEmailResponses, unknown, ThrowOnError>({
+    url: '/api/auth/verify-email',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -578,11 +289,13 @@ export const acquireProxyLeases = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Release Proxy Leases
+ * CreateTodo creates a new todo item and returns the persisted record
+ * with the server-assigned id, created_at, and updated_at populated.
+ * Returns INVALID_ARGUMENT if the request payload fails validation.
  */
-export const releaseProxyLeases = <ThrowOnError extends boolean = false>(options: Options<ReleaseProxyLeasesData, ThrowOnError>): RequestResult<ReleaseProxyLeasesResponses, ReleaseProxyLeasesErrors, ThrowOnError> => (options.client ?? client).post<ReleaseProxyLeasesResponses, ReleaseProxyLeasesErrors, ThrowOnError>({
+export const createTodo = <ThrowOnError extends boolean = false>(options: Options<CreateTodoData, ThrowOnError>): RequestResult<CreateTodoResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateTodoResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/proxy/leases/release',
+    url: '/api/v1/todos/create',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -591,11 +304,25 @@ export const releaseProxyLeases = <ThrowOnError extends boolean = false>(options
 });
 
 /**
- * Release Proxy Lease
+ * ListTodos returns a page of todo items, optionally filtered and ordered.
+ * Use the next_page_token from TodoSet to retrieve subsequent pages.
+ * Returns INVALID_ARGUMENT if filter, order_by, or page_token are malformed.
  */
-export const releaseProxyLease = <ThrowOnError extends boolean = false>(options: Options<ReleaseProxyLeaseData, ThrowOnError>): RequestResult<ReleaseProxyLeaseResponses, ReleaseProxyLeaseErrors, ThrowOnError> => (options.client ?? client).post<ReleaseProxyLeaseResponses, ReleaseProxyLeaseErrors, ThrowOnError>({
+export const listTodos = <ThrowOnError extends boolean = false>(options?: Options<ListTodosData, ThrowOnError>): RequestResult<ListTodosResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListTodosResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/proxy/leases/{lease_id}/release',
+    url: '/api/v1/todos/list',
+    ...options
+});
+
+/**
+ * SyncTodos opens a bidirectional stream for two-way synchronization.
+ * The client sends SyncTodoRequest messages describing local changes, and
+ * the server pushes back TodoEvent messages reflecting the resulting state.
+ * The stream stays open until either side closes it.
+ */
+export const syncTodos = <ThrowOnError extends boolean = false>(options: Options<SyncTodosData, ThrowOnError>): RequestResult<SyncTodosResponses, unknown, ThrowOnError> => (options.client ?? client).post<SyncTodosResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/v1/todos/sync',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -604,56 +331,15 @@ export const releaseProxyLease = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Reveal Proxy Lease
+ * UpdateTodo applies a partial update to an existing todo item using a
+ * FieldMask. Only the fields listed in update_mask are overwritten; all
+ * other fields are left unchanged.
+ * Returns NOT_FOUND if the target todo does not exist, or
+ * INVALID_ARGUMENT if update_mask references unknown fields.
  */
-export const revealProxyLease = <ThrowOnError extends boolean = false>(options: Options<RevealProxyLeaseData, ThrowOnError>): RequestResult<RevealProxyLeaseResponses, RevealProxyLeaseErrors, ThrowOnError> => (options.client ?? client).post<RevealProxyLeaseResponses, RevealProxyLeaseErrors, ThrowOnError>({
+export const updateTodo = <ThrowOnError extends boolean = false>(options: Options<UpdateTodoData, ThrowOnError>): RequestResult<UpdateTodoResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateTodoResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/proxy/leases/{lease_id}/reveal',
-    ...options
-});
-
-/**
- * List Proxy Geo Countries
- */
-export const listProxyGeoCountries = <ThrowOnError extends boolean = false>(options?: Options<ListProxyGeoCountriesData, ThrowOnError>): RequestResult<ListProxyGeoCountriesResponses, ListProxyGeoCountriesErrors, ThrowOnError> => (options?.client ?? client).get<ListProxyGeoCountriesResponses, ListProxyGeoCountriesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/geo/countries',
-    ...options
-});
-
-/**
- * List Proxy Geo States
- */
-export const listProxyGeoStates = <ThrowOnError extends boolean = false>(options: Options<ListProxyGeoStatesData, ThrowOnError>): RequestResult<ListProxyGeoStatesResponses, ListProxyGeoStatesErrors, ThrowOnError> => (options.client ?? client).get<ListProxyGeoStatesResponses, ListProxyGeoStatesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/proxy/geo/states',
-    ...options
-});
-
-/**
- * List Mail Providers
- */
-export const listMailProviders = <ThrowOnError extends boolean = false>(options?: Options<ListMailProvidersData, ThrowOnError>): RequestResult<ListMailProvidersResponses, ListMailProvidersErrors, ThrowOnError> => (options?.client ?? client).get<ListMailProvidersResponses, ListMailProvidersErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/providers',
-    ...options
-});
-
-/**
- * List Mail Accounts
- */
-export const listMailAccounts = <ThrowOnError extends boolean = false>(options?: Options<ListMailAccountsData, ThrowOnError>): RequestResult<ListMailAccountsResponses, ListMailAccountsErrors, ThrowOnError> => (options?.client ?? client).get<ListMailAccountsResponses, ListMailAccountsErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/accounts',
-    ...options
-});
-
-/**
- * Create Mail Account
- */
-export const createMailAccount = <ThrowOnError extends boolean = false>(options: Options<CreateMailAccountData, ThrowOnError>): RequestResult<CreateMailAccountResponses, CreateMailAccountErrors, ThrowOnError> => (options.client ?? client).post<CreateMailAccountResponses, CreateMailAccountErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/accounts',
+    url: '/api/v1/todos/update',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -662,240 +348,29 @@ export const createMailAccount = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Delete Mail Account
+ * WatchTodos opens a server-side stream that emits a TodoEvent for every
+ * create, update, or delete that matches the supplied filter and ordering.
+ * The stream remains open until the client cancels or the server terminates it.
  */
-export const deleteMailAccount = <ThrowOnError extends boolean = false>(options: Options<DeleteMailAccountData, ThrowOnError>): RequestResult<DeleteMailAccountResponses, DeleteMailAccountErrors, ThrowOnError> => (options.client ?? client).delete<DeleteMailAccountResponses, DeleteMailAccountErrors, ThrowOnError>({ url: '/api/admin/mail/accounts/{account_id}', ...options });
-
-/**
- * Get Mail Account
- */
-export const getMailAccount = <ThrowOnError extends boolean = false>(options: Options<GetMailAccountData, ThrowOnError>): RequestResult<GetMailAccountResponses, GetMailAccountErrors, ThrowOnError> => (options.client ?? client).get<GetMailAccountResponses, GetMailAccountErrors, ThrowOnError>({
+export const watchTodos = <ThrowOnError extends boolean = false>(options?: Options<WatchTodosData, ThrowOnError>): RequestResult<WatchTodosResponses, unknown, ThrowOnError> => (options?.client ?? client).get<WatchTodosResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/mail/accounts/{account_id}',
+    url: '/api/v1/todos/watch',
     ...options
 });
 
 /**
- * Update Mail Account
+ * DeleteTodo soft-deletes a todo item by its id. The record is retained by
+ * the server but no longer appears in GetTodo or ListTodos results.
+ * Returns NOT_FOUND if no todo exists with the supplied id.
  */
-export const updateMailAccount = <ThrowOnError extends boolean = false>(options: Options<UpdateMailAccountData, ThrowOnError>): RequestResult<UpdateMailAccountResponses, UpdateMailAccountErrors, ThrowOnError> => (options.client ?? client).patch<UpdateMailAccountResponses, UpdateMailAccountErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/accounts/{account_id}',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
+export const deleteTodo = <ThrowOnError extends boolean = false>(options: Options<DeleteTodoData, ThrowOnError>): RequestResult<DeleteTodoResponses, unknown, ThrowOnError> => (options.client ?? client).delete<DeleteTodoResponses, unknown, ThrowOnError>({ url: '/api/v1/todos/{id}', ...options });
 
 /**
- * Check Mail Account
- *
- * Tests the supplier account; a pass clears its error.
+ * GetTodo returns a single todo item by its id.
+ * Returns NOT_FOUND if no todo exists with the supplied id.
  */
-export const checkMailAccount = <ThrowOnError extends boolean = false>(options: Options<CheckMailAccountData, ThrowOnError>): RequestResult<CheckMailAccountResponses, CheckMailAccountErrors, ThrowOnError> => (options.client ?? client).post<CheckMailAccountResponses, CheckMailAccountErrors, ThrowOnError>({
+export const getTodo = <ThrowOnError extends boolean = false>(options: Options<GetTodoData, ThrowOnError>): RequestResult<GetTodoResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetTodoResponses, unknown, ThrowOnError>({
     responseType: 'json',
-    url: '/api/admin/mail/accounts/{account_id}/check',
-    ...options
-});
-
-/**
- * Resume Mail Account
- *
- * Clears the account's error so it is used again.
- */
-export const resumeMailAccount = <ThrowOnError extends boolean = false>(options: Options<ResumeMailAccountData, ThrowOnError>): RequestResult<ResumeMailAccountResponses, ResumeMailAccountErrors, ThrowOnError> => (options.client ?? client).post<ResumeMailAccountResponses, ResumeMailAccountErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/accounts/{account_id}/resume',
-    ...options
-});
-
-/**
- * Import Mailboxes
- *
- * Adds pasted mailboxes to an account. All lines must be good or nothing is
- * saved. A known address gets the new credentials, and a dead one comes back:
- * new credentials are the operator's fix.
- */
-export const importMailboxes = <ThrowOnError extends boolean = false>(options: Options<ImportMailboxesData, ThrowOnError>): RequestResult<ImportMailboxesResponses, ImportMailboxesErrors, ThrowOnError> => (options.client ?? client).post<ImportMailboxesResponses, ImportMailboxesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/accounts/{account_id}/import',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Purchase Mailboxes
- *
- * Buys mailboxes for a platform into the pool. Stops at the first refusal.
- */
-export const purchaseMailboxes = <ThrowOnError extends boolean = false>(options: Options<PurchaseMailboxesData, ThrowOnError>): RequestResult<PurchaseMailboxesResponses, PurchaseMailboxesErrors, ThrowOnError> => (options.client ?? client).post<PurchaseMailboxesResponses, PurchaseMailboxesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/accounts/{account_id}/purchase',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Get Mail Stock
- */
-export const getMailStock = <ThrowOnError extends boolean = false>(options: Options<GetMailStockData, ThrowOnError>): RequestResult<GetMailStockResponses, GetMailStockErrors, ThrowOnError> => (options.client ?? client).get<GetMailStockResponses, GetMailStockErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/stock',
-    ...options
-});
-
-/**
- * List Mail Claims
- */
-export const listMailClaims = <ThrowOnError extends boolean = false>(options?: Options<ListMailClaimsData, ThrowOnError>): RequestResult<ListMailClaimsResponses, ListMailClaimsErrors, ThrowOnError> => (options?.client ?? client).get<ListMailClaimsResponses, ListMailClaimsErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/claims',
-    ...options
-});
-
-/**
- * Claim Mailbox
- */
-export const claimMailbox = <ThrowOnError extends boolean = false>(options: Options<ClaimMailboxData, ThrowOnError>): RequestResult<ClaimMailboxResponses, ClaimMailboxErrors, ThrowOnError> => (options.client ?? client).post<ClaimMailboxResponses, ClaimMailboxErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/claims',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Claim Mailboxes
- *
- * Claims up to count mailboxes. Stops at the first one that cannot be had
- * and returns those already claimed; fails only when none was.
- */
-export const claimMailboxes = <ThrowOnError extends boolean = false>(options: Options<ClaimMailboxesData, ThrowOnError>): RequestResult<ClaimMailboxesResponses, ClaimMailboxesErrors, ThrowOnError> => (options.client ?? client).post<ClaimMailboxesResponses, ClaimMailboxesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/claims/batch',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Get Mail Claim
- */
-export const getMailClaim = <ThrowOnError extends boolean = false>(options: Options<GetMailClaimData, ThrowOnError>): RequestResult<GetMailClaimResponses, GetMailClaimErrors, ThrowOnError> => (options.client ?? client).get<GetMailClaimResponses, GetMailClaimErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/claims/{lease_id}',
-    ...options
-});
-
-/**
- * List Mail Claim Messages
- */
-export const listMailClaimMessages = <ThrowOnError extends boolean = false>(options: Options<ListMailClaimMessagesData, ThrowOnError>): RequestResult<ListMailClaimMessagesResponses, ListMailClaimMessagesErrors, ThrowOnError> => (options.client ?? client).get<ListMailClaimMessagesResponses, ListMailClaimMessagesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/claims/{lease_id}/messages',
-    ...options
-});
-
-/**
- * Fetch Mail Claim
- *
- * Fetches the lease's mailbox now, e.g. for a later sign-in code.
- */
-export const fetchMailClaim = <ThrowOnError extends boolean = false>(options: Options<FetchMailClaimData, ThrowOnError>): RequestResult<FetchMailClaimResponses, FetchMailClaimErrors, ThrowOnError> => (options.client ?? client).post<FetchMailClaimResponses, FetchMailClaimErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/claims/{lease_id}/fetch',
-    ...options
-});
-
-/**
- * Cancel Mail Claim
- */
-export const cancelMailClaim = <ThrowOnError extends boolean = false>(options: Options<CancelMailClaimData, ThrowOnError>): RequestResult<CancelMailClaimResponses, CancelMailClaimErrors, ThrowOnError> => (options.client ?? client).post<CancelMailClaimResponses, CancelMailClaimErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/claims/{lease_id}/cancel',
-    ...options
-});
-
-/**
- * Void Mail Claim
- */
-export const voidMailClaim = <ThrowOnError extends boolean = false>(options: Options<VoidMailClaimData, ThrowOnError>): RequestResult<VoidMailClaimResponses, VoidMailClaimErrors, ThrowOnError> => (options.client ?? client).post<VoidMailClaimResponses, VoidMailClaimErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/claims/{lease_id}/void',
-    ...options
-});
-
-/**
- * List Mailboxes
- */
-export const listMailboxes = <ThrowOnError extends boolean = false>(options?: Options<ListMailboxesData, ThrowOnError>): RequestResult<ListMailboxesResponses, ListMailboxesErrors, ThrowOnError> => (options?.client ?? client).get<ListMailboxesResponses, ListMailboxesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/mailboxes',
-    ...options
-});
-
-/**
- * Claim This Mailbox
- *
- * Claims a chosen mailbox for a platform; never buys one.
- */
-export const claimThisMailbox = <ThrowOnError extends boolean = false>(options: Options<ClaimThisMailboxData, ThrowOnError>): RequestResult<ClaimThisMailboxResponses, ClaimThisMailboxErrors, ThrowOnError> => (options.client ?? client).post<ClaimThisMailboxResponses, ClaimThisMailboxErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/claim',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Fetch Mailbox Now
- */
-export const fetchMailboxNow = <ThrowOnError extends boolean = false>(options: Options<FetchMailboxNowData, ThrowOnError>): RequestResult<FetchMailboxNowResponses, FetchMailboxNowErrors, ThrowOnError> => (options.client ?? client).post<FetchMailboxNowResponses, FetchMailboxNowErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/fetch',
-    ...options
-});
-
-/**
- * List Mailbox Messages
- *
- * Every mail in the mailbox, whatever the platform; logged.
- */
-export const listMailboxMessages = <ThrowOnError extends boolean = false>(options: Options<ListMailboxMessagesData, ThrowOnError>): RequestResult<ListMailboxMessagesResponses, ListMailboxMessagesErrors, ThrowOnError> => (options.client ?? client).get<ListMailboxMessagesResponses, ListMailboxMessagesErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/messages',
-    ...options
-});
-
-/**
- * Revive Mailbox
- */
-export const reviveMailbox = <ThrowOnError extends boolean = false>(options: Options<ReviveMailboxData, ThrowOnError>): RequestResult<ReviveMailboxResponses, ReviveMailboxErrors, ThrowOnError> => (options.client ?? client).post<ReviveMailboxResponses, ReviveMailboxErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/revive',
-    ...options
-});
-
-/**
- * Release Mailbox
- *
- * Hands a bought mailbox back to its supplier.
- */
-export const releaseMailbox = <ThrowOnError extends boolean = false>(options: Options<ReleaseMailboxData, ThrowOnError>): RequestResult<ReleaseMailboxResponses, ReleaseMailboxErrors, ThrowOnError> => (options.client ?? client).post<ReleaseMailboxResponses, ReleaseMailboxErrors, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/admin/mail/mailboxes/{mailbox_id}/release',
+    url: '/api/v1/todos/{id}',
     ...options
 });

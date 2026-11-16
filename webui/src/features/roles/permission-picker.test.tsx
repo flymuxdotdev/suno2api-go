@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import type { PermissionOut } from '@/client/types.gen'
+import type { Permission } from '@/client/types.gen'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import { groupPermissions } from './permission-labels'
 import { PermissionPicker } from './permission-picker'
 
-const PERMISSIONS: PermissionOut[] = [
+const PERMISSIONS: Permission[] = [
   { code: 'user:read', group: 'user', description: 'View users' },
   { code: 'user:create', group: 'user', description: 'Create users' },
   { code: 'role:read', group: 'role', description: 'View roles' },

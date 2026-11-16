@@ -1,0 +1,402 @@
+package biz
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
+
+	"github.com/go-kratos/kratos/v3/errors"
+	"github.com/google/uuid"
+)
+
+// Permission codes are declared here and nowhere else. A new code: add it
+// below with a description, guard the usecase with Require, and give it a
+// label in webui/src/features/roles/permission-labels.ts. Removing a code
+// drops it from every role on the next start.
+const (
+	PermUserRead      = "user:read"
+	PermUserCreate    = "user:create"
+	PermUserUpdate    = "user:update"
+	PermRoleRead      = "role:read"
+	PermRoleCreate    = "role:create"
+	PermRoleUpdate    = "role:update"
+	PermRoleDelete    = "role:delete"
+	PermSettingRead   = "setting:read"
+	PermSettingUpdate = "setting:update"
+)
+
+// PermissionInfo describes one permission code.
+type PermissionInfo struct {
+	Code        string
+	Group       string
+	Description string
+}
+
+// Permissions lists every permission code in display order.
+var Permissions = []PermissionInfo{
+	{PermUserRead, "user", "View users"},
+	{PermUserCreate, "user", "Create users"},
+	{PermUserUpdate, "user", "Edit users, assign roles, disable accounts, reset passwords and 2FA"},
+	{PermRoleRead, "role", "View roles and permissions"},
+	{PermRoleCreate, "role", "Create roles"},
+	{PermRoleUpdate, "role", "Edit roles and their permissions"},
+	{PermRoleDelete, "role", "Delete roles"},
+	{PermSettingRead, "setting", "View system settings"},
+	{PermSettingUpdate, "setting", "Change system settings"},
+}
+
+// AllPermissionCodes returns every code, sorted.
+func AllPermissionCodes() []string {
+	codes := make([]string, len(Permissions))
+	for i, p := range Permissions {
+		codes[i] = p.Code
+	}
+	slices.Sort(codes)
+	return codes
+}
+
+// IsPermissionCode reports whether code is declared above.
+func IsPermissionCode(code string) bool {
+	return slices.ContainsFunc(Permissions, func(p PermissionInfo) bool { return p.Code == code })
+}
+
+// Built-in roles, created on startup.
+const (
+	RoleSuperadmin = "superadmin"
+	// RoleUser is the role self-registered accounts get. It has no
+	// permissions by default.
+	RoleUser = "user"
+)
+
+// User statuses.
+const (
+	UserActive   = "active"
+	UserDisabled = "disabled"
+)
+
+var (
+	ErrUnauthorized        = errors.Unauthorized(v1.ErrorReason_UNAUTHORIZED.String(), "Not signed in")
+	ErrForbidden           = errors.Forbidden(v1.ErrorReason_FORBIDDEN.String(), "Missing permission")
+	ErrRateLimited         = errors.New(429, v1.ErrorReason_RATE_LIMITED.String(), "Too many attempts, try again later")
+	ErrInvalidCredentials  = errors.Unauthorized(v1.ErrorReason_INVALID_CREDENTIALS.String(), "Incorrect email or password")
+	ErrAccountDisabled     = errors.Forbidden(v1.ErrorReason_ACCOUNT_DISABLED.String(), "This account is disabled")
+	ErrEmailNotVerified    = errors.Forbidden(v1.ErrorReason_EMAIL_NOT_VERIFIED.String(), "Verify your email before signing in")
+	ErrLoginExpired        = errors.Unauthorized(v1.ErrorReason_LOGIN_EXPIRED.String(), "Sign in again")
+	ErrTotpInvalid         = errors.BadRequest(v1.ErrorReason_TOTP_INVALID.String(), "Incorrect code")
+	ErrTotpSetupExpired    = errors.BadRequest(v1.ErrorReason_TOTP_SETUP_EXPIRED.String(), "Start the setup again")
+	ErrTotpAlreadyEnabled  = errors.Conflict(v1.ErrorReason_TOTP_ALREADY_ENABLED.String(), "Two-factor authentication is already on")
+	ErrInvalidToken        = errors.BadRequest(v1.ErrorReason_INVALID_TOKEN.String(), "This link is invalid or has expired")
+	ErrInvalidPassword     = errors.BadRequest(v1.ErrorReason_INVALID_PASSWORD.String(), "The password is incorrect")
+	ErrRegistrationClosed  = errors.Forbidden(v1.ErrorReason_REGISTRATION_CLOSED.String(), "Registration is closed")
+	ErrEmailTaken          = errors.Conflict(v1.ErrorReason_EMAIL_TAKEN.String(), "Email is already registered")
+	ErrUserNotFound        = errors.NotFound(v1.ErrorReason_NOT_FOUND.String(), "User not found")
+	ErrRoleNotFound        = errors.NotFound(v1.ErrorReason_NOT_FOUND.String(), "Role not found")
+	ErrUnknownRole         = errors.BadRequest(v1.ErrorReason_UNKNOWN_ROLE.String(), "Unknown role")
+	ErrUnknownPermission   = errors.BadRequest(v1.ErrorReason_UNKNOWN_PERMISSION.String(), "Unknown permission")
+	ErrRoleCodeTaken       = errors.Conflict(v1.ErrorReason_ROLE_CODE_TAKEN.String(), "A role with this code already exists")
+	ErrRoleImmutable       = errors.Forbidden(v1.ErrorReason_ROLE_IMMUTABLE.String(), "The super administrator role cannot be changed")
+	ErrRoleBuiltin         = errors.Forbidden(v1.ErrorReason_ROLE_BUILTIN.String(), "Built-in roles cannot be deleted")
+	ErrRoleInUse           = errors.Conflict(v1.ErrorReason_ROLE_IN_USE.String(), "Remove this role from its users first")
+	ErrCannotDisableSelf   = errors.BadRequest(v1.ErrorReason_CANNOT_DISABLE_SELF.String(), "You cannot disable your own account")
+	ErrLastSuperadmin      = errors.Conflict(v1.ErrorReason_LAST_SUPERADMIN.String(), "At least one active super administrator must remain")
+	ErrInsufficientGrant   = errors.Forbidden(v1.ErrorReason_INSUFFICIENT_PRIVILEGE.String(), "You cannot grant permissions you do not have")
+	ErrInsufficientManage  = errors.Forbidden(v1.ErrorReason_INSUFFICIENT_PRIVILEGE.String(), "That account has permissions you do not have")
+	ErrSuperRoleNeedsSuper = errors.Forbidden(v1.ErrorReason_INSUFFICIENT_PRIVILEGE.String(), "Only a super administrator can grant this role")
+)
+
+// Invalid returns a validation error; message names the field.
+func Invalid(message string) error {
+	return errors.BadRequest(v1.ErrorReason_VALIDATION_ERROR.String(), message)
+}
+
+// User is an account.
+type User struct {
+	ID                  uuid.UUID
+	Email               string
+	PasswordHash        string
+	DisplayName         string
+	Status              string
+	EmailVerifiedAt     *time.Time
+	TotpSecretEncrypted *string
+	TotpEnabledAt       *time.Time
+	LastLoginAt         *time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	// Loaded by the reads that say so.
+	Roles []*Role
+}
+
+func (u *User) Active() bool        { return u.Status == UserActive }
+func (u *User) EmailVerified() bool { return u.EmailVerifiedAt != nil }
+func (u *User) TotpEnabled() bool   { return u.TotpEnabledAt != nil }
+
+// Role is a named set of permission codes.
+type Role struct {
+	ID          uuid.UUID
+	Code        string
+	Name        string
+	Description string
+	IsBuiltin   bool
+	IsSuper     bool
+	Permissions []string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// EffectivePermissions is every code for a super role.
+func (r *Role) EffectivePermissions() []string {
+	if r.IsSuper {
+		return AllPermissionCodes()
+	}
+	return r.Permissions
+}
+
+// Access is what a user may do, computed from their roles.
+type Access struct {
+	IsSuper     bool
+	Permissions []string // sorted, unique
+}
+
+// Has reports whether the access includes code.
+func (a *Access) Has(code string) bool {
+	return a.IsSuper || slices.Contains(a.Permissions, code)
+}
+
+// Effective is every code for a super user.
+func (a *Access) Effective() []string {
+	if a.IsSuper {
+		return AllPermissionCodes()
+	}
+	return a.Permissions
+}
+
+// EnsureCanGrant: nobody hands out a permission they do not hold.
+func (a *Access) EnsureCanGrant(codes []string) error {
+	if a.IsSuper {
+		return nil
+	}
+	var missing []string
+	for _, c := range codes {
+		if !slices.Contains(a.Permissions, c) {
+			missing = append(missing, c)
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return ErrInsufficientGrant.WithMetadata(map[string]string{"missing": strings.Join(missing, ",")})
+	}
+	return nil
+}
+
+// EnsureCovers: nobody manages an account more privileged than their own.
+func (a *Access) EnsureCovers(other *Access) error {
+	if a.IsSuper {
+		return nil
+	}
+	if other.IsSuper {
+		return ErrInsufficientManage
+	}
+	for _, c := range other.Permissions {
+		if !slices.Contains(a.Permissions, c) {
+			return ErrInsufficientManage
+		}
+	}
+	return nil
+}
+
+func accessOf(roles []*Role) *Access {
+	a := &Access{}
+	for _, r := range roles {
+		a.IsSuper = a.IsSuper || r.IsSuper
+		a.Permissions = append(a.Permissions, r.Permissions...)
+	}
+	slices.Sort(a.Permissions)
+	a.Permissions = slices.Compact(a.Permissions)
+	if a.Permissions == nil {
+		a.Permissions = []string{}
+	}
+	return a
+}
+
+// Session is a signed-in browser.
+type Session struct {
+	TokenHash string
+	UserID    uuid.UUID
+	// Renewed is true when this lookup extended the session, so the cookie
+	// should be sent again with a fresh expiry.
+	Renewed bool
+}
+
+// Principal is the signed-in caller of a request.
+type Principal struct {
+	User    *User
+	Session *Session
+	Access  *Access
+}
+
+type principalKey struct{}
+
+// WithPrincipal stores the caller in ctx (done by the auth middleware).
+func WithPrincipal(ctx context.Context, p *Principal) context.Context {
+	return context.WithValue(ctx, principalKey{}, p)
+}
+
+// PrincipalFrom returns the caller, or ErrUnauthorized.
+func PrincipalFrom(ctx context.Context) (*Principal, error) {
+	if p, ok := ctx.Value(principalKey{}).(*Principal); ok && p != nil {
+		return p, nil
+	}
+	return nil, ErrUnauthorized
+}
+
+// Require returns the caller when they hold every listed permission.
+func Require(ctx context.Context, perms ...string) (*Principal, error) {
+	p, err := PrincipalFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	for _, perm := range perms {
+		if !p.Access.Has(perm) {
+			missing = append(missing, perm)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, ErrForbidden.WithMetadata(map[string]string{"missing": strings.Join(missing, ",")})
+	}
+	return p, nil
+}
+
+// UserFilter narrows ListUsers.
+type UserFilter struct {
+	Query  string
+	Status string
+	RoleID uuid.UUID
+	Offset int
+	Limit  int
+}
+
+// UserChanges are the fields UpdateUser sets; nil leaves a field alone.
+type UserChanges struct {
+	DisplayName  *string
+	Status       *string
+	RoleIDs      *[]uuid.UUID
+	PasswordHash *string
+}
+
+// UserRepo stores accounts.
+type UserRepo interface {
+	// Get and GetByEmail load Roles too. Missing → ErrUserNotFound.
+	Get(ctx context.Context, id uuid.UUID) (*User, error)
+	GetByEmail(ctx context.Context, email string) (*User, error)
+	List(ctx context.Context, f UserFilter) ([]*User, int, error)
+	// Create fails with ErrEmailTaken for a used address.
+	Create(ctx context.Context, u *User, roleIDs []uuid.UUID) (*User, error)
+	// Update applies changes and, in the same transaction, fails with
+	// ErrLastSuperadmin when no active super user would remain.
+	Update(ctx context.Context, id uuid.UUID, c UserChanges) (*User, error)
+	SetPasswordHash(ctx context.Context, id uuid.UUID, hash string) error
+	SetDisplayName(ctx context.Context, id uuid.UUID, name string) (*User, error)
+	MarkEmailVerified(ctx context.Context, id uuid.UUID) error
+	TouchLastLogin(ctx context.Context, id uuid.UUID) error
+	// EnableTotp stores the secret and replaces the recovery code hashes.
+	EnableTotp(ctx context.Context, id uuid.UUID, secretEncrypted string, codeHashes []string) error
+	// DisableTotp clears the secret and the recovery codes.
+	DisableTotp(ctx context.Context, id uuid.UUID) error
+	// UseRecoveryCode marks an unused code of the user as used; false when
+	// there is none.
+	UseRecoveryCode(ctx context.Context, id uuid.UUID, codeHash string) (bool, error)
+	CountRecoveryCodes(ctx context.Context, id uuid.UUID) (int, error)
+	// Roles returns the user's roles (for access computation).
+	Roles(ctx context.Context, id uuid.UUID) ([]*Role, error)
+}
+
+// RoleChanges are the fields UpdateRole sets; nil leaves a field alone.
+type RoleChanges struct {
+	Name        *string
+	Description *string
+	Permissions *[]string
+}
+
+// RoleRepo stores roles.
+type RoleRepo interface {
+	List(ctx context.Context) ([]*Role, error)
+	Get(ctx context.Context, id uuid.UUID) (*Role, error)
+	GetByCode(ctx context.Context, code string) (*Role, error)
+	// GetMany fails with ErrUnknownRole when an id does not exist.
+	GetMany(ctx context.Context, ids []uuid.UUID) ([]*Role, error)
+	// Create fails with ErrRoleCodeTaken for a used code.
+	Create(ctx context.Context, r *Role) (*Role, error)
+	Update(ctx context.Context, id uuid.UUID, c RoleChanges) (*Role, error)
+	Delete(ctx context.Context, id uuid.UUID) error
+	// UserCounts maps role id to how many users hold it.
+	UserCounts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error)
+}
+
+// AuthSettings are the runtime-editable sign-in settings.
+type AuthSettings struct {
+	RegistrationEnabled       bool `json:"registration_enabled"`
+	EmailVerificationRequired bool `json:"email_verification_required"`
+}
+
+// DefaultAuthSettings apply until the section is saved.
+var DefaultAuthSettings = AuthSettings{RegistrationEnabled: true, EmailVerificationRequired: true}
+
+// SettingRepo stores settings sections as JSON documents.
+type SettingRepo interface {
+	// Load decodes the section into v; false when it was never saved.
+	Load(ctx context.Context, key string, v any) (bool, error)
+	Save(ctx context.Context, key string, v any) error
+}
+
+// EmailTokenKind tells email link tokens apart.
+type EmailTokenKind string
+
+const (
+	EmailVerifyToken   EmailTokenKind = "email_verify"
+	PasswordResetToken EmailTokenKind = "password_reset"
+)
+
+// AuthStateRepo holds short-lived sign-in state (Redis). Tokens arrive in
+// clear; implementations store only hashes.
+type AuthStateRepo interface {
+	CreateSession(ctx context.Context, userID uuid.UUID, ip, userAgent string) (token string, err error)
+	// GetSession returns nil for an unknown or expired token, and slides
+	// the expiry in the second half of the TTL.
+	GetSession(ctx context.Context, token string) (*Session, error)
+	RevokeSession(ctx context.Context, s *Session) error
+	// RevokeSessions ends every session of the user but keepTokenHash.
+	RevokeSessions(ctx context.Context, userID uuid.UUID, keepTokenHash string) error
+
+	// Pending logins: password verified, waiting for the TOTP step.
+	CreatePendingLogin(ctx context.Context, userID uuid.UUID) (token string, err error)
+	// PendingLogin counts an attempt and returns the user, or uuid.Nil for
+	// an unknown token; ok is false once attempts run out (the pending
+	// login is then gone).
+	PendingLogin(ctx context.Context, token string, maxAttempts int) (userID uuid.UUID, ok bool, err error)
+	DeletePendingLogin(ctx context.Context, token string) error
+
+	// Single-use email tokens; Consume deletes as it reads.
+	IssueEmailToken(ctx context.Context, kind EmailTokenKind, userID uuid.UUID, ttl time.Duration) (token string, err error)
+	ConsumeEmailToken(ctx context.Context, kind EmailTokenKind, token string) (uuid.UUID, error)
+
+	SetTotpSetup(ctx context.Context, userID uuid.UUID, secret string, ttl time.Duration) error
+	TotpSetup(ctx context.Context, userID uuid.UUID) (string, error)
+	DeleteTotpSetup(ctx context.Context, userID uuid.UUID) error
+	// Last accepted TOTP step (replay guard); -1 when none.
+	TotpLastStep(ctx context.Context, userID uuid.UUID) (int64, error)
+	SetTotpLastStep(ctx context.Context, userID uuid.UUID, step int64) error
+
+	// Hit counts one attempt in a fixed window; false once over limit.
+	Hit(ctx context.Context, scope, ident string, limit int, window time.Duration) (bool, error)
+	ResetHits(ctx context.Context, scope, ident string) error
+
+	// Access cache. InvalidateAllAccess is for role definition changes.
+	CachedAccess(ctx context.Context, userID uuid.UUID) (*Access, error)
+	CacheAccess(ctx context.Context, userID uuid.UUID, a *Access) error
+	InvalidateAccess(ctx context.Context, userID uuid.UUID) error
+	InvalidateAllAccess(ctx context.Context) error
+}

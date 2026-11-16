@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { listRolesOptions } from '@/client/@tanstack/react-query.gen'
-import type { RoleOut } from '@/client/types.gen'
+import type { Role } from '@/client/types.gen'
 import { Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
@@ -13,8 +13,8 @@ import { RoleSheet, type RoleSheetMode } from './role-sheet'
 import { type RoleAction, RolesTable } from './roles-table'
 
 type DialogState =
-  | { kind: 'form'; mode: RoleSheetMode; role?: RoleOut }
-  | { kind: 'delete'; role: RoleOut }
+  | { kind: 'form'; mode: RoleSheetMode; role?: Role }
+  | { kind: 'delete'; role: Role }
   | null
 
 export function Roles() {
@@ -23,7 +23,7 @@ export function Roles() {
   const roles = useQuery(listRolesOptions())
   const [dialog, setDialog] = useState<DialogState>(null)
 
-  const onAction = (action: RoleAction, role: RoleOut) =>
+  const onAction = (action: RoleAction, role: Role) =>
     setDialog(
       action === 'delete'
         ? { kind: 'delete', role }
@@ -53,7 +53,7 @@ export function Roles() {
         }
       >
         <RolesTable
-          roles={roles.data}
+          roles={roles.data?.roles}
           isLoading={roles.isPending}
           onAction={onAction}
         />

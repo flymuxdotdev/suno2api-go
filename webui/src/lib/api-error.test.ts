@@ -58,23 +58,19 @@ describe('apiErrorMessage', () => {
     expect(apiErrorMessage(error)).toBe('邮箱或密码错误。')
   })
 
-  it('uses the first detail message for validation errors', () => {
-    const error = apiError(422, {
+  it('shows the server message for validation errors', () => {
+    const error = apiError(400, {
       code: 'validation_error',
-      message: 'Invalid request',
-      details: [
-        { loc: ['body', 'email'], msg: 'not a valid email', type: 'x' },
-        { loc: ['body', 'password'], msg: 'too short', type: 'y' },
-      ],
+      message: 'email: not a valid email address',
     })
-    expect(apiErrorMessage(error)).toBe('not a valid email')
+    expect(apiErrorMessage(error)).toBe('email: not a valid email address')
   })
 
   it('lists missing permissions for forbidden errors', () => {
     const error = apiError(403, {
       code: 'forbidden',
       message: 'Forbidden',
-      details: { missing: ['user:create', 'role:read'] },
+      details: { missing: 'user:create,role:read' },
     })
     expect(apiErrorMessage(error)).toBe(
       "You don't have permission to do that. Missing: user:create, role:read"

@@ -6,7 +6,7 @@ import {
   createUserMutation,
   updateUserMutation,
 } from '@/client/@tanstack/react-query.gen'
-import { type AdminUserOut } from '@/client/types.gen'
+import { type AdminUser } from '@/client/types.gen'
 import i18n from '@/i18n/config'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -99,7 +99,7 @@ type UserForm = z.infer<typeof formSchema>
 
 type UserActionDialogProps = {
   /** The user to edit; omitted to create a new one. */
-  currentRow?: AdminUserOut
+  currentRow?: AdminUser
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -165,7 +165,7 @@ export function UsersActionDialog({
     const roleIds = canReadRoles ? values.roleIds : undefined
     if (currentRow) {
       update.mutate({
-        path: { user_id: currentRow.id },
+        path: { id: currentRow.id },
         body: {
           displayName: values.displayName,
           status: values.status,

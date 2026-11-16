@@ -40,3 +40,16 @@ data:
     bucket_lookup: ${S3_BUCKET_LOOKUP:path}
     key_prefix: ""
     create_bucket: true
+auth:
+  # Development value only; set AUTH_SECRET_KEY to 32+ random bytes elsewhere
+  # (e.g. `openssl rand -base64 48`).
+  secret_key: ${AUTH_SECRET_KEY:dev-only-insecure-secret-key-change-me-0000}
+  public_base_url: ${PUBLIC_BASE_URL:http://localhost:5173}
+  session_cookie_name: suno2api_session
+  session_ttl: 604800s # 7 days; durations are in seconds
+  cookie_secure: ${COOKIE_SECURE:false}
+  login_pending_cookie_name: suno2api_login_pending
+  login_pending_ttl: 300s
+  email_verify_ttl: 86400s
+  password_reset_ttl: 3600s
+  totp_issuer: Suno2API

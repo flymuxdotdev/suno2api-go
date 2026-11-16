@@ -7,18 +7,22 @@ import (
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
+	"github.com/aapeli/suno2api-go/internal/data/ent/migrate"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/schema"
 	kratoserrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 	"go.einride.tech/aip/ordering"
 	_ "modernc.org/sqlite"
 )
 
-// newTestRepo opens an in-memory SQLite database with the schema applied, so
-// repo tests exercise real ent queries at the storage boundary. The modernc
-// driver registers itself as "sqlite", so the ent dialect is set explicitly.
+// newTestRepo opens an in-memory SQLite database with the todos table, so
+// repo tests exercise real ent queries at the storage boundary without a
+// server. Only that table: the rest of the schema uses Postgres-only
+// constraints. The modernc driver registers itself as "sqlite", so the ent
+// dialect is set explicitly.
 func newTestRepo(t *testing.T) (biz.TodoRepo, *ent.Client) {
 	t.Helper()
 	db, err := stdsql.Open("sqlite", "file:"+t.Name()+"?mode=memory&cache=shared&_pragma=foreign_keys(1)")
@@ -29,7 +33,7 @@ func newTestRepo(t *testing.T) (biz.TodoRepo, *ent.Client) {
 	t.Cleanup(func() {
 		client.Close()
 	})
-	if err := client.Schema.Create(context.Background()); err != nil {
+	if err := migrate.Create(context.Background(), client.Schema, []*schema.Table{migrate.TodosTable}); err != nil {
 		t.Fatalf("create schema: %v", err)
 	}
 	return NewTodoRepo(&Data{db: client}), client

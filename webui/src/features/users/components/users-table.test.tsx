@@ -52,7 +52,7 @@ describe('UsersTable', () => {
     sdk.listUsers.mockResolvedValue({
       data: { items: users, total: 45, page: 1, pageSize: 20 },
     })
-    sdk.listRoles.mockResolvedValue({ data: [] })
+    sdk.listRoles.mockResolvedValue({ data: { roles: [] } })
   })
 
   it('renders the page from the server and its paging', async () => {

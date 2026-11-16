@@ -38,7 +38,7 @@ describe('UsersActionDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     granted.codes = new Set(['user:create', 'user:update', 'role:read'])
-    sdk.listRoles.mockResolvedValue({ data: [editor] })
+    sdk.listRoles.mockResolvedValue({ data: { roles: [editor] } })
     sdk.createUser.mockImplementation(async ({ body }) => ({
       data: makeUser({ email: body.email }),
     }))
@@ -183,7 +183,7 @@ describe('UsersActionDialog', () => {
       await vi.waitFor(() => expect(sdk.updateUser).toHaveBeenCalledOnce())
       expect(sdk.updateUser).toHaveBeenCalledWith(
         expect.objectContaining({
-          path: { user_id: 'user-42' },
+          path: { id: 'user-42' },
           body: {
             displayName: 'Alice Liddell',
             status: 'active',

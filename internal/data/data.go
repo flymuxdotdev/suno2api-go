@@ -18,7 +18,8 @@ import (
 )
 
 // ProviderSet is data providers.
-var ProviderSet = wire.NewSet(NewData, NewTodoRepo, NewMailer, NewObjectStore)
+var ProviderSet = wire.NewSet(NewData, NewTodoRepo, NewMailer, NewObjectStore,
+	NewUserRepo, NewRoleRepo, NewSettingRepo, NewAuthStateRepo)
 
 // Data holds the long-lived storage clients shared by repos.
 type Data struct {
@@ -46,6 +47,10 @@ func NewData(c *conf.Data) (*Data, func(), error) {
 	db := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, sqlDB)))
 	if c.GetDatabase().GetDebug() {
 		db = db.Debug()
+	}
+	if err := ensureIAM(ctx, db); err != nil {
+		db.Close()
+		return nil, nil, fmt.Errorf("data: built-in roles: %w", err)
 	}
 
 	rdb, err := newRedis(ctx, c.GetRedis())

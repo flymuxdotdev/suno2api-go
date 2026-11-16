@@ -34,5 +34,5 @@ export function useAssignableRoles() {
     enabled: canReadRoles,
     staleTime: 60 * 1000,
   })
-  return { canReadRoles, roles: canReadRoles ? (data ?? []) : [] }
+  return { canReadRoles, roles: canReadRoles ? (data?.roles ?? []) : [] }
 }

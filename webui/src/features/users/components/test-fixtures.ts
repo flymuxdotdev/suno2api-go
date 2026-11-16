@@ -1,6 +1,6 @@
-import { type AdminUserOut, type RoleOut } from '@/client/types.gen'
+import { type AdminUser, type Role } from '@/client/types.gen'
 
-export function makeRole(overrides: Partial<RoleOut> = {}): RoleOut {
+export function makeRole(overrides: Partial<Role> = {}): Role {
   return {
     id: 'role-editor',
     code: 'editor',
@@ -16,7 +16,7 @@ export function makeRole(overrides: Partial<RoleOut> = {}): RoleOut {
   }
 }
 
-export function makeUser(overrides: Partial<AdminUserOut> = {}): AdminUserOut {
+export function makeUser(overrides: Partial<AdminUser> = {}): AdminUser {
   return {
     id: 'user-1',
     email: 'alice@example.com',

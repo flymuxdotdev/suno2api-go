@@ -12,7 +12,11 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/aapeli/suno2api-go/internal/data/ent/role"
+	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
 	"github.com/aapeli/suno2api-go/internal/data/ent/todo"
+	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
+	"github.com/aapeli/suno2api-go/internal/data/ent/user"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -73,7 +77,11 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			todo.Table: todo.ValidColumn,
+			role.Table:             role.ValidColumn,
+			systemsetting.Table:    systemsetting.ValidColumn,
+			todo.Table:             todo.ValidColumn,
+			totprecoverycode.Table: totprecoverycode.ValidColumn,
+			user.Table:             user.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

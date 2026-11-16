@@ -44,10 +44,18 @@ elsewhere with `API_PROXY_TARGET=http://127.0.0.1:8001 pnpm dev`.
 
 ## Backend API
 
-- `src/client/` is generated from `openapi.json` by `@hey-api/openapi-ts`
-  (`openapi-ts.config.ts`; axios client + TanStack Query helpers). Regenerate
-  with `make gen-client` from the repo root (re-exports the schema, then runs
-  `pnpm gen:client`). It is committed and excluded from lint/format/knip.
+- `src/client/` is generated from the backend's protos: `make gen-client`
+  from the repo root runs `make api` (protos → `../openapi.yaml`), then
+  `pnpm gen:client`, which runs `scripts/openapi.mjs` (adapts gnostic's
+  document: short operation and type names, string enums, nullable
+  timestamps; see its header) into `openapi.json` and then
+  `@hey-api/openapi-ts` (axios client + TanStack Query helpers). Both outputs
+  are committed; the client is excluded from lint/format/knip.
+- Function names come from the RPC names (`GetMe` → `getMe`,
+  `getMeOptions`); list RPCs return wrapper objects (`{ roles }`,
+  `{ permissions }`, `{ items, total, page, pageSize }`).
+- `details` on an error is a flat string map; lists in it are
+  comma-separated (`missing: "user:create,role:read"`).
 - Runtime config: `src/lib/api-client.ts` (same origin, `withCredentials`,
   `X-Requested-With` header the backend requires on non-GET requests).
 - Session: an HttpOnly cookie. `me` lives in TanStack Query

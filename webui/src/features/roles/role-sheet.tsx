@@ -9,7 +9,7 @@ import {
   listRolesQueryKey,
   updateRoleMutation,
 } from '@/client/@tanstack/react-query.gen'
-import type { RoleOut } from '@/client/types.gen'
+import type { Role } from '@/client/types.gen'
 import i18n from '@/i18n/config'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -72,7 +72,7 @@ type RoleSheetProps = {
   onOpenChange: (open: boolean) => void
   mode: RoleSheetMode
   /** Required for edit and view. */
-  role?: RoleOut
+  role?: Role
 }
 
 /**
@@ -92,7 +92,7 @@ export function RoleSheet({ open, onOpenChange, mode, role }: RoleSheetProps) {
     staleTime: 5 * 60 * 1000,
   })
   const groups = useMemo(
-    () => groupPermissions(permissionsQuery.data ?? []),
+    () => groupPermissions(permissionsQuery.data?.permissions ?? []),
     [permissionsQuery.data]
   )
 
@@ -142,7 +142,7 @@ export function RoleSheet({ open, onOpenChange, mode, role }: RoleSheetProps) {
     if (isCreate) {
       createRole.mutate({ body: { code: values.code, ...body } })
     } else if (role) {
-      updateRole.mutate({ path: { role_id: role.id }, body })
+      updateRole.mutate({ path: { id: role.id }, body })
     }
   }
 

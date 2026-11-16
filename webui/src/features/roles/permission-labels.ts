@@ -1,4 +1,4 @@
-import type { PermissionOut } from '@/client/types.gen'
+import type { Permission } from '@/client/types.gen'
 import { msg } from '@/i18n/msg'
 import { type TFunction } from 'i18next'
 
@@ -24,7 +24,7 @@ const GROUP_LABELS: Record<string, string> = {
   setting: msg('System configuration'),
 }
 
-export function permissionLabel(t: TFunction, permission: PermissionOut) {
+export function permissionLabel(t: TFunction, permission: Permission) {
   const key = PERMISSION_LABELS[permission.code]
   return key ? t(key) : permission.description || permission.code
 }
@@ -36,14 +36,12 @@ export function groupLabel(t: TFunction, group: string) {
 
 export type PermissionGroup = {
   group: string
-  permissions: PermissionOut[]
+  permissions: Permission[]
 }
 
 /** Groups permissions by `group`, keeping the backend's order. */
-export function groupPermissions(
-  permissions: PermissionOut[]
-): PermissionGroup[] {
-  const groups = new Map<string, PermissionOut[]>()
+export function groupPermissions(permissions: Permission[]): PermissionGroup[] {
+  const groups = new Map<string, Permission[]>()
   for (const permission of permissions) {
     const list = groups.get(permission.group) ?? []
     list.push(permission)

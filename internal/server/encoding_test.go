@@ -96,8 +96,13 @@ func TestEncodeResponseUsesProtoJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// camelCase names and zero values present.
-	if got := strings.TrimSpace(rec.Body.String()); got != `{"todos":[],"nextPageToken":""}` {
-		t.Fatalf("body = %s", got)
+	// camelCase names and zero values present. protojson varies its
+	// whitespace on purpose, so compare the decoded JSON.
+	var got map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got["nextPageToken"] != "" || len(got["todos"].([]any)) != 0 {
+		t.Fatalf("body = %s", rec.Body)
 	}
 }

@@ -1,4 +1,4 @@
-import type { RoleOut } from '@/client/types.gen'
+import type { Role } from '@/client/types.gen'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
@@ -17,7 +17,7 @@ const base = {
   updatedAt: '2026-01-01T00:00:00Z',
 }
 
-const ROLES: RoleOut[] = [
+const ROLES: Role[] = [
   {
     ...base,
     id: 'super',
@@ -129,7 +129,7 @@ describe('RolesTable', () => {
   })
 
   it('pages the roles 20 at a time', async () => {
-    const many: RoleOut[] = Array.from({ length: 25 }, (_, i) => ({
+    const many: Role[] = Array.from({ length: 25 }, (_, i) => ({
       ...base,
       id: `r${i + 1}`,
       code: `role_${i + 1}`,

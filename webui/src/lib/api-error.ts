@@ -2,12 +2,15 @@ import { isAxiosError } from 'axios'
 import i18n from '@/i18n/config'
 import { msg } from '@/i18n/msg'
 
-/** The backend's error body: `{code, message, details?}` (ErrorBody). */
+/**
+ * The backend's error body: `{code, message, details?}`, where details is a
+ * flat string map (internal/server/encoding.go).
+ */
 type ApiError = {
   status?: number
   code: string
   message: string
-  details?: unknown
+  details?: Record<string, string>
 }
 
 /**
@@ -72,10 +75,11 @@ export function isUnauthorized(error: unknown): boolean {
   return apiError?.status === 401 && apiError.code === 'unauthorized'
 }
 
-function missingPermissions(details: unknown): string[] {
-  const missing = (details as { missing?: unknown } | null)?.missing
-  return Array.isArray(missing)
-    ? missing.filter((m): m is string => typeof m === 'string')
+/** `details.missing`: comma-separated permission codes. */
+function missingPermissions(details: ApiError['details']): string[] {
+  const missing = details?.missing
+  return typeof missing === 'string' && missing
+    ? missing.split(',').map((m) => m.trim())
     : []
 }
 
@@ -97,12 +101,6 @@ export function apiErrorMessage(error: unknown): string {
       return i18n.t('Network error. Please check your connection.')
     }
     return i18n.t('Something went wrong!')
-  }
-
-  if (apiError.code === 'validation_error' && Array.isArray(apiError.details)) {
-    const first: unknown = apiError.details[0]
-    const detail = (first as { msg?: unknown } | undefined)?.msg
-    if (typeof detail === 'string' && detail) return detail
   }
 
   const key = MESSAGES[apiError.code]

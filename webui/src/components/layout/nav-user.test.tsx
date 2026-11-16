@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { type MeOut } from '@/client/types.gen'
+import { type Me } from '@/client/types.gen'
 import { withQueryClient } from '@/test-utils/query'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
@@ -30,7 +30,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   }
 })
 
-function me(permissions: string[]): MeOut {
+function me(permissions: string[]): Me {
   return {
     user: {
       id: '00000000-0000-7000-8000-000000000001',

@@ -1,5 +1,5 @@
 import { type ColumnDef } from '@tanstack/react-table'
-import { type AdminUserOut } from '@/client/types.gen'
+import { type AdminUser } from '@/client/types.gen'
 import { msg } from '@/i18n/msg'
 import { type TFunction } from 'i18next'
 import { ShieldCheck } from 'lucide-react'
@@ -23,8 +23,8 @@ export function getUsersColumns({
   t,
   formatDateTime,
   canUpdate,
-}: ColumnsOptions): ColumnDef<AdminUserOut>[] {
-  const columns: ColumnDef<AdminUserOut>[] = [
+}: ColumnsOptions): ColumnDef<AdminUser>[] {
+  const columns: ColumnDef<AdminUser>[] = [
     {
       accessorKey: 'email',
       header: ({ column }) => (

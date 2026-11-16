@@ -23,7 +23,7 @@ import (
 // Injectors from wire.go:
 
 // wireApp init kratos application.
-func wireApp(confServer *conf.Server, confData *conf.Data, logger *slog.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logger *slog.Logger) (*kratos.App, func(), error) {
 	dataData, cleanup, err := data.NewData(confData)
 	if err != nil {
 		return nil, nil, err
@@ -31,10 +31,61 @@ func wireApp(confServer *conf.Server, confData *conf.Data, logger *slog.Logger) 
 	todoRepo := data.NewTodoRepo(dataData)
 	todoUsecase := biz.NewTodoUsecase(todoRepo)
 	todoService := service.NewTodoService(todoUsecase)
-	grpcServer := server.NewGRPCServer(confServer, todoService)
-	httpServer := server.NewHTTPServer(confServer, todoService)
+	userRepo := data.NewUserRepo(dataData)
+	roleRepo := data.NewRoleRepo(dataData)
+	settingRepo := data.NewSettingRepo(dataData)
+	authStateRepo := data.NewAuthStateRepo(dataData, auth)
+	mailer, err := data.NewMailer(confData)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	box, err := biz.NewSecretBox(auth)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	authOptions := biz.NewAuthOptions(auth)
+	authUsecase := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, mailer, box, authOptions)
+	cookies := service.NewCookies(auth, authOptions)
+	authService := service.NewAuthService(authUsecase, cookies)
+	accountUsecase := biz.NewAccountUsecase(userRepo, authStateRepo, box, authOptions)
+	accountService := service.NewAccountService(accountUsecase)
+	userUsecase := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
+	userService := service.NewUserService(userUsecase)
+	roleUsecase := biz.NewRoleUsecase(roleRepo, authStateRepo)
+	roleService := service.NewRoleService(roleUsecase)
+	settingUsecase := biz.NewSettingUsecase(settingRepo)
+	settingService := service.NewSettingService(settingUsecase)
+	authenticator := service.NewAuthenticator(authUsecase, cookies)
+	services := &server.Services{
+		Todo:          todoService,
+		Auth:          authService,
+		Account:       accountService,
+		User:          userService,
+		Role:          roleService,
+		Setting:       settingService,
+		Authenticator: authenticator,
+	}
+	grpcServer := server.NewGRPCServer(confServer, services)
+	httpServer := server.NewHTTPServer(confServer, services)
 	app := newApp(logger, grpcServer, httpServer)
 	return app, func() {
+		cleanup()
+	}, nil
+}
+
+// wireUsers builds the user usecase alone, for the create-superuser command.
+func wireUsers(confData *conf.Data, auth *conf.Auth) (*biz.UserUsecase, func(), error) {
+	dataData, cleanup, err := data.NewData(confData)
+	if err != nil {
+		return nil, nil, err
+	}
+	userRepo := data.NewUserRepo(dataData)
+	roleRepo := data.NewRoleRepo(dataData)
+	authStateRepo := data.NewAuthStateRepo(dataData, auth)
+	userUsecase := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
+	return userUsecase, func() {
 		cleanup()
 	}, nil
 }

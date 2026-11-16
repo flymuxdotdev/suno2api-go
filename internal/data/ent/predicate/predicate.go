@@ -6,5 +6,17 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
+// Role is the predicate function for role builders.
+type Role func(*sql.Selector)
+
+// SystemSetting is the predicate function for systemsetting builders.
+type SystemSetting func(*sql.Selector)
+
 // Todo is the predicate function for todo builders.
 type Todo func(*sql.Selector)
+
+// TotpRecoveryCode is the predicate function for totprecoverycode builders.
+type TotpRecoveryCode func(*sql.Selector)
+
+// User is the predicate function for user builders.
+type User func(*sql.Selector)

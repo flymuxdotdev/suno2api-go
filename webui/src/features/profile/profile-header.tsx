@@ -1,4 +1,4 @@
-import type { MeOut } from '@/client/types.gen'
+import type { Me } from '@/client/types.gen'
 import { CalendarDays, LogIn, Mail } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { avatarColor, avatarInitial } from '@/lib/avatar'
@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 
 /** Who is signed in: avatar, name, roles and a few account facts. */
-export function ProfileHeader({ me }: { me: MeOut }) {
+export function ProfileHeader({ me }: { me: Me }) {
   const { t } = useTranslation()
   const formatDateTime = useFormatDateTime()
   const { user, roles } = me

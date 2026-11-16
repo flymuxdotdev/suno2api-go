@@ -6,7 +6,7 @@ import {
   getMeQueryKey,
   updateProfileMutation,
 } from '@/client/@tanstack/react-query.gen'
-import type { MeOut } from '@/client/types.gen'
+import type { Me } from '@/client/types.gen'
 import i18n from '@/i18n/config'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -37,7 +37,7 @@ const profileFormSchema = z.object({
 type ProfileFormValues = z.infer<typeof profileFormSchema>
 
 /** The signed-in user's editable profile: the display name. */
-export function ProfileForm({ me }: { me: MeOut }) {
+export function ProfileForm({ me }: { me: Me }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
 
@@ -49,7 +49,7 @@ export function ProfileForm({ me }: { me: MeOut }) {
   const update = useMutation({
     ...updateProfileMutation(),
     onSuccess: async (user) => {
-      queryClient.setQueryData<MeOut>(getMeQueryKey(), (old) =>
+      queryClient.setQueryData<Me>(getMeQueryKey(), (old) =>
         old ? { ...old, user } : old
       )
       form.reset({ displayName: user.displayName })

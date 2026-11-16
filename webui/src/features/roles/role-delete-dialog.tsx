@@ -3,7 +3,7 @@ import {
   deleteRoleMutation,
   listRolesQueryKey,
 } from '@/client/@tanstack/react-query.gen'
-import type { RoleOut } from '@/client/types.gen'
+import type { Role } from '@/client/types.gen'
 import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 type RoleDeleteDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  role: RoleOut
+  role: Role
 }
 
 export function RoleDeleteDialog({
@@ -60,7 +60,7 @@ export function RoleDeleteDialog({
       confirmText={t('Delete')}
       destructive
       isLoading={deleteRole.isPending}
-      handleConfirm={() => deleteRole.mutate({ path: { role_id: role.id } })}
+      handleConfirm={() => deleteRole.mutate({ path: { id: role.id } })}
     />
   )
 }

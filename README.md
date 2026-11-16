@@ -20,9 +20,10 @@ Needs Go (see `go.mod`), Docker, Node + pnpm (see `webui/.nvmrc` and
 `webui/package.json`), and `buf` for code generation (`make init`).
 
 ```bash
-make dev-up      # Postgres :25432, Redis :26379, S3 :29000 (console :29001), Mailpit :21025 (inbox :28025)
-make run         # API on :8000 and gRPC on :9000; applies pending migrations
-make webui-dev   # in another terminal: http://localhost:5173, proxies /api/ to :8000
+make dev-up            # Postgres :25432, Redis :26379, S3 :29000 (console :29001), Mailpit :21025 (inbox :28025)
+make create-superuser  # first super administrator (applies migrations first)
+make run               # API on :8000 and gRPC on :9000; applies pending migrations
+make webui-dev         # in another terminal: http://localhost:5173, proxies /api/ to :8000
 ```
 
 In development the browser talks only to Vite, so there is no CORS. Mail
@@ -68,6 +69,7 @@ several instances an advisory lock keeps it safe, or set it false and run
 ```bash
 make help              # every target
 make api               # regenerate API bindings and openapi.yaml
+make gen-client        # api, then the web UI's TypeScript client
 make config            # regenerate the config proto
 make all               # api + config + go generate (ent, Wire) + go mod tidy
 make test              # unit tests
@@ -79,11 +81,36 @@ make build-api         # bin/server without the SPA
 Frontend checks run from `webui/`: `pnpm lint`, `pnpm format:check`,
 `pnpm exec tsc -b`, `pnpm knip`, `pnpm test`, `pnpm build`.
 
+## Sign-in and permissions
+
+Accounts, roles and settings live in `api/iam/v1` (sign-in, sessions,
+two-factor, email verification, password reset, users, roles, system
+settings), ported from SubStudio:
+
+- Sessions are an opaque token in an HttpOnly, SameSite=Lax cookie; Redis
+  holds only its SHA-256 and the expiry slides. Password change or reset,
+  and disabling an account, end the affected sessions.
+- Passwords are argon2id; TOTP secrets are AES-GCM encrypted with a key
+  derived from `auth.secret_key`; codes cannot be replayed; recovery codes
+  are single-use. Sign-in, registration and email endpoints are rate
+  limited, and answers do not reveal whether an account exists.
+- Permission codes (`resource:action`) are declared in
+  `internal/biz/iam.go`. Built-in roles `superadmin` (passes every check)
+  and `user` (self-registration default) are created on startup. Nobody
+  can grant a permission they lack or manage a more privileged account, and
+  the last active super administrator cannot be disabled or demoted.
+- Every API operation except the sign-in endpoints needs a session; gRPC
+  calls, which carry no cookie, get 401.
+
 ## Configuration
 
 `configs/config.yaml` reads secrets and per-environment values from
 environment variables (`DATABASE_SOURCE`, `REDIS_ADDR`, `SMTP_*`, `S3_*`,
-...). Any key can also be overridden with `KRATOS_<PATH>` variables.
+`AUTH_SECRET_KEY`, `PUBLIC_BASE_URL`, `COOKIE_SECURE`, ...). Any key can
+also be overridden with `KRATOS_<PATH>` variables. Outside development set
+`AUTH_SECRET_KEY` (32+ random bytes; changing it invalidates enrolled
+authenticators), `PUBLIC_BASE_URL` (email links) and `COOKIE_SECURE=true`.
+Durations are written in seconds (`3600s`).
 
 ## Docker
 
