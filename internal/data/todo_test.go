@@ -5,8 +5,8 @@ import (
 	stdsql "database/sql"
 	"testing"
 
-	"github.com/go-kratos/kratos-layout/internal/biz"
-	"github.com/go-kratos/kratos-layout/internal/data/ent"
+	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/data/ent"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"

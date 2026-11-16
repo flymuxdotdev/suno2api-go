@@ -1,0 +1,6 @@
+.git
+.claude
+bin
+webui/node_modules
+internal/server/webui/dist
+**/*.log

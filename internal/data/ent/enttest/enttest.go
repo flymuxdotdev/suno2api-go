@@ -5,12 +5,12 @@ package enttest
 import (
 	"context"
 
-	"github.com/go-kratos/kratos-layout/internal/data/ent"
+	"github.com/aapeli/suno2api-go/internal/data/ent"
 	// required by schema hooks.
-	_ "github.com/go-kratos/kratos-layout/internal/data/ent/runtime"
+	_ "github.com/aapeli/suno2api-go/internal/data/ent/runtime"
 
 	"entgo.io/ent/dialect/sql/schema"
-	"github.com/go-kratos/kratos-layout/internal/data/ent/migrate"
+	"github.com/aapeli/suno2api-go/internal/data/ent/migrate"
 )
 
 type (

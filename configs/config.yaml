@@ -1,19 +1,42 @@
 server:
   http:
     addr: 0.0.0.0:8000
-    timeout: 1s
+    timeout: 30s
   grpc:
     addr: 0.0.0.0:9000
-    timeout: 1s
+    timeout: 30s
 data:
   database:
-    driver: mysql
-    source: ${DATABASE_SOURCE:root:root@tcp(127.0.0.1:3306)/test?timeout=5s&parseTime=True&loc=Local&charset=utf8mb4}
-    # Development conveniences. Keep both false in production and apply schema
-    # changes as a separate reviewed step.
-    debug: true
+    driver: postgres
+    source: ${DATABASE_SOURCE:postgres://suno2api:suno2api@127.0.0.1:25432/suno2api?sslmode=disable}
+    # Development conveniences. In production set debug false and either keep
+    # auto_migrate for a single instance or run `server migrate` on deploy.
+    debug: false
     auto_migrate: true
   redis:
-    addr: ${REDIS_ADDR:127.0.0.1:6379}
-    read_timeout: 0.2s
-    write_timeout: 0.2s
+    addr: ${REDIS_ADDR:127.0.0.1:26379}
+    password: ${REDIS_PASSWORD:}
+    db: 0
+    key_prefix: suno2api
+    read_timeout: 0.5s
+    write_timeout: 0.5s
+  mail:
+    # Local docker compose runs Mailpit: open http://127.0.0.1:28025 to read mail.
+    backend: ${MAIL_BACKEND:smtp}
+    from: ${MAIL_FROM:Suno2API <no-reply@example.com>}
+    smtp_host: ${SMTP_HOST:127.0.0.1}
+    smtp_port: ${SMTP_PORT:21025}
+    smtp_username: ${SMTP_USERNAME:}
+    smtp_password: ${SMTP_PASSWORD:}
+    smtp_security: ${SMTP_SECURITY:none}
+    timeout: 30s
+  object_storage:
+    endpoint: ${S3_ENDPOINT:http://127.0.0.1:29000}
+    public_endpoint: ${S3_PUBLIC_ENDPOINT:}
+    region: ${S3_REGION:us-east-1}
+    access_key: ${S3_ACCESS_KEY:suno2api}
+    secret_key: ${S3_SECRET_KEY:suno2api-secret}
+    bucket: ${S3_BUCKET:suno2api}
+    bucket_lookup: ${S3_BUCKET_LOOKUP:path}
+    key_prefix: ""
+    create_bucket: true

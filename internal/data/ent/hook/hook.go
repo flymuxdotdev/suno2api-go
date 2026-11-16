@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/go-kratos/kratos-layout/internal/data/ent"
+	"github.com/aapeli/suno2api-go/internal/data/ent"
 )
 
 // The TodoFunc type is an adapter to allow the use of ordinary

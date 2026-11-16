@@ -5,9 +5,9 @@ package ent
 import (
 	"time"
 
-	"github.com/go-kratos/kratos-layout/internal/biz"
-	"github.com/go-kratos/kratos-layout/internal/data/ent/schema"
-	"github.com/go-kratos/kratos-layout/internal/data/ent/todo"
+	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
+	"github.com/aapeli/suno2api-go/internal/data/ent/todo"
 	"github.com/google/uuid"
 )
 

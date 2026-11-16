@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
-	"github.com/go-kratos/kratos-layout/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/google/uuid"
 )
 

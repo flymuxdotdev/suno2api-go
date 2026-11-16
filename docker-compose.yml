@@ -1,0 +1,48 @@
+# Local development services. `make dev-up` starts them; ports are offset
+# (2xxxx) so they do not collide with other projects on the same machine.
+name: suno2api
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: suno2api
+      POSTGRES_PASSWORD: suno2api
+      POSTGRES_DB: suno2api
+    ports: ["127.0.0.1:25432:5432"]
+    volumes: [postgres:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U suno2api"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    ports: ["127.0.0.1:26379:6379"]
+    volumes: [redis:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  # S3-compatible object storage (RustFS; MinIO no longer publishes
+  # community images). The app speaks plain S3, so production can use MinIO,
+  # AWS S3, R2, OSS, COS, ... Console: http://127.0.0.1:29001
+  s3:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: suno2api
+      RUSTFS_SECRET_KEY: suno2api-secret
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports: ["127.0.0.1:29000:9000", "127.0.0.1:29001:9001"]
+    volumes: [s3:/data]
+
+  # Catches every outgoing mail. Inbox: http://127.0.0.1:28025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:21025:1025", "127.0.0.1:28025:8025"]
+
+volumes:
+  postgres:
+  redis:
+  s3:

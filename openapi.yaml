@@ -10,7 +10,7 @@ info:
          together with AIP-style list filtering, ordering, and pagination.
     version: 0.0.1
 paths:
-    /v1/todos/create:
+    /api/v1/todos/create:
         post:
             tags:
                 - TodoService
@@ -32,7 +32,7 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/todo.v1.Todo'
-    /v1/todos/list:
+    /api/v1/todos/list:
         get:
             tags:
                 - TodoService
@@ -88,7 +88,7 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/todo.v1.TodoSet'
-    /v1/todos/sync:
+    /api/v1/todos/sync:
         post:
             tags:
                 - TodoService
@@ -111,7 +111,7 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/todo.v1.TodoEvent'
-    /v1/todos/update:
+    /api/v1/todos/update:
         put:
             tags:
                 - TodoService
@@ -144,7 +144,7 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/todo.v1.Todo'
-    /v1/todos/watch:
+    /api/v1/todos/watch:
         get:
             tags:
                 - TodoService
@@ -184,7 +184,7 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/todo.v1.TodoEvent'
-    /v1/todos/{id}:
+    /api/v1/todos/{id}:
         get:
             tags:
                 - TodoService

@@ -8,11 +8,11 @@ package main
 import (
 	"log/slog"
 
-	"github.com/go-kratos/kratos-layout/internal/biz"
-	"github.com/go-kratos/kratos-layout/internal/conf"
-	"github.com/go-kratos/kratos-layout/internal/data"
-	"github.com/go-kratos/kratos-layout/internal/server"
-	"github.com/go-kratos/kratos-layout/internal/service"
+	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/data"
+	"github.com/aapeli/suno2api-go/internal/server"
+	"github.com/aapeli/suno2api-go/internal/service"
 
 	"github.com/go-kratos/kratos/v3"
 	"github.com/google/wire"

@@ -1,7 +1,7 @@
 syntax = "proto3";
 package kratos.api;
 
-option go_package = "github.com/go-kratos/kratos-layout/internal/conf;conf";
+option go_package = "github.com/aapeli/suno2api-go/internal/conf;conf";
 
 import "google/protobuf/duration.proto";
 
@@ -27,14 +27,16 @@ message Server {
 
 message Data {
   message Database {
-    // Driver name registered with database/sql, e.g. "mysql".
+    // Driver name; only "postgres" is supported.
     string driver = 1;
-    // Driver-specific DSN. Keep credentials out of version control.
+    // Postgres DSN, e.g. postgres://user:pass@host:5432/db?sslmode=disable.
+    // Keep credentials out of version control.
     string source = 2;
     // Log every generated statement. Development only.
     bool debug = 3;
-    // Create or update tables from the ent schema on startup. Leave false in
-    // production and apply migrations as a separate, reviewed step.
+    // Apply pending versioned migrations (internal/data/migrations) on
+    // startup. Convenient for development and single-instance deployments;
+    // otherwise run `server migrate` as a separate step.
     bool auto_migrate = 4;
   }
   message Redis {
@@ -42,7 +44,47 @@ message Data {
     string addr = 2;
     google.protobuf.Duration read_timeout = 3;
     google.protobuf.Duration write_timeout = 4;
+    string password = 5;
+    int32 db = 6;
+    // Prepended to every key so several apps can share one Redis.
+    string key_prefix = 7;
+  }
+  // Outgoing mail.
+  message Mail {
+    // "smtp" sends; "console" logs the message instead (development).
+    string backend = 1;
+    // Sender, e.g. "Suno2API <no-reply@example.com>".
+    string from = 2;
+    string smtp_host = 3;
+    int32 smtp_port = 4;
+    string smtp_username = 5;
+    string smtp_password = 6;
+    // "starttls", "tls" (implicit TLS, usually port 465) or "none".
+    string smtp_security = 7;
+    // Skip certificate verification. Only for self-hosted test servers.
+    bool smtp_insecure_skip_verify = 8;
+    google.protobuf.Duration timeout = 9;
+  }
+  // S3-compatible object storage (MinIO, AWS S3, R2, OSS, COS, ...).
+  message ObjectStorage {
+    // Base URL the server reaches the store at, e.g. http://127.0.0.1:9000.
+    string endpoint = 1;
+    // Base URL browsers use for presigned URLs, when it differs from
+    // endpoint (e.g. a public domain in front of MinIO). Empty: endpoint.
+    string public_endpoint = 2;
+    string region = 3;
+    string access_key = 4;
+    string secret_key = 5;
+    string bucket = 6;
+    // "auto", "path" or "dns" bucket addressing. MinIO wants "path".
+    string bucket_lookup = 7;
+    // Prefix for every object key, e.g. "suno2api/".
+    string key_prefix = 8;
+    // Create the bucket on startup when it is missing (development).
+    bool create_bucket = 9;
   }
   Database database = 1;
   Redis redis = 2;
+  Mail mail = 3;
+  ObjectStorage object_storage = 4;
 }

@@ -1,128 +1,96 @@
-# Kratos Project Template
+# Suno2API
 
-A project template for creating new Kratos services with HTTP and gRPC
-transports, protobuf-first APIs, Wire dependency injection, OpenAPI generation,
-and a small CRUD example.
+Kratos service (HTTP + gRPC, protobuf-first, Wire) with a React admin console
+in `webui/`. Conventions for code changes are in [AGENTS.md](AGENTS.md).
 
-Use this repository as a starting point for a new service. The included sample
-resource is only reference code for API shape, layering, code generation, and
-testing. Replace it with your own domain model when creating a real project.
+## Stack
 
-## Create a New Project
+| Part | Choice |
+|---|---|
+| Backend | Go · Kratos v3 · Wire · ent |
+| Database | PostgreSQL · versioned migrations (Atlas diff → goose files) |
+| Cache | Redis (go-redis) |
+| Mail | SMTP (STARTTLS / implicit TLS, PLAIN / LOGIN) or console |
+| Object storage | Any S3-compatible store (MinIO, S3, R2, OSS, COS, RustFS) via minio-go |
+| Frontend | Vite · React 19 · TanStack Router / Query · shadcn/ui · Tailwind v4 |
 
-1. Copy or generate a repository from this template.
-2. Update the Go module path:
+## Quick start
 
-```bash
-go mod edit -module github.com/your-org/your-service
-```
-
-3. Replace existing import paths that reference this template module.
-4. Rename the command, service metadata, and sample API package to match your
-   service.
-5. Replace the sample CRUD resource with your own resource.
-6. Regenerate code and verify the project:
+Needs Go (see `go.mod`), Docker, Node + pnpm (see `webui/.nvmrc` and
+`webui/package.json`), and `buf` for code generation (`make init`).
 
 ```bash
-make all
-go test ./...
+make dev-up      # Postgres :25432, Redis :26379, S3 :29000 (console :29001), Mailpit :21025 (inbox :28025)
+make run         # API on :8000 and gRPC on :9000; applies pending migrations
+make webui-dev   # in another terminal: http://localhost:5173, proxies /api/ to :8000
 ```
 
-## What Is Included
+In development the browser talks only to Vite, so there is no CORS. Mail
+lands in Mailpit at http://127.0.0.1:28025.
 
-- Kratos HTTP and gRPC server setup.
-- Protobuf API definitions and generated Go code.
-- OpenAPI generation.
-- Wire-based dependency injection.
-- Layered `service`, `biz`, and `data` packages.
-- A lightweight in-memory repository for the sample resource.
-- Unit tests for the service layer.
-- Server-streaming and bidirectional-streaming examples.
-
-## Project Layout
+## Layout
 
 ```text
-api/                  Protobuf APIs and generated bindings
-cmd/                  Application entrypoints
-configs/              Local configuration
-internal/server/      HTTP and gRPC server construction
-internal/service/     Transport-facing service methods
-internal/biz/         Usecases, entities, errors, repository interfaces
-internal/data/        Repository implementations
-third_party/          Protobuf dependencies
-openapi.yaml          Generated OpenAPI document
+api/                     Protobuf APIs, generated Go bindings
+cmd/server/              Server entrypoint (`server migrate` applies migrations)
+cmd/migration/           Migration generator / drift check (dev tool)
+configs/                 config.yaml; ${ENV:default} placeholders, no secrets
+internal/conf/           Config proto
+internal/server/         HTTP/gRPC servers, JSON codec, error shape, CSRF guard
+internal/server/webui/   Embedded SPA (dist/ is built, not committed)
+internal/service/        Transport adapters (DTO ↔ DO)
+internal/biz/            Domain models, usecases, repo / mailer / store interfaces
+internal/data/           ent, Redis, SMTP and S3 implementations
+internal/data/migrations Versioned SQL migrations (embedded)
+webui/                   Admin console source
+openapi.yaml             Generated OpenAPI document
 ```
 
-## API Template Practices
-
-The sample CRUD API demonstrates common conventions for Kratos projects:
-
-- Resource-oriented methods: create, get, list, update, delete.
-- HTTP annotations with `google.api.http`.
-- Required fields with `google.api.field_behavior`.
-- List requests with `page_size`, `page_token`, `filter`, and `order_by`.
-- Pagination with `go.einride.tech/aip/pagination`.
-- Partial updates with `google.protobuf.FieldMask` and `fieldmask.Update`.
-- Streaming RPC definitions for one-way and bidirectional streams.
-
-The in-memory data layer intentionally stays simple. It demonstrates flow across
-layers, but does not implement a full query engine. Real repositories can apply
-parsed filters and ordering in SQL, Ent, or another storage layer.
-
-## Development Commands
-
-Install generators:
+## Database migrations
 
 ```bash
-make init
+# after editing internal/data/ent/schema
+make generate                    # regenerate ent and Wire
+make migration name=add_users    # writes internal/data/migrations/<ts>_add_users.sql
+make migration-check             # fails if the schema has unmigrated changes (CI runs it)
+make migrate                     # apply to the configured database
 ```
 
-Regenerate API bindings and OpenAPI:
+The generator replays the existing migrations into a throwaway database on
+the compose Postgres (`MIGRATION_DEV_URL` overrides it) and writes only the
+difference. Review every generated file. The server applies pending
+migrations at startup when `data.database.auto_migrate` is true; with
+several instances an advisory lock keeps it safe, or set it false and run
+`server -conf <dir> migrate` as a deploy step.
+
+## Commands
 
 ```bash
-make api
+make help              # every target
+make api               # regenerate API bindings and openapi.yaml
+make config            # regenerate the config proto
+make all               # api + config + go generate (ent, Wire) + go mod tidy
+make test              # unit tests
+make test-integration  # plus tests against the compose services, plus migration-check
+make build             # build webui, then bin/server with the SPA embedded
+make build-api         # bin/server without the SPA
 ```
 
-Regenerate config protobufs:
+Frontend checks run from `webui/`: `pnpm lint`, `pnpm format:check`,
+`pnpm exec tsc -b`, `pnpm knip`, `pnpm test`, `pnpm build`.
 
-```bash
-make config
-```
+## Configuration
 
-Run all generation steps, Wire, and module cleanup:
-
-```bash
-make all
-```
-
-Build:
-
-```bash
-make build
-```
-
-Test:
-
-```bash
-go test ./...
-```
-
-## Run Locally
-
-```bash
-go run ./cmd/server -conf ./configs
-```
-
-Default local ports are configured in `configs/config.yaml`:
-
-- HTTP: `0.0.0.0:8000`
-- gRPC: `0.0.0.0:9000`
+`configs/config.yaml` reads secrets and per-environment values from
+environment variables (`DATABASE_SOURCE`, `REDIS_ADDR`, `SMTP_*`, `S3_*`,
+...). Any key can also be overridden with `KRATOS_<PATH>` variables.
 
 ## Docker
 
 ```bash
-docker build -t <your-image-name> .
-docker run --rm -p 8000:8000 -p 9000:9000 \
-  -v </path/to/your/configs>:/data/conf \
-  <your-image-name>
+docker build --build-arg VERSION=$(git describe --tags --always) -t suno2api .
+docker run --rm -p 8000:8000 -p 9000:9000 -v /path/to/configs:/data/conf suno2api
 ```
+
+The image carries the web UI. Run `server -conf /data/conf migrate` as a
+separate step when `auto_migrate` is off.

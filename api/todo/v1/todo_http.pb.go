@@ -61,13 +61,13 @@ type TodoServiceHTTPServer interface {
 
 func RegisterTodoServiceHTTPServer(s *http.Server, srv TodoServiceHTTPServer) {
 	r := s.Route("/")
-	r.Handle("POST", "/v1/todos/create", _TodoService_CreateTodo0_HTTP_Handler(srv))
-	r.Handle("GET", "/v1/todos/list", _TodoService_ListTodos0_HTTP_Handler(srv))
-	r.Handle("GET", "/v1/todos/{id}", _TodoService_GetTodo0_HTTP_Handler(srv))
-	r.Handle("GET", "/v1/todos/watch", _TodoService_WatchTodos0_HTTP_Handler(srv))
-	r.Handle("PUT", "/v1/todos/update", _TodoService_UpdateTodo0_HTTP_Handler(srv))
-	r.Handle("DELETE", "/v1/todos/{id}", _TodoService_DeleteTodo0_HTTP_Handler(srv))
-	r.Handle("GET", "/v1/todos/sync", _TodoService_SyncTodos0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/v1/todos/create", _TodoService_CreateTodo0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/todos/list", _TodoService_ListTodos0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/todos/{id}", _TodoService_GetTodo0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/todos/watch", _TodoService_WatchTodos0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/v1/todos/update", _TodoService_UpdateTodo0_HTTP_Handler(srv))
+	r.Handle("DELETE", "/api/v1/todos/{id}", _TodoService_DeleteTodo0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/v1/todos/sync", _TodoService_SyncTodos0_HTTP_Handler(srv))
 }
 
 type TodoService_SyncTodosHTTPServer struct {
@@ -337,7 +337,7 @@ func (x *TodoService_WatchTodosHTTPClient) Recv() (*TodoEvent, error) {
 // Returns INVALID_ARGUMENT if the request payload fails validation.
 func (c *TodoServiceHTTPClientImpl) CreateTodo(ctx context.Context, in *CreateTodoRequest, opts ...http.CallOption) (*Todo, error) {
 	var out Todo
-	pattern := "/v1/todos/create"
+	pattern := "/api/v1/todos/create"
 	path := http.BuildPath(pattern, in, http.WithQueryParams(), http.WithOmitFields("todo"))
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
@@ -357,7 +357,7 @@ func (c *TodoServiceHTTPClientImpl) CreateTodo(ctx context.Context, in *CreateTo
 // Returns NOT_FOUND if no todo exists with the supplied id.
 func (c *TodoServiceHTTPClientImpl) DeleteTodo(ctx context.Context, in *DeleteTodoRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
 	var out emptypb.Empty
-	pattern := "/v1/todos/{id}"
+	pattern := "/api/v1/todos/{id}"
 	path := http.BuildPath(pattern, in, http.WithQueryParams())
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
@@ -375,7 +375,7 @@ func (c *TodoServiceHTTPClientImpl) DeleteTodo(ctx context.Context, in *DeleteTo
 // Returns NOT_FOUND if no todo exists with the supplied id.
 func (c *TodoServiceHTTPClientImpl) GetTodo(ctx context.Context, in *GetTodoRequest, opts ...http.CallOption) (*Todo, error) {
 	var out Todo
-	pattern := "/v1/todos/{id}"
+	pattern := "/api/v1/todos/{id}"
 	path := http.BuildPath(pattern, in, http.WithQueryParams())
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
@@ -394,7 +394,7 @@ func (c *TodoServiceHTTPClientImpl) GetTodo(ctx context.Context, in *GetTodoRequ
 // Returns INVALID_ARGUMENT if filter, order_by, or page_token are malformed.
 func (c *TodoServiceHTTPClientImpl) ListTodos(ctx context.Context, in *ListTodosRequest, opts ...http.CallOption) (*TodoSet, error) {
 	var out TodoSet
-	pattern := "/v1/todos/list"
+	pattern := "/api/v1/todos/list"
 	path := http.BuildPath(pattern, in, http.WithQueryParams())
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
@@ -413,7 +413,7 @@ func (c *TodoServiceHTTPClientImpl) ListTodos(ctx context.Context, in *ListTodos
 // the server pushes back TodoEvent messages reflecting the resulting state.
 // The stream stays open until either side closes it.
 func (c *TodoServiceHTTPClientImpl) SyncTodos(ctx context.Context, opts ...http.CallOption) (TodoService_SyncTodosClient, error) {
-	pattern := "/v1/todos/sync"
+	pattern := "/api/v1/todos/sync"
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
@@ -430,7 +430,7 @@ func (c *TodoServiceHTTPClientImpl) SyncTodos(ctx context.Context, opts ...http.
 // INVALID_ARGUMENT if update_mask references unknown fields.
 func (c *TodoServiceHTTPClientImpl) UpdateTodo(ctx context.Context, in *UpdateTodoRequest, opts ...http.CallOption) (*Todo, error) {
 	var out Todo
-	pattern := "/v1/todos/update"
+	pattern := "/api/v1/todos/update"
 	path := http.BuildPath(pattern, in, http.WithQueryParams(), http.WithOmitFields("todo"))
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
@@ -449,7 +449,7 @@ func (c *TodoServiceHTTPClientImpl) UpdateTodo(ctx context.Context, in *UpdateTo
 // create, update, or delete that matches the supplied filter and ordering.
 // The stream remains open until the client cancels or the server terminates it.
 func (c *TodoServiceHTTPClientImpl) WatchTodos(ctx context.Context, in *WatchTodosRequest, opts ...http.CallOption) (TodoService_WatchTodosClient, error) {
-	pattern := "/v1/todos/watch"
+	pattern := "/api/v1/todos/watch"
 	path := http.BuildPath(pattern, in, http.WithQueryParams())
 	opts = append([]http.CallOption{
 		http.Accept("text/event-stream"),

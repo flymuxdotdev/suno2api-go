@@ -1,11 +1,11 @@
 GOHOSTOS:=$(shell go env GOHOSTOS)
 GOPATH:=$(shell go env GOPATH)
-VERSION=$(shell git describe --tags --always)
+VERSION=$(shell git describe --tags --always --dirty)
 
 .PHONY: init
-# init env
+# install the code generators
 init:
-	go install github.com/google/wire/cmd/wire@latest
+	go install github.com/google/wire/cmd/wire@v0.7.0
 	go install github.com/bufbuild/buf/cmd/buf@latest
 
 .PHONY: config
@@ -18,13 +18,8 @@ config:
 api:
 	buf generate --template buf.gen.yaml
 
-.PHONY: build
-# build
-build:
-	mkdir -p bin/ && go build -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./...
-
 .PHONY: generate
-# generate
+# run go generate (ent, wire) and tidy go.mod
 generate:
 	go generate ./...
 	go mod tidy
@@ -35,6 +30,73 @@ all:
 	make api
 	make config
 	make generate
+
+.PHONY: dev-up
+# start Postgres, Redis, S3 (RustFS) and Mailpit for local development
+dev-up:
+	docker compose up -d --wait
+
+.PHONY: dev-down
+# stop the local services (data volumes are kept)
+dev-down:
+	docker compose down
+
+.PHONY: run
+# run the server against the local services (no embedded web UI)
+run:
+	go run ./cmd/server -conf ./configs
+
+.PHONY: webui-dev
+# run the Vite dev server; it proxies /api/ to :8000
+webui-dev:
+	cd webui && pnpm dev
+
+.PHONY: migration
+# write a migration for the ent schema changes: make migration name=add_users
+migration:
+	@test -n "$(name)" || (echo 'usage: make migration name=<snake_case>' && exit 1)
+	go run ./cmd/migration -name $(name)
+
+.PHONY: migration-check
+# fail if the ent schema has changes no migration covers
+migration-check:
+	go run ./cmd/migration -check
+
+.PHONY: migration-hash
+# rewrite internal/data/migrations/atlas.sum after editing a migration by hand
+migration-hash:
+	go run ./cmd/migration -hash
+
+.PHONY: migrate
+# apply pending migrations to the configured database
+migrate:
+	go run ./cmd/server -conf ./configs migrate
+
+.PHONY: test
+# unit tests
+test:
+	go test ./...
+
+.PHONY: test-integration
+# unit tests plus the ones that need `make dev-up`, and the migration drift check
+test-integration:
+	SUNO2API_INTEGRATION=1 go test ./...
+	go run ./cmd/migration -check
+
+.PHONY: webui
+# build the web UI into internal/server/webui/dist
+webui:
+	cd webui && pnpm install --frozen-lockfile && APP_VERSION=$(VERSION) pnpm build
+
+.PHONY: build
+# build the server with the web UI embedded
+build: webui
+	mkdir -p bin/ && go build -tags embedwebui -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./cmd/server
+
+.PHONY: build-api
+# build the server without the web UI
+build-api:
+	mkdir -p bin/ && go build -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./cmd/server
 
 # show help
 help:

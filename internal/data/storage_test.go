@@ -1,0 +1,88 @@
+package data
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
+)
+
+func TestObjectStoreRoundTrip(t *testing.T) {
+	requireIntegration(t)
+	ctx := context.Background()
+	store, err := NewObjectStore(devConf())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "it/" + time.Now().Format("150405.000000000") + ".txt"
+	t.Cleanup(func() { _ = store.Delete(ctx, key) })
+
+	if _, err := store.Put(ctx, key, strings.NewReader("hello"), 5, "text/plain"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := store.Stat(ctx, key)
+	if err != nil || info.Size != 5 || info.ContentType != "text/plain" {
+		t.Fatalf("Stat = %+v, %v; want 5 bytes of text/plain", info, err)
+	}
+
+	r, err := store.Open(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(r)
+	r.Close()
+	if string(body) != "hello" {
+		t.Fatalf("Open read %q, want hello", body)
+	}
+
+	// A presigned URL works without credentials and names the download.
+	u, err := store.PresignGet(ctx, key, time.Minute, "报告.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(got) != "hello" {
+		t.Fatalf("presigned GET = %d %q, want 200 hello", resp.StatusCode, got)
+	}
+	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "filename*=utf-8''") {
+		t.Errorf("Content-Disposition = %q, want an RFC 2231 filename", cd)
+	}
+
+	// Browsers upload with a presigned PUT.
+	putURL, err := store.PresignPut(ctx, key, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPut, putURL, strings.NewReader("replaced"))
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("presigned PUT = %d, want 200", resp.StatusCode)
+	}
+	if info, err := store.Stat(ctx, key); err != nil || info.Size != int64(len("replaced")) {
+		t.Fatalf("after PUT Stat = %+v, %v", info, err)
+	}
+
+	if err := store.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Stat(ctx, key); !errors.Is(err, biz.ErrObjectNotFound) {
+		t.Fatalf("Stat after Delete = %v, want ErrObjectNotFound", err)
+	}
+	if _, err := store.Open(ctx, key); !errors.Is(err, biz.ErrObjectNotFound) {
+		t.Fatalf("Open after Delete = %v, want ErrObjectNotFound", err)
+	}
+}

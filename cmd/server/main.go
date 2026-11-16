@@ -2,10 +2,11 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 
-	"github.com/go-kratos/kratos-layout/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/conf"
 
 	"github.com/go-kratos/kratos/contrib/otel/v3/tracing"
 	"github.com/go-kratos/kratos/v3"
@@ -33,6 +34,10 @@ var (
 
 func init() {
 	flag.StringVar(&flagconf, "conf", "../../configs", "config path, eg: -conf config.yaml")
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [command]\n\nCommands:\n  (none)   run the server\n  migrate  apply pending database migrations and exit\n\nFlags:\n", os.Args[0])
+		flag.PrintDefaults()
+	}
 }
 
 func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server) *kratos.App {
@@ -68,6 +73,9 @@ func main() {
 			file.NewSource(flagconf),
 			env.NewSource("KRATOS"),
 		),
+		// ${VAR:default} placeholders resolve to strings; convert them back
+		// to numbers and booleans so ports and flags can come from env.
+		config.WithResolveActualTypes(true),
 	)
 	defer c.Close()
 
@@ -78,6 +86,20 @@ func main() {
 	var bc conf.Bootstrap
 	if err := c.Scan(&bc); err != nil {
 		panic(err)
+	}
+
+	switch cmd := flag.Arg(0); cmd {
+	case "":
+	case "migrate":
+		if err := migrate(bc.Data); err != nil {
+			log.Error("migrate failed", "err", err)
+			os.Exit(1)
+		}
+		return
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n", cmd)
+		flag.Usage()
+		os.Exit(2)
 	}
 
 	app, cleanup, err := wireApp(bc.Server, bc.Data, logger)

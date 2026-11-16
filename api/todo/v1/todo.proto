@@ -8,7 +8,7 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/go-kratos/kratos-layout/api/todo/v1;v1";
+option go_package = "github.com/aapeli/suno2api-go/api/todo/v1;v1";
 option java_multiple_files = true;
 option java_package = "io.grpc.examples.todo.v1";
 option java_outer_classname = "TodoProto";
@@ -22,7 +22,7 @@ service TodoService {
   // Returns INVALID_ARGUMENT if the request payload fails validation.
   rpc CreateTodo (CreateTodoRequest) returns (Todo) {
     option (google.api.http) = {
-      post: "/v1/todos/create"
+      post: "/api/v1/todos/create"
       body: "todo"
     };
   }
@@ -32,7 +32,7 @@ service TodoService {
   // Returns INVALID_ARGUMENT if filter, order_by, or page_token are malformed.
   rpc ListTodos (ListTodosRequest) returns (TodoSet) {
     option (google.api.http) = {
-      get: "/v1/todos/list"
+      get: "/api/v1/todos/list"
     };
   }
 
@@ -40,7 +40,7 @@ service TodoService {
   // Returns NOT_FOUND if no todo exists with the supplied id.
   rpc GetTodo (GetTodoRequest) returns (Todo) {
     option (google.api.http) = {
-      get: "/v1/todos/{id}"
+      get: "/api/v1/todos/{id}"
     };
   }
 
@@ -49,7 +49,7 @@ service TodoService {
   // The stream remains open until the client cancels or the server terminates it.
   rpc WatchTodos (WatchTodosRequest) returns (stream TodoEvent) {
     option (google.api.http) = {
-      get: "/v1/todos/watch"
+      get: "/api/v1/todos/watch"
     };
   }
 
@@ -60,7 +60,7 @@ service TodoService {
   // INVALID_ARGUMENT if update_mask references unknown fields.
   rpc UpdateTodo (UpdateTodoRequest) returns (Todo) {
     option (google.api.http) = {
-      put: "/v1/todos/update"
+      put: "/api/v1/todos/update"
       body: "todo"
     };
   }
@@ -70,7 +70,7 @@ service TodoService {
   // Returns NOT_FOUND if no todo exists with the supplied id.
   rpc DeleteTodo (DeleteTodoRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
-      delete: "/v1/todos/{id}"
+      delete: "/api/v1/todos/{id}"
     };
   }
 
@@ -80,7 +80,7 @@ service TodoService {
   // The stream stays open until either side closes it.
   rpc SyncTodos (stream SyncTodoRequest) returns (stream TodoEvent) {
     option (google.api.http) = {
-      post: "/v1/todos/sync"
+      post: "/api/v1/todos/sync"
       body: "*"
     };
   }

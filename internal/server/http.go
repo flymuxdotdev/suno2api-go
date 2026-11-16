@@ -1,18 +1,23 @@
 package server
 
 import (
-	v1 "github.com/go-kratos/kratos-layout/api/todo/v1"
-	"github.com/go-kratos/kratos-layout/internal/conf"
-	"github.com/go-kratos/kratos-layout/internal/service"
+	stdhttp "net/http"
+	"strings"
+
+	v1 "github.com/aapeli/suno2api-go/api/todo/v1"
+	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/server/webui"
+	"github.com/aapeli/suno2api-go/internal/service"
+
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/middleware/validate"
 	"github.com/go-kratos/kratos/v3/transport/http"
-
 	"go.einride.tech/aip/fieldbehavior"
 	"google.golang.org/protobuf/proto"
 )
 
-// NewHTTPServer new an HTTP server.
+// NewHTTPServer new an HTTP server. The JSON API lives under /api/; every
+// other path serves the embedded web UI when the binary carries it.
 func NewHTTPServer(c *conf.Server, todo *service.TodoService) *http.Server {
 	var opts = []http.ServerOption{
 		http.Middleware(
@@ -26,6 +31,12 @@ func NewHTTPServer(c *conf.Server, todo *service.TodoService) *http.Server {
 				return nil
 			}),
 		),
+		http.Filter(csrfGuard),
+		http.RequestDecoder(decodeRequest),
+		http.ResponseEncoder(encodeResponse),
+		http.ErrorEncoder(encodeError),
+		http.NotFoundHandler(notFound(webui.Handler())),
+		http.MethodNotAllowedHandler(apiStatus(stdhttp.StatusMethodNotAllowed, "Method not allowed")),
 	}
 	if c.Http.Network != "" {
 		opts = append(opts, http.Network(c.Http.Network))
@@ -39,4 +50,17 @@ func NewHTTPServer(c *conf.Server, todo *service.TodoService) *http.Server {
 	srv := http.NewServer(opts...)
 	v1.RegisterTodoServiceHTTPServer(srv, todo)
 	return srv
+}
+
+// notFound answers unknown /api/ paths in the API's error shape and hands
+// the rest to the SPA (or 404s when the binary has none).
+func notFound(spa stdhttp.Handler) stdhttp.Handler {
+	api := apiStatus(stdhttp.StatusNotFound, "Not found")
+	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if spa == nil || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			api.ServeHTTP(w, r)
+			return
+		}
+		spa.ServeHTTP(w, r)
+	})
 }
