@@ -9,8 +9,14 @@ import (
 	"github.com/go-kratos/kratos/v3/transport/grpc"
 )
 
-// NewGRPCServer new a gRPC server.
+// NewGRPCServer new a gRPC server, or nil when the config has no
+// server.grpc section: the API is served over HTTP only for now. Add the
+// section back (with an addr) to turn gRPC on again; note that sessions are
+// a browser cookie, so gRPC calls get 401 until the API has a token scheme.
 func NewGRPCServer(c *conf.Server, svc *Services) *grpc.Server {
+	if c.GetGrpc().GetAddr() == "" {
+		return nil
+	}
 	var opts = []grpc.ServerOption{
 		grpc.Middleware(
 			recovery.Recovery(),

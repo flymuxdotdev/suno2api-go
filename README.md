@@ -1,6 +1,6 @@
 # Suno2API
 
-Kratos service (HTTP + gRPC, protobuf-first, Wire) with a React admin console
+Kratos service (HTTP API, protobuf-first, Wire; gRPC is turned off) with a React admin console
 in `webui/`. Conventions for code changes are in [AGENTS.md](AGENTS.md).
 
 ## Stack
@@ -22,7 +22,7 @@ Needs Go (see `go.mod`), Docker, Node + pnpm (see `webui/.nvmrc` and
 ```bash
 make dev-up            # Postgres :25432, Redis :26379, S3 :29000 (console :29001), Mailpit :21025 (inbox :28025)
 make create-superuser  # first super administrator (applies migrations first)
-make run               # API on :8000 and gRPC on :9000; applies pending migrations
+make run               # API on :8000; applies pending migrations
 make webui-dev         # in another terminal: http://localhost:5173, proxies /api/ to :8000
 ```
 
@@ -99,8 +99,7 @@ settings), ported from SubStudio:
   and `user` (self-registration default) are created on startup. Nobody
   can grant a permission they lack or manage a more privileged account, and
   the last active super administrator cannot be disabled or demoted.
-- Every API operation except the sign-in endpoints needs a session; gRPC
-  calls, which carry no cookie, get 401.
+- Every API operation except the sign-in endpoints needs a session.
 
 ## Configuration
 
@@ -116,7 +115,7 @@ Durations are written in seconds (`3600s`).
 
 ```bash
 docker build --build-arg VERSION=$(git describe --tags --always) -t suno2api .
-docker run --rm -p 8000:8000 -p 9000:9000 -v /path/to/configs:/data/conf suno2api
+docker run --rm -p 8000:8000 -v /path/to/configs:/data/conf suno2api
 ```
 
 The image carries the web UI. Run `server -conf /data/conf migrate` as a

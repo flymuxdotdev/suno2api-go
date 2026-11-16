@@ -2,9 +2,7 @@ server:
   http:
     addr: 0.0.0.0:8000
     timeout: 30s
-  grpc:
-    addr: 0.0.0.0:9000
-    timeout: 30s
+  # gRPC is off: add a grpc section (addr, timeout) to serve it again.
 data:
   database:
     driver: postgres

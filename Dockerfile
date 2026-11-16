@@ -31,7 +31,6 @@ COPY --from=builder /out/server /app/server
 WORKDIR /app
 
 EXPOSE 8000
-EXPOSE 9000
 VOLUME /data/conf
 
 # `server -conf /data/conf migrate` applies migrations as a separate step.
