@@ -1,7 +1,10 @@
-# SubStudio web UI
+# Suno2API web UI
 
-The admin console for SubStudio: a React 19 SPA (Vite, TanStack Router + Query,
-shadcn/ui, Tailwind v4, i18next) served by the Python backend.
+The admin console for Suno2API: a React 19 SPA (Vite, TanStack Router + Query,
+shadcn/ui, Tailwind v4, i18next) embedded in the Go server.
+
+Imported from SubStudio's console (itself based on shadcn-admin, below), with
+its proxy and mailbox features removed.
 
 ## Origin and license
 
@@ -13,7 +16,7 @@ at commit `e16c87f` (MIT, © Sat Naing; see `LICENSE`). Changes made on import:
 - wired to the FastAPI backend (see below): users/roles/system-settings admin
   pages, sign-in with 2FA, sign-up, email verification, password reset
 - added i18n (`zh` default, `en`) and a language switcher
-- the build writes into the Python package (`../src/substudio/webui/dist/`)
+- the build writes into the Go server's embed directory (`../internal/server/webui/dist/`)
 
 Thirteen `src/components/ui/` primitives were modified upstream for RTL
 (`scroll-area`, `sonner`, `separator`, `alert-dialog`, `calendar`, `command`,
@@ -27,8 +30,8 @@ Requires Node (see `.nvmrc`) and pnpm (see `packageManager` in
 
 ```bash
 pnpm install
-pnpm dev                    # http://localhost:5173, proxies /api/ to :18000
-pnpm build                  # tsc -b + vite build → ../src/substudio/webui/dist/
+pnpm dev                    # http://localhost:5173, proxies /api/ to :8000
+pnpm build                  # tsc -b + vite build → ../internal/server/webui/dist/
 pnpm lint && pnpm format:check
 pnpm test                   # vitest in headless Chromium
 pnpm knip                   # unused files/exports/deps
@@ -37,7 +40,7 @@ pnpm knip                   # unused files/exports/deps
 `pnpm test` needs Playwright's Chromium once: `pnpm test:browser:install`
 (on Linux `--with-deps` also installs system packages via sudo; use
 `pnpm exec playwright install chromium` to skip that). Point the dev proxy
-elsewhere with `API_PROXY_TARGET=http://127.0.0.1:8000 pnpm dev`.
+elsewhere with `API_PROXY_TARGET=http://127.0.0.1:8001 pnpm dev`.
 
 ## Backend API
 

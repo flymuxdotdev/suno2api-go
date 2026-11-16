@@ -1,7 +1,7 @@
 ---
 name: i18n
 description: >-
-  Add, change, translate or remove user-facing text in the SubStudio web
+  Add, change, translate or remove user-facing text in the Suno2API web
   console (webui/src/i18n/locales/{zh,en}). Use for any task that writes UI
   copy — t('...'), msg('...'), i18n.t, useTranslation, button / label / menu /
   toast / dialog / placeholder / validation / empty-state text, a backend error
@@ -36,8 +36,7 @@ description: >-
 - Backend errors arrive as `{code, message}` with an English message. The UI
   text per code lives in `MESSAGES` in `webui/src/lib/api-error.ts`; a new
   `ApiError` code that users can hit needs an entry there (via `msg`) and its
-  key. Backend emails (`src/substudio/mail/templates.py`) are Chinese only and are
-  not part of these files.
+  key. Backend emails are Chinese only and are not part of these files.
 - Dates: `useFormatDateTime()` from `@/lib/format`, or date-fns with
   `dateLocale(i18n.resolvedLanguage)` from `@/i18n/languages`. Never compare
   language codes at a call site (`=== 'zh' ? zhCN : enUS`).
@@ -91,7 +90,7 @@ The script does not translate: think each value through first (below).
   punctuation. `…` for an ellipsis (`加载中…`).
 - Put a space between Chinese and Latin letters, digits or placeholders:
   `8 到 128 个字符。`, `于 {{date}} 启用。`, `复制 ID`.
-- Keep in English: product and brand names (SubStudio), codes and
+- Keep in English: product and brand names (Suno2API), codes and
   identifiers (`superadmin`, `user:read`), URLs, email addresses.
 - Mind the space a value gets: buttons, headers, badges and menu items want
   the shortest clear wording.

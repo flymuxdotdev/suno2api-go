@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
-import logo from '@/assets/brand/substudio-logo.webp'
-import mark from '@/assets/brand/substudio-mark.png'
+import logo from '@/assets/brand/suno2api-logo.webp'
+import mark from '@/assets/brand/suno2api-mark.png'
 import { Badge } from '@/components/ui/badge'
 import {
   SidebarMenu,
@@ -25,26 +25,25 @@ export function AppTitle() {
         >
           <Link
             to='/'
-            aria-label='SubStudio'
+            aria-label='Suno2API'
             onClick={() => setOpenMobile(false)}
           >
             <img
               src={logo}
               alt=''
               aria-hidden='true'
-              width={942}
-              height={144}
-              // 14px: the letters fill almost the whole height (no
-              // descenders), so this matches the letter size and stroke
-              // weight of flymux's 18px logo.
-              className='h-3.5 w-auto group-data-[collapsible=icon]:hidden'
+              width={989}
+              height={200}
+              // 16px: the rounded letters fill the whole height, so this
+              // reads like ~18px text next to the version badge.
+              className='h-4 w-auto group-data-[collapsible=icon]:hidden'
             />
             <img
               src={mark}
               alt=''
               aria-hidden='true'
-              width={96}
-              height={96}
+              width={128}
+              height={128}
               className='hidden size-6 shrink-0 group-data-[collapsible=icon]:block'
             />
             <Badge

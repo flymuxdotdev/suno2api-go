@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import logo from '@/assets/brand/substudio-logo.webp'
+import logo from '@/assets/brand/suno2api-logo.webp'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { AuthShowcase } from './components/auth-showcase'
 
@@ -19,13 +19,13 @@ export function AuthLayout({ children }: AuthLayoutProps) {
           <Link
             to='/'
             className='flex h-9 max-w-28 min-w-0 shrink-0 items-center overflow-hidden transition-opacity hover:opacity-80'
-            aria-label='SubStudio'
+            aria-label='Suno2API'
           >
             <img
               src={logo}
-              alt='SubStudio'
-              width={942}
-              height={144}
+              alt='Suno2API'
+              width={989}
+              height={200}
               className='h-5 w-auto max-w-full object-contain'
             />
           </Link>
@@ -35,7 +35,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
           <div className='flex w-full max-w-[400px] flex-col'>{children}</div>
         </main>
         <footer className='text-center text-[13px] text-muted-foreground lg:text-left'>
-          © {new Date().getFullYear()} SubStudio
+          © {new Date().getFullYear()} Suno2API
         </footer>
       </div>
       <aside className='sticky top-0 hidden h-svh p-3 lg:block'>

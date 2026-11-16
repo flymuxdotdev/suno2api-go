@@ -29,13 +29,13 @@ describe('AppTitle', () => {
         <AppTitle />
       </SidebarProvider>
     )
-    const link = screen.getByRole('link', { name: 'SubStudio' })
+    const link = screen.getByRole('link', { name: 'Suno2API' })
     await expect.element(link).toHaveAttribute('href', '/')
 
     const images = Array.from(link.element().querySelectorAll('img'))
     expect(images.map((img) => img.getAttribute('src'))).toEqual([
-      expect.stringContaining('substudio-logo'),
-      expect.stringContaining('substudio-mark'),
+      expect.stringContaining('suno2api-logo'),
+      expect.stringContaining('suno2api-mark'),
     ])
     // Every image decodes, so neither asset path is broken.
     await vi.waitFor(() =>
