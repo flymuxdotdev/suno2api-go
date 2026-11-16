@@ -1,0 +1,132 @@
+/*
+ * Graphite palette: an operations-console look (modelled on Nightingale/n9e)
+ * with a near-black sidebar and an orange accent. These are the base tokens;
+ * the Graphite Light preset and the sidebar/menu rules live in graphite.css.
+ */
+:root {
+  --radius: 0.5rem;
+  --background: #fcfcfd;
+  --foreground: #0c1018;
+  --card: #ffffff;
+  --card-foreground: #0c1018;
+  /* Table header band (flymux graphite). */
+  --table-header: #f9f9fa;
+  --popover: #ffffff;
+  --popover-foreground: #0c1018;
+  /* A deeper orange than the logo so white labels on filled controls meet
+   * WCAG AA. */
+  --primary: #cc4e08;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f6;
+  --secondary-foreground: #181c25;
+  --muted: #f4f4f6;
+  --muted-foreground: #5c697c;
+  --accent: #f4f4f6;
+  --accent-foreground: #0c1018;
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: hsl(240 5% 89% / 0.7);
+  --input: hsl(240 5% 89%);
+  --ring: #f2721a;
+
+  /* AntV categorical palette. */
+  --chart-1: #5b8ff9;
+  --chart-2: #5ad8a6;
+  --chart-3: #f6bd16;
+  --chart-4: #9270ca;
+  --chart-5: #e8684a;
+
+  --sidebar: rgb(24 27 31);
+  --sidebar-foreground: rgb(255 255 255 / 0.62);
+  --sidebar-primary: #f2721a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: rgb(255 255 255 / 0.1);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.06);
+  --sidebar-ring: #f2721a;
+  /* Sidebar menu states, read by the menu rules in graphite.css. */
+  --sidebar-menu-hover-bg: rgb(255 255 255 / 0.06);
+  --sidebar-menu-hover-fg: #ffffff;
+  --sidebar-menu-active-bg: rgb(255 255 255 / 0.1);
+  --sidebar-menu-active-fg: #ffffff;
+  --sidebar-menu-label: rgb(255 255 255 / 0.36);
+}
+
+.dark {
+  --background: #0c0c0e;
+  --foreground: #f2f2f2;
+  --card: #161618;
+  --card-foreground: #f2f2f2;
+  --table-header: #1b1b1d;
+  --popover: #1b1b1d;
+  --popover-foreground: #f2f2f2;
+  /* Dark mode uses the logo orange with dark labels, which pass AA on it
+   * (white would not). */
+  --primary: #f2721a;
+  --primary-foreground: #160b02;
+  --secondary: #252528;
+  --secondary-foreground: #c9c9cf;
+  --muted: #252528;
+  --muted-foreground: #8b8b98;
+  --accent: #252528;
+  --accent-foreground: #f2f2f2;
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: rgb(255 255 255 / 0.08);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: #f2721a;
+
+  --sidebar: #161618;
+  --sidebar-foreground: rgb(255 255 255 / 0.62);
+  --sidebar-accent: rgb(255 255 255 / 0.1);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.06);
+  --sidebar-menu-hover-bg: rgb(255 255 255 / 0.06);
+  --sidebar-menu-hover-fg: #ffffff;
+  --sidebar-menu-active-bg: rgb(255 255 255 / 0.1);
+  --sidebar-menu-active-fg: #ffffff;
+  --sidebar-menu-label: rgb(255 255 255 / 0.36);
+}
+
+@theme inline {
+  /* The app font: self-hosted Inter (see main.tsx) with CJK fallbacks, so
+   * Chinese text uses the platform's UI face instead of a serif default. */
+  --font-sans:
+    'Inter Variable', 'Inter', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-table-header: var(--table-header);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}

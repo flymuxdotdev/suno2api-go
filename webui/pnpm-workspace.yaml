@@ -1,0 +1,13 @@
+# pnpm treats any pnpm-workspace.yaml as a workspace root and requires a
+# non-empty `packages` list. This app is a single package.
+packages:
+  - '.'
+
+# pnpm >=10 blocks dependency build scripts by default. esbuild needs its
+# postinstall to fetch its platform binary; without it Vite fails to start.
+# pnpm 11 replaced onlyBuiltDependencies/ignoredBuiltDependencies with
+# `allowBuilds`, and pnpm 12 still uses it. Since pnpm 12, an unknown key here
+# fails the command (ERR_PNPM_UNRECOGNIZED_WORKSPACE_SETTINGS) when
+# package.json pins a matching pnpm, so a typo cannot silently drop this.
+allowBuilds:
+  esbuild: true

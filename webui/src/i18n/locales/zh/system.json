@@ -1,0 +1,10 @@
+{
+  "Allow registration": "允许注册",
+  "Authentication": "身份认证",
+  "New accounts must confirm their email address before they can sign in.": "新账号需先验证邮箱地址才能登录。",
+  "Registration and sign-in": "注册与登录",
+  "Require email verification": "要求验证邮箱",
+  "Settings saved": "设置已保存",
+  "Visitors can create their own accounts on the sign-up page.": "访客可以在注册页面自行创建账号。",
+  "You can view these settings but not change them.": "你可以查看这些设置，但无权修改。"
+}

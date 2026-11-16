@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Same icons as FlyMux (public/). -->
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>SubStudio</title>
+    <meta name="description" content="SubStudio admin console" />
+
+    <!-- Fonts are bundled (@fontsource-variable, imported in main.tsx). -->
+    <meta name="theme-color" content="#fcfcfd" />
+  </head>
+
+  <body>
+    <script>
+      // Apply the saved color mode and preset before the app renders, so the
+      // first paint already has the right palette. Mirrors ThemeProvider
+      // (cookie vite-ui-theme) and ThemePresetProvider (cookie theme_preset).
+      ;(function () {
+        function cookie(name) {
+          var m = document.cookie.match(
+            new RegExp('(?:^|; )' + name + '=([^;]*)')
+          )
+          return m ? m[1] : ''
+        }
+        try {
+          var theme = cookie('vite-ui-theme') || 'system'
+          if (theme === 'system') {
+            theme = matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light'
+          }
+          document.documentElement.classList.add(
+            theme === 'dark' ? 'dark' : 'light'
+          )
+          var preset = cookie('theme_preset')
+          document.body.setAttribute(
+            'data-theme-preset',
+            preset === 'graphite-light' ? 'graphite-light' : 'graphite'
+          )
+        } catch (e) {}
+      })()
+    </script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

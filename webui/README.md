@@ -1,0 +1,68 @@
+# SubStudio web UI
+
+The admin console for SubStudio: a React 19 SPA (Vite, TanStack Router + Query,
+shadcn/ui, Tailwind v4, i18next) served by the Python backend.
+
+## Origin and license
+
+Vendored from [satnaing/shadcn-admin](https://github.com/satnaing/shadcn-admin)
+at commit `e16c87f` (MIT, © Sat Naing; see `LICENSE`). Changes made on import:
+
+- removed Clerk, the demo features (tasks, chats, apps, help center, the
+  two-column sign-in) and `@faker-js/faker`
+- wired to the FastAPI backend (see below): users/roles/system-settings admin
+  pages, sign-in with 2FA, sign-up, email verification, password reset
+- added i18n (`zh` default, `en`) and a language switcher
+- the build writes into the Python package (`../src/substudio/webui/dist/`)
+
+Thirteen `src/components/ui/` primitives were modified upstream for RTL
+(`scroll-area`, `sonner`, `separator`, `alert-dialog`, `calendar`, `command`,
+`dialog`, `dropdown-menu`, `select`, `table`, `sheet`, `sidebar`, `switch`).
+Do not overwrite them with `npx shadcn add`.
+
+## Commands
+
+Requires Node (see `.nvmrc`) and pnpm (see `packageManager` in
+`package.json`).
+
+```bash
+pnpm install
+pnpm dev                    # http://localhost:5173, proxies /api/ to :18000
+pnpm build                  # tsc -b + vite build → ../src/substudio/webui/dist/
+pnpm lint && pnpm format:check
+pnpm test                   # vitest in headless Chromium
+pnpm knip                   # unused files/exports/deps
+```
+
+`pnpm test` needs Playwright's Chromium once: `pnpm test:browser:install`
+(on Linux `--with-deps` also installs system packages via sudo; use
+`pnpm exec playwright install chromium` to skip that). Point the dev proxy
+elsewhere with `API_PROXY_TARGET=http://127.0.0.1:8000 pnpm dev`.
+
+## Backend API
+
+- `src/client/` is generated from `openapi.json` by `@hey-api/openapi-ts`
+  (`openapi-ts.config.ts`; axios client + TanStack Query helpers). Regenerate
+  with `make gen-client` from the repo root (re-exports the schema, then runs
+  `pnpm gen:client`). It is committed and excluded from lint/format/knip.
+- Runtime config: `src/lib/api-client.ts` (same origin, `withCredentials`,
+  `X-Requested-With` header the backend requires on non-GET requests).
+- Session: an HttpOnly cookie. `me` lives in TanStack Query
+  (`src/lib/session.ts`: `useMe`, `useCan`, `can`, `requirePermission`). The
+  `_authenticated` route guard loads it and redirects to `/sign-in`; routes
+  needing a permission redirect to `/403`; a 401 elsewhere is handled once in
+  `main.tsx`. Nav items declare `permission` and are filtered for the user.
+- Errors: `src/lib/api-error.ts` maps backend `code`s to translated messages.
+
+## i18n
+
+Keys are the English source strings; translations live in
+`src/i18n/locales/{zh,en}/<area>.json` (one area file per key; shared strings
+in `common.json`). To add a string, write `t('Some text')`
+(components: `useTranslation()`; outside React: `i18n.t` from
+`@/i18n/config`; static data: `msg('Some text')`, translated where rendered),
+then add it to both languages with `pnpm i18n set <area>` (`scripts/i18n.mjs`;
+`pnpm i18n remove` and `pnpm i18n sort` too). Do not edit the JSON by hand.
+`src/i18n/locales.test.ts` fails on missing, unused, mismatched or unsorted
+keys. The full workflow and the Chinese glossary are in the `i18n` skill
+(`../.claude/skills/i18n/SKILL.md`).

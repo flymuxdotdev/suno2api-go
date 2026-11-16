@@ -1,0 +1,60 @@
+import { apiError } from '@/test-utils/api'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { render } from 'vitest-browser-react'
+import { Toaster } from '@/components/ui/sonner'
+import { handleServerError } from './handle-server-error'
+
+async function renderToaster() {
+  return render(<Toaster />)
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
+describe('handleServerError', () => {
+  it('toasts the translated message for a backend error code', async () => {
+    const screen = await renderToaster()
+
+    handleServerError(
+      apiError(409, { code: 'role_in_use', message: 'Role in use' })
+    )
+
+    await expect
+      .element(screen.getByText('This role is still assigned to users.'))
+      .toBeVisible()
+  })
+
+  it('shows a generic message when the error is not recognised', async () => {
+    const screen = await renderToaster()
+
+    handleServerError(new Error('network'))
+
+    await expect
+      .element(screen.getByText('Something went wrong!'))
+      .toBeVisible()
+  })
+
+  it('logs the error to the console in development', () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const err = new Error('logged')
+
+    handleServerError(err)
+
+    expect(log).toHaveBeenCalledWith(err)
+
+    log.mockRestore()
+  })
+
+  it('does not log the error to the console in production', () => {
+    vi.stubEnv('DEV', false)
+
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+    handleServerError(new Error('not logged'))
+
+    expect(log).not.toHaveBeenCalled()
+
+    log.mockRestore()
+  })
+})
