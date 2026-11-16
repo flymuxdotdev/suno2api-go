@@ -46,10 +46,15 @@ all:
 dev-up:
 	docker compose up -d --wait
 
+.PHONY: redis-modes-up
+# start a local Redis Sentinel and Redis Cluster (to try or test those modes)
+redis-modes-up:
+	docker compose --profile redis-modes up -d --wait redis-sentinel redis-cluster
+
 .PHONY: dev-down
 # stop the local services (data volumes are kept)
 dev-down:
-	docker compose down
+	docker compose --profile redis-modes down
 
 .PHONY: run
 # run the server against the local services (no embedded web UI)
@@ -92,6 +97,11 @@ test:
 test-integration:
 	SUNO2API_INTEGRATION=1 go test ./...
 	go run ./cmd/migration -check
+
+.PHONY: test-redis-modes
+# Redis-backed code against standalone, sentinel and cluster (after dev-up and redis-modes-up)
+test-redis-modes:
+	SUNO2API_REDIS_MODES=1 go test ./internal/data/ -run 'Redis|EveryRedisMode' -v
 
 .PHONY: webui
 # build the web UI into internal/server/webui/dist

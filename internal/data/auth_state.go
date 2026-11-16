@@ -24,6 +24,11 @@ const (
 // authState keeps short-lived sign-in state in Redis. Every token is
 // stored only as its SHA-256, so a Redis dump cannot be replayed as cookies
 // or links.
+//
+// Cluster-safe: a session key and its user's index hash to different slots,
+// so writes touching both use plain pipelines (not MULTI). A failure
+// between the two leaves at worst a stale index entry, which RevokeSessions
+// tolerates and which expires with the index.
 type authState struct {
 	data       *Data
 	sessionTTL time.Duration
@@ -42,30 +47,30 @@ func NewAuthStateRepo(data *Data, c *conf.Auth) biz.AuthStateRepo {
 	return s
 }
 
-func (s *authState) rdb() *redis.Client { return s.data.rdb }
+func (s *authState) rdb() redis.UniversalClient { return s.data.rdb }
 
 // Keys. A hash per session, plus a set of a user's session hashes so all of
 // them can be revoked at once.
-func (s *authState) sessionKey(hash string) string { return s.data.redisKey("session", hash) }
+func (s *authState) sessionKey(hash string) string { return redisKey("session", hash) }
 func (s *authState) userSessionsKey(id uuid.UUID) string {
-	return s.data.redisKey("user_sessions", id.String())
+	return redisKey("user_sessions", id.String())
 }
-func (s *authState) pendingKey(hash string) string { return s.data.redisKey("login_pending", hash) }
+func (s *authState) pendingKey(hash string) string { return redisKey("login_pending", hash) }
 func (s *authState) emailTokenKey(kind biz.EmailTokenKind, hash string) string {
-	return s.data.redisKey(string(kind), hash)
+	return redisKey(string(kind), hash)
 }
 func (s *authState) totpSetupKey(id uuid.UUID) string {
-	return s.data.redisKey("totp_setup", id.String())
+	return redisKey("totp_setup", id.String())
 }
 func (s *authState) totpLastStepKey(id uuid.UUID) string {
-	return s.data.redisKey("totp_last_step", id.String())
+	return redisKey("totp_last_step", id.String())
 }
 func (s *authState) rateKey(scope, ident string) string {
-	return s.data.redisKey("ratelimit", scope, ident)
+	return redisKey("ratelimit", scope, ident)
 }
-func (s *authState) accessVersionKey() string { return s.data.redisKey("access_version") }
+func (s *authState) accessVersionKey() string { return redisKey("access_version") }
 func (s *authState) accessKey(version string, id uuid.UUID) string {
-	return s.data.redisKey("access", version, id.String())
+	return redisKey("access", version, id.String())
 }
 
 func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, userAgent string) (string, error) {
@@ -75,7 +80,7 @@ func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, use
 		userAgent = userAgent[:256]
 	}
 	key, index := s.sessionKey(hash), s.userSessionsKey(userID)
-	_, err := s.rdb().TxPipelined(ctx, func(p redis.Pipeliner) error {
+	_, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
 		p.HSet(ctx, key, "user_id", userID.String(), "created_at", time.Now().Unix(), "ip", ip, "user_agent", userAgent)
 		p.Expire(ctx, key, s.sessionTTL)
 		p.SAdd(ctx, index, hash)
@@ -125,7 +130,7 @@ func (s *authState) GetSession(ctx context.Context, token string) (*biz.Session,
 }
 
 func (s *authState) RevokeSession(ctx context.Context, session *biz.Session) error {
-	_, err := s.rdb().TxPipelined(ctx, func(p redis.Pipeliner) error {
+	_, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
 		p.Del(ctx, s.sessionKey(session.TokenHash))
 		p.SRem(ctx, s.userSessionsKey(session.UserID), session.TokenHash)
 		return nil
@@ -148,7 +153,7 @@ func (s *authState) RevokeSessions(ctx context.Context, userID uuid.UUID, keepTo
 	if len(doomed) == 0 {
 		return nil
 	}
-	_, err = s.rdb().TxPipelined(ctx, func(p redis.Pipeliner) error {
+	_, err = s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
 		for _, h := range doomed {
 			p.Del(ctx, s.sessionKey(h))
 			p.SRem(ctx, index, h)

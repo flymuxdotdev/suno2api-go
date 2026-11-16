@@ -522,16 +522,33 @@ func (x *Data_Database) GetAutoMigrate() bool {
 	return false
 }
 
+// One Redis server, a Sentinel-managed master, or a Cluster.
 type Data_Redis struct {
-	state        protoimpl.MessageState `protogen:"open.v1"`
-	Network      string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
-	Addr         string                 `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
-	ReadTimeout  *durationpb.Duration   `protobuf:"bytes,3,opt,name=read_timeout,json=readTimeout,proto3" json:"read_timeout,omitempty"`
-	WriteTimeout *durationpb.Duration   `protobuf:"bytes,4,opt,name=write_timeout,json=writeTimeout,proto3" json:"write_timeout,omitempty"`
-	Password     string                 `protobuf:"bytes,5,opt,name=password,proto3" json:"password,omitempty"`
-	Db           int32                  `protobuf:"varint,6,opt,name=db,proto3" json:"db,omitempty"`
-	// Prepended to every key so several apps can share one Redis.
-	KeyPrefix     string `protobuf:"bytes,7,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "standalone" (default), "sentinel" or "cluster".
+	Mode    string `protobuf:"bytes,8,opt,name=mode,proto3" json:"mode,omitempty"`
+	Network string `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
+	// standalone: the server, host:port.
+	Addr string `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
+	// sentinel: the sentinels; cluster: some of the nodes (the rest are
+	// discovered). Each entry may itself be a comma-separated list, so one
+	// environment variable can carry them all.
+	Addrs []string `protobuf:"bytes,9,rep,name=addrs,proto3" json:"addrs,omitempty"`
+	// sentinel: the monitored master's name.
+	MasterName string `protobuf:"bytes,10,opt,name=master_name,json=masterName,proto3" json:"master_name,omitempty"`
+	// ACL user and password of the data nodes.
+	Username string `protobuf:"bytes,11,opt,name=username,proto3" json:"username,omitempty"`
+	Password string `protobuf:"bytes,5,opt,name=password,proto3" json:"password,omitempty"`
+	// sentinel only, when the sentinels require their own auth.
+	SentinelUsername string `protobuf:"bytes,12,opt,name=sentinel_username,json=sentinelUsername,proto3" json:"sentinel_username,omitempty"`
+	SentinelPassword string `protobuf:"bytes,13,opt,name=sentinel_password,json=sentinelPassword,proto3" json:"sentinel_password,omitempty"`
+	// Database number; standalone and sentinel only (a cluster has just 0).
+	Db int32 `protobuf:"varint,6,opt,name=db,proto3" json:"db,omitempty"`
+	// Connect with TLS (most managed Redis services).
+	Tls           bool                 `protobuf:"varint,14,opt,name=tls,proto3" json:"tls,omitempty"`
+	DialTimeout   *durationpb.Duration `protobuf:"bytes,15,opt,name=dial_timeout,json=dialTimeout,proto3" json:"dial_timeout,omitempty"`
+	ReadTimeout   *durationpb.Duration `protobuf:"bytes,3,opt,name=read_timeout,json=readTimeout,proto3" json:"read_timeout,omitempty"`
+	WriteTimeout  *durationpb.Duration `protobuf:"bytes,4,opt,name=write_timeout,json=writeTimeout,proto3" json:"write_timeout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -566,6 +583,13 @@ func (*Data_Redis) Descriptor() ([]byte, []int) {
 	return file_conf_conf_proto_rawDescGZIP(), []int{3, 1}
 }
 
+func (x *Data_Redis) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
 func (x *Data_Redis) GetNetwork() string {
 	if x != nil {
 		return x.Network
@@ -580,6 +604,69 @@ func (x *Data_Redis) GetAddr() string {
 	return ""
 }
 
+func (x *Data_Redis) GetAddrs() []string {
+	if x != nil {
+		return x.Addrs
+	}
+	return nil
+}
+
+func (x *Data_Redis) GetMasterName() string {
+	if x != nil {
+		return x.MasterName
+	}
+	return ""
+}
+
+func (x *Data_Redis) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *Data_Redis) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *Data_Redis) GetSentinelUsername() string {
+	if x != nil {
+		return x.SentinelUsername
+	}
+	return ""
+}
+
+func (x *Data_Redis) GetSentinelPassword() string {
+	if x != nil {
+		return x.SentinelPassword
+	}
+	return ""
+}
+
+func (x *Data_Redis) GetDb() int32 {
+	if x != nil {
+		return x.Db
+	}
+	return 0
+}
+
+func (x *Data_Redis) GetTls() bool {
+	if x != nil {
+		return x.Tls
+	}
+	return false
+}
+
+func (x *Data_Redis) GetDialTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.DialTimeout
+	}
+	return nil
+}
+
 func (x *Data_Redis) GetReadTimeout() *durationpb.Duration {
 	if x != nil {
 		return x.ReadTimeout
@@ -592,27 +679,6 @@ func (x *Data_Redis) GetWriteTimeout() *durationpb.Duration {
 		return x.WriteTimeout
 	}
 	return nil
-}
-
-func (x *Data_Redis) GetPassword() string {
-	if x != nil {
-		return x.Password
-	}
-	return ""
-}
-
-func (x *Data_Redis) GetDb() int32 {
-	if x != nil {
-		return x.Db
-	}
-	return 0
-}
-
-func (x *Data_Redis) GetKeyPrefix() string {
-	if x != nil {
-		return x.KeyPrefix
-	}
-	return ""
 }
 
 // Outgoing mail.
@@ -878,7 +944,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x04GRPC\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +
-	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\xd1\t\n" +
+	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\xd5\v\n" +
 	"\x04Data\x125\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x19.kratos.api.Data.DatabaseR\bdatabase\x12,\n" +
 	"\x05redis\x18\x02 \x01(\v2\x16.kratos.api.Data.RedisR\x05redis\x12)\n" +
@@ -888,16 +954,25 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x06driver\x18\x01 \x01(\tR\x06driver\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x14\n" +
 	"\x05debug\x18\x03 \x01(\bR\x05debug\x12!\n" +
-	"\fauto_migrate\x18\x04 \x01(\bR\vautoMigrate\x1a\xfe\x01\n" +
-	"\x05Redis\x12\x18\n" +
+	"\fauto_migrate\x18\x04 \x01(\bR\vautoMigrate\x1a\x82\x04\n" +
+	"\x05Redis\x12\x12\n" +
+	"\x04mode\x18\b \x01(\tR\x04mode\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
-	"\x04addr\x18\x02 \x01(\tR\x04addr\x12<\n" +
+	"\x04addr\x18\x02 \x01(\tR\x04addr\x12\x14\n" +
+	"\x05addrs\x18\t \x03(\tR\x05addrs\x12\x1f\n" +
+	"\vmaster_name\x18\n" +
+	" \x01(\tR\n" +
+	"masterName\x12\x1a\n" +
+	"\busername\x18\v \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x05 \x01(\tR\bpassword\x12+\n" +
+	"\x11sentinel_username\x18\f \x01(\tR\x10sentinelUsername\x12+\n" +
+	"\x11sentinel_password\x18\r \x01(\tR\x10sentinelPassword\x12\x0e\n" +
+	"\x02db\x18\x06 \x01(\x05R\x02db\x12\x10\n" +
+	"\x03tls\x18\x0e \x01(\bR\x03tls\x12<\n" +
+	"\fdial_timeout\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\vdialTimeout\x12<\n" +
 	"\fread_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\vreadTimeout\x12>\n" +
-	"\rwrite_timeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\fwriteTimeout\x12\x1a\n" +
-	"\bpassword\x18\x05 \x01(\tR\bpassword\x12\x0e\n" +
-	"\x02db\x18\x06 \x01(\x05R\x02db\x12\x1d\n" +
-	"\n" +
-	"key_prefix\x18\a \x01(\tR\tkeyPrefix\x1a\xcd\x02\n" +
+	"\rwrite_timeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\fwriteTimeoutJ\x04\b\a\x10\bR\n" +
+	"key_prefix\x1a\xcd\x02\n" +
 	"\x04Mail\x12\x18\n" +
 	"\abackend\x18\x01 \x01(\tR\abackend\x12\x12\n" +
 	"\x04from\x18\x02 \x01(\tR\x04from\x12\x1b\n" +
@@ -964,14 +1039,15 @@ var file_conf_conf_proto_depIdxs = []int32{
 	9,  // 12: kratos.api.Data.object_storage:type_name -> kratos.api.Data.ObjectStorage
 	10, // 13: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
 	10, // 14: kratos.api.Server.GRPC.timeout:type_name -> google.protobuf.Duration
-	10, // 15: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
-	10, // 16: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
-	10, // 17: kratos.api.Data.Mail.timeout:type_name -> google.protobuf.Duration
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	10, // 15: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
+	10, // 16: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
+	10, // 17: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
+	10, // 18: kratos.api.Data.Mail.timeout:type_name -> google.protobuf.Duration
+	19, // [19:19] is the sub-list for method output_type
+	19, // [19:19] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

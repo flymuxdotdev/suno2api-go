@@ -47,9 +47,12 @@ func devConf() *conf.Data {
 	}
 }
 
+// testRedisDB is the compose Redis database integration tests own; it is
+// flushed before and after each test, so never point it at real data.
+const testRedisDB = 15
+
 // newIntegrationData returns a Data on a fresh, fully migrated Postgres
-// database (dropped afterwards) and the compose Redis under a unique key
-// prefix (keys removed afterwards).
+// database (dropped afterwards) and the compose Redis's test database.
 func newIntegrationData(t *testing.T) *Data {
 	t.Helper()
 	requireIntegration(t)
@@ -67,19 +70,18 @@ func newIntegrationData(t *testing.T) *Data {
 		_, _ = admin.ExecContext(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
 	})
 
-	prefix := "it:" + name
 	d, cleanup, err := NewData(&conf.Data{
 		Database: &conf.Data_Database{Driver: "postgres", Source: "postgres://suno2api:suno2api@127.0.0.1:25432/" + name + "?sslmode=disable", AutoMigrate: true},
-		Redis:    &conf.Data_Redis{Addr: "127.0.0.1:26379", KeyPrefix: prefix},
+		Redis:    &conf.Data_Redis{Addr: "127.0.0.1:26379", Db: testRedisDB},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := d.rdb.FlushDB(ctx).Err(); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
-		keys, _ := d.rdb.Keys(context.Background(), prefix+":*").Result()
-		if len(keys) > 0 {
-			d.rdb.Del(context.Background(), keys...)
-		}
+		d.rdb.FlushDB(context.Background())
 		cleanup()
 	})
 	return d

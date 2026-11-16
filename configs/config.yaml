@@ -12,10 +12,22 @@ data:
     debug: false
     auto_migrate: true
   redis:
+    # standalone, sentinel or cluster.
+    mode: ${REDIS_MODE:standalone}
+    # standalone: the server.
     addr: ${REDIS_ADDR:127.0.0.1:26379}
+    # sentinel: the sentinels; cluster: some of the nodes. Comma-separated.
+    addrs: ["${REDIS_ADDRS:}"]
+    # sentinel: name of the monitored master.
+    master_name: ${REDIS_MASTER_NAME:}
+    username: ${REDIS_USERNAME:}
     password: ${REDIS_PASSWORD:}
-    db: 0
-    key_prefix: suno2api
+    sentinel_username: ${REDIS_SENTINEL_USERNAME:}
+    sentinel_password: ${REDIS_SENTINEL_PASSWORD:}
+    # standalone and sentinel only.
+    db: ${REDIS_DB:0}
+    tls: ${REDIS_TLS:false}
+    dial_timeout: 5s
     read_timeout: 0.5s
     write_timeout: 0.5s
   mail:
@@ -39,7 +51,7 @@ data:
     key_prefix: ""
     create_bucket: true
 auth:
-  # Development value only; set AUTH_SECRET_KEY to 32+ random bytes elsewhere
+  # Development value only; set KRATOS_AUTH_SECRET_KEY to 32+ random bytes elsewhere
   # (e.g. `openssl rand -base64 48`).
   secret_key: ${AUTH_SECRET_KEY:dev-only-insecure-secret-key-change-me-0000}
   public_base_url: ${PUBLIC_BASE_URL:http://localhost:5173}

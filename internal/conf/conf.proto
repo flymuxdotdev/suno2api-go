@@ -62,15 +62,35 @@ message Data {
     // otherwise run `server migrate` as a separate step.
     bool auto_migrate = 4;
   }
+  // One Redis server, a Sentinel-managed master, or a Cluster.
   message Redis {
+    // "standalone" (default), "sentinel" or "cluster".
+    string mode = 8;
     string network = 1;
+    // standalone: the server, host:port.
     string addr = 2;
+    // sentinel: the sentinels; cluster: some of the nodes (the rest are
+    // discovered). Each entry may itself be a comma-separated list, so one
+    // environment variable can carry them all.
+    repeated string addrs = 9;
+    // sentinel: the monitored master's name.
+    string master_name = 10;
+    // ACL user and password of the data nodes.
+    string username = 11;
+    string password = 5;
+    // sentinel only, when the sentinels require their own auth.
+    string sentinel_username = 12;
+    string sentinel_password = 13;
+    // Database number; standalone and sentinel only (a cluster has just 0).
+    int32 db = 6;
+    // Connect with TLS (most managed Redis services).
+    bool tls = 14;
+    google.protobuf.Duration dial_timeout = 15;
     google.protobuf.Duration read_timeout = 3;
     google.protobuf.Duration write_timeout = 4;
-    string password = 5;
-    int32 db = 6;
-    // Prepended to every key so several apps can share one Redis.
-    string key_prefix = 7;
+    // Was key_prefix.
+    reserved 7;
+    reserved "key_prefix";
   }
   // Outgoing mail.
   message Mail {

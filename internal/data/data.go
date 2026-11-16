@@ -4,7 +4,6 @@ import (
 	"context"
 	stdsql "database/sql"
 	"fmt"
-	"strings"
 
 	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
@@ -24,9 +23,7 @@ var ProviderSet = wire.NewSet(NewData, NewTodoRepo, NewMailer, NewObjectStore,
 // Data holds the long-lived storage clients shared by repos.
 type Data struct {
 	db  *ent.Client
-	rdb *redis.Client
-	// keyPrefix namespaces every Redis key; build keys with redisKey.
-	keyPrefix string
+	rdb redis.UniversalClient
 }
 
 // NewData opens the database and Redis clients and returns them with a
@@ -68,7 +65,7 @@ func NewData(c *conf.Data) (*Data, func(), error) {
 			log.Error("failed closing redis", "err", err)
 		}
 	}
-	return &Data{db: db, rdb: rdb, keyPrefix: c.GetRedis().GetKeyPrefix()}, cleanup, nil
+	return &Data{db: db, rdb: rdb}, cleanup, nil
 }
 
 // OpenDB opens and pings the Postgres database. It is exported for the
@@ -86,35 +83,4 @@ func OpenDB(c *conf.Data_Database) (*stdsql.DB, error) {
 		return nil, fmt.Errorf("data: connect to postgres: %w", err)
 	}
 	return db, nil
-}
-
-func newRedis(ctx context.Context, c *conf.Data_Redis) (*redis.Client, error) {
-	opts := &redis.Options{
-		Network:  c.GetNetwork(),
-		Addr:     c.GetAddr(),
-		Password: c.GetPassword(),
-		DB:       int(c.GetDb()),
-	}
-	if c.GetReadTimeout() != nil {
-		opts.ReadTimeout = c.GetReadTimeout().AsDuration()
-	}
-	if c.GetWriteTimeout() != nil {
-		opts.WriteTimeout = c.GetWriteTimeout().AsDuration()
-	}
-	rdb := redis.NewClient(opts)
-	if err := rdb.Ping(ctx).Err(); err != nil {
-		rdb.Close()
-		return nil, fmt.Errorf("data: connect to redis: %w", err)
-	}
-	return rdb, nil
-}
-
-// redisKey joins parts under the configured prefix, e.g.
-// redisKey("session", hash) → "suno2api:session:<hash>". Every Redis key goes
-// through here so prefixes never collide.
-func (d *Data) redisKey(parts ...string) string {
-	if d.keyPrefix == "" {
-		return strings.Join(parts, ":")
-	}
-	return d.keyPrefix + ":" + strings.Join(parts, ":")
 }

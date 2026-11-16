@@ -37,6 +37,48 @@ services:
     ports: ["127.0.0.1:29000:9000", "127.0.0.1:29001:9001"]
     volumes: [s3:/data]
 
+  # Redis Sentinel and Redis Cluster, for trying and testing those modes
+  # (`make redis-modes-up`; not started by `make dev-up`). Each runs all its
+  # nodes in one container on 127.0.0.1 with ports published 1:1, so the
+  # addresses the nodes announce work from the host too.
+  #
+  # Sentinel: master :26390, replica :26391, sentinel :26392 (master "suno2api").
+  redis-sentinel:
+    image: redis:8-alpine
+    profiles: [redis-modes]
+    ports: ["127.0.0.1:26390-26392:26390-26392"]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        redis-server --port 26390 --protected-mode no --daemonize yes
+        redis-server --port 26391 --protected-mode no --replicaof 127.0.0.1 26390 --daemonize yes
+        printf 'port 26392\nprotected-mode no\nsentinel monitor suno2api 127.0.0.1 26390 1\nsentinel down-after-milliseconds suno2api 5000\n' > /tmp/sentinel.conf
+        exec redis-sentinel /tmp/sentinel.conf
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 26392 sentinel get-master-addr-by-name suno2api | grep -q 26390"]
+      interval: 1s
+      retries: 30
+
+  # Cluster: three masters on :27001-27003.
+  redis-cluster:
+    image: redis:8-alpine
+    profiles: [redis-modes]
+    ports: ["127.0.0.1:27001-27003:27001-27003"]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for p in 27001 27002 27003; do
+          redis-server --port $$p --protected-mode no --cluster-enabled yes \
+            --cluster-config-file /tmp/nodes-$$p.conf --cluster-announce-ip 127.0.0.1 --daemonize yes
+        done
+        sleep 1
+        redis-cli --cluster create 127.0.0.1:27001 127.0.0.1:27002 127.0.0.1:27003 --cluster-yes
+        exec tail -f /dev/null
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 27001 cluster info | grep -q cluster_state:ok"]
+      interval: 1s
+      retries: 30
+
   # Catches every outgoing mail. Inbox: http://127.0.0.1:28025
   mailpit:
     image: axllent/mailpit:latest

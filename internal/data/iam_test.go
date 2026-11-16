@@ -122,7 +122,7 @@ func TestAuthState(t *testing.T) {
 		t.Fatalf("GetSession = %+v, %v", keep, err)
 	}
 	// Only the hash is stored: the token itself is not a key.
-	if n, _ := d.rdb.Exists(ctx, d.redisKey("session", t1)).Result(); n != 0 {
+	if n, _ := d.rdb.Exists(ctx, redisKey("session", t1)).Result(); n != 0 {
 		t.Fatal("a raw session token is stored in Redis")
 	}
 	if err := s.RevokeSessions(ctx, user, keep.TokenHash); err != nil {

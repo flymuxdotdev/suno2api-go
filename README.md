@@ -103,13 +103,34 @@ settings), ported from SubStudio:
 
 ## Configuration
 
-`configs/config.yaml` reads secrets and per-environment values from
-environment variables (`DATABASE_SOURCE`, `REDIS_ADDR`, `SMTP_*`, `S3_*`,
-`AUTH_SECRET_KEY`, `PUBLIC_BASE_URL`, `COOKIE_SECURE`, ...). Any key can
-also be overridden with `KRATOS_<PATH>` variables. Outside development set
-`AUTH_SECRET_KEY` (32+ random bytes; changing it invalidates enrolled
-authenticators), `PUBLIC_BASE_URL` (email links) and `COOKIE_SECURE=true`.
-Durations are written in seconds (`3600s`).
+`configs/config.yaml` takes per-environment values and secrets from
+`${NAME:default}` placeholders, filled from environment variables named
+`KRATOS_<NAME>`: for example `KRATOS_DATABASE_SOURCE`, `KRATOS_REDIS_ADDR`,
+`KRATOS_SMTP_PASSWORD`, `KRATOS_S3_SECRET_KEY`. Outside development set
+`KRATOS_AUTH_SECRET_KEY` (32+ random bytes; changing it invalidates enrolled
+authenticators), `KRATOS_PUBLIC_BASE_URL` (email links) and
+`KRATOS_COOKIE_SECURE=true`. Durations are written in seconds (`3600s`).
+
+### Redis
+
+`data.redis.mode` selects the deployment:
+
+| Mode | Settings |
+|---|---|
+| `standalone` (default) | `addr`, optional `db` |
+| `sentinel` | `addrs` = the sentinels, `master_name`, optional `db`, `sentinel_username` / `sentinel_password` |
+| `cluster` | `addrs` = some of the nodes (the rest are discovered); `db` must be 0 |
+
+All modes take `username` / `password` (ACL) and `tls`. `addrs` entries may be
+comma-separated, so one variable carries the list:
+
+```bash
+KRATOS_REDIS_MODE=cluster KRATOS_REDIS_ADDRS=10.0.0.1:6379,10.0.0.2:6379 ./bin/server -conf ./configs
+```
+
+`make redis-modes-up` starts a local Sentinel (sentinels on :26392, master
+`suno2api`) and Cluster (:27001-27003) to try them;
+`make test-redis-modes` runs the Redis-backed code against all three.
 
 ## Docker
 
