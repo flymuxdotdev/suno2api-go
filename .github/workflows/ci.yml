@@ -117,7 +117,10 @@ jobs:
 
   webui:
     name: Web UI (lint, types, tests, build)
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.59 installs Chromium's system libraries only up to
+    # Ubuntu 24.04, and ubuntu-latest is 26.04. Move on when Playwright and
+    # @vitest/browser-playwright are upgraded.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
       run:
