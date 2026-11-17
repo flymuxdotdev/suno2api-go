@@ -109,3 +109,25 @@ func duration(d *durationpb.Duration, def time.Duration) time.Duration {
 func redisKey(parts ...string) string {
 	return strings.Join(parts, ":")
 }
+
+// scanKeys calls fn for every key matching pattern. A cluster is scanned
+// node by node (SCAN only sees the node it runs on); fn gets the client of
+// the node holding the key.
+func scanKeys(ctx context.Context, rdb redis.UniversalClient, pattern string, fn func(client redis.Cmdable, key string) error) error {
+	scan := func(ctx context.Context, client *redis.Client) error {
+		iter := client.Scan(ctx, 0, pattern, 500).Iterator()
+		for iter.Next(ctx) {
+			if err := fn(client, iter.Val()); err != nil {
+				return err
+			}
+		}
+		return iter.Err()
+	}
+	if cluster, ok := rdb.(*redis.ClusterClient); ok {
+		return cluster.ForEachMaster(ctx, scan)
+	}
+	if client, ok := rdb.(*redis.Client); ok {
+		return scan(ctx, client)
+	}
+	return fmt.Errorf("data: cannot scan with %T", rdb)
+}

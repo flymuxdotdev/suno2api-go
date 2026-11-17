@@ -7,9 +7,9 @@ import (
 )
 
 // ProviderSet is server providers.
-var ProviderSet = wire.NewSet(wire.Struct(new(Services), "*"), NewGRPCServer, NewHTTPServer, NewMetrics)
+var ProviderSet = wire.NewSet(wire.Struct(new(Services), "*"), NewHTTPServer, NewMetrics, NewWorker)
 
-// Services are the API implementations both servers register.
+// Services are the API implementations the HTTP server registers.
 type Services struct {
 	Todo    *service.TodoService
 	Auth    *service.AuthService
@@ -17,6 +17,7 @@ type Services struct {
 	User    *service.UserService
 	Role    *service.RoleService
 	Setting *service.SettingService
+	Health  *service.HealthService
 
 	Authenticator *service.Authenticator
 }

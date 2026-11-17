@@ -5,6 +5,7 @@ import (
 
 	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
 	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -16,10 +17,11 @@ type AuthService struct {
 
 	uc      *biz.AuthUsecase
 	cookies *Cookies
+	ips     *clientip.Resolver
 }
 
-func NewAuthService(uc *biz.AuthUsecase, cookies *Cookies) *AuthService {
-	return &AuthService{uc: uc, cookies: cookies}
+func NewAuthService(uc *biz.AuthUsecase, cookies *Cookies, ips *clientip.Resolver) *AuthService {
+	return &AuthService{uc: uc, cookies: cookies, ips: ips}
 }
 
 func (s *AuthService) GetAuthConfig(ctx context.Context, _ *emptypb.Empty) (*v1.AuthConfig, error) {
@@ -42,7 +44,7 @@ func (s *AuthService) Login(ctx context.Context, req *v1.LoginRequest) (*v1.Logi
 	if err := validPasswordInput("password", req.GetPassword()); err != nil {
 		return nil, err
 	}
-	res, err := s.uc.Login(ctx, email, req.GetPassword(), s.cookies.session(ctx), clientOf(ctx))
+	res, err := s.uc.Login(ctx, email, req.GetPassword(), s.cookies.session(ctx), clientOf(ctx, s.ips))
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +60,7 @@ func (s *AuthService) LoginTotp(ctx context.Context, req *v1.LoginTotpRequest) (
 	if (req.GetCode() == "") == (req.GetRecoveryCode() == "") {
 		return nil, biz.Invalid("provide exactly one of code or recoveryCode")
 	}
-	res, err := s.uc.LoginTotp(ctx, s.cookies.pending(ctx), req.GetCode(), req.GetRecoveryCode(), s.cookies.session(ctx), clientOf(ctx))
+	res, err := s.uc.LoginTotp(ctx, s.cookies.pending(ctx), req.GetCode(), req.GetRecoveryCode(), s.cookies.session(ctx), clientOf(ctx, s.ips))
 	if err != nil {
 		if err == biz.ErrRateLimited || err == biz.ErrLoginExpired {
 			s.cookies.clearPending(ctx)
@@ -103,7 +105,7 @@ func (s *AuthService) Register(ctx context.Context, req *v1.RegisterRequest) (*v
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.uc.Register(ctx, email, req.GetPassword(), name, s.cookies.session(ctx), clientOf(ctx))
+	res, err := s.uc.Register(ctx, email, req.GetPassword(), name, s.cookies.session(ctx), clientOf(ctx, s.ips))
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +125,7 @@ func (s *AuthService) ResendVerification(ctx context.Context, req *v1.EmailReque
 	if err != nil {
 		return nil, err
 	}
-	return &emptypb.Empty{}, s.uc.ResendVerification(ctx, email, clientOf(ctx))
+	return &emptypb.Empty{}, s.uc.ResendVerification(ctx, email, clientOf(ctx, s.ips))
 }
 
 func (s *AuthService) ForgotPassword(ctx context.Context, req *v1.EmailRequest) (*emptypb.Empty, error) {
@@ -131,7 +133,7 @@ func (s *AuthService) ForgotPassword(ctx context.Context, req *v1.EmailRequest) 
 	if err != nil {
 		return nil, err
 	}
-	return &emptypb.Empty{}, s.uc.ForgotPassword(ctx, email, clientOf(ctx))
+	return &emptypb.Empty{}, s.uc.ForgotPassword(ctx, email, clientOf(ctx, s.ips))
 }
 
 func (s *AuthService) ResetPassword(ctx context.Context, req *v1.ResetPasswordRequest) (*emptypb.Empty, error) {

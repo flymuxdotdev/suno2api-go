@@ -1,6 +1,6 @@
 # Suno2API
 
-Kratos service (HTTP API, protobuf-first, Wire; gRPC is turned off) with a React admin console
+Kratos service (HTTP API only, protobuf-first, Wire) with a React admin console
 in `webui/`. Conventions for code changes are in [AGENTS.md](AGENTS.md).
 
 ## Stack
@@ -106,7 +106,7 @@ settings), ported from SubStudio:
 [`configs/config.yaml`](configs/config.yaml) is the whole configuration and
 is built into the image. Every setting there is written as
 `${NAME:default}`; set the environment variable `SUNO2API_NAME` to override
-it. Names follow `<SECTION>_<FIELD>` (`HTTP_*`, `GRPC_*`, `METRICS_*`,
+it. Names follow `<SECTION>_<FIELD>` (`HTTP_*`, `METRICS_*`,
 `DATABASE_*`, `REDIS_*`, `MAIL_*` / `SMTP_*`, `S3_*`, `AUTH_*`); read the
 file for the full list and what each one does. Values are written as in the
 file: durations in seconds (`30s`, `3600s`), lists comma-separated,
@@ -124,11 +124,31 @@ What a deployment usually sets:
 | `SUNO2API_REDIS_MODE` / `_ADDR` / `_ADDRS` / `_PASSWORD` | standalone, local compose Redis | see Redis below |
 | `SUNO2API_SMTP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_SECURITY`, `SUNO2API_MAIL_FROM` | local Mailpit | outgoing mail |
 | `SUNO2API_S3_ENDPOINT` / `_ACCESS_KEY` / `_SECRET_KEY` / `_BUCKET` | local compose S3 | object storage |
+| `SUNO2API_HTTP_TRUSTED_PROXIES` | empty | your reverse proxies (IPs/CIDRs), so the real client IP is used |
 | `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus endpoint; empty turns it off |
-| `SUNO2API_GRPC_ADDR` | empty (off) | set to serve gRPC |
+| `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | background worker in this instance |
 
 A new configuration key gets a placeholder in the same style, so it can be
 overridden too.
+
+### Health, client IP, background worker
+
+- `GET /api/health` needs no session and answers 200 `{"status":"ok"}`,
+  or 503 `{"status":"degraded"}` when Postgres or Redis does not answer
+  within 2 s. It says nothing about which one failed (it may be reachable
+  from outside); the server log does. Use it for load balancer and
+  container probes.
+- Behind a reverse proxy set `server.http.trusted_proxies`
+  (`SUNO2API_HTTP_TRUSTED_PROXIES=10.0.0.0/8`). The client address (rate
+  limits, session records) is then read from `X-Forwarded-For`, right to
+  left, skipping trusted hops; from anyone else the header is ignored, so
+  it cannot be forged.
+- Email goes through a queue (asynq on the configured Redis, any mode): the
+  request only enqueues; the worker sends and retries failures with
+  backoff (up to 10 times). The worker also runs daily maintenance
+  (pruning expired sessions from users' session indexes). It runs inside
+  every instance by default; scheduled jobs are deduplicated across
+  instances.
 
 ### Metrics
 

@@ -20,7 +20,6 @@ import (
 const (
 	pendingLoginMaxAttempts = 5
 	totpSetupTTL            = 10 * time.Minute
-	mailSendTimeout         = time.Minute
 )
 
 // Rate limits, per OWASP Authentication / Forgot Password guidance: a
@@ -99,13 +98,13 @@ type AuthUsecase struct {
 	roles    RoleRepo
 	settings SettingRepo
 	state    AuthStateRepo
-	mailer   Mailer
+	mail     MailQueue
 	box      *secure.Box
 	opts     AuthOptions
 }
 
-func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, mailer Mailer, box *secure.Box, opts AuthOptions) *AuthUsecase {
-	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, mailer: mailer, box: box, opts: opts}
+func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, mail MailQueue, box *secure.Box, opts AuthOptions) *AuthUsecase {
+	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, mail: mail, box: box, opts: opts}
 }
 
 // Authenticate resolves a session cookie to its principal. It returns nil
@@ -419,7 +418,7 @@ func (uc *AuthUsecase) ForgotPassword(ctx context.Context, email string, client 
 		return err
 	}
 	link := uc.link("/reset-password", token)
-	uc.sendAsync(resetPasswordEmail(user.Email, link, uc.opts.PasswordResetTTL))
+	uc.enqueue(ctx, resetPasswordEmail(user.Email, link, uc.opts.PasswordResetTTL))
 	return nil
 }
 
@@ -469,19 +468,15 @@ func (uc *AuthUsecase) sendVerification(ctx context.Context, user *User) {
 		log.Error("issue email verification token", "err", err)
 		return
 	}
-	uc.sendAsync(verifyEmail(user.Email, uc.link("/verify-email", token), uc.opts.EmailVerifyTTL))
+	uc.enqueue(ctx, verifyEmail(user.Email, uc.link("/verify-email", token), uc.opts.EmailVerifyTTL))
 }
 
-// sendAsync sends outside the request, so the reply (and its timing) does
-// not depend on the mail server or on whether a mail was sent at all.
-func (uc *AuthUsecase) sendAsync(e *Email) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), mailSendTimeout)
-		defer cancel()
-		if err := uc.mailer.Send(ctx, e); err != nil {
-			log.Error("send email", "subject", e.Subject, "err", err)
-		}
-	}()
+// enqueue hands mail to the worker. A failure (Redis down) is logged, not
+// returned: the reply must look the same whether or not mail went out.
+func (uc *AuthUsecase) enqueue(ctx context.Context, e *Email) {
+	if err := uc.mail.EnqueueEmail(ctx, e); err != nil {
+		log.Error("enqueue email", "subject", e.Subject, "err", err)
+	}
 }
 
 func (uc *AuthUsecase) link(path, token string) string {

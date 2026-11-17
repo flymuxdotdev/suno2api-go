@@ -38,11 +38,11 @@ message Server {
     string network = 1;
     string addr = 2;
     google.protobuf.Duration timeout = 3;
-  }
-  message GRPC {
-    string network = 1;
-    string addr = 2;
-    google.protobuf.Duration timeout = 3;
+    // Reverse proxies (IPs or CIDRs) whose X-Forwarded-For is believed when
+    // finding the client's address, for rate limits and session records.
+    // Empty: the TCP peer is the client and the header is ignored. Entries
+    // may be comma-separated.
+    repeated string trusted_proxies = 4;
   }
   // Prometheus scrape endpoint, on its own listener so it is never public
   // and bypasses sign-in. Off when the section (or its addr) is missing.
@@ -53,8 +53,19 @@ message Server {
     // Default /metrics.
     string path = 3;
   }
+  // Background worker (asynq on the configured Redis): sends queued
+  // email with retries and runs scheduled maintenance. Every instance may
+  // run one; scheduled jobs are deduplicated across instances.
+  message Worker {
+    bool enabled = 1;
+    // Tasks processed at once. Default 10.
+    int32 concurrency = 2;
+  }
   HTTP http = 1;
-  GRPC grpc = 2;
+  Worker worker = 4;
+  // Was grpc: the service is HTTP only.
+  reserved 2;
+  reserved "grpc";
   Metrics metrics = 3;
 }
 

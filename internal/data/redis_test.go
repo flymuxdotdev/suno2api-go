@@ -11,6 +11,8 @@ import (
 	"github.com/aapeli/suno2api-go/internal/conf"
 
 	"github.com/google/uuid"
+	"github.com/hibiken/asynq"
+	"github.com/redis/go-redis/v9"
 )
 
 func TestNewRedisRejectsBadConfig(t *testing.T) {
@@ -62,6 +64,7 @@ func TestAuthStateInEveryRedisMode(t *testing.T) {
 			}
 			t.Cleanup(func() { rdb.Close() })
 			exerciseAuthState(t, NewAuthStateRepo(&Data{rdb: rdb}, &conf.Auth{}))
+			exercisePruneAndQueue(t, rdb)
 		})
 	}
 }
@@ -130,5 +133,65 @@ func exerciseAuthState(t *testing.T, s biz.AuthStateRepo) {
 	}
 	if a, err := s.CachedAccess(ctx, user); a != nil || err != nil {
 		t.Fatalf("CachedAccess after invalidation = %v, %v", a, err)
+	}
+}
+
+// exercisePruneAndQueue checks the background-task storage paths: pruning
+// scans every node (in a cluster each master holds some indexes), and the
+// mail queue enqueues where the worker reads.
+func exercisePruneAndQueue(t *testing.T, rdb redis.UniversalClient) {
+	t.Helper()
+	ctx := context.Background()
+	d := &Data{rdb: rdb}
+	s := NewAuthStateRepo(d, &conf.Auth{})
+
+	// Several users, so their indexes spread over the cluster's nodes.
+	var expired []*biz.Session
+	for range 6 {
+		user := uuid.New()
+		live, _ := s.CreateSession(ctx, user, "", "")
+		dead, _ := s.CreateSession(ctx, user, "", "")
+		gone, _ := s.GetSession(ctx, dead)
+		// The session key expiring is what leaves a dead index entry.
+		rdb.Del(ctx, redisKey("session", gone.TokenHash))
+		expired = append(expired, gone)
+		t.Cleanup(func() {
+			kept, _ := s.GetSession(ctx, live)
+			if kept != nil {
+				_ = s.RevokeSession(ctx, kept)
+			}
+		})
+	}
+	removed, err := s.PruneSessionIndexes(ctx)
+	if err != nil {
+		t.Fatal("PruneSessionIndexes:", err)
+	}
+	if removed < len(expired) {
+		t.Fatalf("removed %d entries, want at least %d", removed, len(expired))
+	}
+	for _, e := range expired {
+		if ok, _ := rdb.SIsMember(ctx, redisKey("user_sessions", e.UserID.String()), e.TokenHash).Result(); ok {
+			t.Fatal("a dead session is still indexed")
+		}
+	}
+
+	q := NewMailQueue(d)
+	if err := q.EnqueueEmail(ctx, &biz.Email{To: []string{"x@example.com"}, Subject: "s", Text: "t"}); err != nil {
+		t.Fatal("EnqueueEmail:", err)
+	}
+	inspector := asynq.NewInspectorFromRedisClient(rdb)
+	tasks, err := inspector.ListPendingTasks("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, task := range tasks {
+		if task.Type == biz.TaskSendEmail && task.MaxRetry == mailMaxRetry {
+			found = true
+			_ = inspector.DeleteTask("default", task.ID)
+		}
+	}
+	if !found {
+		t.Fatal("the email task is not in the default queue")
 	}
 }

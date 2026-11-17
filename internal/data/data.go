@@ -18,12 +18,18 @@ import (
 
 // ProviderSet is data providers.
 var ProviderSet = wire.NewSet(NewData, NewTodoRepo, NewMailer, NewObjectStore,
-	NewUserRepo, NewRoleRepo, NewSettingRepo, NewAuthStateRepo)
+	NewUserRepo, NewRoleRepo, NewSettingRepo, NewAuthStateRepo, NewHealthRepo,
+	NewMailQueue, RedisClient)
+
+// RedisClient exposes the shared Redis client to the background worker,
+// which needs it to build its asynq server. Repos use Data directly.
+func RedisClient(d *Data) redis.UniversalClient { return d.rdb }
 
 // Data holds the long-lived storage clients shared by repos.
 type Data struct {
-	db  *ent.Client
-	rdb redis.UniversalClient
+	db    *ent.Client
+	sqlDB *stdsql.DB
+	rdb   redis.UniversalClient
 }
 
 // NewData opens the database and Redis clients and returns them with a
@@ -65,7 +71,7 @@ func NewData(c *conf.Data) (*Data, func(), error) {
 			log.Error("failed closing redis", "err", err)
 		}
 	}
-	return &Data{db: db, rdb: rdb}, cleanup, nil
+	return &Data{db: db, sqlDB: sqlDB, rdb: rdb}, cleanup, nil
 }
 
 // OpenDB opens and pings the Postgres database. It is exported for the

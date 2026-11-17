@@ -57,6 +57,8 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	iamv1.RegisterUserServiceHTTPServer(srv, svc.User)
 	iamv1.RegisterRoleServiceHTTPServer(srv, svc.Role)
 	iamv1.RegisterSettingServiceHTTPServer(srv, svc.Setting)
+	// A plain handler: no middleware, so probes need no session.
+	srv.Handle("/api/health", svc.Health)
 	return srv
 }
 

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"net"
 	stdhttp "net/http"
 	"net/mail"
 	"regexp"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/go-kratos/kratos/v3/middleware"
@@ -109,18 +109,19 @@ func readCookie(ctx context.Context, name string) string {
 	return ck.Value
 }
 
-// clientOf is the request's peer. Behind a reverse proxy this is the
-// proxy; trusted forwarding headers can be added here when one is deployed.
-func clientOf(ctx context.Context) biz.Client {
+// NewClientIP builds the resolver for the client's address from
+// server.http.trusted_proxies.
+func NewClientIP(c *conf.Server) (*clientip.Resolver, error) {
+	return clientip.New(c.GetHttp().GetTrustedProxies())
+}
+
+// clientOf is where the request came from, by the resolver's rules.
+func clientOf(ctx context.Context, ips *clientip.Resolver) biz.Client {
 	req, ok := khttp.RequestFromServerContext(ctx)
 	if !ok {
 		return biz.Client{}
 	}
-	ip, _, err := net.SplitHostPort(req.RemoteAddr)
-	if err != nil {
-		ip = req.RemoteAddr
-	}
-	return biz.Client{IP: ip, UserAgent: req.UserAgent()}
+	return biz.Client{IP: ips.IP(req), UserAgent: req.UserAgent()}
 }
 
 // Operations reachable without a session.
@@ -146,8 +147,7 @@ func NewAuthenticator(auth *biz.AuthUsecase, cookies *Cookies) *Authenticator {
 	return &Authenticator{auth: auth, cookies: cookies}
 }
 
-// Middleware is the server middleware. Only HTTP requests carry the
-// cookie, so gRPC calls get 401 until the API grows a token scheme.
+// Middleware is the HTTP server middleware.
 func (a *Authenticator) Middleware() middleware.Middleware {
 	return func(next middleware.Handler) middleware.Handler {
 		return func(ctx context.Context, req any) (any, error) {

@@ -399,4 +399,23 @@ type AuthStateRepo interface {
 	CacheAccess(ctx context.Context, userID uuid.UUID, a *Access) error
 	InvalidateAccess(ctx context.Context, userID uuid.UUID) error
 	InvalidateAllAccess(ctx context.Context) error
+
+	// PruneSessionIndexes drops expired sessions from every user's session
+	// index and returns how many entries it removed. Session keys expire on
+	// their own; an index only shrinks on logout or revoke-all, so an
+	// active user's index would otherwise collect dead entries.
+	PruneSessionIndexes(ctx context.Context) (int, error)
+}
+
+// MaintenanceUsecase holds the periodic housekeeping jobs.
+type MaintenanceUsecase struct {
+	state AuthStateRepo
+}
+
+func NewMaintenanceUsecase(state AuthStateRepo) *MaintenanceUsecase {
+	return &MaintenanceUsecase{state: state}
+}
+
+func (uc *MaintenanceUsecase) PruneSessionIndexes(ctx context.Context) (int, error) {
+	return uc.state.PruneSessionIndexes(ctx)
 }

@@ -16,7 +16,6 @@ import (
 	"github.com/go-kratos/kratos/v3/config/file"
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/go-kratos/kratos/v3/transport"
-	"github.com/go-kratos/kratos/v3/transport/grpc"
 	"github.com/go-kratos/kratos/v3/transport/http"
 
 	_ "go.uber.org/automaxprocs"
@@ -42,11 +41,11 @@ func init() {
 	}
 }
 
-func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server, metrics *server.Metrics) *kratos.App {
+func newApp(logger *slog.Logger, hs *http.Server, metrics *server.Metrics, worker *server.Worker) *kratos.App {
 	servers := []transport.Server{hs}
-	// gs is nil while gRPC is turned off (no server.grpc in the config).
-	if gs != nil {
-		servers = append(servers, gs)
+	// The background worker, unless server.worker.enabled is false.
+	if worker != nil {
+		servers = append(servers, worker)
 	}
 	// The Prometheus endpoint runs on its own port, when configured.
 	if metrics.Server != nil {

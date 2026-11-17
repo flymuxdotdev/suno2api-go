@@ -325,3 +325,36 @@ func (s *authState) InvalidateAccess(ctx context.Context, userID uuid.UUID) erro
 func (s *authState) InvalidateAllAccess(ctx context.Context) error {
 	return s.rdb().Incr(ctx, s.accessVersionKey()).Err()
 }
+
+func (s *authState) PruneSessionIndexes(ctx context.Context) (int, error) {
+	removed := 0
+	err := scanKeys(ctx, s.rdb(), redisKey("user_sessions", "*"), func(client redis.Cmdable, index string) error {
+		hashes, err := client.SMembers(ctx, index).Result()
+		if err != nil || len(hashes) == 0 {
+			return err
+		}
+		// Session keys live in other slots, so check them through the
+		// top-level client, which routes each key in cluster mode.
+		exists := make([]*redis.IntCmd, len(hashes))
+		if _, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
+			for i, h := range hashes {
+				exists[i] = p.Exists(ctx, s.sessionKey(h))
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		var stale []any
+		for i, h := range hashes {
+			if exists[i].Val() == 0 {
+				stale = append(stale, h)
+			}
+		}
+		if len(stale) == 0 {
+			return nil
+		}
+		removed += len(stale)
+		return client.SRem(ctx, index, stale...).Err()
+	})
+	return removed, err
+}

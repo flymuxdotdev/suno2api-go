@@ -7,10 +7,15 @@ server:
   http:
     addr: ${HTTP_ADDR:0.0.0.0:8000}
     timeout: ${HTTP_TIMEOUT:30s}
-  # gRPC is off while addr is empty; set SUNO2API_GRPC_ADDR to serve it.
-  grpc:
-    addr: ${GRPC_ADDR:}
-    timeout: ${GRPC_TIMEOUT:30s}
+    # Reverse proxies whose X-Forwarded-For names the real client (rate
+    # limits key on it). IPs or CIDRs, comma-separated, e.g. 10.0.0.0/8.
+    # Only list proxies you run: anyone listed can claim any client address.
+    trusted_proxies: ["${HTTP_TRUSTED_PROXIES:}"]
+  # Background worker: sends queued email (with retries) and runs daily
+  # maintenance. Needs Redis; keep it on in at least one instance.
+  worker:
+    enabled: ${WORKER_ENABLED:true}
+    concurrency: ${WORKER_CONCURRENCY:10}
   # Prometheus scrape endpoint on its own listener, without sign-in: keep it
   # off the public network. Empty addr turns it off.
   metrics:

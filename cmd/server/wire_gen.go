@@ -35,20 +35,21 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	roleRepo := data.NewRoleRepo(dataData)
 	settingRepo := data.NewSettingRepo(dataData)
 	authStateRepo := data.NewAuthStateRepo(dataData, auth)
-	mailer, err := data.NewMailer(confData)
-	if err != nil {
-		cleanup()
-		return nil, nil, err
-	}
+	mailQueue := data.NewMailQueue(dataData)
 	box, err := biz.NewSecretBox(auth)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
 	authOptions := biz.NewAuthOptions(auth)
-	authUsecase := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, mailer, box, authOptions)
+	authUsecase := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, mailQueue, box, authOptions)
 	cookies := service.NewCookies(auth, authOptions)
-	authService := service.NewAuthService(authUsecase, cookies)
+	resolver, err := service.NewClientIP(confServer)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	authService := service.NewAuthService(authUsecase, cookies, resolver)
 	accountUsecase := biz.NewAccountUsecase(userRepo, authStateRepo, box, authOptions)
 	accountService := service.NewAccountService(accountUsecase)
 	userUsecase := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
@@ -57,6 +58,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	roleService := service.NewRoleService(roleUsecase)
 	settingUsecase := biz.NewSettingUsecase(settingRepo)
 	settingService := service.NewSettingService(settingUsecase)
+	healthRepo := data.NewHealthRepo(dataData)
+	healthUsecase := biz.NewHealthUsecase(healthRepo)
+	healthService := service.NewHealthService(healthUsecase)
 	authenticator := service.NewAuthenticator(authUsecase, cookies)
 	services := &server.Services{
 		Todo:          todoService,
@@ -65,16 +69,32 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		User:          userService,
 		Role:          roleService,
 		Setting:       settingService,
+		Health:        healthService,
 		Authenticator: authenticator,
 	}
-	grpcServer := server.NewGRPCServer(confServer, services)
 	metrics, cleanup2, err := server.NewMetrics(confServer)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
 	httpServer := server.NewHTTPServer(confServer, services, metrics)
-	app := newApp(logger, grpcServer, httpServer, metrics)
+	universalClient := data.RedisClient(dataData)
+	mailer, err := data.NewMailer(confData)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	mailUsecase := biz.NewMailUsecase(mailer)
+	maintenanceUsecase := biz.NewMaintenanceUsecase(authStateRepo)
+	taskService := service.NewTaskService(mailUsecase, maintenanceUsecase)
+	worker, err := server.NewWorker(confServer, universalClient, taskService)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	app := newApp(logger, httpServer, metrics, worker)
 	return app, func() {
 		cleanup2()
 		cleanup()
