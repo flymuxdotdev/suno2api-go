@@ -3,6 +3,11 @@ server:
     addr: 0.0.0.0:8000
     timeout: 30s
   # gRPC is off: add a grpc section (addr, timeout) to serve it again.
+  # Prometheus scrape endpoint (separate listener, no sign-in). Remove the
+  # section to turn it off.
+  metrics:
+    addr: ${METRICS_ADDR:0.0.0.0:9464}
+    path: /metrics
 data:
   database:
     driver: postgres

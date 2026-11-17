@@ -211,6 +211,7 @@ type Server struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Http          *Server_HTTP           `protobuf:"bytes,1,opt,name=http,proto3" json:"http,omitempty"`
 	Grpc          *Server_GRPC           `protobuf:"bytes,2,opt,name=grpc,proto3" json:"grpc,omitempty"`
+	Metrics       *Server_Metrics        `protobuf:"bytes,3,opt,name=metrics,proto3" json:"metrics,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -255,6 +256,13 @@ func (x *Server) GetHttp() *Server_HTTP {
 func (x *Server) GetGrpc() *Server_GRPC {
 	if x != nil {
 		return x.Grpc
+	}
+	return nil
+}
+
+func (x *Server) GetMetrics() *Server_Metrics {
+	if x != nil {
+		return x.Metrics
 	}
 	return nil
 }
@@ -447,6 +455,70 @@ func (x *Server_GRPC) GetTimeout() *durationpb.Duration {
 	return nil
 }
 
+// Prometheus scrape endpoint, on its own listener so it is never public
+// and bypasses sign-in. Off when the section (or its addr) is missing.
+type Server_Metrics struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Network string                 `protobuf:"bytes,1,opt,name=network,proto3" json:"network,omitempty"`
+	// e.g. 0.0.0.0:9464; bind it where only Prometheus can reach it.
+	Addr string `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
+	// Default /metrics.
+	Path          string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Server_Metrics) Reset() {
+	*x = Server_Metrics{}
+	mi := &file_conf_conf_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Server_Metrics) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Server_Metrics) ProtoMessage() {}
+
+func (x *Server_Metrics) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Server_Metrics.ProtoReflect.Descriptor instead.
+func (*Server_Metrics) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{2, 2}
+}
+
+func (x *Server_Metrics) GetNetwork() string {
+	if x != nil {
+		return x.Network
+	}
+	return ""
+}
+
+func (x *Server_Metrics) GetAddr() string {
+	if x != nil {
+		return x.Addr
+	}
+	return ""
+}
+
+func (x *Server_Metrics) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
 type Data_Database struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Driver name; only "postgres" is supported.
@@ -466,7 +538,7 @@ type Data_Database struct {
 
 func (x *Data_Database) Reset() {
 	*x = Data_Database{}
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -478,7 +550,7 @@ func (x *Data_Database) String() string {
 func (*Data_Database) ProtoMessage() {}
 
 func (x *Data_Database) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -555,7 +627,7 @@ type Data_Redis struct {
 
 func (x *Data_Redis) Reset() {
 	*x = Data_Redis{}
-	mi := &file_conf_conf_proto_msgTypes[7]
+	mi := &file_conf_conf_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -567,7 +639,7 @@ func (x *Data_Redis) String() string {
 func (*Data_Redis) ProtoMessage() {}
 
 func (x *Data_Redis) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[7]
+	mi := &file_conf_conf_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -703,7 +775,7 @@ type Data_Mail struct {
 
 func (x *Data_Mail) Reset() {
 	*x = Data_Mail{}
-	mi := &file_conf_conf_proto_msgTypes[8]
+	mi := &file_conf_conf_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -715,7 +787,7 @@ func (x *Data_Mail) String() string {
 func (*Data_Mail) ProtoMessage() {}
 
 func (x *Data_Mail) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[8]
+	mi := &file_conf_conf_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -818,7 +890,7 @@ type Data_ObjectStorage struct {
 
 func (x *Data_ObjectStorage) Reset() {
 	*x = Data_ObjectStorage{}
-	mi := &file_conf_conf_proto_msgTypes[9]
+	mi := &file_conf_conf_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -830,7 +902,7 @@ func (x *Data_ObjectStorage) String() string {
 func (*Data_ObjectStorage) ProtoMessage() {}
 
 func (x *Data_ObjectStorage) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[9]
+	mi := &file_conf_conf_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -933,10 +1005,11 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x12password_reset_ttl\x18\t \x01(\v2\x19.google.protobuf.DurationR\x10passwordResetTtl\x12\x1f\n" +
 	"\vtotp_issuer\x18\n" +
 	" \x01(\tR\n" +
-	"totpIssuer\"\xb8\x02\n" +
+	"totpIssuer\"\xbb\x03\n" +
 	"\x06Server\x12+\n" +
 	"\x04http\x18\x01 \x01(\v2\x17.kratos.api.Server.HTTPR\x04http\x12+\n" +
-	"\x04grpc\x18\x02 \x01(\v2\x17.kratos.api.Server.GRPCR\x04grpc\x1ai\n" +
+	"\x04grpc\x18\x02 \x01(\v2\x17.kratos.api.Server.GRPCR\x04grpc\x124\n" +
+	"\ametrics\x18\x03 \x01(\v2\x1a.kratos.api.Server.MetricsR\ametrics\x1ai\n" +
 	"\x04HTTP\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +
@@ -944,7 +1017,11 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x04GRPC\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +
-	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\xd5\v\n" +
+	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x1aK\n" +
+	"\aMetrics\x12\x18\n" +
+	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
+	"\x04addr\x18\x02 \x01(\tR\x04addr\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\"\xd5\v\n" +
 	"\x04Data\x125\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x19.kratos.api.Data.DatabaseR\bdatabase\x12,\n" +
 	"\x05redis\x18\x02 \x01(\v2\x16.kratos.api.Data.RedisR\x05redis\x12)\n" +
@@ -1009,7 +1086,7 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: kratos.api.Bootstrap
 	(*Auth)(nil),                // 1: kratos.api.Auth
@@ -1017,37 +1094,39 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Data)(nil),                // 3: kratos.api.Data
 	(*Server_HTTP)(nil),         // 4: kratos.api.Server.HTTP
 	(*Server_GRPC)(nil),         // 5: kratos.api.Server.GRPC
-	(*Data_Database)(nil),       // 6: kratos.api.Data.Database
-	(*Data_Redis)(nil),          // 7: kratos.api.Data.Redis
-	(*Data_Mail)(nil),           // 8: kratos.api.Data.Mail
-	(*Data_ObjectStorage)(nil),  // 9: kratos.api.Data.ObjectStorage
-	(*durationpb.Duration)(nil), // 10: google.protobuf.Duration
+	(*Server_Metrics)(nil),      // 6: kratos.api.Server.Metrics
+	(*Data_Database)(nil),       // 7: kratos.api.Data.Database
+	(*Data_Redis)(nil),          // 8: kratos.api.Data.Redis
+	(*Data_Mail)(nil),           // 9: kratos.api.Data.Mail
+	(*Data_ObjectStorage)(nil),  // 10: kratos.api.Data.ObjectStorage
+	(*durationpb.Duration)(nil), // 11: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	2,  // 0: kratos.api.Bootstrap.server:type_name -> kratos.api.Server
 	3,  // 1: kratos.api.Bootstrap.data:type_name -> kratos.api.Data
 	1,  // 2: kratos.api.Bootstrap.auth:type_name -> kratos.api.Auth
-	10, // 3: kratos.api.Auth.session_ttl:type_name -> google.protobuf.Duration
-	10, // 4: kratos.api.Auth.login_pending_ttl:type_name -> google.protobuf.Duration
-	10, // 5: kratos.api.Auth.email_verify_ttl:type_name -> google.protobuf.Duration
-	10, // 6: kratos.api.Auth.password_reset_ttl:type_name -> google.protobuf.Duration
+	11, // 3: kratos.api.Auth.session_ttl:type_name -> google.protobuf.Duration
+	11, // 4: kratos.api.Auth.login_pending_ttl:type_name -> google.protobuf.Duration
+	11, // 5: kratos.api.Auth.email_verify_ttl:type_name -> google.protobuf.Duration
+	11, // 6: kratos.api.Auth.password_reset_ttl:type_name -> google.protobuf.Duration
 	4,  // 7: kratos.api.Server.http:type_name -> kratos.api.Server.HTTP
 	5,  // 8: kratos.api.Server.grpc:type_name -> kratos.api.Server.GRPC
-	6,  // 9: kratos.api.Data.database:type_name -> kratos.api.Data.Database
-	7,  // 10: kratos.api.Data.redis:type_name -> kratos.api.Data.Redis
-	8,  // 11: kratos.api.Data.mail:type_name -> kratos.api.Data.Mail
-	9,  // 12: kratos.api.Data.object_storage:type_name -> kratos.api.Data.ObjectStorage
-	10, // 13: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
-	10, // 14: kratos.api.Server.GRPC.timeout:type_name -> google.protobuf.Duration
-	10, // 15: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
-	10, // 16: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
-	10, // 17: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
-	10, // 18: kratos.api.Data.Mail.timeout:type_name -> google.protobuf.Duration
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	6,  // 9: kratos.api.Server.metrics:type_name -> kratos.api.Server.Metrics
+	7,  // 10: kratos.api.Data.database:type_name -> kratos.api.Data.Database
+	8,  // 11: kratos.api.Data.redis:type_name -> kratos.api.Data.Redis
+	9,  // 12: kratos.api.Data.mail:type_name -> kratos.api.Data.Mail
+	10, // 13: kratos.api.Data.object_storage:type_name -> kratos.api.Data.ObjectStorage
+	11, // 14: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
+	11, // 15: kratos.api.Server.GRPC.timeout:type_name -> google.protobuf.Duration
+	11, // 16: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
+	11, // 17: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
+	11, // 18: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
+	11, // 19: kratos.api.Data.Mail.timeout:type_name -> google.protobuf.Duration
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -1061,7 +1140,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

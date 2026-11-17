@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/server"
 
 	"github.com/go-kratos/kratos/contrib/otel/v3/tracing"
 	"github.com/go-kratos/kratos/v3"
@@ -41,11 +42,15 @@ func init() {
 	}
 }
 
-func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server) *kratos.App {
+func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server, metrics *server.Metrics) *kratos.App {
 	servers := []transport.Server{hs}
 	// gs is nil while gRPC is turned off (no server.grpc in the config).
 	if gs != nil {
 		servers = append(servers, gs)
+	}
+	// The Prometheus endpoint runs on its own port, when configured.
+	if metrics.Server != nil {
+		servers = append(servers, metrics.Server)
 	}
 	return kratos.New(
 		kratos.ID(id),

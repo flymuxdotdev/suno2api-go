@@ -31,6 +31,8 @@ COPY --from=builder /out/server /app/server
 WORKDIR /app
 
 EXPOSE 8000
+# Prometheus scrape endpoint (server.metrics); keep it off the public network.
+EXPOSE 9464
 VOLUME /data/conf
 
 # `server -conf /data/conf migrate` applies migrations as a separate step.

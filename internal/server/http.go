@@ -18,10 +18,12 @@ import (
 
 // NewHTTPServer new an HTTP server. The JSON API lives under /api/; every
 // other path serves the embedded web UI when the binary carries it.
-func NewHTTPServer(c *conf.Server, svc *Services) *http.Server {
+func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server {
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
+			// Before sign-in, so 401s and rate limits are counted too.
+			metrics.Middleware(),
 			svc.Authenticator.Middleware(),
 			validate.Validator(func(req any) error {
 				if msg, ok := req.(proto.Message); ok {

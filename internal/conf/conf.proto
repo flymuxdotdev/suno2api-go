@@ -44,8 +44,18 @@ message Server {
     string addr = 2;
     google.protobuf.Duration timeout = 3;
   }
+  // Prometheus scrape endpoint, on its own listener so it is never public
+  // and bypasses sign-in. Off when the section (or its addr) is missing.
+  message Metrics {
+    string network = 1;
+    // e.g. 0.0.0.0:9464; bind it where only Prometheus can reach it.
+    string addr = 2;
+    // Default /metrics.
+    string path = 3;
+  }
   HTTP http = 1;
   GRPC grpc = 2;
+  Metrics metrics = 3;
 }
 
 message Data {

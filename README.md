@@ -22,7 +22,7 @@ Needs Go (see `go.mod`), Docker, Node + pnpm (see `webui/.nvmrc` and
 ```bash
 make dev-up            # Postgres :25432, Redis :26379, S3 :29000 (console :29001), Mailpit :21025 (inbox :28025)
 make create-superuser  # first super administrator (applies migrations first)
-make run               # API on :8000; applies pending migrations
+make run               # API on :8000, Prometheus metrics on :9464; applies pending migrations
 make webui-dev         # in another terminal: http://localhost:5173, proxies /api/ to :8000
 ```
 
@@ -111,6 +111,17 @@ settings), ported from SubStudio:
 authenticators), `KRATOS_PUBLIC_BASE_URL` (email links) and
 `KRATOS_COOKIE_SECURE=true`. Durations are written in seconds (`3600s`).
 
+### Metrics
+
+`server.metrics` serves Prometheus metrics on a listener of its own
+(default `0.0.0.0:9464`, path `/metrics`), separate from the API port and
+without sign-in, so bind or firewall it where only Prometheus reaches it.
+Remove the section to turn it off. It exposes Go runtime and process
+metrics plus, per API operation:
+
+- `server_requests_code_total{kind, operation, code, reason}`
+- `server_requests_seconds{kind, operation}` (histogram)
+
 ### Redis
 
 `data.redis.mode` selects the deployment:
@@ -136,7 +147,7 @@ KRATOS_REDIS_MODE=cluster KRATOS_REDIS_ADDRS=10.0.0.1:6379,10.0.0.2:6379 ./bin/s
 
 ```bash
 docker build --build-arg VERSION=$(git describe --tags --always) -t suno2api .
-docker run --rm -p 8000:8000 -v /path/to/configs:/data/conf suno2api
+docker run --rm -p 8000:8000 -p 127.0.0.1:9464:9464 -v /path/to/configs:/data/conf suno2api
 ```
 
 The image carries the web UI. Run `server -conf /data/conf migrate` as a

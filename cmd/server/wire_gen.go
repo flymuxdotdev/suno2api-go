@@ -68,9 +68,15 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		Authenticator: authenticator,
 	}
 	grpcServer := server.NewGRPCServer(confServer, services)
-	httpServer := server.NewHTTPServer(confServer, services)
-	app := newApp(logger, grpcServer, httpServer)
+	metrics, cleanup2, err := server.NewMetrics(confServer)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	httpServer := server.NewHTTPServer(confServer, services, metrics)
+	app := newApp(logger, grpcServer, httpServer, metrics)
 	return app, func() {
+		cleanup2()
 		cleanup()
 	}, nil
 }
