@@ -117,10 +117,14 @@ jobs:
 
   webui:
     name: Web UI (lint, types, tests, build)
-    # Pinned: Playwright 1.59 installs Chromium's system libraries only up to
-    # Ubuntu 24.04, and ubuntu-latest is 26.04. Move on when Playwright and
-    # @vitest/browser-playwright are upgraded.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    # Playwright's own image: Chromium and its system libraries come
+    # preinstalled for exactly this Playwright version, so the job downloads
+    # no browser (`playwright install` hung after downloading, and does not
+    # support the runner's Ubuntu 26.04). The tag must equal the playwright
+    # version in webui/package.json; the next step checks that.
+    container:
+      image: mcr.microsoft.com/playwright:v1.59.1-noble
     timeout-minutes: 20
     defaults:
       run:
@@ -140,6 +144,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Playwright matches the image
+        run: |
+          installed=$(node -p "require('playwright/package.json').version")
+          if [ "$installed" != "1.59.1" ]; then
+            echo "webui uses Playwright $installed; update the container image tag in ci.yml to v$installed-noble"
+            exit 1
+          fi
+
       - name: Lint
         run: pnpm lint
 
@@ -151,26 +163,6 @@ jobs:
 
       - name: Unused files, exports and dependencies
         run: pnpm knip
-
-      # The browser download (~170 MB from Playwright's CDN) can stall, so it
-      # is cached per lockfile, retried, and time-limited.
-      - name: Cache Playwright's Chromium
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('webui/pnpm-lock.yaml') }}
-
-      - name: Install Chromium for the browser tests
-        timeout-minutes: 10
-        env:
-          PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: "60000"
-        run: |
-          pnpm exec playwright install-deps chromium
-          for attempt in 1 2 3; do
-            timeout 180 pnpm exec playwright install chromium && exit 0
-            echo "Chromium download attempt $attempt failed; retrying"
-          done
-          exit 1
 
       # Includes the i18n check: locale files, reports and extras must
       # match `pnpm i18n:sync`.
