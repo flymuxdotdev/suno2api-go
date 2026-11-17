@@ -2,25 +2,21 @@
 name: i18n
 description: >-
   Add, change, translate or remove user-facing text in the Suno2API web
-  console (webui/src/i18n/locales/{zh,en}). Use for any task that writes UI
-  copy — t('...'), msg('...'), i18n.t, useTranslation, button / label / menu /
-  toast / dialog / placeholder / validation / empty-state text, a backend error
-  code shown in the UI — or touches locale files, missing or unused keys, or
-  translations, even a single key. Load and follow it before editing any
-  locale file.
+  console (webui/src/i18n/locales/{en,zh}.json). Use for any task that writes
+  UI copy — t('...'), msg('...'), i18n.t, useTranslation, button / label /
+  menu / toast / dialog / placeholder / validation / empty-state text, a
+  backend error code shown in the UI — or touches locale files, untranslated
+  reports, extras, or translations, even a single key. Load and follow it
+  before editing any locale file.
 ---
 
 # Web console i18n
 
 ## How the text is wired
 
-- Two languages: `zh` (default and fallback) and `en`. Keys are the English
-  source text.
-- Files: `webui/src/i18n/locales/{zh,en}/<area>.json`, flat maps. An area is a
-  feature (`account`, `auth`, `proxy`, `roles`, `system`, `users`); strings
-  used by more than one feature or by shared components go in `common.json`.
-  A key lives in exactly one area, the same one in both languages. A new
-  feature gets its area from `pnpm i18n new <area>`.
+- Two languages: `zh` (default) and `en`. Keys are the English source text.
+- One file per language: `webui/src/i18n/locales/{en,zh}.json`, shaped
+  `{"translation": {"<English key>": "<text>"}}`. `en.json` is the base.
 - In components: `const { t } = useTranslation()` in each component that shows
   text (not passed down from a parent), then `t('Key')`.
 - In static data (nav items, option lists, label maps): wrap the literal in
@@ -28,11 +24,13 @@ description: >-
 - Outside React, e.g. zod messages: resolve lazily so the text follows a
   language switch — `{ error: () => i18n.t('Key') }` with `i18n` from
   `@/i18n/config`.
-- Interpolation: `t('Enabled on {{date}}.', { date })`. Plurals:
-  `t('{{count}} permissions', { count })` with `en` keys `…_one` / `…_other`
-  and a single `zh` key (bare or `…_other`).
+- Interpolation: `t('Enabled on {{date}}.', { date })`.
+- Plurals: `t('{{count}} permissions', { count })`. A key is plural when
+  `en.json` spells it per category: add `"{{count}} permissions_one"` and
+  `"{{count}} permissions_other"` to `en.json` by hand; the sync then keeps
+  one bare key in `zh.json` (Chinese has a single form).
 - `t(variable)` is only safe for keys written as `msg('…')` or `t('…')`
-  somewhere; the locale test finds keys by scanning those literals.
+  somewhere: keys are found by scanning those literals.
 - Backend errors arrive as `{code, message}` with an English message. The UI
   text per code lives in `MESSAGES` in `webui/src/lib/api-error.ts`; a new
   `ApiError` code that users can hit needs an entry there (via `msg`) and its
@@ -41,40 +39,43 @@ description: >-
   `dateLocale(i18n.resolvedLanguage)` from `@/i18n/languages`. Never compare
   language codes at a call site (`=== 'zh' ? zhCN : enUS`).
 
-## Locale files change only through the script
+## The sync and the tracked files
 
-Do not edit `locales/*.json` with Edit, Write, sed or an ad-hoc script, not
-even for one key. `pnpm i18n` (`webui/scripts/i18n.mjs`) writes `zh` and `en`
-together, refuses a key that already lives in another area, a missing
-translation or a lost `{{placeholder}}`, and keeps every file in code-unit
-order (the locale test fails on any other order). Run from `webui/`:
+`pnpm i18n:sync` (from `webui/`, `scripts/i18n-sync.mjs`) derives everything
+from the code; commit every file it changes:
 
-```bash
-pnpm i18n set roles <<'EOF'
-{
-  "Duplicate role": {"zh": "复制角色"},
-  "{{count}} roles selected_one": {"en": "{{count}} role selected"},
-  "{{count}} roles selected_other": {"en": "{{count}} roles selected", "zh": "已选 {{count}} 个角色"}
-}
-EOF
-pnpm i18n remove "Old key" "Another old key"   # all areas, both languages, plural forms too
-pnpm i18n sort
-pnpm i18n new billing                          # an empty area, both languages
-```
+- `locales/en.json`: one entry per key the code uses; a new key gets its own
+  text (edit it when the English should read differently from the key).
+- `locales/zh.json`: the same keys, in the same (sorted) order. A key with no
+  translation yet gets the English text, so the UI shows English until it is
+  translated.
+- `locales/_reports/zh.untranslated.json`: every zh value still equal to the
+  English one (names, codes and the like excepted). This is the translation
+  to-do list; keep it empty for the default language before shipping.
+- `locales/_extras/<lang>.extras.json`: keys the code no longer uses, with
+  their text, kept instead of deleted. When the code uses a key again, the
+  sync takes it back from here.
+- `locales/_reports/_sync-report.json`: key, untranslated and extra counts.
 
-`en` defaults to the key itself; plural forms need their `en` spelled out.
-The script does not translate: think each value through first (below).
+`src/i18n/locales.test.ts` runs the same sync in memory and fails when the
+committed files differ from its result, so a change to the text always shows
+up in review as a diff of these files. It also fails when a translation drops
+or adds a `{{placeholder}}`.
+
+Edit the JSON files directly (translations, English wording, plural forms);
+the sync normalizes order and formatting. Do not hand-edit `_reports`; edit
+`_extras` only to delete text that should be gone for good.
 
 ## Workflow
 
 1. Write the code with `t('…')` / `msg('…')`, keys in plain English.
-2. `pnpm exec vitest run src/i18n` lists every key used in code but missing,
-   with its file, and every key no longer used.
-3. Pick the area from the file the key is used in (`common` if it is shared).
-4. Translate (guidelines below) and write with `pnpm i18n set <area>`.
-5. `pnpm i18n remove` the keys the change left unused.
-6. Re-run `pnpm exec vitest run src/i18n` until it passes; it also checks that
-   zh and en match and that placeholders survive.
+2. `pnpm i18n:sync`. New keys land in `en.json` and `zh.json` and in
+   `_reports/zh.untranslated.json`.
+3. Translate each reported key in `zh.json` (guidelines below); for plurals
+   also write the `_one` / `_other` English forms in `en.json`.
+4. `pnpm i18n:sync` again until the report lists nothing you introduced.
+5. `pnpm exec vitest run --browser.headless src/i18n` passes; commit the
+   locale files, reports and extras with the code.
 
 ## Writing the Chinese
 

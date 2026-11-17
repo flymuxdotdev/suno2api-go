@@ -67,13 +67,14 @@ elsewhere with `API_PROXY_TARGET=http://127.0.0.1:8001 pnpm dev`.
 
 ## i18n
 
-Keys are the English source strings; translations live in
-`src/i18n/locales/{zh,en}/<area>.json` (one area file per key; shared strings
-in `common.json`). To add a string, write `t('Some text')`
+Keys are the English source strings; translations live in one file per
+language, `src/i18n/locales/{en,zh}.json`. Write `t('Some text')`
 (components: `useTranslation()`; outside React: `i18n.t` from
 `@/i18n/config`; static data: `msg('Some text')`, translated where rendered),
-then add it to both languages with `pnpm i18n set <area>` (`scripts/i18n.mjs`;
-`pnpm i18n remove` and `pnpm i18n sort` too). Do not edit the JSON by hand.
-`src/i18n/locales.test.ts` fails on missing, unused, mismatched or unsorted
-keys. The full workflow and the Chinese glossary are in the `i18n` skill
+then run `pnpm i18n:sync`: it adds new keys to both languages, lists what
+still needs translating in `src/i18n/locales/_reports/`, and moves keys the
+code no longer uses to `src/i18n/locales/_extras/` rather than deleting them.
+Translate by editing `zh.json` and sync again; commit everything it changes.
+`src/i18n/locales.test.ts` fails when the files are out of sync. The full
+workflow and the Chinese glossary are in the `i18n` skill
 (`../.claude/skills/i18n/SKILL.md`).

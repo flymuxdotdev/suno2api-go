@@ -1,23 +1,14 @@
 import { LANGUAGES } from './languages'
 
-// Each language is split by area: locales/<lng>/<area>.json, a flat map from
-// key (the English source string) to translation. A key lives in exactly one
-// area file; shared strings go in common.json.
-export const localeFiles = import.meta.glob<Record<string, string>>(
-  './locales/*/*.json',
-  { eager: true, import: 'default' }
-)
-
-function bundle(lng: string): Record<string, string> {
-  const prefix = `./locales/${lng}/`
-  return Object.assign(
-    {},
-    ...Object.entries(localeFiles)
-      .filter(([path]) => path.startsWith(prefix))
-      .map(([, messages]) => messages)
-  )
-}
+// One file per language: locales/<lang>.json = {"translation": {...}}, keys
+// the English source strings. `pnpm i18n:sync` maintains them.
+const localeFiles = import.meta.glob<{
+  translation: Record<string, string>
+}>('./locales/*.json', { eager: true, import: 'default' })
 
 export const resources = Object.fromEntries(
-  LANGUAGES.map(({ code }) => [code, { translation: bundle(code) }])
+  LANGUAGES.map(({ code }) => [
+    code,
+    { translation: localeFiles[`./locales/${code}.json`]?.translation ?? {} },
+  ])
 )
