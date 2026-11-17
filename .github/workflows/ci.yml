@@ -152,8 +152,25 @@ jobs:
       - name: Unused files, exports and dependencies
         run: pnpm knip
 
+      # The browser download (~170 MB from Playwright's CDN) can stall, so it
+      # is cached per lockfile, retried, and time-limited.
+      - name: Cache Playwright's Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('webui/pnpm-lock.yaml') }}
+
       - name: Install Chromium for the browser tests
-        run: pnpm exec playwright install --with-deps chromium
+        timeout-minutes: 10
+        env:
+          PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: "60000"
+        run: |
+          pnpm exec playwright install-deps chromium
+          for attempt in 1 2 3; do
+            timeout 180 pnpm exec playwright install chromium && exit 0
+            echo "Chromium download attempt $attempt failed; retrying"
+          done
+          exit 1
 
       # Includes the i18n check: locale files, reports and extras must
       # match `pnpm i18n:sync`.
