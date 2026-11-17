@@ -1,0 +1,15 @@
+Suno2API
+Copyright 2026 The Suno2API Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software from these projects, under their own
+licenses:
+
+- go-kratos/kratos-layout (https://github.com/go-kratos/kratos-layout)
+  The service skeleton this project started from.
+  MIT License, Copyright (c) 2020 go-kratos. See LICENSES/kratos-layout-MIT.txt.
+
+- satnaing/shadcn-admin (https://github.com/satnaing/shadcn-admin)
+  The base of the web console in webui/.
+  MIT License, Copyright (c) 2024 Sat Naing. See webui/LICENSE.

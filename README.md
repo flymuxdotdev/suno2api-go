@@ -141,3 +141,8 @@ docker run --rm -p 8000:8000 -v /path/to/configs:/data/conf suno2api
 
 The image carries the web UI. Run `server -conf /data/conf migrate` as a
 separate step when `auto_migrate` is off.
+
+## License
+
+Apache License 2.0; see [LICENSE](LICENSE). Parts come from MIT-licensed
+projects whose notices are kept in [NOTICE](NOTICE).
