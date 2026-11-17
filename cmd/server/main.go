@@ -79,7 +79,7 @@ func main() {
 	c := config.New(
 		config.WithSource(
 			file.NewSource(flagconf),
-			env.NewSource("KRATOS"),
+			env.NewSource("SUNO2API_"),
 		),
 		// ${VAR:default} placeholders resolve to strings; convert them back
 		// to numbers and booleans so ports and flags can come from env.

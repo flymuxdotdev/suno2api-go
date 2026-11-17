@@ -103,13 +103,32 @@ settings), ported from SubStudio:
 
 ## Configuration
 
-`configs/config.yaml` takes per-environment values and secrets from
-`${NAME:default}` placeholders, filled from environment variables named
-`KRATOS_<NAME>`: for example `KRATOS_DATABASE_SOURCE`, `KRATOS_REDIS_ADDR`,
-`KRATOS_SMTP_PASSWORD`, `KRATOS_S3_SECRET_KEY`. Outside development set
-`KRATOS_AUTH_SECRET_KEY` (32+ random bytes; changing it invalidates enrolled
-authenticators), `KRATOS_PUBLIC_BASE_URL` (email links) and
-`KRATOS_COOKIE_SECURE=true`. Durations are written in seconds (`3600s`).
+[`configs/config.yaml`](configs/config.yaml) is the whole configuration and
+is built into the image. Every setting there is written as
+`${NAME:default}`; set the environment variable `SUNO2API_NAME` to override
+it. Names follow `<SECTION>_<FIELD>` (`HTTP_*`, `GRPC_*`, `METRICS_*`,
+`DATABASE_*`, `REDIS_*`, `MAIL_*` / `SMTP_*`, `S3_*`, `AUTH_*`); read the
+file for the full list and what each one does. Values are written as in the
+file: durations in seconds (`30s`, `3600s`), lists comma-separated,
+booleans `true` / `false`. An empty value counts as set (an empty
+`SUNO2API_METRICS_ADDR` turns metrics off).
+
+What a deployment usually sets:
+
+| Variable | Default | |
+|---|---|---|
+| `SUNO2API_AUTH_SECRET_KEY` | none, required | 32+ random bytes (`openssl rand -base64 48`); encrypts two-factor secrets |
+| `SUNO2API_AUTH_PUBLIC_BASE_URL` | `http://localhost:5173` | the console's URL, used in email links |
+| `SUNO2API_AUTH_COOKIE_SECURE` | `false` | `true` behind HTTPS |
+| `SUNO2API_DATABASE_SOURCE` | local compose Postgres | `postgres://user:pass@host:5432/db?sslmode=...` |
+| `SUNO2API_REDIS_MODE` / `_ADDR` / `_ADDRS` / `_PASSWORD` | standalone, local compose Redis | see Redis below |
+| `SUNO2API_SMTP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_SECURITY`, `SUNO2API_MAIL_FROM` | local Mailpit | outgoing mail |
+| `SUNO2API_S3_ENDPOINT` / `_ACCESS_KEY` / `_SECRET_KEY` / `_BUCKET` | local compose S3 | object storage |
+| `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus endpoint; empty turns it off |
+| `SUNO2API_GRPC_ADDR` | empty (off) | set to serve gRPC |
+
+A new configuration key gets a placeholder in the same style, so it can be
+overridden too.
 
 ### Metrics
 
@@ -136,7 +155,7 @@ All modes take `username` / `password` (ACL) and `tls`. `addrs` entries may be
 comma-separated, so one variable carries the list:
 
 ```bash
-KRATOS_REDIS_MODE=cluster KRATOS_REDIS_ADDRS=10.0.0.1:6379,10.0.0.2:6379 ./bin/server -conf ./configs
+SUNO2API_REDIS_MODE=cluster SUNO2API_REDIS_ADDRS=10.0.0.1:6379,10.0.0.2:6379 ./bin/server -conf ./configs
 ```
 
 `make redis-modes-up` starts a local Sentinel (sentinels on :26392, master
@@ -147,11 +166,18 @@ KRATOS_REDIS_MODE=cluster KRATOS_REDIS_ADDRS=10.0.0.1:6379,10.0.0.2:6379 ./bin/s
 
 ```bash
 docker build --build-arg VERSION=$(git describe --tags --always) -t suno2api .
-docker run --rm -p 8000:8000 -p 127.0.0.1:9464:9464 -v /path/to/configs:/data/conf suno2api
+docker run --rm -p 8000:8000 -p 127.0.0.1:9464:9464 \
+  -e SUNO2API_AUTH_SECRET_KEY="$(openssl rand -base64 48)" \
+  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
+  -e SUNO2API_REDIS_ADDR=redis:6379 \
+  suno2api
 ```
 
-The image carries the web UI. Run `server -conf /data/conf migrate` as a
-separate step when `auto_migrate` is off.
+The image carries the web UI and `configs/config.yaml` (at
+`/data/conf/config.yaml`), so environment variables are enough; mount your
+own `/data/conf` to replace the file instead. Run
+`server -conf /data/conf migrate` as a separate step when
+`SUNO2API_DATABASE_AUTO_MIGRATE=false`.
 
 ## License
 

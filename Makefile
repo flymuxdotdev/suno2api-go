@@ -1,6 +1,9 @@
 GOHOSTOS:=$(shell go env GOHOSTOS)
 GOPATH:=$(shell go env GOPATH)
 VERSION=$(shell git describe --tags --always --dirty)
+# auth.secret_key has no default; local runs use this unless the
+# environment already sets SUNO2API_AUTH_SECRET_KEY. Development only.
+export SUNO2API_AUTH_SECRET_KEY ?= dev-only-insecure-secret-key-change-me-0000
 
 .PHONY: init
 # install the code generators

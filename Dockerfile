@@ -1,9 +1,10 @@
 # Frontend: built into internal/server/webui/dist, then embedded below.
 FROM node:26-alpine AS webui
 WORKDIR /src/webui
-RUN corepack enable
 COPY webui/package.json webui/pnpm-lock.yaml webui/pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+# Node 25+ no longer ships corepack: install the pnpm package.json pins.
+RUN npm install -g "$(node -p "require('./package.json').packageManager")" \
+    && pnpm install --frozen-lockfile
 COPY webui/ ./
 ARG VERSION=dev
 RUN APP_VERSION=$VERSION pnpm build
@@ -27,13 +28,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         && apt-get autoremove -y && apt-get autoclean -y
 
 COPY --from=builder /out/server /app/server
+# The default configuration; override values with SUNO2API_* environment
+# variables (see configs/config.yaml), or mount another /data/conf.
+COPY configs/config.yaml /data/conf/config.yaml
 
 WORKDIR /app
 
 EXPOSE 8000
 # Prometheus scrape endpoint (server.metrics); keep it off the public network.
 EXPOSE 9464
-VOLUME /data/conf
 
 # `server -conf /data/conf migrate` applies migrations as a separate step.
 CMD ["./server", "-conf", "/data/conf"]

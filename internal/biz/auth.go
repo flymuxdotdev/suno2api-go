@@ -74,7 +74,7 @@ func NewAuthOptions(c *conf.Auth) AuthOptions {
 func NewSecretBox(c *conf.Auth) (*secure.Box, error) {
 	box, err := secure.NewBox(c.GetSecretKey(), "suno2api:totp")
 	if err != nil {
-		return nil, fmt.Errorf("auth.secret_key: %w", err)
+		return nil, fmt.Errorf("auth.secret_key (set SUNO2API_AUTH_SECRET_KEY): %w", err)
 	}
 	return box, nil
 }
