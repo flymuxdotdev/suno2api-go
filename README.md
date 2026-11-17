@@ -81,6 +81,21 @@ make build-api         # bin/server without the SPA
 Frontend checks run from `webui/`: `pnpm lint`, `pnpm format:check`,
 `pnpm exec tsc -b`, `pnpm knip`, `pnpm test`, `pnpm build`.
 
+### CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes and
+pull requests to `main` (and by hand), in four parallel jobs:
+
+| Job | Checks |
+|---|---|
+| Go | `gofmt`, `go vet`, build with and without the embedded UI, every Go test including integration, end-to-end and the Redis Sentinel/Cluster tests (against `docker compose --profile redis-modes up`), migration drift |
+| Generated code is current | regenerates protos, config, ent, Wire, `go.mod` and the web UI client; fails if anything differs from the commit |
+| Web UI | lint, format, types, knip, browser tests (including the i18n sync check), build |
+| Docker image builds | `docker build` of the release image (not pushed) |
+
+Locally the same checks are `make test-integration`, `make test-redis-modes`
+and the frontend commands above.
+
 ## Sign-in and permissions
 
 Accounts, roles and settings live in `api/iam/v1` (sign-in, sessions,

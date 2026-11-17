@@ -1,0 +1,180 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the run it supersedes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go (build, vet, all tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # The same services as `make dev-up` plus the Redis Sentinel and
+      # Cluster of `make redis-modes-up`, so CI and local runs match.
+      - name: Start Postgres, Redis (all modes), S3 and Mailpit
+        run: |
+          docker compose --profile redis-modes up -d --wait
+          # RustFS has no healthcheck; wait until it answers HTTP.
+          for i in $(seq 1 60); do
+            curl -s -o /dev/null http://127.0.0.1:29000/ && break
+            sleep 1
+          done
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l cmd internal api)
+          if [ -n "$unformatted" ]; then
+            echo "Run gofmt on:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build (with and without the embedded web UI)
+        run: |
+          go build ./...
+          # The SPA is built in the webui job; an empty dist proves the
+          # embedwebui build compiles.
+          mkdir -p internal/server/webui/dist && echo '<!doctype html>' > internal/server/webui/dist/index.html
+          go build -tags embedwebui -o /dev/null ./cmd/server
+
+      # Unit, integration and end-to-end tests, and the Redis code against
+      # standalone, Sentinel and Cluster.
+      - name: Test
+        env:
+          SUNO2API_INTEGRATION: "1"
+          SUNO2API_REDIS_MODES: "1"
+        run: go test -count=1 ./...
+
+      # Fails when the ent schema changed without `make migration`.
+      - name: Migrations match the schema
+        run: go run ./cmd/migration -check
+
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose --profile redis-modes logs --tail=100
+
+  generated:
+    name: Generated code is current
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: webui/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: webui/.nvmrc
+          cache: pnpm
+          cache-dependency-path: webui/pnpm-lock.yaml
+
+      - name: Install buf
+        run: go install github.com/bufbuild/buf/cmd/buf@v1.69.0
+
+      # Protos (Go stubs, openapi.yaml), config proto, ent, Wire, go.mod,
+      # and the web UI's API client: regenerated, they must match what is
+      # committed.
+      - name: Regenerate
+        run: |
+          make api config
+          go generate ./...
+          go mod tidy
+          cd webui && pnpm install --frozen-lockfile && pnpm gen:client
+
+      - name: Nothing changed
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "Generated files are stale. Run make api config generate, go mod tidy and make gen-client, then commit:"
+            git status --short
+            git diff --stat
+            exit 1
+          fi
+
+  webui:
+    name: Web UI (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: webui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: webui/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: webui/.nvmrc
+          cache: pnpm
+          cache-dependency-path: webui/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format
+        run: pnpm format:check
+
+      - name: Types
+        run: pnpm exec tsc -b
+
+      - name: Unused files, exports and dependencies
+        run: pnpm knip
+
+      - name: Install Chromium for the browser tests
+        run: pnpm exec playwright install --with-deps chromium
+
+      # Includes the i18n check: locale files, reports and extras must
+      # match `pnpm i18n:sync`.
+      - name: Tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          build-args: |
+            VERSION=${{ github.sha }}
+            GOPROXY=https://proxy.golang.org,direct
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
