@@ -69,6 +69,15 @@ run:
 webui-dev:
 	cd webui && pnpm dev
 
+.PHONY: dev
+# local services, the API on :8000 and the web UI on :5173 together; Ctrl-C stops both
+dev: dev-up
+	mkdir -p bin/ && go build -o ./bin/server-dev ./cmd/server
+	@./bin/server-dev -conf ./configs & api=$$!; \
+	trap 'kill $$api 2>/dev/null; wait $$api 2>/dev/null' INT TERM EXIT; \
+	echo "API: http://localhost:8000  Web UI: http://localhost:5173"; \
+	cd webui && pnpm dev --strictPort
+
 .PHONY: migration
 # write a migration for the ent schema changes: make migration name=add_users
 migration:

@@ -26,6 +26,9 @@ make run               # API on :8000, Prometheus metrics on :9464; applies pend
 make webui-dev         # in another terminal: http://localhost:5173, proxies /api/ to :8000
 ```
 
+Or `make dev` for all three at once: the services, the API on :8000 and the
+web UI on :5173 in one terminal; Ctrl-C stops the API and the web UI.
+
 In development the browser talks only to Vite, so there is no CORS. Mail
 lands in Mailpit at http://127.0.0.1:28025.
 
