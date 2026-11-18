@@ -116,13 +116,7 @@ export function SignUpForm({
         className={cn('grid gap-5', className)}
         {...props}
       >
-        <AuthHeader
-          title={t('Create an account')}
-          description={t(
-            'Redeem and manage your AI subscriptions in one place.'
-          )}
-          className='mb-3'
-        />
+        <AuthHeader title={t('Create an account')} className='mb-3' />
         <FormField
           control={form.control}
           name='email'

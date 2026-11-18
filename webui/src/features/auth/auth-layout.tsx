@@ -1,20 +1,25 @@
 import { Link } from '@tanstack/react-router'
 import logo from '@/assets/brand/suno2api-logo.webp'
 import { LanguageSwitcher } from '@/components/language-switcher'
-import { AuthShowcase } from './components/auth-showcase'
 
 type AuthLayoutProps = {
   children: React.ReactNode
 }
 
 /**
- * Two-column auth frame: the form column on the left and, from the lg
- * breakpoint, a brand panel that stays in view while the form scrolls.
+ * Single-column auth frame: the form sits in a card centred over a grid in
+ * the primary colour that fades out from behind it.
  */
 export function AuthLayout({ children }: AuthLayoutProps) {
   return (
-    <div className='grid min-h-svh bg-background lg:grid-cols-2'>
-      <div className='flex min-w-0 flex-col px-6 py-6 md:px-10 md:py-8'>
+    <div className='relative flex min-h-svh flex-col bg-background'>
+      {/* fixed to the viewport so a long sign-up form scrolls over the grid
+          instead of stretching it */}
+      <div
+        aria-hidden
+        className='pointer-events-none fixed inset-0 bg-[linear-gradient(color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px),linear-gradient(90deg,color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px)] bg-[size:48px_48px] opacity-70 [mask-image:radial-gradient(ellipse_80%_60%_at_50%_30%,black_30%,transparent_100%)]'
+      />
+      <div className='relative flex min-w-0 flex-1 flex-col px-6 py-6 md:px-10 md:py-8'>
         <header className='flex items-center justify-between gap-4'>
           <Link
             to='/'
@@ -32,15 +37,16 @@ export function AuthLayout({ children }: AuthLayoutProps) {
           <LanguageSwitcher />
         </header>
         <main className='flex flex-1 items-center justify-center py-12'>
-          <div className='flex w-full max-w-[400px] flex-col'>{children}</div>
+          {/* the card keeps the grid from running through the fields; a phone
+              has no room for it, so there the form sits on the page */}
+          <div className='flex w-full max-w-[448px] flex-col sm:rounded-3xl sm:border sm:bg-card sm:px-10 sm:py-10 sm:shadow-[0_24px_64px_-32px_rgba(15,23,42,0.28)] dark:sm:shadow-[0_24px_64px_-32px_rgba(0,0,0,0.7)]'>
+            {children}
+          </div>
         </main>
-        <footer className='text-center text-[13px] text-muted-foreground lg:text-left'>
+        <footer className='text-center text-[13px] text-muted-foreground'>
           © {new Date().getFullYear()} Suno2API
         </footer>
       </div>
-      <aside className='sticky top-0 hidden h-svh p-3 lg:block'>
-        <AuthShowcase />
-      </aside>
     </div>
   )
 }

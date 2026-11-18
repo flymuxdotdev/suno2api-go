@@ -110,11 +110,7 @@ export function UserAuthForm({
         className={cn('grid gap-5', className)}
         {...props}
       >
-        <AuthHeader
-          title={t('Welcome back')}
-          description={t('Sign in to manage your AI subscriptions.')}
-          className='mb-3'
-        />
+        <AuthHeader title={t('Welcome back')} className='mb-3' />
 
         <FormField
           control={form.control}
