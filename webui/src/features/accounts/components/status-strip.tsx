@@ -33,12 +33,20 @@ export function StatusStrip({
       aria-pressed={value === key}
       onClick={() => onChange(key)}
       className={cn(
-        'inline-flex h-8 items-center gap-2 rounded-md border border-transparent px-2.5 text-sm transition-colors hover:bg-accent',
+        'inline-flex h-8 items-center gap-2 rounded-md border border-transparent px-2.5 text-sm transition-colors hover:bg-accent/60',
         value === key && 'border-primary/20 bg-accent font-medium'
       )}
     >
       {dot && (
-        <span className={cn(count === 0 && 'opacity-30')}>
+        <span
+          className={cn(
+            'inline-flex rounded-full',
+            count === 0 && 'opacity-35',
+            // The chosen state's dot gets a ring.
+            value === key &&
+              'ring-2 ring-primary/30 ring-offset-1 ring-offset-accent'
+          )}
+        >
           <StateDot state={dot} />
         </span>
       )}
@@ -51,7 +59,7 @@ export function StatusStrip({
     <div
       role='group'
       aria-label={t('Filter by status')}
-      className='flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1'
+      className='flex flex-wrap items-center gap-1'
     >
       {segment('all', t('All'), total)}
       {STATES.map((state) =>

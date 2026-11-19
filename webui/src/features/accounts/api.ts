@@ -95,14 +95,20 @@ export function useAccountAction() {
   })
 }
 
-/** Saves the edit dialog's or the inline priority editor's changes. */
+/** Saves the edit dialog's changes. */
 export function useUpdateAccount() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, patch }: { id: string; patch: AccountPatch }) => {
       await delay(300)
-      updateMockAccounts([id], (a) => ({ ...a, ...patch }))
+      const { groupId, proxyId, ...rest } = patch
+      updateMockAccounts([id], (a) => ({
+        ...a,
+        ...rest,
+        group: GROUPS.find((g) => g.id === groupId) ?? null,
+        proxy: PROXIES.find((p) => p.id === proxyId) ?? null,
+      }))
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: KEY })
@@ -212,6 +218,41 @@ function grantClientId(
 
 const random = () => Math.random().toString(36).slice(2, 12)
 
+/** Imports many accounts with the same group, weight and proxy. */
+export function useBatchImport() {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: {
+      accounts: AccountCredentials[]
+      groupId: string | null
+      weight: number
+      proxyId: string | null
+    }) => {
+      await delay(600)
+      const group = GROUPS.find((g) => g.id === input.groupId) ?? null
+      const proxy = PROXIES.find((p) => p.id === input.proxyId) ?? null
+      for (const credentials of input.accounts) {
+        addMockAccount({
+          authType: credentials.type,
+          clientId:
+            credentials.type === 'mcp'
+              ? grantClientId(credentials.grant)
+              : null,
+          group,
+          weight: input.weight,
+          proxy,
+        })
+      }
+      return input.accounts.length
+    },
+    onSuccess: async (count) => {
+      await queryClient.invalidateQueries({ queryKey: KEY })
+      toast.success(t('Imported {{count}} accounts', { count }))
+    },
+  })
+}
+
 /**
  * Starts an MCP authorization: the server registers an OAuth client with
  * Suno and returns the link to open. Approving it redirects to a localhost
@@ -241,6 +282,24 @@ export function useStartMcpAuth() {
         authUrl: `https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/?${params}`,
       }
     },
+  })
+}
+
+/**
+ * Reads an account's billing info (credits, downloads, models) again from
+ * Suno. No toast: the dialogs show when it was read.
+ */
+export function useRefreshBilling() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await delay(500)
+      const now = new Date().toISOString()
+      updateMockAccounts([id], (a) =>
+        a.billing ? { ...a, billing: { ...a.billing, fetchedAt: now } } : a
+      )
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
   })
 }
 

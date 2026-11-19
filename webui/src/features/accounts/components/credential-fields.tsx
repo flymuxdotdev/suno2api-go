@@ -48,6 +48,11 @@ type CredentialFieldsProps = {
   onChange: (value: CredentialDraft) => void
   /** Prefix for the inputs' ids, unique per form. */
   idPrefix: string
+  /**
+   * MCP: offer both ways (authorize on Suno, import tokens) with a switch.
+   * Off, only the draft's own mcpMode shows.
+   */
+  mcpModeSwitch?: boolean
 }
 
 /**
@@ -60,6 +65,7 @@ export function CredentialFields({
   value,
   onChange,
   idPrefix,
+  mcpModeSwitch = true,
 }: CredentialFieldsProps) {
   const { t } = useTranslation()
   const set = (patch: Partial<CredentialDraft>) =>
@@ -68,6 +74,17 @@ export function CredentialFields({
   if (type === 'oauth') {
     return (
       <>
+        <Field id={`${idPrefix}-session`} label={t('Session ID')} required>
+          <Input
+            id={`${idPrefix}-session`}
+            className='font-mono text-xs'
+            placeholder='sess_…'
+            value={value.sessionId}
+            onChange={(e) => set({ sessionId: e.target.value })}
+            autoComplete='off'
+            spellCheck={false}
+          />
+        </Field>
         <Field
           id={`${idPrefix}-token`}
           label='Refresh Token'
@@ -95,50 +112,41 @@ export function CredentialFields({
             spellCheck={false}
           />
         </Field>
-        <Field id={`${idPrefix}-session`} label={t('Session ID')} required>
-          <Input
-            id={`${idPrefix}-session`}
-            className='font-mono text-xs'
-            placeholder='sess_…'
-            value={value.sessionId}
-            onChange={(e) => set({ sessionId: e.target.value })}
-            autoComplete='off'
-            spellCheck={false}
-          />
-        </Field>
       </>
     )
   }
 
   return (
     <>
-      <div
-        role='tablist'
-        aria-label={t('How to connect MCP')}
-        className='inline-flex rounded-md border bg-muted/50 p-0.5 text-xs'
-      >
-        {(
-          [
-            ['authorize', t('Authorize on Suno')],
-            ['manual', t('Import tokens')],
-          ] as const
-        ).map(([mode, label]) => (
-          <button
-            key={mode}
-            type='button'
-            role='tab'
-            aria-selected={value.mcpMode === mode}
-            onClick={() => set({ mcpMode: mode })}
-            className={cn(
-              'rounded px-3 py-1 text-muted-foreground transition-colors hover:text-foreground',
-              value.mcpMode === mode &&
-                'border bg-card text-foreground shadow-xs'
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {mcpModeSwitch && (
+        <div
+          role='tablist'
+          aria-label={t('How to connect MCP')}
+          className='inline-flex rounded-md border bg-muted/50 p-0.5 text-xs'
+        >
+          {(
+            [
+              ['authorize', t('Authorize on Suno')],
+              ['manual', t('Import tokens')],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type='button'
+              role='tab'
+              aria-selected={value.mcpMode === mode}
+              onClick={() => set({ mcpMode: mode })}
+              className={cn(
+                'rounded px-3 py-1 text-muted-foreground transition-colors hover:text-foreground',
+                value.mcpMode === mode &&
+                  'border bg-card text-foreground shadow-xs'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {value.mcpMode === 'authorize' ? (
         <McpAuthorizeSteps
@@ -148,6 +156,21 @@ export function CredentialFields({
         />
       ) : (
         <>
+          <Field
+            id={`${idPrefix}-client`}
+            label='Client ID'
+            required
+            hint={t('The OAuth client the grant was issued to.')}
+          >
+            <Input
+              id={`${idPrefix}-client`}
+              className='font-mono text-xs'
+              value={value.clientId}
+              onChange={(e) => set({ clientId: e.target.value })}
+              autoComplete='off'
+              spellCheck={false}
+            />
+          </Field>
           <Field
             id={`${idPrefix}-mcp-token`}
             label='Refresh Token'
@@ -171,21 +194,6 @@ export function CredentialFields({
                   })
                 else set({ refreshToken: e.target.value })
               }}
-              autoComplete='off'
-              spellCheck={false}
-            />
-          </Field>
-          <Field
-            id={`${idPrefix}-client`}
-            label='Client ID'
-            required
-            hint={t('The OAuth client the grant was issued to.')}
-          >
-            <Input
-              id={`${idPrefix}-client`}
-              className='font-mono text-xs'
-              value={value.clientId}
-              onChange={(e) => set({ clientId: e.target.value })}
               autoComplete='off'
               spellCheck={false}
             />
@@ -225,11 +233,11 @@ function Step({
  * is copied rather than opened here, so it can go to whichever browser
  * holds that account's session.
  */
-function McpAuthorizeSteps({
+export function McpAuthorizeSteps({
   value,
   onChange,
   idPrefix,
-}: Omit<CredentialFieldsProps, 'type'>) {
+}: Omit<CredentialFieldsProps, 'type' | 'mcpModeSwitch'>) {
   const { t } = useTranslation()
   const start = useStartMcpAuth()
   const flow = value.flow

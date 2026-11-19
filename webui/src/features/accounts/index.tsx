@@ -22,11 +22,29 @@ import {
   rectSortingStrategy,
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
-import { Plus, RefreshCw, Server } from 'lucide-react'
+import {
+  ChevronDown,
+  FileDown,
+  FileUp,
+  Plug,
+  Plus,
+  RefreshCw,
+  Server,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -48,10 +66,13 @@ import {
   type AccountView,
   AccountsToolbar,
 } from './components/accounts-toolbar'
+import { BatchImportDialog } from './components/batch-import-dialog'
 import { BulkBar } from './components/bulk-bar'
 import { ImportAccountDialog } from './components/import-account-dialog'
+import { McpLoginDialog } from './components/mcp-login-dialog'
 import { StatusStrip } from './components/status-strip'
 import type { SunoAccount } from './data/types'
+import { downloadAccounts } from './lib/export'
 import { useAccountNumbers, useNow, useRelativeTime } from './lib/hooks'
 import {
   STATES,
@@ -134,6 +155,8 @@ export function Accounts() {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [editing, setEditing] = useState<SunoAccount | null>(null)
   const [importing, setImporting] = useState(false)
+  const [loggingIn, setLoggingIn] = useState(false)
+  const [batchImporting, setBatchImporting] = useState(false)
   const reorder = useReorderAccounts()
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -266,6 +289,46 @@ export function Accounts() {
               <RefreshCw className={cn(isFetching && 'animate-spin')} />
               {t('Refresh')}
             </Button>
+            {/* Login and bulk transfer, as kiro2api's toolbar menu. */}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant='outline' size='sm'>
+                  {t('Login / import / export')}
+                  <ChevronDown />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-48'>
+                <DropdownMenuLabel className='text-xs text-muted-foreground'>
+                  {t('Login')}
+                </DropdownMenuLabel>
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onSelect={() => setLoggingIn(true)}>
+                    <Plug />
+                    {t('MCP login')}
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className='text-xs text-muted-foreground'>
+                  {t('Import / export')}
+                </DropdownMenuLabel>
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onSelect={() => setBatchImporting(true)}>
+                    <FileUp />
+                    {t('Batch import')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={accounts.length === 0}
+                    onSelect={() => {
+                      const count = downloadAccounts(accounts)
+                      toast.success(t('Exported {{count}} accounts', { count }))
+                    }}
+                  >
+                    <FileDown />
+                    {t('Export accounts')}
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button size='sm' onClick={() => setImporting(true)}>
               <Plus />
               {t('Add account')}
@@ -274,12 +337,6 @@ export function Accounts() {
         }
       >
         <div className='space-y-3'>
-          <StatusStrip
-            counts={counts}
-            total={accounts.length}
-            value={stateFilter}
-            onChange={setStateFilter}
-          />
           <AccountsToolbar
             filters={filters}
             onChange={(patch) => setFilters((f) => ({ ...f, ...patch }))}
@@ -288,6 +345,12 @@ export function Accounts() {
             onPrivacyChange={switchPrivacy}
             view={view}
             onViewChange={switchView}
+          />
+          <StatusStrip
+            counts={counts}
+            total={accounts.length}
+            value={stateFilter}
+            onChange={setStateFilter}
           />
           <div className='flex items-center gap-2 text-xs text-muted-foreground'>
             <button
@@ -425,6 +488,14 @@ export function Accounts() {
           <ImportAccountDialog
             open={importing}
             onClose={() => setImporting(false)}
+          />
+          <McpLoginDialog
+            open={loggingIn}
+            onClose={() => setLoggingIn(false)}
+          />
+          <BatchImportDialog
+            open={batchImporting}
+            onClose={() => setBatchImporting(false)}
           />
           <AccountEditDialog
             account={editing}

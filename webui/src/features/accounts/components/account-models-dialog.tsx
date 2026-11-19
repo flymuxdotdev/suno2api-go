@@ -1,5 +1,9 @@
+import { Boxes, Play, Radio, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -7,7 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { SunoAccount } from '../data/types'
+import { useRefreshBilling } from '../api'
+import type { AccountModel, SunoAccount } from '../data/types'
+import { useRelativeTime } from '../lib/hooks'
 
 type AccountModelsDialogProps = {
   account: SunoAccount
@@ -15,49 +21,109 @@ type AccountModelsDialogProps = {
   onClose: () => void
 }
 
-/** The Suno models this account's plan lets it use. */
+/**
+ * The Suno models this account's plan lets it use, as kiro2api's model
+ * list: one card per model with its description and a real-request test.
+ */
 export function AccountModelsDialog({
   account,
   open,
   onClose,
 }: AccountModelsDialogProps) {
   const { t } = useTranslation()
+  const relative = useRelativeTime()
+  const refresh = useRefreshBilling()
+  const fetchedAt = account.billing?.fetchedAt
+
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className='sm:max-w-md'>
-        <DialogHeader>
-          <DialogTitle>{t('Available models')}</DialogTitle>
-          <DialogDescription>
-            {t('What {{name}} can generate with, from its Suno plan.', {
-              name: account.name,
-            })}
+      <DialogContent className='flex max-h-[85vh] flex-col gap-0 p-0 sm:max-w-2xl'>
+        <DialogHeader className='px-6 pt-6 pb-4'>
+          <div className='flex items-center gap-2 pe-8'>
+            <DialogTitle className='flex min-w-0 flex-1 items-center gap-2'>
+              <Boxes className='size-5 shrink-0' />
+              <span className='truncate'>
+                {t('{{name}} models', { name: account.name })}
+              </span>
+            </DialogTitle>
+            <Button
+              variant='ghost'
+              size='icon'
+              className='size-8 shrink-0'
+              disabled={refresh.isPending || !account.billing}
+              onClick={() => refresh.mutate(account.id)}
+              aria-label={t('Read the models again')}
+              title={t('Read the models again')}
+            >
+              <RefreshCw className={cn(refresh.isPending && 'animate-spin')} />
+            </Button>
+          </div>
+          <DialogDescription className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+            <span>
+              {t('Account {{name}}, {{count}} models', {
+                name: account.name,
+                count: account.models.length,
+              })}
+            </span>
+            {fetchedAt && (
+              <span className='inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400'>
+                <Radio className='size-3.5' />
+                {t('Live · {{when}}', { when: relative(fetchedAt) })}
+              </span>
+            )}
           </DialogDescription>
         </DialogHeader>
-        {account.models.length === 0 ? (
-          <p className='py-6 text-center text-sm text-muted-foreground'>
-            {t('Not known yet: the billing info has not been read.')}
-          </p>
-        ) : (
-          <ul className='divide-y rounded-lg border'>
-            {account.models.map((m) => (
-              <li
-                key={m.mv}
-                className='flex items-center justify-between gap-3 px-3 py-2'
-              >
-                <div className='min-w-0'>
-                  <div className='font-mono text-sm'>{m.name}</div>
-                  <div className='font-mono text-xs text-muted-foreground'>
-                    {m.mv}
-                  </div>
-                </div>
-                {m.isDefault && (
-                  <Badge variant='secondary'>{t('Default')}</Badge>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+
+        <div className='min-h-0 flex-1 overflow-y-auto px-6 pb-6'>
+          {account.models.length === 0 ? (
+            <p className='rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground'>
+              {t('Not known yet: the billing info has not been read.')}
+            </p>
+          ) : (
+            <ul className='space-y-3'>
+              {account.models.map((model) => (
+                <ModelCard key={model.mv} model={model} />
+              ))}
+            </ul>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function ModelCard({ model }: { model: AccountModel }) {
+  const { t } = useTranslation()
+
+  return (
+    <li className='rounded-xl border bg-muted/20 p-4'>
+      <div className='flex items-start justify-between gap-3'>
+        <div className='min-w-0'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <span className='font-semibold'>{model.label}</span>
+            {model.isDefault && (
+              <Badge variant='secondary' className='px-1.5 py-0'>
+                {t('Default')}
+              </Badge>
+            )}
+          </div>
+          <div className='font-mono text-xs text-muted-foreground'>
+            {model.name}
+            <span className='opacity-60'> · {model.mv}</span>
+          </div>
+        </div>
+        <Button
+          type='button'
+          variant='outline'
+          size='sm'
+          className='shrink-0'
+          onClick={() => toast.info(t('Real-request tests are coming soon.'))}
+        >
+          <Play />
+          {t('Real test')}
+        </Button>
+      </div>
+      <p className='mt-2 text-sm text-muted-foreground'>{model.description}</p>
+    </li>
   )
 }

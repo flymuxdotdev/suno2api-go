@@ -51,10 +51,17 @@ export type McpGrant = {
 
 /** Live billing info, cached by the backend for a few minutes. */
 export type AccountBilling = {
-  /** Credits left to spend now (Suno's total_credits_left). */
+  /** Song credits left to spend now (Suno's total_credits_left). */
   credits: number
   monthlyUsage: number
   monthlyLimit: number
+  /** Credits for visuals (videos, covers), separate from song credits. */
+  visualCredits: number
+  /** Song downloads left this period. */
+  downloadsRemaining: number
+  /** Null on the free plan, which does not bill. */
+  billingPeriod: 'month' | 'year' | null
+  nextBillingAt: string | null
   isPastDue: boolean
   /** Free plans earn credits back on a timer. */
   replenish: { credits: number; intervalSecs: number } | null
@@ -67,13 +74,23 @@ export type AccountModel = {
   name: string
   /** Suno's internal model id, e.g. chirp-crow. */
   mv: string
+  /** Display name, e.g. "Suno v5". */
+  label: string
+  description: string
   isDefault: boolean
 }
 
 /** The fields the edit dialog can change. */
-export type AccountPatch = Partial<
-  Pick<SunoAccount, 'name' | 'note' | 'priority' | 'weight' | 'group'>
->
+export type AccountPatch = {
+  name: string
+  note: string
+  priority: number
+  weight: number
+  /** A group id, or null for none. */
+  groupId: string | null
+  /** A managed proxy id, or null for direct. */
+  proxyId: string | null
+}
 
 export type SunoAccount = {
   id: string

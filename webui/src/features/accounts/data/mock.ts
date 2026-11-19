@@ -53,34 +53,58 @@ const NOTES = [
 ]
 
 // Newest first; each plan unlocks the versions down to its own.
-const MODELS: (AccountModel & { from: AccountTier })[] = [
+// Newest first; each plan unlocks the versions down to its own.
+type CatalogModel = Omit<AccountModel, 'isDefault'> & { from: AccountTier }
+const MODELS: CatalogModel[] = [
   {
     name: 'suno-v5.5-turbo',
     mv: 'chirp-fenix',
-    isDefault: false,
+    label: 'Suno v5.5 Turbo',
+    description: 'Newest model: fastest, richest vocals and mixes',
     from: 'premier',
   },
-  { name: 'suno-v5', mv: 'chirp-crow', isDefault: false, from: 'pro' },
+  {
+    name: 'suno-v5',
+    mv: 'chirp-crow',
+    label: 'Suno v5',
+    description: 'Studio-quality audio and more natural vocals',
+    from: 'pro',
+  },
   {
     name: 'suno-v4.5-plus',
     mv: 'chirp-bluejay',
-    isDefault: false,
+    label: 'Suno v4.5+',
+    description: 'Richer sound, plus covers and adding vocals',
     from: 'pro',
   },
   {
     name: 'suno-v4.5-all',
     mv: 'chirp-auk-turbo',
-    isDefault: false,
+    label: 'Suno v4.5-all',
+    description: 'The best model on the free plan',
     from: 'free',
   },
-  { name: 'suno-v4.5', mv: 'chirp-auk', isDefault: false, from: 'pro' },
-  { name: 'suno-v4', mv: 'chirp-v4', isDefault: false, from: 'free' },
+  {
+    name: 'suno-v4.5',
+    mv: 'chirp-auk',
+    label: 'Suno v4.5',
+    description: 'Wider genres and better prompt following',
+    from: 'pro',
+  },
+  {
+    name: 'suno-v4',
+    mv: 'chirp-v4',
+    label: 'Suno v4',
+    description: 'Older model with cleaner audio than v3.5',
+    from: 'free',
+  },
 ]
 const RANK: Record<AccountTier, number> = { free: 0, pro: 1, premier: 2 }
 
 function modelsFor(tier: AccountTier): AccountModel[] {
-  const usable = MODELS.filter((m) => RANK[m.from] <= RANK[tier])
-  return usable.map(({ name, mv }, i) => ({ name, mv, isDefault: i === 0 }))
+  return MODELS.filter((m) => RANK[m.from] <= RANK[tier]).map(
+    ({ from: _from, ...model }, i) => ({ ...model, isDefault: i === 0 })
+  )
 }
 
 /** mulberry32: a small seeded PRNG. */
@@ -154,6 +178,22 @@ function build(now: number): SunoAccount[] {
               credits,
               monthlyUsage,
               monthlyLimit: limit,
+              visualCredits:
+                tier === 'premier'
+                  ? 300 + Math.round(rnd() * 200)
+                  : tier === 'pro'
+                    ? Math.round(rnd() * 120)
+                    : 0,
+              downloadsRemaining:
+                tier === 'free'
+                  ? 0
+                  : Math.round(rnd() * (tier === 'premier' ? 100 : 40)),
+              billingPeriod:
+                tier === 'free' ? null : n % 4 === 0 ? 'year' : 'month',
+              nextBillingAt:
+                tier === 'free'
+                  ? null
+                  : new Date(now + (2 + n * 0.8) * DAY).toISOString(),
               isPastDue: pastDue,
               replenish:
                 tier === 'free'

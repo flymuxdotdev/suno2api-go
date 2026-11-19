@@ -11,22 +11,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Combobox } from '@/components/combobox'
-import { useAccountGroups, useImportAccount, useProxies } from '../api'
+import { useImportAccount } from '../api'
 import type { AccountAuthType } from '../data/types'
-import { EMPTY_DRAFT, draftToCredentials } from '../lib/credentials'
+import {
+  type CredentialDraft,
+  EMPTY_DRAFT,
+  draftToCredentials,
+} from '../lib/credentials'
+import { DEFAULT_SETTINGS, settingsInput } from '../lib/settings'
+import { AccountSettingsFields } from './account-settings-fields'
 import { CredentialFields, Field } from './credential-fields'
 
-const NONE = '__none__'
-const DIRECT = '__direct__'
+// Adding by hand takes tokens for either type; authorizing MCP on Suno is
+// its own entry (MCP login).
+const MANUAL_DRAFT: CredentialDraft = { ...EMPTY_DRAFT, mcpMode: 'manual' }
 
 type ImportAccountDialogProps = {
   open: boolean
@@ -34,10 +32,11 @@ type ImportAccountDialogProps = {
 }
 
 /**
- * Adds a Suno account, as kiro2api's "add credential" dialog. First its
+ * Adds a Suno account by hand, as kiro2api's "add credential" dialog: its
  * type (OAuth web session or MCP grant; an account is one or the other),
- * then that type's credentials, then the group, weight and proxy. The name,
- * plan, credits and models are read from Suno after import.
+ * that type's tokens, then the group, weight and proxy. Authorizing MCP on
+ * Suno is the separate MCP login. The name, plan, credits and models are
+ * read from Suno after import.
  */
 export function ImportAccountDialog({
   open,
@@ -64,36 +63,22 @@ export function ImportAccountDialog({
 
 function ImportForm({ onDone }: { onDone: () => void }) {
   const { t } = useTranslation()
-  const groups = useAccountGroups()
-  const proxies = useProxies()
   const importAccount = useImportAccount()
 
   const [type, setType] = useState<AccountAuthType>('oauth')
-  const [draft, setDraft] = useState(EMPTY_DRAFT)
-  const [groupId, setGroupId] = useState(NONE)
-  const [weight, setWeight] = useState('1')
-  const [proxyId, setProxyId] = useState(DIRECT)
+  const [draft, setDraft] = useState(MANUAL_DRAFT)
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS)
 
-  const weightNum = Number(weight)
   const credentials = draftToCredentials(type, draft)
-  const valid =
-    credentials !== null && Number.isInteger(weightNum) && weightNum >= 1
+  const input = settingsInput(settings)
 
   return (
     <form
       className='flex min-h-0 flex-1 flex-col'
       onSubmit={(e) => {
         e.preventDefault()
-        if (!valid || !credentials) return
-        importAccount.mutate(
-          {
-            credentials,
-            groupId: groupId === NONE ? null : groupId,
-            weight: weightNum,
-            proxyId: proxyId === DIRECT ? null : proxyId,
-          },
-          { onSuccess: onDone }
-        )
+        if (!credentials || !input) return
+        importAccount.mutate({ credentials, ...input }, { onSuccess: onDone })
       }}
     >
       <div className='min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-4'>
@@ -116,7 +101,7 @@ function ImportForm({ onDone }: { onDone: () => void }) {
                 aria-checked={type === value}
                 onClick={() => {
                   setType(value)
-                  setDraft(EMPTY_DRAFT)
+                  setDraft(MANUAL_DRAFT)
                 }}
                 className={cn(
                   'flex items-start gap-2.5 rounded-lg border p-3 text-start transition-colors hover:bg-accent',
@@ -141,76 +126,24 @@ function ImportForm({ onDone }: { onDone: () => void }) {
           value={draft}
           onChange={setDraft}
           idPrefix='import'
+          mcpModeSwitch={false}
         />
 
-        <Field
-          label={t('Account group')}
-          hint={t(
-            'Optional. API keys bound to a group are only scheduled onto accounts in that group.'
-          )}
-        >
-          <Select value={groupId} onValueChange={setGroupId}>
-            <SelectTrigger className='w-full' aria-label={t('Account group')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE}>{t('Ungrouped')}</SelectItem>
-              {groups.map((g) => (
-                <SelectItem key={g.id} value={g.id}>
-                  {g.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-
-        <Field
-          id='import-weight'
-          label={t('Weight (load factor)')}
-          hint={t(
-            'Share of work among accounts of the same priority: 2 takes twice what 1 does.'
-          )}
-        >
-          <Input
-            id='import-weight'
-            type='number'
-            min={1}
-            value={weight}
-            onChange={(e) => setWeight(e.target.value)}
-          />
-        </Field>
-
-        <Field
-          label={t('Proxy')}
-          hint={t(
-            'Picked from the managed proxies (Proxies page). Direct uses the server’s own IP.'
-          )}
-        >
-          <Combobox
-            className='w-full font-mono text-xs'
-            aria-label={t('Proxy')}
-            placeholder={t('Choose a proxy')}
-            searchPlaceholder={t('Search address or name')}
-            noMatchText={t('No proxy matches.')}
-            value={proxyId}
-            onChange={(value) => setProxyId(value || DIRECT)}
-            options={[
-              { value: DIRECT, label: t('Direct') },
-              ...proxies.map((p) => ({
-                value: p.id,
-                label: p.display,
-                keywords: [p.name],
-              })),
-            ]}
-          />
-        </Field>
+        <AccountSettingsFields
+          value={settings}
+          onChange={setSettings}
+          idPrefix='import'
+        />
       </div>
 
       <DialogFooter className='border-t px-6 py-4'>
         <Button type='button' variant='outline' onClick={onDone}>
           {t('Cancel')}
         </Button>
-        <Button type='submit' disabled={!valid || importAccount.isPending}>
+        <Button
+          type='submit'
+          disabled={!credentials || !input || importAccount.isPending}
+        >
           {t('Add')}
         </Button>
       </DialogFooter>

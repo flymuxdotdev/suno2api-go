@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
@@ -31,6 +32,7 @@ import {
 } from './account-bits'
 import { CreditsBlock } from './account-credits'
 import { AccountSwitch } from './account-switch'
+import { CreditDetailsDialog } from './credit-details-dialog'
 
 type AccountCardProps = {
   account: SunoAccount
@@ -67,6 +69,7 @@ export function AccountCard({
   const name = privacy ? maskName(account.name) : account.name
   const disabled = account.status === 'disabled'
   const reason = account.statusMessage ?? account.cooldownReason
+  const [showCredits, setShowCredits] = useState(false)
 
   const {
     attributes,
@@ -242,7 +245,10 @@ export function AccountCard({
         </div>
 
         <div className='mt-auto flex flex-col gap-2 border-t border-border/40 pt-2.5'>
-          <CreditsBlock account={account} />
+          <CreditsBlock
+            account={account}
+            onOpenDetails={() => setShowCredits(true)}
+          />
           {account.billing && (
             <UsageBar
               used={account.billing.monthlyUsage}
@@ -305,6 +311,11 @@ export function AccountCard({
         </Button>
         <AccountMenu account={account} />
       </div>
+      <CreditDetailsDialog
+        account={account}
+        open={showCredits}
+        onClose={() => setShowCredits(false)}
+      />
     </div>
   )
 }

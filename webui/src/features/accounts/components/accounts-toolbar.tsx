@@ -1,5 +1,13 @@
+import { useEffect, useRef } from 'react'
 import { msg } from '@/i18n/msg'
-import { Eye, EyeOff, LayoutGrid, Rows3, Search } from 'lucide-react'
+import {
+  ArrowUpDown,
+  Eye,
+  EyeOff,
+  LayoutGrid,
+  List,
+  Search,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -70,17 +78,46 @@ export function AccountsToolbar({
   onViewChange,
 }: AccountsToolbarProps) {
   const { t } = useTranslation()
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  // "/" jumps to the search box, as in kiro2api, unless the user is typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target
+      if (
+        target instanceof Element &&
+        target.closest('input, textarea, select, [contenteditable=true]')
+      )
+        return
+      e.preventDefault()
+      searchRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <div className='flex flex-wrap items-center gap-2'>
-      <div className='relative w-full sm:w-60'>
+      <div className='relative w-full sm:w-64'>
         <Search className='pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground' />
         <Input
+          ref={searchRef}
           value={filters.q}
           onChange={(e) => onChange({ q: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              onChange({ q: '' })
+              e.currentTarget.blur()
+            }
+          }}
           placeholder={t('Search name, note or proxy')}
           aria-label={t('Search accounts')}
-          className='h-8 ps-8'
+          aria-keyshortcuts='/'
+          className='h-8 ps-8 pe-8'
         />
+        <kbd className='pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground'>
+          /
+        </kbd>
       </div>
       <Select
         value={filters.group}
@@ -135,7 +172,8 @@ export function AccountsToolbar({
         value={filters.sort}
         onValueChange={(sort) => onChange({ sort: sort as AccountSort })}
       >
-        <SelectTrigger size='sm' className='h-8 w-40' aria-label={t('Sort by')}>
+        <SelectTrigger size='sm' className='h-8 w-48' aria-label={t('Sort by')}>
+          <ArrowUpDown className='size-3.5' />
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -147,8 +185,6 @@ export function AccountsToolbar({
         </SelectContent>
       </Select>
 
-      <span className='flex-1' />
-
       <Button
         variant={privacy ? 'secondary' : 'outline'}
         size='sm'
@@ -158,7 +194,7 @@ export function AccountsToolbar({
         title={t('Hide account names, notes and proxy addresses on screen')}
       >
         {privacy ? <EyeOff /> : <Eye />}
-        {t('Privacy')}
+        {privacy ? t('Privacy: on') : t('Privacy: off')}
       </Button>
       <div
         role='group'
@@ -168,7 +204,7 @@ export function AccountsToolbar({
         {(
           [
             ['card', LayoutGrid, msg('Cards')],
-            ['table', Rows3, msg('Table')],
+            ['table', List, msg('List')],
           ] as const
         ).map(([value, Icon, label]) => (
           <button

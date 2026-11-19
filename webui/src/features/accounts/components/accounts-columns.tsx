@@ -103,7 +103,7 @@ export function getAccountColumns({
     },
     {
       id: 'credits',
-      header: t('Credits left'),
+      header: t('Song credits'),
       cell: ({ row: { original: a } }) =>
         a.billing ? (
           <div className='w-32 space-y-1'>
@@ -124,6 +124,21 @@ export function getAccountColumns({
             {t('Unavailable')}
           </span>
         ),
+    },
+    {
+      id: 'visualDownloads',
+      header: t('Visual / downloads'),
+      cell: ({ row: { original: a } }) =>
+        a.billing ? (
+          <span className='text-sm whitespace-nowrap tabular-nums'>
+            {number(a.billing.visualCredits)}
+            <span className='text-muted-foreground'> / </span>
+            {number(a.billing.downloadsRemaining)}
+          </span>
+        ) : (
+          '—'
+        ),
+      meta: { className: 'text-end' },
     },
     {
       id: 'group',
