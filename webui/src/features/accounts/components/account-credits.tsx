@@ -17,7 +17,14 @@ export function CreditsBlock({ account }: { account: SunoAccount }) {
     return (
       <div className='text-xs'>
         <div className='text-muted-foreground'>{t('Credits')}</div>
-        <div className='mt-0.5 text-red-600 dark:text-red-400'>
+        <div
+          className={cn(
+            'mt-0.5',
+            account.billingError
+              ? 'text-red-600 dark:text-red-400'
+              : 'text-muted-foreground'
+          )}
+        >
           {account.billingError ?? t('No billing data yet')}
         </div>
       </div>

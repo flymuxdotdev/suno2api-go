@@ -1,11 +1,13 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import type { TFunction } from 'i18next'
+import { Pencil } from 'lucide-react'
 import { avatarColor, avatarInitial } from '@/lib/avatar'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import type { SunoAccount } from '../data/types'
 import { maskName } from '../lib/state'
 import { AccountMenu, SuggestedAction } from './account-actions'
-import { StateBadge, TierBadge, UsageBar } from './account-bits'
+import { AuthTypeBadge, StateBadge, TierBadge, UsageBar } from './account-bits'
 import { AccountSwitch } from './account-switch'
 
 type ColumnOptions = {
@@ -14,6 +16,7 @@ type ColumnOptions = {
   privacy: boolean
   number: (n: number) => string
   relative: (iso: string) => string
+  onEdit: (account: SunoAccount) => void
 }
 
 /** The table view's columns; the card view shows the same fields. */
@@ -23,6 +26,7 @@ export function getAccountColumns({
   privacy,
   number,
   relative,
+  onEdit,
 }: ColumnOptions): ColumnDef<SunoAccount>[] {
   return [
     {
@@ -93,6 +97,11 @@ export function getAccountColumns({
       cell: ({ row: { original: a } }) => <TierBadge tier={a.tier} />,
     },
     {
+      id: 'authType',
+      header: t('Type'),
+      cell: ({ row: { original: a } }) => <AuthTypeBadge type={a.authType} />,
+    },
+    {
       id: 'credits',
       header: t('Credits left'),
       cell: ({ row: { original: a } }) =>
@@ -127,11 +136,11 @@ export function getAccountColumns({
       id: 'proxy',
       header: t('Proxy'),
       cell: ({ row: { original: a } }) => (
-        <span className='text-sm text-muted-foreground'>
+        <span className='font-mono text-xs text-muted-foreground'>
           {a.proxy
             ? privacy
               ? t('Address hidden')
-              : a.proxy.name
+              : a.proxy.display
             : t('Direct')}
         </span>
       ),
@@ -159,6 +168,28 @@ export function getAccountColumns({
       meta: { className: 'text-end' },
     },
     {
+      id: 'counts',
+      header: t('Successes / failures'),
+      cell: ({ row: { original: a } }) => (
+        <span className='text-sm whitespace-nowrap tabular-nums'>
+          {number(a.successCount)}
+          <span className='text-muted-foreground'> / </span>
+          <span className={a.failureCount > 0 ? 'text-destructive' : ''}>
+            {number(a.failureCount)}
+          </span>
+          {a.refreshFailureCount > 0 && (
+            <span
+              className='ms-1 text-xs text-destructive'
+              title={t('Refresh failures')}
+            >
+              ↻{a.refreshFailureCount}
+            </span>
+          )}
+        </span>
+      ),
+      meta: { className: 'text-end' },
+    },
+    {
       id: 'lastUsed',
       header: t('Last used'),
       cell: ({ row: { original: a } }) => (
@@ -174,10 +205,20 @@ export function getAccountColumns({
         <div className='flex items-center justify-end gap-1.5'>
           <SuggestedAction account={a} now={now} compact />
           <AccountSwitch account={a} />
-          <AccountMenu account={a} now={now} />
+          <Button
+            size='icon'
+            variant='outline'
+            className='size-7 rounded-full'
+            onClick={() => onEdit(a)}
+            disabled={privacy}
+            aria-label={t('Edit account')}
+          >
+            <Pencil className='size-3.5' />
+          </Button>
+          <AccountMenu account={a} />
         </div>
       ),
-      meta: { className: 'w-36' },
+      meta: { className: 'w-44' },
     },
   ]
 }

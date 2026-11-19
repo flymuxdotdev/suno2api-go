@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import {
+  Boxes,
   Coins,
-  FlaskConical,
   KeyRound,
   MoreHorizontal,
   Power,
   PowerOff,
+  RefreshCw,
+  RotateCcw,
   TimerReset,
   Trash2,
 } from 'lucide-react'
@@ -27,6 +29,8 @@ import {
   accountState,
   type AccountAction,
 } from '../lib/state'
+import { AccountModelsDialog } from './account-models-dialog'
+import { ReimportTokenDialog } from './reimport-token-dialog'
 
 const ICONS: Record<AccountAction, typeof Power> = {
   enable: Power,
@@ -35,7 +39,8 @@ const ICONS: Record<AccountAction, typeof Power> = {
   clearCooldown: TimerReset,
   refreshBilling: Coins,
   refreshToken: KeyRound,
-  test: FlaskConical,
+  resetSuccess: RotateCcw,
+  resetFailures: RotateCcw,
 }
 
 /** The one amber button a card offers for its state, if any. */
@@ -67,30 +72,19 @@ export function SuggestedAction({
   )
 }
 
-/** The ⋯ menu: every action for one account. */
-export function AccountMenu({
-  account,
-  now,
-}: {
-  account: SunoAccount
-  now: number
-}) {
+/**
+ * The ⋯ menu, as kiro2api's: reset failures and the models, then re-import
+ * the token, then delete. Everything else has a button on the card.
+ */
+export function AccountMenu({ account }: { account: SunoAccount }) {
   const { t } = useTranslation()
   const run = useAccountAction()
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const state = accountState(account, now)
-  const go = (action: AccountAction) =>
-    run.mutate({ action, ids: [account.id] })
-
-  const item = (action: AccountAction) => {
-    const Icon = ICONS[action]
-    return (
-      <DropdownMenuItem key={action} onSelect={() => go(action)}>
-        <Icon />
-        {t(ACTION_LABELS[action])}
-      </DropdownMenuItem>
-    )
-  }
+  const [open, setOpen] = useState<'models' | 'reimport' | 'delete' | null>(
+    null
+  )
+  const close = () => setOpen(null)
+  const noFailures =
+    account.failureCount === 0 && account.refreshFailureCount === 0
 
   return (
     <>
@@ -106,24 +100,49 @@ export function AccountMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align='end' className='w-44'>
-          {item('test')}
-          {item('refreshBilling')}
-          {item('refreshToken')}
-          {state === 'cooldown' && item('clearCooldown')}
-          {account.status === 'disabled' ? item('enable') : item('disable')}
+          <DropdownMenuItem
+            disabled={noFailures || run.isPending}
+            onSelect={() =>
+              run.mutate({ action: 'resetFailures', ids: [account.id] })
+            }
+          >
+            <RotateCcw />
+            {t('Reset failure count')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setOpen('models')}>
+            <Boxes />
+            {t('Available models')}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setOpen('reimport')}>
+            <RefreshCw />
+            {account.authType === 'mcp'
+              ? t('Re-authorize MCP')
+              : t('Re-import token')}
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             variant='destructive'
-            onSelect={() => setConfirmDelete(true)}
+            onSelect={() => setOpen('delete')}
           >
             <Trash2 />
-            {t('Delete')}
+            {t('Delete account')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <AccountModelsDialog
+        account={account}
+        open={open === 'models'}
+        onClose={close}
+      />
+      <ReimportTokenDialog
+        account={account}
+        open={open === 'reimport'}
+        onClose={close}
+      />
       <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
+        open={open === 'delete'}
+        onOpenChange={(o) => !o && close()}
         destructive
         title={t('Delete account')}
         desc={t(
@@ -135,7 +154,7 @@ export function AccountMenu({
         handleConfirm={() =>
           run.mutate(
             { action: 'delete', ids: [account.id] },
-            { onSuccess: () => setConfirmDelete(false) }
+            { onSuccess: close }
           )
         }
       />

@@ -1,4 +1,4 @@
-import type { AccountTier, SunoAccount } from './types'
+import type { AccountModel, AccountTier, SunoAccount } from './types'
 
 /*
  * Mock accounts until the backend serves them. Seeded so the page looks the
@@ -11,17 +11,28 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
-const GROUPS = [
+export const GROUPS = [
   { id: 'g_1', name: 'Default' },
   { id: 'g_2', name: 'Premium' },
   { id: 'g_3', name: 'Partner' },
 ]
 
-const PROXIES = [
+export const PROXIES = [
   { id: 'p_1', name: 'US West 01', display: 'socks5://203.0.113.21:1080' },
   { id: 'p_2', name: 'US West 02', display: 'socks5://203.0.113.22:1080' },
   { id: 'p_3', name: 'JP Tokyo 01', display: 'http://198.51.100.10:3128' },
   { id: 'p_4', name: 'SG 01', display: 'http://198.51.100.40:8080' },
+]
+
+const MCP_SCOPES = [
+  'api:v0',
+  'credits:spend',
+  'download',
+  'library:read',
+  'library:search',
+  'library:write',
+  'offline_access',
+  'profile:read',
 ]
 
 const PLAN: Record<AccountTier, { limit: number }> = {
@@ -40,6 +51,37 @@ const NOTES = [
   'Partner pool',
   '',
 ]
+
+// Newest first; each plan unlocks the versions down to its own.
+const MODELS: (AccountModel & { from: AccountTier })[] = [
+  {
+    name: 'suno-v5.5-turbo',
+    mv: 'chirp-fenix',
+    isDefault: false,
+    from: 'premier',
+  },
+  { name: 'suno-v5', mv: 'chirp-crow', isDefault: false, from: 'pro' },
+  {
+    name: 'suno-v4.5-plus',
+    mv: 'chirp-bluejay',
+    isDefault: false,
+    from: 'pro',
+  },
+  {
+    name: 'suno-v4.5-all',
+    mv: 'chirp-auk-turbo',
+    isDefault: false,
+    from: 'free',
+  },
+  { name: 'suno-v4.5', mv: 'chirp-auk', isDefault: false, from: 'pro' },
+  { name: 'suno-v4', mv: 'chirp-v4', isDefault: false, from: 'free' },
+]
+const RANK: Record<AccountTier, number> = { free: 0, pro: 1, premier: 2 }
+
+function modelsFor(tier: AccountTier): AccountModel[] {
+  const usable = MODELS.filter((m) => RANK[m.from] <= RANK[tier])
+  return usable.map(({ name, mv }, i) => ({ name, mv, isDefault: i === 0 }))
+}
 
 /** mulberry32: a small seeded PRNG. */
 function random(seed: number) {
@@ -78,8 +120,15 @@ function build(now: number): SunoAccount[] {
     const failures = Math.round(rnd() * 40) + (error ? 60 : 0)
     const successes = Math.round(200 + rnd() * 2400)
 
+    // A handful of accounts use the official MCP grant.
+    const mcp = n % 5 === 3
+
     return {
       id: `acc_${String(n).padStart(3, '0')}`,
+      authType: mcp ? 'mcp' : 'oauth',
+      mcp: mcp
+        ? { clientId: `client_${(n * 7919).toString(36)}`, scopes: MCP_SCOPES }
+        : null,
       name:
         tier === 'free' ? `trial-${n}` : `studio-${String(n).padStart(2, '0')}`,
       note: pick(NOTES),
@@ -123,11 +172,18 @@ function build(now: number): SunoAccount[] {
       createdAt: new Date(now - (5 + n * 1.7) * DAY).toISOString(),
       successCount: successes,
       failureCount: failures,
+      refreshFailureCount: error
+        ? 3 + Math.floor(rnd() * 5)
+        : n % 6 === 0
+          ? 1
+          : 0,
+      position: n,
       health: Array.from({ length: 20 }, () => {
         if (disabled || rnd() < 0.12) return null
         if (error) return rnd() * 0.4
         return cooling ? 0.55 + rnd() * 0.4 : 0.86 + rnd() * 0.14
       }),
+      models: n === 31 ? [] : modelsFor(tier),
       todayTasks: disabled ? 0 : Math.round(rnd() * 160),
       rpm: disabled || error ? 0 : Math.round(rnd() * 6),
     }
@@ -140,6 +196,69 @@ let store: SunoAccount[] | null = null
 export function mockAccounts(): SunoAccount[] {
   store ??= build(Date.now())
   return store
+}
+
+/**
+ * Adds an imported account. Suno fills in the rest on the first refresh:
+ * the name falls back to a short label, and billing and models come with
+ * the first billing fetch.
+ */
+export function addMockAccount(input: {
+  authType: SunoAccount['authType']
+  clientId: string | null
+  group: SunoAccount['group']
+  weight: number
+  proxy: SunoAccount['proxy']
+}): SunoAccount {
+  const now = Date.now()
+  const pool = mockAccounts()
+  const n = pool.length + 1
+  const account: SunoAccount = {
+    id: `acc_new_${now}`,
+    authType: input.authType,
+    mcp: input.clientId
+      ? { clientId: input.clientId, scopes: MCP_SCOPES }
+      : null,
+    name: `account-${String(n).padStart(2, '0')}`,
+    note: '',
+    status: 'active',
+    statusMessage: null,
+    cooldownUntil: null,
+    cooldownReason: null,
+    tier: 'free',
+    billing: null,
+    billingError: null,
+    priority: 0,
+    weight: input.weight,
+    group: input.group,
+    proxy: input.proxy,
+    tokenExpiresAt: new Date(now + 60 * MINUTE).toISOString(),
+    lastUsedAt: null,
+    createdAt: new Date(now).toISOString(),
+    successCount: 0,
+    failureCount: 0,
+    refreshFailureCount: 0,
+    position: Math.min(0, ...pool.map((a) => a.position)) - 1,
+    health: Array.from({ length: 20 }, () => null),
+    models: [],
+    todayTasks: 0,
+    rpm: 0,
+  }
+  store = [account, ...pool]
+  return account
+}
+
+/** Puts `ids` in this order at the positions they held (a drag). */
+export function reorderMockAccounts(ids: string[]) {
+  const byId = new Map(mockAccounts().map((a) => [a.id, a]))
+  const slots = ids
+    .map((id) => byId.get(id)?.position)
+    .filter((p): p is number => p !== undefined)
+    .sort((a, b) => a - b)
+  const next = new Map(ids.map((id, i) => [id, slots[i]]))
+  store = mockAccounts().map((a) =>
+    next.has(a.id) ? { ...a, position: next.get(a.id)! } : a
+  )
 }
 
 /** Applies a change to the mock pool (stands in for a mutation). */

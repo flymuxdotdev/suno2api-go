@@ -47,14 +47,14 @@ export const STATE_STYLES: Record<AccountState, StateStyle> = {
     dot: 'bg-orange-500',
     rail: 'border-s-orange-500',
     chip: 'border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400',
-    card: 'ring-1 ring-orange-500/50 bg-orange-500/[0.03]',
+    card: 'ring-1 ring-orange-500/50 bg-linear-to-b from-orange-500/[0.06] to-transparent',
   },
   depleted: {
     label: msg('Out of credits'),
     dot: 'bg-amber-500',
     rail: 'border-s-amber-500',
     chip: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    card: 'ring-1 ring-amber-500/50 bg-amber-500/[0.03]',
+    card: 'ring-1 ring-amber-500/50 bg-linear-to-b from-amber-500/[0.06] to-transparent',
   },
   disabled: {
     label: msg('Disabled'),
@@ -68,7 +68,7 @@ export const STATE_STYLES: Record<AccountState, StateStyle> = {
     dot: 'bg-red-500',
     rail: 'border-s-red-500',
     chip: 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400',
-    card: 'ring-1 ring-red-500/50 bg-red-500/[0.03]',
+    card: 'ring-1 ring-red-500/50 bg-linear-to-b from-red-500/[0.06] to-transparent',
   },
 }
 
@@ -88,7 +88,8 @@ export type AccountAction =
   | 'clearCooldown'
   | 'refreshBilling'
   | 'refreshToken'
-  | 'test'
+  | 'resetSuccess'
+  | 'resetFailures'
 
 /** The one action a card suggests for its state, as kiro2api does. */
 export const SUGGESTED_ACTION: Record<AccountState, AccountAction | null> = {
@@ -106,7 +107,8 @@ export const ACTION_LABELS: Record<AccountAction, string> = {
   clearCooldown: msg('Clear cooldown'),
   refreshBilling: msg('Refresh credits'),
   refreshToken: msg('Refresh token'),
-  test: msg('Test'),
+  resetSuccess: msg('Reset success count'),
+  resetFailures: msg('Reset failure count'),
 }
 
 /** `studio-12` → `st•••12`, for privacy mode. */

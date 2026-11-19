@@ -1,36 +1,74 @@
 import { msg } from '@/i18n/msg'
-import { Clock } from 'lucide-react'
+import { Clock, Crown, Globe, Plug } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
-import type { AccountTier, SunoAccount } from '../data/types'
+import type { AccountAuthType, AccountTier, SunoAccount } from '../data/types'
 import { accountState, STATE_STYLES, type AccountState } from '../lib/state'
 
-const TIER: Record<AccountTier, { label: string; className: string }> = {
+const TIER: Record<
+  AccountTier,
+  { label: string; className: string; crown: boolean }
+> = {
   premier: {
-    label: 'Premier',
+    label: 'PREMIER',
     className:
-      'border-transparent bg-gradient-to-r from-fuchsia-500 to-violet-500 text-white',
+      'border-transparent bg-linear-to-r from-amber-400 to-orange-500 text-white shadow-sm shadow-orange-500/30',
+    crown: true,
   },
   pro: {
-    label: 'Pro',
+    label: 'PRO',
     className:
-      'border-transparent bg-gradient-to-r from-sky-500 to-blue-500 text-white',
+      'border-transparent bg-linear-to-r from-sky-400 to-blue-500 text-white shadow-sm shadow-blue-500/30',
+    crown: true,
   },
   free: {
     label: msg('Free'),
     className: 'bg-muted text-muted-foreground',
+    crown: false,
   },
 }
 
+/** The plan as a pill; paid plans wear a crown. */
 export function TierBadge({ tier }: { tier: AccountTier }) {
   const { t } = useTranslation()
+  const { label, className, crown } = TIER[tier]
   return (
     <Badge
       variant='outline'
-      className={cn('px-1.5 py-0', TIER[tier].className)}
+      className={cn(
+        'gap-1 rounded-full px-2 py-0 font-semibold tracking-wide',
+        className
+      )}
     >
-      {t(TIER[tier].label)}
+      {crown && <Crown className='size-3' strokeWidth={2.5} />}
+      {t(label)}
+    </Badge>
+  )
+}
+
+/** OAuth (web session) or MCP (official grant): two request paths. */
+export function AuthTypeBadge({ type }: { type: AccountAuthType }) {
+  const { t } = useTranslation()
+  const mcp = type === 'mcp'
+  const Icon = mcp ? Plug : Globe
+  return (
+    <Badge
+      variant='outline'
+      className={cn(
+        'gap-1 px-1.5 py-0 font-medium',
+        mcp
+          ? 'border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300'
+          : 'text-muted-foreground'
+      )}
+      title={
+        mcp
+          ? t('MCP: the official API (api.suno.com)')
+          : t('OAuth: the suno.com web session')
+      }
+    >
+      <Icon className='size-3' />
+      {mcp ? 'MCP' : 'OAuth'}
     </Badge>
   )
 }

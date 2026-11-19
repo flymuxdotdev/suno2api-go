@@ -11,9 +11,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import type { AccountTier } from '../data/types'
+import type { AccountAuthType, AccountTier } from '../data/types'
 
 export type AccountSort =
+  | 'manual'
   | 'priority'
   | 'credits'
   | 'lastUsed'
@@ -27,10 +28,12 @@ export type AccountFilters = {
   q: string
   group: string
   tier: AccountTier | 'all'
+  authType: AccountAuthType | 'all'
   sort: AccountSort
 }
 
 const SORTS: { value: AccountSort; label: string }[] = [
+  { value: 'manual', label: msg('Manual (drag to reorder)') },
   { value: 'priority', label: msg('Priority') },
   { value: 'credits', label: msg('Credits left') },
   { value: 'lastUsed', label: msg('Last used') },
@@ -114,10 +117,25 @@ export function AccountsToolbar({
         </SelectContent>
       </Select>
       <Select
+        value={filters.authType}
+        onValueChange={(authType) =>
+          onChange({ authType: authType as AccountFilters['authType'] })
+        }
+      >
+        <SelectTrigger size='sm' className='h-8 w-28' aria-label={t('Type')}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value='all'>{t('All types')}</SelectItem>
+          <SelectItem value='oauth'>OAuth</SelectItem>
+          <SelectItem value='mcp'>MCP</SelectItem>
+        </SelectContent>
+      </Select>
+      <Select
         value={filters.sort}
         onValueChange={(sort) => onChange({ sort: sort as AccountSort })}
       >
-        <SelectTrigger size='sm' className='h-8 w-32' aria-label={t('Sort by')}>
+        <SelectTrigger size='sm' className='h-8 w-40' aria-label={t('Sort by')}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

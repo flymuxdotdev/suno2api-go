@@ -7,9 +7,23 @@ import {
   getPaginationRowModel,
   useReactTable,
 } from '@tanstack/react-table'
+import {
+  DndContext,
+  type DragEndEvent,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core'
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable'
 import { Plus, RefreshCw, Server } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -25,8 +39,9 @@ import {
 import { DataTablePagination } from '@/components/data-table'
 import { AppHeader } from '@/components/layout/app-header'
 import { PageFooter, SectionPage } from '@/components/layout/section-page'
-import { useAccounts } from './api'
+import { useAccounts, useReorderAccounts } from './api'
 import { AccountCard } from './components/account-card'
+import { AccountEditDialog } from './components/account-edit-dialog'
 import { getAccountColumns } from './components/accounts-columns'
 import {
   type AccountFilters,
@@ -34,6 +49,7 @@ import {
   AccountsToolbar,
 } from './components/accounts-toolbar'
 import { BulkBar } from './components/bulk-bar'
+import { ImportAccountDialog } from './components/import-account-dialog'
 import { StatusStrip } from './components/status-strip'
 import type { SunoAccount } from './data/types'
 import { useAccountNumbers, useNow, useRelativeTime } from './lib/hooks'
@@ -68,7 +84,8 @@ const DEFAULT_FILTERS: AccountFilters = {
   q: '',
   group: 'all',
   tier: 'all',
-  sort: 'priority',
+  authType: 'all',
+  sort: 'manual',
 }
 
 function compare(sort: AccountFilters['sort']) {
@@ -76,6 +93,8 @@ function compare(sort: AccountFilters['sort']) {
   const time = (iso: string | null) => (iso ? Date.parse(iso) : 0)
   return (a: SunoAccount, b: SunoAccount) => {
     switch (sort) {
+      case 'manual':
+        return a.position - b.position
       case 'priority':
         return b.priority - a.priority || b.weight - a.weight
       case 'credits':
@@ -113,6 +132,15 @@ export function Accounts() {
   const [stateFilter, setStateFilter] = useState<AccountState | 'all'>('all')
   const [filters, setFilters] = useState(DEFAULT_FILTERS)
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
+  const [editing, setEditing] = useState<SunoAccount | null>(null)
+  const [importing, setImporting] = useState(false)
+  const reorder = useReorderAccounts()
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  )
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 20,
@@ -141,6 +169,8 @@ export function Accounts() {
         if (stateFilter !== 'all' && accountState(a, now) !== stateFilter)
           return false
         if (filters.tier !== 'all' && a.tier !== filters.tier) return false
+        if (filters.authType !== 'all' && a.authType !== filters.authType)
+          return false
         if (filters.group === 'none' && a.group) return false
         if (
           filters.group !== 'all' &&
@@ -162,7 +192,15 @@ export function Accounts() {
   }, [filters, stateFilter])
 
   const columns = useMemo(
-    () => getAccountColumns({ t, now, privacy, number, relative }),
+    () =>
+      getAccountColumns({
+        t,
+        now,
+        privacy,
+        number,
+        relative,
+        onEdit: setEditing,
+      }),
     [t, now, privacy, number, relative]
   )
 
@@ -184,6 +222,17 @@ export function Accounts() {
     (id) => rowSelection[id] && accounts.some((a) => a.id === id)
   )
   const pageRows = table.getRowModel().rows
+  // Cards can be dragged only in the manual order (kiro2api does the same).
+  const draggable = filters.sort === 'manual'
+
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return
+    const ids = pageRows.map((row) => row.id)
+    const from = ids.indexOf(String(active.id))
+    const to = ids.indexOf(String(over.id))
+    if (from < 0 || to < 0) return
+    reorder.mutate(arrayMove(ids, from, to))
+  }
 
   const switchView = (next: AccountView) => {
     setView(next)
@@ -217,14 +266,9 @@ export function Accounts() {
               <RefreshCw className={cn(isFetching && 'animate-spin')} />
               {t('Refresh')}
             </Button>
-            <Button
-              size='sm'
-              onClick={() =>
-                toast.info(t('Importing accounts is coming soon.'))
-              }
-            >
+            <Button size='sm' onClick={() => setImporting(true)}>
               <Plus />
-              {t('Import accounts')}
+              {t('Add account')}
             </Button>
           </>
         }
@@ -301,18 +345,31 @@ export function Accounts() {
               )}
             </div>
           ) : view === 'card' ? (
-            <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] items-stretch gap-4'>
-              {pageRows.map((row) => (
-                <AccountCard
-                  key={row.id}
-                  account={row.original}
-                  now={now}
-                  privacy={privacy}
-                  selected={row.getIsSelected()}
-                  onSelectedChange={row.toggleSelected}
-                />
-              ))}
-            </div>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={onDragEnd}
+            >
+              <SortableContext
+                items={pageRows.map((row) => row.id)}
+                strategy={rectSortingStrategy}
+              >
+                <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] items-stretch gap-4'>
+                  {pageRows.map((row) => (
+                    <AccountCard
+                      key={row.id}
+                      account={row.original}
+                      now={now}
+                      privacy={privacy}
+                      draggable={draggable}
+                      selected={row.getIsSelected()}
+                      onSelectedChange={row.toggleSelected}
+                      onEdit={() => setEditing(row.original)}
+                    />
+                  ))}
+                </div>
+              </SortableContext>
+            </DndContext>
           ) : (
             <div className='overflow-hidden rounded-lg border'>
               <Table>
@@ -365,6 +422,14 @@ export function Accounts() {
           )}
 
           <BulkBar ids={selectedIds} onClear={() => setRowSelection({})} />
+          <ImportAccountDialog
+            open={importing}
+            onClose={() => setImporting(false)}
+          />
+          <AccountEditDialog
+            account={editing}
+            onClose={() => setEditing(null)}
+          />
         </div>
         <PageFooter>
           <DataTablePagination table={table} rowCount={rows.length} />
