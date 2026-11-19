@@ -1,179 +1,96 @@
+import { useState } from 'react'
+import { msg } from '@/i18n/msg'
+import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AppHeader } from '@/components/layout/app-header'
 import { SectionPage } from '@/components/layout/section-page'
-import { Analytics } from './components/analytics'
-import { Overview } from './components/overview'
-import { RecentSales } from './components/recent-sales'
+import { useDashboardStats } from './api'
+import { KeyRanking } from './components/key-ranking'
+import { KpiCards } from './components/kpi-cards'
+import { ModelBreakdown } from './components/model-breakdown'
+import { OperationChart } from './components/operation-chart'
+import { TrendChart } from './components/trend-chart'
+import type { DashboardRange } from './data/types'
 
-// Placeholder home page: the cards and charts below are upstream demo content.
+const RANGES: { value: DashboardRange; label: string }[] = [
+  { value: '24h', label: msg('24 hours') },
+  { value: '7d', label: msg('7 days') },
+  { value: '30d', label: msg('30 days') },
+]
+
+/** The console home: gateway traffic, Suno models, the account pool and keys. */
 export function Dashboard() {
   const { t } = useTranslation()
+  const [range, setRange] = useState<DashboardRange>('24h')
+  const { data, isFetching, refetch } = useDashboardStats(range)
+
   return (
     <>
-      {/* ===== Top Heading ===== */}
       <AppHeader />
-
-      {/* ===== Main ===== */}
       <SectionPage
         title={t('Dashboard')}
-        actions={<Button size='sm'>Download</Button>}
+        actions={
+          <>
+            <Badge
+              variant='outline'
+              className='border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+              title={t(
+                'The backend has no usage data yet; these numbers are made up.'
+              )}
+            >
+              {t('Sample data')}
+            </Badge>
+            <Tabs
+              value={range}
+              onValueChange={(v) => setRange(v as DashboardRange)}
+            >
+              <TabsList>
+                {RANGES.map((r) => (
+                  <TabsTrigger key={r.value} value={r.value}>
+                    {t(r.label)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            <Button
+              variant='outline'
+              size='icon'
+              className='size-8'
+              aria-label={t('Refresh')}
+              onClick={() => void refetch()}
+            >
+              <RefreshCw
+                className={cn('size-4', isFetching && 'animate-spin')}
+              />
+            </Button>
+          </>
+        }
       >
-        <Tabs
-          orientation='vertical'
-          defaultValue='overview'
-          className='space-y-4'
-        >
-          <div className='w-full overflow-x-auto pb-2'>
-            <TabsList>
-              <TabsTrigger value='overview'>Overview</TabsTrigger>
-              <TabsTrigger value='analytics'>Analytics</TabsTrigger>
-              <TabsTrigger value='reports' disabled>
-                Reports
-              </TabsTrigger>
-              <TabsTrigger value='notifications' disabled>
-                Notifications
-              </TabsTrigger>
-            </TabsList>
+        {data ? (
+          <div className='space-y-4'>
+            <KpiCards stats={data} />
+            <TrendChart stats={data} />
+            <div className='grid gap-4 xl:grid-cols-2'>
+              <OperationChart stats={data} />
+              <KeyRanking stats={data} />
+            </div>
+            <ModelBreakdown stats={data} />
           </div>
-          <TabsContent value='overview' className='space-y-4'>
-            <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
-              <Card>
-                <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
-                  <CardTitle className='text-sm font-medium'>
-                    Total Revenue
-                  </CardTitle>
-                  <svg
-                    xmlns='http://www.w3.org/2000/svg'
-                    viewBox='0 0 24 24'
-                    fill='none'
-                    stroke='currentColor'
-                    strokeLinecap='round'
-                    strokeLinejoin='round'
-                    strokeWidth='2'
-                    className='h-4 w-4 text-muted-foreground'
-                  >
-                    <path d='M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6' />
-                  </svg>
-                </CardHeader>
-                <CardContent>
-                  <div className='text-2xl font-bold'>$45,231.89</div>
-                  <p className='text-xs text-muted-foreground'>
-                    +20.1% from last month
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
-                  <CardTitle className='text-sm font-medium'>
-                    Subscriptions
-                  </CardTitle>
-                  <svg
-                    xmlns='http://www.w3.org/2000/svg'
-                    viewBox='0 0 24 24'
-                    fill='none'
-                    stroke='currentColor'
-                    strokeLinecap='round'
-                    strokeLinejoin='round'
-                    strokeWidth='2'
-                    className='h-4 w-4 text-muted-foreground'
-                  >
-                    <path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2' />
-                    <circle cx='9' cy='7' r='4' />
-                    <path d='M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75' />
-                  </svg>
-                </CardHeader>
-                <CardContent>
-                  <div className='text-2xl font-bold'>+2350</div>
-                  <p className='text-xs text-muted-foreground'>
-                    +180.1% from last month
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
-                  <CardTitle className='text-sm font-medium'>Sales</CardTitle>
-                  <svg
-                    xmlns='http://www.w3.org/2000/svg'
-                    viewBox='0 0 24 24'
-                    fill='none'
-                    stroke='currentColor'
-                    strokeLinecap='round'
-                    strokeLinejoin='round'
-                    strokeWidth='2'
-                    className='h-4 w-4 text-muted-foreground'
-                  >
-                    <rect width='20' height='14' x='2' y='5' rx='2' />
-                    <path d='M2 10h20' />
-                  </svg>
-                </CardHeader>
-                <CardContent>
-                  <div className='text-2xl font-bold'>+12,234</div>
-                  <p className='text-xs text-muted-foreground'>
-                    +19% from last month
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
-                  <CardTitle className='text-sm font-medium'>
-                    Active Now
-                  </CardTitle>
-                  <svg
-                    xmlns='http://www.w3.org/2000/svg'
-                    viewBox='0 0 24 24'
-                    fill='none'
-                    stroke='currentColor'
-                    strokeLinecap='round'
-                    strokeLinejoin='round'
-                    strokeWidth='2'
-                    className='h-4 w-4 text-muted-foreground'
-                  >
-                    <path d='M22 12h-4l-3 9L9 3l-3 9H2' />
-                  </svg>
-                </CardHeader>
-                <CardContent>
-                  <div className='text-2xl font-bold'>+573</div>
-                  <p className='text-xs text-muted-foreground'>
-                    +201 since last hour
-                  </p>
-                </CardContent>
-              </Card>
+        ) : (
+          <div className='space-y-4'>
+            <div className='grid grid-cols-2 gap-4 lg:grid-cols-5'>
+              {Array.from({ length: 5 }, (_, i) => (
+                <Skeleton key={i} className='h-28' />
+              ))}
             </div>
-            <div className='grid grid-cols-1 gap-4 lg:grid-cols-7'>
-              <Card className='col-span-1 lg:col-span-4'>
-                <CardHeader>
-                  <CardTitle>Overview</CardTitle>
-                </CardHeader>
-                <CardContent className='ps-2'>
-                  <Overview />
-                </CardContent>
-              </Card>
-              <Card className='col-span-1 lg:col-span-3'>
-                <CardHeader>
-                  <CardTitle>Recent Sales</CardTitle>
-                  <CardDescription>
-                    You made 265 sales this month.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <RecentSales />
-                </CardContent>
-              </Card>
-            </div>
-          </TabsContent>
-          <TabsContent value='analytics' className='space-y-4'>
-            <Analytics />
-          </TabsContent>
-        </Tabs>
+            <Skeleton className='h-96' />
+          </div>
+        )}
       </SectionPage>
     </>
   )
