@@ -63,7 +63,7 @@ func TestValidCodes(t *testing.T) {
 	if err != nil || len(codes) != 2 || codes[0] != PermRoleRead {
 		t.Fatalf("validCodes = %v, %v; want sorted unique", codes, err)
 	}
-	if _, err := validCodes([]string{PermUserRead, "proxy:read"}); errors.FromError(err).Metadata["unknown"] != "proxy:read" {
+	if _, err := validCodes([]string{PermUserRead, "nope:read"}); errors.FromError(err).Metadata["unknown"] != "nope:read" {
 		t.Fatalf("unknown code: %v", err)
 	}
 }

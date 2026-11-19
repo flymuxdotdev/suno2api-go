@@ -93,11 +93,11 @@ describe('filterNavGroups', () => {
       permissions: [],
     }
     const result = filterNavGroups(sidebarData.navGroups, (p) => can(me, p))
-    expect(result.map((g) => g.title)).toEqual(['General', 'Personal'])
+    expect(result.map((g) => g.title)).toEqual(['General'])
     expect(
       filterNavGroups(sidebarData.navGroups, (p) =>
         can({ ...me, isSuper: true }, p)
       ).map((g) => g.title)
-    ).toEqual(['General', 'Personal', 'Administration'])
+    ).toEqual(['General', 'Resources', 'Routing', 'Administration'])
   })
 })

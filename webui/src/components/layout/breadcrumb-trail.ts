@@ -1,4 +1,4 @@
-import { type NavGroup, type SidebarView } from './types'
+import { type NavGroup } from './types'
 
 type Crumb = { title: string; url?: string }
 
@@ -29,13 +29,4 @@ export function breadcrumbTrail(
     }
   }
   return []
-}
-
-/** The drill-in view whose pages `pathname` is on, if any. */
-export function sidebarViewAt(
-  views: SidebarView[],
-  pathname: string
-): SidebarView | undefined {
-  const path = pathname.replace(/(?<=.)\/+$/, '')
-  return views.find((view) => matches(path, view.url))
 }

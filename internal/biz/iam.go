@@ -26,6 +26,11 @@ const (
 	PermRoleDelete    = "role:delete"
 	PermSettingRead   = "setting:read"
 	PermSettingUpdate = "setting:update"
+	PermAccountRead   = "account:read"
+	PermAPIKeyRead    = "api_key:read"
+	PermGroupRead     = "group:read"
+	PermProxyRead     = "proxy:read"
+	PermUsageRead     = "usage:read"
 )
 
 // PermissionInfo describes one permission code.
@@ -46,6 +51,11 @@ var Permissions = []PermissionInfo{
 	{PermRoleDelete, "role", "Delete roles"},
 	{PermSettingRead, "setting", "View system settings"},
 	{PermSettingUpdate, "setting", "Change system settings"},
+	{PermAccountRead, "account", "View upstream Suno accounts"},
+	{PermAPIKeyRead, "api_key", "View client API keys"},
+	{PermGroupRead, "group", "View groups"},
+	{PermProxyRead, "proxy", "View outbound proxies"},
+	{PermUsageRead, "usage", "View usage logs"},
 }
 
 // AllPermissionCodes returns every code, sorted.

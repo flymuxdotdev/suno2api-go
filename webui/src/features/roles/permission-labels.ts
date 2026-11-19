@@ -16,12 +16,22 @@ const PERMISSION_LABELS: Record<string, string> = {
   'role:delete': msg('Delete roles'),
   'setting:read': msg('View system settings'),
   'setting:update': msg('Change system settings'),
+  'account:read': msg('View upstream Suno accounts'),
+  'api_key:read': msg('View client API keys'),
+  'group:read': msg('View groups'),
+  'proxy:read': msg('View outbound proxies'),
+  'usage:read': msg('View usage logs'),
 }
 
 const GROUP_LABELS: Record<string, string> = {
   user: msg('User management'),
   role: msg('Role management'),
   setting: msg('System configuration'),
+  account: msg('Account management'),
+  api_key: msg('API key management'),
+  group: msg('Group management'),
+  proxy: msg('Proxy management'),
+  usage: msg('Usage logs'),
 }
 
 export function permissionLabel(t: TFunction, permission: Permission) {

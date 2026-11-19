@@ -1,10 +1,8 @@
 import { useMemo } from 'react'
-import { useLocation } from '@tanstack/react-router'
 import { type Permission } from '@/lib/permissions'
 import { useCan } from '@/lib/session'
-import { sidebarViewAt } from './breadcrumb-trail'
 import { sidebarData } from './data/sidebar-data'
-import { type NavGroup, type NavItem, type SidebarView } from './types'
+import { type NavGroup, type NavItem } from './types'
 
 type Can = (permission: Permission) => boolean
 
@@ -33,24 +31,4 @@ export function filterNavGroups(groups: NavGroup[], can: Can): NavGroup[] {
 export function useNavGroups(): NavGroup[] {
   const can = useCan()
   return useMemo(() => filterNavGroups(sidebarData.navGroups, can), [can])
-}
-
-/**
- * What the sidebar shows at the current path: a drill-in view's nav groups
- * when the path is under one, the root navigation otherwise.
- */
-export function useSidebarNav(): {
-  view: SidebarView | undefined
-  navGroups: NavGroup[]
-} {
-  const can = useCan()
-  const pathname = useLocation({ select: (location) => location.pathname })
-  const view = sidebarViewAt(sidebarData.views, pathname)
-  return useMemo(
-    () => ({
-      view,
-      navGroups: filterNavGroups(view?.navGroups ?? sidebarData.navGroups, can),
-    }),
-    [view, can]
-  )
 }

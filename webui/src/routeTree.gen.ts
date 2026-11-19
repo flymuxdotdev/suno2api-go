@@ -24,11 +24,16 @@ import { Route as authOtpRouteImport } from './routes/(auth)/otp'
 import { Route as authForgotPasswordRouteImport } from './routes/(auth)/forgot-password'
 import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_authenticated/system-settings/route'
 import { Route as AuthenticatedUsersIndexRouteImport } from './routes/_authenticated/users/index'
+import { Route as AuthenticatedUsageLogsIndexRouteImport } from './routes/_authenticated/usage-logs/index'
 import { Route as AuthenticatedSystemSettingsIndexRouteImport } from './routes/_authenticated/system-settings/index'
 import { Route as AuthenticatedRolesIndexRouteImport } from './routes/_authenticated/roles/index'
+import { Route as AuthenticatedProxiesIndexRouteImport } from './routes/_authenticated/proxies/index'
 import { Route as AuthenticatedProfileIndexRouteImport } from './routes/_authenticated/profile/index'
-import { Route as AuthenticatedSystemSettingsCategoryIndexRouteImport } from './routes/_authenticated/system-settings/$category/index'
-import { Route as AuthenticatedSystemSettingsCategorySectionRouteImport } from './routes/_authenticated/system-settings/$category/$section'
+import { Route as AuthenticatedModelsIndexRouteImport } from './routes/_authenticated/models/index'
+import { Route as AuthenticatedGroupsIndexRouteImport } from './routes/_authenticated/groups/index'
+import { Route as AuthenticatedDispatchIndexRouteImport } from './routes/_authenticated/dispatch/index'
+import { Route as AuthenticatedApiKeysIndexRouteImport } from './routes/_authenticated/api-keys/index'
+import { Route as AuthenticatedAccountsIndexRouteImport } from './routes/_authenticated/accounts/index'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
@@ -105,6 +110,12 @@ const AuthenticatedUsersIndexRoute = AuthenticatedUsersIndexRouteImport.update({
   path: '/users/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedUsageLogsIndexRoute =
+  AuthenticatedUsageLogsIndexRouteImport.update({
+    id: '/usage-logs/',
+    path: '/usage-logs/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSystemSettingsIndexRoute =
   AuthenticatedSystemSettingsIndexRouteImport.update({
     id: '/',
@@ -116,23 +127,47 @@ const AuthenticatedRolesIndexRoute = AuthenticatedRolesIndexRouteImport.update({
   path: '/roles/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedProxiesIndexRoute =
+  AuthenticatedProxiesIndexRouteImport.update({
+    id: '/proxies/',
+    path: '/proxies/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedProfileIndexRoute =
   AuthenticatedProfileIndexRouteImport.update({
     id: '/profile/',
     path: '/profile/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedSystemSettingsCategoryIndexRoute =
-  AuthenticatedSystemSettingsCategoryIndexRouteImport.update({
-    id: '/$category/',
-    path: '/$category/',
-    getParentRoute: () => AuthenticatedSystemSettingsRouteRoute,
+const AuthenticatedModelsIndexRoute =
+  AuthenticatedModelsIndexRouteImport.update({
+    id: '/models/',
+    path: '/models/',
+    getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedSystemSettingsCategorySectionRoute =
-  AuthenticatedSystemSettingsCategorySectionRouteImport.update({
-    id: '/$category/$section',
-    path: '/$category/$section',
-    getParentRoute: () => AuthenticatedSystemSettingsRouteRoute,
+const AuthenticatedGroupsIndexRoute =
+  AuthenticatedGroupsIndexRouteImport.update({
+    id: '/groups/',
+    path: '/groups/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedDispatchIndexRoute =
+  AuthenticatedDispatchIndexRouteImport.update({
+    id: '/dispatch/',
+    path: '/dispatch/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedApiKeysIndexRoute =
+  AuthenticatedApiKeysIndexRouteImport.update({
+    id: '/api-keys/',
+    path: '/api-keys/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAccountsIndexRoute =
+  AuthenticatedAccountsIndexRouteImport.update({
+    id: '/accounts/',
+    path: '/accounts/',
+    getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -149,12 +184,17 @@ export interface FileRoutesByFullPath {
   '/404': typeof errors404Route
   '/500': typeof errors500Route
   '/503': typeof errors503Route
+  '/accounts/': typeof AuthenticatedAccountsIndexRoute
+  '/api-keys/': typeof AuthenticatedApiKeysIndexRoute
+  '/dispatch/': typeof AuthenticatedDispatchIndexRoute
+  '/groups/': typeof AuthenticatedGroupsIndexRoute
+  '/models/': typeof AuthenticatedModelsIndexRoute
   '/profile/': typeof AuthenticatedProfileIndexRoute
+  '/proxies/': typeof AuthenticatedProxiesIndexRoute
   '/roles/': typeof AuthenticatedRolesIndexRoute
   '/system-settings/': typeof AuthenticatedSystemSettingsIndexRoute
+  '/usage-logs/': typeof AuthenticatedUsageLogsIndexRoute
   '/users/': typeof AuthenticatedUsersIndexRoute
-  '/system-settings/$category/$section': typeof AuthenticatedSystemSettingsCategorySectionRoute
-  '/system-settings/$category/': typeof AuthenticatedSystemSettingsCategoryIndexRoute
 }
 export interface FileRoutesByTo {
   '/forgot-password': typeof authForgotPasswordRoute
@@ -169,12 +209,17 @@ export interface FileRoutesByTo {
   '/500': typeof errors500Route
   '/503': typeof errors503Route
   '/': typeof AuthenticatedIndexRoute
+  '/accounts': typeof AuthenticatedAccountsIndexRoute
+  '/api-keys': typeof AuthenticatedApiKeysIndexRoute
+  '/dispatch': typeof AuthenticatedDispatchIndexRoute
+  '/groups': typeof AuthenticatedGroupsIndexRoute
+  '/models': typeof AuthenticatedModelsIndexRoute
   '/profile': typeof AuthenticatedProfileIndexRoute
+  '/proxies': typeof AuthenticatedProxiesIndexRoute
   '/roles': typeof AuthenticatedRolesIndexRoute
   '/system-settings': typeof AuthenticatedSystemSettingsIndexRoute
+  '/usage-logs': typeof AuthenticatedUsageLogsIndexRoute
   '/users': typeof AuthenticatedUsersIndexRoute
-  '/system-settings/$category/$section': typeof AuthenticatedSystemSettingsCategorySectionRoute
-  '/system-settings/$category': typeof AuthenticatedSystemSettingsCategoryIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -192,12 +237,17 @@ export interface FileRoutesById {
   '/(errors)/500': typeof errors500Route
   '/(errors)/503': typeof errors503Route
   '/_authenticated/': typeof AuthenticatedIndexRoute
+  '/_authenticated/accounts/': typeof AuthenticatedAccountsIndexRoute
+  '/_authenticated/api-keys/': typeof AuthenticatedApiKeysIndexRoute
+  '/_authenticated/dispatch/': typeof AuthenticatedDispatchIndexRoute
+  '/_authenticated/groups/': typeof AuthenticatedGroupsIndexRoute
+  '/_authenticated/models/': typeof AuthenticatedModelsIndexRoute
   '/_authenticated/profile/': typeof AuthenticatedProfileIndexRoute
+  '/_authenticated/proxies/': typeof AuthenticatedProxiesIndexRoute
   '/_authenticated/roles/': typeof AuthenticatedRolesIndexRoute
   '/_authenticated/system-settings/': typeof AuthenticatedSystemSettingsIndexRoute
+  '/_authenticated/usage-logs/': typeof AuthenticatedUsageLogsIndexRoute
   '/_authenticated/users/': typeof AuthenticatedUsersIndexRoute
-  '/_authenticated/system-settings/$category/$section': typeof AuthenticatedSystemSettingsCategorySectionRoute
-  '/_authenticated/system-settings/$category/': typeof AuthenticatedSystemSettingsCategoryIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -215,12 +265,17 @@ export interface FileRouteTypes {
     | '/404'
     | '/500'
     | '/503'
+    | '/accounts/'
+    | '/api-keys/'
+    | '/dispatch/'
+    | '/groups/'
+    | '/models/'
     | '/profile/'
+    | '/proxies/'
     | '/roles/'
     | '/system-settings/'
+    | '/usage-logs/'
     | '/users/'
-    | '/system-settings/$category/$section'
-    | '/system-settings/$category/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/forgot-password'
@@ -235,12 +290,17 @@ export interface FileRouteTypes {
     | '/500'
     | '/503'
     | '/'
+    | '/accounts'
+    | '/api-keys'
+    | '/dispatch'
+    | '/groups'
+    | '/models'
     | '/profile'
+    | '/proxies'
     | '/roles'
     | '/system-settings'
+    | '/usage-logs'
     | '/users'
-    | '/system-settings/$category/$section'
-    | '/system-settings/$category'
   id:
     | '__root__'
     | '/_authenticated'
@@ -257,12 +317,17 @@ export interface FileRouteTypes {
     | '/(errors)/500'
     | '/(errors)/503'
     | '/_authenticated/'
+    | '/_authenticated/accounts/'
+    | '/_authenticated/api-keys/'
+    | '/_authenticated/dispatch/'
+    | '/_authenticated/groups/'
+    | '/_authenticated/models/'
     | '/_authenticated/profile/'
+    | '/_authenticated/proxies/'
     | '/_authenticated/roles/'
     | '/_authenticated/system-settings/'
+    | '/_authenticated/usage-logs/'
     | '/_authenticated/users/'
-    | '/_authenticated/system-settings/$category/$section'
-    | '/_authenticated/system-settings/$category/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -387,6 +452,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedUsersIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/usage-logs/': {
+      id: '/_authenticated/usage-logs/'
+      path: '/usage-logs'
+      fullPath: '/usage-logs/'
+      preLoaderRoute: typeof AuthenticatedUsageLogsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/system-settings/': {
       id: '/_authenticated/system-settings/'
       path: '/'
@@ -401,6 +473,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRolesIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/proxies/': {
+      id: '/_authenticated/proxies/'
+      path: '/proxies'
+      fullPath: '/proxies/'
+      preLoaderRoute: typeof AuthenticatedProxiesIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/profile/': {
       id: '/_authenticated/profile/'
       path: '/profile'
@@ -408,37 +487,52 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProfileIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/system-settings/$category/': {
-      id: '/_authenticated/system-settings/$category/'
-      path: '/$category'
-      fullPath: '/system-settings/$category/'
-      preLoaderRoute: typeof AuthenticatedSystemSettingsCategoryIndexRouteImport
-      parentRoute: typeof AuthenticatedSystemSettingsRouteRoute
+    '/_authenticated/models/': {
+      id: '/_authenticated/models/'
+      path: '/models'
+      fullPath: '/models/'
+      preLoaderRoute: typeof AuthenticatedModelsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/system-settings/$category/$section': {
-      id: '/_authenticated/system-settings/$category/$section'
-      path: '/$category/$section'
-      fullPath: '/system-settings/$category/$section'
-      preLoaderRoute: typeof AuthenticatedSystemSettingsCategorySectionRouteImport
-      parentRoute: typeof AuthenticatedSystemSettingsRouteRoute
+    '/_authenticated/groups/': {
+      id: '/_authenticated/groups/'
+      path: '/groups'
+      fullPath: '/groups/'
+      preLoaderRoute: typeof AuthenticatedGroupsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/dispatch/': {
+      id: '/_authenticated/dispatch/'
+      path: '/dispatch'
+      fullPath: '/dispatch/'
+      preLoaderRoute: typeof AuthenticatedDispatchIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/api-keys/': {
+      id: '/_authenticated/api-keys/'
+      path: '/api-keys'
+      fullPath: '/api-keys/'
+      preLoaderRoute: typeof AuthenticatedApiKeysIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/accounts/': {
+      id: '/_authenticated/accounts/'
+      path: '/accounts'
+      fullPath: '/accounts/'
+      preLoaderRoute: typeof AuthenticatedAccountsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
   }
 }
 
 interface AuthenticatedSystemSettingsRouteRouteChildren {
   AuthenticatedSystemSettingsIndexRoute: typeof AuthenticatedSystemSettingsIndexRoute
-  AuthenticatedSystemSettingsCategorySectionRoute: typeof AuthenticatedSystemSettingsCategorySectionRoute
-  AuthenticatedSystemSettingsCategoryIndexRoute: typeof AuthenticatedSystemSettingsCategoryIndexRoute
 }
 
 const AuthenticatedSystemSettingsRouteRouteChildren: AuthenticatedSystemSettingsRouteRouteChildren =
   {
     AuthenticatedSystemSettingsIndexRoute:
       AuthenticatedSystemSettingsIndexRoute,
-    AuthenticatedSystemSettingsCategorySectionRoute:
-      AuthenticatedSystemSettingsCategorySectionRoute,
-    AuthenticatedSystemSettingsCategoryIndexRoute:
-      AuthenticatedSystemSettingsCategoryIndexRoute,
   }
 
 const AuthenticatedSystemSettingsRouteRouteWithChildren =
@@ -449,8 +543,15 @@ const AuthenticatedSystemSettingsRouteRouteWithChildren =
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedSystemSettingsRouteRoute: typeof AuthenticatedSystemSettingsRouteRouteWithChildren
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
+  AuthenticatedAccountsIndexRoute: typeof AuthenticatedAccountsIndexRoute
+  AuthenticatedApiKeysIndexRoute: typeof AuthenticatedApiKeysIndexRoute
+  AuthenticatedDispatchIndexRoute: typeof AuthenticatedDispatchIndexRoute
+  AuthenticatedGroupsIndexRoute: typeof AuthenticatedGroupsIndexRoute
+  AuthenticatedModelsIndexRoute: typeof AuthenticatedModelsIndexRoute
   AuthenticatedProfileIndexRoute: typeof AuthenticatedProfileIndexRoute
+  AuthenticatedProxiesIndexRoute: typeof AuthenticatedProxiesIndexRoute
   AuthenticatedRolesIndexRoute: typeof AuthenticatedRolesIndexRoute
+  AuthenticatedUsageLogsIndexRoute: typeof AuthenticatedUsageLogsIndexRoute
   AuthenticatedUsersIndexRoute: typeof AuthenticatedUsersIndexRoute
 }
 
@@ -458,8 +559,15 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSystemSettingsRouteRoute:
     AuthenticatedSystemSettingsRouteRouteWithChildren,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
+  AuthenticatedAccountsIndexRoute: AuthenticatedAccountsIndexRoute,
+  AuthenticatedApiKeysIndexRoute: AuthenticatedApiKeysIndexRoute,
+  AuthenticatedDispatchIndexRoute: AuthenticatedDispatchIndexRoute,
+  AuthenticatedGroupsIndexRoute: AuthenticatedGroupsIndexRoute,
+  AuthenticatedModelsIndexRoute: AuthenticatedModelsIndexRoute,
   AuthenticatedProfileIndexRoute: AuthenticatedProfileIndexRoute,
+  AuthenticatedProxiesIndexRoute: AuthenticatedProxiesIndexRoute,
   AuthenticatedRolesIndexRoute: AuthenticatedRolesIndexRoute,
+  AuthenticatedUsageLogsIndexRoute: AuthenticatedUsageLogsIndexRoute,
   AuthenticatedUsersIndexRoute: AuthenticatedUsersIndexRoute,
 }
 

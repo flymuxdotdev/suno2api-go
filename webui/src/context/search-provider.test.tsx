@@ -143,7 +143,7 @@ describe('SearchProvider and CommandMenu', () => {
 
     await openCommandPalette(screen)
 
-    await userEvent.click(screen.getByText('Users'))
+    await userEvent.click(screen.getByText('User Management'))
 
     expect(mocks.navigate).toHaveBeenCalledWith({ to: '/users' })
     await expect

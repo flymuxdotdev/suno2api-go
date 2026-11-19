@@ -2,7 +2,7 @@ import { Settings, UserRound } from 'lucide-react'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { AppBreadcrumbs } from './app-breadcrumbs'
-import { breadcrumbTrail, sidebarViewAt } from './breadcrumb-trail'
+import { breadcrumbTrail } from './breadcrumb-trail'
 import { sidebarData } from './data/sidebar-data'
 import { type NavGroup } from './types'
 
@@ -40,20 +40,20 @@ describe('breadcrumbTrail', () => {
       { title: 'General' },
       { title: 'Dashboard', url: '/' },
     ])
-    expect(breadcrumbTrail(groups, '/profile')).toEqual([
-      { title: 'Personal' },
-      { title: 'Profile', url: '/profile' },
+    expect(breadcrumbTrail(groups, '/usage-logs')).toEqual([
+      { title: 'General' },
+      { title: 'Usage Logs', url: '/usage-logs' },
     ])
   })
 
   it('covers pages below an item and ignores a trailing slash', () => {
     expect(breadcrumbTrail(groups, '/users/123')).toEqual([
       { title: 'Administration' },
-      { title: 'Users', url: '/users' },
+      { title: 'User Management', url: '/users' },
     ])
     expect(breadcrumbTrail(groups, '/roles/')).toEqual([
       { title: 'Administration' },
-      { title: 'Roles', url: '/roles' },
+      { title: 'Role Management', url: '/roles' },
     ])
   })
 
@@ -83,44 +83,27 @@ describe('breadcrumbTrail', () => {
   })
 })
 
-describe('sidebarViewAt', () => {
-  it('finds the drill-in view on its pages only', () => {
-    const views = sidebarData.views
-    expect(sidebarViewAt(views, '/system-settings')?.url).toBe(
-      '/system-settings'
-    )
-    expect(sidebarViewAt(views, '/system-settings/auth/other/')?.url).toBe(
-      '/system-settings'
-    )
-    expect(sidebarViewAt(views, '/system-settings-old')).toBeUndefined()
-    expect(sidebarViewAt(views, '/users')).toBeUndefined()
-  })
-})
-
 describe('AppBreadcrumbs', () => {
-  it('leads a drill-in page with the view, then the page', async () => {
-    location.pathname = '/system-settings/auth/registration'
+  it('puts the settings page under its group, like any other page', async () => {
+    location.pathname = '/system-settings'
     const screen = await render(<AppBreadcrumbs />)
 
     const nav = screen.getByRole('navigation', { name: 'breadcrumb' })
+    await expect.element(nav.getByText('Administration')).toBeInTheDocument()
     await expect
-      .element(nav.getByRole('link', { name: 'System Settings' }))
-      .toHaveAttribute('href', '/system-settings')
-    await expect
-      .element(nav.getByText('Registration and sign-in'))
+      .element(nav.getByText('System Settings'))
       .toHaveAttribute('aria-current', 'page')
-    // The view's own group heading is not repeated.
     expect(nav.getByRole('listitem').all()).toHaveLength(2)
   })
 
   it('marks the last crumb as the current page', async () => {
-    location.pathname = '/profile'
+    location.pathname = '/usage-logs'
     const screen = await render(<AppBreadcrumbs />)
 
     const nav = screen.getByRole('navigation', { name: 'breadcrumb' })
-    await expect.element(nav.getByText('Personal')).toBeInTheDocument()
+    await expect.element(nav.getByText('General')).toBeInTheDocument()
     await expect
-      .element(nav.getByText('Profile'))
+      .element(nav.getByText('Usage Logs'))
       .toHaveAttribute('aria-current', 'page')
   })
 

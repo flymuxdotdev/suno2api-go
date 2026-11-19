@@ -39,7 +39,7 @@ export function Roles() {
 
       <SectionPage
         fixed
-        title={t('Roles')}
+        title={t('Role Management')}
         actions={
           can('role:create') && (
             <Button

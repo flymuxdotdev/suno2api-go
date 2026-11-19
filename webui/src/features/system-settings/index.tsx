@@ -1,43 +1,44 @@
 import { useQuery } from '@tanstack/react-query'
-import { getRouteApi } from '@tanstack/react-router'
 import { getSystemSettingsOptions } from '@/client/@tanstack/react-query.gen'
+import { Shield } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
 import { AppHeader } from '@/components/layout/app-header'
 import { SectionPage } from '@/components/layout/section-page'
-import { findSettingsSection } from './sections'
+import { TitledCard } from '@/components/titled-card'
+import { AuthSettingsForm } from './auth-settings-form'
 
-const route = getRouteApi('/_authenticated/system-settings/$category/$section')
-
-/** One settings section's page; the route has checked that it exists. */
+/**
+ * The system settings: one page, as in kiro2api. Related fields go in groups
+ * on this page; a settings area big enough to need a page of its own gets a
+ * menu item in the sidebar group it belongs to, not a nested settings nav.
+ */
 export function SystemSettings() {
   const { t } = useTranslation()
-  const { category, section } = route.useParams()
   const can = useCan()
   const settings = useQuery(getSystemSettingsOptions())
-  const found = findSettingsSection(category, section)
-  if (!found) return null
-
   const data = settings.data
+
   return (
     <>
       <AppHeader fixed />
 
-      <SectionPage title={t(found.section.title)}>
+      <SectionPage title={t('System Settings')}>
         {data ? (
-          // Keyed so moving between sections starts a fresh form.
-          <div key={`${category}/${section}`}>
-            {found.section.render({
-              settings: {
-                auth: {
-                  registrationEnabled: data.auth.registrationEnabled ?? true,
-                  emailVerificationRequired:
-                    data.auth.emailVerificationRequired ?? true,
-                },
-              },
-              readOnly: !can('setting:update'),
-            })}
-          </div>
+          <TitledCard
+            icon={<Shield />}
+            title={t('Registration and sign-in')}
+            description={t('Who can create an account and how they sign in.')}
+          >
+            <AuthSettingsForm
+              settings={{
+                registrationEnabled: data.auth.registrationEnabled ?? true,
+                emailVerificationRequired:
+                  data.auth.emailVerificationRequired ?? true,
+              }}
+              readOnly={!can('setting:update')}
+            />
+          </TitledCard>
         ) : (
           <p className='text-sm text-muted-foreground'>
             {settings.isError ? t('Something went wrong!') : t('Loading...')}

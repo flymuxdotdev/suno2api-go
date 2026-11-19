@@ -18,7 +18,11 @@ export function Users() {
     <UsersProvider>
       <AppHeader />
 
-      <SectionPage fixed title={t('Users')} actions={<UsersPrimaryButtons />}>
+      <SectionPage
+        fixed
+        title={t('User Management')}
+        actions={<UsersPrimaryButtons />}
+      >
         <UsersTable search={search} navigate={navigate} />
       </SectionPage>
 
