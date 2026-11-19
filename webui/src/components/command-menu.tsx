@@ -37,8 +37,11 @@ export function CommandMenu() {
       <CommandList>
         <ScrollArea type='hover' className='h-72 pe-1'>
           <CommandEmpty>{t('No results found.')}</CommandEmpty>
-          {navGroups.map((group) => (
-            <CommandGroup key={group.title} heading={t(group.title)}>
+          {navGroups.map((group, i) => (
+            <CommandGroup
+              key={group.title ?? i}
+              heading={group.title && t(group.title)}
+            >
               {group.items.map((navItem, i) => {
                 if (navItem.url)
                   return (

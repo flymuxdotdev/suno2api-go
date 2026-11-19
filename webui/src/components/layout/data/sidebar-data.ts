@@ -16,32 +16,26 @@ import { type SidebarData } from '../types'
 
 // Titles are i18n keys (see `msg`); they are translated where rendered.
 // Items with a `permission` are hidden from users without it (useNavGroups);
-// the matching routes enforce the same permission in `beforeLoad`. One flat
-// menu, as in kiro2api: a settings area that outgrows the System Settings
-// page gets its own item in the group it belongs to, not a nested sidebar.
-// The profile is in the account menu at the foot of the sidebar, not here.
+// the matching routes enforce the same permission in `beforeLoad`. One
+// column without group headings: overview, resources, routing, then
+// administration. A settings area that outgrows the System Settings page
+// gets its own item here, not a nested sidebar. The profile is in the
+// account menu at the foot of the sidebar, not here.
 export const sidebarData: SidebarData = {
   navGroups: [
     {
-      title: msg('General'),
       items: [
         {
           title: msg('Dashboard'),
           url: '/',
           icon: LayoutDashboard,
         },
-        // Next to the dashboard, as kiro2api pairs its overview and logs.
         {
           title: msg('Usage Logs'),
           url: '/usage-logs',
           icon: ScrollText,
           permission: 'usage:read',
         },
-      ],
-    },
-    {
-      title: msg('Resources'),
-      items: [
         {
           title: msg('Accounts'),
           url: '/accounts',
@@ -60,12 +54,6 @@ export const sidebarData: SidebarData = {
           icon: FolderTree,
           permission: 'group:read',
         },
-      ],
-    },
-    {
-      // How calls reach Suno (kiro2api's 调度路由 group).
-      title: msg('Routing'),
-      items: [
         {
           title: msg('Dispatch Policy'),
           url: '/dispatch',
@@ -84,11 +72,6 @@ export const sidebarData: SidebarData = {
           icon: Globe,
           permission: 'proxy:read',
         },
-      ],
-    },
-    {
-      title: msg('Administration'),
-      items: [
         {
           title: msg('User Management'),
           url: '/users',

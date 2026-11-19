@@ -1,5 +1,9 @@
 {
+  "Administration": "Administration",
   "Authentication": "Authentication",
   "Back to dashboard": "Back to dashboard",
-  "Personal": "Personal"
+  "General": "General",
+  "Personal": "Personal",
+  "Resources": "Resources",
+  "Routing": "Routing"
 }

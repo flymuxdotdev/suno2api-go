@@ -1,5 +1,9 @@
 {
+  "Administration": "系统管理",
   "Authentication": "身份认证",
   "Back to dashboard": "返回仪表盘",
-  "Personal": "个人"
+  "General": "常规",
+  "Personal": "个人",
+  "Resources": "资源管理",
+  "Routing": "调度路由"
 }

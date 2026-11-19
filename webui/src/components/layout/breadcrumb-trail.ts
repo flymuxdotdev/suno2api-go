@@ -7,9 +7,9 @@ const matches = (pathname: string, url: string | undefined) =>
   (pathname === url || (url !== '/' && pathname.startsWith(`${url}/`)))
 
 /**
- * Where `pathname` sits in the sidebar: the group then the item, or the
- * collapsible then its sub-item. Titles are i18n keys. Empty when no sidebar
- * entry covers the path.
+ * Where `pathname` sits in the sidebar: the group (if it has a title) then
+ * the item, or the collapsible then its sub-item. Titles are i18n keys.
+ * Empty when no sidebar entry covers the path.
  */
 export function breadcrumbTrail(
   navGroups: NavGroup[],
@@ -24,7 +24,8 @@ export function breadcrumbTrail(
           return [{ title: item.title }, { title: sub.title, url: sub.url }]
         }
       } else if (matches(path, item.url)) {
-        return [{ title: group.title }, { title: item.title, url: item.url }]
+        const page = { title: item.title, url: item.url }
+        return group.title ? [{ title: group.title }, page] : [page]
       }
     }
   }

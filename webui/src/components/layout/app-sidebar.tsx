@@ -14,8 +14,8 @@ import { NavGroup } from './nav-group'
 import { NavUser } from './nav-user'
 
 /**
- * The console sidebar: one flat navigation in titled groups (as kiro2api
- * lays it out). Settings get menu items here, not a sidebar of their own.
+ * The console sidebar: one flat list of pages. Settings get menu items here,
+ * not a sidebar of their own.
  */
 export function AppSidebar() {
   const { collapsible, variant } = useLayout()
@@ -27,8 +27,8 @@ export function AppSidebar() {
         <AppTitle />
       </SidebarHeader>
       <SidebarContent>
-        {navGroups.map((props) => (
-          <NavGroup key={props.title} {...props} />
+        {navGroups.map((props, i) => (
+          <NavGroup key={props.title ?? i} {...props} />
         ))}
       </SidebarContent>
       <SidebarFooter>

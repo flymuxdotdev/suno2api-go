@@ -92,12 +92,17 @@ describe('filterNavGroups', () => {
       isSuper: false,
       permissions: [],
     }
-    const result = filterNavGroups(sidebarData.navGroups, (p) => can(me, p))
-    expect(result.map((g) => g.title)).toEqual(['General'])
+    const urls = (groups: ReturnType<typeof filterNavGroups>) =>
+      groups.flatMap((g) => g.items.map((i) => i.url))
     expect(
-      filterNavGroups(sidebarData.navGroups, (p) =>
-        can({ ...me, isSuper: true }, p)
-      ).map((g) => g.title)
-    ).toEqual(['General', 'Resources', 'Routing', 'Administration'])
+      urls(filterNavGroups(sidebarData.navGroups, (p) => can(me, p)))
+    ).toEqual(['/'])
+    expect(
+      urls(
+        filterNavGroups(sidebarData.navGroups, (p) =>
+          can({ ...me, isSuper: true }, p)
+        )
+      )
+    ).toHaveLength(11)
   })
 })

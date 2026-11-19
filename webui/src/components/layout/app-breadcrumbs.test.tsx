@@ -35,24 +35,30 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
 const groups = sidebarData.navGroups
 
 describe('breadcrumbTrail', () => {
-  it('names the sidebar group and the item', () => {
+  it('names just the item when its group has no title', () => {
     expect(breadcrumbTrail(groups, '/')).toEqual([
-      { title: 'General' },
       { title: 'Dashboard', url: '/' },
     ])
     expect(breadcrumbTrail(groups, '/usage-logs')).toEqual([
-      { title: 'General' },
       { title: 'Usage Logs', url: '/usage-logs' },
+    ])
+  })
+
+  it('names the group first when it has a title', () => {
+    const titled: NavGroup[] = [
+      { title: 'Other', items: [{ title: 'Profile', url: '/profile' }] },
+    ]
+    expect(breadcrumbTrail(titled, '/profile')).toEqual([
+      { title: 'Other' },
+      { title: 'Profile', url: '/profile' },
     ])
   })
 
   it('covers pages below an item and ignores a trailing slash', () => {
     expect(breadcrumbTrail(groups, '/users/123')).toEqual([
-      { title: 'Administration' },
       { title: 'User Management', url: '/users' },
     ])
     expect(breadcrumbTrail(groups, '/roles/')).toEqual([
-      { title: 'Administration' },
       { title: 'Role Management', url: '/roles' },
     ])
   })
@@ -84,27 +90,15 @@ describe('breadcrumbTrail', () => {
 })
 
 describe('AppBreadcrumbs', () => {
-  it('puts the settings page under its group, like any other page', async () => {
+  it('shows only the page, marked current, like any other page', async () => {
     location.pathname = '/system-settings'
     const screen = await render(<AppBreadcrumbs />)
 
     const nav = screen.getByRole('navigation', { name: 'breadcrumb' })
-    await expect.element(nav.getByText('Administration')).toBeInTheDocument()
     await expect
       .element(nav.getByText('System Settings'))
       .toHaveAttribute('aria-current', 'page')
-    expect(nav.getByRole('listitem').all()).toHaveLength(2)
-  })
-
-  it('marks the last crumb as the current page', async () => {
-    location.pathname = '/usage-logs'
-    const screen = await render(<AppBreadcrumbs />)
-
-    const nav = screen.getByRole('navigation', { name: 'breadcrumb' })
-    await expect.element(nav.getByText('General')).toBeInTheDocument()
-    await expect
-      .element(nav.getByText('Usage Logs'))
-      .toHaveAttribute('aria-current', 'page')
+    expect(nav.getByRole('listitem').all()).toHaveLength(1)
   })
 
   it('renders nothing for a path outside the sidebar', async () => {

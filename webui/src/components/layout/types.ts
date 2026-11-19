@@ -23,8 +23,8 @@ type NavCollapsible = BaseNavItem & {
 type NavItem = NavCollapsible | NavLink
 
 type NavGroup = {
-  /** i18n key */
-  title: string
+  /** i18n key; a group without one shows no heading. */
+  title?: string
   items: NavItem[]
 }
 
