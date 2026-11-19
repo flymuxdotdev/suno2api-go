@@ -1,0 +1,183 @@
+import type { ColumnDef } from '@tanstack/react-table'
+import type { TFunction } from 'i18next'
+import { avatarColor, avatarInitial } from '@/lib/avatar'
+import { Checkbox } from '@/components/ui/checkbox'
+import type { SunoAccount } from '../data/types'
+import { maskName } from '../lib/state'
+import { AccountMenu, SuggestedAction } from './account-actions'
+import { StateBadge, TierBadge, UsageBar } from './account-bits'
+import { AccountSwitch } from './account-switch'
+
+type ColumnOptions = {
+  t: TFunction
+  now: number
+  privacy: boolean
+  number: (n: number) => string
+  relative: (iso: string) => string
+}
+
+/** The table view's columns; the card view shows the same fields. */
+export function getAccountColumns({
+  t,
+  now,
+  privacy,
+  number,
+  relative,
+}: ColumnOptions): ColumnDef<SunoAccount>[] {
+  return [
+    {
+      id: 'select',
+      header: ({ table }) => (
+        <Checkbox
+          checked={
+            table.getIsAllPageRowsSelected() ||
+            (table.getIsSomePageRowsSelected() && 'indeterminate')
+          }
+          onCheckedChange={(v) => table.toggleAllPageRowsSelected(v === true)}
+          aria-label={t('Select page')}
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          checked={row.getIsSelected()}
+          onCheckedChange={(v) => row.toggleSelected(v === true)}
+          aria-label={t('Select {{name}}', { name: row.original.name })}
+        />
+      ),
+      meta: { className: 'w-10' },
+    },
+    {
+      id: 'account',
+      header: t('Account'),
+      cell: ({ row: { original: a } }) => (
+        <div className='flex min-w-40 items-center gap-2.5'>
+          <span
+            className='flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold'
+            style={avatarColor(a.name)}
+          >
+            {avatarInitial(a.name)}
+          </span>
+          <div className='min-w-0'>
+            <div className='truncate font-medium'>
+              {privacy ? maskName(a.name) : a.name}
+            </div>
+            {a.note && !privacy && (
+              <div className='truncate text-xs text-muted-foreground'>
+                {a.note}
+              </div>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'state',
+      header: t('Status'),
+      cell: ({ row: { original: a } }) => (
+        <div className='space-y-1'>
+          <StateBadge account={a} now={now} />
+          {a.statusMessage && (
+            <div
+              className='max-w-48 truncate text-xs text-red-600 dark:text-red-400'
+              title={a.statusMessage}
+            >
+              {a.statusMessage}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'tier',
+      header: t('Plan'),
+      cell: ({ row: { original: a } }) => <TierBadge tier={a.tier} />,
+    },
+    {
+      id: 'credits',
+      header: t('Credits left'),
+      cell: ({ row: { original: a } }) =>
+        a.billing ? (
+          <div className='w-32 space-y-1'>
+            <div className='flex justify-between text-xs tabular-nums'>
+              <span className='font-medium'>{number(a.billing.credits)}</span>
+              <span className='text-muted-foreground'>
+                {number(a.billing.monthlyUsage)}/
+                {number(a.billing.monthlyLimit)}
+              </span>
+            </div>
+            <UsageBar
+              used={a.billing.monthlyUsage}
+              limit={a.billing.monthlyLimit}
+            />
+          </div>
+        ) : (
+          <span className='text-xs text-red-600 dark:text-red-400'>
+            {t('Unavailable')}
+          </span>
+        ),
+    },
+    {
+      id: 'group',
+      header: t('Group'),
+      cell: ({ row: { original: a } }) => (
+        <span className='text-sm'>{a.group?.name ?? '—'}</span>
+      ),
+    },
+    {
+      id: 'proxy',
+      header: t('Proxy'),
+      cell: ({ row: { original: a } }) => (
+        <span className='text-sm text-muted-foreground'>
+          {a.proxy
+            ? privacy
+              ? t('Address hidden')
+              : a.proxy.name
+            : t('Direct')}
+        </span>
+      ),
+    },
+    {
+      id: 'priority',
+      header: t('Priority'),
+      cell: ({ row: { original: a } }) => (
+        <span className='tabular-nums'>
+          {a.priority}
+          <span className='text-muted-foreground'> · ×{a.weight}</span>
+        </span>
+      ),
+      meta: { className: 'text-end' },
+    },
+    {
+      id: 'today',
+      header: t('Today'),
+      cell: ({ row: { original: a } }) => (
+        <span className='tabular-nums'>
+          {a.todayTasks}
+          <span className='text-xs text-muted-foreground'> · {a.rpm} RPM</span>
+        </span>
+      ),
+      meta: { className: 'text-end' },
+    },
+    {
+      id: 'lastUsed',
+      header: t('Last used'),
+      cell: ({ row: { original: a } }) => (
+        <span className='text-sm whitespace-nowrap text-muted-foreground'>
+          {a.lastUsedAt ? relative(a.lastUsedAt) : '—'}
+        </span>
+      ),
+    },
+    {
+      id: 'actions',
+      header: () => <span className='sr-only'>{t('Actions')}</span>,
+      cell: ({ row: { original: a } }) => (
+        <div className='flex items-center justify-end gap-1.5'>
+          <SuggestedAction account={a} now={now} compact />
+          <AccountSwitch account={a} />
+          <AccountMenu account={a} now={now} />
+        </div>
+      ),
+      meta: { className: 'w-36' },
+    },
+  ]
+}
