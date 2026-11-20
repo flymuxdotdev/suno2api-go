@@ -47,6 +47,14 @@ for (const [name, schema] of Object.entries(doc.components.schemas)) {
 schemas.ListValue = { type: 'array', items: { type: 'string' } }
 delete schemas.Value
 doc.components.schemas = schemas
+doc.components.securitySchemes = {
+  ...doc.components.securitySchemes,
+  BearerAuth: {
+    type: 'http',
+    scheme: 'bearer',
+    bearerFormat: 'sk-suno-...',
+  },
+}
 
 // Rewrite $refs everywhere.
 ;(function walk(node) {
@@ -71,6 +79,9 @@ for (const [route, item] of Object.entries(doc.paths ?? {})) {
     }
     operationIds.set(id, `${method} ${route}`)
     op.operationId = id
+    if (route.startsWith('/v0/')) {
+      op.security = [{ BearerAuth: [] }]
+    }
     // google.protobuf.Empty bodies (`body: "*"` on an argument-less RPC) are
     // optional on the wire; dropping them lets callers pass nothing.
     // gnostic writes those as a body without a schema.

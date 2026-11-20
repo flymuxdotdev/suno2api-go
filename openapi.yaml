@@ -371,6 +371,55 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.SunoAccount'
+    /api/admin/suno/accounts/{id}/test-clips/{clipId}:
+        get:
+            tags:
+                - SunoAccountService
+            description: GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
+            operationId: SunoAccountService_GetSunoAccountTestClip
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+                - name: clipId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.GetSunoAccountTestClipReply'
+    /api/admin/suno/accounts/{id}/test-generate:
+        post:
+            tags:
+                - SunoAccountService
+            description: TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
+            operationId: SunoAccountService_TestSunoAccountGenerate
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.TestSunoAccountGenerateRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.TestSunoAccountGenerateReply'
     /api/admin/suno/api-keys:
         get:
             tags:
@@ -1228,6 +1277,478 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /v0/audio:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Generate audio — Generate audio  Generates a new audio clip in one of two modes. **Simple:** `description` alone; the lyrics and style are written for you. **Custom:** `lyrics`, usually with `style` and `title`. Mixing the modes returns a `400`: `description` takes no `style`, and no `lyrics` unless `instrumental` is `true`. With `instrumental: true`, `lyrics` and `description` may both be omitted. For a suno.com user, simple mode can also work from up to 10 of their songs in `reference_audio_ids`, to remix, sample, remaster, restyle, mash up or split stems from them, or to edit one, with `description` saying what to do. For a straight cover, extension or two-song mashup, the dedicated routes give more control. Through MCP, a suno.com sign-in gets 2 songs per call, charged to their credits, so confirm before making several calls at once; for a sound effect, a loop or a sting of a few seconds, use sounds-create. Poll `GET /v0/audio/{id}` for the result: the clip is playable once `status` is `streaming`.'
+            operationId: SunoV0GatewayService_V0CreateAudio
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0CreateAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/upload-sessions:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Start an upload — Start an upload  Starts an upload whose file goes straight to storage rather than through the request body. Use it for files too large to send inline, and whenever the file''s bytes are not at hand, such as a file the user attached in a chat. Call it as soon as the user wants to use their own audio, before they attach anything, so the uploader is where they drop the file.  When the user attached the file in this chat, pass it as `file`: the upload starts at once and the response is the clip, as from `POST /v0/audio/upload-sessions/{id}/complete`, with nothing left to send.  Otherwise the response holds the clip `id` the upload will become and two ways to send the file, each good for one file for one hour:  - `upload_url`: send the raw file bytes in one HTTP `PUT`, for example   `curl -T song.mp3 "<upload_url>"`. Quote the URL. - `upload_page_url`: a page where the user picks the file in their browser.   Give it to the user when you cannot read the file yourself.  If the user attached a file in the chat but you passed no `file`, or the call refused it, and you can''t `PUT` it yourself, still call this endpoint so the uploader opens, then ask them to pick the same file there or at `upload_page_url`.  Both are credentials for this one upload, so share them only with the person uploading. Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`, then poll `GET /v0/audio/{id}` as for `POST /v0/audio/uploads`. Formats and limits are the same as that endpoint''s. When the uploader reports the upload, carry on with what the user asked for, such as a cover of it, without asking again.  This endpoint requires the `audio.upload` feature.'
+            operationId: SunoV0GatewayService_V0CreateUploadSession
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0UploadSessionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0UploadSessionResponse'
+    /v0/audio/upload-sessions/{id}/complete:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Complete an upload — Complete an upload  Starts processing the file sent to an upload session''s `upload_url` or `upload_page_url`, exactly as `POST /v0/audio/uploads` would. Returns `409` if the file is sent again while this call runs, and while no file has arrived: if the user is uploading through the page, wait until they say it finished. Completing the same session again returns `409` while the first call is still starting it, then the clip that call started.  Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`. The lyrics are transcribed from the vocals and can be misheard; fix them with `PATCH /v0/audio/{id}`.'
+            operationId: SunoV0GatewayService_V0CompleteUploadSession
+            parameters:
+                - name: id
+                  in: path
+                  description: Upload session ID, from POST /v0/audio/upload-sessions.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0UploadSessionCompleteRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: 'Retrieve audio — Retrieve audio  Retrieves the current state of an audio clip. Poll after any creation call. A generated clip is playable once `status` reaches `streaming`: play it through `GET /v0/audio/{id}/stream`, or share `song_url` when it is present. Keep polling until `complete` or `error` only when you need the finished file or its duration. It reads one clip per call, by `id`; through MCP, audio-wait takes several clips'' `ids` at once. A suno.com song''s `metadata` also carries the settings its Song Details shows: `model`, `negative_style`, `max_mode` and `controls`.'
+            operationId: SunoV0GatewayService_V0GetAudio
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip, upload session, MIDI upload, or voice ID.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0AudioClipResponse'
+        patch:
+            tags:
+                - SunoV0GatewayService
+            description: 'Edit a song — Edit a song  Changes the title, lyrics, caption or any combination of them on a song in the signed-in suno.com user''s library. The caption is the song''s description on its suno.com page; an empty string clears it. It never changes who can see the song. Only for a suno.com user whose token grants `library:write`; an API key gets 403.  Titles, lyrics and captions pass the same content check suno.com runs: disallowed text returns 400, and so does a caption over 500 characters.  New lyrics are aligned again, as on suno.com: `GET /v0/audio/{id}/lyrics-alignment` times the new words once that run lands.'
+            operationId: SunoV0GatewayService_V0PatchAudio
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0PatchAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0AudioPatchResponse'
+    /v0/audio/{id}/analysis:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: 'Retrieve audio analysis — Retrieve audio analysis  Returns what the clip sounds like and its musical timing map. `terms` and `labels` describe the audio itself, as heard by a tagging model rather than taken from the prompt: the voice, instruments, genre, mood and how polished the mix is. Use them to check a take against what was asked for, or to compare takes and pick one, e.g. for a video.  The timing map has every beat with its position in the bar, the tempo, the meter, structural sections and the key. This is what syncing video to music needs, e.g. cutting on every downbeat (`bar_position: 1`) or changing scene where a section starts. Sections that share a `label` repeat the same material, so a recurring label is usually the chorus. For word timings use `GET /v0/audio/{id}/lyrics-alignment`.  Analysis is a separate model run, so it is not ready the moment the clip is. The first request starts the run; it is not charged, and repeating it does not start a second one. The beats (with `bpm`, `time_signature` and `key`), the sections (with `duration_s`) and the description (`terms` and `labels`) are separate runs, and each part is served as soon as its run completes, even while `status` is still `processing`. A run that fails is tried again, up to three times in all, so a part can arrive minutes later.  `status` is `processing` while a run is expected, in flight or due to be tried again; poll until it leaves `processing`, typically within a minute. It is then `complete` when at least one part succeeded, or `unavailable` when none did. Either way no further run starts, so stop polling; a part left empty or null failed every try. `key` can also be null when the key could not be determined.  A song in the caller''s own suno.com library is analysed too, for a token with `library:read`, five at a time: the rest read `processing` until one of those finishes.'
+            operationId: SunoV0GatewayService_V0GetAudioAnalysis
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip, upload session, MIDI upload, or voice ID.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0AudioAnalysisResponse'
+    /v0/audio/{id}/covers:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Create a cover — Create a cover  Creates a new audio clip by covering an existing one with a new style or voice. The source must be `complete` (`400` otherwise). A voice always sings, so supplying voice_id keeps the vocals even with no lyrics. Signed in with Suno, the source may also be any suno.com song you may remix there: `404` if you can''t see it, `403` if you can''t remix it, `503` while it is still finishing. A cover takes its source''s title unless you set `title`.'
+            operationId: SunoV0GatewayService_V0CreateCover
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0CoverAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}/download:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: Download an audio clip (mp3/wav). Omitting confirm=true previews credit cost.
+            operationId: SunoV0GatewayService_V0DownloadAudio
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0DownloadAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0AudioDownloadResponse'
+    /v0/audio/{id}/extensions:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Create an extension — Create an extension  Continues the source clip (`id`) from `continue_at` seconds. The new clip contains **only the continuation**, not the source followed by it — join the chain with `POST /v0/audio/{id}/full-song` to get the whole song. The source must be `complete` (`400` otherwise), and `continue_at` is relative to the source clip''s own audio. A response with `clip_ids` made one continuation per id, each the end of its own chain: extend or join the one you want, not both. Signed in with Suno, the source may also be any suno.com song you may remix there: `404` if you can''t see it, `403` if you can''t remix it, `503` while it is still finishing. A chain that starts at such a song joins with `full-song` like any other.'
+            operationId: SunoV0GatewayService_V0CreateExtension
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0ExtendAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}/full-song:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Get the whole song — Get the whole song  Joins an extension (`id`) and everything it continues from into a single track. The whole chain is resolved automatically, so you only name the last extension. When an extension call returned `clip_ids`, name the one you want: each is a separate chain end. Every clip in the chain must be `complete` (`400` otherwise), and a chain is joinable up to 20 segments — the source plus 19 extensions. A longer chain returns `400` and there is no partial join.  Signed in with Suno, a chain may start at a suno.com song you extended: the join begins with that song and the songs it continues on suno.com, and `concat_clip_ids` starts with its id; those earlier suno.com songs don''t count toward the 20. `404` if you can no longer see it, `403` if you can no longer remix it.  Joining is free: no credits, no usage limit, since the extends that built the chain were already metered. It is idempotent per chain — joining the same chain again returns the first join''s clip (with its current status) instead of producing a second one, so retries are safe. A failed join can be retried up to 3 times per chain; after that the failed clip is returned instead of starting another job. A join that never reports back is retried the same way once no worker could still finish it (30 minutes), which also counts against the 3 attempts. Requires the same `generate.extend` feature as creating the extension.  Poll `GET /v0/audio/{id}` for the result rather than blocking on the stream endpoint — a cold join can exceed its wait window.'
+            operationId: SunoV0GatewayService_V0CreateFullSong
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0FullSongRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}/lyrics-alignment:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: 'Retrieve lyric alignment — Retrieve lyric alignment  Returns the clip''s lyrics with the span of audio each word is sung over — what a karaoke or caption display needs.  Alignment is produced by a separate model run, so it is not ready the moment the clip is. Poll until `status` leaves `processing`, or subscribe to the `audio.alignment.ready` webhook. The first request for a clip that has no alignment yet starts the run; it is not charged, and repeating it does not start a second one.  `status` is `complete` once the words are in hand (`words` is legitimately empty for an instrumental), `processing` while a run is expected or in flight, and `unavailable` when no alignment could be produced — a final answer, so stop polling on it. Word timings are best-effort: a word the aligner could not place carries `success: false` and a span inferred from its neighbour.  A song in the caller''s own suno.com library, for a token with `library:read`, gets the alignment suno.com stored for it. No run starts for one, so a song suno.com never aligned is `unavailable`, though one made in the last ten minutes reads `processing` while suno.com aligns it.'
+            operationId: SunoV0GatewayService_V0GetLyricsAlignment
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip, upload session, MIDI upload, or voice ID.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0LyricsAlignmentResponse'
+    /v0/audio/{id}/mashups:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Create a mashup — Create a mashup  Blends the source clip (`id`) with one additional clip. Mashups currently take exactly two parents. Both must be `complete` (`400` otherwise). Signed in with Suno, either may also be any suno.com song you may remix there: `404` if you can''t see it, `403` if you can''t remix it, `503` while it is still finishing.'
+            operationId: SunoV0GatewayService_V0CreateMashup
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0MashupAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}/midi:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Transcribe audio to MIDI — Transcribe audio to MIDI  Transcribes one of the signed-in suno.com user''s own finished songs into a multi-track MIDI file, as suno.com''s Studio does. Any song in their library works, including a stem. Requires the `audio.midi` feature (otherwise `403` `feature_not_on_plan`), a token that grants `library:read` and `credits:spend`, and a suno.com plan with Studio (Premier; otherwise `403` with reason `plan_required`). An API key gets 403.  The first call starts the transcription and answers `processing`; call again with the same id until `status` is `ok`, usually within a minute. A transcription costs 10 of the user''s suno.com credits (none for a stem from suno.com''s generative Get Stems), charged once when it finishes; a song already transcribed, here or in Studio, is served again for free. Tell the user the cost before the first call.  On `ok`, `url` downloads the `.mid` file under the song''s title, and `instruments` lists its tracks with how many notes each has. Hosts that show apps render a download button for `url`; elsewhere, share it. `failed` means the transcription errored and nothing was charged.  Refusals carry a `reason`: `plan_required` (403, `feature_not_on_plan`), `quota_exhausted` (402, `insufficient_credits`), `invalid_asset` (404, `not_found`, a song that failed to generate) and `not_ready` (422, `not_ready`, a song still generating; call again once it has finished).'
+            operationId: SunoV0GatewayService_V0CreateMIDI
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip, upload session, MIDI upload, or voice ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0ClipIDRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}/stems:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Separate audio into stems — Separate audio into stems  Splits a finished clip (`id`) into stems, as suno.com''s Get Stems does: two takes of the mode''s parts, each stem marked with its `take`. `two` is vocals and instrumental, 4 stems in all. `twelve` is the 12 parts (vocals, backing vocals, drums, bass, guitar, keyboard, percussion, strings, synth, FX, brass, woodwinds), 24 stems in all. A part the song doesn''t have still completes, as a near-silent stem. Each stem is an ordinary clip, so `GET /v0/audio/{id}`, the stream and playback tokens work on its `audio_id`. Requires the `generate.stems` feature. A stem can''t be separated again, and the source can be at most 16 minutes long.  Only a suno.com user can call it for now; an API key receives 403 `user_principal_required`. Signed in with Suno, the stems are songs in the user''s suno.com library and the split costs suno.com''s stem price in the user''s credits: 5 per take for `two` (10) and 25 per take for `twelve` (50), charged as each take''s vocals stem finishes. A take whose vocals stem fails costs nothing, and its other stems are still delivered. The source must be a song in the user''s suno.com library, whether it was made through this API or on suno.com itself.  The split runs in the background: poll `GET /v0/audio/{id}/stems/{group_id}` until `status` leaves `pending`, typically within a minute or two. `partial` means some stems failed and the rest are ready. Send an `Idempotency-Key` to retry safely: the same key and source return the first group instead of starting, and paying for, another.'
+            operationId: SunoV0GatewayService_V0CreateStems
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0CreateStemsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}/stems/{group_id}:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: Retrieve stems — Retrieve stems  Returns a stem group made by `POST /v0/audio/{id}/stems`. `status` is `pending` until every stem has finished, then `complete`, `error`, or `partial` when only some stems succeeded. Each stem's `audio_id` is a clip.
+            operationId: SunoV0GatewayService_V0GetStems
+            parameters:
+                - name: id
+                  in: path
+                  description: Source audio clip ID.
+                  required: true
+                  schema:
+                    type: string
+                - name: group_id
+                  in: path
+                  description: Stem group ID returned by POST /v0/audio/{id}/stems.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+    /v0/midi/uploads:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Start uploading a MIDI file — Start uploading a MIDI file  Starts uploading a MIDI file (.mid or .midi, up to 256 KB) a song can play from: pass the finished upload''s `midi_upload_id` to `POST /v0/audio`. Call it as soon as the user wants a song from their own MIDI, before they attach anything, so the uploader is where they drop the file.  When the user attached a MIDI file in this chat, pass it as `file`: it is uploaded and checked at once, and the response is the finished upload, as from midi-upload-complete, with nothing left to send.  Otherwise POST the file to `upload_url` as `multipart/form-data` within 10 minutes, every `upload_fields` entry first and the file last as `file`, for example `curl -F ''key=…'' -F ''policy=…'' … -F ''file=@score.mid'' ''<upload_url>''`, and call midi-upload-complete. If you can''t send the file yourself, the uploader shown with this call lets the user pick it; when it reports the upload, carry on with what the user asked for without asking again. `upload_url` and its fields are credentials for this one upload. Only for a user signed in with Suno; an API key gets 403.'
+            operationId: SunoV0GatewayService_V0CreateMIDIUpload
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0MIDIUploadRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0MIDIUploadResponse'
+    /v0/midi/uploads/{id}/complete:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: Finish uploading a MIDI file — Finish uploading a MIDI file  Finishes a midi-upload-create upload once its file is sent. The file must be a MIDI score with notes, under 256 KB; anything else is a 400, and a file not sent yet is a 404. Pass the answer's `midi_upload_id` to `POST /v0/audio`. Calling it again for a finished upload returns the same answer. Only for a user signed in with Suno; an API key gets 403.
+            operationId: SunoV0GatewayService_V0CompleteMIDIUpload
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip, upload session, MIDI upload, or voice ID.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0ClipIDRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+    /v0/sounds:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: 'Generate a sound — Generate a sound  Generates two short sound effects, one-shots or loops from a description, not songs, as suno.com''s Sounds does. Set `loop` for a seamless loop, and `tempo` and `key` to fit it to a track. Both are ordinary clips, named in `clip_ids` — poll `GET /v0/audio/{id}` for each. The model is chosen for you, and the length is up to the model. Only a signed-in suno.com user can call it: the sounds land in their suno.com library, each charged 1 credit like suno.com''s Sounds. An API key receives 403 `user_principal_required`, and a user on a suno.com plan below Pro (Free or Basic) 403 `feature_not_on_plan`.'
+            operationId: SunoV0GatewayService_V0CreateSounds
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0CreateSoundsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SoundsResponse'
+    /v0/speech:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: Generate speech — Generate speech  Generates spoken-word audio. Exactly one of `script` (spoken verbatim) or `prompt` (the AI writes the words) must be provided. Providing `style` alongside `prompt` returns a `400`. The result is an ordinary clip — poll `GET /v0/audio/{id}`, and stream or mint a playback URL for it the same way. Speech always generates on the default model, so there is no `model` to choose, and no `instrumental` — speech is the voice. Requires the speech grant on your plan.
+            operationId: SunoV0GatewayService_V0CreateSpeech
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0CreateSpeechRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/voices:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: 'List suno.com voices — List suno.com voices  For a user signed in with Suno: lists the voices in their suno.com library, newest first. Pass a voice''s `id` as `voice_id` to audio-create, speech-create, audio-covers-create or audio-extensions-create to sing in it. `collection` picks the user''s own voices (the default) or the ones they loved, which holds the voices they saved or favorited on suno.com. Page with `next_cursor`. Pass `query` to find a voice by name or id instead of paging. A name is searched only within `collection`, so when a voice isn''t in `own`, check `loved` before saying it isn''t there. An API-key account gets a 403.'
+            operationId: SunoV0GatewayService_V0ListVoices
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0VoicesListResponse'
+    /v0/voices/{id}/status:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: 'Gateway extension: check whether a cloned voice is still usable on its owning account.'
+            operationId: SunoV0GatewayService_V0GetVoiceStatus
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip, upload session, MIDI upload, or voice ID.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0VoiceStatusResponse'
 components:
     schemas:
         google.protobuf.ListValue:
@@ -1629,6 +2150,607 @@ components:
                 pageSize:
                     type: integer
                     format: int32
+        suno.v0.V0AudioAnalysisResponse:
+            type: object
+            properties:
+                audio_id:
+                    type: string
+                    description: Analyzed audio clip ID.
+                status:
+                    type: string
+                    description: Analysis status ("processing" or "complete").
+                bpm:
+                    type: number
+                    description: Detected tempo in beats per minute.
+                    format: double
+                duration_s:
+                    type: number
+                    description: Analyzed duration in seconds.
+                    format: double
+                key:
+                    type: string
+                    description: Detected musical key.
+                time_signature:
+                    type: string
+                    description: Detected time signature.
+                beats:
+                    type: array
+                    items:
+                        type: object
+                    description: Beat timestamps array.
+                labels:
+                    type: array
+                    items:
+                        type: object
+                    description: Detected musical labels.
+                sections:
+                    type: array
+                    items:
+                        type: object
+                    description: Detected song structure sections.
+                terms:
+                    type: array
+                    items:
+                        type: object
+                    description: Descriptive musical terms.
+        suno.v0.V0AudioClipResponse:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Unique audio clip ID.
+                title:
+                    type: string
+                    description: Track title.
+                status:
+                    type: string
+                    description: Clip lifecycle status ("submitted", "queued", "streaming", "complete", "error").
+                created_at:
+                    type: string
+                    description: Creation timestamp in RFC 3339 format.
+                song_url:
+                    type: string
+                    description: Suno web playback page URL (https://suno.com/song/{id}).
+                cover_image_url:
+                    type: string
+                    description: Cover art image URL.
+                cover_image_large_url:
+                    type: string
+                    description: High-resolution cover art image URL.
+                error:
+                    type: string
+                    description: Failure reason when status is "error".
+                metadata:
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0AudioMetadata'
+                    description: Generation metadata for the clip.
+        suno.v0.V0AudioDownloadResponse:
+            type: object
+            properties:
+                status:
+                    type: string
+                    description: Download status ("requires_credit" when previewing, or ready status when confirmed).
+                format:
+                    type: string
+                    description: Requested output format ("mp3" or "wav").
+                credits_remaining:
+                    type: integer
+                    description: Remaining download credits on the owning account.
+                    format: int32
+                message:
+                    type: string
+                    description: Human-readable status or confirmation prompt.
+                url:
+                    type: string
+                    description: Direct downloadable audio URL when confirmed.
+                download_url:
+                    type: string
+                    description: Alternate direct download URL field when confirmed.
+        suno.v0.V0AudioMetadata:
+            type: object
+            properties:
+                description:
+                    type: string
+                    description: Original prompt description.
+                duration:
+                    type: number
+                    description: Audio duration in seconds once completed.
+                    format: double
+                lyrics:
+                    type: string
+                    description: Lyrics text or "[Instrumental]".
+                model:
+                    type: string
+                    description: Suno model version used (e.g. "v6", "v6-mini", "v6-wild").
+                style:
+                    type: string
+                    description: Resolved or custom musical style prompt.
+                type:
+                    type: string
+                    description: Clip generation type (e.g. "generate", "cover", "extend").
+        suno.v0.V0AudioPatchResponse:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Updated audio clip ID.
+                title:
+                    type: string
+                    description: Updated track title.
+                caption:
+                    type: string
+                    description: Updated caption.
+                lyrics:
+                    type: string
+                    description: Updated lyrics.
+        suno.v0.V0ClipIDRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Audio clip, upload session, MIDI upload, or voice ID.
+        suno.v0.V0CoverAudioRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Audio clip ID.
+                style:
+                    type: string
+                    description: New style or genre tags to apply.
+                negative_style:
+                    type: string
+                    description: Styles to steer away from (e.g. "polka, accordion"). Requires the advanced- controls grant on your plan; sending it without returns 403.
+                lyrics:
+                    type: string
+                    description: 'Lyrics to sing. The source''s lyrics are not carried over: omitted, the cover is instrumental unless `voice_id` is set, so pass the source''s lyrics to keep its vocals.'
+                title:
+                    type: string
+                    description: Defaults to the source clip's title.
+                model:
+                    type: string
+                    description: 'Generation model label. Omit to use your plan''s default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`.'
+                max_mode:
+                    type: boolean
+                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at a multiple of the song''s credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Only for a suno.com user''s song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.'
+                duration:
+                    type: integer
+                    description: Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+                    format: int32
+                voice_id:
+                    type: string
+                    description: ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one keeps the vocals even with no lyrics. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+                controls:
+                    type: object
+                    description: Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+                workspace_id:
+                    type: string
+                    description: 'A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user''s song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.'
+                idempotency_key:
+                    type: string
+                    description: 'Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.'
+        suno.v0.V0CreateAudioRequest:
+            type: object
+            properties:
+                description:
+                    type: string
+                    description: 'Natural language description; the AI generates lyrics and style. Simple mode: send it without `lyrics` or `style`.'
+                style:
+                    type: string
+                    description: Genre and style tags (e.g. "jazz melancholic"). Not valid with `description`.
+                negative_style:
+                    type: string
+                    description: Styles to steer away from (e.g. "polka, accordion"). Only valid alongside caller-supplied tags — sending it with `description` returns 400, since there are no tags of your own to steer. Requires the advanced-controls grant on your plan; sending it without returns 403.
+                lyrics:
+                    type: string
+                    description: Custom lyrics for the audio. Custom mode; not valid with `description` unless `instrumental` is `true`.
+                title:
+                    type: string
+                model:
+                    type: string
+                    description: 'Generation model label. Omit to use your plan''s default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`. If the user hasn''t picked one, tell them which label you''re sending, or that their default applies.'
+                instrumental:
+                    type: boolean
+                    description: Generate an instrumental with no vocals. A voice_id always sings, so it takes precedence over this flag.
+                max_mode:
+                    type: boolean
+                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at a multiple of the song''s credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Needs `lyrics` or `style`; with only a `description` it returns 400. Only for a suno.com user''s song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.'
+                duration:
+                    type: integer
+                    description: Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+                    format: int32
+                duration_guidance:
+                    type: boolean
+                    description: Size AI-written lyrics to `duration` so short targets produce short songs (on by default when `duration` is set). Only meaningful with `duration` — sending it alone returns 400. Set false to restore length-unaware lyrics; custom `lyrics` are never rewritten either way.
+                duration_strict:
+                    type: boolean
+                    description: 'Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped at the target, so a song that would overrun is truncated at the cap instead of running long. Combined with the default duration-sized lyrics, most clips end naturally before the cap; a clip that does hit the cap ends abruptly rather than with an outro. Set false to keep `duration` as a soft target the model may overshoot. Only meaningful with `duration` — sending it alone returns 400.'
+                vocal_gender:
+                    type: string
+                    description: Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+                voice_id:
+                    type: string
+                    description: ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one overrides instrumental. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+                midi_upload_id:
+                    type: string
+                    description: 'A MIDI score for the song to play, from midi-upload-complete (`POST /v0/midi/uploads`). Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only, so no `lyrics` or `style`. Needs `model` `v6-wild`, which is the default with a score; any other model returns 400. It counts as one of `reference_audio_ids`'' 10. As on suno.com, the song stays `queued` until a copyright check on the score passes, so it never streams early; a match fails it uncharged. Only for a suno.com user''s song: an API key or `test_mode` returns 400.'
+                reference_audio_ids:
+                    type: array
+                    items:
+                        type: string
+                    description: 'Up to 10 suno.com songs for the AI to work from. Use it to sample or chop a song, remaster it, cover it in a new style, mash songs up, pull out or drop a stem (an instrumental, an a cappella, the drums), take inspiration from a song, or edit one: change a few words or lines of its lyrics, redo a time range, add or cut a section, or add or drop an instrument. A small edit keeps the rest of the song''s own audio; changing words in more than 5 places re-sings the whole song as a cover. For an edit, pass just that song and send no `duration`, `instrumental` or `vocal_gender`, which make the song regenerate whole. Say what to do in `description`, naming the songs by title, e.g. "chop the vocal hook from Sunrise into a lo-fi beat" or "in Sunrise, change ''the light is gone'' to ''the light came home''"; never put an id or link in `description`. Simple mode only, so no `lyrics` or `style`. Ids come from `GET /v0/library` (and its search and liked lists), a playlist, or a song made earlier; each must be finished, and the user''s own or one suno.com lets them remix (else 403, or 404 if they can''t see it). Only for a suno.com user''s song: an API key or `test_mode` returns 400.'
+                controls:
+                    type: object
+                    description: Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+                workspace_id:
+                    type: string
+                    description: 'A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user''s song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.'
+                idempotency_key:
+                    type: string
+                    description: 'Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.'
+        suno.v0.V0CreateSoundsRequest:
+            required:
+                - description
+            type: object
+            properties:
+                description:
+                    type: string
+                    description: What the sound is, e.g. "rain on a tin roof" or "boom bap drums".
+                title:
+                    type: string
+                    description: Defaults to the description.
+                key:
+                    type: string
+                    description: Musical key, major or minor. Omit to let the model choose.
+                tempo:
+                    type: integer
+                    description: Beats per minute. Omit to let the model choose.
+                    format: int32
+                loop:
+                    type: boolean
+                    description: Make a seamless loop rather than a one-shot.
+                idempotency_key:
+                    type: string
+                    description: 'Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.'
+        suno.v0.V0CreateSpeechRequest:
+            type: object
+            properties:
+                script:
+                    type: string
+                    description: The words to speak, performed verbatim. Exactly one of `script` or `prompt` is required.
+                prompt:
+                    type: string
+                    description: What the speech should say; the AI writes the words. Exactly one of `script` or `prompt` is required. The spoken-word instruction shares the engine's prompt budget, so the cap is 2947 characters, or 2887 with `backing_music`.
+                style:
+                    type: string
+                    description: Delivery tags (e.g. "calm narrator, warm"), and the music bed's style when `backing_music` is set. Only valid with `script` — sending it with `prompt` returns 400.
+                negative_style:
+                    type: string
+                    description: Styles to steer away from (e.g. "polka, accordion"). Only valid alongside caller-supplied tags — sending it with `prompt` returns 400, since there are no tags of your own to steer. Requires the advanced-controls grant on your plan; sending it without returns 403.
+                title:
+                    type: string
+                backing_music:
+                    type: boolean
+                    description: Keep a music bed under the speech. Default is no music at all.
+                duration:
+                    type: integer
+                    description: Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+                    format: int32
+                duration_guidance:
+                    type: boolean
+                    description: Size AI-written words to `duration` so short targets produce short speech (on by default when `duration` is set). Only meaningful with `duration` — sending it alone returns 400. A `script` is never rewritten either way.
+                duration_strict:
+                    type: boolean
+                    description: 'Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped at the target, so audio that would overrun is truncated at the cap. Set false to keep `duration` as a soft target. Only meaningful with `duration` — sending it alone returns 400.'
+                vocal_gender:
+                    type: string
+                    description: Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+                voice_id:
+                    type: string
+                    description: Optional voice ID to speak in. Choose from the preset voices listed in the Quickstart, or, if your plan includes voice cloning, one of your own voices. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+                workspace_id:
+                    type: string
+                    description: 'A workspace to file the new clip in, from `GET /v0/workspaces`. Only for a suno.com user''s clip: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.'
+                idempotency_key:
+                    type: string
+                    description: 'Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.'
+        suno.v0.V0CreateStemsRequest:
+            required:
+                - id
+                - mode
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Audio clip ID.
+                mode:
+                    type: string
+                    description: '`two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 stems. Both as suno.com''s Get Stems makes them.'
+                idempotency_key:
+                    type: string
+                    description: Opaque key for safely retrying the split. Reusing it for another source or mode returns `409` `idempotency_key_reused`; a retry while the first request is still running returns `409` `idempotency_in_progress`, so retry with the same key.
+        suno.v0.V0DownloadAudioRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                format:
+                    type: string
+                    description: 'Output format: "mp3" or "wav". Defaults to "mp3".'
+                confirm:
+                    type: boolean
+                    description: Set true to confirm spending 1 download credit; omit or false to preview cost.
+        suno.v0.V0ExtendAudioRequest:
+            required:
+                - id
+                - continue_at
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Audio clip ID.
+                continue_at:
+                    type: number
+                    description: Seconds into the source clip to continue from.
+                    format: double
+                style:
+                    type: string
+                    description: Style or genre tags for the continuation.
+                negative_style:
+                    type: string
+                    description: Styles to steer away from (e.g. "polka, accordion"). Requires the advanced- controls grant on your plan; sending it without returns 403.
+                lyrics:
+                    type: string
+                    description: Lyrics for the continuation. Omit to let the model continue the source's lyrics.
+                title:
+                    type: string
+                    description: Defaults to the source clip's title.
+                model:
+                    type: string
+                    description: 'Generation model label. Omit to use your plan''s default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`.'
+                instrumental:
+                    type: boolean
+                    description: 'Force a vocal-free continuation. Omitted, the extension matches the source: a source with vocals keeps singing, an instrumental source stays instrumental. A voice_id always sings, so it takes precedence over this flag.'
+                max_mode:
+                    type: boolean
+                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at a multiple of the song''s credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Only for a suno.com user''s song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.'
+                duration:
+                    type: integer
+                    description: Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+                    format: int32
+                voice_id:
+                    type: string
+                    description: ID of a voice to sing the continuation. Supplying one implies vocals, so it overrides an instrumental source. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+                controls:
+                    type: object
+                    description: Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+                workspace_id:
+                    type: string
+                    description: 'A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user''s song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.'
+                idempotency_key:
+                    type: string
+                    description: 'Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.'
+        suno.v0.V0FullSongRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Audio clip ID.
+                idempotency_key:
+                    type: string
+                    description: 'Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.'
+        suno.v0.V0LyricsAlignmentResponse:
+            type: object
+            properties:
+                audio_id:
+                    type: string
+                    description: Audio clip ID.
+                status:
+                    type: string
+                    description: Alignment status ("processing" or "complete").
+                words:
+                    type: array
+                    items:
+                        type: object
+                    description: Word-level timing alignment items.
+        suno.v0.V0MIDIUploadRequest:
+            type: object
+            properties:
+                filename:
+                    type: string
+                    description: MIDI file name such as "melody.mid".
+                file:
+                    type: object
+                    description: The MIDI file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object.
+        suno.v0.V0MIDIUploadResponse:
+            type: object
+            properties:
+                midi_upload_id:
+                    type: string
+                    description: MIDI upload ID to pass to /complete and POST /v0/audio.
+                max_bytes:
+                    type: string
+                    description: Maximum allowed MIDI file size in bytes.
+                upload_url:
+                    type: string
+                    description: Target URL for multipart S3 upload.
+                upload_fields:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: Signed form fields required for the upload POST.
+        suno.v0.V0MashupAudioRequest:
+            required:
+                - id
+                - additional_audio_id
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Audio clip ID.
+                additional_audio_id:
+                    type: string
+                    description: Audio clip ID to blend with the source clip.
+                style:
+                    type: string
+                    description: Style or genre tags.
+                negative_style:
+                    type: string
+                    description: Styles to steer away from (e.g. "polka, accordion"). Requires the advanced- controls grant on your plan; sending it without returns 403.
+                lyrics:
+                    type: string
+                title:
+                    type: string
+                model:
+                    type: string
+                    description: 'Generation model label. Omit to use your plan''s default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`.'
+                max_mode:
+                    type: boolean
+                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at a multiple of the song''s credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Only for a suno.com user''s song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.'
+                duration:
+                    type: integer
+                    description: Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+                    format: int32
+                controls:
+                    type: object
+                    description: Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+                workspace_id:
+                    type: string
+                    description: 'A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user''s song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.'
+                idempotency_key:
+                    type: string
+                    description: 'Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.'
+        suno.v0.V0PatchAudioRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Audio clip ID.
+                title:
+                    type: string
+                caption:
+                    type: string
+                    description: The song's description on its suno.com page. An empty string clears it. An @handle in it stays plain text; no one is notified.
+                lyrics:
+                    type: string
+        suno.v0.V0SoundsResponse:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Primary generated clip ID.
+                clip_ids:
+                    type: array
+                    items:
+                        type: string
+                    description: All clip IDs created by this sounds request.
+                status:
+                    type: string
+                    description: Current generation status.
+                created_at:
+                    type: string
+                    description: Creation timestamp in RFC 3339 format.
+        suno.v0.V0SubmissionResponse:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Created audio clip or task ID.
+                status:
+                    type: string
+                    description: Current generation status (e.g. "submitted", "queued", "streaming", "complete", "error").
+                created_at:
+                    type: string
+                    description: Creation timestamp in RFC 3339 format.
+        suno.v0.V0UploadSessionCompleteRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Upload session ID, from POST /v0/audio/upload-sessions.
+                title:
+                    type: string
+                    description: Optional display title, replacing the one the session was created with.
+        suno.v0.V0UploadSessionRequest:
+            type: object
+            properties:
+                title:
+                    type: string
+                    description: Optional display title. Pass the file's name if you know it.
+                extension:
+                    type: string
+                    description: File extension such as "mp3" or "wav".
+                file:
+                    type: object
+                    description: The audio file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object.
+        suno.v0.V0UploadSessionResponse:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Upload session ID to pass to POST /v0/audio/upload-sessions/{id}/complete.
+                expires_at:
+                    type: string
+                    description: Expiration timestamp for the upload URL.
+                upload_page_url:
+                    type: string
+                    description: Signed upload URL for the audio file.
+        suno.v0.V0VoiceItem:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Voice ID.
+                name:
+                    type: string
+                    description: Voice display name.
+                description:
+                    type: string
+                    description: Voice description.
+                source:
+                    type: string
+                    description: Voice source (e.g. "recording").
+                is_public:
+                    type: boolean
+                    description: Whether the voice is publicly shared.
+                is_owned:
+                    type: boolean
+                    description: Whether the voice is owned by the upstream account.
+        suno.v0.V0VoiceStatusResponse:
+            type: object
+            properties:
+                voice_id:
+                    type: string
+                    description: Cloned voice ID checked.
+                valid:
+                    type: boolean
+                    description: True when the owning upstream account is active and has credits.
+                reason:
+                    type: string
+                    description: 'Health reason: "active", "account_exhausted", or "account_unavailable".'
+                requires_re_enrollment:
+                    type: boolean
+                    description: True when the caller should prompt the user to re-enroll the voice.
+        suno.v0.V0VoicesListResponse:
+            type: object
+            properties:
+                voices:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v0.V0VoiceItem'
+                    description: List of available voices.
         suno.v1.AccountBilling:
             type: object
             properties:
@@ -1833,6 +2955,36 @@ components:
                     type: array
                     items:
                         type: string
+        suno.v1.GetSunoAccountTestClipReply:
+            type: object
+            properties:
+                id:
+                    type: string
+                title:
+                    type: string
+                status:
+                    type: string
+                createdAt:
+                    type: string
+                songUrl:
+                    type: string
+                coverImageUrl:
+                    type: string
+                error:
+                    type: string
+                model:
+                    type: string
+                style:
+                    type: string
+                lyrics:
+                    type: string
+                hasDuration:
+                    type: boolean
+                duration:
+                    type: number
+                    format: double
+                latencyMs:
+                    type: string
         suno.v1.GetSunoUsageFacetsReply:
             type: object
             properties:
@@ -2528,6 +3680,36 @@ components:
                     type: string
                 userAgent:
                     type: string
+        suno.v1.TestSunoAccountGenerateReply:
+            type: object
+            properties:
+                clipId:
+                    type: string
+                status:
+                    type: string
+                createdAt:
+                    type: string
+                latencyMs:
+                    type: string
+        suno.v1.TestSunoAccountGenerateRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                model:
+                    type: string
+                description:
+                    type: string
+                title:
+                    type: string
+                style:
+                    type: string
+                lyrics:
+                    type: string
+                instrumental:
+                    type: boolean
         suno.v1.TestSunoProxiesReply:
             type: object
             properties:
@@ -2722,6 +3904,11 @@ tags:
       description: |-
         SunoUsageService serves request logs, filter facets and dashboard stats for
          the admin console. Protected by usage:read RBAC permission.
+    - name: SunoV0GatewayService
+      description: |-
+        SunoV0GatewayService declares the Suno v0-compatible multi-account gateway
+         data-plane API contract. Authenticate with `Authorization: Bearer sk-suno-...`.
+         Served by internal/service/suno_gateway.go (native snake_case JSON, no CSRF).
     - name: TodoService
       description: |-
         TodoService provides a simple CRUD example for managing todo items.

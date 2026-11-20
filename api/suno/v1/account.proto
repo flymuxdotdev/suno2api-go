@@ -82,6 +82,19 @@ service SunoAccountService {
       body: "*"
     };
   }
+
+  // TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
+  rpc TestSunoAccountGenerate(TestSunoAccountGenerateRequest) returns (TestSunoAccountGenerateReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/{id}/test-generate"
+      body: "*"
+    };
+  }
+
+  // GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
+  rpc GetSunoAccountTestClip(GetSunoAccountTestClipRequest) returns (GetSunoAccountTestClipReply) {
+    option (google.api.http) = {get: "/api/admin/suno/accounts/{id}/test-clips/{clip_id}"};
+  }
 }
 
 message McpAuthFlow {
@@ -247,4 +260,42 @@ message RunSunoAccountActionReply {
 
 message RefreshSunoAccountBillingRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message TestSunoAccountGenerateRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string model = 2;
+  string description = 3;
+  string title = 4;
+  string style = 5;
+  string lyrics = 6;
+  bool instrumental = 7;
+}
+
+message TestSunoAccountGenerateReply {
+  string clip_id = 1;
+  string status = 2;
+  string created_at = 3;
+  int64 latency_ms = 4;
+}
+
+message GetSunoAccountTestClipRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string clip_id = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message GetSunoAccountTestClipReply {
+  string id = 1;
+  string title = 2;
+  string status = 3;
+  string created_at = 4;
+  string song_url = 5;
+  string cover_image_url = 6;
+  string error = 7;
+  string model = 8;
+  string style = 9;
+  string lyrics = 10;
+  bool has_duration = 11;
+  double duration = 12;
+  int64 latency_ms = 13;
 }

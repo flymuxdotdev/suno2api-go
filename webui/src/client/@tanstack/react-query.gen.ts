@@ -4,8 +4,8 @@ import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOption
 import type { AxiosError } from 'axios';
 
 import { client } from '../client.gen';
-import { batchImportSunoAccounts, changePassword, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createTodo, createUser, deleteRole, deleteSunoGroups, deleteSunoProxies, deleteTodo, forgotPassword, getAuthConfig, getMe, getSunoDashboardStats, getSunoUsageFacets, getSystemSettings, getTodo, getUser, importSunoAccount, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listTodos, listUsers, login, logout, type Options, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startMcpAuth, syncTodos, testOidcSettings, testSunoProxies, updateAuthSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateTodo, updateUser, verifyEmail, watchTodos } from '../sdk.gen';
-import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartMcpAuthData, StartMcpAuthResponse, SyncTodosData, SyncTodosResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoProxiesData, TestSunoProxiesResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
+import { batchImportSunoAccounts, changePassword, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createTodo, createUser, deleteRole, deleteSunoGroups, deleteSunoProxies, deleteTodo, forgotPassword, getAuthConfig, getMe, getSunoAccountTestClip, getSunoDashboardStats, getSunoUsageFacets, getSystemSettings, getTodo, getUser, importSunoAccount, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listTodos, listUsers, login, logout, type Options, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startMcpAuth, syncTodos, testOidcSettings, testSunoAccountGenerate, testSunoProxies, updateAuthSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateTodo, updateUser, v0CompleteMidiUpload, v0CompleteUploadSession, v0CreateAudio, v0CreateCover, v0CreateExtension, v0CreateFullSong, v0CreateMashup, v0CreateMidi, v0CreateMidiUpload, v0CreateSounds, v0CreateSpeech, v0CreateStems, v0CreateUploadSession, v0DownloadAudio, v0GetAudio, v0GetAudioAnalysis, v0GetLyricsAlignment, v0GetStems, v0GetVoiceStatus, v0ListVoices, v0PatchAudio, verifyEmail, watchTodos } from '../sdk.gen';
+import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoAccountTestClipData, GetSunoAccountTestClipResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartMcpAuthData, StartMcpAuthResponse, SyncTodosData, SyncTodosResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoAccountGenerateData, TestSunoAccountGenerateResponse, TestSunoProxiesData, TestSunoProxiesResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, V0CompleteMidiUploadData, V0CompleteMidiUploadResponse, V0CompleteUploadSessionData, V0CompleteUploadSessionResponse, V0CreateAudioData, V0CreateAudioResponse, V0CreateCoverData, V0CreateCoverResponse, V0CreateExtensionData, V0CreateExtensionResponse, V0CreateFullSongData, V0CreateFullSongResponse, V0CreateMashupData, V0CreateMashupResponse, V0CreateMidiData, V0CreateMidiResponse, V0CreateMidiUploadData, V0CreateMidiUploadResponse, V0CreateSoundsData, V0CreateSoundsResponse, V0CreateSpeechData, V0CreateSpeechResponse, V0CreateStemsData, V0CreateStemsResponse, V0CreateUploadSessionData, V0CreateUploadSessionResponse, V0DownloadAudioData, V0DownloadAudioResponse, V0GetAudioAnalysisData, V0GetAudioAnalysisResponse, V0GetAudioData, V0GetAudioResponse, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponse, V0GetStemsData, V0GetStemsResponse, V0GetVoiceStatusData, V0GetVoiceStatusResponse, V0ListVoicesData, V0ListVoicesResponse, V0PatchAudioData, V0PatchAudioResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
 
 /**
  * ChangePassword signs out every other session.
@@ -353,6 +353,41 @@ export const reimportSunoAccountTokenMutation = (options?: Partial<Options<Reimp
     const mutationOptions: UseMutationOptions<ReimportSunoAccountTokenResponse, AxiosError<DefaultError>, Options<ReimportSunoAccountTokenData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await reimportSunoAccountToken({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getSunoAccountTestClipQueryKey = (options: Options<GetSunoAccountTestClipData>) => createQueryKey('getSunoAccountTestClip', options);
+
+/**
+ * GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
+ */
+export const getSunoAccountTestClipOptions = (options: Options<GetSunoAccountTestClipData>) => queryOptions<GetSunoAccountTestClipResponse, AxiosError<DefaultError>, GetSunoAccountTestClipResponse, ReturnType<typeof getSunoAccountTestClipQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getSunoAccountTestClip({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getSunoAccountTestClipQueryKey(options)
+});
+
+/**
+ * TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
+ */
+export const testSunoAccountGenerateMutation = (options?: Partial<Options<TestSunoAccountGenerateData>>): UseMutationOptions<TestSunoAccountGenerateResponse, AxiosError<DefaultError>, Options<TestSunoAccountGenerateData>> => {
+    const mutationOptions: UseMutationOptions<TestSunoAccountGenerateResponse, AxiosError<DefaultError>, Options<TestSunoAccountGenerateData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await testSunoAccountGenerate({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -1138,4 +1173,367 @@ export const getTodoOptions = (options: Options<GetTodoData>) => queryOptions<Ge
         return data;
     },
     queryKey: getTodoQueryKey(options)
+});
+
+/**
+ * Generate audio — Generate audio  Generates a new audio clip in one of two modes. **Simple:** `description` alone; the lyrics and style are written for you. **Custom:** `lyrics`, usually with `style` and `title`. Mixing the modes returns a `400`: `description` takes no `style`, and no `lyrics` unless `instrumental` is `true`. With `instrumental: true`, `lyrics` and `description` may both be omitted. For a suno.com user, simple mode can also work from up to 10 of their songs in `reference_audio_ids`, to remix, sample, remaster, restyle, mash up or split stems from them, or to edit one, with `description` saying what to do. For a straight cover, extension or two-song mashup, the dedicated routes give more control. Through MCP, a suno.com sign-in gets 2 songs per call, charged to their credits, so confirm before making several calls at once; for a sound effect, a loop or a sting of a few seconds, use sounds-create. Poll `GET /v0/audio/{id}` for the result: the clip is playable once `status` is `streaming`.
+ */
+export const v0CreateAudioMutation = (options?: Partial<Options<V0CreateAudioData>>): UseMutationOptions<V0CreateAudioResponse, AxiosError<DefaultError>, Options<V0CreateAudioData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateAudioResponse, AxiosError<DefaultError>, Options<V0CreateAudioData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateAudio({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Start an upload — Start an upload  Starts an upload whose file goes straight to storage rather than through the request body. Use it for files too large to send inline, and whenever the file's bytes are not at hand, such as a file the user attached in a chat. Call it as soon as the user wants to use their own audio, before they attach anything, so the uploader is where they drop the file.  When the user attached the file in this chat, pass it as `file`: the upload starts at once and the response is the clip, as from `POST /v0/audio/upload-sessions/{id}/complete`, with nothing left to send.  Otherwise the response holds the clip `id` the upload will become and two ways to send the file, each good for one file for one hour:  - `upload_url`: send the raw file bytes in one HTTP `PUT`, for example   `curl -T song.mp3 "<upload_url>"`. Quote the URL. - `upload_page_url`: a page where the user picks the file in their browser.   Give it to the user when you cannot read the file yourself.  If the user attached a file in the chat but you passed no `file`, or the call refused it, and you can't `PUT` it yourself, still call this endpoint so the uploader opens, then ask them to pick the same file there or at `upload_page_url`.  Both are credentials for this one upload, so share them only with the person uploading. Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`, then poll `GET /v0/audio/{id}` as for `POST /v0/audio/uploads`. Formats and limits are the same as that endpoint's. When the uploader reports the upload, carry on with what the user asked for, such as a cover of it, without asking again.  This endpoint requires the `audio.upload` feature.
+ */
+export const v0CreateUploadSessionMutation = (options?: Partial<Options<V0CreateUploadSessionData>>): UseMutationOptions<V0CreateUploadSessionResponse, AxiosError<DefaultError>, Options<V0CreateUploadSessionData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateUploadSessionResponse, AxiosError<DefaultError>, Options<V0CreateUploadSessionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateUploadSession({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Complete an upload — Complete an upload  Starts processing the file sent to an upload session's `upload_url` or `upload_page_url`, exactly as `POST /v0/audio/uploads` would. Returns `409` if the file is sent again while this call runs, and while no file has arrived: if the user is uploading through the page, wait until they say it finished. Completing the same session again returns `409` while the first call is still starting it, then the clip that call started.  Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`. The lyrics are transcribed from the vocals and can be misheard; fix them with `PATCH /v0/audio/{id}`.
+ */
+export const v0CompleteUploadSessionMutation = (options?: Partial<Options<V0CompleteUploadSessionData>>): UseMutationOptions<V0CompleteUploadSessionResponse, AxiosError<DefaultError>, Options<V0CompleteUploadSessionData>> => {
+    const mutationOptions: UseMutationOptions<V0CompleteUploadSessionResponse, AxiosError<DefaultError>, Options<V0CompleteUploadSessionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CompleteUploadSession({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const v0GetAudioQueryKey = (options: Options<V0GetAudioData>) => createQueryKey('v0GetAudio', options);
+
+/**
+ * Retrieve audio — Retrieve audio  Retrieves the current state of an audio clip. Poll after any creation call. A generated clip is playable once `status` reaches `streaming`: play it through `GET /v0/audio/{id}/stream`, or share `song_url` when it is present. Keep polling until `complete` or `error` only when you need the finished file or its duration. It reads one clip per call, by `id`; through MCP, audio-wait takes several clips' `ids` at once. A suno.com song's `metadata` also carries the settings its Song Details shows: `model`, `negative_style`, `max_mode` and `controls`.
+ */
+export const v0GetAudioOptions = (options: Options<V0GetAudioData>) => queryOptions<V0GetAudioResponse, AxiosError<DefaultError>, V0GetAudioResponse, ReturnType<typeof v0GetAudioQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await v0GetAudio({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: v0GetAudioQueryKey(options)
+});
+
+/**
+ * Edit a song — Edit a song  Changes the title, lyrics, caption or any combination of them on a song in the signed-in suno.com user's library. The caption is the song's description on its suno.com page; an empty string clears it. It never changes who can see the song. Only for a suno.com user whose token grants `library:write`; an API key gets 403.  Titles, lyrics and captions pass the same content check suno.com runs: disallowed text returns 400, and so does a caption over 500 characters.  New lyrics are aligned again, as on suno.com: `GET /v0/audio/{id}/lyrics-alignment` times the new words once that run lands.
+ */
+export const v0PatchAudioMutation = (options?: Partial<Options<V0PatchAudioData>>): UseMutationOptions<V0PatchAudioResponse, AxiosError<DefaultError>, Options<V0PatchAudioData>> => {
+    const mutationOptions: UseMutationOptions<V0PatchAudioResponse, AxiosError<DefaultError>, Options<V0PatchAudioData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0PatchAudio({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const v0GetAudioAnalysisQueryKey = (options: Options<V0GetAudioAnalysisData>) => createQueryKey('v0GetAudioAnalysis', options);
+
+/**
+ * Retrieve audio analysis — Retrieve audio analysis  Returns what the clip sounds like and its musical timing map. `terms` and `labels` describe the audio itself, as heard by a tagging model rather than taken from the prompt: the voice, instruments, genre, mood and how polished the mix is. Use them to check a take against what was asked for, or to compare takes and pick one, e.g. for a video.  The timing map has every beat with its position in the bar, the tempo, the meter, structural sections and the key. This is what syncing video to music needs, e.g. cutting on every downbeat (`bar_position: 1`) or changing scene where a section starts. Sections that share a `label` repeat the same material, so a recurring label is usually the chorus. For word timings use `GET /v0/audio/{id}/lyrics-alignment`.  Analysis is a separate model run, so it is not ready the moment the clip is. The first request starts the run; it is not charged, and repeating it does not start a second one. The beats (with `bpm`, `time_signature` and `key`), the sections (with `duration_s`) and the description (`terms` and `labels`) are separate runs, and each part is served as soon as its run completes, even while `status` is still `processing`. A run that fails is tried again, up to three times in all, so a part can arrive minutes later.  `status` is `processing` while a run is expected, in flight or due to be tried again; poll until it leaves `processing`, typically within a minute. It is then `complete` when at least one part succeeded, or `unavailable` when none did. Either way no further run starts, so stop polling; a part left empty or null failed every try. `key` can also be null when the key could not be determined.  A song in the caller's own suno.com library is analysed too, for a token with `library:read`, five at a time: the rest read `processing` until one of those finishes.
+ */
+export const v0GetAudioAnalysisOptions = (options: Options<V0GetAudioAnalysisData>) => queryOptions<V0GetAudioAnalysisResponse, AxiosError<DefaultError>, V0GetAudioAnalysisResponse, ReturnType<typeof v0GetAudioAnalysisQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await v0GetAudioAnalysis({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: v0GetAudioAnalysisQueryKey(options)
+});
+
+/**
+ * Create a cover — Create a cover  Creates a new audio clip by covering an existing one with a new style or voice. The source must be `complete` (`400` otherwise). A voice always sings, so supplying voice_id keeps the vocals even with no lyrics. Signed in with Suno, the source may also be any suno.com song you may remix there: `404` if you can't see it, `403` if you can't remix it, `503` while it is still finishing. A cover takes its source's title unless you set `title`.
+ */
+export const v0CreateCoverMutation = (options?: Partial<Options<V0CreateCoverData>>): UseMutationOptions<V0CreateCoverResponse, AxiosError<DefaultError>, Options<V0CreateCoverData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateCoverResponse, AxiosError<DefaultError>, Options<V0CreateCoverData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateCover({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Download an audio clip (mp3/wav). Omitting confirm=true previews credit cost.
+ */
+export const v0DownloadAudioMutation = (options?: Partial<Options<V0DownloadAudioData>>): UseMutationOptions<V0DownloadAudioResponse, AxiosError<DefaultError>, Options<V0DownloadAudioData>> => {
+    const mutationOptions: UseMutationOptions<V0DownloadAudioResponse, AxiosError<DefaultError>, Options<V0DownloadAudioData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0DownloadAudio({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Create an extension — Create an extension  Continues the source clip (`id`) from `continue_at` seconds. The new clip contains **only the continuation**, not the source followed by it — join the chain with `POST /v0/audio/{id}/full-song` to get the whole song. The source must be `complete` (`400` otherwise), and `continue_at` is relative to the source clip's own audio. A response with `clip_ids` made one continuation per id, each the end of its own chain: extend or join the one you want, not both. Signed in with Suno, the source may also be any suno.com song you may remix there: `404` if you can't see it, `403` if you can't remix it, `503` while it is still finishing. A chain that starts at such a song joins with `full-song` like any other.
+ */
+export const v0CreateExtensionMutation = (options?: Partial<Options<V0CreateExtensionData>>): UseMutationOptions<V0CreateExtensionResponse, AxiosError<DefaultError>, Options<V0CreateExtensionData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateExtensionResponse, AxiosError<DefaultError>, Options<V0CreateExtensionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateExtension({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Get the whole song — Get the whole song  Joins an extension (`id`) and everything it continues from into a single track. The whole chain is resolved automatically, so you only name the last extension. When an extension call returned `clip_ids`, name the one you want: each is a separate chain end. Every clip in the chain must be `complete` (`400` otherwise), and a chain is joinable up to 20 segments — the source plus 19 extensions. A longer chain returns `400` and there is no partial join.  Signed in with Suno, a chain may start at a suno.com song you extended: the join begins with that song and the songs it continues on suno.com, and `concat_clip_ids` starts with its id; those earlier suno.com songs don't count toward the 20. `404` if you can no longer see it, `403` if you can no longer remix it.  Joining is free: no credits, no usage limit, since the extends that built the chain were already metered. It is idempotent per chain — joining the same chain again returns the first join's clip (with its current status) instead of producing a second one, so retries are safe. A failed join can be retried up to 3 times per chain; after that the failed clip is returned instead of starting another job. A join that never reports back is retried the same way once no worker could still finish it (30 minutes), which also counts against the 3 attempts. Requires the same `generate.extend` feature as creating the extension.  Poll `GET /v0/audio/{id}` for the result rather than blocking on the stream endpoint — a cold join can exceed its wait window.
+ */
+export const v0CreateFullSongMutation = (options?: Partial<Options<V0CreateFullSongData>>): UseMutationOptions<V0CreateFullSongResponse, AxiosError<DefaultError>, Options<V0CreateFullSongData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateFullSongResponse, AxiosError<DefaultError>, Options<V0CreateFullSongData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateFullSong({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const v0GetLyricsAlignmentQueryKey = (options: Options<V0GetLyricsAlignmentData>) => createQueryKey('v0GetLyricsAlignment', options);
+
+/**
+ * Retrieve lyric alignment — Retrieve lyric alignment  Returns the clip's lyrics with the span of audio each word is sung over — what a karaoke or caption display needs.  Alignment is produced by a separate model run, so it is not ready the moment the clip is. Poll until `status` leaves `processing`, or subscribe to the `audio.alignment.ready` webhook. The first request for a clip that has no alignment yet starts the run; it is not charged, and repeating it does not start a second one.  `status` is `complete` once the words are in hand (`words` is legitimately empty for an instrumental), `processing` while a run is expected or in flight, and `unavailable` when no alignment could be produced — a final answer, so stop polling on it. Word timings are best-effort: a word the aligner could not place carries `success: false` and a span inferred from its neighbour.  A song in the caller's own suno.com library, for a token with `library:read`, gets the alignment suno.com stored for it. No run starts for one, so a song suno.com never aligned is `unavailable`, though one made in the last ten minutes reads `processing` while suno.com aligns it.
+ */
+export const v0GetLyricsAlignmentOptions = (options: Options<V0GetLyricsAlignmentData>) => queryOptions<V0GetLyricsAlignmentResponse, AxiosError<DefaultError>, V0GetLyricsAlignmentResponse, ReturnType<typeof v0GetLyricsAlignmentQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await v0GetLyricsAlignment({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: v0GetLyricsAlignmentQueryKey(options)
+});
+
+/**
+ * Create a mashup — Create a mashup  Blends the source clip (`id`) with one additional clip. Mashups currently take exactly two parents. Both must be `complete` (`400` otherwise). Signed in with Suno, either may also be any suno.com song you may remix there: `404` if you can't see it, `403` if you can't remix it, `503` while it is still finishing.
+ */
+export const v0CreateMashupMutation = (options?: Partial<Options<V0CreateMashupData>>): UseMutationOptions<V0CreateMashupResponse, AxiosError<DefaultError>, Options<V0CreateMashupData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateMashupResponse, AxiosError<DefaultError>, Options<V0CreateMashupData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateMashup({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Transcribe audio to MIDI — Transcribe audio to MIDI  Transcribes one of the signed-in suno.com user's own finished songs into a multi-track MIDI file, as suno.com's Studio does. Any song in their library works, including a stem. Requires the `audio.midi` feature (otherwise `403` `feature_not_on_plan`), a token that grants `library:read` and `credits:spend`, and a suno.com plan with Studio (Premier; otherwise `403` with reason `plan_required`). An API key gets 403.  The first call starts the transcription and answers `processing`; call again with the same id until `status` is `ok`, usually within a minute. A transcription costs 10 of the user's suno.com credits (none for a stem from suno.com's generative Get Stems), charged once when it finishes; a song already transcribed, here or in Studio, is served again for free. Tell the user the cost before the first call.  On `ok`, `url` downloads the `.mid` file under the song's title, and `instruments` lists its tracks with how many notes each has. Hosts that show apps render a download button for `url`; elsewhere, share it. `failed` means the transcription errored and nothing was charged.  Refusals carry a `reason`: `plan_required` (403, `feature_not_on_plan`), `quota_exhausted` (402, `insufficient_credits`), `invalid_asset` (404, `not_found`, a song that failed to generate) and `not_ready` (422, `not_ready`, a song still generating; call again once it has finished).
+ */
+export const v0CreateMidiMutation = (options?: Partial<Options<V0CreateMidiData>>): UseMutationOptions<V0CreateMidiResponse, AxiosError<DefaultError>, Options<V0CreateMidiData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateMidiResponse, AxiosError<DefaultError>, Options<V0CreateMidiData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateMidi({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Separate audio into stems — Separate audio into stems  Splits a finished clip (`id`) into stems, as suno.com's Get Stems does: two takes of the mode's parts, each stem marked with its `take`. `two` is vocals and instrumental, 4 stems in all. `twelve` is the 12 parts (vocals, backing vocals, drums, bass, guitar, keyboard, percussion, strings, synth, FX, brass, woodwinds), 24 stems in all. A part the song doesn't have still completes, as a near-silent stem. Each stem is an ordinary clip, so `GET /v0/audio/{id}`, the stream and playback tokens work on its `audio_id`. Requires the `generate.stems` feature. A stem can't be separated again, and the source can be at most 16 minutes long.  Only a suno.com user can call it for now; an API key receives 403 `user_principal_required`. Signed in with Suno, the stems are songs in the user's suno.com library and the split costs suno.com's stem price in the user's credits: 5 per take for `two` (10) and 25 per take for `twelve` (50), charged as each take's vocals stem finishes. A take whose vocals stem fails costs nothing, and its other stems are still delivered. The source must be a song in the user's suno.com library, whether it was made through this API or on suno.com itself.  The split runs in the background: poll `GET /v0/audio/{id}/stems/{group_id}` until `status` leaves `pending`, typically within a minute or two. `partial` means some stems failed and the rest are ready. Send an `Idempotency-Key` to retry safely: the same key and source return the first group instead of starting, and paying for, another.
+ */
+export const v0CreateStemsMutation = (options?: Partial<Options<V0CreateStemsData>>): UseMutationOptions<V0CreateStemsResponse, AxiosError<DefaultError>, Options<V0CreateStemsData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateStemsResponse, AxiosError<DefaultError>, Options<V0CreateStemsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateStems({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const v0GetStemsQueryKey = (options: Options<V0GetStemsData>) => createQueryKey('v0GetStems', options);
+
+/**
+ * Retrieve stems — Retrieve stems  Returns a stem group made by `POST /v0/audio/{id}/stems`. `status` is `pending` until every stem has finished, then `complete`, `error`, or `partial` when only some stems succeeded. Each stem's `audio_id` is a clip.
+ */
+export const v0GetStemsOptions = (options: Options<V0GetStemsData>) => queryOptions<V0GetStemsResponse, AxiosError<DefaultError>, V0GetStemsResponse, ReturnType<typeof v0GetStemsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await v0GetStems({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: v0GetStemsQueryKey(options)
+});
+
+/**
+ * Start uploading a MIDI file — Start uploading a MIDI file  Starts uploading a MIDI file (.mid or .midi, up to 256 KB) a song can play from: pass the finished upload's `midi_upload_id` to `POST /v0/audio`. Call it as soon as the user wants a song from their own MIDI, before they attach anything, so the uploader is where they drop the file.  When the user attached a MIDI file in this chat, pass it as `file`: it is uploaded and checked at once, and the response is the finished upload, as from midi-upload-complete, with nothing left to send.  Otherwise POST the file to `upload_url` as `multipart/form-data` within 10 minutes, every `upload_fields` entry first and the file last as `file`, for example `curl -F 'key=…' -F 'policy=…' … -F 'file=@score.mid' '<upload_url>'`, and call midi-upload-complete. If you can't send the file yourself, the uploader shown with this call lets the user pick it; when it reports the upload, carry on with what the user asked for without asking again. `upload_url` and its fields are credentials for this one upload. Only for a user signed in with Suno; an API key gets 403.
+ */
+export const v0CreateMidiUploadMutation = (options?: Partial<Options<V0CreateMidiUploadData>>): UseMutationOptions<V0CreateMidiUploadResponse, AxiosError<DefaultError>, Options<V0CreateMidiUploadData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateMidiUploadResponse, AxiosError<DefaultError>, Options<V0CreateMidiUploadData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateMidiUpload({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Finish uploading a MIDI file — Finish uploading a MIDI file  Finishes a midi-upload-create upload once its file is sent. The file must be a MIDI score with notes, under 256 KB; anything else is a 400, and a file not sent yet is a 404. Pass the answer's `midi_upload_id` to `POST /v0/audio`. Calling it again for a finished upload returns the same answer. Only for a user signed in with Suno; an API key gets 403.
+ */
+export const v0CompleteMidiUploadMutation = (options?: Partial<Options<V0CompleteMidiUploadData>>): UseMutationOptions<V0CompleteMidiUploadResponse, AxiosError<DefaultError>, Options<V0CompleteMidiUploadData>> => {
+    const mutationOptions: UseMutationOptions<V0CompleteMidiUploadResponse, AxiosError<DefaultError>, Options<V0CompleteMidiUploadData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CompleteMidiUpload({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Generate a sound — Generate a sound  Generates two short sound effects, one-shots or loops from a description, not songs, as suno.com's Sounds does. Set `loop` for a seamless loop, and `tempo` and `key` to fit it to a track. Both are ordinary clips, named in `clip_ids` — poll `GET /v0/audio/{id}` for each. The model is chosen for you, and the length is up to the model. Only a signed-in suno.com user can call it: the sounds land in their suno.com library, each charged 1 credit like suno.com's Sounds. An API key receives 403 `user_principal_required`, and a user on a suno.com plan below Pro (Free or Basic) 403 `feature_not_on_plan`.
+ */
+export const v0CreateSoundsMutation = (options?: Partial<Options<V0CreateSoundsData>>): UseMutationOptions<V0CreateSoundsResponse, AxiosError<DefaultError>, Options<V0CreateSoundsData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateSoundsResponse, AxiosError<DefaultError>, Options<V0CreateSoundsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateSounds({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Generate speech — Generate speech  Generates spoken-word audio. Exactly one of `script` (spoken verbatim) or `prompt` (the AI writes the words) must be provided. Providing `style` alongside `prompt` returns a `400`. The result is an ordinary clip — poll `GET /v0/audio/{id}`, and stream or mint a playback URL for it the same way. Speech always generates on the default model, so there is no `model` to choose, and no `instrumental` — speech is the voice. Requires the speech grant on your plan.
+ */
+export const v0CreateSpeechMutation = (options?: Partial<Options<V0CreateSpeechData>>): UseMutationOptions<V0CreateSpeechResponse, AxiosError<DefaultError>, Options<V0CreateSpeechData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateSpeechResponse, AxiosError<DefaultError>, Options<V0CreateSpeechData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateSpeech({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const v0ListVoicesQueryKey = (options?: Options<V0ListVoicesData>) => createQueryKey('v0ListVoices', options);
+
+/**
+ * List suno.com voices — List suno.com voices  For a user signed in with Suno: lists the voices in their suno.com library, newest first. Pass a voice's `id` as `voice_id` to audio-create, speech-create, audio-covers-create or audio-extensions-create to sing in it. `collection` picks the user's own voices (the default) or the ones they loved, which holds the voices they saved or favorited on suno.com. Page with `next_cursor`. Pass `query` to find a voice by name or id instead of paging. A name is searched only within `collection`, so when a voice isn't in `own`, check `loved` before saying it isn't there. An API-key account gets a 403.
+ */
+export const v0ListVoicesOptions = (options?: Options<V0ListVoicesData>) => queryOptions<V0ListVoicesResponse, AxiosError<DefaultError>, V0ListVoicesResponse, ReturnType<typeof v0ListVoicesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await v0ListVoices({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: v0ListVoicesQueryKey(options)
+});
+
+export const v0GetVoiceStatusQueryKey = (options: Options<V0GetVoiceStatusData>) => createQueryKey('v0GetVoiceStatus', options);
+
+/**
+ * Gateway extension: check whether a cloned voice is still usable on its owning account.
+ */
+export const v0GetVoiceStatusOptions = (options: Options<V0GetVoiceStatusData>) => queryOptions<V0GetVoiceStatusResponse, AxiosError<DefaultError>, V0GetVoiceStatusResponse, ReturnType<typeof v0GetVoiceStatusQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await v0GetVoiceStatus({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: v0GetVoiceStatusQueryKey(options)
 });

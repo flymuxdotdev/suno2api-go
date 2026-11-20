@@ -42,6 +42,8 @@ message Server {
     // Empty: the TCP peer is the client and the header is ignored. Entries
     // may be comma-separated.
     repeated string trusted_proxies = 4;
+    // Serve authenticated Swagger UI at /swagger (requires a signed-in session).
+    bool enable_docs = 5;
   }
   // Prometheus scrape endpoint, on its own listener so it is never public
   // and bypasses sign-in. Off when the section (or its addr) is missing.

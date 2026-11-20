@@ -11,6 +11,8 @@ server:
     # limits key on it). IPs or CIDRs, comma-separated, e.g. 10.0.0.0/8.
     # Only list proxies you run: anyone listed can claim any client address.
     trusted_proxies: ["${HTTP_TRUSTED_PROXIES:}"]
+    # Authenticated Swagger UI at /swagger (requires a signed-in session).
+    enable_docs: ${HTTP_ENABLE_DOCS:true}
   # Background worker: sends queued email (with retries) and runs daily
   # maintenance. Needs Redis; keep it on in at least one instance.
   worker:

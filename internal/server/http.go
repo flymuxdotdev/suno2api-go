@@ -67,6 +67,10 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	// Data plane (/v0/) runs as a plain handler outside /api/ protojson,
 	// session-cookie auth and CSRF middleware.
 	srv.HandlePrefix("/v0/", svc.SunoGateway)
+	if c.GetHttp().GetEnableDocs() && svc.Docs != nil {
+		srv.Handle("/swagger", svc.Docs)
+		srv.HandlePrefix("/swagger/", svc.Docs)
+	}
 	// A plain handler: no middleware, so probes need no session.
 	srv.Handle("/api/health", svc.Health)
 	return srv

@@ -78,21 +78,22 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		cleanup()
 		return nil, nil, err
 	}
-	sunoAccountService := service.NewSunoAccountService(sunoAccountUsecase)
+	sunoAPIKeyRepo := data.NewSunoAPIKeyRepo(dataData)
+	sunoAPIKeyUsecase := biz.NewSunoAPIKeyUsecase(sunoAPIKeyRepo)
+	sunoResourceRepo := data.NewSunoResourceRepo(dataData)
+	sunoUsageLogRepo := data.NewSunoUsageLogRepo(dataData)
+	v := data.NewSunoDrivers()
+	sunoGatewayUsecase := biz.NewSunoGatewayUsecase(sunoAPIKeyUsecase, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUsecase, sunoProxyUsecase, v)
+	sunoAccountService := service.NewSunoAccountService(sunoAccountUsecase, sunoGatewayUsecase)
 	sunoGroupRepo := data.NewSunoGroupRepo(dataData)
 	sunoGroupUsecase := biz.NewSunoGroupUsecase(sunoGroupRepo)
 	sunoGroupService := service.NewSunoGroupService(sunoGroupUsecase)
 	sunoProxyService := service.NewSunoProxyService(sunoProxyUsecase)
-	sunoAPIKeyRepo := data.NewSunoAPIKeyRepo(dataData)
-	sunoAPIKeyUsecase := biz.NewSunoAPIKeyUsecase(sunoAPIKeyRepo)
 	sunoAPIKeyService := service.NewSunoAPIKeyService(sunoAPIKeyUsecase)
-	sunoUsageLogRepo := data.NewSunoUsageLogRepo(dataData)
 	sunoUsageUsecase := biz.NewSunoUsageUsecase(sunoUsageLogRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAPIKeyRepo)
 	sunoUsageService := service.NewSunoUsageService(sunoUsageUsecase)
-	sunoResourceRepo := data.NewSunoResourceRepo(dataData)
-	v := data.NewSunoDrivers()
-	sunoGatewayUsecase := biz.NewSunoGatewayUsecase(sunoAPIKeyUsecase, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUsecase, sunoProxyUsecase, v)
 	sunoGatewayService := service.NewSunoGatewayService(sunoGatewayUsecase, resolver)
+	docsService := service.NewDocsService(authUsecase, cookies)
 	authenticator := service.NewAuthenticator(authUsecase, cookies)
 	services := &server.Services{
 		Todo:          todoService,
@@ -109,6 +110,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		SunoAPIKey:    sunoAPIKeyService,
 		SunoUsage:     sunoUsageService,
 		SunoGateway:   sunoGatewayService,
+		Docs:          docsService,
 		Authenticator: authenticator,
 	}
 	metrics, cleanup2, err := server.NewMetrics(confServer)

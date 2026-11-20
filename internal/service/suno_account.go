@@ -16,11 +16,12 @@ import (
 type SunoAccountService struct {
 	sunov1.UnimplementedSunoAccountServiceServer
 	uc *biz.SunoAccountUsecase
+	gw *biz.SunoGatewayUsecase
 }
 
 // NewSunoAccountService creates a SunoAccountService.
-func NewSunoAccountService(uc *biz.SunoAccountUsecase) *SunoAccountService {
-	return &SunoAccountService{uc: uc}
+func NewSunoAccountService(uc *biz.SunoAccountUsecase, gw *biz.SunoGatewayUsecase) *SunoAccountService {
+	return &SunoAccountService{uc: uc, gw: gw}
 }
 
 func (s *SunoAccountService) StartMcpAuth(ctx context.Context, _ *emptypb.Empty) (*sunov1.McpAuthFlow, error) {
@@ -168,6 +169,59 @@ func (s *SunoAccountService) RefreshSunoAccountBilling(ctx context.Context, req 
 		return nil, err
 	}
 	return sunoAccountToProto(a), nil
+}
+
+func (s *SunoAccountService) TestSunoAccountGenerate(ctx context.Context, req *sunov1.TestSunoAccountGenerateRequest) (*sunov1.TestSunoAccountGenerateReply, error) {
+	id, err := uuid.Parse(req.GetId())
+	if err != nil {
+		return nil, biz.Invalid("invalid account id")
+	}
+	res, err := s.gw.TestAccountGenerate(ctx, id, biz.SunoAccountTestGenerateInput{
+		Model:        req.GetModel(),
+		Description:  req.GetDescription(),
+		Title:        req.GetTitle(),
+		Style:        req.GetStyle(),
+		Lyrics:       req.GetLyrics(),
+		Instrumental: req.GetInstrumental(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &sunov1.TestSunoAccountGenerateReply{
+		ClipId:    res.ClipID,
+		Status:    res.Status,
+		CreatedAt: res.CreatedAt,
+		LatencyMs: res.LatencyMs,
+	}, nil
+}
+
+func (s *SunoAccountService) GetSunoAccountTestClip(ctx context.Context, req *sunov1.GetSunoAccountTestClipRequest) (*sunov1.GetSunoAccountTestClipReply, error) {
+	id, err := uuid.Parse(req.GetId())
+	if err != nil {
+		return nil, biz.Invalid("invalid account id")
+	}
+	res, err := s.gw.GetAccountTestClip(ctx, id, req.GetClipId())
+	if err != nil {
+		return nil, err
+	}
+	reply := &sunov1.GetSunoAccountTestClipReply{
+		Id:            res.ID,
+		Title:         res.Title,
+		Status:        res.Status,
+		CreatedAt:     res.CreatedAt,
+		SongUrl:       res.SongURL,
+		CoverImageUrl: res.CoverImageURL,
+		Error:         res.Error,
+		Model:         res.Model,
+		Style:         res.Style,
+		Lyrics:        res.Lyrics,
+		LatencyMs:     res.LatencyMs,
+	}
+	if res.Duration != nil {
+		reply.HasDuration = true
+		reply.Duration = *res.Duration
+	}
+	return reply, nil
 }
 
 func convertSunoCredentials(in *sunov1.AccountCredentialsInput) biz.SunoCredentialsInput {

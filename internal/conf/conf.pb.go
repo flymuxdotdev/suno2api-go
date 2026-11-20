@@ -320,8 +320,10 @@ type Server_HTTP struct {
 	// Empty: the TCP peer is the client and the header is ignored. Entries
 	// may be comma-separated.
 	TrustedProxies []string `protobuf:"bytes,4,rep,name=trusted_proxies,json=trustedProxies,proto3" json:"trusted_proxies,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Serve authenticated Swagger UI at /swagger (requires a signed-in session).
+	EnableDocs    bool `protobuf:"varint,5,opt,name=enable_docs,json=enableDocs,proto3" json:"enable_docs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Server_HTTP) Reset() {
@@ -380,6 +382,13 @@ func (x *Server_HTTP) GetTrustedProxies() []string {
 		return x.TrustedProxies
 	}
 	return nil
+}
+
+func (x *Server_HTTP) GetEnableDocs() bool {
+	if x != nil {
+		return x.EnableDocs
+	}
+	return false
 }
 
 // Prometheus scrape endpoint, on its own listener so it is never public
@@ -984,16 +993,18 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\rcookie_secure\x18\x05 \x01(\bR\fcookieSecure\x12C\n" +
 	"\x10email_verify_ttl\x18\b \x01(\v2\x19.google.protobuf.DurationR\x0eemailVerifyTtl\x12G\n" +
 	"\x12password_reset_ttl\x18\t \x01(\v2\x19.google.protobuf.DurationR\x10passwordResetTtlJ\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\n" +
-	"\x10\vR\x19login_pending_cookie_nameR\x11login_pending_ttlR\vtotp_issuer\"\xd2\x03\n" +
+	"\x10\vR\x19login_pending_cookie_nameR\x11login_pending_ttlR\vtotp_issuer\"\xf3\x03\n" +
 	"\x06Server\x12+\n" +
 	"\x04http\x18\x01 \x01(\v2\x17.kratos.api.Server.HTTPR\x04http\x121\n" +
 	"\x06worker\x18\x04 \x01(\v2\x19.kratos.api.Server.WorkerR\x06worker\x124\n" +
-	"\ametrics\x18\x03 \x01(\v2\x1a.kratos.api.Server.MetricsR\ametrics\x1a\x92\x01\n" +
+	"\ametrics\x18\x03 \x01(\v2\x1a.kratos.api.Server.MetricsR\ametrics\x1a\xb3\x01\n" +
 	"\x04HTTP\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x123\n" +
 	"\atimeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\atimeout\x12'\n" +
-	"\x0ftrusted_proxies\x18\x04 \x03(\tR\x0etrustedProxies\x1aK\n" +
+	"\x0ftrusted_proxies\x18\x04 \x03(\tR\x0etrustedProxies\x12\x1f\n" +
+	"\venable_docs\x18\x05 \x01(\bR\n" +
+	"enableDocs\x1aK\n" +
 	"\aMetrics\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x12\x12\n" +

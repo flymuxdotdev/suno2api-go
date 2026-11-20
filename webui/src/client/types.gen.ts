@@ -268,6 +268,690 @@ export type UserPage = {
     pageSize: number;
 };
 
+export type V0AudioAnalysisResponse = {
+    /**
+     * Analyzed audio clip ID.
+     */
+    audio_id: string;
+    /**
+     * Analysis status ("processing" or "complete").
+     */
+    status: string;
+    /**
+     * Detected tempo in beats per minute.
+     */
+    bpm: number;
+    /**
+     * Analyzed duration in seconds.
+     */
+    duration_s: number;
+    /**
+     * Detected musical key.
+     */
+    key: string;
+    /**
+     * Detected time signature.
+     */
+    time_signature: string;
+    /**
+     * Beat timestamps array.
+     */
+    beats: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Detected musical labels.
+     */
+    labels: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Detected song structure sections.
+     */
+    sections: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Descriptive musical terms.
+     */
+    terms: Array<{
+        [key: string]: unknown;
+    }>;
+};
+
+export type V0AudioClipResponse = {
+    /**
+     * Unique audio clip ID.
+     */
+    id: string;
+    /**
+     * Track title.
+     */
+    title: string;
+    /**
+     * Clip lifecycle status ("submitted", "queued", "streaming", "complete", "error").
+     */
+    status: string;
+    /**
+     * Creation timestamp in RFC 3339 format.
+     */
+    created_at: string;
+    /**
+     * Suno web playback page URL (https://suno.com/song/{id}).
+     */
+    song_url: string;
+    /**
+     * Cover art image URL.
+     */
+    cover_image_url: string;
+    /**
+     * High-resolution cover art image URL.
+     */
+    cover_image_large_url: string;
+    /**
+     * Failure reason when status is "error".
+     */
+    error: string;
+    /**
+     * Generation metadata for the clip.
+     */
+    metadata: V0AudioMetadata;
+};
+
+export type V0AudioDownloadResponse = {
+    /**
+     * Download status ("requires_credit" when previewing, or ready status when confirmed).
+     */
+    status: string;
+    /**
+     * Requested output format ("mp3" or "wav").
+     */
+    format: string;
+    /**
+     * Remaining download credits on the owning account.
+     */
+    credits_remaining: number;
+    /**
+     * Human-readable status or confirmation prompt.
+     */
+    message: string;
+    /**
+     * Direct downloadable audio URL when confirmed.
+     */
+    url: string;
+    /**
+     * Alternate direct download URL field when confirmed.
+     */
+    download_url: string;
+};
+
+export type V0AudioMetadata = {
+    /**
+     * Original prompt description.
+     */
+    description: string;
+    /**
+     * Audio duration in seconds once completed.
+     */
+    duration: number;
+    /**
+     * Lyrics text or "[Instrumental]".
+     */
+    lyrics: string;
+    /**
+     * Suno model version used (e.g. "v6", "v6-mini", "v6-wild").
+     */
+    model: string;
+    /**
+     * Resolved or custom musical style prompt.
+     */
+    style: string;
+    /**
+     * Clip generation type (e.g. "generate", "cover", "extend").
+     */
+    type: string;
+};
+
+export type V0AudioPatchResponse = {
+    /**
+     * Updated audio clip ID.
+     */
+    id: string;
+    /**
+     * Updated track title.
+     */
+    title: string;
+    /**
+     * Updated caption.
+     */
+    caption: string;
+    /**
+     * Updated lyrics.
+     */
+    lyrics: string;
+};
+
+export type V0ClipIdRequest = {
+    [key: string]: unknown;
+};
+
+export type V0CoverAudioRequest = {
+    /**
+     * New style or genre tags to apply.
+     */
+    style?: string;
+    /**
+     * Styles to steer away from (e.g. "polka, accordion"). Requires the advanced- controls grant on your plan; sending it without returns 403.
+     */
+    negative_style?: string;
+    /**
+     * Lyrics to sing. The source's lyrics are not carried over: omitted, the cover is instrumental unless `voice_id` is set, so pass the source's lyrics to keep its vocals.
+     */
+    lyrics?: string;
+    /**
+     * Defaults to the source clip's title.
+     */
+    title?: string;
+    /**
+     * Generation model label. Omit to use your plan's default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`.
+     */
+    model?: string;
+    /**
+     * suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the song's credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Only for a suno.com user's song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.
+     */
+    max_mode?: boolean;
+    /**
+     * Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+     */
+    duration?: number;
+    /**
+     * ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one keeps the vocals even with no lyrics. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+     */
+    voice_id?: string;
+    /**
+     * Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+     */
+    controls?: {
+        [key: string]: unknown;
+    };
+    /**
+     * A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
+     */
+    workspace_id?: string;
+    /**
+     * Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+     */
+    idempotency_key?: string;
+};
+
+export type V0CreateAudioRequest = {
+    /**
+     * Natural language description; the AI generates lyrics and style. Simple mode: send it without `lyrics` or `style`.
+     */
+    description?: string;
+    /**
+     * Genre and style tags (e.g. "jazz melancholic"). Not valid with `description`.
+     */
+    style?: string;
+    /**
+     * Styles to steer away from (e.g. "polka, accordion"). Only valid alongside caller-supplied tags — sending it with `description` returns 400, since there are no tags of your own to steer. Requires the advanced-controls grant on your plan; sending it without returns 403.
+     */
+    negative_style?: string;
+    /**
+     * Custom lyrics for the audio. Custom mode; not valid with `description` unless `instrumental` is `true`.
+     */
+    lyrics?: string;
+    title?: string;
+    /**
+     * Generation model label. Omit to use your plan's default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`. If the user hasn't picked one, tell them which label you're sending, or that their default applies.
+     */
+    model?: string;
+    /**
+     * Generate an instrumental with no vocals. A voice_id always sings, so it takes precedence over this flag.
+     */
+    instrumental?: boolean;
+    /**
+     * suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the song's credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Needs `lyrics` or `style`; with only a `description` it returns 400. Only for a suno.com user's song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.
+     */
+    max_mode?: boolean;
+    /**
+     * Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+     */
+    duration?: number;
+    /**
+     * Size AI-written lyrics to `duration` so short targets produce short songs (on by default when `duration` is set). Only meaningful with `duration` — sending it alone returns 400. Set false to restore length-unaware lyrics; custom `lyrics` are never rewritten either way.
+     */
+    duration_guidance?: boolean;
+    /**
+     * Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped at the target, so a song that would overrun is truncated at the cap instead of running long. Combined with the default duration-sized lyrics, most clips end naturally before the cap; a clip that does hit the cap ends abruptly rather than with an outro. Set false to keep `duration` as a soft target the model may overshoot. Only meaningful with `duration` — sending it alone returns 400.
+     */
+    duration_strict?: boolean;
+    /**
+     * Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+     */
+    vocal_gender?: string;
+    /**
+     * ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one overrides instrumental. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+     */
+    voice_id?: string;
+    /**
+     * A MIDI score for the song to play, from midi-upload-complete (`POST /v0/midi/uploads`). Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only, so no `lyrics` or `style`. Needs `model` `v6-wild`, which is the default with a score; any other model returns 400. It counts as one of `reference_audio_ids`' 10. As on suno.com, the song stays `queued` until a copyright check on the score passes, so it never streams early; a match fails it uncharged. Only for a suno.com user's song: an API key or `test_mode` returns 400.
+     */
+    midi_upload_id?: string;
+    /**
+     * Up to 10 suno.com songs for the AI to work from. Use it to sample or chop a song, remaster it, cover it in a new style, mash songs up, pull out or drop a stem (an instrumental, an a cappella, the drums), take inspiration from a song, or edit one: change a few words or lines of its lyrics, redo a time range, add or cut a section, or add or drop an instrument. A small edit keeps the rest of the song's own audio; changing words in more than 5 places re-sings the whole song as a cover. For an edit, pass just that song and send no `duration`, `instrumental` or `vocal_gender`, which make the song regenerate whole. Say what to do in `description`, naming the songs by title, e.g. "chop the vocal hook from Sunrise into a lo-fi beat" or "in Sunrise, change 'the light is gone' to 'the light came home'"; never put an id or link in `description`. Simple mode only, so no `lyrics` or `style`. Ids come from `GET /v0/library` (and its search and liked lists), a playlist, or a song made earlier; each must be finished, and the user's own or one suno.com lets them remix (else 403, or 404 if they can't see it). Only for a suno.com user's song: an API key or `test_mode` returns 400.
+     */
+    reference_audio_ids?: Array<string>;
+    /**
+     * Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+     */
+    controls?: {
+        [key: string]: unknown;
+    };
+    /**
+     * A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
+     */
+    workspace_id?: string;
+    /**
+     * Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+     */
+    idempotency_key?: string;
+};
+
+export type V0CreateSoundsRequest = {
+    /**
+     * What the sound is, e.g. "rain on a tin roof" or "boom bap drums".
+     */
+    description: string;
+    /**
+     * Defaults to the description.
+     */
+    title?: string;
+    /**
+     * Musical key, major or minor. Omit to let the model choose.
+     */
+    key?: string;
+    /**
+     * Beats per minute. Omit to let the model choose.
+     */
+    tempo?: number;
+    /**
+     * Make a seamless loop rather than a one-shot.
+     */
+    loop?: boolean;
+    /**
+     * Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+     */
+    idempotency_key?: string;
+};
+
+export type V0CreateSpeechRequest = {
+    /**
+     * The words to speak, performed verbatim. Exactly one of `script` or `prompt` is required.
+     */
+    script?: string;
+    /**
+     * What the speech should say; the AI writes the words. Exactly one of `script` or `prompt` is required. The spoken-word instruction shares the engine's prompt budget, so the cap is 2947 characters, or 2887 with `backing_music`.
+     */
+    prompt?: string;
+    /**
+     * Delivery tags (e.g. "calm narrator, warm"), and the music bed's style when `backing_music` is set. Only valid with `script` — sending it with `prompt` returns 400.
+     */
+    style?: string;
+    /**
+     * Styles to steer away from (e.g. "polka, accordion"). Only valid alongside caller-supplied tags — sending it with `prompt` returns 400, since there are no tags of your own to steer. Requires the advanced-controls grant on your plan; sending it without returns 403.
+     */
+    negative_style?: string;
+    title?: string;
+    /**
+     * Keep a music bed under the speech. Default is no music at all.
+     */
+    backing_music?: boolean;
+    /**
+     * Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+     */
+    duration?: number;
+    /**
+     * Size AI-written words to `duration` so short targets produce short speech (on by default when `duration` is set). Only meaningful with `duration` — sending it alone returns 400. A `script` is never rewritten either way.
+     */
+    duration_guidance?: boolean;
+    /**
+     * Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped at the target, so audio that would overrun is truncated at the cap. Set false to keep `duration` as a soft target. Only meaningful with `duration` — sending it alone returns 400.
+     */
+    duration_strict?: boolean;
+    /**
+     * Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+     */
+    vocal_gender?: string;
+    /**
+     * Optional voice ID to speak in. Choose from the preset voices listed in the Quickstart, or, if your plan includes voice cloning, one of your own voices. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+     */
+    voice_id?: string;
+    /**
+     * A workspace to file the new clip in, from `GET /v0/workspaces`. Only for a suno.com user's clip: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
+     */
+    workspace_id?: string;
+    /**
+     * Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+     */
+    idempotency_key?: string;
+};
+
+export type V0CreateStemsRequest = {
+    /**
+     * `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 stems. Both as suno.com's Get Stems makes them.
+     */
+    mode: string;
+    /**
+     * Opaque key for safely retrying the split. Reusing it for another source or mode returns `409` `idempotency_key_reused`; a retry while the first request is still running returns `409` `idempotency_in_progress`, so retry with the same key.
+     */
+    idempotency_key?: string;
+};
+
+export type V0DownloadAudioRequest = {
+    /**
+     * Output format: "mp3" or "wav". Defaults to "mp3".
+     */
+    format?: string;
+    /**
+     * Set true to confirm spending 1 download credit; omit or false to preview cost.
+     */
+    confirm?: boolean;
+};
+
+export type V0ExtendAudioRequest = {
+    /**
+     * Seconds into the source clip to continue from.
+     */
+    continue_at: number;
+    /**
+     * Style or genre tags for the continuation.
+     */
+    style?: string;
+    /**
+     * Styles to steer away from (e.g. "polka, accordion"). Requires the advanced- controls grant on your plan; sending it without returns 403.
+     */
+    negative_style?: string;
+    /**
+     * Lyrics for the continuation. Omit to let the model continue the source's lyrics.
+     */
+    lyrics?: string;
+    /**
+     * Defaults to the source clip's title.
+     */
+    title?: string;
+    /**
+     * Generation model label. Omit to use your plan's default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`.
+     */
+    model?: string;
+    /**
+     * Force a vocal-free continuation. Omitted, the extension matches the source: a source with vocals keeps singing, an instrumental source stays instrumental. A voice_id always sings, so it takes precedence over this flag.
+     */
+    instrumental?: boolean;
+    /**
+     * suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the song's credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Only for a suno.com user's song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.
+     */
+    max_mode?: boolean;
+    /**
+     * Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+     */
+    duration?: number;
+    /**
+     * ID of a voice to sing the continuation. Supplying one implies vocals, so it overrides an instrumental source. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+     */
+    voice_id?: string;
+    /**
+     * Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+     */
+    controls?: {
+        [key: string]: unknown;
+    };
+    /**
+     * A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
+     */
+    workspace_id?: string;
+    /**
+     * Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+     */
+    idempotency_key?: string;
+};
+
+export type V0FullSongRequest = {
+    /**
+     * Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+     */
+    idempotency_key?: string;
+};
+
+export type V0LyricsAlignmentResponse = {
+    /**
+     * Audio clip ID.
+     */
+    audio_id: string;
+    /**
+     * Alignment status ("processing" or "complete").
+     */
+    status: string;
+    /**
+     * Word-level timing alignment items.
+     */
+    words: Array<{
+        [key: string]: unknown;
+    }>;
+};
+
+export type V0MidiUploadRequest = {
+    /**
+     * MIDI file name such as "melody.mid".
+     */
+    filename?: string;
+    /**
+     * The MIDI file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object.
+     */
+    file?: {
+        [key: string]: unknown;
+    };
+};
+
+export type V0MidiUploadResponse = {
+    /**
+     * MIDI upload ID to pass to /complete and POST /v0/audio.
+     */
+    midi_upload_id: string;
+    /**
+     * Maximum allowed MIDI file size in bytes.
+     */
+    max_bytes: string;
+    /**
+     * Target URL for multipart S3 upload.
+     */
+    upload_url: string;
+    /**
+     * Signed form fields required for the upload POST.
+     */
+    upload_fields: {
+        [key: string]: string;
+    };
+};
+
+export type V0MashupAudioRequest = {
+    /**
+     * Audio clip ID to blend with the source clip.
+     */
+    additional_audio_id: string;
+    /**
+     * Style or genre tags.
+     */
+    style?: string;
+    /**
+     * Styles to steer away from (e.g. "polka, accordion"). Requires the advanced- controls grant on your plan; sending it without returns 403.
+     */
+    negative_style?: string;
+    lyrics?: string;
+    title?: string;
+    /**
+     * Generation model label. Omit to use your plan's default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`.
+     */
+    model?: string;
+    /**
+     * suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the song's credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Only for a suno.com user's song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.
+     */
+    max_mode?: boolean;
+    /**
+     * Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+     */
+    duration?: number;
+    /**
+     * Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+     */
+    controls?: {
+        [key: string]: unknown;
+    };
+    /**
+     * A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
+     */
+    workspace_id?: string;
+    /**
+     * Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+     */
+    idempotency_key?: string;
+};
+
+export type V0PatchAudioRequest = {
+    title?: string;
+    /**
+     * The song's description on its suno.com page. An empty string clears it. An @handle in it stays plain text; no one is notified.
+     */
+    caption?: string;
+    lyrics?: string;
+};
+
+export type V0SoundsResponse = {
+    /**
+     * Primary generated clip ID.
+     */
+    id: string;
+    /**
+     * All clip IDs created by this sounds request.
+     */
+    clip_ids: Array<string>;
+    /**
+     * Current generation status.
+     */
+    status: string;
+    /**
+     * Creation timestamp in RFC 3339 format.
+     */
+    created_at: string;
+};
+
+export type V0SubmissionResponse = {
+    /**
+     * Created audio clip or task ID.
+     */
+    id: string;
+    /**
+     * Current generation status (e.g. "submitted", "queued", "streaming", "complete", "error").
+     */
+    status: string;
+    /**
+     * Creation timestamp in RFC 3339 format.
+     */
+    created_at: string;
+};
+
+export type V0UploadSessionCompleteRequest = {
+    /**
+     * Optional display title, replacing the one the session was created with.
+     */
+    title?: string;
+};
+
+export type V0UploadSessionRequest = {
+    /**
+     * Optional display title. Pass the file's name if you know it.
+     */
+    title?: string;
+    /**
+     * File extension such as "mp3" or "wav".
+     */
+    extension?: string;
+    /**
+     * The audio file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object.
+     */
+    file?: {
+        [key: string]: unknown;
+    };
+};
+
+export type V0UploadSessionResponse = {
+    /**
+     * Upload session ID to pass to POST /v0/audio/upload-sessions/{id}/complete.
+     */
+    id: string;
+    /**
+     * Expiration timestamp for the upload URL.
+     */
+    expires_at: string;
+    /**
+     * Signed upload URL for the audio file.
+     */
+    upload_page_url: string;
+};
+
+export type V0VoiceItem = {
+    /**
+     * Voice ID.
+     */
+    id: string;
+    /**
+     * Voice display name.
+     */
+    name: string;
+    /**
+     * Voice description.
+     */
+    description: string;
+    /**
+     * Voice source (e.g. "recording").
+     */
+    source: string;
+    /**
+     * Whether the voice is publicly shared.
+     */
+    is_public: boolean;
+    /**
+     * Whether the voice is owned by the upstream account.
+     */
+    is_owned: boolean;
+};
+
+export type V0VoiceStatusResponse = {
+    /**
+     * Cloned voice ID checked.
+     */
+    voice_id: string;
+    /**
+     * True when the owning upstream account is active and has credits.
+     */
+    valid: boolean;
+    /**
+     * Health reason: "active", "account_exhausted", or "account_unavailable".
+     */
+    reason: string;
+    /**
+     * True when the caller should prompt the user to re-enroll the voice.
+     */
+    requires_re_enrollment: boolean;
+};
+
+export type V0VoicesListResponse = {
+    /**
+     * List of available voices.
+     */
+    voices: Array<V0VoiceItem>;
+};
+
 export type AccountBilling = {
     credits: number;
     monthlyUsage: number;
@@ -392,6 +1076,22 @@ export type DeleteSunoProxiesReply = {
 
 export type DeleteSunoProxiesRequest = {
     ids: Array<string>;
+};
+
+export type GetSunoAccountTestClipReply = {
+    id: string;
+    title: string;
+    status: string;
+    createdAt: string;
+    songUrl: string;
+    coverImageUrl: string;
+    error: string;
+    model: string;
+    style: string;
+    lyrics: string;
+    hasDuration: boolean;
+    duration: number;
+    latencyMs: string;
 };
 
 export type GetSunoUsageFacetsReply = {
@@ -807,6 +1507,22 @@ export type SunoUsageLog = {
     userAgent: string;
 };
 
+export type TestSunoAccountGenerateReply = {
+    clipId: string;
+    status: string;
+    createdAt: string;
+    latencyMs: string;
+};
+
+export type TestSunoAccountGenerateRequest = {
+    model?: string;
+    description?: string;
+    title?: string;
+    style?: string;
+    lyrics?: string;
+    instrumental?: boolean;
+};
+
 export type TestSunoProxiesReply = {
     proxies: Array<SunoProxy>;
 };
@@ -986,6 +1702,10 @@ export type OidcSettingsWritable = {
 export type SystemSettingsWritable = {
     auth: AuthSettings;
     oidc: OidcSettingsWritable;
+};
+
+export type V0ClipIdRequestWritable = {
+    [key: string]: unknown;
 };
 
 export type RefreshSunoAccountBillingRequestWritable = {
@@ -1319,6 +2039,43 @@ export type ReimportSunoAccountTokenResponses = {
 };
 
 export type ReimportSunoAccountTokenResponse = ReimportSunoAccountTokenResponses[keyof ReimportSunoAccountTokenResponses];
+
+export type GetSunoAccountTestClipData = {
+    body?: never;
+    path: {
+        id: string;
+        clipId: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/accounts/{id}/test-clips/{clipId}';
+};
+
+export type GetSunoAccountTestClipResponses = {
+    /**
+     * OK
+     */
+    200: GetSunoAccountTestClipReply;
+};
+
+export type GetSunoAccountTestClipResponse = GetSunoAccountTestClipResponses[keyof GetSunoAccountTestClipResponses];
+
+export type TestSunoAccountGenerateData = {
+    body: TestSunoAccountGenerateRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/accounts/{id}/test-generate';
+};
+
+export type TestSunoAccountGenerateResponses = {
+    /**
+     * OK
+     */
+    200: TestSunoAccountGenerateReply;
+};
+
+export type TestSunoAccountGenerateResponse = TestSunoAccountGenerateResponses[keyof TestSunoAccountGenerateResponses];
 
 export type ListSunoApiKeysData = {
     body?: never;
@@ -2051,3 +2808,419 @@ export type GetTodoResponses = {
 };
 
 export type GetTodoResponse = GetTodoResponses[keyof GetTodoResponses];
+
+export type V0CreateAudioData = {
+    body: V0CreateAudioRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/audio';
+};
+
+export type V0CreateAudioResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateAudioResponse = V0CreateAudioResponses[keyof V0CreateAudioResponses];
+
+export type V0CreateUploadSessionData = {
+    body: V0UploadSessionRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/audio/upload-sessions';
+};
+
+export type V0CreateUploadSessionResponses = {
+    /**
+     * OK
+     */
+    200: V0UploadSessionResponse;
+};
+
+export type V0CreateUploadSessionResponse = V0CreateUploadSessionResponses[keyof V0CreateUploadSessionResponses];
+
+export type V0CompleteUploadSessionData = {
+    body: V0UploadSessionCompleteRequest;
+    path: {
+        /**
+         * Upload session ID, from POST /v0/audio/upload-sessions.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/upload-sessions/{id}/complete';
+};
+
+export type V0CompleteUploadSessionResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CompleteUploadSessionResponse = V0CompleteUploadSessionResponses[keyof V0CompleteUploadSessionResponses];
+
+export type V0GetAudioData = {
+    body?: never;
+    path: {
+        /**
+         * Audio clip, upload session, MIDI upload, or voice ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}';
+};
+
+export type V0GetAudioResponses = {
+    /**
+     * OK
+     */
+    200: V0AudioClipResponse;
+};
+
+export type V0GetAudioResponse = V0GetAudioResponses[keyof V0GetAudioResponses];
+
+export type V0PatchAudioData = {
+    body: V0PatchAudioRequest;
+    path: {
+        /**
+         * Audio clip ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}';
+};
+
+export type V0PatchAudioResponses = {
+    /**
+     * OK
+     */
+    200: V0AudioPatchResponse;
+};
+
+export type V0PatchAudioResponse = V0PatchAudioResponses[keyof V0PatchAudioResponses];
+
+export type V0GetAudioAnalysisData = {
+    body?: never;
+    path: {
+        /**
+         * Audio clip, upload session, MIDI upload, or voice ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/analysis';
+};
+
+export type V0GetAudioAnalysisResponses = {
+    /**
+     * OK
+     */
+    200: V0AudioAnalysisResponse;
+};
+
+export type V0GetAudioAnalysisResponse = V0GetAudioAnalysisResponses[keyof V0GetAudioAnalysisResponses];
+
+export type V0CreateCoverData = {
+    body: V0CoverAudioRequest;
+    path: {
+        /**
+         * Audio clip ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/covers';
+};
+
+export type V0CreateCoverResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateCoverResponse = V0CreateCoverResponses[keyof V0CreateCoverResponses];
+
+export type V0DownloadAudioData = {
+    body: V0DownloadAudioRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/download';
+};
+
+export type V0DownloadAudioResponses = {
+    /**
+     * OK
+     */
+    200: V0AudioDownloadResponse;
+};
+
+export type V0DownloadAudioResponse = V0DownloadAudioResponses[keyof V0DownloadAudioResponses];
+
+export type V0CreateExtensionData = {
+    body: V0ExtendAudioRequest;
+    path: {
+        /**
+         * Audio clip ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/extensions';
+};
+
+export type V0CreateExtensionResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateExtensionResponse = V0CreateExtensionResponses[keyof V0CreateExtensionResponses];
+
+export type V0CreateFullSongData = {
+    body: V0FullSongRequest;
+    path: {
+        /**
+         * Audio clip ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/full-song';
+};
+
+export type V0CreateFullSongResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateFullSongResponse = V0CreateFullSongResponses[keyof V0CreateFullSongResponses];
+
+export type V0GetLyricsAlignmentData = {
+    body?: never;
+    path: {
+        /**
+         * Audio clip, upload session, MIDI upload, or voice ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/lyrics-alignment';
+};
+
+export type V0GetLyricsAlignmentResponses = {
+    /**
+     * OK
+     */
+    200: V0LyricsAlignmentResponse;
+};
+
+export type V0GetLyricsAlignmentResponse = V0GetLyricsAlignmentResponses[keyof V0GetLyricsAlignmentResponses];
+
+export type V0CreateMashupData = {
+    body: V0MashupAudioRequest;
+    path: {
+        /**
+         * Audio clip ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/mashups';
+};
+
+export type V0CreateMashupResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateMashupResponse = V0CreateMashupResponses[keyof V0CreateMashupResponses];
+
+export type V0CreateMidiData = {
+    body: V0ClipIdRequestWritable;
+    path: {
+        /**
+         * Audio clip, upload session, MIDI upload, or voice ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/midi';
+};
+
+export type V0CreateMidiResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateMidiResponse = V0CreateMidiResponses[keyof V0CreateMidiResponses];
+
+export type V0CreateStemsData = {
+    body: V0CreateStemsRequest;
+    path: {
+        /**
+         * Audio clip ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/stems';
+};
+
+export type V0CreateStemsResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateStemsResponse = V0CreateStemsResponses[keyof V0CreateStemsResponses];
+
+export type V0GetStemsData = {
+    body?: never;
+    path: {
+        /**
+         * Source audio clip ID.
+         */
+        id: string;
+        /**
+         * Stem group ID returned by POST /v0/audio/{id}/stems.
+         */
+        group_id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/stems/{group_id}';
+};
+
+export type V0GetStemsResponses = {
+    /**
+     * OK
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type V0GetStemsResponse = V0GetStemsResponses[keyof V0GetStemsResponses];
+
+export type V0CreateMidiUploadData = {
+    body: V0MidiUploadRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/midi/uploads';
+};
+
+export type V0CreateMidiUploadResponses = {
+    /**
+     * OK
+     */
+    200: V0MidiUploadResponse;
+};
+
+export type V0CreateMidiUploadResponse = V0CreateMidiUploadResponses[keyof V0CreateMidiUploadResponses];
+
+export type V0CompleteMidiUploadData = {
+    body: V0ClipIdRequestWritable;
+    path: {
+        /**
+         * Audio clip, upload session, MIDI upload, or voice ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/midi/uploads/{id}/complete';
+};
+
+export type V0CompleteMidiUploadResponses = {
+    /**
+     * OK
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type V0CompleteMidiUploadResponse = V0CompleteMidiUploadResponses[keyof V0CompleteMidiUploadResponses];
+
+export type V0CreateSoundsData = {
+    body: V0CreateSoundsRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/sounds';
+};
+
+export type V0CreateSoundsResponses = {
+    /**
+     * OK
+     */
+    200: V0SoundsResponse;
+};
+
+export type V0CreateSoundsResponse = V0CreateSoundsResponses[keyof V0CreateSoundsResponses];
+
+export type V0CreateSpeechData = {
+    body: V0CreateSpeechRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/speech';
+};
+
+export type V0CreateSpeechResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateSpeechResponse = V0CreateSpeechResponses[keyof V0CreateSpeechResponses];
+
+export type V0ListVoicesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v0/voices';
+};
+
+export type V0ListVoicesResponses = {
+    /**
+     * OK
+     */
+    200: V0VoicesListResponse;
+};
+
+export type V0ListVoicesResponse = V0ListVoicesResponses[keyof V0ListVoicesResponses];
+
+export type V0GetVoiceStatusData = {
+    body?: never;
+    path: {
+        /**
+         * Audio clip, upload session, MIDI upload, or voice ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/voices/{id}/status';
+};
+
+export type V0GetVoiceStatusResponses = {
+    /**
+     * OK
+     */
+    200: V0VoiceStatusResponse;
+};
+
+export type V0GetVoiceStatusResponse = V0GetVoiceStatusResponses[keyof V0GetVoiceStatusResponses];

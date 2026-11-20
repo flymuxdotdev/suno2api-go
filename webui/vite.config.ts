@@ -83,6 +83,14 @@ export default defineConfig({
         timeout: 0,
         proxyTimeout: 0,
       },
+      '/v0/': {
+        target: apiProxyTarget,
+        timeout: 0,
+        proxyTimeout: 0,
+      },
+      '/swagger': {
+        target: apiProxyTarget,
+      },
     },
   },
   test: {

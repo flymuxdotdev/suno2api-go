@@ -465,6 +465,178 @@ func (uc *SunoGatewayUsecase) handleVoiceStatus(ctx context.Context, reqID strin
 	}
 }
 
+// SunoAccountTestGenerateInput carries operator-entered parameters for a live
+// connectivity/generation test against a specific upstream Suno account.
+type SunoAccountTestGenerateInput struct {
+	Model        string
+	Description  string
+	Title        string
+	Style        string
+	Lyrics       string
+	Instrumental bool
+}
+
+// SunoAccountTestGenerateResult is returned by TestAccountGenerate.
+type SunoAccountTestGenerateResult struct {
+	ClipID    string
+	Status    string
+	CreatedAt string
+	LatencyMs int64
+}
+
+// SunoAccountTestClipResult is returned by GetAccountTestClip.
+type SunoAccountTestClipResult struct {
+	ID            string
+	Title         string
+	Status        string
+	CreatedAt     string
+	SongURL       string
+	CoverImageURL string
+	Error         string
+	Model         string
+	Style         string
+	Lyrics        string
+	Duration      *float64
+	LatencyMs     int64
+}
+
+// TestAccountGenerate submits a live POST /v0/audio generation against one
+// specific account so an operator can verify end-to-end connectivity, proxy
+// routing, token health and model availability.
+func (uc *SunoGatewayUsecase) TestAccountGenerate(ctx context.Context, accountID uuid.UUID, in SunoAccountTestGenerateInput) (*SunoAccountTestGenerateResult, error) {
+	if _, err := Require(ctx, PermAccountUpdate); err != nil {
+		return nil, err
+	}
+	acc, err := uc.accounts.Get(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	drv := uc.drivers[acc.AuthType]
+	if drv == nil || !drv.Supports(SunoCapAudio) {
+		return nil, ErrSunoUnsupportedAuthType
+	}
+
+	payload := V0CreateAudioRequest{}
+	if s := strings.TrimSpace(in.Description); s != "" {
+		payload.Description = &s
+	}
+	if s := strings.TrimSpace(in.Model); s != "" {
+		payload.Model = &s
+	}
+	if s := strings.TrimSpace(in.Title); s != "" {
+		payload.Title = &s
+	}
+	if s := strings.TrimSpace(in.Style); s != "" {
+		payload.Style = &s
+	}
+	if s := strings.TrimSpace(in.Lyrics); s != "" {
+		payload.Lyrics = &s
+	}
+	if in.Instrumental {
+		t := true
+		payload.Instrumental = &t
+	}
+	if payload.Description == nil && payload.Style == nil && payload.Lyrics == nil {
+		return nil, Invalid("description, style, or lyrics is required")
+	}
+
+	rawBody, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	started := uc.now()
+	resp, _, errType, errMsg, _ := uc.executeAttempt(ctx, drv, acc, SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		ContentType: "application/json",
+		Body:        rawBody,
+	})
+	latencyMs := uc.now().Sub(started).Milliseconds()
+	if errType != "" || resp == nil {
+		if errMsg == "" {
+			errMsg = "upstream generation failed"
+		}
+		return nil, Invalid(trimErr(errMsg))
+	}
+
+	var parsed V0SubmissionResponse
+	if err := json.Unmarshal(resp.Body, &parsed); err != nil || parsed.ID == "" {
+		return nil, ErrSunoUpstreamFailed
+	}
+	return &SunoAccountTestGenerateResult{
+		ClipID:    parsed.ID,
+		Status:    parsed.Status,
+		CreatedAt: parsed.CreatedAt,
+		LatencyMs: latencyMs,
+	}, nil
+}
+
+// GetAccountTestClip polls GET /v0/audio/{clipID} against one specific account.
+func (uc *SunoGatewayUsecase) GetAccountTestClip(ctx context.Context, accountID uuid.UUID, clipID string) (*SunoAccountTestClipResult, error) {
+	if _, err := Require(ctx, PermAccountRead); err != nil {
+		return nil, err
+	}
+	clipID = strings.TrimSpace(clipID)
+	if clipID == "" {
+		return nil, Invalid("clip_id is required")
+	}
+	acc, err := uc.accounts.Get(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	drv := uc.drivers[acc.AuthType]
+	if drv == nil || !drv.Supports(SunoCapAudio) {
+		return nil, ErrSunoUnsupportedAuthType
+	}
+
+	started := uc.now()
+	resp, _, errType, errMsg, _ := uc.executeAttempt(ctx, drv, acc, SunoGatewayRequest{
+		Method: http.MethodGet,
+		Path:   "/v0/audio/" + url.PathEscape(clipID),
+	})
+	latencyMs := uc.now().Sub(started).Milliseconds()
+	if errType != "" || resp == nil {
+		if errMsg == "" {
+			errMsg = "upstream clip lookup failed"
+		}
+		return nil, Invalid(trimErr(errMsg))
+	}
+
+	var parsed V0AudioClipResponse
+	if err := json.Unmarshal(resp.Body, &parsed); err != nil || parsed.ID == "" {
+		return nil, ErrSunoUpstreamFailed
+	}
+	out := &SunoAccountTestClipResult{
+		ID:        parsed.ID,
+		Title:     parsed.Title,
+		Status:    parsed.Status,
+		CreatedAt: parsed.CreatedAt,
+		LatencyMs: latencyMs,
+	}
+	if parsed.SongURL != nil {
+		out.SongURL = *parsed.SongURL
+	}
+	if parsed.CoverImageURL != nil {
+		out.CoverImageURL = *parsed.CoverImageURL
+	}
+	if parsed.Error != nil {
+		out.Error = *parsed.Error
+	}
+	if parsed.Metadata != nil {
+		if parsed.Metadata.Model != nil {
+			out.Model = *parsed.Metadata.Model
+		}
+		if parsed.Metadata.Style != nil {
+			out.Style = *parsed.Metadata.Style
+		}
+		if parsed.Metadata.Lyrics != nil {
+			out.Lyrics = *parsed.Metadata.Lyrics
+		}
+		out.Duration = parsed.Metadata.Duration
+	}
+	return out, nil
+}
+
 func (uc *SunoGatewayUsecase) voiceAccountHealth(ctx context.Context, acc *SunoAccount) (valid bool, reason string) {
 	if acc == nil || acc.Status != SunoAccountStatusActive {
 		return false, "account_unavailable"
