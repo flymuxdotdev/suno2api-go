@@ -307,6 +307,15 @@ type UserRepo interface {
 	TouchLastLogin(ctx context.Context, id uuid.UUID) error
 	// Roles returns the user's roles (for access computation).
 	Roles(ctx context.Context, id uuid.UUID) ([]*Role, error)
+
+	// GetByIdentity finds the account linked to a provider subject.
+	// Missing → ErrUserNotFound.
+	GetByIdentity(ctx context.Context, issuer, subject string) (*User, error)
+	// AddIdentity links a provider subject to an account.
+	AddIdentity(ctx context.Context, userID uuid.UUID, id UserIdentity) error
+	// CreateWithIdentity creates a linked account in one transaction;
+	// ErrEmailTaken (or a taken identity) when another request won.
+	CreateWithIdentity(ctx context.Context, u *User, roleIDs []uuid.UUID, id UserIdentity) (*User, error)
 }
 
 // RoleChanges are the fields UpdateRole sets; nil leaves a field alone.
@@ -365,6 +374,11 @@ type AuthStateRepo interface {
 	RevokeSession(ctx context.Context, s *Session) error
 	// RevokeSessions ends every session of the user but keepTokenHash.
 	RevokeSessions(ctx context.Context, userID uuid.UUID, keepTokenHash string) error
+
+	// Started single sign-ons, by state; Take deletes as it reads and
+	// returns nil for an unknown or expired state.
+	SaveOIDCLogin(ctx context.Context, state string, l *OIDCLogin, ttl time.Duration) error
+	TakeOIDCLogin(ctx context.Context, state string) (*OIDCLogin, error)
 
 	// Single-use email tokens; Consume deletes as it reads.
 	IssueEmailToken(ctx context.Context, kind EmailTokenKind, userID uuid.UUID, ttl time.Duration) (token string, err error)

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteTodoData, DeleteTodoResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RegisterData, RegisterResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, SyncTodosData, SyncTodosResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteTodoData, DeleteTodoResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RegisterData, RegisterResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, SyncTodosData, SyncTodosResponses, TestOidcSettingsData, TestOidcSettingsResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -83,6 +83,34 @@ export const getSystemSettings = <ThrowOnError extends boolean = false>(options?
 export const updateAuthSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateAuthSettingsData, ThrowOnError>): RequestResult<UpdateAuthSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateAuthSettingsResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/settings/auth',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * UpdateOidcSettings saves the single sign-on provider. An empty
+ * client_secret keeps the stored one.
+ */
+export const updateOidcSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateOidcSettingsData, ThrowOnError>): RequestResult<UpdateOidcSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateOidcSettingsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/settings/oidc',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * TestOidcSettings fetches the issuer's discovery document, as the form
+ * stands (saved or not), and checks that it names the same issuer.
+ */
+export const testOidcSettings = <ThrowOnError extends boolean = false>(options: Options<TestOidcSettingsData, ThrowOnError>): RequestResult<TestOidcSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).post<TestOidcSettingsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/settings/oidc/test',
     ...options,
     headers: {
         'Content-Type': 'application/json',

@@ -2,9 +2,14 @@
   "Administration": "Administration",
   "Authentication": "Authentication",
   "Back to dashboard": "Back to dashboard",
-  "Copied.": "Copied.",
+  "Coming soon": "Coming soon",
+  "Dispatch Policy": "Dispatch Policy",
+  "Every call to the gateway: the key and account, model and operation, status and latency, songs and credits, and why a call failed.": "Every call to the gateway: the key and account, model and operation, status and latency, songs and credits, and why a call failed.",
   "General": "General",
+  "How requests pick an upstream account: priority or balanced, retries and failover, cooldowns after rate limits or captchas.": "How requests pick an upstream account: priority or balanced, retries and failover, cooldowns after rate limits or captchas.",
+  "Model Settings": "Model Settings",
   "Personal": "Personal",
   "Resources": "Resources",
-  "Routing": "Routing"
+  "Routing": "Routing",
+  "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "The Suno models offered to clients: aliases, which versions are enabled, and their limits."
 }

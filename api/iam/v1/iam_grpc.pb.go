@@ -1086,6 +1086,8 @@ var RoleService_ServiceDesc = grpc.ServiceDesc{
 const (
 	SettingService_GetSystemSettings_FullMethodName  = "/iam.v1.SettingService/GetSystemSettings"
 	SettingService_UpdateAuthSettings_FullMethodName = "/iam.v1.SettingService/UpdateAuthSettings"
+	SettingService_UpdateOidcSettings_FullMethodName = "/iam.v1.SettingService/UpdateOidcSettings"
+	SettingService_TestOidcSettings_FullMethodName   = "/iam.v1.SettingService/TestOidcSettings"
 )
 
 // SettingServiceClient is the client API for SettingService service.
@@ -1096,6 +1098,12 @@ const (
 type SettingServiceClient interface {
 	GetSystemSettings(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*SystemSettings, error)
 	UpdateAuthSettings(ctx context.Context, in *AuthSettings, opts ...grpc.CallOption) (*AuthSettings, error)
+	// UpdateOidcSettings saves the single sign-on provider. An empty
+	// client_secret keeps the stored one.
+	UpdateOidcSettings(ctx context.Context, in *OidcSettings, opts ...grpc.CallOption) (*OidcSettings, error)
+	// TestOidcSettings fetches the issuer's discovery document, as the form
+	// stands (saved or not), and checks that it names the same issuer.
+	TestOidcSettings(ctx context.Context, in *OidcSettings, opts ...grpc.CallOption) (*OidcTestResult, error)
 }
 
 type settingServiceClient struct {
@@ -1126,6 +1134,26 @@ func (c *settingServiceClient) UpdateAuthSettings(ctx context.Context, in *AuthS
 	return out, nil
 }
 
+func (c *settingServiceClient) UpdateOidcSettings(ctx context.Context, in *OidcSettings, opts ...grpc.CallOption) (*OidcSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OidcSettings)
+	err := c.cc.Invoke(ctx, SettingService_UpdateOidcSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *settingServiceClient) TestOidcSettings(ctx context.Context, in *OidcSettings, opts ...grpc.CallOption) (*OidcTestResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OidcTestResult)
+	err := c.cc.Invoke(ctx, SettingService_TestOidcSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SettingServiceServer is the server API for SettingService service.
 // All implementations must embed UnimplementedSettingServiceServer
 // for forward compatibility.
@@ -1134,6 +1162,12 @@ func (c *settingServiceClient) UpdateAuthSettings(ctx context.Context, in *AuthS
 type SettingServiceServer interface {
 	GetSystemSettings(context.Context, *emptypb.Empty) (*SystemSettings, error)
 	UpdateAuthSettings(context.Context, *AuthSettings) (*AuthSettings, error)
+	// UpdateOidcSettings saves the single sign-on provider. An empty
+	// client_secret keeps the stored one.
+	UpdateOidcSettings(context.Context, *OidcSettings) (*OidcSettings, error)
+	// TestOidcSettings fetches the issuer's discovery document, as the form
+	// stands (saved or not), and checks that it names the same issuer.
+	TestOidcSettings(context.Context, *OidcSettings) (*OidcTestResult, error)
 	mustEmbedUnimplementedSettingServiceServer()
 }
 
@@ -1149,6 +1183,12 @@ func (UnimplementedSettingServiceServer) GetSystemSettings(context.Context, *emp
 }
 func (UnimplementedSettingServiceServer) UpdateAuthSettings(context.Context, *AuthSettings) (*AuthSettings, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateAuthSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) UpdateOidcSettings(context.Context, *OidcSettings) (*OidcSettings, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateOidcSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) TestOidcSettings(context.Context, *OidcSettings) (*OidcTestResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestOidcSettings not implemented")
 }
 func (UnimplementedSettingServiceServer) mustEmbedUnimplementedSettingServiceServer() {}
 func (UnimplementedSettingServiceServer) testEmbeddedByValue()                        {}
@@ -1207,6 +1247,42 @@ func _SettingService_UpdateAuthSettings_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SettingService_UpdateOidcSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OidcSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).UpdateOidcSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_UpdateOidcSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).UpdateOidcSettings(ctx, req.(*OidcSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SettingService_TestOidcSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OidcSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).TestOidcSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_TestOidcSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).TestOidcSettings(ctx, req.(*OidcSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SettingService_ServiceDesc is the grpc.ServiceDesc for SettingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1221,6 +1297,14 @@ var SettingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateAuthSettings",
 			Handler:    _SettingService_UpdateAuthSettings_Handler,
+		},
+		{
+			MethodName: "UpdateOidcSettings",
+			Handler:    _SettingService_UpdateOidcSettings_Handler,
+		},
+		{
+			MethodName: "TestOidcSettings",
+			Handler:    _SettingService_TestOidcSettings_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

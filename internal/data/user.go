@@ -9,6 +9,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
+	"github.com/aapeli/suno2api-go/internal/data/ent/useridentity"
 
 	"github.com/google/uuid"
 )
@@ -227,4 +228,57 @@ func notFound(err error) error {
 		return biz.ErrUserNotFound
 	}
 	return err
+}
+
+func (r *userRepo) GetByIdentity(ctx context.Context, issuer, subject string) (*biz.User, error) {
+	po, err := r.data.db.User.Query().
+		Where(user.HasIdentitiesWith(useridentity.IssuerEQ(issuer), useridentity.SubjectEQ(subject))).
+		WithRoles(withRoles).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil, biz.ErrUserNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return userToBiz(po), nil
+}
+
+func (r *userRepo) AddIdentity(ctx context.Context, userID uuid.UUID, id biz.UserIdentity) error {
+	return addIdentity(ctx, r.data.db.UserIdentity, userID, id)
+}
+
+func (r *userRepo) CreateWithIdentity(ctx context.Context, u *biz.User, roleIDs []uuid.UUID, id biz.UserIdentity) (*biz.User, error) {
+	var created uuid.UUID
+	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
+		po, err := tx.User.Create().
+			SetEmail(u.Email).
+			SetPasswordHash(u.PasswordHash).
+			SetDisplayName(u.DisplayName).
+			SetStatus(u.Status).
+			SetNillableEmailVerifiedAt(u.EmailVerifiedAt).
+			AddRoleIDs(roleIDs...).
+			Save(ctx)
+		if err != nil {
+			return err
+		}
+		created = po.ID
+		return addIdentity(ctx, tx.UserIdentity, po.ID, id)
+	})
+	if ent.IsConstraintError(err) {
+		return nil, biz.ErrEmailTaken
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r.Get(ctx, created)
+}
+
+func addIdentity(ctx context.Context, c *ent.UserIdentityClient, userID uuid.UUID, id biz.UserIdentity) error {
+	return c.Create().
+		SetUserID(userID).
+		SetIssuer(id.Issuer).
+		SetSubject(id.Subject).
+		SetEmail(id.Email).
+		Exec(ctx)
 }

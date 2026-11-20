@@ -948,17 +948,27 @@ func (c *RoleServiceHTTPClientImpl) UpdateRole(ctx context.Context, in *UpdateRo
 }
 
 const OperationSettingServiceGetSystemSettings = "/iam.v1.SettingService/GetSystemSettings"
+const OperationSettingServiceTestOidcSettings = "/iam.v1.SettingService/TestOidcSettings"
 const OperationSettingServiceUpdateAuthSettings = "/iam.v1.SettingService/UpdateAuthSettings"
+const OperationSettingServiceUpdateOidcSettings = "/iam.v1.SettingService/UpdateOidcSettings"
 
 type SettingServiceHTTPServer interface {
 	GetSystemSettings(context.Context, *emptypb.Empty) (*SystemSettings, error)
+	// TestOidcSettings TestOidcSettings fetches the issuer's discovery document, as the form
+	// stands (saved or not), and checks that it names the same issuer.
+	TestOidcSettings(context.Context, *OidcSettings) (*OidcTestResult, error)
 	UpdateAuthSettings(context.Context, *AuthSettings) (*AuthSettings, error)
+	// UpdateOidcSettings UpdateOidcSettings saves the single sign-on provider. An empty
+	// client_secret keeps the stored one.
+	UpdateOidcSettings(context.Context, *OidcSettings) (*OidcSettings, error)
 }
 
 func RegisterSettingServiceHTTPServer(s *http.Server, srv SettingServiceHTTPServer) {
 	r := s.Route("/")
 	r.Handle("GET", "/api/admin/settings", _SettingService_GetSystemSettings0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/admin/settings/auth", _SettingService_UpdateAuthSettings0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/admin/settings/oidc", _SettingService_UpdateOidcSettings0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/settings/oidc/test", _SettingService_TestOidcSettings0_HTTP_Handler(srv))
 }
 
 func _SettingService_GetSystemSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
@@ -999,9 +1009,53 @@ func _SettingService_UpdateAuthSettings0_HTTP_Handler(srv SettingServiceHTTPServ
 	}
 }
 
+func _SettingService_UpdateOidcSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in OidcSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceUpdateOidcSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateOidcSettings(ctx, req.(*OidcSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OidcSettings)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SettingService_TestOidcSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in OidcSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceTestOidcSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.TestOidcSettings(ctx, req.(*OidcSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*OidcTestResult)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SettingServiceHTTPClient interface {
 	GetSystemSettings(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *SystemSettings, err error)
+	// TestOidcSettings TestOidcSettings fetches the issuer's discovery document, as the form
+	// stands (saved or not), and checks that it names the same issuer.
+	TestOidcSettings(ctx context.Context, req *OidcSettings, opts ...http.CallOption) (rsp *OidcTestResult, err error)
 	UpdateAuthSettings(ctx context.Context, req *AuthSettings, opts ...http.CallOption) (rsp *AuthSettings, err error)
+	// UpdateOidcSettings UpdateOidcSettings saves the single sign-on provider. An empty
+	// client_secret keeps the stored one.
+	UpdateOidcSettings(ctx context.Context, req *OidcSettings, opts ...http.CallOption) (rsp *OidcSettings, err error)
 }
 
 type SettingServiceHTTPClientImpl struct {
@@ -1028,6 +1082,25 @@ func (c *SettingServiceHTTPClientImpl) GetSystemSettings(ctx context.Context, in
 	return &out, nil
 }
 
+// TestOidcSettings TestOidcSettings fetches the issuer's discovery document, as the form
+// stands (saved or not), and checks that it names the same issuer.
+func (c *SettingServiceHTTPClientImpl) TestOidcSettings(ctx context.Context, in *OidcSettings, opts ...http.CallOption) (*OidcTestResult, error) {
+	var out OidcTestResult
+	pattern := "/api/admin/settings/oidc/test"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceTestOidcSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *SettingServiceHTTPClientImpl) UpdateAuthSettings(ctx context.Context, in *AuthSettings, opts ...http.CallOption) (*AuthSettings, error) {
 	var out AuthSettings
 	pattern := "/api/admin/settings/auth"
@@ -1036,6 +1109,25 @@ func (c *SettingServiceHTTPClientImpl) UpdateAuthSettings(ctx context.Context, i
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSettingServiceUpdateAuthSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateOidcSettings UpdateOidcSettings saves the single sign-on provider. An empty
+// client_secret keeps the stored one.
+func (c *SettingServiceHTTPClientImpl) UpdateOidcSettings(ctx context.Context, in *OidcSettings, opts ...http.CallOption) (*OidcSettings, error) {
+	var out OidcSettings
+	pattern := "/api/admin/settings/oidc"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceUpdateOidcSettings),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)

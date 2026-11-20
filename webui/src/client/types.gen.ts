@@ -27,6 +27,21 @@ export type AdminUser = {
 export type AuthConfig = {
     registrationEnabled: boolean;
     emailVerificationRequired: boolean;
+    /**
+     * Single sign-on is on: the sign-in page shows its button, which starts
+     * at GET /api/auth/oidc/start.
+     */
+    ssoEnabled: boolean;
+    /**
+     * The button's provider name ("Sign in with {label}").
+     */
+    ssoButtonLabel: string;
+    /**
+     * False when only single sign-on is offered: the page hides the password
+     * form (an emergency link still shows it; only super administrators can
+     * then sign in with a password).
+     */
+    passwordLoginEnabled: boolean;
 };
 
 export type AuthSettings = {
@@ -86,6 +101,57 @@ export type Me = {
     permissions: Array<string>;
 };
 
+/**
+ * OidcSettings is the one OpenID Connect provider users can sign in with.
+ */
+export type OidcSettings = {
+    enabled: boolean;
+    /**
+     * Shown on the sign-in button; empty: "SSO".
+     */
+    buttonLabel: string;
+    /**
+     * The issuer URL; its /.well-known/openid-configuration must name the
+     * same issuer.
+     */
+    issuer: string;
+    clientId: string;
+    readonly clientSecretSet: boolean;
+    /**
+     * Requested scopes; "openid" is always added. Empty: openid profile email.
+     */
+    scopes: Array<string>;
+    /**
+     * Create an account on the first sign-in of someone without one. Off:
+     * only existing accounts (matched by verified email) can sign in.
+     */
+    autoCreateUsers: boolean;
+    /**
+     * Role given to created accounts; empty: the built-in "user" role.
+     */
+    defaultRoleId: string;
+    /**
+     * When set, only these email domains may link or create an account.
+     */
+    allowedEmailDomains: Array<string>;
+    /**
+     * Hide the password form; only super administrators can still sign in
+     * with a password, through the emergency link.
+     */
+    passwordLoginDisabled: boolean;
+    /**
+     * The redirect URI to register at the provider.
+     */
+    readonly redirectUrl: string;
+};
+
+export type OidcTestResult = {
+    issuer: string;
+    authorizationEndpoint: string;
+    tokenEndpoint: string;
+    scopesSupported: Array<string>;
+};
+
 export type Permission = {
     code: string;
     group: string;
@@ -143,6 +209,7 @@ export type RoleList = {
 
 export type SystemSettings = {
     auth: AuthSettings;
+    oidc: OidcSettings;
 };
 
 export type TokenRequest = {
@@ -295,6 +362,54 @@ export type TodoSet = {
     nextPageToken: string;
 };
 
+/**
+ * OidcSettings is the one OpenID Connect provider users can sign in with.
+ */
+export type OidcSettingsWritable = {
+    enabled: boolean;
+    /**
+     * Shown on the sign-in button; empty: "SSO".
+     */
+    buttonLabel: string;
+    /**
+     * The issuer URL; its /.well-known/openid-configuration must name the
+     * same issuer.
+     */
+    issuer: string;
+    clientId: string;
+    /**
+     * Write only: never returned. Empty on update keeps the stored secret.
+     */
+    clientSecret: string;
+    /**
+     * Requested scopes; "openid" is always added. Empty: openid profile email.
+     */
+    scopes: Array<string>;
+    /**
+     * Create an account on the first sign-in of someone without one. Off:
+     * only existing accounts (matched by verified email) can sign in.
+     */
+    autoCreateUsers: boolean;
+    /**
+     * Role given to created accounts; empty: the built-in "user" role.
+     */
+    defaultRoleId: string;
+    /**
+     * When set, only these email domains may link or create an account.
+     */
+    allowedEmailDomains: Array<string>;
+    /**
+     * Hide the password form; only super administrators can still sign in
+     * with a password, through the emergency link.
+     */
+    passwordLoginDisabled: boolean;
+};
+
+export type SystemSettingsWritable = {
+    auth: AuthSettings;
+    oidc: OidcSettingsWritable;
+};
+
 export type ChangePasswordData = {
     body: ChangePasswordRequest;
     path?: never;
@@ -438,6 +553,38 @@ export type UpdateAuthSettingsResponses = {
 };
 
 export type UpdateAuthSettingsResponse = UpdateAuthSettingsResponses[keyof UpdateAuthSettingsResponses];
+
+export type UpdateOidcSettingsData = {
+    body: OidcSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/oidc';
+};
+
+export type UpdateOidcSettingsResponses = {
+    /**
+     * OK
+     */
+    200: OidcSettings;
+};
+
+export type UpdateOidcSettingsResponse = UpdateOidcSettingsResponses[keyof UpdateOidcSettingsResponses];
+
+export type TestOidcSettingsData = {
+    body: OidcSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/oidc/test';
+};
+
+export type TestOidcSettingsResponses = {
+    /**
+     * OK
+     */
+    200: OidcTestResult;
+};
+
+export type TestOidcSettingsResponse = TestOidcSettingsResponses[keyof TestOidcSettingsResponses];
 
 export type ListUsersData = {
     body?: never;

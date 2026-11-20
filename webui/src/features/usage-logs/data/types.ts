@@ -1,0 +1,95 @@
+import type { SunoOperation } from '@/lib/suno'
+
+/**
+ * One call to the gateway, shaped like the record the backend will keep
+ * (kiro2api's traces with their attempts, carrying Suno's operation, songs
+ * and credits rather than tokens). `mock.ts` produces them until the
+ * backend serves the log.
+ */
+
+/** A long generation stays running until its last clip completes. */
+export type UsageStatus = 'success' | 'failed' | 'running'
+
+/**
+ * Why a call or one attempt failed. The first five are the account's
+ * fault and move the call to another account; the client's own errors
+ * (bad request, rejected content) and the key's quota never do.
+ */
+export type UsageErrorType =
+  | 'rate_limited'
+  | 'captcha'
+  | 'out_of_credits'
+  | 'auth_failed'
+  | 'upstream_error'
+  | 'network'
+  | 'bad_request'
+  | 'content_rejected'
+  | 'generation_failed'
+  | 'key_quota'
+  | 'no_account'
+
+/** One try against one upstream account. */
+export type UsageAttempt = {
+  /** 1-based. */
+  n: number
+  accountId: string
+  accountName: string
+  outcome: 'success' | UsageErrorType
+  /** Null: no answer (network error). */
+  httpStatus: number | null
+  durationMs: number
+  /** What Suno or the network said, trimmed. */
+  error: string | null
+}
+
+export type UsageClip = {
+  id: string
+  title: string
+  /** Null until the clip is done. */
+  durationSec: number | null
+  status: 'complete' | 'streaming' | 'error'
+}
+
+export type UsageLog = {
+  /** Request ID, also sent to the client in X-Request-Id. */
+  id: string
+  /** The gateway's task, for long generations; null for instant calls. */
+  taskId: string | null
+  at: string
+  keyId: string
+  keyName: string
+  operation: SunoOperation
+  /** Public model alias, e.g. suno-v5. */
+  model: string
+  /** The route the client called. */
+  endpoint: string
+  status: UsageStatus
+  errorType: UsageErrorType | null
+  errorMessage: string | null
+  /** The account that served it (the last attempt); null if none was tried. */
+  accountId: string | null
+  accountName: string | null
+  attempts: UsageAttempt[]
+  clips: UsageClip[]
+  /** Suno credits spent; 0 for failed calls and free operations. */
+  credits: number
+  /** Submit to the last clip done (or to the answer for instant calls). */
+  durationMs: number
+  clientIp: string
+  userAgent: string
+}
+
+export type UsageRange = '1h' | '24h' | '7d' | '30d'
+
+export type UsageFilters = {
+  range: UsageRange
+  /** Request or task ID, clip ID, IP or error text. */
+  q: string
+  status: UsageStatus | 'all'
+  operation: SunoOperation | 'all'
+  model: string
+  keyId: string
+  accountId: string
+  /** Only calls that moved to another account. */
+  failoverOnly: boolean
+}

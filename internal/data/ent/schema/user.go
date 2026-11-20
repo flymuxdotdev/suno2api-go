@@ -40,6 +40,8 @@ func (User) Edges() []ent.Edge {
 		edge.To("roles", Role.Type),
 		edge.To("recovery_codes", TotpRecoveryCode.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("identities", UserIdentity.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

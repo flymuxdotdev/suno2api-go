@@ -28,9 +28,7 @@ import { Route as AuthenticatedSystemSettingsIndexRouteImport } from './routes/_
 import { Route as AuthenticatedRolesIndexRouteImport } from './routes/_authenticated/roles/index'
 import { Route as AuthenticatedProxiesIndexRouteImport } from './routes/_authenticated/proxies/index'
 import { Route as AuthenticatedProfileIndexRouteImport } from './routes/_authenticated/profile/index'
-import { Route as AuthenticatedModelsIndexRouteImport } from './routes/_authenticated/models/index'
 import { Route as AuthenticatedGroupsIndexRouteImport } from './routes/_authenticated/groups/index'
-import { Route as AuthenticatedDispatchIndexRouteImport } from './routes/_authenticated/dispatch/index'
 import { Route as AuthenticatedApiKeysIndexRouteImport } from './routes/_authenticated/api-keys/index'
 import { Route as AuthenticatedAccountsIndexRouteImport } from './routes/_authenticated/accounts/index'
 
@@ -133,22 +131,10 @@ const AuthenticatedProfileIndexRoute =
     path: '/profile/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedModelsIndexRoute =
-  AuthenticatedModelsIndexRouteImport.update({
-    id: '/models/',
-    path: '/models/',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
 const AuthenticatedGroupsIndexRoute =
   AuthenticatedGroupsIndexRouteImport.update({
     id: '/groups/',
     path: '/groups/',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedDispatchIndexRoute =
-  AuthenticatedDispatchIndexRouteImport.update({
-    id: '/dispatch/',
-    path: '/dispatch/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedApiKeysIndexRoute =
@@ -179,9 +165,7 @@ export interface FileRoutesByFullPath {
   '/503': typeof errors503Route
   '/accounts/': typeof AuthenticatedAccountsIndexRoute
   '/api-keys/': typeof AuthenticatedApiKeysIndexRoute
-  '/dispatch/': typeof AuthenticatedDispatchIndexRoute
   '/groups/': typeof AuthenticatedGroupsIndexRoute
-  '/models/': typeof AuthenticatedModelsIndexRoute
   '/profile/': typeof AuthenticatedProfileIndexRoute
   '/proxies/': typeof AuthenticatedProxiesIndexRoute
   '/roles/': typeof AuthenticatedRolesIndexRoute
@@ -203,9 +187,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthenticatedIndexRoute
   '/accounts': typeof AuthenticatedAccountsIndexRoute
   '/api-keys': typeof AuthenticatedApiKeysIndexRoute
-  '/dispatch': typeof AuthenticatedDispatchIndexRoute
   '/groups': typeof AuthenticatedGroupsIndexRoute
-  '/models': typeof AuthenticatedModelsIndexRoute
   '/profile': typeof AuthenticatedProfileIndexRoute
   '/proxies': typeof AuthenticatedProxiesIndexRoute
   '/roles': typeof AuthenticatedRolesIndexRoute
@@ -230,9 +212,7 @@ export interface FileRoutesById {
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/accounts/': typeof AuthenticatedAccountsIndexRoute
   '/_authenticated/api-keys/': typeof AuthenticatedApiKeysIndexRoute
-  '/_authenticated/dispatch/': typeof AuthenticatedDispatchIndexRoute
   '/_authenticated/groups/': typeof AuthenticatedGroupsIndexRoute
-  '/_authenticated/models/': typeof AuthenticatedModelsIndexRoute
   '/_authenticated/profile/': typeof AuthenticatedProfileIndexRoute
   '/_authenticated/proxies/': typeof AuthenticatedProxiesIndexRoute
   '/_authenticated/roles/': typeof AuthenticatedRolesIndexRoute
@@ -257,9 +237,7 @@ export interface FileRouteTypes {
     | '/503'
     | '/accounts/'
     | '/api-keys/'
-    | '/dispatch/'
     | '/groups/'
-    | '/models/'
     | '/profile/'
     | '/proxies/'
     | '/roles/'
@@ -281,9 +259,7 @@ export interface FileRouteTypes {
     | '/'
     | '/accounts'
     | '/api-keys'
-    | '/dispatch'
     | '/groups'
-    | '/models'
     | '/profile'
     | '/proxies'
     | '/roles'
@@ -307,9 +283,7 @@ export interface FileRouteTypes {
     | '/_authenticated/'
     | '/_authenticated/accounts/'
     | '/_authenticated/api-keys/'
-    | '/_authenticated/dispatch/'
     | '/_authenticated/groups/'
-    | '/_authenticated/models/'
     | '/_authenticated/profile/'
     | '/_authenticated/proxies/'
     | '/_authenticated/roles/'
@@ -467,25 +441,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProfileIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/models/': {
-      id: '/_authenticated/models/'
-      path: '/models'
-      fullPath: '/models/'
-      preLoaderRoute: typeof AuthenticatedModelsIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
     '/_authenticated/groups/': {
       id: '/_authenticated/groups/'
       path: '/groups'
       fullPath: '/groups/'
       preLoaderRoute: typeof AuthenticatedGroupsIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/dispatch/': {
-      id: '/_authenticated/dispatch/'
-      path: '/dispatch'
-      fullPath: '/dispatch/'
-      preLoaderRoute: typeof AuthenticatedDispatchIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/api-keys/': {
@@ -525,9 +485,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedAccountsIndexRoute: typeof AuthenticatedAccountsIndexRoute
   AuthenticatedApiKeysIndexRoute: typeof AuthenticatedApiKeysIndexRoute
-  AuthenticatedDispatchIndexRoute: typeof AuthenticatedDispatchIndexRoute
   AuthenticatedGroupsIndexRoute: typeof AuthenticatedGroupsIndexRoute
-  AuthenticatedModelsIndexRoute: typeof AuthenticatedModelsIndexRoute
   AuthenticatedProfileIndexRoute: typeof AuthenticatedProfileIndexRoute
   AuthenticatedProxiesIndexRoute: typeof AuthenticatedProxiesIndexRoute
   AuthenticatedRolesIndexRoute: typeof AuthenticatedRolesIndexRoute
@@ -541,9 +499,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedAccountsIndexRoute: AuthenticatedAccountsIndexRoute,
   AuthenticatedApiKeysIndexRoute: AuthenticatedApiKeysIndexRoute,
-  AuthenticatedDispatchIndexRoute: AuthenticatedDispatchIndexRoute,
   AuthenticatedGroupsIndexRoute: AuthenticatedGroupsIndexRoute,
-  AuthenticatedModelsIndexRoute: AuthenticatedModelsIndexRoute,
   AuthenticatedProfileIndexRoute: AuthenticatedProfileIndexRoute,
   AuthenticatedProxiesIndexRoute: AuthenticatedProxiesIndexRoute,
   AuthenticatedRolesIndexRoute: AuthenticatedRolesIndexRoute,

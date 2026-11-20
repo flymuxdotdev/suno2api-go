@@ -1,3 +1,5 @@
+import type { SunoOperation } from '@/lib/suno'
+
 /**
  * The dashboard's data, shaped like the response the backend will serve.
  * Until that endpoint exists, `mock.ts` produces it.
@@ -25,21 +27,13 @@ export type ModelUsage = {
   credits: number
 }
 
-/** A kind of Suno task: generate, extend, cover, stems… */
 export type OperationUsage = {
   operation: SunoOperation
   tasks: number
   failed: number
 }
 
-export type SunoOperation =
-  | 'generate'
-  | 'extend'
-  | 'cover'
-  | 'remaster'
-  | 'stems'
-  | 'lyrics'
-  | 'export'
+export type { SunoOperation } from '@/lib/suno'
 
 /**
  * Upstream Suno account pool totals. The accounts themselves are listed on

@@ -1,9 +1,7 @@
 import { msg } from '@/i18n/msg'
 import {
   KeyRound,
-  Cpu,
   FolderTree,
-  Gauge,
   Globe,
   LayoutDashboard,
   ScrollText,
@@ -53,18 +51,6 @@ export const sidebarData: SidebarData = {
           url: '/groups',
           icon: FolderTree,
           permission: 'group:read',
-        },
-        {
-          title: msg('Dispatch Policy'),
-          url: '/dispatch',
-          icon: Gauge,
-          permission: 'setting:read',
-        },
-        {
-          title: msg('Model Settings'),
-          url: '/models',
-          icon: Cpu,
-          permission: 'setting:read',
         },
         {
           title: msg('Proxies'),

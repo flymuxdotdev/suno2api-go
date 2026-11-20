@@ -20,7 +20,6 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { PageActions } from '@/components/layout/section-page'
 
 // Two columns from sm up; switch rows and groups take a whole row.
 const gridClass =
@@ -36,8 +35,8 @@ type SettingsFormProps<T extends FieldValues> = {
 }
 
 /**
- * One settings section's form (as in flymux): the fields on the page, Reset
- * and Save in the page's title row.
+ * One settings section's form: its fields, then its own Reset and Save, so
+ * several sections can share the page.
  */
 export function SettingsForm<T extends FieldValues>({
   form,
@@ -52,29 +51,6 @@ export function SettingsForm<T extends FieldValues>({
 
   return (
     <Form {...form}>
-      {!readOnly && (
-        <PageActions>
-          <Button
-            type='button'
-            variant='outline'
-            size='sm'
-            disabled={unchanged || saving}
-            onClick={() => form.reset()}
-          >
-            <RotateCcw />
-            {t('Reset')}
-          </Button>
-          <Button
-            type='submit'
-            form={id}
-            size='sm'
-            disabled={unchanged || saving}
-          >
-            <Save />
-            {t('Save changes')}
-          </Button>
-        </PageActions>
-      )}
       <form
         id={id}
         onSubmit={form.handleSubmit(onSubmit)}
@@ -88,16 +64,30 @@ export function SettingsForm<T extends FieldValues>({
         <fieldset disabled={readOnly || saving} className={gridClass}>
           {children}
         </fieldset>
+        {!readOnly && (
+          <div className='flex justify-end gap-2 border-t pt-4'>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              disabled={unchanged || saving}
+              onClick={() => form.reset()}
+            >
+              <RotateCcw />
+              {t('Reset')}
+            </Button>
+            <Button type='submit' size='sm' disabled={unchanged || saving}>
+              <Save />
+              {t('Save changes')}
+            </Button>
+          </div>
+        )}
       </form>
     </Form>
   )
 }
 
-/**
- * Related fields under a heading, ruled off from the rest of the form.
- *
- * @public For settings sections; none uses it yet.
- */
+/** Related fields under a heading, ruled off from the rest of the form. */
 export function SettingsGroup({
   title,
   children,
@@ -129,6 +119,8 @@ type SwitchFieldProps<T extends FieldValues> = {
   description?: string
   /** Shown on and locked, e.g. while another setting needs it. */
   forcedOn?: boolean
+  /** Locked as it is, e.g. until another setting is on. */
+  disabled?: boolean
 }
 
 export function SwitchField<T extends FieldValues>({
@@ -137,6 +129,7 @@ export function SwitchField<T extends FieldValues>({
   label,
   description,
   forcedOn = false,
+  disabled = false,
 }: SwitchFieldProps<T>) {
   return (
     <FormField
@@ -155,9 +148,64 @@ export function SwitchField<T extends FieldValues>({
             <Switch
               checked={field.value || forcedOn}
               onCheckedChange={field.onChange}
-              disabled={forcedOn || field.disabled}
+              disabled={forcedOn || disabled || field.disabled}
             />
           </FormControl>
+        </FormItem>
+      )}
+    />
+  )
+}
+
+type TextFieldProps<T extends FieldValues> = {
+  control: Control<T>
+  /** A string field */
+  name: FieldPath<T>
+  label: string
+  hint?: ReactNode
+  placeholder?: string
+  /** Codes, URLs and IDs read better in a monospace font. */
+  mono?: boolean
+  /** Take the whole row. */
+  full?: boolean
+  /** Shown after the box, e.g. a button acting on its value. */
+  addon?: ReactNode
+}
+
+export function TextField<T extends FieldValues>({
+  control,
+  name,
+  label,
+  hint,
+  placeholder,
+  mono = false,
+  full = false,
+  addon,
+}: TextFieldProps<T>) {
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem
+          className='min-w-0'
+          data-settings-span={full ? 'full' : undefined}
+        >
+          <FormLabel>{label}</FormLabel>
+          <div className='flex gap-2'>
+            <FormControl>
+              <Input
+                {...field}
+                placeholder={placeholder}
+                autoComplete='off'
+                spellCheck={false}
+                className={cn(mono && 'font-mono text-xs md:text-xs')}
+              />
+            </FormControl>
+            {addon}
+          </div>
+          {hint && <FormDescription>{hint}</FormDescription>}
+          <FormMessage />
         </FormItem>
       )}
     />

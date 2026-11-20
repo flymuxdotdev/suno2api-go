@@ -17,6 +17,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/todo"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
+	"github.com/aapeli/suno2api-go/internal/data/ent/useridentity"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -82,6 +83,7 @@ func checkColumn(t, c string) error {
 			todo.Table:             todo.ValidColumn,
 			totprecoverycode.Table: totprecoverycode.ValidColumn,
 			user.Table:             user.ValidColumn,
+			useridentity.Table:     useridentity.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

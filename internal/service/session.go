@@ -21,8 +21,14 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// Cookies sets and reads the session cookie. It is
-// HttpOnly and SameSite=Lax, Secure when configured; the session cookie's
+// The single sign-on state cookie only travels to the OIDC routes.
+const (
+	oidcStateCookie = "suno2api_oidc_state"
+	oidcCookiePath  = "/api/auth/oidc"
+)
+
+// Cookies sets and reads the session cookie and the single sign-on state
+// cookie. They are HttpOnly and SameSite=Lax, Secure when configured; the session cookie's
 // value is an opaque token whose hash is the Redis key.
 type Cookies struct {
 	sessionName string
@@ -51,6 +57,18 @@ func (c *Cookies) clearSession(ctx context.Context) {
 }
 
 func (c *Cookies) session(ctx context.Context) string { return readCookie(ctx, c.sessionName) }
+
+// The state cookie binds a single sign-on to the browser that started it.
+// SameSite=Lax still sends it on the provider's top-level redirect back.
+func (c *Cookies) setOIDCState(ctx context.Context, state string, ttl time.Duration) {
+	setCookie(ctx, c.cookie(oidcStateCookie, state, oidcCookiePath, ttl))
+}
+
+func (c *Cookies) clearOIDCState(ctx context.Context) {
+	setCookie(ctx, c.cookie(oidcStateCookie, "", oidcCookiePath, -1))
+}
+
+func (c *Cookies) oidcState(ctx context.Context) string { return readCookie(ctx, oidcStateCookie) }
 
 func (c *Cookies) cookie(name, value, path string, ttl time.Duration) *stdhttp.Cookie {
 	ck := &stdhttp.Cookie{
@@ -111,6 +129,8 @@ var publicOperations = map[string]bool{
 	"/iam.v1.AuthService/ResendVerification": true,
 	"/iam.v1.AuthService/ForgotPassword":     true,
 	"/iam.v1.AuthService/ResetPassword":      true,
+	opOIDCStart:                              true,
+	opOIDCCallback:                           true,
 }
 
 // Authenticator resolves the session cookie on every request. Every

@@ -4,8 +4,8 @@ import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOption
 import type { AxiosError } from 'axios';
 
 import { client } from '../client.gen';
-import { changePassword, createRole, createTodo, createUser, deleteRole, deleteTodo, forgotPassword, getAuthConfig, getMe, getSystemSettings, getTodo, getUser, listPermissions, listRoles, listTodos, listUsers, login, logout, type Options, register, resendVerification, resetPassword, syncTodos, updateAuthSettings, updateProfile, updateRole, updateTodo, updateUser, verifyEmail, watchTodos } from '../sdk.gen';
-import type { ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RegisterData, RegisterResponse, ResendVerificationData, ResetPasswordData, SyncTodosData, SyncTodosResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
+import { changePassword, createRole, createTodo, createUser, deleteRole, deleteTodo, forgotPassword, getAuthConfig, getMe, getSystemSettings, getTodo, getUser, listPermissions, listRoles, listTodos, listUsers, login, logout, type Options, register, resendVerification, resetPassword, syncTodos, testOidcSettings, updateAuthSettings, updateOidcSettings, updateProfile, updateRole, updateTodo, updateUser, verifyEmail, watchTodos } from '../sdk.gen';
+import type { ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RegisterData, RegisterResponse, ResendVerificationData, ResetPasswordData, SyncTodosData, SyncTodosResponse, TestOidcSettingsData, TestOidcSettingsResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
 
 /**
  * ChangePassword signs out every other session.
@@ -162,6 +162,42 @@ export const updateAuthSettingsMutation = (options?: Partial<Options<UpdateAuthS
     const mutationOptions: UseMutationOptions<UpdateAuthSettingsResponse, AxiosError<DefaultError>, Options<UpdateAuthSettingsData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await updateAuthSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * UpdateOidcSettings saves the single sign-on provider. An empty
+ * client_secret keeps the stored one.
+ */
+export const updateOidcSettingsMutation = (options?: Partial<Options<UpdateOidcSettingsData>>): UseMutationOptions<UpdateOidcSettingsResponse, AxiosError<DefaultError>, Options<UpdateOidcSettingsData>> => {
+    const mutationOptions: UseMutationOptions<UpdateOidcSettingsResponse, AxiosError<DefaultError>, Options<UpdateOidcSettingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateOidcSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * TestOidcSettings fetches the issuer's discovery document, as the form
+ * stands (saved or not), and checks that it names the same issuer.
+ */
+export const testOidcSettingsMutation = (options?: Partial<Options<TestOidcSettingsData>>): UseMutationOptions<TestOidcSettingsResponse, AxiosError<DefaultError>, Options<TestOidcSettingsData>> => {
+    const mutationOptions: UseMutationOptions<TestOidcSettingsResponse, AxiosError<DefaultError>, Options<TestOidcSettingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await testOidcSettings({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

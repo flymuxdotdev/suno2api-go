@@ -28,6 +28,12 @@ enum ErrorReason {
   INVALID_PASSWORD = 18;
   REGISTRATION_CLOSED = 19;
   EMAIL_TAKEN = 20;
+  // Single sign-on only: the password form is for super administrators.
+  PASSWORD_LOGIN_DISABLED = 21;
+  // The provider's discovery document could not be fetched or is wrong.
+  OIDC_DISCOVERY_FAILED = 22;
+  // Single sign-on needs an issuer, a client ID and a client secret.
+  OIDC_INCOMPLETE = 23;
 
   // Users and roles.
   INSUFFICIENT_PRIVILEGE = 30;

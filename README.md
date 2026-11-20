@@ -101,13 +101,23 @@ and the frontend commands above.
 
 ## Sign-in and permissions
 
-Accounts, roles and settings live in `api/iam/v1` (sign-in, sessions,
-email verification, password reset, users, roles, system
+Accounts, roles and settings live in `api/iam/v1` (sign-in, sessions, single
+sign-on, email verification, password reset, users, roles, system
 settings), ported from SubStudio:
 
 - Sessions are an opaque token in an HttpOnly, SameSite=Lax cookie; Redis
   holds only its SHA-256 and the expiry slides. Password change or reset,
   and disabling an account, end the affected sessions.
+- Single sign-on: one OpenID Connect provider (Casdoor, Keycloak, …),
+  configured in System Settings and stored in the database (client secret
+  sealed with `auth.secret_key`, never returned). Authorization code flow
+  with PKCE, a state bound to the browser by cookie and single-use in
+  Redis, and a nonce; ID tokens must be signed with the provider's keys.
+  Accounts are linked by issuer + subject (`user_identities`), matched by
+  verified email on first sign-in, and optionally created. "Single sign-on
+  only" hides the password form; super administrators keep a password way
+  in at `/sign-in?password=1`. Register
+  `<auth.public_base_url>/api/auth/oidc/callback` at the provider.
 - Passwords are argon2id. There is no local two-factor step; strong
   sign-in belongs to the identity provider behind SSO. Sign-in, registration and email endpoints are rate
   limited, and answers do not reveal whether an account exists.

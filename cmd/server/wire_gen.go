@@ -36,8 +36,14 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	settingRepo := data.NewSettingRepo(dataData)
 	authStateRepo := data.NewAuthStateRepo(dataData, auth)
 	mailQueue := data.NewMailQueue(dataData)
+	box, err := biz.NewSecretBox(auth)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	oidcProvider := data.NewOIDCProvider()
 	authOptions := biz.NewAuthOptions(auth)
-	authUsecase := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, mailQueue, authOptions)
+	authUsecase := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, mailQueue, box, oidcProvider, authOptions)
 	cookies := service.NewCookies(auth, authOptions)
 	resolver, err := service.NewClientIP(confServer)
 	if err != nil {
@@ -45,13 +51,14 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		return nil, nil, err
 	}
 	authService := service.NewAuthService(authUsecase, cookies, resolver)
+	oidcService := service.NewOIDCService(authUsecase, cookies, resolver)
 	accountUsecase := biz.NewAccountUsecase(userRepo, authStateRepo, authOptions)
 	accountService := service.NewAccountService(accountUsecase)
 	userUsecase := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
 	userService := service.NewUserService(userUsecase)
 	roleUsecase := biz.NewRoleUsecase(roleRepo, authStateRepo)
 	roleService := service.NewRoleService(roleUsecase)
-	settingUsecase := biz.NewSettingUsecase(settingRepo)
+	settingUsecase := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, authOptions)
 	settingService := service.NewSettingService(settingUsecase)
 	healthRepo := data.NewHealthRepo(dataData)
 	healthUsecase := biz.NewHealthUsecase(healthRepo)
@@ -60,6 +67,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	services := &server.Services{
 		Todo:          todoService,
 		Auth:          authService,
+		OIDC:          oidcService,
 		Account:       accountService,
 		User:          userService,
 		Role:          roleService,

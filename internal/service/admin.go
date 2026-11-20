@@ -315,7 +315,107 @@ func (s *SettingService) GetSystemSettings(ctx context.Context, _ *emptypb.Empty
 	if err != nil {
 		return nil, err
 	}
-	return &v1.SystemSettings{Auth: authSettingsReply(a)}, nil
+	o, err := s.uc.OIDC(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.SystemSettings{Auth: authSettingsReply(a), Oidc: s.oidcReply(o)}, nil
+}
+
+func (s *SettingService) UpdateOidcSettings(ctx context.Context, req *v1.OidcSettings) (*v1.OidcSettings, error) {
+	in, err := convertOidcSettings(req)
+	if err != nil {
+		return nil, err
+	}
+	o, err := s.uc.SaveOIDC(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return s.oidcReply(o), nil
+}
+
+func (s *SettingService) TestOidcSettings(ctx context.Context, req *v1.OidcSettings) (*v1.OidcTestResult, error) {
+	d, err := s.uc.TestOIDC(ctx, req.GetIssuer())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.OidcTestResult{
+		Issuer:                d.Issuer,
+		AuthorizationEndpoint: d.AuthorizationEndpoint,
+		TokenEndpoint:         d.TokenEndpoint,
+		ScopesSupported:       d.ScopesSupported,
+	}, nil
+}
+
+const (
+	maxOIDCField   = 512
+	maxOIDCListLen = 50
+)
+
+func convertOidcSettings(req *v1.OidcSettings) (biz.OIDCSettingsInput, error) {
+	for name, v := range map[string]string{
+		"buttonLabel":  req.GetButtonLabel(),
+		"issuer":       req.GetIssuer(),
+		"clientId":     req.GetClientId(),
+		"clientSecret": req.GetClientSecret(),
+	} {
+		if len(v) > maxOIDCField {
+			return biz.OIDCSettingsInput{}, biz.Invalid(name + ": at most 512 characters")
+		}
+	}
+	if utf8.RuneCountInString(req.GetButtonLabel()) > 32 {
+		return biz.OIDCSettingsInput{}, biz.Invalid("buttonLabel: at most 32 characters")
+	}
+	if len(req.GetScopes()) > maxOIDCListLen || len(req.GetAllowedEmailDomains()) > maxOIDCListLen {
+		return biz.OIDCSettingsInput{}, biz.Invalid("scopes, allowedEmailDomains: at most 50 entries")
+	}
+	in := biz.OIDCSettingsInput{
+		OIDCSettings: biz.OIDCSettings{
+			Enabled:               req.GetEnabled(),
+			ButtonLabel:           req.GetButtonLabel(),
+			Issuer:                req.GetIssuer(),
+			ClientID:              req.GetClientId(),
+			Scopes:                req.GetScopes(),
+			AutoCreateUsers:       req.GetAutoCreateUsers(),
+			AllowedEmailDomains:   req.GetAllowedEmailDomains(),
+			PasswordLoginDisabled: req.GetPasswordLoginDisabled(),
+		},
+		ClientSecret: req.GetClientSecret(),
+	}
+	if req.GetDefaultRoleId() != "" {
+		id, err := parseID("defaultRoleId", req.GetDefaultRoleId())
+		if err != nil {
+			return biz.OIDCSettingsInput{}, err
+		}
+		in.DefaultRoleID = &id
+	}
+	return in, nil
+}
+
+// oidcReply never carries the client secret, only whether one is stored.
+func (s *SettingService) oidcReply(o biz.OIDCSettings) *v1.OidcSettings {
+	r := &v1.OidcSettings{
+		Enabled:               o.Enabled,
+		ButtonLabel:           o.ButtonLabel,
+		Issuer:                o.Issuer,
+		ClientId:              o.ClientID,
+		ClientSecretSet:       o.ClientSecretSealed != "",
+		Scopes:                o.Scopes,
+		AutoCreateUsers:       o.AutoCreateUsers,
+		AllowedEmailDomains:   o.AllowedEmailDomains,
+		PasswordLoginDisabled: o.PasswordLoginDisabled,
+		RedirectUrl:           s.uc.OIDCRedirectURL(),
+	}
+	if r.Scopes == nil {
+		r.Scopes = []string{}
+	}
+	if r.AllowedEmailDomains == nil {
+		r.AllowedEmailDomains = []string{}
+	}
+	if o.DefaultRoleID != nil {
+		r.DefaultRoleId = o.DefaultRoleID.String()
+	}
+	return r
 }
 
 func (s *SettingService) UpdateAuthSettings(ctx context.Context, req *v1.AuthSettings) (*v1.AuthSettings, error) {

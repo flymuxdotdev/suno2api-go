@@ -34,6 +34,7 @@ import (
 
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/redis/go-redis/v9"
 )
 
 // e2eRedisDB is the Redis database these tests own and flush; the data
@@ -46,6 +47,7 @@ type testApp struct {
 	t    *testing.T
 	url  string
 	mail *mailbox
+	rdb  redis.UniversalClient
 }
 
 // mailbox captures queued email instead of sending it.
@@ -133,7 +135,12 @@ func newTestApp(t *testing.T) *testApp {
 	state := data.NewAuthStateRepo(d, ca)
 	opts := biz.NewAuthOptions(ca)
 	mail := &mailbox{}
-	authUC := biz.NewAuthUsecase(users, roles, settings, state, mail, opts)
+	box, err := biz.NewSecretBox(ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oidc := data.NewOIDCProvider()
+	authUC := biz.NewAuthUsecase(users, roles, settings, state, mail, box, oidc, opts)
 	userUC := biz.NewUserUsecase(users, roles, state)
 	cookies := service.NewCookies(ca, opts)
 	ips, err := service.NewClientIP(cs)
@@ -148,10 +155,11 @@ func newTestApp(t *testing.T) *testApp {
 	srv := server.NewHTTPServer(cs, &server.Services{
 		Todo:          service.NewTodoService(biz.NewTodoUsecase(data.NewTodoRepo(d))),
 		Auth:          service.NewAuthService(authUC, cookies, ips),
+		OIDC:          service.NewOIDCService(authUC, cookies, ips),
 		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, opts)),
 		User:          service.NewUserService(userUC),
 		Role:          service.NewRoleService(biz.NewRoleUsecase(roles, state)),
-		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings)),
+		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings, roles, box, oidc, opts)),
 		Health:        service.NewHealthService(biz.NewHealthUsecase(data.NewHealthRepo(d))),
 		Authenticator: service.NewAuthenticator(authUC, cookies),
 	}, metrics)
@@ -161,7 +169,7 @@ func newTestApp(t *testing.T) *testApp {
 	if _, err := userUC.CreateSuperuser(ctx, adminEmail, adminPassword, "Admin"); err != nil {
 		t.Fatal(err)
 	}
-	return &testApp{t: t, url: ts.URL, mail: mail}
+	return &testApp{t: t, url: ts.URL, mail: mail, rdb: rdb}
 }
 
 // browser is one cookie jar: one signed-in (or not) browser.
@@ -211,6 +219,7 @@ func (b *browser) do(method, path string, body any) reply {
 func (b *browser) get(path string) reply             { return b.do(http.MethodGet, path, nil) }
 func (b *browser) post(path string, body any) reply  { return b.do(http.MethodPost, path, body) }
 func (b *browser) patch(path string, body any) reply { return b.do(http.MethodPatch, path, body) }
+func (b *browser) put(path string, body any) reply   { return b.do(http.MethodPut, path, body) }
 
 func (b *browser) login(email, password string) reply {
 	return b.post("/api/auth/login", map[string]string{"email": email, "password": password})

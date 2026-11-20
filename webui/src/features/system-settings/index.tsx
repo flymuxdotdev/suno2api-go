@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { getSystemSettingsOptions } from '@/client/@tanstack/react-query.gen'
-import { Shield } from 'lucide-react'
+import { KeyRound, Shield } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
 import { AppHeader } from '@/components/layout/app-header'
 import { SectionPage } from '@/components/layout/section-page'
 import { TitledCard } from '@/components/titled-card'
 import { AuthSettingsForm } from './auth-settings-form'
+import { OidcSettingsForm } from './oidc-settings-form'
 
 /**
  * The system settings: one page, as in kiro2api. Related fields go in groups
@@ -25,20 +26,34 @@ export function SystemSettings() {
 
       <SectionPage title={t('System Settings')}>
         {data ? (
-          <TitledCard
-            icon={<Shield />}
-            title={t('Registration and sign-in')}
-            description={t('Who can create an account and how they sign in.')}
-          >
-            <AuthSettingsForm
-              settings={{
-                registrationEnabled: data.auth.registrationEnabled ?? true,
-                emailVerificationRequired:
-                  data.auth.emailVerificationRequired ?? true,
-              }}
-              readOnly={!can('setting:update')}
-            />
-          </TitledCard>
+          <div className='flex flex-col gap-4 sm:gap-6'>
+            <TitledCard
+              icon={<Shield />}
+              title={t('Registration and sign-in')}
+              description={t('Who can create an account and how they sign in.')}
+            >
+              <AuthSettingsForm
+                settings={{
+                  registrationEnabled: data.auth.registrationEnabled ?? true,
+                  emailVerificationRequired:
+                    data.auth.emailVerificationRequired ?? true,
+                }}
+                readOnly={!can('setting:update')}
+              />
+            </TitledCard>
+            <TitledCard
+              icon={<KeyRound />}
+              title={t('Single sign-on (OIDC)')}
+              description={t(
+                'Let people sign in with your identity provider, such as Casdoor or Keycloak.'
+              )}
+            >
+              <OidcSettingsForm
+                settings={data.oidc}
+                readOnly={!can('setting:update')}
+              />
+            </TitledCard>
+          </div>
         ) : (
           <p className='text-sm text-muted-foreground'>
             {settings.isError ? t('Something went wrong!') : t('Loading...')}

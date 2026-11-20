@@ -22,7 +22,6 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/password-input'
-import { AuthHeader } from '../../components/auth-header'
 import {
   authInputClassName,
   authPrimaryButtonClassName,
@@ -105,8 +104,6 @@ export function UserAuthForm({
         className={cn('grid gap-5', className)}
         {...props}
       >
-        <AuthHeader title={t('Welcome back')} className='mb-3' />
-
         <FormField
           control={form.control}
           name='email'

@@ -42,6 +42,12 @@ const (
 	ErrorReason_INVALID_PASSWORD    ErrorReason = 18
 	ErrorReason_REGISTRATION_CLOSED ErrorReason = 19
 	ErrorReason_EMAIL_TAKEN         ErrorReason = 20
+	// Single sign-on only: the password form is for super administrators.
+	ErrorReason_PASSWORD_LOGIN_DISABLED ErrorReason = 21
+	// The provider's discovery document could not be fetched or is wrong.
+	ErrorReason_OIDC_DISCOVERY_FAILED ErrorReason = 22
+	// Single sign-on needs an issuer, a client ID and a client secret.
+	ErrorReason_OIDC_INCOMPLETE ErrorReason = 23
 	// Users and roles.
 	ErrorReason_INSUFFICIENT_PRIVILEGE ErrorReason = 30
 	ErrorReason_UNKNOWN_ROLE           ErrorReason = 31
@@ -70,6 +76,9 @@ var (
 		18: "INVALID_PASSWORD",
 		19: "REGISTRATION_CLOSED",
 		20: "EMAIL_TAKEN",
+		21: "PASSWORD_LOGIN_DISABLED",
+		22: "OIDC_DISCOVERY_FAILED",
+		23: "OIDC_INCOMPLETE",
 		30: "INSUFFICIENT_PRIVILEGE",
 		31: "UNKNOWN_ROLE",
 		32: "UNKNOWN_PERMISSION",
@@ -94,6 +103,9 @@ var (
 		"INVALID_PASSWORD":         18,
 		"REGISTRATION_CLOSED":      19,
 		"EMAIL_TAKEN":              20,
+		"PASSWORD_LOGIN_DISABLED":  21,
+		"OIDC_DISCOVERY_FAILED":    22,
+		"OIDC_INCOMPLETE":          23,
 		"INSUFFICIENT_PRIVILEGE":   30,
 		"UNKNOWN_ROLE":             31,
 		"UNKNOWN_PERMISSION":       32,
@@ -137,7 +149,7 @@ var File_iam_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x19iam/v1/error_reason.proto\x12\x06iam.v1*\xaa\x04\n" +
+	"\x19iam/v1/error_reason.proto\x12\x06iam.v1*\xf7\x04\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fUNAUTHORIZED\x10\x01\x12\r\n" +
@@ -152,7 +164,10 @@ const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\rINVALID_TOKEN\x10\x11\x12\x14\n" +
 	"\x10INVALID_PASSWORD\x10\x12\x12\x17\n" +
 	"\x13REGISTRATION_CLOSED\x10\x13\x12\x0f\n" +
-	"\vEMAIL_TAKEN\x10\x14\x12\x1a\n" +
+	"\vEMAIL_TAKEN\x10\x14\x12\x1b\n" +
+	"\x17PASSWORD_LOGIN_DISABLED\x10\x15\x12\x19\n" +
+	"\x15OIDC_DISCOVERY_FAILED\x10\x16\x12\x13\n" +
+	"\x0fOIDC_INCOMPLETE\x10\x17\x12\x1a\n" +
 	"\x16INSUFFICIENT_PRIVILEGE\x10\x1e\x12\x10\n" +
 	"\fUNKNOWN_ROLE\x10\x1f\x12\x16\n" +
 	"\x12UNKNOWN_PERMISSION\x10 \x12\x13\n" +

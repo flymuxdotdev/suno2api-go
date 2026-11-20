@@ -365,10 +365,14 @@ func joinSorted(s []string) string {
 // SettingUsecase holds the runtime-editable settings.
 type SettingUsecase struct {
 	settings SettingRepo
+	roles    RoleRepo
+	box      *secure.Box
+	oidc     OIDCProvider
+	opts     AuthOptions
 }
 
-func NewSettingUsecase(settings SettingRepo) *SettingUsecase {
-	return &SettingUsecase{settings: settings}
+func NewSettingUsecase(settings SettingRepo, roles RoleRepo, box *secure.Box, oidc OIDCProvider, opts AuthOptions) *SettingUsecase {
+	return &SettingUsecase{settings: settings, roles: roles, box: box, oidc: oidc, opts: opts}
 }
 
 func (uc *SettingUsecase) Auth(ctx context.Context) (AuthSettings, error) {

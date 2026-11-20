@@ -30,6 +30,15 @@ const MESSAGES: Record<string, string> = {
   invalid_password: msg('The password is incorrect.'),
   registration_closed: msg('Registration is currently closed.'),
   email_taken: msg('This email address is already registered.'),
+  password_login_disabled: msg(
+    'Password sign-in is turned off. Use single sign-on.'
+  ),
+  oidc_discovery_failed: msg(
+    "The provider's discovery document could not be fetched, or it names a different issuer."
+  ),
+  oidc_incomplete: msg(
+    'To turn on single sign-on, fill in the issuer URL, client ID and client secret.'
+  ),
   insufficient_privilege: msg(
     "You can't grant permissions or roles that you don't have yourself."
   ),

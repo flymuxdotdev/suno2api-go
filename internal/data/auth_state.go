@@ -51,6 +51,7 @@ func (s *authState) userSessionsKey(id uuid.UUID) string {
 func (s *authState) emailTokenKey(kind biz.EmailTokenKind, hash string) string {
 	return redisKey(string(kind), hash)
 }
+func (s *authState) oidcLoginKey(hash string) string { return redisKey("oidc_login", hash) }
 func (s *authState) rateKey(scope, ident string) string {
 	return redisKey("ratelimit", scope, ident)
 }
@@ -147,6 +148,30 @@ func (s *authState) RevokeSessions(ctx context.Context, userID uuid.UUID, keepTo
 		return nil
 	})
 	return err
+}
+
+func (s *authState) SaveOIDCLogin(ctx context.Context, state string, l *biz.OIDCLogin, ttl time.Duration) error {
+	raw, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	return s.rdb().Set(ctx, s.oidcLoginKey(secure.HashToken(state)), raw, ttl).Err()
+}
+
+func (s *authState) TakeOIDCLogin(ctx context.Context, state string) (*biz.OIDCLogin, error) {
+	// GETDEL: a state is good for one callback, even across replicas.
+	raw, err := s.rdb().GetDel(ctx, s.oidcLoginKey(secure.HashToken(state))).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var l biz.OIDCLogin
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return nil, nil
+	}
+	return &l, nil
 }
 
 func (s *authState) IssueEmailToken(ctx context.Context, kind biz.EmailTokenKind, userID uuid.UUID, ttl time.Duration) (string, error) {

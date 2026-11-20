@@ -1,4 +1,3 @@
-import { msg } from '@/i18n/msg'
 import { Layers } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -10,19 +9,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { OPERATION_LABELS } from '@/lib/suno'
 import { TitledCard } from '@/components/titled-card'
-import type { DashboardStats, SunoOperation } from '../data/types'
+import type { DashboardStats } from '../data/types'
 import { tooltipStyle, useNumberFormat } from '../format'
-
-const OPERATION_LABELS: Record<SunoOperation, string> = {
-  generate: msg('Generate'),
-  extend: msg('Extend'),
-  cover: msg('Cover'),
-  remaster: msg('Remaster'),
-  stems: msg('Stems'),
-  lyrics: msg('Lyrics'),
-  export: msg('Export'),
-}
 
 /** Tasks by kind of Suno operation, failed ones stacked on the end. */
 export function OperationChart({ stats }: { stats: DashboardStats }) {

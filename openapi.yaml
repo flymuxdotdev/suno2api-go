@@ -149,6 +149,48 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/iam.v1.AuthSettings'
+    /api/admin/settings/oidc:
+        put:
+            tags:
+                - SettingService
+            description: |-
+                UpdateOidcSettings saves the single sign-on provider. An empty
+                 client_secret keeps the stored one.
+            operationId: SettingService_UpdateOidcSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.OidcSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.OidcSettings'
+    /api/admin/settings/oidc/test:
+        post:
+            tags:
+                - SettingService
+            description: |-
+                TestOidcSettings fetches the issuer's discovery document, as the form
+                 stands (saved or not), and checks that it names the same issuer.
+            operationId: SettingService_TestOidcSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.OidcSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.OidcTestResult'
     /api/admin/users:
         get:
             tags:
@@ -662,6 +704,20 @@ components:
                     type: boolean
                 emailVerificationRequired:
                     type: boolean
+                ssoEnabled:
+                    type: boolean
+                    description: |-
+                        Single sign-on is on: the sign-in page shows its button, which starts
+                         at GET /api/auth/oidc/start.
+                ssoButtonLabel:
+                    type: string
+                    description: The button's provider name ("Sign in with {label}").
+                passwordLoginEnabled:
+                    type: boolean
+                    description: |-
+                        False when only single sign-on is offered: the page hides the password
+                         form (an emergency link still shows it; only super administrators can
+                         then sign in with a password).
         iam.v1.AuthSettings:
             type: object
             properties:
@@ -754,6 +810,69 @@ components:
                     items:
                         type: string
                     description: Effective permission codes; every code for a super user.
+        iam.v1.OidcSettings:
+            type: object
+            properties:
+                enabled:
+                    type: boolean
+                buttonLabel:
+                    type: string
+                    description: 'Shown on the sign-in button; empty: "SSO".'
+                issuer:
+                    type: string
+                    description: |-
+                        The issuer URL; its /.well-known/openid-configuration must name the
+                         same issuer.
+                clientId:
+                    type: string
+                clientSecret:
+                    writeOnly: true
+                    type: string
+                    description: 'Write only: never returned. Empty on update keeps the stored secret.'
+                clientSecretSet:
+                    readOnly: true
+                    type: boolean
+                scopes:
+                    type: array
+                    items:
+                        type: string
+                    description: 'Requested scopes; "openid" is always added. Empty: openid profile email.'
+                autoCreateUsers:
+                    type: boolean
+                    description: |-
+                        Create an account on the first sign-in of someone without one. Off:
+                         only existing accounts (matched by verified email) can sign in.
+                defaultRoleId:
+                    type: string
+                    description: 'Role given to created accounts; empty: the built-in "user" role.'
+                allowedEmailDomains:
+                    type: array
+                    items:
+                        type: string
+                    description: When set, only these email domains may link or create an account.
+                passwordLoginDisabled:
+                    type: boolean
+                    description: |-
+                        Hide the password form; only super administrators can still sign in
+                         with a password, through the emergency link.
+                redirectUrl:
+                    readOnly: true
+                    type: string
+                    description: The redirect URI to register at the provider.
+            description: OidcSettings is the one OpenID Connect provider users can sign in with.
+        iam.v1.OidcTestResult:
+            type: object
+            properties:
+                issuer:
+                    type: string
+                authorizationEndpoint:
+                    type: string
+                tokenEndpoint:
+                    type: string
+                scopesSupported:
+                    type: array
+                    items:
+                        type: string
         iam.v1.Permission:
             type: object
             properties:
@@ -850,6 +969,8 @@ components:
             properties:
                 auth:
                     $ref: '#/components/schemas/iam.v1.AuthSettings'
+                oidc:
+                    $ref: '#/components/schemas/iam.v1.OidcSettings'
         iam.v1.TokenRequest:
             required:
                 - token

@@ -29,9 +29,17 @@ func (s *AuthService) GetAuthConfig(ctx context.Context, _ *emptypb.Empty) (*v1.
 	if err != nil {
 		return nil, err
 	}
+	sso, err := s.uc.SignInOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return &v1.AuthConfig{
-		RegistrationEnabled:       settings.RegistrationEnabled,
+		// Single sign-on only means no self-registration either.
+		RegistrationEnabled:       settings.RegistrationEnabled && sso.PasswordLoginEnabled,
 		EmailVerificationRequired: settings.EmailVerificationRequired,
+		SsoEnabled:                sso.SSOEnabled,
+		SsoButtonLabel:            sso.SSOButtonLabel,
+		PasswordLoginEnabled:      sso.PasswordLoginEnabled,
 	}, nil
 }
 

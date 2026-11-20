@@ -2,9 +2,14 @@
   "Administration": "系统管理",
   "Authentication": "身份认证",
   "Back to dashboard": "返回仪表盘",
-  "Copied.": "已复制。",
+  "Coming soon": "即将上线",
+  "Dispatch Policy": "调度策略",
+  "Every call to the gateway: the key and account, model and operation, status and latency, songs and credits, and why a call failed.": "每次调用网关的记录：密钥与账号、模型与操作类型、状态与耗时、歌曲与积分，以及失败原因。",
   "General": "常规",
+  "How requests pick an upstream account: priority or balanced, retries and failover, cooldowns after rate limits or captchas.": "请求如何选择上游账号：优先级或均衡分配、重试与故障转移，以及触发限流或验证码后的冷却。",
+  "Model Settings": "模型配置",
   "Personal": "个人",
   "Resources": "资源管理",
-  "Routing": "调度路由"
+  "Routing": "调度路由",
+  "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "对客户端提供的 Suno 模型：别名、启用哪些版本，以及各自的限制。"
 }

@@ -76,11 +76,13 @@ type AuthUsecase struct {
 	settings SettingRepo
 	state    AuthStateRepo
 	mail     MailQueue
+	box      *secure.Box
+	oidc     OIDCProvider
 	opts     AuthOptions
 }
 
-func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, mail MailQueue, opts AuthOptions) *AuthUsecase {
-	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, mail: mail, opts: opts}
+func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, mail MailQueue, box *secure.Box, oidc OIDCProvider, opts AuthOptions) *AuthUsecase {
+	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, mail: mail, box: box, oidc: oidc, opts: opts}
 }
 
 // Authenticate resolves a session cookie to its principal. It returns nil
@@ -148,6 +150,21 @@ func (uc *AuthUsecase) Login(ctx context.Context, email, password, previousToken
 	if settings.EmailVerificationRequired && !user.EmailVerified() {
 		return nil, ErrEmailNotVerified
 	}
+	// Single sign-on only: a password is the emergency way in for super
+	// administrators, should the provider be down.
+	sso, err := loadOIDCSettings(ctx, uc.settings)
+	if err != nil {
+		return nil, err
+	}
+	if sso.PasswordOnlyForSuper() {
+		access, err := loadAccess(ctx, uc.users, uc.state, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !access.IsSuper {
+			return nil, ErrPasswordLoginDisabled
+		}
+	}
 	if secure.NeedsRehash(user.PasswordHash) {
 		if err := uc.users.SetPasswordHash(ctx, user.ID, secure.HashPassword(password)); err != nil {
 			return nil, err
@@ -209,6 +226,12 @@ func (uc *AuthUsecase) Register(ctx context.Context, email, password, displayNam
 		return nil, err
 	}
 	if !settings.RegistrationEnabled {
+		return nil, ErrRegistrationClosed
+	}
+	// Single sign-on only: accounts come from the provider.
+	if sso, err := loadOIDCSettings(ctx, uc.settings); err != nil {
+		return nil, err
+	} else if sso.PasswordOnlyForSuper() {
 		return nil, ErrRegistrationClosed
 	}
 	if err := uc.limit(ctx, limitRegisterIP, client.IP); err != nil {

@@ -240,6 +240,68 @@
         }
       }
     },
+    "/api/admin/settings/oidc": {
+      "put": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "UpdateOidcSettings saves the single sign-on provider. An empty\n client_secret keeps the stored one.",
+        "operationId": "UpdateOidcSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OidcSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/settings/oidc/test": {
+      "post": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "TestOidcSettings fetches the issuer's discovery document, as the form\n stands (saved or not), and checks that it names the same issuer.",
+        "operationId": "TestOidcSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OidcSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcTestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -967,11 +1029,26 @@
           },
           "emailVerificationRequired": {
             "type": "boolean"
+          },
+          "ssoEnabled": {
+            "type": "boolean",
+            "description": "Single sign-on is on: the sign-in page shows its button, which starts\n at GET /api/auth/oidc/start."
+          },
+          "ssoButtonLabel": {
+            "type": "string",
+            "description": "The button's provider name (\"Sign in with {label}\")."
+          },
+          "passwordLoginEnabled": {
+            "type": "boolean",
+            "description": "False when only single sign-on is offered: the page hides the password\n form (an emergency link still shows it; only super administrators can\n then sign in with a password)."
           }
         },
         "required": [
           "registrationEnabled",
-          "emailVerificationRequired"
+          "emailVerificationRequired",
+          "ssoEnabled",
+          "ssoButtonLabel",
+          "passwordLoginEnabled"
         ]
       },
       "AuthSettings": {
@@ -1127,6 +1204,106 @@
           "roles",
           "isSuper",
           "permissions"
+        ]
+      },
+      "OidcSettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "buttonLabel": {
+            "type": "string",
+            "description": "Shown on the sign-in button; empty: \"SSO\"."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The issuer URL; its /.well-known/openid-configuration must name the\n same issuer."
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "writeOnly": true,
+            "type": "string",
+            "description": "Write only: never returned. Empty on update keeps the stored secret."
+          },
+          "clientSecretSet": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Requested scopes; \"openid\" is always added. Empty: openid profile email."
+          },
+          "autoCreateUsers": {
+            "type": "boolean",
+            "description": "Create an account on the first sign-in of someone without one. Off:\n only existing accounts (matched by verified email) can sign in."
+          },
+          "defaultRoleId": {
+            "type": "string",
+            "description": "Role given to created accounts; empty: the built-in \"user\" role."
+          },
+          "allowedEmailDomains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "When set, only these email domains may link or create an account."
+          },
+          "passwordLoginDisabled": {
+            "type": "boolean",
+            "description": "Hide the password form; only super administrators can still sign in\n with a password, through the emergency link."
+          },
+          "redirectUrl": {
+            "readOnly": true,
+            "type": "string",
+            "description": "The redirect URI to register at the provider."
+          }
+        },
+        "description": "OidcSettings is the one OpenID Connect provider users can sign in with.",
+        "required": [
+          "enabled",
+          "buttonLabel",
+          "issuer",
+          "clientId",
+          "clientSecret",
+          "clientSecretSet",
+          "scopes",
+          "autoCreateUsers",
+          "defaultRoleId",
+          "allowedEmailDomains",
+          "passwordLoginDisabled",
+          "redirectUrl"
+        ]
+      },
+      "OidcTestResult": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string"
+          },
+          "authorizationEndpoint": {
+            "type": "string"
+          },
+          "tokenEndpoint": {
+            "type": "string"
+          },
+          "scopesSupported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "issuer",
+          "authorizationEndpoint",
+          "tokenEndpoint",
+          "scopesSupported"
         ]
       },
       "Permission": {
@@ -1307,10 +1484,14 @@
         "properties": {
           "auth": {
             "$ref": "#/components/schemas/AuthSettings"
+          },
+          "oidc": {
+            "$ref": "#/components/schemas/OidcSettings"
           }
         },
         "required": [
-          "auth"
+          "auth",
+          "oidc"
         ]
       },
       "TokenRequest": {

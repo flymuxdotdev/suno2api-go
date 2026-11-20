@@ -177,11 +177,38 @@ service SettingService {
       body: "*"
     };
   }
+
+  // UpdateOidcSettings saves the single sign-on provider. An empty
+  // client_secret keeps the stored one.
+  rpc UpdateOidcSettings(OidcSettings) returns (OidcSettings) {
+    option (google.api.http) = {
+      put: "/api/admin/settings/oidc"
+      body: "*"
+    };
+  }
+
+  // TestOidcSettings fetches the issuer's discovery document, as the form
+  // stands (saved or not), and checks that it names the same issuer.
+  rpc TestOidcSettings(OidcSettings) returns (OidcTestResult) {
+    option (google.api.http) = {
+      post: "/api/admin/settings/oidc/test"
+      body: "*"
+    };
+  }
 }
 
 message AuthConfig {
   bool registration_enabled = 1;
   bool email_verification_required = 2;
+  // Single sign-on is on: the sign-in page shows its button, which starts
+  // at GET /api/auth/oidc/start.
+  bool sso_enabled = 3;
+  // The button's provider name ("Sign in with {label}").
+  string sso_button_label = 4;
+  // False when only single sign-on is offered: the page hides the password
+  // form (an emergency link still shows it; only super administrators can
+  // then sign in with a password).
+  bool password_login_enabled = 5;
 }
 
 message LoginRequest {
@@ -368,6 +395,42 @@ message AuthSettings {
   bool email_verification_required = 2;
 }
 
+// OidcSettings is the one OpenID Connect provider users can sign in with.
+message OidcSettings {
+  bool enabled = 1;
+  // Shown on the sign-in button; empty: "SSO".
+  string button_label = 2;
+  // The issuer URL; its /.well-known/openid-configuration must name the
+  // same issuer.
+  string issuer = 3;
+  string client_id = 4;
+  // Write only: never returned. Empty on update keeps the stored secret.
+  string client_secret = 5 [(google.api.field_behavior) = INPUT_ONLY];
+  bool client_secret_set = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Requested scopes; "openid" is always added. Empty: openid profile email.
+  repeated string scopes = 7;
+  // Create an account on the first sign-in of someone without one. Off:
+  // only existing accounts (matched by verified email) can sign in.
+  bool auto_create_users = 8;
+  // Role given to created accounts; empty: the built-in "user" role.
+  string default_role_id = 9;
+  // When set, only these email domains may link or create an account.
+  repeated string allowed_email_domains = 10;
+  // Hide the password form; only super administrators can still sign in
+  // with a password, through the emergency link.
+  bool password_login_disabled = 11;
+  // The redirect URI to register at the provider.
+  string redirect_url = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message OidcTestResult {
+  string issuer = 1;
+  string authorization_endpoint = 2;
+  string token_endpoint = 3;
+  repeated string scopes_supported = 4;
+}
+
 message SystemSettings {
   AuthSettings auth = 1;
+  OidcSettings oidc = 2;
 }
