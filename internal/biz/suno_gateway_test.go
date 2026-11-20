@@ -497,3 +497,77 @@ func TestSunoGateway401ForcedRefreshRetry(t *testing.T) {
 		t.Fatalf("status=%d forced=%d want 200/1", resp.StatusCode, f.tokens.forced)
 	}
 }
+
+func TestSunoGatewayTypedValidationAndResponseNormalization(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	_ = f.resRepo.UpsertMany(context.Background(), []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "clip-1",
+		AccountID:    a1.ID,
+		APIKeyID:     k.ID,
+	}})
+
+	called := false
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		called = true
+		return &SunoUpstreamResponse{StatusCode: 200, Body: []byte(`{}`)}, nil
+	}
+
+	// Missing required description on POST /v0/sounds -> 400 invalid_request without touching upstream.
+	r1 := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/sounds",
+		Body:        []byte(`{"loop":true}`),
+		BearerToken: rawKey,
+	})
+	if r1.StatusCode != http.StatusBadRequest || !strings.Contains(string(r1.Body), `"invalid_request"`) || called {
+		t.Fatalf("expected 400 invalid_request without upstream call, got %d %s called=%v", r1.StatusCode, r1.Body, called)
+	}
+
+	// Invalid enum on POST /v0/audio/{id}/stems -> 400 invalid_request.
+	r2 := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/clip-1/stems",
+		Body:        []byte(`{"mode":"four"}`),
+		BearerToken: rawKey,
+	})
+	if r2.StatusCode != http.StatusBadRequest || !strings.Contains(string(r2.Body), `"invalid_request"`) || called {
+		t.Fatalf("expected 400 invalid_request on stems mode, got %d %s called=%v", r2.StatusCode, r2.Body, called)
+	}
+
+	// Malformed JSON -> 400 invalid_request.
+	r3 := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		Body:        []byte(`{not-json`),
+		BearerToken: rawKey,
+	})
+	if r3.StatusCode != http.StatusBadRequest || !strings.Contains(string(r3.Body), `"invalid_request"`) || called {
+		t.Fatalf("expected 400 on malformed JSON, got %d %s called=%v", r3.StatusCode, r3.Body, called)
+	}
+
+	// POST /v0/sounds normalizes response and persists ALL clip_ids in suno_resources.
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{
+			StatusCode: 200,
+			Body:       []byte(`{"id":"c1","clip_ids":["c1","c2"],"status":"submitted","created_at":"2026-11-20T14:20:47Z","internal_debug":"drop-me"}`),
+		}, nil
+	}
+	r4 := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/sounds",
+		Body:        []byte(`{"description":"soft rain"}`),
+		BearerToken: rawKey,
+	})
+	if r4.StatusCode != 200 {
+		t.Fatalf("sounds status=%d body=%s", r4.StatusCode, r4.Body)
+	}
+	if strings.Contains(string(r4.Body), "internal_debug") {
+		t.Fatalf("expected normalized response to omit unknown field, got %s", r4.Body)
+	}
+	if got, _ := f.resRepo.Get(context.Background(), SunoResourceClip, "c2"); got == nil || got.APIKeyID != k.ID {
+		t.Fatalf("expected second clip_id c2 to be persisted in resource affinity repo, got %+v", got)
+	}
+}

@@ -154,13 +154,7 @@ func (c *sunoMCPClient) postToken(ctx context.Context, proxyURL *url.URL, form u
 }
 
 func (c *sunoMCPClient) GetMe(ctx context.Context, proxyURL *url.URL, accessToken string) (*biz.SunoProfile, error) {
-	req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, c.apiBaseURL+"/v0/me", nil)
-	if err != nil {
-		return nil, err
-	}
-	applyChromeHeaders(req, "", accessToken)
-
-	body, status, err := c.do(proxyURL, req)
+	body, status, err := c.doGetWithRetry(ctx, proxyURL, c.apiBaseURL+"/v0/me", accessToken)
 	if err != nil {
 		return nil, err
 	}
@@ -185,13 +179,7 @@ func (c *sunoMCPClient) GetMe(ctx context.Context, proxyURL *url.URL, accessToke
 }
 
 func (c *sunoMCPClient) GetUsage(ctx context.Context, proxyURL *url.URL, accessToken string) (*biz.SunoUsage, error) {
-	req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, c.apiBaseURL+"/v0/account/usage", nil)
-	if err != nil {
-		return nil, err
-	}
-	applyChromeHeaders(req, "", accessToken)
-
-	body, status, err := c.do(proxyURL, req)
+	body, status, err := c.doGetWithRetry(ctx, proxyURL, c.apiBaseURL+"/v0/account/usage", accessToken)
 	if err != nil {
 		return nil, err
 	}
@@ -234,6 +222,26 @@ func (c *sunoMCPClient) GetUsage(ctx context.Context, proxyURL *url.URL, accessT
 		Features:      resp.Features,
 		Billing:       billing,
 	}, nil
+}
+
+func (c *sunoMCPClient) doGetWithRetry(ctx context.Context, proxyURL *url.URL, targetURL, accessToken string) ([]byte, int, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, targetURL, nil)
+		if err != nil {
+			return nil, 0, err
+		}
+		applyChromeHeaders(req, "", accessToken)
+		body, status, err := c.do(proxyURL, req)
+		if err == nil {
+			return body, status, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return nil, 0, err
+		}
+	}
+	return nil, 0, lastErr
 }
 
 func (c *sunoMCPClient) do(proxyURL *url.URL, req *fhttp.Request) ([]byte, int, error) {

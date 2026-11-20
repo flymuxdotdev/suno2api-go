@@ -190,6 +190,12 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		return uc.handleVoiceStatus(ctx, reqID, key, route.affinityID)
 	}
 
+	// 3b. Validate typed /v0/ request body at the gateway boundary before
+	// touching quota or upstream accounts.
+	if err := validateV0Request(route, req.ContentType, req.Body); err != nil {
+		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", err.Error())
+	}
+
 	// 4. Enforce API key quota before touching any upstream account.
 	if keyQuotaExceeded(key) {
 		uc.recordLog(ctx, &SunoUsageLog{
@@ -323,9 +329,10 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		})
 
 		if errType == "" && resp != nil {
-			// Success!
+			// Success! Normalize 2xx response to the route's deterministic /v0/ schema.
+			normalizedBody := normalizeV0Response(route, resp.Body)
 			_ = uc.accounts.RecordCallResult(ctx, acc.ID, true, uc.now())
-			extracted, clips := extractV0ResourcesAndClips(route, resp.Body)
+			extracted, clips := extractV0ResourcesAndClips(route, normalizedBody)
 			if len(extracted) > 0 {
 				items := make([]SunoResource, 0, len(extracted))
 				for _, r := range extracted {
@@ -340,7 +347,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					log.Warn("suno gateway persist resources failed", "request_id", reqID, "err", uerr)
 				}
 			}
-			credits := estimateCredits(route, resp.Body)
+			credits := estimateCredits(route, normalizedBody)
 			_ = uc.keyRepo.RecordUsage(ctx, key.ID, true, int64(len(clips)), int64(credits), uc.now())
 
 			accID := acc.ID
@@ -369,7 +376,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			return &SunoGatewayResponse{
 				StatusCode:  resp.StatusCode,
 				ContentType: ct,
-				Body:        resp.Body,
+				Body:        normalizedBody,
 				RequestID:   reqID,
 			}
 		}
@@ -444,11 +451,11 @@ func (uc *SunoGatewayUsecase) handleVoiceStatus(ctx context.Context, reqID strin
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 	}
 	valid, reason := uc.voiceAccountHealth(ctx, acc)
-	body, _ := json.Marshal(map[string]any{
-		"voice_id":               voiceID,
-		"valid":                  valid,
-		"reason":                 reason,
-		"requires_re_enrollment": !valid,
+	body, _ := json.Marshal(V0VoiceStatusResponse{
+		VoiceID:              voiceID,
+		Valid:                valid,
+		Reason:               reason,
+		RequiresReEnrollment: !valid,
 	})
 	return &SunoGatewayResponse{
 		StatusCode:  http.StatusOK,
@@ -713,6 +720,8 @@ type v0Route struct {
 	isVoiceStatus bool
 	model         string
 	emitsType     string
+	reqSchema     string
+	respSchema    string
 }
 
 type extractedResource struct {
@@ -733,7 +742,7 @@ func matchSunoV0Route(method, path string, body []byte) (v0Route, bool) {
 	case "audio":
 		// POST /v0/audio
 		if len(rest) == 1 && method == http.MethodPost {
-			r := v0Route{operation: "generate", capability: SunoCapAudio, model: model, emitsType: SunoResourceClip}
+			r := v0Route{operation: "generate", capability: SunoCapAudio, model: model, emitsType: SunoResourceClip, reqSchema: "audio_create", respSchema: "submission"}
 			if vid := extractJSONString(body, "voice_id"); vid != "" {
 				r.capability = SunoCapVoiceGenerate
 				r.affinityType = SunoResourceVoice
@@ -743,42 +752,45 @@ func matchSunoV0Route(method, path string, body []byte) (v0Route, bool) {
 		}
 		// POST /v0/audio/upload-sessions
 		if len(rest) == 2 && rest[1] == "upload-sessions" && method == http.MethodPost {
-			return v0Route{operation: "export", capability: SunoCapUpload, emitsType: SunoResourceUploadSession}, true
+			return v0Route{operation: "export", capability: SunoCapUpload, emitsType: SunoResourceUploadSession, reqSchema: "upload_session_create", respSchema: "upload_session"}, true
 		}
 		// POST /v0/audio/upload-sessions/{id}/complete
 		if len(rest) == 4 && rest[1] == "upload-sessions" && rest[3] == "complete" && method == http.MethodPost {
-			return v0Route{operation: "export", capability: SunoCapUpload, affinityType: SunoResourceUploadSession, affinityID: rest[2], emitsType: SunoResourceClip}, true
+			return v0Route{operation: "export", capability: SunoCapUpload, affinityType: SunoResourceUploadSession, affinityID: rest[2], emitsType: SunoResourceClip, reqSchema: "upload_session_complete"}, true
 		}
 		// POST /v0/audio/uploads
 		if len(rest) == 2 && rest[1] == "uploads" && method == http.MethodPost {
 			return v0Route{operation: "export", capability: SunoCapUpload, emitsType: SunoResourceClip}, true
 		}
 		// GET|PATCH /v0/audio/{id}
-		if len(rest) == 2 && (method == http.MethodGet || method == http.MethodPatch) {
-			return v0Route{operation: "generate", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: rest[1]}, true
+		if len(rest) == 2 && method == http.MethodGet {
+			return v0Route{operation: "generate", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: rest[1], respSchema: "audio_clip"}, true
+		}
+		if len(rest) == 2 && method == http.MethodPatch {
+			return v0Route{operation: "generate", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: rest[1], reqSchema: "audio_patch", respSchema: "audio_patch"}, true
 		}
 		// /v0/audio/{id}/{action}
 		if len(rest) == 3 {
 			clipID, action := rest[1], rest[2]
 			switch {
 			case action == "download" && method == http.MethodPost:
-				return v0Route{operation: "export", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID}, true
+				return v0Route{operation: "export", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, reqSchema: "audio_download", respSchema: "audio_download"}, true
 			case action == "covers" && method == http.MethodPost:
-				return v0Route{operation: "cover", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip}, true
+				return v0Route{operation: "cover", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip, reqSchema: "audio_cover", respSchema: "submission"}, true
 			case action == "extensions" && method == http.MethodPost:
-				return v0Route{operation: "extend", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip}, true
+				return v0Route{operation: "extend", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip, reqSchema: "audio_extend", respSchema: "submission"}, true
 			case action == "full-song" && method == http.MethodPost:
-				return v0Route{operation: "extend", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip}, true
+				return v0Route{operation: "extend", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip, reqSchema: "audio_full_song", respSchema: "submission"}, true
 			case action == "mashups" && method == http.MethodPost:
-				return v0Route{operation: "cover", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip}, true
+				return v0Route{operation: "cover", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip, reqSchema: "audio_mashup", respSchema: "submission"}, true
 			case action == "stems" && method == http.MethodPost:
-				return v0Route{operation: "stems", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, emitsType: SunoResourceStemGroup}, true
+				return v0Route{operation: "stems", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, emitsType: SunoResourceStemGroup, reqSchema: "audio_stems"}, true
 			case action == "midi" && method == http.MethodPost:
-				return v0Route{operation: "stems", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID}, true
+				return v0Route{operation: "stems", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, respSchema: "submission"}, true
 			case action == "analysis" && method == http.MethodGet:
-				return v0Route{operation: "lyrics", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID}, true
+				return v0Route{operation: "lyrics", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, respSchema: "audio_analysis"}, true
 			case action == "lyrics-alignment" && method == http.MethodGet:
-				return v0Route{operation: "lyrics", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID}, true
+				return v0Route{operation: "lyrics", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, respSchema: "lyrics_alignment"}, true
 			}
 		}
 		// GET /v0/audio/{id}/stems/{group_id}
@@ -789,7 +801,7 @@ func matchSunoV0Route(method, path string, body []byte) (v0Route, bool) {
 	case "midi":
 		// POST /v0/midi/uploads
 		if len(rest) == 2 && rest[1] == "uploads" && method == http.MethodPost {
-			return v0Route{operation: "export", capability: SunoCapUpload, emitsType: SunoResourceMIDIUpload}, true
+			return v0Route{operation: "export", capability: SunoCapUpload, emitsType: SunoResourceMIDIUpload, reqSchema: "midi_upload_create", respSchema: "midi_upload"}, true
 		}
 		// POST /v0/midi/uploads/{id}/complete
 		if len(rest) == 4 && rest[1] == "uploads" && rest[3] == "complete" && method == http.MethodPost {
@@ -798,12 +810,12 @@ func matchSunoV0Route(method, path string, body []byte) (v0Route, bool) {
 
 	case "sounds":
 		if len(rest) == 1 && method == http.MethodPost {
-			return v0Route{operation: "generate", capability: SunoCapSounds, model: model, emitsType: SunoResourceClip}, true
+			return v0Route{operation: "generate", capability: SunoCapSounds, model: model, emitsType: SunoResourceClip, reqSchema: "sounds_create", respSchema: "sounds"}, true
 		}
 
 	case "speech":
 		if len(rest) == 1 && method == http.MethodPost {
-			return v0Route{operation: "generate", capability: SunoCapSpeech, model: model, emitsType: SunoResourceClip}, true
+			return v0Route{operation: "generate", capability: SunoCapSpeech, model: model, emitsType: SunoResourceClip, reqSchema: "speech_create", respSchema: "submission"}, true
 		}
 
 	case "voices":
@@ -813,7 +825,7 @@ func matchSunoV0Route(method, path string, body []byte) (v0Route, bool) {
 		}
 		// GET /v0/voices
 		if len(rest) == 1 && method == http.MethodGet {
-			return v0Route{operation: "generate", capability: SunoCapVoiceRead}, true
+			return v0Route{operation: "generate", capability: SunoCapVoiceRead, respSchema: "voices_list"}, true
 		}
 		// POST /v0/voices, /v0/voices/recordings, GET /v0/voices/phrase, GET|POST /v0/voices/verifications
 		if len(rest) == 1 && method == http.MethodPost {
@@ -915,6 +927,17 @@ func extractV0ResourcesAndClips(route v0Route, body []byte) ([]extractedResource
 
 	switch v := raw.(type) {
 	case map[string]any:
+		if arr, ok := v["clip_ids"].([]any); ok {
+			for _, elem := range arr {
+				if id, ok := elem.(string); ok && strings.TrimSpace(id) != "" {
+					addRes(SunoResourceClip, id)
+					clips = append(clips, SunoUsageClip{
+						ID:     strings.TrimSpace(id),
+						Status: "streaming",
+					})
+				}
+			}
+		}
 		if arr, ok := v["clips"].([]any); ok {
 			for _, elem := range arr {
 				if obj, ok := elem.(map[string]any); ok {
