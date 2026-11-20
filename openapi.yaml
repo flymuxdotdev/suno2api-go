@@ -471,6 +471,25 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.IssuedSunoAPIKey'
+    /api/admin/suno/dashboard:
+        get:
+            tags:
+                - SunoUsageService
+            description: GetSunoDashboardStats returns aggregated metrics for the overview page.
+            operationId: SunoUsageService_GetSunoDashboardStats
+            parameters:
+                - name: range
+                  in: query
+                  description: '"24h", "7d" or "30d". Defaults to "24h".'
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoDashboardStats'
     /api/admin/suno/groups:
         get:
             tags:
@@ -675,6 +694,78 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.ListSunoProxyAccountsReply'
+    /api/admin/suno/usage/facets:
+        get:
+            tags:
+                - SunoUsageService
+            description: GetSunoUsageFacets returns distinct models, keys and accounts for filters.
+            operationId: SunoUsageService_GetSunoUsageFacets
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.GetSunoUsageFacetsReply'
+    /api/admin/suno/usage/logs:
+        get:
+            tags:
+                - SunoUsageService
+            description: ListSunoUsageLogs returns gateway request logs matching the filters.
+            operationId: SunoUsageService_ListSunoUsageLogs
+            parameters:
+                - name: range
+                  in: query
+                  description: '"1h", "24h", "7d" or "30d". Defaults to "24h".'
+                  schema:
+                    type: string
+                - name: q
+                  in: query
+                  schema:
+                    type: string
+                - name: status
+                  in: query
+                  description: '"all", "success", "failed" or "running".'
+                  schema:
+                    type: string
+                - name: operation
+                  in: query
+                  description: '"all" or a Suno operation name.'
+                  schema:
+                    type: string
+                - name: model
+                  in: query
+                  schema:
+                    type: string
+                - name: keyId
+                  in: query
+                  schema:
+                    type: string
+                - name: accountId
+                  in: query
+                  schema:
+                    type: string
+                - name: failoverOnly
+                  in: query
+                  schema:
+                    type: boolean
+                - name: limit
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: offset
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.ListSunoUsageLogsReply'
     /api/admin/users:
         get:
             tags:
@@ -1742,6 +1833,21 @@ components:
                     type: array
                     items:
                         type: string
+        suno.v1.GetSunoUsageFacetsReply:
+            type: object
+            properties:
+                models:
+                    type: array
+                    items:
+                        type: string
+                keys:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoUsageFacetRef'
+                accounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoUsageFacetRef'
         suno.v1.ImportSunoAccountRequest:
             required:
                 - credentials
@@ -1800,6 +1906,15 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/suno.v1.SunoProxyAccountRef'
+        suno.v1.ListSunoUsageLogsReply:
+            type: object
+            properties:
+                logs:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoUsageLog'
+                total:
+                    type: string
         suno.v1.McpAuthFlow:
             type: object
             properties:
@@ -2048,6 +2163,87 @@ components:
                 rpm:
                     type: integer
                     format: int32
+        suno.v1.SunoAccountPoolStats:
+            type: object
+            properties:
+                total:
+                    type: string
+                active:
+                    type: string
+                coolingDown:
+                    type: string
+                unavailable:
+                    type: string
+                creditsLeft:
+                    type: string
+        suno.v1.SunoClientKeyOthers:
+            type: object
+            properties:
+                count:
+                    type: string
+                tasks:
+                    type: string
+                failed:
+                    type: string
+                songs:
+                    type: string
+                credits:
+                    type: string
+        suno.v1.SunoClientKeyUsage:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                tasks:
+                    type: string
+                failed:
+                    type: string
+                songs:
+                    type: string
+                credits:
+                    type: string
+        suno.v1.SunoDashboardStats:
+            type: object
+            properties:
+                range:
+                    type: string
+                summary:
+                    $ref: '#/components/schemas/suno.v1.SunoDashboardSummary'
+                trend:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoTrendPoint'
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoModelUsage'
+                operations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoOperationUsage'
+                pool:
+                    $ref: '#/components/schemas/suno.v1.SunoAccountPoolStats'
+                keys:
+                    $ref: '#/components/schemas/suno.v1.SunoKeyRanking'
+        suno.v1.SunoDashboardSummary:
+            type: object
+            properties:
+                tasks:
+                    type: string
+                failed:
+                    type: string
+                songs:
+                    type: string
+                songSeconds:
+                    type: string
+                credits:
+                    type: string
+                p50Seconds:
+                    type: string
+                activeKeys:
+                    type: string
         suno.v1.SunoGroup:
             type: object
             properties:
@@ -2076,6 +2272,37 @@ components:
                 keyCount:
                     type: integer
                     format: int32
+        suno.v1.SunoKeyRanking:
+            type: object
+            properties:
+                top:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoClientKeyUsage'
+                others:
+                    $ref: '#/components/schemas/suno.v1.SunoClientKeyOthers'
+        suno.v1.SunoModelUsage:
+            type: object
+            properties:
+                model:
+                    type: string
+                tasks:
+                    type: string
+                failed:
+                    type: string
+                songs:
+                    type: string
+                credits:
+                    type: string
+        suno.v1.SunoOperationUsage:
+            type: object
+            properties:
+                operation:
+                    type: string
+                tasks:
+                    type: string
+                failed:
+                    type: string
         suno.v1.SunoProxy:
             type: object
             properties:
@@ -2199,6 +2426,107 @@ components:
                 backupProxyId:
                     type: string
                 note:
+                    type: string
+        suno.v1.SunoTrendPoint:
+            type: object
+            properties:
+                ts:
+                    type: string
+                    format: date-time
+                succeeded:
+                    type: string
+                failed:
+                    type: string
+                credits:
+                    type: string
+        suno.v1.SunoUsageAttempt:
+            type: object
+            properties:
+                n:
+                    type: integer
+                    format: int32
+                accountId:
+                    type: string
+                accountName:
+                    type: string
+                outcome:
+                    type: string
+                hasHttpStatus:
+                    type: boolean
+                httpStatus:
+                    type: integer
+                    format: int32
+                durationMs:
+                    type: string
+                error:
+                    type: string
+        suno.v1.SunoUsageClip:
+            type: object
+            properties:
+                id:
+                    type: string
+                title:
+                    type: string
+                hasDurationSec:
+                    type: boolean
+                durationSec:
+                    type: integer
+                    format: int32
+                status:
+                    type: string
+        suno.v1.SunoUsageFacetRef:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+        suno.v1.SunoUsageLog:
+            type: object
+            properties:
+                id:
+                    type: string
+                taskId:
+                    type: string
+                at:
+                    type: string
+                    format: date-time
+                keyId:
+                    type: string
+                keyName:
+                    type: string
+                operation:
+                    type: string
+                model:
+                    type: string
+                endpoint:
+                    type: string
+                status:
+                    type: string
+                errorType:
+                    type: string
+                errorMessage:
+                    type: string
+                accountId:
+                    type: string
+                accountName:
+                    type: string
+                attempts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoUsageAttempt'
+                clips:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoUsageClip'
+                credits:
+                    type: integer
+                    format: int32
+                durationMs:
+                    type: string
+                clientIp:
+                    type: string
+                userAgent:
                     type: string
         suno.v1.TestSunoProxiesReply:
             type: object
@@ -2390,6 +2718,10 @@ tags:
       description: |-
         SunoProxyService manages the central outbound proxy directory, connectivity
          checks, and account bindings. Protected by proxy:* RBAC permissions.
+    - name: SunoUsageService
+      description: |-
+        SunoUsageService serves request logs, filter facets and dashboard stats for
+         the admin console. Protected by usage:read RBAC permission.
     - name: TodoService
       description: |-
         TodoService provides a simple CRUD example for managing todo items.

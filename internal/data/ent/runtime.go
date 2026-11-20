@@ -12,6 +12,8 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
 	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
 	"github.com/aapeli/suno2api-go/internal/data/ent/todo"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
@@ -241,6 +243,68 @@ func init() {
 	sunoproxyDescID := sunoproxyMixinFields0[0].Descriptor()
 	// sunoproxy.DefaultID holds the default value on creation for the id field.
 	sunoproxy.DefaultID = sunoproxyDescID.Default.(func() uuid.UUID)
+	sunoresourceMixin := schema.SunoResource{}.Mixin()
+	sunoresourceMixinFields0 := sunoresourceMixin[0].Fields()
+	_ = sunoresourceMixinFields0
+	sunoresourceMixinFields1 := sunoresourceMixin[1].Fields()
+	_ = sunoresourceMixinFields1
+	sunoresourceFields := schema.SunoResource{}.Fields()
+	_ = sunoresourceFields
+	// sunoresourceDescCreatedAt is the schema descriptor for created_at field.
+	sunoresourceDescCreatedAt := sunoresourceMixinFields1[0].Descriptor()
+	// sunoresource.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunoresource.DefaultCreatedAt = sunoresourceDescCreatedAt.Default.(func() time.Time)
+	// sunoresourceDescUpdatedAt is the schema descriptor for updated_at field.
+	sunoresourceDescUpdatedAt := sunoresourceMixinFields1[1].Descriptor()
+	// sunoresource.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunoresource.DefaultUpdatedAt = sunoresourceDescUpdatedAt.Default.(func() time.Time)
+	// sunoresource.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunoresource.UpdateDefaultUpdatedAt = sunoresourceDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunoresourceDescID is the schema descriptor for id field.
+	sunoresourceDescID := sunoresourceMixinFields0[0].Descriptor()
+	// sunoresource.DefaultID holds the default value on creation for the id field.
+	sunoresource.DefaultID = sunoresourceDescID.Default.(func() uuid.UUID)
+	sunousagelogMixin := schema.SunoUsageLog{}.Mixin()
+	sunousagelogMixinFields0 := sunousagelogMixin[0].Fields()
+	_ = sunousagelogMixinFields0
+	sunousagelogMixinFields1 := sunousagelogMixin[1].Fields()
+	_ = sunousagelogMixinFields1
+	sunousagelogFields := schema.SunoUsageLog{}.Fields()
+	_ = sunousagelogFields
+	// sunousagelogDescCreatedAt is the schema descriptor for created_at field.
+	sunousagelogDescCreatedAt := sunousagelogMixinFields1[0].Descriptor()
+	// sunousagelog.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunousagelog.DefaultCreatedAt = sunousagelogDescCreatedAt.Default.(func() time.Time)
+	// sunousagelogDescUpdatedAt is the schema descriptor for updated_at field.
+	sunousagelogDescUpdatedAt := sunousagelogMixinFields1[1].Descriptor()
+	// sunousagelog.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunousagelog.DefaultUpdatedAt = sunousagelogDescUpdatedAt.Default.(func() time.Time)
+	// sunousagelog.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunousagelog.UpdateDefaultUpdatedAt = sunousagelogDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunousagelogDescModel is the schema descriptor for model field.
+	sunousagelogDescModel := sunousagelogFields[5].Descriptor()
+	// sunousagelog.DefaultModel holds the default value on creation for the model field.
+	sunousagelog.DefaultModel = sunousagelogDescModel.Default.(string)
+	// sunousagelogDescCredits is the schema descriptor for credits field.
+	sunousagelogDescCredits := sunousagelogFields[14].Descriptor()
+	// sunousagelog.DefaultCredits holds the default value on creation for the credits field.
+	sunousagelog.DefaultCredits = sunousagelogDescCredits.Default.(int)
+	// sunousagelogDescDurationMs is the schema descriptor for duration_ms field.
+	sunousagelogDescDurationMs := sunousagelogFields[15].Descriptor()
+	// sunousagelog.DefaultDurationMs holds the default value on creation for the duration_ms field.
+	sunousagelog.DefaultDurationMs = sunousagelogDescDurationMs.Default.(int64)
+	// sunousagelogDescClientIP is the schema descriptor for client_ip field.
+	sunousagelogDescClientIP := sunousagelogFields[16].Descriptor()
+	// sunousagelog.DefaultClientIP holds the default value on creation for the client_ip field.
+	sunousagelog.DefaultClientIP = sunousagelogDescClientIP.Default.(string)
+	// sunousagelogDescUserAgent is the schema descriptor for user_agent field.
+	sunousagelogDescUserAgent := sunousagelogFields[17].Descriptor()
+	// sunousagelog.DefaultUserAgent holds the default value on creation for the user_agent field.
+	sunousagelog.DefaultUserAgent = sunousagelogDescUserAgent.Default.(string)
+	// sunousagelogDescID is the schema descriptor for id field.
+	sunousagelogDescID := sunousagelogMixinFields0[0].Descriptor()
+	// sunousagelog.DefaultID holds the default value on creation for the id field.
+	sunousagelog.DefaultID = sunousagelogDescID.Default.(func() uuid.UUID)
 	systemsettingFields := schema.SystemSetting{}.Fields()
 	_ = systemsettingFields
 	// systemsettingDescUpdatedAt is the schema descriptor for updated_at field.

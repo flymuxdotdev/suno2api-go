@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -115,6 +116,22 @@ func (r *memSunoAPIKeyRepo) ResetStats(_ context.Context, ids []uuid.UUID) (int,
 		}
 	}
 	return n, nil
+}
+
+func (r *memSunoAPIKeyRepo) RecordUsage(_ context.Context, id uuid.UUID, success bool, songs, credits int64, at time.Time) error {
+	k, ok := r.keys[id]
+	if !ok {
+		return ErrSunoAPIKeyNotFound
+	}
+	k.TotalCalls++
+	if success {
+		k.SuccessfulCalls++
+	}
+	k.Songs += songs
+	k.Credits += credits
+	t := at
+	k.LastUsedAt = &t
+	return nil
 }
 
 func (r *memSunoAPIKeyRepo) Delete(_ context.Context, ids []uuid.UUID) (int, error) {

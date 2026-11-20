@@ -86,6 +86,13 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	sunoAPIKeyRepo := data.NewSunoAPIKeyRepo(dataData)
 	sunoAPIKeyUsecase := biz.NewSunoAPIKeyUsecase(sunoAPIKeyRepo)
 	sunoAPIKeyService := service.NewSunoAPIKeyService(sunoAPIKeyUsecase)
+	sunoUsageLogRepo := data.NewSunoUsageLogRepo(dataData)
+	sunoUsageUsecase := biz.NewSunoUsageUsecase(sunoUsageLogRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAPIKeyRepo)
+	sunoUsageService := service.NewSunoUsageService(sunoUsageUsecase)
+	sunoResourceRepo := data.NewSunoResourceRepo(dataData)
+	v := data.NewSunoDrivers()
+	sunoGatewayUsecase := biz.NewSunoGatewayUsecase(sunoAPIKeyUsecase, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUsecase, sunoProxyUsecase, v)
+	sunoGatewayService := service.NewSunoGatewayService(sunoGatewayUsecase, resolver)
 	authenticator := service.NewAuthenticator(authUsecase, cookies)
 	services := &server.Services{
 		Todo:          todoService,
@@ -100,6 +107,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		SunoGroup:     sunoGroupService,
 		SunoProxy:     sunoProxyService,
 		SunoAPIKey:    sunoAPIKeyService,
+		SunoUsage:     sunoUsageService,
+		SunoGateway:   sunoGatewayService,
 		Authenticator: authenticator,
 	}
 	metrics, cleanup2, err := server.NewMetrics(confServer)

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
@@ -176,6 +177,26 @@ func (r *sunoAPIKeyRepo) ResetStats(ctx context.Context, ids []uuid.UUID) (int, 
 		SetSongs(0).
 		SetCredits(0).
 		Save(ctx)
+}
+
+func (r *sunoAPIKeyRepo) RecordUsage(ctx context.Context, id uuid.UUID, success bool, songs, credits int64, at time.Time) error {
+	b := r.data.db.SunoAPIKey.UpdateOneID(id).
+		AddTotalCalls(1).
+		SetLastUsedAt(at)
+	if success {
+		b.AddSuccessfulCalls(1)
+	}
+	if songs > 0 {
+		b.AddSongs(songs)
+	}
+	if credits > 0 {
+		b.AddCredits(credits)
+	}
+	err := b.Exec(ctx)
+	if ent.IsNotFound(err) {
+		return biz.ErrSunoAPIKeyNotFound
+	}
+	return err
 }
 
 func (r *sunoAPIKeyRepo) Delete(ctx context.Context, ids []uuid.UUID) (int, error) {

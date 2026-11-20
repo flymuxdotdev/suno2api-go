@@ -69,6 +69,30 @@ func (f SunoProxyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, e
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoProxyMutation", m)
 }
 
+// The SunoResourceFunc type is an adapter to allow the use of ordinary
+// function as SunoResource mutator.
+type SunoResourceFunc func(context.Context, *ent.SunoResourceMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoResourceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoResourceMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoResourceMutation", m)
+}
+
+// The SunoUsageLogFunc type is an adapter to allow the use of ordinary
+// function as SunoUsageLog mutator.
+type SunoUsageLogFunc func(context.Context, *ent.SunoUsageLogMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoUsageLogFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoUsageLogMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoUsageLogMutation", m)
+}
+
 // The SystemSettingFunc type is an adapter to allow the use of ordinary
 // function as SystemSetting mutator.
 type SystemSettingFunc func(context.Context, *ent.SystemSettingMutation) (ent.Value, error)

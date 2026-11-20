@@ -218,6 +218,101 @@ var (
 			},
 		},
 	}
+	// SunoResourcesColumns holds the columns for the "suno_resources" table.
+	SunoResourcesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "resource_type", Type: field.TypeString},
+		{Name: "resource_id", Type: field.TypeString},
+		{Name: "account_id", Type: field.TypeUUID},
+		{Name: "api_key_id", Type: field.TypeUUID},
+	}
+	// SunoResourcesTable holds the schema information for the "suno_resources" table.
+	SunoResourcesTable = &schema.Table{
+		Name:       "suno_resources",
+		Columns:    SunoResourcesColumns,
+		PrimaryKey: []*schema.Column{SunoResourcesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunoresource_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoResourcesColumns[2]},
+			},
+			{
+				Name:    "sunoresource_resource_type_resource_id",
+				Unique:  true,
+				Columns: []*schema.Column{SunoResourcesColumns[3], SunoResourcesColumns[4]},
+			},
+			{
+				Name:    "sunoresource_api_key_id_resource_type",
+				Unique:  false,
+				Columns: []*schema.Column{SunoResourcesColumns[6], SunoResourcesColumns[3]},
+			},
+			{
+				Name:    "sunoresource_account_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoResourcesColumns[5]},
+			},
+		},
+	}
+	// SunoUsageLogsColumns holds the columns for the "suno_usage_logs" table.
+	SunoUsageLogsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "request_id", Type: field.TypeString, Unique: true},
+		{Name: "task_id", Type: field.TypeString, Nullable: true},
+		{Name: "api_key_id", Type: field.TypeUUID},
+		{Name: "api_key_name", Type: field.TypeString},
+		{Name: "operation", Type: field.TypeString},
+		{Name: "model", Type: field.TypeString, Default: ""},
+		{Name: "endpoint", Type: field.TypeString},
+		{Name: "status", Type: field.TypeString},
+		{Name: "error_type", Type: field.TypeString, Nullable: true},
+		{Name: "error_message", Type: field.TypeString, Nullable: true},
+		{Name: "account_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "account_name", Type: field.TypeString, Nullable: true},
+		{Name: "attempts", Type: field.TypeJSON, Nullable: true},
+		{Name: "clips", Type: field.TypeJSON, Nullable: true},
+		{Name: "credits", Type: field.TypeInt, Default: 0},
+		{Name: "duration_ms", Type: field.TypeInt64, Default: 0},
+		{Name: "client_ip", Type: field.TypeString, Default: ""},
+		{Name: "user_agent", Type: field.TypeString, Default: ""},
+	}
+	// SunoUsageLogsTable holds the schema information for the "suno_usage_logs" table.
+	SunoUsageLogsTable = &schema.Table{
+		Name:       "suno_usage_logs",
+		Columns:    SunoUsageLogsColumns,
+		PrimaryKey: []*schema.Column{SunoUsageLogsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunousagelog_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoUsageLogsColumns[2]},
+			},
+			{
+				Name:    "sunousagelog_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoUsageLogsColumns[1]},
+			},
+			{
+				Name:    "sunousagelog_api_key_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoUsageLogsColumns[5], SunoUsageLogsColumns[1]},
+			},
+			{
+				Name:    "sunousagelog_account_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoUsageLogsColumns[13], SunoUsageLogsColumns[1]},
+			},
+			{
+				Name:    "sunousagelog_status_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoUsageLogsColumns[10], SunoUsageLogsColumns[1]},
+			},
+		},
+	}
 	// SystemSettingsColumns holds the columns for the "system_settings" table.
 	SystemSettingsColumns = []*schema.Column{
 		{Name: "key", Type: field.TypeString},
@@ -381,6 +476,8 @@ var (
 		SunoAccountsTable,
 		SunoGroupsTable,
 		SunoProxiesTable,
+		SunoResourcesTable,
+		SunoUsageLogsTable,
 		SystemSettingsTable,
 		TodosTable,
 		TotpRecoveryCodesTable,
@@ -420,6 +517,14 @@ func init() {
 		"suno_proxy_port":         "port >= 1 AND port <= 65535",
 		"suno_proxy_protocol":     "protocol IN ('http', 'https', 'socks5', 'socks5h')",
 		"suno_proxy_status":       "status IN ('active', 'disabled', 'expired')",
+	}
+	SunoResourcesTable.Annotation = &entsql.Annotation{}
+	SunoResourcesTable.Annotation.Checks = map[string]string{
+		"suno_resource_type": "resource_type IN ('clip', 'upload_session', 'midi_upload', 'stem_group', 'voice')",
+	}
+	SunoUsageLogsTable.Annotation = &entsql.Annotation{}
+	SunoUsageLogsTable.Annotation.Checks = map[string]string{
+		"suno_usage_log_status": "status IN ('success', 'failed', 'running')",
 	}
 	TotpRecoveryCodesTable.ForeignKeys[0].RefTable = UsersTable
 	UsersTable.Annotation = &entsql.Annotation{}

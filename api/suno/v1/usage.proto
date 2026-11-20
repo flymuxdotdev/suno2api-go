@@ -1,0 +1,177 @@
+syntax = "proto3";
+
+package suno.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+
+// SunoUsageService serves request logs, filter facets and dashboard stats for
+// the admin console. Protected by usage:read RBAC permission.
+service SunoUsageService {
+  // ListSunoUsageLogs returns gateway request logs matching the filters.
+  rpc ListSunoUsageLogs(ListSunoUsageLogsRequest) returns (ListSunoUsageLogsReply) {
+    option (google.api.http) = {get: "/api/admin/suno/usage/logs"};
+  }
+
+  // GetSunoUsageFacets returns distinct models, keys and accounts for filters.
+  rpc GetSunoUsageFacets(google.protobuf.Empty) returns (GetSunoUsageFacetsReply) {
+    option (google.api.http) = {get: "/api/admin/suno/usage/facets"};
+  }
+
+  // GetSunoDashboardStats returns aggregated metrics for the overview page.
+  rpc GetSunoDashboardStats(GetSunoDashboardStatsRequest) returns (SunoDashboardStats) {
+    option (google.api.http) = {get: "/api/admin/suno/dashboard"};
+  }
+}
+
+message ListSunoUsageLogsRequest {
+  // "1h", "24h", "7d" or "30d". Defaults to "24h".
+  string range = 1;
+  string q = 2;
+  // "all", "success", "failed" or "running".
+  string status = 3;
+  // "all" or a Suno operation name.
+  string operation = 4;
+  string model = 5;
+  string key_id = 6;
+  string account_id = 7;
+  bool failover_only = 8;
+  int32 limit = 9;
+  int32 offset = 10;
+}
+
+message SunoUsageAttempt {
+  int32 n = 1;
+  string account_id = 2;
+  string account_name = 3;
+  string outcome = 4;
+  bool has_http_status = 5;
+  int32 http_status = 6;
+  int64 duration_ms = 7;
+  string error = 8;
+}
+
+message SunoUsageClip {
+  string id = 1;
+  string title = 2;
+  bool has_duration_sec = 3;
+  int32 duration_sec = 4;
+  string status = 5;
+}
+
+message SunoUsageLog {
+  string id = 1;
+  string task_id = 2;
+  google.protobuf.Timestamp at = 3;
+  string key_id = 4;
+  string key_name = 5;
+  string operation = 6;
+  string model = 7;
+  string endpoint = 8;
+  string status = 9;
+  string error_type = 10;
+  string error_message = 11;
+  string account_id = 12;
+  string account_name = 13;
+  repeated SunoUsageAttempt attempts = 14;
+  repeated SunoUsageClip clips = 15;
+  int32 credits = 16;
+  int64 duration_ms = 17;
+  string client_ip = 18;
+  string user_agent = 19;
+}
+
+message ListSunoUsageLogsReply {
+  repeated SunoUsageLog logs = 1;
+  int64 total = 2;
+}
+
+message SunoUsageFacetRef {
+  string id = 1;
+  string name = 2;
+}
+
+message GetSunoUsageFacetsReply {
+  repeated string models = 1;
+  repeated SunoUsageFacetRef keys = 2;
+  repeated SunoUsageFacetRef accounts = 3;
+}
+
+message GetSunoDashboardStatsRequest {
+  // "24h", "7d" or "30d". Defaults to "24h".
+  string range = 1;
+}
+
+message SunoDashboardSummary {
+  int64 tasks = 1;
+  int64 failed = 2;
+  int64 songs = 3;
+  int64 song_seconds = 4;
+  int64 credits = 5;
+  int64 p50_seconds = 6;
+  int64 active_keys = 7;
+}
+
+message SunoTrendPoint {
+  google.protobuf.Timestamp ts = 1;
+  int64 succeeded = 2;
+  int64 failed = 3;
+  int64 credits = 4;
+}
+
+message SunoModelUsage {
+  string model = 1;
+  int64 tasks = 2;
+  int64 failed = 3;
+  int64 songs = 4;
+  int64 credits = 5;
+}
+
+message SunoOperationUsage {
+  string operation = 1;
+  int64 tasks = 2;
+  int64 failed = 3;
+}
+
+message SunoAccountPoolStats {
+  int64 total = 1;
+  int64 active = 2;
+  int64 cooling_down = 3;
+  int64 unavailable = 4;
+  int64 credits_left = 5;
+}
+
+message SunoClientKeyUsage {
+  string id = 1;
+  string name = 2;
+  int64 tasks = 3;
+  int64 failed = 4;
+  int64 songs = 5;
+  int64 credits = 6;
+}
+
+message SunoClientKeyOthers {
+  int64 count = 1;
+  int64 tasks = 2;
+  int64 failed = 3;
+  int64 songs = 4;
+  int64 credits = 5;
+}
+
+message SunoKeyRanking {
+  repeated SunoClientKeyUsage top = 1;
+  SunoClientKeyOthers others = 2;
+}
+
+message SunoDashboardStats {
+  string range = 1;
+  SunoDashboardSummary summary = 2;
+  repeated SunoTrendPoint trend = 3;
+  repeated SunoModelUsage models = 4;
+  repeated SunoOperationUsage operations = 5;
+  SunoAccountPoolStats pool = 6;
+  SunoKeyRanking keys = 7;
+}

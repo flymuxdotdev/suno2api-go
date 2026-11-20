@@ -21,6 +21,12 @@ type SunoGroup func(*sql.Selector)
 // SunoProxy is the predicate function for sunoproxy builders.
 type SunoProxy func(*sql.Selector)
 
+// SunoResource is the predicate function for sunoresource builders.
+type SunoResource func(*sql.Selector)
+
+// SunoUsageLog is the predicate function for sunousagelog builders.
+type SunoUsageLog func(*sql.Selector)
+
 // SystemSetting is the predicate function for systemsetting builders.
 type SystemSetting func(*sql.Selector)
 

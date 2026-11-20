@@ -4,8 +4,8 @@ import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOption
 import type { AxiosError } from 'axios';
 
 import { client } from '../client.gen';
-import { batchImportSunoAccounts, changePassword, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createTodo, createUser, deleteRole, deleteSunoGroups, deleteSunoProxies, deleteTodo, forgotPassword, getAuthConfig, getMe, getSystemSettings, getTodo, getUser, importSunoAccount, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listTodos, listUsers, login, logout, type Options, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startMcpAuth, syncTodos, testOidcSettings, testSunoProxies, updateAuthSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateTodo, updateUser, verifyEmail, watchTodos } from '../sdk.gen';
-import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartMcpAuthData, StartMcpAuthResponse, SyncTodosData, SyncTodosResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoProxiesData, TestSunoProxiesResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
+import { batchImportSunoAccounts, changePassword, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createTodo, createUser, deleteRole, deleteSunoGroups, deleteSunoProxies, deleteTodo, forgotPassword, getAuthConfig, getMe, getSunoDashboardStats, getSunoUsageFacets, getSystemSettings, getTodo, getUser, importSunoAccount, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listTodos, listUsers, login, logout, type Options, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startMcpAuth, syncTodos, testOidcSettings, testSunoProxies, updateAuthSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateTodo, updateUser, verifyEmail, watchTodos } from '../sdk.gen';
+import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartMcpAuthData, StartMcpAuthResponse, SyncTodosData, SyncTodosResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoProxiesData, TestSunoProxiesResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
 
 /**
  * ChangePassword signs out every other session.
@@ -449,6 +449,24 @@ export const rotateSunoApiKeyMutation = (options?: Partial<Options<RotateSunoApi
     return mutationOptions;
 };
 
+export const getSunoDashboardStatsQueryKey = (options?: Options<GetSunoDashboardStatsData>) => createQueryKey('getSunoDashboardStats', options);
+
+/**
+ * GetSunoDashboardStats returns aggregated metrics for the overview page.
+ */
+export const getSunoDashboardStatsOptions = (options?: Options<GetSunoDashboardStatsData>) => queryOptions<GetSunoDashboardStatsResponse, AxiosError<DefaultError>, GetSunoDashboardStatsResponse, ReturnType<typeof getSunoDashboardStatsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getSunoDashboardStats({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getSunoDashboardStatsQueryKey(options)
+});
+
 export const listSunoGroupsQueryKey = (options?: Options<ListSunoGroupsData>) => createQueryKey('listSunoGroups', options);
 
 /**
@@ -639,11 +657,14 @@ export const listSunoProxyAccountsOptions = (options: Options<ListSunoProxyAccou
     queryKey: listSunoProxyAccountsQueryKey(options)
 });
 
-export const listUsersQueryKey = (options?: Options<ListUsersData>) => createQueryKey('listUsers', options);
+export const getSunoUsageFacetsQueryKey = (options?: Options<GetSunoUsageFacetsData>) => createQueryKey('getSunoUsageFacets', options);
 
-export const listUsersOptions = (options?: Options<ListUsersData>) => queryOptions<ListUsersResponse, AxiosError<DefaultError>, ListUsersResponse, ReturnType<typeof listUsersQueryKey>>({
+/**
+ * GetSunoUsageFacets returns distinct models, keys and accounts for filters.
+ */
+export const getSunoUsageFacetsOptions = (options?: Options<GetSunoUsageFacetsData>) => queryOptions<GetSunoUsageFacetsResponse, AxiosError<DefaultError>, GetSunoUsageFacetsResponse, ReturnType<typeof getSunoUsageFacetsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listUsers({
+        const { data } = await getSunoUsageFacets({
             ...options,
             ...queryKey[0],
             signal,
@@ -651,7 +672,25 @@ export const listUsersOptions = (options?: Options<ListUsersData>) => queryOptio
         });
         return data;
     },
-    queryKey: listUsersQueryKey(options)
+    queryKey: getSunoUsageFacetsQueryKey(options)
+});
+
+export const listSunoUsageLogsQueryKey = (options?: Options<ListSunoUsageLogsData>) => createQueryKey('listSunoUsageLogs', options);
+
+/**
+ * ListSunoUsageLogs returns gateway request logs matching the filters.
+ */
+export const listSunoUsageLogsOptions = (options?: Options<ListSunoUsageLogsData>) => queryOptions<ListSunoUsageLogsResponse, AxiosError<DefaultError>, ListSunoUsageLogsResponse, ReturnType<typeof listSunoUsageLogsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listSunoUsageLogs({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listSunoUsageLogsQueryKey(options)
 });
 
 const createInfiniteParams = <K extends Pick<QueryKey<Options>[0], 'body' | 'headers' | 'path' | 'query'>>(queryKey: QueryKey<Options>, page: K) => {
@@ -682,6 +721,51 @@ const createInfiniteParams = <K extends Pick<QueryKey<Options>[0], 'body' | 'hea
     }
     return params as unknown as typeof page;
 };
+
+export const listSunoUsageLogsInfiniteQueryKey = (options?: Options<ListSunoUsageLogsData>): QueryKey<Options<ListSunoUsageLogsData>> => createQueryKey('listSunoUsageLogs', options, true);
+
+/**
+ * ListSunoUsageLogs returns gateway request logs matching the filters.
+ */
+export const listSunoUsageLogsInfiniteOptions = (options?: Options<ListSunoUsageLogsData>) => {
+    const opts = infiniteQueryOptions<ListSunoUsageLogsResponse, AxiosError<DefaultError>, InfiniteData<ListSunoUsageLogsResponse>, QueryKey<Options<ListSunoUsageLogsData>>, number | Pick<QueryKey<Options<ListSunoUsageLogsData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListSunoUsageLogsData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    offset: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listSunoUsageLogs({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listSunoUsageLogsInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+export const listUsersQueryKey = (options?: Options<ListUsersData>) => createQueryKey('listUsers', options);
+
+export const listUsersOptions = (options?: Options<ListUsersData>) => queryOptions<ListUsersResponse, AxiosError<DefaultError>, ListUsersResponse, ReturnType<typeof listUsersQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listUsers({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listUsersQueryKey(options)
+});
 
 export const listUsersInfiniteQueryKey = (options?: Options<ListUsersData>): QueryKey<Options<ListUsersData>> => createQueryKey('listUsers', options, true);
 

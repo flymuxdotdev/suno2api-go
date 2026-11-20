@@ -17,6 +17,8 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
 	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
 	"github.com/aapeli/suno2api-go/internal/data/ent/todo"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
@@ -87,6 +89,8 @@ func checkColumn(t, c string) error {
 			sunoaccount.Table:      sunoaccount.ValidColumn,
 			sunogroup.Table:        sunogroup.ValidColumn,
 			sunoproxy.Table:        sunoproxy.ValidColumn,
+			sunoresource.Table:     sunoresource.ValidColumn,
+			sunousagelog.Table:     sunousagelog.ValidColumn,
 			systemsetting.Table:    systemsetting.ValidColumn,
 			todo.Table:             todo.ValidColumn,
 			totprecoverycode.Table: totprecoverycode.ValidColumn,

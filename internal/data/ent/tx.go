@@ -22,6 +22,10 @@ type Tx struct {
 	SunoGroup *SunoGroupClient
 	// SunoProxy is the client for interacting with the SunoProxy builders.
 	SunoProxy *SunoProxyClient
+	// SunoResource is the client for interacting with the SunoResource builders.
+	SunoResource *SunoResourceClient
+	// SunoUsageLog is the client for interacting with the SunoUsageLog builders.
+	SunoUsageLog *SunoUsageLogClient
 	// SystemSetting is the client for interacting with the SystemSetting builders.
 	SystemSetting *SystemSettingClient
 	// Todo is the client for interacting with the Todo builders.
@@ -168,6 +172,8 @@ func (tx *Tx) init() {
 	tx.SunoAccount = NewSunoAccountClient(tx.config)
 	tx.SunoGroup = NewSunoGroupClient(tx.config)
 	tx.SunoProxy = NewSunoProxyClient(tx.config)
+	tx.SunoResource = NewSunoResourceClient(tx.config)
+	tx.SunoUsageLog = NewSunoUsageLogClient(tx.config)
 	tx.SystemSetting = NewSystemSettingClient(tx.config)
 	tx.Todo = NewTodoClient(tx.config)
 	tx.TotpRecoveryCode = NewTotpRecoveryCodeClient(tx.config)

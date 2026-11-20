@@ -62,17 +62,28 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	sunov1.RegisterSunoGroupServiceHTTPServer(srv, svc.SunoGroup)
 	sunov1.RegisterSunoProxyServiceHTTPServer(srv, svc.SunoProxy)
 	sunov1.RegisterSunoAPIKeyServiceHTTPServer(srv, svc.SunoAPIKey)
+	sunov1.RegisterSunoUsageServiceHTTPServer(srv, svc.SunoUsage)
 	svc.OIDC.RegisterRoutes(srv)
+	// Data plane (/v0/) runs as a plain handler outside /api/ protojson,
+	// session-cookie auth and CSRF middleware.
+	srv.HandlePrefix("/v0/", svc.SunoGateway)
 	// A plain handler: no middleware, so probes need no session.
 	srv.Handle("/api/health", svc.Health)
 	return srv
 }
 
-// notFound answers unknown /api/ paths in the API's error shape and hands
-// the rest to the SPA (or 404s when the binary has none).
+// notFound answers unknown /api/ and /v0/ paths in their respective error shapes
+// and hands the rest to the SPA (or 404s when the binary has none).
 func notFound(spa stdhttp.Handler) stdhttp.Handler {
 	api := apiStatus(stdhttp.StatusNotFound, "Not found")
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if r.URL.Path == "/v0" || strings.HasPrefix(r.URL.Path, "/v0/") {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(stdhttp.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"Not found","code":"not_found"}`))
+			return
+		}
 		if spa == nil || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
 			api.ServeHTTP(w, r)
 			return

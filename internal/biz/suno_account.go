@@ -264,7 +264,9 @@ type SunoAccountRepo interface {
 	UpdateTokens(ctx context.Context, id uuid.UUID, upd SunoAccountTokenUpdate) (*SunoAccount, error)
 	UpdateTier(ctx context.Context, id uuid.UUID, tier string) (*SunoAccount, error)
 	SetStatus(ctx context.Context, id uuid.UUID, status, message string) error
+	SetCooldown(ctx context.Context, id uuid.UUID, until time.Time, reason string) error
 	ClearCooldown(ctx context.Context, id uuid.UUID) error
+	RecordCallResult(ctx context.Context, id uuid.UUID, success bool, at time.Time) error
 	ResetSuccess(ctx context.Context, id uuid.UUID) error
 	ResetFailures(ctx context.Context, id uuid.UUID) error
 	RecordRefreshFailure(ctx context.Context, id uuid.UUID, markError bool, message string) error
@@ -791,6 +793,20 @@ func (uc *SunoAccountUsecase) AccessToken(ctx context.Context, id uuid.UUID) (st
 		if err != nil || creds.AccessToken == "" {
 			return "", nil, ErrSunoInvalidCredentials
 		}
+	}
+	return creds.AccessToken, account, nil
+}
+
+// ForceRefreshAccessToken forces a single distributed-locked token refresh and
+// returns the newly minted access token.
+func (uc *SunoAccountUsecase) ForceRefreshAccessToken(ctx context.Context, id uuid.UUID) (string, *SunoAccount, error) {
+	account, err := uc.RefreshAccountToken(ctx, id, true)
+	if err != nil {
+		return "", nil, err
+	}
+	creds, err := uc.unsealCredentials(account.CredentialsEncrypted)
+	if err != nil || creds.AccessToken == "" {
+		return "", nil, ErrSunoInvalidCredentials
 	}
 	return creds.AccessToken, account, nil
 }

@@ -7,4 +7,6 @@ var ProviderSet = wire.NewSet(NewTodoUsecase,
 	NewAuthOptions, NewSecretBox,
 	NewAuthUsecase, NewAccountUsecase, NewUserUsecase, NewRoleUsecase, NewSettingUsecase,
 	NewHealthUsecase, NewMailUsecase, NewMaintenanceUsecase, NewSunoAccountUsecase, NewSunoGroupUsecase, NewSunoProxyUsecase, NewSunoAPIKeyUsecase,
-	wire.Bind(new(SunoProxyResolver), new(*SunoProxyUsecase)))
+	NewSunoUsageUsecase, NewSunoGatewayUsecase,
+	wire.Bind(new(SunoProxyResolver), new(*SunoProxyUsecase)),
+	wire.Bind(new(SunoTokenProvider), new(*SunoAccountUsecase)))

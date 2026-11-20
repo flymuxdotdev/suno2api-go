@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
@@ -233,11 +234,42 @@ func (r *sunoAccountRepo) SetStatus(ctx context.Context, id uuid.UUID, status, m
 	return nil
 }
 
+func (r *sunoAccountRepo) SetCooldown(ctx context.Context, id uuid.UUID, until time.Time, reason string) error {
+	b := r.data.db.SunoAccount.UpdateOneID(id).SetCooldownUntil(until)
+	if reason == "" {
+		b.ClearCooldownReason()
+	} else {
+		if len(reason) > 256 {
+			reason = reason[:256]
+		}
+		b.SetCooldownReason(reason)
+	}
+	err := b.Exec(ctx)
+	if ent.IsNotFound(err) {
+		return biz.ErrSunoAccountNotFound
+	}
+	return err
+}
+
 func (r *sunoAccountRepo) ClearCooldown(ctx context.Context, id uuid.UUID) error {
 	err := r.data.db.SunoAccount.UpdateOneID(id).
 		ClearCooldownUntil().
 		ClearCooldownReason().
 		Exec(ctx)
+	if ent.IsNotFound(err) {
+		return biz.ErrSunoAccountNotFound
+	}
+	return err
+}
+
+func (r *sunoAccountRepo) RecordCallResult(ctx context.Context, id uuid.UUID, success bool, at time.Time) error {
+	b := r.data.db.SunoAccount.UpdateOneID(id).SetLastUsedAt(at)
+	if success {
+		b.AddSuccessCount(1)
+	} else {
+		b.AddFailureCount(1)
+	}
+	err := b.Exec(ctx)
 	if ent.IsNotFound(err) {
 		return biz.ErrSunoAccountNotFound
 	}

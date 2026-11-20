@@ -3,9 +3,23 @@ import { describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import { UsageLogs } from '.'
+import { mockUsageFacets, mockUsageLogs } from './data/mock'
+import type { UsageFilters } from './data/types'
 
 // The header needs the app shell (sidebar); the page is what is tested.
 vi.mock('@/components/layout/app-header', () => ({ AppHeader: () => null }))
+vi.mock('./api', () => ({
+  useUsageLogs: (filters: UsageFilters) => ({
+    data: mockUsageLogs(filters),
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useUsageFacets: () => ({
+    data: mockUsageFacets(),
+    isLoading: false,
+  }),
+}))
 
 describe('UsageLogs', () => {
   it('opens a call with its attempt trail', async () => {

@@ -155,6 +155,19 @@ func (r *memSunoAccountRepo) SetStatus(_ context.Context, id uuid.UUID, status, 
 	return nil
 }
 
+func (r *memSunoAccountRepo) SetCooldown(_ context.Context, id uuid.UUID, until time.Time, reason string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, ok := r.accounts[id]
+	if !ok {
+		return ErrSunoAccountNotFound
+	}
+	u := until
+	a.CooldownUntil = &u
+	a.CooldownReason = reason
+	return nil
+}
+
 func (r *memSunoAccountRepo) ClearCooldown(_ context.Context, id uuid.UUID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -164,6 +177,23 @@ func (r *memSunoAccountRepo) ClearCooldown(_ context.Context, id uuid.UUID) erro
 	}
 	a.CooldownUntil = nil
 	a.CooldownReason = ""
+	return nil
+}
+
+func (r *memSunoAccountRepo) RecordCallResult(_ context.Context, id uuid.UUID, success bool, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, ok := r.accounts[id]
+	if !ok {
+		return ErrSunoAccountNotFound
+	}
+	t := at
+	a.LastUsedAt = &t
+	if success {
+		a.SuccessCount++
+	} else {
+		a.FailureCount++
+	}
 	return nil
 }
 

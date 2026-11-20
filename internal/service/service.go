@@ -6,4 +6,5 @@ import "github.com/google/wire"
 var ProviderSet = wire.NewSet(NewTodoService,
 	NewCookies, NewAuthenticator, NewClientIP,
 	NewAuthService, NewOIDCService, NewAccountService, NewUserService, NewRoleService, NewSettingService,
-	NewHealthService, NewTaskService, NewSunoAccountService, NewSunoGroupService, NewSunoProxyService, NewSunoAPIKeyService)
+	NewHealthService, NewTaskService, NewSunoAccountService, NewSunoGroupService, NewSunoProxyService, NewSunoAPIKeyService,
+	NewSunoUsageService, NewSunoGatewayService)

@@ -23,6 +23,8 @@ type Services struct {
 	SunoGroup   *service.SunoGroupService
 	SunoProxy   *service.SunoProxyService
 	SunoAPIKey  *service.SunoAPIKeyService
+	SunoUsage   *service.SunoUsageService
+	SunoGateway *service.SunoGatewayService
 
 	Authenticator *service.Authenticator
 }

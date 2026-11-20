@@ -394,6 +394,12 @@ export type DeleteSunoProxiesRequest = {
     ids: Array<string>;
 };
 
+export type GetSunoUsageFacetsReply = {
+    models: Array<string>;
+    keys: Array<SunoUsageFacetRef>;
+    accounts: Array<SunoUsageFacetRef>;
+};
+
 export type ImportSunoAccountRequest = {
     credentials: AccountCredentialsInput;
     groupId?: string;
@@ -425,6 +431,11 @@ export type ListSunoProxiesReply = {
 
 export type ListSunoProxyAccountsReply = {
     accounts: Array<SunoProxyAccountRef>;
+};
+
+export type ListSunoUsageLogsReply = {
+    logs: Array<SunoUsageLog>;
+    total: string;
 };
 
 export type McpAuthFlow = {
@@ -575,6 +586,51 @@ export type SunoAccount = {
     rpm: number;
 };
 
+export type SunoAccountPoolStats = {
+    total: string;
+    active: string;
+    coolingDown: string;
+    unavailable: string;
+    creditsLeft: string;
+};
+
+export type SunoClientKeyOthers = {
+    count: string;
+    tasks: string;
+    failed: string;
+    songs: string;
+    credits: string;
+};
+
+export type SunoClientKeyUsage = {
+    id: string;
+    name: string;
+    tasks: string;
+    failed: string;
+    songs: string;
+    credits: string;
+};
+
+export type SunoDashboardStats = {
+    range: string;
+    summary: SunoDashboardSummary;
+    trend: Array<SunoTrendPoint>;
+    models: Array<SunoModelUsage>;
+    operations: Array<SunoOperationUsage>;
+    pool: SunoAccountPoolStats;
+    keys: SunoKeyRanking;
+};
+
+export type SunoDashboardSummary = {
+    tasks: string;
+    failed: string;
+    songs: string;
+    songSeconds: string;
+    credits: string;
+    p50Seconds: string;
+    activeKeys: string;
+};
+
 export type SunoGroup = {
     id: string;
     name: string;
@@ -591,6 +647,25 @@ export type SunoGroup = {
     createdAt: string;
     accountCount: number;
     keyCount: number;
+};
+
+export type SunoKeyRanking = {
+    top: Array<SunoClientKeyUsage>;
+    others: SunoClientKeyOthers;
+};
+
+export type SunoModelUsage = {
+    model: string;
+    tasks: string;
+    failed: string;
+    songs: string;
+    credits: string;
+};
+
+export type SunoOperationUsage = {
+    operation: string;
+    tasks: string;
+    failed: string;
 };
 
 export type SunoProxy = {
@@ -677,6 +752,59 @@ export type SunoProxyInput = {
     fallback?: 'none' | 'backup' | 'direct';
     backupProxyId?: string;
     note?: string;
+};
+
+export type SunoTrendPoint = {
+    ts: string;
+    succeeded: string;
+    failed: string;
+    credits: string;
+};
+
+export type SunoUsageAttempt = {
+    n: number;
+    accountId: string;
+    accountName: string;
+    outcome: string;
+    hasHttpStatus: boolean;
+    httpStatus: number;
+    durationMs: string;
+    error: string;
+};
+
+export type SunoUsageClip = {
+    id: string;
+    title: string;
+    hasDurationSec: boolean;
+    durationSec: number;
+    status: string;
+};
+
+export type SunoUsageFacetRef = {
+    id: string;
+    name: string;
+};
+
+export type SunoUsageLog = {
+    id: string;
+    taskId: string;
+    at: string;
+    keyId: string;
+    keyName: string;
+    operation: string;
+    model: string;
+    endpoint: string;
+    status: string;
+    errorType: string;
+    errorMessage: string;
+    accountId: string;
+    accountName: string;
+    attempts: Array<SunoUsageAttempt>;
+    clips: Array<SunoUsageClip>;
+    credits: number;
+    durationMs: string;
+    clientIp: string;
+    userAgent: string;
 };
 
 export type TestSunoProxiesReply = {
@@ -1276,6 +1404,27 @@ export type RotateSunoApiKeyResponses = {
 
 export type RotateSunoApiKeyResponse = RotateSunoApiKeyResponses[keyof RotateSunoApiKeyResponses];
 
+export type GetSunoDashboardStatsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * "24h", "7d" or "30d". Defaults to "24h".
+         */
+        range?: string;
+    };
+    url: '/api/admin/suno/dashboard';
+};
+
+export type GetSunoDashboardStatsResponses = {
+    /**
+     * OK
+     */
+    200: SunoDashboardStats;
+};
+
+export type GetSunoDashboardStatsResponse = GetSunoDashboardStatsResponses[keyof GetSunoDashboardStatsResponses];
+
 export type ListSunoGroupsData = {
     body?: never;
     path?: never;
@@ -1455,6 +1604,58 @@ export type ListSunoProxyAccountsResponses = {
 };
 
 export type ListSunoProxyAccountsResponse = ListSunoProxyAccountsResponses[keyof ListSunoProxyAccountsResponses];
+
+export type GetSunoUsageFacetsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/usage/facets';
+};
+
+export type GetSunoUsageFacetsResponses = {
+    /**
+     * OK
+     */
+    200: GetSunoUsageFacetsReply;
+};
+
+export type GetSunoUsageFacetsResponse = GetSunoUsageFacetsResponses[keyof GetSunoUsageFacetsResponses];
+
+export type ListSunoUsageLogsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * "1h", "24h", "7d" or "30d". Defaults to "24h".
+         */
+        range?: string;
+        q?: string;
+        /**
+         * "all", "success", "failed" or "running".
+         */
+        status?: string;
+        /**
+         * "all" or a Suno operation name.
+         */
+        operation?: string;
+        model?: string;
+        keyId?: string;
+        accountId?: string;
+        failoverOnly?: boolean;
+        limit?: number;
+        offset?: number;
+    };
+    url: '/api/admin/suno/usage/logs';
+};
+
+export type ListSunoUsageLogsResponses = {
+    /**
+     * OK
+     */
+    200: ListSunoUsageLogsReply;
+};
+
+export type ListSunoUsageLogsResponse = ListSunoUsageLogsResponses[keyof ListSunoUsageLogsResponses];
 
 export type ListUsersData = {
     body?: never;

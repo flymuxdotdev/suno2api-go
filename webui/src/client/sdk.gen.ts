@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, DeleteTodoData, DeleteTodoResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartMcpAuthData, StartMcpAuthResponses, SyncTodosData, SyncTodosResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoProxiesData, TestSunoProxiesResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
+import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, DeleteTodoData, DeleteTodoResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSunoDashboardStatsData, GetSunoDashboardStatsResponses, GetSunoUsageFacetsData, GetSunoUsageFacetsResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListSunoUsageLogsData, ListSunoUsageLogsResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartMcpAuthData, StartMcpAuthResponses, SyncTodosData, SyncTodosResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoProxiesData, TestSunoProxiesResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -289,6 +289,15 @@ export const rotateSunoApiKey = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
+ * GetSunoDashboardStats returns aggregated metrics for the overview page.
+ */
+export const getSunoDashboardStats = <ThrowOnError extends boolean = false>(options?: Options<GetSunoDashboardStatsData, ThrowOnError>): RequestResult<GetSunoDashboardStatsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetSunoDashboardStatsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/dashboard',
+    ...options
+});
+
+/**
  * ListSunoGroups returns every group along with account and key counts.
  */
 export const listSunoGroups = <ThrowOnError extends boolean = false>(options?: Options<ListSunoGroupsData, ThrowOnError>): RequestResult<ListSunoGroupsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSunoGroupsResponses, unknown, ThrowOnError>({
@@ -415,6 +424,24 @@ export const updateSunoProxy = <ThrowOnError extends boolean = false>(options: O
 export const listSunoProxyAccounts = <ThrowOnError extends boolean = false>(options: Options<ListSunoProxyAccountsData, ThrowOnError>): RequestResult<ListSunoProxyAccountsResponses, unknown, ThrowOnError> => (options.client ?? client).get<ListSunoProxyAccountsResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/suno/proxies/{id}/accounts',
+    ...options
+});
+
+/**
+ * GetSunoUsageFacets returns distinct models, keys and accounts for filters.
+ */
+export const getSunoUsageFacets = <ThrowOnError extends boolean = false>(options?: Options<GetSunoUsageFacetsData, ThrowOnError>): RequestResult<GetSunoUsageFacetsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetSunoUsageFacetsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/usage/facets',
+    ...options
+});
+
+/**
+ * ListSunoUsageLogs returns gateway request logs matching the filters.
+ */
+export const listSunoUsageLogs = <ThrowOnError extends boolean = false>(options?: Options<ListSunoUsageLogsData, ThrowOnError>): RequestResult<ListSunoUsageLogsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSunoUsageLogsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/usage/logs',
     ...options
 });
 

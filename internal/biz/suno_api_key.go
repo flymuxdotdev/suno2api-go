@@ -71,6 +71,7 @@ type SunoAPIKeyRepo interface {
 	Rotate(ctx context.Context, id uuid.UUID, keyHash, maskedKey string) (*SunoAPIKey, error)
 	SetDisabled(ctx context.Context, ids []uuid.UUID, disabled bool) (int, error)
 	ResetStats(ctx context.Context, ids []uuid.UUID) (int, error)
+	RecordUsage(ctx context.Context, id uuid.UUID, success bool, songs, credits int64, at time.Time) error
 	Delete(ctx context.Context, ids []uuid.UUID) (int, error)
 }
 
