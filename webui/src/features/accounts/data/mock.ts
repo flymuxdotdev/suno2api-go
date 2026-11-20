@@ -14,7 +14,7 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
 // The proxies page's list; accounts are spread over its first four.
-export const PROXIES = PROXY_SEEDS.map((p) => ({
+const PROXIES = PROXY_SEEDS.map((p) => ({
   id: p.id,
   name: p.name,
   display: proxyAddress(p),
@@ -237,80 +237,4 @@ let store: SunoAccount[] | null = null
 export function mockAccounts(): SunoAccount[] {
   store ??= build(Date.now())
   return store
-}
-
-/**
- * Adds an imported account. Suno fills in the rest on the first refresh:
- * the name falls back to a short label, and billing and models come with
- * the first billing fetch.
- */
-export function addMockAccount(input: {
-  authType: SunoAccount['authType']
-  clientId: string | null
-  group: SunoAccount['group']
-  weight: number
-  proxy: SunoAccount['proxy']
-}): SunoAccount {
-  const now = Date.now()
-  const pool = mockAccounts()
-  const n = pool.length + 1
-  const account: SunoAccount = {
-    id: `acc_new_${now}`,
-    authType: input.authType,
-    mcp: input.clientId
-      ? { clientId: input.clientId, scopes: MCP_SCOPES }
-      : null,
-    name: `account-${String(n).padStart(2, '0')}`,
-    note: '',
-    status: 'active',
-    statusMessage: null,
-    cooldownUntil: null,
-    cooldownReason: null,
-    tier: 'free',
-    billing: null,
-    billingError: null,
-    priority: 0,
-    weight: input.weight,
-    group: input.group,
-    proxy: input.proxy,
-    tokenExpiresAt: new Date(now + 60 * MINUTE).toISOString(),
-    lastUsedAt: null,
-    createdAt: new Date(now).toISOString(),
-    successCount: 0,
-    failureCount: 0,
-    refreshFailureCount: 0,
-    position: Math.min(0, ...pool.map((a) => a.position)) - 1,
-    health: Array.from({ length: 20 }, () => null),
-    models: [],
-    todayTasks: 0,
-    rpm: 0,
-  }
-  store = [account, ...pool]
-  return account
-}
-
-/** Puts `ids` in this order at the positions they held (a drag). */
-export function reorderMockAccounts(ids: string[]) {
-  const byId = new Map(mockAccounts().map((a) => [a.id, a]))
-  const slots = ids
-    .map((id) => byId.get(id)?.position)
-    .filter((p): p is number => p !== undefined)
-    .sort((a, b) => a - b)
-  const next = new Map(ids.map((id, i) => [id, slots[i]]))
-  store = mockAccounts().map((a) =>
-    next.has(a.id) ? { ...a, position: next.get(a.id)! } : a
-  )
-}
-
-/** Applies a change to the mock pool (stands in for a mutation). */
-export function updateMockAccounts(
-  ids: string[],
-  change: (account: SunoAccount) => SunoAccount | null
-) {
-  const wanted = new Set(ids)
-  store = mockAccounts().flatMap((account) => {
-    if (!wanted.has(account.id)) return [account]
-    const next = change(account)
-    return next ? [next] : []
-  })
 }

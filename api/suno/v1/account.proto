@@ -1,0 +1,250 @@
+syntax = "proto3";
+
+package suno.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+
+// SunoAccountService manages the upstream Suno account pool (MCP OAuth 2.1
+// grants and future web OAuth sessions). Protected by console sessions and
+// account:* RBAC permissions.
+service SunoAccountService {
+  // StartMcpAuth registers a dynamic OAuth client with Suno and returns the
+  // authorization URL and state for the operator to approve in a browser.
+  rpc StartMcpAuth(google.protobuf.Empty) returns (McpAuthFlow) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/mcp/auth/start"
+      body: "*"
+    };
+  }
+
+  // ListSunoAccounts returns the upstream Suno account pool in display order.
+  rpc ListSunoAccounts(google.protobuf.Empty) returns (ListSunoAccountsReply) {
+    option (google.api.http) = {get: "/api/admin/suno/accounts"};
+  }
+
+  // ImportSunoAccount validates credentials with Suno and adds an account.
+  rpc ImportSunoAccount(ImportSunoAccountRequest) returns (SunoAccount) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/import"
+      body: "*"
+    };
+  }
+
+  // BatchImportSunoAccounts imports multiple accounts with shared settings.
+  rpc BatchImportSunoAccounts(BatchImportSunoAccountsRequest) returns (BatchImportSunoAccountsReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/batch-import"
+      body: "*"
+    };
+  }
+
+  // ReimportSunoAccountToken validates and replaces an account's credentials.
+  rpc ReimportSunoAccountToken(ReimportSunoAccountTokenRequest) returns (SunoAccount) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/{id}/reimport"
+      body: "*"
+    };
+  }
+
+  // UpdateSunoAccount edits an account's metadata and scheduling fields.
+  rpc UpdateSunoAccount(UpdateSunoAccountRequest) returns (SunoAccount) {
+    option (google.api.http) = {
+      patch: "/api/admin/suno/accounts/{id}"
+      body: "*"
+    };
+  }
+
+  // ReorderSunoAccounts updates manual card positions for the given IDs.
+  rpc ReorderSunoAccounts(ReorderSunoAccountsRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/reorder"
+      body: "*"
+    };
+  }
+
+  // RunSunoAccountAction applies a bulk action to one or more accounts.
+  rpc RunSunoAccountAction(RunSunoAccountActionRequest) returns (RunSunoAccountActionReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/actions"
+      body: "*"
+    };
+  }
+
+  // RefreshSunoAccountBilling fetches live usage and credits from Suno.
+  rpc RefreshSunoAccountBilling(RefreshSunoAccountBillingRequest) returns (SunoAccount) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/{id}/refresh-billing"
+      body: "*"
+    };
+  }
+}
+
+message McpAuthFlow {
+  string flow_id = 1;
+  string auth_url = 2;
+  string state = 3;
+}
+
+message McpGrant {
+  string client_id = 1;
+  repeated string scopes = 2;
+}
+
+message AccountGroupRef {
+  string id = 1;
+  string name = 2;
+}
+
+message AccountProxyRef {
+  string id = 1;
+  string name = 2;
+  string display = 3;
+}
+
+message AccountBillingReplenish {
+  int32 credits = 1;
+  int32 interval_secs = 2;
+}
+
+message AccountBilling {
+  int32 credits = 1;
+  int32 monthly_usage = 2;
+  int32 monthly_limit = 3;
+  int32 visual_credits = 4;
+  int32 downloads_remaining = 5;
+  // "month" or "year"; empty on plans that do not bill.
+  string billing_period = 6;
+  // Null when the plan does not bill or renewal date is unknown.
+  google.protobuf.Timestamp next_billing_at = 7;
+  bool is_past_due = 8;
+  AccountBillingReplenish replenish = 9;
+  google.protobuf.Timestamp fetched_at = 10;
+}
+
+message AccountModel {
+  string name = 1;
+  string mv = 2;
+  string label = 3;
+  string description = 4;
+  bool is_default = 5;
+}
+
+message AccountHealthBucket {
+  bool has_data = 1;
+  double rate = 2;
+}
+
+message SunoAccount {
+  string id = 1;
+  string name = 2;
+  string note = 3;
+  // "oauth" or "mcp".
+  string auth_type = 4;
+  McpGrant mcp = 5;
+  // "active", "disabled" or "error".
+  string status = 6;
+  string status_message = 7;
+  // Null when not cooling down.
+  google.protobuf.Timestamp cooldown_until = 8;
+  string cooldown_reason = 9;
+  // "free", "pro" or "premier".
+  string tier = 10;
+  AccountBilling billing = 11;
+  string billing_error = 12;
+  int32 priority = 13;
+  int32 weight = 14;
+  AccountGroupRef group = 15;
+  AccountProxyRef proxy = 16;
+  // Null when unknown.
+  google.protobuf.Timestamp token_expires_at = 17;
+  // Null when never used.
+  google.protobuf.Timestamp last_used_at = 18;
+  google.protobuf.Timestamp created_at = 19;
+  int64 success_count = 20;
+  int64 failure_count = 21;
+  int32 refresh_failure_count = 22;
+  int32 position = 23;
+  repeated AccountHealthBucket health = 24;
+  repeated AccountModel models = 25;
+  int32 today_tasks = 26;
+  int32 rpm = 27;
+}
+
+message ListSunoAccountsReply {
+  repeated SunoAccount accounts = 1;
+}
+
+message AccountCredentialsInput {
+  // "oauth" or "mcp".
+  string auth_type = 1 [(google.api.field_behavior) = REQUIRED];
+  // MCP authorization-code flow: started flow ID and callback code.
+  string mcp_flow_id = 2;
+  string mcp_code = 3;
+  // MCP manual import: OAuth client ID and refresh token.
+  string mcp_client_id = 4;
+  string mcp_refresh_token = 5;
+  // Web OAuth (Clerk) credentials (reserved for future support).
+  string oauth_refresh_token = 6;
+  string oauth_session_id = 7;
+}
+
+message ImportSunoAccountRequest {
+  AccountCredentialsInput credentials = 1 [(google.api.field_behavior) = REQUIRED];
+  string group_id = 2;
+  int32 weight = 3;
+  string proxy_id = 4;
+}
+
+message BatchImportSunoAccountsRequest {
+  repeated AccountCredentialsInput accounts = 1 [(google.api.field_behavior) = REQUIRED];
+  string group_id = 2;
+  int32 weight = 3;
+  string proxy_id = 4;
+}
+
+message BatchImportSunoAccountsReply {
+  int32 imported = 1;
+  int32 failed = 2;
+  repeated string errors = 3;
+}
+
+message ReimportSunoAccountTokenRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  AccountCredentialsInput credentials = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message UpdateSunoAccountRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string name = 2;
+  string note = 3;
+  int32 priority = 4;
+  int32 weight = 5;
+  string group_id = 6;
+  string proxy_id = 7;
+}
+
+message ReorderSunoAccountsRequest {
+  repeated string ids = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message RunSunoAccountActionRequest {
+  // "enable", "disable", "delete", "clearCooldown", "refreshBilling",
+  // "refreshToken", "resetSuccess" or "resetFailures".
+  string action = 1 [(google.api.field_behavior) = REQUIRED];
+  repeated string ids = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message RunSunoAccountActionReply {
+  int32 succeeded = 1;
+  int32 failed = 2;
+  repeated string errors = 3;
+}
+
+message RefreshSunoAccountBillingRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}

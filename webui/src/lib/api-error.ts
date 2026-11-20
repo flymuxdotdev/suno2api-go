@@ -50,6 +50,36 @@ const MESSAGES: Record<string, string> = {
   role_in_use: msg('This role is still assigned to users.'),
   cannot_disable_self: msg("You can't disable your own account."),
   last_superadmin: msg('At least one active super administrator must remain.'),
+  suno_account_not_found: msg('This Suno account no longer exists.'),
+  suno_mcp_flow_expired: msg(
+    'This authorization link has expired or was already used. Copy a new link and try again.'
+  ),
+  suno_mcp_register_failed: msg(
+    'Could not start MCP authorization with Suno. Please try again.'
+  ),
+  suno_mcp_exchange_failed: msg(
+    'Could not exchange the authorization code with Suno. Check the callback and try again.'
+  ),
+  suno_token_refresh_failed: msg(
+    'Could not refresh the Suno token. Re-import the account credentials if the token was revoked.'
+  ),
+  suno_upstream_failed: msg(
+    'Suno returned an error while checking this account. Please try again.'
+  ),
+  suno_invalid_credentials: msg(
+    'The Suno credentials were rejected. Check the client ID and refresh token.'
+  ),
+  suno_unsupported_auth_type: msg(
+    'This authentication type is not supported yet.'
+  ),
+  suno_group_not_found: msg('This group no longer exists.'),
+  suno_group_name_taken: msg('A group with this name already exists.'),
+  suno_proxy_not_found: msg('This proxy no longer exists.'),
+  suno_proxy_invalid: msg('The proxy address or protocol is invalid.'),
+  suno_proxy_capacity_exceeded: msg(
+    'This proxy has reached its maximum number of bound accounts.'
+  ),
+  suno_api_key_not_found: msg('This API key no longer exists.'),
 }
 
 function isErrorBody(data: unknown): data is Omit<ApiError, 'status'> {

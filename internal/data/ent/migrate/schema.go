@@ -34,6 +34,190 @@ var (
 			},
 		},
 	}
+	// SunoAPIKeysColumns holds the columns for the "suno_api_keys" table.
+	SunoAPIKeysColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "name", Type: field.TypeString},
+		{Name: "description", Type: field.TypeString, Default: ""},
+		{Name: "key_hash", Type: field.TypeString, Unique: true},
+		{Name: "masked_key", Type: field.TypeString},
+		{Name: "disabled", Type: field.TypeBool, Default: false},
+		{Name: "group_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "billing_mode", Type: field.TypeString, Default: "credits"},
+		{Name: "credit_limit", Type: field.TypeInt64, Nullable: true},
+		{Name: "call_limit", Type: field.TypeInt64, Nullable: true},
+		{Name: "total_calls", Type: field.TypeInt64, Default: 0},
+		{Name: "successful_calls", Type: field.TypeInt64, Default: 0},
+		{Name: "songs", Type: field.TypeInt64, Default: 0},
+		{Name: "credits", Type: field.TypeInt64, Default: 0},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+	}
+	// SunoAPIKeysTable holds the schema information for the "suno_api_keys" table.
+	SunoAPIKeysTable = &schema.Table{
+		Name:       "suno_api_keys",
+		Columns:    SunoAPIKeysColumns,
+		PrimaryKey: []*schema.Column{SunoAPIKeysColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunoapikey_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoAPIKeysColumns[2]},
+			},
+			{
+				Name:    "sunoapikey_group_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoAPIKeysColumns[8]},
+			},
+			{
+				Name:    "sunoapikey_disabled",
+				Unique:  false,
+				Columns: []*schema.Column{SunoAPIKeysColumns[7]},
+			},
+			{
+				Name:    "sunoapikey_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoAPIKeysColumns[1]},
+			},
+		},
+	}
+	// SunoAccountsColumns holds the columns for the "suno_accounts" table.
+	SunoAccountsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "name", Type: field.TypeString},
+		{Name: "note", Type: field.TypeString, Default: ""},
+		{Name: "auth_type", Type: field.TypeString, Default: "mcp"},
+		{Name: "status", Type: field.TypeString, Default: "active"},
+		{Name: "status_message", Type: field.TypeString, Nullable: true},
+		{Name: "tier", Type: field.TypeString, Default: "free"},
+		{Name: "credentials_encrypted", Type: field.TypeString},
+		{Name: "mcp_client_id", Type: field.TypeString, Nullable: true},
+		{Name: "mcp_scopes", Type: field.TypeJSON, Nullable: true},
+		{Name: "token_expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "cooldown_until", Type: field.TypeTime, Nullable: true},
+		{Name: "cooldown_reason", Type: field.TypeString, Nullable: true},
+		{Name: "priority", Type: field.TypeInt, Default: 0},
+		{Name: "weight", Type: field.TypeInt, Default: 1},
+		{Name: "position", Type: field.TypeInt, Default: 0},
+		{Name: "group_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "proxy_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+		{Name: "success_count", Type: field.TypeInt64, Default: 0},
+		{Name: "failure_count", Type: field.TypeInt64, Default: 0},
+		{Name: "refresh_failure_count", Type: field.TypeInt, Default: 0},
+	}
+	// SunoAccountsTable holds the schema information for the "suno_accounts" table.
+	SunoAccountsTable = &schema.Table{
+		Name:       "suno_accounts",
+		Columns:    SunoAccountsColumns,
+		PrimaryKey: []*schema.Column{SunoAccountsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunoaccount_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoAccountsColumns[2]},
+			},
+			{
+				Name:    "sunoaccount_position_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoAccountsColumns[17], SunoAccountsColumns[1]},
+			},
+			{
+				Name:    "sunoaccount_status",
+				Unique:  false,
+				Columns: []*schema.Column{SunoAccountsColumns[6]},
+			},
+			{
+				Name:    "sunoaccount_group_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoAccountsColumns[18]},
+			},
+			{
+				Name:    "sunoaccount_proxy_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoAccountsColumns[19]},
+			},
+		},
+	}
+	// SunoGroupsColumns holds the columns for the "suno_groups" table.
+	SunoGroupsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "name", Type: field.TypeString, Unique: true},
+		{Name: "description", Type: field.TypeString, Default: ""},
+		{Name: "dispatch", Type: field.TypeString, Default: "inherit"},
+		{Name: "priority_order", Type: field.TypeString, Default: "inherit"},
+		{Name: "models", Type: field.TypeJSON, Nullable: true},
+	}
+	// SunoGroupsTable holds the schema information for the "suno_groups" table.
+	SunoGroupsTable = &schema.Table{
+		Name:       "suno_groups",
+		Columns:    SunoGroupsColumns,
+		PrimaryKey: []*schema.Column{SunoGroupsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunogroup_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoGroupsColumns[2]},
+			},
+			{
+				Name:    "sunogroup_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoGroupsColumns[1]},
+			},
+		},
+	}
+	// SunoProxiesColumns holds the columns for the "suno_proxies" table.
+	SunoProxiesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "name", Type: field.TypeString},
+		{Name: "protocol", Type: field.TypeString, Default: "http"},
+		{Name: "host", Type: field.TypeString},
+		{Name: "port", Type: field.TypeInt},
+		{Name: "username", Type: field.TypeString, Nullable: true},
+		{Name: "password_encrypted", Type: field.TypeString, Nullable: true},
+		{Name: "status", Type: field.TypeString, Default: "active"},
+		{Name: "max_accounts", Type: field.TypeInt, Nullable: true},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "fallback", Type: field.TypeString, Default: "none"},
+		{Name: "backup_proxy_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "note", Type: field.TypeString, Default: ""},
+		{Name: "last_check", Type: field.TypeJSON, Nullable: true},
+	}
+	// SunoProxiesTable holds the schema information for the "suno_proxies" table.
+	SunoProxiesTable = &schema.Table{
+		Name:       "suno_proxies",
+		Columns:    SunoProxiesColumns,
+		PrimaryKey: []*schema.Column{SunoProxiesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunoproxy_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoProxiesColumns[2]},
+			},
+			{
+				Name:    "sunoproxy_status",
+				Unique:  false,
+				Columns: []*schema.Column{SunoProxiesColumns[9]},
+			},
+			{
+				Name:    "sunoproxy_expires_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoProxiesColumns[11]},
+			},
+			{
+				Name:    "sunoproxy_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoProxiesColumns[1]},
+			},
+		},
+	}
 	// SystemSettingsColumns holds the columns for the "system_settings" table.
 	SystemSettingsColumns = []*schema.Column{
 		{Name: "key", Type: field.TypeString},
@@ -193,6 +377,10 @@ var (
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
 		RolesTable,
+		SunoAPIKeysTable,
+		SunoAccountsTable,
+		SunoGroupsTable,
+		SunoProxiesTable,
 		SystemSettingsTable,
 		TodosTable,
 		TotpRecoveryCodesTable,
@@ -206,6 +394,32 @@ func init() {
 	RolesTable.Annotation = &entsql.Annotation{}
 	RolesTable.Annotation.Checks = map[string]string{
 		"role_code_format": "code ~ '^[a-z][a-z0-9_]{1,63}$'",
+	}
+	SunoAPIKeysTable.Annotation = &entsql.Annotation{}
+	SunoAPIKeysTable.Annotation.Checks = map[string]string{
+		"suno_api_key_billing_mode": "billing_mode IN ('credits', 'calls')",
+		"suno_api_key_call_limit":   "call_limit IS NULL OR call_limit >= 0",
+		"suno_api_key_credit_limit": "credit_limit IS NULL OR credit_limit >= 0",
+	}
+	SunoAccountsTable.Annotation = &entsql.Annotation{}
+	SunoAccountsTable.Annotation.Checks = map[string]string{
+		"suno_account_auth_type": "auth_type IN ('mcp', 'oauth')",
+		"suno_account_status":    "status IN ('active', 'disabled', 'error')",
+		"suno_account_tier":      "tier IN ('free', 'pro', 'premier')",
+		"suno_account_weight":    "weight >= 1",
+	}
+	SunoGroupsTable.Annotation = &entsql.Annotation{}
+	SunoGroupsTable.Annotation.Checks = map[string]string{
+		"suno_group_dispatch":       "dispatch IN ('inherit', 'priority', 'balanced')",
+		"suno_group_priority_order": "priority_order IN ('inherit', 'high', 'low')",
+	}
+	SunoProxiesTable.Annotation = &entsql.Annotation{}
+	SunoProxiesTable.Annotation.Checks = map[string]string{
+		"suno_proxy_fallback":     "fallback IN ('none', 'backup', 'direct')",
+		"suno_proxy_max_accounts": "max_accounts IS NULL OR max_accounts >= 1",
+		"suno_proxy_port":         "port >= 1 AND port <= 65535",
+		"suno_proxy_protocol":     "protocol IN ('http', 'https', 'socks5', 'socks5h')",
+		"suno_proxy_status":       "status IN ('active', 'disabled', 'expired')",
 	}
 	TotpRecoveryCodesTable.ForeignKeys[0].RefTable = UsersTable
 	UsersTable.Annotation = &entsql.Annotation{}

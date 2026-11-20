@@ -9,6 +9,18 @@ import (
 // Role is the predicate function for role builders.
 type Role func(*sql.Selector)
 
+// SunoAPIKey is the predicate function for sunoapikey builders.
+type SunoAPIKey func(*sql.Selector)
+
+// SunoAccount is the predicate function for sunoaccount builders.
+type SunoAccount func(*sql.Selector)
+
+// SunoGroup is the predicate function for sunogroup builders.
+type SunoGroup func(*sql.Selector)
+
+// SunoProxy is the predicate function for sunoproxy builders.
+type SunoProxy func(*sql.Selector)
+
 // SystemSetting is the predicate function for systemsetting builders.
 type SystemSetting func(*sql.Selector)
 

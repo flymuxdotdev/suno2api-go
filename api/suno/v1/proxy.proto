@@ -1,0 +1,178 @@
+syntax = "proto3";
+
+package suno.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+
+// SunoProxyService manages the central outbound proxy directory, connectivity
+// checks, and account bindings. Protected by proxy:* RBAC permissions.
+service SunoProxyService {
+  // ListSunoProxies returns every managed proxy with bound account counts.
+  rpc ListSunoProxies(google.protobuf.Empty) returns (ListSunoProxiesReply) {
+    option (google.api.http) = {get: "/api/admin/suno/proxies"};
+  }
+
+  // ListSunoProxyAccounts returns the accounts currently bound to one proxy.
+  rpc ListSunoProxyAccounts(ListSunoProxyAccountsRequest) returns (ListSunoProxyAccountsReply) {
+    option (google.api.http) = {get: "/api/admin/suno/proxies/{id}/accounts"};
+  }
+
+  // CreateSunoProxies adds one or more proxies in a batch.
+  rpc CreateSunoProxies(CreateSunoProxiesRequest) returns (CreateSunoProxiesReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/proxies"
+      body: "*"
+    };
+  }
+
+  // UpdateSunoProxy edits a proxy; an empty password keeps the stored password.
+  rpc UpdateSunoProxy(UpdateSunoProxyRequest) returns (SunoProxy) {
+    option (google.api.http) = {
+      patch: "/api/admin/suno/proxies/{id}"
+      body: "*"
+    };
+  }
+
+  // DeleteSunoProxies deletes proxies, skipping any still bound to accounts.
+  rpc DeleteSunoProxies(DeleteSunoProxiesRequest) returns (DeleteSunoProxiesReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/proxies/delete"
+      body: "*"
+    };
+  }
+
+  // SetSunoProxiesStatus enables or disables one or more proxies.
+  rpc SetSunoProxiesStatus(SetSunoProxiesStatusRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/proxies/status"
+      body: "*"
+    };
+  }
+
+  // TestSunoProxies probes connectivity, exit IP and Suno reachability.
+  rpc TestSunoProxies(TestSunoProxiesRequest) returns (TestSunoProxiesReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/proxies/test"
+      body: "*"
+    };
+  }
+}
+
+message SunoProxyCheck {
+  bool ok = 1;
+  bool has_latency = 2;
+  int32 latency_ms = 3;
+  string exit_ip = 4;
+  string country = 5;
+  string city = 6;
+  // "ok", "captcha" or "blocked"; empty when unknown.
+  string suno = 7;
+  string error = 8;
+  google.protobuf.Timestamp checked_at = 9;
+}
+
+message SunoProxy {
+  string id = 1;
+  string name = 2;
+  // "http", "https", "socks5" or "socks5h".
+  string protocol = 3;
+  string host = 4;
+  int32 port = 5;
+  string username = 6;
+  bool has_auth = 7;
+  // "active", "disabled" or "expired".
+  string status = 8;
+  SunoProxyCheck check = 9;
+  int32 account_count = 10;
+  bool has_max_accounts = 11;
+  int32 max_accounts = 12;
+  // Null when the proxy does not expire.
+  google.protobuf.Timestamp expires_at = 13;
+  // "none", "backup" or "direct".
+  string fallback = 14;
+  string backup_proxy_id = 15;
+  string note = 16;
+  google.protobuf.Timestamp created_at = 17;
+  string display = 18;
+}
+
+message SunoProxyAccountRef {
+  string id = 1;
+  string name = 2;
+  // "oauth" or "mcp".
+  string auth_type = 3;
+  // "active", "disabled" or "error".
+  string status = 4;
+  string note = 5;
+}
+
+message ListSunoProxiesReply {
+  repeated SunoProxy proxies = 1;
+}
+
+message ListSunoProxyAccountsRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message ListSunoProxyAccountsReply {
+  repeated SunoProxyAccountRef accounts = 1;
+}
+
+message SunoProxyInput {
+  string name = 1;
+  // "http", "https", "socks5" or "socks5h".
+  string protocol = 2 [(google.api.field_behavior) = REQUIRED];
+  string host = 3 [(google.api.field_behavior) = REQUIRED];
+  int32 port = 4 [(google.api.field_behavior) = REQUIRED];
+  string username = 5;
+  string password = 6;
+  bool has_max_accounts = 7;
+  int32 max_accounts = 8;
+  // Null when the proxy does not expire.
+  google.protobuf.Timestamp expires_at = 9;
+  // "none", "backup" or "direct".
+  string fallback = 10;
+  string backup_proxy_id = 11;
+  string note = 12;
+}
+
+message CreateSunoProxiesRequest {
+  repeated SunoProxyInput proxies = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CreateSunoProxiesReply {
+  int32 created = 1;
+}
+
+message UpdateSunoProxyRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  SunoProxyInput proxy = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message DeleteSunoProxiesRequest {
+  repeated string ids = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message DeleteSunoProxiesReply {
+  int32 deleted = 1;
+  int32 skipped = 2;
+}
+
+message SetSunoProxiesStatusRequest {
+  repeated string ids = 1 [(google.api.field_behavior) = REQUIRED];
+  // "active" or "disabled".
+  string status = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message TestSunoProxiesRequest {
+  repeated string ids = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message TestSunoProxiesReply {
+  repeated SunoProxy proxies = 1;
+}

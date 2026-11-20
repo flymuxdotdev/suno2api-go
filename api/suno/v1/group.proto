@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+package suno.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+
+// SunoGroupService manages upstream Suno account groups, their dispatch
+// policies, and allowed model lists. Protected by group:* RBAC permissions.
+service SunoGroupService {
+  // ListSunoGroups returns every group along with account and key counts.
+  rpc ListSunoGroups(google.protobuf.Empty) returns (ListSunoGroupsReply) {
+    option (google.api.http) = {get: "/api/admin/suno/groups"};
+  }
+
+  // CreateSunoGroup creates a new account group with a unique name.
+  rpc CreateSunoGroup(CreateSunoGroupRequest) returns (SunoGroup) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/groups"
+      body: "*"
+    };
+  }
+
+  // UpdateSunoGroup updates an existing account group.
+  rpc UpdateSunoGroup(UpdateSunoGroupRequest) returns (SunoGroup) {
+    option (google.api.http) = {
+      patch: "/api/admin/suno/groups/{id}"
+      body: "*"
+    };
+  }
+
+  // DeleteSunoGroups deletes one or more groups and unbinds their accounts.
+  rpc DeleteSunoGroups(DeleteSunoGroupsRequest) returns (DeleteSunoGroupsReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/groups/delete"
+      body: "*"
+    };
+  }
+}
+
+message SunoGroup {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  // "inherit", "priority" or "balanced".
+  string dispatch = 4;
+  // "inherit", "high" or "low".
+  string priority_order = 5;
+  repeated string models = 6;
+  google.protobuf.Timestamp created_at = 7;
+  int32 account_count = 8;
+  int32 key_count = 9;
+}
+
+message ListSunoGroupsReply {
+  repeated SunoGroup groups = 1;
+}
+
+message CreateSunoGroupRequest {
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+  string description = 2;
+  // "inherit", "priority" or "balanced".
+  string dispatch = 3;
+  // "inherit", "high" or "low".
+  string priority_order = 4;
+  repeated string models = 5;
+}
+
+message UpdateSunoGroupRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  string name = 2 [(google.api.field_behavior) = REQUIRED];
+  string description = 3;
+  // "inherit", "priority" or "balanced".
+  string dispatch = 4;
+  // "inherit", "high" or "low".
+  string priority_order = 5;
+  repeated string models = 6;
+}
+
+message DeleteSunoGroupsRequest {
+  repeated string ids = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message DeleteSunoGroupsReply {
+  int32 deleted = 1;
+}

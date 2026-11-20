@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package suno.v1;
+
+option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+
+// Error reasons for Suno gateway control-plane APIs. The HTTP error body's
+// `code` is the lowercased name (SUNO_ACCOUNT_NOT_FOUND → suno_account_not_found),
+// which the web console translates in webui/src/lib/api-error.ts.
+enum SunoErrorReason {
+  SUNO_ERROR_REASON_UNSPECIFIED = 0;
+
+  SUNO_ACCOUNT_NOT_FOUND = 1;
+  SUNO_MCP_FLOW_EXPIRED = 2;
+  SUNO_MCP_REGISTER_FAILED = 3;
+  SUNO_MCP_EXCHANGE_FAILED = 4;
+  SUNO_TOKEN_REFRESH_FAILED = 5;
+  SUNO_UPSTREAM_FAILED = 6;
+  SUNO_INVALID_CREDENTIALS = 7;
+  SUNO_UNSUPPORTED_AUTH_TYPE = 8;
+
+  // Groups.
+  SUNO_GROUP_NOT_FOUND = 9;
+  SUNO_GROUP_NAME_TAKEN = 10;
+
+  // Proxies.
+  SUNO_PROXY_NOT_FOUND = 11;
+  SUNO_PROXY_INVALID = 12;
+  SUNO_PROXY_CAPACITY_EXCEEDED = 13;
+
+  // Client API keys.
+  SUNO_API_KEY_NOT_FOUND = 14;
+}

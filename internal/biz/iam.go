@@ -27,9 +27,21 @@ const (
 	PermSettingRead   = "setting:read"
 	PermSettingUpdate = "setting:update"
 	PermAccountRead   = "account:read"
+	PermAccountCreate = "account:create"
+	PermAccountUpdate = "account:update"
+	PermAccountDelete = "account:delete"
 	PermAPIKeyRead    = "api_key:read"
+	PermAPIKeyCreate  = "api_key:create"
+	PermAPIKeyUpdate  = "api_key:update"
+	PermAPIKeyDelete  = "api_key:delete"
 	PermGroupRead     = "group:read"
+	PermGroupCreate   = "group:create"
+	PermGroupUpdate   = "group:update"
+	PermGroupDelete   = "group:delete"
 	PermProxyRead     = "proxy:read"
+	PermProxyCreate   = "proxy:create"
+	PermProxyUpdate   = "proxy:update"
+	PermProxyDelete   = "proxy:delete"
 	PermUsageRead     = "usage:read"
 )
 
@@ -52,9 +64,21 @@ var Permissions = []PermissionInfo{
 	{PermSettingRead, "setting", "View system settings"},
 	{PermSettingUpdate, "setting", "Change system settings"},
 	{PermAccountRead, "account", "View upstream Suno accounts"},
+	{PermAccountCreate, "account", "Import and add upstream Suno accounts"},
+	{PermAccountUpdate, "account", "Edit and manage upstream Suno accounts"},
+	{PermAccountDelete, "account", "Delete upstream Suno accounts"},
 	{PermAPIKeyRead, "api_key", "View client API keys"},
+	{PermAPIKeyCreate, "api_key", "Create client API keys"},
+	{PermAPIKeyUpdate, "api_key", "Edit and rotate client API keys"},
+	{PermAPIKeyDelete, "api_key", "Delete client API keys"},
 	{PermGroupRead, "group", "View groups"},
+	{PermGroupCreate, "group", "Create groups"},
+	{PermGroupUpdate, "group", "Edit groups"},
+	{PermGroupDelete, "group", "Delete groups"},
 	{PermProxyRead, "proxy", "View outbound proxies"},
+	{PermProxyCreate, "proxy", "Add outbound proxies"},
+	{PermProxyUpdate, "proxy", "Edit and test outbound proxies"},
+	{PermProxyDelete, "proxy", "Delete outbound proxies"},
 	{PermUsageRead, "usage", "View usage logs"},
 }
 

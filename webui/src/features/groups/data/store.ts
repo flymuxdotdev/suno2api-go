@@ -1,4 +1,4 @@
-import type { Group, GroupInput } from './types'
+import type { Group } from './types'
 
 /*
  * The mock's groups, shared by the groups, accounts and API keys mocks so
@@ -19,7 +19,7 @@ export const SUNO_MODELS = [
 const DAY = 86_400_000
 const now = Date.now()
 
-let groups: Group[] = [
+const groups: Group[] = [
   {
     id: 'g_1',
     name: 'Default',
@@ -49,31 +49,8 @@ let groups: Group[] = [
   },
 ]
 
-export function mockGroups(): Group[] {
-  return groups
-}
-
-/** The group with this id, as accounts and keys store it ({id, name}). */
+/** The group with this id, as mock accounts and keys store it ({id, name}). */
 export function groupRef(id: string | null) {
   const g = groups.find((x) => x.id === id)
   return g ? { id: g.id, name: g.name } : null
-}
-
-export function addMockGroup(input: GroupInput): Group {
-  const group = {
-    ...input,
-    id: `g_new_${Date.now()}`,
-    createdAt: new Date().toISOString(),
-  }
-  groups = [...groups, group]
-  return group
-}
-
-export function editMockGroup(id: string, input: GroupInput) {
-  groups = groups.map((g) => (g.id === id ? { ...g, ...input } : g))
-}
-
-export function deleteMockGroups(ids: string[]) {
-  const wanted = new Set(ids)
-  groups = groups.filter((g) => !wanted.has(g.id))
 }

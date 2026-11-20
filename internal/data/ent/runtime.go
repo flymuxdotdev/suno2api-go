@@ -8,6 +8,10 @@ import (
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
 	"github.com/aapeli/suno2api-go/internal/data/ent/todo"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
@@ -57,6 +61,186 @@ func init() {
 	roleDescID := roleMixinFields0[0].Descriptor()
 	// role.DefaultID holds the default value on creation for the id field.
 	role.DefaultID = roleDescID.Default.(func() uuid.UUID)
+	sunoapikeyMixin := schema.SunoAPIKey{}.Mixin()
+	sunoapikeyMixinFields0 := sunoapikeyMixin[0].Fields()
+	_ = sunoapikeyMixinFields0
+	sunoapikeyMixinFields1 := sunoapikeyMixin[1].Fields()
+	_ = sunoapikeyMixinFields1
+	sunoapikeyFields := schema.SunoAPIKey{}.Fields()
+	_ = sunoapikeyFields
+	// sunoapikeyDescCreatedAt is the schema descriptor for created_at field.
+	sunoapikeyDescCreatedAt := sunoapikeyMixinFields1[0].Descriptor()
+	// sunoapikey.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunoapikey.DefaultCreatedAt = sunoapikeyDescCreatedAt.Default.(func() time.Time)
+	// sunoapikeyDescUpdatedAt is the schema descriptor for updated_at field.
+	sunoapikeyDescUpdatedAt := sunoapikeyMixinFields1[1].Descriptor()
+	// sunoapikey.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunoapikey.DefaultUpdatedAt = sunoapikeyDescUpdatedAt.Default.(func() time.Time)
+	// sunoapikey.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunoapikey.UpdateDefaultUpdatedAt = sunoapikeyDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunoapikeyDescDescription is the schema descriptor for description field.
+	sunoapikeyDescDescription := sunoapikeyFields[1].Descriptor()
+	// sunoapikey.DefaultDescription holds the default value on creation for the description field.
+	sunoapikey.DefaultDescription = sunoapikeyDescDescription.Default.(string)
+	// sunoapikeyDescDisabled is the schema descriptor for disabled field.
+	sunoapikeyDescDisabled := sunoapikeyFields[4].Descriptor()
+	// sunoapikey.DefaultDisabled holds the default value on creation for the disabled field.
+	sunoapikey.DefaultDisabled = sunoapikeyDescDisabled.Default.(bool)
+	// sunoapikeyDescBillingMode is the schema descriptor for billing_mode field.
+	sunoapikeyDescBillingMode := sunoapikeyFields[6].Descriptor()
+	// sunoapikey.DefaultBillingMode holds the default value on creation for the billing_mode field.
+	sunoapikey.DefaultBillingMode = sunoapikeyDescBillingMode.Default.(string)
+	// sunoapikeyDescTotalCalls is the schema descriptor for total_calls field.
+	sunoapikeyDescTotalCalls := sunoapikeyFields[9].Descriptor()
+	// sunoapikey.DefaultTotalCalls holds the default value on creation for the total_calls field.
+	sunoapikey.DefaultTotalCalls = sunoapikeyDescTotalCalls.Default.(int64)
+	// sunoapikeyDescSuccessfulCalls is the schema descriptor for successful_calls field.
+	sunoapikeyDescSuccessfulCalls := sunoapikeyFields[10].Descriptor()
+	// sunoapikey.DefaultSuccessfulCalls holds the default value on creation for the successful_calls field.
+	sunoapikey.DefaultSuccessfulCalls = sunoapikeyDescSuccessfulCalls.Default.(int64)
+	// sunoapikeyDescSongs is the schema descriptor for songs field.
+	sunoapikeyDescSongs := sunoapikeyFields[11].Descriptor()
+	// sunoapikey.DefaultSongs holds the default value on creation for the songs field.
+	sunoapikey.DefaultSongs = sunoapikeyDescSongs.Default.(int64)
+	// sunoapikeyDescCredits is the schema descriptor for credits field.
+	sunoapikeyDescCredits := sunoapikeyFields[12].Descriptor()
+	// sunoapikey.DefaultCredits holds the default value on creation for the credits field.
+	sunoapikey.DefaultCredits = sunoapikeyDescCredits.Default.(int64)
+	// sunoapikeyDescID is the schema descriptor for id field.
+	sunoapikeyDescID := sunoapikeyMixinFields0[0].Descriptor()
+	// sunoapikey.DefaultID holds the default value on creation for the id field.
+	sunoapikey.DefaultID = sunoapikeyDescID.Default.(func() uuid.UUID)
+	sunoaccountMixin := schema.SunoAccount{}.Mixin()
+	sunoaccountMixinFields0 := sunoaccountMixin[0].Fields()
+	_ = sunoaccountMixinFields0
+	sunoaccountMixinFields1 := sunoaccountMixin[1].Fields()
+	_ = sunoaccountMixinFields1
+	sunoaccountFields := schema.SunoAccount{}.Fields()
+	_ = sunoaccountFields
+	// sunoaccountDescCreatedAt is the schema descriptor for created_at field.
+	sunoaccountDescCreatedAt := sunoaccountMixinFields1[0].Descriptor()
+	// sunoaccount.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunoaccount.DefaultCreatedAt = sunoaccountDescCreatedAt.Default.(func() time.Time)
+	// sunoaccountDescUpdatedAt is the schema descriptor for updated_at field.
+	sunoaccountDescUpdatedAt := sunoaccountMixinFields1[1].Descriptor()
+	// sunoaccount.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunoaccount.DefaultUpdatedAt = sunoaccountDescUpdatedAt.Default.(func() time.Time)
+	// sunoaccount.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunoaccount.UpdateDefaultUpdatedAt = sunoaccountDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunoaccountDescNote is the schema descriptor for note field.
+	sunoaccountDescNote := sunoaccountFields[1].Descriptor()
+	// sunoaccount.DefaultNote holds the default value on creation for the note field.
+	sunoaccount.DefaultNote = sunoaccountDescNote.Default.(string)
+	// sunoaccountDescAuthType is the schema descriptor for auth_type field.
+	sunoaccountDescAuthType := sunoaccountFields[2].Descriptor()
+	// sunoaccount.DefaultAuthType holds the default value on creation for the auth_type field.
+	sunoaccount.DefaultAuthType = sunoaccountDescAuthType.Default.(string)
+	// sunoaccountDescStatus is the schema descriptor for status field.
+	sunoaccountDescStatus := sunoaccountFields[3].Descriptor()
+	// sunoaccount.DefaultStatus holds the default value on creation for the status field.
+	sunoaccount.DefaultStatus = sunoaccountDescStatus.Default.(string)
+	// sunoaccountDescTier is the schema descriptor for tier field.
+	sunoaccountDescTier := sunoaccountFields[5].Descriptor()
+	// sunoaccount.DefaultTier holds the default value on creation for the tier field.
+	sunoaccount.DefaultTier = sunoaccountDescTier.Default.(string)
+	// sunoaccountDescPriority is the schema descriptor for priority field.
+	sunoaccountDescPriority := sunoaccountFields[12].Descriptor()
+	// sunoaccount.DefaultPriority holds the default value on creation for the priority field.
+	sunoaccount.DefaultPriority = sunoaccountDescPriority.Default.(int)
+	// sunoaccountDescWeight is the schema descriptor for weight field.
+	sunoaccountDescWeight := sunoaccountFields[13].Descriptor()
+	// sunoaccount.DefaultWeight holds the default value on creation for the weight field.
+	sunoaccount.DefaultWeight = sunoaccountDescWeight.Default.(int)
+	// sunoaccountDescPosition is the schema descriptor for position field.
+	sunoaccountDescPosition := sunoaccountFields[14].Descriptor()
+	// sunoaccount.DefaultPosition holds the default value on creation for the position field.
+	sunoaccount.DefaultPosition = sunoaccountDescPosition.Default.(int)
+	// sunoaccountDescSuccessCount is the schema descriptor for success_count field.
+	sunoaccountDescSuccessCount := sunoaccountFields[18].Descriptor()
+	// sunoaccount.DefaultSuccessCount holds the default value on creation for the success_count field.
+	sunoaccount.DefaultSuccessCount = sunoaccountDescSuccessCount.Default.(int64)
+	// sunoaccountDescFailureCount is the schema descriptor for failure_count field.
+	sunoaccountDescFailureCount := sunoaccountFields[19].Descriptor()
+	// sunoaccount.DefaultFailureCount holds the default value on creation for the failure_count field.
+	sunoaccount.DefaultFailureCount = sunoaccountDescFailureCount.Default.(int64)
+	// sunoaccountDescRefreshFailureCount is the schema descriptor for refresh_failure_count field.
+	sunoaccountDescRefreshFailureCount := sunoaccountFields[20].Descriptor()
+	// sunoaccount.DefaultRefreshFailureCount holds the default value on creation for the refresh_failure_count field.
+	sunoaccount.DefaultRefreshFailureCount = sunoaccountDescRefreshFailureCount.Default.(int)
+	// sunoaccountDescID is the schema descriptor for id field.
+	sunoaccountDescID := sunoaccountMixinFields0[0].Descriptor()
+	// sunoaccount.DefaultID holds the default value on creation for the id field.
+	sunoaccount.DefaultID = sunoaccountDescID.Default.(func() uuid.UUID)
+	sunogroupMixin := schema.SunoGroup{}.Mixin()
+	sunogroupMixinFields0 := sunogroupMixin[0].Fields()
+	_ = sunogroupMixinFields0
+	sunogroupMixinFields1 := sunogroupMixin[1].Fields()
+	_ = sunogroupMixinFields1
+	sunogroupFields := schema.SunoGroup{}.Fields()
+	_ = sunogroupFields
+	// sunogroupDescCreatedAt is the schema descriptor for created_at field.
+	sunogroupDescCreatedAt := sunogroupMixinFields1[0].Descriptor()
+	// sunogroup.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunogroup.DefaultCreatedAt = sunogroupDescCreatedAt.Default.(func() time.Time)
+	// sunogroupDescUpdatedAt is the schema descriptor for updated_at field.
+	sunogroupDescUpdatedAt := sunogroupMixinFields1[1].Descriptor()
+	// sunogroup.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunogroup.DefaultUpdatedAt = sunogroupDescUpdatedAt.Default.(func() time.Time)
+	// sunogroup.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunogroup.UpdateDefaultUpdatedAt = sunogroupDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunogroupDescDescription is the schema descriptor for description field.
+	sunogroupDescDescription := sunogroupFields[1].Descriptor()
+	// sunogroup.DefaultDescription holds the default value on creation for the description field.
+	sunogroup.DefaultDescription = sunogroupDescDescription.Default.(string)
+	// sunogroupDescDispatch is the schema descriptor for dispatch field.
+	sunogroupDescDispatch := sunogroupFields[2].Descriptor()
+	// sunogroup.DefaultDispatch holds the default value on creation for the dispatch field.
+	sunogroup.DefaultDispatch = sunogroupDescDispatch.Default.(string)
+	// sunogroupDescPriorityOrder is the schema descriptor for priority_order field.
+	sunogroupDescPriorityOrder := sunogroupFields[3].Descriptor()
+	// sunogroup.DefaultPriorityOrder holds the default value on creation for the priority_order field.
+	sunogroup.DefaultPriorityOrder = sunogroupDescPriorityOrder.Default.(string)
+	// sunogroupDescID is the schema descriptor for id field.
+	sunogroupDescID := sunogroupMixinFields0[0].Descriptor()
+	// sunogroup.DefaultID holds the default value on creation for the id field.
+	sunogroup.DefaultID = sunogroupDescID.Default.(func() uuid.UUID)
+	sunoproxyMixin := schema.SunoProxy{}.Mixin()
+	sunoproxyMixinFields0 := sunoproxyMixin[0].Fields()
+	_ = sunoproxyMixinFields0
+	sunoproxyMixinFields1 := sunoproxyMixin[1].Fields()
+	_ = sunoproxyMixinFields1
+	sunoproxyFields := schema.SunoProxy{}.Fields()
+	_ = sunoproxyFields
+	// sunoproxyDescCreatedAt is the schema descriptor for created_at field.
+	sunoproxyDescCreatedAt := sunoproxyMixinFields1[0].Descriptor()
+	// sunoproxy.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunoproxy.DefaultCreatedAt = sunoproxyDescCreatedAt.Default.(func() time.Time)
+	// sunoproxyDescUpdatedAt is the schema descriptor for updated_at field.
+	sunoproxyDescUpdatedAt := sunoproxyMixinFields1[1].Descriptor()
+	// sunoproxy.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunoproxy.DefaultUpdatedAt = sunoproxyDescUpdatedAt.Default.(func() time.Time)
+	// sunoproxy.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunoproxy.UpdateDefaultUpdatedAt = sunoproxyDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunoproxyDescProtocol is the schema descriptor for protocol field.
+	sunoproxyDescProtocol := sunoproxyFields[1].Descriptor()
+	// sunoproxy.DefaultProtocol holds the default value on creation for the protocol field.
+	sunoproxy.DefaultProtocol = sunoproxyDescProtocol.Default.(string)
+	// sunoproxyDescStatus is the schema descriptor for status field.
+	sunoproxyDescStatus := sunoproxyFields[6].Descriptor()
+	// sunoproxy.DefaultStatus holds the default value on creation for the status field.
+	sunoproxy.DefaultStatus = sunoproxyDescStatus.Default.(string)
+	// sunoproxyDescFallback is the schema descriptor for fallback field.
+	sunoproxyDescFallback := sunoproxyFields[9].Descriptor()
+	// sunoproxy.DefaultFallback holds the default value on creation for the fallback field.
+	sunoproxy.DefaultFallback = sunoproxyDescFallback.Default.(string)
+	// sunoproxyDescNote is the schema descriptor for note field.
+	sunoproxyDescNote := sunoproxyFields[11].Descriptor()
+	// sunoproxy.DefaultNote holds the default value on creation for the note field.
+	sunoproxy.DefaultNote = sunoproxyDescNote.Default.(string)
+	// sunoproxyDescID is the schema descriptor for id field.
+	sunoproxyDescID := sunoproxyMixinFields0[0].Descriptor()
+	// sunoproxy.DefaultID holds the default value on creation for the id field.
+	sunoproxy.DefaultID = sunoproxyDescID.Default.(func() uuid.UUID)
 	systemsettingFields := schema.SystemSetting{}.Fields()
 	_ = systemsettingFields
 	// systemsettingDescUpdatedAt is the schema descriptor for updated_at field.

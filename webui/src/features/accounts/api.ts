@@ -1,43 +1,151 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  batchImportSunoAccounts,
+  importSunoAccount,
+  listSunoAccounts,
+  listSunoProxies,
+  refreshSunoAccountBilling,
+  reimportSunoAccountToken,
+  reorderSunoAccounts,
+  runSunoAccountAction,
+  startMcpAuth,
+  updateSunoAccount,
+} from '@/client/sdk.gen'
+import type {
+  AccountCredentialsInput,
+  SunoAccount as SunoAccountDto,
+} from '@/client/types.gen'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { groupRef } from '@/features/groups/data/store'
-import {
-  PROXIES,
-  addMockAccount,
-  mockAccounts,
-  reorderMockAccounts,
-  updateMockAccounts,
-} from './data/mock'
+import { apiErrorMessage } from '@/lib/api-error'
 import type {
+  AccountBilling,
   AccountCredentials,
   AccountPatch,
   McpAuthFlow,
+  SunoAccount,
 } from './data/types'
 import { ACTION_LABELS, type AccountAction } from './lib/state'
 
 const KEY = ['accounts']
 const REFRESH_MS = 30_000
+const HEALTH_BUCKETS = 20
 
-const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
+function toBilling(
+  dto: SunoAccountDto['billing'] | null | undefined
+): AccountBilling | null {
+  if (!dto) return null
+  const period =
+    dto.billingPeriod === 'month' || dto.billingPeriod === 'year'
+      ? dto.billingPeriod
+      : null
+  return {
+    credits: dto.credits,
+    monthlyUsage: dto.monthlyUsage,
+    monthlyLimit: dto.monthlyLimit,
+    visualCredits: dto.visualCredits,
+    downloadsRemaining: dto.downloadsRemaining,
+    billingPeriod: period,
+    nextBillingAt: dto.nextBillingAt ?? null,
+    isPastDue: dto.isPastDue,
+    replenish: dto.replenish
+      ? {
+          credits: dto.replenish.credits,
+          intervalSecs: dto.replenish.intervalSecs,
+        }
+      : null,
+    fetchedAt: dto.fetchedAt,
+  }
+}
 
-/**
- * The whole account pool. Served by the mock until the backend has an
- * accounts endpoint; the page filters, sorts and pages it in the browser
- * for now, which a large pool will move to the server.
- */
+function toAccount(dto: SunoAccountDto): SunoAccount {
+  const health: (number | null)[] =
+    dto.health && dto.health.length > 0
+      ? dto.health.map((b) => (b.hasData ? b.rate : null))
+      : Array.from({ length: HEALTH_BUCKETS }, () => null)
+
+  return {
+    id: dto.id,
+    name: dto.name,
+    note: dto.note,
+    authType: dto.authType,
+    mcp: dto.mcp
+      ? { clientId: dto.mcp.clientId, scopes: dto.mcp.scopes ?? [] }
+      : null,
+    status: dto.status,
+    statusMessage: dto.statusMessage || null,
+    cooldownUntil: dto.cooldownUntil ?? null,
+    cooldownReason: dto.cooldownReason || null,
+    tier: dto.tier,
+    billing: toBilling(dto.billing),
+    billingError: dto.billingError || null,
+    priority: dto.priority,
+    weight: dto.weight,
+    group: dto.group ? { id: dto.group.id, name: dto.group.name } : null,
+    proxy: dto.proxy
+      ? {
+          id: dto.proxy.id,
+          name: dto.proxy.name,
+          display: dto.proxy.display,
+        }
+      : null,
+    tokenExpiresAt: dto.tokenExpiresAt ?? dto.createdAt,
+    lastUsedAt: dto.lastUsedAt ?? null,
+    createdAt: dto.createdAt,
+    successCount: Number(dto.successCount || 0),
+    failureCount: Number(dto.failureCount || 0),
+    refreshFailureCount: dto.refreshFailureCount,
+    position: dto.position,
+    health,
+    models: (dto.models ?? []).map((m) => ({
+      name: m.name,
+      mv: m.mv,
+      label: m.label,
+      description: m.description,
+      isDefault: m.isDefault,
+    })),
+    todayTasks: dto.todayTasks,
+    rpm: dto.rpm,
+  }
+}
+
+function toCredentialsInput(
+  credentials: AccountCredentials
+): AccountCredentialsInput {
+  if (credentials.type === 'oauth') {
+    return {
+      authType: 'oauth',
+      oauthRefreshToken: credentials.refreshToken,
+      oauthSessionId: credentials.sessionId,
+    }
+  }
+  if ('flowId' in credentials.grant) {
+    return {
+      authType: 'mcp',
+      mcpFlowId: credentials.grant.flowId,
+      mcpCode: credentials.grant.code,
+    }
+  }
+  return {
+    authType: 'mcp',
+    mcpClientId: credentials.grant.clientId,
+    mcpRefreshToken: credentials.grant.refreshToken,
+  }
+}
+
+/** The upstream Suno account pool from the backend. */
 export function useAccounts() {
   return useQuery({
     queryKey: KEY,
     queryFn: async () => {
-      await delay(250)
-      return mockAccounts()
+      const { data } = await listSunoAccounts({ throwOnError: true })
+      return (data.accounts ?? []).map(toAccount)
     },
     refetchInterval: REFRESH_MS,
   })
 }
 
-/** Runs an action on some accounts (one, or the selection). */
+/** Runs an action on one or more accounts. */
 export function useAccountAction() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -49,48 +157,30 @@ export function useAccountAction() {
       action: AccountAction
       ids: string[]
     }) => {
-      await delay(300)
-      const now = Date.now()
-      updateMockAccounts(ids, (a) => {
-        switch (action) {
-          case 'enable':
-            return { ...a, status: 'active', statusMessage: null }
-          case 'disable':
-            return { ...a, status: 'disabled' }
-          case 'delete':
-            return null
-          case 'clearCooldown':
-            return { ...a, cooldownUntil: null, cooldownReason: null }
-          case 'refreshBilling':
-            return a.billing
-              ? {
-                  ...a,
-                  billing: {
-                    ...a.billing,
-                    fetchedAt: new Date(now).toISOString(),
-                  },
-                }
-              : a
-          case 'refreshToken':
-            return {
-              ...a,
-              status: a.status === 'error' ? 'active' : a.status,
-              statusMessage: null,
-              refreshFailureCount: 0,
-              tokenExpiresAt: new Date(now + 60 * 60_000).toISOString(),
-            }
-          case 'resetSuccess':
-            return { ...a, successCount: 0 }
-          case 'resetFailures':
-            return { ...a, failureCount: 0, refreshFailureCount: 0 }
-        }
+      const { data } = await runSunoAccountAction({
+        body: { action, ids },
+        throwOnError: true,
       })
+      return data
     },
-    onSuccess: async (_, { action, ids }) => {
+    onSuccess: async (res, { action }) => {
       await queryClient.invalidateQueries({ queryKey: KEY })
+      if (res.failed > 0 && res.succeeded === 0) {
+        toast.error(res.errors[0] || t('Something went wrong!'))
+        return
+      }
+      if (res.failed > 0) {
+        toast.warning(
+          `${t(ACTION_LABELS[action])} · ${t('{{count}} accounts', { count: res.succeeded })} (${res.failed} failed)`
+        )
+        return
+      }
       toast.success(
-        `${t(ACTION_LABELS[action])} · ${t('{{count}} accounts', { count: ids.length })}`
+        `${t(ACTION_LABELS[action])} · ${t('{{count}} accounts', { count: res.succeeded })}`
       )
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
     },
   })
 }
@@ -101,43 +191,45 @@ export function useUpdateAccount() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, patch }: { id: string; patch: AccountPatch }) => {
-      await delay(300)
-      const { groupId, proxyId, ...rest } = patch
-      updateMockAccounts([id], (a) => ({
-        ...a,
-        ...rest,
-        group: groupRef(groupId),
-        proxy: PROXIES.find((p) => p.id === proxyId) ?? null,
-      }))
+      const { data } = await updateSunoAccount({
+        path: { id },
+        body: {
+          name: patch.name,
+          note: patch.note,
+          priority: patch.priority,
+          weight: patch.weight,
+          groupId: patch.groupId ?? '',
+          proxyId: patch.proxyId ?? '',
+        },
+        throwOnError: true,
+      })
+      return toAccount(data)
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: KEY })
       toast.success(t('Account saved'))
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
   })
 }
 
-/**
- * Saves a drag: `ids` (the page's cards in their new order) take the
- * positions they held between them. The list shows the new order at once.
- */
+/** Saves a drag reorder of the page's cards. */
 export function useReorderAccounts() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (ids: string[]) => {
-      reorderMockAccounts(ids)
-      queryClient.setQueryData(KEY, mockAccounts())
-      await delay(200)
+      await reorderSunoAccounts({ body: { ids }, throwOnError: true })
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
   })
 }
 
-/**
- * Replaces an account's tokens (its Clerk session, or its MCP grant). The
- * backend will check them with Suno before saving, so a bad token is
- * rejected rather than stored.
- */
+/** Replaces an account's credentials after validating them with Suno. */
 export function useReimportToken() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -149,32 +241,24 @@ export function useReimportToken() {
       id: string
       credentials: AccountCredentials
     }) => {
-      await delay(500)
-      const now = Date.now()
-      updateMockAccounts([id], (a) => ({
-        ...a,
-        mcp:
-          credentials.type === 'mcp' && a.mcp
-            ? { ...a.mcp, clientId: grantClientId(credentials.grant) }
-            : a.mcp,
-        status: a.status === 'error' ? 'active' : a.status,
-        statusMessage: null,
-        refreshFailureCount: 0,
-        tokenExpiresAt: new Date(now + 60 * 60_000).toISOString(),
-      }))
+      const { data } = await reimportSunoAccountToken({
+        path: { id },
+        body: { credentials: toCredentialsInput(credentials) },
+        throwOnError: true,
+      })
+      return toAccount(data)
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: KEY })
       toast.success(t('Token re-imported'))
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
   })
 }
 
-/**
- * Imports an account from OAuth (web session) or MCP credentials. The
- * backend will check them with Suno first, so a bad token is rejected
- * rather than stored.
- */
+/** Imports a single account after validating its credentials with Suno. */
 export function useImportAccount() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -185,40 +269,28 @@ export function useImportAccount() {
       weight: number
       proxyId: string | null
     }) => {
-      await delay(500)
-      return addMockAccount({
-        authType: input.credentials.type,
-        clientId:
-          input.credentials.type === 'mcp'
-            ? grantClientId(input.credentials.grant)
-            : null,
-        group: groupRef(input.groupId),
-        weight: input.weight,
-        proxy: PROXIES.find((p) => p.id === input.proxyId) ?? null,
+      const { data } = await importSunoAccount({
+        body: {
+          credentials: toCredentialsInput(input.credentials),
+          groupId: input.groupId ?? '',
+          weight: input.weight,
+          proxyId: input.proxyId ?? '',
+        },
+        throwOnError: true,
       })
+      return toAccount(data)
     },
     onSuccess: async (account) => {
       await queryClient.invalidateQueries({ queryKey: KEY })
       toast.success(t('Imported {{name}}', { name: account.name }))
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
   })
 }
 
-// Mock of the server's pending MCP authorizations: flow id → client id.
-const flows = new Map<string, string>()
-
-/** The client a grant belongs to (a started flow's, or the pasted one). */
-function grantClientId(
-  grant: Extract<AccountCredentials, { type: 'mcp' }>['grant']
-) {
-  return 'clientId' in grant
-    ? grant.clientId
-    : (flows.get(grant.flowId) ?? 'client_unknown')
-}
-
-const random = () => Math.random().toString(36).slice(2, 12)
-
-/** Imports many accounts with the same group, weight and proxy. */
+/** Imports many accounts with shared group, weight and proxy. */
 export function useBatchImport() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -229,81 +301,87 @@ export function useBatchImport() {
       weight: number
       proxyId: string | null
     }) => {
-      await delay(600)
-      const group = groupRef(input.groupId)
-      const proxy = PROXIES.find((p) => p.id === input.proxyId) ?? null
-      for (const credentials of input.accounts) {
-        addMockAccount({
-          authType: credentials.type,
-          clientId:
-            credentials.type === 'mcp'
-              ? grantClientId(credentials.grant)
-              : null,
-          group,
+      const { data } = await batchImportSunoAccounts({
+        body: {
+          accounts: input.accounts.map(toCredentialsInput),
+          groupId: input.groupId ?? '',
           weight: input.weight,
-          proxy,
-        })
-      }
-      return input.accounts.length
+          proxyId: input.proxyId ?? '',
+        },
+        throwOnError: true,
+      })
+      return data
     },
-    onSuccess: async (count) => {
+    onSuccess: async (res) => {
       await queryClient.invalidateQueries({ queryKey: KEY })
-      toast.success(t('Imported {{count}} accounts', { count }))
+      if (res.failed > 0 && res.imported === 0) {
+        toast.error(res.errors[0] || t('Something went wrong!'))
+        return
+      }
+      if (res.failed > 0) {
+        toast.warning(
+          `${t('Imported {{count}} accounts', { count: res.imported })} (${res.failed} failed)`
+        )
+        return
+      }
+      toast.success(t('Imported {{count}} accounts', { count: res.imported }))
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
     },
   })
 }
 
-/**
- * Starts an MCP authorization: the server registers an OAuth client with
- * Suno and returns the link to open. Approving it redirects to a localhost
- * callback whose URL (or code) is pasted back, as sub2api does for OpenAI.
- */
+/** Starts an MCP authorization flow on the server. */
 export function useStartMcpAuth() {
   return useMutation({
     mutationFn: async (): Promise<McpAuthFlow> => {
-      await delay(400)
-      const flowId = random()
-      const clientId = `client_${random()}`
-      const state = random()
-      flows.set(flowId, clientId)
-      const params = new URLSearchParams({
-        client_id: clientId,
-        response_type: 'code',
-        redirect_uri: 'http://localhost:8941/callback',
-        scope:
-          'api:v0 credits:spend download library:read library:search library:write offline_access profile:read',
-        state,
-        code_challenge: random() + random(),
-        code_challenge_method: 'S256',
-      })
+      const { data } = await startMcpAuth({ throwOnError: true })
       return {
-        flowId,
-        state,
-        authUrl: `https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/?${params}`,
+        flowId: data.flowId,
+        authUrl: data.authUrl,
+        state: data.state,
       }
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
     },
   })
 }
 
-/**
- * Reads an account's billing info (credits, downloads, models) again from
- * Suno. No toast: the dialogs show when it was read.
- */
+/** Fetches live billing info (credits, downloads, models) from Suno. */
 export function useRefreshBilling() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
-      await delay(500)
-      const now = new Date().toISOString()
-      updateMockAccounts([id], (a) =>
-        a.billing ? { ...a, billing: { ...a.billing, fetchedAt: now } } : a
-      )
+      const { data } = await refreshSunoAccountBilling({
+        path: { id },
+        body: {},
+        throwOnError: true,
+      })
+      return toAccount(data)
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
   })
 }
 
 /** The managed proxies an account can use (the proxies page owns them). */
 export function useProxies() {
-  return PROXIES
+  const { data } = useQuery({
+    queryKey: ['proxies'],
+    queryFn: async () => {
+      const { data } = await listSunoProxies({ throwOnError: true })
+      return data.proxies ?? []
+    },
+    select: (proxies) =>
+      proxies.map((p) => ({
+        id: p.id,
+        name: p.name,
+        display: p.display,
+      })),
+  })
+  return data ?? []
 }

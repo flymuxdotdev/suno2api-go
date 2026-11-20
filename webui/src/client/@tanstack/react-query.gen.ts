@@ -4,8 +4,8 @@ import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOption
 import type { AxiosError } from 'axios';
 
 import { client } from '../client.gen';
-import { changePassword, createRole, createTodo, createUser, deleteRole, deleteTodo, forgotPassword, getAuthConfig, getMe, getSystemSettings, getTodo, getUser, listPermissions, listRoles, listTodos, listUsers, login, logout, type Options, register, resendVerification, resetPassword, syncTodos, testOidcSettings, updateAuthSettings, updateOidcSettings, updateProfile, updateRole, updateTodo, updateUser, verifyEmail, watchTodos } from '../sdk.gen';
-import type { ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RegisterData, RegisterResponse, ResendVerificationData, ResetPasswordData, SyncTodosData, SyncTodosResponse, TestOidcSettingsData, TestOidcSettingsResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
+import { batchImportSunoAccounts, changePassword, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createTodo, createUser, deleteRole, deleteSunoGroups, deleteSunoProxies, deleteTodo, forgotPassword, getAuthConfig, getMe, getSystemSettings, getTodo, getUser, importSunoAccount, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listTodos, listUsers, login, logout, type Options, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startMcpAuth, syncTodos, testOidcSettings, testSunoProxies, updateAuthSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateTodo, updateUser, verifyEmail, watchTodos } from '../sdk.gen';
+import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartMcpAuthData, StartMcpAuthResponse, SyncTodosData, SyncTodosResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoProxiesData, TestSunoProxiesResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
 
 /**
  * ChangePassword signs out every other session.
@@ -207,6 +207,437 @@ export const testOidcSettingsMutation = (options?: Partial<Options<TestOidcSetti
     };
     return mutationOptions;
 };
+
+export const listSunoAccountsQueryKey = (options?: Options<ListSunoAccountsData>) => createQueryKey('listSunoAccounts', options);
+
+/**
+ * ListSunoAccounts returns the upstream Suno account pool in display order.
+ */
+export const listSunoAccountsOptions = (options?: Options<ListSunoAccountsData>) => queryOptions<ListSunoAccountsResponse, AxiosError<DefaultError>, ListSunoAccountsResponse, ReturnType<typeof listSunoAccountsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listSunoAccounts({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listSunoAccountsQueryKey(options)
+});
+
+/**
+ * RunSunoAccountAction applies a bulk action to one or more accounts.
+ */
+export const runSunoAccountActionMutation = (options?: Partial<Options<RunSunoAccountActionData>>): UseMutationOptions<RunSunoAccountActionResponse, AxiosError<DefaultError>, Options<RunSunoAccountActionData>> => {
+    const mutationOptions: UseMutationOptions<RunSunoAccountActionResponse, AxiosError<DefaultError>, Options<RunSunoAccountActionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await runSunoAccountAction({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * BatchImportSunoAccounts imports multiple accounts with shared settings.
+ */
+export const batchImportSunoAccountsMutation = (options?: Partial<Options<BatchImportSunoAccountsData>>): UseMutationOptions<BatchImportSunoAccountsResponse, AxiosError<DefaultError>, Options<BatchImportSunoAccountsData>> => {
+    const mutationOptions: UseMutationOptions<BatchImportSunoAccountsResponse, AxiosError<DefaultError>, Options<BatchImportSunoAccountsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await batchImportSunoAccounts({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * ImportSunoAccount validates credentials with Suno and adds an account.
+ */
+export const importSunoAccountMutation = (options?: Partial<Options<ImportSunoAccountData>>): UseMutationOptions<ImportSunoAccountResponse, AxiosError<DefaultError>, Options<ImportSunoAccountData>> => {
+    const mutationOptions: UseMutationOptions<ImportSunoAccountResponse, AxiosError<DefaultError>, Options<ImportSunoAccountData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await importSunoAccount({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * StartMcpAuth registers a dynamic OAuth client with Suno and returns the
+ * authorization URL and state for the operator to approve in a browser.
+ */
+export const startMcpAuthMutation = (options?: Partial<Options<StartMcpAuthData>>): UseMutationOptions<StartMcpAuthResponse, AxiosError<DefaultError>, Options<StartMcpAuthData>> => {
+    const mutationOptions: UseMutationOptions<StartMcpAuthResponse, AxiosError<DefaultError>, Options<StartMcpAuthData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await startMcpAuth({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * ReorderSunoAccounts updates manual card positions for the given IDs.
+ */
+export const reorderSunoAccountsMutation = (options?: Partial<Options<ReorderSunoAccountsData>>): UseMutationOptions<unknown, AxiosError<DefaultError>, Options<ReorderSunoAccountsData>> => {
+    const mutationOptions: UseMutationOptions<unknown, AxiosError<DefaultError>, Options<ReorderSunoAccountsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await reorderSunoAccounts({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * UpdateSunoAccount edits an account's metadata and scheduling fields.
+ */
+export const updateSunoAccountMutation = (options?: Partial<Options<UpdateSunoAccountData>>): UseMutationOptions<UpdateSunoAccountResponse, AxiosError<DefaultError>, Options<UpdateSunoAccountData>> => {
+    const mutationOptions: UseMutationOptions<UpdateSunoAccountResponse, AxiosError<DefaultError>, Options<UpdateSunoAccountData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateSunoAccount({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * RefreshSunoAccountBilling fetches live usage and credits from Suno.
+ */
+export const refreshSunoAccountBillingMutation = (options?: Partial<Options<RefreshSunoAccountBillingData>>): UseMutationOptions<RefreshSunoAccountBillingResponse, AxiosError<DefaultError>, Options<RefreshSunoAccountBillingData>> => {
+    const mutationOptions: UseMutationOptions<RefreshSunoAccountBillingResponse, AxiosError<DefaultError>, Options<RefreshSunoAccountBillingData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await refreshSunoAccountBilling({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * ReimportSunoAccountToken validates and replaces an account's credentials.
+ */
+export const reimportSunoAccountTokenMutation = (options?: Partial<Options<ReimportSunoAccountTokenData>>): UseMutationOptions<ReimportSunoAccountTokenResponse, AxiosError<DefaultError>, Options<ReimportSunoAccountTokenData>> => {
+    const mutationOptions: UseMutationOptions<ReimportSunoAccountTokenResponse, AxiosError<DefaultError>, Options<ReimportSunoAccountTokenData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await reimportSunoAccountToken({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listSunoApiKeysQueryKey = (options?: Options<ListSunoApiKeysData>) => createQueryKey('listSunoApiKeys', options);
+
+/**
+ * ListSunoAPIKeys returns every client API key with usage totals.
+ */
+export const listSunoApiKeysOptions = (options?: Options<ListSunoApiKeysData>) => queryOptions<ListSunoApiKeysResponse, AxiosError<DefaultError>, ListSunoApiKeysResponse, ReturnType<typeof listSunoApiKeysQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listSunoApiKeys({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listSunoApiKeysQueryKey(options)
+});
+
+/**
+ * CreateSunoAPIKey issues a new client API key; plaintext key is shown once.
+ */
+export const createSunoApiKeyMutation = (options?: Partial<Options<CreateSunoApiKeyData>>): UseMutationOptions<CreateSunoApiKeyResponse, AxiosError<DefaultError>, Options<CreateSunoApiKeyData>> => {
+    const mutationOptions: UseMutationOptions<CreateSunoApiKeyResponse, AxiosError<DefaultError>, Options<CreateSunoApiKeyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createSunoApiKey({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * RunSunoAPIKeyAction applies a bulk action (enable, disable, resetStats, delete).
+ */
+export const runSunoApiKeyActionMutation = (options?: Partial<Options<RunSunoApiKeyActionData>>): UseMutationOptions<RunSunoApiKeyActionResponse, AxiosError<DefaultError>, Options<RunSunoApiKeyActionData>> => {
+    const mutationOptions: UseMutationOptions<RunSunoApiKeyActionResponse, AxiosError<DefaultError>, Options<RunSunoApiKeyActionData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await runSunoApiKeyAction({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+ */
+export const updateSunoApiKeyMutation = (options?: Partial<Options<UpdateSunoApiKeyData>>): UseMutationOptions<UpdateSunoApiKeyResponse, AxiosError<DefaultError>, Options<UpdateSunoApiKeyData>> => {
+    const mutationOptions: UseMutationOptions<UpdateSunoApiKeyResponse, AxiosError<DefaultError>, Options<UpdateSunoApiKeyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateSunoApiKey({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * RotateSunoAPIKey replaces the key secret; old secret stops working immediately.
+ */
+export const rotateSunoApiKeyMutation = (options?: Partial<Options<RotateSunoApiKeyData>>): UseMutationOptions<RotateSunoApiKeyResponse, AxiosError<DefaultError>, Options<RotateSunoApiKeyData>> => {
+    const mutationOptions: UseMutationOptions<RotateSunoApiKeyResponse, AxiosError<DefaultError>, Options<RotateSunoApiKeyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await rotateSunoApiKey({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listSunoGroupsQueryKey = (options?: Options<ListSunoGroupsData>) => createQueryKey('listSunoGroups', options);
+
+/**
+ * ListSunoGroups returns every group along with account and key counts.
+ */
+export const listSunoGroupsOptions = (options?: Options<ListSunoGroupsData>) => queryOptions<ListSunoGroupsResponse, AxiosError<DefaultError>, ListSunoGroupsResponse, ReturnType<typeof listSunoGroupsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listSunoGroups({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listSunoGroupsQueryKey(options)
+});
+
+/**
+ * CreateSunoGroup creates a new account group with a unique name.
+ */
+export const createSunoGroupMutation = (options?: Partial<Options<CreateSunoGroupData>>): UseMutationOptions<CreateSunoGroupResponse, AxiosError<DefaultError>, Options<CreateSunoGroupData>> => {
+    const mutationOptions: UseMutationOptions<CreateSunoGroupResponse, AxiosError<DefaultError>, Options<CreateSunoGroupData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createSunoGroup({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * DeleteSunoGroups deletes one or more groups and unbinds their accounts.
+ */
+export const deleteSunoGroupsMutation = (options?: Partial<Options<DeleteSunoGroupsData>>): UseMutationOptions<DeleteSunoGroupsResponse, AxiosError<DefaultError>, Options<DeleteSunoGroupsData>> => {
+    const mutationOptions: UseMutationOptions<DeleteSunoGroupsResponse, AxiosError<DefaultError>, Options<DeleteSunoGroupsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteSunoGroups({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * UpdateSunoGroup updates an existing account group.
+ */
+export const updateSunoGroupMutation = (options?: Partial<Options<UpdateSunoGroupData>>): UseMutationOptions<UpdateSunoGroupResponse, AxiosError<DefaultError>, Options<UpdateSunoGroupData>> => {
+    const mutationOptions: UseMutationOptions<UpdateSunoGroupResponse, AxiosError<DefaultError>, Options<UpdateSunoGroupData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateSunoGroup({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listSunoProxiesQueryKey = (options?: Options<ListSunoProxiesData>) => createQueryKey('listSunoProxies', options);
+
+/**
+ * ListSunoProxies returns every managed proxy with bound account counts.
+ */
+export const listSunoProxiesOptions = (options?: Options<ListSunoProxiesData>) => queryOptions<ListSunoProxiesResponse, AxiosError<DefaultError>, ListSunoProxiesResponse, ReturnType<typeof listSunoProxiesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listSunoProxies({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listSunoProxiesQueryKey(options)
+});
+
+/**
+ * CreateSunoProxies adds one or more proxies in a batch.
+ */
+export const createSunoProxiesMutation = (options?: Partial<Options<CreateSunoProxiesData>>): UseMutationOptions<CreateSunoProxiesResponse, AxiosError<DefaultError>, Options<CreateSunoProxiesData>> => {
+    const mutationOptions: UseMutationOptions<CreateSunoProxiesResponse, AxiosError<DefaultError>, Options<CreateSunoProxiesData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createSunoProxies({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * DeleteSunoProxies deletes proxies, skipping any still bound to accounts.
+ */
+export const deleteSunoProxiesMutation = (options?: Partial<Options<DeleteSunoProxiesData>>): UseMutationOptions<DeleteSunoProxiesResponse, AxiosError<DefaultError>, Options<DeleteSunoProxiesData>> => {
+    const mutationOptions: UseMutationOptions<DeleteSunoProxiesResponse, AxiosError<DefaultError>, Options<DeleteSunoProxiesData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteSunoProxies({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * SetSunoProxiesStatus enables or disables one or more proxies.
+ */
+export const setSunoProxiesStatusMutation = (options?: Partial<Options<SetSunoProxiesStatusData>>): UseMutationOptions<unknown, AxiosError<DefaultError>, Options<SetSunoProxiesStatusData>> => {
+    const mutationOptions: UseMutationOptions<unknown, AxiosError<DefaultError>, Options<SetSunoProxiesStatusData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await setSunoProxiesStatus({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * TestSunoProxies probes connectivity, exit IP and Suno reachability.
+ */
+export const testSunoProxiesMutation = (options?: Partial<Options<TestSunoProxiesData>>): UseMutationOptions<TestSunoProxiesResponse, AxiosError<DefaultError>, Options<TestSunoProxiesData>> => {
+    const mutationOptions: UseMutationOptions<TestSunoProxiesResponse, AxiosError<DefaultError>, Options<TestSunoProxiesData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await testSunoProxies({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * UpdateSunoProxy edits a proxy; an empty password keeps the stored password.
+ */
+export const updateSunoProxyMutation = (options?: Partial<Options<UpdateSunoProxyData>>): UseMutationOptions<UpdateSunoProxyResponse, AxiosError<DefaultError>, Options<UpdateSunoProxyData>> => {
+    const mutationOptions: UseMutationOptions<UpdateSunoProxyResponse, AxiosError<DefaultError>, Options<UpdateSunoProxyData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateSunoProxy({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listSunoProxyAccountsQueryKey = (options: Options<ListSunoProxyAccountsData>) => createQueryKey('listSunoProxyAccounts', options);
+
+/**
+ * ListSunoProxyAccounts returns the accounts currently bound to one proxy.
+ */
+export const listSunoProxyAccountsOptions = (options: Options<ListSunoProxyAccountsData>) => queryOptions<ListSunoProxyAccountsResponse, AxiosError<DefaultError>, ListSunoProxyAccountsResponse, ReturnType<typeof listSunoProxyAccountsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listSunoProxyAccounts({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listSunoProxyAccountsQueryKey(options)
+});
 
 export const listUsersQueryKey = (options?: Options<ListUsersData>) => createQueryKey('listUsers', options);
 

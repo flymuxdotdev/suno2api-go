@@ -21,6 +21,54 @@ func (f RoleFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error)
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.RoleMutation", m)
 }
 
+// The SunoAPIKeyFunc type is an adapter to allow the use of ordinary
+// function as SunoAPIKey mutator.
+type SunoAPIKeyFunc func(context.Context, *ent.SunoAPIKeyMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoAPIKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoAPIKeyMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoAPIKeyMutation", m)
+}
+
+// The SunoAccountFunc type is an adapter to allow the use of ordinary
+// function as SunoAccount mutator.
+type SunoAccountFunc func(context.Context, *ent.SunoAccountMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoAccountFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoAccountMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoAccountMutation", m)
+}
+
+// The SunoGroupFunc type is an adapter to allow the use of ordinary
+// function as SunoGroup mutator.
+type SunoGroupFunc func(context.Context, *ent.SunoGroupMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoGroupFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoGroupMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoGroupMutation", m)
+}
+
+// The SunoProxyFunc type is an adapter to allow the use of ordinary
+// function as SunoProxy mutator.
+type SunoProxyFunc func(context.Context, *ent.SunoProxyMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoProxyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoProxyMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoProxyMutation", m)
+}
+
 // The SystemSettingFunc type is an adapter to allow the use of ordinary
 // function as SystemSetting mutator.
 type SystemSettingFunc func(context.Context, *ent.SystemSettingMutation) (ent.Value, error)

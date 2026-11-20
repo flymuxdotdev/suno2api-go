@@ -13,6 +13,10 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
 	"github.com/aapeli/suno2api-go/internal/data/ent/todo"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
@@ -79,6 +83,10 @@ func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			role.Table:             role.ValidColumn,
+			sunoapikey.Table:       sunoapikey.ValidColumn,
+			sunoaccount.Table:      sunoaccount.ValidColumn,
+			sunogroup.Table:        sunogroup.ValidColumn,
+			sunoproxy.Table:        sunoproxy.ValidColumn,
 			systemsetting.Table:    systemsetting.ValidColumn,
 			todo.Table:             todo.ValidColumn,
 			totprecoverycode.Table: totprecoverycode.ValidColumn,

@@ -1,5 +1,5 @@
 import { groupRef } from '@/features/groups/data/store'
-import type { ApiKey, ApiKeyInput, IssuedKey } from './types'
+import type { ApiKey } from './types'
 
 /*
  * Mock keys until the backend serves them. Seeded, kept in memory so the
@@ -83,70 +83,4 @@ let store: ApiKey[] | null = null
 export function mockKeys(): ApiKey[] {
   store ??= build(Date.now())
   return store
-}
-
-export function updateMockKeys(
-  ids: string[],
-  change: (key: ApiKey) => ApiKey | null
-) {
-  const wanted = new Set(ids)
-  store = mockKeys().flatMap((key) => {
-    if (!wanted.has(key.id)) return [key]
-    const next = change(key)
-    return next ? [next] : []
-  })
-}
-
-function applyInput(key: ApiKey, input: ApiKeyInput): ApiKey {
-  return {
-    ...key,
-    name: input.name,
-    description: input.description,
-    group: groupRef(input.groupId),
-    billingMode: input.billingMode,
-    creditLimit: input.billingMode === 'credits' ? input.limit : null,
-    callLimit: input.billingMode === 'calls' ? input.limit : null,
-  }
-}
-
-export function createMockKey(input: ApiKeyInput): IssuedKey {
-  const key = secret()
-  const id = `key_new_${Date.now()}`
-  const created = applyInput(
-    {
-      id,
-      name: '',
-      description: '',
-      maskedKey: mask(key),
-      disabled: false,
-      group: null,
-      billingMode: 'credits',
-      creditLimit: null,
-      callLimit: null,
-      totalCalls: 0,
-      successfulCalls: 0,
-      songs: 0,
-      credits: 0,
-      createdAt: new Date().toISOString(),
-      lastUsedAt: null,
-    },
-    input
-  )
-  store = [created, ...mockKeys()]
-  return { id, name: created.name, key }
-}
-
-export function editMockKey(id: string, input: ApiKeyInput) {
-  updateMockKeys([id], (key) => applyInput(key, input))
-}
-
-/** A new secret for the key; the old one stops working. */
-export function rotateMockKey(id: string): IssuedKey | null {
-  const key = secret()
-  let name: string | null = null
-  updateMockKeys([id], (k) => {
-    name = k.name
-    return { ...k, maskedKey: mask(key) }
-  })
-  return name === null ? null : { id, name, key }
 }

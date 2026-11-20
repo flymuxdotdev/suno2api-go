@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package suno.v1;
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "suno/v1/account.proto";
+
+option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+
+// SunoAPIKeyService manages client API keys used to authenticate against the
+// /v0/ gateway data plane. Protected by api_key:* RBAC permissions.
+service SunoAPIKeyService {
+  // ListSunoAPIKeys returns every client API key with usage totals.
+  rpc ListSunoAPIKeys(google.protobuf.Empty) returns (ListSunoAPIKeysReply) {
+    option (google.api.http) = {get: "/api/admin/suno/api-keys"};
+  }
+
+  // CreateSunoAPIKey issues a new client API key; plaintext key is shown once.
+  rpc CreateSunoAPIKey(CreateSunoAPIKeyRequest) returns (IssuedSunoAPIKey) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/api-keys"
+      body: "*"
+    };
+  }
+
+  // UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+  rpc UpdateSunoAPIKey(UpdateSunoAPIKeyRequest) returns (SunoAPIKey) {
+    option (google.api.http) = {
+      patch: "/api/admin/suno/api-keys/{id}"
+      body: "*"
+    };
+  }
+
+  // RotateSunoAPIKey replaces the key secret; old secret stops working immediately.
+  rpc RotateSunoAPIKey(RotateSunoAPIKeyRequest) returns (IssuedSunoAPIKey) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/api-keys/{id}/rotate"
+      body: "*"
+    };
+  }
+
+  // RunSunoAPIKeyAction applies a bulk action (enable, disable, resetStats, delete).
+  rpc RunSunoAPIKeyAction(RunSunoAPIKeyActionRequest) returns (RunSunoAPIKeyActionReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/api-keys/actions"
+      body: "*"
+    };
+  }
+}
+
+message SunoAPIKey {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  string masked_key = 4;
+  bool disabled = 5;
+  AccountGroupRef group = 6;
+  // "credits" or "calls".
+  string billing_mode = 7;
+  bool has_credit_limit = 8;
+  int64 credit_limit = 9;
+  bool has_call_limit = 10;
+  int64 call_limit = 11;
+  int64 total_calls = 12;
+  int64 successful_calls = 13;
+  int64 songs = 14;
+  int64 credits = 15;
+  google.protobuf.Timestamp created_at = 16;
+  // Null when never used.
+  google.protobuf.Timestamp last_used_at = 17;
+}
+
+message IssuedSunoAPIKey {
+  string id = 1;
+  string name = 2;
+  string key = 3;
+}
+
+message ListSunoAPIKeysReply {
+  repeated SunoAPIKey keys = 1;
+}
+
+message SunoAPIKeyInput {
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+  string description = 2;
+  string group_id = 3;
+  // "credits" or "calls".
+  string billing_mode = 4 [(google.api.field_behavior) = REQUIRED];
+  bool has_limit = 5;
+  int64 limit = 6;
+}
+
+message CreateSunoAPIKeyRequest {
+  SunoAPIKeyInput key = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message UpdateSunoAPIKeyRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  SunoAPIKeyInput key = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message RotateSunoAPIKeyRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message RunSunoAPIKeyActionRequest {
+  // "enable", "disable", "resetStats" or "delete".
+  string action = 1 [(google.api.field_behavior) = REQUIRED];
+  repeated string ids = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message RunSunoAPIKeyActionReply {
+  int32 affected = 1;
+}

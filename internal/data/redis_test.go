@@ -64,6 +64,7 @@ func TestAuthStateInEveryRedisMode(t *testing.T) {
 			}
 			t.Cleanup(func() { rdb.Close() })
 			exerciseAuthState(t, NewAuthStateRepo(&Data{rdb: rdb}, &conf.Auth{}))
+			exerciseSunoAccountState(t, NewSunoAccountStateRepo(&Data{rdb: rdb}))
 			exercisePruneAndQueue(t, rdb)
 		})
 	}
@@ -184,5 +185,65 @@ func exercisePruneAndQueue(t *testing.T, rdb redis.UniversalClient) {
 	}
 	if !found {
 		t.Fatal("the email task is not in the default queue")
+	}
+}
+
+func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
+	t.Helper()
+	ctx := context.Background()
+
+	// Single-use MCP auth flow.
+	flowID := "flow-" + uuid.NewString()
+	wantFlow := &biz.PendingMCPFlow{
+		ClientID:    "cid_1",
+		Verifier:    "ver_1",
+		State:       "st_1",
+		RedirectURI: biz.SunoMCPDefaultRedirectURI,
+		Scope:       biz.SunoMCPDefaultScope,
+	}
+	if err := s.SaveMCPFlow(ctx, flowID, wantFlow, time.Minute); err != nil {
+		t.Fatal("SaveMCPFlow:", err)
+	}
+	gotFlow, err := s.TakeMCPFlow(ctx, flowID)
+	if err != nil || gotFlow == nil || gotFlow.ClientID != "cid_1" || gotFlow.Verifier != "ver_1" {
+		t.Fatalf("TakeMCPFlow = %+v, %v", gotFlow, err)
+	}
+	if again, err := s.TakeMCPFlow(ctx, flowID); err != nil || again != nil {
+		t.Fatalf("second TakeMCPFlow = %+v, %v; want nil", again, err)
+	}
+
+	// Single-key distributed refresh lock.
+	accID := uuid.New()
+	unlock, ok, err := s.AcquireRefreshLock(ctx, accID, 5*time.Second)
+	if err != nil || !ok || unlock == nil {
+		t.Fatalf("AcquireRefreshLock = %v, %v", ok, err)
+	}
+	if _, ok2, err := s.AcquireRefreshLock(ctx, accID, 5*time.Second); err != nil || ok2 {
+		t.Fatalf("second AcquireRefreshLock while held = %v, %v; want false", ok2, err)
+	}
+	unlock(ctx)
+	unlock2, ok3, err := s.AcquireRefreshLock(ctx, accID, 5*time.Second)
+	if err != nil || !ok3 || unlock2 == nil {
+		t.Fatalf("AcquireRefreshLock after release = %v, %v", ok3, err)
+	}
+	unlock2(ctx)
+
+	// Billing cache.
+	wantBilling := &biz.SunoAccountCachedBilling{
+		Tier:    biz.SunoTierPremier,
+		Billing: &biz.SunoAccountBilling{Credits: 5000, FetchedAt: time.Now().UTC().Truncate(time.Second)},
+	}
+	if err := s.SetBillingCache(ctx, accID, wantBilling, time.Minute); err != nil {
+		t.Fatal("SetBillingCache:", err)
+	}
+	gotBilling, err := s.GetBillingCache(ctx, accID)
+	if err != nil || gotBilling == nil || gotBilling.Billing == nil || gotBilling.Billing.Credits != 5000 {
+		t.Fatalf("GetBillingCache = %+v, %v", gotBilling, err)
+	}
+	if err := s.DeleteBillingCache(ctx, accID); err != nil {
+		t.Fatal("DeleteBillingCache:", err)
+	}
+	if gotAfter, err := s.GetBillingCache(ctx, accID); err != nil || gotAfter != nil {
+		t.Fatalf("GetBillingCache after delete = %+v, %v; want nil", gotAfter, err)
 	}
 }

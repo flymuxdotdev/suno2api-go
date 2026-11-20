@@ -29,6 +29,7 @@ type MailQueue interface {
 const (
 	TaskSendEmail           = "email:send"
 	TaskPruneSessionIndexes = "maintenance:prune_session_indexes"
+	TaskSweepExpiredProxies = "suno:sweep_expired_proxies"
 )
 
 // MailUsecase sends queued email; the worker calls it.

@@ -1,30 +1,89 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  createSunoProxies,
+  deleteSunoProxies,
+  listSunoProxies,
+  listSunoProxyAccounts,
+  setSunoProxiesStatus,
+  testSunoProxies,
+  updateSunoProxy,
+} from '@/client/sdk.gen'
+import type {
+  SunoProxy as SunoProxyDto,
+  SunoProxyInput as SunoProxyInputDto,
+} from '@/client/types.gen'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import {
-  addMockProxies,
-  deleteMockProxies,
-  editMockProxy,
-  mockProxies,
-  mockProxyAccounts,
-  setMockProxiesStatus,
-  testMockProxies,
-} from './data/mock'
-import type { ProxyInput } from './data/types'
+import { apiErrorMessage } from '@/lib/api-error'
+import type { Proxy, ProxyCheck, ProxyInput, ProxyProtocol } from './data/types'
 
 const KEY = ['proxies']
-const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/**
- * Every managed proxy. Served by the mock until the backend has a proxies
- * endpoint; the page filters and pages it in the browser for now.
- */
+function toCheck(
+  dto: SunoProxyDto['check'] | null | undefined
+): ProxyCheck | null {
+  if (!dto) return null
+  const suno =
+    dto.suno === 'ok' || dto.suno === 'captcha' || dto.suno === 'blocked'
+      ? dto.suno
+      : null
+  return {
+    ok: dto.ok,
+    latencyMs: dto.hasLatency ? dto.latencyMs : null,
+    exitIp: dto.exitIp || null,
+    country: dto.country || null,
+    city: dto.city || null,
+    suno,
+    error: dto.error || null,
+    checkedAt: dto.checkedAt,
+  }
+}
+
+function toProxy(dto: SunoProxyDto): Proxy {
+  return {
+    id: dto.id,
+    name: dto.name,
+    protocol: dto.protocol as ProxyProtocol,
+    host: dto.host,
+    port: dto.port,
+    username: dto.username || null,
+    hasAuth: dto.hasAuth,
+    status: dto.status,
+    check: toCheck(dto.check),
+    accountCount: dto.accountCount,
+    maxAccounts: dto.hasMaxAccounts ? dto.maxAccounts : null,
+    expiresAt: dto.expiresAt ?? null,
+    fallback: dto.fallback,
+    backupProxyId: dto.backupProxyId || null,
+    note: dto.note,
+    createdAt: dto.createdAt,
+  }
+}
+
+function toProxyInput(input: ProxyInput): SunoProxyInputDto {
+  return {
+    name: input.name,
+    protocol: input.protocol,
+    host: input.host,
+    port: input.port,
+    username: input.username,
+    password: input.password,
+    hasMaxAccounts: input.maxAccounts !== null,
+    maxAccounts: input.maxAccounts ?? 0,
+    expiresAt: input.expiresAt ?? undefined,
+    fallback: input.fallback,
+    backupProxyId: input.backupProxyId ?? '',
+    note: input.note,
+  }
+}
+
+/** Every managed outbound proxy from the backend. */
 export function useProxies() {
   return useQuery({
     queryKey: KEY,
     queryFn: async () => {
-      await delay(250)
-      return mockProxies()
+      const { data } = await listSunoProxies({ throwOnError: true })
+      return (data.proxies ?? []).map(toProxy)
     },
   })
 }
@@ -34,8 +93,11 @@ export function useProxyAccounts(id: string | null) {
   return useQuery({
     queryKey: [...KEY, id, 'accounts'],
     queryFn: async () => {
-      await delay(200)
-      return mockProxyAccounts(id!)
+      const { data } = await listSunoProxyAccounts({
+        path: { id: id! },
+        throwOnError: true,
+      })
+      return data.accounts ?? []
     },
     enabled: id !== null,
   })
@@ -46,12 +108,18 @@ export function useAddProxies() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (inputs: ProxyInput[]) => {
-      await delay(400)
-      return addMockProxies(inputs)
+      const { data } = await createSunoProxies({
+        body: { proxies: inputs.map(toProxyInput) },
+        throwOnError: true,
+      })
+      return data.created
     },
     onSuccess: async (count) => {
       await queryClient.invalidateQueries({ queryKey: KEY })
       toast.success(t('Added {{count}} proxies', { count }))
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
     },
   })
 }
@@ -61,12 +129,22 @@ export function useUpdateProxy() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, input }: { id: string; input: ProxyInput }) => {
-      await delay(300)
-      editMockProxy(id, input)
+      const { data } = await updateSunoProxy({
+        path: { id },
+        body: { proxy: toProxyInput(input) },
+        throwOnError: true,
+      })
+      return toProxy(data)
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: KEY })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: KEY }),
+        queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+      ])
       toast.success(t('Proxy saved'))
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
     },
   })
 }
@@ -77,8 +155,11 @@ export function useDeleteProxies() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (ids: string[]) => {
-      await delay(300)
-      return deleteMockProxies(ids)
+      const { data } = await deleteSunoProxies({
+        body: { ids },
+        throwOnError: true,
+      })
+      return data
     },
     onSuccess: async ({ deleted, skipped }) => {
       await queryClient.invalidateQueries({ queryKey: KEY })
@@ -93,6 +174,9 @@ export function useDeleteProxies() {
               })
         )
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
   })
 }
 
@@ -106,10 +190,15 @@ export function useSetProxiesStatus() {
       ids: string[]
       status: 'active' | 'disabled'
     }) => {
-      await delay(250)
-      setMockProxiesStatus(ids, status)
+      await setSunoProxiesStatus({
+        body: { ids, status },
+        throwOnError: true,
+      })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
   })
 }
 
@@ -122,8 +211,11 @@ export function useTestProxies() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (ids: string[]) => {
-      await delay(700)
-      return testMockProxies(ids)
+      const { data } = await testSunoProxies({
+        body: { ids },
+        throwOnError: true,
+      })
+      return (data.proxies ?? []).map(toProxy)
     },
     onSuccess: async (tested) => {
       await queryClient.invalidateQueries({ queryKey: KEY })
@@ -147,6 +239,9 @@ export function useTestProxies() {
           failed: tested.length - ok,
         })
       )
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
     },
   })
 }

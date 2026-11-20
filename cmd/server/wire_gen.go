@@ -63,6 +63,29 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	healthRepo := data.NewHealthRepo(dataData)
 	healthUsecase := biz.NewHealthUsecase(healthRepo)
 	healthService := service.NewHealthService(healthUsecase)
+	sunoAccountRepo := data.NewSunoAccountRepo(dataData)
+	sunoAccountStateRepo := data.NewSunoAccountStateRepo(dataData)
+	sunoMCPClient := data.NewSunoMCPClient()
+	sunoProxyRepo := data.NewSunoProxyRepo(dataData)
+	sunoProxyProber := data.NewSunoProxyProber()
+	sunoProxyUsecase, err := biz.NewSunoProxyUsecase(sunoProxyRepo, sunoProxyProber, auth)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	sunoAccountUsecase, err := biz.NewSunoAccountUsecase(sunoAccountRepo, sunoAccountStateRepo, sunoMCPClient, sunoProxyUsecase, auth)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	sunoAccountService := service.NewSunoAccountService(sunoAccountUsecase)
+	sunoGroupRepo := data.NewSunoGroupRepo(dataData)
+	sunoGroupUsecase := biz.NewSunoGroupUsecase(sunoGroupRepo)
+	sunoGroupService := service.NewSunoGroupService(sunoGroupUsecase)
+	sunoProxyService := service.NewSunoProxyService(sunoProxyUsecase)
+	sunoAPIKeyRepo := data.NewSunoAPIKeyRepo(dataData)
+	sunoAPIKeyUsecase := biz.NewSunoAPIKeyUsecase(sunoAPIKeyRepo)
+	sunoAPIKeyService := service.NewSunoAPIKeyService(sunoAPIKeyUsecase)
 	authenticator := service.NewAuthenticator(authUsecase, cookies)
 	services := &server.Services{
 		Todo:          todoService,
@@ -73,6 +96,10 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		Role:          roleService,
 		Setting:       settingService,
 		Health:        healthService,
+		SunoAccount:   sunoAccountService,
+		SunoGroup:     sunoGroupService,
+		SunoProxy:     sunoProxyService,
+		SunoAPIKey:    sunoAPIKeyService,
 		Authenticator: authenticator,
 	}
 	metrics, cleanup2, err := server.NewMetrics(confServer)
@@ -90,7 +117,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	}
 	mailUsecase := biz.NewMailUsecase(mailer)
 	maintenanceUsecase := biz.NewMaintenanceUsecase(authStateRepo)
-	taskService := service.NewTaskService(mailUsecase, maintenanceUsecase)
+	taskService := service.NewTaskService(mailUsecase, maintenanceUsecase, sunoProxyUsecase)
 	worker, err := server.NewWorker(confServer, universalClient, taskService)
 	if err != nil {
 		cleanup2()

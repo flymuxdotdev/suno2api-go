@@ -14,6 +14,14 @@ type Tx struct {
 	config
 	// Role is the client for interacting with the Role builders.
 	Role *RoleClient
+	// SunoAPIKey is the client for interacting with the SunoAPIKey builders.
+	SunoAPIKey *SunoAPIKeyClient
+	// SunoAccount is the client for interacting with the SunoAccount builders.
+	SunoAccount *SunoAccountClient
+	// SunoGroup is the client for interacting with the SunoGroup builders.
+	SunoGroup *SunoGroupClient
+	// SunoProxy is the client for interacting with the SunoProxy builders.
+	SunoProxy *SunoProxyClient
 	// SystemSetting is the client for interacting with the SystemSetting builders.
 	SystemSetting *SystemSettingClient
 	// Todo is the client for interacting with the Todo builders.
@@ -156,6 +164,10 @@ func (tx *Tx) Client() *Client {
 
 func (tx *Tx) init() {
 	tx.Role = NewRoleClient(tx.config)
+	tx.SunoAPIKey = NewSunoAPIKeyClient(tx.config)
+	tx.SunoAccount = NewSunoAccountClient(tx.config)
+	tx.SunoGroup = NewSunoGroupClient(tx.config)
+	tx.SunoProxy = NewSunoProxyClient(tx.config)
 	tx.SystemSetting = NewSystemSettingClient(tx.config)
 	tx.Todo = NewTodoClient(tx.config)
 	tx.TotpRecoveryCode = NewTotpRecoveryCodeClient(tx.config)

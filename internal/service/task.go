@@ -16,16 +16,18 @@ import (
 type TaskService struct {
 	mail        *biz.MailUsecase
 	maintenance *biz.MaintenanceUsecase
+	proxies     *biz.SunoProxyUsecase
 }
 
-func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase) *TaskService {
-	return &TaskService{mail: mail, maintenance: maintenance}
+func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase) *TaskService {
+	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies}
 }
 
 // Register adds every task handler to the worker's mux.
 func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSendEmail, s.sendEmail)
 	mux.HandleFunc(biz.TaskPruneSessionIndexes, s.pruneSessionIndexes)
+	mux.HandleFunc(biz.TaskSweepExpiredProxies, s.sweepExpiredProxies)
 }
 
 func (s *TaskService) sendEmail(ctx context.Context, t *asynq.Task) error {
@@ -43,5 +45,16 @@ func (s *TaskService) pruneSessionIndexes(ctx context.Context, _ *asynq.Task) er
 		return err
 	}
 	log.Info("pruned stale session index entries", "removed", n)
+	return nil
+}
+
+func (s *TaskService) sweepExpiredProxies(ctx context.Context, _ *asynq.Task) error {
+	n, err := s.proxies.SweepExpired(ctx)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		log.Info("swept expired outbound proxies", "expired", n)
+	}
 	return nil
 }

@@ -19,7 +19,8 @@ import (
 // ProviderSet is data providers.
 var ProviderSet = wire.NewSet(NewData, NewTodoRepo, NewMailer, NewObjectStore,
 	NewUserRepo, NewRoleRepo, NewSettingRepo, NewAuthStateRepo, NewHealthRepo,
-	NewMailQueue, NewOIDCProvider, RedisClient)
+	NewMailQueue, NewOIDCProvider, NewSunoAccountRepo, NewSunoAccountStateRepo,
+	NewSunoMCPClient, NewSunoGroupRepo, NewSunoProxyRepo, NewSunoProxyProber, NewSunoAPIKeyRepo, RedisClient)
 
 // RedisClient exposes the shared Redis client to the background worker,
 // which needs it to build its asynq server. Repos use Data directly.

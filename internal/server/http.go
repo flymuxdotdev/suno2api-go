@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	iamv1 "github.com/aapeli/suno2api-go/api/iam/v1"
+	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
 	v1 "github.com/aapeli/suno2api-go/api/todo/v1"
 	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/server/webui"
@@ -57,6 +58,10 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	iamv1.RegisterUserServiceHTTPServer(srv, svc.User)
 	iamv1.RegisterRoleServiceHTTPServer(srv, svc.Role)
 	iamv1.RegisterSettingServiceHTTPServer(srv, svc.Setting)
+	sunov1.RegisterSunoAccountServiceHTTPServer(srv, svc.SunoAccount)
+	sunov1.RegisterSunoGroupServiceHTTPServer(srv, svc.SunoGroup)
+	sunov1.RegisterSunoProxyServiceHTTPServer(srv, svc.SunoProxy)
+	sunov1.RegisterSunoAPIKeyServiceHTTPServer(srv, svc.SunoAPIKey)
 	svc.OIDC.RegisterRoutes(srv)
 	// A plain handler: no middleware, so probes need no session.
 	srv.Handle("/api/health", svc.Health)

@@ -1,56 +1,110 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  createSunoApiKey,
+  listSunoApiKeys,
+  rotateSunoApiKey,
+  runSunoApiKeyAction,
+  updateSunoApiKey,
+} from '@/client/sdk.gen'
+import type {
+  SunoApiKey as SunoApiKeyDto,
+  SunoApiKeyInput as SunoApiKeyInputDto,
+} from '@/client/types.gen'
 import { msg } from '@/i18n/msg'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import {
-  createMockKey,
-  editMockKey,
-  mockKeys,
-  rotateMockKey,
-  updateMockKeys,
-} from './data/mock'
-import type { ApiKeyInput, IssuedKey } from './data/types'
+import { apiErrorMessage } from '@/lib/api-error'
+import type { ApiKey, ApiKeyInput, IssuedKey } from './data/types'
 
 const KEY = ['api-keys']
-const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/**
- * Every client key. Served by the mock until the backend has a keys
- * endpoint; the page filters, sorts and pages it in the browser for now.
- */
+function toApiKey(dto: SunoApiKeyDto): ApiKey {
+  return {
+    id: dto.id,
+    name: dto.name,
+    description: dto.description,
+    maskedKey: dto.maskedKey,
+    disabled: dto.disabled,
+    group: dto.group ? { id: dto.group.id, name: dto.group.name } : null,
+    billingMode: dto.billingMode,
+    creditLimit: dto.hasCreditLimit ? Number(dto.creditLimit) : null,
+    callLimit: dto.hasCallLimit ? Number(dto.callLimit) : null,
+    totalCalls: Number(dto.totalCalls || 0),
+    successfulCalls: Number(dto.successfulCalls || 0),
+    songs: Number(dto.songs || 0),
+    credits: Number(dto.credits || 0),
+    createdAt: dto.createdAt,
+    lastUsedAt: dto.lastUsedAt ?? null,
+  }
+}
+
+function toApiKeyInput(input: ApiKeyInput): SunoApiKeyInputDto {
+  return {
+    name: input.name,
+    description: input.description,
+    groupId: input.groupId ?? '',
+    billingMode: input.billingMode,
+    hasLimit: input.limit !== null,
+    limit: input.limit !== null ? String(input.limit) : '0',
+  }
+}
+
+function useInvalidateAll() {
+  const queryClient = useQueryClient()
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: KEY }),
+      queryClient.invalidateQueries({ queryKey: ['groups'] }),
+    ])
+}
+
+/** Every client API key from the backend. */
 export function useApiKeys() {
   return useQuery({
     queryKey: KEY,
     queryFn: async () => {
-      await delay(250)
-      return mockKeys()
+      const { data } = await listSunoApiKeys({ throwOnError: true })
+      return (data.keys ?? []).map(toApiKey)
     },
   })
 }
 
 /** Creates a key; the result holds the plaintext key, shown once. */
 export function useCreateKey() {
-  const queryClient = useQueryClient()
+  const invalidate = useInvalidateAll()
   return useMutation({
     mutationFn: async (input: ApiKeyInput): Promise<IssuedKey> => {
-      await delay(400)
-      return createMockKey(input)
+      const { data } = await createSunoApiKey({
+        body: { key: toApiKeyInput(input) },
+        throwOnError: true,
+      })
+      return { id: data.id, name: data.name, key: data.key }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    onSuccess: invalidate,
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
   })
 }
 
 export function useUpdateKey() {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
+  const invalidate = useInvalidateAll()
   return useMutation({
     mutationFn: async ({ id, input }: { id: string; input: ApiKeyInput }) => {
-      await delay(300)
-      editMockKey(id, input)
+      const { data } = await updateSunoApiKey({
+        path: { id },
+        body: { key: toApiKeyInput(input) },
+        throwOnError: true,
+      })
+      return toApiKey(data)
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: KEY })
+      await invalidate()
       toast.success(t('Key saved'))
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
     },
   })
 }
@@ -60,12 +114,17 @@ export function useRotateKey() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (id: string): Promise<IssuedKey> => {
-      await delay(400)
-      const issued = rotateMockKey(id)
-      if (!issued) throw new Error('key not found')
-      return issued
+      const { data } = await rotateSunoApiKey({
+        path: { id },
+        body: {},
+        throwOnError: true,
+      })
+      return { id: data.id, name: data.name, key: data.key }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
   })
 }
 
@@ -81,7 +140,7 @@ const KEY_ACTION_LABELS: Record<KeyAction, string> = {
 /** Runs an action on one key or the selection. */
 export function useKeyAction() {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
+  const invalidate = useInvalidateAll()
   return useMutation({
     mutationFn: async ({
       action,
@@ -90,31 +149,20 @@ export function useKeyAction() {
       action: KeyAction
       ids: string[]
     }) => {
-      await delay(300)
-      updateMockKeys(ids, (k) => {
-        switch (action) {
-          case 'enable':
-            return { ...k, disabled: false }
-          case 'disable':
-            return { ...k, disabled: true }
-          case 'resetStats':
-            return {
-              ...k,
-              totalCalls: 0,
-              successfulCalls: 0,
-              songs: 0,
-              credits: 0,
-            }
-          case 'delete':
-            return null
-        }
+      const { data } = await runSunoApiKeyAction({
+        body: { action, ids },
+        throwOnError: true,
       })
+      return data.affected
     },
-    onSuccess: async (_, { action, ids }) => {
-      await queryClient.invalidateQueries({ queryKey: KEY })
+    onSuccess: async (count, { action }) => {
+      await invalidate()
       toast.success(
-        `${t(KEY_ACTION_LABELS[action])} · ${t('{{count}} keys', { count: ids.length })}`
+        `${t(KEY_ACTION_LABELS[action])} · ${t('{{count}} keys', { count })}`
       )
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
     },
   })
 }

@@ -6,4 +6,5 @@ import "github.com/google/wire"
 var ProviderSet = wire.NewSet(NewTodoUsecase,
 	NewAuthOptions, NewSecretBox,
 	NewAuthUsecase, NewAccountUsecase, NewUserUsecase, NewRoleUsecase, NewSettingUsecase,
-	NewHealthUsecase, NewMailUsecase, NewMaintenanceUsecase)
+	NewHealthUsecase, NewMailUsecase, NewMaintenanceUsecase, NewSunoAccountUsecase, NewSunoGroupUsecase, NewSunoProxyUsecase, NewSunoAPIKeyUsecase,
+	wire.Bind(new(SunoProxyResolver), new(*SunoProxyUsecase)))

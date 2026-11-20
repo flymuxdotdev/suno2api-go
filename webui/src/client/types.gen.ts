@@ -268,6 +268,456 @@ export type UserPage = {
     pageSize: number;
 };
 
+export type AccountBilling = {
+    credits: number;
+    monthlyUsage: number;
+    monthlyLimit: number;
+    visualCredits: number;
+    downloadsRemaining: number;
+    /**
+     * "month" or "year"; empty on plans that do not bill.
+     */
+    billingPeriod: 'month' | 'year';
+    /**
+     * Null when the plan does not bill or renewal date is unknown.
+     */
+    nextBillingAt: string | null;
+    isPastDue: boolean;
+    replenish: AccountBillingReplenish;
+    fetchedAt: string;
+};
+
+export type AccountBillingReplenish = {
+    credits: number;
+    intervalSecs: number;
+};
+
+export type AccountCredentialsInput = {
+    /**
+     * "oauth" or "mcp".
+     */
+    authType: 'oauth' | 'mcp';
+    /**
+     * MCP authorization-code flow: started flow ID and callback code.
+     */
+    mcpFlowId?: string;
+    mcpCode?: string;
+    /**
+     * MCP manual import: OAuth client ID and refresh token.
+     */
+    mcpClientId?: string;
+    mcpRefreshToken?: string;
+    /**
+     * Web OAuth (Clerk) credentials (reserved for future support).
+     */
+    oauthRefreshToken?: string;
+    oauthSessionId?: string;
+};
+
+export type AccountGroupRef = {
+    id: string;
+    name: string;
+};
+
+export type AccountHealthBucket = {
+    hasData: boolean;
+    rate: number;
+};
+
+export type AccountModel = {
+    name: string;
+    mv: string;
+    label: string;
+    description: string;
+    isDefault: boolean;
+};
+
+export type AccountProxyRef = {
+    id: string;
+    name: string;
+    display: string;
+};
+
+export type BatchImportSunoAccountsReply = {
+    imported: number;
+    failed: number;
+    errors: Array<string>;
+};
+
+export type BatchImportSunoAccountsRequest = {
+    accounts: Array<AccountCredentialsInput>;
+    groupId?: string;
+    weight?: number;
+    proxyId?: string;
+};
+
+export type CreateSunoApiKeyRequest = {
+    key: SunoApiKeyInput;
+};
+
+export type CreateSunoGroupRequest = {
+    name: string;
+    description?: string;
+    /**
+     * "inherit", "priority" or "balanced".
+     */
+    dispatch?: 'inherit' | 'priority' | 'balanced';
+    /**
+     * "inherit", "high" or "low".
+     */
+    priorityOrder?: 'inherit' | 'high' | 'low';
+    models?: Array<string>;
+};
+
+export type CreateSunoProxiesReply = {
+    created: number;
+};
+
+export type CreateSunoProxiesRequest = {
+    proxies: Array<SunoProxyInput>;
+};
+
+export type DeleteSunoGroupsReply = {
+    deleted: number;
+};
+
+export type DeleteSunoGroupsRequest = {
+    ids: Array<string>;
+};
+
+export type DeleteSunoProxiesReply = {
+    deleted: number;
+    skipped: number;
+};
+
+export type DeleteSunoProxiesRequest = {
+    ids: Array<string>;
+};
+
+export type ImportSunoAccountRequest = {
+    credentials: AccountCredentialsInput;
+    groupId?: string;
+    weight?: number;
+    proxyId?: string;
+};
+
+export type IssuedSunoApiKey = {
+    id: string;
+    name: string;
+    key: string;
+};
+
+export type ListSunoApiKeysReply = {
+    keys: Array<SunoApiKey>;
+};
+
+export type ListSunoAccountsReply = {
+    accounts: Array<SunoAccount>;
+};
+
+export type ListSunoGroupsReply = {
+    groups: Array<SunoGroup>;
+};
+
+export type ListSunoProxiesReply = {
+    proxies: Array<SunoProxy>;
+};
+
+export type ListSunoProxyAccountsReply = {
+    accounts: Array<SunoProxyAccountRef>;
+};
+
+export type McpAuthFlow = {
+    flowId: string;
+    authUrl: string;
+    state: string;
+};
+
+export type McpGrant = {
+    clientId: string;
+    scopes: Array<string>;
+};
+
+export type RefreshSunoAccountBillingRequest = {
+    [key: string]: unknown;
+};
+
+export type ReimportSunoAccountTokenRequest = {
+    credentials: AccountCredentialsInput;
+};
+
+export type ReorderSunoAccountsRequest = {
+    ids: Array<string>;
+};
+
+export type RotateSunoApiKeyRequest = {
+    [key: string]: unknown;
+};
+
+export type RunSunoApiKeyActionReply = {
+    affected: number;
+};
+
+export type RunSunoApiKeyActionRequest = {
+    /**
+     * "enable", "disable", "resetStats" or "delete".
+     */
+    action: string;
+    ids: Array<string>;
+};
+
+export type RunSunoAccountActionReply = {
+    succeeded: number;
+    failed: number;
+    errors: Array<string>;
+};
+
+export type RunSunoAccountActionRequest = {
+    /**
+     * "enable", "disable", "delete", "clearCooldown", "refreshBilling",
+     * "refreshToken", "resetSuccess" or "resetFailures".
+     */
+    action: string;
+    ids: Array<string>;
+};
+
+export type SetSunoProxiesStatusRequest = {
+    ids: Array<string>;
+    /**
+     * "active" or "disabled".
+     */
+    status: 'active' | 'disabled';
+};
+
+export type SunoApiKey = {
+    id: string;
+    name: string;
+    description: string;
+    maskedKey: string;
+    disabled: boolean;
+    group: AccountGroupRef;
+    /**
+     * "credits" or "calls".
+     */
+    billingMode: 'credits' | 'calls';
+    hasCreditLimit: boolean;
+    creditLimit: string;
+    hasCallLimit: boolean;
+    callLimit: string;
+    totalCalls: string;
+    successfulCalls: string;
+    songs: string;
+    credits: string;
+    createdAt: string;
+    /**
+     * Null when never used.
+     */
+    lastUsedAt: string | null;
+};
+
+export type SunoApiKeyInput = {
+    name: string;
+    description?: string;
+    groupId?: string;
+    /**
+     * "credits" or "calls".
+     */
+    billingMode: 'credits' | 'calls';
+    hasLimit?: boolean;
+    limit?: string;
+};
+
+export type SunoAccount = {
+    id: string;
+    name: string;
+    note: string;
+    /**
+     * "oauth" or "mcp".
+     */
+    authType: 'oauth' | 'mcp';
+    mcp: McpGrant;
+    /**
+     * "active", "disabled" or "error".
+     */
+    status: 'active' | 'disabled' | 'error';
+    statusMessage: string;
+    /**
+     * Null when not cooling down.
+     */
+    cooldownUntil: string | null;
+    cooldownReason: string;
+    /**
+     * "free", "pro" or "premier".
+     */
+    tier: 'free' | 'pro' | 'premier';
+    billing: AccountBilling;
+    billingError: string;
+    priority: number;
+    weight: number;
+    group: AccountGroupRef;
+    proxy: AccountProxyRef;
+    /**
+     * Null when unknown.
+     */
+    tokenExpiresAt: string | null;
+    /**
+     * Null when never used.
+     */
+    lastUsedAt: string | null;
+    createdAt: string;
+    successCount: string;
+    failureCount: string;
+    refreshFailureCount: number;
+    position: number;
+    health: Array<AccountHealthBucket>;
+    models: Array<AccountModel>;
+    todayTasks: number;
+    rpm: number;
+};
+
+export type SunoGroup = {
+    id: string;
+    name: string;
+    description: string;
+    /**
+     * "inherit", "priority" or "balanced".
+     */
+    dispatch: 'inherit' | 'priority' | 'balanced';
+    /**
+     * "inherit", "high" or "low".
+     */
+    priorityOrder: 'inherit' | 'high' | 'low';
+    models: Array<string>;
+    createdAt: string;
+    accountCount: number;
+    keyCount: number;
+};
+
+export type SunoProxy = {
+    id: string;
+    name: string;
+    /**
+     * "http", "https", "socks5" or "socks5h".
+     */
+    protocol: string;
+    host: string;
+    port: number;
+    username: string;
+    hasAuth: boolean;
+    /**
+     * "active", "disabled" or "expired".
+     */
+    status: 'active' | 'disabled' | 'expired';
+    check: SunoProxyCheck;
+    accountCount: number;
+    hasMaxAccounts: boolean;
+    maxAccounts: number;
+    /**
+     * Null when the proxy does not expire.
+     */
+    expiresAt: string | null;
+    /**
+     * "none", "backup" or "direct".
+     */
+    fallback: 'none' | 'backup' | 'direct';
+    backupProxyId: string;
+    note: string;
+    createdAt: string;
+    display: string;
+};
+
+export type SunoProxyAccountRef = {
+    id: string;
+    name: string;
+    /**
+     * "oauth" or "mcp".
+     */
+    authType: 'oauth' | 'mcp';
+    /**
+     * "active", "disabled" or "error".
+     */
+    status: 'active' | 'disabled' | 'error';
+    note: string;
+};
+
+export type SunoProxyCheck = {
+    ok: boolean;
+    hasLatency: boolean;
+    latencyMs: number;
+    exitIp: string;
+    country: string;
+    city: string;
+    /**
+     * "ok", "captcha" or "blocked"; empty when unknown.
+     */
+    suno: 'ok' | 'captcha' | 'blocked';
+    error: string;
+    checkedAt: string;
+};
+
+export type SunoProxyInput = {
+    name?: string;
+    /**
+     * "http", "https", "socks5" or "socks5h".
+     */
+    protocol: string;
+    host: string;
+    port: number;
+    username?: string;
+    password?: string;
+    hasMaxAccounts?: boolean;
+    maxAccounts?: number;
+    /**
+     * Null when the proxy does not expire.
+     */
+    expiresAt?: string;
+    /**
+     * "none", "backup" or "direct".
+     */
+    fallback?: 'none' | 'backup' | 'direct';
+    backupProxyId?: string;
+    note?: string;
+};
+
+export type TestSunoProxiesReply = {
+    proxies: Array<SunoProxy>;
+};
+
+export type TestSunoProxiesRequest = {
+    ids: Array<string>;
+};
+
+export type UpdateSunoApiKeyRequest = {
+    key: SunoApiKeyInput;
+};
+
+export type UpdateSunoAccountRequest = {
+    name?: string;
+    note?: string;
+    priority?: number;
+    weight?: number;
+    groupId?: string;
+    proxyId?: string;
+};
+
+export type UpdateSunoGroupRequest = {
+    name: string;
+    description?: string;
+    /**
+     * "inherit", "priority" or "balanced".
+     */
+    dispatch?: 'inherit' | 'priority' | 'balanced';
+    /**
+     * "inherit", "high" or "low".
+     */
+    priorityOrder?: 'inherit' | 'high' | 'low';
+    models?: Array<string>;
+};
+
+export type UpdateSunoProxyRequest = {
+    proxy: SunoProxyInput;
+};
+
 /**
  * SyncTodoRequest is a single client message in the SyncTodos bidirectional
  * stream. The action field selects which operation to perform on the server.
@@ -408,6 +858,14 @@ export type OidcSettingsWritable = {
 export type SystemSettingsWritable = {
     auth: AuthSettings;
     oidc: OidcSettingsWritable;
+};
+
+export type RefreshSunoAccountBillingRequestWritable = {
+    [key: string]: unknown;
+};
+
+export type RotateSunoApiKeyRequestWritable = {
+    [key: string]: unknown;
 };
 
 export type ChangePasswordData = {
@@ -585,6 +1043,418 @@ export type TestOidcSettingsResponses = {
 };
 
 export type TestOidcSettingsResponse = TestOidcSettingsResponses[keyof TestOidcSettingsResponses];
+
+export type ListSunoAccountsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/accounts';
+};
+
+export type ListSunoAccountsResponses = {
+    /**
+     * OK
+     */
+    200: ListSunoAccountsReply;
+};
+
+export type ListSunoAccountsResponse = ListSunoAccountsResponses[keyof ListSunoAccountsResponses];
+
+export type RunSunoAccountActionData = {
+    body: RunSunoAccountActionRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/accounts/actions';
+};
+
+export type RunSunoAccountActionResponses = {
+    /**
+     * OK
+     */
+    200: RunSunoAccountActionReply;
+};
+
+export type RunSunoAccountActionResponse = RunSunoAccountActionResponses[keyof RunSunoAccountActionResponses];
+
+export type BatchImportSunoAccountsData = {
+    body: BatchImportSunoAccountsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/accounts/batch-import';
+};
+
+export type BatchImportSunoAccountsResponses = {
+    /**
+     * OK
+     */
+    200: BatchImportSunoAccountsReply;
+};
+
+export type BatchImportSunoAccountsResponse = BatchImportSunoAccountsResponses[keyof BatchImportSunoAccountsResponses];
+
+export type ImportSunoAccountData = {
+    body: ImportSunoAccountRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/accounts/import';
+};
+
+export type ImportSunoAccountResponses = {
+    /**
+     * OK
+     */
+    200: SunoAccount;
+};
+
+export type ImportSunoAccountResponse = ImportSunoAccountResponses[keyof ImportSunoAccountResponses];
+
+export type StartMcpAuthData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/accounts/mcp/auth/start';
+};
+
+export type StartMcpAuthResponses = {
+    /**
+     * OK
+     */
+    200: McpAuthFlow;
+};
+
+export type StartMcpAuthResponse = StartMcpAuthResponses[keyof StartMcpAuthResponses];
+
+export type ReorderSunoAccountsData = {
+    body: ReorderSunoAccountsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/accounts/reorder';
+};
+
+export type ReorderSunoAccountsResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type UpdateSunoAccountData = {
+    body: UpdateSunoAccountRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/accounts/{id}';
+};
+
+export type UpdateSunoAccountResponses = {
+    /**
+     * OK
+     */
+    200: SunoAccount;
+};
+
+export type UpdateSunoAccountResponse = UpdateSunoAccountResponses[keyof UpdateSunoAccountResponses];
+
+export type RefreshSunoAccountBillingData = {
+    body: RefreshSunoAccountBillingRequestWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/accounts/{id}/refresh-billing';
+};
+
+export type RefreshSunoAccountBillingResponses = {
+    /**
+     * OK
+     */
+    200: SunoAccount;
+};
+
+export type RefreshSunoAccountBillingResponse = RefreshSunoAccountBillingResponses[keyof RefreshSunoAccountBillingResponses];
+
+export type ReimportSunoAccountTokenData = {
+    body: ReimportSunoAccountTokenRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/accounts/{id}/reimport';
+};
+
+export type ReimportSunoAccountTokenResponses = {
+    /**
+     * OK
+     */
+    200: SunoAccount;
+};
+
+export type ReimportSunoAccountTokenResponse = ReimportSunoAccountTokenResponses[keyof ReimportSunoAccountTokenResponses];
+
+export type ListSunoApiKeysData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/api-keys';
+};
+
+export type ListSunoApiKeysResponses = {
+    /**
+     * OK
+     */
+    200: ListSunoApiKeysReply;
+};
+
+export type ListSunoApiKeysResponse = ListSunoApiKeysResponses[keyof ListSunoApiKeysResponses];
+
+export type CreateSunoApiKeyData = {
+    body: CreateSunoApiKeyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/api-keys';
+};
+
+export type CreateSunoApiKeyResponses = {
+    /**
+     * OK
+     */
+    200: IssuedSunoApiKey;
+};
+
+export type CreateSunoApiKeyResponse = CreateSunoApiKeyResponses[keyof CreateSunoApiKeyResponses];
+
+export type RunSunoApiKeyActionData = {
+    body: RunSunoApiKeyActionRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/api-keys/actions';
+};
+
+export type RunSunoApiKeyActionResponses = {
+    /**
+     * OK
+     */
+    200: RunSunoApiKeyActionReply;
+};
+
+export type RunSunoApiKeyActionResponse = RunSunoApiKeyActionResponses[keyof RunSunoApiKeyActionResponses];
+
+export type UpdateSunoApiKeyData = {
+    body: UpdateSunoApiKeyRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/api-keys/{id}';
+};
+
+export type UpdateSunoApiKeyResponses = {
+    /**
+     * OK
+     */
+    200: SunoApiKey;
+};
+
+export type UpdateSunoApiKeyResponse = UpdateSunoApiKeyResponses[keyof UpdateSunoApiKeyResponses];
+
+export type RotateSunoApiKeyData = {
+    body: RotateSunoApiKeyRequestWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/api-keys/{id}/rotate';
+};
+
+export type RotateSunoApiKeyResponses = {
+    /**
+     * OK
+     */
+    200: IssuedSunoApiKey;
+};
+
+export type RotateSunoApiKeyResponse = RotateSunoApiKeyResponses[keyof RotateSunoApiKeyResponses];
+
+export type ListSunoGroupsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/groups';
+};
+
+export type ListSunoGroupsResponses = {
+    /**
+     * OK
+     */
+    200: ListSunoGroupsReply;
+};
+
+export type ListSunoGroupsResponse = ListSunoGroupsResponses[keyof ListSunoGroupsResponses];
+
+export type CreateSunoGroupData = {
+    body: CreateSunoGroupRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/groups';
+};
+
+export type CreateSunoGroupResponses = {
+    /**
+     * OK
+     */
+    200: SunoGroup;
+};
+
+export type CreateSunoGroupResponse = CreateSunoGroupResponses[keyof CreateSunoGroupResponses];
+
+export type DeleteSunoGroupsData = {
+    body: DeleteSunoGroupsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/groups/delete';
+};
+
+export type DeleteSunoGroupsResponses = {
+    /**
+     * OK
+     */
+    200: DeleteSunoGroupsReply;
+};
+
+export type DeleteSunoGroupsResponse = DeleteSunoGroupsResponses[keyof DeleteSunoGroupsResponses];
+
+export type UpdateSunoGroupData = {
+    body: UpdateSunoGroupRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/groups/{id}';
+};
+
+export type UpdateSunoGroupResponses = {
+    /**
+     * OK
+     */
+    200: SunoGroup;
+};
+
+export type UpdateSunoGroupResponse = UpdateSunoGroupResponses[keyof UpdateSunoGroupResponses];
+
+export type ListSunoProxiesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/proxies';
+};
+
+export type ListSunoProxiesResponses = {
+    /**
+     * OK
+     */
+    200: ListSunoProxiesReply;
+};
+
+export type ListSunoProxiesResponse = ListSunoProxiesResponses[keyof ListSunoProxiesResponses];
+
+export type CreateSunoProxiesData = {
+    body: CreateSunoProxiesRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/proxies';
+};
+
+export type CreateSunoProxiesResponses = {
+    /**
+     * OK
+     */
+    200: CreateSunoProxiesReply;
+};
+
+export type CreateSunoProxiesResponse = CreateSunoProxiesResponses[keyof CreateSunoProxiesResponses];
+
+export type DeleteSunoProxiesData = {
+    body: DeleteSunoProxiesRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/proxies/delete';
+};
+
+export type DeleteSunoProxiesResponses = {
+    /**
+     * OK
+     */
+    200: DeleteSunoProxiesReply;
+};
+
+export type DeleteSunoProxiesResponse = DeleteSunoProxiesResponses[keyof DeleteSunoProxiesResponses];
+
+export type SetSunoProxiesStatusData = {
+    body: SetSunoProxiesStatusRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/proxies/status';
+};
+
+export type SetSunoProxiesStatusResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type TestSunoProxiesData = {
+    body: TestSunoProxiesRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/proxies/test';
+};
+
+export type TestSunoProxiesResponses = {
+    /**
+     * OK
+     */
+    200: TestSunoProxiesReply;
+};
+
+export type TestSunoProxiesResponse = TestSunoProxiesResponses[keyof TestSunoProxiesResponses];
+
+export type UpdateSunoProxyData = {
+    body: UpdateSunoProxyRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/proxies/{id}';
+};
+
+export type UpdateSunoProxyResponses = {
+    /**
+     * OK
+     */
+    200: SunoProxy;
+};
+
+export type UpdateSunoProxyResponse = UpdateSunoProxyResponses[keyof UpdateSunoProxyResponses];
+
+export type ListSunoProxyAccountsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/proxies/{id}/accounts';
+};
+
+export type ListSunoProxyAccountsResponses = {
+    /**
+     * OK
+     */
+    200: ListSunoProxyAccountsReply;
+};
+
+export type ListSunoProxyAccountsResponse = ListSunoProxyAccountsResponses[keyof ListSunoProxyAccountsResponses];
 
 export type ListUsersData = {
     body?: never;

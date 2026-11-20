@@ -191,6 +191,490 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/iam.v1.OidcTestResult'
+    /api/admin/suno/accounts:
+        get:
+            tags:
+                - SunoAccountService
+            description: ListSunoAccounts returns the upstream Suno account pool in display order.
+            operationId: SunoAccountService_ListSunoAccounts
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.ListSunoAccountsReply'
+    /api/admin/suno/accounts/actions:
+        post:
+            tags:
+                - SunoAccountService
+            description: RunSunoAccountAction applies a bulk action to one or more accounts.
+            operationId: SunoAccountService_RunSunoAccountAction
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.RunSunoAccountActionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.RunSunoAccountActionReply'
+    /api/admin/suno/accounts/batch-import:
+        post:
+            tags:
+                - SunoAccountService
+            description: BatchImportSunoAccounts imports multiple accounts with shared settings.
+            operationId: SunoAccountService_BatchImportSunoAccounts
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.BatchImportSunoAccountsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.BatchImportSunoAccountsReply'
+    /api/admin/suno/accounts/import:
+        post:
+            tags:
+                - SunoAccountService
+            description: ImportSunoAccount validates credentials with Suno and adds an account.
+            operationId: SunoAccountService_ImportSunoAccount
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.ImportSunoAccountRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoAccount'
+    /api/admin/suno/accounts/mcp/auth/start:
+        post:
+            tags:
+                - SunoAccountService
+            description: |-
+                StartMcpAuth registers a dynamic OAuth client with Suno and returns the
+                 authorization URL and state for the operator to approve in a browser.
+            operationId: SunoAccountService_StartMcpAuth
+            requestBody:
+                content:
+                    application/json: {}
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.McpAuthFlow'
+    /api/admin/suno/accounts/reorder:
+        post:
+            tags:
+                - SunoAccountService
+            description: ReorderSunoAccounts updates manual card positions for the given IDs.
+            operationId: SunoAccountService_ReorderSunoAccounts
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.ReorderSunoAccountsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/admin/suno/accounts/{id}:
+        patch:
+            tags:
+                - SunoAccountService
+            description: UpdateSunoAccount edits an account's metadata and scheduling fields.
+            operationId: SunoAccountService_UpdateSunoAccount
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.UpdateSunoAccountRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoAccount'
+    /api/admin/suno/accounts/{id}/refresh-billing:
+        post:
+            tags:
+                - SunoAccountService
+            description: RefreshSunoAccountBilling fetches live usage and credits from Suno.
+            operationId: SunoAccountService_RefreshSunoAccountBilling
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.RefreshSunoAccountBillingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoAccount'
+    /api/admin/suno/accounts/{id}/reimport:
+        post:
+            tags:
+                - SunoAccountService
+            description: ReimportSunoAccountToken validates and replaces an account's credentials.
+            operationId: SunoAccountService_ReimportSunoAccountToken
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.ReimportSunoAccountTokenRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoAccount'
+    /api/admin/suno/api-keys:
+        get:
+            tags:
+                - SunoAPIKeyService
+            description: ListSunoAPIKeys returns every client API key with usage totals.
+            operationId: SunoAPIKeyService_ListSunoAPIKeys
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.ListSunoAPIKeysReply'
+        post:
+            tags:
+                - SunoAPIKeyService
+            description: CreateSunoAPIKey issues a new client API key; plaintext key is shown once.
+            operationId: SunoAPIKeyService_CreateSunoAPIKey
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.CreateSunoAPIKeyRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.IssuedSunoAPIKey'
+    /api/admin/suno/api-keys/actions:
+        post:
+            tags:
+                - SunoAPIKeyService
+            description: RunSunoAPIKeyAction applies a bulk action (enable, disable, resetStats, delete).
+            operationId: SunoAPIKeyService_RunSunoAPIKeyAction
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.RunSunoAPIKeyActionRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.RunSunoAPIKeyActionReply'
+    /api/admin/suno/api-keys/{id}:
+        patch:
+            tags:
+                - SunoAPIKeyService
+            description: UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+            operationId: SunoAPIKeyService_UpdateSunoAPIKey
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.UpdateSunoAPIKeyRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoAPIKey'
+    /api/admin/suno/api-keys/{id}/rotate:
+        post:
+            tags:
+                - SunoAPIKeyService
+            description: RotateSunoAPIKey replaces the key secret; old secret stops working immediately.
+            operationId: SunoAPIKeyService_RotateSunoAPIKey
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.RotateSunoAPIKeyRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.IssuedSunoAPIKey'
+    /api/admin/suno/groups:
+        get:
+            tags:
+                - SunoGroupService
+            description: ListSunoGroups returns every group along with account and key counts.
+            operationId: SunoGroupService_ListSunoGroups
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.ListSunoGroupsReply'
+        post:
+            tags:
+                - SunoGroupService
+            description: CreateSunoGroup creates a new account group with a unique name.
+            operationId: SunoGroupService_CreateSunoGroup
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.CreateSunoGroupRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoGroup'
+    /api/admin/suno/groups/delete:
+        post:
+            tags:
+                - SunoGroupService
+            description: DeleteSunoGroups deletes one or more groups and unbinds their accounts.
+            operationId: SunoGroupService_DeleteSunoGroups
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.DeleteSunoGroupsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.DeleteSunoGroupsReply'
+    /api/admin/suno/groups/{id}:
+        patch:
+            tags:
+                - SunoGroupService
+            description: UpdateSunoGroup updates an existing account group.
+            operationId: SunoGroupService_UpdateSunoGroup
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.UpdateSunoGroupRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoGroup'
+    /api/admin/suno/proxies:
+        get:
+            tags:
+                - SunoProxyService
+            description: ListSunoProxies returns every managed proxy with bound account counts.
+            operationId: SunoProxyService_ListSunoProxies
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.ListSunoProxiesReply'
+        post:
+            tags:
+                - SunoProxyService
+            description: CreateSunoProxies adds one or more proxies in a batch.
+            operationId: SunoProxyService_CreateSunoProxies
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.CreateSunoProxiesRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.CreateSunoProxiesReply'
+    /api/admin/suno/proxies/delete:
+        post:
+            tags:
+                - SunoProxyService
+            description: DeleteSunoProxies deletes proxies, skipping any still bound to accounts.
+            operationId: SunoProxyService_DeleteSunoProxies
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.DeleteSunoProxiesRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.DeleteSunoProxiesReply'
+    /api/admin/suno/proxies/status:
+        post:
+            tags:
+                - SunoProxyService
+            description: SetSunoProxiesStatus enables or disables one or more proxies.
+            operationId: SunoProxyService_SetSunoProxiesStatus
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.SetSunoProxiesStatusRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/admin/suno/proxies/test:
+        post:
+            tags:
+                - SunoProxyService
+            description: TestSunoProxies probes connectivity, exit IP and Suno reachability.
+            operationId: SunoProxyService_TestSunoProxies
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.TestSunoProxiesRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.TestSunoProxiesReply'
+    /api/admin/suno/proxies/{id}:
+        patch:
+            tags:
+                - SunoProxyService
+            description: UpdateSunoProxy edits a proxy; an empty password keeps the stored password.
+            operationId: SunoProxyService_UpdateSunoProxy
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.UpdateSunoProxyRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoProxy'
+    /api/admin/suno/proxies/{id}/accounts:
+        get:
+            tags:
+                - SunoProxyService
+            description: ListSunoProxyAccounts returns the accounts currently bound to one proxy.
+            operationId: SunoProxyService_ListSunoProxyAccounts
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.ListSunoProxyAccountsReply'
     /api/admin/users:
         get:
             tags:
@@ -1054,6 +1538,747 @@ components:
                 pageSize:
                     type: integer
                     format: int32
+        suno.v1.AccountBilling:
+            type: object
+            properties:
+                credits:
+                    type: integer
+                    format: int32
+                monthlyUsage:
+                    type: integer
+                    format: int32
+                monthlyLimit:
+                    type: integer
+                    format: int32
+                visualCredits:
+                    type: integer
+                    format: int32
+                downloadsRemaining:
+                    type: integer
+                    format: int32
+                billingPeriod:
+                    type: string
+                    description: '"month" or "year"; empty on plans that do not bill.'
+                nextBillingAt:
+                    type: string
+                    description: Null when the plan does not bill or renewal date is unknown.
+                    format: date-time
+                isPastDue:
+                    type: boolean
+                replenish:
+                    $ref: '#/components/schemas/suno.v1.AccountBillingReplenish'
+                fetchedAt:
+                    type: string
+                    format: date-time
+        suno.v1.AccountBillingReplenish:
+            type: object
+            properties:
+                credits:
+                    type: integer
+                    format: int32
+                intervalSecs:
+                    type: integer
+                    format: int32
+        suno.v1.AccountCredentialsInput:
+            required:
+                - authType
+            type: object
+            properties:
+                authType:
+                    type: string
+                    description: '"oauth" or "mcp".'
+                mcpFlowId:
+                    type: string
+                    description: 'MCP authorization-code flow: started flow ID and callback code.'
+                mcpCode:
+                    type: string
+                mcpClientId:
+                    type: string
+                    description: 'MCP manual import: OAuth client ID and refresh token.'
+                mcpRefreshToken:
+                    type: string
+                oauthRefreshToken:
+                    type: string
+                    description: Web OAuth (Clerk) credentials (reserved for future support).
+                oauthSessionId:
+                    type: string
+        suno.v1.AccountGroupRef:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+        suno.v1.AccountHealthBucket:
+            type: object
+            properties:
+                hasData:
+                    type: boolean
+                rate:
+                    type: number
+                    format: double
+        suno.v1.AccountModel:
+            type: object
+            properties:
+                name:
+                    type: string
+                mv:
+                    type: string
+                label:
+                    type: string
+                description:
+                    type: string
+                isDefault:
+                    type: boolean
+        suno.v1.AccountProxyRef:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                display:
+                    type: string
+        suno.v1.BatchImportSunoAccountsReply:
+            type: object
+            properties:
+                imported:
+                    type: integer
+                    format: int32
+                failed:
+                    type: integer
+                    format: int32
+                errors:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.BatchImportSunoAccountsRequest:
+            required:
+                - accounts
+            type: object
+            properties:
+                accounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.AccountCredentialsInput'
+                groupId:
+                    type: string
+                weight:
+                    type: integer
+                    format: int32
+                proxyId:
+                    type: string
+        suno.v1.CreateSunoAPIKeyRequest:
+            required:
+                - key
+            type: object
+            properties:
+                key:
+                    $ref: '#/components/schemas/suno.v1.SunoAPIKeyInput'
+        suno.v1.CreateSunoGroupRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                description:
+                    type: string
+                dispatch:
+                    type: string
+                    description: '"inherit", "priority" or "balanced".'
+                priorityOrder:
+                    type: string
+                    description: '"inherit", "high" or "low".'
+                models:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.CreateSunoProxiesReply:
+            type: object
+            properties:
+                created:
+                    type: integer
+                    format: int32
+        suno.v1.CreateSunoProxiesRequest:
+            required:
+                - proxies
+            type: object
+            properties:
+                proxies:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoProxyInput'
+        suno.v1.DeleteSunoGroupsReply:
+            type: object
+            properties:
+                deleted:
+                    type: integer
+                    format: int32
+        suno.v1.DeleteSunoGroupsRequest:
+            required:
+                - ids
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.DeleteSunoProxiesReply:
+            type: object
+            properties:
+                deleted:
+                    type: integer
+                    format: int32
+                skipped:
+                    type: integer
+                    format: int32
+        suno.v1.DeleteSunoProxiesRequest:
+            required:
+                - ids
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.ImportSunoAccountRequest:
+            required:
+                - credentials
+            type: object
+            properties:
+                credentials:
+                    $ref: '#/components/schemas/suno.v1.AccountCredentialsInput'
+                groupId:
+                    type: string
+                weight:
+                    type: integer
+                    format: int32
+                proxyId:
+                    type: string
+        suno.v1.IssuedSunoAPIKey:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                key:
+                    type: string
+        suno.v1.ListSunoAPIKeysReply:
+            type: object
+            properties:
+                keys:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoAPIKey'
+        suno.v1.ListSunoAccountsReply:
+            type: object
+            properties:
+                accounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoAccount'
+        suno.v1.ListSunoGroupsReply:
+            type: object
+            properties:
+                groups:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoGroup'
+        suno.v1.ListSunoProxiesReply:
+            type: object
+            properties:
+                proxies:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoProxy'
+        suno.v1.ListSunoProxyAccountsReply:
+            type: object
+            properties:
+                accounts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoProxyAccountRef'
+        suno.v1.McpAuthFlow:
+            type: object
+            properties:
+                flowId:
+                    type: string
+                authUrl:
+                    type: string
+                state:
+                    type: string
+        suno.v1.McpGrant:
+            type: object
+            properties:
+                clientId:
+                    type: string
+                scopes:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.RefreshSunoAccountBillingRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+        suno.v1.ReimportSunoAccountTokenRequest:
+            required:
+                - id
+                - credentials
+            type: object
+            properties:
+                id:
+                    type: string
+                credentials:
+                    $ref: '#/components/schemas/suno.v1.AccountCredentialsInput'
+        suno.v1.ReorderSunoAccountsRequest:
+            required:
+                - ids
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.RotateSunoAPIKeyRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+        suno.v1.RunSunoAPIKeyActionReply:
+            type: object
+            properties:
+                affected:
+                    type: integer
+                    format: int32
+        suno.v1.RunSunoAPIKeyActionRequest:
+            required:
+                - action
+                - ids
+            type: object
+            properties:
+                action:
+                    type: string
+                    description: '"enable", "disable", "resetStats" or "delete".'
+                ids:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.RunSunoAccountActionReply:
+            type: object
+            properties:
+                succeeded:
+                    type: integer
+                    format: int32
+                failed:
+                    type: integer
+                    format: int32
+                errors:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.RunSunoAccountActionRequest:
+            required:
+                - action
+                - ids
+            type: object
+            properties:
+                action:
+                    type: string
+                    description: |-
+                        "enable", "disable", "delete", "clearCooldown", "refreshBilling",
+                         "refreshToken", "resetSuccess" or "resetFailures".
+                ids:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.SetSunoProxiesStatusRequest:
+            required:
+                - ids
+                - status
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+                status:
+                    type: string
+                    description: '"active" or "disabled".'
+        suno.v1.SunoAPIKey:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                description:
+                    type: string
+                maskedKey:
+                    type: string
+                disabled:
+                    type: boolean
+                group:
+                    $ref: '#/components/schemas/suno.v1.AccountGroupRef'
+                billingMode:
+                    type: string
+                    description: '"credits" or "calls".'
+                hasCreditLimit:
+                    type: boolean
+                creditLimit:
+                    type: string
+                hasCallLimit:
+                    type: boolean
+                callLimit:
+                    type: string
+                totalCalls:
+                    type: string
+                successfulCalls:
+                    type: string
+                songs:
+                    type: string
+                credits:
+                    type: string
+                createdAt:
+                    type: string
+                    format: date-time
+                lastUsedAt:
+                    type: string
+                    description: Null when never used.
+                    format: date-time
+        suno.v1.SunoAPIKeyInput:
+            required:
+                - name
+                - billingMode
+            type: object
+            properties:
+                name:
+                    type: string
+                description:
+                    type: string
+                groupId:
+                    type: string
+                billingMode:
+                    type: string
+                    description: '"credits" or "calls".'
+                hasLimit:
+                    type: boolean
+                limit:
+                    type: string
+        suno.v1.SunoAccount:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                note:
+                    type: string
+                authType:
+                    type: string
+                    description: '"oauth" or "mcp".'
+                mcp:
+                    $ref: '#/components/schemas/suno.v1.McpGrant'
+                status:
+                    type: string
+                    description: '"active", "disabled" or "error".'
+                statusMessage:
+                    type: string
+                cooldownUntil:
+                    type: string
+                    description: Null when not cooling down.
+                    format: date-time
+                cooldownReason:
+                    type: string
+                tier:
+                    type: string
+                    description: '"free", "pro" or "premier".'
+                billing:
+                    $ref: '#/components/schemas/suno.v1.AccountBilling'
+                billingError:
+                    type: string
+                priority:
+                    type: integer
+                    format: int32
+                weight:
+                    type: integer
+                    format: int32
+                group:
+                    $ref: '#/components/schemas/suno.v1.AccountGroupRef'
+                proxy:
+                    $ref: '#/components/schemas/suno.v1.AccountProxyRef'
+                tokenExpiresAt:
+                    type: string
+                    description: Null when unknown.
+                    format: date-time
+                lastUsedAt:
+                    type: string
+                    description: Null when never used.
+                    format: date-time
+                createdAt:
+                    type: string
+                    format: date-time
+                successCount:
+                    type: string
+                failureCount:
+                    type: string
+                refreshFailureCount:
+                    type: integer
+                    format: int32
+                position:
+                    type: integer
+                    format: int32
+                health:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.AccountHealthBucket'
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.AccountModel'
+                todayTasks:
+                    type: integer
+                    format: int32
+                rpm:
+                    type: integer
+                    format: int32
+        suno.v1.SunoGroup:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                description:
+                    type: string
+                dispatch:
+                    type: string
+                    description: '"inherit", "priority" or "balanced".'
+                priorityOrder:
+                    type: string
+                    description: '"inherit", "high" or "low".'
+                models:
+                    type: array
+                    items:
+                        type: string
+                createdAt:
+                    type: string
+                    format: date-time
+                accountCount:
+                    type: integer
+                    format: int32
+                keyCount:
+                    type: integer
+                    format: int32
+        suno.v1.SunoProxy:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                protocol:
+                    type: string
+                    description: '"http", "https", "socks5" or "socks5h".'
+                host:
+                    type: string
+                port:
+                    type: integer
+                    format: int32
+                username:
+                    type: string
+                hasAuth:
+                    type: boolean
+                status:
+                    type: string
+                    description: '"active", "disabled" or "expired".'
+                check:
+                    $ref: '#/components/schemas/suno.v1.SunoProxyCheck'
+                accountCount:
+                    type: integer
+                    format: int32
+                hasMaxAccounts:
+                    type: boolean
+                maxAccounts:
+                    type: integer
+                    format: int32
+                expiresAt:
+                    type: string
+                    description: Null when the proxy does not expire.
+                    format: date-time
+                fallback:
+                    type: string
+                    description: '"none", "backup" or "direct".'
+                backupProxyId:
+                    type: string
+                note:
+                    type: string
+                createdAt:
+                    type: string
+                    format: date-time
+                display:
+                    type: string
+        suno.v1.SunoProxyAccountRef:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                authType:
+                    type: string
+                    description: '"oauth" or "mcp".'
+                status:
+                    type: string
+                    description: '"active", "disabled" or "error".'
+                note:
+                    type: string
+        suno.v1.SunoProxyCheck:
+            type: object
+            properties:
+                ok:
+                    type: boolean
+                hasLatency:
+                    type: boolean
+                latencyMs:
+                    type: integer
+                    format: int32
+                exitIp:
+                    type: string
+                country:
+                    type: string
+                city:
+                    type: string
+                suno:
+                    type: string
+                    description: '"ok", "captcha" or "blocked"; empty when unknown.'
+                error:
+                    type: string
+                checkedAt:
+                    type: string
+                    format: date-time
+        suno.v1.SunoProxyInput:
+            required:
+                - protocol
+                - host
+                - port
+            type: object
+            properties:
+                name:
+                    type: string
+                protocol:
+                    type: string
+                    description: '"http", "https", "socks5" or "socks5h".'
+                host:
+                    type: string
+                port:
+                    type: integer
+                    format: int32
+                username:
+                    type: string
+                password:
+                    type: string
+                hasMaxAccounts:
+                    type: boolean
+                maxAccounts:
+                    type: integer
+                    format: int32
+                expiresAt:
+                    type: string
+                    description: Null when the proxy does not expire.
+                    format: date-time
+                fallback:
+                    type: string
+                    description: '"none", "backup" or "direct".'
+                backupProxyId:
+                    type: string
+                note:
+                    type: string
+        suno.v1.TestSunoProxiesReply:
+            type: object
+            properties:
+                proxies:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoProxy'
+        suno.v1.TestSunoProxiesRequest:
+            required:
+                - ids
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.UpdateSunoAPIKeyRequest:
+            required:
+                - id
+                - key
+            type: object
+            properties:
+                id:
+                    type: string
+                key:
+                    $ref: '#/components/schemas/suno.v1.SunoAPIKeyInput'
+        suno.v1.UpdateSunoAccountRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                note:
+                    type: string
+                priority:
+                    type: integer
+                    format: int32
+                weight:
+                    type: integer
+                    format: int32
+                groupId:
+                    type: string
+                proxyId:
+                    type: string
+        suno.v1.UpdateSunoGroupRequest:
+            required:
+                - id
+                - name
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                description:
+                    type: string
+                dispatch:
+                    type: string
+                    description: '"inherit", "priority" or "balanced".'
+                priorityOrder:
+                    type: string
+                    description: '"inherit", "high" or "low".'
+                models:
+                    type: array
+                    items:
+                        type: string
+        suno.v1.UpdateSunoProxyRequest:
+            required:
+                - id
+                - proxy
+            type: object
+            properties:
+                id:
+                    type: string
+                proxy:
+                    $ref: '#/components/schemas/suno.v1.SunoProxyInput'
         todo.v1.SyncTodoRequest:
             type: object
             properties:
@@ -1148,6 +2373,23 @@ tags:
       description: RoleService manages roles and their permissions. Needs role:*.
     - name: SettingService
       description: SettingService holds runtime-editable system settings. Needs setting:*.
+    - name: SunoAPIKeyService
+      description: |-
+        SunoAPIKeyService manages client API keys used to authenticate against the
+         /v0/ gateway data plane. Protected by api_key:* RBAC permissions.
+    - name: SunoAccountService
+      description: |-
+        SunoAccountService manages the upstream Suno account pool (MCP OAuth 2.1
+         grants and future web OAuth sessions). Protected by console sessions and
+         account:* RBAC permissions.
+    - name: SunoGroupService
+      description: |-
+        SunoGroupService manages upstream Suno account groups, their dispatch
+         policies, and allowed model lists. Protected by group:* RBAC permissions.
+    - name: SunoProxyService
+      description: |-
+        SunoProxyService manages the central outbound proxy directory, connectivity
+         checks, and account bindings. Protected by proxy:* RBAC permissions.
     - name: TodoService
       description: |-
         TodoService provides a simple CRUD example for managing todo items.

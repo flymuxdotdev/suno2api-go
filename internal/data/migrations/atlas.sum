@@ -1,4 +1,8 @@
-h1:I25bP5Ss+9i00EUnhENSXFCYg0JQURp9ktZ8t9xD6YA=
+h1:SKenk7XZFmCkhQ+7DExHVCEDAAH/zs+lXS9fraO+aUw=
 20261116072028_init.sql h1:pmLErZtsHgPsurrg6+TvpwMwxx/54c730nPF4puyDHo=
 20261116122053_iam.sql h1:t9JkIGRPZNOahjpSSJb+ewHdSgNGeo6815tsuitswR8=
 20261120053036_add_user_identities.sql h1:rypiZ9I+zrhgWgw2LamcntxopimRH3tghjS5tA4dxW8=
+20261120092620_add_suno_accounts.sql h1:hau5T+Ym+28VS9ChVLyyskdmd0DtmCDXgEZNZHooj8M=
+20261120101049_add_suno_groups.sql h1:yVpKr7cuLjcRoXh4d3OxY0Y2vDsW1BWllwJ+IVBmUyc=
+20261120102031_add_suno_proxies.sql h1:js0c/mrqc8cy4f+wbuN3mTXkS9dagHxPjV/0d9GPVzU=
+20261120104024_add_suno_api_keys.sql h1:tw3vhG9aFN5fLUmUIJF3vcMcGqBmV87LS7Lo05sIa98=

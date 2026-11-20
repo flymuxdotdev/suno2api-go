@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteTodoData, DeleteTodoResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RegisterData, RegisterResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, SyncTodosData, SyncTodosResponses, TestOidcSettingsData, TestOidcSettingsResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
+import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, DeleteTodoData, DeleteTodoResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartMcpAuthData, StartMcpAuthResponses, SyncTodosData, SyncTodosResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoProxiesData, TestSunoProxiesResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -116,6 +116,306 @@ export const testOidcSettings = <ThrowOnError extends boolean = false>(options: 
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * ListSunoAccounts returns the upstream Suno account pool in display order.
+ */
+export const listSunoAccounts = <ThrowOnError extends boolean = false>(options?: Options<ListSunoAccountsData, ThrowOnError>): RequestResult<ListSunoAccountsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSunoAccountsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts',
+    ...options
+});
+
+/**
+ * RunSunoAccountAction applies a bulk action to one or more accounts.
+ */
+export const runSunoAccountAction = <ThrowOnError extends boolean = false>(options: Options<RunSunoAccountActionData, ThrowOnError>): RequestResult<RunSunoAccountActionResponses, unknown, ThrowOnError> => (options.client ?? client).post<RunSunoAccountActionResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/actions',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * BatchImportSunoAccounts imports multiple accounts with shared settings.
+ */
+export const batchImportSunoAccounts = <ThrowOnError extends boolean = false>(options: Options<BatchImportSunoAccountsData, ThrowOnError>): RequestResult<BatchImportSunoAccountsResponses, unknown, ThrowOnError> => (options.client ?? client).post<BatchImportSunoAccountsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/batch-import',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ImportSunoAccount validates credentials with Suno and adds an account.
+ */
+export const importSunoAccount = <ThrowOnError extends boolean = false>(options: Options<ImportSunoAccountData, ThrowOnError>): RequestResult<ImportSunoAccountResponses, unknown, ThrowOnError> => (options.client ?? client).post<ImportSunoAccountResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/import',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * StartMcpAuth registers a dynamic OAuth client with Suno and returns the
+ * authorization URL and state for the operator to approve in a browser.
+ */
+export const startMcpAuth = <ThrowOnError extends boolean = false>(options?: Options<StartMcpAuthData, ThrowOnError>): RequestResult<StartMcpAuthResponses, unknown, ThrowOnError> => (options?.client ?? client).post<StartMcpAuthResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/mcp/auth/start',
+    ...options
+});
+
+/**
+ * ReorderSunoAccounts updates manual card positions for the given IDs.
+ */
+export const reorderSunoAccounts = <ThrowOnError extends boolean = false>(options: Options<ReorderSunoAccountsData, ThrowOnError>): RequestResult<ReorderSunoAccountsResponses, unknown, ThrowOnError> => (options.client ?? client).post<ReorderSunoAccountsResponses, unknown, ThrowOnError>({
+    url: '/api/admin/suno/accounts/reorder',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * UpdateSunoAccount edits an account's metadata and scheduling fields.
+ */
+export const updateSunoAccount = <ThrowOnError extends boolean = false>(options: Options<UpdateSunoAccountData, ThrowOnError>): RequestResult<UpdateSunoAccountResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateSunoAccountResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * RefreshSunoAccountBilling fetches live usage and credits from Suno.
+ */
+export const refreshSunoAccountBilling = <ThrowOnError extends boolean = false>(options: Options<RefreshSunoAccountBillingData, ThrowOnError>): RequestResult<RefreshSunoAccountBillingResponses, unknown, ThrowOnError> => (options.client ?? client).post<RefreshSunoAccountBillingResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/{id}/refresh-billing',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ReimportSunoAccountToken validates and replaces an account's credentials.
+ */
+export const reimportSunoAccountToken = <ThrowOnError extends boolean = false>(options: Options<ReimportSunoAccountTokenData, ThrowOnError>): RequestResult<ReimportSunoAccountTokenResponses, unknown, ThrowOnError> => (options.client ?? client).post<ReimportSunoAccountTokenResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/{id}/reimport',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ListSunoAPIKeys returns every client API key with usage totals.
+ */
+export const listSunoApiKeys = <ThrowOnError extends boolean = false>(options?: Options<ListSunoApiKeysData, ThrowOnError>): RequestResult<ListSunoApiKeysResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSunoApiKeysResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/api-keys',
+    ...options
+});
+
+/**
+ * CreateSunoAPIKey issues a new client API key; plaintext key is shown once.
+ */
+export const createSunoApiKey = <ThrowOnError extends boolean = false>(options: Options<CreateSunoApiKeyData, ThrowOnError>): RequestResult<CreateSunoApiKeyResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateSunoApiKeyResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/api-keys',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * RunSunoAPIKeyAction applies a bulk action (enable, disable, resetStats, delete).
+ */
+export const runSunoApiKeyAction = <ThrowOnError extends boolean = false>(options: Options<RunSunoApiKeyActionData, ThrowOnError>): RequestResult<RunSunoApiKeyActionResponses, unknown, ThrowOnError> => (options.client ?? client).post<RunSunoApiKeyActionResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/api-keys/actions',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+ */
+export const updateSunoApiKey = <ThrowOnError extends boolean = false>(options: Options<UpdateSunoApiKeyData, ThrowOnError>): RequestResult<UpdateSunoApiKeyResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateSunoApiKeyResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/api-keys/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * RotateSunoAPIKey replaces the key secret; old secret stops working immediately.
+ */
+export const rotateSunoApiKey = <ThrowOnError extends boolean = false>(options: Options<RotateSunoApiKeyData, ThrowOnError>): RequestResult<RotateSunoApiKeyResponses, unknown, ThrowOnError> => (options.client ?? client).post<RotateSunoApiKeyResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/api-keys/{id}/rotate',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ListSunoGroups returns every group along with account and key counts.
+ */
+export const listSunoGroups = <ThrowOnError extends boolean = false>(options?: Options<ListSunoGroupsData, ThrowOnError>): RequestResult<ListSunoGroupsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSunoGroupsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/groups',
+    ...options
+});
+
+/**
+ * CreateSunoGroup creates a new account group with a unique name.
+ */
+export const createSunoGroup = <ThrowOnError extends boolean = false>(options: Options<CreateSunoGroupData, ThrowOnError>): RequestResult<CreateSunoGroupResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateSunoGroupResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/groups',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * DeleteSunoGroups deletes one or more groups and unbinds their accounts.
+ */
+export const deleteSunoGroups = <ThrowOnError extends boolean = false>(options: Options<DeleteSunoGroupsData, ThrowOnError>): RequestResult<DeleteSunoGroupsResponses, unknown, ThrowOnError> => (options.client ?? client).post<DeleteSunoGroupsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/groups/delete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * UpdateSunoGroup updates an existing account group.
+ */
+export const updateSunoGroup = <ThrowOnError extends boolean = false>(options: Options<UpdateSunoGroupData, ThrowOnError>): RequestResult<UpdateSunoGroupResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateSunoGroupResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/groups/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ListSunoProxies returns every managed proxy with bound account counts.
+ */
+export const listSunoProxies = <ThrowOnError extends boolean = false>(options?: Options<ListSunoProxiesData, ThrowOnError>): RequestResult<ListSunoProxiesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSunoProxiesResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/proxies',
+    ...options
+});
+
+/**
+ * CreateSunoProxies adds one or more proxies in a batch.
+ */
+export const createSunoProxies = <ThrowOnError extends boolean = false>(options: Options<CreateSunoProxiesData, ThrowOnError>): RequestResult<CreateSunoProxiesResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateSunoProxiesResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/proxies',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * DeleteSunoProxies deletes proxies, skipping any still bound to accounts.
+ */
+export const deleteSunoProxies = <ThrowOnError extends boolean = false>(options: Options<DeleteSunoProxiesData, ThrowOnError>): RequestResult<DeleteSunoProxiesResponses, unknown, ThrowOnError> => (options.client ?? client).post<DeleteSunoProxiesResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/proxies/delete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * SetSunoProxiesStatus enables or disables one or more proxies.
+ */
+export const setSunoProxiesStatus = <ThrowOnError extends boolean = false>(options: Options<SetSunoProxiesStatusData, ThrowOnError>): RequestResult<SetSunoProxiesStatusResponses, unknown, ThrowOnError> => (options.client ?? client).post<SetSunoProxiesStatusResponses, unknown, ThrowOnError>({
+    url: '/api/admin/suno/proxies/status',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * TestSunoProxies probes connectivity, exit IP and Suno reachability.
+ */
+export const testSunoProxies = <ThrowOnError extends boolean = false>(options: Options<TestSunoProxiesData, ThrowOnError>): RequestResult<TestSunoProxiesResponses, unknown, ThrowOnError> => (options.client ?? client).post<TestSunoProxiesResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/proxies/test',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * UpdateSunoProxy edits a proxy; an empty password keeps the stored password.
+ */
+export const updateSunoProxy = <ThrowOnError extends boolean = false>(options: Options<UpdateSunoProxyData, ThrowOnError>): RequestResult<UpdateSunoProxyResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateSunoProxyResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/proxies/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ListSunoProxyAccounts returns the accounts currently bound to one proxy.
+ */
+export const listSunoProxyAccounts = <ThrowOnError extends boolean = false>(options: Options<ListSunoProxyAccountsData, ThrowOnError>): RequestResult<ListSunoProxyAccountsResponses, unknown, ThrowOnError> => (options.client ?? client).get<ListSunoProxyAccountsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/proxies/{id}/accounts',
+    ...options
 });
 
 export const listUsers = <ThrowOnError extends boolean = false>(options?: Options<ListUsersData, ThrowOnError>): RequestResult<ListUsersResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListUsersResponses, unknown, ThrowOnError>({
