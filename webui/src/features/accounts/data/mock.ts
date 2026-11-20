@@ -1,3 +1,5 @@
+import { groupRef } from '@/features/groups/data/store'
+import { PROXY_SEEDS, proxyAddress } from '@/features/proxies/data/seeds'
 import type { AccountModel, AccountTier, SunoAccount } from './types'
 
 /*
@@ -11,18 +13,13 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
-export const GROUPS = [
-  { id: 'g_1', name: 'Default' },
-  { id: 'g_2', name: 'Premium' },
-  { id: 'g_3', name: 'Partner' },
-]
-
-export const PROXIES = [
-  { id: 'p_1', name: 'US West 01', display: 'socks5://203.0.113.21:1080' },
-  { id: 'p_2', name: 'US West 02', display: 'socks5://203.0.113.22:1080' },
-  { id: 'p_3', name: 'JP Tokyo 01', display: 'http://198.51.100.10:3128' },
-  { id: 'p_4', name: 'SG 01', display: 'http://198.51.100.40:8080' },
-]
+// The proxies page's list; accounts are spread over its first four.
+export const PROXIES = PROXY_SEEDS.map((p) => ({
+  id: p.id,
+  name: p.name,
+  display: proxyAddress(p),
+}))
+const BOUND_PROXIES = PROXIES.slice(0, 4)
 
 const MCP_SCOPES = [
   'api:v0',
@@ -205,8 +202,12 @@ function build(now: number): SunoAccount[] {
       priority: tier === 'premier' ? 10 : tier === 'pro' ? 5 : 0,
       weight: tier === 'premier' ? 3 : 1,
       group:
-        tier === 'premier' ? GROUPS[1] : n % 5 === 0 ? GROUPS[2] : GROUPS[0],
-      proxy: n % 8 === 0 ? null : PROXIES[n % PROXIES.length],
+        tier === 'premier'
+          ? groupRef('g_2')
+          : n % 5 === 0
+            ? groupRef('g_3')
+            : groupRef('g_1'),
+      proxy: n % 8 === 0 ? null : BOUND_PROXIES[n % BOUND_PROXIES.length],
       tokenExpiresAt: new Date(now + (5 + rnd() * 50) * MINUTE).toISOString(),
       lastUsedAt: new Date(lastUsed).toISOString(),
       createdAt: new Date(now - (5 + n * 1.7) * DAY).toISOString(),

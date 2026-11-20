@@ -1,6 +1,7 @@
 import { Boxes, Play, Radio, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { useRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,7 +14,6 @@ import {
 } from '@/components/ui/dialog'
 import { useRefreshBilling } from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
-import { useRelativeTime } from '../lib/hooks'
 
 type AccountModelsDialogProps = {
   account: SunoAccount

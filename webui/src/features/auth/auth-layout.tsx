@@ -17,7 +17,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
           instead of stretching it */}
       <div
         aria-hidden
-        className='pointer-events-none fixed inset-0 bg-[linear-gradient(color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px),linear-gradient(90deg,color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px)] bg-[size:48px_48px] opacity-70 [mask-image:radial-gradient(ellipse_80%_60%_at_50%_30%,black_30%,transparent_100%)]'
+        className='pointer-events-none fixed inset-0 bg-[linear-gradient(color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px),linear-gradient(90deg,color-mix(in_oklab,var(--primary)_9%,transparent)_1px,transparent_1px)] [mask-image:radial-gradient(ellipse_80%_60%_at_50%_30%,black_30%,transparent_100%)] bg-[size:48px_48px] opacity-70'
       />
       <div className='relative flex min-w-0 flex-1 flex-col px-6 py-6 md:px-10 md:py-8'>
         <header className='flex items-center justify-between gap-4'>

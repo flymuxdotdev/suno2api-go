@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next'
+import { useNumbers } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { SunoAccount } from '../data/types'
-import { useAccountNumbers, useShortDate } from '../lib/hooks'
+import { useShortDate } from '../lib/hooks'
 
 /**
  * Song credits left (large) with this month's usage, then visual credits,
@@ -17,7 +18,7 @@ export function CreditsBlock({
   onOpenDetails: () => void
 }) {
   const { t } = useTranslation()
-  const fmt = useAccountNumbers()
+  const fmt = useNumbers()
   const shortDate = useShortDate()
   const billing = account.billing
 

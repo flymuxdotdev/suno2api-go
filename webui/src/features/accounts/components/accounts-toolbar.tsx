@@ -1,17 +1,8 @@
-import { useEffect, useRef } from 'react'
 import { msg } from '@/i18n/msg'
-import {
-  ArrowUpDown,
-  Eye,
-  EyeOff,
-  LayoutGrid,
-  List,
-  Search,
-} from 'lucide-react'
+import { ArrowUpDown, Eye, EyeOff, LayoutGrid, List, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -19,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { SearchInput } from '@/components/search-input'
 import type { AccountAuthType, AccountTier } from '../data/types'
 
 export type AccountSort =
@@ -65,6 +57,9 @@ type AccountsToolbarProps = {
   onPrivacyChange: (on: boolean) => void
   view: AccountView
   onViewChange: (view: AccountView) => void
+  /** Any filter (here or in the status row) differs from the default. */
+  filtered: boolean
+  onReset: () => void
 }
 
 /** Search, filters, sort, privacy and the card/table switch. */
@@ -76,49 +71,18 @@ export function AccountsToolbar({
   onPrivacyChange,
   view,
   onViewChange,
+  filtered,
+  onReset,
 }: AccountsToolbarProps) {
   const { t } = useTranslation()
-  const searchRef = useRef<HTMLInputElement>(null)
-
-  // "/" jumps to the search box, as in kiro2api, unless the user is typing.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
-      const target = e.target
-      if (
-        target instanceof Element &&
-        target.closest('input, textarea, select, [contenteditable=true]')
-      )
-        return
-      e.preventDefault()
-      searchRef.current?.focus()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
   return (
     <div className='flex flex-wrap items-center gap-2'>
-      <div className='relative w-full sm:w-64'>
-        <Search className='pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground' />
-        <Input
-          ref={searchRef}
-          value={filters.q}
-          onChange={(e) => onChange({ q: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              onChange({ q: '' })
-              e.currentTarget.blur()
-            }
-          }}
-          placeholder={t('Search name, note or proxy')}
-          aria-label={t('Search accounts')}
-          aria-keyshortcuts='/'
-          className='h-8 ps-8 pe-8'
-        />
-        <kbd className='pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground'>
-          /
-        </kbd>
-      </div>
+      <SearchInput
+        value={filters.q}
+        onChange={(q) => onChange({ q })}
+        placeholder={t('Search name, note or proxy')}
+        aria-label={t('Search accounts')}
+      />
       <Select
         value={filters.group}
         onValueChange={(group) => onChange({ group })}
@@ -185,6 +149,12 @@ export function AccountsToolbar({
         </SelectContent>
       </Select>
 
+      {filtered && (
+        <Button variant='ghost' size='sm' className='h-8' onClick={onReset}>
+          {t('Reset')}
+          <X />
+        </Button>
+      )}
       <Button
         variant={privacy ? 'secondary' : 'outline'}
         size='sm'

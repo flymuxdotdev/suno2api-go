@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { DotsHorizontalIcon } from '@radix-ui/react-icons'
 import type { Role } from '@/client/types.gen'
-import { Eye, Pencil, Trash2 } from 'lucide-react'
+import { Eye, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
 import { Badge } from '@/components/ui/badge'
@@ -11,7 +10,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -109,9 +107,10 @@ export function RolesTable({ roles, isLoading, onAction }: RolesTableProps) {
                       <DropdownMenuTrigger asChild>
                         <Button
                           variant='ghost'
-                          className='flex h-8 w-8 p-0 data-[state=open]:bg-muted'
+                          size='icon'
+                          className='size-7 data-[state=open]:bg-muted'
                         >
-                          <DotsHorizontalIcon className='h-4 w-4' />
+                          <MoreHorizontal className='size-4' />
                           <span className='sr-only'>
                             {t('Actions for {{name}}', { name: role.name })}
                           </span>
@@ -122,19 +121,15 @@ export function RolesTable({ roles, isLoading, onAction }: RolesTableProps) {
                           <DropdownMenuItem
                             onClick={() => onAction('edit', role)}
                           >
+                            <Pencil />
                             {t('Edit')}
-                            <DropdownMenuShortcut>
-                              <Pencil size={16} />
-                            </DropdownMenuShortcut>
                           </DropdownMenuItem>
                         ) : (
                           <DropdownMenuItem
                             onClick={() => onAction('view', role)}
                           >
+                            <Eye />
                             {t('View details')}
-                            <DropdownMenuShortcut>
-                              <Eye size={16} />
-                            </DropdownMenuShortcut>
                           </DropdownMenuItem>
                         )}
                         {deletable && (
@@ -144,10 +139,8 @@ export function RolesTable({ roles, isLoading, onAction }: RolesTableProps) {
                               variant='destructive'
                               onClick={() => onAction('delete', role)}
                             >
+                              <Trash2 />
                               {t('Delete')}
-                              <DropdownMenuShortcut>
-                                <Trash2 size={16} />
-                              </DropdownMenuShortcut>
                             </DropdownMenuItem>
                           </>
                         )}

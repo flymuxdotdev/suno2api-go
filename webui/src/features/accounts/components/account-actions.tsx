@@ -94,7 +94,7 @@ export function AccountMenu({ account }: { account: SunoAccount }) {
             variant='ghost'
             size='icon'
             className='size-7'
-            aria-label={t('More actions')}
+            aria-label={t('Actions for {{name}}', { name: account.name })}
           >
             <MoreHorizontal className='size-4' />
           </Button>

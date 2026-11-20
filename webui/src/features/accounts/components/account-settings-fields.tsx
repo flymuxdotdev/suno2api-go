@@ -8,7 +8,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Combobox } from '@/components/combobox'
-import { useAccountGroups, useProxies } from '../api'
+import { useGroupOptions } from '@/features/groups/api'
+import { useProxies } from '../api'
 import { type AccountSettings, DIRECT, NO_GROUP } from '../lib/settings'
 import { Field } from './credential-fields'
 
@@ -26,7 +27,7 @@ export function AccountSettingsFields({
   idPrefix,
 }: AccountSettingsFieldsProps) {
   const { t } = useTranslation()
-  const groups = useAccountGroups()
+  const groups = useGroupOptions()
   const proxies = useProxies()
   const set = (patch: Partial<AccountSettings>) =>
     onChange({ ...value, ...patch })

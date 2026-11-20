@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { msg } from '@/i18n/msg'
 import { Radio, RefreshCw, Wallet } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useNumbers, useRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -14,7 +15,7 @@ import {
 } from '@/components/ui/dialog'
 import { useRefreshBilling } from '../api'
 import type { AccountTier, SunoAccount } from '../data/types'
-import { useAccountNumbers, useLongDate, useRelativeTime } from '../lib/hooks'
+import { useLongDate } from '../lib/hooks'
 import { UsageBar } from './account-bits'
 
 const PLAN_NAMES: Record<AccountTier, string> = {
@@ -64,7 +65,7 @@ export function CreditDetailsDialog({
   onClose,
 }: CreditDetailsDialogProps) {
   const { t } = useTranslation()
-  const fmt = useAccountNumbers()
+  const fmt = useNumbers()
   const longDate = useLongDate()
   const relative = useRelativeTime()
   const refresh = useRefreshBilling()

@@ -1,9 +1,14 @@
-import { DotsHorizontalIcon } from '@radix-ui/react-icons'
 import { useMutation } from '@tanstack/react-query'
 import { type Row } from '@tanstack/react-table'
 import { updateUserMutation } from '@/client/@tanstack/react-query.gen'
 import { type AdminUser } from '@/client/types.gen'
-import { KeyRound, UserCheck, UserPen, UserX } from 'lucide-react'
+import {
+  KeyRound,
+  MoreHorizontal,
+  UserCheck,
+  UserPen,
+  UserX,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -12,7 +17,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useInvalidateUsers } from '../api'
@@ -48,9 +52,10 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
       <DropdownMenuTrigger asChild>
         <Button
           variant='ghost'
-          className='flex h-8 w-8 p-0 data-[state=open]:bg-muted'
+          size='icon'
+          className='size-7 data-[state=open]:bg-muted'
         >
-          <DotsHorizontalIcon className='h-4 w-4' />
+          <MoreHorizontal className='size-4' />
           <span className='sr-only'>
             {t('Actions for {{email}}', { email: user.email })}
           </span>
@@ -58,17 +63,13 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align='end' className='w-44'>
         <DropdownMenuItem onClick={() => openDialog('edit')}>
+          <UserPen />
           {t('Edit')}
-          <DropdownMenuShortcut>
-            <UserPen size={16} />
-          </DropdownMenuShortcut>
         </DropdownMenuItem>
         {user.status === 'active' ? (
           <DropdownMenuItem onClick={() => openDialog('disable')}>
+            <UserX />
             {t('Disable')}
-            <DropdownMenuShortcut>
-              <UserX size={16} />
-            </DropdownMenuShortcut>
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem
@@ -80,10 +81,8 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
               })
             }
           >
+            <UserCheck />
             {t('Enable')}
-            <DropdownMenuShortcut>
-              <UserCheck size={16} />
-            </DropdownMenuShortcut>
           </DropdownMenuItem>
         )}
         {user.totpEnabled && (
@@ -91,12 +90,10 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() => openDialog('reset-totp')}
-              className='text-red-500!'
+              variant='destructive'
             >
+              <KeyRound />
               {t('Reset 2FA')}
-              <DropdownMenuShortcut>
-                <KeyRound size={16} />
-              </DropdownMenuShortcut>
             </DropdownMenuItem>
           </>
         )}

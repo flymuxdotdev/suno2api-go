@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { groupRef } from '@/features/groups/data/store'
 import {
-  GROUPS,
   PROXIES,
   addMockAccount,
   mockAccounts,
@@ -106,7 +106,7 @@ export function useUpdateAccount() {
       updateMockAccounts([id], (a) => ({
         ...a,
         ...rest,
-        group: GROUPS.find((g) => g.id === groupId) ?? null,
+        group: groupRef(groupId),
         proxy: PROXIES.find((p) => p.id === proxyId) ?? null,
       }))
     },
@@ -192,7 +192,7 @@ export function useImportAccount() {
           input.credentials.type === 'mcp'
             ? grantClientId(input.credentials.grant)
             : null,
-        group: GROUPS.find((g) => g.id === input.groupId) ?? null,
+        group: groupRef(input.groupId),
         weight: input.weight,
         proxy: PROXIES.find((p) => p.id === input.proxyId) ?? null,
       })
@@ -230,7 +230,7 @@ export function useBatchImport() {
       proxyId: string | null
     }) => {
       await delay(600)
-      const group = GROUPS.find((g) => g.id === input.groupId) ?? null
+      const group = groupRef(input.groupId)
       const proxy = PROXIES.find((p) => p.id === input.proxyId) ?? null
       for (const credentials of input.accounts) {
         addMockAccount({
@@ -306,9 +306,4 @@ export function useRefreshBilling() {
 /** The managed proxies an account can use (the proxies page owns them). */
 export function useProxies() {
   return PROXIES
-}
-
-/** The groups an account can join (the groups page will own these). */
-export function useAccountGroups() {
-  return GROUPS
 }

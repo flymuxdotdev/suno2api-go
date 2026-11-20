@@ -33,6 +33,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { useNumbers, useRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -73,7 +74,7 @@ import { McpLoginDialog } from './components/mcp-login-dialog'
 import { StatusStrip } from './components/status-strip'
 import type { SunoAccount } from './data/types'
 import { downloadAccounts } from './lib/export'
-import { useAccountNumbers, useNow, useRelativeTime } from './lib/hooks'
+import { useNow } from './lib/hooks'
 import {
   STATES,
   STATE_STYLES,
@@ -142,7 +143,7 @@ export function Accounts() {
   const { data, isPending, isFetching, refetch } = useAccounts()
   const now = useNow()
   const relative = useRelativeTime()
-  const { number } = useAccountNumbers()
+  const { number } = useNumbers()
 
   const [view, setView] = useState<AccountView>(() =>
     stored(VIEW_KEY, 'card', ['card', 'table'])
@@ -345,6 +346,17 @@ export function Accounts() {
             onPrivacyChange={switchPrivacy}
             view={view}
             onViewChange={switchView}
+            filtered={
+              stateFilter !== 'all' ||
+              filters.q !== '' ||
+              filters.group !== 'all' ||
+              filters.tier !== 'all' ||
+              filters.authType !== 'all'
+            }
+            onReset={() => {
+              setStateFilter('all')
+              setFilters((f) => ({ ...DEFAULT_FILTERS, sort: f.sort }))
+            }}
           />
           <StatusStrip
             counts={counts}

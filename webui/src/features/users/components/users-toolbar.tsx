@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Cross2Icon } from '@radix-ui/react-icons'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -10,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { SearchInput } from '@/components/search-input'
 import { useAssignableRoles } from '../api'
 import { statuses, type UserStatus } from '../data/data'
 
@@ -59,12 +59,11 @@ export function UsersToolbar({ filters, onChange }: UsersToolbarProps) {
 
   return (
     <div className='flex flex-wrap items-center gap-2'>
-      <Input
+      <SearchInput
         placeholder={t('Search by email or name...')}
         aria-label={t('Search users')}
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        className='h-8 w-full sm:w-62.5'
+        onChange={setQuery}
       />
       <Select
         value={filters.status ?? ALL}

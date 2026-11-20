@@ -9,13 +9,13 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useNumbers, useRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useAccountAction } from '../api'
 import type { SunoAccount } from '../data/types'
-import { useAccountNumbers, useRelativeTime } from '../lib/hooks'
 import {
   STATE_STYLES,
   accountState,
@@ -64,7 +64,7 @@ export function AccountCard({
   const { t } = useTranslation()
   const run = useAccountAction()
   const relative = useRelativeTime()
-  const fmt = useAccountNumbers()
+  const fmt = useNumbers()
   const state = accountState(account, now)
   const name = privacy ? maskName(account.name) : account.name
   const disabled = account.status === 'disabled'
