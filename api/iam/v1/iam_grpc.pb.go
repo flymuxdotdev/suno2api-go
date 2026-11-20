@@ -22,7 +22,6 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	AuthService_GetAuthConfig_FullMethodName      = "/iam.v1.AuthService/GetAuthConfig"
 	AuthService_Login_FullMethodName              = "/iam.v1.AuthService/Login"
-	AuthService_LoginTotp_FullMethodName          = "/iam.v1.AuthService/LoginTotp"
 	AuthService_Logout_FullMethodName             = "/iam.v1.AuthService/Logout"
 	AuthService_GetMe_FullMethodName              = "/iam.v1.AuthService/GetMe"
 	AuthService_Register_FullMethodName           = "/iam.v1.AuthService/Register"
@@ -40,12 +39,8 @@ const (
 type AuthServiceClient interface {
 	// GetAuthConfig returns the public flags the sign-in and sign-up pages need.
 	GetAuthConfig(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*AuthConfig, error)
-	// Login checks email and password. With two-factor authentication on it
-	// returns status "totp_required" and a short-lived cookie for LoginTotp;
-	// otherwise it starts the session.
+	// Login checks email and password and starts the session.
 	Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*LoginReply, error)
-	// LoginTotp finishes a two-factor login with an app code or a recovery code.
-	LoginTotp(ctx context.Context, in *LoginTotpRequest, opts ...grpc.CallOption) (*LoginReply, error)
 	// Logout ends the current session.
 	Logout(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// GetMe returns the signed-in user, their roles and effective permissions.
@@ -88,16 +83,6 @@ func (c *authServiceClient) Login(ctx context.Context, in *LoginRequest, opts ..
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(LoginReply)
 	err := c.cc.Invoke(ctx, AuthService_Login_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *authServiceClient) LoginTotp(ctx context.Context, in *LoginTotpRequest, opts ...grpc.CallOption) (*LoginReply, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(LoginReply)
-	err := c.cc.Invoke(ctx, AuthService_LoginTotp_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -182,12 +167,8 @@ func (c *authServiceClient) ResetPassword(ctx context.Context, in *ResetPassword
 type AuthServiceServer interface {
 	// GetAuthConfig returns the public flags the sign-in and sign-up pages need.
 	GetAuthConfig(context.Context, *emptypb.Empty) (*AuthConfig, error)
-	// Login checks email and password. With two-factor authentication on it
-	// returns status "totp_required" and a short-lived cookie for LoginTotp;
-	// otherwise it starts the session.
+	// Login checks email and password and starts the session.
 	Login(context.Context, *LoginRequest) (*LoginReply, error)
-	// LoginTotp finishes a two-factor login with an app code or a recovery code.
-	LoginTotp(context.Context, *LoginTotpRequest) (*LoginReply, error)
 	// Logout ends the current session.
 	Logout(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
 	// GetMe returns the signed-in user, their roles and effective permissions.
@@ -221,9 +202,6 @@ func (UnimplementedAuthServiceServer) GetAuthConfig(context.Context, *emptypb.Em
 }
 func (UnimplementedAuthServiceServer) Login(context.Context, *LoginRequest) (*LoginReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method Login not implemented")
-}
-func (UnimplementedAuthServiceServer) LoginTotp(context.Context, *LoginTotpRequest) (*LoginReply, error) {
-	return nil, status.Error(codes.Unimplemented, "method LoginTotp not implemented")
 }
 func (UnimplementedAuthServiceServer) Logout(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method Logout not implemented")
@@ -299,24 +277,6 @@ func _AuthService_Login_Handler(srv interface{}, ctx context.Context, dec func(i
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AuthServiceServer).Login(ctx, req.(*LoginRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AuthService_LoginTotp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(LoginTotpRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AuthServiceServer).LoginTotp(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AuthService_LoginTotp_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AuthServiceServer).LoginTotp(ctx, req.(*LoginTotpRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -463,10 +423,6 @@ var AuthService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AuthService_Login_Handler,
 		},
 		{
-			MethodName: "LoginTotp",
-			Handler:    _AuthService_LoginTotp_Handler,
-		},
-		{
 			MethodName: "Logout",
 			Handler:    _AuthService_Logout_Handler,
 		},
@@ -502,10 +458,6 @@ var AuthService_ServiceDesc = grpc.ServiceDesc{
 const (
 	AccountService_UpdateProfile_FullMethodName  = "/iam.v1.AccountService/UpdateProfile"
 	AccountService_ChangePassword_FullMethodName = "/iam.v1.AccountService/ChangePassword"
-	AccountService_GetTotpStatus_FullMethodName  = "/iam.v1.AccountService/GetTotpStatus"
-	AccountService_StartTotpSetup_FullMethodName = "/iam.v1.AccountService/StartTotpSetup"
-	AccountService_EnableTotp_FullMethodName     = "/iam.v1.AccountService/EnableTotp"
-	AccountService_DisableTotp_FullMethodName    = "/iam.v1.AccountService/DisableTotp"
 )
 
 // AccountServiceClient is the client API for AccountService service.
@@ -517,13 +469,6 @@ type AccountServiceClient interface {
 	UpdateProfile(ctx context.Context, in *UpdateProfileRequest, opts ...grpc.CallOption) (*User, error)
 	// ChangePassword signs out every other session.
 	ChangePassword(ctx context.Context, in *ChangePasswordRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	GetTotpStatus(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*TotpStatus, error)
-	// StartTotpSetup returns a new secret; it becomes active only once
-	// EnableTotp confirms a code from the app.
-	StartTotpSetup(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*TotpSetup, error)
-	// EnableTotp returns the recovery codes, shown only this once.
-	EnableTotp(ctx context.Context, in *TotpCodeRequest, opts ...grpc.CallOption) (*RecoveryCodes, error)
-	DisableTotp(ctx context.Context, in *PasswordRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type accountServiceClient struct {
@@ -554,46 +499,6 @@ func (c *accountServiceClient) ChangePassword(ctx context.Context, in *ChangePas
 	return out, nil
 }
 
-func (c *accountServiceClient) GetTotpStatus(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*TotpStatus, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(TotpStatus)
-	err := c.cc.Invoke(ctx, AccountService_GetTotpStatus_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *accountServiceClient) StartTotpSetup(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*TotpSetup, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(TotpSetup)
-	err := c.cc.Invoke(ctx, AccountService_StartTotpSetup_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *accountServiceClient) EnableTotp(ctx context.Context, in *TotpCodeRequest, opts ...grpc.CallOption) (*RecoveryCodes, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(RecoveryCodes)
-	err := c.cc.Invoke(ctx, AccountService_EnableTotp_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *accountServiceClient) DisableTotp(ctx context.Context, in *PasswordRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(emptypb.Empty)
-	err := c.cc.Invoke(ctx, AccountService_DisableTotp_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // AccountServiceServer is the server API for AccountService service.
 // All implementations must embed UnimplementedAccountServiceServer
 // for forward compatibility.
@@ -603,13 +508,6 @@ type AccountServiceServer interface {
 	UpdateProfile(context.Context, *UpdateProfileRequest) (*User, error)
 	// ChangePassword signs out every other session.
 	ChangePassword(context.Context, *ChangePasswordRequest) (*emptypb.Empty, error)
-	GetTotpStatus(context.Context, *emptypb.Empty) (*TotpStatus, error)
-	// StartTotpSetup returns a new secret; it becomes active only once
-	// EnableTotp confirms a code from the app.
-	StartTotpSetup(context.Context, *emptypb.Empty) (*TotpSetup, error)
-	// EnableTotp returns the recovery codes, shown only this once.
-	EnableTotp(context.Context, *TotpCodeRequest) (*RecoveryCodes, error)
-	DisableTotp(context.Context, *PasswordRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedAccountServiceServer()
 }
 
@@ -625,18 +523,6 @@ func (UnimplementedAccountServiceServer) UpdateProfile(context.Context, *UpdateP
 }
 func (UnimplementedAccountServiceServer) ChangePassword(context.Context, *ChangePasswordRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ChangePassword not implemented")
-}
-func (UnimplementedAccountServiceServer) GetTotpStatus(context.Context, *emptypb.Empty) (*TotpStatus, error) {
-	return nil, status.Error(codes.Unimplemented, "method GetTotpStatus not implemented")
-}
-func (UnimplementedAccountServiceServer) StartTotpSetup(context.Context, *emptypb.Empty) (*TotpSetup, error) {
-	return nil, status.Error(codes.Unimplemented, "method StartTotpSetup not implemented")
-}
-func (UnimplementedAccountServiceServer) EnableTotp(context.Context, *TotpCodeRequest) (*RecoveryCodes, error) {
-	return nil, status.Error(codes.Unimplemented, "method EnableTotp not implemented")
-}
-func (UnimplementedAccountServiceServer) DisableTotp(context.Context, *PasswordRequest) (*emptypb.Empty, error) {
-	return nil, status.Error(codes.Unimplemented, "method DisableTotp not implemented")
 }
 func (UnimplementedAccountServiceServer) mustEmbedUnimplementedAccountServiceServer() {}
 func (UnimplementedAccountServiceServer) testEmbeddedByValue()                        {}
@@ -695,78 +581,6 @@ func _AccountService_ChangePassword_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AccountService_GetTotpStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AccountServiceServer).GetTotpStatus(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AccountService_GetTotpStatus_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AccountServiceServer).GetTotpStatus(ctx, req.(*emptypb.Empty))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AccountService_StartTotpSetup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AccountServiceServer).StartTotpSetup(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AccountService_StartTotpSetup_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AccountServiceServer).StartTotpSetup(ctx, req.(*emptypb.Empty))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AccountService_EnableTotp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(TotpCodeRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AccountServiceServer).EnableTotp(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AccountService_EnableTotp_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AccountServiceServer).EnableTotp(ctx, req.(*TotpCodeRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AccountService_DisableTotp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(PasswordRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AccountServiceServer).DisableTotp(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AccountService_DisableTotp_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AccountServiceServer).DisableTotp(ctx, req.(*PasswordRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 // AccountService_ServiceDesc is the grpc.ServiceDesc for AccountService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -782,33 +596,16 @@ var AccountService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ChangePassword",
 			Handler:    _AccountService_ChangePassword_Handler,
 		},
-		{
-			MethodName: "GetTotpStatus",
-			Handler:    _AccountService_GetTotpStatus_Handler,
-		},
-		{
-			MethodName: "StartTotpSetup",
-			Handler:    _AccountService_StartTotpSetup_Handler,
-		},
-		{
-			MethodName: "EnableTotp",
-			Handler:    _AccountService_EnableTotp_Handler,
-		},
-		{
-			MethodName: "DisableTotp",
-			Handler:    _AccountService_DisableTotp_Handler,
-		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "iam/v1/iam.proto",
 }
 
 const (
-	UserService_ListUsers_FullMethodName     = "/iam.v1.UserService/ListUsers"
-	UserService_GetUser_FullMethodName       = "/iam.v1.UserService/GetUser"
-	UserService_CreateUser_FullMethodName    = "/iam.v1.UserService/CreateUser"
-	UserService_UpdateUser_FullMethodName    = "/iam.v1.UserService/UpdateUser"
-	UserService_ResetUserTotp_FullMethodName = "/iam.v1.UserService/ResetUserTotp"
+	UserService_ListUsers_FullMethodName  = "/iam.v1.UserService/ListUsers"
+	UserService_GetUser_FullMethodName    = "/iam.v1.UserService/GetUser"
+	UserService_CreateUser_FullMethodName = "/iam.v1.UserService/CreateUser"
+	UserService_UpdateUser_FullMethodName = "/iam.v1.UserService/UpdateUser"
 )
 
 // UserServiceClient is the client API for UserService service.
@@ -823,9 +620,6 @@ type UserServiceClient interface {
 	CreateUser(ctx context.Context, in *CreateUserRequest, opts ...grpc.CallOption) (*AdminUser, error)
 	// UpdateUser changes only the fields present in the body.
 	UpdateUser(ctx context.Context, in *UpdateUserRequest, opts ...grpc.CallOption) (*AdminUser, error)
-	// ResetUserTotp turns off two-factor authentication for a user who lost
-	// their device.
-	ResetUserTotp(ctx context.Context, in *ResetUserTotpRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type userServiceClient struct {
@@ -876,16 +670,6 @@ func (c *userServiceClient) UpdateUser(ctx context.Context, in *UpdateUserReques
 	return out, nil
 }
 
-func (c *userServiceClient) ResetUserTotp(ctx context.Context, in *ResetUserTotpRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(emptypb.Empty)
-	err := c.cc.Invoke(ctx, UserService_ResetUserTotp_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // UserServiceServer is the server API for UserService service.
 // All implementations must embed UnimplementedUserServiceServer
 // for forward compatibility.
@@ -898,9 +682,6 @@ type UserServiceServer interface {
 	CreateUser(context.Context, *CreateUserRequest) (*AdminUser, error)
 	// UpdateUser changes only the fields present in the body.
 	UpdateUser(context.Context, *UpdateUserRequest) (*AdminUser, error)
-	// ResetUserTotp turns off two-factor authentication for a user who lost
-	// their device.
-	ResetUserTotp(context.Context, *ResetUserTotpRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedUserServiceServer()
 }
 
@@ -922,9 +703,6 @@ func (UnimplementedUserServiceServer) CreateUser(context.Context, *CreateUserReq
 }
 func (UnimplementedUserServiceServer) UpdateUser(context.Context, *UpdateUserRequest) (*AdminUser, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateUser not implemented")
-}
-func (UnimplementedUserServiceServer) ResetUserTotp(context.Context, *ResetUserTotpRequest) (*emptypb.Empty, error) {
-	return nil, status.Error(codes.Unimplemented, "method ResetUserTotp not implemented")
 }
 func (UnimplementedUserServiceServer) mustEmbedUnimplementedUserServiceServer() {}
 func (UnimplementedUserServiceServer) testEmbeddedByValue()                     {}
@@ -1019,24 +797,6 @@ func _UserService_UpdateUser_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
-func _UserService_ResetUserTotp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ResetUserTotpRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(UserServiceServer).ResetUserTotp(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: UserService_ResetUserTotp_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(UserServiceServer).ResetUserTotp(ctx, req.(*ResetUserTotpRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 // UserService_ServiceDesc is the grpc.ServiceDesc for UserService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1059,10 +819,6 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateUser",
 			Handler:    _UserService_UpdateUser_Handler,
-		},
-		{
-			MethodName: "ResetUserTotp",
-			Handler:    _UserService_ResetUserTotp_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

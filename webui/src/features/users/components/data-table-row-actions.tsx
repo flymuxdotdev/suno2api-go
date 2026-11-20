@@ -2,13 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { type Row } from '@tanstack/react-table'
 import { updateUserMutation } from '@/client/@tanstack/react-query.gen'
 import { type AdminUser } from '@/client/types.gen'
-import {
-  KeyRound,
-  MoreHorizontal,
-  UserCheck,
-  UserPen,
-  UserX,
-} from 'lucide-react'
+import { MoreHorizontal, UserCheck, UserPen, UserX } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -16,7 +10,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useInvalidateUsers } from '../api'
@@ -42,7 +35,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
     },
   })
 
-  const openDialog = (dialog: 'edit' | 'disable' | 'reset-totp') => {
+  const openDialog = (dialog: 'edit' | 'disable') => {
     setCurrentRow(user)
     setOpen(dialog)
   }
@@ -84,18 +77,6 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
             <UserCheck />
             {t('Enable')}
           </DropdownMenuItem>
-        )}
-        {user.totpEnabled && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => openDialog('reset-totp')}
-              variant='destructive'
-            >
-              <KeyRound />
-              {t('Reset 2FA')}
-            </DropdownMenuItem>
-          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

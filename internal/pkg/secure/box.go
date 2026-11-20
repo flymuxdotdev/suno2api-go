@@ -10,7 +10,7 @@ import (
 	"errors"
 )
 
-// Box encrypts small secrets at rest (TOTP seeds) with AES-256-GCM under a
+// Box encrypts small secrets at rest (such as the SSO client secret) with AES-256-GCM under a
 // key derived from the configured secret for one purpose.
 type Box struct {
 	aead cipher.AEAD

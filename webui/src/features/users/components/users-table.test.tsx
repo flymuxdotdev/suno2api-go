@@ -23,7 +23,7 @@ vi.mock('@/lib/session', () => ({
 }))
 
 const users = [
-  makeUser({ id: 'u1', email: 'alice@example.com', totpEnabled: true }),
+  makeUser({ id: 'u1', email: 'alice@example.com' }),
   makeUser({
     id: 'u2',
     email: 'bob@example.com',
@@ -121,9 +121,6 @@ describe('UsersTable', () => {
     await expect
       .element(getByRole('menuitem', { name: /Disable/ }))
       .toBeInTheDocument()
-    await expect
-      .element(getByRole('menuitem', { name: /Reset 2FA/ }))
-      .toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
 
     await userEvent.click(
@@ -132,9 +129,6 @@ describe('UsersTable', () => {
     await expect
       .element(getByRole('menuitem', { name: /Enable/ }))
       .toBeInTheDocument()
-    await expect
-      .element(getByRole('menuitem', { name: /Reset 2FA/ }))
-      .not.toBeInTheDocument()
   })
 
   it('shows the role filter only with role:read', async () => {

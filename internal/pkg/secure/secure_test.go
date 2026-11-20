@@ -3,9 +3,6 @@ package secure
 import (
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/pquerna/otp/totp"
 )
 
 func TestPassword(t *testing.T) {
@@ -44,67 +41,6 @@ func TestTokens(t *testing.T) {
 	}
 	if HashToken(a) == a || HashToken(a) != HashToken(a) || len(HashToken(a)) != 64 {
 		t.Fatal("HashToken is not a stable SHA-256 hex digest")
-	}
-}
-
-func TestVerifyTOTP(t *testing.T) {
-	secret, uri, err := NewTOTP("Suno2API", "a@example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(uri, "otpauth://totp/Suno2API:a@example.com?") {
-		t.Fatalf("uri = %q", uri)
-	}
-	now := time.Unix(1_800_000_000, 0)
-	step := now.Unix() / 30
-	code := func(at time.Time) string {
-		c, err := totp.GenerateCode(secret, at)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-
-	if got := VerifyTOTP(secret, code(now), -1, now); got != step {
-		t.Fatalf("current code matched step %d, want %d", got, step)
-	}
-	if got := VerifyTOTP(secret, code(now.Add(-30*time.Second)), -1, now); got != step-1 {
-		t.Fatal("the previous step is not accepted for clock drift")
-	}
-	if got := VerifyTOTP(secret, code(now.Add(-60*time.Second)), -1, now); got != -1 {
-		t.Fatal("a code two steps old was accepted")
-	}
-	// Replay guard: a step at or before the last accepted one fails.
-	if got := VerifyTOTP(secret, code(now), step, now); got != -1 {
-		t.Fatal("a replayed code was accepted")
-	}
-	if got := VerifyTOTP(secret, code(now.Add(30*time.Second)), step, now); got != step+1 {
-		t.Fatal("the next step was rejected after a login at the current one")
-	}
-	if VerifyTOTP(secret, "12345", -1, now) != -1 || VerifyTOTP(secret, "abcdef", -1, now) != -1 {
-		t.Fatal("a malformed code was accepted")
-	}
-}
-
-func TestRecoveryCodes(t *testing.T) {
-	codes := NewRecoveryCodes()
-	if len(codes) != RecoveryCodeCount {
-		t.Fatalf("got %d codes", len(codes))
-	}
-	seen := map[string]bool{}
-	for _, c := range codes {
-		if len(c) != 14 || c[4] != '-' || c[9] != '-' || strings.ContainsAny(c, "01OI") {
-			t.Fatalf("code %q is not XXXX-XXXX-XXXX from the unambiguous alphabet", c)
-		}
-		seen[c] = true
-	}
-	if len(seen) != len(codes) {
-		t.Fatal("duplicate recovery codes")
-	}
-	c := codes[0]
-	typed := strings.ToLower(strings.ReplaceAll(c, "-", " "))
-	if HashRecoveryCode(typed) != HashRecoveryCode(c) {
-		t.Fatal("case and separators change the recovery code hash")
 	}
 }
 

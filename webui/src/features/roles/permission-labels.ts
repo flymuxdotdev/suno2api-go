@@ -7,9 +7,7 @@ import { type TFunction } from 'i18next'
 const PERMISSION_LABELS: Record<string, string> = {
   'user:read': msg('View users'),
   'user:create': msg('Create users'),
-  'user:update': msg(
-    'Edit users, assign roles, disable accounts, reset passwords and 2FA'
-  ),
+  'user:update': msg('Edit users, assign roles and disable accounts'),
   'role:read': msg('View roles and permissions'),
   'role:create': msg('Create roles'),
   'role:update': msg('Edit roles and their permissions'),

@@ -77,8 +77,8 @@ data:
     create_bucket: ${S3_CREATE_BUCKET:true}
 auth:
   # Required, no default: 32+ random bytes (`openssl rand -base64 48`).
-  # Encrypts two-factor secrets; changing it invalidates enrolled
-  # authenticators. `make run` sets a development value.
+  # Encrypts secrets stored in the database (the SSO client secret); the
+  # same on every replica. `make run` sets a development value.
   secret_key: ${AUTH_SECRET_KEY:}
   # Origin users open the console at; email links are built from it.
   public_base_url: ${AUTH_PUBLIC_BASE_URL:http://localhost:5173}
@@ -86,8 +86,5 @@ auth:
   cookie_secure: ${AUTH_COOKIE_SECURE:false}
   session_cookie_name: ${AUTH_SESSION_COOKIE_NAME:suno2api_session}
   session_ttl: ${AUTH_SESSION_TTL:604800s}
-  login_pending_cookie_name: ${AUTH_LOGIN_PENDING_COOKIE_NAME:suno2api_login_pending}
-  login_pending_ttl: ${AUTH_LOGIN_PENDING_TTL:300s}
   email_verify_ttl: ${AUTH_EMAIL_VERIFY_TTL:86400s}
   password_reset_ttl: ${AUTH_PASSWORD_RESET_TTL:3600s}
-  totp_issuer: ${AUTH_TOTP_ISSUER:Suno2API}

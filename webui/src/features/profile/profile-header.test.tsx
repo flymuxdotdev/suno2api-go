@@ -11,7 +11,6 @@ function me(user: Partial<Me['user']> = {}): Me {
       displayName: 'Ada',
       status: 'active',
       emailVerified: true,
-      totpEnabled: false,
       lastLoginAt: null,
       createdAt: '2026-11-05T00:00:00Z',
       ...user,

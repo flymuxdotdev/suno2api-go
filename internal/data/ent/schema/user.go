@@ -27,7 +27,8 @@ func (User) Fields() []ent.Field {
 		field.String("display_name").Default(""),
 		field.String("status").Default("active"),
 		field.Time("email_verified_at").Optional().Nillable(),
-		// AES-GCM, see internal/pkg/secure.
+		// Unused since local two-factor sign-in was removed; dropped in a
+		// later release (old replicas still read them during a rollout).
 		field.String("totp_secret_encrypted").Optional().Nillable().Sensitive(),
 		field.Time("totp_enabled_at").Optional().Nillable(),
 		field.Time("last_login_at").Optional().Nillable(),

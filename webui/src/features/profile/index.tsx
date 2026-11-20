@@ -5,7 +5,6 @@ import { AppHeader } from '@/components/layout/app-header'
 import { Main } from '@/components/layout/main'
 import { TitledCard } from '@/components/titled-card'
 import { PasswordCard } from '../security/change-password'
-import { TwoFactorCard } from '../security/two-factor'
 import { ProfileForm } from './profile-form'
 import { ProfileHeader } from './profile-header'
 
@@ -31,10 +30,7 @@ export function Profile() {
               >
                 <ProfileForm me={me} />
               </TitledCard>
-              <div className='flex flex-col gap-4 sm:gap-6'>
-                <PasswordCard />
-                <TwoFactorCard />
-              </div>
+              <PasswordCard />
             </div>
           </>
         )}

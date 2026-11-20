@@ -102,15 +102,14 @@ and the frontend commands above.
 ## Sign-in and permissions
 
 Accounts, roles and settings live in `api/iam/v1` (sign-in, sessions,
-two-factor, email verification, password reset, users, roles, system
+email verification, password reset, users, roles, system
 settings), ported from SubStudio:
 
 - Sessions are an opaque token in an HttpOnly, SameSite=Lax cookie; Redis
   holds only its SHA-256 and the expiry slides. Password change or reset,
   and disabling an account, end the affected sessions.
-- Passwords are argon2id; TOTP secrets are AES-GCM encrypted with a key
-  derived from `auth.secret_key`; codes cannot be replayed; recovery codes
-  are single-use. Sign-in, registration and email endpoints are rate
+- Passwords are argon2id. There is no local two-factor step; strong
+  sign-in belongs to the identity provider behind SSO. Sign-in, registration and email endpoints are rate
   limited, and answers do not reveal whether an account exists.
 - Permission codes (`resource:action`) are declared in
   `internal/biz/iam.go`. Built-in roles `superadmin` (passes every check)
@@ -135,7 +134,7 @@ What a deployment usually sets:
 
 | Variable | Default | |
 |---|---|---|
-| `SUNO2API_AUTH_SECRET_KEY` | none, required | 32+ random bytes (`openssl rand -base64 48`); encrypts two-factor secrets |
+| `SUNO2API_AUTH_SECRET_KEY` | none, required | 32+ random bytes (`openssl rand -base64 48`); encrypts secrets the console stores in the database |
 | `SUNO2API_AUTH_PUBLIC_BASE_URL` | `http://localhost:5173` | the console's URL, used in email links |
 | `SUNO2API_AUTH_COOKIE_SECURE` | `false` | `true` behind HTTPS |
 | `SUNO2API_DATABASE_SOURCE` | local compose Postgres | `postgres://user:pass@host:5432/db?sslmode=...` |

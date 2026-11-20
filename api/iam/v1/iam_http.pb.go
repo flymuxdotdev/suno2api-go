@@ -22,7 +22,6 @@ const OperationAuthServiceForgotPassword = "/iam.v1.AuthService/ForgotPassword"
 const OperationAuthServiceGetAuthConfig = "/iam.v1.AuthService/GetAuthConfig"
 const OperationAuthServiceGetMe = "/iam.v1.AuthService/GetMe"
 const OperationAuthServiceLogin = "/iam.v1.AuthService/Login"
-const OperationAuthServiceLoginTotp = "/iam.v1.AuthService/LoginTotp"
 const OperationAuthServiceLogout = "/iam.v1.AuthService/Logout"
 const OperationAuthServiceRegister = "/iam.v1.AuthService/Register"
 const OperationAuthServiceResendVerification = "/iam.v1.AuthService/ResendVerification"
@@ -36,12 +35,8 @@ type AuthServiceHTTPServer interface {
 	GetAuthConfig(context.Context, *emptypb.Empty) (*AuthConfig, error)
 	// GetMe GetMe returns the signed-in user, their roles and effective permissions.
 	GetMe(context.Context, *emptypb.Empty) (*Me, error)
-	// Login Login checks email and password. With two-factor authentication on it
-	// returns status "totp_required" and a short-lived cookie for LoginTotp;
-	// otherwise it starts the session.
+	// Login Login checks email and password and starts the session.
 	Login(context.Context, *LoginRequest) (*LoginReply, error)
-	// LoginTotp LoginTotp finishes a two-factor login with an app code or a recovery code.
-	LoginTotp(context.Context, *LoginTotpRequest) (*LoginReply, error)
 	// Logout Logout ends the current session.
 	Logout(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
 	// Register Register creates an account when registration is open. Status "ok"
@@ -62,7 +57,6 @@ func RegisterAuthServiceHTTPServer(s *http.Server, srv AuthServiceHTTPServer) {
 	r := s.Route("/")
 	r.Handle("GET", "/api/auth/config", _AuthService_GetAuthConfig0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/auth/login", _AuthService_Login0_HTTP_Handler(srv))
-	r.Handle("POST", "/api/auth/login/totp", _AuthService_LoginTotp0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/auth/logout", _AuthService_Logout0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/auth/me", _AuthService_GetMe0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/auth/register", _AuthService_Register0_HTTP_Handler(srv))
@@ -100,25 +94,6 @@ func _AuthService_Login0_HTTP_Handler(srv AuthServiceHTTPServer) func(ctx http.C
 		http.SetOperation(ctx, OperationAuthServiceLogin)
 		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
 			return srv.Login(ctx, req.(*LoginRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*LoginReply)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _AuthService_LoginTotp0_HTTP_Handler(srv AuthServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in LoginTotpRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationAuthServiceLoginTotp)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.LoginTotp(ctx, req.(*LoginTotpRequest))
 		})
 		out, err := h(ctx, &in)
 		if err != nil {
@@ -269,12 +244,8 @@ type AuthServiceHTTPClient interface {
 	GetAuthConfig(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *AuthConfig, err error)
 	// GetMe GetMe returns the signed-in user, their roles and effective permissions.
 	GetMe(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *Me, err error)
-	// Login Login checks email and password. With two-factor authentication on it
-	// returns status "totp_required" and a short-lived cookie for LoginTotp;
-	// otherwise it starts the session.
+	// Login Login checks email and password and starts the session.
 	Login(ctx context.Context, req *LoginRequest, opts ...http.CallOption) (rsp *LoginReply, err error)
-	// LoginTotp LoginTotp finishes a two-factor login with an app code or a recovery code.
-	LoginTotp(ctx context.Context, req *LoginTotpRequest, opts ...http.CallOption) (rsp *LoginReply, err error)
 	// Logout Logout ends the current session.
 	Logout(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// Register Register creates an account when registration is open. Status "ok"
@@ -351,9 +322,7 @@ func (c *AuthServiceHTTPClientImpl) GetMe(ctx context.Context, in *emptypb.Empty
 	return &out, nil
 }
 
-// Login Login checks email and password. With two-factor authentication on it
-// returns status "totp_required" and a short-lived cookie for LoginTotp;
-// otherwise it starts the session.
+// Login Login checks email and password and starts the session.
 func (c *AuthServiceHTTPClientImpl) Login(ctx context.Context, in *LoginRequest, opts ...http.CallOption) (*LoginReply, error) {
 	var out LoginReply
 	pattern := "/api/auth/login"
@@ -362,24 +331,6 @@ func (c *AuthServiceHTTPClientImpl) Login(ctx context.Context, in *LoginRequest,
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationAuthServiceLogin),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// LoginTotp LoginTotp finishes a two-factor login with an app code or a recovery code.
-func (c *AuthServiceHTTPClientImpl) LoginTotp(ctx context.Context, in *LoginTotpRequest, opts ...http.CallOption) (*LoginReply, error) {
-	var out LoginReply
-	pattern := "/api/auth/login/totp"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationAuthServiceLoginTotp),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
@@ -484,22 +435,11 @@ func (c *AuthServiceHTTPClientImpl) VerifyEmail(ctx context.Context, in *TokenRe
 }
 
 const OperationAccountServiceChangePassword = "/iam.v1.AccountService/ChangePassword"
-const OperationAccountServiceDisableTotp = "/iam.v1.AccountService/DisableTotp"
-const OperationAccountServiceEnableTotp = "/iam.v1.AccountService/EnableTotp"
-const OperationAccountServiceGetTotpStatus = "/iam.v1.AccountService/GetTotpStatus"
-const OperationAccountServiceStartTotpSetup = "/iam.v1.AccountService/StartTotpSetup"
 const OperationAccountServiceUpdateProfile = "/iam.v1.AccountService/UpdateProfile"
 
 type AccountServiceHTTPServer interface {
 	// ChangePassword ChangePassword signs out every other session.
 	ChangePassword(context.Context, *ChangePasswordRequest) (*emptypb.Empty, error)
-	DisableTotp(context.Context, *PasswordRequest) (*emptypb.Empty, error)
-	// EnableTotp EnableTotp returns the recovery codes, shown only this once.
-	EnableTotp(context.Context, *TotpCodeRequest) (*RecoveryCodes, error)
-	GetTotpStatus(context.Context, *emptypb.Empty) (*TotpStatus, error)
-	// StartTotpSetup StartTotpSetup returns a new secret; it becomes active only once
-	// EnableTotp confirms a code from the app.
-	StartTotpSetup(context.Context, *emptypb.Empty) (*TotpSetup, error)
 	UpdateProfile(context.Context, *UpdateProfileRequest) (*User, error)
 }
 
@@ -507,10 +447,6 @@ func RegisterAccountServiceHTTPServer(s *http.Server, srv AccountServiceHTTPServ
 	r := s.Route("/")
 	r.Handle("PATCH", "/api/account/profile", _AccountService_UpdateProfile0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/account/password", _AccountService_ChangePassword0_HTTP_Handler(srv))
-	r.Handle("GET", "/api/account/totp", _AccountService_GetTotpStatus0_HTTP_Handler(srv))
-	r.Handle("POST", "/api/account/totp/setup", _AccountService_StartTotpSetup0_HTTP_Handler(srv))
-	r.Handle("POST", "/api/account/totp/enable", _AccountService_EnableTotp0_HTTP_Handler(srv))
-	r.Handle("POST", "/api/account/totp/disable", _AccountService_DisableTotp0_HTTP_Handler(srv))
 }
 
 func _AccountService_UpdateProfile0_HTTP_Handler(srv AccountServiceHTTPServer) func(ctx http.Context) error {
@@ -551,92 +487,9 @@ func _AccountService_ChangePassword0_HTTP_Handler(srv AccountServiceHTTPServer) 
 	}
 }
 
-func _AccountService_GetTotpStatus0_HTTP_Handler(srv AccountServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in emptypb.Empty
-		if err := ctx.BindQuery(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationAccountServiceGetTotpStatus)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.GetTotpStatus(ctx, req.(*emptypb.Empty))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*TotpStatus)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _AccountService_StartTotpSetup0_HTTP_Handler(srv AccountServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in emptypb.Empty
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationAccountServiceStartTotpSetup)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.StartTotpSetup(ctx, req.(*emptypb.Empty))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*TotpSetup)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _AccountService_EnableTotp0_HTTP_Handler(srv AccountServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in TotpCodeRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationAccountServiceEnableTotp)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.EnableTotp(ctx, req.(*TotpCodeRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*RecoveryCodes)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _AccountService_DisableTotp0_HTTP_Handler(srv AccountServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in PasswordRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationAccountServiceDisableTotp)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.DisableTotp(ctx, req.(*PasswordRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*emptypb.Empty)
-		return ctx.Result(200, reply)
-	}
-}
-
 type AccountServiceHTTPClient interface {
 	// ChangePassword ChangePassword signs out every other session.
 	ChangePassword(ctx context.Context, req *ChangePasswordRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
-	DisableTotp(ctx context.Context, req *PasswordRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
-	// EnableTotp EnableTotp returns the recovery codes, shown only this once.
-	EnableTotp(ctx context.Context, req *TotpCodeRequest, opts ...http.CallOption) (rsp *RecoveryCodes, err error)
-	GetTotpStatus(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *TotpStatus, err error)
-	// StartTotpSetup StartTotpSetup returns a new secret; it becomes active only once
-	// EnableTotp confirms a code from the app.
-	StartTotpSetup(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *TotpSetup, err error)
 	UpdateProfile(ctx context.Context, req *UpdateProfileRequest, opts ...http.CallOption) (rsp *User, err error)
 }
 
@@ -666,76 +519,6 @@ func (c *AccountServiceHTTPClientImpl) ChangePassword(ctx context.Context, in *C
 	return &out, nil
 }
 
-func (c *AccountServiceHTTPClientImpl) DisableTotp(ctx context.Context, in *PasswordRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
-	var out emptypb.Empty
-	pattern := "/api/account/totp/disable"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationAccountServiceDisableTotp),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// EnableTotp EnableTotp returns the recovery codes, shown only this once.
-func (c *AccountServiceHTTPClientImpl) EnableTotp(ctx context.Context, in *TotpCodeRequest, opts ...http.CallOption) (*RecoveryCodes, error) {
-	var out RecoveryCodes
-	pattern := "/api/account/totp/enable"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationAccountServiceEnableTotp),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-func (c *AccountServiceHTTPClientImpl) GetTotpStatus(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*TotpStatus, error) {
-	var out TotpStatus
-	pattern := "/api/account/totp"
-	path := http.BuildPath(pattern, in, http.WithQueryParams())
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.Operation(OperationAccountServiceGetTotpStatus),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StartTotpSetup StartTotpSetup returns a new secret; it becomes active only once
-// EnableTotp confirms a code from the app.
-func (c *AccountServiceHTTPClientImpl) StartTotpSetup(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*TotpSetup, error) {
-	var out TotpSetup
-	pattern := "/api/account/totp/setup"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationAccountServiceStartTotpSetup),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 func (c *AccountServiceHTTPClientImpl) UpdateProfile(ctx context.Context, in *UpdateProfileRequest, opts ...http.CallOption) (*User, error) {
 	var out User
 	pattern := "/api/account/profile"
@@ -756,7 +539,6 @@ func (c *AccountServiceHTTPClientImpl) UpdateProfile(ctx context.Context, in *Up
 const OperationUserServiceCreateUser = "/iam.v1.UserService/CreateUser"
 const OperationUserServiceGetUser = "/iam.v1.UserService/GetUser"
 const OperationUserServiceListUsers = "/iam.v1.UserService/ListUsers"
-const OperationUserServiceResetUserTotp = "/iam.v1.UserService/ResetUserTotp"
 const OperationUserServiceUpdateUser = "/iam.v1.UserService/UpdateUser"
 
 type UserServiceHTTPServer interface {
@@ -764,9 +546,6 @@ type UserServiceHTTPServer interface {
 	CreateUser(context.Context, *CreateUserRequest) (*AdminUser, error)
 	GetUser(context.Context, *GetUserRequest) (*AdminUser, error)
 	ListUsers(context.Context, *ListUsersRequest) (*UserPage, error)
-	// ResetUserTotp ResetUserTotp turns off two-factor authentication for a user who lost
-	// their device.
-	ResetUserTotp(context.Context, *ResetUserTotpRequest) (*emptypb.Empty, error)
 	// UpdateUser UpdateUser changes only the fields present in the body.
 	UpdateUser(context.Context, *UpdateUserRequest) (*AdminUser, error)
 }
@@ -777,7 +556,6 @@ func RegisterUserServiceHTTPServer(s *http.Server, srv UserServiceHTTPServer) {
 	r.Handle("GET", "/api/admin/users/{id}", _UserService_GetUser0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/users", _UserService_CreateUser0_HTTP_Handler(srv))
 	r.Handle("PATCH", "/api/admin/users/{id}", _UserService_UpdateUser0_HTTP_Handler(srv))
-	r.Handle("DELETE", "/api/admin/users/{id}/totp", _UserService_ResetUserTotp0_HTTP_Handler(srv))
 }
 
 func _UserService_ListUsers0_HTTP_Handler(srv UserServiceHTTPServer) func(ctx http.Context) error {
@@ -862,36 +640,11 @@ func _UserService_UpdateUser0_HTTP_Handler(srv UserServiceHTTPServer) func(ctx h
 	}
 }
 
-func _UserService_ResetUserTotp0_HTTP_Handler(srv UserServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in ResetUserTotpRequest
-		if err := ctx.BindQuery(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationUserServiceResetUserTotp)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.ResetUserTotp(ctx, req.(*ResetUserTotpRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*emptypb.Empty)
-		return ctx.Result(200, reply)
-	}
-}
-
 type UserServiceHTTPClient interface {
 	// CreateUser CreateUser creates an account that counts as email-verified.
 	CreateUser(ctx context.Context, req *CreateUserRequest, opts ...http.CallOption) (rsp *AdminUser, err error)
 	GetUser(ctx context.Context, req *GetUserRequest, opts ...http.CallOption) (rsp *AdminUser, err error)
 	ListUsers(ctx context.Context, req *ListUsersRequest, opts ...http.CallOption) (rsp *UserPage, err error)
-	// ResetUserTotp ResetUserTotp turns off two-factor authentication for a user who lost
-	// their device.
-	ResetUserTotp(ctx context.Context, req *ResetUserTotpRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// UpdateUser UpdateUser changes only the fields present in the body.
 	UpdateUser(ctx context.Context, req *UpdateUserRequest, opts ...http.CallOption) (rsp *AdminUser, err error)
 }
@@ -948,24 +701,6 @@ func (c *UserServiceHTTPClientImpl) ListUsers(ctx context.Context, in *ListUsers
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ResetUserTotp ResetUserTotp turns off two-factor authentication for a user who lost
-// their device.
-func (c *UserServiceHTTPClientImpl) ResetUserTotp(ctx context.Context, in *ResetUserTotpRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
-	var out emptypb.Empty
-	pattern := "/api/admin/users/{id}/totp"
-	path := http.BuildPath(pattern, in, http.WithQueryParams())
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.Operation(OperationUserServiceResetUserTotp),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

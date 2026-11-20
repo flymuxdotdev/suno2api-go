@@ -36,13 +36,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	settingRepo := data.NewSettingRepo(dataData)
 	authStateRepo := data.NewAuthStateRepo(dataData, auth)
 	mailQueue := data.NewMailQueue(dataData)
-	box, err := biz.NewSecretBox(auth)
-	if err != nil {
-		cleanup()
-		return nil, nil, err
-	}
 	authOptions := biz.NewAuthOptions(auth)
-	authUsecase := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, mailQueue, box, authOptions)
+	authUsecase := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, mailQueue, authOptions)
 	cookies := service.NewCookies(auth, authOptions)
 	resolver, err := service.NewClientIP(confServer)
 	if err != nil {
@@ -50,7 +45,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		return nil, nil, err
 	}
 	authService := service.NewAuthService(authUsecase, cookies, resolver)
-	accountUsecase := biz.NewAccountUsecase(userRepo, authStateRepo, box, authOptions)
+	accountUsecase := biz.NewAccountUsecase(userRepo, authStateRepo, authOptions)
 	accountService := service.NewAccountService(accountUsecase)
 	userUsecase := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
 	userService := service.NewUserService(userUsecase)

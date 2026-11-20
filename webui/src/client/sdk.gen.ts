@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteTodoData, DeleteTodoResponses, DisableTotpData, DisableTotpResponses, EnableTotpData, EnableTotpResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetTotpStatusData, GetTotpStatusResponses, GetUserData, GetUserResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LoginTotpData, LoginTotpResponses, LogoutData, LogoutResponses, RegisterData, RegisterResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, ResetUserTotpData, ResetUserTotpResponses, StartTotpSetupData, StartTotpSetupResponses, SyncTodosData, SyncTodosResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
+import type { ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteTodoData, DeleteTodoResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RegisterData, RegisterResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, SyncTodosData, SyncTodosResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -38,44 +38,6 @@ export const updateProfile = <ThrowOnError extends boolean = false>(options: Opt
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-export const getTotpStatus = <ThrowOnError extends boolean = false>(options?: Options<GetTotpStatusData, ThrowOnError>): RequestResult<GetTotpStatusResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetTotpStatusResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/account/totp',
-    ...options
-});
-
-export const disableTotp = <ThrowOnError extends boolean = false>(options: Options<DisableTotpData, ThrowOnError>): RequestResult<DisableTotpResponses, unknown, ThrowOnError> => (options.client ?? client).post<DisableTotpResponses, unknown, ThrowOnError>({
-    url: '/api/account/totp/disable',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * EnableTotp returns the recovery codes, shown only this once.
- */
-export const enableTotp = <ThrowOnError extends boolean = false>(options: Options<EnableTotpData, ThrowOnError>): RequestResult<EnableTotpResponses, unknown, ThrowOnError> => (options.client ?? client).post<EnableTotpResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/account/totp/enable',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * StartTotpSetup returns a new secret; it becomes active only once
- * EnableTotp confirms a code from the app.
- */
-export const startTotpSetup = <ThrowOnError extends boolean = false>(options?: Options<StartTotpSetupData, ThrowOnError>): RequestResult<StartTotpSetupResponses, unknown, ThrowOnError> => (options?.client ?? client).post<StartTotpSetupResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/account/totp/setup',
-    ...options
 });
 
 export const listPermissions = <ThrowOnError extends boolean = false>(options?: Options<ListPermissionsData, ThrowOnError>): RequestResult<ListPermissionsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListPermissionsResponses, unknown, ThrowOnError>({
@@ -167,12 +129,6 @@ export const updateUser = <ThrowOnError extends boolean = false>(options: Option
 });
 
 /**
- * ResetUserTotp turns off two-factor authentication for a user who lost
- * their device.
- */
-export const resetUserTotp = <ThrowOnError extends boolean = false>(options: Options<ResetUserTotpData, ThrowOnError>): RequestResult<ResetUserTotpResponses, unknown, ThrowOnError> => (options.client ?? client).delete<ResetUserTotpResponses, unknown, ThrowOnError>({ url: '/api/admin/users/{id}/totp', ...options });
-
-/**
  * GetAuthConfig returns the public flags the sign-in and sign-up pages need.
  */
 export const getAuthConfig = <ThrowOnError extends boolean = false>(options?: Options<GetAuthConfigData, ThrowOnError>): RequestResult<GetAuthConfigResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetAuthConfigResponses, unknown, ThrowOnError>({
@@ -194,26 +150,11 @@ export const forgotPassword = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Login checks email and password. With two-factor authentication on it
- * returns status "totp_required" and a short-lived cookie for LoginTotp;
- * otherwise it starts the session.
+ * Login checks email and password and starts the session.
  */
 export const login = <ThrowOnError extends boolean = false>(options: Options<LoginData, ThrowOnError>): RequestResult<LoginResponses, unknown, ThrowOnError> => (options.client ?? client).post<LoginResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/auth/login',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * LoginTotp finishes a two-factor login with an app code or a recovery code.
- */
-export const loginTotp = <ThrowOnError extends boolean = false>(options: Options<LoginTotpData, ThrowOnError>): RequestResult<LoginTotpResponses, unknown, ThrowOnError> => (options.client ?? client).post<LoginTotpResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/auth/login/totp',
     ...options,
     headers: {
         'Content-Type': 'application/json',

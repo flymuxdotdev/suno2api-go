@@ -101,15 +101,6 @@ func exerciseAuthState(t *testing.T, s biz.AuthStateRepo) {
 		t.Fatal("RevokeSession left the session")
 	}
 
-	p, err := s.CreatePendingLogin(ctx, user)
-	if err != nil {
-		t.Fatal("CreatePendingLogin:", err)
-	}
-	if id, ok, err := s.PendingLogin(ctx, p, 5); id != user || !ok || err != nil {
-		t.Fatalf("PendingLogin = %v %v %v", id, ok, err)
-	}
-	_ = s.DeletePendingLogin(ctx, p)
-
 	ident := uuid.NewString()
 	for range 2 {
 		if ok, err := s.Hit(ctx, "modes", ident, 2, time.Minute); !ok || err != nil {

@@ -8,7 +8,6 @@ import (
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
-	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
 
 	"github.com/google/uuid"
@@ -16,18 +15,16 @@ import (
 
 func userToBiz(po *ent.User) *biz.User {
 	u := &biz.User{
-		ID:                  po.ID,
-		Email:               po.Email,
-		PasswordHash:        po.PasswordHash,
-		DisplayName:         po.DisplayName,
-		Status:              po.Status,
-		EmailVerifiedAt:     po.EmailVerifiedAt,
-		TotpSecretEncrypted: po.TotpSecretEncrypted,
-		TotpEnabledAt:       po.TotpEnabledAt,
-		LastLoginAt:         po.LastLoginAt,
-		CreatedAt:           po.CreatedAt,
-		UpdatedAt:           po.UpdatedAt,
-		Roles:               []*biz.Role{},
+		ID:              po.ID,
+		Email:           po.Email,
+		PasswordHash:    po.PasswordHash,
+		DisplayName:     po.DisplayName,
+		Status:          po.Status,
+		EmailVerifiedAt: po.EmailVerifiedAt,
+		LastLoginAt:     po.LastLoginAt,
+		CreatedAt:       po.CreatedAt,
+		UpdatedAt:       po.UpdatedAt,
+		Roles:           []*biz.Role{},
 	}
 	for _, r := range po.Edges.Roles {
 		u.Roles = append(u.Roles, roleToBiz(r))
@@ -190,57 +187,6 @@ func (r *userRepo) TouchLastLogin(ctx context.Context, id uuid.UUID) error {
 		SetLastLoginAt(time.Now()).
 		Save(ctx)
 	return err
-}
-
-func (r *userRepo) EnableTotp(ctx context.Context, id uuid.UUID, secretEncrypted string, codeHashes []string) error {
-	return withTx(ctx, r.data.db, func(tx *ent.Tx) error {
-		if err := tx.User.UpdateOneID(id).
-			SetTotpSecretEncrypted(secretEncrypted).
-			SetTotpEnabledAt(time.Now()).
-			Exec(ctx); err != nil {
-			return notFound(err)
-		}
-		if _, err := tx.TotpRecoveryCode.Delete().Where(totprecoverycode.UserIDEQ(id)).Exec(ctx); err != nil {
-			return err
-		}
-		builders := make([]*ent.TotpRecoveryCodeCreate, len(codeHashes))
-		for i, h := range codeHashes {
-			builders[i] = tx.TotpRecoveryCode.Create().SetUserID(id).SetCodeHash(h)
-		}
-		return tx.TotpRecoveryCode.CreateBulk(builders...).Exec(ctx)
-	})
-}
-
-func (r *userRepo) DisableTotp(ctx context.Context, id uuid.UUID) error {
-	return withTx(ctx, r.data.db, func(tx *ent.Tx) error {
-		if err := tx.User.UpdateOneID(id).
-			ClearTotpSecretEncrypted().
-			ClearTotpEnabledAt().
-			Exec(ctx); err != nil {
-			return notFound(err)
-		}
-		_, err := tx.TotpRecoveryCode.Delete().Where(totprecoverycode.UserIDEQ(id)).Exec(ctx)
-		return err
-	})
-}
-
-func (r *userRepo) UseRecoveryCode(ctx context.Context, id uuid.UUID, codeHash string) (bool, error) {
-	// One statement, so a code cannot be used twice by concurrent requests.
-	n, err := r.data.db.TotpRecoveryCode.Update().
-		Where(
-			totprecoverycode.UserIDEQ(id),
-			totprecoverycode.CodeHashEQ(codeHash),
-			totprecoverycode.UsedAtIsNil(),
-		).
-		SetUsedAt(time.Now()).
-		Save(ctx)
-	return n == 1, err
-}
-
-func (r *userRepo) CountRecoveryCodes(ctx context.Context, id uuid.UUID) (int, error) {
-	return r.data.db.TotpRecoveryCode.Query().
-		Where(totprecoverycode.UserIDEQ(id), totprecoverycode.UsedAtIsNil()).
-		Count(ctx)
 }
 
 func (r *userRepo) Roles(ctx context.Context, id uuid.UUID) ([]*biz.Role, error) {

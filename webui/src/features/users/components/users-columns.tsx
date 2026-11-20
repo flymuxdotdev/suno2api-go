@@ -98,19 +98,6 @@ export function getUsersColumns({
       meta: { title: msg('Roles') },
     },
     {
-      accessorKey: 'totpEnabled',
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title={t('2FA')} />
-      ),
-      cell: ({ row }) =>
-        row.original.totpEnabled ? (
-          <Badge variant='outline'>{t('On')}</Badge>
-        ) : (
-          <span className='text-muted-foreground'>{t('Off')}</span>
-        ),
-      meta: { title: msg('2FA') },
-    },
-    {
       accessorKey: 'lastLoginAt',
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('Last Sign-in')} />

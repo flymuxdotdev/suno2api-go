@@ -84,7 +84,6 @@ describe('filterNavGroups', () => {
         displayName: '',
         status: 'active' as const,
         emailVerified: true,
-        totpEnabled: false,
         lastLoginAt: null,
         createdAt: '2026-01-01T00:00:00Z',
       },

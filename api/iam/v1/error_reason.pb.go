@@ -35,17 +35,13 @@ const (
 	ErrorReason_VALIDATION_ERROR ErrorReason = 4
 	ErrorReason_RATE_LIMITED     ErrorReason = 5
 	// Sign-in and tokens.
-	ErrorReason_INVALID_CREDENTIALS  ErrorReason = 10
-	ErrorReason_ACCOUNT_DISABLED     ErrorReason = 11
-	ErrorReason_EMAIL_NOT_VERIFIED   ErrorReason = 12
-	ErrorReason_LOGIN_EXPIRED        ErrorReason = 13
-	ErrorReason_TOTP_INVALID         ErrorReason = 14
-	ErrorReason_TOTP_SETUP_EXPIRED   ErrorReason = 15
-	ErrorReason_TOTP_ALREADY_ENABLED ErrorReason = 16
-	ErrorReason_INVALID_TOKEN        ErrorReason = 17
-	ErrorReason_INVALID_PASSWORD     ErrorReason = 18
-	ErrorReason_REGISTRATION_CLOSED  ErrorReason = 19
-	ErrorReason_EMAIL_TAKEN          ErrorReason = 20
+	ErrorReason_INVALID_CREDENTIALS ErrorReason = 10
+	ErrorReason_ACCOUNT_DISABLED    ErrorReason = 11
+	ErrorReason_EMAIL_NOT_VERIFIED  ErrorReason = 12
+	ErrorReason_INVALID_TOKEN       ErrorReason = 17
+	ErrorReason_INVALID_PASSWORD    ErrorReason = 18
+	ErrorReason_REGISTRATION_CLOSED ErrorReason = 19
+	ErrorReason_EMAIL_TAKEN         ErrorReason = 20
 	// Users and roles.
 	ErrorReason_INSUFFICIENT_PRIVILEGE ErrorReason = 30
 	ErrorReason_UNKNOWN_ROLE           ErrorReason = 31
@@ -70,10 +66,6 @@ var (
 		10: "INVALID_CREDENTIALS",
 		11: "ACCOUNT_DISABLED",
 		12: "EMAIL_NOT_VERIFIED",
-		13: "LOGIN_EXPIRED",
-		14: "TOTP_INVALID",
-		15: "TOTP_SETUP_EXPIRED",
-		16: "TOTP_ALREADY_ENABLED",
 		17: "INVALID_TOKEN",
 		18: "INVALID_PASSWORD",
 		19: "REGISTRATION_CLOSED",
@@ -98,10 +90,6 @@ var (
 		"INVALID_CREDENTIALS":      10,
 		"ACCOUNT_DISABLED":         11,
 		"EMAIL_NOT_VERIFIED":       12,
-		"LOGIN_EXPIRED":            13,
-		"TOTP_INVALID":             14,
-		"TOTP_SETUP_EXPIRED":       15,
-		"TOTP_ALREADY_ENABLED":     16,
 		"INVALID_TOKEN":            17,
 		"INVALID_PASSWORD":         18,
 		"REGISTRATION_CLOSED":      19,
@@ -149,7 +137,7 @@ var File_iam_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x19iam/v1/error_reason.proto\x12\x06iam.v1*\xb4\x04\n" +
+	"\x19iam/v1/error_reason.proto\x12\x06iam.v1*\xaa\x04\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fUNAUTHORIZED\x10\x01\x12\r\n" +
@@ -161,10 +149,6 @@ const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\x12\x14\n" +
 	"\x10ACCOUNT_DISABLED\x10\v\x12\x16\n" +
 	"\x12EMAIL_NOT_VERIFIED\x10\f\x12\x11\n" +
-	"\rLOGIN_EXPIRED\x10\r\x12\x10\n" +
-	"\fTOTP_INVALID\x10\x0e\x12\x16\n" +
-	"\x12TOTP_SETUP_EXPIRED\x10\x0f\x12\x18\n" +
-	"\x14TOTP_ALREADY_ENABLED\x10\x10\x12\x11\n" +
 	"\rINVALID_TOKEN\x10\x11\x12\x14\n" +
 	"\x10INVALID_PASSWORD\x10\x12\x12\x17\n" +
 	"\x13REGISTRATION_CLOSED\x10\x13\x12\x0f\n" +
@@ -177,7 +161,7 @@ const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\fROLE_BUILTIN\x10#\x12\x0f\n" +
 	"\vROLE_IN_USE\x10$\x12\x17\n" +
 	"\x13CANNOT_DISABLE_SELF\x10%\x12\x13\n" +
-	"\x0fLAST_SUPERADMIN\x10&B-Z+github.com/aapeli/suno2api-go/api/iam/v1;v1b\x06proto3"
+	"\x0fLAST_SUPERADMIN\x10&\"\x04\b\r\x10\x10*\rLOGIN_EXPIRED*\fTOTP_INVALID*\x12TOTP_SETUP_EXPIRED*\x14TOTP_ALREADY_ENABLEDB-Z+github.com/aapeli/suno2api-go/api/iam/v1;v1b\x06proto3"
 
 var (
 	file_iam_v1_error_reason_proto_rawDescOnce sync.Once

@@ -85,8 +85,9 @@ func (x *Bootstrap) GetAuth() *Auth {
 // Sign-in, sessions and account emails.
 type Auth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Encrypts TOTP secrets at rest. At least 32 random bytes; changing it
-	// makes every enrolled authenticator unreadable. Never commit a real one.
+	// Encrypts secrets the console stores in the database (such as the SSO
+	// client secret). At least 32 random bytes, the same on every replica;
+	// changing it makes stored secrets unreadable. Never commit a real one.
 	SecretKey string `protobuf:"bytes,1,opt,name=secret_key,json=secretKey,proto3" json:"secret_key,omitempty"`
 	// Origin users open the console at; links in emails are built from it.
 	PublicBaseUrl     string `protobuf:"bytes,2,opt,name=public_base_url,json=publicBaseUrl,proto3" json:"public_base_url,omitempty"`
@@ -95,16 +96,11 @@ type Auth struct {
 	SessionTtl *durationpb.Duration `protobuf:"bytes,4,opt,name=session_ttl,json=sessionTtl,proto3" json:"session_ttl,omitempty"`
 	// Set the Secure flag on cookies. On wherever the console is served
 	// over HTTPS, i.e. everywhere but local development.
-	CookieSecure bool `protobuf:"varint,5,opt,name=cookie_secure,json=cookieSecure,proto3" json:"cookie_secure,omitempty"`
-	// Cookie carrying a password-verified login that waits for its TOTP code.
-	LoginPendingCookieName string               `protobuf:"bytes,6,opt,name=login_pending_cookie_name,json=loginPendingCookieName,proto3" json:"login_pending_cookie_name,omitempty"`
-	LoginPendingTtl        *durationpb.Duration `protobuf:"bytes,7,opt,name=login_pending_ttl,json=loginPendingTtl,proto3" json:"login_pending_ttl,omitempty"`
-	EmailVerifyTtl         *durationpb.Duration `protobuf:"bytes,8,opt,name=email_verify_ttl,json=emailVerifyTtl,proto3" json:"email_verify_ttl,omitempty"`
-	PasswordResetTtl       *durationpb.Duration `protobuf:"bytes,9,opt,name=password_reset_ttl,json=passwordResetTtl,proto3" json:"password_reset_ttl,omitempty"`
-	// Shown as the issuer in authenticator apps.
-	TotpIssuer    string `protobuf:"bytes,10,opt,name=totp_issuer,json=totpIssuer,proto3" json:"totp_issuer,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CookieSecure     bool                 `protobuf:"varint,5,opt,name=cookie_secure,json=cookieSecure,proto3" json:"cookie_secure,omitempty"`
+	EmailVerifyTtl   *durationpb.Duration `protobuf:"bytes,8,opt,name=email_verify_ttl,json=emailVerifyTtl,proto3" json:"email_verify_ttl,omitempty"`
+	PasswordResetTtl *durationpb.Duration `protobuf:"bytes,9,opt,name=password_reset_ttl,json=passwordResetTtl,proto3" json:"password_reset_ttl,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Auth) Reset() {
@@ -172,20 +168,6 @@ func (x *Auth) GetCookieSecure() bool {
 	return false
 }
 
-func (x *Auth) GetLoginPendingCookieName() string {
-	if x != nil {
-		return x.LoginPendingCookieName
-	}
-	return ""
-}
-
-func (x *Auth) GetLoginPendingTtl() *durationpb.Duration {
-	if x != nil {
-		return x.LoginPendingTtl
-	}
-	return nil
-}
-
 func (x *Auth) GetEmailVerifyTtl() *durationpb.Duration {
 	if x != nil {
 		return x.EmailVerifyTtl
@@ -198,13 +180,6 @@ func (x *Auth) GetPasswordResetTtl() *durationpb.Duration {
 		return x.PasswordResetTtl
 	}
 	return nil
-}
-
-func (x *Auth) GetTotpIssuer() string {
-	if x != nil {
-		return x.TotpIssuer
-	}
-	return ""
 }
 
 type Server struct {
@@ -998,7 +973,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\tBootstrap\x12*\n" +
 	"\x06server\x18\x01 \x01(\v2\x12.kratos.api.ServerR\x06server\x12$\n" +
 	"\x04data\x18\x02 \x01(\v2\x10.kratos.api.DataR\x04data\x12$\n" +
-	"\x04auth\x18\x03 \x01(\v2\x10.kratos.api.AuthR\x04auth\"\x8f\x04\n" +
+	"\x04auth\x18\x03 \x01(\v2\x10.kratos.api.AuthR\x04auth\"\xb9\x03\n" +
 	"\x04Auth\x12\x1d\n" +
 	"\n" +
 	"secret_key\x18\x01 \x01(\tR\tsecretKey\x12&\n" +
@@ -1006,14 +981,10 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x13session_cookie_name\x18\x03 \x01(\tR\x11sessionCookieName\x12:\n" +
 	"\vsession_ttl\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\n" +
 	"sessionTtl\x12#\n" +
-	"\rcookie_secure\x18\x05 \x01(\bR\fcookieSecure\x129\n" +
-	"\x19login_pending_cookie_name\x18\x06 \x01(\tR\x16loginPendingCookieName\x12E\n" +
-	"\x11login_pending_ttl\x18\a \x01(\v2\x19.google.protobuf.DurationR\x0floginPendingTtl\x12C\n" +
+	"\rcookie_secure\x18\x05 \x01(\bR\fcookieSecure\x12C\n" +
 	"\x10email_verify_ttl\x18\b \x01(\v2\x19.google.protobuf.DurationR\x0eemailVerifyTtl\x12G\n" +
-	"\x12password_reset_ttl\x18\t \x01(\v2\x19.google.protobuf.DurationR\x10passwordResetTtl\x12\x1f\n" +
-	"\vtotp_issuer\x18\n" +
-	" \x01(\tR\n" +
-	"totpIssuer\"\xd2\x03\n" +
+	"\x12password_reset_ttl\x18\t \x01(\v2\x19.google.protobuf.DurationR\x10passwordResetTtlJ\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\n" +
+	"\x10\vR\x19login_pending_cookie_nameR\x11login_pending_ttlR\vtotp_issuer\"\xd2\x03\n" +
 	"\x06Server\x12+\n" +
 	"\x04http\x18\x01 \x01(\v2\x17.kratos.api.Server.HTTPR\x04http\x121\n" +
 	"\x06worker\x18\x04 \x01(\v2\x19.kratos.api.Server.WorkerR\x06worker\x124\n" +
@@ -1114,26 +1085,25 @@ var file_conf_conf_proto_depIdxs = []int32{
 	3,  // 1: kratos.api.Bootstrap.data:type_name -> kratos.api.Data
 	1,  // 2: kratos.api.Bootstrap.auth:type_name -> kratos.api.Auth
 	11, // 3: kratos.api.Auth.session_ttl:type_name -> google.protobuf.Duration
-	11, // 4: kratos.api.Auth.login_pending_ttl:type_name -> google.protobuf.Duration
-	11, // 5: kratos.api.Auth.email_verify_ttl:type_name -> google.protobuf.Duration
-	11, // 6: kratos.api.Auth.password_reset_ttl:type_name -> google.protobuf.Duration
-	4,  // 7: kratos.api.Server.http:type_name -> kratos.api.Server.HTTP
-	6,  // 8: kratos.api.Server.worker:type_name -> kratos.api.Server.Worker
-	5,  // 9: kratos.api.Server.metrics:type_name -> kratos.api.Server.Metrics
-	7,  // 10: kratos.api.Data.database:type_name -> kratos.api.Data.Database
-	8,  // 11: kratos.api.Data.redis:type_name -> kratos.api.Data.Redis
-	9,  // 12: kratos.api.Data.mail:type_name -> kratos.api.Data.Mail
-	10, // 13: kratos.api.Data.object_storage:type_name -> kratos.api.Data.ObjectStorage
-	11, // 14: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
-	11, // 15: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
-	11, // 16: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
-	11, // 17: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
-	11, // 18: kratos.api.Data.Mail.timeout:type_name -> google.protobuf.Duration
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	11, // 4: kratos.api.Auth.email_verify_ttl:type_name -> google.protobuf.Duration
+	11, // 5: kratos.api.Auth.password_reset_ttl:type_name -> google.protobuf.Duration
+	4,  // 6: kratos.api.Server.http:type_name -> kratos.api.Server.HTTP
+	6,  // 7: kratos.api.Server.worker:type_name -> kratos.api.Server.Worker
+	5,  // 8: kratos.api.Server.metrics:type_name -> kratos.api.Server.Metrics
+	7,  // 9: kratos.api.Data.database:type_name -> kratos.api.Data.Database
+	8,  // 10: kratos.api.Data.redis:type_name -> kratos.api.Data.Redis
+	9,  // 11: kratos.api.Data.mail:type_name -> kratos.api.Data.Mail
+	10, // 12: kratos.api.Data.object_storage:type_name -> kratos.api.Data.ObjectStorage
+	11, // 13: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
+	11, // 14: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
+	11, // 15: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
+	11, // 16: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
+	11, // 17: kratos.api.Data.Mail.timeout:type_name -> google.protobuf.Duration
+	18, // [18:18] is the sub-list for method output_type
+	18, // [18:18] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }

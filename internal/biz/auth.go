@@ -17,11 +17,6 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-const (
-	pendingLoginMaxAttempts = 5
-	totpSetupTTL            = 10 * time.Minute
-)
-
 // Rate limits, per OWASP Authentication / Forgot Password guidance: a
 // generous per-IP cap, a tight per-account one.
 var (
@@ -45,7 +40,6 @@ type AuthOptions struct {
 	SessionTTL       time.Duration
 	EmailVerifyTTL   time.Duration
 	PasswordResetTTL time.Duration
-	TotpIssuer       string
 }
 
 // NewAuthOptions reads conf.Auth, applying defaults.
@@ -56,26 +50,12 @@ func NewAuthOptions(c *conf.Auth) AuthOptions {
 		}
 		return d.AsDuration()
 	}
-	issuer := c.GetTotpIssuer()
-	if issuer == "" {
-		issuer = "Suno2API"
-	}
 	return AuthOptions{
 		PublicBaseURL:    strings.TrimRight(c.GetPublicBaseUrl(), "/"),
 		SessionTTL:       orDefault(c.GetSessionTtl(), 7*24*time.Hour),
 		EmailVerifyTTL:   orDefault(c.GetEmailVerifyTtl(), 24*time.Hour),
 		PasswordResetTTL: orDefault(c.GetPasswordResetTtl(), time.Hour),
-		TotpIssuer:       issuer,
 	}
-}
-
-// NewSecretBox is the box TOTP secrets are encrypted with.
-func NewSecretBox(c *conf.Auth) (*secure.Box, error) {
-	box, err := secure.NewBox(c.GetSecretKey(), "suno2api:totp")
-	if err != nil {
-		return nil, fmt.Errorf("auth.secret_key (set SUNO2API_AUTH_SECRET_KEY): %w", err)
-	}
-	return box, nil
 }
 
 // Client is where a request came from, for rate limits and session records.
@@ -84,11 +64,8 @@ type Client struct {
 	UserAgent string
 }
 
-// LoginResult says how a login step ended. Exactly one token is set.
+// LoginResult is a started session.
 type LoginResult struct {
-	// TotpRequired: PendingToken goes back for LoginTotp.
-	TotpRequired bool
-	PendingToken string
 	SessionToken string
 }
 
@@ -99,12 +76,11 @@ type AuthUsecase struct {
 	settings SettingRepo
 	state    AuthStateRepo
 	mail     MailQueue
-	box      *secure.Box
 	opts     AuthOptions
 }
 
-func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, mail MailQueue, box *secure.Box, opts AuthOptions) *AuthUsecase {
-	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, mail: mail, box: box, opts: opts}
+func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, mail MailQueue, opts AuthOptions) *AuthUsecase {
+	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, mail: mail, opts: opts}
 }
 
 // Authenticate resolves a session cookie to its principal. It returns nil
@@ -178,71 +154,6 @@ func (uc *AuthUsecase) Login(ctx context.Context, email, password, previousToken
 		}
 	}
 	if err := uc.state.ResetHits(ctx, limitLoginEmail.scope, email); err != nil {
-		return nil, err
-	}
-	if user.TotpEnabled() {
-		token, err := uc.state.CreatePendingLogin(ctx, user.ID)
-		if err != nil {
-			return nil, err
-		}
-		return &LoginResult{TotpRequired: true, PendingToken: token}, nil
-	}
-	token, err := uc.startSession(ctx, user.ID, previousToken, client)
-	if err != nil {
-		return nil, err
-	}
-	return &LoginResult{SessionToken: token}, nil
-}
-
-// LoginTotp finishes a two-factor login. Exactly one of code and
-// recoveryCode is set (the service checks).
-func (uc *AuthUsecase) LoginTotp(ctx context.Context, pendingToken, code, recoveryCode, previousToken string, client Client) (*LoginResult, error) {
-	if pendingToken == "" {
-		return nil, ErrLoginExpired
-	}
-	userID, ok, err := uc.state.PendingLogin(ctx, pendingToken, pendingLoginMaxAttempts)
-	if err != nil {
-		return nil, err
-	}
-	if userID == uuid.Nil {
-		return nil, ErrLoginExpired
-	}
-	if !ok {
-		return nil, ErrRateLimited
-	}
-	user, err := uc.users.Get(ctx, userID)
-	if err != nil || !user.Active() || user.TotpSecretEncrypted == nil {
-		_ = uc.state.DeletePendingLogin(ctx, pendingToken)
-		return nil, ErrLoginExpired
-	}
-
-	if code != "" {
-		secret, err := uc.box.Open(*user.TotpSecretEncrypted)
-		if err != nil {
-			return nil, err
-		}
-		last, err := uc.state.TotpLastStep(ctx, user.ID)
-		if err != nil {
-			return nil, err
-		}
-		step := secure.VerifyTOTP(secret, code, last, time.Now())
-		if step < 0 {
-			return nil, ErrTotpInvalid
-		}
-		if err := uc.state.SetTotpLastStep(ctx, user.ID, step); err != nil {
-			return nil, err
-		}
-	} else {
-		used, err := uc.users.UseRecoveryCode(ctx, user.ID, secure.HashRecoveryCode(recoveryCode))
-		if err != nil {
-			return nil, err
-		}
-		if !used {
-			return nil, ErrTotpInvalid
-		}
-	}
-
-	if err := uc.state.DeletePendingLogin(ctx, pendingToken); err != nil {
 		return nil, err
 	}
 	token, err := uc.startSession(ctx, user.ID, previousToken, client)

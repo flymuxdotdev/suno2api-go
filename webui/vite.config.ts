@@ -48,8 +48,6 @@ export default defineConfig({
       'motion/react',
       'react-i18next',
       'i18next',
-      'qrcode.react',
-      'input-otp',
       '@tanstack/react-query',
       '@radix-ui/react-avatar',
       '@radix-ui/react-checkbox',

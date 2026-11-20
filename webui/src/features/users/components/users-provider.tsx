@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { type AdminUser } from '@/client/types.gen'
 import useDialogState from '@/hooks/use-dialog-state'
 
-type UsersDialogType = 'create' | 'edit' | 'disable' | 'reset-totp'
+type UsersDialogType = 'create' | 'edit' | 'disable'
 
 type UsersContextType = {
   open: UsersDialogType | null

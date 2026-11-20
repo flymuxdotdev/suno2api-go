@@ -14,7 +14,7 @@ at commit `e16c87f` (MIT, © Sat Naing; see `LICENSE`). Changes made on import:
 - removed Clerk, the demo features (tasks, chats, apps, help center, the
   two-column sign-in) and `@faker-js/faker`
 - wired to the FastAPI backend (see below): users/roles/system-settings admin
-  pages, sign-in with 2FA, sign-up, email verification, password reset
+  pages, sign-in, sign-up, email verification, password reset
 - added i18n (`zh` default, `en`) and a language switcher
 - the build writes into the Go server's embed directory (`../internal/server/webui/dist/`)
 

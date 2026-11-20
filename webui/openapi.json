@@ -60,102 +60,6 @@
         }
       }
     },
-    "/api/account/totp": {
-      "get": {
-        "tags": [
-          "AccountService"
-        ],
-        "operationId": "GetTotpStatus",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TotpStatus"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/account/totp/disable": {
-      "post": {
-        "tags": [
-          "AccountService"
-        ],
-        "operationId": "DisableTotp",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PasswordRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {}
-          }
-        }
-      }
-    },
-    "/api/account/totp/enable": {
-      "post": {
-        "tags": [
-          "AccountService"
-        ],
-        "description": "EnableTotp returns the recovery codes, shown only this once.",
-        "operationId": "EnableTotp",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TotpCodeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecoveryCodes"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/account/totp/setup": {
-      "post": {
-        "tags": [
-          "AccountService"
-        ],
-        "description": "StartTotpSetup returns a new secret; it becomes active only once\n EnableTotp confirms a code from the app.",
-        "operationId": "StartTotpSetup",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TotpSetup"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/admin/permissions": {
       "get": {
         "tags": [
@@ -497,31 +401,6 @@
         }
       }
     },
-    "/api/admin/users/{id}/totp": {
-      "delete": {
-        "tags": [
-          "UserService"
-        ],
-        "description": "ResetUserTotp turns off two-factor authentication for a user who lost\n their device.",
-        "operationId": "ResetUserTotp",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {}
-          }
-        }
-      }
-    },
     "/api/auth/config": {
       "get": {
         "tags": [
@@ -573,44 +452,13 @@
         "tags": [
           "AuthService"
         ],
-        "description": "Login checks email and password. With two-factor authentication on it\n returns status \"totp_required\" and a short-lived cookie for LoginTotp;\n otherwise it starts the session.",
+        "description": "Login checks email and password and starts the session.",
         "operationId": "Login",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LoginRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LoginReply"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/auth/login/totp": {
-      "post": {
-        "tags": [
-          "AuthService"
-        ],
-        "description": "LoginTotp finishes a two-factor login with an app code or a recovery code.",
-        "operationId": "LoginTotp",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginTotpRequest"
               }
             }
           },
@@ -1076,9 +924,6 @@
           "emailVerified": {
             "type": "boolean"
           },
-          "totpEnabled": {
-            "type": "boolean"
-          },
           "lastLoginAt": {
             "type": [
               "string",
@@ -1108,7 +953,6 @@
           "displayName",
           "status",
           "emailVerified",
-          "totpEnabled",
           "lastLoginAt",
           "createdAt",
           "updatedAt",
@@ -1233,11 +1077,7 @@
         "properties": {
           "status": {
             "type": "string",
-            "description": "\"ok\" or \"totp_required\".",
-            "enum": [
-              "ok",
-              "totp_required"
-            ]
+            "description": "Always \"ok\": the session has started."
           }
         },
         "required": [
@@ -1258,18 +1098,6 @@
             "type": "string"
           }
         }
-      },
-      "LoginTotpRequest": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "recoveryCode": {
-            "type": "string"
-          }
-        },
-        "description": "Exactly one of code and recovery_code."
       },
       "Me": {
         "type": "object",
@@ -1300,17 +1128,6 @@
           "isSuper",
           "permissions"
         ]
-      },
-      "PasswordRequest": {
-        "required": [
-          "password"
-        ],
-        "type": "object",
-        "properties": {
-          "password": {
-            "type": "string"
-          }
-        }
       },
       "Permission": {
         "type": "object",
@@ -1343,20 +1160,6 @@
         },
         "required": [
           "permissions"
-        ]
-      },
-      "RecoveryCodes": {
-        "type": "object",
-        "properties": {
-          "recoveryCodes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "recoveryCodes"
         ]
       },
       "RegisterReply": {
@@ -1521,57 +1324,6 @@
           }
         }
       },
-      "TotpCodeRequest": {
-        "required": [
-          "code"
-        ],
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          }
-        }
-      },
-      "TotpSetup": {
-        "type": "object",
-        "properties": {
-          "secret": {
-            "type": "string"
-          },
-          "otpauthUri": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "secret",
-          "otpauthUri"
-        ]
-      },
-      "TotpStatus": {
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "enabledAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Null when two-factor authentication is off.",
-            "format": "date-time"
-          },
-          "recoveryCodesRemaining": {
-            "type": "integer",
-            "format": "int32"
-          }
-        },
-        "required": [
-          "enabled",
-          "enabledAt",
-          "recoveryCodesRemaining"
-        ]
-      },
       "UpdateProfileRequest": {
         "type": "object",
         "properties": {
@@ -1646,9 +1398,6 @@
           "emailVerified": {
             "type": "boolean"
           },
-          "totpEnabled": {
-            "type": "boolean"
-          },
           "lastLoginAt": {
             "type": [
               "string",
@@ -1668,7 +1417,6 @@
           "displayName",
           "status",
           "emailVerified",
-          "totpEnabled",
           "lastLoginAt",
           "createdAt"
         ]

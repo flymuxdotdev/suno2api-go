@@ -1,10 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
-import {
-  resetUserTotpMutation,
-  updateUserMutation,
-} from '@/client/@tanstack/react-query.gen'
+import { updateUserMutation } from '@/client/@tanstack/react-query.gen'
 import { type AdminUser } from '@/client/types.gen'
-import { AlertTriangle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -39,11 +35,6 @@ export function UsersDialogs() {
           />
           <DisableUserDialog
             open={open === 'disable'}
-            onClose={closeRowDialog}
-            user={currentRow}
-          />
-          <ResetTotpDialog
-            open={open === 'reset-totp'}
             onClose={closeRowDialog}
             user={currentRow}
           />
@@ -90,47 +81,6 @@ function DisableUserDialog({ open, onClose, user }: RowDialogProps) {
           body: { status: 'disabled' },
         })
       }
-    />
-  )
-}
-
-function ResetTotpDialog({ open, onClose, user }: RowDialogProps) {
-  const { t } = useTranslation()
-  const invalidateUsers = useInvalidateUsers()
-  const reset = useMutation({
-    ...resetUserTotpMutation(),
-    onSuccess: async () => {
-      toast.success(
-        t('Two-factor authentication was reset for {{email}}.', {
-          email: user.email,
-        })
-      )
-      onClose()
-      await invalidateUsers()
-    },
-  })
-
-  return (
-    <ConfirmDialog
-      open={open}
-      onOpenChange={(state) => !state && onClose()}
-      title={
-        <span className='text-destructive'>
-          <AlertTriangle
-            className='me-1 inline-block stroke-destructive'
-            size={18}
-          />{' '}
-          {t('Reset two-factor authentication')}
-        </span>
-      }
-      desc={t(
-        'This turns off two-factor authentication for {{email}}, e.g. after they lost their device. They can sign in with just their password and set it up again.',
-        { email: user.email }
-      )}
-      confirmText={t('Reset 2FA')}
-      destructive
-      isLoading={reset.isPending}
-      handleConfirm={() => reset.mutate({ path: { id: user.id } })}
     />
   )
 }

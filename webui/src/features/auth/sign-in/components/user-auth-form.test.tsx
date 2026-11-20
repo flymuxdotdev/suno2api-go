@@ -105,20 +105,6 @@ describe('UserAuthForm', () => {
     )
   })
 
-  it('goes to the 2FA step when a code is required', async () => {
-    sdk.login.mockResolvedValue({ data: { status: 'totp_required' } })
-    await renderForm('/users')
-    await submit()
-
-    await vi.waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith({
-        to: '/otp',
-        search: { redirect: '/users' },
-      })
-    )
-    expect(completeSignIn).not.toHaveBeenCalled()
-  })
-
   it('shows wrong credentials as a toast', async () => {
     sdk.login.mockRejectedValue(apiError(401, { code: 'invalid_credentials' }))
     await renderForm()

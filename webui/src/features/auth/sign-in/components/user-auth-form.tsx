@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { loginMutation } from '@/client/@tanstack/react-query.gen'
 import i18n from '@/i18n/config'
 import { Loader2 } from 'lucide-react'
@@ -57,7 +57,6 @@ export function UserAuthForm({
   ...props
 }: UserAuthFormProps) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const completeSignIn = useCompleteSignIn()
   const resend = useResendVerification()
 
@@ -95,10 +94,6 @@ export function UserAuthForm({
     // Dismissing waits a frame, so only after a success: a quick second
     // failure would lose its toast. A repeat failure updates it in place.
     toast.dismiss(NOT_VERIFIED_TOAST)
-    if (result.status === 'totp_required') {
-      await navigate({ to: '/otp', search: { redirect: redirectTo } })
-      return
-    }
     await completeSignIn(redirectTo)
   }
 

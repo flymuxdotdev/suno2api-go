@@ -57,7 +57,7 @@ func TestBuiltinRolesAndUserRules(t *testing.T) {
 		t.Fatalf("a refused change was applied: %+v", got)
 	}
 	// With a second super user it is allowed.
-	b, err := users.Create(ctx, &biz.User{Email: "b@example.com", PasswordHash: "h", Status: biz.UserActive}, []uuid.UUID{super.ID})
+	_, err = users.Create(ctx, &biz.User{Email: "b@example.com", PasswordHash: "h", Status: biz.UserActive}, []uuid.UUID{super.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,34 +69,12 @@ func TestBuiltinRolesAndUserRules(t *testing.T) {
 		t.Fatalf("UserCounts = %v, %v; want 2", counts, err)
 	}
 
-	// Recovery codes are single-use and replaced on re-enrolment.
-	if err := users.EnableTotp(ctx, b.ID, "sealed", []string{"h1", "h2"}); err != nil {
-		t.Fatal(err)
-	}
-	if ok, _ := users.UseRecoveryCode(ctx, b.ID, "h1"); !ok {
-		t.Fatal("a fresh recovery code was refused")
-	}
-	if ok, _ := users.UseRecoveryCode(ctx, b.ID, "h1"); ok {
-		t.Fatal("a recovery code worked twice")
-	}
-	if ok, _ := users.UseRecoveryCode(ctx, a.ID, "h2"); ok {
-		t.Fatal("another user's recovery code was accepted")
-	}
-	if n, _ := users.CountRecoveryCodes(ctx, b.ID); n != 1 {
-		t.Fatalf("%d codes left, want 1", n)
-	}
-	if err := users.DisableTotp(ctx, b.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := users.Get(ctx, b.ID); got.TotpEnabled() || got.TotpSecretEncrypted != nil {
-		t.Fatal("DisableTotp left the secret")
-	}
 }
 
 func TestRetiredPermissionsArePruned(t *testing.T) {
 	d := newIntegrationData(t)
 	ctx := context.Background()
-	r, err := d.db.Role.Create().SetCode("ops").SetName("Ops").SetPermissions([]string{biz.PermUserRead, "proxy:read"}).Save(ctx)
+	r, err := d.db.Role.Create().SetCode("ops").SetName("Ops").SetPermissions([]string{biz.PermUserRead, "legacy:retired"}).Save(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,20 +126,6 @@ func TestAuthState(t *testing.T) {
 	}
 	if id, _ := s.ConsumeEmailToken(ctx, biz.PasswordResetToken, tok); id != uuid.Nil {
 		t.Fatal("a token worked twice")
-	}
-
-	// Pending logins allow a fixed number of attempts, then vanish.
-	p, _ := s.CreatePendingLogin(ctx, user)
-	for i := range 2 {
-		if id, ok, _ := s.PendingLogin(ctx, p, 2); id != user || !ok {
-			t.Fatalf("attempt %d refused", i+1)
-		}
-	}
-	if _, ok, _ := s.PendingLogin(ctx, p, 2); ok {
-		t.Fatal("an attempt over the limit was allowed")
-	}
-	if id, _, _ := s.PendingLogin(ctx, p, 2); id != uuid.Nil {
-		t.Fatal("the pending login survived running out of attempts")
 	}
 
 	// Fixed-window rate limit, and reset.

@@ -10,7 +10,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// TotpRecoveryCode is one single-use two-factor recovery code.
+// TotpRecoveryCode is one single-use two-factor recovery code. Unused
+// since local two-factor sign-in was removed; dropped in a later release.
 type TotpRecoveryCode struct {
 	ent.Schema
 }

@@ -15,7 +15,6 @@ export type AdminUser = {
      */
     status: 'active' | 'disabled';
     emailVerified: boolean;
-    totpEnabled: boolean;
     /**
      * Null when the user never signed in.
      */
@@ -67,22 +66,14 @@ export type EmailRequest = {
 
 export type LoginReply = {
     /**
-     * "ok" or "totp_required".
+     * Always "ok": the session has started.
      */
-    status: 'ok' | 'totp_required';
+    status: string;
 };
 
 export type LoginRequest = {
     email: string;
     password: string;
-};
-
-/**
- * Exactly one of code and recovery_code.
- */
-export type LoginTotpRequest = {
-    code?: string;
-    recoveryCode?: string;
 };
 
 export type Me = {
@@ -95,10 +86,6 @@ export type Me = {
     permissions: Array<string>;
 };
 
-export type PasswordRequest = {
-    password: string;
-};
-
 export type Permission = {
     code: string;
     group: string;
@@ -107,10 +94,6 @@ export type Permission = {
 
 export type PermissionList = {
     permissions: Array<Permission>;
-};
-
-export type RecoveryCodes = {
-    recoveryCodes: Array<string>;
 };
 
 export type RegisterReply = {
@@ -166,24 +149,6 @@ export type TokenRequest = {
     token: string;
 };
 
-export type TotpCodeRequest = {
-    code: string;
-};
-
-export type TotpSetup = {
-    secret: string;
-    otpauthUri: string;
-};
-
-export type TotpStatus = {
-    enabled: boolean;
-    /**
-     * Null when two-factor authentication is off.
-     */
-    enabledAt: string | null;
-    recoveryCodesRemaining: number;
-};
-
 export type UpdateProfileRequest = {
     displayName?: string;
 };
@@ -222,7 +187,6 @@ export type User = {
      */
     status: 'active' | 'disabled';
     emailVerified: boolean;
-    totpEnabled: boolean;
     /**
      * Null when the user never signed in.
      */
@@ -360,68 +324,6 @@ export type UpdateProfileResponses = {
 };
 
 export type UpdateProfileResponse = UpdateProfileResponses[keyof UpdateProfileResponses];
-
-export type GetTotpStatusData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/account/totp';
-};
-
-export type GetTotpStatusResponses = {
-    /**
-     * OK
-     */
-    200: TotpStatus;
-};
-
-export type GetTotpStatusResponse = GetTotpStatusResponses[keyof GetTotpStatusResponses];
-
-export type DisableTotpData = {
-    body: PasswordRequest;
-    path?: never;
-    query?: never;
-    url: '/api/account/totp/disable';
-};
-
-export type DisableTotpResponses = {
-    /**
-     * OK
-     */
-    200: unknown;
-};
-
-export type EnableTotpData = {
-    body: TotpCodeRequest;
-    path?: never;
-    query?: never;
-    url: '/api/account/totp/enable';
-};
-
-export type EnableTotpResponses = {
-    /**
-     * OK
-     */
-    200: RecoveryCodes;
-};
-
-export type EnableTotpResponse = EnableTotpResponses[keyof EnableTotpResponses];
-
-export type StartTotpSetupData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/account/totp/setup';
-};
-
-export type StartTotpSetupResponses = {
-    /**
-     * OK
-     */
-    200: TotpSetup;
-};
-
-export type StartTotpSetupResponse = StartTotpSetupResponses[keyof StartTotpSetupResponses];
 
 export type ListPermissionsData = {
     body?: never;
@@ -623,22 +525,6 @@ export type UpdateUserResponses = {
 
 export type UpdateUserResponse = UpdateUserResponses[keyof UpdateUserResponses];
 
-export type ResetUserTotpData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/api/admin/users/{id}/totp';
-};
-
-export type ResetUserTotpResponses = {
-    /**
-     * OK
-     */
-    200: unknown;
-};
-
 export type GetAuthConfigData = {
     body?: never;
     path?: never;
@@ -684,22 +570,6 @@ export type LoginResponses = {
 };
 
 export type LoginResponse = LoginResponses[keyof LoginResponses];
-
-export type LoginTotpData = {
-    body: LoginTotpRequest;
-    path?: never;
-    query?: never;
-    url: '/api/auth/login/totp';
-};
-
-export type LoginTotpResponses = {
-    /**
-     * OK
-     */
-    200: LoginReply;
-};
-
-export type LoginTotpResponse = LoginTotpResponses[keyof LoginTotpResponses];
 
 export type LogoutData = {
     body?: never;

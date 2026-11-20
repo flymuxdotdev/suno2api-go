@@ -16,9 +16,6 @@ import (
 
 const (
 	accessCacheTTL = 10 * time.Minute
-	// The replay guard must outlive the window a code is accepted in
-	// (current step ± 1).
-	totpLastStepTTL = 4 * secure.TOTPStep
 )
 
 // authState keeps short-lived sign-in state in Redis. Every token is
@@ -32,17 +29,13 @@ const (
 type authState struct {
 	data       *Data
 	sessionTTL time.Duration
-	pendingTTL time.Duration
 }
 
 // NewAuthStateRepo creates a biz.AuthStateRepo backed by Redis.
 func NewAuthStateRepo(data *Data, c *conf.Auth) biz.AuthStateRepo {
-	s := &authState{data: data, sessionTTL: 7 * 24 * time.Hour, pendingTTL: 5 * time.Minute}
+	s := &authState{data: data, sessionTTL: 7 * 24 * time.Hour}
 	if c.GetSessionTtl() != nil {
 		s.sessionTTL = c.GetSessionTtl().AsDuration()
-	}
-	if c.GetLoginPendingTtl() != nil {
-		s.pendingTTL = c.GetLoginPendingTtl().AsDuration()
 	}
 	return s
 }
@@ -55,15 +48,8 @@ func (s *authState) sessionKey(hash string) string { return redisKey("session", 
 func (s *authState) userSessionsKey(id uuid.UUID) string {
 	return redisKey("user_sessions", id.String())
 }
-func (s *authState) pendingKey(hash string) string { return redisKey("login_pending", hash) }
 func (s *authState) emailTokenKey(kind biz.EmailTokenKind, hash string) string {
 	return redisKey(string(kind), hash)
-}
-func (s *authState) totpSetupKey(id uuid.UUID) string {
-	return redisKey("totp_setup", id.String())
-}
-func (s *authState) totpLastStepKey(id uuid.UUID) string {
-	return redisKey("totp_last_step", id.String())
 }
 func (s *authState) rateKey(scope, ident string) string {
 	return redisKey("ratelimit", scope, ident)
@@ -163,44 +149,6 @@ func (s *authState) RevokeSessions(ctx context.Context, userID uuid.UUID, keepTo
 	return err
 }
 
-func (s *authState) CreatePendingLogin(ctx context.Context, userID uuid.UUID) (string, error) {
-	token := secure.NewToken()
-	key := s.pendingKey(secure.HashToken(token))
-	_, err := s.rdb().TxPipelined(ctx, func(p redis.Pipeliner) error {
-		p.HSet(ctx, key, "user_id", userID.String(), "attempts", 0)
-		p.Expire(ctx, key, s.pendingTTL)
-		return nil
-	})
-	return token, err
-}
-
-func (s *authState) PendingLogin(ctx context.Context, token string, maxAttempts int) (uuid.UUID, bool, error) {
-	key := s.pendingKey(secure.HashToken(token))
-	raw, err := s.rdb().HGet(ctx, key, "user_id").Result()
-	if errors.Is(err, redis.Nil) {
-		return uuid.Nil, false, nil
-	}
-	if err != nil {
-		return uuid.Nil, false, err
-	}
-	userID, err := uuid.Parse(raw)
-	if err != nil {
-		return uuid.Nil, false, nil
-	}
-	attempts, err := s.rdb().HIncrBy(ctx, key, "attempts", 1).Result()
-	if err != nil {
-		return uuid.Nil, false, err
-	}
-	if attempts > int64(maxAttempts) {
-		return userID, false, s.rdb().Del(ctx, key).Err()
-	}
-	return userID, true, nil
-}
-
-func (s *authState) DeletePendingLogin(ctx context.Context, token string) error {
-	return s.rdb().Del(ctx, s.pendingKey(secure.HashToken(token))).Err()
-}
-
 func (s *authState) IssueEmailToken(ctx context.Context, kind biz.EmailTokenKind, userID uuid.UUID, ttl time.Duration) (string, error) {
 	token := secure.NewToken()
 	return token, s.rdb().Set(ctx, s.emailTokenKey(kind, secure.HashToken(token)), userID.String(), ttl).Err()
@@ -219,34 +167,6 @@ func (s *authState) ConsumeEmailToken(ctx context.Context, kind biz.EmailTokenKi
 		return uuid.Nil, nil
 	}
 	return id, nil
-}
-
-func (s *authState) SetTotpSetup(ctx context.Context, userID uuid.UUID, secret string, ttl time.Duration) error {
-	return s.rdb().Set(ctx, s.totpSetupKey(userID), secret, ttl).Err()
-}
-
-func (s *authState) TotpSetup(ctx context.Context, userID uuid.UUID) (string, error) {
-	v, err := s.rdb().Get(ctx, s.totpSetupKey(userID)).Result()
-	if errors.Is(err, redis.Nil) {
-		return "", nil
-	}
-	return v, err
-}
-
-func (s *authState) DeleteTotpSetup(ctx context.Context, userID uuid.UUID) error {
-	return s.rdb().Del(ctx, s.totpSetupKey(userID)).Err()
-}
-
-func (s *authState) TotpLastStep(ctx context.Context, userID uuid.UUID) (int64, error) {
-	v, err := s.rdb().Get(ctx, s.totpLastStepKey(userID)).Int64()
-	if errors.Is(err, redis.Nil) {
-		return -1, nil
-	}
-	return v, err
-}
-
-func (s *authState) SetTotpLastStep(ctx context.Context, userID uuid.UUID, step int64) error {
-	return s.rdb().Set(ctx, s.totpLastStepKey(userID), step, totpLastStepTTL).Err()
 }
 
 func (s *authState) Hit(ctx context.Context, scope, ident string, limit int, window time.Duration) (bool, error) {

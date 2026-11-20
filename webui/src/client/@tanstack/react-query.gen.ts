@@ -4,8 +4,8 @@ import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOption
 import type { AxiosError } from 'axios';
 
 import { client } from '../client.gen';
-import { changePassword, createRole, createTodo, createUser, deleteRole, deleteTodo, disableTotp, enableTotp, forgotPassword, getAuthConfig, getMe, getSystemSettings, getTodo, getTotpStatus, getUser, listPermissions, listRoles, listTodos, listUsers, login, loginTotp, logout, type Options, register, resendVerification, resetPassword, resetUserTotp, startTotpSetup, syncTodos, updateAuthSettings, updateProfile, updateRole, updateTodo, updateUser, verifyEmail, watchTodos } from '../sdk.gen';
-import type { ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteTodoData, DisableTotpData, EnableTotpData, EnableTotpResponse, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetTotpStatusData, GetTotpStatusResponse, GetUserData, GetUserResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LoginTotpData, LoginTotpResponse, LogoutData, RegisterData, RegisterResponse, ResendVerificationData, ResetPasswordData, ResetUserTotpData, StartTotpSetupData, StartTotpSetupResponse, SyncTodosData, SyncTodosResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
+import { changePassword, createRole, createTodo, createUser, deleteRole, deleteTodo, forgotPassword, getAuthConfig, getMe, getSystemSettings, getTodo, getUser, listPermissions, listRoles, listTodos, listUsers, login, logout, type Options, register, resendVerification, resetPassword, syncTodos, updateAuthSettings, updateProfile, updateRole, updateTodo, updateUser, verifyEmail, watchTodos } from '../sdk.gen';
+import type { ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RegisterData, RegisterResponse, ResendVerificationData, ResetPasswordData, SyncTodosData, SyncTodosResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
 
 /**
  * ChangePassword signs out every other session.
@@ -69,70 +69,6 @@ const createQueryKey = <TOptions extends Options>(id: string, options?: TOptions
         params.query = options.query;
     }
     return [params];
-};
-
-export const getTotpStatusQueryKey = (options?: Options<GetTotpStatusData>) => createQueryKey('getTotpStatus', options);
-
-export const getTotpStatusOptions = (options?: Options<GetTotpStatusData>) => queryOptions<GetTotpStatusResponse, AxiosError<DefaultError>, GetTotpStatusResponse, ReturnType<typeof getTotpStatusQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getTotpStatus({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
-    queryKey: getTotpStatusQueryKey(options)
-});
-
-export const disableTotpMutation = (options?: Partial<Options<DisableTotpData>>): UseMutationOptions<unknown, AxiosError<DefaultError>, Options<DisableTotpData>> => {
-    const mutationOptions: UseMutationOptions<unknown, AxiosError<DefaultError>, Options<DisableTotpData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await disableTotp({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * EnableTotp returns the recovery codes, shown only this once.
- */
-export const enableTotpMutation = (options?: Partial<Options<EnableTotpData>>): UseMutationOptions<EnableTotpResponse, AxiosError<DefaultError>, Options<EnableTotpData>> => {
-    const mutationOptions: UseMutationOptions<EnableTotpResponse, AxiosError<DefaultError>, Options<EnableTotpData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await enableTotp({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * StartTotpSetup returns a new secret; it becomes active only once
- * EnableTotp confirms a code from the app.
- */
-export const startTotpSetupMutation = (options?: Partial<Options<StartTotpSetupData>>): UseMutationOptions<StartTotpSetupResponse, AxiosError<DefaultError>, Options<StartTotpSetupData>> => {
-    const mutationOptions: UseMutationOptions<StartTotpSetupResponse, AxiosError<DefaultError>, Options<StartTotpSetupData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await startTotpSetup({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
 };
 
 export const listPermissionsQueryKey = (options?: Options<ListPermissionsData>) => createQueryKey('listPermissions', options);
@@ -356,24 +292,6 @@ export const updateUserMutation = (options?: Partial<Options<UpdateUserData>>): 
     return mutationOptions;
 };
 
-/**
- * ResetUserTotp turns off two-factor authentication for a user who lost
- * their device.
- */
-export const resetUserTotpMutation = (options?: Partial<Options<ResetUserTotpData>>): UseMutationOptions<unknown, AxiosError<DefaultError>, Options<ResetUserTotpData>> => {
-    const mutationOptions: UseMutationOptions<unknown, AxiosError<DefaultError>, Options<ResetUserTotpData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await resetUserTotp({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
 export const getAuthConfigQueryKey = (options?: Options<GetAuthConfigData>) => createQueryKey('getAuthConfig', options);
 
 /**
@@ -410,31 +328,12 @@ export const forgotPasswordMutation = (options?: Partial<Options<ForgotPasswordD
 };
 
 /**
- * Login checks email and password. With two-factor authentication on it
- * returns status "totp_required" and a short-lived cookie for LoginTotp;
- * otherwise it starts the session.
+ * Login checks email and password and starts the session.
  */
 export const loginMutation = (options?: Partial<Options<LoginData>>): UseMutationOptions<LoginResponse, AxiosError<DefaultError>, Options<LoginData>> => {
     const mutationOptions: UseMutationOptions<LoginResponse, AxiosError<DefaultError>, Options<LoginData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await login({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * LoginTotp finishes a two-factor login with an app code or a recovery code.
- */
-export const loginTotpMutation = (options?: Partial<Options<LoginTotpData>>): UseMutationOptions<LoginTotpResponse, AxiosError<DefaultError>, Options<LoginTotpData>> => {
-    const mutationOptions: UseMutationOptions<LoginTotpResponse, AxiosError<DefaultError>, Options<LoginTotpData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await loginTotp({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

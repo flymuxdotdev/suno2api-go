@@ -145,14 +145,6 @@ func (s *UserService) UpdateUser(ctx context.Context, req *v1.UpdateUserRequest)
 	return adminUserReply(u), nil
 }
 
-func (s *UserService) ResetUserTotp(ctx context.Context, req *v1.ResetUserTotpRequest) (*emptypb.Empty, error) {
-	id, err := parseID("id", req.GetId())
-	if err != nil {
-		return nil, err
-	}
-	return &emptypb.Empty{}, s.uc.ResetTotp(ctx, id)
-}
-
 func adminUserReply(u *biz.User) *v1.AdminUser {
 	return &v1.AdminUser{
 		Id:            u.ID.String(),
@@ -160,7 +152,6 @@ func adminUserReply(u *biz.User) *v1.AdminUser {
 		DisplayName:   u.DisplayName,
 		Status:        u.Status,
 		EmailVerified: u.EmailVerified(),
-		TotpEnabled:   u.TotpEnabled(),
 		LastLoginAt:   timestampOrNil(u.LastLoginAt),
 		CreatedAt:     timestamppb.New(u.CreatedAt),
 		UpdatedAt:     timestamppb.New(u.UpdatedAt),

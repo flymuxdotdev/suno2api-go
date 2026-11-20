@@ -48,26 +48,6 @@ func (s *AuthService) Login(ctx context.Context, req *v1.LoginRequest) (*v1.Logi
 	if err != nil {
 		return nil, err
 	}
-	if res.TotpRequired {
-		s.cookies.setPending(ctx, res.PendingToken)
-		return &v1.LoginReply{Status: "totp_required"}, nil
-	}
-	s.cookies.setSession(ctx, res.SessionToken)
-	return &v1.LoginReply{Status: "ok"}, nil
-}
-
-func (s *AuthService) LoginTotp(ctx context.Context, req *v1.LoginTotpRequest) (*v1.LoginReply, error) {
-	if (req.GetCode() == "") == (req.GetRecoveryCode() == "") {
-		return nil, biz.Invalid("provide exactly one of code or recoveryCode")
-	}
-	res, err := s.uc.LoginTotp(ctx, s.cookies.pending(ctx), req.GetCode(), req.GetRecoveryCode(), s.cookies.session(ctx), clientOf(ctx, s.ips))
-	if err != nil {
-		if err == biz.ErrRateLimited || err == biz.ErrLoginExpired {
-			s.cookies.clearPending(ctx)
-		}
-		return nil, err
-	}
-	s.cookies.clearPending(ctx)
 	s.cookies.setSession(ctx, res.SessionToken)
 	return &v1.LoginReply{Status: "ok"}, nil
 }
@@ -150,7 +130,6 @@ func userReply(u *biz.User) *v1.User {
 		DisplayName:   u.DisplayName,
 		Status:        u.Status,
 		EmailVerified: u.EmailVerified(),
-		TotpEnabled:   u.TotpEnabled(),
 		LastLoginAt:   timestampOrNil(u.LastLoginAt),
 		CreatedAt:     timestamppb.New(u.CreatedAt),
 	}

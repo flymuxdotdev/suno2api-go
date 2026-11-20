@@ -21,36 +21,23 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// The pending-login cookie is only needed by the TOTP step.
-const pendingCookiePath = "/api/auth"
-
-// Cookies sets and reads the session and pending-login cookies. They are
+// Cookies sets and reads the session cookie. It is
 // HttpOnly and SameSite=Lax, Secure when configured; the session cookie's
 // value is an opaque token whose hash is the Redis key.
 type Cookies struct {
 	sessionName string
-	pendingName string
 	sessionTTL  time.Duration
-	pendingTTL  time.Duration
 	secure      bool
 }
 
 func NewCookies(c *conf.Auth, opts biz.AuthOptions) *Cookies {
 	ck := &Cookies{
 		sessionName: c.GetSessionCookieName(),
-		pendingName: c.GetLoginPendingCookieName(),
 		sessionTTL:  opts.SessionTTL,
-		pendingTTL:  5 * time.Minute,
 		secure:      c.GetCookieSecure(),
 	}
 	if ck.sessionName == "" {
 		ck.sessionName = "suno2api_session"
-	}
-	if ck.pendingName == "" {
-		ck.pendingName = "suno2api_login_pending"
-	}
-	if c.GetLoginPendingTtl() != nil {
-		ck.pendingTTL = c.GetLoginPendingTtl().AsDuration()
 	}
 	return ck
 }
@@ -63,16 +50,7 @@ func (c *Cookies) clearSession(ctx context.Context) {
 	setCookie(ctx, c.cookie(c.sessionName, "", "/", -1))
 }
 
-func (c *Cookies) setPending(ctx context.Context, token string) {
-	setCookie(ctx, c.cookie(c.pendingName, token, pendingCookiePath, c.pendingTTL))
-}
-
-func (c *Cookies) clearPending(ctx context.Context) {
-	setCookie(ctx, c.cookie(c.pendingName, "", pendingCookiePath, -1))
-}
-
 func (c *Cookies) session(ctx context.Context) string { return readCookie(ctx, c.sessionName) }
-func (c *Cookies) pending(ctx context.Context) string { return readCookie(ctx, c.pendingName) }
 
 func (c *Cookies) cookie(name, value, path string, ttl time.Duration) *stdhttp.Cookie {
 	ck := &stdhttp.Cookie{
@@ -128,7 +106,6 @@ func clientOf(ctx context.Context, ips *clientip.Resolver) biz.Client {
 var publicOperations = map[string]bool{
 	"/iam.v1.AuthService/GetAuthConfig":      true,
 	"/iam.v1.AuthService/Login":              true,
-	"/iam.v1.AuthService/LoginTotp":          true,
 	"/iam.v1.AuthService/Register":           true,
 	"/iam.v1.AuthService/VerifyEmail":        true,
 	"/iam.v1.AuthService/ResendVerification": true,

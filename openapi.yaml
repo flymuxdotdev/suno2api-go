@@ -40,71 +40,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/iam.v1.User'
-    /api/account/totp:
-        get:
-            tags:
-                - AccountService
-            operationId: AccountService_GetTotpStatus
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/iam.v1.TotpStatus'
-    /api/account/totp/disable:
-        post:
-            tags:
-                - AccountService
-            operationId: AccountService_DisableTotp
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/iam.v1.PasswordRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content: {}
-    /api/account/totp/enable:
-        post:
-            tags:
-                - AccountService
-            description: EnableTotp returns the recovery codes, shown only this once.
-            operationId: AccountService_EnableTotp
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/iam.v1.TotpCodeRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/iam.v1.RecoveryCodes'
-    /api/account/totp/setup:
-        post:
-            tags:
-                - AccountService
-            description: |-
-                StartTotpSetup returns a new secret; it becomes active only once
-                 EnableTotp confirms a code from the app.
-            operationId: AccountService_StartTotpSetup
-            requestBody:
-                content:
-                    application/json: {}
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/iam.v1.TotpSetup'
     /api/admin/permissions:
         get:
             tags:
@@ -313,24 +248,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/iam.v1.AdminUser'
-    /api/admin/users/{id}/totp:
-        delete:
-            tags:
-                - UserService
-            description: |-
-                ResetUserTotp turns off two-factor authentication for a user who lost
-                 their device.
-            operationId: UserService_ResetUserTotp
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content: {}
     /api/auth/config:
         get:
             tags:
@@ -364,35 +281,13 @@ paths:
         post:
             tags:
                 - AuthService
-            description: |-
-                Login checks email and password. With two-factor authentication on it
-                 returns status "totp_required" and a short-lived cookie for LoginTotp;
-                 otherwise it starts the session.
+            description: Login checks email and password and starts the session.
             operationId: AuthService_Login
             requestBody:
                 content:
                     application/json:
                         schema:
                             $ref: '#/components/schemas/iam.v1.LoginRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/iam.v1.LoginReply'
-    /api/auth/login/totp:
-        post:
-            tags:
-                - AuthService
-            description: LoginTotp finishes a two-factor login with an app code or a recovery code.
-            operationId: AuthService_LoginTotp
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/iam.v1.LoginTotpRequest'
                 required: true
             responses:
                 "200":
@@ -746,8 +641,6 @@ components:
                     description: '"active" or "disabled".'
                 emailVerified:
                     type: boolean
-                totpEnabled:
-                    type: boolean
                 lastLoginAt:
                     type: string
                     description: Null when the user never signed in.
@@ -834,7 +727,7 @@ components:
             properties:
                 status:
                     type: string
-                    description: '"ok" or "totp_required".'
+                    description: 'Always "ok": the session has started.'
         iam.v1.LoginRequest:
             required:
                 - email
@@ -845,14 +738,6 @@ components:
                     type: string
                 password:
                     type: string
-        iam.v1.LoginTotpRequest:
-            type: object
-            properties:
-                code:
-                    type: string
-                recoveryCode:
-                    type: string
-            description: Exactly one of code and recovery_code.
         iam.v1.Me:
             type: object
             properties:
@@ -869,13 +754,6 @@ components:
                     items:
                         type: string
                     description: Effective permission codes; every code for a super user.
-        iam.v1.PasswordRequest:
-            required:
-                - password
-            type: object
-            properties:
-                password:
-                    type: string
         iam.v1.Permission:
             type: object
             properties:
@@ -892,13 +770,6 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/iam.v1.Permission'
-        iam.v1.RecoveryCodes:
-            type: object
-            properties:
-                recoveryCodes:
-                    type: array
-                    items:
-                        type: string
         iam.v1.RegisterReply:
             type: object
             properties:
@@ -986,32 +857,6 @@ components:
             properties:
                 token:
                     type: string
-        iam.v1.TotpCodeRequest:
-            required:
-                - code
-            type: object
-            properties:
-                code:
-                    type: string
-        iam.v1.TotpSetup:
-            type: object
-            properties:
-                secret:
-                    type: string
-                otpauthUri:
-                    type: string
-        iam.v1.TotpStatus:
-            type: object
-            properties:
-                enabled:
-                    type: boolean
-                enabledAt:
-                    type: string
-                    description: Null when two-factor authentication is off.
-                    format: date-time
-                recoveryCodesRemaining:
-                    type: integer
-                    format: int32
         iam.v1.UpdateProfileRequest:
             type: object
             properties:
@@ -1064,8 +909,6 @@ components:
                     type: string
                     description: '"active" or "disabled".'
                 emailVerified:
-                    type: boolean
-                totpEnabled:
                     type: boolean
                 lastLoginAt:
                     type: string

@@ -1,5 +1,5 @@
 // Package secure holds the security primitives sign-in is built on:
-// password hashing, opaque tokens, TOTP and encryption of small secrets.
+// password hashing, opaque tokens and encryption of small secrets.
 package secure
 
 import (

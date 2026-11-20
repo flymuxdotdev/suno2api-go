@@ -1,6 +1,6 @@
 package main
 
-// End-to-end tests of sign-in, sessions, two-factor, email links and
+// End-to-end tests of sign-in, sessions, email links and
 // account administration: the real HTTP server (service, biz and data) on a
 // fresh Postgres database and a dedicated Redis database, driven like a
 // browser with a cookie jar. They need the docker compose services and run
@@ -8,7 +8,7 @@ package main
 //
 // OWASP references: ASVS 4.0.3 V2 (authentication), V3 (session
 // management), V4 (access control); Authentication, Session Management,
-// Forgot Password, MFA and CSRF cheat sheets.
+// Forgot Password and CSRF cheat sheets.
 
 import (
 	"bytes"
@@ -25,7 +25,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
@@ -35,7 +34,6 @@ import (
 
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pquerna/otp/totp"
 )
 
 // e2eRedisDB is the Redis database these tests own and flush; the data
@@ -133,13 +131,9 @@ func newTestApp(t *testing.T) *testApp {
 
 	users, roles, settings := data.NewUserRepo(d), data.NewRoleRepo(d), data.NewSettingRepo(d)
 	state := data.NewAuthStateRepo(d, ca)
-	box, err := biz.NewSecretBox(ca)
-	if err != nil {
-		t.Fatal(err)
-	}
 	opts := biz.NewAuthOptions(ca)
 	mail := &mailbox{}
-	authUC := biz.NewAuthUsecase(users, roles, settings, state, mail, box, opts)
+	authUC := biz.NewAuthUsecase(users, roles, settings, state, mail, opts)
 	userUC := biz.NewUserUsecase(users, roles, state)
 	cookies := service.NewCookies(ca, opts)
 	ips, err := service.NewClientIP(cs)
@@ -154,7 +148,7 @@ func newTestApp(t *testing.T) *testApp {
 	srv := server.NewHTTPServer(cs, &server.Services{
 		Todo:          service.NewTodoService(biz.NewTodoUsecase(data.NewTodoRepo(d))),
 		Auth:          service.NewAuthService(authUC, cookies, ips),
-		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, box, opts)),
+		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, opts)),
 		User:          service.NewUserService(userUC),
 		Role:          service.NewRoleService(biz.NewRoleUsecase(roles, state)),
 		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings)),
@@ -222,7 +216,7 @@ func (b *browser) login(email, password string) reply {
 	return b.post("/api/auth/login", map[string]string{"email": email, "password": password})
 }
 
-// mustLogin signs in an account without two-factor authentication.
+// mustLogin signs in with a password.
 func (b *browser) mustLogin(email, password string) {
 	b.app.t.Helper()
 	if r := b.login(email, password); r.status != 200 || r.body["status"] != "ok" {
@@ -425,71 +419,25 @@ func TestE2EChangePassword(t *testing.T) {
 	expect(t, here.get("/api/auth/me"), 200, "")
 }
 
-func TestE2ETwoFactor(t *testing.T) {
+// Local two-factor sign-in is gone: a password completes the login in one
+// step, and the old enrolment and second-step endpoints no longer exist.
+func TestE2ENoLocalTwoFactor(t *testing.T) {
 	app := newTestApp(t)
 	b := app.browser()
 	b.mustLogin(adminEmail, adminPassword)
-
-	setup := b.post("/api/account/totp/setup", nil)
-	expect(t, setup, 200, "")
-	secret := setup.body["secret"].(string)
-	now := time.Now()
-	code, _ := totp.GenerateCode(secret, now)
-	expect(t, b.post("/api/account/totp/enable", map[string]string{"code": "000000"}), 400, "totp_invalid")
-	enabled := b.post("/api/account/totp/enable", map[string]string{"code": code})
-	expect(t, enabled, 200, "")
-	recovery := enabled.body["recoveryCodes"].([]any)
-	if len(recovery) != 10 {
-		t.Fatalf("got %d recovery codes", len(recovery))
+	for _, path := range []string{
+		"/api/auth/login/totp",
+		"/api/account/totp/setup",
+		"/api/account/totp/enable",
+		"/api/account/totp/disable",
+	} {
+		if r := b.post(path, map[string]string{"code": "123456"}); r.status != 404 {
+			t.Fatalf("POST %s = %d, want 404", path, r.status)
+		}
 	}
-	expect(t, b.post("/api/account/totp/setup", nil), 409, "totp_already_enabled")
-
-	// A password alone no longer signs in.
-	c := app.browser()
-	r := c.login(adminEmail, adminPassword)
-	if r.body["status"] != "totp_required" || c.cookie("suno2api_session") != nil {
-		t.Fatalf("login with 2FA on = %v, session cookie %v", r.body, c.cookie("suno2api_session"))
+	if r := b.get("/api/account/totp"); r.status != 404 {
+		t.Fatalf("GET /api/account/totp = %d, want 404", r.status)
 	}
-	pending := c.cookie("suno2api_login_pending")
-	if pending == nil {
-		t.Fatal("no pending-login cookie")
-	}
-	expect(t, c.get("/api/auth/me"), 401, "unauthorized")
-	// The code used to enable cannot be replayed (V2.8.4).
-	expect(t, c.post("/api/auth/login/totp", map[string]string{"code": code}), 400, "totp_invalid")
-	next, _ := totp.GenerateCode(secret, now.Add(30*time.Second))
-	expect(t, c.post("/api/auth/login/totp", map[string]string{"code": next}), 200, "")
-	expect(t, c.get("/api/auth/me"), 200, "")
-
-	// A recovery code works once, however it is typed.
-	d := app.browser()
-	d.login(adminEmail, adminPassword)
-	typed := strings.ToLower(strings.ReplaceAll(recovery[0].(string), "-", ""))
-	expect(t, d.post("/api/auth/login/totp", map[string]string{"recoveryCode": typed}), 200, "")
-	e := app.browser()
-	e.login(adminEmail, adminPassword)
-	expect(t, e.post("/api/auth/login/totp", map[string]string{"recoveryCode": recovery[0].(string)}), 400, "totp_invalid")
-	status := b.get("/api/account/totp")
-	if status.body["recoveryCodesRemaining"] != float64(9) {
-		t.Fatalf("totp status = %v", status.body)
-	}
-
-	// Five wrong codes, then the pending login is gone (V2.2.1).
-	f := app.browser()
-	f.login(adminEmail, adminPassword)
-	for range 5 {
-		expect(t, f.post("/api/auth/login/totp", map[string]string{"code": "111111"}), 400, "totp_invalid")
-	}
-	expect(t, f.post("/api/auth/login/totp", map[string]string{"code": "111111"}), 429, "rate_limited")
-	fresh, _ := totp.GenerateCode(secret, now.Add(60*time.Second))
-	expect(t, f.post("/api/auth/login/totp", map[string]string{"code": fresh}), 401, "login_expired")
-	// Without a password step there is nothing to finish.
-	expect(t, app.browser().post("/api/auth/login/totp", map[string]string{"code": fresh}), 401, "login_expired")
-
-	// Turning it off needs the password.
-	expect(t, b.post("/api/account/totp/disable", map[string]string{"password": "wrong-password"}), 400, "invalid_password")
-	expect(t, b.post("/api/account/totp/disable", map[string]string{"password": adminPassword}), 200, "")
-	app.browser().mustLogin(adminEmail, adminPassword)
 }
 
 func TestE2EAccessControl(t *testing.T) {

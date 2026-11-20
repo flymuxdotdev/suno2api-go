@@ -44,7 +44,7 @@ type PermissionInfo struct {
 var Permissions = []PermissionInfo{
 	{PermUserRead, "user", "View users"},
 	{PermUserCreate, "user", "Create users"},
-	{PermUserUpdate, "user", "Edit users, assign roles, disable accounts, reset passwords and 2FA"},
+	{PermUserUpdate, "user", "Edit users, assign roles and disable accounts"},
 	{PermRoleRead, "role", "View roles and permissions"},
 	{PermRoleCreate, "role", "Create roles"},
 	{PermRoleUpdate, "role", "Edit roles and their permissions"},
@@ -94,10 +94,6 @@ var (
 	ErrInvalidCredentials  = errors.Unauthorized(v1.ErrorReason_INVALID_CREDENTIALS.String(), "Incorrect email or password")
 	ErrAccountDisabled     = errors.Forbidden(v1.ErrorReason_ACCOUNT_DISABLED.String(), "This account is disabled")
 	ErrEmailNotVerified    = errors.Forbidden(v1.ErrorReason_EMAIL_NOT_VERIFIED.String(), "Verify your email before signing in")
-	ErrLoginExpired        = errors.Unauthorized(v1.ErrorReason_LOGIN_EXPIRED.String(), "Sign in again")
-	ErrTotpInvalid         = errors.BadRequest(v1.ErrorReason_TOTP_INVALID.String(), "Incorrect code")
-	ErrTotpSetupExpired    = errors.BadRequest(v1.ErrorReason_TOTP_SETUP_EXPIRED.String(), "Start the setup again")
-	ErrTotpAlreadyEnabled  = errors.Conflict(v1.ErrorReason_TOTP_ALREADY_ENABLED.String(), "Two-factor authentication is already on")
 	ErrInvalidToken        = errors.BadRequest(v1.ErrorReason_INVALID_TOKEN.String(), "This link is invalid or has expired")
 	ErrInvalidPassword     = errors.BadRequest(v1.ErrorReason_INVALID_PASSWORD.String(), "The password is incorrect")
 	ErrRegistrationClosed  = errors.Forbidden(v1.ErrorReason_REGISTRATION_CLOSED.String(), "Registration is closed")
@@ -124,24 +120,21 @@ func Invalid(message string) error {
 
 // User is an account.
 type User struct {
-	ID                  uuid.UUID
-	Email               string
-	PasswordHash        string
-	DisplayName         string
-	Status              string
-	EmailVerifiedAt     *time.Time
-	TotpSecretEncrypted *string
-	TotpEnabledAt       *time.Time
-	LastLoginAt         *time.Time
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	ID              uuid.UUID
+	Email           string
+	PasswordHash    string
+	DisplayName     string
+	Status          string
+	EmailVerifiedAt *time.Time
+	LastLoginAt     *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 	// Loaded by the reads that say so.
 	Roles []*Role
 }
 
 func (u *User) Active() bool        { return u.Status == UserActive }
 func (u *User) EmailVerified() bool { return u.EmailVerifiedAt != nil }
-func (u *User) TotpEnabled() bool   { return u.TotpEnabledAt != nil }
 
 // Role is a named set of permission codes.
 type Role struct {
@@ -312,14 +305,6 @@ type UserRepo interface {
 	SetDisplayName(ctx context.Context, id uuid.UUID, name string) (*User, error)
 	MarkEmailVerified(ctx context.Context, id uuid.UUID) error
 	TouchLastLogin(ctx context.Context, id uuid.UUID) error
-	// EnableTotp stores the secret and replaces the recovery code hashes.
-	EnableTotp(ctx context.Context, id uuid.UUID, secretEncrypted string, codeHashes []string) error
-	// DisableTotp clears the secret and the recovery codes.
-	DisableTotp(ctx context.Context, id uuid.UUID) error
-	// UseRecoveryCode marks an unused code of the user as used; false when
-	// there is none.
-	UseRecoveryCode(ctx context.Context, id uuid.UUID, codeHash string) (bool, error)
-	CountRecoveryCodes(ctx context.Context, id uuid.UUID) (int, error)
 	// Roles returns the user's roles (for access computation).
 	Roles(ctx context.Context, id uuid.UUID) ([]*Role, error)
 }
@@ -381,25 +366,9 @@ type AuthStateRepo interface {
 	// RevokeSessions ends every session of the user but keepTokenHash.
 	RevokeSessions(ctx context.Context, userID uuid.UUID, keepTokenHash string) error
 
-	// Pending logins: password verified, waiting for the TOTP step.
-	CreatePendingLogin(ctx context.Context, userID uuid.UUID) (token string, err error)
-	// PendingLogin counts an attempt and returns the user, or uuid.Nil for
-	// an unknown token; ok is false once attempts run out (the pending
-	// login is then gone).
-	PendingLogin(ctx context.Context, token string, maxAttempts int) (userID uuid.UUID, ok bool, err error)
-	DeletePendingLogin(ctx context.Context, token string) error
-
 	// Single-use email tokens; Consume deletes as it reads.
 	IssueEmailToken(ctx context.Context, kind EmailTokenKind, userID uuid.UUID, ttl time.Duration) (token string, err error)
 	ConsumeEmailToken(ctx context.Context, kind EmailTokenKind, token string) (uuid.UUID, error)
-
-	SetTotpSetup(ctx context.Context, userID uuid.UUID, secret string, ttl time.Duration) error
-	TotpSetup(ctx context.Context, userID uuid.UUID) (string, error)
-	DeleteTotpSetup(ctx context.Context, userID uuid.UUID) error
-	// Last accepted TOTP step (replay guard); -1 when none.
-	TotpLastStep(ctx context.Context, userID uuid.UUID) (int64, error)
-	SetTotpLastStep(ctx context.Context, userID uuid.UUID, step int64) error
-
 	// Hit counts one attempt in a fixed window; false once over limit.
 	Hit(ctx context.Context, scope, ident string, limit int, window time.Duration) (bool, error)
 	ResetHits(ctx context.Context, scope, ident string) error

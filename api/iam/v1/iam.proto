@@ -14,9 +14,9 @@ option go_package = "github.com/aapeli/suno2api-go/api/iam/v1;v1";
 // and settings administrators manage.
 //
 // The web console is the client. Sessions are an HttpOnly cookie set by
-// Login / LoginTotp / Register; unsafe requests carry X-Requested-With.
+// Login / Register; unsafe requests carry X-Requested-With.
 // RPC names double as the generated client's function names (getMe,
-// loginTotp, listUsers, ...), so rename them only together with the UI.
+// login, listUsers, ...), so rename them only together with the UI.
 
 // AuthService covers everything before and around a session.
 service AuthService {
@@ -25,20 +25,10 @@ service AuthService {
     option (google.api.http) = {get: "/api/auth/config"};
   }
 
-  // Login checks email and password. With two-factor authentication on it
-  // returns status "totp_required" and a short-lived cookie for LoginTotp;
-  // otherwise it starts the session.
+  // Login checks email and password and starts the session.
   rpc Login(LoginRequest) returns (LoginReply) {
     option (google.api.http) = {
       post: "/api/auth/login"
-      body: "*"
-    };
-  }
-
-  // LoginTotp finishes a two-factor login with an app code or a recovery code.
-  rpc LoginTotp(LoginTotpRequest) returns (LoginReply) {
-    option (google.api.http) = {
-      post: "/api/auth/login/totp"
       body: "*"
     };
   }
@@ -117,34 +107,6 @@ service AccountService {
       body: "*"
     };
   }
-
-  rpc GetTotpStatus(google.protobuf.Empty) returns (TotpStatus) {
-    option (google.api.http) = {get: "/api/account/totp"};
-  }
-
-  // StartTotpSetup returns a new secret; it becomes active only once
-  // EnableTotp confirms a code from the app.
-  rpc StartTotpSetup(google.protobuf.Empty) returns (TotpSetup) {
-    option (google.api.http) = {
-      post: "/api/account/totp/setup"
-      body: "*"
-    };
-  }
-
-  // EnableTotp returns the recovery codes, shown only this once.
-  rpc EnableTotp(TotpCodeRequest) returns (RecoveryCodes) {
-    option (google.api.http) = {
-      post: "/api/account/totp/enable"
-      body: "*"
-    };
-  }
-
-  rpc DisableTotp(PasswordRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {
-      post: "/api/account/totp/disable"
-      body: "*"
-    };
-  }
 }
 
 // UserService manages accounts. Needs user:read / user:create / user:update.
@@ -171,12 +133,6 @@ service UserService {
       patch: "/api/admin/users/{id}"
       body: "*"
     };
-  }
-
-  // ResetUserTotp turns off two-factor authentication for a user who lost
-  // their device.
-  rpc ResetUserTotp(ResetUserTotpRequest) returns (google.protobuf.Empty) {
-    option (google.api.http) = {delete: "/api/admin/users/{id}/totp"};
   }
 }
 
@@ -234,14 +190,8 @@ message LoginRequest {
 }
 
 message LoginReply {
-  // "ok" or "totp_required".
+  // Always "ok": the session has started.
   string status = 1;
-}
-
-// Exactly one of code and recovery_code.
-message LoginTotpRequest {
-  string code = 1;
-  string recovery_code = 2;
 }
 
 message RegisterRequest {
@@ -276,7 +226,8 @@ message User {
   // "active" or "disabled".
   string status = 4;
   bool email_verified = 5;
-  bool totp_enabled = 6;
+  reserved 6;
+  reserved "totp_enabled";
   // Null when the user never signed in.
   google.protobuf.Timestamp last_login_at = 7;
   google.protobuf.Timestamp created_at = 8;
@@ -306,30 +257,6 @@ message ChangePasswordRequest {
   string new_password = 2 [(google.api.field_behavior) = REQUIRED];
 }
 
-message TotpStatus {
-  bool enabled = 1;
-  // Null when two-factor authentication is off.
-  google.protobuf.Timestamp enabled_at = 2;
-  int32 recovery_codes_remaining = 3;
-}
-
-message TotpSetup {
-  string secret = 1;
-  string otpauth_uri = 2;
-}
-
-message TotpCodeRequest {
-  string code = 1 [(google.api.field_behavior) = REQUIRED];
-}
-
-message RecoveryCodes {
-  repeated string recovery_codes = 1;
-}
-
-message PasswordRequest {
-  string password = 1 [(google.api.field_behavior) = REQUIRED];
-}
-
 message AdminUser {
   string id = 1;
   string email = 2;
@@ -337,7 +264,8 @@ message AdminUser {
   // "active" or "disabled".
   string status = 4;
   bool email_verified = 5;
-  bool totp_enabled = 6;
+  reserved 6;
+  reserved "totp_enabled";
   // Null when the user never signed in.
   google.protobuf.Timestamp last_login_at = 7;
   google.protobuf.Timestamp created_at = 8;
@@ -385,10 +313,6 @@ message UpdateUserRequest {
   // A JSON array of role ids; absent leaves the roles unchanged.
   google.protobuf.ListValue role_ids = 4;
   optional string password = 5;
-}
-
-message ResetUserTotpRequest {
-  string id = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 message Permission {

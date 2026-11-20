@@ -163,25 +163,6 @@ func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) 
 	return updated, nil
 }
 
-// ResetTotp turns off two-factor authentication for someone who lost
-// their device.
-func (uc *UserUsecase) ResetTotp(ctx context.Context, id uuid.UUID) error {
-	p, err := Require(ctx, PermUserUpdate)
-	if err != nil {
-		return err
-	}
-	user, err := uc.users.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	if user.ID != p.User.ID {
-		if err := uc.ensureCovers(ctx, p, user.ID); err != nil {
-			return err
-		}
-	}
-	return uc.users.DisableTotp(ctx, user.ID)
-}
-
 func (uc *UserUsecase) ensureCovers(ctx context.Context, p *Principal, target uuid.UUID) error {
 	access, err := loadAccess(ctx, uc.users, uc.state, target)
 	if err != nil {

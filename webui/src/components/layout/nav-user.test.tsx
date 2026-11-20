@@ -38,7 +38,6 @@ function me(permissions: string[]): Me {
       displayName: 'Ada',
       status: 'active',
       emailVerified: true,
-      totpEnabled: false,
       lastLoginAt: null,
       createdAt: '2026-11-05T00:00:00Z',
     },

@@ -103,8 +103,6 @@ the sync normalizes order and formatting. Do not hand-edit `_reports`; edit
 | Email (field) / email address, inbox | 电子邮件 / 邮箱 |
 | password | 密码 |
 | display name | 显示名称 |
-| two-factor authentication | 双重身份验证 |
-| recovery code | 恢复码 |
 | role / permission | 角色 / 权限 |
 | super administrator | 超级管理员 |
 | built-in | 内置 |
