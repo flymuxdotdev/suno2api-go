@@ -40,6 +40,7 @@ const OperationSunoV0GatewayServiceV0GetStems = "/suno.v0.SunoV0GatewayService/V
 const OperationSunoV0GatewayServiceV0GetVoiceStatus = "/suno.v0.SunoV0GatewayService/V0GetVoiceStatus"
 const OperationSunoV0GatewayServiceV0ListVoices = "/suno.v0.SunoV0GatewayService/V0ListVoices"
 const OperationSunoV0GatewayServiceV0PatchAudio = "/suno.v0.SunoV0GatewayService/V0PatchAudio"
+const OperationSunoV0GatewayServiceV0UploadAudio = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
 
 type SunoV0GatewayServiceHTTPServer interface {
 	// V0CompleteMIDIUpload Finish uploading a MIDI file — Finish uploading a MIDI file  Finishes a midi-upload-create upload once its file is sent. The file must be a MIDI score with notes, under 256 KB; anything else is a 400, and a file not sent yet is a 404. Pass the answer's `midi_upload_id` to `POST /v0/audio`. Calling it again for a finished upload returns the same answer. Only for a user signed in with Suno; an API key gets 403.
@@ -84,6 +85,8 @@ type SunoV0GatewayServiceHTTPServer interface {
 	V0ListVoices(context.Context, *emptypb.Empty) (*V0VoicesListResponse, error)
 	// V0PatchAudio Edit a song — Edit a song  Changes the title, lyrics, caption or any combination of them on a song in the signed-in suno.com user's library. The caption is the song's description on its suno.com page; an empty string clears it. It never changes who can see the song. Only for a suno.com user whose token grants `library:write`; an API key gets 403.  Titles, lyrics and captions pass the same content check suno.com runs: disallowed text returns 400, and so does a caption over 500 characters.  New lyrics are aligned again, as on suno.com: `GET /v0/audio/{id}/lyrics-alignment` times the new words once that run lands.
 	V0PatchAudio(context.Context, *V0PatchAudioRequest) (*V0AudioPatchResponse, error)
+	// V0UploadAudio Upload an audio file directly as multipart/form-data (`file` binary + optional `title`). Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`.
+	V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0SubmissionResponse, error)
 }
 
 func RegisterSunoV0GatewayServiceHTTPServer(s *http.Server, srv SunoV0GatewayServiceHTTPServer) {
@@ -101,6 +104,7 @@ func RegisterSunoV0GatewayServiceHTTPServer(s *http.Server, srv SunoV0GatewaySer
 	r.Handle("POST", "/v0/audio/{id}/midi", _SunoV0GatewayService_V0CreateMIDI0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/audio/{id}/analysis", _SunoV0GatewayService_V0GetAudioAnalysis0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/audio/{id}/lyrics-alignment", _SunoV0GatewayService_V0GetLyricsAlignment0_HTTP_Handler(srv))
+	r.Handle("POST", "/v0/audio/uploads", _SunoV0GatewayService_V0UploadAudio0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/upload-sessions", _SunoV0GatewayService_V0CreateUploadSession0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/upload-sessions/{id}/complete", _SunoV0GatewayService_V0CompleteUploadSession0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/midi/uploads", _SunoV0GatewayService_V0CreateMIDIUpload0_HTTP_Handler(srv))
@@ -394,6 +398,25 @@ func _SunoV0GatewayService_V0GetLyricsAlignment0_HTTP_Handler(srv SunoV0GatewayS
 	}
 }
 
+func _SunoV0GatewayService_V0UploadAudio0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in V0UploadAudioRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0UploadAudio)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.V0UploadAudio(ctx, req.(*V0UploadAudioRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*V0SubmissionResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _SunoV0GatewayService_V0CreateUploadSession0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in V0UploadSessionRequest
@@ -598,6 +621,8 @@ type SunoV0GatewayServiceHTTPClient interface {
 	V0ListVoices(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *V0VoicesListResponse, err error)
 	// V0PatchAudio Edit a song — Edit a song  Changes the title, lyrics, caption or any combination of them on a song in the signed-in suno.com user's library. The caption is the song's description on its suno.com page; an empty string clears it. It never changes who can see the song. Only for a suno.com user whose token grants `library:write`; an API key gets 403.  Titles, lyrics and captions pass the same content check suno.com runs: disallowed text returns 400, and so does a caption over 500 characters.  New lyrics are aligned again, as on suno.com: `GET /v0/audio/{id}/lyrics-alignment` times the new words once that run lands.
 	V0PatchAudio(ctx context.Context, req *V0PatchAudioRequest, opts ...http.CallOption) (rsp *V0AudioPatchResponse, err error)
+	// V0UploadAudio Upload an audio file directly as multipart/form-data (`file` binary + optional `title`). Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`.
+	V0UploadAudio(ctx context.Context, req *V0UploadAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 }
 
 type SunoV0GatewayServiceHTTPClientImpl struct {
@@ -974,6 +999,24 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0PatchAudio(ctx context.Context, i
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PATCH", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// V0UploadAudio Upload an audio file directly as multipart/form-data (`file` binary + optional `title`). Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`.
+func (c *SunoV0GatewayServiceHTTPClientImpl) V0UploadAudio(ctx context.Context, in *V0UploadAudioRequest, opts ...http.CallOption) (*V0SubmissionResponse, error) {
+	var out V0SubmissionResponse
+	pattern := "/v0/audio/uploads"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSunoV0GatewayServiceV0UploadAudio),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

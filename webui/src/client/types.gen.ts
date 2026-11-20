@@ -745,12 +745,6 @@ export type V0MidiUploadRequest = {
      * MIDI file name such as "melody.mid".
      */
     filename?: string;
-    /**
-     * The MIDI file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object.
-     */
-    file?: {
-        [key: string]: unknown;
-    };
 };
 
 export type V0MidiUploadResponse = {
@@ -860,6 +854,17 @@ export type V0SubmissionResponse = {
     created_at: string;
 };
 
+export type V0UploadAudioRequest = {
+    /**
+     * Audio file binary content (sent as multipart/form-data field "file").
+     */
+    file: string;
+    /**
+     * Optional display title for the uploaded audio clip.
+     */
+    title?: string;
+};
+
 export type V0UploadSessionCompleteRequest = {
     /**
      * Optional display title, replacing the one the session was created with.
@@ -876,12 +881,6 @@ export type V0UploadSessionRequest = {
      * File extension such as "mp3" or "wav".
      */
     extension?: string;
-    /**
-     * The audio file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object.
-     */
-    file?: {
-        [key: string]: unknown;
-    };
 };
 
 export type V0UploadSessionResponse = {
@@ -2861,6 +2860,31 @@ export type V0CompleteUploadSessionResponses = {
 };
 
 export type V0CompleteUploadSessionResponse = V0CompleteUploadSessionResponses[keyof V0CompleteUploadSessionResponses];
+
+export type V0UploadAudioData = {
+    body: {
+        /**
+         * Audio file to upload (e.g. mp3, wav, m4a).
+         */
+        file: Blob | File;
+        /**
+         * Optional display title for the uploaded clip.
+         */
+        title?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v0/audio/uploads';
+};
+
+export type V0UploadAudioResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0UploadAudioResponse = V0UploadAudioResponses[keyof V0UploadAudioResponses];
 
 export type V0GetAudioData = {
     body?: never;

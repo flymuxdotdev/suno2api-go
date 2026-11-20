@@ -34,6 +34,7 @@ const (
 	SunoV0GatewayService_V0CreateMIDI_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateMIDI"
 	SunoV0GatewayService_V0GetAudioAnalysis_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0GetAudioAnalysis"
 	SunoV0GatewayService_V0GetLyricsAlignment_FullMethodName    = "/suno.v0.SunoV0GatewayService/V0GetLyricsAlignment"
+	SunoV0GatewayService_V0UploadAudio_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
 	SunoV0GatewayService_V0CreateUploadSession_FullMethodName   = "/suno.v0.SunoV0GatewayService/V0CreateUploadSession"
 	SunoV0GatewayService_V0CompleteUploadSession_FullMethodName = "/suno.v0.SunoV0GatewayService/V0CompleteUploadSession"
 	SunoV0GatewayService_V0CreateMIDIUpload_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0CreateMIDIUpload"
@@ -78,6 +79,8 @@ type SunoV0GatewayServiceClient interface {
 	V0GetAudioAnalysis(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0AudioAnalysisResponse, error)
 	// Retrieve lyric alignment — Retrieve lyric alignment  Returns the clip's lyrics with the span of audio each word is sung over — what a karaoke or caption display needs.  Alignment is produced by a separate model run, so it is not ready the moment the clip is. Poll until `status` leaves `processing`, or subscribe to the `audio.alignment.ready` webhook. The first request for a clip that has no alignment yet starts the run; it is not charged, and repeating it does not start a second one.  `status` is `complete` once the words are in hand (`words` is legitimately empty for an instrumental), `processing` while a run is expected or in flight, and `unavailable` when no alignment could be produced — a final answer, so stop polling on it. Word timings are best-effort: a word the aligner could not place carries `success: false` and a span inferred from its neighbour.  A song in the caller's own suno.com library, for a token with `library:read`, gets the alignment suno.com stored for it. No run starts for one, so a song suno.com never aligned is `unavailable`, though one made in the last ten minutes reads `processing` while suno.com aligns it.
 	V0GetLyricsAlignment(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0LyricsAlignmentResponse, error)
+	// Upload an audio file directly as multipart/form-data (`file` binary + optional `title`). Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`.
+	V0UploadAudio(ctx context.Context, in *V0UploadAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
 	// Start an upload — Start an upload  Starts an upload whose file goes straight to storage rather than through the request body. Use it for files too large to send inline, and whenever the file's bytes are not at hand, such as a file the user attached in a chat. Call it as soon as the user wants to use their own audio, before they attach anything, so the uploader is where they drop the file.  When the user attached the file in this chat, pass it as `file`: the upload starts at once and the response is the clip, as from `POST /v0/audio/upload-sessions/{id}/complete`, with nothing left to send.  Otherwise the response holds the clip `id` the upload will become and two ways to send the file, each good for one file for one hour:  - `upload_url`: send the raw file bytes in one HTTP `PUT`, for example   `curl -T song.mp3 "<upload_url>"`. Quote the URL. - `upload_page_url`: a page where the user picks the file in their browser.   Give it to the user when you cannot read the file yourself.  If the user attached a file in the chat but you passed no `file`, or the call refused it, and you can't `PUT` it yourself, still call this endpoint so the uploader opens, then ask them to pick the same file there or at `upload_page_url`.  Both are credentials for this one upload, so share them only with the person uploading. Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`, then poll `GET /v0/audio/{id}` as for `POST /v0/audio/uploads`. Formats and limits are the same as that endpoint's. When the uploader reports the upload, carry on with what the user asked for, such as a cover of it, without asking again.  This endpoint requires the `audio.upload` feature.
 	V0CreateUploadSession(ctx context.Context, in *V0UploadSessionRequest, opts ...grpc.CallOption) (*V0UploadSessionResponse, error)
 	// Complete an upload — Complete an upload  Starts processing the file sent to an upload session's `upload_url` or `upload_page_url`, exactly as `POST /v0/audio/uploads` would. Returns `409` if the file is sent again while this call runs, and while no file has arrived: if the user is uploading through the page, wait until they say it finished. Completing the same session again returns `409` while the first call is still starting it, then the clip that call started.  Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`. The lyrics are transcribed from the vocals and can be misheard; fix them with `PATCH /v0/audio/{id}`.
@@ -234,6 +237,16 @@ func (c *sunoV0GatewayServiceClient) V0GetLyricsAlignment(ctx context.Context, i
 	return out, nil
 }
 
+func (c *sunoV0GatewayServiceClient) V0UploadAudio(ctx context.Context, in *V0UploadAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0SubmissionResponse)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0UploadAudio_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *sunoV0GatewayServiceClient) V0CreateUploadSession(ctx context.Context, in *V0UploadSessionRequest, opts ...grpc.CallOption) (*V0UploadSessionResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0UploadSessionResponse)
@@ -348,6 +361,8 @@ type SunoV0GatewayServiceServer interface {
 	V0GetAudioAnalysis(context.Context, *V0ClipIDRequest) (*V0AudioAnalysisResponse, error)
 	// Retrieve lyric alignment — Retrieve lyric alignment  Returns the clip's lyrics with the span of audio each word is sung over — what a karaoke or caption display needs.  Alignment is produced by a separate model run, so it is not ready the moment the clip is. Poll until `status` leaves `processing`, or subscribe to the `audio.alignment.ready` webhook. The first request for a clip that has no alignment yet starts the run; it is not charged, and repeating it does not start a second one.  `status` is `complete` once the words are in hand (`words` is legitimately empty for an instrumental), `processing` while a run is expected or in flight, and `unavailable` when no alignment could be produced — a final answer, so stop polling on it. Word timings are best-effort: a word the aligner could not place carries `success: false` and a span inferred from its neighbour.  A song in the caller's own suno.com library, for a token with `library:read`, gets the alignment suno.com stored for it. No run starts for one, so a song suno.com never aligned is `unavailable`, though one made in the last ten minutes reads `processing` while suno.com aligns it.
 	V0GetLyricsAlignment(context.Context, *V0ClipIDRequest) (*V0LyricsAlignmentResponse, error)
+	// Upload an audio file directly as multipart/form-data (`file` binary + optional `title`). Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`.
+	V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0SubmissionResponse, error)
 	// Start an upload — Start an upload  Starts an upload whose file goes straight to storage rather than through the request body. Use it for files too large to send inline, and whenever the file's bytes are not at hand, such as a file the user attached in a chat. Call it as soon as the user wants to use their own audio, before they attach anything, so the uploader is where they drop the file.  When the user attached the file in this chat, pass it as `file`: the upload starts at once and the response is the clip, as from `POST /v0/audio/upload-sessions/{id}/complete`, with nothing left to send.  Otherwise the response holds the clip `id` the upload will become and two ways to send the file, each good for one file for one hour:  - `upload_url`: send the raw file bytes in one HTTP `PUT`, for example   `curl -T song.mp3 "<upload_url>"`. Quote the URL. - `upload_page_url`: a page where the user picks the file in their browser.   Give it to the user when you cannot read the file yourself.  If the user attached a file in the chat but you passed no `file`, or the call refused it, and you can't `PUT` it yourself, still call this endpoint so the uploader opens, then ask them to pick the same file there or at `upload_page_url`.  Both are credentials for this one upload, so share them only with the person uploading. Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`, then poll `GET /v0/audio/{id}` as for `POST /v0/audio/uploads`. Formats and limits are the same as that endpoint's. When the uploader reports the upload, carry on with what the user asked for, such as a cover of it, without asking again.  This endpoint requires the `audio.upload` feature.
 	V0CreateUploadSession(context.Context, *V0UploadSessionRequest) (*V0UploadSessionResponse, error)
 	// Complete an upload — Complete an upload  Starts processing the file sent to an upload session's `upload_url` or `upload_page_url`, exactly as `POST /v0/audio/uploads` would. Returns `409` if the file is sent again while this call runs, and while no file has arrived: if the user is uploading through the page, wait until they say it finished. Completing the same session again returns `409` while the first call is still starting it, then the clip that call started.  Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`. The lyrics are transcribed from the vocals and can be misheard; fix them with `PATCH /v0/audio/{id}`.
@@ -412,6 +427,9 @@ func (UnimplementedSunoV0GatewayServiceServer) V0GetAudioAnalysis(context.Contex
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0GetLyricsAlignment(context.Context, *V0ClipIDRequest) (*V0LyricsAlignmentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0GetLyricsAlignment not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0SubmissionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0UploadAudio not implemented")
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateUploadSession(context.Context, *V0UploadSessionRequest) (*V0UploadSessionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateUploadSession not implemented")
@@ -692,6 +710,24 @@ func _SunoV0GatewayService_V0GetLyricsAlignment_Handler(srv interface{}, ctx con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SunoV0GatewayService_V0UploadAudio_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0UploadAudioRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0UploadAudio(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0UploadAudio_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0UploadAudio(ctx, req.(*V0UploadAudioRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _SunoV0GatewayService_V0CreateUploadSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(V0UploadSessionRequest)
 	if err := dec(in); err != nil {
@@ -894,6 +930,10 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "V0GetLyricsAlignment",
 			Handler:    _SunoV0GatewayService_V0GetLyricsAlignment_Handler,
+		},
+		{
+			MethodName: "V0UploadAudio",
+			Handler:    _SunoV0GatewayService_V0UploadAudio_Handler,
 		},
 		{
 			MethodName: "V0CreateUploadSession",

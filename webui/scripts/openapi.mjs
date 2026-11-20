@@ -82,6 +82,33 @@ for (const [route, item] of Object.entries(doc.paths ?? {})) {
     if (route.startsWith('/v0/')) {
       op.security = [{ BearerAuth: [] }]
     }
+    // Multipart form-data uploads: protoc-gen-openapi emits application/json
+    // for body: "*", so rewrite POST /v0/audio/uploads to multipart/form-data
+    // with a binary file input for Swagger UI.
+    if (route === '/v0/audio/uploads' && method === 'post') {
+      op.requestBody = {
+        required: true,
+        content: {
+          'multipart/form-data': {
+            schema: {
+              type: 'object',
+              required: ['file'],
+              properties: {
+                file: {
+                  type: 'string',
+                  format: 'binary',
+                  description: 'Audio file to upload (e.g. mp3, wav, m4a).',
+                },
+                title: {
+                  type: 'string',
+                  description: 'Optional display title for the uploaded clip.',
+                },
+              },
+            },
+          },
+        },
+      }
+    }
     // google.protobuf.Empty bodies (`body: "*"` on an argument-less RPC) are
     // optional on the wire; dropping them lets callers pass nothing.
     // gnostic writes those as a body without a schema.

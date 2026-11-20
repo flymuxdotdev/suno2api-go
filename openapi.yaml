@@ -1341,6 +1341,25 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/uploads:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: Upload an audio file directly as multipart/form-data (`file` binary + optional `title`). Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`.
+            operationId: SunoV0GatewayService_V0UploadAudio
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0UploadAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
     /v0/audio/{id}:
         get:
             tags:
@@ -2567,9 +2586,6 @@ components:
                 filename:
                     type: string
                     description: MIDI file name such as "melody.mid".
-                file:
-                    type: object
-                    description: The MIDI file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object.
         suno.v0.V0MIDIUploadResponse:
             type: object
             properties:
@@ -2672,6 +2688,18 @@ components:
                 created_at:
                     type: string
                     description: Creation timestamp in RFC 3339 format.
+        suno.v0.V0UploadAudioRequest:
+            required:
+                - file
+            type: object
+            properties:
+                file:
+                    type: string
+                    description: Audio file binary content (sent as multipart/form-data field "file").
+                    format: bytes
+                title:
+                    type: string
+                    description: Optional display title for the uploaded audio clip.
         suno.v0.V0UploadSessionCompleteRequest:
             required:
                 - id
@@ -2692,9 +2720,6 @@ components:
                 extension:
                     type: string
                     description: File extension such as "mp3" or "wav".
-                file:
-                    type: object
-                    description: The audio file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object.
         suno.v0.V0UploadSessionResponse:
             type: object
             properties:

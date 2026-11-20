@@ -2080,6 +2080,56 @@
         ]
       }
     },
+    "/v0/audio/uploads": {
+      "post": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "Upload an audio file directly as multipart/form-data (`file` binary + optional `title`). Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`.",
+        "operationId": "V0UploadAudio",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Audio file to upload (e.g. mp3, wav, m4a)."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Optional display title for the uploaded clip."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V0SubmissionResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v0/audio/{id}": {
       "get": {
         "tags": [
@@ -4090,10 +4140,6 @@
           "filename": {
             "type": "string",
             "description": "MIDI file name such as \"melody.mid\"."
-          },
-          "file": {
-            "type": "object",
-            "description": "The MIDI file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object."
           }
         }
       },
@@ -4245,6 +4291,23 @@
           "created_at"
         ]
       },
+      "V0UploadAudioRequest": {
+        "required": [
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Audio file binary content (sent as multipart/form-data field \"file\").",
+            "format": "bytes"
+          },
+          "title": {
+            "type": "string",
+            "description": "Optional display title for the uploaded audio clip."
+          }
+        }
+      },
       "V0UploadSessionCompleteRequest": {
         "type": "object",
         "properties": {
@@ -4264,10 +4327,6 @@
           "extension": {
             "type": "string",
             "description": "File extension such as \"mp3\" or \"wav\"."
-          },
-          "file": {
-            "type": "object",
-            "description": "The audio file the user attached in this chat. Pass the attachment itself; the chat app turns it into this object."
           }
         }
       },
