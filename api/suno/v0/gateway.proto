@@ -290,7 +290,7 @@ message V0DownloadAudioRequest {
   // "mp3" or "wav". Output audio format; defaults to "mp3".
   string format = 2;
   // Set true to confirm spending 1 download credit; omit or false to preview cost.
-  bool confirm = 3;
+  optional bool confirm = 3;
 }
 
 message V0CoverAudioRequest {
@@ -472,7 +472,7 @@ message V0SubmissionResponse {
   // Current generation status (e.g. "submitted", "queued", "streaming", "complete", "error").
   string status = 2;
   // Creation timestamp in RFC 3339 format.
-  string created_at = 3 [json_name = "created_at"];
+  optional string created_at = 3 [json_name = "created_at"];
 }
 
 message V0SoundsResponse {
@@ -483,22 +483,22 @@ message V0SoundsResponse {
   // Current generation status.
   string status = 3;
   // Creation timestamp in RFC 3339 format.
-  string created_at = 4 [json_name = "created_at"];
+  optional string created_at = 4 [json_name = "created_at"];
 }
 
 message V0AudioMetadata {
   // Original prompt description.
-  string description = 1;
+  optional string description = 1;
   // Audio duration in seconds once completed.
-  double duration = 2;
+  optional double duration = 2;
   // Lyrics text or "[Instrumental]".
-  string lyrics = 3;
+  optional string lyrics = 3;
   // Suno model version used (e.g. "v6", "v6-mini", "v6-wild").
-  string model = 4;
+  optional string model = 4;
   // Resolved or custom musical style prompt.
-  string style = 5;
+  optional string style = 5;
   // Clip generation type (e.g. "generate", "cover", "extend").
-  string type = 6;
+  optional string type = 6;
 }
 
 message V0AudioClipResponse {
@@ -511,13 +511,13 @@ message V0AudioClipResponse {
   // Creation timestamp in RFC 3339 format.
   string created_at = 4 [json_name = "created_at"];
   // Suno web playback page URL (https://suno.com/song/{id}).
-  string song_url = 5 [json_name = "song_url"];
+  optional string song_url = 5 [json_name = "song_url"];
   // Cover art image URL.
-  string cover_image_url = 6 [json_name = "cover_image_url"];
+  optional string cover_image_url = 6 [json_name = "cover_image_url"];
   // High-resolution cover art image URL.
-  string cover_image_large_url = 7 [json_name = "cover_image_large_url"];
+  optional string cover_image_large_url = 7 [json_name = "cover_image_large_url"];
   // Failure reason when status is "error".
-  string error = 8;
+  optional string error = 8;
   // Generation metadata for the clip.
   V0AudioMetadata metadata = 9;
 }
@@ -526,26 +526,26 @@ message V0AudioPatchResponse {
   // Updated audio clip ID.
   string id = 1;
   // Updated track title.
-  string title = 2;
+  optional string title = 2;
   // Updated caption.
-  string caption = 3;
+  optional string caption = 3;
   // Updated lyrics.
-  string lyrics = 4;
+  optional string lyrics = 4;
 }
 
 message V0AudioDownloadResponse {
   // Download status ("requires_credit" when previewing, or ready status when confirmed).
   string status = 1;
   // Requested output format ("mp3" or "wav").
-  string format = 2;
+  optional string format = 2;
   // Remaining download credits on the owning account.
-  int32 credits_remaining = 3 [json_name = "credits_remaining"];
+  optional int32 credits_remaining = 3 [json_name = "credits_remaining"];
   // Human-readable status or confirmation prompt.
-  string message = 4;
+  optional string message = 4;
   // Direct downloadable audio URL when confirmed.
-  string url = 5;
+  optional string url = 5;
   // Alternate direct download URL field when confirmed.
-  string download_url = 6 [json_name = "download_url"];
+  optional string download_url = 6 [json_name = "download_url"];
 }
 
 message V0AudioAnalysisResponse {
@@ -554,13 +554,13 @@ message V0AudioAnalysisResponse {
   // Analysis status ("processing" or "complete").
   string status = 2;
   // Detected tempo in beats per minute.
-  double bpm = 3;
+  optional double bpm = 3;
   // Analyzed duration in seconds.
-  double duration_s = 4 [json_name = "duration_s"];
+  optional double duration_s = 4 [json_name = "duration_s"];
   // Detected musical key.
-  string key = 5;
+  optional string key = 5;
   // Detected time signature.
-  string time_signature = 6 [json_name = "time_signature"];
+  optional string time_signature = 6 [json_name = "time_signature"];
   // Beat timestamps array.
   repeated google.protobuf.Struct beats = 7;
   // Detected musical labels.
@@ -584,20 +584,20 @@ message V0UploadSessionResponse {
   // Upload session ID to pass to POST /v0/audio/upload-sessions/{id}/complete.
   string id = 1;
   // Expiration timestamp for the upload URL.
-  string expires_at = 2 [json_name = "expires_at"];
+  optional string expires_at = 2 [json_name = "expires_at"];
   // Browser upload page URL where a user can pick the file directly.
-  string upload_page_url = 3 [json_name = "upload_page_url"];
+  optional string upload_page_url = 3 [json_name = "upload_page_url"];
   // One-time S3 presigned PUT URL for sending the raw audio bytes directly.
-  string upload_url = 4 [json_name = "upload_url"];
+  optional string upload_url = 4 [json_name = "upload_url"];
 }
 
 message V0MIDIUploadResponse {
   // MIDI upload ID to pass to /complete and POST /v0/audio.
   string midi_upload_id = 1 [json_name = "midi_upload_id"];
   // Maximum allowed MIDI file size in bytes.
-  int64 max_bytes = 2 [json_name = "max_bytes"];
+  optional int64 max_bytes = 2 [json_name = "max_bytes"];
   // Target URL for multipart S3 upload.
-  string upload_url = 3 [json_name = "upload_url"];
+  optional string upload_url = 3 [json_name = "upload_url"];
   // Signed form fields required for the upload POST.
   map<string, string> upload_fields = 4 [json_name = "upload_fields"];
 }
@@ -608,9 +608,9 @@ message V0VoiceItem {
   // Voice display name.
   string name = 2;
   // Voice description.
-  string description = 3;
+  optional string description = 3;
   // Voice source (e.g. "recording").
-  string source = 4;
+  optional string source = 4;
   // Whether the voice is publicly shared.
   bool is_public = 5 [json_name = "is_public"];
   // Whether the voice is owned by the upstream account.
@@ -621,7 +621,7 @@ message V0VoicesListResponse {
   // List of available voices.
   repeated V0VoiceItem voices = 1;
   // Cursor to pass as `cursor` for the next page; omitted on the last page.
-  string next_cursor = 2 [json_name = "next_cursor"];
+  optional string next_cursor = 2 [json_name = "next_cursor"];
 }
 
 message V0VoiceStatusResponse {

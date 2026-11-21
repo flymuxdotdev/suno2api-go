@@ -22,8 +22,8 @@ const maxV0RequestBodyBytes = 32 << 20 // 32 MiB for audio uploads
 
 var (
 	v0MarshalOpts = stdprotojson.MarshalOptions{
-		UseProtoNames:   true,
-		EmitUnpopulated: false,
+		UseProtoNames:     true,
+		EmitDefaultValues: true,
 	}
 	v0UnmarshalOpts = stdprotojson.UnmarshalOptions{
 		DiscardUnknown: true,

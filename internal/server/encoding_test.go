@@ -114,12 +114,13 @@ func TestEncodeResponseUsesProtoJSON(t *testing.T) {
 }
 
 func TestV0EncodingSnakeCaseAndErrorShape(t *testing.T) {
-	// /v0/ response uses snake_case proto names and omits unpopulated fields.
+	// /v0/ response uses snake_case proto names and omits unset optional fields.
+	createdAt := "2026-11-21T00:00:00Z"
 	rec := httptest.NewRecorder()
 	err := encodeResponse(rec, httptest.NewRequest(http.MethodPost, "/v0/audio", nil), &sunov0.V0SubmissionResponse{
 		Id:        "clip-1",
 		Status:    "submitted",
-		CreatedAt: "2026-11-21T00:00:00Z",
+		CreatedAt: &createdAt,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -147,6 +148,81 @@ func TestV0EncodingSnakeCaseAndErrorShape(t *testing.T) {
 	}
 	if v0Err.Code != "invalid_request" || v0Err.Error != "description required" {
 		t.Fatalf("got %+v want invalid_request", v0Err)
+	}
+}
+
+func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
+	// V0VoiceStatusResponse: valid=false and requires_re_enrollment=false must both be serialized.
+	for _, tc := range []struct {
+		name     string
+		valid    bool
+		reEnroll bool
+	}{
+		{"unavailable voice", false, true},
+		{"active voice", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			err := encodeResponse(rec, httptest.NewRequest(http.MethodGet, "/v0/voices/v1/status", nil), &sunov0.V0VoiceStatusResponse{
+				VoiceId:              "v1",
+				Valid:                tc.valid,
+				Reason:               "active",
+				RequiresReEnrollment: tc.reEnroll,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got["valid"] != tc.valid {
+				t.Fatalf("valid=%v (present=%v) want %v, body=%s", got["valid"], got["valid"] != nil, tc.valid, rec.Body)
+			}
+			if got["requires_re_enrollment"] != tc.reEnroll {
+				t.Fatalf("requires_re_enrollment=%v want %v, body=%s", got["requires_re_enrollment"], tc.reEnroll, rec.Body)
+			}
+		})
+	}
+
+	// V0AudioDownloadResponse: populated optional zero (credits_remaining=0) is emitted,
+	// while unset optional fields (url, message) are omitted.
+	zeroCredits := int32(0)
+	format := "mp3"
+	dlRec := httptest.NewRecorder()
+	if err := encodeResponse(dlRec, httptest.NewRequest(http.MethodPost, "/v0/audio/c1/download", nil), &sunov0.V0AudioDownloadResponse{
+		Status:           "requires_credit",
+		Format:           &format,
+		CreditsRemaining: &zeroCredits,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var dlGot map[string]any
+	if err := json.Unmarshal(dlRec.Body.Bytes(), &dlGot); err != nil {
+		t.Fatal(err)
+	}
+	if val, ok := dlGot["credits_remaining"]; !ok || val != float64(0) {
+		t.Fatalf("expected credits_remaining=0, got %s", dlRec.Body)
+	}
+	if _, hasURL := dlGot["url"]; hasURL {
+		t.Fatalf("expected unset optional url to be omitted, got %s", dlRec.Body)
+	}
+
+	// V0VoicesListResponse: empty voices list serializes as [] and unset optional next_cursor is omitted.
+	listRec := httptest.NewRecorder()
+	if err := encodeResponse(listRec, httptest.NewRequest(http.MethodGet, "/v0/voices", nil), &sunov0.V0VoicesListResponse{}); err != nil {
+		t.Fatal(err)
+	}
+	var listGot map[string]any
+	if err := json.Unmarshal(listRec.Body.Bytes(), &listGot); err != nil {
+		t.Fatal(err)
+	}
+	voices, ok := listGot["voices"].([]any)
+	if !ok || len(voices) != 0 {
+		t.Fatalf("expected voices:[], got %s", listRec.Body)
+	}
+	if _, hasCursor := listGot["next_cursor"]; hasCursor {
+		t.Fatalf("expected unset optional next_cursor to be omitted, got %s", listRec.Body)
 	}
 }
 

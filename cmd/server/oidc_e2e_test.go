@@ -29,7 +29,7 @@ import (
 const (
 	idpClientID     = "suno2api-console"
 	idpClientSecret = "client-secret-1"
-	idpRedirectURI  = "http://console.test/api/auth/oidc/callback"
+	idpRedirectURI  = "http://console.test/auth/oidc/callback"
 )
 
 // mockIdP is a minimal OpenID provider: discovery, JWKS and a token
@@ -186,50 +186,42 @@ func randomString() string {
 	return b64(b)
 }
 
-// noFollow is the browser's jar without following redirects, to look at
-// each hop.
-func (b *browser) noFollow() *http.Client {
-	return &http.Client{Jar: b.http.Jar, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-}
-
-// hop GETs path and returns the redirect target.
-func (b *browser) hop(path string) string {
-	b.app.t.Helper()
-	resp, err := b.noFollow().Get(b.app.url + path)
-	if err != nil {
-		b.app.t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusFound {
-		b.app.t.Fatalf("GET %s = %d, want a redirect", path, resp.StatusCode)
-	}
-	return resp.Header.Get("Location")
-}
-
-// ssoStart begins a sign-in and returns the provider URL.
+// ssoStart begins a sign-in via POST /api/auth/oidc/start and returns the
+// provider authorization URL.
 func (b *browser) ssoStart(redirect string) string {
-	return b.hop("/api/auth/oidc/start?redirect=" + url.QueryEscape(redirect))
+	b.app.t.Helper()
+	r := b.post("/api/auth/oidc/start", map[string]any{"redirect": redirect})
+	expect(b.app.t, r, 200, "")
+	authURL, _ := r.body["authorizationUrl"].(string)
+	if authURL == "" {
+		b.app.t.Fatalf("POST /api/auth/oidc/start returned empty authorizationUrl: %v", r.body)
+	}
+	return authURL
 }
 
-// sso signs in at the provider as claims and returns where the callback
-// sends the browser.
-func (b *browser) sso(idp *mockIdP, redirect string, claims map[string]any) string {
+// sso signs in at the provider as claims and returns the FinishOidc reply.
+func (b *browser) sso(idp *mockIdP, redirect string, claims map[string]any) reply {
 	b.app.t.Helper()
 	code, state := idp.authorize(b.ssoStart(redirect), claims)
-	return b.callback(url.Values{"code": {code}, "state": {state}})
+	return b.callback(map[string]any{"code": code, "state": state})
 }
 
-func (b *browser) callback(q url.Values) string {
-	return b.hop("/api/auth/oidc/callback?" + q.Encode())
+func (b *browser) callback(body map[string]any) reply {
+	return b.post("/api/auth/oidc/callback", body)
 }
 
-func ssoError(t *testing.T, location, want string) {
+func ssoRedirect(t *testing.T, r reply, want string) {
 	t.Helper()
-	u, _ := url.Parse(location)
-	if u.Path != "/sign-in" || u.Query().Get("sso_error") != want {
-		t.Fatalf("redirect = %s, want /sign-in?sso_error=%s", location, want)
+	expect(t, r, 200, "")
+	if got, _ := r.body["redirect"].(string); got != want {
+		t.Fatalf("redirect = %q, want %q", got, want)
+	}
+}
+
+func ssoError(t *testing.T, r reply, want string) {
+	t.Helper()
+	if r.status < 400 || r.status >= 500 || r.body["code"] != want {
+		t.Fatalf("reply = %d %v, want 4xx with code %q", r.status, r.body, want)
 	}
 }
 
@@ -327,23 +319,17 @@ func TestE2EOIDCLogin(t *testing.T) {
 
 	// An existing account is found by verified email and linked.
 	b := app.browser()
-	if to := b.sso(idp, "/users?page=2", person("alice-sub", "alice@example.com")); to != "/users?page=2" {
-		t.Fatalf("landed on %s", to)
-	}
+	ssoRedirect(t, b.sso(idp, "/users?page=2", person("alice-sub", "alice@example.com")), "/users?page=2")
 	me := b.get("/api/auth/me")
 	expect(t, me, 200, "")
 	if me.body["user"].(map[string]any)["email"] != "alice@example.com" {
 		t.Fatalf("me = %v", me.body)
 	}
 	// Later the link wins, even after the email changed at the provider.
-	if to := app.browser().sso(idp, "/", person("alice-sub", "alice.new@other.org")); to != "/" {
-		t.Fatalf("linked sign-in landed on %s", to)
-	}
+	ssoRedirect(t, app.browser().sso(idp, "/", person("alice-sub", "alice.new@other.org")), "/")
 
 	// Off-site targets are dropped.
-	if to := app.browser().sso(idp, "//evil.example/", person("alice-sub", "")); to != "/" {
-		t.Fatalf("open redirect to %s", to)
-	}
+	ssoRedirect(t, app.browser().sso(idp, "//evil.example/", person("alice-sub", "")), "/")
 
 	// No account, and creating one is off.
 	ssoError(t, app.browser().sso(idp, "/", person("bob-sub", "bob@example.com")), "sso_no_account")
@@ -354,14 +340,12 @@ func TestE2EOIDCLogin(t *testing.T) {
 	// Some providers send the flag as a string.
 	stringy := person("alice-sub-2", "alice@example.com")
 	stringy["email_verified"] = "true"
-	if to := app.browser().sso(idp, "/", stringy); to != "/" {
-		t.Fatalf("string email_verified landed on %s", to)
-	}
+	ssoRedirect(t, app.browser().sso(idp, "/", stringy), "/")
 
 	// The user declined at the provider.
 	c := app.browser()
 	_, state := idp.authorize(c.ssoStart("/"), nil)
-	ssoError(t, c.callback(url.Values{"error": {"access_denied"}, "state": {state}}), "sso_denied")
+	ssoError(t, c.callback(map[string]any{"error": "access_denied", "state": state}), "sso_denied")
 
 	// A disabled account stays out.
 	id := app.createUser(admin, "dora@example.com", "dora-password-1", "user")
@@ -381,20 +365,18 @@ func TestE2EOIDCStateAndTokenChecks(t *testing.T) {
 	// A callback is good once (replay).
 	b := app.browser()
 	code, state := idp.authorize(b.ssoStart("/"), alice)
-	q := url.Values{"code": {code}, "state": {state}}
-	if to := b.callback(q); to != "/" {
-		t.Fatalf("first callback landed on %s", to)
-	}
-	ssoError(t, b.callback(q), "sso_state_invalid")
+	cb := map[string]any{"code": code, "state": state}
+	ssoRedirect(t, b.callback(cb), "/")
+	ssoError(t, b.callback(cb), "sso_state_invalid")
 
 	// Another browser cannot finish someone's sign-in (login CSRF): its
 	// state cookie is missing or different.
 	victim, attacker := app.browser(), app.browser()
 	code, state = idp.authorize(attacker.ssoStart("/"), alice)
 	victim.ssoStart("/")
-	ssoError(t, victim.callback(url.Values{"code": {code}, "state": {state}}), "sso_state_invalid")
+	ssoError(t, victim.callback(map[string]any{"code": code, "state": state}), "sso_state_invalid")
 	expect(t, victim.get("/api/auth/me"), 401, "unauthorized")
-	ssoError(t, app.browser().callback(url.Values{"code": {code}, "state": {state}}), "sso_state_invalid")
+	ssoError(t, app.browser().callback(map[string]any{"code": code, "state": state}), "sso_state_invalid")
 
 	// An expired start (its Redis entry gone) fails the same way.
 	e := app.browser()
@@ -402,7 +384,7 @@ func TestE2EOIDCStateAndTokenChecks(t *testing.T) {
 	if err := app.rdb.FlushDB(t.Context()).Err(); err != nil {
 		t.Fatal(err)
 	}
-	ssoError(t, e.callback(url.Values{"code": {code}, "state": {state}}), "sso_state_invalid")
+	ssoError(t, e.callback(map[string]any{"code": code, "state": state}), "sso_state_invalid")
 	admin.mustLogin(adminEmail, adminPassword)
 
 	// ID tokens that must not pass.
@@ -432,8 +414,8 @@ func TestE2EOIDCStateAndTokenChecks(t *testing.T) {
 	f := app.browser()
 	code, state = idp.authorize(f.ssoStart("/"), alice)
 	expect(t, admin.put("/api/admin/settings/oidc", map[string]any{"enabled": false, "issuer": idp.issuer(), "clientId": idpClientID}), 200, "")
-	ssoError(t, f.callback(url.Values{"code": {code}, "state": {state}}), "sso_disabled")
-	ssoError(t, app.browser().hop("/api/auth/oidc/start"), "sso_disabled")
+	ssoError(t, f.callback(map[string]any{"code": code, "state": state}), "sso_disabled")
+	ssoError(t, app.browser().post("/api/auth/oidc/start", map[string]any{}), "sso_disabled")
 }
 
 func TestE2EOIDCProvisioning(t *testing.T) {
@@ -451,9 +433,7 @@ func TestE2EOIDCProvisioning(t *testing.T) {
 	ssoError(t, app.browser().sso(idp, "/", person("eve-sub", "eve@elsewhere.org")), "sso_domain_not_allowed")
 
 	b := app.browser()
-	if to := b.sso(idp, "/", person("carol-sub", "carol@example.com")); to != "/" {
-		t.Fatalf("landed on %s", to)
-	}
+	ssoRedirect(t, b.sso(idp, "/", person("carol-sub", "carol@example.com")), "/")
 	me := b.get("/api/auth/me")
 	expect(t, me, 200, "")
 	user := me.body["user"].(map[string]any)
@@ -463,7 +443,7 @@ func TestE2EOIDCProvisioning(t *testing.T) {
 		t.Fatalf("created = %v", me.body)
 	}
 	// The same person again is the same account.
-	app.browser().sso(idp, "/", person("carol-sub", "carol@example.com"))
+	ssoRedirect(t, app.browser().sso(idp, "/", person("carol-sub", "carol@example.com")), "/")
 	if n := admin.get("/api/admin/users?q=carol").body["total"]; n != float64(1) {
 		t.Fatalf("%v accounts for carol", n)
 	}
@@ -491,7 +471,5 @@ func TestE2EOIDCPasswordLoginDisabled(t *testing.T) {
 	app.browser().mustLogin(adminEmail, adminPassword)
 	expect(t, app.browser().post("/api/auth/register", map[string]any{"email": "new@example.com", "password": "new-password-1"}), 403, "registration_closed")
 	// Single sign-on works.
-	if to := app.browser().sso(idp, "/", person("alice-sub", "alice@example.com")); to != "/" {
-		t.Fatalf("landed on %s", to)
-	}
+	ssoRedirect(t, app.browser().sso(idp, "/", person("alice-sub", "alice@example.com")), "/")
 }

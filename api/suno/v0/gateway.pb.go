@@ -540,7 +540,7 @@ type V0DownloadAudioRequest struct {
 	// "mp3" or "wav". Output audio format; defaults to "mp3".
 	Format string `protobuf:"bytes,2,opt,name=format,proto3" json:"format,omitempty"`
 	// Set true to confirm spending 1 download credit; omit or false to preview cost.
-	Confirm       bool `protobuf:"varint,3,opt,name=confirm,proto3" json:"confirm,omitempty"`
+	Confirm       *bool `protobuf:"varint,3,opt,name=confirm,proto3,oneof" json:"confirm,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -590,8 +590,8 @@ func (x *V0DownloadAudioRequest) GetFormat() string {
 }
 
 func (x *V0DownloadAudioRequest) GetConfirm() bool {
-	if x != nil {
-		return x.Confirm
+	if x != nil && x.Confirm != nil {
+		return *x.Confirm
 	}
 	return false
 }
@@ -1626,7 +1626,7 @@ type V0SubmissionResponse struct {
 	// Current generation status (e.g. "submitted", "queued", "streaming", "complete", "error").
 	Status string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
 	// Creation timestamp in RFC 3339 format.
-	CreatedAt     string `protobuf:"bytes,3,opt,name=created_at,proto3" json:"created_at,omitempty"`
+	CreatedAt     *string `protobuf:"bytes,3,opt,name=created_at,proto3,oneof" json:"created_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1676,8 +1676,8 @@ func (x *V0SubmissionResponse) GetStatus() string {
 }
 
 func (x *V0SubmissionResponse) GetCreatedAt() string {
-	if x != nil {
-		return x.CreatedAt
+	if x != nil && x.CreatedAt != nil {
+		return *x.CreatedAt
 	}
 	return ""
 }
@@ -1691,7 +1691,7 @@ type V0SoundsResponse struct {
 	// Current generation status.
 	Status string `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
 	// Creation timestamp in RFC 3339 format.
-	CreatedAt     string `protobuf:"bytes,4,opt,name=created_at,proto3" json:"created_at,omitempty"`
+	CreatedAt     *string `protobuf:"bytes,4,opt,name=created_at,proto3,oneof" json:"created_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1748,8 +1748,8 @@ func (x *V0SoundsResponse) GetStatus() string {
 }
 
 func (x *V0SoundsResponse) GetCreatedAt() string {
-	if x != nil {
-		return x.CreatedAt
+	if x != nil && x.CreatedAt != nil {
+		return *x.CreatedAt
 	}
 	return ""
 }
@@ -1757,17 +1757,17 @@ func (x *V0SoundsResponse) GetCreatedAt() string {
 type V0AudioMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Original prompt description.
-	Description string `protobuf:"bytes,1,opt,name=description,proto3" json:"description,omitempty"`
+	Description *string `protobuf:"bytes,1,opt,name=description,proto3,oneof" json:"description,omitempty"`
 	// Audio duration in seconds once completed.
-	Duration float64 `protobuf:"fixed64,2,opt,name=duration,proto3" json:"duration,omitempty"`
+	Duration *float64 `protobuf:"fixed64,2,opt,name=duration,proto3,oneof" json:"duration,omitempty"`
 	// Lyrics text or "[Instrumental]".
-	Lyrics string `protobuf:"bytes,3,opt,name=lyrics,proto3" json:"lyrics,omitempty"`
+	Lyrics *string `protobuf:"bytes,3,opt,name=lyrics,proto3,oneof" json:"lyrics,omitempty"`
 	// Suno model version used (e.g. "v6", "v6-mini", "v6-wild").
-	Model string `protobuf:"bytes,4,opt,name=model,proto3" json:"model,omitempty"`
+	Model *string `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	// Resolved or custom musical style prompt.
-	Style string `protobuf:"bytes,5,opt,name=style,proto3" json:"style,omitempty"`
+	Style *string `protobuf:"bytes,5,opt,name=style,proto3,oneof" json:"style,omitempty"`
 	// Clip generation type (e.g. "generate", "cover", "extend").
-	Type          string `protobuf:"bytes,6,opt,name=type,proto3" json:"type,omitempty"`
+	Type          *string `protobuf:"bytes,6,opt,name=type,proto3,oneof" json:"type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1803,43 +1803,43 @@ func (*V0AudioMetadata) Descriptor() ([]byte, []int) {
 }
 
 func (x *V0AudioMetadata) GetDescription() string {
-	if x != nil {
-		return x.Description
+	if x != nil && x.Description != nil {
+		return *x.Description
 	}
 	return ""
 }
 
 func (x *V0AudioMetadata) GetDuration() float64 {
-	if x != nil {
-		return x.Duration
+	if x != nil && x.Duration != nil {
+		return *x.Duration
 	}
 	return 0
 }
 
 func (x *V0AudioMetadata) GetLyrics() string {
-	if x != nil {
-		return x.Lyrics
+	if x != nil && x.Lyrics != nil {
+		return *x.Lyrics
 	}
 	return ""
 }
 
 func (x *V0AudioMetadata) GetModel() string {
-	if x != nil {
-		return x.Model
+	if x != nil && x.Model != nil {
+		return *x.Model
 	}
 	return ""
 }
 
 func (x *V0AudioMetadata) GetStyle() string {
-	if x != nil {
-		return x.Style
+	if x != nil && x.Style != nil {
+		return *x.Style
 	}
 	return ""
 }
 
 func (x *V0AudioMetadata) GetType() string {
-	if x != nil {
-		return x.Type
+	if x != nil && x.Type != nil {
+		return *x.Type
 	}
 	return ""
 }
@@ -1855,13 +1855,13 @@ type V0AudioClipResponse struct {
 	// Creation timestamp in RFC 3339 format.
 	CreatedAt string `protobuf:"bytes,4,opt,name=created_at,proto3" json:"created_at,omitempty"`
 	// Suno web playback page URL (https://suno.com/song/{id}).
-	SongUrl string `protobuf:"bytes,5,opt,name=song_url,proto3" json:"song_url,omitempty"`
+	SongUrl *string `protobuf:"bytes,5,opt,name=song_url,proto3,oneof" json:"song_url,omitempty"`
 	// Cover art image URL.
-	CoverImageUrl string `protobuf:"bytes,6,opt,name=cover_image_url,proto3" json:"cover_image_url,omitempty"`
+	CoverImageUrl *string `protobuf:"bytes,6,opt,name=cover_image_url,proto3,oneof" json:"cover_image_url,omitempty"`
 	// High-resolution cover art image URL.
-	CoverImageLargeUrl string `protobuf:"bytes,7,opt,name=cover_image_large_url,proto3" json:"cover_image_large_url,omitempty"`
+	CoverImageLargeUrl *string `protobuf:"bytes,7,opt,name=cover_image_large_url,proto3,oneof" json:"cover_image_large_url,omitempty"`
 	// Failure reason when status is "error".
-	Error string `protobuf:"bytes,8,opt,name=error,proto3" json:"error,omitempty"`
+	Error *string `protobuf:"bytes,8,opt,name=error,proto3,oneof" json:"error,omitempty"`
 	// Generation metadata for the clip.
 	Metadata      *V0AudioMetadata `protobuf:"bytes,9,opt,name=metadata,proto3" json:"metadata,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1927,29 +1927,29 @@ func (x *V0AudioClipResponse) GetCreatedAt() string {
 }
 
 func (x *V0AudioClipResponse) GetSongUrl() string {
-	if x != nil {
-		return x.SongUrl
+	if x != nil && x.SongUrl != nil {
+		return *x.SongUrl
 	}
 	return ""
 }
 
 func (x *V0AudioClipResponse) GetCoverImageUrl() string {
-	if x != nil {
-		return x.CoverImageUrl
+	if x != nil && x.CoverImageUrl != nil {
+		return *x.CoverImageUrl
 	}
 	return ""
 }
 
 func (x *V0AudioClipResponse) GetCoverImageLargeUrl() string {
-	if x != nil {
-		return x.CoverImageLargeUrl
+	if x != nil && x.CoverImageLargeUrl != nil {
+		return *x.CoverImageLargeUrl
 	}
 	return ""
 }
 
 func (x *V0AudioClipResponse) GetError() string {
-	if x != nil {
-		return x.Error
+	if x != nil && x.Error != nil {
+		return *x.Error
 	}
 	return ""
 }
@@ -1966,11 +1966,11 @@ type V0AudioPatchResponse struct {
 	// Updated audio clip ID.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Updated track title.
-	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Title *string `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
 	// Updated caption.
-	Caption string `protobuf:"bytes,3,opt,name=caption,proto3" json:"caption,omitempty"`
+	Caption *string `protobuf:"bytes,3,opt,name=caption,proto3,oneof" json:"caption,omitempty"`
 	// Updated lyrics.
-	Lyrics        string `protobuf:"bytes,4,opt,name=lyrics,proto3" json:"lyrics,omitempty"`
+	Lyrics        *string `protobuf:"bytes,4,opt,name=lyrics,proto3,oneof" json:"lyrics,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2013,22 +2013,22 @@ func (x *V0AudioPatchResponse) GetId() string {
 }
 
 func (x *V0AudioPatchResponse) GetTitle() string {
-	if x != nil {
-		return x.Title
+	if x != nil && x.Title != nil {
+		return *x.Title
 	}
 	return ""
 }
 
 func (x *V0AudioPatchResponse) GetCaption() string {
-	if x != nil {
-		return x.Caption
+	if x != nil && x.Caption != nil {
+		return *x.Caption
 	}
 	return ""
 }
 
 func (x *V0AudioPatchResponse) GetLyrics() string {
-	if x != nil {
-		return x.Lyrics
+	if x != nil && x.Lyrics != nil {
+		return *x.Lyrics
 	}
 	return ""
 }
@@ -2038,15 +2038,15 @@ type V0AudioDownloadResponse struct {
 	// Download status ("requires_credit" when previewing, or ready status when confirmed).
 	Status string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
 	// Requested output format ("mp3" or "wav").
-	Format string `protobuf:"bytes,2,opt,name=format,proto3" json:"format,omitempty"`
+	Format *string `protobuf:"bytes,2,opt,name=format,proto3,oneof" json:"format,omitempty"`
 	// Remaining download credits on the owning account.
-	CreditsRemaining int32 `protobuf:"varint,3,opt,name=credits_remaining,proto3" json:"credits_remaining,omitempty"`
+	CreditsRemaining *int32 `protobuf:"varint,3,opt,name=credits_remaining,proto3,oneof" json:"credits_remaining,omitempty"`
 	// Human-readable status or confirmation prompt.
-	Message string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+	Message *string `protobuf:"bytes,4,opt,name=message,proto3,oneof" json:"message,omitempty"`
 	// Direct downloadable audio URL when confirmed.
-	Url string `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
+	Url *string `protobuf:"bytes,5,opt,name=url,proto3,oneof" json:"url,omitempty"`
 	// Alternate direct download URL field when confirmed.
-	DownloadUrl   string `protobuf:"bytes,6,opt,name=download_url,proto3" json:"download_url,omitempty"`
+	DownloadUrl   *string `protobuf:"bytes,6,opt,name=download_url,proto3,oneof" json:"download_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2089,36 +2089,36 @@ func (x *V0AudioDownloadResponse) GetStatus() string {
 }
 
 func (x *V0AudioDownloadResponse) GetFormat() string {
-	if x != nil {
-		return x.Format
+	if x != nil && x.Format != nil {
+		return *x.Format
 	}
 	return ""
 }
 
 func (x *V0AudioDownloadResponse) GetCreditsRemaining() int32 {
-	if x != nil {
-		return x.CreditsRemaining
+	if x != nil && x.CreditsRemaining != nil {
+		return *x.CreditsRemaining
 	}
 	return 0
 }
 
 func (x *V0AudioDownloadResponse) GetMessage() string {
-	if x != nil {
-		return x.Message
+	if x != nil && x.Message != nil {
+		return *x.Message
 	}
 	return ""
 }
 
 func (x *V0AudioDownloadResponse) GetUrl() string {
-	if x != nil {
-		return x.Url
+	if x != nil && x.Url != nil {
+		return *x.Url
 	}
 	return ""
 }
 
 func (x *V0AudioDownloadResponse) GetDownloadUrl() string {
-	if x != nil {
-		return x.DownloadUrl
+	if x != nil && x.DownloadUrl != nil {
+		return *x.DownloadUrl
 	}
 	return ""
 }
@@ -2130,13 +2130,13 @@ type V0AudioAnalysisResponse struct {
 	// Analysis status ("processing" or "complete").
 	Status string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
 	// Detected tempo in beats per minute.
-	Bpm float64 `protobuf:"fixed64,3,opt,name=bpm,proto3" json:"bpm,omitempty"`
+	Bpm *float64 `protobuf:"fixed64,3,opt,name=bpm,proto3,oneof" json:"bpm,omitempty"`
 	// Analyzed duration in seconds.
-	DurationS float64 `protobuf:"fixed64,4,opt,name=duration_s,proto3" json:"duration_s,omitempty"`
+	DurationS *float64 `protobuf:"fixed64,4,opt,name=duration_s,proto3,oneof" json:"duration_s,omitempty"`
 	// Detected musical key.
-	Key string `protobuf:"bytes,5,opt,name=key,proto3" json:"key,omitempty"`
+	Key *string `protobuf:"bytes,5,opt,name=key,proto3,oneof" json:"key,omitempty"`
 	// Detected time signature.
-	TimeSignature string `protobuf:"bytes,6,opt,name=time_signature,proto3" json:"time_signature,omitempty"`
+	TimeSignature *string `protobuf:"bytes,6,opt,name=time_signature,proto3,oneof" json:"time_signature,omitempty"`
 	// Beat timestamps array.
 	Beats []*structpb.Struct `protobuf:"bytes,7,rep,name=beats,proto3" json:"beats,omitempty"`
 	// Detected musical labels.
@@ -2194,29 +2194,29 @@ func (x *V0AudioAnalysisResponse) GetStatus() string {
 }
 
 func (x *V0AudioAnalysisResponse) GetBpm() float64 {
-	if x != nil {
-		return x.Bpm
+	if x != nil && x.Bpm != nil {
+		return *x.Bpm
 	}
 	return 0
 }
 
 func (x *V0AudioAnalysisResponse) GetDurationS() float64 {
-	if x != nil {
-		return x.DurationS
+	if x != nil && x.DurationS != nil {
+		return *x.DurationS
 	}
 	return 0
 }
 
 func (x *V0AudioAnalysisResponse) GetKey() string {
-	if x != nil {
-		return x.Key
+	if x != nil && x.Key != nil {
+		return *x.Key
 	}
 	return ""
 }
 
 func (x *V0AudioAnalysisResponse) GetTimeSignature() string {
-	if x != nil {
-		return x.TimeSignature
+	if x != nil && x.TimeSignature != nil {
+		return *x.TimeSignature
 	}
 	return ""
 }
@@ -2317,11 +2317,11 @@ type V0UploadSessionResponse struct {
 	// Upload session ID to pass to POST /v0/audio/upload-sessions/{id}/complete.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Expiration timestamp for the upload URL.
-	ExpiresAt string `protobuf:"bytes,2,opt,name=expires_at,proto3" json:"expires_at,omitempty"`
+	ExpiresAt *string `protobuf:"bytes,2,opt,name=expires_at,proto3,oneof" json:"expires_at,omitempty"`
 	// Browser upload page URL where a user can pick the file directly.
-	UploadPageUrl string `protobuf:"bytes,3,opt,name=upload_page_url,proto3" json:"upload_page_url,omitempty"`
+	UploadPageUrl *string `protobuf:"bytes,3,opt,name=upload_page_url,proto3,oneof" json:"upload_page_url,omitempty"`
 	// One-time S3 presigned PUT URL for sending the raw audio bytes directly.
-	UploadUrl     string `protobuf:"bytes,4,opt,name=upload_url,proto3" json:"upload_url,omitempty"`
+	UploadUrl     *string `protobuf:"bytes,4,opt,name=upload_url,proto3,oneof" json:"upload_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2364,22 +2364,22 @@ func (x *V0UploadSessionResponse) GetId() string {
 }
 
 func (x *V0UploadSessionResponse) GetExpiresAt() string {
-	if x != nil {
-		return x.ExpiresAt
+	if x != nil && x.ExpiresAt != nil {
+		return *x.ExpiresAt
 	}
 	return ""
 }
 
 func (x *V0UploadSessionResponse) GetUploadPageUrl() string {
-	if x != nil {
-		return x.UploadPageUrl
+	if x != nil && x.UploadPageUrl != nil {
+		return *x.UploadPageUrl
 	}
 	return ""
 }
 
 func (x *V0UploadSessionResponse) GetUploadUrl() string {
-	if x != nil {
-		return x.UploadUrl
+	if x != nil && x.UploadUrl != nil {
+		return *x.UploadUrl
 	}
 	return ""
 }
@@ -2389,9 +2389,9 @@ type V0MIDIUploadResponse struct {
 	// MIDI upload ID to pass to /complete and POST /v0/audio.
 	MidiUploadId string `protobuf:"bytes,1,opt,name=midi_upload_id,proto3" json:"midi_upload_id,omitempty"`
 	// Maximum allowed MIDI file size in bytes.
-	MaxBytes int64 `protobuf:"varint,2,opt,name=max_bytes,proto3" json:"max_bytes,omitempty"`
+	MaxBytes *int64 `protobuf:"varint,2,opt,name=max_bytes,proto3,oneof" json:"max_bytes,omitempty"`
 	// Target URL for multipart S3 upload.
-	UploadUrl string `protobuf:"bytes,3,opt,name=upload_url,proto3" json:"upload_url,omitempty"`
+	UploadUrl *string `protobuf:"bytes,3,opt,name=upload_url,proto3,oneof" json:"upload_url,omitempty"`
 	// Signed form fields required for the upload POST.
 	UploadFields  map[string]string `protobuf:"bytes,4,rep,name=upload_fields,proto3" json:"upload_fields,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
@@ -2436,15 +2436,15 @@ func (x *V0MIDIUploadResponse) GetMidiUploadId() string {
 }
 
 func (x *V0MIDIUploadResponse) GetMaxBytes() int64 {
-	if x != nil {
-		return x.MaxBytes
+	if x != nil && x.MaxBytes != nil {
+		return *x.MaxBytes
 	}
 	return 0
 }
 
 func (x *V0MIDIUploadResponse) GetUploadUrl() string {
-	if x != nil {
-		return x.UploadUrl
+	if x != nil && x.UploadUrl != nil {
+		return *x.UploadUrl
 	}
 	return ""
 }
@@ -2463,9 +2463,9 @@ type V0VoiceItem struct {
 	// Voice display name.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// Voice description.
-	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Description *string `protobuf:"bytes,3,opt,name=description,proto3,oneof" json:"description,omitempty"`
 	// Voice source (e.g. "recording").
-	Source string `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	Source *string `protobuf:"bytes,4,opt,name=source,proto3,oneof" json:"source,omitempty"`
 	// Whether the voice is publicly shared.
 	IsPublic bool `protobuf:"varint,5,opt,name=is_public,proto3" json:"is_public,omitempty"`
 	// Whether the voice is owned by the upstream account.
@@ -2519,15 +2519,15 @@ func (x *V0VoiceItem) GetName() string {
 }
 
 func (x *V0VoiceItem) GetDescription() string {
-	if x != nil {
-		return x.Description
+	if x != nil && x.Description != nil {
+		return *x.Description
 	}
 	return ""
 }
 
 func (x *V0VoiceItem) GetSource() string {
-	if x != nil {
-		return x.Source
+	if x != nil && x.Source != nil {
+		return *x.Source
 	}
 	return ""
 }
@@ -2551,7 +2551,7 @@ type V0VoicesListResponse struct {
 	// List of available voices.
 	Voices []*V0VoiceItem `protobuf:"bytes,1,rep,name=voices,proto3" json:"voices,omitempty"`
 	// Cursor to pass as `cursor` for the next page; omitted on the last page.
-	NextCursor    string `protobuf:"bytes,2,opt,name=next_cursor,proto3" json:"next_cursor,omitempty"`
+	NextCursor    *string `protobuf:"bytes,2,opt,name=next_cursor,proto3,oneof" json:"next_cursor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2594,8 +2594,8 @@ func (x *V0VoicesListResponse) GetVoices() []*V0VoiceItem {
 }
 
 func (x *V0VoicesListResponse) GetNextCursor() string {
-	if x != nil {
-		return x.NextCursor
+	if x != nil && x.NextCursor != nil {
+		return *x.NextCursor
 	}
 	return ""
 }
@@ -2727,11 +2727,13 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
 	"\acaption\x18\x03 \x01(\tR\acaption\x12\x16\n" +
-	"\x06lyrics\x18\x04 \x01(\tR\x06lyrics\"_\n" +
+	"\x06lyrics\x18\x04 \x01(\tR\x06lyrics\"p\n" +
 	"\x16V0DownloadAudioRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x16\n" +
-	"\x06format\x18\x02 \x01(\tR\x06format\x12\x18\n" +
-	"\aconfirm\x18\x03 \x01(\bR\aconfirm\"\x89\x03\n" +
+	"\x06format\x18\x02 \x01(\tR\x06format\x12\x1d\n" +
+	"\aconfirm\x18\x03 \x01(\bH\x00R\aconfirm\x88\x01\x01B\n" +
+	"\n" +
+	"\b_confirm\"\x89\x03\n" +
 	"\x13V0CoverAudioRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x14\n" +
 	"\x05style\x18\x02 \x01(\tR\x05style\x12&\n" +
@@ -2820,98 +2822,133 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x0fidempotency_key\x18\r \x01(\tR\x0fidempotency_keyB\v\n" +
 	"\t_durationB\x14\n" +
 	"\x12_duration_guidanceB\x12\n" +
-	"\x10_duration_strict\"^\n" +
+	"\x10_duration_strict\"r\n" +
 	"\x14V0SubmissionResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
-	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1e\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12#\n" +
 	"\n" +
-	"created_at\x18\x03 \x01(\tR\n" +
-	"created_at\"v\n" +
+	"created_at\x18\x03 \x01(\tH\x00R\n" +
+	"created_at\x88\x01\x01B\r\n" +
+	"\v_created_at\"\x8a\x01\n" +
 	"\x10V0SoundsResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bclip_ids\x18\x02 \x03(\tR\bclip_ids\x12\x16\n" +
-	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1e\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12#\n" +
 	"\n" +
-	"created_at\x18\x04 \x01(\tR\n" +
-	"created_at\"\xa7\x01\n" +
-	"\x0fV0AudioMetadata\x12 \n" +
-	"\vdescription\x18\x01 \x01(\tR\vdescription\x12\x1a\n" +
-	"\bduration\x18\x02 \x01(\x01R\bduration\x12\x16\n" +
-	"\x06lyrics\x18\x03 \x01(\tR\x06lyrics\x12\x14\n" +
-	"\x05model\x18\x04 \x01(\tR\x05model\x12\x14\n" +
-	"\x05style\x18\x05 \x01(\tR\x05style\x12\x12\n" +
-	"\x04type\x18\x06 \x01(\tR\x04type\"\xbb\x02\n" +
+	"created_at\x18\x04 \x01(\tH\x00R\n" +
+	"created_at\x88\x01\x01B\r\n" +
+	"\v_created_at\"\x8a\x02\n" +
+	"\x0fV0AudioMetadata\x12%\n" +
+	"\vdescription\x18\x01 \x01(\tH\x00R\vdescription\x88\x01\x01\x12\x1f\n" +
+	"\bduration\x18\x02 \x01(\x01H\x01R\bduration\x88\x01\x01\x12\x1b\n" +
+	"\x06lyrics\x18\x03 \x01(\tH\x02R\x06lyrics\x88\x01\x01\x12\x19\n" +
+	"\x05model\x18\x04 \x01(\tH\x03R\x05model\x88\x01\x01\x12\x19\n" +
+	"\x05style\x18\x05 \x01(\tH\x04R\x05style\x88\x01\x01\x12\x17\n" +
+	"\x04type\x18\x06 \x01(\tH\x05R\x04type\x88\x01\x01B\x0e\n" +
+	"\f_descriptionB\v\n" +
+	"\t_durationB\t\n" +
+	"\a_lyricsB\b\n" +
+	"\x06_modelB\b\n" +
+	"\x06_styleB\a\n" +
+	"\x05_type\"\x94\x03\n" +
 	"\x13V0AudioClipResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1e\n" +
 	"\n" +
 	"created_at\x18\x04 \x01(\tR\n" +
-	"created_at\x12\x1a\n" +
-	"\bsong_url\x18\x05 \x01(\tR\bsong_url\x12(\n" +
-	"\x0fcover_image_url\x18\x06 \x01(\tR\x0fcover_image_url\x124\n" +
-	"\x15cover_image_large_url\x18\a \x01(\tR\x15cover_image_large_url\x12\x14\n" +
-	"\x05error\x18\b \x01(\tR\x05error\x124\n" +
-	"\bmetadata\x18\t \x01(\v2\x18.suno.v0.V0AudioMetadataR\bmetadata\"n\n" +
+	"created_at\x12\x1f\n" +
+	"\bsong_url\x18\x05 \x01(\tH\x00R\bsong_url\x88\x01\x01\x12-\n" +
+	"\x0fcover_image_url\x18\x06 \x01(\tH\x01R\x0fcover_image_url\x88\x01\x01\x129\n" +
+	"\x15cover_image_large_url\x18\a \x01(\tH\x02R\x15cover_image_large_url\x88\x01\x01\x12\x19\n" +
+	"\x05error\x18\b \x01(\tH\x03R\x05error\x88\x01\x01\x124\n" +
+	"\bmetadata\x18\t \x01(\v2\x18.suno.v0.V0AudioMetadataR\bmetadataB\v\n" +
+	"\t_song_urlB\x12\n" +
+	"\x10_cover_image_urlB\x18\n" +
+	"\x16_cover_image_large_urlB\b\n" +
+	"\x06_error\"\x9e\x01\n" +
 	"\x14V0AudioPatchResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
-	"\acaption\x18\x03 \x01(\tR\acaption\x12\x16\n" +
-	"\x06lyrics\x18\x04 \x01(\tR\x06lyrics\"\xc7\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
+	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x1d\n" +
+	"\acaption\x18\x03 \x01(\tH\x01R\acaption\x88\x01\x01\x12\x1b\n" +
+	"\x06lyrics\x18\x04 \x01(\tH\x02R\x06lyrics\x88\x01\x01B\b\n" +
+	"\x06_titleB\n" +
+	"\n" +
+	"\b_captionB\t\n" +
+	"\a_lyrics\"\xa6\x02\n" +
 	"\x17V0AudioDownloadResponse\x12\x16\n" +
-	"\x06status\x18\x01 \x01(\tR\x06status\x12\x16\n" +
-	"\x06format\x18\x02 \x01(\tR\x06format\x12,\n" +
-	"\x11credits_remaining\x18\x03 \x01(\x05R\x11credits_remaining\x12\x18\n" +
-	"\amessage\x18\x04 \x01(\tR\amessage\x12\x10\n" +
-	"\x03url\x18\x05 \x01(\tR\x03url\x12\"\n" +
-	"\fdownload_url\x18\x06 \x01(\tR\fdownload_url\"\xfd\x02\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1b\n" +
+	"\x06format\x18\x02 \x01(\tH\x00R\x06format\x88\x01\x01\x121\n" +
+	"\x11credits_remaining\x18\x03 \x01(\x05H\x01R\x11credits_remaining\x88\x01\x01\x12\x1d\n" +
+	"\amessage\x18\x04 \x01(\tH\x02R\amessage\x88\x01\x01\x12\x15\n" +
+	"\x03url\x18\x05 \x01(\tH\x03R\x03url\x88\x01\x01\x12'\n" +
+	"\fdownload_url\x18\x06 \x01(\tH\x04R\fdownload_url\x88\x01\x01B\t\n" +
+	"\a_formatB\x14\n" +
+	"\x12_credits_remainingB\n" +
+	"\n" +
+	"\b_messageB\x06\n" +
+	"\x04_urlB\x0f\n" +
+	"\r_download_url\"\xc3\x03\n" +
 	"\x17V0AudioAnalysisResponse\x12\x1a\n" +
 	"\baudio_id\x18\x01 \x01(\tR\baudio_id\x12\x16\n" +
-	"\x06status\x18\x02 \x01(\tR\x06status\x12\x10\n" +
-	"\x03bpm\x18\x03 \x01(\x01R\x03bpm\x12\x1e\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x15\n" +
+	"\x03bpm\x18\x03 \x01(\x01H\x00R\x03bpm\x88\x01\x01\x12#\n" +
 	"\n" +
-	"duration_s\x18\x04 \x01(\x01R\n" +
-	"duration_s\x12\x10\n" +
-	"\x03key\x18\x05 \x01(\tR\x03key\x12&\n" +
-	"\x0etime_signature\x18\x06 \x01(\tR\x0etime_signature\x12-\n" +
+	"duration_s\x18\x04 \x01(\x01H\x01R\n" +
+	"duration_s\x88\x01\x01\x12\x15\n" +
+	"\x03key\x18\x05 \x01(\tH\x02R\x03key\x88\x01\x01\x12+\n" +
+	"\x0etime_signature\x18\x06 \x01(\tH\x03R\x0etime_signature\x88\x01\x01\x12-\n" +
 	"\x05beats\x18\a \x03(\v2\x17.google.protobuf.StructR\x05beats\x12/\n" +
 	"\x06labels\x18\b \x03(\v2\x17.google.protobuf.StructR\x06labels\x123\n" +
 	"\bsections\x18\t \x03(\v2\x17.google.protobuf.StructR\bsections\x12-\n" +
 	"\x05terms\x18\n" +
-	" \x03(\v2\x17.google.protobuf.StructR\x05terms\"~\n" +
+	" \x03(\v2\x17.google.protobuf.StructR\x05termsB\x06\n" +
+	"\x04_bpmB\r\n" +
+	"\v_duration_sB\x06\n" +
+	"\x04_keyB\x11\n" +
+	"\x0f_time_signature\"~\n" +
 	"\x19V0LyricsAlignmentResponse\x12\x1a\n" +
 	"\baudio_id\x18\x01 \x01(\tR\baudio_id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12-\n" +
-	"\x05words\x18\x03 \x03(\v2\x17.google.protobuf.StructR\x05words\"\x93\x01\n" +
+	"\x05words\x18\x03 \x03(\v2\x17.google.protobuf.StructR\x05words\"\xd4\x01\n" +
 	"\x17V0UploadSessionResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\n" +
-	"expires_at\x18\x02 \x01(\tR\n" +
-	"expires_at\x12(\n" +
-	"\x0fupload_page_url\x18\x03 \x01(\tR\x0fupload_page_url\x12\x1e\n" +
+	"expires_at\x18\x02 \x01(\tH\x00R\n" +
+	"expires_at\x88\x01\x01\x12-\n" +
+	"\x0fupload_page_url\x18\x03 \x01(\tH\x01R\x0fupload_page_url\x88\x01\x01\x12#\n" +
 	"\n" +
-	"upload_url\x18\x04 \x01(\tR\n" +
-	"upload_url\"\x94\x02\n" +
+	"upload_url\x18\x04 \x01(\tH\x02R\n" +
+	"upload_url\x88\x01\x01B\r\n" +
+	"\v_expires_atB\x12\n" +
+	"\x10_upload_page_urlB\r\n" +
+	"\v_upload_url\"\xbb\x02\n" +
 	"\x14V0MIDIUploadResponse\x12&\n" +
-	"\x0emidi_upload_id\x18\x01 \x01(\tR\x0emidi_upload_id\x12\x1c\n" +
-	"\tmax_bytes\x18\x02 \x01(\x03R\tmax_bytes\x12\x1e\n" +
+	"\x0emidi_upload_id\x18\x01 \x01(\tR\x0emidi_upload_id\x12!\n" +
+	"\tmax_bytes\x18\x02 \x01(\x03H\x00R\tmax_bytes\x88\x01\x01\x12#\n" +
 	"\n" +
-	"upload_url\x18\x03 \x01(\tR\n" +
-	"upload_url\x12U\n" +
+	"upload_url\x18\x03 \x01(\tH\x01R\n" +
+	"upload_url\x88\x01\x01\x12U\n" +
 	"\rupload_fields\x18\x04 \x03(\v2/.suno.v0.V0MIDIUploadResponse.UploadFieldsEntryR\rupload_fields\x1a?\n" +
 	"\x11UploadFieldsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa5\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\f\n" +
+	"\n" +
+	"_max_bytesB\r\n" +
+	"\v_upload_url\"\xca\x01\n" +
 	"\vV0VoiceItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x16\n" +
-	"\x06source\x18\x04 \x01(\tR\x06source\x12\x1c\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
+	"\vdescription\x18\x03 \x01(\tH\x00R\vdescription\x88\x01\x01\x12\x1b\n" +
+	"\x06source\x18\x04 \x01(\tH\x01R\x06source\x88\x01\x01\x12\x1c\n" +
 	"\tis_public\x18\x05 \x01(\bR\tis_public\x12\x1a\n" +
-	"\bis_owned\x18\x06 \x01(\bR\bis_owned\"f\n" +
+	"\bis_owned\x18\x06 \x01(\bR\bis_ownedB\x0e\n" +
+	"\f_descriptionB\t\n" +
+	"\a_source\"{\n" +
 	"\x14V0VoicesListResponse\x12,\n" +
-	"\x06voices\x18\x01 \x03(\v2\x14.suno.v0.V0VoiceItemR\x06voices\x12 \n" +
-	"\vnext_cursor\x18\x02 \x01(\tR\vnext_cursor\"\x99\x01\n" +
+	"\x06voices\x18\x01 \x03(\v2\x14.suno.v0.V0VoiceItemR\x06voices\x12%\n" +
+	"\vnext_cursor\x18\x02 \x01(\tH\x00R\vnext_cursor\x88\x01\x01B\x0e\n" +
+	"\f_next_cursor\"\x99\x01\n" +
 	"\x15V0VoiceStatusResponse\x12\x1a\n" +
 	"\bvoice_id\x18\x01 \x01(\tR\bvoice_id\x12\x14\n" +
 	"\x05valid\x18\x02 \x01(\bR\x05valid\x12\x16\n" +
@@ -3082,8 +3119,20 @@ func file_suno_v0_gateway_proto_init() {
 	}
 	file_suno_v0_gateway_proto_msgTypes[2].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[4].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[6].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[8].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[17].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[18].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[19].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[20].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[21].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[22].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[23].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[24].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[26].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[27].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[28].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[29].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
