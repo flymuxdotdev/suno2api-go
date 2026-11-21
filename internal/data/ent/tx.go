@@ -18,6 +18,8 @@ type Tx struct {
 	SunoAPIKey *SunoAPIKeyClient
 	// SunoAccount is the client for interacting with the SunoAccount builders.
 	SunoAccount *SunoAccountClient
+	// SunoClip is the client for interacting with the SunoClip builders.
+	SunoClip *SunoClipClient
 	// SunoGroup is the client for interacting with the SunoGroup builders.
 	SunoGroup *SunoGroupClient
 	// SunoProxy is the client for interacting with the SunoProxy builders.
@@ -170,6 +172,7 @@ func (tx *Tx) init() {
 	tx.Role = NewRoleClient(tx.config)
 	tx.SunoAPIKey = NewSunoAPIKeyClient(tx.config)
 	tx.SunoAccount = NewSunoAccountClient(tx.config)
+	tx.SunoClip = NewSunoClipClient(tx.config)
 	tx.SunoGroup = NewSunoGroupClient(tx.config)
 	tx.SunoProxy = NewSunoProxyClient(tx.config)
 	tx.SunoResource = NewSunoResourceClient(tx.config)

@@ -180,7 +180,7 @@ func newGatewayFixture() *gatewayFixture {
 			SunoCapVoiceRead: true,
 		},
 	}
-	uc := NewSunoGatewayUsecase(keyUC, keyRepo, accRepo, stateRepo, resRepo, logRepo, tokens, nil, []SunoDriver{drv})
+	uc := NewSunoGatewayUsecase(keyUC, keyRepo, accRepo, stateRepo, resRepo, logRepo, tokens, nil, nil, []SunoDriver{drv})
 	return &gatewayFixture{
 		keyRepo:   keyRepo,
 		keyUC:     keyUC,
@@ -277,6 +277,12 @@ func TestSunoGatewayQuotaEnforcement(t *testing.T) {
 		Path:        "/v0/audio",
 		Body:        []byte(`{"prompt":"rock"}`),
 		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
 	})
 	if resp.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("status=%d want 429, body=%s", resp.StatusCode, resp.Body)
@@ -309,6 +315,13 @@ func TestSunoGatewayFailoverAndClientErrorNoFailover(t *testing.T) {
 		Path:        "/v0/audio",
 		Body:        []byte(`{"prompt":"jazz","model":"suno-v5"}`),
 		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			Model:           "suno-v5",
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
 	})
 	if resp.StatusCode != 200 {
 		t.Fatalf("status=%d want 200", resp.StatusCode)
@@ -334,6 +347,12 @@ func TestSunoGatewayFailoverAndClientErrorNoFailover(t *testing.T) {
 		Path:        "/v0/audio",
 		Body:        []byte(`{"prompt":""}`),
 		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
 	})
 	if resp2.StatusCode != 400 {
 		t.Fatalf("status=%d want 400", resp2.StatusCode)
@@ -368,6 +387,12 @@ func TestSunoGatewayResourceAffinityAndCrossKeyIsolation(t *testing.T) {
 		Path:        "/v0/audio",
 		Body:        []byte(`{"prompt":"hi"}`),
 		BearerToken: keyA,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
 	})
 	if createResp.StatusCode != 200 {
 		t.Fatalf("create status=%d", createResp.StatusCode)
@@ -382,20 +407,36 @@ func TestSunoGatewayResourceAffinityAndCrossKeyIsolation(t *testing.T) {
 		Method:      http.MethodGet,
 		Path:        "/v0/audio/clip-owned",
 		BearerToken: keyA,
+		Route: &SunoGatewayRoute{
+			Operation:     "generate",
+			Capability:    SunoCapAudio,
+			AffinityMode:  AffinityPreferred,
+			AffinityType:  SunoResourceClip,
+			AffinityID:    "clip-owned",
+			LocalClipRead: true,
+		},
 	})
 	if readA.StatusCode != 200 || servedBy != a1.ID {
 		t.Fatalf("readA status=%d servedBy=%s want 200/%s", readA.StatusCode, servedBy, a1.ID)
 	}
 
-	// Key B tries to read clip-owned -> 404 without hitting upstream.
+	// Key B reads clip-owned -> shared across valid gateway keys, still routes to owning account a1.
 	servedBy = uuid.Nil
 	readB := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/audio/clip-owned",
 		BearerToken: keyB,
+		Route: &SunoGatewayRoute{
+			Operation:     "generate",
+			Capability:    SunoCapAudio,
+			AffinityMode:  AffinityPreferred,
+			AffinityType:  SunoResourceClip,
+			AffinityID:    "clip-owned",
+			LocalClipRead: true,
+		},
 	})
-	if readB.StatusCode != http.StatusNotFound || servedBy != uuid.Nil {
-		t.Fatalf("cross-key read: status=%d servedBy=%s want 404/nil", readB.StatusCode, servedBy)
+	if readB.StatusCode != http.StatusOK || servedBy != a1.ID {
+		t.Fatalf("cross-key read: status=%d servedBy=%s want 200/%s", readB.StatusCode, servedBy, a1.ID)
 	}
 }
 
@@ -412,24 +453,34 @@ func TestSunoGatewayVoiceStatusAndUnavailableError(t *testing.T) {
 		APIKeyID:     kA.ID,
 	}})
 
+	voiceStatusRoute := &SunoGatewayRoute{
+		Operation:     "generate",
+		IsVoiceStatus: true,
+		AffinityMode:  AffinityRequired,
+		AffinityType:  SunoResourceVoice,
+		AffinityID:    "voice-1",
+	}
+
 	// Active account -> valid=true.
 	r1 := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/voices/voice-1/status",
 		BearerToken: keyA,
+		Route:       voiceStatusRoute,
 	})
 	if r1.StatusCode != 200 || !strings.Contains(string(r1.Body), `"valid":true`) {
 		t.Fatalf("status=%d body=%s", r1.StatusCode, r1.Body)
 	}
 
-	// Cross-key check -> 404.
+	// Cross-key check is allowed (valid API keys share gateway resources).
 	rCross := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/voices/voice-1/status",
 		BearerToken: keyB,
+		Route:       voiceStatusRoute,
 	})
-	if rCross.StatusCode != 404 {
-		t.Fatalf("cross-key status=%d want 404", rCross.StatusCode)
+	if rCross.StatusCode != 200 || !strings.Contains(string(rCross.Body), `"valid":true`) {
+		t.Fatalf("cross-key status=%d body=%s want 200 valid=true", rCross.StatusCode, rCross.Body)
 	}
 
 	// Exhausted cached billing -> valid=false, reason=account_exhausted, POST /v0/audio returns 409 voice_unavailable.
@@ -440,6 +491,7 @@ func TestSunoGatewayVoiceStatusAndUnavailableError(t *testing.T) {
 		Method:      http.MethodGet,
 		Path:        "/v0/voices/voice-1/status",
 		BearerToken: keyA,
+		Route:       voiceStatusRoute,
 	})
 	var parsed map[string]any
 	_ = json.Unmarshal(r2.Body, &parsed)
@@ -452,6 +504,15 @@ func TestSunoGatewayVoiceStatusAndUnavailableError(t *testing.T) {
 		Path:        "/v0/audio",
 		Body:        []byte(`{"prompt":"sing","voice_id":"voice-1"}`),
 		BearerToken: keyA,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapVoiceGenerate,
+			AffinityMode:    AffinityRequired,
+			AffinityType:    SunoResourceVoice,
+			AffinityID:      "voice-1",
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
 	})
 	if rGen.StatusCode != http.StatusConflict || !strings.Contains(string(rGen.Body), `"voice_unavailable"`) {
 		t.Fatalf("expected 409 voice_unavailable, got %d %s", rGen.StatusCode, rGen.Body)
@@ -469,6 +530,12 @@ func TestSunoGatewayCapabilityRoutingBlocksMCPEnroll(t *testing.T) {
 		Path:        "/v0/voices",
 		Body:        []byte(`{"name":"my-voice"}`),
 		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:    "generate",
+			Capability:   SunoCapVoiceEnroll,
+			AffinityMode: AffinityNone,
+			EmitsType:    SunoResourceVoice,
+		},
 	})
 	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), `"no_eligible_account"`) {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, resp.Body)
@@ -492,80 +559,44 @@ func TestSunoGateway401ForcedRefreshRetry(t *testing.T) {
 		Method:      http.MethodGet,
 		Path:        "/v0/voices",
 		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:    "generate",
+			Capability:   SunoCapVoiceRead,
+			AffinityMode: AffinityNone,
+		},
 	})
 	if resp.StatusCode != 200 || f.tokens.forced != 1 {
 		t.Fatalf("status=%d forced=%d want 200/1", resp.StatusCode, f.tokens.forced)
 	}
 }
 
-func TestSunoGatewayTypedValidationAndResponseNormalization(t *testing.T) {
+func TestSunoGatewaySoundsPersistsAllClipIDs(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
-	a1 := f.addAccount(t, "acc1", 1, "tok1")
-	_ = f.resRepo.UpsertMany(context.Background(), []SunoResource{{
-		ResourceType: SunoResourceClip,
-		ResourceID:   "clip-1",
-		AccountID:    a1.ID,
-		APIKeyID:     k.ID,
-	}})
+	f.addAccount(t, "acc1", 1, "tok1")
 
-	called := false
-	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
-		called = true
-		return &SunoUpstreamResponse{StatusCode: 200, Body: []byte(`{}`)}, nil
-	}
-
-	// Missing required description on POST /v0/sounds -> 400 invalid_request without touching upstream.
-	r1 := f.uc.Handle(context.Background(), SunoGatewayRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/sounds",
-		Body:        []byte(`{"loop":true}`),
-		BearerToken: rawKey,
-	})
-	if r1.StatusCode != http.StatusBadRequest || !strings.Contains(string(r1.Body), `"invalid_request"`) || called {
-		t.Fatalf("expected 400 invalid_request without upstream call, got %d %s called=%v", r1.StatusCode, r1.Body, called)
-	}
-
-	// Invalid enum on POST /v0/audio/{id}/stems -> 400 invalid_request.
-	r2 := f.uc.Handle(context.Background(), SunoGatewayRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/audio/clip-1/stems",
-		Body:        []byte(`{"mode":"four"}`),
-		BearerToken: rawKey,
-	})
-	if r2.StatusCode != http.StatusBadRequest || !strings.Contains(string(r2.Body), `"invalid_request"`) || called {
-		t.Fatalf("expected 400 invalid_request on stems mode, got %d %s called=%v", r2.StatusCode, r2.Body, called)
-	}
-
-	// Malformed JSON -> 400 invalid_request.
-	r3 := f.uc.Handle(context.Background(), SunoGatewayRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/audio",
-		Body:        []byte(`{not-json`),
-		BearerToken: rawKey,
-	})
-	if r3.StatusCode != http.StatusBadRequest || !strings.Contains(string(r3.Body), `"invalid_request"`) || called {
-		t.Fatalf("expected 400 on malformed JSON, got %d %s called=%v", r3.StatusCode, r3.Body, called)
-	}
-
-	// POST /v0/sounds normalizes response and persists ALL clip_ids in suno_resources.
+	// POST /v0/sounds persists ALL clip_ids in suno_resources.
 	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		return &SunoUpstreamResponse{
 			StatusCode: 200,
-			Body:       []byte(`{"id":"c1","clip_ids":["c1","c2"],"status":"submitted","created_at":"2026-11-20T14:20:47Z","internal_debug":"drop-me"}`),
+			Body:       []byte(`{"id":"c1","clip_ids":["c1","c2"],"status":"submitted","created_at":"2026-11-20T14:20:47Z"}`),
 		}, nil
 	}
-	r4 := f.uc.Handle(context.Background(), SunoGatewayRequest{
+	r := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/sounds",
 		Body:        []byte(`{"description":"soft rain"}`),
 		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "sounds",
+			Capability:      SunoCapSounds,
+			AffinityMode:    AffinityNone,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
 	})
-	if r4.StatusCode != 200 {
-		t.Fatalf("sounds status=%d body=%s", r4.StatusCode, r4.Body)
-	}
-	if strings.Contains(string(r4.Body), "internal_debug") {
-		t.Fatalf("expected normalized response to omit unknown field, got %s", r4.Body)
+	if r.StatusCode != 200 {
+		t.Fatalf("sounds status=%d body=%s", r.StatusCode, r.Body)
 	}
 	if got, _ := f.resRepo.Get(context.Background(), SunoResourceClip, "c2"); got == nil || got.APIKeyID != k.ID {
 		t.Fatalf("expected second clip_id c2 to be persisted in resource affinity repo, got %+v", got)

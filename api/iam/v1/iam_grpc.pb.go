@@ -29,6 +29,8 @@ const (
 	AuthService_ResendVerification_FullMethodName = "/iam.v1.AuthService/ResendVerification"
 	AuthService_ForgotPassword_FullMethodName     = "/iam.v1.AuthService/ForgotPassword"
 	AuthService_ResetPassword_FullMethodName      = "/iam.v1.AuthService/ResetPassword"
+	AuthService_StartOidc_FullMethodName          = "/iam.v1.AuthService/StartOidc"
+	AuthService_FinishOidc_FullMethodName         = "/iam.v1.AuthService/FinishOidc"
 )
 
 // AuthServiceClient is the client API for AuthService service.
@@ -59,6 +61,14 @@ type AuthServiceClient interface {
 	// ResetPassword sets a new password from an emailed token and signs out
 	// every session of the account.
 	ResetPassword(ctx context.Context, in *ResetPasswordRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// StartOidc starts an OpenID Connect single sign-on flow, setting the
+	// HttpOnly state cookie and returning the provider authorization URL for the
+	// frontend to navigate to.
+	StartOidc(ctx context.Context, in *StartOidcRequest, opts ...grpc.CallOption) (*StartOidcReply, error)
+	// FinishOidc completes an OpenID Connect callback forwarded by the frontend
+	// SPA, exchanges the authorization code server-side, starts the session
+	// cookie and returns the safe post-login redirect path.
+	FinishOidc(ctx context.Context, in *FinishOidcRequest, opts ...grpc.CallOption) (*FinishOidcReply, error)
 }
 
 type authServiceClient struct {
@@ -159,6 +169,26 @@ func (c *authServiceClient) ResetPassword(ctx context.Context, in *ResetPassword
 	return out, nil
 }
 
+func (c *authServiceClient) StartOidc(ctx context.Context, in *StartOidcRequest, opts ...grpc.CallOption) (*StartOidcReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StartOidcReply)
+	err := c.cc.Invoke(ctx, AuthService_StartOidc_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *authServiceClient) FinishOidc(ctx context.Context, in *FinishOidcRequest, opts ...grpc.CallOption) (*FinishOidcReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FinishOidcReply)
+	err := c.cc.Invoke(ctx, AuthService_FinishOidc_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AuthServiceServer is the server API for AuthService service.
 // All implementations must embed UnimplementedAuthServiceServer
 // for forward compatibility.
@@ -187,6 +217,14 @@ type AuthServiceServer interface {
 	// ResetPassword sets a new password from an emailed token and signs out
 	// every session of the account.
 	ResetPassword(context.Context, *ResetPasswordRequest) (*emptypb.Empty, error)
+	// StartOidc starts an OpenID Connect single sign-on flow, setting the
+	// HttpOnly state cookie and returning the provider authorization URL for the
+	// frontend to navigate to.
+	StartOidc(context.Context, *StartOidcRequest) (*StartOidcReply, error)
+	// FinishOidc completes an OpenID Connect callback forwarded by the frontend
+	// SPA, exchanges the authorization code server-side, starts the session
+	// cookie and returns the safe post-login redirect path.
+	FinishOidc(context.Context, *FinishOidcRequest) (*FinishOidcReply, error)
 	mustEmbedUnimplementedAuthServiceServer()
 }
 
@@ -223,6 +261,12 @@ func (UnimplementedAuthServiceServer) ForgotPassword(context.Context, *EmailRequ
 }
 func (UnimplementedAuthServiceServer) ResetPassword(context.Context, *ResetPasswordRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResetPassword not implemented")
+}
+func (UnimplementedAuthServiceServer) StartOidc(context.Context, *StartOidcRequest) (*StartOidcReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartOidc not implemented")
+}
+func (UnimplementedAuthServiceServer) FinishOidc(context.Context, *FinishOidcRequest) (*FinishOidcReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method FinishOidc not implemented")
 }
 func (UnimplementedAuthServiceServer) mustEmbedUnimplementedAuthServiceServer() {}
 func (UnimplementedAuthServiceServer) testEmbeddedByValue()                     {}
@@ -407,6 +451,42 @@ func _AuthService_ResetPassword_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AuthService_StartOidc_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartOidcRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthServiceServer).StartOidc(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthService_StartOidc_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthServiceServer).StartOidc(ctx, req.(*StartOidcRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AuthService_FinishOidc_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FinishOidcRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthServiceServer).FinishOidc(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthService_FinishOidc_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthServiceServer).FinishOidc(ctx, req.(*FinishOidcRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AuthService_ServiceDesc is the grpc.ServiceDesc for AuthService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -449,6 +529,14 @@ var AuthService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResetPassword",
 			Handler:    _AuthService_ResetPassword_Handler,
+		},
+		{
+			MethodName: "StartOidc",
+			Handler:    _AuthService_StartOidc_Handler,
+		},
+		{
+			MethodName: "FinishOidc",
+			Handler:    _AuthService_FinishOidc_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -1084,10 +1172,14 @@ var RoleService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	SettingService_GetSystemSettings_FullMethodName  = "/iam.v1.SettingService/GetSystemSettings"
-	SettingService_UpdateAuthSettings_FullMethodName = "/iam.v1.SettingService/UpdateAuthSettings"
-	SettingService_UpdateOidcSettings_FullMethodName = "/iam.v1.SettingService/UpdateOidcSettings"
-	SettingService_TestOidcSettings_FullMethodName   = "/iam.v1.SettingService/TestOidcSettings"
+	SettingService_GetSystemSettings_FullMethodName           = "/iam.v1.SettingService/GetSystemSettings"
+	SettingService_UpdateAuthSettings_FullMethodName          = "/iam.v1.SettingService/UpdateAuthSettings"
+	SettingService_UpdateOidcSettings_FullMethodName          = "/iam.v1.SettingService/UpdateOidcSettings"
+	SettingService_TestOidcSettings_FullMethodName            = "/iam.v1.SettingService/TestOidcSettings"
+	SettingService_UpdateCaptchaSettings_FullMethodName       = "/iam.v1.SettingService/UpdateCaptchaSettings"
+	SettingService_TestCaptchaSettings_FullMethodName         = "/iam.v1.SettingService/TestCaptchaSettings"
+	SettingService_UpdateObjectStorageSettings_FullMethodName = "/iam.v1.SettingService/UpdateObjectStorageSettings"
+	SettingService_TestObjectStorageSettings_FullMethodName   = "/iam.v1.SettingService/TestObjectStorageSettings"
 )
 
 // SettingServiceClient is the client API for SettingService service.
@@ -1104,6 +1196,18 @@ type SettingServiceClient interface {
 	// TestOidcSettings fetches the issuer's discovery document, as the form
 	// stands (saved or not), and checks that it names the same issuer.
 	TestOidcSettings(ctx context.Context, in *OidcSettings, opts ...grpc.CallOption) (*OidcTestResult, error)
+	// UpdateCaptchaSettings saves the captcha solving platform configuration.
+	// An empty client_key keeps the stored secret.
+	UpdateCaptchaSettings(ctx context.Context, in *CaptchaSettings, opts ...grpc.CallOption) (*CaptchaSettings, error)
+	// TestCaptchaSettings checks connectivity and account balance with the
+	// configured captcha provider (using the stored key when client_key is empty).
+	TestCaptchaSettings(ctx context.Context, in *CaptchaSettings, opts ...grpc.CallOption) (*CaptchaTestResult, error)
+	// UpdateObjectStorageSettings saves the S3-compatible object storage
+	// configuration. An empty secret_key keeps the stored secret.
+	UpdateObjectStorageSettings(ctx context.Context, in *ObjectStorageSettings, opts ...grpc.CallOption) (*ObjectStorageSettings, error)
+	// TestObjectStorageSettings checks connectivity and bucket reachability
+	// (using the stored secret when secret_key is empty).
+	TestObjectStorageSettings(ctx context.Context, in *ObjectStorageSettings, opts ...grpc.CallOption) (*ObjectStorageTestResult, error)
 }
 
 type settingServiceClient struct {
@@ -1154,6 +1258,46 @@ func (c *settingServiceClient) TestOidcSettings(ctx context.Context, in *OidcSet
 	return out, nil
 }
 
+func (c *settingServiceClient) UpdateCaptchaSettings(ctx context.Context, in *CaptchaSettings, opts ...grpc.CallOption) (*CaptchaSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CaptchaSettings)
+	err := c.cc.Invoke(ctx, SettingService_UpdateCaptchaSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *settingServiceClient) TestCaptchaSettings(ctx context.Context, in *CaptchaSettings, opts ...grpc.CallOption) (*CaptchaTestResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CaptchaTestResult)
+	err := c.cc.Invoke(ctx, SettingService_TestCaptchaSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *settingServiceClient) UpdateObjectStorageSettings(ctx context.Context, in *ObjectStorageSettings, opts ...grpc.CallOption) (*ObjectStorageSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ObjectStorageSettings)
+	err := c.cc.Invoke(ctx, SettingService_UpdateObjectStorageSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *settingServiceClient) TestObjectStorageSettings(ctx context.Context, in *ObjectStorageSettings, opts ...grpc.CallOption) (*ObjectStorageTestResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ObjectStorageTestResult)
+	err := c.cc.Invoke(ctx, SettingService_TestObjectStorageSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SettingServiceServer is the server API for SettingService service.
 // All implementations must embed UnimplementedSettingServiceServer
 // for forward compatibility.
@@ -1168,6 +1312,18 @@ type SettingServiceServer interface {
 	// TestOidcSettings fetches the issuer's discovery document, as the form
 	// stands (saved or not), and checks that it names the same issuer.
 	TestOidcSettings(context.Context, *OidcSettings) (*OidcTestResult, error)
+	// UpdateCaptchaSettings saves the captcha solving platform configuration.
+	// An empty client_key keeps the stored secret.
+	UpdateCaptchaSettings(context.Context, *CaptchaSettings) (*CaptchaSettings, error)
+	// TestCaptchaSettings checks connectivity and account balance with the
+	// configured captcha provider (using the stored key when client_key is empty).
+	TestCaptchaSettings(context.Context, *CaptchaSettings) (*CaptchaTestResult, error)
+	// UpdateObjectStorageSettings saves the S3-compatible object storage
+	// configuration. An empty secret_key keeps the stored secret.
+	UpdateObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageSettings, error)
+	// TestObjectStorageSettings checks connectivity and bucket reachability
+	// (using the stored secret when secret_key is empty).
+	TestObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageTestResult, error)
 	mustEmbedUnimplementedSettingServiceServer()
 }
 
@@ -1189,6 +1345,18 @@ func (UnimplementedSettingServiceServer) UpdateOidcSettings(context.Context, *Oi
 }
 func (UnimplementedSettingServiceServer) TestOidcSettings(context.Context, *OidcSettings) (*OidcTestResult, error) {
 	return nil, status.Error(codes.Unimplemented, "method TestOidcSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) UpdateCaptchaSettings(context.Context, *CaptchaSettings) (*CaptchaSettings, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateCaptchaSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) TestCaptchaSettings(context.Context, *CaptchaSettings) (*CaptchaTestResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestCaptchaSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) UpdateObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageSettings, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateObjectStorageSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) TestObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageTestResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestObjectStorageSettings not implemented")
 }
 func (UnimplementedSettingServiceServer) mustEmbedUnimplementedSettingServiceServer() {}
 func (UnimplementedSettingServiceServer) testEmbeddedByValue()                        {}
@@ -1283,6 +1451,78 @@ func _SettingService_TestOidcSettings_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SettingService_UpdateCaptchaSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CaptchaSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).UpdateCaptchaSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_UpdateCaptchaSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).UpdateCaptchaSettings(ctx, req.(*CaptchaSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SettingService_TestCaptchaSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CaptchaSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).TestCaptchaSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_TestCaptchaSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).TestCaptchaSettings(ctx, req.(*CaptchaSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SettingService_UpdateObjectStorageSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ObjectStorageSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).UpdateObjectStorageSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_UpdateObjectStorageSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).UpdateObjectStorageSettings(ctx, req.(*ObjectStorageSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SettingService_TestObjectStorageSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ObjectStorageSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).TestObjectStorageSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_TestObjectStorageSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).TestObjectStorageSettings(ctx, req.(*ObjectStorageSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SettingService_ServiceDesc is the grpc.ServiceDesc for SettingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1305,6 +1545,22 @@ var SettingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TestOidcSettings",
 			Handler:    _SettingService_TestOidcSettings_Handler,
+		},
+		{
+			MethodName: "UpdateCaptchaSettings",
+			Handler:    _SettingService_UpdateCaptchaSettings_Handler,
+		},
+		{
+			MethodName: "TestCaptchaSettings",
+			Handler:    _SettingService_TestCaptchaSettings_Handler,
+		},
+		{
+			MethodName: "UpdateObjectStorageSettings",
+			Handler:    _SettingService_UpdateObjectStorageSettings_Handler,
+		},
+		{
+			MethodName: "TestObjectStorageSettings",
+			Handler:    _SettingService_TestObjectStorageSettings_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

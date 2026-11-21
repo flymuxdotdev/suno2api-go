@@ -34,6 +34,20 @@ enum ErrorReason {
   OIDC_DISCOVERY_FAILED = 22;
   // Single sign-on needs an issuer, a client ID and a client secret.
   OIDC_INCOMPLETE = 23;
+  // Single sign-on is disabled.
+  SSO_DISABLED = 24;
+  // OIDC state cookie or server-side login state was missing, expired or mismatched.
+  SSO_STATE_INVALID = 25;
+  // The user cancelled sign-in at the identity provider.
+  SSO_DENIED = 26;
+  // Generic single sign-on failure.
+  SSO_FAILED = 27;
+  // The identity provider did not verify the user's email address.
+  SSO_EMAIL_UNVERIFIED = 28;
+  // The user's email domain is not in the OIDC allowlist.
+  SSO_DOMAIN_NOT_ALLOWED = 29;
+  // No local account matches and auto-provisioning is disabled.
+  SSO_NO_ACCOUNT = 39;
 
   // Users and roles.
   INSUFFICIENT_PRIVILEGE = 30;

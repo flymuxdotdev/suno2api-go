@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
@@ -51,9 +52,24 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 			Concurrency:     concurrency,
 			Logger:          logger,
 			ShutdownTimeout: 10 * time.Second,
+			RetryDelayFunc: func(n int, err error, t *asynq.Task) time.Duration {
+				if t != nil && (t.Type() == biz.TaskSunoPollClip || t.Type() == biz.TaskSunoMediaIngest) {
+					base := time.Duration(1<<min(n, 5)) * 5 * time.Second
+					if base > 2*time.Minute {
+						base = 2 * time.Minute
+					}
+					jitter := time.Duration((rand.Float64()*0.3 - 0.15) * float64(base))
+					return base + jitter
+				}
+				return asynq.DefaultRetryDelayFunc(n, err, t)
+			},
 			ErrorHandler: asynq.ErrorHandlerFunc(func(ctx context.Context, t *asynq.Task, err error) {
 				retried, _ := asynq.GetRetryCount(ctx)
-				log.Warn("background task failed", "type", t.Type(), "retried", retried, "err", err)
+				maxRetry, _ := asynq.GetMaxRetry(ctx)
+				log.Warn("background task failed", "type", t.Type(), "retried", retried, "max_retry", maxRetry, "err", err)
+				if maxRetry > 0 && retried >= maxRetry {
+					tasks.FinalizeExhausted(ctx, t, err)
+				}
 			}),
 		}),
 		scheduler: asynq.NewSchedulerFromRedisClient(rdb, &asynq.SchedulerOpts{Logger: logger, Location: time.Local}),

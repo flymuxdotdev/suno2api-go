@@ -89,7 +89,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "name", Type: field.TypeString},
 		{Name: "note", Type: field.TypeString, Default: ""},
-		{Name: "auth_type", Type: field.TypeString, Default: "mcp"},
+		{Name: "auth_type", Type: field.TypeString, Default: "oauth"},
 		{Name: "status", Type: field.TypeString, Default: "active"},
 		{Name: "status_message", Type: field.TypeString, Nullable: true},
 		{Name: "tier", Type: field.TypeString, Default: "free"},
@@ -139,6 +139,65 @@ var (
 				Name:    "sunoaccount_proxy_id",
 				Unique:  false,
 				Columns: []*schema.Column{SunoAccountsColumns[19]},
+			},
+		},
+	}
+	// SunoClipsColumns holds the columns for the "suno_clips" table.
+	SunoClipsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "clip_id", Type: field.TypeString, Unique: true},
+		{Name: "account_id", Type: field.TypeUUID},
+		{Name: "api_key_id", Type: field.TypeUUID},
+		{Name: "request_id", Type: field.TypeString, Default: ""},
+		{Name: "operation", Type: field.TypeString, Default: "generate"},
+		{Name: "upstream_status", Type: field.TypeString, Default: "submitted"},
+		{Name: "media_status", Type: field.TypeString, Default: "pending"},
+		{Name: "error_stage", Type: field.TypeString, Default: ""},
+		{Name: "error_message", Type: field.TypeString, Default: ""},
+		{Name: "title", Type: field.TypeString, Default: ""},
+		{Name: "model", Type: field.TypeString, Default: ""},
+		{Name: "style", Type: field.TypeString, Default: ""},
+		{Name: "lyrics", Type: field.TypeString, Size: 2147483647, Default: ""},
+		{Name: "description", Type: field.TypeString, Size: 2147483647, Default: ""},
+		{Name: "clip_type", Type: field.TypeString, Default: ""},
+		{Name: "duration", Type: field.TypeFloat64, Nullable: true},
+		{Name: "song_url", Type: field.TypeString, Default: ""},
+		{Name: "upstream_created_at", Type: field.TypeString, Default: ""},
+		{Name: "upstream_audio_url", Type: field.TypeString, Default: ""},
+		{Name: "upstream_cover_url", Type: field.TypeString, Default: ""},
+		{Name: "upstream_cover_large_url", Type: field.TypeString, Default: ""},
+		{Name: "audio_object_key", Type: field.TypeString, Default: ""},
+		{Name: "cover_object_key", Type: field.TypeString, Default: ""},
+		{Name: "cover_large_object_key", Type: field.TypeString, Default: ""},
+		{Name: "credits_used", Type: field.TypeInt, Default: 0},
+	}
+	// SunoClipsTable holds the schema information for the "suno_clips" table.
+	SunoClipsTable = &schema.Table{
+		Name:       "suno_clips",
+		Columns:    SunoClipsColumns,
+		PrimaryKey: []*schema.Column{SunoClipsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunoclip_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoClipsColumns[2]},
+			},
+			{
+				Name:    "sunoclip_api_key_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoClipsColumns[5], SunoClipsColumns[1]},
+			},
+			{
+				Name:    "sunoclip_account_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoClipsColumns[4], SunoClipsColumns[1]},
+			},
+			{
+				Name:    "sunoclip_upstream_status_media_status",
+				Unique:  false,
+				Columns: []*schema.Column{SunoClipsColumns[8], SunoClipsColumns[9]},
 			},
 		},
 	}
@@ -474,6 +533,7 @@ var (
 		RolesTable,
 		SunoAPIKeysTable,
 		SunoAccountsTable,
+		SunoClipsTable,
 		SunoGroupsTable,
 		SunoProxiesTable,
 		SunoResourcesTable,
@@ -504,6 +564,11 @@ func init() {
 		"suno_account_status":    "status IN ('active', 'disabled', 'error')",
 		"suno_account_tier":      "tier IN ('free', 'pro', 'premier')",
 		"suno_account_weight":    "weight >= 1",
+	}
+	SunoClipsTable.Annotation = &entsql.Annotation{}
+	SunoClipsTable.Annotation.Checks = map[string]string{
+		"suno_clip_media_status":    "media_status IN ('pending', 'processing', 'ready', 'failed')",
+		"suno_clip_upstream_status": "upstream_status IN ('submitted', 'queued', 'streaming', 'complete', 'error', 'unknown')",
 	}
 	SunoGroupsTable.Annotation = &entsql.Annotation{}
 	SunoGroupsTable.Annotation.Checks = map[string]string{

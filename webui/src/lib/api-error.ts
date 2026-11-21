@@ -39,6 +39,21 @@ const MESSAGES: Record<string, string> = {
   oidc_incomplete: msg(
     'To turn on single sign-on, fill in the issuer URL, client ID and client secret.'
   ),
+  sso_disabled: msg('Single sign-on is turned off.'),
+  sso_state_invalid: msg(
+    'The sign-in took too long or was opened in another browser. Please try again.'
+  ),
+  sso_denied: msg('The sign-in was cancelled at the provider.'),
+  sso_failed: msg('Single sign-on failed. Please try again.'),
+  sso_email_unverified: msg(
+    'The provider did not confirm your email address, so no account could be matched.'
+  ),
+  sso_domain_not_allowed: msg(
+    'Your email domain may not sign in here. Ask an administrator.'
+  ),
+  sso_no_account: msg(
+    'There is no account for your email address. Ask an administrator to create one.'
+  ),
   insufficient_privilege: msg(
     "You can't grant permissions or roles that you don't have yourself."
   ),

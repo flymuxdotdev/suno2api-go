@@ -15,7 +15,7 @@ import (
 func TestObjectStoreRoundTrip(t *testing.T) {
 	requireIntegration(t)
 	ctx := context.Background()
-	store, err := NewObjectStore(devConf())
+	store, err := NewObjectStore(devConf(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

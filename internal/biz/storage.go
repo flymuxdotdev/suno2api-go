@@ -4,8 +4,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
+	"strings"
 	"time"
+
+	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 )
+
+const settingObjectStorage = "object_storage"
 
 // ErrObjectNotFound is returned by ObjectStore when a key does not exist.
 // It is internal: usecases map it to their own API error.
@@ -37,4 +43,305 @@ type ObjectStore interface {
 	// PresignPut returns a URL browsers can upload to with a PUT until ttl
 	// passes.
 	PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error)
+}
+
+// ObjectStorageConfig is the decrypted runtime S3 configuration.
+type ObjectStorageConfig struct {
+	Endpoint       string
+	PublicEndpoint string
+	Region         string
+	Bucket         string
+	AccessKey      string
+	SecretKey      string
+	BucketLookup   string
+	KeyPrefix      string
+	CreateBucket   bool
+}
+
+// ObjectStorageSettings is the non-secret view returned to the admin console.
+type ObjectStorageSettings struct {
+	Enabled        bool
+	Endpoint       string
+	PublicEndpoint string
+	Region         string
+	Bucket         string
+	AccessKey      string
+	SecretKeySet   bool
+	BucketLookup   string
+	KeyPrefix      string
+	CreateBucket   bool
+}
+
+// ObjectStorageSettingsInput is the operator update/test payload.
+type ObjectStorageSettingsInput struct {
+	Enabled        bool
+	Endpoint       string
+	PublicEndpoint string
+	Region         string
+	Bucket         string
+	AccessKey      string
+	SecretKey      string
+	BucketLookup   string
+	KeyPrefix      string
+	CreateBucket   bool
+}
+
+// ObjectStorageTestResult reports the outcome of an S3 connectivity check.
+type ObjectStorageTestResult struct {
+	OK           bool
+	BucketExists bool
+	LatencyMs    int64
+	Error        string
+}
+
+// ObjectStorageTester tests an S3-compatible configuration for reachability.
+type ObjectStorageTester interface {
+	Test(ctx context.Context, cfg ObjectStorageConfig) (bucketExists bool, err error)
+}
+
+type storedObjectStorageSettings struct {
+	Enabled        bool   `json:"enabled"`
+	Endpoint       string `json:"endpoint,omitempty"`
+	PublicEndpoint string `json:"public_endpoint,omitempty"`
+	Region         string `json:"region,omitempty"`
+	Bucket         string `json:"bucket,omitempty"`
+	AccessKey      string `json:"access_key,omitempty"`
+	SecretKeyBox   string `json:"secret_key_box,omitempty"`
+	BucketLookup   string `json:"bucket_lookup,omitempty"`
+	KeyPrefix      string `json:"key_prefix,omitempty"`
+	CreateBucket   bool   `json:"create_bucket,omitempty"`
+}
+
+func loadStoredObjectStorage(ctx context.Context, repo SettingRepo) (storedObjectStorageSettings, error) {
+	var s storedObjectStorageSettings
+	ok, err := repo.Load(ctx, settingObjectStorage, &s)
+	if err != nil {
+		return storedObjectStorageSettings{}, err
+	}
+	if !ok {
+		return storedObjectStorageSettings{
+			Region:       "us-east-1",
+			BucketLookup: "auto",
+			CreateBucket: true,
+		}, nil
+	}
+	if s.Region == "" {
+		s.Region = "us-east-1"
+	}
+	if s.BucketLookup == "" {
+		s.BucketLookup = "auto"
+	}
+	return s, nil
+}
+
+// LoadObjectStorageConfig returns the active admin-configured ObjectStorageConfig
+// when enabled in SettingRepo, or (nil, nil) when callers should fall back to
+// configs/config.yaml.
+func LoadObjectStorageConfig(ctx context.Context, repo SettingRepo, box *secure.Box) (*ObjectStorageConfig, error) {
+	if repo == nil || box == nil {
+		return nil, nil
+	}
+	s, err := loadStoredObjectStorage(ctx, repo)
+	if err != nil || !s.Enabled {
+		return nil, err
+	}
+	var secret string
+	if s.SecretKeyBox != "" {
+		secret, err = box.Open(s.SecretKeyBox)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &ObjectStorageConfig{
+		Endpoint:       s.Endpoint,
+		PublicEndpoint: s.PublicEndpoint,
+		Region:         s.Region,
+		Bucket:         s.Bucket,
+		AccessKey:      s.AccessKey,
+		SecretKey:      secret,
+		BucketLookup:   s.BucketLookup,
+		KeyPrefix:      s.KeyPrefix,
+		CreateBucket:   s.CreateBucket,
+	}, nil
+}
+
+func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret bool) (ObjectStorageSettingsInput, error) {
+	out := ObjectStorageSettingsInput{
+		Enabled:        in.Enabled,
+		Endpoint:       strings.TrimRight(strings.TrimSpace(in.Endpoint), "/"),
+		PublicEndpoint: strings.TrimRight(strings.TrimSpace(in.PublicEndpoint), "/"),
+		Region:         strings.TrimSpace(in.Region),
+		Bucket:         strings.TrimSpace(in.Bucket),
+		AccessKey:      strings.TrimSpace(in.AccessKey),
+		SecretKey:      strings.TrimSpace(in.SecretKey),
+		BucketLookup:   strings.ToLower(strings.TrimSpace(in.BucketLookup)),
+		KeyPrefix:      strings.TrimSpace(in.KeyPrefix),
+		CreateBucket:   in.CreateBucket,
+	}
+	if out.Region == "" {
+		out.Region = "us-east-1"
+	}
+	if out.BucketLookup == "" {
+		out.BucketLookup = "auto"
+	}
+	switch out.BucketLookup {
+	case "auto", "path", "dns":
+	default:
+		return ObjectStorageSettingsInput{}, Invalid("bucketLookup must be auto, path or dns")
+	}
+	checkURL := func(field, raw string) error {
+		if raw == "" {
+			return nil
+		}
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return Invalid(field + " must be a valid http(s) URL")
+		}
+		return nil
+	}
+	if err := checkURL("endpoint", out.Endpoint); err != nil {
+		return ObjectStorageSettingsInput{}, err
+	}
+	if err := checkURL("publicEndpoint", out.PublicEndpoint); err != nil {
+		return ObjectStorageSettingsInput{}, err
+	}
+	if out.Enabled {
+		if out.Endpoint == "" {
+			return ObjectStorageSettingsInput{}, Invalid("endpoint is required when object storage is enabled")
+		}
+		if out.Bucket == "" {
+			return ObjectStorageSettingsInput{}, Invalid("bucket is required when object storage is enabled")
+		}
+		if out.AccessKey == "" {
+			return ObjectStorageSettingsInput{}, Invalid("accessKey is required when object storage is enabled")
+		}
+		if out.SecretKey == "" && !hasStoredSecret {
+			return ObjectStorageSettingsInput{}, Invalid("secretKey is required when object storage is enabled")
+		}
+	}
+	return out, nil
+}
+
+// ObjectStorage returns the non-secret object storage settings.
+func (uc *SettingUsecase) ObjectStorage(ctx context.Context) (ObjectStorageSettings, error) {
+	if _, err := Require(ctx, PermSettingRead); err != nil {
+		return ObjectStorageSettings{}, err
+	}
+	s, err := loadStoredObjectStorage(ctx, uc.settings)
+	if err != nil {
+		return ObjectStorageSettings{}, err
+	}
+	return ObjectStorageSettings{
+		Enabled:        s.Enabled,
+		Endpoint:       s.Endpoint,
+		PublicEndpoint: s.PublicEndpoint,
+		Region:         s.Region,
+		Bucket:         s.Bucket,
+		AccessKey:      s.AccessKey,
+		SecretKeySet:   s.SecretKeyBox != "",
+		BucketLookup:   s.BucketLookup,
+		KeyPrefix:      s.KeyPrefix,
+		CreateBucket:   s.CreateBucket,
+	}, nil
+}
+
+// SaveObjectStorage validates and stores the S3-compatible object storage
+// settings, keeping the stored encrypted secret key when SecretKey is empty.
+func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorageSettingsInput) (ObjectStorageSettings, error) {
+	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+		return ObjectStorageSettings{}, err
+	}
+	existing, err := loadStoredObjectStorage(ctx, uc.settings)
+	if err != nil {
+		return ObjectStorageSettings{}, err
+	}
+	clean, err := validateObjectStorageInput(in, existing.SecretKeyBox != "")
+	if err != nil {
+		return ObjectStorageSettings{}, err
+	}
+	secretBox := existing.SecretKeyBox
+	if clean.SecretKey != "" {
+		secretBox = uc.box.Seal(clean.SecretKey)
+	}
+	next := storedObjectStorageSettings{
+		Enabled:        clean.Enabled,
+		Endpoint:       clean.Endpoint,
+		PublicEndpoint: clean.PublicEndpoint,
+		Region:         clean.Region,
+		Bucket:         clean.Bucket,
+		AccessKey:      clean.AccessKey,
+		SecretKeyBox:   secretBox,
+		BucketLookup:   clean.BucketLookup,
+		KeyPrefix:      clean.KeyPrefix,
+		CreateBucket:   clean.CreateBucket,
+	}
+	if err := uc.settings.Save(ctx, settingObjectStorage, next); err != nil {
+		return ObjectStorageSettings{}, err
+	}
+	return ObjectStorageSettings{
+		Enabled:        next.Enabled,
+		Endpoint:       next.Endpoint,
+		PublicEndpoint: next.PublicEndpoint,
+		Region:         next.Region,
+		Bucket:         next.Bucket,
+		AccessKey:      next.AccessKey,
+		SecretKeySet:   next.SecretKeyBox != "",
+		BucketLookup:   next.BucketLookup,
+		KeyPrefix:      next.KeyPrefix,
+		CreateBucket:   next.CreateBucket,
+	}, nil
+}
+
+// TestObjectStorage verifies connectivity and bucket existence using the
+// submitted configuration (or the stored secret key when SecretKey is empty).
+func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorageSettingsInput) (ObjectStorageTestResult, error) {
+	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+		return ObjectStorageTestResult{}, err
+	}
+	existing, err := loadStoredObjectStorage(ctx, uc.settings)
+	if err != nil {
+		return ObjectStorageTestResult{}, err
+	}
+	inForCheck := in
+	inForCheck.Enabled = true
+	clean, err := validateObjectStorageInput(inForCheck, existing.SecretKeyBox != "")
+	if err != nil {
+		return ObjectStorageTestResult{}, err
+	}
+	secret := clean.SecretKey
+	if secret == "" {
+		secret, err = uc.box.Open(existing.SecretKeyBox)
+		if err != nil {
+			return ObjectStorageTestResult{}, Invalid("stored secretKey could not be decrypted; please re-enter it")
+		}
+	}
+	if uc.storageTester == nil {
+		return ObjectStorageTestResult{OK: false, Error: "object storage tester not wired"}, nil
+	}
+	cfg := ObjectStorageConfig{
+		Endpoint:       clean.Endpoint,
+		PublicEndpoint: clean.PublicEndpoint,
+		Region:         clean.Region,
+		Bucket:         clean.Bucket,
+		AccessKey:      clean.AccessKey,
+		SecretKey:      secret,
+		BucketLookup:   clean.BucketLookup,
+		KeyPrefix:      clean.KeyPrefix,
+		CreateBucket:   clean.CreateBucket,
+	}
+	start := time.Now()
+	exists, terr := uc.storageTester.Test(ctx, cfg)
+	latency := time.Since(start).Milliseconds()
+	if terr != nil {
+		return ObjectStorageTestResult{
+			OK:        false,
+			LatencyMs: latency,
+			Error:     terr.Error(),
+		}, nil
+	}
+	return ObjectStorageTestResult{
+		OK:           true,
+		BucketExists: exists,
+		LatencyMs:    latency,
+	}, nil
 }

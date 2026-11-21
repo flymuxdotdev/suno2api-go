@@ -6,7 +6,7 @@ import { SignIn } from '.'
 const search = vi.hoisted(() => ({
   value: {} as { redirect?: string; sso_error?: string; password?: number },
 }))
-const sdk = vi.hoisted(() => ({ getAuthConfig: vi.fn() }))
+const sdk = vi.hoisted(() => ({ getAuthConfig: vi.fn(), startOidc: vi.fn() }))
 
 vi.mock('@/client/sdk.gen', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/client/sdk.gen')>()),
@@ -46,13 +46,8 @@ describe('SignIn', () => {
     sdk.getAuthConfig.mockResolvedValue(config({}))
     const screen = await render(withQueryClient(<SignIn />))
 
-    const sso = screen.getByRole('link', { name: 'Sign in with Casdoor' })
-    await expect
-      .element(sso)
-      .toHaveAttribute(
-        'href',
-        '/api/auth/oidc/start?redirect=%2Fusers%3Fpage%3D2'
-      )
+    const sso = screen.getByRole('button', { name: 'Sign in with Casdoor' })
+    await expect.element(sso).toBeInTheDocument()
     await expect.element(screen.getByLabelText('Password')).toBeInTheDocument()
   })
 
@@ -61,7 +56,7 @@ describe('SignIn', () => {
     const screen = await render(withQueryClient(<SignIn />))
 
     await expect
-      .element(screen.getByRole('link', { name: 'Sign in with Casdoor' }))
+      .element(screen.getByRole('button', { name: 'Sign in with Casdoor' }))
       .toBeInTheDocument()
     await expect
       .element(screen.getByLabelText('Password'))

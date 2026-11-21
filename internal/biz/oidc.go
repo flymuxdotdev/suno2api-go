@@ -28,8 +28,8 @@ const (
 	settingOIDC = "oidc"
 	// How long a started sign-in waits for the provider's callback.
 	oidcLoginTTL = 10 * time.Minute
-	// OIDCCallbackPath is where the provider sends the browser back.
-	OIDCCallbackPath = "/api/auth/oidc/callback"
+	// OIDCCallbackPath is the SPA route where the provider sends the browser back.
+	OIDCCallbackPath = "/auth/oidc/callback"
 )
 
 var limitOIDCStartIP = rateLimit{"oidc_start_ip", 30, 10 * time.Minute}
@@ -38,24 +38,15 @@ var (
 	ErrPasswordLoginDisabled = kerrors.Forbidden(v1.ErrorReason_PASSWORD_LOGIN_DISABLED.String(), "Sign in with single sign-on")
 	ErrOIDCDiscoveryFailed   = kerrors.BadRequest(v1.ErrorReason_OIDC_DISCOVERY_FAILED.String(), "The provider's discovery document could not be used")
 	ErrOIDCIncomplete        = kerrors.BadRequest(v1.ErrorReason_OIDC_INCOMPLETE.String(), "Single sign-on needs an issuer, a client ID and a client secret")
-)
-
-// SSOError ends a single sign-on attempt. Code goes back to the sign-in
-// page as ?sso_error=<code>; it never carries the provider's own text.
-type SSOError struct{ Code string }
-
-func (e *SSOError) Error() string { return "sso: " + e.Code }
-
-var (
-	ErrSSODisabled        = &SSOError{"sso_disabled"}
-	ErrSSOStateInvalid    = &SSOError{"sso_state_invalid"}
-	ErrSSODenied          = &SSOError{"sso_denied"}
-	ErrSSOFailed          = &SSOError{"sso_failed"}
-	ErrSSOEmailUnverified = &SSOError{"sso_email_unverified"}
-	ErrSSODomainDenied    = &SSOError{"sso_domain_not_allowed"}
-	ErrSSONoAccount       = &SSOError{"sso_no_account"}
-	ErrSSOAccountDisabled = &SSOError{"account_disabled"}
-	ErrSSORateLimited     = &SSOError{"rate_limited"}
+	ErrSSODisabled           = kerrors.Forbidden(v1.ErrorReason_SSO_DISABLED.String(), "Single sign-on is disabled")
+	ErrSSOStateInvalid       = kerrors.BadRequest(v1.ErrorReason_SSO_STATE_INVALID.String(), "The sign-in state is invalid or expired")
+	ErrSSODenied             = kerrors.Forbidden(v1.ErrorReason_SSO_DENIED.String(), "Sign-in was cancelled at the provider")
+	ErrSSOFailed             = kerrors.BadRequest(v1.ErrorReason_SSO_FAILED.String(), "Single sign-on failed")
+	ErrSSOEmailUnverified    = kerrors.Forbidden(v1.ErrorReason_SSO_EMAIL_UNVERIFIED.String(), "The provider did not verify your email address")
+	ErrSSODomainDenied       = kerrors.Forbidden(v1.ErrorReason_SSO_DOMAIN_NOT_ALLOWED.String(), "Your email domain is not allowed to sign in")
+	ErrSSONoAccount          = kerrors.Forbidden(v1.ErrorReason_SSO_NO_ACCOUNT.String(), "No account exists for this email address")
+	ErrSSOAccountDisabled    = ErrAccountDisabled
+	ErrSSORateLimited        = ErrRateLimited
 )
 
 // OIDCSettings is the stored provider configuration.

@@ -240,6 +240,130 @@
         }
       }
     },
+    "/api/admin/settings/captcha": {
+      "put": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "UpdateCaptchaSettings saves the captcha solving platform configuration.\n An empty client_key keeps the stored secret.",
+        "operationId": "UpdateCaptchaSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptchaSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptchaSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/settings/captcha/test": {
+      "post": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "TestCaptchaSettings checks connectivity and account balance with the\n configured captcha provider (using the stored key when client_key is empty).",
+        "operationId": "TestCaptchaSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptchaSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptchaTestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/settings/object-storage": {
+      "put": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "UpdateObjectStorageSettings saves the S3-compatible object storage\n configuration. An empty secret_key keeps the stored secret.",
+        "operationId": "UpdateObjectStorageSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectStorageSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectStorageSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/settings/object-storage/test": {
+      "post": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "TestObjectStorageSettings checks connectivity and bucket reachability\n (using the stored secret when secret_key is empty).",
+        "operationId": "TestObjectStorageSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectStorageSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectStorageTestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/settings/oidc": {
       "put": {
         "tags": [
@@ -841,7 +965,12 @@
             "in": "query",
             "description": "\"24h\", \"7d\" or \"30d\". Defaults to \"24h\".",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ]
             }
           }
         ],
@@ -1224,7 +1353,13 @@
             "in": "query",
             "description": "\"1h\", \"24h\", \"7d\" or \"30d\". Defaults to \"24h\".",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "1h",
+                "24h",
+                "7d",
+                "30d"
+              ]
             }
           },
           {
@@ -1239,7 +1374,13 @@
             "in": "query",
             "description": "\"all\", \"success\", \"failed\" or \"running\".",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "all",
+                "success",
+                "failed",
+                "running"
+              ]
             }
           },
           {
@@ -1347,7 +1488,11 @@
             "in": "query",
             "description": "\"active\" or \"disabled\".",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "active",
+                "disabled"
+              ]
             }
           },
           {
@@ -1576,6 +1721,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/callback": {
+      "post": {
+        "tags": [
+          "AuthService"
+        ],
+        "description": "FinishOidc completes an OpenID Connect callback forwarded by the frontend\n SPA, exchanges the authorization code server-side, starts the session\n cookie and returns the safe post-login redirect path.",
+        "operationId": "FinishOidc",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishOidcRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinishOidcReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/oidc/start": {
+      "post": {
+        "tags": [
+          "AuthService"
+        ],
+        "description": "StartOidc starts an OpenID Connect single sign-on flow, setting the\n HttpOnly state cookie and returning the provider authorization URL for the\n frontend to navigate to.",
+        "operationId": "StartOidc",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartOidcRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartOidcReply"
                 }
               }
             }
@@ -2538,16 +2745,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/V0ClipIDRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "description": "OK",
@@ -2714,16 +2911,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/V0ClipIDRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "description": "OK",
@@ -2822,6 +3009,45 @@
         ],
         "description": "List suno.com voices — List suno.com voices  For a user signed in with Suno: lists the voices in their suno.com library, newest first. Pass a voice's `id` as `voice_id` to audio-create, speech-create, audio-covers-create or audio-extensions-create to sing in it. `collection` picks the user's own voices (the default) or the ones they loved, which holds the voices they saved or favorited on suno.com. Page with `next_cursor`. Pass `query` to find a voice by name or id instead of paging. A name is searched only within `collection`, so when a voice isn't in `own`, check `loved` before saying it isn't there. An API-key account gets a 403.",
         "operationId": "V0ListVoices",
+        "parameters": [
+          {
+            "name": "collection",
+            "in": "query",
+            "description": "\"own\" or \"loved\". Picks the user's own voices (default) or saved/favorited voices.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "own",
+                "loved"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Pagination cursor (`next_cursor` from the previous page).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of voices to return per page.",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "description": "Search text matching voice name (within `collection`) or exact voice ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -2829,6 +3055,162 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/V0VoicesListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "Create a cloned voice — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.",
+        "operationId": "V0CreateVoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v0/voices/phrase": {
+      "get": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "Get a voice verification phrase — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.",
+        "operationId": "V0GetVoicePhrase",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v0/voices/recordings": {
+      "post": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "Upload a voice enrollment recording — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.",
+        "operationId": "V0UploadVoiceRecording",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v0/voices/verifications": {
+      "get": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "List voice verifications — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.",
+        "operationId": "V0ListVoiceVerifications",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "Submit a voice verification — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.",
+        "operationId": "V0CreateVoiceVerification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -2956,7 +3338,7 @@
           },
           "ssoEnabled": {
             "type": "boolean",
-            "description": "Single sign-on is on: the sign-in page shows its button, which starts\n at GET /api/auth/oidc/start."
+            "description": "Single sign-on is on: the sign-in page shows its button, which calls\n POST /api/auth/oidc/start and redirects the browser to the provider."
           },
           "ssoButtonLabel": {
             "type": "string",
@@ -2988,6 +3370,72 @@
         "required": [
           "registrationEnabled",
           "emailVerificationRequired"
+        ]
+      },
+      "CaptchaSettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string",
+            "description": "Solving platform identifier (currently \"yescaptcha\")."
+          },
+          "baseUrl": {
+            "type": "string",
+            "description": "Optional API endpoint override; empty uses the provider default."
+          },
+          "clientKey": {
+            "writeOnly": true,
+            "type": "string",
+            "description": "Write only: never returned. Empty on update keeps the stored secret."
+          },
+          "clientKeySet": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "Whole-solve timeout in seconds (default 120).",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "enabled",
+          "provider",
+          "baseUrl",
+          "clientKey",
+          "clientKeySet",
+          "timeoutSeconds"
+        ]
+      },
+      "CaptchaTestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "balance": {
+            "type": "number",
+            "format": "double"
+          },
+          "latencyMs": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "provider",
+          "balance",
+          "latencyMs",
+          "error"
         ]
       },
       "ChangePasswordRequest": {
@@ -3073,6 +3521,32 @@
           }
         }
       },
+      "FinishOidcReply": {
+        "type": "object",
+        "properties": {
+          "redirect": {
+            "type": "string",
+            "description": "Safe path on this site to navigate to now that the session is active."
+          }
+        },
+        "required": [
+          "redirect"
+        ]
+      },
+      "FinishOidcRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
       "LoginReply": {
         "type": "object",
         "properties": {
@@ -3128,6 +3602,92 @@
           "roles",
           "isSuper",
           "permissions"
+        ]
+      },
+      "ObjectStorageSettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "When enabled, overrides the static object_storage section in config.yaml."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Internal S3-compatible endpoint URL (http(s)://host[:port])."
+          },
+          "publicEndpoint": {
+            "type": "string",
+            "description": "Optional public endpoint used when signing presigned URLs for clients."
+          },
+          "region": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "accessKey": {
+            "type": "string"
+          },
+          "secretKey": {
+            "writeOnly": true,
+            "type": "string",
+            "description": "Write only: never returned. Empty on update keeps the stored secret."
+          },
+          "secretKeySet": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "bucketLookup": {
+            "type": "string",
+            "description": "\"auto\", \"path\" or \"dns\"; default \"auto\".",
+            "enum": [
+              "auto",
+              "path",
+              "dns"
+            ]
+          },
+          "keyPrefix": {
+            "type": "string"
+          },
+          "createBucket": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "endpoint",
+          "publicEndpoint",
+          "region",
+          "bucket",
+          "accessKey",
+          "secretKey",
+          "secretKeySet",
+          "bucketLookup",
+          "keyPrefix",
+          "createBucket"
+        ]
+      },
+      "ObjectStorageTestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "bucketExists": {
+            "type": "boolean"
+          },
+          "latencyMs": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "bucketExists",
+          "latencyMs",
+          "error"
         ]
       },
       "OidcSettings": {
@@ -3403,6 +3963,27 @@
           "roles"
         ]
       },
+      "StartOidcReply": {
+        "type": "object",
+        "properties": {
+          "authorizationUrl": {
+            "type": "string",
+            "description": "Provider authorization URL the browser should navigate to."
+          }
+        },
+        "required": [
+          "authorizationUrl"
+        ]
+      },
+      "StartOidcRequest": {
+        "type": "object",
+        "properties": {
+          "redirect": {
+            "type": "string",
+            "description": "Post-login path on this site to return to after the provider redirects back."
+          }
+        }
+      },
       "SystemSettings": {
         "type": "object",
         "properties": {
@@ -3411,11 +3992,19 @@
           },
           "oidc": {
             "$ref": "#/components/schemas/OidcSettings"
+          },
+          "captcha": {
+            "$ref": "#/components/schemas/CaptchaSettings"
+          },
+          "objectStorage": {
+            "$ref": "#/components/schemas/ObjectStorageSettings"
           }
         },
         "required": [
           "auth",
-          "oidc"
+          "oidc",
+          "captcha",
+          "objectStorage"
         ]
       },
       "TokenRequest": {
@@ -3612,19 +4201,7 @@
             },
             "description": "Descriptive musical terms."
           }
-        },
-        "required": [
-          "audio_id",
-          "status",
-          "bpm",
-          "duration_s",
-          "key",
-          "time_signature",
-          "beats",
-          "labels",
-          "sections",
-          "terms"
-        ]
+        }
       },
       "V0AudioClipResponse": {
         "type": "object",
@@ -3669,18 +4246,7 @@
             ],
             "description": "Generation metadata for the clip."
           }
-        },
-        "required": [
-          "id",
-          "title",
-          "status",
-          "created_at",
-          "song_url",
-          "cover_image_url",
-          "cover_image_large_url",
-          "error",
-          "metadata"
-        ]
+        }
       },
       "V0AudioDownloadResponse": {
         "type": "object",
@@ -3710,15 +4276,7 @@
             "type": "string",
             "description": "Alternate direct download URL field when confirmed."
           }
-        },
-        "required": [
-          "status",
-          "format",
-          "credits_remaining",
-          "message",
-          "url",
-          "download_url"
-        ]
+        }
       },
       "V0AudioMetadata": {
         "type": "object",
@@ -3748,15 +4306,7 @@
             "type": "string",
             "description": "Clip generation type (e.g. \"generate\", \"cover\", \"extend\")."
           }
-        },
-        "required": [
-          "description",
-          "duration",
-          "lyrics",
-          "model",
-          "style",
-          "type"
-        ]
+        }
       },
       "V0AudioPatchResponse": {
         "type": "object",
@@ -3777,17 +4327,7 @@
             "type": "string",
             "description": "Updated lyrics."
           }
-        },
-        "required": [
-          "id",
-          "title",
-          "caption",
-          "lyrics"
-        ]
-      },
-      "V0ClipIDRequest": {
-        "type": "object",
-        "properties": {}
+        }
       },
       "V0CoverAudioRequest": {
         "type": "object",
@@ -3826,7 +4366,11 @@
             "description": "ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one keeps the vocals even with no lyrics. The voice must belong to your account and be \"ready\" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices."
           },
           "controls": {
-            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/V0GenerationControls"
+              }
+            ],
             "description": "Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means \"no change\", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400."
           },
           "workspace_id": {
@@ -3888,7 +4432,11 @@
           },
           "vocal_gender": {
             "type": "string",
-            "description": "Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403."
+            "description": "\"male\" or \"female\". Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.",
+            "enum": [
+              "male",
+              "female"
+            ]
           },
           "voice_id": {
             "type": "string",
@@ -3906,7 +4454,11 @@
             "description": "Up to 10 suno.com songs for the AI to work from. Use it to sample or chop a song, remaster it, cover it in a new style, mash songs up, pull out or drop a stem (an instrumental, an a cappella, the drums), take inspiration from a song, or edit one: change a few words or lines of its lyrics, redo a time range, add or cut a section, or add or drop an instrument. A small edit keeps the rest of the song's own audio; changing words in more than 5 places re-sings the whole song as a cover. For an edit, pass just that song and send no `duration`, `instrumental` or `vocal_gender`, which make the song regenerate whole. Say what to do in `description`, naming the songs by title, e.g. \"chop the vocal hook from Sunrise into a lo-fi beat\" or \"in Sunrise, change 'the light is gone' to 'the light came home'\"; never put an id or link in `description`. Simple mode only, so no `lyrics` or `style`. Ids come from `GET /v0/library` (and its search and liked lists), a playlist, or a song made earlier; each must be finished, and the user's own or one suno.com lets them remix (else 403, or 404 if they can't see it). Only for a suno.com user's song: an API key or `test_mode` returns 400."
           },
           "controls": {
-            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/V0GenerationControls"
+              }
+            ],
             "description": "Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means \"no change\", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400."
           },
           "workspace_id": {
@@ -3993,7 +4545,11 @@
           },
           "vocal_gender": {
             "type": "string",
-            "description": "Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403."
+            "description": "\"male\" or \"female\". Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.",
+            "enum": [
+              "male",
+              "female"
+            ]
           },
           "voice_id": {
             "type": "string",
@@ -4017,7 +4573,11 @@
         "properties": {
           "mode": {
             "type": "string",
-            "description": "`two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 stems. Both as suno.com's Get Stems makes them."
+            "description": "\"two\" or \"twelve\". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 stems. Both as suno.com's Get Stems makes them.",
+            "enum": [
+              "two",
+              "twelve"
+            ]
           },
           "idempotency_key": {
             "type": "string",
@@ -4030,7 +4590,11 @@
         "properties": {
           "format": {
             "type": "string",
-            "description": "Output format: \"mp3\" or \"wav\". Defaults to \"mp3\"."
+            "description": "\"mp3\" or \"wav\". Output audio format; defaults to \"mp3\".",
+            "enum": [
+              "mp3",
+              "wav"
+            ]
           },
           "confirm": {
             "type": "boolean",
@@ -4039,9 +4603,6 @@
         }
       },
       "V0ExtendAudioRequest": {
-        "required": [
-          "continue_at"
-        ],
         "type": "object",
         "properties": {
           "continue_at": {
@@ -4087,7 +4648,11 @@
             "description": "ID of a voice to sing the continuation. Supplying one implies vocals, so it overrides an instrumental source. The voice must belong to your account and be \"ready\" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices."
           },
           "controls": {
-            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/V0GenerationControls"
+              }
+            ],
             "description": "Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means \"no change\", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400."
           },
           "workspace_id": {
@@ -4109,6 +4674,31 @@
           }
         }
       },
+      "V0GenerationControls": {
+        "type": "object",
+        "properties": {
+          "audio_influence": {
+            "type": "number",
+            "description": "How strongly to follow the source audio (0–1 fraction). Omit to leave default.",
+            "format": "double"
+          },
+          "style_influence": {
+            "type": "number",
+            "description": "How strongly to adhere to style tags (0–1 fraction). Omit to leave default.",
+            "format": "double"
+          },
+          "variety": {
+            "type": "integer",
+            "description": "Variation across takes (whole number 0–4). Omit to leave default.",
+            "format": "int32"
+          },
+          "weirdness": {
+            "type": "number",
+            "description": "Experimental / creative deviation slider (0–1 fraction). Omit to leave default.",
+            "format": "double"
+          }
+        }
+      },
       "V0LyricsAlignmentResponse": {
         "type": "object",
         "properties": {
@@ -4127,12 +4717,7 @@
             },
             "description": "Word-level timing alignment items."
           }
-        },
-        "required": [
-          "audio_id",
-          "status",
-          "words"
-        ]
+        }
       },
       "V0MIDIUploadRequest": {
         "type": "object",
@@ -4165,13 +4750,7 @@
             },
             "description": "Signed form fields required for the upload POST."
           }
-        },
-        "required": [
-          "midi_upload_id",
-          "max_bytes",
-          "upload_url",
-          "upload_fields"
-        ]
+        }
       },
       "V0MashupAudioRequest": {
         "required": [
@@ -4211,7 +4790,11 @@
             "format": "int32"
           },
           "controls": {
-            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/V0GenerationControls"
+              }
+            ],
             "description": "Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means \"no change\", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400."
           },
           "workspace_id": {
@@ -4261,13 +4844,7 @@
             "type": "string",
             "description": "Creation timestamp in RFC 3339 format."
           }
-        },
-        "required": [
-          "id",
-          "clip_ids",
-          "status",
-          "created_at"
-        ]
+        }
       },
       "V0SubmissionResponse": {
         "type": "object",
@@ -4284,12 +4861,7 @@
             "type": "string",
             "description": "Creation timestamp in RFC 3339 format."
           }
-        },
-        "required": [
-          "id",
-          "status",
-          "created_at"
-        ]
+        }
       },
       "V0UploadAudioRequest": {
         "required": [
@@ -4305,6 +4877,10 @@
           "title": {
             "type": "string",
             "description": "Optional display title for the uploaded audio clip."
+          },
+          "filename": {
+            "type": "string",
+            "description": "Original uploaded filename from the multipart form part."
           }
         }
       },
@@ -4343,14 +4919,13 @@
           },
           "upload_page_url": {
             "type": "string",
-            "description": "Signed upload URL for the audio file."
+            "description": "Browser upload page URL where a user can pick the file directly."
+          },
+          "upload_url": {
+            "type": "string",
+            "description": "One-time S3 presigned PUT URL for sending the raw audio bytes directly."
           }
-        },
-        "required": [
-          "id",
-          "expires_at",
-          "upload_page_url"
-        ]
+        }
       },
       "V0VoiceItem": {
         "type": "object",
@@ -4379,15 +4954,7 @@
             "type": "boolean",
             "description": "Whether the voice is owned by the upstream account."
           }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "source",
-          "is_public",
-          "is_owned"
-        ]
+        }
       },
       "V0VoiceStatusResponse": {
         "type": "object",
@@ -4408,13 +4975,7 @@
             "type": "boolean",
             "description": "True when the caller should prompt the user to re-enroll the voice."
           }
-        },
-        "required": [
-          "voice_id",
-          "valid",
-          "reason",
-          "requires_re_enrollment"
-        ]
+        }
       },
       "V0VoicesListResponse": {
         "type": "object",
@@ -4425,11 +4986,12 @@
               "$ref": "#/components/schemas/V0VoiceItem"
             },
             "description": "List of available voices."
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Cursor to pass as `cursor` for the next page; omitted on the last page."
           }
-        },
-        "required": [
-          "voices"
-        ]
+        }
       },
       "AccountBilling": {
         "type": "object",
@@ -5766,7 +6328,13 @@
           },
           "protocol": {
             "type": "string",
-            "description": "\"http\", \"https\", \"socks5\" or \"socks5h\"."
+            "description": "\"http\", \"https\", \"socks5\" or \"socks5h\".",
+            "enum": [
+              "http",
+              "https",
+              "socks5",
+              "socks5h"
+            ]
           },
           "host": {
             "type": "string"
@@ -5958,7 +6526,13 @@
           },
           "protocol": {
             "type": "string",
-            "description": "\"http\", \"https\", \"socks5\" or \"socks5h\"."
+            "description": "\"http\", \"https\", \"socks5\" or \"socks5h\".",
+            "enum": [
+              "http",
+              "https",
+              "socks5",
+              "socks5h"
+            ]
           },
           "host": {
             "type": "string"
@@ -6530,7 +7104,7 @@
     },
     {
       "name": "SunoV0GatewayService",
-      "description": "SunoV0GatewayService declares the Suno v0-compatible multi-account gateway\n data-plane API contract. Authenticate with `Authorization: Bearer sk-suno-...`.\n Served by internal/service/suno_gateway.go (native snake_case JSON, no CSRF)."
+      "description": "SunoV0GatewayService declares the Suno v0-compatible multi-account gateway\n data-plane API contract. Authenticate with `Authorization: Bearer sk-suno-...`.\n Served by internal/service/suno_gateway.go through Kratos HTTP transport\n (native snake_case protojson, no CSRF)."
     },
     {
       "name": "TodoService",

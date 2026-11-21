@@ -1,32 +1,52 @@
 package service
 
 import (
-	"bytes"
-	"net/http"
-	"net/http/httptest"
-	"strings"
+	"context"
 	"testing"
 
+	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
 	"github.com/aapeli/suno2api-go/internal/biz"
+
+	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
 
-func TestSunoGatewayServiceNoSessionOrCSRFRequired(t *testing.T) {
+func TestSunoGatewayServiceUnauthorizedAndValidation(t *testing.T) {
 	keyUC := biz.NewSunoAPIKeyUsecase(nil)
-	gwUC := biz.NewSunoGatewayUsecase(keyUC, nil, nil, nil, nil, nil, nil, nil, nil)
+	gwUC := biz.NewSunoGatewayUsecase(keyUC, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	svc := NewSunoGatewayService(gwUC, nil)
 
-	// No session cookie, no X-Requested-With, missing Authorization -> 401 v0 JSON with X-Request-Id.
-	req := httptest.NewRequest(http.MethodPost, "/v0/audio", bytes.NewBufferString(`{"prompt":"hello"}`))
-	rec := httptest.NewRecorder()
-	svc.ServeHTTP(rec, req)
+	// Missing Authorization -> 401 unauthorized Kratos error.
+	_, err := svc.V0CreateAudio(context.Background(), &sunov0.V0CreateAudioRequest{Description: "hello"})
+	if err == nil {
+		t.Fatal("expected error for missing API key")
+	}
+	se := kerrors.FromError(err)
+	if se.Code != 401 || se.Reason != "UNAUTHORIZED" {
+		t.Fatalf("got code=%d reason=%s want 401 UNAUTHORIZED", se.Code, se.Reason)
+	}
 
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status=%d want 401", rec.Code)
+	// Non-positive duration fails fast at the service boundary before touching auth/upstream.
+	zero := int32(0)
+	_, err = svc.V0CreateAudio(context.Background(), &sunov0.V0CreateAudioRequest{Duration: &zero})
+	if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
+		t.Fatalf("expected 400 INVALID_REQUEST for duration=0, got %v", err)
 	}
-	if rec.Header().Get("X-Request-Id") == "" {
-		t.Fatal("expected X-Request-Id header")
+
+	// Invalid stems mode fails fast.
+	_, err = svc.V0CreateStems(context.Background(), &sunov0.V0CreateStemsRequest{Id: "c1", Mode: "four"})
+	if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
+		t.Fatalf("expected 400 INVALID_REQUEST for stems mode=four, got %v", err)
 	}
-	if !strings.Contains(rec.Body.String(), `"code":"unauthorized"`) {
-		t.Fatalf("unexpected body: %s", rec.Body.String())
+
+	// Missing continue_at fails fast.
+	_, err = svc.V0CreateExtension(context.Background(), &sunov0.V0ExtendAudioRequest{Id: "c1"})
+	if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
+		t.Fatalf("expected 400 INVALID_REQUEST for missing continue_at, got %v", err)
+	}
+
+	// Invalid download format fails fast.
+	_, err = svc.V0DownloadAudio(context.Background(), &sunov0.V0DownloadAudioRequest{Id: "c1", Format: "flac"})
+	if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
+		t.Fatalf("expected 400 INVALID_REQUEST for format=flac, got %v", err)
 	}
 }

@@ -1,0 +1,887 @@
+package biz
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/go-kratos/kratos/v3/log"
+	"github.com/google/uuid"
+)
+
+// Clip lifecycle status constants across two decoupled dimensions.
+const (
+	ClipUpstreamSubmitted = "submitted"
+	ClipUpstreamQueued    = "queued"
+	ClipUpstreamStreaming = "streaming"
+	ClipUpstreamComplete  = "complete"
+	ClipUpstreamError     = "error"
+	ClipUpstreamUnknown   = "unknown"
+
+	ClipMediaPending    = "pending"
+	ClipMediaProcessing = "processing"
+	ClipMediaReady      = "ready"
+	ClipMediaFailed     = "failed"
+
+	ClipErrStageUpstream    = "upstream_error"
+	ClipErrStagePollTimeout = "poll_timeout"
+	ClipErrStageMediaIngest = "media_ingest_failed"
+
+	TaskSunoPollClip    = "suno:poll_clip"
+	TaskSunoMediaIngest = "suno:media_ingest"
+
+	sunoPollInitialDelay       = 5 * time.Second
+	sunoPollMaxDuration        = 10 * time.Minute
+	sunoMediaIngestMaxDuration = 15 * time.Minute
+	sunoPresignTTL             = time.Hour
+	sunoMediaDownloadLimit     = 80 << 20 // 80 MiB
+)
+
+// ErrSunoClipNotFound is returned when a clip ID has no local record.
+var ErrSunoClipNotFound = errors.New("suno clip not found")
+
+// SunoClip is the domain model for a tracked asynchronous audio clip.
+type SunoClip struct {
+	ID                    uuid.UUID
+	ClipID                string
+	AccountID             uuid.UUID
+	APIKeyID              uuid.UUID
+	RequestID             string
+	Operation             string
+	UpstreamStatus        string
+	MediaStatus           string
+	ErrorStage            string
+	ErrorMessage          string
+	Title                 string
+	Model                 string
+	Style                 string
+	Lyrics                string
+	Description           string
+	ClipType              string
+	Duration              *float64
+	SongURL               string
+	UpstreamCreatedAt     string
+	UpstreamAudioURL      string
+	UpstreamCoverURL      string
+	UpstreamCoverLargeURL string
+	AudioObjectKey        string
+	CoverObjectKey        string
+	CoverLargeObjectKey   string
+	CreditsUsed           int
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+}
+
+// IsUpstreamTerminal reports whether upstream_status has reached a final state.
+func (c *SunoClip) IsUpstreamTerminal() bool {
+	if c == nil {
+		return false
+	}
+	return c.UpstreamStatus == ClipUpstreamComplete ||
+		c.UpstreamStatus == ClipUpstreamError ||
+		c.UpstreamStatus == ClipUpstreamUnknown
+}
+
+// ClientVisibleStatus gates "complete" until both upstream generation and S3
+// media ingestion have finished.
+func (c *SunoClip) ClientVisibleStatus() string {
+	if c == nil {
+		return ClipUpstreamSubmitted
+	}
+	switch c.UpstreamStatus {
+	case ClipUpstreamComplete:
+		if c.MediaStatus == ClipMediaReady {
+			return ClipUpstreamComplete
+		}
+		if c.MediaStatus == ClipMediaFailed {
+			return ClipUpstreamError
+		}
+		return ClipUpstreamStreaming
+	case ClipUpstreamError:
+		return ClipUpstreamError
+	case ClipUpstreamUnknown:
+		return ClipUpstreamError
+	case ClipUpstreamStreaming, ClipUpstreamQueued, ClipUpstreamSubmitted:
+		return c.UpstreamStatus
+	default:
+		return ClipUpstreamSubmitted
+	}
+}
+
+// SunoClipUpstreamUpdate updates upstream polling fields under a terminal-state guard.
+type SunoClipUpstreamUpdate struct {
+	UpstreamStatus        string
+	ErrorStage            *string
+	ErrorMessage          *string
+	Title                 *string
+	Model                 *string
+	Style                 *string
+	Lyrics                *string
+	Description           *string
+	ClipType              *string
+	Duration              *float64
+	SongURL               *string
+	UpstreamCreatedAt     *string
+	UpstreamAudioURL      *string
+	UpstreamCoverURL      *string
+	UpstreamCoverLargeURL *string
+	CreditsUsed           *int
+}
+
+// SunoClipMediaUpdate updates S3 media ingestion fields under a terminal-state guard.
+type SunoClipMediaUpdate struct {
+	MediaStatus         *string
+	ErrorStage          *string
+	ErrorMessage        *string
+	AudioObjectKey      *string
+	CoverObjectKey      *string
+	CoverLargeObjectKey *string
+}
+
+// SunoClipRepo persists SunoClip state in Postgres with guarded transitions.
+type SunoClipRepo interface {
+	UpsertSubmitted(ctx context.Context, clip *SunoClip) error
+	GetByClipID(ctx context.Context, clipID string) (*SunoClip, error)
+	// UpdateUpstream updates a non-terminal clip; returns applied=false if the
+	// clip was already in a terminal upstream_status (complete/error/unknown).
+	UpdateUpstream(ctx context.Context, clipID string, upd SunoClipUpstreamUpdate) (*SunoClip, bool, error)
+	// UpdateMedia updates media ingestion progress; returns applied=false if
+	// media_status is already ready.
+	UpdateMedia(ctx context.Context, clipID string, upd SunoClipMediaUpdate) (*SunoClip, bool, error)
+}
+
+// SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.
+type SunoPollClipPayload struct {
+	ClipID     string    `json:"clip_id"`
+	Attempt    int       `json:"attempt"`
+	DeadlineAt time.Time `json:"deadline_at"`
+}
+
+// SunoMediaIngestPayload is the Asynq payload for TaskSunoMediaIngest.
+type SunoMediaIngestPayload struct {
+	ClipID     string    `json:"clip_id"`
+	DeadlineAt time.Time `json:"deadline_at"`
+}
+
+// SunoClipQueue enqueues asynchronous clip polling and media ingestion tasks.
+type SunoClipQueue interface {
+	EnqueuePoll(ctx context.Context, payload SunoPollClipPayload, delay time.Duration) error
+	EnqueueMediaIngest(ctx context.Context, payload SunoMediaIngestPayload) error
+}
+
+// SunoClipMediaFetcher is an optional interface that a SunoDriver may implement
+// when audio download requires driver-specific decryption (e.g. Studio mango/rights).
+type SunoClipMediaFetcher interface {
+	FetchClipAudio(ctx context.Context, req SunoUpstreamRequest, clipID, audioURL string) (data []byte, contentType string, err error)
+}
+
+// ClipEventType enumerates state transitions published to ClipObservers.
+type ClipEventType string
+
+const (
+	ClipEventSubmitted         ClipEventType = "clip.submitted"
+	ClipEventUpstreamCompleted ClipEventType = "clip.upstream_completed"
+	ClipEventUpstreamFailed    ClipEventType = "clip.upstream_failed"
+	ClipEventPollTimedOut      ClipEventType = "clip.poll_timed_out"
+	ClipEventMediaReady        ClipEventType = "clip.media_ready"
+	ClipEventMediaFailed       ClipEventType = "clip.media_failed"
+)
+
+// ClipEvent carries a clip state transition to registered observers.
+type ClipEvent struct {
+	Type ClipEventType
+	Clip *SunoClip
+}
+
+// ClipObserver decouples clip state-machine transitions from side effects
+// (enqueueing media_ingest, usage log updates, metrics, future webhooks).
+type ClipObserver interface {
+	OnClipEvent(ctx context.Context, ev ClipEvent)
+}
+
+// SunoClipPipelineUsecase orchestrates the two-stage async clip pipeline
+// (poll_clip -> media_ingest) and local-read clip/download responses.
+type SunoClipPipelineUsecase struct {
+	clips     SunoClipRepo
+	queue     SunoClipQueue
+	store     ObjectStore
+	accounts  SunoAccountRepo
+	tokens    SunoTokenProvider
+	proxies   SunoProxyResolver
+	drivers   map[string]SunoDriver
+	observers []ClipObserver
+	httpGet   func(ctx context.Context, rawURL string) ([]byte, string, error)
+	now       func() time.Time
+}
+
+// NewSunoClipPipelineUsecase constructs the async clip pipeline with built-in
+// observers (media_ingest enqueue on upstream completion).
+func NewSunoClipPipelineUsecase(
+	clips SunoClipRepo,
+	queue SunoClipQueue,
+	store ObjectStore,
+	accounts SunoAccountRepo,
+	tokens SunoTokenProvider,
+	proxies SunoProxyResolver,
+	drivers []SunoDriver,
+) *SunoClipPipelineUsecase {
+	dm := make(map[string]SunoDriver, len(drivers))
+	for _, d := range drivers {
+		if d != nil {
+			dm[d.AuthType()] = d
+		}
+	}
+	uc := &SunoClipPipelineUsecase{
+		clips:    clips,
+		queue:    queue,
+		store:    store,
+		accounts: accounts,
+		tokens:   tokens,
+		proxies:  proxies,
+		drivers:  dm,
+		httpGet:  defaultHTTPDownload,
+		now:      func() time.Time { return time.Now().UTC() },
+	}
+	uc.AddObserver(&mediaIngestObserver{queue: queue, now: uc.now})
+	return uc
+}
+
+// AddObserver registers an additional observer for clip lifecycle transitions.
+func (uc *SunoClipPipelineUsecase) AddObserver(o ClipObserver) {
+	if o != nil {
+		uc.observers = append(uc.observers, o)
+	}
+}
+
+func (uc *SunoClipPipelineUsecase) emit(ctx context.Context, typ ClipEventType, clip *SunoClip) {
+	if clip == nil {
+		return
+	}
+	ev := ClipEvent{Type: typ, Clip: clip}
+	for _, o := range uc.observers {
+		o.OnClipEvent(ctx, ev)
+	}
+}
+
+type mediaIngestObserver struct {
+	queue SunoClipQueue
+	now   func() time.Time
+}
+
+func (o *mediaIngestObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
+	if ev.Type != ClipEventUpstreamCompleted || ev.Clip == nil || o.queue == nil {
+		return
+	}
+	payload := SunoMediaIngestPayload{
+		ClipID:     ev.Clip.ClipID,
+		DeadlineAt: o.now().Add(sunoMediaIngestMaxDuration),
+	}
+	if err := o.queue.EnqueueMediaIngest(ctx, payload); err != nil {
+		log.Warn("enqueue media_ingest failed", "clip_id", ev.Clip.ClipID, "err", err)
+	}
+}
+
+// TrackSubmitted persists a newly submitted clip and enqueues its initial poll.
+func (uc *SunoClipPipelineUsecase) TrackSubmitted(ctx context.Context, clip *SunoClip) error {
+	if clip == nil || strings.TrimSpace(clip.ClipID) == "" {
+		return nil
+	}
+	if clip.UpstreamStatus == "" {
+		clip.UpstreamStatus = ClipUpstreamSubmitted
+	}
+	if clip.MediaStatus == "" {
+		clip.MediaStatus = ClipMediaPending
+	}
+	if err := uc.clips.UpsertSubmitted(ctx, clip); err != nil {
+		return err
+	}
+	uc.emit(ctx, ClipEventSubmitted, clip)
+	if uc.queue != nil {
+		return uc.queue.EnqueuePoll(ctx, SunoPollClipPayload{
+			ClipID:     clip.ClipID,
+			Attempt:    1,
+			DeadlineAt: uc.now().Add(sunoPollMaxDuration),
+		}, sunoPollInitialDelay)
+	}
+	return nil
+}
+
+// GetClip loads a locally tracked clip by its Suno clip_id.
+func (uc *SunoClipPipelineUsecase) GetClip(ctx context.Context, clipID string) (*SunoClip, error) {
+	return uc.clips.GetByClipID(ctx, clipID)
+}
+
+// PollClip executes one non-blocking poll step against the upstream Suno driver.
+// In-progress states return nil and schedule the next delayed check; transient
+// network/429/5xx failures return error so Asynq retries with backoff.
+func (uc *SunoClipPipelineUsecase) PollClip(ctx context.Context, payload SunoPollClipPayload) error {
+	clip, err := uc.clips.GetByClipID(ctx, payload.ClipID)
+	if errors.Is(err, ErrSunoClipNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if clip.IsUpstreamTerminal() {
+		return nil
+	}
+	if !payload.DeadlineAt.IsZero() && uc.now().After(payload.DeadlineAt) {
+		uc.MarkPollTimedOut(ctx, clip.ClipID, "polling exceeded max retry duration")
+		return nil
+	}
+
+	acc, drv, err := uc.resolvePollAccount(ctx, clip.AccountID)
+	if err != nil {
+		return err
+	}
+	resp, err := uc.fetchUpstreamClip(ctx, drv, acc, clip.ClipID)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		return fmt.Errorf("suno poll transient status %d", resp.StatusCode)
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		stage := ClipErrStageUpstream
+		msg := "clip not found upstream"
+		zero := 0
+		updated, applied, uerr := uc.clips.UpdateUpstream(ctx, clip.ClipID, SunoClipUpstreamUpdate{
+			UpstreamStatus: ClipUpstreamError,
+			ErrorStage:     &stage,
+			ErrorMessage:   &msg,
+			CreditsUsed:    &zero,
+		})
+		if uerr != nil {
+			return uerr
+		}
+		if applied {
+			uc.emit(ctx, ClipEventUpstreamFailed, updated)
+		}
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("suno poll unexpected status %d", resp.StatusCode)
+	}
+
+	parsed, err := parsePolledClip(resp.Body)
+	if err != nil {
+		return err
+	}
+
+	upd := SunoClipUpstreamUpdate{
+		UpstreamStatus: normalizePolledStatus(parsed.Status),
+	}
+	if parsed.Title != "" {
+		t := parsed.Title
+		upd.Title = &t
+	}
+	if parsed.CreatedAt != "" {
+		ca := parsed.CreatedAt
+		upd.UpstreamCreatedAt = &ca
+	}
+	if parsed.SongURL != "" {
+		su := parsed.SongURL
+		upd.SongURL = &su
+	}
+	if parsed.AudioURL != "" {
+		au := parsed.AudioURL
+		upd.UpstreamAudioURL = &au
+	}
+	if parsed.CoverImageURL != "" {
+		cu := parsed.CoverImageURL
+		upd.UpstreamCoverURL = &cu
+	}
+	if parsed.CoverImageLargeURL != "" {
+		clu := parsed.CoverImageLargeURL
+		upd.UpstreamCoverLargeURL = &clu
+	}
+	if parsed.Metadata != nil {
+		if parsed.Metadata.Model != nil && *parsed.Metadata.Model != "" {
+			upd.Model = parsed.Metadata.Model
+		}
+		if parsed.Metadata.Style != nil && *parsed.Metadata.Style != "" {
+			upd.Style = parsed.Metadata.Style
+		}
+		if parsed.Metadata.Lyrics != nil && *parsed.Metadata.Lyrics != "" {
+			upd.Lyrics = parsed.Metadata.Lyrics
+		}
+		if parsed.Metadata.Description != nil && *parsed.Metadata.Description != "" {
+			upd.Description = parsed.Metadata.Description
+		}
+		if parsed.Metadata.Type != nil && *parsed.Metadata.Type != "" {
+			upd.ClipType = parsed.Metadata.Type
+		}
+		if parsed.Metadata.Duration != nil {
+			upd.Duration = parsed.Metadata.Duration
+		}
+	}
+
+	switch upd.UpstreamStatus {
+	case ClipUpstreamError:
+		stage := ClipErrStageUpstream
+		msg := parsed.Error
+		if msg == "" {
+			msg = "upstream generation failed"
+		}
+		zero := 0
+		upd.ErrorStage = &stage
+		upd.ErrorMessage = &msg
+		upd.CreditsUsed = &zero
+		updated, applied, uerr := uc.clips.UpdateUpstream(ctx, clip.ClipID, upd)
+		if uerr != nil {
+			return uerr
+		}
+		if applied {
+			uc.emit(ctx, ClipEventUpstreamFailed, updated)
+		}
+		return nil
+
+	case ClipUpstreamComplete:
+		cost := clip.CreditsUsed
+		if cost <= 0 {
+			cost = EstimateClipCredits(clip.Operation, clip.Model)
+		}
+		upd.CreditsUsed = &cost
+		updated, applied, uerr := uc.clips.UpdateUpstream(ctx, clip.ClipID, upd)
+		if uerr != nil {
+			return uerr
+		}
+		if applied {
+			uc.emit(ctx, ClipEventUpstreamCompleted, updated)
+		}
+		return nil
+
+	default:
+		// Business in-progress: update metadata and schedule next delayed poll.
+		if _, _, uerr := uc.clips.UpdateUpstream(ctx, clip.ClipID, upd); uerr != nil {
+			return uerr
+		}
+		if uc.queue != nil {
+			nextAttempt := payload.Attempt + 1
+			delay := ComputePollBackoff(nextAttempt)
+			if !payload.DeadlineAt.IsZero() && uc.now().Add(delay).After(payload.DeadlineAt) {
+				delay = time.Until(payload.DeadlineAt)
+				if delay < time.Second {
+					delay = time.Second
+				}
+			}
+			return uc.queue.EnqueuePoll(ctx, SunoPollClipPayload{
+				ClipID:     clip.ClipID,
+				Attempt:    nextAttempt,
+				DeadlineAt: payload.DeadlineAt,
+			}, delay)
+		}
+		return nil
+	}
+}
+
+// MarkPollTimedOut converges a clip whose polling exceeded max retry duration
+// into upstream_status=unknown (never misrepresenting timeout as upstream error).
+func (uc *SunoClipPipelineUsecase) MarkPollTimedOut(ctx context.Context, clipID, reason string) {
+	stage := ClipErrStagePollTimeout
+	msg := reason
+	updated, applied, err := uc.clips.UpdateUpstream(ctx, clipID, SunoClipUpstreamUpdate{
+		UpstreamStatus: ClipUpstreamUnknown,
+		ErrorStage:     &stage,
+		ErrorMessage:   &msg,
+	})
+	if err != nil {
+		log.Warn("mark clip poll_timeout failed", "clip_id", clipID, "err", err)
+		return
+	}
+	if applied {
+		uc.emit(ctx, ClipEventPollTimedOut, updated)
+	}
+}
+
+// IngestMedia idempotently downloads/decrypts audio and cover art into ObjectStore
+// using deterministic keys so retries skip already-ingested assets.
+func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload SunoMediaIngestPayload) error {
+	clip, err := uc.clips.GetByClipID(ctx, payload.ClipID)
+	if errors.Is(err, ErrSunoClipNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if clip.MediaStatus == ClipMediaReady {
+		return nil
+	}
+	if !payload.DeadlineAt.IsZero() && uc.now().After(payload.DeadlineAt) {
+		uc.MarkMediaIngestFailed(ctx, clip.ClipID, "media ingest exceeded max retry duration")
+		return nil
+	}
+
+	processing := ClipMediaProcessing
+	_, _, _ = uc.clips.UpdateMedia(ctx, clip.ClipID, SunoClipMediaUpdate{MediaStatus: &processing})
+
+	// 1. Audio asset (deterministic key; skip if already uploaded on a prior retry).
+	if clip.AudioObjectKey == "" && clip.UpstreamAudioURL != "" && uc.store != nil {
+		audioBytes, ct, err := uc.downloadAudio(ctx, clip)
+		if err != nil {
+			return fmt.Errorf("download clip audio: %w", err)
+		}
+		if ct == "" {
+			ct = "audio/mpeg"
+		}
+		key := ClipAudioObjectKey(clip.ClipID)
+		if _, err := uc.store.Put(ctx, key, bytes.NewReader(audioBytes), int64(len(audioBytes)), ct); err != nil {
+			return fmt.Errorf("upload clip audio to object store: %w", err)
+		}
+		clip.AudioObjectKey = key
+		_, _, _ = uc.clips.UpdateMedia(ctx, clip.ClipID, SunoClipMediaUpdate{AudioObjectKey: &key})
+	}
+
+	// 2. Cover art (deterministic keys; skip if already uploaded).
+	if clip.CoverObjectKey == "" && clip.UpstreamCoverURL != "" && uc.store != nil {
+		if data, ct, derr := uc.httpGet(ctx, clip.UpstreamCoverURL); derr == nil && len(data) > 0 {
+			if ct == "" {
+				ct = "image/jpeg"
+			}
+			key := ClipCoverObjectKey(clip.ClipID)
+			if _, perr := uc.store.Put(ctx, key, bytes.NewReader(data), int64(len(data)), ct); perr == nil {
+				clip.CoverObjectKey = key
+				_, _, _ = uc.clips.UpdateMedia(ctx, clip.ClipID, SunoClipMediaUpdate{CoverObjectKey: &key})
+			}
+		}
+	}
+	if clip.CoverLargeObjectKey == "" && clip.UpstreamCoverLargeURL != "" && uc.store != nil {
+		if data, ct, derr := uc.httpGet(ctx, clip.UpstreamCoverLargeURL); derr == nil && len(data) > 0 {
+			if ct == "" {
+				ct = "image/jpeg"
+			}
+			key := ClipCoverLargeObjectKey(clip.ClipID)
+			if _, perr := uc.store.Put(ctx, key, bytes.NewReader(data), int64(len(data)), ct); perr == nil {
+				clip.CoverLargeObjectKey = key
+				_, _, _ = uc.clips.UpdateMedia(ctx, clip.ClipID, SunoClipMediaUpdate{CoverLargeObjectKey: &key})
+			}
+		}
+	}
+
+	ready := ClipMediaReady
+	empty := ""
+	updated, applied, err := uc.clips.UpdateMedia(ctx, clip.ClipID, SunoClipMediaUpdate{
+		MediaStatus:  &ready,
+		ErrorStage:   &empty,
+		ErrorMessage: &empty,
+	})
+	if err != nil {
+		return err
+	}
+	if applied {
+		uc.emit(ctx, ClipEventMediaReady, updated)
+	}
+	return nil
+}
+
+// MarkMediaIngestFailed records media ingestion failure while preserving
+// upstream_status=complete so external billing never mistakes it for generation failure.
+func (uc *SunoClipPipelineUsecase) MarkMediaIngestFailed(ctx context.Context, clipID, reason string) {
+	failed := ClipMediaFailed
+	stage := ClipErrStageMediaIngest
+	msg := reason
+	updated, applied, err := uc.clips.UpdateMedia(ctx, clipID, SunoClipMediaUpdate{
+		MediaStatus:  &failed,
+		ErrorStage:   &stage,
+		ErrorMessage: &msg,
+	})
+	if err != nil {
+		log.Warn("mark clip media_ingest_failed failed", "clip_id", clipID, "err", err)
+		return
+	}
+	if applied {
+		uc.emit(ctx, ClipEventMediaFailed, updated)
+	}
+}
+
+// BuildClientClipResponse constructs the /v0/ GET /v0/audio/{id} response from
+// local DB state and locally minted ObjectStore presigned URLs.
+func (uc *SunoClipPipelineUsecase) BuildClientClipResponse(ctx context.Context, clip *SunoClip) *V0AudioClipResponse {
+	resp := &V0AudioClipResponse{
+		ID:        clip.ClipID,
+		Title:     clip.Title,
+		Status:    clip.ClientVisibleStatus(),
+		CreatedAt: clip.UpstreamCreatedAt,
+	}
+	if resp.CreatedAt == "" {
+		resp.CreatedAt = clip.CreatedAt.UTC().Format(time.RFC3339)
+	}
+	if clip.SongURL != "" {
+		su := clip.SongURL
+		resp.SongURL = &su
+	}
+	if clip.CoverObjectKey != "" && uc.store != nil {
+		if u, err := uc.store.PresignGet(ctx, clip.CoverObjectKey, sunoPresignTTL, ""); err == nil {
+			resp.CoverImageURL = &u
+		}
+	} else if clip.UpstreamCoverURL != "" {
+		cu := clip.UpstreamCoverURL
+		resp.CoverImageURL = &cu
+	}
+	if clip.CoverLargeObjectKey != "" && uc.store != nil {
+		if u, err := uc.store.PresignGet(ctx, clip.CoverLargeObjectKey, sunoPresignTTL, ""); err == nil {
+			resp.CoverImageLargeURL = &u
+		}
+	} else if clip.UpstreamCoverLargeURL != "" {
+		clu := clip.UpstreamCoverLargeURL
+		resp.CoverImageLargeURL = &clu
+	}
+	if resp.Status == ClipUpstreamError && clip.ErrorMessage != "" {
+		em := clip.ErrorMessage
+		resp.Error = &em
+	}
+
+	meta := &V0AudioMetadata{Duration: clip.Duration}
+	if clip.Description != "" {
+		v := clip.Description
+		meta.Description = &v
+	}
+	if clip.Lyrics != "" {
+		v := clip.Lyrics
+		meta.Lyrics = &v
+	}
+	if clip.Model != "" {
+		v := clip.Model
+		meta.Model = &v
+	}
+	if clip.Style != "" {
+		v := clip.Style
+		meta.Style = &v
+	}
+	if clip.ClipType != "" {
+		v := clip.ClipType
+		meta.Type = &v
+	}
+	resp.Metadata = meta
+	return resp
+}
+
+// BuildLocalDownloadResponse mints a local ObjectStore presigned URL for a
+// ready clip so POST /v0/audio/{id}/download never blocks on upstream.
+func (uc *SunoClipPipelineUsecase) BuildLocalDownloadResponse(ctx context.Context, clip *SunoClip, format string) (*V0AudioDownloadResponse, bool, error) {
+	if clip == nil || clip.AudioObjectKey == "" || uc.store == nil {
+		return nil, false, nil
+	}
+	if format == "" {
+		format = "mp3"
+	}
+	filename := sanitizeFilename(clip.Title, clip.ClipID) + "." + format
+	u, err := uc.store.PresignGet(ctx, clip.AudioObjectKey, sunoPresignTTL, filename)
+	if err != nil {
+		return nil, false, err
+	}
+	return &V0AudioDownloadResponse{
+		Status:      "ready",
+		Format:      format,
+		URL:         &u,
+		DownloadURL: &u,
+	}, true, nil
+}
+
+func (uc *SunoClipPipelineUsecase) downloadAudio(ctx context.Context, clip *SunoClip) ([]byte, string, error) {
+	acc, drv, err := uc.resolvePollAccount(ctx, clip.AccountID)
+	if err == nil && drv != nil {
+		if fetcher, ok := drv.(SunoClipMediaFetcher); ok {
+			token, freshAcc, terr := uc.tokens.AccessToken(ctx, acc.ID)
+			if terr == nil {
+				if freshAcc == nil {
+					freshAcc = acc
+				}
+				var proxyURL *url.URL
+				if freshAcc.ProxyID != nil && uc.proxies != nil {
+					proxyURL, _ = uc.proxies.ResolveProxyURL(ctx, freshAcc.ProxyID)
+				}
+				return fetcher.FetchClipAudio(ctx, SunoUpstreamRequest{
+					ProxyURL:    proxyURL,
+					AccessToken: token,
+					Account:     freshAcc,
+				}, clip.ClipID, clip.UpstreamAudioURL)
+			}
+		}
+	}
+	return uc.httpGet(ctx, clip.UpstreamAudioURL)
+}
+
+func (uc *SunoClipPipelineUsecase) resolvePollAccount(ctx context.Context, accountID uuid.UUID) (*SunoAccount, SunoDriver, error) {
+	if acc, err := uc.accounts.Get(ctx, accountID); err == nil && acc != nil && acc.Status == SunoAccountStatusActive {
+		if drv := uc.drivers[acc.AuthType]; drv != nil && drv.Supports(SunoCapAudio) {
+			return acc, drv, nil
+		}
+	}
+	// AffinityPreferred fallback: if the owning account became unavailable, try
+	// any healthy active account whose driver supports audio reads.
+	all, err := uc.accounts.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, a := range all {
+		if a.Status != SunoAccountStatusActive {
+			continue
+		}
+		if drv := uc.drivers[a.AuthType]; drv != nil && drv.Supports(SunoCapAudio) {
+			return a, drv, nil
+		}
+	}
+	return nil, nil, fmt.Errorf("no eligible upstream account for clip poll")
+}
+
+func (uc *SunoClipPipelineUsecase) fetchUpstreamClip(ctx context.Context, drv SunoDriver, acc *SunoAccount, clipID string) (*SunoUpstreamResponse, error) {
+	token, freshAcc, err := uc.tokens.AccessToken(ctx, acc.ID)
+	if err != nil {
+		return nil, err
+	}
+	if freshAcc == nil {
+		freshAcc = acc
+	}
+	var proxyURL *url.URL
+	if freshAcc.ProxyID != nil && uc.proxies != nil {
+		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, freshAcc.ProxyID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	req := SunoUpstreamRequest{
+		Method:      http.MethodGet,
+		Path:        "/v0/audio/" + url.PathEscape(clipID),
+		ProxyURL:    proxyURL,
+		AccessToken: token,
+		Account:     freshAcc,
+	}
+	resp, err := drv.Forward(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		if freshTok, refreshedAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID); rerr == nil && freshTok != "" {
+			req.AccessToken = freshTok
+			req.Account = refreshedAcc
+			return drv.Forward(ctx, req)
+		}
+	}
+	return resp, nil
+}
+
+type polledClipPayload struct {
+	ID                 string           `json:"id"`
+	Title              string           `json:"title"`
+	Status             string           `json:"status"`
+	CreatedAt          string           `json:"created_at"`
+	SongURL            string           `json:"song_url"`
+	AudioURL           string           `json:"audio_url"`
+	CoverImageURL      string           `json:"cover_image_url"`
+	CoverImageLargeURL string           `json:"cover_image_large_url"`
+	Error              string           `json:"error"`
+	Metadata           *V0AudioMetadata `json:"metadata"`
+}
+
+func parsePolledClip(body []byte) (*polledClipPayload, error) {
+	var out polledClipPayload
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("decode polled clip: %w", err)
+	}
+	return &out, nil
+}
+
+func normalizePolledStatus(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "complete", "completed":
+		return ClipUpstreamComplete
+	case "error", "failed":
+		return ClipUpstreamError
+	case "streaming":
+		return ClipUpstreamStreaming
+	case "queued":
+		return ClipUpstreamQueued
+	default:
+		return ClipUpstreamSubmitted
+	}
+}
+
+// ComputePollBackoff returns a stepped backoff with ±15% jitter for poll_clip.
+func ComputePollBackoff(attempt int) time.Duration {
+	var base time.Duration
+	switch {
+	case attempt <= 2:
+		base = 5 * time.Second
+	case attempt <= 5:
+		base = 8 * time.Second
+	case attempt <= 10:
+		base = 10 * time.Second
+	default:
+		base = 15 * time.Second
+	}
+	jitterRange := float64(base) * 0.15
+	offset := (rand.Float64()*2 - 1) * jitterRange
+	return base + time.Duration(offset)
+}
+
+// Deterministic S3 object keys for idempotent retries.
+func ClipAudioObjectKey(clipID string) string      { return "clips/" + clipID + "/audio.mp3" }
+func ClipCoverObjectKey(clipID string) string      { return "clips/" + clipID + "/cover.jpg" }
+func ClipCoverLargeObjectKey(clipID string) string { return "clips/" + clipID + "/cover_large.jpg" }
+
+// EstimateClipCredits returns Suno's deterministic per-clip credit cost.
+func EstimateClipCredits(operation, _ string) int {
+	switch operation {
+	case "generate", "cover", "extend":
+		return 5
+	case "sounds":
+		return 1
+	case "speech":
+		return 5
+	case "stems":
+		return 10
+	case "midi":
+		return 10
+	default:
+		return 0
+	}
+}
+
+func sanitizeFilename(title, fallback string) string {
+	s := strings.TrimSpace(title)
+	if s == "" {
+		s = fallback
+	}
+	s = strings.Map(func(r rune) rune {
+		switch r {
+		case '/', '\\', ':', '*', '?', '"', '<', '>', '|':
+			return '_'
+		default:
+			return r
+		}
+	}, s)
+	if s == "" {
+		return "audio"
+	}
+	return s
+}
+
+func defaultHTTPDownload(ctx context.Context, rawURL string) ([]byte, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", fmt.Errorf("download http %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, sunoMediaDownloadLimit))
+	if err != nil {
+		return nil, "", err
+	}
+	return data, resp.Header.Get("Content-Type"), nil
+}

@@ -4,8 +4,8 @@ import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOption
 import type { AxiosError } from 'axios';
 
 import { client } from '../client.gen';
-import { batchImportSunoAccounts, changePassword, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createTodo, createUser, deleteRole, deleteSunoGroups, deleteSunoProxies, deleteTodo, forgotPassword, getAuthConfig, getMe, getSunoAccountTestClip, getSunoDashboardStats, getSunoUsageFacets, getSystemSettings, getTodo, getUser, importSunoAccount, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listTodos, listUsers, login, logout, type Options, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startMcpAuth, syncTodos, testOidcSettings, testSunoAccountGenerate, testSunoProxies, updateAuthSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateTodo, updateUser, v0CompleteMidiUpload, v0CompleteUploadSession, v0CreateAudio, v0CreateCover, v0CreateExtension, v0CreateFullSong, v0CreateMashup, v0CreateMidi, v0CreateMidiUpload, v0CreateSounds, v0CreateSpeech, v0CreateStems, v0CreateUploadSession, v0DownloadAudio, v0GetAudio, v0GetAudioAnalysis, v0GetLyricsAlignment, v0GetStems, v0GetVoiceStatus, v0ListVoices, v0PatchAudio, v0UploadAudio, verifyEmail, watchTodos } from '../sdk.gen';
-import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, DeleteTodoData, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoAccountTestClipData, GetSunoAccountTestClipResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartMcpAuthData, StartMcpAuthResponse, SyncTodosData, SyncTodosResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoAccountGenerateData, TestSunoAccountGenerateResponse, TestSunoProxiesData, TestSunoProxiesResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, V0CompleteMidiUploadData, V0CompleteMidiUploadResponse, V0CompleteUploadSessionData, V0CompleteUploadSessionResponse, V0CreateAudioData, V0CreateAudioResponse, V0CreateCoverData, V0CreateCoverResponse, V0CreateExtensionData, V0CreateExtensionResponse, V0CreateFullSongData, V0CreateFullSongResponse, V0CreateMashupData, V0CreateMashupResponse, V0CreateMidiData, V0CreateMidiResponse, V0CreateMidiUploadData, V0CreateMidiUploadResponse, V0CreateSoundsData, V0CreateSoundsResponse, V0CreateSpeechData, V0CreateSpeechResponse, V0CreateStemsData, V0CreateStemsResponse, V0CreateUploadSessionData, V0CreateUploadSessionResponse, V0DownloadAudioData, V0DownloadAudioResponse, V0GetAudioAnalysisData, V0GetAudioAnalysisResponse, V0GetAudioData, V0GetAudioResponse, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponse, V0GetStemsData, V0GetStemsResponse, V0GetVoiceStatusData, V0GetVoiceStatusResponse, V0ListVoicesData, V0ListVoicesResponse, V0PatchAudioData, V0PatchAudioResponse, V0UploadAudioData, V0UploadAudioResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
+import { batchImportSunoAccounts, changePassword, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createTodo, createUser, deleteRole, deleteSunoGroups, deleteSunoProxies, deleteTodo, finishOidc, forgotPassword, getAuthConfig, getMe, getSunoAccountTestClip, getSunoDashboardStats, getSunoUsageFacets, getSystemSettings, getTodo, getUser, importSunoAccount, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listTodos, listUsers, login, logout, type Options, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startMcpAuth, startOidc, syncTodos, testCaptchaSettings, testObjectStorageSettings, testOidcSettings, testSunoAccountGenerate, testSunoProxies, updateAuthSettings, updateCaptchaSettings, updateObjectStorageSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateTodo, updateUser, v0CompleteMidiUpload, v0CompleteUploadSession, v0CreateAudio, v0CreateCover, v0CreateExtension, v0CreateFullSong, v0CreateMashup, v0CreateMidi, v0CreateMidiUpload, v0CreateSounds, v0CreateSpeech, v0CreateStems, v0CreateUploadSession, v0CreateVoice, v0CreateVoiceVerification, v0DownloadAudio, v0GetAudio, v0GetAudioAnalysis, v0GetLyricsAlignment, v0GetStems, v0GetVoicePhrase, v0GetVoiceStatus, v0ListVoices, v0ListVoiceVerifications, v0PatchAudio, v0UploadAudio, v0UploadVoiceRecording, verifyEmail, watchTodos } from '../sdk.gen';
+import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, DeleteTodoData, FinishOidcData, FinishOidcResponse, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoAccountTestClipData, GetSunoAccountTestClipResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartMcpAuthData, StartMcpAuthResponse, StartOidcData, StartOidcResponse, SyncTodosData, SyncTodosResponse, TestCaptchaSettingsData, TestCaptchaSettingsResponse, TestObjectStorageSettingsData, TestObjectStorageSettingsResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoAccountGenerateData, TestSunoAccountGenerateResponse, TestSunoProxiesData, TestSunoProxiesResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponse, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, V0CompleteMidiUploadData, V0CompleteMidiUploadResponse, V0CompleteUploadSessionData, V0CompleteUploadSessionResponse, V0CreateAudioData, V0CreateAudioResponse, V0CreateCoverData, V0CreateCoverResponse, V0CreateExtensionData, V0CreateExtensionResponse, V0CreateFullSongData, V0CreateFullSongResponse, V0CreateMashupData, V0CreateMashupResponse, V0CreateMidiData, V0CreateMidiResponse, V0CreateMidiUploadData, V0CreateMidiUploadResponse, V0CreateSoundsData, V0CreateSoundsResponse, V0CreateSpeechData, V0CreateSpeechResponse, V0CreateStemsData, V0CreateStemsResponse, V0CreateUploadSessionData, V0CreateUploadSessionResponse, V0CreateVoiceData, V0CreateVoiceResponse, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponse, V0DownloadAudioData, V0DownloadAudioResponse, V0GetAudioAnalysisData, V0GetAudioAnalysisResponse, V0GetAudioData, V0GetAudioResponse, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponse, V0GetStemsData, V0GetStemsResponse, V0GetVoicePhraseData, V0GetVoicePhraseResponse, V0GetVoiceStatusData, V0GetVoiceStatusResponse, V0ListVoicesData, V0ListVoicesResponse, V0ListVoiceVerificationsData, V0ListVoiceVerificationsResponse, V0PatchAudioData, V0PatchAudioResponse, V0UploadAudioData, V0UploadAudioResponse, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
 
 /**
  * ChangePassword signs out every other session.
@@ -162,6 +162,78 @@ export const updateAuthSettingsMutation = (options?: Partial<Options<UpdateAuthS
     const mutationOptions: UseMutationOptions<UpdateAuthSettingsResponse, AxiosError<DefaultError>, Options<UpdateAuthSettingsData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await updateAuthSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * UpdateCaptchaSettings saves the captcha solving platform configuration.
+ * An empty client_key keeps the stored secret.
+ */
+export const updateCaptchaSettingsMutation = (options?: Partial<Options<UpdateCaptchaSettingsData>>): UseMutationOptions<UpdateCaptchaSettingsResponse, AxiosError<DefaultError>, Options<UpdateCaptchaSettingsData>> => {
+    const mutationOptions: UseMutationOptions<UpdateCaptchaSettingsResponse, AxiosError<DefaultError>, Options<UpdateCaptchaSettingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateCaptchaSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * TestCaptchaSettings checks connectivity and account balance with the
+ * configured captcha provider (using the stored key when client_key is empty).
+ */
+export const testCaptchaSettingsMutation = (options?: Partial<Options<TestCaptchaSettingsData>>): UseMutationOptions<TestCaptchaSettingsResponse, AxiosError<DefaultError>, Options<TestCaptchaSettingsData>> => {
+    const mutationOptions: UseMutationOptions<TestCaptchaSettingsResponse, AxiosError<DefaultError>, Options<TestCaptchaSettingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await testCaptchaSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * UpdateObjectStorageSettings saves the S3-compatible object storage
+ * configuration. An empty secret_key keeps the stored secret.
+ */
+export const updateObjectStorageSettingsMutation = (options?: Partial<Options<UpdateObjectStorageSettingsData>>): UseMutationOptions<UpdateObjectStorageSettingsResponse, AxiosError<DefaultError>, Options<UpdateObjectStorageSettingsData>> => {
+    const mutationOptions: UseMutationOptions<UpdateObjectStorageSettingsResponse, AxiosError<DefaultError>, Options<UpdateObjectStorageSettingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateObjectStorageSettings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * TestObjectStorageSettings checks connectivity and bucket reachability
+ * (using the stored secret when secret_key is empty).
+ */
+export const testObjectStorageSettingsMutation = (options?: Partial<Options<TestObjectStorageSettingsData>>): UseMutationOptions<TestObjectStorageSettingsResponse, AxiosError<DefaultError>, Options<TestObjectStorageSettingsData>> => {
+    const mutationOptions: UseMutationOptions<TestObjectStorageSettingsResponse, AxiosError<DefaultError>, Options<TestObjectStorageSettingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await testObjectStorageSettings({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -966,6 +1038,44 @@ export const getMeOptions = (options?: Options<GetMeData>) => queryOptions<GetMe
 });
 
 /**
+ * FinishOidc completes an OpenID Connect callback forwarded by the frontend
+ * SPA, exchanges the authorization code server-side, starts the session
+ * cookie and returns the safe post-login redirect path.
+ */
+export const finishOidcMutation = (options?: Partial<Options<FinishOidcData>>): UseMutationOptions<FinishOidcResponse, AxiosError<DefaultError>, Options<FinishOidcData>> => {
+    const mutationOptions: UseMutationOptions<FinishOidcResponse, AxiosError<DefaultError>, Options<FinishOidcData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await finishOidc({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * StartOidc starts an OpenID Connect single sign-on flow, setting the
+ * HttpOnly state cookie and returning the provider authorization URL for the
+ * frontend to navigate to.
+ */
+export const startOidcMutation = (options?: Partial<Options<StartOidcData>>): UseMutationOptions<StartOidcResponse, AxiosError<DefaultError>, Options<StartOidcData>> => {
+    const mutationOptions: UseMutationOptions<StartOidcResponse, AxiosError<DefaultError>, Options<StartOidcData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await startOidc({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
  * Register creates an account when registration is open. Status "ok"
  * means signed in; "verification_sent" means the email must be verified
  * first (also the answer for an address that already has an account, so
@@ -1536,6 +1646,123 @@ export const v0ListVoicesOptions = (options?: Options<V0ListVoicesData>) => quer
     },
     queryKey: v0ListVoicesQueryKey(options)
 });
+
+export const v0ListVoicesInfiniteQueryKey = (options?: Options<V0ListVoicesData>): QueryKey<Options<V0ListVoicesData>> => createQueryKey('v0ListVoices', options, true);
+
+/**
+ * List suno.com voices — List suno.com voices  For a user signed in with Suno: lists the voices in their suno.com library, newest first. Pass a voice's `id` as `voice_id` to audio-create, speech-create, audio-covers-create or audio-extensions-create to sing in it. `collection` picks the user's own voices (the default) or the ones they loved, which holds the voices they saved or favorited on suno.com. Page with `next_cursor`. Pass `query` to find a voice by name or id instead of paging. A name is searched only within `collection`, so when a voice isn't in `own`, check `loved` before saying it isn't there. An API-key account gets a 403.
+ */
+export const v0ListVoicesInfiniteOptions = (options?: Options<V0ListVoicesData>) => {
+    const opts = infiniteQueryOptions<V0ListVoicesResponse, AxiosError<DefaultError>, InfiniteData<V0ListVoicesResponse>, QueryKey<Options<V0ListVoicesData>>, string | Pick<QueryKey<Options<V0ListVoicesData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<V0ListVoicesData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await v0ListVoices({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: v0ListVoicesInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+/**
+ * Create a cloned voice — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0CreateVoiceMutation = (options?: Partial<Options<V0CreateVoiceData>>): UseMutationOptions<V0CreateVoiceResponse, AxiosError<DefaultError>, Options<V0CreateVoiceData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateVoiceResponse, AxiosError<DefaultError>, Options<V0CreateVoiceData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateVoice({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const v0GetVoicePhraseQueryKey = (options?: Options<V0GetVoicePhraseData>) => createQueryKey('v0GetVoicePhrase', options);
+
+/**
+ * Get a voice verification phrase — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0GetVoicePhraseOptions = (options?: Options<V0GetVoicePhraseData>) => queryOptions<V0GetVoicePhraseResponse, AxiosError<DefaultError>, V0GetVoicePhraseResponse, ReturnType<typeof v0GetVoicePhraseQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await v0GetVoicePhrase({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: v0GetVoicePhraseQueryKey(options)
+});
+
+/**
+ * Upload a voice enrollment recording — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0UploadVoiceRecordingMutation = (options?: Partial<Options<V0UploadVoiceRecordingData>>): UseMutationOptions<V0UploadVoiceRecordingResponse, AxiosError<DefaultError>, Options<V0UploadVoiceRecordingData>> => {
+    const mutationOptions: UseMutationOptions<V0UploadVoiceRecordingResponse, AxiosError<DefaultError>, Options<V0UploadVoiceRecordingData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0UploadVoiceRecording({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const v0ListVoiceVerificationsQueryKey = (options?: Options<V0ListVoiceVerificationsData>) => createQueryKey('v0ListVoiceVerifications', options);
+
+/**
+ * List voice verifications — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0ListVoiceVerificationsOptions = (options?: Options<V0ListVoiceVerificationsData>) => queryOptions<V0ListVoiceVerificationsResponse, AxiosError<DefaultError>, V0ListVoiceVerificationsResponse, ReturnType<typeof v0ListVoiceVerificationsQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await v0ListVoiceVerifications({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: v0ListVoiceVerificationsQueryKey(options)
+});
+
+/**
+ * Submit a voice verification — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0CreateVoiceVerificationMutation = (options?: Partial<Options<V0CreateVoiceVerificationData>>): UseMutationOptions<V0CreateVoiceVerificationResponse, AxiosError<DefaultError>, Options<V0CreateVoiceVerificationData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateVoiceVerificationResponse, AxiosError<DefaultError>, Options<V0CreateVoiceVerificationData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateVoiceVerification({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
 
 export const v0GetVoiceStatusQueryKey = (options: Options<V0GetVoiceStatusData>) => createQueryKey('v0GetVoiceStatus', options);
 

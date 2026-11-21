@@ -1,4 +1,5 @@
 {
+  "Account type": "Account type",
   "Administration": "Administration",
   "Authentication": "Authentication",
   "Back to dashboard": "Back to dashboard",
@@ -7,9 +8,15 @@
   "Every call to the gateway: the key and account, model and operation, status and latency, songs and credits, and why a call failed.": "Every call to the gateway: the key and account, model and operation, status and latency, songs and credits, and why a call failed.",
   "General": "General",
   "How requests pick an upstream account: priority or balanced, retries and failover, cooldowns after rate limits or captchas.": "How requests pick an upstream account: priority or balanced, retries and failover, cooldowns after rate limits or captchas.",
+  "Import a Suno account by OAuth or MCP, and set its group, weight and proxy.": "Import a Suno account by OAuth or MCP, and set its group, weight and proxy.",
+  "Login": "Login",
+  "Login / import / export": "Login / import / export",
   "Model Settings": "Model Settings",
+  "Official API, needs MCP access": "Official API, needs MCP access",
+  "Paste OAuth exports and MCP token files, one per line or as a JSON array.": "Paste OAuth exports and MCP token files, one per line or as a JSON array.",
   "Personal": "Personal",
   "Resources": "Resources",
   "Routing": "Routing",
-  "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "The Suno models offered to clients: aliases, which versions are enabled, and their limits."
+  "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "The Suno models offered to clients: aliases, which versions are enabled, and their limits.",
+  "Web session from suno.com": "Web session from suno.com"
 }

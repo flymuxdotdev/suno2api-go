@@ -1,0 +1,198 @@
+package data
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
+
+	fhttp "github.com/bogdanfinn/fhttp"
+)
+
+func makeTestJWT(t *testing.T, payload map[string]any) string {
+	t.Helper()
+	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := base64.RawURLEncoding.EncodeToString(raw)
+	return hdr + "." + body + ".sig"
+}
+
+func newTestClerkDoer() func(*url.URL) (sunoDoer, error) {
+	return func(_ *url.URL) (sunoDoer, error) {
+		return &fhttp.Client{}, nil
+	}
+}
+
+func TestSunoOAuthClientRefreshSessionTwoStep(t *testing.T) {
+	exp := time.Now().Add(5 * time.Minute).Truncate(time.Second)
+	jwt := makeTestJWT(t, map[string]any{"exp": exp.Unix(), "sub": "user_1"})
+
+	var gotClientCookie, gotTokenCookie string
+	var gotClientPath, gotTokenPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/client":
+			gotClientPath = r.URL.RawQuery
+			gotClientCookie = r.Header.Get("Cookie")
+			_, _ = w.Write([]byte(`{
+				"response": {
+					"last_active_session_id": "sess_abc123",
+					"sessions": [{
+						"id": "sess_abc123",
+						"user": {
+							"username": "melodymaker",
+							"email_addresses": [{"email_address": "user@example.com"}]
+						}
+					}]
+				}
+			}`))
+		case "/v1/client/sessions/sess_abc123/tokens":
+			gotTokenPath = r.URL.RawQuery
+			gotTokenCookie = r.Header.Get("Cookie")
+			if r.Method != http.MethodPost {
+				t.Errorf("expected POST for tokens, got %s", r.Method)
+			}
+			_, _ = fmt.Fprintf(w, `{"jwt": %q}`, jwt)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := newSunoOAuthClient(srv.URL, srv.URL, newTestClerkDoer())
+	tok, err := c.RefreshSession(context.Background(), nil, "clerk_cookie_val", "", "")
+	if err != nil {
+		t.Fatalf("RefreshSession: %v", err)
+	}
+	if tok.AccessToken != jwt {
+		t.Fatalf("AccessToken = %q, want %q", tok.AccessToken, jwt)
+	}
+	if tok.SessionID != "sess_abc123" || tok.Email != "user@example.com" || tok.Username != "melodymaker" {
+		t.Fatalf("unexpected session info: %+v", tok)
+	}
+	if !tok.ExpiresAt.Equal(exp.UTC()) {
+		t.Fatalf("ExpiresAt = %v, want %v", tok.ExpiresAt, exp.UTC())
+	}
+	if gotClientCookie != "__client=clerk_cookie_val" || gotTokenCookie != "__client=clerk_cookie_val" {
+		t.Fatalf("unexpected cookies: client=%q token=%q", gotClientCookie, gotTokenCookie)
+	}
+	if !strings.Contains(gotClientPath, "__clerk_api_version=") || !strings.Contains(gotTokenPath, "_clerk_js_version=") {
+		t.Fatalf("missing clerk query params: %q / %q", gotClientPath, gotTokenPath)
+	}
+}
+
+func TestSunoOAuthClientRefreshSessionRevokedClassification(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/client":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"response":{"last_active_session_id":"","sessions":[]}}`))
+		case "/v1/client/sessions/sess_dead/tokens":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"errors":[{"message":"session revoked"}]}`))
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"errors":[{"message":"invalid token"}]}`))
+		}
+	}))
+	defer srv.Close()
+
+	c := newSunoOAuthClient(srv.URL, srv.URL, newTestClerkDoer())
+
+	// Empty sessions -> Revoked.
+	_, err := c.RefreshSession(context.Background(), nil, "tok", "", "")
+	var uerr *biz.SunoUpstreamError
+	if !errors.As(err, &uerr) || !uerr.Revoked {
+		t.Fatalf("expected revoked error on empty sessions, got %v", err)
+	}
+
+	// 401 on tokens -> Revoked.
+	_, err = c.RefreshSession(context.Background(), nil, "tok", "sess_dead", "")
+	uerr = nil
+	if !errors.As(err, &uerr) || !uerr.Revoked || uerr.StatusCode != fhttp.StatusUnauthorized {
+		t.Fatalf("expected 401 revoked error, got %v", err)
+	}
+}
+
+func TestParseJWTExpiryValidation(t *testing.T) {
+	exp := time.Now().Add(time.Hour).Truncate(time.Second)
+	valid := makeTestJWT(t, map[string]any{"exp": exp.Unix()})
+	got, err := parseJWTExpiry(valid)
+	if err != nil || !got.Equal(exp) {
+		t.Fatalf("parseJWTExpiry(valid) = %v, %v; want %v", got, err, exp)
+	}
+
+	missingExp := makeTestJWT(t, map[string]any{"sub": "u1"})
+	if _, err := parseJWTExpiry(missingExp); err == nil {
+		t.Fatal("expected error for JWT missing exp")
+	}
+	if _, err := parseJWTExpiry("not-a-jwt"); err == nil {
+		t.Fatal("expected error for malformed JWT")
+	}
+}
+
+func TestSunoOAuthClientGetBilling(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/billing/info/" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer test-jwt" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Header.Get("Origin") != "https://suno.com" {
+			t.Errorf("expected Origin https://suno.com, got %q", r.Header.Get("Origin"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"is_active": true,
+			"is_past_due": false,
+			"credits": 9500,
+			"total_credits_left": 9800,
+			"subscription_type": true,
+			"monthly_usage": 200,
+			"monthly_limit": 10000,
+			"plan": {"name": "Premier Plan", "plan_key": "premier"},
+			"credit_rate_limit": {
+				"available_credits": 50,
+				"replenish_credits": 50,
+				"replenish_interval_secs": 86400
+			},
+			"models": [
+				{"name": "v6", "external_key": "chirp-crow", "can_use": true, "is_default_model": true, "capabilities": ["generate"]},
+				{"name": "Remaster", "external_key": "chirp-v3-5-remaster", "can_use": true, "is_default_model": false, "capabilities": ["generate"]},
+				{"name": "Locked", "external_key": "chirp-locked", "can_use": false, "is_default_model": false, "capabilities": ["generate"]}
+			]
+		}`))
+	}))
+	defer srv.Close()
+
+	c := newSunoOAuthClient(srv.URL, srv.URL, newTestClerkDoer())
+	b, err := c.GetBilling(context.Background(), nil, "test-jwt")
+	if err != nil {
+		t.Fatalf("GetBilling: %v", err)
+	}
+	if b.Tier != "premier" || b.Billing.Credits != 9800 || b.Billing.MonthlyUsage != 200 || b.Billing.MonthlyLimit != 10000 {
+		t.Fatalf("unexpected billing: %+v", b)
+	}
+	if b.Billing.Replenish == nil || b.Billing.Replenish.Credits != 50 || b.Billing.Replenish.IntervalSecs != 86400 {
+		t.Fatalf("unexpected replenish: %+v", b.Billing.Replenish)
+	}
+	if len(b.Models) != 1 || b.Models[0].MV != "chirp-crow" || !b.Models[0].IsDefault {
+		t.Fatalf("unexpected models: %+v", b.Models)
+	}
+}

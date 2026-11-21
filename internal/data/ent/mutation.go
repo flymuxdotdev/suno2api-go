@@ -18,6 +18,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
@@ -42,6 +43,7 @@ const (
 	TypeRole             = "Role"
 	TypeSunoAPIKey       = "SunoAPIKey"
 	TypeSunoAccount      = "SunoAccount"
+	TypeSunoClip         = "SunoClip"
 	TypeSunoGroup        = "SunoGroup"
 	TypeSunoProxy        = "SunoProxy"
 	TypeSunoResource     = "SunoResource"
@@ -4206,6 +4208,1834 @@ func (m *SunoAccountMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *SunoAccountMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown SunoAccount edge %s", name)
+}
+
+// SunoClipMutation represents an operation that mutates the SunoClip nodes in the graph.
+type SunoClipMutation struct {
+	config
+	op                       Op
+	typ                      string
+	id                       *uuid.UUID
+	created_at               *time.Time
+	updated_at               *time.Time
+	clip_id                  *string
+	account_id               *uuid.UUID
+	api_key_id               *uuid.UUID
+	request_id               *string
+	operation                *string
+	upstream_status          *string
+	media_status             *string
+	error_stage              *string
+	error_message            *string
+	title                    *string
+	model                    *string
+	style                    *string
+	lyrics                   *string
+	description              *string
+	clip_type                *string
+	duration                 *float64
+	addduration              *float64
+	song_url                 *string
+	upstream_created_at      *string
+	upstream_audio_url       *string
+	upstream_cover_url       *string
+	upstream_cover_large_url *string
+	audio_object_key         *string
+	cover_object_key         *string
+	cover_large_object_key   *string
+	credits_used             *int
+	addcredits_used          *int
+	clearedFields            map[string]struct{}
+	done                     bool
+	oldValue                 func(context.Context) (*SunoClip, error)
+	predicates               []predicate.SunoClip
+}
+
+var _ ent.Mutation = (*SunoClipMutation)(nil)
+
+// sunoclipOption allows management of the mutation configuration using functional options.
+type sunoclipOption func(*SunoClipMutation)
+
+// newSunoClipMutation creates new mutation for the SunoClip entity.
+func newSunoClipMutation(c config, op Op, opts ...sunoclipOption) *SunoClipMutation {
+	m := &SunoClipMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSunoClip,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSunoClipID sets the ID field of the mutation.
+func withSunoClipID(id uuid.UUID) sunoclipOption {
+	return func(m *SunoClipMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SunoClip
+		)
+		m.oldValue = func(ctx context.Context) (*SunoClip, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SunoClip.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSunoClip sets the old SunoClip of the mutation.
+func withSunoClip(node *SunoClip) sunoclipOption {
+	return func(m *SunoClipMutation) {
+		m.oldValue = func(context.Context) (*SunoClip, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SunoClipMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SunoClipMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of SunoClip entities.
+func (m *SunoClipMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SunoClipMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SunoClipMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SunoClip.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SunoClipMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SunoClipMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SunoClipMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SunoClipMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SunoClipMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SunoClipMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetClipID sets the "clip_id" field.
+func (m *SunoClipMutation) SetClipID(s string) {
+	m.clip_id = &s
+}
+
+// ClipID returns the value of the "clip_id" field in the mutation.
+func (m *SunoClipMutation) ClipID() (r string, exists bool) {
+	v := m.clip_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClipID returns the old "clip_id" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldClipID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClipID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClipID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClipID: %w", err)
+	}
+	return oldValue.ClipID, nil
+}
+
+// ResetClipID resets all changes to the "clip_id" field.
+func (m *SunoClipMutation) ResetClipID() {
+	m.clip_id = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *SunoClipMutation) SetAccountID(u uuid.UUID) {
+	m.account_id = &u
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *SunoClipMutation) AccountID() (r uuid.UUID, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldAccountID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *SunoClipMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *SunoClipMutation) SetAPIKeyID(u uuid.UUID) {
+	m.api_key_id = &u
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *SunoClipMutation) APIKeyID() (r uuid.UUID, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldAPIKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *SunoClipMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+}
+
+// SetRequestID sets the "request_id" field.
+func (m *SunoClipMutation) SetRequestID(s string) {
+	m.request_id = &s
+}
+
+// RequestID returns the value of the "request_id" field in the mutation.
+func (m *SunoClipMutation) RequestID() (r string, exists bool) {
+	v := m.request_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestID returns the old "request_id" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldRequestID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestID: %w", err)
+	}
+	return oldValue.RequestID, nil
+}
+
+// ResetRequestID resets all changes to the "request_id" field.
+func (m *SunoClipMutation) ResetRequestID() {
+	m.request_id = nil
+}
+
+// SetOperation sets the "operation" field.
+func (m *SunoClipMutation) SetOperation(s string) {
+	m.operation = &s
+}
+
+// Operation returns the value of the "operation" field in the mutation.
+func (m *SunoClipMutation) Operation() (r string, exists bool) {
+	v := m.operation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOperation returns the old "operation" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldOperation(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOperation is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOperation requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOperation: %w", err)
+	}
+	return oldValue.Operation, nil
+}
+
+// ResetOperation resets all changes to the "operation" field.
+func (m *SunoClipMutation) ResetOperation() {
+	m.operation = nil
+}
+
+// SetUpstreamStatus sets the "upstream_status" field.
+func (m *SunoClipMutation) SetUpstreamStatus(s string) {
+	m.upstream_status = &s
+}
+
+// UpstreamStatus returns the value of the "upstream_status" field in the mutation.
+func (m *SunoClipMutation) UpstreamStatus() (r string, exists bool) {
+	v := m.upstream_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamStatus returns the old "upstream_status" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldUpstreamStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamStatus: %w", err)
+	}
+	return oldValue.UpstreamStatus, nil
+}
+
+// ResetUpstreamStatus resets all changes to the "upstream_status" field.
+func (m *SunoClipMutation) ResetUpstreamStatus() {
+	m.upstream_status = nil
+}
+
+// SetMediaStatus sets the "media_status" field.
+func (m *SunoClipMutation) SetMediaStatus(s string) {
+	m.media_status = &s
+}
+
+// MediaStatus returns the value of the "media_status" field in the mutation.
+func (m *SunoClipMutation) MediaStatus() (r string, exists bool) {
+	v := m.media_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMediaStatus returns the old "media_status" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldMediaStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMediaStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMediaStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMediaStatus: %w", err)
+	}
+	return oldValue.MediaStatus, nil
+}
+
+// ResetMediaStatus resets all changes to the "media_status" field.
+func (m *SunoClipMutation) ResetMediaStatus() {
+	m.media_status = nil
+}
+
+// SetErrorStage sets the "error_stage" field.
+func (m *SunoClipMutation) SetErrorStage(s string) {
+	m.error_stage = &s
+}
+
+// ErrorStage returns the value of the "error_stage" field in the mutation.
+func (m *SunoClipMutation) ErrorStage() (r string, exists bool) {
+	v := m.error_stage
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorStage returns the old "error_stage" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldErrorStage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorStage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorStage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorStage: %w", err)
+	}
+	return oldValue.ErrorStage, nil
+}
+
+// ResetErrorStage resets all changes to the "error_stage" field.
+func (m *SunoClipMutation) ResetErrorStage() {
+	m.error_stage = nil
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (m *SunoClipMutation) SetErrorMessage(s string) {
+	m.error_message = &s
+}
+
+// ErrorMessage returns the value of the "error_message" field in the mutation.
+func (m *SunoClipMutation) ErrorMessage() (r string, exists bool) {
+	v := m.error_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorMessage returns the old "error_message" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldErrorMessage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorMessage: %w", err)
+	}
+	return oldValue.ErrorMessage, nil
+}
+
+// ResetErrorMessage resets all changes to the "error_message" field.
+func (m *SunoClipMutation) ResetErrorMessage() {
+	m.error_message = nil
+}
+
+// SetTitle sets the "title" field.
+func (m *SunoClipMutation) SetTitle(s string) {
+	m.title = &s
+}
+
+// Title returns the value of the "title" field in the mutation.
+func (m *SunoClipMutation) Title() (r string, exists bool) {
+	v := m.title
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTitle returns the old "title" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldTitle(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTitle is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTitle requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTitle: %w", err)
+	}
+	return oldValue.Title, nil
+}
+
+// ResetTitle resets all changes to the "title" field.
+func (m *SunoClipMutation) ResetTitle() {
+	m.title = nil
+}
+
+// SetModel sets the "model" field.
+func (m *SunoClipMutation) SetModel(s string) {
+	m.model = &s
+}
+
+// Model returns the value of the "model" field in the mutation.
+func (m *SunoClipMutation) Model() (r string, exists bool) {
+	v := m.model
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModel returns the old "model" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldModel(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModel: %w", err)
+	}
+	return oldValue.Model, nil
+}
+
+// ResetModel resets all changes to the "model" field.
+func (m *SunoClipMutation) ResetModel() {
+	m.model = nil
+}
+
+// SetStyle sets the "style" field.
+func (m *SunoClipMutation) SetStyle(s string) {
+	m.style = &s
+}
+
+// Style returns the value of the "style" field in the mutation.
+func (m *SunoClipMutation) Style() (r string, exists bool) {
+	v := m.style
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStyle returns the old "style" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldStyle(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStyle is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStyle requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStyle: %w", err)
+	}
+	return oldValue.Style, nil
+}
+
+// ResetStyle resets all changes to the "style" field.
+func (m *SunoClipMutation) ResetStyle() {
+	m.style = nil
+}
+
+// SetLyrics sets the "lyrics" field.
+func (m *SunoClipMutation) SetLyrics(s string) {
+	m.lyrics = &s
+}
+
+// Lyrics returns the value of the "lyrics" field in the mutation.
+func (m *SunoClipMutation) Lyrics() (r string, exists bool) {
+	v := m.lyrics
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLyrics returns the old "lyrics" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldLyrics(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLyrics is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLyrics requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLyrics: %w", err)
+	}
+	return oldValue.Lyrics, nil
+}
+
+// ResetLyrics resets all changes to the "lyrics" field.
+func (m *SunoClipMutation) ResetLyrics() {
+	m.lyrics = nil
+}
+
+// SetDescription sets the "description" field.
+func (m *SunoClipMutation) SetDescription(s string) {
+	m.description = &s
+}
+
+// Description returns the value of the "description" field in the mutation.
+func (m *SunoClipMutation) Description() (r string, exists bool) {
+	v := m.description
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDescription returns the old "description" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldDescription(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDescription is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDescription requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDescription: %w", err)
+	}
+	return oldValue.Description, nil
+}
+
+// ResetDescription resets all changes to the "description" field.
+func (m *SunoClipMutation) ResetDescription() {
+	m.description = nil
+}
+
+// SetClipType sets the "clip_type" field.
+func (m *SunoClipMutation) SetClipType(s string) {
+	m.clip_type = &s
+}
+
+// ClipType returns the value of the "clip_type" field in the mutation.
+func (m *SunoClipMutation) ClipType() (r string, exists bool) {
+	v := m.clip_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClipType returns the old "clip_type" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldClipType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClipType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClipType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClipType: %w", err)
+	}
+	return oldValue.ClipType, nil
+}
+
+// ResetClipType resets all changes to the "clip_type" field.
+func (m *SunoClipMutation) ResetClipType() {
+	m.clip_type = nil
+}
+
+// SetDuration sets the "duration" field.
+func (m *SunoClipMutation) SetDuration(f float64) {
+	m.duration = &f
+	m.addduration = nil
+}
+
+// Duration returns the value of the "duration" field in the mutation.
+func (m *SunoClipMutation) Duration() (r float64, exists bool) {
+	v := m.duration
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDuration returns the old "duration" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldDuration(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDuration is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDuration requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDuration: %w", err)
+	}
+	return oldValue.Duration, nil
+}
+
+// AddDuration adds f to the "duration" field.
+func (m *SunoClipMutation) AddDuration(f float64) {
+	if m.addduration != nil {
+		*m.addduration += f
+	} else {
+		m.addduration = &f
+	}
+}
+
+// AddedDuration returns the value that was added to the "duration" field in this mutation.
+func (m *SunoClipMutation) AddedDuration() (r float64, exists bool) {
+	v := m.addduration
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearDuration clears the value of the "duration" field.
+func (m *SunoClipMutation) ClearDuration() {
+	m.duration = nil
+	m.addduration = nil
+	m.clearedFields[sunoclip.FieldDuration] = struct{}{}
+}
+
+// DurationCleared returns if the "duration" field was cleared in this mutation.
+func (m *SunoClipMutation) DurationCleared() bool {
+	_, ok := m.clearedFields[sunoclip.FieldDuration]
+	return ok
+}
+
+// ResetDuration resets all changes to the "duration" field.
+func (m *SunoClipMutation) ResetDuration() {
+	m.duration = nil
+	m.addduration = nil
+	delete(m.clearedFields, sunoclip.FieldDuration)
+}
+
+// SetSongURL sets the "song_url" field.
+func (m *SunoClipMutation) SetSongURL(s string) {
+	m.song_url = &s
+}
+
+// SongURL returns the value of the "song_url" field in the mutation.
+func (m *SunoClipMutation) SongURL() (r string, exists bool) {
+	v := m.song_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSongURL returns the old "song_url" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldSongURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSongURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSongURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSongURL: %w", err)
+	}
+	return oldValue.SongURL, nil
+}
+
+// ResetSongURL resets all changes to the "song_url" field.
+func (m *SunoClipMutation) ResetSongURL() {
+	m.song_url = nil
+}
+
+// SetUpstreamCreatedAt sets the "upstream_created_at" field.
+func (m *SunoClipMutation) SetUpstreamCreatedAt(s string) {
+	m.upstream_created_at = &s
+}
+
+// UpstreamCreatedAt returns the value of the "upstream_created_at" field in the mutation.
+func (m *SunoClipMutation) UpstreamCreatedAt() (r string, exists bool) {
+	v := m.upstream_created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamCreatedAt returns the old "upstream_created_at" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldUpstreamCreatedAt(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamCreatedAt: %w", err)
+	}
+	return oldValue.UpstreamCreatedAt, nil
+}
+
+// ResetUpstreamCreatedAt resets all changes to the "upstream_created_at" field.
+func (m *SunoClipMutation) ResetUpstreamCreatedAt() {
+	m.upstream_created_at = nil
+}
+
+// SetUpstreamAudioURL sets the "upstream_audio_url" field.
+func (m *SunoClipMutation) SetUpstreamAudioURL(s string) {
+	m.upstream_audio_url = &s
+}
+
+// UpstreamAudioURL returns the value of the "upstream_audio_url" field in the mutation.
+func (m *SunoClipMutation) UpstreamAudioURL() (r string, exists bool) {
+	v := m.upstream_audio_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamAudioURL returns the old "upstream_audio_url" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldUpstreamAudioURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamAudioURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamAudioURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamAudioURL: %w", err)
+	}
+	return oldValue.UpstreamAudioURL, nil
+}
+
+// ResetUpstreamAudioURL resets all changes to the "upstream_audio_url" field.
+func (m *SunoClipMutation) ResetUpstreamAudioURL() {
+	m.upstream_audio_url = nil
+}
+
+// SetUpstreamCoverURL sets the "upstream_cover_url" field.
+func (m *SunoClipMutation) SetUpstreamCoverURL(s string) {
+	m.upstream_cover_url = &s
+}
+
+// UpstreamCoverURL returns the value of the "upstream_cover_url" field in the mutation.
+func (m *SunoClipMutation) UpstreamCoverURL() (r string, exists bool) {
+	v := m.upstream_cover_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamCoverURL returns the old "upstream_cover_url" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldUpstreamCoverURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamCoverURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamCoverURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamCoverURL: %w", err)
+	}
+	return oldValue.UpstreamCoverURL, nil
+}
+
+// ResetUpstreamCoverURL resets all changes to the "upstream_cover_url" field.
+func (m *SunoClipMutation) ResetUpstreamCoverURL() {
+	m.upstream_cover_url = nil
+}
+
+// SetUpstreamCoverLargeURL sets the "upstream_cover_large_url" field.
+func (m *SunoClipMutation) SetUpstreamCoverLargeURL(s string) {
+	m.upstream_cover_large_url = &s
+}
+
+// UpstreamCoverLargeURL returns the value of the "upstream_cover_large_url" field in the mutation.
+func (m *SunoClipMutation) UpstreamCoverLargeURL() (r string, exists bool) {
+	v := m.upstream_cover_large_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamCoverLargeURL returns the old "upstream_cover_large_url" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldUpstreamCoverLargeURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamCoverLargeURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamCoverLargeURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamCoverLargeURL: %w", err)
+	}
+	return oldValue.UpstreamCoverLargeURL, nil
+}
+
+// ResetUpstreamCoverLargeURL resets all changes to the "upstream_cover_large_url" field.
+func (m *SunoClipMutation) ResetUpstreamCoverLargeURL() {
+	m.upstream_cover_large_url = nil
+}
+
+// SetAudioObjectKey sets the "audio_object_key" field.
+func (m *SunoClipMutation) SetAudioObjectKey(s string) {
+	m.audio_object_key = &s
+}
+
+// AudioObjectKey returns the value of the "audio_object_key" field in the mutation.
+func (m *SunoClipMutation) AudioObjectKey() (r string, exists bool) {
+	v := m.audio_object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAudioObjectKey returns the old "audio_object_key" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldAudioObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAudioObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAudioObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAudioObjectKey: %w", err)
+	}
+	return oldValue.AudioObjectKey, nil
+}
+
+// ResetAudioObjectKey resets all changes to the "audio_object_key" field.
+func (m *SunoClipMutation) ResetAudioObjectKey() {
+	m.audio_object_key = nil
+}
+
+// SetCoverObjectKey sets the "cover_object_key" field.
+func (m *SunoClipMutation) SetCoverObjectKey(s string) {
+	m.cover_object_key = &s
+}
+
+// CoverObjectKey returns the value of the "cover_object_key" field in the mutation.
+func (m *SunoClipMutation) CoverObjectKey() (r string, exists bool) {
+	v := m.cover_object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCoverObjectKey returns the old "cover_object_key" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldCoverObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCoverObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCoverObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCoverObjectKey: %w", err)
+	}
+	return oldValue.CoverObjectKey, nil
+}
+
+// ResetCoverObjectKey resets all changes to the "cover_object_key" field.
+func (m *SunoClipMutation) ResetCoverObjectKey() {
+	m.cover_object_key = nil
+}
+
+// SetCoverLargeObjectKey sets the "cover_large_object_key" field.
+func (m *SunoClipMutation) SetCoverLargeObjectKey(s string) {
+	m.cover_large_object_key = &s
+}
+
+// CoverLargeObjectKey returns the value of the "cover_large_object_key" field in the mutation.
+func (m *SunoClipMutation) CoverLargeObjectKey() (r string, exists bool) {
+	v := m.cover_large_object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCoverLargeObjectKey returns the old "cover_large_object_key" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldCoverLargeObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCoverLargeObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCoverLargeObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCoverLargeObjectKey: %w", err)
+	}
+	return oldValue.CoverLargeObjectKey, nil
+}
+
+// ResetCoverLargeObjectKey resets all changes to the "cover_large_object_key" field.
+func (m *SunoClipMutation) ResetCoverLargeObjectKey() {
+	m.cover_large_object_key = nil
+}
+
+// SetCreditsUsed sets the "credits_used" field.
+func (m *SunoClipMutation) SetCreditsUsed(i int) {
+	m.credits_used = &i
+	m.addcredits_used = nil
+}
+
+// CreditsUsed returns the value of the "credits_used" field in the mutation.
+func (m *SunoClipMutation) CreditsUsed() (r int, exists bool) {
+	v := m.credits_used
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreditsUsed returns the old "credits_used" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldCreditsUsed(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreditsUsed is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreditsUsed requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreditsUsed: %w", err)
+	}
+	return oldValue.CreditsUsed, nil
+}
+
+// AddCreditsUsed adds i to the "credits_used" field.
+func (m *SunoClipMutation) AddCreditsUsed(i int) {
+	if m.addcredits_used != nil {
+		*m.addcredits_used += i
+	} else {
+		m.addcredits_used = &i
+	}
+}
+
+// AddedCreditsUsed returns the value that was added to the "credits_used" field in this mutation.
+func (m *SunoClipMutation) AddedCreditsUsed() (r int, exists bool) {
+	v := m.addcredits_used
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCreditsUsed resets all changes to the "credits_used" field.
+func (m *SunoClipMutation) ResetCreditsUsed() {
+	m.credits_used = nil
+	m.addcredits_used = nil
+}
+
+// Where appends a list predicates to the SunoClipMutation builder.
+func (m *SunoClipMutation) Where(ps ...predicate.SunoClip) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SunoClipMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SunoClipMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SunoClip, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SunoClipMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SunoClipMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SunoClip).
+func (m *SunoClipMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SunoClipMutation) Fields() []string {
+	fields := make([]string, 0, 27)
+	if m.created_at != nil {
+		fields = append(fields, sunoclip.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, sunoclip.FieldUpdatedAt)
+	}
+	if m.clip_id != nil {
+		fields = append(fields, sunoclip.FieldClipID)
+	}
+	if m.account_id != nil {
+		fields = append(fields, sunoclip.FieldAccountID)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, sunoclip.FieldAPIKeyID)
+	}
+	if m.request_id != nil {
+		fields = append(fields, sunoclip.FieldRequestID)
+	}
+	if m.operation != nil {
+		fields = append(fields, sunoclip.FieldOperation)
+	}
+	if m.upstream_status != nil {
+		fields = append(fields, sunoclip.FieldUpstreamStatus)
+	}
+	if m.media_status != nil {
+		fields = append(fields, sunoclip.FieldMediaStatus)
+	}
+	if m.error_stage != nil {
+		fields = append(fields, sunoclip.FieldErrorStage)
+	}
+	if m.error_message != nil {
+		fields = append(fields, sunoclip.FieldErrorMessage)
+	}
+	if m.title != nil {
+		fields = append(fields, sunoclip.FieldTitle)
+	}
+	if m.model != nil {
+		fields = append(fields, sunoclip.FieldModel)
+	}
+	if m.style != nil {
+		fields = append(fields, sunoclip.FieldStyle)
+	}
+	if m.lyrics != nil {
+		fields = append(fields, sunoclip.FieldLyrics)
+	}
+	if m.description != nil {
+		fields = append(fields, sunoclip.FieldDescription)
+	}
+	if m.clip_type != nil {
+		fields = append(fields, sunoclip.FieldClipType)
+	}
+	if m.duration != nil {
+		fields = append(fields, sunoclip.FieldDuration)
+	}
+	if m.song_url != nil {
+		fields = append(fields, sunoclip.FieldSongURL)
+	}
+	if m.upstream_created_at != nil {
+		fields = append(fields, sunoclip.FieldUpstreamCreatedAt)
+	}
+	if m.upstream_audio_url != nil {
+		fields = append(fields, sunoclip.FieldUpstreamAudioURL)
+	}
+	if m.upstream_cover_url != nil {
+		fields = append(fields, sunoclip.FieldUpstreamCoverURL)
+	}
+	if m.upstream_cover_large_url != nil {
+		fields = append(fields, sunoclip.FieldUpstreamCoverLargeURL)
+	}
+	if m.audio_object_key != nil {
+		fields = append(fields, sunoclip.FieldAudioObjectKey)
+	}
+	if m.cover_object_key != nil {
+		fields = append(fields, sunoclip.FieldCoverObjectKey)
+	}
+	if m.cover_large_object_key != nil {
+		fields = append(fields, sunoclip.FieldCoverLargeObjectKey)
+	}
+	if m.credits_used != nil {
+		fields = append(fields, sunoclip.FieldCreditsUsed)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SunoClipMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case sunoclip.FieldCreatedAt:
+		return m.CreatedAt()
+	case sunoclip.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case sunoclip.FieldClipID:
+		return m.ClipID()
+	case sunoclip.FieldAccountID:
+		return m.AccountID()
+	case sunoclip.FieldAPIKeyID:
+		return m.APIKeyID()
+	case sunoclip.FieldRequestID:
+		return m.RequestID()
+	case sunoclip.FieldOperation:
+		return m.Operation()
+	case sunoclip.FieldUpstreamStatus:
+		return m.UpstreamStatus()
+	case sunoclip.FieldMediaStatus:
+		return m.MediaStatus()
+	case sunoclip.FieldErrorStage:
+		return m.ErrorStage()
+	case sunoclip.FieldErrorMessage:
+		return m.ErrorMessage()
+	case sunoclip.FieldTitle:
+		return m.Title()
+	case sunoclip.FieldModel:
+		return m.Model()
+	case sunoclip.FieldStyle:
+		return m.Style()
+	case sunoclip.FieldLyrics:
+		return m.Lyrics()
+	case sunoclip.FieldDescription:
+		return m.Description()
+	case sunoclip.FieldClipType:
+		return m.ClipType()
+	case sunoclip.FieldDuration:
+		return m.Duration()
+	case sunoclip.FieldSongURL:
+		return m.SongURL()
+	case sunoclip.FieldUpstreamCreatedAt:
+		return m.UpstreamCreatedAt()
+	case sunoclip.FieldUpstreamAudioURL:
+		return m.UpstreamAudioURL()
+	case sunoclip.FieldUpstreamCoverURL:
+		return m.UpstreamCoverURL()
+	case sunoclip.FieldUpstreamCoverLargeURL:
+		return m.UpstreamCoverLargeURL()
+	case sunoclip.FieldAudioObjectKey:
+		return m.AudioObjectKey()
+	case sunoclip.FieldCoverObjectKey:
+		return m.CoverObjectKey()
+	case sunoclip.FieldCoverLargeObjectKey:
+		return m.CoverLargeObjectKey()
+	case sunoclip.FieldCreditsUsed:
+		return m.CreditsUsed()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SunoClipMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case sunoclip.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case sunoclip.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case sunoclip.FieldClipID:
+		return m.OldClipID(ctx)
+	case sunoclip.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case sunoclip.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case sunoclip.FieldRequestID:
+		return m.OldRequestID(ctx)
+	case sunoclip.FieldOperation:
+		return m.OldOperation(ctx)
+	case sunoclip.FieldUpstreamStatus:
+		return m.OldUpstreamStatus(ctx)
+	case sunoclip.FieldMediaStatus:
+		return m.OldMediaStatus(ctx)
+	case sunoclip.FieldErrorStage:
+		return m.OldErrorStage(ctx)
+	case sunoclip.FieldErrorMessage:
+		return m.OldErrorMessage(ctx)
+	case sunoclip.FieldTitle:
+		return m.OldTitle(ctx)
+	case sunoclip.FieldModel:
+		return m.OldModel(ctx)
+	case sunoclip.FieldStyle:
+		return m.OldStyle(ctx)
+	case sunoclip.FieldLyrics:
+		return m.OldLyrics(ctx)
+	case sunoclip.FieldDescription:
+		return m.OldDescription(ctx)
+	case sunoclip.FieldClipType:
+		return m.OldClipType(ctx)
+	case sunoclip.FieldDuration:
+		return m.OldDuration(ctx)
+	case sunoclip.FieldSongURL:
+		return m.OldSongURL(ctx)
+	case sunoclip.FieldUpstreamCreatedAt:
+		return m.OldUpstreamCreatedAt(ctx)
+	case sunoclip.FieldUpstreamAudioURL:
+		return m.OldUpstreamAudioURL(ctx)
+	case sunoclip.FieldUpstreamCoverURL:
+		return m.OldUpstreamCoverURL(ctx)
+	case sunoclip.FieldUpstreamCoverLargeURL:
+		return m.OldUpstreamCoverLargeURL(ctx)
+	case sunoclip.FieldAudioObjectKey:
+		return m.OldAudioObjectKey(ctx)
+	case sunoclip.FieldCoverObjectKey:
+		return m.OldCoverObjectKey(ctx)
+	case sunoclip.FieldCoverLargeObjectKey:
+		return m.OldCoverLargeObjectKey(ctx)
+	case sunoclip.FieldCreditsUsed:
+		return m.OldCreditsUsed(ctx)
+	}
+	return nil, fmt.Errorf("unknown SunoClip field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoClipMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case sunoclip.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case sunoclip.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case sunoclip.FieldClipID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClipID(v)
+		return nil
+	case sunoclip.FieldAccountID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case sunoclip.FieldAPIKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case sunoclip.FieldRequestID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestID(v)
+		return nil
+	case sunoclip.FieldOperation:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOperation(v)
+		return nil
+	case sunoclip.FieldUpstreamStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamStatus(v)
+		return nil
+	case sunoclip.FieldMediaStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMediaStatus(v)
+		return nil
+	case sunoclip.FieldErrorStage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorStage(v)
+		return nil
+	case sunoclip.FieldErrorMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorMessage(v)
+		return nil
+	case sunoclip.FieldTitle:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTitle(v)
+		return nil
+	case sunoclip.FieldModel:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModel(v)
+		return nil
+	case sunoclip.FieldStyle:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStyle(v)
+		return nil
+	case sunoclip.FieldLyrics:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLyrics(v)
+		return nil
+	case sunoclip.FieldDescription:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDescription(v)
+		return nil
+	case sunoclip.FieldClipType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClipType(v)
+		return nil
+	case sunoclip.FieldDuration:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDuration(v)
+		return nil
+	case sunoclip.FieldSongURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSongURL(v)
+		return nil
+	case sunoclip.FieldUpstreamCreatedAt:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamCreatedAt(v)
+		return nil
+	case sunoclip.FieldUpstreamAudioURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamAudioURL(v)
+		return nil
+	case sunoclip.FieldUpstreamCoverURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamCoverURL(v)
+		return nil
+	case sunoclip.FieldUpstreamCoverLargeURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamCoverLargeURL(v)
+		return nil
+	case sunoclip.FieldAudioObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAudioObjectKey(v)
+		return nil
+	case sunoclip.FieldCoverObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCoverObjectKey(v)
+		return nil
+	case sunoclip.FieldCoverLargeObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCoverLargeObjectKey(v)
+		return nil
+	case sunoclip.FieldCreditsUsed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreditsUsed(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoClip field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SunoClipMutation) AddedFields() []string {
+	var fields []string
+	if m.addduration != nil {
+		fields = append(fields, sunoclip.FieldDuration)
+	}
+	if m.addcredits_used != nil {
+		fields = append(fields, sunoclip.FieldCreditsUsed)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SunoClipMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case sunoclip.FieldDuration:
+		return m.AddedDuration()
+	case sunoclip.FieldCreditsUsed:
+		return m.AddedCreditsUsed()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoClipMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case sunoclip.FieldDuration:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDuration(v)
+		return nil
+	case sunoclip.FieldCreditsUsed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCreditsUsed(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoClip numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SunoClipMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(sunoclip.FieldDuration) {
+		fields = append(fields, sunoclip.FieldDuration)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SunoClipMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SunoClipMutation) ClearField(name string) error {
+	switch name {
+	case sunoclip.FieldDuration:
+		m.ClearDuration()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoClip nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SunoClipMutation) ResetField(name string) error {
+	switch name {
+	case sunoclip.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case sunoclip.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case sunoclip.FieldClipID:
+		m.ResetClipID()
+		return nil
+	case sunoclip.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case sunoclip.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case sunoclip.FieldRequestID:
+		m.ResetRequestID()
+		return nil
+	case sunoclip.FieldOperation:
+		m.ResetOperation()
+		return nil
+	case sunoclip.FieldUpstreamStatus:
+		m.ResetUpstreamStatus()
+		return nil
+	case sunoclip.FieldMediaStatus:
+		m.ResetMediaStatus()
+		return nil
+	case sunoclip.FieldErrorStage:
+		m.ResetErrorStage()
+		return nil
+	case sunoclip.FieldErrorMessage:
+		m.ResetErrorMessage()
+		return nil
+	case sunoclip.FieldTitle:
+		m.ResetTitle()
+		return nil
+	case sunoclip.FieldModel:
+		m.ResetModel()
+		return nil
+	case sunoclip.FieldStyle:
+		m.ResetStyle()
+		return nil
+	case sunoclip.FieldLyrics:
+		m.ResetLyrics()
+		return nil
+	case sunoclip.FieldDescription:
+		m.ResetDescription()
+		return nil
+	case sunoclip.FieldClipType:
+		m.ResetClipType()
+		return nil
+	case sunoclip.FieldDuration:
+		m.ResetDuration()
+		return nil
+	case sunoclip.FieldSongURL:
+		m.ResetSongURL()
+		return nil
+	case sunoclip.FieldUpstreamCreatedAt:
+		m.ResetUpstreamCreatedAt()
+		return nil
+	case sunoclip.FieldUpstreamAudioURL:
+		m.ResetUpstreamAudioURL()
+		return nil
+	case sunoclip.FieldUpstreamCoverURL:
+		m.ResetUpstreamCoverURL()
+		return nil
+	case sunoclip.FieldUpstreamCoverLargeURL:
+		m.ResetUpstreamCoverLargeURL()
+		return nil
+	case sunoclip.FieldAudioObjectKey:
+		m.ResetAudioObjectKey()
+		return nil
+	case sunoclip.FieldCoverObjectKey:
+		m.ResetCoverObjectKey()
+		return nil
+	case sunoclip.FieldCoverLargeObjectKey:
+		m.ResetCoverLargeObjectKey()
+		return nil
+	case sunoclip.FieldCreditsUsed:
+		m.ResetCreditsUsed()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoClip field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SunoClipMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SunoClipMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SunoClipMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SunoClipMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SunoClipMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SunoClipMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SunoClipMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown SunoClip unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SunoClipMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown SunoClip edge %s", name)
 }
 
 // SunoGroupMutation represents an operation that mutates the SunoGroup nodes in the graph.

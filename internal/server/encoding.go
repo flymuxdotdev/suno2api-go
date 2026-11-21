@@ -8,23 +8,45 @@ import (
 	"reflect"
 	"strings"
 
+	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
+
 	"github.com/go-kratos/kratos/v3/encoding/protojson"
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/go-kratos/kratos/v3/transport/http"
+	stdprotojson "google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
-// The HTTP API speaks protojson: lowerCamelCase field names (matching the
-// generated OpenAPI document), every field present even at its zero value,
-// RFC 3339 timestamps, and unknown request fields ignored. Kratos' default
-// "json" codec runs encoding/json over the generated structs instead, which
-// emits snake_case, drops zero values and mangles well-known types.
+const maxV0RequestBodyBytes = 32 << 20 // 32 MiB for audio uploads
+
+var (
+	v0MarshalOpts = stdprotojson.MarshalOptions{
+		UseProtoNames:   true,
+		EmitUnpopulated: false,
+	}
+	v0UnmarshalOpts = stdprotojson.UnmarshalOptions{
+		DiscardUnknown: true,
+	}
+)
+
+func isV0Path(path string) bool {
+	return path == "/v0" || strings.HasPrefix(path, "/v0/")
+}
+
+// The control-plane (/api/) HTTP API speaks protojson: lowerCamelCase field
+// names (matching the generated OpenAPI document), every field present even at
+// its zero value, RFC 3339 timestamps, and unknown request fields ignored.
+// The data-plane (/v0/) HTTP API speaks native snake_case protojson with
+// unpopulated fields omitted, matching Suno's official /v0/ contract.
 
 func decodeRequest(r *stdhttp.Request, v any) error {
 	msg, ok := protoTarget(v)
 	if !ok {
 		return http.DefaultRequestDecoder(r, v)
+	}
+	if isV0Path(r.URL.Path) {
+		return decodeV0Request(r, msg)
 	}
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -35,6 +57,62 @@ func decodeRequest(r *stdhttp.Request, v any) error {
 	}
 	if err := protojson.UnmarshalOptions.Unmarshal(data, msg); err != nil {
 		return kerrors.BadRequest("VALIDATION_ERROR", "request body is not valid JSON for this endpoint")
+	}
+	return nil
+}
+
+func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if strings.HasPrefix(ct, "multipart/") {
+		if uploadReq, ok := msg.(*sunov0.V0UploadAudioRequest); ok {
+			return decodeV0MultipartUpload(r, uploadReq)
+		}
+	}
+	limited := io.LimitReader(r.Body, maxV0RequestBodyBytes+1)
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		return kerrors.BadRequest("BAD_REQUEST", "Failed to read request body")
+	}
+	if len(data) > maxV0RequestBodyBytes {
+		return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	if err := v0UnmarshalOpts.Unmarshal(data, msg); err != nil {
+		return kerrors.BadRequest("INVALID_REQUEST", "invalid JSON body")
+	}
+	return nil
+}
+
+func decodeV0MultipartUpload(r *stdhttp.Request, dst *sunov0.V0UploadAudioRequest) error {
+	r.Body = stdhttp.MaxBytesReader(nil, r.Body, maxV0RequestBodyBytes)
+	if err := r.ParseMultipartForm(maxV0RequestBodyBytes); err != nil {
+		var maxErr *stdhttp.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
+		}
+		return kerrors.BadRequest("INVALID_REQUEST", "invalid multipart/form-data body")
+	}
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+	f, hdr, err := r.FormFile("file")
+	if err != nil {
+		return kerrors.BadRequest("INVALID_REQUEST", `multipart field "file" is required`)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxV0RequestBodyBytes+1))
+	if err != nil {
+		return kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
+	}
+	if len(data) > maxV0RequestBodyBytes {
+		return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
+	}
+	dst.File = data
+	dst.Title = r.FormValue("title")
+	if hdr != nil {
+		dst.Filename = hdr.Filename
 	}
 	return nil
 }
@@ -67,7 +145,21 @@ func encodeResponse(w stdhttp.ResponseWriter, r *stdhttp.Request, v any) error {
 	if !ok {
 		return http.DefaultResponseEncoder(w, r, v)
 	}
-	data, err := protojson.MarshalOptions.Marshal(msg)
+	var (
+		data []byte
+		err  error
+	)
+	if isV0Path(r.URL.Path) {
+		data, err = v0MarshalOpts.Marshal(msg)
+		if err != nil {
+			return err
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_, err = w.Write(data)
+		return err
+	}
+	data, err = protojson.MarshalOptions.Marshal(msg)
 	if err != nil {
 		return err
 	}
@@ -106,9 +198,18 @@ var kratosReasons = map[string]string{
 	"VALIDATOR": "validation_error",
 }
 
+type v0ErrorBody struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+}
+
 func encodeError(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
 	se := kerrors.FromError(err)
 	status := int(se.Code)
+	if isV0Path(r.URL.Path) {
+		encodeV0Error(w, r, se, status, err)
+		return
+	}
 	body := errorBody{Code: errorCode(se), Message: se.Message, Details: se.Metadata}
 	if status >= 500 && status != 503 && status != 504 {
 		// Never leak internals: log the cause, return a generic body.
@@ -117,6 +218,29 @@ func encodeError(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
 		status = stdhttp.StatusInternalServerError
 	}
 	writeError(w, status, body)
+}
+
+func encodeV0Error(w stdhttp.ResponseWriter, r *stdhttp.Request, se *kerrors.Error, status int, rawErr error) {
+	code := errorCode(se)
+	if se.Reason == "VALIDATOR" || se.Reason == "CODEC" {
+		code = "invalid_request"
+	}
+	msg := se.Message
+	if status >= 500 && status != 502 && status != 503 && status != 504 {
+		log.Error("v0 request failed", "method", r.Method, "path", r.URL.Path, "err", rawErr)
+		code = "internal_error"
+		msg = "Internal server error"
+		status = stdhttp.StatusInternalServerError
+	}
+	data, err := json.Marshal(v0ErrorBody{Error: msg, Code: code})
+	if err != nil {
+		w.WriteHeader(stdhttp.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
 }
 
 // errorCode turns an error reason enum name (TODO_NOT_FOUND) into the wire

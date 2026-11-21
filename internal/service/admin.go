@@ -319,7 +319,20 @@ func (s *SettingService) GetSystemSettings(ctx context.Context, _ *emptypb.Empty
 	if err != nil {
 		return nil, err
 	}
-	return &v1.SystemSettings{Auth: authSettingsReply(a), Oidc: s.oidcReply(o)}, nil
+	c, err := s.uc.Captcha(ctx)
+	if err != nil {
+		return nil, err
+	}
+	os, err := s.uc.ObjectStorage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.SystemSettings{
+		Auth:          authSettingsReply(a),
+		Oidc:          s.oidcReply(o),
+		Captcha:       captchaSettingsReply(c),
+		ObjectStorage: objectStorageSettingsReply(os),
+	}, nil
 }
 
 func (s *SettingService) UpdateOidcSettings(ctx context.Context, req *v1.OidcSettings) (*v1.OidcSettings, error) {
@@ -345,6 +358,138 @@ func (s *SettingService) TestOidcSettings(ctx context.Context, req *v1.OidcSetti
 		TokenEndpoint:         d.TokenEndpoint,
 		ScopesSupported:       d.ScopesSupported,
 	}, nil
+}
+
+func (s *SettingService) UpdateCaptchaSettings(ctx context.Context, req *v1.CaptchaSettings) (*v1.CaptchaSettings, error) {
+	in, err := convertCaptchaSettings(req)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.uc.SaveCaptcha(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return captchaSettingsReply(c), nil
+}
+
+func (s *SettingService) TestCaptchaSettings(ctx context.Context, req *v1.CaptchaSettings) (*v1.CaptchaTestResult, error) {
+	in, err := convertCaptchaSettings(req)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.uc.TestCaptcha(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.CaptchaTestResult{
+		Ok:        r.OK,
+		Provider:  r.Provider,
+		Balance:   r.Balance,
+		LatencyMs: r.LatencyMs,
+		Error:     r.Error,
+	}, nil
+}
+
+func (s *SettingService) UpdateObjectStorageSettings(ctx context.Context, req *v1.ObjectStorageSettings) (*v1.ObjectStorageSettings, error) {
+	in, err := convertObjectStorageSettings(req)
+	if err != nil {
+		return nil, err
+	}
+	os, err := s.uc.SaveObjectStorage(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return objectStorageSettingsReply(os), nil
+}
+
+func (s *SettingService) TestObjectStorageSettings(ctx context.Context, req *v1.ObjectStorageSettings) (*v1.ObjectStorageTestResult, error) {
+	in, err := convertObjectStorageSettings(req)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.uc.TestObjectStorage(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ObjectStorageTestResult{
+		Ok:           r.OK,
+		BucketExists: r.BucketExists,
+		LatencyMs:    r.LatencyMs,
+		Error:        r.Error,
+	}, nil
+}
+
+func convertCaptchaSettings(req *v1.CaptchaSettings) (biz.CaptchaSettingsInput, error) {
+	for name, v := range map[string]string{
+		"provider":  req.GetProvider(),
+		"baseUrl":   req.GetBaseUrl(),
+		"clientKey": req.GetClientKey(),
+	} {
+		if utf8.RuneCountInString(v) > maxOIDCField {
+			return biz.CaptchaSettingsInput{}, biz.Invalid(name + ": too long")
+		}
+	}
+	return biz.CaptchaSettingsInput{
+		Enabled:        req.GetEnabled(),
+		Provider:       req.GetProvider(),
+		BaseURL:        req.GetBaseUrl(),
+		ClientKey:      req.GetClientKey(),
+		TimeoutSeconds: req.GetTimeoutSeconds(),
+	}, nil
+}
+
+func captchaSettingsReply(c biz.CaptchaSettings) *v1.CaptchaSettings {
+	return &v1.CaptchaSettings{
+		Enabled:        c.Enabled,
+		Provider:       c.Provider,
+		BaseUrl:        c.BaseURL,
+		ClientKeySet:   c.ClientKeySet,
+		TimeoutSeconds: c.TimeoutSeconds,
+	}
+}
+
+func convertObjectStorageSettings(req *v1.ObjectStorageSettings) (biz.ObjectStorageSettingsInput, error) {
+	for name, v := range map[string]string{
+		"endpoint":       req.GetEndpoint(),
+		"publicEndpoint": req.GetPublicEndpoint(),
+		"region":         req.GetRegion(),
+		"bucket":         req.GetBucket(),
+		"accessKey":      req.GetAccessKey(),
+		"secretKey":      req.GetSecretKey(),
+		"bucketLookup":   req.GetBucketLookup(),
+		"keyPrefix":      req.GetKeyPrefix(),
+	} {
+		if utf8.RuneCountInString(v) > maxOIDCField {
+			return biz.ObjectStorageSettingsInput{}, biz.Invalid(name + ": too long")
+		}
+	}
+	return biz.ObjectStorageSettingsInput{
+		Enabled:        req.GetEnabled(),
+		Endpoint:       req.GetEndpoint(),
+		PublicEndpoint: req.GetPublicEndpoint(),
+		Region:         req.GetRegion(),
+		Bucket:         req.GetBucket(),
+		AccessKey:      req.GetAccessKey(),
+		SecretKey:      req.GetSecretKey(),
+		BucketLookup:   req.GetBucketLookup(),
+		KeyPrefix:      req.GetKeyPrefix(),
+		CreateBucket:   req.GetCreateBucket(),
+	}, nil
+}
+
+func objectStorageSettingsReply(os biz.ObjectStorageSettings) *v1.ObjectStorageSettings {
+	return &v1.ObjectStorageSettings{
+		Enabled:        os.Enabled,
+		Endpoint:       os.Endpoint,
+		PublicEndpoint: os.PublicEndpoint,
+		Region:         os.Region,
+		Bucket:         os.Bucket,
+		AccessKey:      os.AccessKey,
+		SecretKeySet:   os.SecretKeySet,
+		BucketLookup:   os.BucketLookup,
+		KeyPrefix:      os.KeyPrefix,
+		CreateBucket:   os.CreateBucket,
+	}
 }
 
 const (

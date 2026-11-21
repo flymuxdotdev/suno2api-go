@@ -18,6 +18,7 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationAuthServiceFinishOidc = "/iam.v1.AuthService/FinishOidc"
 const OperationAuthServiceForgotPassword = "/iam.v1.AuthService/ForgotPassword"
 const OperationAuthServiceGetAuthConfig = "/iam.v1.AuthService/GetAuthConfig"
 const OperationAuthServiceGetMe = "/iam.v1.AuthService/GetMe"
@@ -26,9 +27,14 @@ const OperationAuthServiceLogout = "/iam.v1.AuthService/Logout"
 const OperationAuthServiceRegister = "/iam.v1.AuthService/Register"
 const OperationAuthServiceResendVerification = "/iam.v1.AuthService/ResendVerification"
 const OperationAuthServiceResetPassword = "/iam.v1.AuthService/ResetPassword"
+const OperationAuthServiceStartOidc = "/iam.v1.AuthService/StartOidc"
 const OperationAuthServiceVerifyEmail = "/iam.v1.AuthService/VerifyEmail"
 
 type AuthServiceHTTPServer interface {
+	// FinishOidc FinishOidc completes an OpenID Connect callback forwarded by the frontend
+	// SPA, exchanges the authorization code server-side, starts the session
+	// cookie and returns the safe post-login redirect path.
+	FinishOidc(context.Context, *FinishOidcRequest) (*FinishOidcReply, error)
 	// ForgotPassword ForgotPassword succeeds whether or not the email has an account.
 	ForgotPassword(context.Context, *EmailRequest) (*emptypb.Empty, error)
 	// GetAuthConfig GetAuthConfig returns the public flags the sign-in and sign-up pages need.
@@ -49,6 +55,10 @@ type AuthServiceHTTPServer interface {
 	// ResetPassword ResetPassword sets a new password from an emailed token and signs out
 	// every session of the account.
 	ResetPassword(context.Context, *ResetPasswordRequest) (*emptypb.Empty, error)
+	// StartOidc StartOidc starts an OpenID Connect single sign-on flow, setting the
+	// HttpOnly state cookie and returning the provider authorization URL for the
+	// frontend to navigate to.
+	StartOidc(context.Context, *StartOidcRequest) (*StartOidcReply, error)
 	// VerifyEmail VerifyEmail consumes an email verification token.
 	VerifyEmail(context.Context, *TokenRequest) (*emptypb.Empty, error)
 }
@@ -64,6 +74,8 @@ func RegisterAuthServiceHTTPServer(s *http.Server, srv AuthServiceHTTPServer) {
 	r.Handle("POST", "/api/auth/resend-verification", _AuthService_ResendVerification0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/auth/forgot-password", _AuthService_ForgotPassword0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/auth/reset-password", _AuthService_ResetPassword0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/auth/oidc/start", _AuthService_StartOidc0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/auth/oidc/callback", _AuthService_FinishOidc0_HTTP_Handler(srv))
 }
 
 func _AuthService_GetAuthConfig0_HTTP_Handler(srv AuthServiceHTTPServer) func(ctx http.Context) error {
@@ -237,7 +249,49 @@ func _AuthService_ResetPassword0_HTTP_Handler(srv AuthServiceHTTPServer) func(ct
 	}
 }
 
+func _AuthService_StartOidc0_HTTP_Handler(srv AuthServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in StartOidcRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAuthServiceStartOidc)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.StartOidc(ctx, req.(*StartOidcRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*StartOidcReply)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AuthService_FinishOidc0_HTTP_Handler(srv AuthServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in FinishOidcRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAuthServiceFinishOidc)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.FinishOidc(ctx, req.(*FinishOidcRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*FinishOidcReply)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AuthServiceHTTPClient interface {
+	// FinishOidc FinishOidc completes an OpenID Connect callback forwarded by the frontend
+	// SPA, exchanges the authorization code server-side, starts the session
+	// cookie and returns the safe post-login redirect path.
+	FinishOidc(ctx context.Context, req *FinishOidcRequest, opts ...http.CallOption) (rsp *FinishOidcReply, err error)
 	// ForgotPassword ForgotPassword succeeds whether or not the email has an account.
 	ForgotPassword(ctx context.Context, req *EmailRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// GetAuthConfig GetAuthConfig returns the public flags the sign-in and sign-up pages need.
@@ -258,6 +312,10 @@ type AuthServiceHTTPClient interface {
 	// ResetPassword ResetPassword sets a new password from an emailed token and signs out
 	// every session of the account.
 	ResetPassword(ctx context.Context, req *ResetPasswordRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	// StartOidc StartOidc starts an OpenID Connect single sign-on flow, setting the
+	// HttpOnly state cookie and returning the provider authorization URL for the
+	// frontend to navigate to.
+	StartOidc(ctx context.Context, req *StartOidcRequest, opts ...http.CallOption) (rsp *StartOidcReply, err error)
 	// VerifyEmail VerifyEmail consumes an email verification token.
 	VerifyEmail(ctx context.Context, req *TokenRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 }
@@ -268,6 +326,26 @@ type AuthServiceHTTPClientImpl struct {
 
 func NewAuthServiceHTTPClient(client *http.Client) AuthServiceHTTPClient {
 	return &AuthServiceHTTPClientImpl{client}
+}
+
+// FinishOidc FinishOidc completes an OpenID Connect callback forwarded by the frontend
+// SPA, exchanges the authorization code server-side, starts the session
+// cookie and returns the safe post-login redirect path.
+func (c *AuthServiceHTTPClientImpl) FinishOidc(ctx context.Context, in *FinishOidcRequest, opts ...http.CallOption) (*FinishOidcReply, error) {
+	var out FinishOidcReply
+	pattern := "/api/auth/oidc/callback"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationAuthServiceFinishOidc),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ForgotPassword ForgotPassword succeeds whether or not the email has an account.
@@ -407,6 +485,26 @@ func (c *AuthServiceHTTPClientImpl) ResetPassword(ctx context.Context, in *Reset
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationAuthServiceResetPassword),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StartOidc StartOidc starts an OpenID Connect single sign-on flow, setting the
+// HttpOnly state cookie and returning the provider authorization URL for the
+// frontend to navigate to.
+func (c *AuthServiceHTTPClientImpl) StartOidc(ctx context.Context, in *StartOidcRequest, opts ...http.CallOption) (*StartOidcReply, error) {
+	var out StartOidcReply
+	pattern := "/api/auth/oidc/start"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationAuthServiceStartOidc),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
@@ -948,16 +1046,32 @@ func (c *RoleServiceHTTPClientImpl) UpdateRole(ctx context.Context, in *UpdateRo
 }
 
 const OperationSettingServiceGetSystemSettings = "/iam.v1.SettingService/GetSystemSettings"
+const OperationSettingServiceTestCaptchaSettings = "/iam.v1.SettingService/TestCaptchaSettings"
+const OperationSettingServiceTestObjectStorageSettings = "/iam.v1.SettingService/TestObjectStorageSettings"
 const OperationSettingServiceTestOidcSettings = "/iam.v1.SettingService/TestOidcSettings"
 const OperationSettingServiceUpdateAuthSettings = "/iam.v1.SettingService/UpdateAuthSettings"
+const OperationSettingServiceUpdateCaptchaSettings = "/iam.v1.SettingService/UpdateCaptchaSettings"
+const OperationSettingServiceUpdateObjectStorageSettings = "/iam.v1.SettingService/UpdateObjectStorageSettings"
 const OperationSettingServiceUpdateOidcSettings = "/iam.v1.SettingService/UpdateOidcSettings"
 
 type SettingServiceHTTPServer interface {
 	GetSystemSettings(context.Context, *emptypb.Empty) (*SystemSettings, error)
+	// TestCaptchaSettings TestCaptchaSettings checks connectivity and account balance with the
+	// configured captcha provider (using the stored key when client_key is empty).
+	TestCaptchaSettings(context.Context, *CaptchaSettings) (*CaptchaTestResult, error)
+	// TestObjectStorageSettings TestObjectStorageSettings checks connectivity and bucket reachability
+	// (using the stored secret when secret_key is empty).
+	TestObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageTestResult, error)
 	// TestOidcSettings TestOidcSettings fetches the issuer's discovery document, as the form
 	// stands (saved or not), and checks that it names the same issuer.
 	TestOidcSettings(context.Context, *OidcSettings) (*OidcTestResult, error)
 	UpdateAuthSettings(context.Context, *AuthSettings) (*AuthSettings, error)
+	// UpdateCaptchaSettings UpdateCaptchaSettings saves the captcha solving platform configuration.
+	// An empty client_key keeps the stored secret.
+	UpdateCaptchaSettings(context.Context, *CaptchaSettings) (*CaptchaSettings, error)
+	// UpdateObjectStorageSettings UpdateObjectStorageSettings saves the S3-compatible object storage
+	// configuration. An empty secret_key keeps the stored secret.
+	UpdateObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageSettings, error)
 	// UpdateOidcSettings UpdateOidcSettings saves the single sign-on provider. An empty
 	// client_secret keeps the stored one.
 	UpdateOidcSettings(context.Context, *OidcSettings) (*OidcSettings, error)
@@ -969,6 +1083,10 @@ func RegisterSettingServiceHTTPServer(s *http.Server, srv SettingServiceHTTPServ
 	r.Handle("PUT", "/api/admin/settings/auth", _SettingService_UpdateAuthSettings0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/admin/settings/oidc", _SettingService_UpdateOidcSettings0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/settings/oidc/test", _SettingService_TestOidcSettings0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/admin/settings/captcha", _SettingService_UpdateCaptchaSettings0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/settings/captcha/test", _SettingService_TestCaptchaSettings0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/admin/settings/object-storage", _SettingService_UpdateObjectStorageSettings0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/settings/object-storage/test", _SettingService_TestObjectStorageSettings0_HTTP_Handler(srv))
 }
 
 func _SettingService_GetSystemSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
@@ -1047,12 +1165,100 @@ func _SettingService_TestOidcSettings0_HTTP_Handler(srv SettingServiceHTTPServer
 	}
 }
 
+func _SettingService_UpdateCaptchaSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CaptchaSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceUpdateCaptchaSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateCaptchaSettings(ctx, req.(*CaptchaSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CaptchaSettings)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SettingService_TestCaptchaSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CaptchaSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceTestCaptchaSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.TestCaptchaSettings(ctx, req.(*CaptchaSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CaptchaTestResult)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SettingService_UpdateObjectStorageSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ObjectStorageSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceUpdateObjectStorageSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateObjectStorageSettings(ctx, req.(*ObjectStorageSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ObjectStorageSettings)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SettingService_TestObjectStorageSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ObjectStorageSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceTestObjectStorageSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.TestObjectStorageSettings(ctx, req.(*ObjectStorageSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ObjectStorageTestResult)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SettingServiceHTTPClient interface {
 	GetSystemSettings(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *SystemSettings, err error)
+	// TestCaptchaSettings TestCaptchaSettings checks connectivity and account balance with the
+	// configured captcha provider (using the stored key when client_key is empty).
+	TestCaptchaSettings(ctx context.Context, req *CaptchaSettings, opts ...http.CallOption) (rsp *CaptchaTestResult, err error)
+	// TestObjectStorageSettings TestObjectStorageSettings checks connectivity and bucket reachability
+	// (using the stored secret when secret_key is empty).
+	TestObjectStorageSettings(ctx context.Context, req *ObjectStorageSettings, opts ...http.CallOption) (rsp *ObjectStorageTestResult, err error)
 	// TestOidcSettings TestOidcSettings fetches the issuer's discovery document, as the form
 	// stands (saved or not), and checks that it names the same issuer.
 	TestOidcSettings(ctx context.Context, req *OidcSettings, opts ...http.CallOption) (rsp *OidcTestResult, err error)
 	UpdateAuthSettings(ctx context.Context, req *AuthSettings, opts ...http.CallOption) (rsp *AuthSettings, err error)
+	// UpdateCaptchaSettings UpdateCaptchaSettings saves the captcha solving platform configuration.
+	// An empty client_key keeps the stored secret.
+	UpdateCaptchaSettings(ctx context.Context, req *CaptchaSettings, opts ...http.CallOption) (rsp *CaptchaSettings, err error)
+	// UpdateObjectStorageSettings UpdateObjectStorageSettings saves the S3-compatible object storage
+	// configuration. An empty secret_key keeps the stored secret.
+	UpdateObjectStorageSettings(ctx context.Context, req *ObjectStorageSettings, opts ...http.CallOption) (rsp *ObjectStorageSettings, err error)
 	// UpdateOidcSettings UpdateOidcSettings saves the single sign-on provider. An empty
 	// client_secret keeps the stored one.
 	UpdateOidcSettings(ctx context.Context, req *OidcSettings, opts ...http.CallOption) (rsp *OidcSettings, err error)
@@ -1076,6 +1282,44 @@ func (c *SettingServiceHTTPClientImpl) GetSystemSettings(ctx context.Context, in
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TestCaptchaSettings TestCaptchaSettings checks connectivity and account balance with the
+// configured captcha provider (using the stored key when client_key is empty).
+func (c *SettingServiceHTTPClientImpl) TestCaptchaSettings(ctx context.Context, in *CaptchaSettings, opts ...http.CallOption) (*CaptchaTestResult, error) {
+	var out CaptchaTestResult
+	pattern := "/api/admin/settings/captcha/test"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceTestCaptchaSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TestObjectStorageSettings TestObjectStorageSettings checks connectivity and bucket reachability
+// (using the stored secret when secret_key is empty).
+func (c *SettingServiceHTTPClientImpl) TestObjectStorageSettings(ctx context.Context, in *ObjectStorageSettings, opts ...http.CallOption) (*ObjectStorageTestResult, error) {
+	var out ObjectStorageTestResult
+	pattern := "/api/admin/settings/object-storage/test"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceTestObjectStorageSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1109,6 +1353,44 @@ func (c *SettingServiceHTTPClientImpl) UpdateAuthSettings(ctx context.Context, i
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSettingServiceUpdateAuthSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateCaptchaSettings UpdateCaptchaSettings saves the captcha solving platform configuration.
+// An empty client_key keeps the stored secret.
+func (c *SettingServiceHTTPClientImpl) UpdateCaptchaSettings(ctx context.Context, in *CaptchaSettings, opts ...http.CallOption) (*CaptchaSettings, error) {
+	var out CaptchaSettings
+	pattern := "/api/admin/settings/captcha"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceUpdateCaptchaSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateObjectStorageSettings UpdateObjectStorageSettings saves the S3-compatible object storage
+// configuration. An empty secret_key keeps the stored secret.
+func (c *SettingServiceHTTPClientImpl) UpdateObjectStorageSettings(ctx context.Context, in *ObjectStorageSettings, opts ...http.CallOption) (*ObjectStorageSettings, error) {
+	var out ObjectStorageSettings
+	pattern := "/api/admin/settings/object-storage"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceUpdateObjectStorageSettings),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)

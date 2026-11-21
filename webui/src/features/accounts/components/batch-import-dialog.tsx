@@ -23,12 +23,11 @@ type BatchImportDialogProps = {
 }
 
 const EXAMPLE = `{"refreshToken":"eyJ…","sessionId":"sess_…"}
-{"client_id":"client_…","refresh_token":"…"}`
+{"__client":"eyJ…"}`
 
 /**
- * Imports many accounts at once: one JSON object per line (or a JSON
- * array), each an OAuth export or an MCP token file. They all get the same
- * group, weight and proxy.
+ * Imports many OAuth web-session accounts at once: one JSON object per line
+ * (or a JSON array). They all get the same group, weight and proxy.
  */
 export function BatchImportDialog({ open, onClose }: BatchImportDialogProps) {
   const { t } = useTranslation()
@@ -42,7 +41,7 @@ export function BatchImportDialog({ open, onClose }: BatchImportDialogProps) {
           </DialogTitle>
           <DialogDescription>
             {t(
-              'Paste OAuth exports and MCP token files, one per line or as a JSON array.'
+              'Paste OAuth session exports, one per line or as a JSON array.'
             )}
           </DialogDescription>
         </DialogHeader>
@@ -59,8 +58,6 @@ function BatchForm({ onDone }: { onDone: () => void }) {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
   const parsed = parseBatch(text)
   const input = settingsInput(settings)
-  const oauth = parsed.accounts.filter((a) => a.type === 'oauth').length
-  const mcp = parsed.accounts.length - oauth
 
   return (
     <form
@@ -92,7 +89,6 @@ function BatchForm({ onDone }: { onDone: () => void }) {
                 {t('{{count}} accounts found', {
                   count: parsed.accounts.length,
                 })}
-                {parsed.accounts.length > 0 && ` (OAuth ${oauth} · MCP ${mcp})`}
               </span>
               {parsed.invalid > 0 && (
                 <span className='text-destructive'>

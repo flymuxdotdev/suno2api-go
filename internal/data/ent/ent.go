@@ -15,6 +15,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
@@ -87,6 +88,7 @@ func checkColumn(t, c string) error {
 			role.Table:             role.ValidColumn,
 			sunoapikey.Table:       sunoapikey.ValidColumn,
 			sunoaccount.Table:      sunoaccount.ValidColumn,
+			sunoclip.Table:         sunoclip.ValidColumn,
 			sunogroup.Table:        sunogroup.ValidColumn,
 			sunoproxy.Table:        sunoproxy.ValidColumn,
 			sunoresource.Table:     sunoresource.ValidColumn,

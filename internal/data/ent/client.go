@@ -19,6 +19,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
@@ -41,6 +42,8 @@ type Client struct {
 	SunoAPIKey *SunoAPIKeyClient
 	// SunoAccount is the client for interacting with the SunoAccount builders.
 	SunoAccount *SunoAccountClient
+	// SunoClip is the client for interacting with the SunoClip builders.
+	SunoClip *SunoClipClient
 	// SunoGroup is the client for interacting with the SunoGroup builders.
 	SunoGroup *SunoGroupClient
 	// SunoProxy is the client for interacting with the SunoProxy builders.
@@ -73,6 +76,7 @@ func (c *Client) init() {
 	c.Role = NewRoleClient(c.config)
 	c.SunoAPIKey = NewSunoAPIKeyClient(c.config)
 	c.SunoAccount = NewSunoAccountClient(c.config)
+	c.SunoClip = NewSunoClipClient(c.config)
 	c.SunoGroup = NewSunoGroupClient(c.config)
 	c.SunoProxy = NewSunoProxyClient(c.config)
 	c.SunoResource = NewSunoResourceClient(c.config)
@@ -177,6 +181,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Role:             NewRoleClient(cfg),
 		SunoAPIKey:       NewSunoAPIKeyClient(cfg),
 		SunoAccount:      NewSunoAccountClient(cfg),
+		SunoClip:         NewSunoClipClient(cfg),
 		SunoGroup:        NewSunoGroupClient(cfg),
 		SunoProxy:        NewSunoProxyClient(cfg),
 		SunoResource:     NewSunoResourceClient(cfg),
@@ -208,6 +213,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Role:             NewRoleClient(cfg),
 		SunoAPIKey:       NewSunoAPIKeyClient(cfg),
 		SunoAccount:      NewSunoAccountClient(cfg),
+		SunoClip:         NewSunoClipClient(cfg),
 		SunoGroup:        NewSunoGroupClient(cfg),
 		SunoProxy:        NewSunoProxyClient(cfg),
 		SunoResource:     NewSunoResourceClient(cfg),
@@ -246,9 +252,9 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoGroup, c.SunoProxy, c.SunoResource,
-		c.SunoUsageLog, c.SystemSetting, c.Todo, c.TotpRecoveryCode, c.User,
-		c.UserIdentity,
+		c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup, c.SunoProxy,
+		c.SunoResource, c.SunoUsageLog, c.SystemSetting, c.Todo, c.TotpRecoveryCode,
+		c.User, c.UserIdentity,
 	} {
 		n.Use(hooks...)
 	}
@@ -258,9 +264,9 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoGroup, c.SunoProxy, c.SunoResource,
-		c.SunoUsageLog, c.SystemSetting, c.Todo, c.TotpRecoveryCode, c.User,
-		c.UserIdentity,
+		c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup, c.SunoProxy,
+		c.SunoResource, c.SunoUsageLog, c.SystemSetting, c.Todo, c.TotpRecoveryCode,
+		c.User, c.UserIdentity,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -275,6 +281,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.SunoAPIKey.mutate(ctx, m)
 	case *SunoAccountMutation:
 		return c.SunoAccount.mutate(ctx, m)
+	case *SunoClipMutation:
+		return c.SunoClip.mutate(ctx, m)
 	case *SunoGroupMutation:
 		return c.SunoGroup.mutate(ctx, m)
 	case *SunoProxyMutation:
@@ -710,6 +718,139 @@ func (c *SunoAccountClient) mutate(ctx context.Context, m *SunoAccountMutation) 
 		return (&SunoAccountDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown SunoAccount mutation op: %q", m.Op())
+	}
+}
+
+// SunoClipClient is a client for the SunoClip schema.
+type SunoClipClient struct {
+	config
+}
+
+// NewSunoClipClient returns a client for the SunoClip from the given config.
+func NewSunoClipClient(c config) *SunoClipClient {
+	return &SunoClipClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sunoclip.Hooks(f(g(h())))`.
+func (c *SunoClipClient) Use(hooks ...Hook) {
+	c.hooks.SunoClip = append(c.hooks.SunoClip, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sunoclip.Intercept(f(g(h())))`.
+func (c *SunoClipClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SunoClip = append(c.inters.SunoClip, interceptors...)
+}
+
+// Create returns a builder for creating a SunoClip entity.
+func (c *SunoClipClient) Create() *SunoClipCreate {
+	mutation := newSunoClipMutation(c.config, OpCreate)
+	return &SunoClipCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SunoClip entities.
+func (c *SunoClipClient) CreateBulk(builders ...*SunoClipCreate) *SunoClipCreateBulk {
+	return &SunoClipCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SunoClipClient) MapCreateBulk(slice any, setFunc func(*SunoClipCreate, int)) *SunoClipCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SunoClipCreateBulk{err: fmt.Errorf("calling to SunoClipClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SunoClipCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SunoClipCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SunoClip.
+func (c *SunoClipClient) Update() *SunoClipUpdate {
+	mutation := newSunoClipMutation(c.config, OpUpdate)
+	return &SunoClipUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SunoClipClient) UpdateOne(_m *SunoClip) *SunoClipUpdateOne {
+	mutation := newSunoClipMutation(c.config, OpUpdateOne, withSunoClip(_m))
+	return &SunoClipUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SunoClipClient) UpdateOneID(id uuid.UUID) *SunoClipUpdateOne {
+	mutation := newSunoClipMutation(c.config, OpUpdateOne, withSunoClipID(id))
+	return &SunoClipUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SunoClip.
+func (c *SunoClipClient) Delete() *SunoClipDelete {
+	mutation := newSunoClipMutation(c.config, OpDelete)
+	return &SunoClipDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SunoClipClient) DeleteOne(_m *SunoClip) *SunoClipDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SunoClipClient) DeleteOneID(id uuid.UUID) *SunoClipDeleteOne {
+	builder := c.Delete().Where(sunoclip.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SunoClipDeleteOne{builder}
+}
+
+// Query returns a query builder for SunoClip.
+func (c *SunoClipClient) Query() *SunoClipQuery {
+	return &SunoClipQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSunoClip},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SunoClip entity by its id.
+func (c *SunoClipClient) Get(ctx context.Context, id uuid.UUID) (*SunoClip, error) {
+	return c.Query().Where(sunoclip.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SunoClipClient) GetX(ctx context.Context, id uuid.UUID) *SunoClip {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SunoClipClient) Hooks() []Hook {
+	return c.hooks.SunoClip
+}
+
+// Interceptors returns the client interceptors.
+func (c *SunoClipClient) Interceptors() []Interceptor {
+	return c.inters.SunoClip
+}
+
+func (c *SunoClipClient) mutate(ctx context.Context, m *SunoClipMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SunoClipCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SunoClipUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SunoClipUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SunoClipDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SunoClip mutation op: %q", m.Op())
 	}
 }
 
@@ -1993,11 +2134,13 @@ func (c *UserIdentityClient) mutate(ctx context.Context, m *UserIdentityMutation
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		Role, SunoAPIKey, SunoAccount, SunoGroup, SunoProxy, SunoResource, SunoUsageLog,
-		SystemSetting, Todo, TotpRecoveryCode, User, UserIdentity []ent.Hook
+		Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy, SunoResource,
+		SunoUsageLog, SystemSetting, Todo, TotpRecoveryCode, User,
+		UserIdentity []ent.Hook
 	}
 	inters struct {
-		Role, SunoAPIKey, SunoAccount, SunoGroup, SunoProxy, SunoResource, SunoUsageLog,
-		SystemSetting, Todo, TotpRecoveryCode, User, UserIdentity []ent.Interceptor
+		Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy, SunoResource,
+		SunoUsageLog, SystemSetting, Todo, TotpRecoveryCode, User,
+		UserIdentity []ent.Interceptor
 	}
 )

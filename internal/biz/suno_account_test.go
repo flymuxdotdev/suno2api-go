@@ -15,8 +15,9 @@ import (
 )
 
 type memSunoAccountRepo struct {
-	mu       sync.Mutex
-	accounts map[uuid.UUID]*SunoAccount
+	mu                sync.Mutex
+	accounts          map[uuid.UUID]*SunoAccount
+	updateTokensCalls int
 }
 
 func newMemSunoAccountRepo() *memSunoAccountRepo {
@@ -96,6 +97,7 @@ func (r *memSunoAccountRepo) Update(_ context.Context, id uuid.UUID, in SunoAcco
 func (r *memSunoAccountRepo) UpdateTokens(_ context.Context, id uuid.UUID, upd SunoAccountTokenUpdate) (*SunoAccount, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.updateTokensCalls++
 	a, ok := r.accounts[id]
 	if !ok {
 		return nil, ErrSunoAccountNotFound
@@ -256,11 +258,17 @@ func (r *memSunoAccountRepo) Delete(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
+type memOAuthJWT struct {
+	jwt string
+	exp time.Time
+}
+
 type memSunoStateRepo struct {
 	mu      sync.Mutex
 	flows   map[string]*PendingMCPFlow
 	locks   map[uuid.UUID]bool
 	billing map[uuid.UUID]*SunoAccountCachedBilling
+	jwts    map[uuid.UUID]memOAuthJWT
 }
 
 func newMemSunoStateRepo() *memSunoStateRepo {
@@ -268,6 +276,7 @@ func newMemSunoStateRepo() *memSunoStateRepo {
 		flows:   map[string]*PendingMCPFlow{},
 		locks:   map[uuid.UUID]bool{},
 		billing: map[uuid.UUID]*SunoAccountCachedBilling{},
+		jwts:    map[uuid.UUID]memOAuthJWT{},
 	}
 }
 
@@ -322,6 +331,68 @@ func (s *memSunoStateRepo) DeleteBillingCache(_ context.Context, id uuid.UUID) e
 	defer s.mu.Unlock()
 	delete(s.billing, id)
 	return nil
+}
+
+func (s *memSunoStateRepo) GetOAuthJWT(_ context.Context, id uuid.UUID) (string, time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.jwts[id]
+	if !ok {
+		return "", time.Time{}, nil
+	}
+	return v.jwt, v.exp, nil
+}
+
+func (s *memSunoStateRepo) SetOAuthJWT(_ context.Context, id uuid.UUID, jwt string, expiresAt time.Time, _ time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.jwts[id] = memOAuthJWT{jwt: jwt, exp: expiresAt}
+	return nil
+}
+
+func (s *memSunoStateRepo) DeleteOAuthJWT(_ context.Context, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.jwts, id)
+	return nil
+}
+
+type fakeSunoOAuthClient struct {
+	refreshFn func(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error)
+	billingFn func(ctx context.Context, proxyURL *url.URL, accessToken string) (*SunoOAuthBilling, error)
+}
+
+func (f *fakeSunoOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error) {
+	if f.refreshFn != nil {
+		return f.refreshFn(ctx, proxyURL, refreshToken, sessionID, clerkVersion)
+	}
+	if sessionID == "" {
+		sessionID = "sess_discovered_1"
+	}
+	return &SunoOAuthTokenSet{
+		AccessToken:  "clerk_jwt_1",
+		SessionID:    sessionID,
+		ExpiresAt:    time.Now().Add(5 * time.Minute).UTC(),
+		Email:        "artist@example.com",
+		ClerkVersion: "5.117.0",
+	}, nil
+}
+
+func (f *fakeSunoOAuthClient) GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string) (*SunoOAuthBilling, error) {
+	if f.billingFn != nil {
+		return f.billingFn(ctx, proxyURL, accessToken)
+	}
+	return &SunoOAuthBilling{
+		Tier: "premier",
+		Billing: SunoAccountBilling{
+			Credits:      10000,
+			MonthlyLimit: 10000,
+			FetchedAt:    time.Now().UTC(),
+		},
+		Models: []SunoAccountModel{
+			{Name: "v6", MV: "chirp-crow", Label: "v6", IsDefault: true},
+		},
+	}, nil
 }
 
 type fakeSunoMCPClient struct {
@@ -394,6 +465,10 @@ func superCtx() context.Context {
 }
 
 func newTestSunoAccountUsecase(t *testing.T, mcp *fakeSunoMCPClient) (*SunoAccountUsecase, *memSunoAccountRepo, *memSunoStateRepo) {
+	return newTestSunoAccountUsecaseWithOAuth(t, &fakeSunoOAuthClient{}, mcp)
+}
+
+func newTestSunoAccountUsecaseWithOAuth(t *testing.T, oauth *fakeSunoOAuthClient, mcp *fakeSunoMCPClient) (*SunoAccountUsecase, *memSunoAccountRepo, *memSunoStateRepo) {
 	t.Helper()
 	box, err := secure.NewBox(strings.Repeat("k", 32), sunoCredBoxPurpose)
 	if err != nil {
@@ -401,53 +476,135 @@ func newTestSunoAccountUsecase(t *testing.T, mcp *fakeSunoMCPClient) (*SunoAccou
 	}
 	repo := newMemSunoAccountRepo()
 	state := newMemSunoStateRepo()
-	return NewSunoAccountUsecaseWithBox(repo, state, mcp, nil, box), repo, state
+	return NewSunoAccountUsecaseWithBox(repo, state, oauth, mcp, nil, box), repo, state
 }
 
-func TestSunoAccountStartAndImportFlow(t *testing.T) {
-	uc, repo, _ := newTestSunoAccountUsecase(t, &fakeSunoMCPClient{})
+func TestSunoAccountOAuthImportAndRejectMCP(t *testing.T) {
+	uc, repo, state := newTestSunoAccountUsecaseWithOAuth(t, &fakeSunoOAuthClient{}, &fakeSunoMCPClient{})
 	ctx := superCtx()
 
-	flow, err := uc.StartMcpAuth(ctx)
-	if err != nil {
-		t.Fatalf("StartMcpAuth: %v", err)
-	}
-	if flow.FlowID == "" || flow.State == "" || !strings.Contains(flow.AuthURL, "client_id=client_test_123") {
-		t.Fatalf("unexpected flow: %+v", flow)
+	// New MCP enrollment is rejected per AGENTS.md.
+	if _, err := uc.ImportAccount(ctx, SunoAccountImportInput{
+		Credentials: SunoCredentialsInput{
+			AuthType:        SunoAuthTypeMCP,
+			MCPClientID:     "cid_1",
+			MCPRefreshToken: "ref_1",
+		},
+	}); err != ErrSunoUnsupportedAuthType {
+		t.Fatalf("expected ErrSunoUnsupportedAuthType for new MCP import, got %v", err)
 	}
 
+	// OAuth import with only __client cookie (session_id auto-discovered).
 	acc, err := uc.ImportAccount(ctx, SunoAccountImportInput{
 		Credentials: SunoCredentialsInput{
-			AuthType:  SunoAuthTypeMCP,
-			MCPFlowID: flow.FlowID,
-			MCPCode:   "auth_code_xyz",
+			AuthType:          SunoAuthTypeOAuth,
+			OAuthRefreshToken: "clerk_client_cookie_secret",
 		},
 		Weight: 2,
 	})
 	if err != nil {
-		t.Fatalf("ImportAccount: %v", err)
+		t.Fatalf("ImportAccount oauth: %v", err)
 	}
-	if acc.Name != "studio-handle" || acc.Tier != SunoTierPremier || acc.Weight != 2 {
-		t.Fatalf("unexpected account: %+v", acc)
+	if acc.AuthType != SunoAuthTypeOAuth || acc.Name != "artist@example.com" || acc.Tier != SunoTierPremier || acc.Weight != 2 {
+		t.Fatalf("unexpected oauth account: %+v", acc)
 	}
-	if acc.Billing == nil || acc.Billing.Credits != 10000 || len(acc.Models) != 3 {
+	if acc.Billing == nil || acc.Billing.Credits != 10000 || len(acc.Models) != 1 {
 		t.Fatalf("expected billing and models cached, got billing=%+v models=%+v", acc.Billing, acc.Models)
 	}
-	// Stored credentials must be sealed (not plaintext).
+
+	// Stored credentials must be sealed and must NOT contain the short-lived JWT.
 	stored, _ := repo.Get(ctx, acc.ID)
-	if strings.Contains(stored.CredentialsEncrypted, "ref_initial") || strings.Contains(stored.CredentialsEncrypted, "acc_initial") {
+	if strings.Contains(stored.CredentialsEncrypted, "clerk_client_cookie_secret") || strings.Contains(stored.CredentialsEncrypted, "clerk_jwt_1") {
 		t.Fatalf("credentials stored in plaintext!")
 	}
+	unsealed, err := uc.unsealCredentials(stored.CredentialsEncrypted)
+	if err != nil {
+		t.Fatalf("unseal: %v", err)
+	}
+	if unsealed.RefreshToken != "clerk_client_cookie_secret" || unsealed.SessionID != "sess_discovered_1" || unsealed.AccessToken != "" {
+		t.Fatalf("unexpected sealed oauth credentials: %+v", unsealed)
+	}
 
-	// Replaying the same flow ID must fail with ErrSunoMCPFlowExpired.
-	if _, err := uc.ImportAccount(ctx, SunoAccountImportInput{
-		Credentials: SunoCredentialsInput{
-			AuthType:  SunoAuthTypeMCP,
-			MCPFlowID: flow.FlowID,
-			MCPCode:   "auth_code_xyz",
+	// Short-lived JWT must be cached in Redis.
+	cachedJWT, _, _ := state.GetOAuthJWT(ctx, acc.ID)
+	if cachedJWT != "clerk_jwt_1" {
+		t.Fatalf("expected clerk_jwt_1 in Redis cache, got %q", cachedJWT)
+	}
+}
+
+func TestSunoAccountOAuthRedisOnlyJWTRefresh(t *testing.T) {
+	var refreshCalls atomic.Int32
+	oauth := &fakeSunoOAuthClient{
+		refreshFn: func(_ context.Context, _ *url.URL, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+			n := refreshCalls.Add(1)
+			time.Sleep(60 * time.Millisecond)
+			return &SunoOAuthTokenSet{
+				AccessToken:  "fresh_jwt_" + string(rune('0'+n)),
+				SessionID:    sessionID,
+				ExpiresAt:    time.Now().Add(2 * time.Minute).UTC(),
+				ClerkVersion: "5.117.0",
+			}, nil
 		},
-	}); err != ErrSunoMCPFlowExpired {
-		t.Fatalf("expected ErrSunoMCPFlowExpired on replay, got %v", err)
+	}
+	uc, repo, _ := newTestSunoAccountUsecaseWithOAuth(t, oauth, &fakeSunoMCPClient{})
+	ctx := superCtx()
+
+	sealed, _ := uc.sealCredentials(SunoAccountCredentials{
+		RefreshToken: "clerk_secret",
+		SessionID:    "sess_existing",
+		ClerkVersion: "5.117.0",
+	})
+	acc, err := repo.Create(ctx, &SunoAccount{
+		Name:                 "oauth-redis-only",
+		AuthType:             SunoAuthTypeOAuth,
+		Status:               SunoAccountStatusActive,
+		Tier:                 SunoTierPro,
+		CredentialsEncrypted: sealed,
+		Weight:               1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Two concurrent callers trigger a single Redis-locked refresh and ZERO Postgres writes.
+	var wg sync.WaitGroup
+	tokens := make(chan string, 2)
+	errs := make(chan error, 2)
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tok, _, err := uc.AccessToken(ctx, acc.ID)
+			errs <- err
+			tokens <- tok
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	close(tokens)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("AccessToken: %v", err)
+		}
+	}
+	if got := refreshCalls.Load(); got != 1 {
+		t.Fatalf("expected 1 Clerk refresh under distributed lock, got %d", got)
+	}
+	if repo.updateTokensCalls != 0 {
+		t.Fatalf("expected 0 Postgres UpdateTokens calls on routine OAuth JWT refresh, got %d", repo.updateTokensCalls)
+	}
+
+	// Reimport updates Postgres credentials and replaces Redis JWT.
+	reimported, err := uc.ReimportToken(ctx, acc.ID, SunoCredentialsInput{
+		AuthType:          SunoAuthTypeOAuth,
+		OAuthRefreshToken: "clerk_secret_v2",
+		OAuthSessionID:    "sess_v2",
+	})
+	if err != nil {
+		t.Fatalf("ReimportToken: %v", err)
+	}
+	if reimported.Tier != SunoTierPremier || repo.updateTokensCalls != 1 {
+		t.Fatalf("expected tier=premier and 1 DB write on reimport, got tier=%s writes=%d", reimported.Tier, repo.updateTokensCalls)
 	}
 }
 

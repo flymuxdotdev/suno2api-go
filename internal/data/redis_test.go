@@ -246,4 +246,20 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 	if gotAfter, err := s.GetBillingCache(ctx, accID); err != nil || gotAfter != nil {
 		t.Fatalf("GetBillingCache after delete = %+v, %v; want nil", gotAfter, err)
 	}
+
+	// Short-lived OAuth JWT cache (single-key, cluster-safe).
+	wantExp := time.Now().Add(2 * time.Minute).UTC().Truncate(time.Second)
+	if err := s.SetOAuthJWT(ctx, accID, "jwt.payload.sig", wantExp, time.Minute); err != nil {
+		t.Fatal("SetOAuthJWT:", err)
+	}
+	gotJWT, gotExp, err := s.GetOAuthJWT(ctx, accID)
+	if err != nil || gotJWT != "jwt.payload.sig" || !gotExp.Equal(wantExp) {
+		t.Fatalf("GetOAuthJWT = %q, %v, %v; want jwt.payload.sig, %v", gotJWT, gotExp, err, wantExp)
+	}
+	if err := s.DeleteOAuthJWT(ctx, accID); err != nil {
+		t.Fatal("DeleteOAuthJWT:", err)
+	}
+	if gotJWT2, _, err := s.GetOAuthJWT(ctx, accID); err != nil || gotJWT2 != "" {
+		t.Fatalf("GetOAuthJWT after delete = %q, %v; want empty", gotJWT2, err)
+	}
 }

@@ -155,11 +155,10 @@ func newTestApp(t *testing.T) *testApp {
 	srv := server.NewHTTPServer(cs, &server.Services{
 		Todo:          service.NewTodoService(biz.NewTodoUsecase(data.NewTodoRepo(d))),
 		Auth:          service.NewAuthService(authUC, cookies, ips),
-		OIDC:          service.NewOIDCService(authUC, cookies, ips),
 		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, opts)),
 		User:          service.NewUserService(userUC),
 		Role:          service.NewRoleService(biz.NewRoleUsecase(roles, state)),
-		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings, roles, box, oidc, opts)),
+		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings, roles, box, oidc, nil, nil, opts)),
 		Health:        service.NewHealthService(biz.NewHealthUsecase(data.NewHealthRepo(d))),
 		Authenticator: service.NewAuthenticator(authUC, cookies),
 	}, metrics)

@@ -13,7 +13,6 @@ var ProviderSet = wire.NewSet(wire.Struct(new(Services), "*"), NewHTTPServer, Ne
 type Services struct {
 	Todo        *service.TodoService
 	Auth        *service.AuthService
-	OIDC        *service.OIDCService
 	Account     *service.AccountService
 	User        *service.UserService
 	Role        *service.RoleService

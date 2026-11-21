@@ -102,7 +102,7 @@ export function draftToCredentials(
   const refreshToken = draft.refreshToken.trim()
   if (type === 'oauth') {
     const sessionId = draft.sessionId.trim()
-    return refreshToken && sessionId ? { type, refreshToken, sessionId } : null
+    return refreshToken ? { type, refreshToken, sessionId } : null
   }
   if (draft.mcpMode === 'manual') {
     const clientId = draft.clientId.trim()

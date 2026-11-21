@@ -89,6 +89,26 @@ service AuthService {
       body: "*"
     };
   }
+
+  // StartOidc starts an OpenID Connect single sign-on flow, setting the
+  // HttpOnly state cookie and returning the provider authorization URL for the
+  // frontend to navigate to.
+  rpc StartOidc(StartOidcRequest) returns (StartOidcReply) {
+    option (google.api.http) = {
+      post: "/api/auth/oidc/start"
+      body: "*"
+    };
+  }
+
+  // FinishOidc completes an OpenID Connect callback forwarded by the frontend
+  // SPA, exchanges the authorization code server-side, starts the session
+  // cookie and returns the safe post-login redirect path.
+  rpc FinishOidc(FinishOidcRequest) returns (FinishOidcReply) {
+    option (google.api.http) = {
+      post: "/api/auth/oidc/callback"
+      body: "*"
+    };
+  }
 }
 
 // AccountService is the signed-in user's own account.
@@ -195,13 +215,49 @@ service SettingService {
       body: "*"
     };
   }
+
+  // UpdateCaptchaSettings saves the captcha solving platform configuration.
+  // An empty client_key keeps the stored secret.
+  rpc UpdateCaptchaSettings(CaptchaSettings) returns (CaptchaSettings) {
+    option (google.api.http) = {
+      put: "/api/admin/settings/captcha"
+      body: "*"
+    };
+  }
+
+  // TestCaptchaSettings checks connectivity and account balance with the
+  // configured captcha provider (using the stored key when client_key is empty).
+  rpc TestCaptchaSettings(CaptchaSettings) returns (CaptchaTestResult) {
+    option (google.api.http) = {
+      post: "/api/admin/settings/captcha/test"
+      body: "*"
+    };
+  }
+
+  // UpdateObjectStorageSettings saves the S3-compatible object storage
+  // configuration. An empty secret_key keeps the stored secret.
+  rpc UpdateObjectStorageSettings(ObjectStorageSettings) returns (ObjectStorageSettings) {
+    option (google.api.http) = {
+      put: "/api/admin/settings/object-storage"
+      body: "*"
+    };
+  }
+
+  // TestObjectStorageSettings checks connectivity and bucket reachability
+  // (using the stored secret when secret_key is empty).
+  rpc TestObjectStorageSettings(ObjectStorageSettings) returns (ObjectStorageTestResult) {
+    option (google.api.http) = {
+      post: "/api/admin/settings/object-storage/test"
+      body: "*"
+    };
+  }
 }
 
 message AuthConfig {
   bool registration_enabled = 1;
   bool email_verification_required = 2;
-  // Single sign-on is on: the sign-in page shows its button, which starts
-  // at GET /api/auth/oidc/start.
+  // Single sign-on is on: the sign-in page shows its button, which calls
+  // POST /api/auth/oidc/start and redirects the browser to the provider.
   bool sso_enabled = 3;
   // The button's provider name ("Sign in with {label}").
   string sso_button_label = 4;
@@ -244,6 +300,27 @@ message EmailRequest {
 message ResetPasswordRequest {
   string token = 1 [(google.api.field_behavior) = REQUIRED];
   string password = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+message StartOidcRequest {
+  // Post-login path on this site to return to after the provider redirects back.
+  string redirect = 1;
+}
+
+message StartOidcReply {
+  // Provider authorization URL the browser should navigate to.
+  string authorization_url = 1;
+}
+
+message FinishOidcRequest {
+  string code = 1;
+  string state = 2;
+  string error = 3;
+}
+
+message FinishOidcReply {
+  // Safe path on this site to navigate to now that the session is active.
+  string redirect = 1;
 }
 
 message User {
@@ -430,7 +507,56 @@ message OidcTestResult {
   repeated string scopes_supported = 4;
 }
 
+message CaptchaSettings {
+  bool enabled = 1;
+  // Solving platform identifier (currently "yescaptcha").
+  string provider = 2;
+  // Optional API endpoint override; empty uses the provider default.
+  string base_url = 3;
+  // Write only: never returned. Empty on update keeps the stored secret.
+  string client_key = 4 [(google.api.field_behavior) = INPUT_ONLY];
+  bool client_key_set = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Whole-solve timeout in seconds (default 120).
+  int32 timeout_seconds = 6;
+}
+
+message CaptchaTestResult {
+  bool ok = 1;
+  string provider = 2;
+  double balance = 3;
+  int64 latency_ms = 4;
+  string error = 5;
+}
+
+message ObjectStorageSettings {
+  // When enabled, overrides the static object_storage section in config.yaml.
+  bool enabled = 1;
+  // Internal S3-compatible endpoint URL (http(s)://host[:port]).
+  string endpoint = 2;
+  // Optional public endpoint used when signing presigned URLs for clients.
+  string public_endpoint = 3;
+  string region = 4;
+  string bucket = 5;
+  string access_key = 6;
+  // Write only: never returned. Empty on update keeps the stored secret.
+  string secret_key = 7 [(google.api.field_behavior) = INPUT_ONLY];
+  bool secret_key_set = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // "auto", "path" or "dns"; default "auto".
+  string bucket_lookup = 9;
+  string key_prefix = 10;
+  bool create_bucket = 11;
+}
+
+message ObjectStorageTestResult {
+  bool ok = 1;
+  bool bucket_exists = 2;
+  int64 latency_ms = 3;
+  string error = 4;
+}
+
 message SystemSettings {
   AuthSettings auth = 1;
   OidcSettings oidc = 2;
+  CaptchaSettings captcha = 3;
+  ObjectStorageSettings object_storage = 4;
 }

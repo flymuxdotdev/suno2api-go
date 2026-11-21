@@ -93,6 +93,24 @@ type SunoTokenProvider interface {
 	ForceRefreshAccessToken(ctx context.Context, id uuid.UUID) (string, *SunoAccount, error)
 }
 
+// SunoGatewayRoute carries the route metadata resolved by the Kratos PB
+// transport layer (operation, required capability, resource affinity, and
+// local clip pipeline hints).
+type SunoGatewayRoute struct {
+	Operation       string
+	Capability      SunoCapability
+	AffinityMode    AffinityMode
+	AffinityType    string
+	AffinityID      string
+	IsVoiceStatus   bool
+	LocalClipRead   bool
+	LocalDownload   bool
+	TracksAsyncClip bool
+	FreeCredits     bool
+	Model           string
+	EmitsType       string
+}
+
 // SunoGatewayRequest represents an incoming /v0/ HTTP request from a client.
 type SunoGatewayRequest struct {
 	RequestID   string
@@ -104,6 +122,7 @@ type SunoGatewayRequest struct {
 	BearerToken string
 	ClientIP    string
 	UserAgent   string
+	Route       *SunoGatewayRoute
 }
 
 // SunoGatewayResponse is written directly to the /v0/ HTTP client.
@@ -112,7 +131,17 @@ type SunoGatewayResponse struct {
 	ContentType string
 	Body        []byte
 	RequestID   string
+	CreditsUsed int
 }
+
+// AffinityMode controls how strictly a route sticks to the owning upstream account.
+type AffinityMode int
+
+const (
+	AffinityNone AffinityMode = iota
+	AffinityPreferred
+	AffinityRequired
+)
 
 // SunoGatewayUsecase authenticates client API keys, schedules upstream accounts
 // by capability and resource affinity, handles failover, and logs usage.
@@ -125,6 +154,7 @@ type SunoGatewayUsecase struct {
 	logs      SunoUsageLogRepo
 	tokens    SunoTokenProvider
 	proxies   SunoProxyResolver
+	pipeline  *SunoClipPipelineUsecase
 	drivers   map[string]SunoDriver
 	now       func() time.Time
 }
@@ -139,6 +169,7 @@ func NewSunoGatewayUsecase(
 	logs SunoUsageLogRepo,
 	tokens SunoTokenProvider,
 	proxies SunoProxyResolver,
+	pipeline *SunoClipPipelineUsecase,
 	drivers []SunoDriver,
 ) *SunoGatewayUsecase {
 	dm := make(map[string]SunoDriver, len(drivers))
@@ -156,6 +187,7 @@ func NewSunoGatewayUsecase(
 		logs:      logs,
 		tokens:    tokens,
 		proxies:   proxies,
+		pipeline:  pipeline,
 		drivers:   dm,
 		now:       func() time.Time { return time.Now().UTC() },
 	}
@@ -179,21 +211,23 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		return v0ErrorResponse(reqID, http.StatusUnauthorized, "unauthorized", "Invalid or disabled API key")
 	}
 
-	// 2. Match whitelisted /v0/ route.
-	route, ok := matchSunoV0Route(req.Method, req.Path, req.Body)
-	if !ok {
+	// 2. Require resolved route metadata from the transport layer.
+	if req.Route == nil {
 		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Endpoint not found")
 	}
+	route := *req.Route
 
 	// 3. Gateway-specific read-only voice status check.
-	if route.isVoiceStatus {
-		return uc.handleVoiceStatus(ctx, reqID, key, route.affinityID)
+	if route.IsVoiceStatus {
+		return uc.handleVoiceStatus(ctx, reqID, key, route.AffinityID)
 	}
 
-	// 3b. Validate typed /v0/ request body at the gateway boundary before
-	// touching quota or upstream accounts.
-	if err := validateV0Request(route, req.ContentType, req.Body); err != nil {
-		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", err.Error())
+	// 3b. Local-read fast path for tracked clips (GET /v0/audio/{id} and
+	// POST /v0/audio/{id}/download) so reads never block on upstream or S3 download.
+	if uc.pipeline != nil && route.LocalClipRead {
+		if resp := uc.tryLocalClipRead(ctx, reqID, route, req.Body); resp != nil {
+			return resp
+		}
 	}
 
 	// 4. Enforce API key quota before touching any upstream account.
@@ -203,8 +237,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			At:           started,
 			KeyID:        key.ID,
 			KeyName:      key.Name,
-			Operation:    route.operation,
-			Model:        route.model,
+			Operation:    route.Operation,
+			Model:        route.Model,
 			Endpoint:     req.Method + " " + req.Path,
 			Status:       UsageStatusFailed,
 			ErrorType:    UsageErrKeyQuota,
@@ -216,66 +250,77 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		return v0ErrorResponse(reqID, http.StatusTooManyRequests, "key_quota_exceeded", "API key quota exceeded")
 	}
 
-	// 5. Resolve candidate accounts (affinity vs capability-scheduled pool).
+	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).
 	var candidates []*SunoAccount
-	if route.affinityType != "" {
-		res, rerr := uc.resources.Get(ctx, route.affinityType, route.affinityID)
+	if route.AffinityMode != AffinityNone && route.AffinityType != "" {
+		res, rerr := uc.resources.Get(ctx, route.AffinityType, route.AffinityID)
 		if rerr != nil {
 			log.Error("suno gateway resource lookup failed", "request_id", reqID, "err", rerr)
 			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 		}
-		if res == nil || res.APIKeyID != key.ID {
+		if res != nil {
+			acc, aerr := uc.accounts.Get(ctx, res.AccountID)
+			if aerr != nil && !errors.Is(aerr, ErrSunoAccountNotFound) {
+				log.Error("suno gateway account lookup failed", "request_id", reqID, "err", aerr)
+				return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
+			}
+			if route.AffinityType == SunoResourceVoice {
+				if valid, reason := uc.voiceAccountHealth(ctx, acc); !valid {
+					msg := "Voice is no longer available (" + reason + "); please re-enroll via /v0/voices"
+					uc.recordLog(ctx, &SunoUsageLog{
+						ID:           reqID,
+						At:           started,
+						KeyID:        key.ID,
+						KeyName:      key.Name,
+						Operation:    route.Operation,
+						Model:        route.Model,
+						Endpoint:     req.Method + " " + req.Path,
+						Status:       UsageStatusFailed,
+						ErrorType:    UsageErrNoAccount,
+						ErrorMessage: msg,
+						DurationMs:   uc.now().Sub(started).Milliseconds(),
+						ClientIP:     req.ClientIP,
+						UserAgent:    req.UserAgent,
+					})
+					return v0ErrorResponse(reqID, http.StatusConflict, "voice_unavailable", msg)
+				}
+			}
+			if acc != nil && acc.Status == SunoAccountStatusActive {
+				drv := uc.drivers[acc.AuthType]
+				if drv != nil && drv.Supports(route.Capability) {
+					candidates = []*SunoAccount{acc}
+				} else if route.AffinityMode == AffinityRequired {
+					return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No upstream driver supports this operation")
+				}
+			} else if route.AffinityMode == AffinityRequired {
+				return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "account_unavailable", "Owning upstream account is unavailable")
+			}
+		} else if route.AffinityMode == AffinityRequired {
 			return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Resource not found")
 		}
-		acc, aerr := uc.accounts.Get(ctx, res.AccountID)
-		if aerr != nil && !errors.Is(aerr, ErrSunoAccountNotFound) {
-			log.Error("suno gateway account lookup failed", "request_id", reqID, "err", aerr)
-			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
-		}
-		if route.affinityType == SunoResourceVoice {
-			if valid, reason := uc.voiceAccountHealth(ctx, acc); !valid {
-				msg := "Voice is no longer available (" + reason + "); please re-enroll via /v0/voices"
-				uc.recordLog(ctx, &SunoUsageLog{
-					ID:           reqID,
-					At:           started,
-					KeyID:        key.ID,
-					KeyName:      key.Name,
-					Operation:    route.operation,
-					Model:        route.model,
-					Endpoint:     req.Method + " " + req.Path,
-					Status:       UsageStatusFailed,
-					ErrorType:    UsageErrNoAccount,
-					ErrorMessage: msg,
-					DurationMs:   uc.now().Sub(started).Milliseconds(),
-					ClientIP:     req.ClientIP,
-					UserAgent:    req.UserAgent,
-				})
-				return v0ErrorResponse(reqID, http.StatusConflict, "voice_unavailable", msg)
-			}
-		}
-		if acc == nil || acc.Status != SunoAccountStatusActive {
-			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "account_unavailable", "Owning upstream account is unavailable")
-		}
-		drv := uc.drivers[acc.AuthType]
-		if drv == nil || !drv.Supports(route.capability) {
-			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No upstream driver supports this operation")
-		}
-		candidates = []*SunoAccount{acc}
-	} else {
+	}
+
+	if len(candidates) == 0 || route.AffinityMode == AffinityPreferred {
 		all, lerr := uc.accounts.List(ctx)
 		if lerr != nil {
 			log.Error("suno gateway list accounts failed", "request_id", reqID, "err", lerr)
 			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 		}
-		candidates = uc.selectCandidates(all, key.GroupID, route.capability, uc.now())
+		pool := uc.selectCandidates(all, key.GroupID, route.Capability, uc.now())
+		for _, a := range pool {
+			if len(candidates) > 0 && candidates[0].ID == a.ID {
+				continue
+			}
+			candidates = append(candidates, a)
+		}
 		if len(candidates) == 0 {
 			uc.recordLog(ctx, &SunoUsageLog{
 				ID:           reqID,
 				At:           started,
 				KeyID:        key.ID,
 				KeyName:      key.Name,
-				Operation:    route.operation,
-				Model:        route.model,
+				Operation:    route.Operation,
+				Model:        route.Model,
 				Endpoint:     req.Method + " " + req.Path,
 				Status:       UsageStatusFailed,
 				ErrorType:    UsageErrNoAccount,
@@ -329,10 +374,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		})
 
 		if errType == "" && resp != nil {
-			// Success! Normalize 2xx response to the route's deterministic /v0/ schema.
-			normalizedBody := normalizeV0Response(route, resp.Body)
 			_ = uc.accounts.RecordCallResult(ctx, acc.ID, true, uc.now())
-			extracted, clips := extractV0ResourcesAndClips(route, normalizedBody)
+			extracted, clips := extractV0ResourcesAndClips(route, resp.Body)
 			if len(extracted) > 0 {
 				items := make([]SunoResource, 0, len(extracted))
 				for _, r := range extracted {
@@ -347,7 +390,32 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					log.Warn("suno gateway persist resources failed", "request_id", reqID, "err", uerr)
 				}
 			}
-			credits := estimateCredits(route, normalizedBody)
+			credits := estimateCredits(route, resp.Body, len(clips))
+			if uc.pipeline != nil && route.TracksAsyncClip && len(clips) > 0 {
+				perClipCredits := 0
+				if len(clips) > 0 && credits > 0 {
+					perClipCredits = credits / len(clips)
+					if perClipCredits == 0 {
+						perClipCredits = credits
+					}
+				}
+				for _, c := range clips {
+					if terr := uc.pipeline.TrackSubmitted(ctx, &SunoClip{
+						ClipID:         c.ID,
+						AccountID:      acc.ID,
+						APIKeyID:       key.ID,
+						RequestID:      reqID,
+						Operation:      route.Operation,
+						UpstreamStatus: ClipUpstreamSubmitted,
+						MediaStatus:    ClipMediaPending,
+						Title:          c.Title,
+						Model:          route.Model,
+						CreditsUsed:    perClipCredits,
+					}); terr != nil {
+						log.Warn("suno gateway track submitted clip failed", "clip_id", c.ID, "err", terr)
+					}
+				}
+			}
 			_ = uc.keyRepo.RecordUsage(ctx, key.ID, true, int64(len(clips)), int64(credits), uc.now())
 
 			accID := acc.ID
@@ -356,8 +424,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				At:          started,
 				KeyID:       key.ID,
 				KeyName:     key.Name,
-				Operation:   route.operation,
-				Model:       route.model,
+				Operation:   route.Operation,
+				Model:       route.Model,
 				Endpoint:    req.Method + " " + req.Path,
 				Status:      UsageStatusSuccess,
 				AccountID:   &accID,
@@ -376,8 +444,9 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			return &SunoGatewayResponse{
 				StatusCode:  resp.StatusCode,
 				ContentType: ct,
-				Body:        normalizedBody,
+				Body:        resp.Body,
 				RequestID:   reqID,
+				CreditsUsed: credits,
 			}
 		}
 
@@ -407,8 +476,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		At:           started,
 		KeyID:        key.ID,
 		KeyName:      key.Name,
-		Operation:    route.operation,
-		Model:        route.model,
+		Operation:    route.Operation,
+		Model:        route.Model,
 		Endpoint:     req.Method + " " + req.Path,
 		Status:       UsageStatusFailed,
 		ErrorType:    lastErrType,
@@ -436,13 +505,13 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	return v0ErrorResponse(reqID, http.StatusBadGateway, "upstream_error", "Upstream Suno request failed")
 }
 
-func (uc *SunoGatewayUsecase) handleVoiceStatus(ctx context.Context, reqID string, key *SunoAPIKey, voiceID string) *SunoGatewayResponse {
+func (uc *SunoGatewayUsecase) handleVoiceStatus(ctx context.Context, reqID string, _ *SunoAPIKey, voiceID string) *SunoGatewayResponse {
 	res, err := uc.resources.Get(ctx, SunoResourceVoice, voiceID)
 	if err != nil {
 		log.Error("suno voice status lookup failed", "request_id", reqID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 	}
-	if res == nil || res.APIKeyID != key.ID {
+	if res == nil {
 		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Voice not found")
 	}
 	acc, err := uc.accounts.Get(ctx, res.AccountID)
@@ -882,18 +951,63 @@ func trimErr(s string) string {
 	return s
 }
 
-// --- Route matching & resource extraction ---
+// --- Local clip fast-path & resource extraction ---
 
-type v0Route struct {
-	operation     string
-	capability    SunoCapability
-	affinityType  string
-	affinityID    string
-	isVoiceStatus bool
-	model         string
-	emitsType     string
-	reqSchema     string
-	respSchema    string
+func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string, route SunoGatewayRoute, body []byte) *SunoGatewayResponse {
+	clip, err := uc.pipeline.GetClip(ctx, route.AffinityID)
+	if err != nil || clip == nil {
+		return nil
+	}
+	if route.LocalDownload {
+		var req V0DownloadAudioRequest
+		_ = json.Unmarshal(body, &req)
+		format := req.Format
+		if format == "" {
+			format = "mp3"
+		}
+		if req.Confirm != nil && !*req.Confirm {
+			msg := "Audio is stored locally; call with confirm: true to mint a download URL."
+			preview := V0AudioDownloadResponse{
+				Status:  "ready",
+				Format:  format,
+				Message: &msg,
+			}
+			raw, _ := json.Marshal(preview)
+			return &SunoGatewayResponse{
+				StatusCode:  http.StatusOK,
+				ContentType: "application/json",
+				Body:        raw,
+				RequestID:   reqID,
+				CreditsUsed: 0,
+			}
+		}
+		dl, ok, derr := uc.pipeline.BuildLocalDownloadResponse(ctx, clip, format)
+		if derr != nil || !ok {
+			return nil
+		}
+		raw, _ := json.Marshal(dl)
+		return &SunoGatewayResponse{
+			StatusCode:  http.StatusOK,
+			ContentType: "application/json",
+			Body:        raw,
+			RequestID:   reqID,
+			CreditsUsed: 0,
+		}
+	}
+
+	out := uc.pipeline.BuildClientClipResponse(ctx, clip)
+	raw, _ := json.Marshal(out)
+	credits := 0
+	if clip.UpstreamStatus == ClipUpstreamComplete {
+		credits = clip.CreditsUsed
+	}
+	return &SunoGatewayResponse{
+		StatusCode:  http.StatusOK,
+		ContentType: "application/json",
+		Body:        raw,
+		RequestID:   reqID,
+		CreditsUsed: credits,
+	}
 }
 
 type extractedResource struct {
@@ -901,153 +1015,7 @@ type extractedResource struct {
 	resourceID   string
 }
 
-func matchSunoV0Route(method, path string, body []byte) (v0Route, bool) {
-	path = strings.TrimRight(path, "/")
-	segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	if len(segs) < 2 || segs[0] != "v0" {
-		return v0Route{}, false
-	}
-	rest := segs[1:]
-	model := extractModelFromBody(body)
-
-	switch rest[0] {
-	case "audio":
-		// POST /v0/audio
-		if len(rest) == 1 && method == http.MethodPost {
-			r := v0Route{operation: "generate", capability: SunoCapAudio, model: model, emitsType: SunoResourceClip, reqSchema: "audio_create", respSchema: "submission"}
-			if vid := extractJSONString(body, "voice_id"); vid != "" {
-				r.capability = SunoCapVoiceGenerate
-				r.affinityType = SunoResourceVoice
-				r.affinityID = vid
-			}
-			return r, true
-		}
-		// POST /v0/audio/upload-sessions
-		if len(rest) == 2 && rest[1] == "upload-sessions" && method == http.MethodPost {
-			return v0Route{operation: "export", capability: SunoCapUpload, emitsType: SunoResourceUploadSession, reqSchema: "upload_session_create", respSchema: "upload_session"}, true
-		}
-		// POST /v0/audio/upload-sessions/{id}/complete
-		if len(rest) == 4 && rest[1] == "upload-sessions" && rest[3] == "complete" && method == http.MethodPost {
-			return v0Route{operation: "export", capability: SunoCapUpload, affinityType: SunoResourceUploadSession, affinityID: rest[2], emitsType: SunoResourceClip, reqSchema: "upload_session_complete"}, true
-		}
-		// POST /v0/audio/uploads
-		if len(rest) == 2 && rest[1] == "uploads" && method == http.MethodPost {
-			return v0Route{operation: "export", capability: SunoCapUpload, emitsType: SunoResourceClip}, true
-		}
-		// GET|PATCH /v0/audio/{id}
-		if len(rest) == 2 && method == http.MethodGet {
-			return v0Route{operation: "generate", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: rest[1], respSchema: "audio_clip"}, true
-		}
-		if len(rest) == 2 && method == http.MethodPatch {
-			return v0Route{operation: "generate", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: rest[1], reqSchema: "audio_patch", respSchema: "audio_patch"}, true
-		}
-		// /v0/audio/{id}/{action}
-		if len(rest) == 3 {
-			clipID, action := rest[1], rest[2]
-			switch {
-			case action == "download" && method == http.MethodPost:
-				return v0Route{operation: "export", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, reqSchema: "audio_download", respSchema: "audio_download"}, true
-			case action == "covers" && method == http.MethodPost:
-				return v0Route{operation: "cover", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip, reqSchema: "audio_cover", respSchema: "submission"}, true
-			case action == "extensions" && method == http.MethodPost:
-				return v0Route{operation: "extend", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip, reqSchema: "audio_extend", respSchema: "submission"}, true
-			case action == "full-song" && method == http.MethodPost:
-				return v0Route{operation: "extend", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip, reqSchema: "audio_full_song", respSchema: "submission"}, true
-			case action == "mashups" && method == http.MethodPost:
-				return v0Route{operation: "cover", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, model: model, emitsType: SunoResourceClip, reqSchema: "audio_mashup", respSchema: "submission"}, true
-			case action == "stems" && method == http.MethodPost:
-				return v0Route{operation: "stems", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, emitsType: SunoResourceStemGroup, reqSchema: "audio_stems"}, true
-			case action == "midi" && method == http.MethodPost:
-				return v0Route{operation: "stems", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, respSchema: "submission"}, true
-			case action == "analysis" && method == http.MethodGet:
-				return v0Route{operation: "lyrics", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, respSchema: "audio_analysis"}, true
-			case action == "lyrics-alignment" && method == http.MethodGet:
-				return v0Route{operation: "lyrics", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: clipID, respSchema: "lyrics_alignment"}, true
-			}
-		}
-		// GET /v0/audio/{id}/stems/{group_id}
-		if len(rest) == 4 && rest[2] == "stems" && method == http.MethodGet {
-			return v0Route{operation: "stems", capability: SunoCapAudio, affinityType: SunoResourceClip, affinityID: rest[1]}, true
-		}
-
-	case "midi":
-		// POST /v0/midi/uploads
-		if len(rest) == 2 && rest[1] == "uploads" && method == http.MethodPost {
-			return v0Route{operation: "export", capability: SunoCapUpload, emitsType: SunoResourceMIDIUpload, reqSchema: "midi_upload_create", respSchema: "midi_upload"}, true
-		}
-		// POST /v0/midi/uploads/{id}/complete
-		if len(rest) == 4 && rest[1] == "uploads" && rest[3] == "complete" && method == http.MethodPost {
-			return v0Route{operation: "export", capability: SunoCapUpload, affinityType: SunoResourceMIDIUpload, affinityID: rest[2]}, true
-		}
-
-	case "sounds":
-		if len(rest) == 1 && method == http.MethodPost {
-			return v0Route{operation: "generate", capability: SunoCapSounds, model: model, emitsType: SunoResourceClip, reqSchema: "sounds_create", respSchema: "sounds"}, true
-		}
-
-	case "speech":
-		if len(rest) == 1 && method == http.MethodPost {
-			return v0Route{operation: "generate", capability: SunoCapSpeech, model: model, emitsType: SunoResourceClip, reqSchema: "speech_create", respSchema: "submission"}, true
-		}
-
-	case "voices":
-		// GET /v0/voices/{id}/status (gateway-specific health check)
-		if len(rest) == 3 && rest[2] == "status" && method == http.MethodGet {
-			return v0Route{operation: "generate", isVoiceStatus: true, affinityType: SunoResourceVoice, affinityID: rest[1]}, true
-		}
-		// GET /v0/voices
-		if len(rest) == 1 && method == http.MethodGet {
-			return v0Route{operation: "generate", capability: SunoCapVoiceRead, respSchema: "voices_list"}, true
-		}
-		// POST /v0/voices, /v0/voices/recordings, GET /v0/voices/phrase, GET|POST /v0/voices/verifications
-		if len(rest) == 1 && method == http.MethodPost {
-			return v0Route{operation: "generate", capability: SunoCapVoiceEnroll, emitsType: SunoResourceVoice}, true
-		}
-		if len(rest) == 2 && rest[1] == "recordings" && method == http.MethodPost {
-			return v0Route{operation: "generate", capability: SunoCapVoiceEnroll}, true
-		}
-		if len(rest) == 2 && rest[1] == "phrase" && method == http.MethodGet {
-			return v0Route{operation: "generate", capability: SunoCapVoiceEnroll}, true
-		}
-		if len(rest) == 2 && rest[1] == "verifications" && (method == http.MethodGet || method == http.MethodPost) {
-			return v0Route{operation: "generate", capability: SunoCapVoiceEnroll}, true
-		}
-	}
-
-	return v0Route{}, false
-}
-
-func extractModelFromBody(body []byte) string {
-	if len(body) == 0 {
-		return ""
-	}
-	var m map[string]any
-	if json.Unmarshal(body, &m) != nil {
-		return ""
-	}
-	for _, k := range []string{"model", "mv"} {
-		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-func extractJSONString(body []byte, key string) string {
-	if len(body) == 0 {
-		return ""
-	}
-	var m map[string]any
-	if json.Unmarshal(body, &m) != nil {
-		return ""
-	}
-	if v, ok := m[key].(string); ok {
-		return strings.TrimSpace(v)
-	}
-	return ""
-}
-
-func extractV0ResourcesAndClips(route v0Route, body []byte) ([]extractedResource, []SunoUsageClip) {
+func extractV0ResourcesAndClips(route SunoGatewayRoute, body []byte) ([]extractedResource, []SunoUsageClip) {
 	if len(body) == 0 {
 		return nil, nil
 	}
@@ -1117,27 +1085,27 @@ func extractV0ResourcesAndClips(route v0Route, body []byte) ([]extractedResource
 				}
 			}
 		}
-		if arr, ok := v["items"].([]any); ok && route.emitsType == SunoResourceClip {
+		if arr, ok := v["items"].([]any); ok && route.EmitsType == SunoResourceClip {
 			for _, elem := range arr {
 				if obj, ok := elem.(map[string]any); ok {
 					parseClipObj(obj)
 				}
 			}
 		}
-		if route.emitsType != "" {
+		if route.EmitsType != "" {
 			for _, field := range []string{"id", "clip_id", "upload_session_id", "midi_upload_id", "stem_group_id", "voice_id"} {
 				if id, ok := v[field].(string); ok && id != "" {
-					if route.emitsType == SunoResourceClip && len(clips) == 0 {
+					if route.EmitsType == SunoResourceClip && len(clips) == 0 {
 						parseClipObj(v)
 					} else {
-						addRes(route.emitsType, id)
+						addRes(route.EmitsType, id)
 					}
 					break
 				}
 			}
 		}
 	case []any:
-		if route.emitsType == SunoResourceClip {
+		if route.EmitsType == SunoResourceClip {
 			for _, elem := range v {
 				if obj, ok := elem.(map[string]any); ok {
 					parseClipObj(obj)
@@ -1148,7 +1116,7 @@ func extractV0ResourcesAndClips(route v0Route, body []byte) ([]extractedResource
 	return resources, clips
 }
 
-func estimateCredits(route v0Route, body []byte) int {
+func estimateCredits(route SunoGatewayRoute, body []byte, clipCount int) int {
 	if len(body) > 0 {
 		var m map[string]any
 		if json.Unmarshal(body, &m) == nil {
@@ -1159,9 +1127,15 @@ func estimateCredits(route v0Route, body []byte) int {
 			}
 		}
 	}
-	// Free read/upload operations spend 0 credits.
-	if route.operation == "lyrics" || route.operation == "export" {
+	if route.Operation == "lyrics" || route.Operation == "export" || route.FreeCredits {
 		return 0
 	}
-	return 0
+	if !route.TracksAsyncClip {
+		return 0
+	}
+	perClip := EstimateClipCredits(route.Operation, route.Model)
+	if clipCount <= 0 {
+		clipCount = 1
+	}
+	return perClip * clipCount
 }

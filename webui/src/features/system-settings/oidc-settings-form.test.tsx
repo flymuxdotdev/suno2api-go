@@ -29,7 +29,7 @@ const SAVED: OidcSettings = {
   defaultRoleId: '',
   allowedEmailDomains: ['example.com'],
   passwordLoginDisabled: false,
-  redirectUrl: 'https://console.example.com/api/auth/oidc/callback',
+  redirectUrl: 'https://console.example.com/auth/oidc/callback',
 }
 
 describe('OidcSettingsForm', () => {

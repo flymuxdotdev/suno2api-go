@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { getSystemSettingsOptions } from '@/client/@tanstack/react-query.gen'
-import { KeyRound, Shield } from 'lucide-react'
+import { HardDrive, KeyRound, Shield, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
 import { AppHeader } from '@/components/layout/app-header'
 import { SectionPage } from '@/components/layout/section-page'
 import { TitledCard } from '@/components/titled-card'
 import { AuthSettingsForm } from './auth-settings-form'
+import { CaptchaSettingsForm } from './captcha-settings-form'
+import { ObjectStorageSettingsForm } from './object-storage-settings-form'
 import { OidcSettingsForm } from './oidc-settings-form'
 
 /**
@@ -50,6 +52,30 @@ export function SystemSettings() {
             >
               <OidcSettingsForm
                 settings={data.oidc}
+                readOnly={!can('setting:update')}
+              />
+            </TitledCard>
+            <TitledCard
+              icon={<ShieldCheck />}
+              title={t('Captcha solver')}
+              description={t(
+                'Configure a third-party captcha solving platform for Suno Studio requests.'
+              )}
+            >
+              <CaptchaSettingsForm
+                settings={data.captcha}
+                readOnly={!can('setting:update')}
+              />
+            </TitledCard>
+            <TitledCard
+              icon={<HardDrive />}
+              title={t('Object storage (S3)')}
+              description={t(
+                'Store generated audio and cover art in an S3-compatible bucket (MinIO, AWS S3, R2, OSS).'
+              )}
+            >
+              <ObjectStorageSettingsForm
+                settings={data.objectStorage}
                 readOnly={!can('setting:update')}
               />
             </TitledCard>

@@ -129,8 +129,8 @@ var publicOperations = map[string]bool{
 	"/iam.v1.AuthService/ResendVerification": true,
 	"/iam.v1.AuthService/ForgotPassword":     true,
 	"/iam.v1.AuthService/ResetPassword":      true,
-	opOIDCStart:                              true,
-	opOIDCCallback:                           true,
+	"/iam.v1.AuthService/StartOidc":          true,
+	"/iam.v1.AuthService/FinishOidc":         true,
 }
 
 // Authenticator resolves the session cookie on every request. Every

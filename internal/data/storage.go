@@ -2,6 +2,8 @@ package data
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -9,10 +11,12 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -21,79 +25,178 @@ import (
 // S3 caps presigned URLs at seven days.
 const maxPresignTTL = 7 * 24 * time.Hour
 
-type objectStore struct {
-	client *minio.Client
-	// presigner signs URLs for public_endpoint; the signature covers the
-	// host, so it needs a client of its own when that differs.
+type s3Backend struct {
+	client    *minio.Client
 	presigner *minio.Client
 	bucket    string
 	prefix    string
 }
 
-// NewObjectStore connects to the S3-compatible store and, when configured,
-// creates the bucket.
-func NewObjectStore(c *conf.Data) (biz.ObjectStore, error) {
+type objectStore struct {
+	fallback *s3Backend
+	settings biz.SettingRepo
+	box      *secure.Box
+
+	mu     sync.RWMutex
+	dynKey string
+	dyn    *s3Backend
+}
+
+type objectStorageTester struct{}
+
+// NewObjectStorageTester constructs an S3 connectivity tester for admin settings.
+func NewObjectStorageTester() biz.ObjectStorageTester {
+	return &objectStorageTester{}
+}
+
+func (t *objectStorageTester) Test(ctx context.Context, cfg biz.ObjectStorageConfig) (bool, error) {
+	b, err := buildS3Backend(ctx, cfg, false)
+	if err != nil {
+		return false, err
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return b.client.BucketExists(checkCtx, cfg.Bucket)
+}
+
+// NewObjectStore connects to the S3-compatible store configured in config.yaml
+// and supports hot-reloading admin-configured ObjectStorageSettings from
+// SettingRepo when enabled.
+func NewObjectStore(c *conf.Data, settings biz.SettingRepo, box *secure.Box) (biz.ObjectStore, error) {
 	oc := c.GetObjectStorage()
 	if oc.GetBucket() == "" {
 		return nil, errors.New("data: object_storage.bucket is required")
 	}
-	client, err := newMinio(oc.GetEndpoint(), oc)
+	fbCfg := biz.ObjectStorageConfig{
+		Endpoint:       oc.GetEndpoint(),
+		PublicEndpoint: oc.GetPublicEndpoint(),
+		Region:         oc.GetRegion(),
+		Bucket:         oc.GetBucket(),
+		AccessKey:      oc.GetAccessKey(),
+		SecretKey:      oc.GetSecretKey(),
+		BucketLookup:   oc.GetBucketLookup(),
+		KeyPrefix:      oc.GetKeyPrefix(),
+		CreateBucket:   oc.GetCreateBucket(),
+	}
+	fb, err := buildS3Backend(context.Background(), fbCfg, fbCfg.CreateBucket)
+	if err != nil {
+		return nil, err
+	}
+	return &objectStore{
+		fallback: fb,
+		settings: settings,
+		box:      box,
+	}, nil
+}
+
+func buildS3Backend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBucket bool) (*s3Backend, error) {
+	client, err := newMinioFromConfig(cfg.Endpoint, cfg)
 	if err != nil {
 		return nil, err
 	}
 	presigner := client
-	if pub := oc.GetPublicEndpoint(); pub != "" && pub != oc.GetEndpoint() {
-		if presigner, err = newMinio(pub, oc); err != nil {
+	if pub := strings.TrimSpace(cfg.PublicEndpoint); pub != "" && pub != strings.TrimSpace(cfg.Endpoint) {
+		if presigner, err = newMinioFromConfig(pub, cfg); err != nil {
 			return nil, err
 		}
 	}
-	if oc.GetCreateBucket() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if ensureBucket {
+		bctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		exists, err := client.BucketExists(ctx, oc.GetBucket())
+		exists, err := client.BucketExists(bctx, cfg.Bucket)
 		if err != nil {
 			return nil, fmt.Errorf("data: connect to object storage: %w", err)
 		}
 		if !exists {
-			if err := client.MakeBucket(ctx, oc.GetBucket(), minio.MakeBucketOptions{Region: oc.GetRegion()}); err != nil {
-				return nil, fmt.Errorf("data: create bucket %q: %w", oc.GetBucket(), err)
+			if err := client.MakeBucket(bctx, cfg.Bucket, minio.MakeBucketOptions{Region: cfg.Region}); err != nil {
+				return nil, fmt.Errorf("data: create bucket %q: %w", cfg.Bucket, err)
 			}
 		}
 	}
-	return &objectStore{client: client, presigner: presigner, bucket: oc.GetBucket(), prefix: oc.GetKeyPrefix()}, nil
+	return &s3Backend{client: client, presigner: presigner, bucket: cfg.Bucket, prefix: cfg.KeyPrefix}, nil
 }
 
-func newMinio(endpoint string, oc *conf.Data_ObjectStorage) (*minio.Client, error) {
+func newMinioFromConfig(endpoint string, cfg biz.ObjectStorageConfig) (*minio.Client, error) {
 	u, err := url.Parse(strings.TrimSpace(endpoint))
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, fmt.Errorf("data: invalid object storage endpoint %q, want http(s)://host[:port]", endpoint)
 	}
 	lookup := minio.BucketLookupAuto
-	switch oc.GetBucketLookup() {
+	switch cfg.BucketLookup {
 	case "path":
 		lookup = minio.BucketLookupPath
 	case "dns":
 		lookup = minio.BucketLookupDNS
 	case "auto", "":
 	default:
-		return nil, fmt.Errorf("data: object_storage.bucket_lookup must be auto, path or dns, not %q", oc.GetBucketLookup())
+		return nil, fmt.Errorf("data: object_storage.bucket_lookup must be auto, path or dns, not %q", cfg.BucketLookup)
 	}
 	// A fixed region keeps presigning offline: without it minio-go asks the
 	// server for the bucket location first.
 	return minio.New(u.Host, &minio.Options{
-		Creds:        credentials.NewStaticV4(oc.GetAccessKey(), oc.GetSecretKey(), ""),
+		Creds:        credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
 		Secure:       u.Scheme == "https",
-		Region:       oc.GetRegion(),
+		Region:       cfg.Region,
 		BucketLookup: lookup,
 	})
 }
 
-func (s *objectStore) key(key string) string {
-	return path.Join(s.prefix, key)
+func configFingerprint(cfg biz.ObjectStorageConfig) string {
+	h := sha256.New()
+	for _, part := range []string{
+		cfg.Endpoint, cfg.PublicEndpoint, cfg.Region, cfg.Bucket,
+		cfg.AccessKey, cfg.SecretKey, cfg.BucketLookup, cfg.KeyPrefix,
+	} {
+		_, _ = h.Write([]byte(part))
+		_, _ = h.Write([]byte{0})
+	}
+	if cfg.CreateBucket {
+		_, _ = h.Write([]byte{1})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (s *objectStore) active(ctx context.Context) (*s3Backend, error) {
+	if s.settings == nil || s.box == nil {
+		return s.fallback, nil
+	}
+	cfg, err := biz.LoadObjectStorageConfig(ctx, s.settings, s.box)
+	if err != nil {
+		return nil, err
+	}
+	if cfg == nil {
+		return s.fallback, nil
+	}
+	fp := configFingerprint(*cfg)
+	s.mu.RLock()
+	if s.dyn != nil && s.dynKey == fp {
+		b := s.dyn
+		s.mu.RUnlock()
+		return b, nil
+	}
+	s.mu.RUnlock()
+
+	b, err := buildS3Backend(ctx, *cfg, cfg.CreateBucket)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.dyn = b
+	s.dynKey = fp
+	s.mu.Unlock()
+	return b, nil
+}
+
+func (b *s3Backend) key(key string) string {
+	return path.Join(b.prefix, key)
 }
 
 func (s *objectStore) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) (*biz.ObjectInfo, error) {
-	info, err := s.client.PutObject(ctx, s.bucket, s.key(key), r, size, minio.PutObjectOptions{ContentType: contentType})
+	b, err := s.active(ctx)
+	if err != nil {
+		return nil, err
+	}
+	info, err := b.client.PutObject(ctx, b.bucket, b.key(key), r, size, minio.PutObjectOptions{ContentType: contentType})
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +204,11 @@ func (s *objectStore) Put(ctx context.Context, key string, r io.Reader, size int
 }
 
 func (s *objectStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
-	obj, err := s.client.GetObject(ctx, s.bucket, s.key(key), minio.GetObjectOptions{})
+	b, err := s.active(ctx)
+	if err != nil {
+		return nil, err
+	}
+	obj, err := b.client.GetObject(ctx, b.bucket, b.key(key), minio.GetObjectOptions{})
 	if err != nil {
 		return nil, mapObjectErr(err)
 	}
@@ -115,7 +222,11 @@ func (s *objectStore) Open(ctx context.Context, key string) (io.ReadCloser, erro
 }
 
 func (s *objectStore) Stat(ctx context.Context, key string) (*biz.ObjectInfo, error) {
-	info, err := s.client.StatObject(ctx, s.bucket, s.key(key), minio.StatObjectOptions{})
+	b, err := s.active(ctx)
+	if err != nil {
+		return nil, err
+	}
+	info, err := b.client.StatObject(ctx, b.bucket, b.key(key), minio.StatObjectOptions{})
 	if err != nil {
 		return nil, mapObjectErr(err)
 	}
@@ -123,12 +234,20 @@ func (s *objectStore) Stat(ctx context.Context, key string) (*biz.ObjectInfo, er
 }
 
 func (s *objectStore) Delete(ctx context.Context, key string) error {
-	return s.client.RemoveObject(ctx, s.bucket, s.key(key), minio.RemoveObjectOptions{})
+	b, err := s.active(ctx)
+	if err != nil {
+		return err
+	}
+	return b.client.RemoveObject(ctx, b.bucket, b.key(key), minio.RemoveObjectOptions{})
 }
 
 func (s *objectStore) PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error) {
 	if ttl <= 0 || ttl > maxPresignTTL {
 		return "", fmt.Errorf("presign ttl must be in (0, %s]", maxPresignTTL)
+	}
+	b, err := s.active(ctx)
+	if err != nil {
+		return "", err
 	}
 	params := url.Values{}
 	if filename != "" {
@@ -137,7 +256,7 @@ func (s *objectStore) PresignGet(ctx context.Context, key string, ttl time.Durat
 			params.Set("response-content-disposition", d)
 		}
 	}
-	u, err := s.presigner.PresignedGetObject(ctx, s.bucket, s.key(key), ttl, params)
+	u, err := b.presigner.PresignedGetObject(ctx, b.bucket, b.key(key), ttl, params)
 	if err != nil {
 		return "", err
 	}
@@ -148,7 +267,11 @@ func (s *objectStore) PresignPut(ctx context.Context, key string, ttl time.Durat
 	if ttl <= 0 || ttl > maxPresignTTL {
 		return "", fmt.Errorf("presign ttl must be in (0, %s]", maxPresignTTL)
 	}
-	u, err := s.presigner.PresignedPutObject(ctx, s.bucket, s.key(key), ttl)
+	b, err := s.active(ctx)
+	if err != nil {
+		return "", err
+	}
+	u, err := b.presigner.PresignedPutObject(ctx, b.bucket, b.key(key), ttl)
 	if err != nil {
 		return "", err
 	}

@@ -1,31 +1,41 @@
 package server
 
 import (
+	"context"
 	stdhttp "net/http"
 	"strings"
 
 	iamv1 "github.com/aapeli/suno2api-go/api/iam/v1"
+	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
 	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
 	v1 "github.com/aapeli/suno2api-go/api/todo/v1"
 	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/server/webui"
 
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
+	"github.com/go-kratos/kratos/v3/middleware/selector"
 	"github.com/go-kratos/kratos/v3/middleware/validate"
 	"github.com/go-kratos/kratos/v3/transport/http"
 	"go.einride.tech/aip/fieldbehavior"
 	"google.golang.org/protobuf/proto"
 )
 
-// NewHTTPServer new an HTTP server. The JSON API lives under /api/; every
-// other path serves the embedded web UI when the binary carries it.
+const sunoV0OperationPrefix = "/suno.v0.SunoV0GatewayService/"
+
+func isControlPlaneOperation(_ context.Context, operation string) bool {
+	return !strings.HasPrefix(operation, sunoV0OperationPrefix)
+}
+
+// NewHTTPServer new an HTTP server. The control-plane JSON API lives under
+// /api/, the Suno-compatible data-plane API lives under /v0/, and every other
+// path serves the embedded web UI when the binary carries it.
 func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server {
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
 			// Before sign-in, so 401s and rate limits are counted too.
 			metrics.Middleware(),
-			svc.Authenticator.Middleware(),
+			selector.Server(svc.Authenticator.Middleware()).Match(isControlPlaneOperation).Build(),
 			validate.Validator(func(req any) error {
 				if msg, ok := req.(proto.Message); ok {
 					if err := fieldbehavior.ValidateRequiredFields(msg); err != nil {
@@ -40,7 +50,7 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 		http.ResponseEncoder(encodeResponse),
 		http.ErrorEncoder(encodeError),
 		http.NotFoundHandler(notFound(webui.Handler())),
-		http.MethodNotAllowedHandler(apiStatus(stdhttp.StatusMethodNotAllowed, "Method not allowed")),
+		http.MethodNotAllowedHandler(methodNotAllowed()),
 	}
 	if c.Http.Network != "" {
 		opts = append(opts, http.Network(c.Http.Network))
@@ -63,10 +73,7 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	sunov1.RegisterSunoProxyServiceHTTPServer(srv, svc.SunoProxy)
 	sunov1.RegisterSunoAPIKeyServiceHTTPServer(srv, svc.SunoAPIKey)
 	sunov1.RegisterSunoUsageServiceHTTPServer(srv, svc.SunoUsage)
-	svc.OIDC.RegisterRoutes(srv)
-	// Data plane (/v0/) runs as a plain handler outside /api/ protojson,
-	// session-cookie auth and CSRF middleware.
-	srv.HandlePrefix("/v0/", svc.SunoGateway)
+	sunov0.RegisterSunoV0GatewayServiceHTTPServer(srv, svc.SunoGateway)
 	if c.GetHttp().GetEnableDocs() && svc.Docs != nil {
 		srv.Handle("/swagger", svc.Docs)
 		srv.HandlePrefix("/swagger/", svc.Docs)
@@ -76,12 +83,27 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	return srv
 }
 
+// methodNotAllowed answers wrong-method requests in the /v0/ or /api/ error shape.
+func methodNotAllowed() stdhttp.Handler {
+	api := apiStatus(stdhttp.StatusMethodNotAllowed, "Method not allowed")
+	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		if isV0Path(r.URL.Path) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(stdhttp.StatusMethodNotAllowed)
+			_, _ = w.Write([]byte(`{"error":"Method not allowed","code":"method_not_allowed"}`))
+			return
+		}
+		api.ServeHTTP(w, r)
+	})
+}
+
 // notFound answers unknown /api/ and /v0/ paths in their respective error shapes
 // and hands the rest to the SPA (or 404s when the binary has none).
 func notFound(spa stdhttp.Handler) stdhttp.Handler {
 	api := apiStatus(stdhttp.StatusNotFound, "Not found")
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-		if r.URL.Path == "/v0" || strings.HasPrefix(r.URL.Path, "/v0/") {
+		if isV0Path(r.URL.Path) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
 			w.WriteHeader(stdhttp.StatusNotFound)

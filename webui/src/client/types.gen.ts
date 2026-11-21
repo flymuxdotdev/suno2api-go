@@ -28,8 +28,8 @@ export type AuthConfig = {
     registrationEnabled: boolean;
     emailVerificationRequired: boolean;
     /**
-     * Single sign-on is on: the sign-in page shows its button, which starts
-     * at GET /api/auth/oidc/start.
+     * Single sign-on is on: the sign-in page shows its button, which calls
+     * POST /api/auth/oidc/start and redirects the browser to the provider.
      */
     ssoEnabled: boolean;
     /**
@@ -47,6 +47,31 @@ export type AuthConfig = {
 export type AuthSettings = {
     registrationEnabled: boolean;
     emailVerificationRequired: boolean;
+};
+
+export type CaptchaSettings = {
+    enabled: boolean;
+    /**
+     * Solving platform identifier (currently "yescaptcha").
+     */
+    provider: string;
+    /**
+     * Optional API endpoint override; empty uses the provider default.
+     */
+    baseUrl: string;
+    readonly clientKeySet: boolean;
+    /**
+     * Whole-solve timeout in seconds (default 120).
+     */
+    timeoutSeconds: number;
+};
+
+export type CaptchaTestResult = {
+    ok: boolean;
+    provider: string;
+    balance: number;
+    latencyMs: string;
+    error: string;
 };
 
 export type ChangePasswordRequest = {
@@ -79,6 +104,19 @@ export type EmailRequest = {
     email: string;
 };
 
+export type FinishOidcReply = {
+    /**
+     * Safe path on this site to navigate to now that the session is active.
+     */
+    redirect: string;
+};
+
+export type FinishOidcRequest = {
+    code?: string;
+    state?: string;
+    error?: string;
+};
+
 export type LoginReply = {
     /**
      * Always "ok": the session has started.
@@ -99,6 +137,38 @@ export type Me = {
      * Effective permission codes; every code for a super user.
      */
     permissions: Array<string>;
+};
+
+export type ObjectStorageSettings = {
+    /**
+     * When enabled, overrides the static object_storage section in config.yaml.
+     */
+    enabled: boolean;
+    /**
+     * Internal S3-compatible endpoint URL (http(s)://host[:port]).
+     */
+    endpoint: string;
+    /**
+     * Optional public endpoint used when signing presigned URLs for clients.
+     */
+    publicEndpoint: string;
+    region: string;
+    bucket: string;
+    accessKey: string;
+    readonly secretKeySet: boolean;
+    /**
+     * "auto", "path" or "dns"; default "auto".
+     */
+    bucketLookup: 'auto' | 'path' | 'dns';
+    keyPrefix: string;
+    createBucket: boolean;
+};
+
+export type ObjectStorageTestResult = {
+    ok: boolean;
+    bucketExists: boolean;
+    latencyMs: string;
+    error: string;
 };
 
 /**
@@ -207,9 +277,25 @@ export type RoleList = {
     roles: Array<Role>;
 };
 
+export type StartOidcReply = {
+    /**
+     * Provider authorization URL the browser should navigate to.
+     */
+    authorizationUrl: string;
+};
+
+export type StartOidcRequest = {
+    /**
+     * Post-login path on this site to return to after the provider redirects back.
+     */
+    redirect?: string;
+};
+
 export type SystemSettings = {
     auth: AuthSettings;
     oidc: OidcSettings;
+    captcha: CaptchaSettings;
+    objectStorage: ObjectStorageSettings;
 };
 
 export type TokenRequest = {
@@ -272,49 +358,49 @@ export type V0AudioAnalysisResponse = {
     /**
      * Analyzed audio clip ID.
      */
-    audio_id: string;
+    audio_id?: string;
     /**
      * Analysis status ("processing" or "complete").
      */
-    status: string;
+    status?: string;
     /**
      * Detected tempo in beats per minute.
      */
-    bpm: number;
+    bpm?: number;
     /**
      * Analyzed duration in seconds.
      */
-    duration_s: number;
+    duration_s?: number;
     /**
      * Detected musical key.
      */
-    key: string;
+    key?: string;
     /**
      * Detected time signature.
      */
-    time_signature: string;
+    time_signature?: string;
     /**
      * Beat timestamps array.
      */
-    beats: Array<{
+    beats?: Array<{
         [key: string]: unknown;
     }>;
     /**
      * Detected musical labels.
      */
-    labels: Array<{
+    labels?: Array<{
         [key: string]: unknown;
     }>;
     /**
      * Detected song structure sections.
      */
-    sections: Array<{
+    sections?: Array<{
         [key: string]: unknown;
     }>;
     /**
      * Descriptive musical terms.
      */
-    terms: Array<{
+    terms?: Array<{
         [key: string]: unknown;
     }>;
 };
@@ -323,116 +409,112 @@ export type V0AudioClipResponse = {
     /**
      * Unique audio clip ID.
      */
-    id: string;
+    id?: string;
     /**
      * Track title.
      */
-    title: string;
+    title?: string;
     /**
      * Clip lifecycle status ("submitted", "queued", "streaming", "complete", "error").
      */
-    status: string;
+    status?: string;
     /**
      * Creation timestamp in RFC 3339 format.
      */
-    created_at: string;
+    created_at?: string;
     /**
      * Suno web playback page URL (https://suno.com/song/{id}).
      */
-    song_url: string;
+    song_url?: string;
     /**
      * Cover art image URL.
      */
-    cover_image_url: string;
+    cover_image_url?: string;
     /**
      * High-resolution cover art image URL.
      */
-    cover_image_large_url: string;
+    cover_image_large_url?: string;
     /**
      * Failure reason when status is "error".
      */
-    error: string;
+    error?: string;
     /**
      * Generation metadata for the clip.
      */
-    metadata: V0AudioMetadata;
+    metadata?: V0AudioMetadata;
 };
 
 export type V0AudioDownloadResponse = {
     /**
      * Download status ("requires_credit" when previewing, or ready status when confirmed).
      */
-    status: string;
+    status?: string;
     /**
      * Requested output format ("mp3" or "wav").
      */
-    format: string;
+    format?: string;
     /**
      * Remaining download credits on the owning account.
      */
-    credits_remaining: number;
+    credits_remaining?: number;
     /**
      * Human-readable status or confirmation prompt.
      */
-    message: string;
+    message?: string;
     /**
      * Direct downloadable audio URL when confirmed.
      */
-    url: string;
+    url?: string;
     /**
      * Alternate direct download URL field when confirmed.
      */
-    download_url: string;
+    download_url?: string;
 };
 
 export type V0AudioMetadata = {
     /**
      * Original prompt description.
      */
-    description: string;
+    description?: string;
     /**
      * Audio duration in seconds once completed.
      */
-    duration: number;
+    duration?: number;
     /**
      * Lyrics text or "[Instrumental]".
      */
-    lyrics: string;
+    lyrics?: string;
     /**
      * Suno model version used (e.g. "v6", "v6-mini", "v6-wild").
      */
-    model: string;
+    model?: string;
     /**
      * Resolved or custom musical style prompt.
      */
-    style: string;
+    style?: string;
     /**
      * Clip generation type (e.g. "generate", "cover", "extend").
      */
-    type: string;
+    type?: string;
 };
 
 export type V0AudioPatchResponse = {
     /**
      * Updated audio clip ID.
      */
-    id: string;
+    id?: string;
     /**
      * Updated track title.
      */
-    title: string;
+    title?: string;
     /**
      * Updated caption.
      */
-    caption: string;
+    caption?: string;
     /**
      * Updated lyrics.
      */
-    lyrics: string;
-};
-
-export type V0ClipIdRequest = {
-    [key: string]: unknown;
+    lyrics?: string;
 };
 
 export type V0CoverAudioRequest = {
@@ -471,9 +553,7 @@ export type V0CoverAudioRequest = {
     /**
      * Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
      */
-    controls?: {
-        [key: string]: unknown;
-    };
+    controls?: V0GenerationControls;
     /**
      * A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
      */
@@ -527,9 +607,9 @@ export type V0CreateAudioRequest = {
      */
     duration_strict?: boolean;
     /**
-     * Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+     * "male" or "female". Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
      */
-    vocal_gender?: string;
+    vocal_gender?: 'male' | 'female';
     /**
      * ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one overrides instrumental. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
      */
@@ -545,9 +625,7 @@ export type V0CreateAudioRequest = {
     /**
      * Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
      */
-    controls?: {
-        [key: string]: unknown;
-    };
+    controls?: V0GenerationControls;
     /**
      * A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
      */
@@ -620,9 +698,9 @@ export type V0CreateSpeechRequest = {
      */
     duration_strict?: boolean;
     /**
-     * Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+     * "male" or "female". Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
      */
-    vocal_gender?: string;
+    vocal_gender?: 'male' | 'female';
     /**
      * Optional voice ID to speak in. Choose from the preset voices listed in the Quickstart, or, if your plan includes voice cloning, one of your own voices. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
      */
@@ -639,9 +717,9 @@ export type V0CreateSpeechRequest = {
 
 export type V0CreateStemsRequest = {
     /**
-     * `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 stems. Both as suno.com's Get Stems makes them.
+     * "two" or "twelve". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 stems. Both as suno.com's Get Stems makes them.
      */
-    mode: string;
+    mode: 'two' | 'twelve';
     /**
      * Opaque key for safely retrying the split. Reusing it for another source or mode returns `409` `idempotency_key_reused`; a retry while the first request is still running returns `409` `idempotency_in_progress`, so retry with the same key.
      */
@@ -650,9 +728,9 @@ export type V0CreateStemsRequest = {
 
 export type V0DownloadAudioRequest = {
     /**
-     * Output format: "mp3" or "wav". Defaults to "mp3".
+     * "mp3" or "wav". Output audio format; defaults to "mp3".
      */
-    format?: string;
+    format?: 'mp3' | 'wav';
     /**
      * Set true to confirm spending 1 download credit; omit or false to preview cost.
      */
@@ -663,7 +741,7 @@ export type V0ExtendAudioRequest = {
     /**
      * Seconds into the source clip to continue from.
      */
-    continue_at: number;
+    continue_at?: number;
     /**
      * Style or genre tags for the continuation.
      */
@@ -703,9 +781,7 @@ export type V0ExtendAudioRequest = {
     /**
      * Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
      */
-    controls?: {
-        [key: string]: unknown;
-    };
+    controls?: V0GenerationControls;
     /**
      * A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
      */
@@ -723,19 +799,38 @@ export type V0FullSongRequest = {
     idempotency_key?: string;
 };
 
+export type V0GenerationControls = {
+    /**
+     * How strongly to follow the source audio (0–1 fraction). Omit to leave default.
+     */
+    audio_influence?: number;
+    /**
+     * How strongly to adhere to style tags (0–1 fraction). Omit to leave default.
+     */
+    style_influence?: number;
+    /**
+     * Variation across takes (whole number 0–4). Omit to leave default.
+     */
+    variety?: number;
+    /**
+     * Experimental / creative deviation slider (0–1 fraction). Omit to leave default.
+     */
+    weirdness?: number;
+};
+
 export type V0LyricsAlignmentResponse = {
     /**
      * Audio clip ID.
      */
-    audio_id: string;
+    audio_id?: string;
     /**
      * Alignment status ("processing" or "complete").
      */
-    status: string;
+    status?: string;
     /**
      * Word-level timing alignment items.
      */
-    words: Array<{
+    words?: Array<{
         [key: string]: unknown;
     }>;
 };
@@ -751,19 +846,19 @@ export type V0MidiUploadResponse = {
     /**
      * MIDI upload ID to pass to /complete and POST /v0/audio.
      */
-    midi_upload_id: string;
+    midi_upload_id?: string;
     /**
      * Maximum allowed MIDI file size in bytes.
      */
-    max_bytes: string;
+    max_bytes?: string;
     /**
      * Target URL for multipart S3 upload.
      */
-    upload_url: string;
+    upload_url?: string;
     /**
      * Signed form fields required for the upload POST.
      */
-    upload_fields: {
+    upload_fields?: {
         [key: string]: string;
     };
 };
@@ -798,9 +893,7 @@ export type V0MashupAudioRequest = {
     /**
      * Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
      */
-    controls?: {
-        [key: string]: unknown;
-    };
+    controls?: V0GenerationControls;
     /**
      * A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
      */
@@ -824,34 +917,34 @@ export type V0SoundsResponse = {
     /**
      * Primary generated clip ID.
      */
-    id: string;
+    id?: string;
     /**
      * All clip IDs created by this sounds request.
      */
-    clip_ids: Array<string>;
+    clip_ids?: Array<string>;
     /**
      * Current generation status.
      */
-    status: string;
+    status?: string;
     /**
      * Creation timestamp in RFC 3339 format.
      */
-    created_at: string;
+    created_at?: string;
 };
 
 export type V0SubmissionResponse = {
     /**
      * Created audio clip or task ID.
      */
-    id: string;
+    id?: string;
     /**
      * Current generation status (e.g. "submitted", "queued", "streaming", "complete", "error").
      */
-    status: string;
+    status?: string;
     /**
      * Creation timestamp in RFC 3339 format.
      */
-    created_at: string;
+    created_at?: string;
 };
 
 export type V0UploadAudioRequest = {
@@ -863,6 +956,10 @@ export type V0UploadAudioRequest = {
      * Optional display title for the uploaded audio clip.
      */
     title?: string;
+    /**
+     * Original uploaded filename from the multipart form part.
+     */
+    filename?: string;
 };
 
 export type V0UploadSessionCompleteRequest = {
@@ -887,68 +984,76 @@ export type V0UploadSessionResponse = {
     /**
      * Upload session ID to pass to POST /v0/audio/upload-sessions/{id}/complete.
      */
-    id: string;
+    id?: string;
     /**
      * Expiration timestamp for the upload URL.
      */
-    expires_at: string;
+    expires_at?: string;
     /**
-     * Signed upload URL for the audio file.
+     * Browser upload page URL where a user can pick the file directly.
      */
-    upload_page_url: string;
+    upload_page_url?: string;
+    /**
+     * One-time S3 presigned PUT URL for sending the raw audio bytes directly.
+     */
+    upload_url?: string;
 };
 
 export type V0VoiceItem = {
     /**
      * Voice ID.
      */
-    id: string;
+    id?: string;
     /**
      * Voice display name.
      */
-    name: string;
+    name?: string;
     /**
      * Voice description.
      */
-    description: string;
+    description?: string;
     /**
      * Voice source (e.g. "recording").
      */
-    source: string;
+    source?: string;
     /**
      * Whether the voice is publicly shared.
      */
-    is_public: boolean;
+    is_public?: boolean;
     /**
      * Whether the voice is owned by the upstream account.
      */
-    is_owned: boolean;
+    is_owned?: boolean;
 };
 
 export type V0VoiceStatusResponse = {
     /**
      * Cloned voice ID checked.
      */
-    voice_id: string;
+    voice_id?: string;
     /**
      * True when the owning upstream account is active and has credits.
      */
-    valid: boolean;
+    valid?: boolean;
     /**
      * Health reason: "active", "account_exhausted", or "account_unavailable".
      */
-    reason: string;
+    reason?: string;
     /**
      * True when the caller should prompt the user to re-enroll the voice.
      */
-    requires_re_enrollment: boolean;
+    requires_re_enrollment?: boolean;
 };
 
 export type V0VoicesListResponse = {
     /**
      * List of available voices.
      */
-    voices: Array<V0VoiceItem>;
+    voices?: Array<V0VoiceItem>;
+    /**
+     * Cursor to pass as `cursor` for the next page; omitted on the last page.
+     */
+    next_cursor?: string;
 };
 
 export type AccountBilling = {
@@ -1373,7 +1478,7 @@ export type SunoProxy = {
     /**
      * "http", "https", "socks5" or "socks5h".
      */
-    protocol: string;
+    protocol: 'http' | 'https' | 'socks5' | 'socks5h';
     host: string;
     port: number;
     username: string;
@@ -1434,7 +1539,7 @@ export type SunoProxyInput = {
     /**
      * "http", "https", "socks5" or "socks5h".
      */
-    protocol: string;
+    protocol: 'http' | 'https' | 'socks5' | 'socks5h';
     host: string;
     port: number;
     username?: string;
@@ -1655,6 +1760,54 @@ export type TodoSet = {
     nextPageToken: string;
 };
 
+export type CaptchaSettingsWritable = {
+    enabled: boolean;
+    /**
+     * Solving platform identifier (currently "yescaptcha").
+     */
+    provider: string;
+    /**
+     * Optional API endpoint override; empty uses the provider default.
+     */
+    baseUrl: string;
+    /**
+     * Write only: never returned. Empty on update keeps the stored secret.
+     */
+    clientKey: string;
+    /**
+     * Whole-solve timeout in seconds (default 120).
+     */
+    timeoutSeconds: number;
+};
+
+export type ObjectStorageSettingsWritable = {
+    /**
+     * When enabled, overrides the static object_storage section in config.yaml.
+     */
+    enabled: boolean;
+    /**
+     * Internal S3-compatible endpoint URL (http(s)://host[:port]).
+     */
+    endpoint: string;
+    /**
+     * Optional public endpoint used when signing presigned URLs for clients.
+     */
+    publicEndpoint: string;
+    region: string;
+    bucket: string;
+    accessKey: string;
+    /**
+     * Write only: never returned. Empty on update keeps the stored secret.
+     */
+    secretKey: string;
+    /**
+     * "auto", "path" or "dns"; default "auto".
+     */
+    bucketLookup: 'auto' | 'path' | 'dns';
+    keyPrefix: string;
+    createBucket: boolean;
+};
+
 /**
  * OidcSettings is the one OpenID Connect provider users can sign in with.
  */
@@ -1701,10 +1854,8 @@ export type OidcSettingsWritable = {
 export type SystemSettingsWritable = {
     auth: AuthSettings;
     oidc: OidcSettingsWritable;
-};
-
-export type V0ClipIdRequestWritable = {
-    [key: string]: unknown;
+    captcha: CaptchaSettingsWritable;
+    objectStorage: ObjectStorageSettingsWritable;
 };
 
 export type RefreshSunoAccountBillingRequestWritable = {
@@ -1858,6 +2009,70 @@ export type UpdateAuthSettingsResponses = {
 };
 
 export type UpdateAuthSettingsResponse = UpdateAuthSettingsResponses[keyof UpdateAuthSettingsResponses];
+
+export type UpdateCaptchaSettingsData = {
+    body: CaptchaSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/captcha';
+};
+
+export type UpdateCaptchaSettingsResponses = {
+    /**
+     * OK
+     */
+    200: CaptchaSettings;
+};
+
+export type UpdateCaptchaSettingsResponse = UpdateCaptchaSettingsResponses[keyof UpdateCaptchaSettingsResponses];
+
+export type TestCaptchaSettingsData = {
+    body: CaptchaSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/captcha/test';
+};
+
+export type TestCaptchaSettingsResponses = {
+    /**
+     * OK
+     */
+    200: CaptchaTestResult;
+};
+
+export type TestCaptchaSettingsResponse = TestCaptchaSettingsResponses[keyof TestCaptchaSettingsResponses];
+
+export type UpdateObjectStorageSettingsData = {
+    body: ObjectStorageSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/object-storage';
+};
+
+export type UpdateObjectStorageSettingsResponses = {
+    /**
+     * OK
+     */
+    200: ObjectStorageSettings;
+};
+
+export type UpdateObjectStorageSettingsResponse = UpdateObjectStorageSettingsResponses[keyof UpdateObjectStorageSettingsResponses];
+
+export type TestObjectStorageSettingsData = {
+    body: ObjectStorageSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/object-storage/test';
+};
+
+export type TestObjectStorageSettingsResponses = {
+    /**
+     * OK
+     */
+    200: ObjectStorageTestResult;
+};
+
+export type TestObjectStorageSettingsResponse = TestObjectStorageSettingsResponses[keyof TestObjectStorageSettingsResponses];
 
 export type UpdateOidcSettingsData = {
     body: OidcSettingsWritable;
@@ -2167,7 +2382,7 @@ export type GetSunoDashboardStatsData = {
         /**
          * "24h", "7d" or "30d". Defaults to "24h".
          */
-        range?: string;
+        range?: '24h' | '7d' | '30d';
     };
     url: '/api/admin/suno/dashboard';
 };
@@ -2384,12 +2599,12 @@ export type ListSunoUsageLogsData = {
         /**
          * "1h", "24h", "7d" or "30d". Defaults to "24h".
          */
-        range?: string;
+        range?: '1h' | '24h' | '7d' | '30d';
         q?: string;
         /**
          * "all", "success", "failed" or "running".
          */
-        status?: string;
+        status?: 'all' | 'success' | 'failed' | 'running';
         /**
          * "all" or a Suno operation name.
          */
@@ -2432,7 +2647,7 @@ export type ListUsersData = {
         /**
          * "active" or "disabled".
          */
-        status?: string;
+        status?: 'active' | 'disabled';
         roleId?: string;
     };
     url: '/api/admin/users';
@@ -2574,6 +2789,38 @@ export type GetMeResponses = {
 };
 
 export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
+
+export type FinishOidcData = {
+    body: FinishOidcRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/oidc/callback';
+};
+
+export type FinishOidcResponses = {
+    /**
+     * OK
+     */
+    200: FinishOidcReply;
+};
+
+export type FinishOidcResponse = FinishOidcResponses[keyof FinishOidcResponses];
+
+export type StartOidcData = {
+    body: StartOidcRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/oidc/start';
+};
+
+export type StartOidcResponses = {
+    /**
+     * OK
+     */
+    200: StartOidcReply;
+};
+
+export type StartOidcResponse = StartOidcResponses[keyof StartOidcResponses];
 
 export type RegisterData = {
     body: RegisterRequest;
@@ -3073,7 +3320,7 @@ export type V0CreateMashupResponses = {
 export type V0CreateMashupResponse = V0CreateMashupResponses[keyof V0CreateMashupResponses];
 
 export type V0CreateMidiData = {
-    body: V0ClipIdRequestWritable;
+    body?: never;
     path: {
         /**
          * Audio clip, upload session, MIDI upload, or voice ID.
@@ -3158,7 +3405,7 @@ export type V0CreateMidiUploadResponses = {
 export type V0CreateMidiUploadResponse = V0CreateMidiUploadResponses[keyof V0CreateMidiUploadResponses];
 
 export type V0CompleteMidiUploadData = {
-    body: V0ClipIdRequestWritable;
+    body?: never;
     path: {
         /**
          * Audio clip, upload session, MIDI upload, or voice ID.
@@ -3215,7 +3462,24 @@ export type V0CreateSpeechResponse = V0CreateSpeechResponses[keyof V0CreateSpeec
 export type V0ListVoicesData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * "own" or "loved". Picks the user's own voices (default) or saved/favorited voices.
+         */
+        collection?: 'own' | 'loved';
+        /**
+         * Pagination cursor (`next_cursor` from the previous page).
+         */
+        cursor?: string;
+        /**
+         * Maximum number of voices to return per page.
+         */
+        limit?: number;
+        /**
+         * Search text matching voice name (within `collection`) or exact voice ID.
+         */
+        query?: string;
+    };
     url: '/v0/voices';
 };
 
@@ -3227,6 +3491,102 @@ export type V0ListVoicesResponses = {
 };
 
 export type V0ListVoicesResponse = V0ListVoicesResponses[keyof V0ListVoicesResponses];
+
+export type V0CreateVoiceData = {
+    body: {
+        [key: string]: unknown;
+    };
+    path?: never;
+    query?: never;
+    url: '/v0/voices';
+};
+
+export type V0CreateVoiceResponses = {
+    /**
+     * OK
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type V0CreateVoiceResponse = V0CreateVoiceResponses[keyof V0CreateVoiceResponses];
+
+export type V0GetVoicePhraseData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v0/voices/phrase';
+};
+
+export type V0GetVoicePhraseResponses = {
+    /**
+     * OK
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type V0GetVoicePhraseResponse = V0GetVoicePhraseResponses[keyof V0GetVoicePhraseResponses];
+
+export type V0UploadVoiceRecordingData = {
+    body: {
+        [key: string]: unknown;
+    };
+    path?: never;
+    query?: never;
+    url: '/v0/voices/recordings';
+};
+
+export type V0UploadVoiceRecordingResponses = {
+    /**
+     * OK
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type V0UploadVoiceRecordingResponse = V0UploadVoiceRecordingResponses[keyof V0UploadVoiceRecordingResponses];
+
+export type V0ListVoiceVerificationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v0/voices/verifications';
+};
+
+export type V0ListVoiceVerificationsResponses = {
+    /**
+     * OK
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type V0ListVoiceVerificationsResponse = V0ListVoiceVerificationsResponses[keyof V0ListVoiceVerificationsResponses];
+
+export type V0CreateVoiceVerificationData = {
+    body: {
+        [key: string]: unknown;
+    };
+    path?: never;
+    query?: never;
+    url: '/v0/voices/verifications';
+};
+
+export type V0CreateVoiceVerificationResponses = {
+    /**
+     * OK
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type V0CreateVoiceVerificationResponse = V0CreateVoiceVerificationResponses[keyof V0CreateVoiceVerificationResponses];
 
 export type V0GetVoiceStatusData = {
     body?: never;

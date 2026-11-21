@@ -74,7 +74,11 @@ export function CredentialFields({
   if (type === 'oauth') {
     return (
       <>
-        <Field id={`${idPrefix}-session`} label={t('Session ID')} required>
+        <Field
+          id={`${idPrefix}-session`}
+          label={t('Session ID')}
+          hint={t('Optional — automatically discovered when omitted.')}
+        >
           <Input
             id={`${idPrefix}-session`}
             className='font-mono text-xs'

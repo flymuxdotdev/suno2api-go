@@ -22,7 +22,7 @@ func (SunoAccount) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("name"),
 		field.String("note").Default(""),
-		field.String("auth_type").Default("mcp"),
+		field.String("auth_type").Default("oauth"),
 		field.String("status").Default("active"),
 		field.String("status_message").Optional().Nillable(),
 		field.String("tier").Default("free"),

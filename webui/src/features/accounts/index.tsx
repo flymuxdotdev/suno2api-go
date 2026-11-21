@@ -26,7 +26,6 @@ import {
   ChevronDown,
   FileDown,
   FileUp,
-  Plug,
   Plus,
   RefreshCw,
   Server,
@@ -43,7 +42,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -70,7 +68,6 @@ import {
 import { BatchImportDialog } from './components/batch-import-dialog'
 import { BulkBar } from './components/bulk-bar'
 import { ImportAccountDialog } from './components/import-account-dialog'
-import { McpLoginDialog } from './components/mcp-login-dialog'
 import { StatusStrip } from './components/status-strip'
 import type { SunoAccount } from './data/types'
 import { downloadAccounts } from './lib/export'
@@ -156,7 +153,6 @@ export function Accounts() {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [editing, setEditing] = useState<SunoAccount | null>(null)
   const [importing, setImporting] = useState(false)
-  const [loggingIn, setLoggingIn] = useState(false)
   const [batchImporting, setBatchImporting] = useState(false)
   const reorder = useReorderAccounts()
   const sensors = useSensors(
@@ -290,25 +286,14 @@ export function Accounts() {
               <RefreshCw className={cn(isFetching && 'animate-spin')} />
               {t('Refresh')}
             </Button>
-            {/* Login and bulk transfer, as kiro2api's toolbar menu. */}
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <Button variant='outline' size='sm'>
-                  {t('Login / import / export')}
+                  {t('Import / export')}
                   <ChevronDown />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align='end' className='w-48'>
-                <DropdownMenuLabel className='text-xs text-muted-foreground'>
-                  {t('Login')}
-                </DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onSelect={() => setLoggingIn(true)}>
-                    <Plug />
-                    {t('MCP login')}
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
                 <DropdownMenuLabel className='text-xs text-muted-foreground'>
                   {t('Import / export')}
                 </DropdownMenuLabel>
@@ -500,10 +485,6 @@ export function Accounts() {
           <ImportAccountDialog
             open={importing}
             onClose={() => setImporting(false)}
-          />
-          <McpLoginDialog
-            open={loggingIn}
-            onClose={() => setLoggingIn(false)}
           />
           <BatchImportDialog
             open={batchImporting}

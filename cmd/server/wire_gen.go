@@ -51,20 +51,22 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		return nil, nil, err
 	}
 	authService := service.NewAuthService(authUsecase, cookies, resolver)
-	oidcService := service.NewOIDCService(authUsecase, cookies, resolver)
 	accountUsecase := biz.NewAccountUsecase(userRepo, authStateRepo, authOptions)
 	accountService := service.NewAccountService(accountUsecase)
 	userUsecase := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
 	userService := service.NewUserService(userUsecase)
 	roleUsecase := biz.NewRoleUsecase(roleRepo, authStateRepo)
 	roleService := service.NewRoleService(roleUsecase)
-	settingUsecase := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, authOptions)
+	captchaProvider := data.NewCaptchaProvider()
+	objectStorageTester := data.NewObjectStorageTester()
+	settingUsecase := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, captchaProvider, objectStorageTester, authOptions)
 	settingService := service.NewSettingService(settingUsecase)
 	healthRepo := data.NewHealthRepo(dataData)
 	healthUsecase := biz.NewHealthUsecase(healthRepo)
 	healthService := service.NewHealthService(healthUsecase)
 	sunoAccountRepo := data.NewSunoAccountRepo(dataData)
 	sunoAccountStateRepo := data.NewSunoAccountStateRepo(dataData)
+	sunoOAuthClient := data.NewSunoOAuthClient()
 	sunoMCPClient := data.NewSunoMCPClient()
 	sunoProxyRepo := data.NewSunoProxyRepo(dataData)
 	sunoProxyProber := data.NewSunoProxyProber()
@@ -73,7 +75,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 		cleanup()
 		return nil, nil, err
 	}
-	sunoAccountUsecase, err := biz.NewSunoAccountUsecase(sunoAccountRepo, sunoAccountStateRepo, sunoMCPClient, sunoProxyUsecase, auth)
+	sunoAccountUsecase, err := biz.NewSunoAccountUsecase(sunoAccountRepo, sunoAccountStateRepo, sunoOAuthClient, sunoMCPClient, sunoProxyUsecase, auth)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
@@ -82,8 +84,16 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	sunoAPIKeyUsecase := biz.NewSunoAPIKeyUsecase(sunoAPIKeyRepo)
 	sunoResourceRepo := data.NewSunoResourceRepo(dataData)
 	sunoUsageLogRepo := data.NewSunoUsageLogRepo(dataData)
+	sunoClipRepo := data.NewSunoClipRepo(dataData)
+	sunoClipQueue := data.NewSunoClipQueue(dataData)
+	objectStore, err := data.NewObjectStore(confData, settingRepo, box)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
 	v := data.NewSunoDrivers()
-	sunoGatewayUsecase := biz.NewSunoGatewayUsecase(sunoAPIKeyUsecase, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUsecase, sunoProxyUsecase, v)
+	sunoClipPipelineUsecase := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUsecase, sunoProxyUsecase, v)
+	sunoGatewayUsecase := biz.NewSunoGatewayUsecase(sunoAPIKeyUsecase, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUsecase, sunoProxyUsecase, sunoClipPipelineUsecase, v)
 	sunoAccountService := service.NewSunoAccountService(sunoAccountUsecase, sunoGatewayUsecase)
 	sunoGroupRepo := data.NewSunoGroupRepo(dataData)
 	sunoGroupUsecase := biz.NewSunoGroupUsecase(sunoGroupRepo)
@@ -98,7 +108,6 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	services := &server.Services{
 		Todo:          todoService,
 		Auth:          authService,
-		OIDC:          oidcService,
 		Account:       accountService,
 		User:          userService,
 		Role:          roleService,
@@ -128,7 +137,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	}
 	mailUsecase := biz.NewMailUsecase(mailer)
 	maintenanceUsecase := biz.NewMaintenanceUsecase(authStateRepo)
-	taskService := service.NewTaskService(mailUsecase, maintenanceUsecase, sunoProxyUsecase)
+	taskService := service.NewTaskService(mailUsecase, maintenanceUsecase, sunoProxyUsecase, sunoClipPipelineUsecase)
 	worker, err := server.NewWorker(confServer, universalClient, taskService)
 	if err != nil {
 		cleanup2()

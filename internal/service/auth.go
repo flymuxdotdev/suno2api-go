@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
 	"github.com/aapeli/suno2api-go/internal/biz"
@@ -10,6 +11,9 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// A little longer than the server-side OIDC login state lives.
+const oidcStateCookieTTL = 15 * time.Minute
 
 // AuthService is sign-in, sessions, registration and email links.
 type AuthService struct {
@@ -129,6 +133,32 @@ func (s *AuthService) ResetPassword(ctx context.Context, req *v1.ResetPasswordRe
 		return nil, err
 	}
 	return &emptypb.Empty{}, s.uc.ResetPassword(ctx, req.GetToken(), req.GetPassword())
+}
+
+func (s *AuthService) StartOidc(ctx context.Context, req *v1.StartOidcRequest) (*v1.StartOidcReply, error) {
+	authURL, state, err := s.uc.StartOIDC(ctx, req.GetRedirect(), clientOf(ctx, s.ips))
+	if err != nil {
+		return nil, err
+	}
+	s.cookies.setOIDCState(ctx, state, oidcStateCookieTTL)
+	return &v1.StartOidcReply{AuthorizationUrl: authURL}, nil
+}
+
+func (s *AuthService) FinishOidc(ctx context.Context, req *v1.FinishOidcRequest) (*v1.FinishOidcReply, error) {
+	// The state cookie is spent whatever happens next.
+	cookieState := s.cookies.oidcState(ctx)
+	s.cookies.clearOIDCState(ctx)
+	token, to, err := s.uc.FinishOIDC(ctx, biz.OIDCCallback{
+		State:       req.GetState(),
+		CookieState: cookieState,
+		Code:        req.GetCode(),
+		Error:       req.GetError(),
+	}, s.cookies.session(ctx), clientOf(ctx, s.ips))
+	if err != nil {
+		return nil, err
+	}
+	s.cookies.setSession(ctx, token)
+	return &v1.FinishOidcReply{Redirect: to}, nil
 }
 
 func userReply(u *biz.User) *v1.User {

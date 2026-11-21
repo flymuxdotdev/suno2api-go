@@ -1,15 +1,14 @@
+import { useState } from 'react'
+import { startOidc } from '@/client/sdk.gen'
 import { msg } from '@/i18n/msg'
-import { AlertCircle, KeyRound } from 'lucide-react'
+import { AlertCircle, KeyRound, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import { apiErrorMessage } from '@/lib/api-error'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { authPrimaryButtonClassName } from '../../lib/auth-styles'
-
-/** Where GET /api/auth/oidc/start sends the browser: a full page load. */
-function ssoStartUrl(redirect: string) {
-  return `/api/auth/oidc/start?redirect=${encodeURIComponent(redirect)}`
-}
 
 type SsoButtonProps = {
   label: string
@@ -20,24 +19,46 @@ type SsoButtonProps = {
 
 export function SsoButton({ label, redirect, primary }: SsoButtonProps) {
   const { t } = useTranslation()
+  const [pending, setPending] = useState(false)
+
+  async function handleStart() {
+    if (pending) return
+    setPending(true)
+    try {
+      const { data } = await startOidc({
+        body: { redirect },
+        throwOnError: true,
+      })
+      if (!data.authorizationUrl) {
+        toast.error(t('Single sign-on failed. Please try again.'))
+        setPending(false)
+        return
+      }
+      window.location.assign(data.authorizationUrl)
+    } catch (error) {
+      toast.error(apiErrorMessage(error))
+      setPending(false)
+    }
+  }
+
   return (
     <Button
-      asChild
+      type='button'
+      disabled={pending}
+      onClick={() => void handleStart()}
       variant={primary ? 'default' : 'outline'}
       className={cn(
         authPrimaryButtonClassName,
         !primary && 'bg-background shadow-none'
       )}
     >
-      <a href={ssoStartUrl(redirect)}>
-        <KeyRound />
-        {t('Sign in with {{name}}', { name: label })}
-      </a>
+      {pending ? <Loader2 className='animate-spin' /> : <KeyRound />}
+      {t('Sign in with {{name}}', { name: label })}
     </Button>
   )
 }
 
-// The callback's ?sso_error= codes. Unknown ones get the generic text.
+// Error codes passed via ?sso_error= when returning from the callback page.
 const SSO_ERRORS: Record<string, string> = {
   sso_disabled: msg('Single sign-on is turned off.'),
   sso_state_invalid: msg(

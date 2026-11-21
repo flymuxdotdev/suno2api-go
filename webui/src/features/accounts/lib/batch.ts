@@ -3,18 +3,16 @@ import type { AccountCredentials } from '../data/types'
 const str = (v: unknown) =>
   typeof v === 'string' && v.trim() ? v.trim() : null
 
-/** One record as OAuth or MCP credentials; null when it is neither. */
+/** One record as OAuth credentials; null when invalid or unsupported. */
 function toCredentials(record: unknown): AccountCredentials | null {
   if (!record || typeof record !== 'object') return null
   const r = record as Record<string, unknown>
-  const clientId = str(r.client_id ?? r.clientId)
-  const sessionId = str(r.sessionId ?? r.session_id)
+  // MCP grants are no longer onboarded as pool accounts.
+  if (str(r.client_id ?? r.clientId)) return null
   const refreshToken = str(r.refresh_token ?? r.refreshToken ?? r.__client)
   if (!refreshToken) return null
-  // An MCP token file names its OAuth client; a web session has a session.
-  if (clientId) return { type: 'mcp', grant: { clientId, refreshToken } }
-  if (sessionId) return { type: 'oauth', refreshToken, sessionId }
-  return null
+  const sessionId = str(r.sessionId ?? r.session_id) ?? ''
+  return { type: 'oauth', refreshToken, sessionId }
 }
 
 type BatchParse = {

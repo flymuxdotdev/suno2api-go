@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, DeleteTodoData, DeleteTodoResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSunoAccountTestClipData, GetSunoAccountTestClipResponses, GetSunoDashboardStatsData, GetSunoDashboardStatsResponses, GetSunoUsageFacetsData, GetSunoUsageFacetsResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListSunoUsageLogsData, ListSunoUsageLogsResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartMcpAuthData, StartMcpAuthResponses, SyncTodosData, SyncTodosResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoAccountGenerateData, TestSunoAccountGenerateResponses, TestSunoProxiesData, TestSunoProxiesResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, V0CompleteMidiUploadData, V0CompleteMidiUploadResponses, V0CompleteUploadSessionData, V0CompleteUploadSessionResponses, V0CreateAudioData, V0CreateAudioResponses, V0CreateCoverData, V0CreateCoverResponses, V0CreateExtensionData, V0CreateExtensionResponses, V0CreateFullSongData, V0CreateFullSongResponses, V0CreateMashupData, V0CreateMashupResponses, V0CreateMidiData, V0CreateMidiResponses, V0CreateMidiUploadData, V0CreateMidiUploadResponses, V0CreateSoundsData, V0CreateSoundsResponses, V0CreateSpeechData, V0CreateSpeechResponses, V0CreateStemsData, V0CreateStemsResponses, V0CreateUploadSessionData, V0CreateUploadSessionResponses, V0DownloadAudioData, V0DownloadAudioResponses, V0GetAudioAnalysisData, V0GetAudioAnalysisResponses, V0GetAudioData, V0GetAudioResponses, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponses, V0GetStemsData, V0GetStemsResponses, V0GetVoiceStatusData, V0GetVoiceStatusResponses, V0ListVoicesData, V0ListVoicesResponses, V0PatchAudioData, V0PatchAudioResponses, V0UploadAudioData, V0UploadAudioResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
+import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, DeleteTodoData, DeleteTodoResponses, FinishOidcData, FinishOidcResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSunoAccountTestClipData, GetSunoAccountTestClipResponses, GetSunoDashboardStatsData, GetSunoDashboardStatsResponses, GetSunoUsageFacetsData, GetSunoUsageFacetsResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListSunoUsageLogsData, ListSunoUsageLogsResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartMcpAuthData, StartMcpAuthResponses, StartOidcData, StartOidcResponses, SyncTodosData, SyncTodosResponses, TestCaptchaSettingsData, TestCaptchaSettingsResponses, TestObjectStorageSettingsData, TestObjectStorageSettingsResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoAccountGenerateData, TestSunoAccountGenerateResponses, TestSunoProxiesData, TestSunoProxiesResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponses, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, V0CompleteMidiUploadData, V0CompleteMidiUploadResponses, V0CompleteUploadSessionData, V0CompleteUploadSessionResponses, V0CreateAudioData, V0CreateAudioResponses, V0CreateCoverData, V0CreateCoverResponses, V0CreateExtensionData, V0CreateExtensionResponses, V0CreateFullSongData, V0CreateFullSongResponses, V0CreateMashupData, V0CreateMashupResponses, V0CreateMidiData, V0CreateMidiResponses, V0CreateMidiUploadData, V0CreateMidiUploadResponses, V0CreateSoundsData, V0CreateSoundsResponses, V0CreateSpeechData, V0CreateSpeechResponses, V0CreateStemsData, V0CreateStemsResponses, V0CreateUploadSessionData, V0CreateUploadSessionResponses, V0CreateVoiceData, V0CreateVoiceResponses, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponses, V0DownloadAudioData, V0DownloadAudioResponses, V0GetAudioAnalysisData, V0GetAudioAnalysisResponses, V0GetAudioData, V0GetAudioResponses, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponses, V0GetStemsData, V0GetStemsResponses, V0GetVoicePhraseData, V0GetVoicePhraseResponses, V0GetVoiceStatusData, V0GetVoiceStatusResponses, V0ListVoicesData, V0ListVoicesResponses, V0ListVoiceVerificationsData, V0ListVoiceVerificationsResponses, V0PatchAudioData, V0PatchAudioResponses, V0UploadAudioData, V0UploadAudioResponses, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -83,6 +83,62 @@ export const getSystemSettings = <ThrowOnError extends boolean = false>(options?
 export const updateAuthSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateAuthSettingsData, ThrowOnError>): RequestResult<UpdateAuthSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateAuthSettingsResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/settings/auth',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * UpdateCaptchaSettings saves the captcha solving platform configuration.
+ * An empty client_key keeps the stored secret.
+ */
+export const updateCaptchaSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateCaptchaSettingsData, ThrowOnError>): RequestResult<UpdateCaptchaSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateCaptchaSettingsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/settings/captcha',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * TestCaptchaSettings checks connectivity and account balance with the
+ * configured captcha provider (using the stored key when client_key is empty).
+ */
+export const testCaptchaSettings = <ThrowOnError extends boolean = false>(options: Options<TestCaptchaSettingsData, ThrowOnError>): RequestResult<TestCaptchaSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).post<TestCaptchaSettingsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/settings/captcha/test',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * UpdateObjectStorageSettings saves the S3-compatible object storage
+ * configuration. An empty secret_key keeps the stored secret.
+ */
+export const updateObjectStorageSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateObjectStorageSettingsData, ThrowOnError>): RequestResult<UpdateObjectStorageSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateObjectStorageSettingsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/settings/object-storage',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * TestObjectStorageSettings checks connectivity and bucket reachability
+ * (using the stored secret when secret_key is empty).
+ */
+export const testObjectStorageSettings = <ThrowOnError extends boolean = false>(options: Options<TestObjectStorageSettingsData, ThrowOnError>): RequestResult<TestObjectStorageSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).post<TestObjectStorageSettingsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/settings/object-storage/test',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -554,6 +610,36 @@ export const getMe = <ThrowOnError extends boolean = false>(options?: Options<Ge
 });
 
 /**
+ * FinishOidc completes an OpenID Connect callback forwarded by the frontend
+ * SPA, exchanges the authorization code server-side, starts the session
+ * cookie and returns the safe post-login redirect path.
+ */
+export const finishOidc = <ThrowOnError extends boolean = false>(options: Options<FinishOidcData, ThrowOnError>): RequestResult<FinishOidcResponses, unknown, ThrowOnError> => (options.client ?? client).post<FinishOidcResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/auth/oidc/callback',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * StartOidc starts an OpenID Connect single sign-on flow, setting the
+ * HttpOnly state cookie and returning the provider authorization URL for the
+ * frontend to navigate to.
+ */
+export const startOidc = <ThrowOnError extends boolean = false>(options: Options<StartOidcData, ThrowOnError>): RequestResult<StartOidcResponses, unknown, ThrowOnError> => (options.client ?? client).post<StartOidcResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/auth/oidc/start',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Register creates an account when registration is open. Status "ok"
  * means signed in; "verification_sent" means the email must be verified
  * first (also the answer for an address that already has an account, so
@@ -871,11 +957,7 @@ export const v0CreateMidi = <ThrowOnError extends boolean = false>(options: Opti
     responseType: 'json',
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/v0/audio/{id}/midi',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
+    ...options
 });
 
 /**
@@ -923,11 +1005,7 @@ export const v0CompleteMidiUpload = <ThrowOnError extends boolean = false>(optio
     responseType: 'json',
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/v0/midi/uploads/{id}/complete',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
+    ...options
 });
 
 /**
@@ -966,6 +1044,68 @@ export const v0ListVoices = <ThrowOnError extends boolean = false>(options?: Opt
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/v0/voices',
     ...options
+});
+
+/**
+ * Create a cloned voice — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0CreateVoice = <ThrowOnError extends boolean = false>(options: Options<V0CreateVoiceData, ThrowOnError>): RequestResult<V0CreateVoiceResponses, unknown, ThrowOnError> => (options.client ?? client).post<V0CreateVoiceResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v0/voices',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get a voice verification phrase — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0GetVoicePhrase = <ThrowOnError extends boolean = false>(options?: Options<V0GetVoicePhraseData, ThrowOnError>): RequestResult<V0GetVoicePhraseResponses, unknown, ThrowOnError> => (options?.client ?? client).get<V0GetVoicePhraseResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v0/voices/phrase',
+    ...options
+});
+
+/**
+ * Upload a voice enrollment recording — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0UploadVoiceRecording = <ThrowOnError extends boolean = false>(options: Options<V0UploadVoiceRecordingData, ThrowOnError>): RequestResult<V0UploadVoiceRecordingResponses, unknown, ThrowOnError> => (options.client ?? client).post<V0UploadVoiceRecordingResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v0/voices/recordings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List voice verifications — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0ListVoiceVerifications = <ThrowOnError extends boolean = false>(options?: Options<V0ListVoiceVerificationsData, ThrowOnError>): RequestResult<V0ListVoiceVerificationsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<V0ListVoiceVerificationsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v0/voices/verifications',
+    ...options
+});
+
+/**
+ * Submit a voice verification — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+ */
+export const v0CreateVoiceVerification = <ThrowOnError extends boolean = false>(options: Options<V0CreateVoiceVerificationData, ThrowOnError>): RequestResult<V0CreateVoiceVerificationResponses, unknown, ThrowOnError> => (options.client ?? client).post<V0CreateVoiceVerificationResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v0/voices/verifications',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

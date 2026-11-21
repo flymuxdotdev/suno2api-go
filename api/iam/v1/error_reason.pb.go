@@ -48,6 +48,20 @@ const (
 	ErrorReason_OIDC_DISCOVERY_FAILED ErrorReason = 22
 	// Single sign-on needs an issuer, a client ID and a client secret.
 	ErrorReason_OIDC_INCOMPLETE ErrorReason = 23
+	// Single sign-on is disabled.
+	ErrorReason_SSO_DISABLED ErrorReason = 24
+	// OIDC state cookie or server-side login state was missing, expired or mismatched.
+	ErrorReason_SSO_STATE_INVALID ErrorReason = 25
+	// The user cancelled sign-in at the identity provider.
+	ErrorReason_SSO_DENIED ErrorReason = 26
+	// Generic single sign-on failure.
+	ErrorReason_SSO_FAILED ErrorReason = 27
+	// The identity provider did not verify the user's email address.
+	ErrorReason_SSO_EMAIL_UNVERIFIED ErrorReason = 28
+	// The user's email domain is not in the OIDC allowlist.
+	ErrorReason_SSO_DOMAIN_NOT_ALLOWED ErrorReason = 29
+	// No local account matches and auto-provisioning is disabled.
+	ErrorReason_SSO_NO_ACCOUNT ErrorReason = 39
 	// Users and roles.
 	ErrorReason_INSUFFICIENT_PRIVILEGE ErrorReason = 30
 	ErrorReason_UNKNOWN_ROLE           ErrorReason = 31
@@ -79,6 +93,13 @@ var (
 		21: "PASSWORD_LOGIN_DISABLED",
 		22: "OIDC_DISCOVERY_FAILED",
 		23: "OIDC_INCOMPLETE",
+		24: "SSO_DISABLED",
+		25: "SSO_STATE_INVALID",
+		26: "SSO_DENIED",
+		27: "SSO_FAILED",
+		28: "SSO_EMAIL_UNVERIFIED",
+		29: "SSO_DOMAIN_NOT_ALLOWED",
+		39: "SSO_NO_ACCOUNT",
 		30: "INSUFFICIENT_PRIVILEGE",
 		31: "UNKNOWN_ROLE",
 		32: "UNKNOWN_PERMISSION",
@@ -106,6 +127,13 @@ var (
 		"PASSWORD_LOGIN_DISABLED":  21,
 		"OIDC_DISCOVERY_FAILED":    22,
 		"OIDC_INCOMPLETE":          23,
+		"SSO_DISABLED":             24,
+		"SSO_STATE_INVALID":        25,
+		"SSO_DENIED":               26,
+		"SSO_FAILED":               27,
+		"SSO_EMAIL_UNVERIFIED":     28,
+		"SSO_DOMAIN_NOT_ALLOWED":   29,
+		"SSO_NO_ACCOUNT":           39,
 		"INSUFFICIENT_PRIVILEGE":   30,
 		"UNKNOWN_ROLE":             31,
 		"UNKNOWN_PERMISSION":       32,
@@ -149,7 +177,7 @@ var File_iam_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x19iam/v1/error_reason.proto\x12\x06iam.v1*\xf7\x04\n" +
+	"\x19iam/v1/error_reason.proto\x12\x06iam.v1*\x8a\x06\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fUNAUTHORIZED\x10\x01\x12\r\n" +
@@ -167,7 +195,16 @@ const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\vEMAIL_TAKEN\x10\x14\x12\x1b\n" +
 	"\x17PASSWORD_LOGIN_DISABLED\x10\x15\x12\x19\n" +
 	"\x15OIDC_DISCOVERY_FAILED\x10\x16\x12\x13\n" +
-	"\x0fOIDC_INCOMPLETE\x10\x17\x12\x1a\n" +
+	"\x0fOIDC_INCOMPLETE\x10\x17\x12\x10\n" +
+	"\fSSO_DISABLED\x10\x18\x12\x15\n" +
+	"\x11SSO_STATE_INVALID\x10\x19\x12\x0e\n" +
+	"\n" +
+	"SSO_DENIED\x10\x1a\x12\x0e\n" +
+	"\n" +
+	"SSO_FAILED\x10\x1b\x12\x18\n" +
+	"\x14SSO_EMAIL_UNVERIFIED\x10\x1c\x12\x1a\n" +
+	"\x16SSO_DOMAIN_NOT_ALLOWED\x10\x1d\x12\x12\n" +
+	"\x0eSSO_NO_ACCOUNT\x10'\x12\x1a\n" +
 	"\x16INSUFFICIENT_PRIVILEGE\x10\x1e\x12\x10\n" +
 	"\fUNKNOWN_ROLE\x10\x1f\x12\x16\n" +
 	"\x12UNKNOWN_PERMISSION\x10 \x12\x13\n" +

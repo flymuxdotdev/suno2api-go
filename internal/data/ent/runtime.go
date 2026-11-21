@@ -10,6 +10,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
@@ -173,6 +174,111 @@ func init() {
 	sunoaccountDescID := sunoaccountMixinFields0[0].Descriptor()
 	// sunoaccount.DefaultID holds the default value on creation for the id field.
 	sunoaccount.DefaultID = sunoaccountDescID.Default.(func() uuid.UUID)
+	sunoclipMixin := schema.SunoClip{}.Mixin()
+	sunoclipMixinFields0 := sunoclipMixin[0].Fields()
+	_ = sunoclipMixinFields0
+	sunoclipMixinFields1 := sunoclipMixin[1].Fields()
+	_ = sunoclipMixinFields1
+	sunoclipFields := schema.SunoClip{}.Fields()
+	_ = sunoclipFields
+	// sunoclipDescCreatedAt is the schema descriptor for created_at field.
+	sunoclipDescCreatedAt := sunoclipMixinFields1[0].Descriptor()
+	// sunoclip.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunoclip.DefaultCreatedAt = sunoclipDescCreatedAt.Default.(func() time.Time)
+	// sunoclipDescUpdatedAt is the schema descriptor for updated_at field.
+	sunoclipDescUpdatedAt := sunoclipMixinFields1[1].Descriptor()
+	// sunoclip.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunoclip.DefaultUpdatedAt = sunoclipDescUpdatedAt.Default.(func() time.Time)
+	// sunoclip.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunoclip.UpdateDefaultUpdatedAt = sunoclipDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunoclipDescRequestID is the schema descriptor for request_id field.
+	sunoclipDescRequestID := sunoclipFields[3].Descriptor()
+	// sunoclip.DefaultRequestID holds the default value on creation for the request_id field.
+	sunoclip.DefaultRequestID = sunoclipDescRequestID.Default.(string)
+	// sunoclipDescOperation is the schema descriptor for operation field.
+	sunoclipDescOperation := sunoclipFields[4].Descriptor()
+	// sunoclip.DefaultOperation holds the default value on creation for the operation field.
+	sunoclip.DefaultOperation = sunoclipDescOperation.Default.(string)
+	// sunoclipDescUpstreamStatus is the schema descriptor for upstream_status field.
+	sunoclipDescUpstreamStatus := sunoclipFields[5].Descriptor()
+	// sunoclip.DefaultUpstreamStatus holds the default value on creation for the upstream_status field.
+	sunoclip.DefaultUpstreamStatus = sunoclipDescUpstreamStatus.Default.(string)
+	// sunoclipDescMediaStatus is the schema descriptor for media_status field.
+	sunoclipDescMediaStatus := sunoclipFields[6].Descriptor()
+	// sunoclip.DefaultMediaStatus holds the default value on creation for the media_status field.
+	sunoclip.DefaultMediaStatus = sunoclipDescMediaStatus.Default.(string)
+	// sunoclipDescErrorStage is the schema descriptor for error_stage field.
+	sunoclipDescErrorStage := sunoclipFields[7].Descriptor()
+	// sunoclip.DefaultErrorStage holds the default value on creation for the error_stage field.
+	sunoclip.DefaultErrorStage = sunoclipDescErrorStage.Default.(string)
+	// sunoclipDescErrorMessage is the schema descriptor for error_message field.
+	sunoclipDescErrorMessage := sunoclipFields[8].Descriptor()
+	// sunoclip.DefaultErrorMessage holds the default value on creation for the error_message field.
+	sunoclip.DefaultErrorMessage = sunoclipDescErrorMessage.Default.(string)
+	// sunoclipDescTitle is the schema descriptor for title field.
+	sunoclipDescTitle := sunoclipFields[9].Descriptor()
+	// sunoclip.DefaultTitle holds the default value on creation for the title field.
+	sunoclip.DefaultTitle = sunoclipDescTitle.Default.(string)
+	// sunoclipDescModel is the schema descriptor for model field.
+	sunoclipDescModel := sunoclipFields[10].Descriptor()
+	// sunoclip.DefaultModel holds the default value on creation for the model field.
+	sunoclip.DefaultModel = sunoclipDescModel.Default.(string)
+	// sunoclipDescStyle is the schema descriptor for style field.
+	sunoclipDescStyle := sunoclipFields[11].Descriptor()
+	// sunoclip.DefaultStyle holds the default value on creation for the style field.
+	sunoclip.DefaultStyle = sunoclipDescStyle.Default.(string)
+	// sunoclipDescLyrics is the schema descriptor for lyrics field.
+	sunoclipDescLyrics := sunoclipFields[12].Descriptor()
+	// sunoclip.DefaultLyrics holds the default value on creation for the lyrics field.
+	sunoclip.DefaultLyrics = sunoclipDescLyrics.Default.(string)
+	// sunoclipDescDescription is the schema descriptor for description field.
+	sunoclipDescDescription := sunoclipFields[13].Descriptor()
+	// sunoclip.DefaultDescription holds the default value on creation for the description field.
+	sunoclip.DefaultDescription = sunoclipDescDescription.Default.(string)
+	// sunoclipDescClipType is the schema descriptor for clip_type field.
+	sunoclipDescClipType := sunoclipFields[14].Descriptor()
+	// sunoclip.DefaultClipType holds the default value on creation for the clip_type field.
+	sunoclip.DefaultClipType = sunoclipDescClipType.Default.(string)
+	// sunoclipDescSongURL is the schema descriptor for song_url field.
+	sunoclipDescSongURL := sunoclipFields[16].Descriptor()
+	// sunoclip.DefaultSongURL holds the default value on creation for the song_url field.
+	sunoclip.DefaultSongURL = sunoclipDescSongURL.Default.(string)
+	// sunoclipDescUpstreamCreatedAt is the schema descriptor for upstream_created_at field.
+	sunoclipDescUpstreamCreatedAt := sunoclipFields[17].Descriptor()
+	// sunoclip.DefaultUpstreamCreatedAt holds the default value on creation for the upstream_created_at field.
+	sunoclip.DefaultUpstreamCreatedAt = sunoclipDescUpstreamCreatedAt.Default.(string)
+	// sunoclipDescUpstreamAudioURL is the schema descriptor for upstream_audio_url field.
+	sunoclipDescUpstreamAudioURL := sunoclipFields[18].Descriptor()
+	// sunoclip.DefaultUpstreamAudioURL holds the default value on creation for the upstream_audio_url field.
+	sunoclip.DefaultUpstreamAudioURL = sunoclipDescUpstreamAudioURL.Default.(string)
+	// sunoclipDescUpstreamCoverURL is the schema descriptor for upstream_cover_url field.
+	sunoclipDescUpstreamCoverURL := sunoclipFields[19].Descriptor()
+	// sunoclip.DefaultUpstreamCoverURL holds the default value on creation for the upstream_cover_url field.
+	sunoclip.DefaultUpstreamCoverURL = sunoclipDescUpstreamCoverURL.Default.(string)
+	// sunoclipDescUpstreamCoverLargeURL is the schema descriptor for upstream_cover_large_url field.
+	sunoclipDescUpstreamCoverLargeURL := sunoclipFields[20].Descriptor()
+	// sunoclip.DefaultUpstreamCoverLargeURL holds the default value on creation for the upstream_cover_large_url field.
+	sunoclip.DefaultUpstreamCoverLargeURL = sunoclipDescUpstreamCoverLargeURL.Default.(string)
+	// sunoclipDescAudioObjectKey is the schema descriptor for audio_object_key field.
+	sunoclipDescAudioObjectKey := sunoclipFields[21].Descriptor()
+	// sunoclip.DefaultAudioObjectKey holds the default value on creation for the audio_object_key field.
+	sunoclip.DefaultAudioObjectKey = sunoclipDescAudioObjectKey.Default.(string)
+	// sunoclipDescCoverObjectKey is the schema descriptor for cover_object_key field.
+	sunoclipDescCoverObjectKey := sunoclipFields[22].Descriptor()
+	// sunoclip.DefaultCoverObjectKey holds the default value on creation for the cover_object_key field.
+	sunoclip.DefaultCoverObjectKey = sunoclipDescCoverObjectKey.Default.(string)
+	// sunoclipDescCoverLargeObjectKey is the schema descriptor for cover_large_object_key field.
+	sunoclipDescCoverLargeObjectKey := sunoclipFields[23].Descriptor()
+	// sunoclip.DefaultCoverLargeObjectKey holds the default value on creation for the cover_large_object_key field.
+	sunoclip.DefaultCoverLargeObjectKey = sunoclipDescCoverLargeObjectKey.Default.(string)
+	// sunoclipDescCreditsUsed is the schema descriptor for credits_used field.
+	sunoclipDescCreditsUsed := sunoclipFields[24].Descriptor()
+	// sunoclip.DefaultCreditsUsed holds the default value on creation for the credits_used field.
+	sunoclip.DefaultCreditsUsed = sunoclipDescCreditsUsed.Default.(int)
+	// sunoclipDescID is the schema descriptor for id field.
+	sunoclipDescID := sunoclipMixinFields0[0].Descriptor()
+	// sunoclip.DefaultID holds the default value on creation for the id field.
+	sunoclip.DefaultID = sunoclipDescID.Default.(func() uuid.UUID)
 	sunogroupMixin := schema.SunoGroup{}.Mixin()
 	sunogroupMixinFields0 := sunogroupMixin[0].Fields()
 	_ = sunogroupMixinFields0

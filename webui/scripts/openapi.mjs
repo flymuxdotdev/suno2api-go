@@ -126,10 +126,17 @@ for (const [route, item] of Object.entries(doc.paths ?? {})) {
         body.required = body.required?.filter((r) => r !== name)
         if (body.required?.length === 0) delete body.required
       }
+      if (route.startsWith('/v0/') && Object.keys(body.properties ?? {}).length === 0) {
+        delete op.requestBody
+      }
     }
     const ref =
       op.responses?.['200']?.content?.['application/json']?.schema?.$ref
-    if (ref) responseSchemas.add(ref.replace('#/components/schemas/', ''))
+    // Only /api/ (protojson) emits all zero-valued fields; /v0/ uses native
+    // Go JSON with omitempty and nullable fields, so skip forcing all required.
+    if (ref && !route.startsWith('/v0/')) {
+      responseSchemas.add(ref.replace('#/components/schemas/', ''))
+    }
   }
 }
 
@@ -158,11 +165,20 @@ while (pending.length) {
 
 // String fields whose proto comment starts by listing their values
 // (`"active" or "disabled".`, `"a", "b" or "c"; default "a".`) become enums.
-const valueList = /^\s*((?:"[a-z_]+", )*"[a-z_]+" or "[a-z_]+")[.;]/
+const valueList = /^\s*((?:"[a-z0-9_]+", )*"[a-z0-9_]+" or "[a-z0-9_]+")[.;]/
 for (const schema of Object.values(schemas)) {
   for (const value of Object.values(schema.properties ?? {})) {
     const match = value.type === 'string' && valueList.exec(value.description ?? '')
-    if (match) value.enum = [...match[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1])
+    if (match) value.enum = [...match[1].matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1])
+  }
+}
+for (const item of Object.values(doc.paths ?? {})) {
+  for (const op of Object.values(item)) {
+    if (!op || typeof op !== 'object') continue
+    for (const param of op.parameters ?? []) {
+      const match = param.schema?.type === 'string' && valueList.exec(param.description ?? '')
+      if (match) param.schema.enum = [...match[1].matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1])
+    }
   }
 }
 

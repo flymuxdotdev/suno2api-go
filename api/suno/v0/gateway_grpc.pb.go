@@ -21,28 +21,33 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	SunoV0GatewayService_V0CreateAudio_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0CreateAudio"
-	SunoV0GatewayService_V0GetAudio_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0GetAudio"
-	SunoV0GatewayService_V0PatchAudio_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0PatchAudio"
-	SunoV0GatewayService_V0DownloadAudio_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0DownloadAudio"
-	SunoV0GatewayService_V0CreateCover_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0CreateCover"
-	SunoV0GatewayService_V0CreateExtension_FullMethodName       = "/suno.v0.SunoV0GatewayService/V0CreateExtension"
-	SunoV0GatewayService_V0CreateFullSong_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0CreateFullSong"
-	SunoV0GatewayService_V0CreateMashup_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateMashup"
-	SunoV0GatewayService_V0CreateStems_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0CreateStems"
-	SunoV0GatewayService_V0GetStems_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0GetStems"
-	SunoV0GatewayService_V0CreateMIDI_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateMIDI"
-	SunoV0GatewayService_V0GetAudioAnalysis_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0GetAudioAnalysis"
-	SunoV0GatewayService_V0GetLyricsAlignment_FullMethodName    = "/suno.v0.SunoV0GatewayService/V0GetLyricsAlignment"
-	SunoV0GatewayService_V0UploadAudio_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
-	SunoV0GatewayService_V0CreateUploadSession_FullMethodName   = "/suno.v0.SunoV0GatewayService/V0CreateUploadSession"
-	SunoV0GatewayService_V0CompleteUploadSession_FullMethodName = "/suno.v0.SunoV0GatewayService/V0CompleteUploadSession"
-	SunoV0GatewayService_V0CreateMIDIUpload_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0CreateMIDIUpload"
-	SunoV0GatewayService_V0CompleteMIDIUpload_FullMethodName    = "/suno.v0.SunoV0GatewayService/V0CompleteMIDIUpload"
-	SunoV0GatewayService_V0CreateSounds_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateSounds"
-	SunoV0GatewayService_V0CreateSpeech_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateSpeech"
-	SunoV0GatewayService_V0ListVoices_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0ListVoices"
-	SunoV0GatewayService_V0GetVoiceStatus_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0GetVoiceStatus"
+	SunoV0GatewayService_V0CreateAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateAudio"
+	SunoV0GatewayService_V0GetAudio_FullMethodName                = "/suno.v0.SunoV0GatewayService/V0GetAudio"
+	SunoV0GatewayService_V0PatchAudio_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0PatchAudio"
+	SunoV0GatewayService_V0DownloadAudio_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0DownloadAudio"
+	SunoV0GatewayService_V0CreateCover_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateCover"
+	SunoV0GatewayService_V0CreateExtension_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateExtension"
+	SunoV0GatewayService_V0CreateFullSong_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateFullSong"
+	SunoV0GatewayService_V0CreateMashup_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateMashup"
+	SunoV0GatewayService_V0CreateStems_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateStems"
+	SunoV0GatewayService_V0GetStems_FullMethodName                = "/suno.v0.SunoV0GatewayService/V0GetStems"
+	SunoV0GatewayService_V0CreateMIDI_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0CreateMIDI"
+	SunoV0GatewayService_V0GetAudioAnalysis_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0GetAudioAnalysis"
+	SunoV0GatewayService_V0GetLyricsAlignment_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0GetLyricsAlignment"
+	SunoV0GatewayService_V0UploadAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
+	SunoV0GatewayService_V0CreateUploadSession_FullMethodName     = "/suno.v0.SunoV0GatewayService/V0CreateUploadSession"
+	SunoV0GatewayService_V0CompleteUploadSession_FullMethodName   = "/suno.v0.SunoV0GatewayService/V0CompleteUploadSession"
+	SunoV0GatewayService_V0CreateMIDIUpload_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0CreateMIDIUpload"
+	SunoV0GatewayService_V0CompleteMIDIUpload_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0CompleteMIDIUpload"
+	SunoV0GatewayService_V0CreateSounds_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateSounds"
+	SunoV0GatewayService_V0CreateSpeech_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateSpeech"
+	SunoV0GatewayService_V0ListVoices_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0ListVoices"
+	SunoV0GatewayService_V0CreateVoice_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateVoice"
+	SunoV0GatewayService_V0UploadVoiceRecording_FullMethodName    = "/suno.v0.SunoV0GatewayService/V0UploadVoiceRecording"
+	SunoV0GatewayService_V0GetVoicePhrase_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0GetVoicePhrase"
+	SunoV0GatewayService_V0ListVoiceVerifications_FullMethodName  = "/suno.v0.SunoV0GatewayService/V0ListVoiceVerifications"
+	SunoV0GatewayService_V0CreateVoiceVerification_FullMethodName = "/suno.v0.SunoV0GatewayService/V0CreateVoiceVerification"
+	SunoV0GatewayService_V0GetVoiceStatus_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0GetVoiceStatus"
 )
 
 // SunoV0GatewayServiceClient is the client API for SunoV0GatewayService service.
@@ -51,7 +56,8 @@ const (
 //
 // SunoV0GatewayService declares the Suno v0-compatible multi-account gateway
 // data-plane API contract. Authenticate with `Authorization: Bearer sk-suno-...`.
-// Served by internal/service/suno_gateway.go (native snake_case JSON, no CSRF).
+// Served by internal/service/suno_gateway.go through Kratos HTTP transport
+// (native snake_case protojson, no CSRF).
 type SunoV0GatewayServiceClient interface {
 	// Generate audio — Generate audio  Generates a new audio clip in one of two modes. **Simple:** `description` alone; the lyrics and style are written for you. **Custom:** `lyrics`, usually with `style` and `title`. Mixing the modes returns a `400`: `description` takes no `style`, and no `lyrics` unless `instrumental` is `true`. With `instrumental: true`, `lyrics` and `description` may both be omitted. For a suno.com user, simple mode can also work from up to 10 of their songs in `reference_audio_ids`, to remix, sample, remaster, restyle, mash up or split stems from them, or to edit one, with `description` saying what to do. For a straight cover, extension or two-song mashup, the dedicated routes give more control. Through MCP, a suno.com sign-in gets 2 songs per call, charged to their credits, so confirm before making several calls at once; for a sound effect, a loop or a sting of a few seconds, use sounds-create. Poll `GET /v0/audio/{id}` for the result: the clip is playable once `status` is `streaming`.
 	V0CreateAudio(ctx context.Context, in *V0CreateAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
@@ -94,7 +100,17 @@ type SunoV0GatewayServiceClient interface {
 	// Generate speech — Generate speech  Generates spoken-word audio. Exactly one of `script` (spoken verbatim) or `prompt` (the AI writes the words) must be provided. Providing `style` alongside `prompt` returns a `400`. The result is an ordinary clip — poll `GET /v0/audio/{id}`, and stream or mint a playback URL for it the same way. Speech always generates on the default model, so there is no `model` to choose, and no `instrumental` — speech is the voice. Requires the speech grant on your plan.
 	V0CreateSpeech(ctx context.Context, in *V0CreateSpeechRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
 	// List suno.com voices — List suno.com voices  For a user signed in with Suno: lists the voices in their suno.com library, newest first. Pass a voice's `id` as `voice_id` to audio-create, speech-create, audio-covers-create or audio-extensions-create to sing in it. `collection` picks the user's own voices (the default) or the ones they loved, which holds the voices they saved or favorited on suno.com. Page with `next_cursor`. Pass `query` to find a voice by name or id instead of paging. A name is searched only within `collection`, so when a voice isn't in `own`, check `loved` before saying it isn't there. An API-key account gets a 403.
-	V0ListVoices(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*V0VoicesListResponse, error)
+	V0ListVoices(ctx context.Context, in *V0ListVoicesRequest, opts ...grpc.CallOption) (*V0VoicesListResponse, error)
+	// Create a cloned voice — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0CreateVoice(ctx context.Context, in *structpb.Struct, opts ...grpc.CallOption) (*structpb.Struct, error)
+	// Upload a voice enrollment recording — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0UploadVoiceRecording(ctx context.Context, in *structpb.Struct, opts ...grpc.CallOption) (*structpb.Struct, error)
+	// Get a voice verification phrase — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0GetVoicePhrase(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*structpb.Struct, error)
+	// List voice verifications — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0ListVoiceVerifications(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*structpb.Struct, error)
+	// Submit a voice verification — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0CreateVoiceVerification(ctx context.Context, in *structpb.Struct, opts ...grpc.CallOption) (*structpb.Struct, error)
 	// Gateway extension: check whether a cloned voice is still usable on its owning account.
 	V0GetVoiceStatus(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0VoiceStatusResponse, error)
 }
@@ -307,10 +323,60 @@ func (c *sunoV0GatewayServiceClient) V0CreateSpeech(ctx context.Context, in *V0C
 	return out, nil
 }
 
-func (c *sunoV0GatewayServiceClient) V0ListVoices(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*V0VoicesListResponse, error) {
+func (c *sunoV0GatewayServiceClient) V0ListVoices(ctx context.Context, in *V0ListVoicesRequest, opts ...grpc.CallOption) (*V0VoicesListResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0VoicesListResponse)
 	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0ListVoices_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0CreateVoice(ctx context.Context, in *structpb.Struct, opts ...grpc.CallOption) (*structpb.Struct, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(structpb.Struct)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateVoice_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0UploadVoiceRecording(ctx context.Context, in *structpb.Struct, opts ...grpc.CallOption) (*structpb.Struct, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(structpb.Struct)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0UploadVoiceRecording_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0GetVoicePhrase(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*structpb.Struct, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(structpb.Struct)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0GetVoicePhrase_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0ListVoiceVerifications(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*structpb.Struct, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(structpb.Struct)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0ListVoiceVerifications_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0CreateVoiceVerification(ctx context.Context, in *structpb.Struct, opts ...grpc.CallOption) (*structpb.Struct, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(structpb.Struct)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateVoiceVerification_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +399,8 @@ func (c *sunoV0GatewayServiceClient) V0GetVoiceStatus(ctx context.Context, in *V
 //
 // SunoV0GatewayService declares the Suno v0-compatible multi-account gateway
 // data-plane API contract. Authenticate with `Authorization: Bearer sk-suno-...`.
-// Served by internal/service/suno_gateway.go (native snake_case JSON, no CSRF).
+// Served by internal/service/suno_gateway.go through Kratos HTTP transport
+// (native snake_case protojson, no CSRF).
 type SunoV0GatewayServiceServer interface {
 	// Generate audio — Generate audio  Generates a new audio clip in one of two modes. **Simple:** `description` alone; the lyrics and style are written for you. **Custom:** `lyrics`, usually with `style` and `title`. Mixing the modes returns a `400`: `description` takes no `style`, and no `lyrics` unless `instrumental` is `true`. With `instrumental: true`, `lyrics` and `description` may both be omitted. For a suno.com user, simple mode can also work from up to 10 of their songs in `reference_audio_ids`, to remix, sample, remaster, restyle, mash up or split stems from them, or to edit one, with `description` saying what to do. For a straight cover, extension or two-song mashup, the dedicated routes give more control. Through MCP, a suno.com sign-in gets 2 songs per call, charged to their credits, so confirm before making several calls at once; for a sound effect, a loop or a sting of a few seconds, use sounds-create. Poll `GET /v0/audio/{id}` for the result: the clip is playable once `status` is `streaming`.
 	V0CreateAudio(context.Context, *V0CreateAudioRequest) (*V0SubmissionResponse, error)
@@ -376,7 +443,17 @@ type SunoV0GatewayServiceServer interface {
 	// Generate speech — Generate speech  Generates spoken-word audio. Exactly one of `script` (spoken verbatim) or `prompt` (the AI writes the words) must be provided. Providing `style` alongside `prompt` returns a `400`. The result is an ordinary clip — poll `GET /v0/audio/{id}`, and stream or mint a playback URL for it the same way. Speech always generates on the default model, so there is no `model` to choose, and no `instrumental` — speech is the voice. Requires the speech grant on your plan.
 	V0CreateSpeech(context.Context, *V0CreateSpeechRequest) (*V0SubmissionResponse, error)
 	// List suno.com voices — List suno.com voices  For a user signed in with Suno: lists the voices in their suno.com library, newest first. Pass a voice's `id` as `voice_id` to audio-create, speech-create, audio-covers-create or audio-extensions-create to sing in it. `collection` picks the user's own voices (the default) or the ones they loved, which holds the voices they saved or favorited on suno.com. Page with `next_cursor`. Pass `query` to find a voice by name or id instead of paging. A name is searched only within `collection`, so when a voice isn't in `own`, check `loved` before saying it isn't there. An API-key account gets a 403.
-	V0ListVoices(context.Context, *emptypb.Empty) (*V0VoicesListResponse, error)
+	V0ListVoices(context.Context, *V0ListVoicesRequest) (*V0VoicesListResponse, error)
+	// Create a cloned voice — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0CreateVoice(context.Context, *structpb.Struct) (*structpb.Struct, error)
+	// Upload a voice enrollment recording — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0UploadVoiceRecording(context.Context, *structpb.Struct) (*structpb.Struct, error)
+	// Get a voice verification phrase — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0GetVoicePhrase(context.Context, *emptypb.Empty) (*structpb.Struct, error)
+	// List voice verifications — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0ListVoiceVerifications(context.Context, *emptypb.Empty) (*structpb.Struct, error)
+	// Submit a voice verification — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+	V0CreateVoiceVerification(context.Context, *structpb.Struct) (*structpb.Struct, error)
 	// Gateway extension: check whether a cloned voice is still usable on its owning account.
 	V0GetVoiceStatus(context.Context, *V0ClipIDRequest) (*V0VoiceStatusResponse, error)
 	mustEmbedUnimplementedSunoV0GatewayServiceServer()
@@ -449,8 +526,23 @@ func (UnimplementedSunoV0GatewayServiceServer) V0CreateSounds(context.Context, *
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateSpeech(context.Context, *V0CreateSpeechRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateSpeech not implemented")
 }
-func (UnimplementedSunoV0GatewayServiceServer) V0ListVoices(context.Context, *emptypb.Empty) (*V0VoicesListResponse, error) {
+func (UnimplementedSunoV0GatewayServiceServer) V0ListVoices(context.Context, *V0ListVoicesRequest) (*V0VoicesListResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0ListVoices not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0CreateVoice(context.Context, *structpb.Struct) (*structpb.Struct, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0CreateVoice not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0UploadVoiceRecording(context.Context, *structpb.Struct) (*structpb.Struct, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0UploadVoiceRecording not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0GetVoicePhrase(context.Context, *emptypb.Empty) (*structpb.Struct, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0GetVoicePhrase not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0ListVoiceVerifications(context.Context, *emptypb.Empty) (*structpb.Struct, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0ListVoiceVerifications not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0CreateVoiceVerification(context.Context, *structpb.Struct) (*structpb.Struct, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0CreateVoiceVerification not implemented")
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0GetVoiceStatus(context.Context, *V0ClipIDRequest) (*V0VoiceStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0GetVoiceStatus not implemented")
@@ -837,7 +929,7 @@ func _SunoV0GatewayService_V0CreateSpeech_Handler(srv interface{}, ctx context.C
 }
 
 func _SunoV0GatewayService_V0ListVoices_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
+	in := new(V0ListVoicesRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -849,7 +941,97 @@ func _SunoV0GatewayService_V0ListVoices_Handler(srv interface{}, ctx context.Con
 		FullMethod: SunoV0GatewayService_V0ListVoices_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0ListVoices(ctx, req.(*emptypb.Empty))
+		return srv.(SunoV0GatewayServiceServer).V0ListVoices(ctx, req.(*V0ListVoicesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0CreateVoice_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(structpb.Struct)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0CreateVoice(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0CreateVoice_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0CreateVoice(ctx, req.(*structpb.Struct))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0UploadVoiceRecording_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(structpb.Struct)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0UploadVoiceRecording(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0UploadVoiceRecording_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0UploadVoiceRecording(ctx, req.(*structpb.Struct))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0GetVoicePhrase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0GetVoicePhrase(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0GetVoicePhrase_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0GetVoicePhrase(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0ListVoiceVerifications_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0ListVoiceVerifications(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0ListVoiceVerifications_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0ListVoiceVerifications(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0CreateVoiceVerification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(structpb.Struct)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0CreateVoiceVerification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0CreateVoiceVerification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0CreateVoiceVerification(ctx, req.(*structpb.Struct))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -962,6 +1144,26 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "V0ListVoices",
 			Handler:    _SunoV0GatewayService_V0ListVoices_Handler,
+		},
+		{
+			MethodName: "V0CreateVoice",
+			Handler:    _SunoV0GatewayService_V0CreateVoice_Handler,
+		},
+		{
+			MethodName: "V0UploadVoiceRecording",
+			Handler:    _SunoV0GatewayService_V0UploadVoiceRecording_Handler,
+		},
+		{
+			MethodName: "V0GetVoicePhrase",
+			Handler:    _SunoV0GatewayService_V0GetVoicePhrase_Handler,
+		},
+		{
+			MethodName: "V0ListVoiceVerifications",
+			Handler:    _SunoV0GatewayService_V0ListVoiceVerifications_Handler,
+		},
+		{
+			MethodName: "V0CreateVoiceVerification",
+			Handler:    _SunoV0GatewayService_V0CreateVoiceVerification_Handler,
 		},
 		{
 			MethodName: "V0GetVoiceStatus",

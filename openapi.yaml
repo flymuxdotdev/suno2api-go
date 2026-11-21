@@ -149,6 +149,90 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/iam.v1.AuthSettings'
+    /api/admin/settings/captcha:
+        put:
+            tags:
+                - SettingService
+            description: |-
+                UpdateCaptchaSettings saves the captcha solving platform configuration.
+                 An empty client_key keeps the stored secret.
+            operationId: SettingService_UpdateCaptchaSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.CaptchaSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.CaptchaSettings'
+    /api/admin/settings/captcha/test:
+        post:
+            tags:
+                - SettingService
+            description: |-
+                TestCaptchaSettings checks connectivity and account balance with the
+                 configured captcha provider (using the stored key when client_key is empty).
+            operationId: SettingService_TestCaptchaSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.CaptchaSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.CaptchaTestResult'
+    /api/admin/settings/object-storage:
+        put:
+            tags:
+                - SettingService
+            description: |-
+                UpdateObjectStorageSettings saves the S3-compatible object storage
+                 configuration. An empty secret_key keeps the stored secret.
+            operationId: SettingService_UpdateObjectStorageSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.ObjectStorageSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.ObjectStorageSettings'
+    /api/admin/settings/object-storage/test:
+        post:
+            tags:
+                - SettingService
+            description: |-
+                TestObjectStorageSettings checks connectivity and bucket reachability
+                 (using the stored secret when secret_key is empty).
+            operationId: SettingService_TestObjectStorageSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.ObjectStorageSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.ObjectStorageTestResult'
     /api/admin/settings/oidc:
         put:
             tags:
@@ -989,6 +1073,50 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/iam.v1.Me'
+    /api/auth/oidc/callback:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                FinishOidc completes an OpenID Connect callback forwarded by the frontend
+                 SPA, exchanges the authorization code server-side, starts the session
+                 cookie and returns the safe post-login redirect path.
+            operationId: AuthService_FinishOidc
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.FinishOidcRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.FinishOidcReply'
+    /api/auth/oidc/start:
+        post:
+            tags:
+                - AuthService
+            description: |-
+                StartOidc starts an OpenID Connect single sign-on flow, setting the
+                 HttpOnly state cookie and returning the provider authorization URL for the
+                 frontend to navigate to.
+            operationId: AuthService_StartOidc
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.StartOidcRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.StartOidcReply'
     /api/auth/register:
         post:
             tags:
@@ -1587,12 +1715,6 @@ paths:
                   required: true
                   schema:
                     type: string
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/suno.v0.V0ClipIDRequest'
-                required: true
             responses:
                 "200":
                     description: OK
@@ -1684,12 +1806,6 @@ paths:
                   required: true
                   schema:
                     type: string
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/suno.v0.V0ClipIDRequest'
-                required: true
             responses:
                 "200":
                     description: OK
@@ -1741,6 +1857,28 @@ paths:
                 - SunoV0GatewayService
             description: 'List suno.com voices — List suno.com voices  For a user signed in with Suno: lists the voices in their suno.com library, newest first. Pass a voice''s `id` as `voice_id` to audio-create, speech-create, audio-covers-create or audio-extensions-create to sing in it. `collection` picks the user''s own voices (the default) or the ones they loved, which holds the voices they saved or favorited on suno.com. Page with `next_cursor`. Pass `query` to find a voice by name or id instead of paging. A name is searched only within `collection`, so when a voice isn''t in `own`, check `loved` before saying it isn''t there. An API-key account gets a 403.'
             operationId: SunoV0GatewayService_V0ListVoices
+            parameters:
+                - name: collection
+                  in: query
+                  description: '"own" or "loved". Picks the user''s own voices (default) or saved/favorited voices.'
+                  schema:
+                    type: string
+                - name: cursor
+                  in: query
+                  description: Pagination cursor (`next_cursor` from the previous page).
+                  schema:
+                    type: string
+                - name: limit
+                  in: query
+                  description: Maximum number of voices to return per page.
+                  schema:
+                    type: integer
+                    format: int32
+                - name: query
+                  in: query
+                  description: Search text matching voice name (within `collection`) or exact voice ID.
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -1748,6 +1886,87 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0VoicesListResponse'
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: Create a cloned voice — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+            operationId: SunoV0GatewayService_V0CreateVoice
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+    /v0/voices/phrase:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: Get a voice verification phrase — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+            operationId: SunoV0GatewayService_V0GetVoicePhrase
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+    /v0/voices/recordings:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: Upload a voice enrollment recording — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+            operationId: SunoV0GatewayService_V0UploadVoiceRecording
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+    /v0/voices/verifications:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: List voice verifications — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+            operationId: SunoV0GatewayService_V0ListVoiceVerifications
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: Submit a voice verification — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
+            operationId: SunoV0GatewayService_V0CreateVoiceVerification
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
     /v0/voices/{id}/status:
         get:
             tags:
@@ -1822,8 +2041,8 @@ components:
                 ssoEnabled:
                     type: boolean
                     description: |-
-                        Single sign-on is on: the sign-in page shows its button, which starts
-                         at GET /api/auth/oidc/start.
+                        Single sign-on is on: the sign-in page shows its button, which calls
+                         POST /api/auth/oidc/start and redirects the browser to the provider.
                 ssoButtonLabel:
                     type: string
                     description: The button's provider name ("Sign in with {label}").
@@ -1840,6 +2059,42 @@ components:
                     type: boolean
                 emailVerificationRequired:
                     type: boolean
+        iam.v1.CaptchaSettings:
+            type: object
+            properties:
+                enabled:
+                    type: boolean
+                provider:
+                    type: string
+                    description: Solving platform identifier (currently "yescaptcha").
+                baseUrl:
+                    type: string
+                    description: Optional API endpoint override; empty uses the provider default.
+                clientKey:
+                    writeOnly: true
+                    type: string
+                    description: 'Write only: never returned. Empty on update keeps the stored secret.'
+                clientKeySet:
+                    readOnly: true
+                    type: boolean
+                timeoutSeconds:
+                    type: integer
+                    description: Whole-solve timeout in seconds (default 120).
+                    format: int32
+        iam.v1.CaptchaTestResult:
+            type: object
+            properties:
+                ok:
+                    type: boolean
+                provider:
+                    type: string
+                balance:
+                    type: number
+                    format: double
+                latencyMs:
+                    type: string
+                error:
+                    type: string
         iam.v1.ChangePasswordRequest:
             required:
                 - currentPassword
@@ -1893,6 +2148,21 @@ components:
             properties:
                 email:
                     type: string
+        iam.v1.FinishOidcReply:
+            type: object
+            properties:
+                redirect:
+                    type: string
+                    description: Safe path on this site to navigate to now that the session is active.
+        iam.v1.FinishOidcRequest:
+            type: object
+            properties:
+                code:
+                    type: string
+                state:
+                    type: string
+                error:
+                    type: string
         iam.v1.LoginReply:
             type: object
             properties:
@@ -1925,6 +2195,49 @@ components:
                     items:
                         type: string
                     description: Effective permission codes; every code for a super user.
+        iam.v1.ObjectStorageSettings:
+            type: object
+            properties:
+                enabled:
+                    type: boolean
+                    description: When enabled, overrides the static object_storage section in config.yaml.
+                endpoint:
+                    type: string
+                    description: Internal S3-compatible endpoint URL (http(s)://host[:port]).
+                publicEndpoint:
+                    type: string
+                    description: Optional public endpoint used when signing presigned URLs for clients.
+                region:
+                    type: string
+                bucket:
+                    type: string
+                accessKey:
+                    type: string
+                secretKey:
+                    writeOnly: true
+                    type: string
+                    description: 'Write only: never returned. Empty on update keeps the stored secret.'
+                secretKeySet:
+                    readOnly: true
+                    type: boolean
+                bucketLookup:
+                    type: string
+                    description: '"auto", "path" or "dns"; default "auto".'
+                keyPrefix:
+                    type: string
+                createBucket:
+                    type: boolean
+        iam.v1.ObjectStorageTestResult:
+            type: object
+            properties:
+                ok:
+                    type: boolean
+                bucketExists:
+                    type: boolean
+                latencyMs:
+                    type: string
+                error:
+                    type: string
         iam.v1.OidcSettings:
             type: object
             properties:
@@ -2079,6 +2392,18 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/iam.v1.Role'
+        iam.v1.StartOidcReply:
+            type: object
+            properties:
+                authorizationUrl:
+                    type: string
+                    description: Provider authorization URL the browser should navigate to.
+        iam.v1.StartOidcRequest:
+            type: object
+            properties:
+                redirect:
+                    type: string
+                    description: Post-login path on this site to return to after the provider redirects back.
         iam.v1.SystemSettings:
             type: object
             properties:
@@ -2086,6 +2411,10 @@ components:
                     $ref: '#/components/schemas/iam.v1.AuthSettings'
                 oidc:
                     $ref: '#/components/schemas/iam.v1.OidcSettings'
+                captcha:
+                    $ref: '#/components/schemas/iam.v1.CaptchaSettings'
+                objectStorage:
+                    $ref: '#/components/schemas/iam.v1.ObjectStorageSettings'
         iam.v1.TokenRequest:
             required:
                 - token
@@ -2302,14 +2631,6 @@ components:
                 lyrics:
                     type: string
                     description: Updated lyrics.
-        suno.v0.V0ClipIDRequest:
-            required:
-                - id
-            type: object
-            properties:
-                id:
-                    type: string
-                    description: Audio clip, upload session, MIDI upload, or voice ID.
         suno.v0.V0CoverAudioRequest:
             required:
                 - id
@@ -2344,7 +2665,8 @@ components:
                     type: string
                     description: ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one keeps the vocals even with no lyrics. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
                 controls:
-                    type: object
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
                     description: Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
                 workspace_id:
                     type: string
@@ -2390,7 +2712,7 @@ components:
                     description: 'Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped at the target, so a song that would overrun is truncated at the cap instead of running long. Combined with the default duration-sized lyrics, most clips end naturally before the cap; a clip that does hit the cap ends abruptly rather than with an outro. Set false to keep `duration` as a soft target the model may overshoot. Only meaningful with `duration` — sending it alone returns 400.'
                 vocal_gender:
                     type: string
-                    description: Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+                    description: '"male" or "female". Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.'
                 voice_id:
                     type: string
                     description: ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one overrides instrumental. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
@@ -2403,7 +2725,8 @@ components:
                         type: string
                     description: 'Up to 10 suno.com songs for the AI to work from. Use it to sample or chop a song, remaster it, cover it in a new style, mash songs up, pull out or drop a stem (an instrumental, an a cappella, the drums), take inspiration from a song, or edit one: change a few words or lines of its lyrics, redo a time range, add or cut a section, or add or drop an instrument. A small edit keeps the rest of the song''s own audio; changing words in more than 5 places re-sings the whole song as a cover. For an edit, pass just that song and send no `duration`, `instrumental` or `vocal_gender`, which make the song regenerate whole. Say what to do in `description`, naming the songs by title, e.g. "chop the vocal hook from Sunrise into a lo-fi beat" or "in Sunrise, change ''the light is gone'' to ''the light came home''"; never put an id or link in `description`. Simple mode only, so no `lyrics` or `style`. Ids come from `GET /v0/library` (and its search and liked lists), a playlist, or a song made earlier; each must be finished, and the user''s own or one suno.com lets them remix (else 403, or 404 if they can''t see it). Only for a suno.com user''s song: an API key or `test_mode` returns 400.'
                 controls:
-                    type: object
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
                     description: Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
                 workspace_id:
                     type: string
@@ -2467,7 +2790,7 @@ components:
                     description: 'Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped at the target, so audio that would overrun is truncated at the cap. Set false to keep `duration` as a soft target. Only meaningful with `duration` — sending it alone returns 400.'
                 vocal_gender:
                     type: string
-                    description: Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+                    description: '"male" or "female". Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.'
                 voice_id:
                     type: string
                     description: Optional voice ID to speak in. Choose from the preset voices listed in the Quickstart, or, if your plan includes voice cloning, one of your own voices. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
@@ -2488,7 +2811,7 @@ components:
                     description: Audio clip ID.
                 mode:
                     type: string
-                    description: '`two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 stems. Both as suno.com''s Get Stems makes them.'
+                    description: '"two" or "twelve". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 stems. Both as suno.com''s Get Stems makes them.'
                 idempotency_key:
                     type: string
                     description: Opaque key for safely retrying the split. Reusing it for another source or mode returns `409` `idempotency_key_reused`; a retry while the first request is still running returns `409` `idempotency_in_progress`, so retry with the same key.
@@ -2501,14 +2824,13 @@ components:
                     type: string
                 format:
                     type: string
-                    description: 'Output format: "mp3" or "wav". Defaults to "mp3".'
+                    description: '"mp3" or "wav". Output audio format; defaults to "mp3".'
                 confirm:
                     type: boolean
                     description: Set true to confirm spending 1 download credit; omit or false to preview cost.
         suno.v0.V0ExtendAudioRequest:
             required:
                 - id
-                - continue_at
             type: object
             properties:
                 id:
@@ -2547,7 +2869,8 @@ components:
                     type: string
                     description: ID of a voice to sing the continuation. Supplying one implies vocals, so it overrides an instrumental source. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
                 controls:
-                    type: object
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
                     description: Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
                 workspace_id:
                     type: string
@@ -2566,6 +2889,25 @@ components:
                 idempotency_key:
                     type: string
                     description: 'Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.'
+        suno.v0.V0GenerationControls:
+            type: object
+            properties:
+                audio_influence:
+                    type: number
+                    description: How strongly to follow the source audio (0–1 fraction). Omit to leave default.
+                    format: double
+                style_influence:
+                    type: number
+                    description: How strongly to adhere to style tags (0–1 fraction). Omit to leave default.
+                    format: double
+                variety:
+                    type: integer
+                    description: Variation across takes (whole number 0–4). Omit to leave default.
+                    format: int32
+                weirdness:
+                    type: number
+                    description: Experimental / creative deviation slider (0–1 fraction). Omit to leave default.
+                    format: double
         suno.v0.V0LyricsAlignmentResponse:
             type: object
             properties:
@@ -2636,7 +2978,8 @@ components:
                     description: Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
                     format: int32
                 controls:
-                    type: object
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
                     description: Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
                 workspace_id:
                     type: string
@@ -2700,6 +3043,9 @@ components:
                 title:
                     type: string
                     description: Optional display title for the uploaded audio clip.
+                filename:
+                    type: string
+                    description: Original uploaded filename from the multipart form part.
         suno.v0.V0UploadSessionCompleteRequest:
             required:
                 - id
@@ -2731,7 +3077,10 @@ components:
                     description: Expiration timestamp for the upload URL.
                 upload_page_url:
                     type: string
-                    description: Signed upload URL for the audio file.
+                    description: Browser upload page URL where a user can pick the file directly.
+                upload_url:
+                    type: string
+                    description: One-time S3 presigned PUT URL for sending the raw audio bytes directly.
         suno.v0.V0VoiceItem:
             type: object
             properties:
@@ -2776,6 +3125,9 @@ components:
                     items:
                         $ref: '#/components/schemas/suno.v0.V0VoiceItem'
                     description: List of available voices.
+                next_cursor:
+                    type: string
+                    description: Cursor to pass as `cursor` for the next page; omitted on the last page.
         suno.v1.AccountBilling:
             type: object
             properties:
@@ -3933,7 +4285,8 @@ tags:
       description: |-
         SunoV0GatewayService declares the Suno v0-compatible multi-account gateway
          data-plane API contract. Authenticate with `Authorization: Bearer sk-suno-...`.
-         Served by internal/service/suno_gateway.go (native snake_case JSON, no CSRF).
+         Served by internal/service/suno_gateway.go through Kratos HTTP transport
+         (native snake_case protojson, no CSRF).
     - name: TodoService
       description: |-
         TodoService provides a simple CRUD example for managing todo items.

@@ -1,4 +1,5 @@
 {
+  "Account type": "账号类型",
   "Administration": "系统管理",
   "Authentication": "身份认证",
   "Back to dashboard": "返回仪表盘",
@@ -7,9 +8,15 @@
   "Every call to the gateway: the key and account, model and operation, status and latency, songs and credits, and why a call failed.": "每次调用网关的记录：密钥与账号、模型与操作类型、状态与耗时、歌曲与积分，以及失败原因。",
   "General": "常规",
   "How requests pick an upstream account: priority or balanced, retries and failover, cooldowns after rate limits or captchas.": "请求如何选择上游账号：优先级或均衡分配、重试与故障转移，以及触发限流或验证码后的冷却。",
+  "Import a Suno account by OAuth or MCP, and set its group, weight and proxy.": "通过 OAuth 或 MCP 导入 Suno 账号，并设置分组、权重与代理。",
+  "Login": "登录",
+  "Login / import / export": "登录 / 导入 / 导出",
   "Model Settings": "模型配置",
+  "Official API, needs MCP access": "官方 API，需申请 MCP 权限",
+  "Paste OAuth exports and MCP token files, one per line or as a JSON array.": "粘贴 OAuth 导出数据或 MCP Token 文件，每行一个，或一个 JSON 数组。",
   "Personal": "个人",
   "Resources": "资源管理",
   "Routing": "调度路由",
-  "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "对客户端提供的 Suno 模型：别名、启用哪些版本，以及各自的限制。"
+  "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "对客户端提供的 Suno 模型：别名、启用哪些版本，以及各自的限制。",
+  "Web session from suno.com": "suno.com 网页登录会话"
 }
