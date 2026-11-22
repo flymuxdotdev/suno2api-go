@@ -11,18 +11,9 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/go-kratos/kratos/v3/log"
-	"github.com/google/wire"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/redis/go-redis/v9"
 )
-
-// ProviderSet is data providers.
-var ProviderSet = wire.NewSet(NewData, NewTodoRepo, NewMailer, NewObjectStore,
-	NewUserRepo, NewRoleRepo, NewSettingRepo, NewAuthStateRepo, NewHealthRepo,
-	NewMailQueue, NewOIDCProvider, NewCaptchaProvider, NewObjectStorageTester,
-	NewSunoAccountRepo, NewSunoAccountStateRepo,
-	NewSunoOAuthClient, NewSunoMCPClient, NewSunoGroupRepo, NewSunoProxyRepo, NewSunoProxyProber, NewSunoAPIKeyRepo,
-	NewSunoResourceRepo, NewSunoUsageLogRepo, NewSunoClipRepo, NewSunoClipQueue, NewSunoDrivers, RedisClient)
 
 // RedisClient exposes the shared Redis client to the background worker,
 // which needs it to build its asynq server. Repos use Data directly.

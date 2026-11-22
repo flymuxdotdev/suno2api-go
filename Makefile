@@ -8,7 +8,6 @@ export SUNO2API_AUTH_SECRET_KEY ?= dev-only-insecure-secret-key-change-me-0000
 .PHONY: init
 # install the code generators
 init:
-	go install github.com/google/wire/cmd/wire@v0.7.0
 	go install github.com/bufbuild/buf/cmd/buf@latest
 
 .PHONY: config
@@ -32,7 +31,7 @@ create-superuser:
 	go run ./cmd/server -conf ./configs create-superuser
 
 .PHONY: generate
-# run go generate (ent, wire) and tidy go.mod
+# run go generate (ent) and tidy go.mod
 generate:
 	go generate ./...
 	go mod tidy

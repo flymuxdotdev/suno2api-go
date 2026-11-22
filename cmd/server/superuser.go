@@ -53,7 +53,7 @@ func createSuperuser(cd *conf.Data, ca *conf.Auth) error {
 		return errors.New("password must be 8 to 128 characters")
 	}
 
-	users, cleanup, err := wireUsers(cd, ca)
+	users, cleanup, err := buildUsers(cd, ca)
 	if err != nil {
 		return err
 	}
