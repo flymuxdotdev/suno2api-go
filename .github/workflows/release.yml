@@ -14,14 +14,16 @@ concurrency:
 
 jobs:
   docker:
-    name: Docker image (GHCR, linux/amd64)
+    name: Docker image (GHCR, linux/amd64 + linux/arm64)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
 
       - uses: docker/setup-buildx-action@v3
 
@@ -40,15 +42,16 @@ jobs:
           flavor: |
             latest=auto
           tags: |
+            type=semver,pattern=v{{version}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
 
-      - name: Build and push linux/amd64 image
+      - name: Build and push multi-arch image
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -59,7 +62,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   artifacts:
-    name: Binary (linux/amd64) & Chrome extension (CRX/ZIP)
+    name: Binaries (Linux/macOS/Windows) & Chrome extension (CRX/ZIP)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -89,19 +92,33 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
 
-      - name: Build linux/amd64 binary archive
+      - name: Build cross-platform binary archives
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          mkdir -p dist/release-pkg/configs
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
-            -tags embedwebui \
-            -trimpath \
-            -ldflags "-s -w -X main.Version=${TAG}" \
-            -o dist/release-pkg/suno2api ./cmd/server
-          cp configs/config.yaml dist/release-pkg/configs/config.yaml
-          tar -C dist/release-pkg -czf "dist/suno2api_${TAG}_linux_amd64.tar.gz" .
-          rm -rf dist/release-pkg
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            STAGE="dist/stage-${GOOS}-${GOARCH}"
+            BIN="suno2api"
+            if [ "$GOOS" = "windows" ]; then
+              BIN="suno2api.exe"
+            fi
+            mkdir -p "${STAGE}/configs"
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
+              -tags embedwebui \
+              -trimpath \
+              -ldflags "-s -w -X main.Version=${TAG}" \
+              -o "${STAGE}/${BIN}" ./cmd/server
+            cp configs/config.yaml "${STAGE}/configs/config.yaml"
+            if [ "$GOOS" = "windows" ]; then
+              (cd "$STAGE" && zip -r "../suno2api_${TAG}_${GOOS}_${GOARCH}.zip" .)
+            else
+              tar -C "$STAGE" -czf "dist/suno2api_${TAG}_${GOOS}_${GOARCH}.tar.gz" .
+            fi
+            rm -rf "$STAGE"
+          done
 
       - name: Package Chrome extension (CRX3 + ZIP)
         env:
@@ -131,8 +148,27 @@ jobs:
         with:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+          body: |
+            ## Docker Image (GHCR, `linux/amd64` + `linux/arm64`)
+
+            ```bash
+            docker pull ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+            ```
+
+            ## Downloads
+
+            | Artifact | Platform / Notes | Download |
+            | --- | --- | --- |
+            | Server binary + `configs/config.yaml` (embedded Web UI) | Linux x64 (`linux/amd64`) | [`suno2api_${{ github.ref_name }}_linux_amd64.tar.gz`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api_${{ github.ref_name }}_linux_amd64.tar.gz) |
+            | Server binary + `configs/config.yaml` (embedded Web UI) | Linux ARM64 (`linux/arm64`) | [`suno2api_${{ github.ref_name }}_linux_arm64.tar.gz`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api_${{ github.ref_name }}_linux_arm64.tar.gz) |
+            | Server binary + `configs/config.yaml` (embedded Web UI) | macOS Apple Silicon (`darwin/arm64`) | [`suno2api_${{ github.ref_name }}_darwin_arm64.tar.gz`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api_${{ github.ref_name }}_darwin_arm64.tar.gz) |
+            | Server binary + `configs/config.yaml` (embedded Web UI) | Windows x64 (`windows/amd64`) | [`suno2api_${{ github.ref_name }}_windows_amd64.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api_${{ github.ref_name }}_windows_amd64.zip) |
+            | Chrome Extension (CRX3) | Chrome / Edge | [`suno2api-cookie-exporter_${{ github.ref_name }}.crx`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api-cookie-exporter_${{ github.ref_name }}.crx) |
+            | Chrome Extension (ZIP) | Unzip → Load Unpacked | [`suno2api-cookie-exporter_${{ github.ref_name }}.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api-cookie-exporter_${{ github.ref_name }}.zip) |
+            | Checksums | SHA-256 | [`SHA256SUMS.txt`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SHA256SUMS.txt) |
           files: |
-            dist/suno2api_*_linux_amd64.tar.gz
+            dist/suno2api_*.tar.gz
+            dist/suno2api_*.zip
             dist/suno2api-cookie-exporter_*.crx
             dist/suno2api-cookie-exporter_*.zip
             dist/SHA256SUMS.txt
