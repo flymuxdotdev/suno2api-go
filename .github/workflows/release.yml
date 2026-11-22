@@ -149,23 +149,11 @@ jobs:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           body: |
-            ## Docker Image (GHCR, `linux/amd64` + `linux/arm64`)
+            ## Docker Image
 
             ```bash
             docker pull ghcr.io/${{ github.repository }}:${{ github.ref_name }}
             ```
-
-            ## Downloads
-
-            | Artifact | Platform / Notes | Download |
-            | --- | --- | --- |
-            | Server binary + `configs/config.yaml` (embedded Web UI) | Linux x64 (`linux/amd64`) | [`suno2api_${{ github.ref_name }}_linux_amd64.tar.gz`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api_${{ github.ref_name }}_linux_amd64.tar.gz) |
-            | Server binary + `configs/config.yaml` (embedded Web UI) | Linux ARM64 (`linux/arm64`) | [`suno2api_${{ github.ref_name }}_linux_arm64.tar.gz`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api_${{ github.ref_name }}_linux_arm64.tar.gz) |
-            | Server binary + `configs/config.yaml` (embedded Web UI) | macOS Apple Silicon (`darwin/arm64`) | [`suno2api_${{ github.ref_name }}_darwin_arm64.tar.gz`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api_${{ github.ref_name }}_darwin_arm64.tar.gz) |
-            | Server binary + `configs/config.yaml` (embedded Web UI) | Windows x64 (`windows/amd64`) | [`suno2api_${{ github.ref_name }}_windows_amd64.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api_${{ github.ref_name }}_windows_amd64.zip) |
-            | Chrome Extension (CRX3) | Chrome / Edge | [`suno2api-cookie-exporter_${{ github.ref_name }}.crx`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api-cookie-exporter_${{ github.ref_name }}.crx) |
-            | Chrome Extension (ZIP) | Unzip → Load Unpacked | [`suno2api-cookie-exporter_${{ github.ref_name }}.zip`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/suno2api-cookie-exporter_${{ github.ref_name }}.zip) |
-            | Checksums | SHA-256 | [`SHA256SUMS.txt`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/SHA256SUMS.txt) |
           files: |
             dist/suno2api_*.tar.gz
             dist/suno2api_*.zip
