@@ -73,50 +73,33 @@ export function CredentialFields({
 
   if (type === 'oauth') {
     return (
-      <>
-        <Field
-          id={`${idPrefix}-session`}
-          label={t('Session ID')}
-          hint={t('Optional — automatically discovered when omitted.')}
-        >
-          <Input
-            id={`${idPrefix}-session`}
-            className='font-mono text-xs'
-            placeholder='sess_…'
-            value={value.sessionId}
-            onChange={(e) => set({ sessionId: e.target.value })}
-            autoComplete='off'
-            spellCheck={false}
-          />
-        </Field>
-        <Field
+      <Field
+        id={`${idPrefix}-token`}
+        label='Refresh Token'
+        required
+        hint={t(
+          'The __client cookie from suno.com, or paste the exporter JSON.'
+        )}
+      >
+        <Textarea
           id={`${idPrefix}-token`}
-          label='Refresh Token'
-          required
-          hint={t(
-            'The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.'
-          )}
-        >
-          <Textarea
-            id={`${idPrefix}-token`}
-            rows={3}
-            className='font-mono text-xs break-all'
-            placeholder={t('Enter the refresh token')}
-            value={value.refreshToken}
-            onChange={(e) => {
-              const parsed = parseCredentialExport(e.target.value)
-              if (parsed)
-                set({
-                  refreshToken: parsed.refreshToken,
-                  ...(parsed.sessionId && { sessionId: parsed.sessionId }),
-                })
-              else set({ refreshToken: e.target.value })
-            }}
-            autoComplete='off'
-            spellCheck={false}
-          />
-        </Field>
-      </>
+          rows={3}
+          className='font-mono text-xs break-all'
+          placeholder={t('Enter the refresh token')}
+          value={value.refreshToken}
+          onChange={(e) => {
+            const parsed = parseCredentialExport(e.target.value)
+            if (parsed)
+              set({
+                refreshToken: parsed.refreshToken,
+                sessionId: '',
+              })
+            else set({ refreshToken: e.target.value, sessionId: '' })
+          }}
+          autoComplete='off'
+          spellCheck={false}
+        />
+      </Field>
     )
   }
 

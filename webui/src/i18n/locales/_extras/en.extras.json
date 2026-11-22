@@ -13,10 +13,13 @@
   "Login / import / export": "Login / import / export",
   "Model Settings": "Model Settings",
   "Official API, needs MCP access": "Official API, needs MCP access",
+  "Optional — automatically discovered when omitted.": "Optional — automatically discovered when omitted.",
   "Paste OAuth exports and MCP token files, one per line or as a JSON array.": "Paste OAuth exports and MCP token files, one per line or as a JSON array.",
   "Personal": "Personal",
   "Resources": "Resources",
   "Routing": "Routing",
+  "Session ID": "Session ID",
   "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "The Suno models offered to clients: aliases, which versions are enabled, and their limits.",
+  "The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.": "The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.",
   "Web session from suno.com": "Web session from suno.com"
 }

@@ -476,8 +476,7 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 		return nil, ErrSunoUnsupportedAuthType
 	}
 	refreshToken := strings.TrimSpace(in.Credentials.OAuthRefreshToken)
-	sessionID := strings.TrimSpace(in.Credentials.OAuthSessionID)
-	if refreshToken == "" {
+	if refreshToken == "" || strings.ContainsAny(refreshToken, "\r\n\t ") {
 		return nil, ErrSunoInvalidCredentials
 	}
 
@@ -491,7 +490,8 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 		return nil, err
 	}
 
-	tok, err := uc.oauth.RefreshSession(ctx, proxyURL, refreshToken, sessionID, "")
+	// Always discover the active session_id and email via /v1/client once on import.
+	tok, err := uc.oauth.RefreshSession(ctx, proxyURL, refreshToken, "", "")
 	if err != nil {
 		log.Warn("suno oauth session verification failed on import", "err", err)
 		var uerr *SunoUpstreamError
@@ -579,8 +579,7 @@ func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, c
 	}
 
 	refreshToken := strings.TrimSpace(cred.OAuthRefreshToken)
-	sessionID := strings.TrimSpace(cred.OAuthSessionID)
-	if refreshToken == "" {
+	if refreshToken == "" || strings.ContainsAny(refreshToken, "\r\n\t ") {
 		return nil, ErrSunoInvalidCredentials
 	}
 
@@ -589,7 +588,8 @@ func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, c
 		return nil, err
 	}
 
-	tok, err := uc.oauth.RefreshSession(ctx, proxyURL, refreshToken, sessionID, "")
+	// Always discover the active session_id for the newly imported refresh token.
+	tok, err := uc.oauth.RefreshSession(ctx, proxyURL, refreshToken, "", "")
 	if err != nil {
 		log.Warn("suno oauth session verification failed on reimport", "account_id", id, "err", err)
 		var uerr *SunoUpstreamError

@@ -13,10 +13,13 @@
   "Login / import / export": "登录 / 导入 / 导出",
   "Model Settings": "模型配置",
   "Official API, needs MCP access": "官方 API，需申请 MCP 权限",
+  "Optional — automatically discovered when omitted.": "可选，留空时将自动获取。",
   "Paste OAuth exports and MCP token files, one per line or as a JSON array.": "粘贴 OAuth 导出数据或 MCP Token 文件，每行一个，或一个 JSON 数组。",
   "Personal": "个人",
   "Resources": "资源管理",
   "Routing": "调度路由",
+  "Session ID": "会话 ID",
   "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "对客户端提供的 Suno 模型：别名、启用哪些版本，以及各自的限制。",
+  "The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.": "suno.com 的 __client Cookie。粘贴导出工具生成的 JSON 会同时填好会话 ID。",
   "Web session from suno.com": "suno.com 网页登录会话"
 }
