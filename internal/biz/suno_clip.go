@@ -532,7 +532,7 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 		if ct == "" {
 			ct = "audio/mpeg"
 		}
-		key := ClipAudioObjectKey(clip.ClipID)
+		key := ClipAudioObjectKeyForContentType(clip.ClipID, ct)
 		if _, err := uc.store.Put(ctx, key, bytes.NewReader(audioBytes), int64(len(audioBytes)), ct); err != nil {
 			return fmt.Errorf("upload clip audio to object store: %w", err)
 		}
@@ -824,7 +824,20 @@ func ComputePollBackoff(attempt int) time.Duration {
 }
 
 // Deterministic S3 object keys for idempotent retries.
-func ClipAudioObjectKey(clipID string) string      { return "clips/" + clipID + "/audio.mp3" }
+func ClipAudioObjectKey(clipID string) string { return "clips/" + clipID + "/audio.mp3" }
+func ClipAudioObjectKeyForContentType(clipID, contentType string) string {
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	switch {
+	case strings.Contains(ct, "audio/mp4"), strings.Contains(ct, "audio/m4a"):
+		return "clips/" + clipID + "/audio.m4a"
+	case strings.Contains(ct, "audio/ogg"):
+		return "clips/" + clipID + "/audio.ogg"
+	case strings.Contains(ct, "audio/wav"), strings.Contains(ct, "audio/x-wav"):
+		return "clips/" + clipID + "/audio.wav"
+	default:
+		return ClipAudioObjectKey(clipID)
+	}
+}
 func ClipCoverObjectKey(clipID string) string      { return "clips/" + clipID + "/cover.jpg" }
 func ClipCoverLargeObjectKey(clipID string) string { return "clips/" + clipID + "/cover_large.jpg" }
 

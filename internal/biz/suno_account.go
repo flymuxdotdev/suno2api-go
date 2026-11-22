@@ -45,6 +45,10 @@ const (
 	sunoOAuthSafetyWin   = 15 * time.Second
 	sunoBillingCacheTTL  = 5 * time.Minute
 	sunoCredBoxPurpose   = "suno-account-credentials"
+
+	// TaskSunoSyncAccounts is the periodic Asynq job that refreshes active oauth
+	// accounts' Clerk sessions and Studio /api/billing/info/ into Redis.
+	TaskSunoSyncAccounts = "suno:sync_accounts"
 )
 
 var (
@@ -986,6 +990,34 @@ func (uc *SunoAccountUsecase) ForceRefreshAccessToken(ctx context.Context, id uu
 		return "", nil, ErrSunoInvalidCredentials
 	}
 	return creds.AccessToken, account, nil
+}
+
+// SyncActiveAccounts is called by the periodic worker job (TaskSunoSyncAccounts)
+// to keep active oauth accounts' Clerk sessions warm, refresh /api/billing/info/
+// into Redis, cool down zero-credit accounts, and mark revoked sessions as error.
+func (uc *SunoAccountUsecase) SyncActiveAccounts(ctx context.Context) (synced, cooled, failed int, err error) {
+	items, err := uc.repo.List(ctx)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	now := time.Now().UTC()
+	for _, acc := range items {
+		if acc.AuthType != SunoAuthTypeOAuth || acc.Status != SunoAccountStatusActive {
+			continue
+		}
+		updated, rerr := uc.refreshBilling(ctx, acc.ID)
+		if rerr != nil {
+			failed++
+			continue
+		}
+		synced++
+		if updated != nil && updated.Billing != nil && updated.Billing.Credits <= 0 {
+			if cerr := uc.repo.SetCooldown(ctx, acc.ID, now.Add(sunoCooldownCredits), "credits exhausted"); cerr == nil {
+				cooled++
+			}
+		}
+	}
+	return synced, cooled, failed, nil
 }
 
 func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID) (*SunoAccount, error) {

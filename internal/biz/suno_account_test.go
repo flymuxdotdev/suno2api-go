@@ -726,3 +726,66 @@ func TestSunoAccountPermissionsAndBulkAction(t *testing.T) {
 		t.Fatalf("expected disabled, got %s", after.Status)
 	}
 }
+
+func TestSunoAccountSyncActiveAccounts(t *testing.T) {
+	oauth := &fakeSunoOAuthClient{
+		refreshFn: func(_ context.Context, _ *url.URL, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+			if refreshToken == "revoked_secret" {
+				return nil, &SunoUpstreamError{StatusCode: 401, Revoked: true, Message: "session expired"}
+			}
+			return &SunoOAuthTokenSet{
+				AccessToken:  "jwt_" + refreshToken,
+				SessionID:    sessionID,
+				ExpiresAt:    time.Now().Add(2 * time.Minute).UTC(),
+				ClerkVersion: "5.117.0",
+			}, nil
+		},
+		billingFn: func(_ context.Context, _ *url.URL, accessToken string) (*SunoOAuthBilling, error) {
+			if accessToken == "jwt_empty_secret" {
+				return &SunoOAuthBilling{
+					Tier:    SunoTierPro,
+					Billing: SunoAccountBilling{Credits: 0},
+				}, nil
+			}
+			return &SunoOAuthBilling{
+				Tier:    SunoTierPro,
+				Billing: SunoAccountBilling{Credits: 500},
+			}, nil
+		},
+	}
+	uc, repo, _ := newTestSunoAccountUsecaseWithOAuth(t, oauth, &fakeSunoMCPClient{})
+	ctx := context.Background()
+
+	mkAcc := func(name, secret string) *SunoAccount {
+		sealed, _ := uc.sealCredentials(SunoAccountCredentials{RefreshToken: secret, SessionID: "sess_" + name})
+		acc, _ := repo.Create(ctx, &SunoAccount{
+			Name:                 name,
+			AuthType:             SunoAuthTypeOAuth,
+			Status:               SunoAccountStatusActive,
+			Tier:                 SunoTierPro,
+			CredentialsEncrypted: sealed,
+			Weight:               1,
+		})
+		return acc
+	}
+	okAcc := mkAcc("healthy", "ok_secret")
+	emptyAcc := mkAcc("empty", "empty_secret")
+	revokedAcc := mkAcc("revoked", "revoked_secret")
+
+	synced, cooled, failed, err := uc.SyncActiveAccounts(ctx)
+	if err != nil {
+		t.Fatalf("SyncActiveAccounts: %v", err)
+	}
+	if synced != 2 || cooled != 1 || failed != 1 {
+		t.Fatalf("got synced=%d cooled=%d failed=%d, want 2/1/1", synced, cooled, failed)
+	}
+	if got, _ := repo.Get(ctx, okAcc.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive {
+		t.Fatalf("healthy account should stay active without cooldown: %+v", got)
+	}
+	if got, _ := repo.Get(ctx, emptyAcc.ID); got.CooldownUntil == nil {
+		t.Fatalf("zero-credit account should be cooled down")
+	}
+	if got, _ := repo.Get(ctx, revokedAcc.ID); got.Status != SunoAccountStatusError {
+		t.Fatalf("revoked account should be marked error, got %s", got.Status)
+	}
+}

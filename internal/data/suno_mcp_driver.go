@@ -29,10 +29,11 @@ type sunoMCPDriver struct {
 	directErr  error
 }
 
-// NewSunoDrivers returns the registered upstream Suno drivers.
-// Phase A ships the MCP driver; Phase B will append the Clerk OAuth driver here.
-func NewSunoDrivers() []biz.SunoDriver {
+// NewSunoDrivers returns the registered upstream Suno drivers: the primary
+// Clerk/Studio OAuth driver plus the transitional MCP driver.
+func NewSunoDrivers(captcha *biz.CaptchaSolver) []biz.SunoDriver {
 	return []biz.SunoDriver{
+		newSunoOAuthDriver(defaultStudioBaseURL, captcha, nil),
 		newSunoMCPDriver(defaultSunoAPIBaseURL, nil),
 	}
 }
