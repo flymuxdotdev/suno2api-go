@@ -15,10 +15,16 @@
   --secondary-foreground: #181c25;
   --muted-foreground: #5c697c;
   --border: rgba(226, 226, 232, 0.85);
-  --header-bg: #181b1f;
-  --header-fg: #ffffff;
-  --header-muted: rgba(255, 255, 255, 0.58);
-  --header-border: rgba(255, 255, 255, 0.08);
+  --header-bg: #ffffff;
+  --header-fg: #0c1018;
+  --header-muted: #5c697c;
+  --header-border: rgba(226, 226, 232, 0.9);
+  --header-btn-bg: #f4f4f6;
+  --header-btn-hover: #e9eaee;
+  --header-btn-border: rgba(212, 212, 220, 0.9);
+  --header-btn-fg: #181c25;
+  --version-bg: rgba(204, 78, 8, 0.1);
+  --version-fg: #cc4e08;
   --accent-orange: #f2721a;
 
   --ok: #16a34a;
@@ -44,7 +50,15 @@
     --muted-foreground: #8b8b98;
     --border: rgba(255, 255, 255, 0.09);
     --header-bg: #161618;
+    --header-fg: #f2f2f2;
+    --header-muted: #8b8b98;
     --header-border: rgba(255, 255, 255, 0.08);
+    --header-btn-bg: rgba(255, 255, 255, 0.06);
+    --header-btn-hover: rgba(255, 255, 255, 0.14);
+    --header-btn-border: rgba(255, 255, 255, 0.12);
+    --header-btn-fg: rgba(255, 255, 255, 0.85);
+    --version-bg: rgba(242, 114, 26, 0.18);
+    --version-fg: #f2721a;
 
     --ok: #22c55e;
     --ok-bg: rgba(34, 197, 94, 0.12);
@@ -124,8 +138,8 @@ body {
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(242, 114, 26, 0.18);
-  color: var(--accent-orange);
+  background: var(--version-bg);
+  color: var(--version-fg);
 }
 
 .brand-sub {
@@ -145,10 +159,10 @@ body {
   align-items: center;
   justify-content: center;
   height: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--header-btn-border);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.85);
+  background: var(--header-btn-bg);
+  color: var(--header-btn-fg);
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease;
 }
@@ -167,14 +181,13 @@ body {
 
 .icon-btn:hover,
 .lang-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: var(--header-btn-hover);
 }
 
 .icon-btn[data-active="true"] {
-  background: rgba(242, 114, 26, 0.22);
-  border-color: rgba(242, 114, 26, 0.55);
-  color: var(--accent-orange);
+  background: var(--version-bg);
+  border-color: var(--version-fg);
+  color: var(--version-fg);
 }
 
 .content[hidden],

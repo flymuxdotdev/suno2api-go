@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Suno2API Cookie Exporter",
   "description": "Export Suno web session credentials as Suno2API account import JSON.",
-  "version": "1.2.1",
+  "version": "1.2.3",
   "incognito": "split",
   "icons": {
     "16": "icons/icon.png",

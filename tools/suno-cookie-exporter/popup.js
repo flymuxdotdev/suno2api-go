@@ -46,7 +46,7 @@ let lastState = {
   session: { sessionId: "", token: "", clerkVersion: "" },
   upstream: { serverUrl: "", adminApiKey: "" },
   view: "main",
-  statusKey: "msgReadyRegular",
+  statusKey: "",
   statusParams: null,
   statusTone: "neutral",
   settingsStatusKey: "",
@@ -93,6 +93,12 @@ function setStatus(key, tone = "neutral", params = null) {
   lastState.statusKey = key;
   lastState.statusTone = tone;
   lastState.statusParams = params;
+  if (!key) {
+    statusBanner.hidden = true;
+    statusText.textContent = "";
+    return;
+  }
+  statusBanner.hidden = false;
   statusBanner.dataset.tone = tone;
   statusText.textContent = t(key, params);
 }
@@ -433,8 +439,13 @@ function renderAll() {
   copyJsonBtn.disabled = !canExport;
   exportJsonBtn.disabled = !canExport;
 
-  statusBanner.dataset.tone = lastState.statusTone;
-  statusText.textContent = t(lastState.statusKey, lastState.statusParams);
+  if (lastState.statusKey) {
+    statusBanner.hidden = false;
+    statusBanner.dataset.tone = lastState.statusTone;
+    statusText.textContent = t(lastState.statusKey, lastState.statusParams);
+  } else {
+    statusBanner.hidden = true;
+  }
   if (lastState.settingsStatusKey) {
     settingsBanner.hidden = false;
     settingsBanner.dataset.tone = lastState.settingsStatusTone;
@@ -492,7 +503,7 @@ async function scan(isManualRefresh = false) {
     } else if (isManualRefresh) {
       setStatus("msgRefreshed", "ok");
     } else {
-      setStatus(context.incognito ? "msgReadyIncognito" : "msgReadyRegular", "neutral");
+      setStatus("");
     }
     renderAll();
   } catch (error) {
