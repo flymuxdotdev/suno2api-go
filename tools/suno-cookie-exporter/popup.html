@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Suno2API Cookie Exporter</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="header">
+        <div class="brand">
+          <img src="icons/icon.png" alt="Suno2API" class="brand-logo" />
+          <div class="brand-text">
+            <div class="brand-title-row">
+              <span class="brand-name" data-i18n="appTitle">Suno2API</span>
+              <span id="versionBadge" class="version-badge">v…</span>
+            </div>
+            <span class="brand-sub" data-i18n="appSubtitle">Credential Exporter</span>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="refreshBtn" class="icon-btn" type="button" title="Refresh">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+          </button>
+          <button id="settingsBtn" class="icon-btn" type="button" title="Settings">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z" />
+            </svg>
+          </button>
+          <button id="langToggleBtn" class="lang-btn" type="button">EN</button>
+        </div>
+      </header>
+
+      <!-- Main Exporter View -->
+      <main id="mainView" class="content">
+        <div class="context-bar">
+          <span id="modePill" class="context-pill">…</span>
+          <span id="storeText" class="context-meta"></span>
+        </div>
+
+        <section class="card">
+          <div class="card-header">
+            <span class="card-title" data-i18n="sectionCredentials">Credentials</span>
+            <span id="accountEmail" class="account-email"></span>
+          </div>
+          <ul class="cred-list">
+            <li class="cred-row">
+              <span id="refreshDot" class="dot dot-muted"></span>
+              <div class="cred-main">
+                <div class="cred-label-row">
+                  <span class="cred-label" data-i18n="labelRefreshToken">Refresh Token</span>
+                  <span class="tag tag-required" data-i18n="badgeRequired">Required</span>
+                </div>
+                <div id="refreshTokenText" class="cred-value">…</div>
+              </div>
+            </li>
+            <li class="cred-row">
+              <span id="sessionDot" class="dot dot-muted"></span>
+              <div class="cred-main">
+                <div class="cred-label-row">
+                  <span class="cred-label" data-i18n="labelSessionId">Session ID</span>
+                  <span class="tag tag-optional" data-i18n="badgeOptional">Optional</span>
+                </div>
+                <div id="sessionIdText" class="cred-value">…</div>
+              </div>
+            </li>
+            <li class="cred-row">
+              <span id="tokenDot" class="dot dot-muted"></span>
+              <div class="cred-main">
+                <div class="cred-label-row">
+                  <span class="cred-label" data-i18n="labelAccessToken">Access Token</span>
+                  <span class="tag tag-optional" data-i18n="badgeOptional">Optional</span>
+                </div>
+                <div id="tokenText" class="cred-value">…</div>
+              </div>
+            </li>
+            <li class="cred-row">
+              <span class="dot dot-info"></span>
+              <div class="cred-main">
+                <div class="cred-label-row">
+                  <span class="cred-label" data-i18n="labelClerkVersion">Clerk Version</span>
+                </div>
+                <div id="clerkVersionText" class="cred-value">…</div>
+              </div>
+            </li>
+          </ul>
+        </section>
+
+        <div class="actions-stack">
+          <button id="pushUpstreamBtn" class="btn btn-primary btn-full" type="button">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="22" y1="2" x2="11" y2="13" />
+              <polygon points="22 2 15 22 11 13 2 9 22 2" />
+            </svg>
+            <span data-i18n="btnPushUpstream">Push to Suno2API</span>
+          </button>
+          <div class="actions">
+            <button id="copyJsonBtn" class="btn btn-secondary" type="button">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span data-i18n="btnCopyJson">Copy JSON</span>
+            </button>
+            <button id="exportJsonBtn" class="btn btn-secondary" type="button">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span data-i18n="btnDownloadJson">Download JSON</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="statusBanner" class="status-banner" data-tone="neutral">
+          <span id="statusText"></span>
+        </div>
+
+        <p class="footer-hint" data-i18n="footerHint"></p>
+      </main>
+
+      <!-- Upstream Settings View -->
+      <section id="settingsView" class="content" hidden>
+        <section class="card">
+          <div class="card-header">
+            <span class="card-title" data-i18n="sectionUpstream">Upstream Settings</span>
+            <span class="tag tag-optional" data-i18n="badgeSoon">Preview</span>
+          </div>
+          <div class="upstream-body">
+            <label class="field">
+              <span class="field-label" data-i18n="labelServerUrl">Server URL</span>
+              <input id="serverUrlInput" class="input" type="url" autocomplete="off" spellcheck="false" data-i18n-placeholder="placeholderServerUrl" />
+            </label>
+            <label class="field">
+              <span class="field-label" data-i18n="labelAdminApiKey">Admin API Key</span>
+              <input id="adminKeyInput" class="input" type="password" autocomplete="off" spellcheck="false" data-i18n-placeholder="placeholderAdminApiKey" />
+            </label>
+            <div class="actions">
+              <button id="backBtn" class="btn btn-secondary" type="button" data-i18n="btnBack">Back</button>
+              <button id="saveUpstreamBtn" class="btn btn-primary" type="button" data-i18n="btnSaveUpstream">Save Settings</button>
+            </div>
+            <p class="upstream-hint" data-i18n="upstreamHint"></p>
+          </div>
+        </section>
+
+        <div id="settingsBanner" class="status-banner" data-tone="neutral" hidden>
+          <span id="settingsBannerText"></span>
+        </div>
+      </section>
+    </div>
+
+    <script src="i18n.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

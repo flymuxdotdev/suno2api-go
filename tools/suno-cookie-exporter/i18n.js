@@ -1,0 +1,177 @@
+(() => {
+  const LANG_STORAGE_KEY = "suno2api_exporter_lang";
+
+  const MESSAGES = {
+    zh: {
+      appTitle: "Suno2API",
+      appSubtitle: "凭据导出助手",
+      langToggleTitle: "Switch to English",
+      refreshTitle: "重新检测凭据",
+      settingsTitle: "上游服务设置",
+      btnBack: "返回",
+      btnPushUpstream: "推送到 Suno2API",
+      sectionUpstream: "上游服务设置",
+      badgeSoon: "预留",
+      labelServerUrl: "服务地址",
+      placeholderServerUrl: "https://your-suno2api.example.com",
+      labelAdminApiKey: "管理后台 API Key",
+      placeholderAdminApiKey: "sk-admin-…",
+      btnSaveUpstream: "保存设置",
+      msgUpstreamSaved: "已保存上游服务配置。",
+      msgUpstreamRequired: "尚未配置上游服务地址或管理 API Key，请先在设置中填写并保存。",
+      msgUpstreamInvalid: "请填写完整的服务地址（http/https）和管理后台 API Key。",
+      msgPushPreview: "已就绪（目标：{{url}}），待后端开放管理 API Key 鉴权后即可一键推送。",
+      upstreamHint: "配置 Suno2API 服务地址与管理 API Key 后，即可在主页一键推送当前账号。",
+      contextChecking: "正在检测浏览器环境…",
+      contextUnavailable: "无法读取 Cookie 环境",
+      modeRegular: "常规窗口",
+      modeIncognito: "无痕窗口",
+      storeLabel: "Store {{id}}",
+      sectionCredentials: "凭据状态",
+      labelRefreshToken: "Refresh Token",
+      labelSessionId: "Session ID",
+      labelAccessToken: "Access Token",
+      labelClerkVersion: "Clerk 版本",
+      badgeRequired: "必填",
+      badgeOptional: "可选",
+      statusChecking: "检测中…",
+      statusUnavailable: "不可用",
+      statusNotFound: "未找到",
+      statusNotCaptured: "未捕获",
+      refreshCaptured: "__client · {{len}} 字符",
+      refreshMissingHint: "请先在当前浏览器登录 suno.com",
+      sessionMissingHint: "可留空，导入时后台会自动获取",
+      tokenCaptured: "JWT · {{len}} 字符",
+      tokenMissingHint: "仅用于识别邮箱，导入时后台会重新刷新",
+      btnCopyJson: "复制 JSON",
+      btnDownloadJson: "下载 JSON",
+      msgReadyRegular: "就绪，可直接复制或下载导入 JSON。",
+      msgReadyIncognito: "已检测到无痕模式，将从独立 Cookie 空间导出。",
+      msgMissingRefresh: "未找到 __client Cookie，请先在当前窗口登录 suno.com。",
+      msgCopied: "已复制完整 JSON，可直接粘贴到后台「Refresh Token」输入框。",
+      msgCopyFailed: "复制失败，请改用「下载 JSON」。",
+      msgDownloaded: "已导出 JSON 文件（{{mode}}）。",
+      msgContextError: "无法获取 Cookie 空间：{{err}}",
+      msgExportFailed: "导出失败：{{err}}",
+      msgRefreshed: "已重新检测当前标签页凭据。",
+      footerHint: "导出后粘贴到管理后台「账号 → 导入」即可自动填充。",
+    },
+    en: {
+      appTitle: "Suno2API",
+      appSubtitle: "Credential Exporter",
+      langToggleTitle: "切换到中文",
+      refreshTitle: "Re-scan credentials",
+      settingsTitle: "Upstream settings",
+      btnBack: "Back",
+      btnPushUpstream: "Push to Suno2API",
+      sectionUpstream: "Upstream Settings",
+      badgeSoon: "Preview",
+      labelServerUrl: "Server URL",
+      placeholderServerUrl: "https://your-suno2api.example.com",
+      labelAdminApiKey: "Admin API Key",
+      placeholderAdminApiKey: "sk-admin-…",
+      btnSaveUpstream: "Save Settings",
+      msgUpstreamSaved: "Upstream settings saved.",
+      msgUpstreamRequired: "Server URL or Admin API Key is not set yet. Please configure it in Settings first.",
+      msgUpstreamInvalid: "Please enter a valid http(s) Server URL and Admin API Key.",
+      msgPushPreview: "Target ready ({{url}}). Direct push activates once Admin API Key auth lands.",
+      upstreamHint: "Configure your Suno2API URL and Admin API Key to push accounts directly.",
+      contextChecking: "Checking browser context…",
+      contextUnavailable: "Cookie store unavailable",
+      modeRegular: "Regular",
+      modeIncognito: "Incognito",
+      storeLabel: "Store {{id}}",
+      sectionCredentials: "Credentials",
+      labelRefreshToken: "Refresh Token",
+      labelSessionId: "Session ID",
+      labelAccessToken: "Access Token",
+      labelClerkVersion: "Clerk Version",
+      badgeRequired: "Required",
+      badgeOptional: "Optional",
+      statusChecking: "Checking…",
+      statusUnavailable: "Unavailable",
+      statusNotFound: "Not found",
+      statusNotCaptured: "Not captured",
+      refreshCaptured: "__client · {{len}} chars",
+      refreshMissingHint: "Sign in to suno.com in this window first",
+      sessionMissingHint: "Optional — auto-discovered on import",
+      tokenCaptured: "JWT · {{len}} chars",
+      tokenMissingHint: "Informational only; refreshed on import",
+      btnCopyJson: "Copy JSON",
+      btnDownloadJson: "Download JSON",
+      msgReadyRegular: "Ready. Copy or download JSON to import into Suno2API.",
+      msgReadyIncognito: "Incognito window detected. Using isolated cookie jar.",
+      msgMissingRefresh: "No __client cookie found. Sign in to suno.com first.",
+      msgCopied: "JSON copied — paste directly into the Refresh Token field.",
+      msgCopyFailed: "Clipboard copy failed. Use Download JSON instead.",
+      msgDownloaded: "Exported JSON from {{mode}} store.",
+      msgContextError: "Unable to detect cookie store: {{err}}",
+      msgExportFailed: "Export failed: {{err}}",
+      msgRefreshed: "Re-scanned credentials for the active tab.",
+      footerHint: "Paste the exported JSON into Admin Console → Accounts → Import.",
+    },
+  };
+
+  function detectDefaultLang() {
+    const raw = String(
+      (typeof chrome !== "undefined" && chrome.i18n?.getUILanguage?.()) ||
+        navigator.language ||
+        "en"
+    ).toLowerCase();
+    return raw.startsWith("zh") ? "zh" : "en";
+  }
+
+  let currentLang = detectDefaultLang();
+
+  function loadLang() {
+    return new Promise((resolve) => {
+      if (!chrome.storage?.local) {
+        resolve(currentLang);
+        return;
+      }
+      chrome.storage.local.get([LANG_STORAGE_KEY], (res) => {
+        if (!chrome.runtime.lastError) {
+          const saved = res?.[LANG_STORAGE_KEY];
+          if (saved === "zh" || saved === "en") {
+            currentLang = saved;
+          }
+        }
+        document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
+        resolve(currentLang);
+      });
+    });
+  }
+
+  function setLang(lang) {
+    if (lang !== "zh" && lang !== "en") return Promise.resolve(currentLang);
+    currentLang = lang;
+    document.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
+    return new Promise((resolve) => {
+      if (!chrome.storage?.local) {
+        resolve(currentLang);
+        return;
+      }
+      chrome.storage.local.set({ [LANG_STORAGE_KEY]: currentLang }, () => {
+        resolve(currentLang);
+      });
+    });
+  }
+
+  function t(key, params) {
+    const dict = MESSAGES[currentLang] || MESSAGES.en;
+    let text = dict[key] ?? MESSAGES.en[key] ?? key;
+    if (params) {
+      for (const [k, v] of Object.entries(params)) {
+        text = text.replaceAll(`{{${k}}}`, String(v));
+      }
+    }
+    return text;
+  }
+
+  window.SunoI18n = {
+    getLang: () => currentLang,
+    loadLang,
+    setLang,
+    t,
+  };
+})();
