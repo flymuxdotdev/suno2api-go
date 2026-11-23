@@ -169,12 +169,16 @@ func (s *SunoAccountService) TestSunoAccountGenerateStream(req *sunov1.TestSunoA
 	}
 	client := clientOf(ctx, s.ips)
 	return s.gw.StreamAccountTestGenerate(ctx, id, biz.SunoAccountTestGenerateInput{
-		Model:        req.GetModel(),
-		Description:  req.GetDescription(),
-		Title:        req.GetTitle(),
-		Style:        req.GetStyle(),
-		Lyrics:       req.GetLyrics(),
-		Instrumental: req.GetInstrumental(),
+		Model:         req.GetModel(),
+		Description:   req.GetDescription(),
+		Title:         req.GetTitle(),
+		Style:         req.GetStyle(),
+		NegativeStyle: req.GetNegativeStyle(),
+		Lyrics:        req.GetLyrics(),
+		Instrumental:  req.GetInstrumental(),
+		VocalGender:   req.GetVocalGender(),
+		Weirdness:     req.Weirdness,
+		StyleWeight:   req.StyleWeight,
 	}, client.IP, client.UserAgent, func(ev biz.SunoAccountTestEvent) error {
 		clips := make([]*sunov1.SunoAccountTestClip, 0, len(ev.Clips))
 		for _, c := range ev.Clips {

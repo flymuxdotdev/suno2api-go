@@ -1341,6 +1341,11 @@ type TestSunoAccountGenerateRequest struct {
 	Style         string                 `protobuf:"bytes,5,opt,name=style,proto3" json:"style,omitempty"`
 	Lyrics        string                 `protobuf:"bytes,6,opt,name=lyrics,proto3" json:"lyrics,omitempty"`
 	Instrumental  bool                   `protobuf:"varint,7,opt,name=instrumental,proto3" json:"instrumental,omitempty"`
+	NegativeStyle string                 `protobuf:"bytes,8,opt,name=negative_style,json=negativeStyle,proto3" json:"negative_style,omitempty"`
+	// Optional: "m" or "f".
+	VocalGender   string   `protobuf:"bytes,9,opt,name=vocal_gender,json=vocalGender,proto3" json:"vocal_gender,omitempty"`
+	Weirdness     *float64 `protobuf:"fixed64,10,opt,name=weirdness,proto3,oneof" json:"weirdness,omitempty"`
+	StyleWeight   *float64 `protobuf:"fixed64,11,opt,name=style_weight,json=styleWeight,proto3,oneof" json:"style_weight,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1422,6 +1427,34 @@ func (x *TestSunoAccountGenerateRequest) GetInstrumental() bool {
 		return x.Instrumental
 	}
 	return false
+}
+
+func (x *TestSunoAccountGenerateRequest) GetNegativeStyle() string {
+	if x != nil {
+		return x.NegativeStyle
+	}
+	return ""
+}
+
+func (x *TestSunoAccountGenerateRequest) GetVocalGender() string {
+	if x != nil {
+		return x.VocalGender
+	}
+	return ""
+}
+
+func (x *TestSunoAccountGenerateRequest) GetWeirdness() float64 {
+	if x != nil && x.Weirdness != nil {
+		return *x.Weirdness
+	}
+	return 0
+}
+
+func (x *TestSunoAccountGenerateRequest) GetStyleWeight() float64 {
+	if x != nil && x.StyleWeight != nil {
+		return *x.StyleWeight
+	}
+	return 0
 }
 
 type SunoAccountTestClip struct {
@@ -1752,7 +1785,7 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x06failed\x18\x02 \x01(\x05R\x06failed\x12\x16\n" +
 	"\x06errors\x18\x03 \x03(\tR\x06errors\"7\n" +
 	" RefreshSunoAccountBillingRequest\x12\x13\n" +
-	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\"\xd5\x01\n" +
+	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\"\x89\x03\n" +
 	"\x1eTestSunoAccountGenerateRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12 \n" +
@@ -1760,7 +1793,15 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x14\n" +
 	"\x05style\x18\x05 \x01(\tR\x05style\x12\x16\n" +
 	"\x06lyrics\x18\x06 \x01(\tR\x06lyrics\x12\"\n" +
-	"\finstrumental\x18\a \x01(\bR\finstrumental\"\xcc\x02\n" +
+	"\finstrumental\x18\a \x01(\bR\finstrumental\x12%\n" +
+	"\x0enegative_style\x18\b \x01(\tR\rnegativeStyle\x12!\n" +
+	"\fvocal_gender\x18\t \x01(\tR\vvocalGender\x12!\n" +
+	"\tweirdness\x18\n" +
+	" \x01(\x01H\x00R\tweirdness\x88\x01\x01\x12&\n" +
+	"\fstyle_weight\x18\v \x01(\x01H\x01R\vstyleWeight\x88\x01\x01B\f\n" +
+	"\n" +
+	"_weirdnessB\x0f\n" +
+	"\r_style_weight\"\xcc\x02\n" +
 	"\x13SunoAccountTestClip\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x14\n" +
@@ -1881,6 +1922,7 @@ func file_suno_v1_account_proto_init() {
 	if File_suno_v1_account_proto != nil {
 		return
 	}
+	file_suno_v1_account_proto_msgTypes[18].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

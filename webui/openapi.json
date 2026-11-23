@@ -7027,6 +7027,21 @@
           },
           "instrumental": {
             "type": "boolean"
+          },
+          "negativeStyle": {
+            "type": "string"
+          },
+          "vocalGender": {
+            "type": "string",
+            "description": "Optional: \"m\" or \"f\"."
+          },
+          "weirdness": {
+            "type": "number",
+            "format": "double"
+          },
+          "styleWeight": {
+            "type": "number",
+            "format": "double"
           }
         }
       },

@@ -226,6 +226,7 @@ type studioGenerateMetadata struct {
 	CreateSessionToken         string                `json:"create_session_token"`
 	DisableVolumeNormalization bool                  `json:"disable_volume_normalization"`
 	IsRemix                    bool                  `json:"is_remix,omitempty"`
+	VocalGender                string                `json:"vocal_gender,omitempty"`
 	ControlSliders             *studioControlSliders `json:"control_sliders,omitempty"`
 }
 
@@ -325,6 +326,7 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 		Model         string `json:"model"`
 		Instrumental  bool   `json:"instrumental"`
 		MaxMode       bool   `json:"max_mode"`
+		VocalGender   string `json:"vocal_gender"`
 		Controls      *struct {
 			Weirdness      *float64 `json:"weirdness"`
 			StyleInfluence *float64 `json:"style_influence"`
@@ -351,6 +353,12 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 	isSimple := desc != "" && style == "" && lyrics == ""
 
 	genReq := buildBaseStudioGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, req.Instrumental, req.MaxMode, captchaToken, captchaProvider)
+	switch strings.ToLower(strings.TrimSpace(req.VocalGender)) {
+	case "m", "male":
+		genReq.Metadata.VocalGender = "m"
+	case "f", "female":
+		genReq.Metadata.VocalGender = "f"
+	}
 	if req.Controls != nil && (req.Controls.Weirdness != nil || req.Controls.StyleInfluence != nil) {
 		genReq.Metadata.ControlSliders = &studioControlSliders{
 			Weirdness:   req.Controls.Weirdness,

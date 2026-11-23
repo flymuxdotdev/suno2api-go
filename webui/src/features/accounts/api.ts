@@ -358,11 +358,15 @@ export function useProxies() {
 export type AccountTestGenerateInput = {
   id: string
   model?: string
-  description: string
+  description?: string
   title?: string
   style?: string
+  negativeStyle?: string
   lyrics?: string
   instrumental: boolean
+  vocalGender?: 'm' | 'f'
+  weirdness?: number
+  styleWeight?: number
 }
 
 export type AccountTestClip = {
@@ -416,11 +420,19 @@ export async function streamAccountTestGenerate(
       },
       body: JSON.stringify({
         model: input.model || '',
-        description: input.description,
+        description: input.description || '',
         title: input.title || '',
         style: input.style || '',
+        negativeStyle: input.negativeStyle || '',
         lyrics: input.lyrics || '',
         instrumental: input.instrumental,
+        vocalGender: input.vocalGender || '',
+        ...(input.weirdness !== undefined
+          ? { weirdness: input.weirdness }
+          : {}),
+        ...(input.styleWeight !== undefined
+          ? { styleWeight: input.styleWeight }
+          : {}),
       }),
       signal,
     }

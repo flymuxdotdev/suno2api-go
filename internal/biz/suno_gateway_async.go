@@ -505,8 +505,26 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 	if s := strings.TrimSpace(in.Style); s != "" {
 		payload.Style = &s
 	}
+	if s := strings.TrimSpace(in.NegativeStyle); s != "" {
+		payload.NegativeStyle = &s
+	}
 	if s := strings.TrimSpace(in.Lyrics); s != "" {
 		payload.Lyrics = &s
+	}
+	if s := strings.TrimSpace(in.VocalGender); s != "" {
+		payload.VocalGender = &s
+	}
+	if in.Weirdness != nil || in.StyleWeight != nil {
+		if in.Weirdness != nil && (*in.Weirdness < 0 || *in.Weirdness > 1) {
+			return Invalid("weirdness must be between 0 and 1")
+		}
+		if in.StyleWeight != nil && (*in.StyleWeight < 0 || *in.StyleWeight > 1) {
+			return Invalid("style_weight must be between 0 and 1")
+		}
+		payload.Controls = &V0AudioControls{
+			Weirdness:      in.Weirdness,
+			StyleInfluence: in.StyleWeight,
+		}
 	}
 	if in.Instrumental {
 		t := true

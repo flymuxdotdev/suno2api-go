@@ -1689,6 +1689,13 @@ export type TestSunoAccountGenerateRequest = {
     style?: string;
     lyrics?: string;
     instrumental?: boolean;
+    negativeStyle?: string;
+    /**
+     * Optional: "m" or "f".
+     */
+    vocalGender?: string;
+    weirdness?: number;
+    styleWeight?: number;
 };
 
 export type TestSunoProxiesReply = {

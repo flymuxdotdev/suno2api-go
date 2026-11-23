@@ -3,13 +3,16 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   Loader2,
   Play,
+  SlidersHorizontal,
   Square,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -32,6 +35,9 @@ import type { AccountModel, SunoAccount } from '../data/types'
 
 const DEFAULT_PROMPT = 'calm lo-fi piano beat for studying'
 
+type TestMode = 'simple' | 'custom'
+type VocalGender = '' | 'm' | 'f'
+
 function formatElapsed(ms: number) {
   if (ms < 1000) return `${ms} ms`
   return `${(ms / 1000).toFixed(1)} s`
@@ -51,11 +57,17 @@ export function AccountTestDialog({
   const { t } = useTranslation()
   const qc = useQueryClient()
 
+  const [mode, setMode] = useState<TestMode>('simple')
   const [description, setDescription] = useState(DEFAULT_PROMPT)
   const [title, setTitle] = useState('')
   const [style, setStyle] = useState('')
+  const [negativeStyle, setNegativeStyle] = useState('')
   const [lyrics, setLyrics] = useState('')
   const [instrumental, setInstrumental] = useState(true)
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [vocalGender, setVocalGender] = useState<VocalGender>('')
+  const [weirdness, setWeirdness] = useState<number | null>(null)
+  const [styleWeight, setStyleWeight] = useState<number | null>(null)
 
   const [running, setRunning] = useState(false)
   const [events, setEvents] = useState<AccountTestStreamEvent[]>([])
@@ -64,6 +76,16 @@ export function AccountTestDialog({
   const latest = events.length > 0 ? events[events.length - 1] : null
   const latestClips =
     [...events].reverse().find((e) => e.clips.length > 0)?.clips ?? []
+
+  const canRun =
+    mode === 'simple'
+      ? description.trim() !== ''
+      : style.trim() !== '' || (!instrumental && lyrics.trim() !== '')
+
+  const hasAdvancedValues =
+    (!instrumental && vocalGender !== '') ||
+    weirdness !== null ||
+    styleWeight !== null
 
   function stopStream() {
     abortRef.current?.abort()
@@ -90,23 +112,38 @@ export function AccountTestDialog({
   }
 
   async function handleRun() {
+    if (!canRun) return
     stopStream()
     setEvents([])
     setRunning(true)
     const ac = new AbortController()
     abortRef.current = ac
 
+    const payload =
+      mode === 'simple'
+        ? {
+            id: account.id,
+            model: model?.name || undefined,
+            description: description.trim(),
+            instrumental,
+          }
+        : {
+            id: account.id,
+            model: model?.name || undefined,
+            title: title.trim() || undefined,
+            style: style.trim() || undefined,
+            negativeStyle: negativeStyle.trim() || undefined,
+            lyrics: instrumental ? undefined : lyrics.trim() || undefined,
+            instrumental,
+            vocalGender:
+              !instrumental && vocalGender !== '' ? vocalGender : undefined,
+            weirdness: weirdness ?? undefined,
+            styleWeight: styleWeight ?? undefined,
+          }
+
     try {
       await streamAccountTestGenerate(
-        {
-          id: account.id,
-          model: model?.name || undefined,
-          description,
-          title: title || undefined,
-          style: style || undefined,
-          lyrics: lyrics || undefined,
-          instrumental,
-        },
+        payload,
         (ev) => {
           setEvents((prev) => [...prev, ev])
         },
@@ -176,40 +213,103 @@ export function AccountTestDialog({
         </DialogHeader>
 
         <div className='space-y-4'>
-          <div className='space-y-1.5'>
-            <Label htmlFor='test-description'>{t('Description')}</Label>
-            <Textarea
-              id='test-description'
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={t('Describe the music to generate…')}
+          {/* Mode segmented switch */}
+          <div className='grid grid-cols-2 rounded-lg bg-muted p-1'>
+            <button
+              type='button'
               disabled={running}
-            />
+              onClick={() => setMode('simple')}
+              className={cn(
+                'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                mode === 'simple'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t('Simple mode')}
+            </button>
+            <button
+              type='button'
+              disabled={running}
+              onClick={() => setMode('custom')}
+              className={cn(
+                'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                mode === 'custom'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t('Custom mode')}
+            </button>
           </div>
 
-          <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+          {mode === 'simple' ? (
             <div className='space-y-1.5'>
-              <Label htmlFor='test-title'>{t('Title (optional)')}</Label>
-              <Input
-                id='test-title'
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={t('Test track')}
+              <Label htmlFor='test-description'>{t('Description')}</Label>
+              <Textarea
+                id='test-description'
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={t('Describe the music to generate…')}
                 disabled={running}
+                className='field-sizing-fixed max-h-36 overflow-y-auto'
               />
             </div>
-            <div className='space-y-1.5'>
-              <Label htmlFor='test-style'>{t('Style (optional)')}</Label>
-              <Input
-                id='test-style'
-                value={style}
-                onChange={(e) => setStyle(e.target.value)}
-                placeholder={t('e.g. lo-fi, acoustic')}
-                disabled={running}
-              />
+          ) : (
+            <div className='space-y-3'>
+              <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+                <div className='space-y-1.5'>
+                  <Label htmlFor='test-title'>{t('Title (optional)')}</Label>
+                  <Input
+                    id='test-title'
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={t('Test track')}
+                    disabled={running}
+                  />
+                </div>
+                <div className='space-y-1.5'>
+                  <Label htmlFor='test-style'>{t('Style')}</Label>
+                  <Input
+                    id='test-style'
+                    value={style}
+                    onChange={(e) => setStyle(e.target.value)}
+                    placeholder={t('e.g. lo-fi, acoustic')}
+                    disabled={running}
+                  />
+                </div>
+              </div>
+
+              <div className='space-y-1.5'>
+                <Label htmlFor='test-negative-style'>
+                  {t('Negative style (optional)')}
+                </Label>
+                <Input
+                  id='test-negative-style'
+                  value={negativeStyle}
+                  onChange={(e) => setNegativeStyle(e.target.value)}
+                  placeholder={t('e.g. heavy metal, distorted')}
+                  disabled={running}
+                />
+              </div>
+
+              {!instrumental && (
+                <div className='space-y-1.5'>
+                  <Label htmlFor='test-lyrics'>{t('Lyrics')}</Label>
+                  <Textarea
+                    id='test-lyrics'
+                    rows={5}
+                    value={lyrics}
+                    onChange={(e) => setLyrics(e.target.value)}
+                    placeholder={t('Custom lyrics…')}
+                    disabled={running}
+                    className='field-sizing-fixed max-h-44 overflow-y-auto'
+                  />
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
           <div className='flex items-center justify-between rounded-md border px-3 py-2'>
             <Label htmlFor='test-instrumental' className='cursor-pointer'>
@@ -223,17 +323,83 @@ export function AccountTestDialog({
             />
           </div>
 
-          {!instrumental && (
-            <div className='space-y-1.5'>
-              <Label htmlFor='test-lyrics'>{t('Lyrics (optional)')}</Label>
-              <Textarea
-                id='test-lyrics'
-                rows={3}
-                value={lyrics}
-                onChange={(e) => setLyrics(e.target.value)}
-                placeholder={t('Custom lyrics…')}
-                disabled={running}
-              />
+          {mode === 'custom' && (
+            <div className='rounded-md border'>
+              <button
+                type='button'
+                onClick={() => setShowAdvanced((v) => !v)}
+                className='flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground'
+              >
+                <span className='inline-flex items-center gap-1.5'>
+                  <SlidersHorizontal className='size-3.5' />
+                  {t('Advanced options')}
+                  {hasAdvancedValues && (
+                    <Badge
+                      variant='secondary'
+                      className='h-4 px-1.5 text-[10px]'
+                    >
+                      {t('Customized')}
+                    </Badge>
+                  )}
+                </span>
+                <ChevronDown
+                  className={cn(
+                    'size-4 transition-transform',
+                    showAdvanced && 'rotate-180'
+                  )}
+                />
+              </button>
+
+              {showAdvanced && (
+                <div className='space-y-3 border-t px-3 py-3 text-xs'>
+                  {!instrumental && (
+                    <div className='space-y-1.5'>
+                      <Label className='text-xs'>{t('Vocal gender')}</Label>
+                      <div className='grid grid-cols-3 gap-1.5'>
+                        {(
+                          [
+                            ['', t('Auto')],
+                            ['m', t('Male')],
+                            ['f', t('Female')],
+                          ] as const
+                        ).map(([val, label]) => (
+                          <Button
+                            key={val || 'auto'}
+                            type='button'
+                            size='sm'
+                            variant={vocalGender === val ? 'default' : 'outline'}
+                            className='h-7 text-xs'
+                            disabled={running}
+                            onClick={() => setVocalGender(val)}
+                          >
+                            {label}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <SliderField
+                    id='test-weirdness'
+                    label={t('Weirdness')}
+                    value={weirdness}
+                    disabled={running}
+                    onChange={setWeirdness}
+                    autoLabel={t('Auto')}
+                    resetLabel={t('Reset')}
+                  />
+
+                  <SliderField
+                    id='test-style-weight'
+                    label={t('Style influence')}
+                    value={styleWeight}
+                    disabled={running}
+                    onChange={setStyleWeight}
+                    autoLabel={t('Auto')}
+                    resetLabel={t('Reset')}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -245,7 +411,7 @@ export function AccountTestDialog({
                     <Loader2 className='size-4 animate-spin text-muted-foreground' />
                   )}
                   {!running && latest.stage === 'complete' && (
-                    <CheckCircle2 className='size-4 text-emerald-600' />
+                    <CheckCircle2 className='size-4 text-emerald-600 dark:text-emerald-400' />
                   )}
                   {!running && latest.stage === 'error' && (
                     <AlertCircle className='size-4 text-destructive' />
@@ -360,12 +526,7 @@ export function AccountTestDialog({
               {t('Stop test')}
             </Button>
           ) : (
-            <Button
-              disabled={
-                !description.trim() && !style.trim() && !lyrics.trim()
-              }
-              onClick={() => void handleRun()}
-            >
+            <Button disabled={!canRun} onClick={() => void handleRun()}>
               <Play className='mr-1.5 size-4' />
               {t('Run test')}
             </Button>
@@ -373,5 +534,59 @@ export function AccountTestDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function SliderField({
+  id,
+  label,
+  value,
+  disabled,
+  onChange,
+  autoLabel,
+  resetLabel,
+}: {
+  id: string
+  label: string
+  value: number | null
+  disabled: boolean
+  onChange: (next: number | null) => void
+  autoLabel: string
+  resetLabel: string
+}) {
+  return (
+    <div className='space-y-1'>
+      <div className='flex items-center justify-between gap-2'>
+        <Label htmlFor={id} className='text-xs'>
+          {label}
+        </Label>
+        <div className='flex items-center gap-2 font-mono text-[11px] text-muted-foreground'>
+          <span>
+            {value === null ? autoLabel : `${Math.round(value * 100)}%`}
+          </span>
+          {value !== null && (
+            <button
+              type='button'
+              disabled={disabled}
+              onClick={() => onChange(null)}
+              className='font-sans text-[11px] text-primary hover:underline disabled:opacity-50'
+            >
+              {resetLabel}
+            </button>
+          )}
+        </div>
+      </div>
+      <input
+        id={id}
+        type='range'
+        min={0}
+        max={1}
+        step={0.05}
+        value={value ?? 0.5}
+        disabled={disabled}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className='h-1.5 w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50'
+      />
+    </div>
   )
 }

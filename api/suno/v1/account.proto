@@ -238,6 +238,11 @@ message TestSunoAccountGenerateRequest {
   string style = 5;
   string lyrics = 6;
   bool instrumental = 7;
+  string negative_style = 8;
+  // Optional: "m" or "f".
+  string vocal_gender = 9;
+  optional double weirdness = 10;
+  optional double style_weight = 11;
 }
 
 message SunoAccountTestClip {

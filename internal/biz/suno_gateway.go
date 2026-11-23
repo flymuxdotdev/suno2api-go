@@ -552,12 +552,16 @@ func (uc *SunoGatewayUsecase) handleVoiceStatus(ctx context.Context, reqID strin
 // SunoAccountTestGenerateInput carries operator-entered parameters for a live
 // connectivity/generation test against a specific upstream Suno account.
 type SunoAccountTestGenerateInput struct {
-	Model        string
-	Description  string
-	Title        string
-	Style        string
-	Lyrics       string
-	Instrumental bool
+	Model         string
+	Description   string
+	Title         string
+	Style         string
+	NegativeStyle string
+	Lyrics        string
+	Instrumental  bool
+	VocalGender   string
+	Weirdness     *float64
+	StyleWeight   *float64
 }
 
 // SunoAccountTestClipResult is returned when polling a live test clip.

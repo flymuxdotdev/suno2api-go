@@ -6,14 +6,22 @@ package biz
 // owned by Kratos protobuf (api/suno/v0/gateway.proto) and internal/service.
 
 // V0CreateAudioRequest is used internally by account live-test probes.
+type V0AudioControls struct {
+	Weirdness      *float64 `json:"weirdness,omitempty"`
+	StyleInfluence *float64 `json:"style_influence,omitempty"`
+}
+
 type V0CreateAudioRequest struct {
-	Description  *string `json:"description,omitempty"`
-	Style        *string `json:"style,omitempty"`
-	Lyrics       *string `json:"lyrics,omitempty"`
-	Title        *string `json:"title,omitempty"`
-	Model        *string `json:"model,omitempty"`
-	Instrumental *bool   `json:"instrumental,omitempty"`
-	Duration     *int    `json:"duration,omitempty"`
+	Description   *string          `json:"description,omitempty"`
+	Style         *string          `json:"style,omitempty"`
+	NegativeStyle *string          `json:"negative_style,omitempty"`
+	Lyrics        *string          `json:"lyrics,omitempty"`
+	Title         *string          `json:"title,omitempty"`
+	Model         *string          `json:"model,omitempty"`
+	Instrumental  *bool            `json:"instrumental,omitempty"`
+	VocalGender   *string          `json:"vocal_gender,omitempty"`
+	Duration      *int             `json:"duration,omitempty"`
+	Controls      *V0AudioControls `json:"controls,omitempty"`
 }
 
 // V0DownloadAudioRequest is parsed locally by tryLocalClipRead.
