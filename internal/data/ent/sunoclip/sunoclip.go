@@ -20,6 +20,8 @@ const (
 	FieldUpdatedAt = "updated_at"
 	// FieldClipID holds the string denoting the clip_id field in the database.
 	FieldClipID = "clip_id"
+	// FieldUpstreamClipID holds the string denoting the upstream_clip_id field in the database.
+	FieldUpstreamClipID = "upstream_clip_id"
 	// FieldAccountID holds the string denoting the account_id field in the database.
 	FieldAccountID = "account_id"
 	// FieldAPIKeyID holds the string denoting the api_key_id field in the database.
@@ -78,6 +80,7 @@ var Columns = []string{
 	FieldCreatedAt,
 	FieldUpdatedAt,
 	FieldClipID,
+	FieldUpstreamClipID,
 	FieldAccountID,
 	FieldAPIKeyID,
 	FieldRequestID,
@@ -121,6 +124,8 @@ var (
 	DefaultUpdatedAt func() time.Time
 	// UpdateDefaultUpdatedAt holds the default value on update for the "updated_at" field.
 	UpdateDefaultUpdatedAt func() time.Time
+	// DefaultUpstreamClipID holds the default value on creation for the "upstream_clip_id" field.
+	DefaultUpstreamClipID string
 	// DefaultRequestID holds the default value on creation for the "request_id" field.
 	DefaultRequestID string
 	// DefaultOperation holds the default value on creation for the "operation" field.
@@ -188,6 +193,11 @@ func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByClipID orders the results by the clip_id field.
 func ByClipID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldClipID, opts...).ToFunc()
+}
+
+// ByUpstreamClipID orders the results by the upstream_clip_id field.
+func ByUpstreamClipID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldUpstreamClipID, opts...).ToFunc()
 }
 
 // ByAccountID orders the results by the account_id field.

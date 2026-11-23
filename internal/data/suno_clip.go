@@ -7,6 +7,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
+	"github.com/google/uuid"
 )
 
 type sunoClipRepo struct {
@@ -24,6 +25,7 @@ func (r *sunoClipRepo) UpsertSubmitted(ctx context.Context, c *biz.SunoClip) err
 	}
 	err := r.data.db.SunoClip.Create().
 		SetClipID(c.ClipID).
+		SetUpstreamClipID(c.UpstreamClipID).
 		SetAccountID(c.AccountID).
 		SetAPIKeyID(c.APIKeyID).
 		SetRequestID(c.RequestID).
@@ -47,6 +49,18 @@ func (r *sunoClipRepo) UpsertSubmitted(ctx context.Context, c *biz.SunoClip) err
 		return fmt.Errorf("upsert suno clip: %w", err)
 	}
 	return nil
+}
+
+func (r *sunoClipRepo) BindUpstream(ctx context.Context, clipID string, accountID uuid.UUID, upstreamClipID string) error {
+	_, err := r.data.db.SunoClip.Update().
+		Where(
+			sunoclip.ClipIDEQ(clipID),
+			sunoclip.UpstreamClipIDEQ(""),
+		).
+		SetAccountID(accountID).
+		SetUpstreamClipID(upstreamClipID).
+		Save(ctx)
+	return err
 }
 
 func (r *sunoClipRepo) GetByClipID(ctx context.Context, clipID string) (*biz.SunoClip, error) {
@@ -175,6 +189,7 @@ func sunoClipToBiz(row *ent.SunoClip) *biz.SunoClip {
 	return &biz.SunoClip{
 		ID:                    row.ID,
 		ClipID:                row.ClipID,
+		UpstreamClipID:        row.UpstreamClipID,
 		AccountID:             row.AccountID,
 		APIKeyID:              row.APIKeyID,
 		RequestID:             row.RequestID,

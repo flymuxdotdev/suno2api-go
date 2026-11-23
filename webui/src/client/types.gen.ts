@@ -1473,6 +1473,27 @@ export type SunoAccountPoolStats = {
     creditsLeft: string;
 };
 
+export type SunoAccountTestEvent = {
+    /**
+     * Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".
+     */
+    stage: string;
+    message: string;
+    elapsedMs: string;
+    requestId: string;
+    clipId: string;
+    status: string;
+    title: string;
+    model: string;
+    style: string;
+    lyrics: string;
+    songUrl: string;
+    coverImageUrl: string;
+    hasDuration: boolean;
+    duration: number;
+    error: string;
+};
+
 export type SunoClientKeyOthers = {
     count: string;
     tasks: string;
@@ -2481,6 +2502,24 @@ export type TestSunoAccountGenerateResponses = {
 };
 
 export type TestSunoAccountGenerateResponse = TestSunoAccountGenerateResponses[keyof TestSunoAccountGenerateResponses];
+
+export type TestSunoAccountGenerateStreamData = {
+    body: TestSunoAccountGenerateRequest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/accounts/{id}/test-generate/stream';
+};
+
+export type TestSunoAccountGenerateStreamResponses = {
+    /**
+     * OK
+     */
+    200: SunoAccountTestEvent;
+};
+
+export type TestSunoAccountGenerateStreamResponse = TestSunoAccountGenerateStreamResponses[keyof TestSunoAccountGenerateStreamResponses];
 
 export type ListSunoApiKeysData = {
     body?: never;

@@ -1838,6 +1838,163 @@ func (x *GetSunoAccountTestClipReply) GetLatencyMs() int64 {
 	return 0
 }
 
+type SunoAccountTestEvent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".
+	Stage         string  `protobuf:"bytes,1,opt,name=stage,proto3" json:"stage,omitempty"`
+	Message       string  `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	ElapsedMs     int64   `protobuf:"varint,3,opt,name=elapsed_ms,json=elapsedMs,proto3" json:"elapsed_ms,omitempty"`
+	RequestId     string  `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	ClipId        string  `protobuf:"bytes,5,opt,name=clip_id,json=clipId,proto3" json:"clip_id,omitempty"`
+	Status        string  `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
+	Title         string  `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
+	Model         string  `protobuf:"bytes,8,opt,name=model,proto3" json:"model,omitempty"`
+	Style         string  `protobuf:"bytes,9,opt,name=style,proto3" json:"style,omitempty"`
+	Lyrics        string  `protobuf:"bytes,10,opt,name=lyrics,proto3" json:"lyrics,omitempty"`
+	SongUrl       string  `protobuf:"bytes,11,opt,name=song_url,json=songUrl,proto3" json:"song_url,omitempty"`
+	CoverImageUrl string  `protobuf:"bytes,12,opt,name=cover_image_url,json=coverImageUrl,proto3" json:"cover_image_url,omitempty"`
+	HasDuration   bool    `protobuf:"varint,13,opt,name=has_duration,json=hasDuration,proto3" json:"has_duration,omitempty"`
+	Duration      float64 `protobuf:"fixed64,14,opt,name=duration,proto3" json:"duration,omitempty"`
+	Error         string  `protobuf:"bytes,15,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SunoAccountTestEvent) Reset() {
+	*x = SunoAccountTestEvent{}
+	mi := &file_suno_v1_account_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SunoAccountTestEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SunoAccountTestEvent) ProtoMessage() {}
+
+func (x *SunoAccountTestEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_account_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SunoAccountTestEvent.ProtoReflect.Descriptor instead.
+func (*SunoAccountTestEvent) Descriptor() ([]byte, []int) {
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SunoAccountTestEvent) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetElapsedMs() int64 {
+	if x != nil {
+		return x.ElapsedMs
+	}
+	return 0
+}
+
+func (x *SunoAccountTestEvent) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetClipId() string {
+	if x != nil {
+		return x.ClipId
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetStyle() string {
+	if x != nil {
+		return x.Style
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetLyrics() string {
+	if x != nil {
+		return x.Lyrics
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetSongUrl() string {
+	if x != nil {
+		return x.SongUrl
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetCoverImageUrl() string {
+	if x != nil {
+		return x.CoverImageUrl
+	}
+	return ""
+}
+
+func (x *SunoAccountTestEvent) GetHasDuration() bool {
+	if x != nil {
+		return x.HasDuration
+	}
+	return false
+}
+
+func (x *SunoAccountTestEvent) GetDuration() float64 {
+	if x != nil {
+		return x.Duration
+	}
+	return 0
+}
+
+func (x *SunoAccountTestEvent) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 var File_suno_v1_account_proto protoreflect.FileDescriptor
 
 const file_suno_v1_account_proto_rawDesc = "" +
@@ -1995,7 +2152,26 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\fhas_duration\x18\v \x01(\bR\vhasDuration\x12\x1a\n" +
 	"\bduration\x18\f \x01(\x01R\bduration\x12\x1d\n" +
 	"\n" +
-	"latency_ms\x18\r \x01(\x03R\tlatencyMs2\x87\f\n" +
+	"latency_ms\x18\r \x01(\x03R\tlatencyMs\"\xa7\x03\n" +
+	"\x14SunoAccountTestEvent\x12\x14\n" +
+	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1d\n" +
+	"\n" +
+	"elapsed_ms\x18\x03 \x01(\x03R\telapsedMs\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x04 \x01(\tR\trequestId\x12\x17\n" +
+	"\aclip_id\x18\x05 \x01(\tR\x06clipId\x12\x16\n" +
+	"\x06status\x18\x06 \x01(\tR\x06status\x12\x14\n" +
+	"\x05title\x18\a \x01(\tR\x05title\x12\x14\n" +
+	"\x05model\x18\b \x01(\tR\x05model\x12\x14\n" +
+	"\x05style\x18\t \x01(\tR\x05style\x12\x16\n" +
+	"\x06lyrics\x18\n" +
+	" \x01(\tR\x06lyrics\x12\x19\n" +
+	"\bsong_url\x18\v \x01(\tR\asongUrl\x12&\n" +
+	"\x0fcover_image_url\x18\f \x01(\tR\rcoverImageUrl\x12!\n" +
+	"\fhas_duration\x18\r \x01(\bR\vhasDuration\x12\x1a\n" +
+	"\bduration\x18\x0e \x01(\x01R\bduration\x12\x14\n" +
+	"\x05error\x18\x0f \x01(\tR\x05error2\xb2\r\n" +
 	"\x12SunoAccountService\x12p\n" +
 	"\fStartMcpAuth\x12\x16.google.protobuf.Empty\x1a\x14.suno.v1.McpAuthFlow\"2\x82\xd3\xe4\x93\x02,:\x01*\"'/api/admin/suno/accounts/mcp/auth/start\x12l\n" +
 	"\x10ListSunoAccounts\x12\x16.google.protobuf.Empty\x1a\x1e.suno.v1.ListSunoAccountsReply\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/api/admin/suno/accounts\x12x\n" +
@@ -2007,7 +2183,8 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x14RunSunoAccountAction\x12$.suno.v1.RunSunoAccountActionRequest\x1a\".suno.v1.RunSunoAccountActionReply\"+\x82\xd3\xe4\x93\x02%:\x01*\" /api/admin/suno/accounts/actions\x12\x96\x01\n" +
 	"\x19RefreshSunoAccountBilling\x12).suno.v1.RefreshSunoAccountBillingRequest\x1a\x14.suno.v1.SunoAccount\"8\x82\xd3\xe4\x93\x022:\x01*\"-/api/admin/suno/accounts/{id}/refresh-billing\x12\xa1\x01\n" +
 	"\x17TestSunoAccountGenerate\x12'.suno.v1.TestSunoAccountGenerateRequest\x1a%.suno.v1.TestSunoAccountGenerateReply\"6\x82\xd3\xe4\x93\x020:\x01*\"+/api/admin/suno/accounts/{id}/test-generate\x12\xa2\x01\n" +
-	"\x16GetSunoAccountTestClip\x12&.suno.v1.GetSunoAccountTestClipRequest\x1a$.suno.v1.GetSunoAccountTestClipReply\":\x82\xd3\xe4\x93\x024\x122/api/admin/suno/accounts/{id}/test-clips/{clip_id}B.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
+	"\x16GetSunoAccountTestClip\x12&.suno.v1.GetSunoAccountTestClipRequest\x1a$.suno.v1.GetSunoAccountTestClipReply\":\x82\xd3\xe4\x93\x024\x122/api/admin/suno/accounts/{id}/test-clips/{clip_id}\x12\xa8\x01\n" +
+	"\x1dTestSunoAccountGenerateStream\x12'.suno.v1.TestSunoAccountGenerateRequest\x1a\x1d.suno.v1.SunoAccountTestEvent\"=\x82\xd3\xe4\x93\x027:\x01*\"2/api/admin/suno/accounts/{id}/test-generate/stream0\x01B.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (
 	file_suno_v1_account_proto_rawDescOnce sync.Once
@@ -2021,7 +2198,7 @@ func file_suno_v1_account_proto_rawDescGZIP() []byte {
 	return file_suno_v1_account_proto_rawDescData
 }
 
-var file_suno_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_suno_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_suno_v1_account_proto_goTypes = []any{
 	(*McpAuthFlow)(nil),                      // 0: suno.v1.McpAuthFlow
 	(*McpGrant)(nil),                         // 1: suno.v1.McpGrant
@@ -2047,29 +2224,30 @@ var file_suno_v1_account_proto_goTypes = []any{
 	(*TestSunoAccountGenerateReply)(nil),     // 21: suno.v1.TestSunoAccountGenerateReply
 	(*GetSunoAccountTestClipRequest)(nil),    // 22: suno.v1.GetSunoAccountTestClipRequest
 	(*GetSunoAccountTestClipReply)(nil),      // 23: suno.v1.GetSunoAccountTestClipReply
-	(*timestamppb.Timestamp)(nil),            // 24: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                    // 25: google.protobuf.Empty
+	(*SunoAccountTestEvent)(nil),             // 24: suno.v1.SunoAccountTestEvent
+	(*timestamppb.Timestamp)(nil),            // 25: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                    // 26: google.protobuf.Empty
 }
 var file_suno_v1_account_proto_depIdxs = []int32{
-	24, // 0: suno.v1.AccountBilling.next_billing_at:type_name -> google.protobuf.Timestamp
+	25, // 0: suno.v1.AccountBilling.next_billing_at:type_name -> google.protobuf.Timestamp
 	4,  // 1: suno.v1.AccountBilling.replenish:type_name -> suno.v1.AccountBillingReplenish
-	24, // 2: suno.v1.AccountBilling.fetched_at:type_name -> google.protobuf.Timestamp
+	25, // 2: suno.v1.AccountBilling.fetched_at:type_name -> google.protobuf.Timestamp
 	1,  // 3: suno.v1.SunoAccount.mcp:type_name -> suno.v1.McpGrant
-	24, // 4: suno.v1.SunoAccount.cooldown_until:type_name -> google.protobuf.Timestamp
+	25, // 4: suno.v1.SunoAccount.cooldown_until:type_name -> google.protobuf.Timestamp
 	5,  // 5: suno.v1.SunoAccount.billing:type_name -> suno.v1.AccountBilling
 	2,  // 6: suno.v1.SunoAccount.group:type_name -> suno.v1.AccountGroupRef
 	3,  // 7: suno.v1.SunoAccount.proxy:type_name -> suno.v1.AccountProxyRef
-	24, // 8: suno.v1.SunoAccount.token_expires_at:type_name -> google.protobuf.Timestamp
-	24, // 9: suno.v1.SunoAccount.last_used_at:type_name -> google.protobuf.Timestamp
-	24, // 10: suno.v1.SunoAccount.created_at:type_name -> google.protobuf.Timestamp
+	25, // 8: suno.v1.SunoAccount.token_expires_at:type_name -> google.protobuf.Timestamp
+	25, // 9: suno.v1.SunoAccount.last_used_at:type_name -> google.protobuf.Timestamp
+	25, // 10: suno.v1.SunoAccount.created_at:type_name -> google.protobuf.Timestamp
 	7,  // 11: suno.v1.SunoAccount.health:type_name -> suno.v1.AccountHealthBucket
 	6,  // 12: suno.v1.SunoAccount.models:type_name -> suno.v1.AccountModel
 	8,  // 13: suno.v1.ListSunoAccountsReply.accounts:type_name -> suno.v1.SunoAccount
 	10, // 14: suno.v1.ImportSunoAccountRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
 	10, // 15: suno.v1.BatchImportSunoAccountsRequest.accounts:type_name -> suno.v1.AccountCredentialsInput
 	10, // 16: suno.v1.ReimportSunoAccountTokenRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
-	25, // 17: suno.v1.SunoAccountService.StartMcpAuth:input_type -> google.protobuf.Empty
-	25, // 18: suno.v1.SunoAccountService.ListSunoAccounts:input_type -> google.protobuf.Empty
+	26, // 17: suno.v1.SunoAccountService.StartMcpAuth:input_type -> google.protobuf.Empty
+	26, // 18: suno.v1.SunoAccountService.ListSunoAccounts:input_type -> google.protobuf.Empty
 	11, // 19: suno.v1.SunoAccountService.ImportSunoAccount:input_type -> suno.v1.ImportSunoAccountRequest
 	12, // 20: suno.v1.SunoAccountService.BatchImportSunoAccounts:input_type -> suno.v1.BatchImportSunoAccountsRequest
 	14, // 21: suno.v1.SunoAccountService.ReimportSunoAccountToken:input_type -> suno.v1.ReimportSunoAccountTokenRequest
@@ -2079,19 +2257,21 @@ var file_suno_v1_account_proto_depIdxs = []int32{
 	19, // 25: suno.v1.SunoAccountService.RefreshSunoAccountBilling:input_type -> suno.v1.RefreshSunoAccountBillingRequest
 	20, // 26: suno.v1.SunoAccountService.TestSunoAccountGenerate:input_type -> suno.v1.TestSunoAccountGenerateRequest
 	22, // 27: suno.v1.SunoAccountService.GetSunoAccountTestClip:input_type -> suno.v1.GetSunoAccountTestClipRequest
-	0,  // 28: suno.v1.SunoAccountService.StartMcpAuth:output_type -> suno.v1.McpAuthFlow
-	9,  // 29: suno.v1.SunoAccountService.ListSunoAccounts:output_type -> suno.v1.ListSunoAccountsReply
-	8,  // 30: suno.v1.SunoAccountService.ImportSunoAccount:output_type -> suno.v1.SunoAccount
-	13, // 31: suno.v1.SunoAccountService.BatchImportSunoAccounts:output_type -> suno.v1.BatchImportSunoAccountsReply
-	8,  // 32: suno.v1.SunoAccountService.ReimportSunoAccountToken:output_type -> suno.v1.SunoAccount
-	8,  // 33: suno.v1.SunoAccountService.UpdateSunoAccount:output_type -> suno.v1.SunoAccount
-	25, // 34: suno.v1.SunoAccountService.ReorderSunoAccounts:output_type -> google.protobuf.Empty
-	18, // 35: suno.v1.SunoAccountService.RunSunoAccountAction:output_type -> suno.v1.RunSunoAccountActionReply
-	8,  // 36: suno.v1.SunoAccountService.RefreshSunoAccountBilling:output_type -> suno.v1.SunoAccount
-	21, // 37: suno.v1.SunoAccountService.TestSunoAccountGenerate:output_type -> suno.v1.TestSunoAccountGenerateReply
-	23, // 38: suno.v1.SunoAccountService.GetSunoAccountTestClip:output_type -> suno.v1.GetSunoAccountTestClipReply
-	28, // [28:39] is the sub-list for method output_type
-	17, // [17:28] is the sub-list for method input_type
+	20, // 28: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:input_type -> suno.v1.TestSunoAccountGenerateRequest
+	0,  // 29: suno.v1.SunoAccountService.StartMcpAuth:output_type -> suno.v1.McpAuthFlow
+	9,  // 30: suno.v1.SunoAccountService.ListSunoAccounts:output_type -> suno.v1.ListSunoAccountsReply
+	8,  // 31: suno.v1.SunoAccountService.ImportSunoAccount:output_type -> suno.v1.SunoAccount
+	13, // 32: suno.v1.SunoAccountService.BatchImportSunoAccounts:output_type -> suno.v1.BatchImportSunoAccountsReply
+	8,  // 33: suno.v1.SunoAccountService.ReimportSunoAccountToken:output_type -> suno.v1.SunoAccount
+	8,  // 34: suno.v1.SunoAccountService.UpdateSunoAccount:output_type -> suno.v1.SunoAccount
+	26, // 35: suno.v1.SunoAccountService.ReorderSunoAccounts:output_type -> google.protobuf.Empty
+	18, // 36: suno.v1.SunoAccountService.RunSunoAccountAction:output_type -> suno.v1.RunSunoAccountActionReply
+	8,  // 37: suno.v1.SunoAccountService.RefreshSunoAccountBilling:output_type -> suno.v1.SunoAccount
+	21, // 38: suno.v1.SunoAccountService.TestSunoAccountGenerate:output_type -> suno.v1.TestSunoAccountGenerateReply
+	23, // 39: suno.v1.SunoAccountService.GetSunoAccountTestClip:output_type -> suno.v1.GetSunoAccountTestClipReply
+	24, // 40: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:output_type -> suno.v1.SunoAccountTestEvent
+	29, // [29:41] is the sub-list for method output_type
+	17, // [17:29] is the sub-list for method input_type
 	17, // [17:17] is the sub-list for extension type_name
 	17, // [17:17] is the sub-list for extension extendee
 	0,  // [0:17] is the sub-list for field type_name
@@ -2108,7 +2288,7 @@ func file_suno_v1_account_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_suno_v1_account_proto_rawDesc), len(file_suno_v1_account_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

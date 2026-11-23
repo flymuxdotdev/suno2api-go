@@ -19,10 +19,11 @@ type TaskService struct {
 	proxies     *biz.SunoProxyUsecase
 	clips       *biz.SunoClipPipelineUsecase
 	accounts    *biz.SunoAccountUsecase
+	gateway     *biz.SunoGatewayUsecase
 }
 
-func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, clips *biz.SunoClipPipelineUsecase, accounts *biz.SunoAccountUsecase) *TaskService {
-	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, clips: clips, accounts: accounts}
+func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, clips *biz.SunoClipPipelineUsecase, accounts *biz.SunoAccountUsecase, gateway *biz.SunoGatewayUsecase) *TaskService {
+	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, clips: clips, accounts: accounts, gateway: gateway}
 }
 
 // Register adds every task handler to the worker's mux.
@@ -30,6 +31,7 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSendEmail, s.sendEmail)
 	mux.HandleFunc(biz.TaskPruneSessionIndexes, s.pruneSessionIndexes)
 	mux.HandleFunc(biz.TaskSweepExpiredProxies, s.sweepExpiredProxies)
+	mux.HandleFunc(biz.TaskSunoSubmitClip, s.submitSunoClip)
 	mux.HandleFunc(biz.TaskSunoPollClip, s.pollSunoClip)
 	mux.HandleFunc(biz.TaskSunoMediaIngest, s.ingestSunoMedia)
 	mux.HandleFunc(biz.TaskSunoSyncAccounts, s.syncSunoAccounts)
@@ -62,6 +64,17 @@ func (s *TaskService) sweepExpiredProxies(ctx context.Context, _ *asynq.Task) er
 		log.Info("swept expired outbound proxies", "expired", n)
 	}
 	return nil
+}
+
+func (s *TaskService) submitSunoClip(ctx context.Context, t *asynq.Task) error {
+	if s.gateway == nil {
+		return nil
+	}
+	var p biz.SunoSubmitClipPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.gateway.SubmitClip(ctx, p)
 }
 
 func (s *TaskService) pollSunoClip(ctx context.Context, t *asynq.Task) error {
@@ -101,6 +114,13 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		return
 	}
 	switch t.Type() {
+	case biz.TaskSunoSubmitClip:
+		var p biz.SunoSubmitClipPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			for _, id := range p.ClipIDs {
+				s.clips.MarkSubmitFailed(ctx, id, biz.ClipErrStageSubmitTimeout, err.Error())
+			}
+		}
 	case biz.TaskSunoPollClip:
 		var p biz.SunoPollClipPayload
 		if json.Unmarshal(t.Payload(), &p) == nil && p.ClipID != "" {

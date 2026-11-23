@@ -28,6 +28,7 @@ const OperationSunoAccountServiceReorderSunoAccounts = "/suno.v1.SunoAccountServ
 const OperationSunoAccountServiceRunSunoAccountAction = "/suno.v1.SunoAccountService/RunSunoAccountAction"
 const OperationSunoAccountServiceStartMcpAuth = "/suno.v1.SunoAccountService/StartMcpAuth"
 const OperationSunoAccountServiceTestSunoAccountGenerate = "/suno.v1.SunoAccountService/TestSunoAccountGenerate"
+const OperationSunoAccountServiceTestSunoAccountGenerateStream = "/suno.v1.SunoAccountService/TestSunoAccountGenerateStream"
 const OperationSunoAccountServiceUpdateSunoAccount = "/suno.v1.SunoAccountService/UpdateSunoAccount"
 
 type SunoAccountServiceHTTPServer interface {
@@ -52,6 +53,9 @@ type SunoAccountServiceHTTPServer interface {
 	StartMcpAuth(context.Context, *emptypb.Empty) (*McpAuthFlow, error)
 	// TestSunoAccountGenerate TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
 	TestSunoAccountGenerate(context.Context, *TestSunoAccountGenerateRequest) (*TestSunoAccountGenerateReply, error)
+	// TestSunoAccountGenerateStream TestSunoAccountGenerateStream runs an end-to-end live generation test against
+	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
+	TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, SunoAccountService_TestSunoAccountGenerateStreamServer) error
 	// UpdateSunoAccount UpdateSunoAccount edits an account's metadata and scheduling fields.
 	UpdateSunoAccount(context.Context, *UpdateSunoAccountRequest) (*SunoAccount, error)
 }
@@ -69,6 +73,15 @@ func RegisterSunoAccountServiceHTTPServer(s *http.Server, srv SunoAccountService
 	r.Handle("POST", "/api/admin/suno/accounts/{id}/refresh-billing", _SunoAccountService_RefreshSunoAccountBilling0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/{id}/test-generate", _SunoAccountService_TestSunoAccountGenerate0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/admin/suno/accounts/{id}/test-clips/{clip_id}", _SunoAccountService_GetSunoAccountTestClip0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/suno/accounts/{id}/test-generate/stream", _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv))
+}
+
+type SunoAccountService_TestSunoAccountGenerateStreamHTTPServer struct {
+	http.ServerStream
+}
+
+func (x *SunoAccountService_TestSunoAccountGenerateStreamHTTPServer) Send(m *SunoAccountTestEvent) error {
+	return x.ServerStream.Send(m)
 }
 
 func _SunoAccountService_StartMcpAuth0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
@@ -295,6 +308,26 @@ func _SunoAccountService_GetSunoAccountTestClip0_HTTP_Handler(srv SunoAccountSer
 	}
 }
 
+func _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in TestSunoAccountGenerateRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		stream := http.NewServerSentEventServerStream(ctx)
+		http.SetOperation(ctx, OperationSunoAccountServiceTestSunoAccountGenerateStream)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			stream.SetContext(ctx)
+			return nil, srv.TestSunoAccountGenerateStream(req.(*TestSunoAccountGenerateRequest), &SunoAccountService_TestSunoAccountGenerateStreamHTTPServer{ServerStream: stream})
+		})
+		_, err := h(ctx, &in)
+		return stream.Close(err)
+	}
+}
+
 type SunoAccountServiceHTTPClient interface {
 	// BatchImportSunoAccounts BatchImportSunoAccounts imports multiple accounts with shared settings.
 	BatchImportSunoAccounts(ctx context.Context, req *BatchImportSunoAccountsRequest, opts ...http.CallOption) (rsp *BatchImportSunoAccountsReply, err error)
@@ -317,6 +350,9 @@ type SunoAccountServiceHTTPClient interface {
 	StartMcpAuth(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *McpAuthFlow, err error)
 	// TestSunoAccountGenerate TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
 	TestSunoAccountGenerate(ctx context.Context, req *TestSunoAccountGenerateRequest, opts ...http.CallOption) (rsp *TestSunoAccountGenerateReply, err error)
+	// TestSunoAccountGenerateStream TestSunoAccountGenerateStream runs an end-to-end live generation test against
+	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
+	TestSunoAccountGenerateStream(ctx context.Context, req *TestSunoAccountGenerateRequest, opts ...http.CallOption) (SunoAccountService_TestSunoAccountGenerateStreamClient, error)
 	// UpdateSunoAccount UpdateSunoAccount edits an account's metadata and scheduling fields.
 	UpdateSunoAccount(ctx context.Context, req *UpdateSunoAccountRequest, opts ...http.CallOption) (rsp *SunoAccount, err error)
 }
@@ -327,6 +363,18 @@ type SunoAccountServiceHTTPClientImpl struct {
 
 func NewSunoAccountServiceHTTPClient(client *http.Client) SunoAccountServiceHTTPClient {
 	return &SunoAccountServiceHTTPClientImpl{client}
+}
+
+type SunoAccountService_TestSunoAccountGenerateStreamHTTPClient struct {
+	http.ClientStream
+}
+
+func (x *SunoAccountService_TestSunoAccountGenerateStreamHTTPClient) Recv() (*SunoAccountTestEvent, error) {
+	m := new(SunoAccountTestEvent)
+	if err := x.ClientStream.Recv(m); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
 
 // BatchImportSunoAccounts BatchImportSunoAccounts imports multiple accounts with shared settings.
@@ -506,6 +554,24 @@ func (c *SunoAccountServiceHTTPClientImpl) TestSunoAccountGenerate(ctx context.C
 		return nil, err
 	}
 	return &out, nil
+}
+
+// TestSunoAccountGenerateStream TestSunoAccountGenerateStream runs an end-to-end live generation test against
+// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
+func (c *SunoAccountServiceHTTPClientImpl) TestSunoAccountGenerateStream(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...http.CallOption) (SunoAccountService_TestSunoAccountGenerateStreamClient, error) {
+	pattern := "/api/admin/suno/accounts/{id}/test-generate/stream"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("text/event-stream"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSunoAccountServiceTestSunoAccountGenerateStream),
+		http.PathTemplate(pattern),
+	}, opts...)
+	stream, err := c.cc.ServerSentEvent(ctx, "POST", path, in, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &SunoAccountService_TestSunoAccountGenerateStreamHTTPClient{ClientStream: stream}, nil
 }
 
 // UpdateSunoAccount UpdateSunoAccount edits an account's metadata and scheduling fields.

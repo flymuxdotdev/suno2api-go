@@ -136,10 +136,32 @@ func (r *memSunoClipRepo) UpdateMedia(_ context.Context, clipID string, upd Suno
 	return cloneClip(c), true, nil
 }
 
+func (r *memSunoClipRepo) BindUpstream(_ context.Context, clipID string, accountID uuid.UUID, upstreamClipID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, ok := r.clips[clipID]
+	if !ok {
+		return ErrSunoClipNotFound
+	}
+	if c.UpstreamClipID == "" {
+		c.AccountID = accountID
+		c.UpstreamClipID = upstreamClipID
+	}
+	return nil
+}
+
 type memSunoClipQueue struct {
 	mu      sync.Mutex
+	submits []SunoSubmitClipPayload
 	polls   []SunoPollClipPayload
 	ingests []SunoMediaIngestPayload
+}
+
+func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, _ time.Duration) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.submits = append(q.submits, p)
+	return nil
 }
 
 func (q *memSunoClipQueue) EnqueuePoll(_ context.Context, p SunoPollClipPayload, _ time.Duration) error {
@@ -255,32 +277,41 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 			TracksAsyncClip: true,
 		},
 	})
-	if submitResp.StatusCode != 200 || submitResp.CreditsUsed != 5 {
-		t.Fatalf("submit status=%d credits=%d body=%s", submitResp.StatusCode, submitResp.CreditsUsed, submitResp.Body)
+	if submitResp.StatusCode != 200 {
+		t.Fatalf("submit status=%d body=%s", submitResp.StatusCode, submitResp.Body)
 	}
-	if len(queue.polls) != 1 || queue.polls[0].ClipID != "clip-99" {
-		t.Fatalf("expected 1 poll enqueued, got %+v", queue.polls)
+	if len(queue.submits) != 1 || len(queue.submits[0].ClipIDs) != 2 {
+		t.Fatalf("expected 1 async submit enqueued with 2 local clip IDs, got %+v", queue.submits)
+	}
+	localID := queue.submits[0].ClipIDs[0]
+
+	// 1b. Worker executes SubmitClip, binding localID -> upstream "clip-99" and enqueueing PollClip.
+	if err := f.uc.SubmitClip(context.Background(), queue.submits[0]); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	if len(queue.polls) != 1 || queue.polls[0].ClipID != localID {
+		t.Fatalf("expected 1 poll enqueued for localID %s, got %+v", localID, queue.polls)
 	}
 
-	// 2. PollClip transitions upstream -> complete and observer enqueues media_ingest.
+	// 2. PollClip fetches upstream "clip-99", transitions upstream -> complete, and observer enqueues media_ingest.
 	if err := pipeline.PollClip(context.Background(), queue.polls[0]); err != nil {
 		t.Fatalf("PollClip: %v", err)
 	}
-	if len(queue.ingests) != 1 || queue.ingests[0].ClipID != "clip-99" {
-		t.Fatalf("expected media_ingest enqueued by observer, got %+v", queue.ingests)
+	if len(queue.ingests) != 1 || queue.ingests[0].ClipID != localID {
+		t.Fatalf("expected media_ingest enqueued by observer for %s, got %+v", localID, queue.ingests)
 	}
 
 	// 3. Before media_ingest finishes, GET /v0/audio/{id} gates status to "streaming" (even from Key B!).
 	midResp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
-		Path:        "/v0/audio/clip-99",
+		Path:        "/v0/audio/" + localID,
 		BearerToken: rawKeyB,
 		Route: &SunoGatewayRoute{
 			Operation:     "generate",
 			Capability:    SunoCapAudio,
 			AffinityMode:  AffinityPreferred,
 			AffinityType:  SunoResourceClip,
-			AffinityID:    "clip-99",
+			AffinityID:    localID,
 			LocalClipRead: true,
 		},
 	})
@@ -296,34 +327,34 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 	if err := pipeline.IngestMedia(context.Background(), queue.ingests[0]); err != nil {
 		t.Fatalf("second IngestMedia: %v", err)
 	}
-	if store.puts[ClipAudioObjectKey("clip-99")] != 1 || store.puts[ClipCoverObjectKey("clip-99")] != 1 {
+	if store.puts[ClipAudioObjectKey(localID)] != 1 || store.puts[ClipCoverObjectKey(localID)] != 1 {
 		t.Fatalf("expected exactly 1 S3 put per asset, got %+v", store.puts)
 	}
 
 	// 5. GET /v0/audio/{id} now returns "complete" + S3 presigned cover + CreditsUsed=5.
 	doneResp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
-		Path:        "/v0/audio/clip-99",
+		Path:        "/v0/audio/" + localID,
 		BearerToken: rawKeyB,
 		Route: &SunoGatewayRoute{
 			Operation:     "generate",
 			Capability:    SunoCapAudio,
 			AffinityMode:  AffinityPreferred,
 			AffinityType:  SunoResourceClip,
-			AffinityID:    "clip-99",
+			AffinityID:    localID,
 			LocalClipRead: true,
 		},
 	})
 	var clipOut V0AudioClipResponse
 	_ = json.Unmarshal(doneResp.Body, &clipOut)
-	if clipOut.Status != ClipUpstreamComplete || doneResp.CreditsUsed != 5 || clipOut.CoverImageURL == nil || !strings.Contains(*clipOut.CoverImageURL, "https://s3.local/clips/clip-99/cover.jpg") {
+	if clipOut.Status != ClipUpstreamComplete || doneResp.CreditsUsed != 5 || clipOut.CoverImageURL == nil || !strings.Contains(*clipOut.CoverImageURL, "https://s3.local/clips/"+localID+"/cover.jpg") {
 		t.Fatalf("unexpected complete local clip: %+v credits=%d", clipOut, doneResp.CreditsUsed)
 	}
 
 	// 6. POST /v0/audio/{id}/download returns local S3 presigned URL without hitting upstream.
 	dlResp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
-		Path:        "/v0/audio/clip-99/download",
+		Path:        "/v0/audio/" + localID + "/download",
 		Body:        []byte(`{"format":"mp3","confirm":true}`),
 		BearerToken: rawKeyB,
 		Route: &SunoGatewayRoute{
@@ -331,12 +362,12 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 			Capability:    SunoCapAudio,
 			AffinityMode:  AffinityPreferred,
 			AffinityType:  SunoResourceClip,
-			AffinityID:    "clip-99",
+			AffinityID:    localID,
 			LocalClipRead: true,
 			LocalDownload: true,
 		},
 	})
-	if dlResp.StatusCode != 200 || !strings.Contains(string(dlResp.Body), "https://s3.local/clips/clip-99/audio.mp3") {
+	if dlResp.StatusCode != 200 || !strings.Contains(string(dlResp.Body), "https://s3.local/clips/"+localID+"/audio.mp3") {
 		t.Fatalf("unexpected local download resp: %d %s", dlResp.StatusCode, dlResp.Body)
 	}
 

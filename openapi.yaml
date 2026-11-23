@@ -595,6 +595,33 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.TestSunoAccountGenerateReply'
+    /api/admin/suno/accounts/{id}/test-generate/stream:
+        post:
+            tags:
+                - SunoAccountService
+            description: |-
+                TestSunoAccountGenerateStream runs an end-to-end live generation test against
+                 a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
+            operationId: SunoAccountService_TestSunoAccountGenerateStream
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.TestSunoAccountGenerateRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoAccountTestEvent'
     /api/admin/suno/api-keys:
         get:
             tags:
@@ -3894,6 +3921,41 @@ components:
                 unavailable:
                     type: string
                 creditsLeft:
+                    type: string
+        suno.v1.SunoAccountTestEvent:
+            type: object
+            properties:
+                stage:
+                    type: string
+                    description: 'Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".'
+                message:
+                    type: string
+                elapsedMs:
+                    type: string
+                requestId:
+                    type: string
+                clipId:
+                    type: string
+                status:
+                    type: string
+                title:
+                    type: string
+                model:
+                    type: string
+                style:
+                    type: string
+                lyrics:
+                    type: string
+                songUrl:
+                    type: string
+                coverImageUrl:
+                    type: string
+                hasDuration:
+                    type: boolean
+                duration:
+                    type: number
+                    format: double
+                error:
                     type: string
         suno.v1.SunoClientKeyOthers:
             type: object

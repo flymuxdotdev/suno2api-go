@@ -104,7 +104,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 		Role:          service.NewRoleService(roleUC),
 		Setting:       service.NewSettingService(settingUC),
 		Health:        service.NewHealthService(healthUC),
-		SunoAccount:   service.NewSunoAccountService(sunoAccountUC, sunoGatewayUC),
+		SunoAccount:   service.NewSunoAccountService(sunoAccountUC, sunoGatewayUC, ipResolver),
 		SunoGroup:     service.NewSunoGroupService(sunoGroupUC),
 		SunoProxy:     service.NewSunoProxyService(sunoProxyUC),
 		SunoAPIKey:    service.NewSunoAPIKeyService(sunoAPIKeyUC),
@@ -130,7 +130,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	}
 	mailUC := biz.NewMailUsecase(mailer)
 	maintenanceUC := biz.NewMaintenanceUsecase(authStateRepo)
-	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoAccountUC)
+	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoAccountUC, sunoGatewayUC)
 	worker, err := server.NewWorker(confServer, data.RedisClient(d), taskSvc)
 	if err != nil {
 		cleanupMetrics()

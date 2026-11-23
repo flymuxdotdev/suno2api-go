@@ -54,7 +54,7 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 			Logger:          logger,
 			ShutdownTimeout: 10 * time.Second,
 			RetryDelayFunc: func(n int, err error, t *asynq.Task) time.Duration {
-				if t != nil && (t.Type() == biz.TaskSunoPollClip || t.Type() == biz.TaskSunoMediaIngest) {
+				if t != nil && (t.Type() == biz.TaskSunoSubmitClip || t.Type() == biz.TaskSunoPollClip || t.Type() == biz.TaskSunoMediaIngest) {
 					base := time.Duration(1<<min(n, 5)) * 5 * time.Second
 					if base > 2*time.Minute {
 						base = 2 * time.Minute

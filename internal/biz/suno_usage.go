@@ -177,9 +177,28 @@ type SunoDashboardStats struct {
 	Keys       SunoKeyRanking
 }
 
+// SunoUsageLogUpdate updates an existing request log row (e.g. as async
+// suno:submit_clip / suno:poll_clip / SSE test stages complete).
+type SunoUsageLogUpdate struct {
+	TaskID       *string
+	Status       *string
+	ErrorType    *string
+	ErrorMessage *string
+	AccountID    *uuid.UUID
+	AccountName  *string
+	Attempts     []SunoUsageAttempt
+	HasAttempts  bool
+	Clips        []SunoUsageClip
+	HasClips     bool
+	Credits      *int
+	DurationMs   *int64
+}
+
 // SunoUsageLogRepo persists and queries gateway request logs.
 type SunoUsageLogRepo interface {
 	Create(ctx context.Context, entry *SunoUsageLog) error
+	GetByRequestID(ctx context.Context, requestID string) (*SunoUsageLog, error)
+	UpdateByRequestID(ctx context.Context, requestID string, upd SunoUsageLogUpdate) error
 	List(ctx context.Context, filter SunoUsageFilter) ([]*SunoUsageLog, int64, error)
 	ListSince(ctx context.Context, since time.Time) ([]*SunoUsageLog, error)
 	DistinctModels(ctx context.Context) ([]string, error)

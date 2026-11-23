@@ -58,6 +58,20 @@ func (_c *SunoClipCreate) SetClipID(v string) *SunoClipCreate {
 	return _c
 }
 
+// SetUpstreamClipID sets the "upstream_clip_id" field.
+func (_c *SunoClipCreate) SetUpstreamClipID(v string) *SunoClipCreate {
+	_c.mutation.SetUpstreamClipID(v)
+	return _c
+}
+
+// SetNillableUpstreamClipID sets the "upstream_clip_id" field if the given value is not nil.
+func (_c *SunoClipCreate) SetNillableUpstreamClipID(v *string) *SunoClipCreate {
+	if v != nil {
+		_c.SetUpstreamClipID(*v)
+	}
+	return _c
+}
+
 // SetAccountID sets the "account_id" field.
 func (_c *SunoClipCreate) SetAccountID(v uuid.UUID) *SunoClipCreate {
 	_c.mutation.SetAccountID(v)
@@ -435,6 +449,10 @@ func (_c *SunoClipCreate) defaults() {
 		v := sunoclip.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
+	if _, ok := _c.mutation.UpstreamClipID(); !ok {
+		v := sunoclip.DefaultUpstreamClipID
+		_c.mutation.SetUpstreamClipID(v)
+	}
 	if _, ok := _c.mutation.RequestID(); !ok {
 		v := sunoclip.DefaultRequestID
 		_c.mutation.SetRequestID(v)
@@ -535,6 +553,9 @@ func (_c *SunoClipCreate) check() error {
 	}
 	if _, ok := _c.mutation.ClipID(); !ok {
 		return &ValidationError{Name: "clip_id", err: errors.New(`ent: missing required field "SunoClip.clip_id"`)}
+	}
+	if _, ok := _c.mutation.UpstreamClipID(); !ok {
+		return &ValidationError{Name: "upstream_clip_id", err: errors.New(`ent: missing required field "SunoClip.upstream_clip_id"`)}
 	}
 	if _, ok := _c.mutation.AccountID(); !ok {
 		return &ValidationError{Name: "account_id", err: errors.New(`ent: missing required field "SunoClip.account_id"`)}
@@ -652,6 +673,10 @@ func (_c *SunoClipCreate) createSpec() (*SunoClip, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ClipID(); ok {
 		_spec.SetField(sunoclip.FieldClipID, field.TypeString, value)
 		_node.ClipID = value
+	}
+	if value, ok := _c.mutation.UpstreamClipID(); ok {
+		_spec.SetField(sunoclip.FieldUpstreamClipID, field.TypeString, value)
+		_node.UpstreamClipID = value
 	}
 	if value, ok := _c.mutation.AccountID(); ok {
 		_spec.SetField(sunoclip.FieldAccountID, field.TypeUUID, value)
@@ -822,6 +847,18 @@ func (u *SunoClipUpsert) SetClipID(v string) *SunoClipUpsert {
 // UpdateClipID sets the "clip_id" field to the value that was provided on create.
 func (u *SunoClipUpsert) UpdateClipID() *SunoClipUpsert {
 	u.SetExcluded(sunoclip.FieldClipID)
+	return u
+}
+
+// SetUpstreamClipID sets the "upstream_clip_id" field.
+func (u *SunoClipUpsert) SetUpstreamClipID(v string) *SunoClipUpsert {
+	u.Set(sunoclip.FieldUpstreamClipID, v)
+	return u
+}
+
+// UpdateUpstreamClipID sets the "upstream_clip_id" field to the value that was provided on create.
+func (u *SunoClipUpsert) UpdateUpstreamClipID() *SunoClipUpsert {
+	u.SetExcluded(sunoclip.FieldUpstreamClipID)
 	return u
 }
 
@@ -1207,6 +1244,20 @@ func (u *SunoClipUpsertOne) SetClipID(v string) *SunoClipUpsertOne {
 func (u *SunoClipUpsertOne) UpdateClipID() *SunoClipUpsertOne {
 	return u.Update(func(s *SunoClipUpsert) {
 		s.UpdateClipID()
+	})
+}
+
+// SetUpstreamClipID sets the "upstream_clip_id" field.
+func (u *SunoClipUpsertOne) SetUpstreamClipID(v string) *SunoClipUpsertOne {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.SetUpstreamClipID(v)
+	})
+}
+
+// UpdateUpstreamClipID sets the "upstream_clip_id" field to the value that was provided on create.
+func (u *SunoClipUpsertOne) UpdateUpstreamClipID() *SunoClipUpsertOne {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.UpdateUpstreamClipID()
 	})
 }
 
@@ -1810,6 +1861,20 @@ func (u *SunoClipUpsertBulk) SetClipID(v string) *SunoClipUpsertBulk {
 func (u *SunoClipUpsertBulk) UpdateClipID() *SunoClipUpsertBulk {
 	return u.Update(func(s *SunoClipUpsert) {
 		s.UpdateClipID()
+	})
+}
+
+// SetUpstreamClipID sets the "upstream_clip_id" field.
+func (u *SunoClipUpsertBulk) SetUpstreamClipID(v string) *SunoClipUpsertBulk {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.SetUpstreamClipID(v)
+	})
+}
+
+// UpdateUpstreamClipID sets the "upstream_clip_id" field to the value that was provided on create.
+func (u *SunoClipUpsertBulk) UpdateUpstreamClipID() *SunoClipUpsertBulk {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.UpdateUpstreamClipID()
 	})
 }
 

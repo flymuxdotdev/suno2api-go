@@ -18,10 +18,12 @@ const (
 	mailMaxRetry       = 10
 	mailAttemptTimeout = time.Minute
 
-	sunoPollMaxRetry          = 3
-	sunoPollAttemptTimeout    = 30 * time.Second
-	sunoIngestMaxRetry        = 5
-	sunoIngestAttemptTimeout  = 3 * time.Minute
+	sunoSubmitMaxRetry       = 3
+	sunoSubmitAttemptTimeout = 3 * time.Minute
+	sunoPollMaxRetry         = 3
+	sunoPollAttemptTimeout   = 30 * time.Second
+	sunoIngestMaxRetry       = 5
+	sunoIngestAttemptTimeout = 3 * time.Minute
 )
 
 type mailQueue struct {
@@ -52,6 +54,27 @@ type sunoClipQueue struct {
 // NewSunoClipQueue creates a biz.SunoClipQueue on the shared Redis client.
 func NewSunoClipQueue(data *Data) biz.SunoClipQueue {
 	return &sunoClipQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
+}
+
+func (q *sunoClipQueue) EnqueueSubmit(ctx context.Context, p biz.SunoSubmitClipPayload, delay time.Duration) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	taskID := fmt.Sprintf("suno:submit:%s:%d", p.RequestID, p.Attempt)
+	opts := []asynq.Option{
+		asynq.TaskID(taskID),
+		asynq.MaxRetry(sunoSubmitMaxRetry),
+		asynq.Timeout(sunoSubmitAttemptTimeout),
+	}
+	if delay > 0 {
+		opts = append(opts, asynq.ProcessIn(delay))
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoSubmitClip, raw), opts...)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
 }
 
 func (q *sunoClipQueue) EnqueuePoll(ctx context.Context, p biz.SunoPollClipPayload, delay time.Duration) error {

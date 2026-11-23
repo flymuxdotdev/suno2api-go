@@ -70,6 +70,11 @@ func ClipID(v string) predicate.SunoClip {
 	return predicate.SunoClip(sql.FieldEQ(FieldClipID, v))
 }
 
+// UpstreamClipID applies equality check predicate on the "upstream_clip_id" field. It's identical to UpstreamClipIDEQ.
+func UpstreamClipID(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldEQ(FieldUpstreamClipID, v))
+}
+
 // AccountID applies equality check predicate on the "account_id" field. It's identical to AccountIDEQ.
 func AccountID(v uuid.UUID) predicate.SunoClip {
 	return predicate.SunoClip(sql.FieldEQ(FieldAccountID, v))
@@ -333,6 +338,71 @@ func ClipIDEqualFold(v string) predicate.SunoClip {
 // ClipIDContainsFold applies the ContainsFold predicate on the "clip_id" field.
 func ClipIDContainsFold(v string) predicate.SunoClip {
 	return predicate.SunoClip(sql.FieldContainsFold(FieldClipID, v))
+}
+
+// UpstreamClipIDEQ applies the EQ predicate on the "upstream_clip_id" field.
+func UpstreamClipIDEQ(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldEQ(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDNEQ applies the NEQ predicate on the "upstream_clip_id" field.
+func UpstreamClipIDNEQ(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldNEQ(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDIn applies the In predicate on the "upstream_clip_id" field.
+func UpstreamClipIDIn(vs ...string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldIn(FieldUpstreamClipID, vs...))
+}
+
+// UpstreamClipIDNotIn applies the NotIn predicate on the "upstream_clip_id" field.
+func UpstreamClipIDNotIn(vs ...string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldNotIn(FieldUpstreamClipID, vs...))
+}
+
+// UpstreamClipIDGT applies the GT predicate on the "upstream_clip_id" field.
+func UpstreamClipIDGT(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldGT(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDGTE applies the GTE predicate on the "upstream_clip_id" field.
+func UpstreamClipIDGTE(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldGTE(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDLT applies the LT predicate on the "upstream_clip_id" field.
+func UpstreamClipIDLT(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldLT(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDLTE applies the LTE predicate on the "upstream_clip_id" field.
+func UpstreamClipIDLTE(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldLTE(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDContains applies the Contains predicate on the "upstream_clip_id" field.
+func UpstreamClipIDContains(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldContains(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDHasPrefix applies the HasPrefix predicate on the "upstream_clip_id" field.
+func UpstreamClipIDHasPrefix(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldHasPrefix(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDHasSuffix applies the HasSuffix predicate on the "upstream_clip_id" field.
+func UpstreamClipIDHasSuffix(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldHasSuffix(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDEqualFold applies the EqualFold predicate on the "upstream_clip_id" field.
+func UpstreamClipIDEqualFold(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldEqualFold(FieldUpstreamClipID, v))
+}
+
+// UpstreamClipIDContainsFold applies the ContainsFold predicate on the "upstream_clip_id" field.
+func UpstreamClipIDContainsFold(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldContainsFold(FieldUpstreamClipID, v))
 }
 
 // AccountIDEQ applies the EQ predicate on the "account_id" field.

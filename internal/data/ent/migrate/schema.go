@@ -191,6 +191,7 @@ var (
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "clip_id", Type: field.TypeString, Unique: true},
+		{Name: "upstream_clip_id", Type: field.TypeString, Default: ""},
 		{Name: "account_id", Type: field.TypeUUID},
 		{Name: "api_key_id", Type: field.TypeUUID},
 		{Name: "request_id", Type: field.TypeString, Default: ""},
@@ -228,19 +229,24 @@ var (
 				Columns: []*schema.Column{SunoClipsColumns[2]},
 			},
 			{
+				Name:    "sunoclip_upstream_clip_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoClipsColumns[4]},
+			},
+			{
 				Name:    "sunoclip_api_key_id_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoClipsColumns[5], SunoClipsColumns[1]},
+				Columns: []*schema.Column{SunoClipsColumns[6], SunoClipsColumns[1]},
 			},
 			{
 				Name:    "sunoclip_account_id_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoClipsColumns[4], SunoClipsColumns[1]},
+				Columns: []*schema.Column{SunoClipsColumns[5], SunoClipsColumns[1]},
 			},
 			{
 				Name:    "sunoclip_upstream_status_media_status",
 				Unique:  false,
-				Columns: []*schema.Column{SunoClipsColumns[8], SunoClipsColumns[9]},
+				Columns: []*schema.Column{SunoClipsColumns[9], SunoClipsColumns[10]},
 			},
 		},
 	}

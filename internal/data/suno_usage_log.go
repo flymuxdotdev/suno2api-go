@@ -80,6 +80,89 @@ func (r *sunoUsageLogRepo) Create(ctx context.Context, entry *biz.SunoUsageLog) 
 	return b.Exec(ctx)
 }
 
+func (r *sunoUsageLogRepo) GetByRequestID(ctx context.Context, requestID string) (*biz.SunoUsageLog, error) {
+	row, err := r.data.db.SunoUsageLog.Query().
+		Where(sunousagelog.RequestIDEQ(requestID)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return sunoUsageLogToBiz(row), nil
+}
+
+func (r *sunoUsageLogRepo) UpdateByRequestID(ctx context.Context, requestID string, upd biz.SunoUsageLogUpdate) error {
+	q := r.data.db.SunoUsageLog.Update().
+		Where(sunousagelog.RequestIDEQ(requestID))
+	if upd.TaskID != nil {
+		if *upd.TaskID == "" {
+			q.ClearTaskID()
+		} else {
+			q.SetTaskID(*upd.TaskID)
+		}
+	}
+	if upd.Status != nil {
+		q.SetStatus(*upd.Status)
+	}
+	if upd.ErrorType != nil {
+		if *upd.ErrorType == "" {
+			q.ClearErrorType()
+		} else {
+			q.SetErrorType(*upd.ErrorType)
+		}
+	}
+	if upd.ErrorMessage != nil {
+		if *upd.ErrorMessage == "" {
+			q.ClearErrorMessage()
+		} else {
+			q.SetErrorMessage(*upd.ErrorMessage)
+		}
+	}
+	if upd.AccountID != nil {
+		q.SetAccountID(*upd.AccountID)
+	}
+	if upd.AccountName != nil {
+		q.SetAccountName(*upd.AccountName)
+	}
+	if upd.HasAttempts {
+		attempts := make([]schema.SunoUsageLogAttempt, 0, len(upd.Attempts))
+		for _, a := range upd.Attempts {
+			attempts = append(attempts, schema.SunoUsageLogAttempt{
+				N:           a.N,
+				AccountID:   a.AccountID,
+				AccountName: a.AccountName,
+				Outcome:     a.Outcome,
+				HTTPStatus:  a.HTTPStatus,
+				DurationMs:  a.DurationMs,
+				Error:       a.Error,
+			})
+		}
+		q.SetAttempts(attempts)
+	}
+	if upd.HasClips {
+		clips := make([]schema.SunoUsageLogClip, 0, len(upd.Clips))
+		for _, c := range upd.Clips {
+			clips = append(clips, schema.SunoUsageLogClip{
+				ID:          c.ID,
+				Title:       c.Title,
+				DurationSec: c.DurationSec,
+				Status:      c.Status,
+			})
+		}
+		q.SetClips(clips)
+	}
+	if upd.Credits != nil {
+		q.SetCredits(*upd.Credits)
+	}
+	if upd.DurationMs != nil {
+		q.SetDurationMs(*upd.DurationMs)
+	}
+	_, err := q.Save(ctx)
+	return err
+}
+
 func (r *sunoUsageLogRepo) List(ctx context.Context, filter biz.SunoUsageFilter) ([]*biz.SunoUsageLog, int64, error) {
 	q := r.data.db.SunoUsageLog.Query()
 	if !filter.Since.IsZero() {

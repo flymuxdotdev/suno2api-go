@@ -65,6 +65,63 @@ func (r *memSunoUsageLogRepo) Create(_ context.Context, entry *SunoUsageLog) err
 	return nil
 }
 
+func (r *memSunoUsageLogRepo) GetByRequestID(_ context.Context, requestID string) (*SunoUsageLog, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, l := range r.logs {
+		if l.ID == requestID {
+			cp := *l
+			cp.Attempts = append([]SunoUsageAttempt(nil), l.Attempts...)
+			cp.Clips = append([]SunoUsageClip(nil), l.Clips...)
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *memSunoUsageLogRepo) UpdateByRequestID(_ context.Context, requestID string, upd SunoUsageLogUpdate) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, l := range r.logs {
+		if l.ID != requestID {
+			continue
+		}
+		if upd.TaskID != nil {
+			l.TaskID = *upd.TaskID
+		}
+		if upd.Status != nil {
+			l.Status = *upd.Status
+		}
+		if upd.ErrorType != nil {
+			l.ErrorType = *upd.ErrorType
+		}
+		if upd.ErrorMessage != nil {
+			l.ErrorMessage = *upd.ErrorMessage
+		}
+		if upd.AccountID != nil {
+			id := *upd.AccountID
+			l.AccountID = &id
+		}
+		if upd.AccountName != nil {
+			l.AccountName = *upd.AccountName
+		}
+		if upd.HasAttempts {
+			l.Attempts = append([]SunoUsageAttempt(nil), upd.Attempts...)
+		}
+		if upd.HasClips {
+			l.Clips = append([]SunoUsageClip(nil), upd.Clips...)
+		}
+		if upd.Credits != nil {
+			l.Credits = *upd.Credits
+		}
+		if upd.DurationMs != nil {
+			l.DurationMs = *upd.DurationMs
+		}
+		return nil
+	}
+	return nil
+}
+
 func (r *memSunoUsageLogRepo) List(_ context.Context, filter SunoUsageFilter) ([]*SunoUsageLog, int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

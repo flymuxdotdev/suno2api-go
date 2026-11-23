@@ -5026,6 +5026,7 @@ type SunoClipMutation struct {
 	created_at               *time.Time
 	updated_at               *time.Time
 	clip_id                  *string
+	upstream_clip_id         *string
 	account_id               *uuid.UUID
 	api_key_id               *uuid.UUID
 	request_id               *string
@@ -5268,6 +5269,42 @@ func (m *SunoClipMutation) OldClipID(ctx context.Context) (v string, err error) 
 // ResetClipID resets all changes to the "clip_id" field.
 func (m *SunoClipMutation) ResetClipID() {
 	m.clip_id = nil
+}
+
+// SetUpstreamClipID sets the "upstream_clip_id" field.
+func (m *SunoClipMutation) SetUpstreamClipID(s string) {
+	m.upstream_clip_id = &s
+}
+
+// UpstreamClipID returns the value of the "upstream_clip_id" field in the mutation.
+func (m *SunoClipMutation) UpstreamClipID() (r string, exists bool) {
+	v := m.upstream_clip_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamClipID returns the old "upstream_clip_id" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldUpstreamClipID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamClipID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamClipID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamClipID: %w", err)
+	}
+	return oldValue.UpstreamClipID, nil
+}
+
+// ResetUpstreamClipID resets all changes to the "upstream_clip_id" field.
+func (m *SunoClipMutation) ResetUpstreamClipID() {
+	m.upstream_clip_id = nil
 }
 
 // SetAccountID sets the "account_id" field.
@@ -6222,7 +6259,7 @@ func (m *SunoClipMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoClipMutation) Fields() []string {
-	fields := make([]string, 0, 27)
+	fields := make([]string, 0, 28)
 	if m.created_at != nil {
 		fields = append(fields, sunoclip.FieldCreatedAt)
 	}
@@ -6231,6 +6268,9 @@ func (m *SunoClipMutation) Fields() []string {
 	}
 	if m.clip_id != nil {
 		fields = append(fields, sunoclip.FieldClipID)
+	}
+	if m.upstream_clip_id != nil {
+		fields = append(fields, sunoclip.FieldUpstreamClipID)
 	}
 	if m.account_id != nil {
 		fields = append(fields, sunoclip.FieldAccountID)
@@ -6318,6 +6358,8 @@ func (m *SunoClipMutation) Field(name string) (ent.Value, bool) {
 		return m.UpdatedAt()
 	case sunoclip.FieldClipID:
 		return m.ClipID()
+	case sunoclip.FieldUpstreamClipID:
+		return m.UpstreamClipID()
 	case sunoclip.FieldAccountID:
 		return m.AccountID()
 	case sunoclip.FieldAPIKeyID:
@@ -6381,6 +6423,8 @@ func (m *SunoClipMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldUpdatedAt(ctx)
 	case sunoclip.FieldClipID:
 		return m.OldClipID(ctx)
+	case sunoclip.FieldUpstreamClipID:
+		return m.OldUpstreamClipID(ctx)
 	case sunoclip.FieldAccountID:
 		return m.OldAccountID(ctx)
 	case sunoclip.FieldAPIKeyID:
@@ -6458,6 +6502,13 @@ func (m *SunoClipMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetClipID(v)
+		return nil
+	case sunoclip.FieldUpstreamClipID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamClipID(v)
 		return nil
 	case sunoclip.FieldAccountID:
 		v, ok := value.(uuid.UUID)
@@ -6720,6 +6771,9 @@ func (m *SunoClipMutation) ResetField(name string) error {
 		return nil
 	case sunoclip.FieldClipID:
 		m.ResetClipID()
+		return nil
+	case sunoclip.FieldUpstreamClipID:
+		m.ResetUpstreamClipID()
 		return nil
 	case sunoclip.FieldAccountID:
 		m.ResetAccountID()

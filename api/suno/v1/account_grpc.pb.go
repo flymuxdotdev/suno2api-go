@@ -20,17 +20,18 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	SunoAccountService_StartMcpAuth_FullMethodName              = "/suno.v1.SunoAccountService/StartMcpAuth"
-	SunoAccountService_ListSunoAccounts_FullMethodName          = "/suno.v1.SunoAccountService/ListSunoAccounts"
-	SunoAccountService_ImportSunoAccount_FullMethodName         = "/suno.v1.SunoAccountService/ImportSunoAccount"
-	SunoAccountService_BatchImportSunoAccounts_FullMethodName   = "/suno.v1.SunoAccountService/BatchImportSunoAccounts"
-	SunoAccountService_ReimportSunoAccountToken_FullMethodName  = "/suno.v1.SunoAccountService/ReimportSunoAccountToken"
-	SunoAccountService_UpdateSunoAccount_FullMethodName         = "/suno.v1.SunoAccountService/UpdateSunoAccount"
-	SunoAccountService_ReorderSunoAccounts_FullMethodName       = "/suno.v1.SunoAccountService/ReorderSunoAccounts"
-	SunoAccountService_RunSunoAccountAction_FullMethodName      = "/suno.v1.SunoAccountService/RunSunoAccountAction"
-	SunoAccountService_RefreshSunoAccountBilling_FullMethodName = "/suno.v1.SunoAccountService/RefreshSunoAccountBilling"
-	SunoAccountService_TestSunoAccountGenerate_FullMethodName   = "/suno.v1.SunoAccountService/TestSunoAccountGenerate"
-	SunoAccountService_GetSunoAccountTestClip_FullMethodName    = "/suno.v1.SunoAccountService/GetSunoAccountTestClip"
+	SunoAccountService_StartMcpAuth_FullMethodName                  = "/suno.v1.SunoAccountService/StartMcpAuth"
+	SunoAccountService_ListSunoAccounts_FullMethodName              = "/suno.v1.SunoAccountService/ListSunoAccounts"
+	SunoAccountService_ImportSunoAccount_FullMethodName             = "/suno.v1.SunoAccountService/ImportSunoAccount"
+	SunoAccountService_BatchImportSunoAccounts_FullMethodName       = "/suno.v1.SunoAccountService/BatchImportSunoAccounts"
+	SunoAccountService_ReimportSunoAccountToken_FullMethodName      = "/suno.v1.SunoAccountService/ReimportSunoAccountToken"
+	SunoAccountService_UpdateSunoAccount_FullMethodName             = "/suno.v1.SunoAccountService/UpdateSunoAccount"
+	SunoAccountService_ReorderSunoAccounts_FullMethodName           = "/suno.v1.SunoAccountService/ReorderSunoAccounts"
+	SunoAccountService_RunSunoAccountAction_FullMethodName          = "/suno.v1.SunoAccountService/RunSunoAccountAction"
+	SunoAccountService_RefreshSunoAccountBilling_FullMethodName     = "/suno.v1.SunoAccountService/RefreshSunoAccountBilling"
+	SunoAccountService_TestSunoAccountGenerate_FullMethodName       = "/suno.v1.SunoAccountService/TestSunoAccountGenerate"
+	SunoAccountService_GetSunoAccountTestClip_FullMethodName        = "/suno.v1.SunoAccountService/GetSunoAccountTestClip"
+	SunoAccountService_TestSunoAccountGenerateStream_FullMethodName = "/suno.v1.SunoAccountService/TestSunoAccountGenerateStream"
 )
 
 // SunoAccountServiceClient is the client API for SunoAccountService service.
@@ -64,6 +65,9 @@ type SunoAccountServiceClient interface {
 	TestSunoAccountGenerate(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (*TestSunoAccountGenerateReply, error)
 	// GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
 	GetSunoAccountTestClip(ctx context.Context, in *GetSunoAccountTestClipRequest, opts ...grpc.CallOption) (*GetSunoAccountTestClipReply, error)
+	// TestSunoAccountGenerateStream runs an end-to-end live generation test against
+	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
+	TestSunoAccountGenerateStream(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SunoAccountTestEvent], error)
 }
 
 type sunoAccountServiceClient struct {
@@ -184,6 +188,25 @@ func (c *sunoAccountServiceClient) GetSunoAccountTestClip(ctx context.Context, i
 	return out, nil
 }
 
+func (c *sunoAccountServiceClient) TestSunoAccountGenerateStream(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SunoAccountTestEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &SunoAccountService_ServiceDesc.Streams[0], SunoAccountService_TestSunoAccountGenerateStream_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[TestSunoAccountGenerateRequest, SunoAccountTestEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type SunoAccountService_TestSunoAccountGenerateStreamClient = grpc.ServerStreamingClient[SunoAccountTestEvent]
+
 // SunoAccountServiceServer is the server API for SunoAccountService service.
 // All implementations must embed UnimplementedSunoAccountServiceServer
 // for forward compatibility.
@@ -215,6 +238,9 @@ type SunoAccountServiceServer interface {
 	TestSunoAccountGenerate(context.Context, *TestSunoAccountGenerateRequest) (*TestSunoAccountGenerateReply, error)
 	// GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
 	GetSunoAccountTestClip(context.Context, *GetSunoAccountTestClipRequest) (*GetSunoAccountTestClipReply, error)
+	// TestSunoAccountGenerateStream runs an end-to-end live generation test against
+	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
+	TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, grpc.ServerStreamingServer[SunoAccountTestEvent]) error
 	mustEmbedUnimplementedSunoAccountServiceServer()
 }
 
@@ -257,6 +283,9 @@ func (UnimplementedSunoAccountServiceServer) TestSunoAccountGenerate(context.Con
 }
 func (UnimplementedSunoAccountServiceServer) GetSunoAccountTestClip(context.Context, *GetSunoAccountTestClipRequest) (*GetSunoAccountTestClipReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetSunoAccountTestClip not implemented")
+}
+func (UnimplementedSunoAccountServiceServer) TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, grpc.ServerStreamingServer[SunoAccountTestEvent]) error {
+	return status.Error(codes.Unimplemented, "method TestSunoAccountGenerateStream not implemented")
 }
 func (UnimplementedSunoAccountServiceServer) mustEmbedUnimplementedSunoAccountServiceServer() {}
 func (UnimplementedSunoAccountServiceServer) testEmbeddedByValue()                            {}
@@ -477,6 +506,17 @@ func _SunoAccountService_GetSunoAccountTestClip_Handler(srv interface{}, ctx con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SunoAccountService_TestSunoAccountGenerateStream_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(TestSunoAccountGenerateRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(SunoAccountServiceServer).TestSunoAccountGenerateStream(m, &grpc.GenericServerStream[TestSunoAccountGenerateRequest, SunoAccountTestEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type SunoAccountService_TestSunoAccountGenerateStreamServer = grpc.ServerStreamingServer[SunoAccountTestEvent]
+
 // SunoAccountService_ServiceDesc is the grpc.ServiceDesc for SunoAccountService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -529,6 +569,12 @@ var SunoAccountService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _SunoAccountService_GetSunoAccountTestClip_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "TestSunoAccountGenerateStream",
+			Handler:       _SunoAccountService_TestSunoAccountGenerateStream_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "suno/v1/account.proto",
 }

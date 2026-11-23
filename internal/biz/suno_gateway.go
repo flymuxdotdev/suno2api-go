@@ -336,6 +336,21 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}
 
+	// 5b. Async generation fast-path: allocate local clip_id(s), persist
+	// initial usage log, enqueue suno:submit_clip (account selection, CAPTCHA
+	// solving, upstream submit, failover), and return immediately (< 50ms).
+	if route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
+		return uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req)
+	}
+
+	// Translate local gateway clip_id to upstream Suno clip_id for synchronous
+	// clip-affinity operations (e.g. stems, midi).
+	if rewrittenPath, notReady := uc.rewriteClipAffinityPath(ctx, route, req.Path); notReady {
+		return v0ErrorResponse(reqID, http.StatusConflict, "clip_not_ready", "Source clip is still being submitted; please retry shortly")
+	} else {
+		req.Path = rewrittenPath
+	}
+
 	// 6. Execute upstream calls with error classification & failover.
 	attempts := make([]SunoUsageAttempt, 0, len(candidates))
 	var (

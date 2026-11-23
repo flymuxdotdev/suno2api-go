@@ -95,6 +95,15 @@ service SunoAccountService {
   rpc GetSunoAccountTestClip(GetSunoAccountTestClipRequest) returns (GetSunoAccountTestClipReply) {
     option (google.api.http) = {get: "/api/admin/suno/accounts/{id}/test-clips/{clip_id}"};
   }
+
+  // TestSunoAccountGenerateStream runs an end-to-end live generation test against
+  // a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
+  rpc TestSunoAccountGenerateStream(TestSunoAccountGenerateRequest) returns (stream SunoAccountTestEvent) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/{id}/test-generate/stream"
+      body: "*"
+    };
+  }
 }
 
 message McpAuthFlow {
@@ -298,4 +307,23 @@ message GetSunoAccountTestClipReply {
   bool has_duration = 11;
   double duration = 12;
   int64 latency_ms = 13;
+}
+
+message SunoAccountTestEvent {
+  // Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".
+  string stage = 1;
+  string message = 2;
+  int64 elapsed_ms = 3;
+  string request_id = 4;
+  string clip_id = 5;
+  string status = 6;
+  string title = 7;
+  string model = 8;
+  string style = 9;
+  string lyrics = 10;
+  string song_url = 11;
+  string cover_image_url = 12;
+  bool has_duration = 13;
+  double duration = 14;
+  string error = 15;
 }

@@ -6,6 +6,7 @@ import (
 
 	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
 	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
 
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -15,13 +16,14 @@ import (
 // SunoAccountService adapts the Suno account control-plane HTTP API to biz.SunoAccountUsecase.
 type SunoAccountService struct {
 	sunov1.UnimplementedSunoAccountServiceServer
-	uc *biz.SunoAccountUsecase
-	gw *biz.SunoGatewayUsecase
+	uc  *biz.SunoAccountUsecase
+	gw  *biz.SunoGatewayUsecase
+	ips *clientip.Resolver
 }
 
 // NewSunoAccountService creates a SunoAccountService.
-func NewSunoAccountService(uc *biz.SunoAccountUsecase, gw *biz.SunoGatewayUsecase) *SunoAccountService {
-	return &SunoAccountService{uc: uc, gw: gw}
+func NewSunoAccountService(uc *biz.SunoAccountUsecase, gw *biz.SunoGatewayUsecase, ips *clientip.Resolver) *SunoAccountService {
+	return &SunoAccountService{uc: uc, gw: gw, ips: ips}
 }
 
 func (s *SunoAccountService) StartMcpAuth(ctx context.Context, _ *emptypb.Empty) (*sunov1.McpAuthFlow, error) {
@@ -222,6 +224,44 @@ func (s *SunoAccountService) GetSunoAccountTestClip(ctx context.Context, req *su
 		reply.Duration = *res.Duration
 	}
 	return reply, nil
+}
+
+func (s *SunoAccountService) TestSunoAccountGenerateStream(req *sunov1.TestSunoAccountGenerateRequest, stream sunov1.SunoAccountService_TestSunoAccountGenerateStreamServer) error {
+	ctx := stream.Context()
+	id, err := uuid.Parse(req.GetId())
+	if err != nil {
+		return biz.Invalid("invalid account id")
+	}
+	client := clientOf(ctx, s.ips)
+	return s.gw.StreamAccountTestGenerate(ctx, id, biz.SunoAccountTestGenerateInput{
+		Model:        req.GetModel(),
+		Description:  req.GetDescription(),
+		Title:        req.GetTitle(),
+		Style:        req.GetStyle(),
+		Lyrics:       req.GetLyrics(),
+		Instrumental: req.GetInstrumental(),
+	}, client.IP, client.UserAgent, func(ev biz.SunoAccountTestEvent) error {
+		msg := &sunov1.SunoAccountTestEvent{
+			Stage:         ev.Stage,
+			Message:       ev.Message,
+			ElapsedMs:     ev.ElapsedMs,
+			RequestId:     ev.RequestID,
+			ClipId:        ev.ClipID,
+			Status:        ev.Status,
+			Title:         ev.Title,
+			Model:         ev.Model,
+			Style:         ev.Style,
+			Lyrics:        ev.Lyrics,
+			SongUrl:       ev.SongURL,
+			CoverImageUrl: ev.CoverImageURL,
+			Error:         ev.Error,
+		}
+		if ev.Duration != nil {
+			msg.HasDuration = true
+			msg.Duration = *ev.Duration
+		}
+		return stream.Send(msg)
+	})
 }
 
 func convertSunoCredentials(in *sunov1.AccountCredentialsInput) biz.SunoCredentialsInput {

@@ -388,7 +388,7 @@ export function useProxies() {
   return data ?? []
 }
 
-type AccountTestGenerateInput = {
+export type AccountTestGenerateInput = {
   id: string
   model?: string
   description: string
@@ -396,6 +396,129 @@ type AccountTestGenerateInput = {
   style?: string
   lyrics?: string
   instrumental: boolean
+}
+
+export type AccountTestStreamEvent = {
+  stage: 'auth' | 'captcha' | 'submitting' | 'polling' | 'complete' | 'error' | string
+  message: string
+  elapsedMs: number
+  requestId: string
+  clipId: string
+  status: string
+  title: string
+  model: string
+  style: string
+  lyrics: string
+  songUrl: string
+  coverImageUrl: string
+  duration: number | null
+  error: string
+}
+
+/**
+ * Streams a live end-to-end generation test against one account over Kratos v3
+ * SSE (`POST /api/admin/suno/accounts/{id}/test-generate/stream`).
+ */
+export async function streamAccountTestGenerate(
+  input: AccountTestGenerateInput,
+  onEvent: (ev: AccountTestStreamEvent) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const res = await fetch(
+    `/api/admin/suno/accounts/${encodeURIComponent(input.id)}/test-generate/stream`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        'X-Requested-With': 'fetch',
+      },
+      body: JSON.stringify({
+        model: input.model || '',
+        description: input.description,
+        title: input.title || '',
+        style: input.style || '',
+        lyrics: input.lyrics || '',
+        instrumental: input.instrumental,
+      }),
+      signal,
+    }
+  )
+
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`
+    try {
+      const body = (await res.json()) as { message?: string; error?: string }
+      msg = body.message || body.error || msg
+    } catch {
+      // keep HTTP status fallback
+    }
+    throw new Error(msg)
+  }
+
+  const reader = res.body?.getReader()
+  if (!reader) {
+    throw new Error('Streaming response body unavailable')
+  }
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  const dispatchFrame = (frame: string) => {
+    const dataLines: string[] = []
+    for (const rawLine of frame.split(/\r?\n/)) {
+      if (rawLine.startsWith('data:')) {
+        dataLines.push(rawLine.slice(5).trimStart())
+      }
+    }
+    if (dataLines.length === 0) return
+    const raw = dataLines.join('\n').trim()
+    if (!raw) return
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      onEvent({
+        stage: String(parsed.stage ?? ''),
+        message: String(parsed.message ?? ''),
+        elapsedMs: Number(parsed.elapsedMs ?? parsed.elapsed_ms ?? 0),
+        requestId: String(parsed.requestId ?? parsed.request_id ?? ''),
+        clipId: String(parsed.clipId ?? parsed.clip_id ?? ''),
+        status: String(parsed.status ?? ''),
+        title: String(parsed.title ?? ''),
+        model: String(parsed.model ?? ''),
+        style: String(parsed.style ?? ''),
+        lyrics: String(parsed.lyrics ?? ''),
+        songUrl: String(parsed.songUrl ?? parsed.song_url ?? ''),
+        coverImageUrl: String(
+          parsed.coverImageUrl ?? parsed.cover_image_url ?? ''
+        ),
+        duration:
+          parsed.hasDuration || parsed.has_duration
+            ? Number(parsed.duration ?? 0)
+            : null,
+        error: String(parsed.error ?? ''),
+      })
+    } catch {
+      // ignore malformed SSE comment/heartbeat frames
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const frames = buffer.split(/\r?\n\r?\n/)
+      buffer = frames.pop() ?? ''
+      for (const frame of frames) {
+        if (frame.trim()) dispatchFrame(frame)
+      }
+    }
+    if (buffer.trim()) {
+      dispatchFrame(buffer)
+    }
+  } finally {
+    reader.releaseLock()
+  }
 }
 
 export type AccountTestGenerateResult = {

@@ -31,13 +31,16 @@ const (
 	ClipMediaReady      = "ready"
 	ClipMediaFailed     = "failed"
 
-	ClipErrStageUpstream    = "upstream_error"
-	ClipErrStagePollTimeout = "poll_timeout"
-	ClipErrStageMediaIngest = "media_ingest_failed"
+	ClipErrStageSubmitTimeout = "submit_timeout"
+	ClipErrStageUpstream      = "upstream_error"
+	ClipErrStagePollTimeout   = "poll_timeout"
+	ClipErrStageMediaIngest   = "media_ingest_failed"
 
+	TaskSunoSubmitClip  = "suno:submit_clip"
 	TaskSunoPollClip    = "suno:poll_clip"
 	TaskSunoMediaIngest = "suno:media_ingest"
 
+	sunoSubmitMaxDuration      = 5 * time.Minute
 	sunoPollInitialDelay       = 5 * time.Second
 	sunoPollMaxDuration        = 10 * time.Minute
 	sunoMediaIngestMaxDuration = 15 * time.Minute
@@ -52,6 +55,7 @@ var ErrSunoClipNotFound = errors.New("suno clip not found")
 type SunoClip struct {
 	ID                    uuid.UUID
 	ClipID                string
+	UpstreamClipID        string
 	AccountID             uuid.UUID
 	APIKeyID              uuid.UUID
 	RequestID             string
@@ -78,6 +82,18 @@ type SunoClip struct {
 	CreditsUsed           int
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
+}
+
+// EffectiveUpstreamClipID returns the Suno upstream clip ID, falling back to
+// ClipID for legacy clips where gateway ID == upstream ID.
+func (c *SunoClip) EffectiveUpstreamClipID() string {
+	if c == nil {
+		return ""
+	}
+	if strings.TrimSpace(c.UpstreamClipID) != "" {
+		return c.UpstreamClipID
+	}
+	return c.ClipID
 }
 
 // IsUpstreamTerminal reports whether upstream_status has reached a final state.
@@ -149,6 +165,7 @@ type SunoClipMediaUpdate struct {
 // SunoClipRepo persists SunoClip state in Postgres with guarded transitions.
 type SunoClipRepo interface {
 	UpsertSubmitted(ctx context.Context, clip *SunoClip) error
+	BindUpstream(ctx context.Context, clipID string, accountID uuid.UUID, upstreamClipID string) error
 	GetByClipID(ctx context.Context, clipID string) (*SunoClip, error)
 	// UpdateUpstream updates a non-terminal clip; returns applied=false if the
 	// clip was already in a terminal upstream_status (complete/error/unknown).
@@ -156,6 +173,24 @@ type SunoClipRepo interface {
 	// UpdateMedia updates media ingestion progress; returns applied=false if
 	// media_status is already ready.
 	UpdateMedia(ctx context.Context, clipID string, upd SunoClipMediaUpdate) (*SunoClip, bool, error)
+}
+
+// SunoSubmitClipPayload is the Asynq payload for TaskSunoSubmitClip.
+type SunoSubmitClipPayload struct {
+	RequestID   string         `json:"request_id"`
+	ClipIDs     []string       `json:"clip_ids"`
+	APIKeyID    uuid.UUID      `json:"api_key_id"`
+	APIKeyName  string         `json:"api_key_name"`
+	GroupID     *uuid.UUID     `json:"group_id,omitempty"`
+	Route       SunoGatewayRoute `json:"route"`
+	Method      string         `json:"method"`
+	Path        string         `json:"path"`
+	RawQuery    string         `json:"raw_query,omitempty"`
+	ContentType string         `json:"content_type"`
+	Body        []byte         `json:"body"`
+	StartedAt   time.Time      `json:"started_at"`
+	Attempt     int            `json:"attempt"`
+	DeadlineAt  time.Time      `json:"deadline_at"`
 }
 
 // SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.
@@ -171,8 +206,9 @@ type SunoMediaIngestPayload struct {
 	DeadlineAt time.Time `json:"deadline_at"`
 }
 
-// SunoClipQueue enqueues asynchronous clip polling and media ingestion tasks.
+// SunoClipQueue enqueues asynchronous clip submission, polling, and media ingestion tasks.
 type SunoClipQueue interface {
+	EnqueueSubmit(ctx context.Context, payload SunoSubmitClipPayload, delay time.Duration) error
 	EnqueuePoll(ctx context.Context, payload SunoPollClipPayload, delay time.Duration) error
 	EnqueueMediaIngest(ctx context.Context, payload SunoMediaIngestPayload) error
 }
@@ -289,6 +325,73 @@ func (o *mediaIngestObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 	}
 }
 
+// CanSubmitAsync reports whether the pipeline has a queue for async submission.
+func (uc *SunoClipPipelineUsecase) CanSubmitAsync() bool {
+	return uc != nil && uc.queue != nil
+}
+
+// CreatePendingSubmit persists a locally-allocated clip before upstream submission.
+func (uc *SunoClipPipelineUsecase) CreatePendingSubmit(ctx context.Context, clip *SunoClip) error {
+	if clip == nil || strings.TrimSpace(clip.ClipID) == "" {
+		return nil
+	}
+	if clip.UpstreamStatus == "" {
+		clip.UpstreamStatus = ClipUpstreamSubmitted
+	}
+	if clip.MediaStatus == "" {
+		clip.MediaStatus = ClipMediaPending
+	}
+	return uc.clips.UpsertSubmitted(ctx, clip)
+}
+
+// EnqueueSubmit schedules an async upstream submission task.
+func (uc *SunoClipPipelineUsecase) EnqueueSubmit(ctx context.Context, payload SunoSubmitClipPayload, delay time.Duration) error {
+	if uc.queue == nil {
+		return nil
+	}
+	return uc.queue.EnqueueSubmit(ctx, payload, delay)
+}
+
+// BindUpstreamAndPoll links a local clip_id to its Suno upstream_clip_id and
+// starts polling.
+func (uc *SunoClipPipelineUsecase) BindUpstreamAndPoll(ctx context.Context, clipID string, accountID uuid.UUID, upstreamClipID string, creditsUsed int) error {
+	if err := uc.clips.BindUpstream(ctx, clipID, accountID, upstreamClipID); err != nil {
+		return err
+	}
+	if creditsUsed > 0 {
+		c := creditsUsed
+		_, _, _ = uc.clips.UpdateUpstream(ctx, clipID, SunoClipUpstreamUpdate{
+			UpstreamStatus: ClipUpstreamSubmitted,
+			CreditsUsed:    &c,
+		})
+	}
+	if uc.queue != nil {
+		return uc.queue.EnqueuePoll(ctx, SunoPollClipPayload{
+			ClipID:     clipID,
+			Attempt:    1,
+			DeadlineAt: uc.now().Add(sunoPollMaxDuration),
+		}, sunoPollInitialDelay)
+	}
+	return nil
+}
+
+// MarkSubmitFailed transitions a pending clip to terminal error when async submission fails.
+func (uc *SunoClipPipelineUsecase) MarkSubmitFailed(ctx context.Context, clipID, stage, msg string) {
+	if stage == "" {
+		stage = ClipErrStageUpstream
+	}
+	zero := 0
+	updated, applied, err := uc.clips.UpdateUpstream(ctx, clipID, SunoClipUpstreamUpdate{
+		UpstreamStatus: ClipUpstreamError,
+		ErrorStage:     &stage,
+		ErrorMessage:   &msg,
+		CreditsUsed:    &zero,
+	})
+	if err == nil && applied && updated != nil {
+		uc.emit(ctx, ClipEventUpstreamFailed, updated)
+	}
+}
+
 // TrackSubmitted persists a newly submitted clip and enqueues its initial poll.
 func (uc *SunoClipPipelineUsecase) TrackSubmitted(ctx context.Context, clip *SunoClip) error {
 	if clip == nil || strings.TrimSpace(clip.ClipID) == "" {
@@ -342,7 +445,7 @@ func (uc *SunoClipPipelineUsecase) PollClip(ctx context.Context, payload SunoPol
 	if err != nil {
 		return err
 	}
-	resp, err := uc.fetchUpstreamClip(ctx, drv, acc, clip.ClipID)
+	resp, err := uc.fetchUpstreamClip(ctx, drv, acc, clip.EffectiveUpstreamClipID())
 	if err != nil {
 		return err
 	}
@@ -703,7 +806,7 @@ func (uc *SunoClipPipelineUsecase) downloadAudio(ctx context.Context, clip *Suno
 					ProxyURL:    proxyURL,
 					AccessToken: token,
 					Account:     freshAcc,
-				}, clip.ClipID, clip.UpstreamAudioURL)
+				}, clip.EffectiveUpstreamClipID(), clip.UpstreamAudioURL)
 			}
 		}
 	}

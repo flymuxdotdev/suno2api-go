@@ -926,6 +926,47 @@
         }
       }
     },
+    "/api/admin/suno/accounts/{id}/test-generate/stream": {
+      "post": {
+        "tags": [
+          "SunoAccountService"
+        ],
+        "description": "TestSunoAccountGenerateStream runs an end-to-end live generation test against\n a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).",
+        "operationId": "TestSunoAccountGenerateStream",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestSunoAccountGenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunoAccountTestEvent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/suno/api-keys": {
       "get": {
         "tags": [
@@ -6373,6 +6414,75 @@
           "coolingDown",
           "unavailable",
           "creditsLeft"
+        ]
+      },
+      "SunoAccountTestEvent": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "description": "Stage name: \"auth\", \"captcha\", \"submitting\", \"polling\", \"complete\", or \"error\"."
+          },
+          "message": {
+            "type": "string"
+          },
+          "elapsedMs": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "clipId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string"
+          },
+          "songUrl": {
+            "type": "string"
+          },
+          "coverImageUrl": {
+            "type": "string"
+          },
+          "hasDuration": {
+            "type": "boolean"
+          },
+          "duration": {
+            "type": "number",
+            "format": "double"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "message",
+          "elapsedMs",
+          "requestId",
+          "clipId",
+          "status",
+          "title",
+          "model",
+          "style",
+          "lyrics",
+          "songUrl",
+          "coverImageUrl",
+          "hasDuration",
+          "duration",
+          "error"
         ]
       },
       "SunoClientKeyOthers": {

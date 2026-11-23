@@ -295,6 +295,7 @@ func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in 
 	if d.captcha == nil {
 		return "", nil, v0DriverError(http.StatusServiceUnavailable, "captcha_required", "Upstream requires CAPTCHA but captcha solver is not configured"), nil
 	}
+	biz.NotifyDriverStage(ctx, "captcha", fmt.Sprintf("Solving %s challenge", ch.Kind))
 	sol, serr := d.captcha.Solve(ctx, ch)
 	if serr != nil {
 		if errors.Is(serr, biz.ErrCaptchaDisabled) {
@@ -602,6 +603,7 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 }
 
 func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, bearer string, genReq *studioGenerateRequest, includeClipIDs bool) (*biz.SunoUpstreamResponse, error) {
+	biz.NotifyDriverStage(ctx, "submitting", "Submitting generation request to Suno Studio")
 	var out studioGenerateResponse
 	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2-web/", bearer, genReq, &out)
 	if err != nil {
