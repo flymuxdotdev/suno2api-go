@@ -327,11 +327,16 @@ func (s *SettingService) GetSystemSettings(ctx context.Context, _ *emptypb.Empty
 	if err != nil {
 		return nil, err
 	}
+	m, err := s.uc.Mail(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return &v1.SystemSettings{
 		Auth:          authSettingsReply(a),
 		Oidc:          s.oidcReply(o),
 		Captcha:       captchaSettingsReply(c),
 		ObjectStorage: objectStorageSettingsReply(os),
+		Mail:          mailSettingsReply(m),
 	}, nil
 }
 
@@ -419,6 +424,38 @@ func (s *SettingService) TestObjectStorageSettings(ctx context.Context, req *v1.
 	}, nil
 }
 
+func (s *SettingService) UpdateMailSettings(ctx context.Context, req *v1.MailSettings) (*v1.MailSettings, error) {
+	in, err := convertMailSettings(req)
+	if err != nil {
+		return nil, err
+	}
+	m, err := s.uc.SaveMail(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return mailSettingsReply(m), nil
+}
+
+func (s *SettingService) TestMailSettings(ctx context.Context, req *v1.TestMailSettingsRequest) (*v1.MailTestResult, error) {
+	in, err := convertMailSettings(req.GetMail())
+	if err != nil {
+		return nil, err
+	}
+	if len(req.GetTo()) > maxOIDCField {
+		return nil, biz.Invalid("to: too long")
+	}
+	r, err := s.uc.TestMail(ctx, in, req.GetTo())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.MailTestResult{
+		Ok:        r.OK,
+		To:        r.To,
+		LatencyMs: r.LatencyMs,
+		Error:     r.Error,
+	}, nil
+}
+
 func convertCaptchaSettings(req *v1.CaptchaSettings) (biz.CaptchaSettingsInput, error) {
 	for name, v := range map[string]string{
 		"provider":  req.GetProvider(),
@@ -489,6 +526,45 @@ func objectStorageSettingsReply(os biz.ObjectStorageSettings) *v1.ObjectStorageS
 		BucketLookup:   os.BucketLookup,
 		KeyPrefix:      os.KeyPrefix,
 		CreateBucket:   os.CreateBucket,
+	}
+}
+
+func convertMailSettings(req *v1.MailSettings) (biz.MailSettingsInput, error) {
+	for name, v := range map[string]string{
+		"from":         req.GetFrom(),
+		"smtpHost":     req.GetSmtpHost(),
+		"smtpUsername": req.GetSmtpUsername(),
+		"smtpPassword": req.GetSmtpPassword(),
+		"smtpSecurity": req.GetSmtpSecurity(),
+	} {
+		if len(v) > maxOIDCField {
+			return biz.MailSettingsInput{}, biz.Invalid(name + ": too long")
+		}
+	}
+	return biz.MailSettingsInput{
+		Enabled:                req.GetEnabled(),
+		From:                   req.GetFrom(),
+		SMTPHost:               req.GetSmtpHost(),
+		SMTPPort:               req.GetSmtpPort(),
+		SMTPUsername:           req.GetSmtpUsername(),
+		SMTPPassword:           req.GetSmtpPassword(),
+		SMTPSecurity:           req.GetSmtpSecurity(),
+		SMTPInsecureSkipVerify: req.GetSmtpInsecureSkipVerify(),
+		TimeoutSeconds:         req.GetTimeoutSeconds(),
+	}, nil
+}
+
+func mailSettingsReply(m biz.MailSettings) *v1.MailSettings {
+	return &v1.MailSettings{
+		Enabled:                m.Enabled,
+		From:                   m.From,
+		SmtpHost:               m.SMTPHost,
+		SmtpPort:               m.SMTPPort,
+		SmtpUsername:           m.SMTPUsername,
+		SmtpPasswordSet:        m.SMTPPasswordSet,
+		SmtpSecurity:           m.SMTPSecurity,
+		SmtpInsecureSkipVerify: m.SMTPInsecureSkipVerify,
+		TimeoutSeconds:         m.TimeoutSeconds,
 	}
 }
 

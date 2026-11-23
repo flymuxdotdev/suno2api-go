@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getSystemSettingsOptions } from '@/client/@tanstack/react-query.gen'
-import { HardDrive, KeyRound, Lock, Shield, ShieldCheck } from 'lucide-react'
+import { HardDrive, KeyRound, Lock, Mail, Shield, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -11,13 +11,15 @@ import { TitledCard } from '@/components/titled-card'
 import { AdminApiKeysSection } from './admin-api-keys-section'
 import { AuthSettingsForm } from './auth-settings-form'
 import { CaptchaSettingsForm } from './captcha-settings-form'
+import { MailSettingsForm } from './mail-settings-form'
 import { ObjectStorageSettingsForm } from './object-storage-settings-form'
 import { OidcSettingsForm } from './oidc-settings-form'
 
-type SettingsSection = 'auth' | 'captcha' | 'storage' | 'security'
+type SettingsSection = 'auth' | 'mail' | 'captcha' | 'storage' | 'security'
 
 const SECTION_KEYS: SettingsSection[] = [
   'auth',
+  'mail',
   'captcha',
   'storage',
   'security',
@@ -46,6 +48,12 @@ export function SystemSettings() {
       label: t('Auth & SSO'),
       icon: <Shield className='size-3.5' />,
       activeDot: data?.oidc?.enabled,
+    },
+    {
+      key: 'mail',
+      label: t('Mail (SMTP)'),
+      icon: <Mail className='size-3.5' />,
+      activeDot: data?.mail?.enabled,
     },
     {
       key: 'captcha',
@@ -177,6 +185,21 @@ export function SystemSettings() {
                       />
                     </TitledCard>
                   </>
+                )}
+
+                {section === 'mail' && (
+                  <TitledCard
+                    icon={<Mail />}
+                    title={t('Mail (SMTP)')}
+                    description={t(
+                      'Configure outgoing SMTP email for account verification and password reset.'
+                    )}
+                  >
+                    <MailSettingsForm
+                      settings={data.mail}
+                      readOnly={!can('setting:update')}
+                    />
+                  </TitledCard>
                 )}
 
                 {section === 'captcha' && (

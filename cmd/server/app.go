@@ -46,6 +46,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	oidcProvider := data.NewOIDCProvider()
 	captchaProvider := data.NewCaptchaProvider()
 	objectStorageTester := data.NewObjectStorageTester()
+	mailTester := data.NewMailTester()
 
 	sunoAccountRepo := data.NewSunoAccountRepo(d)
 	sunoAccountStateRepo := data.NewSunoAccountStateRepo(d)
@@ -72,7 +73,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	accountUC := biz.NewAccountUsecase(userRepo, authStateRepo, adminAPIKeyRepo, authOptions)
 	userUC := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
 	roleUC := biz.NewRoleUsecase(roleRepo, authStateRepo)
-	settingUC := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, captchaProvider, objectStorageTester, authOptions)
+	settingUC := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, captchaProvider, objectStorageTester, mailTester, authOptions)
 	healthUC := biz.NewHealthUsecase(healthRepo)
 	captchaSolver := biz.NewCaptchaSolver(settingRepo, box, captchaProvider)
 
@@ -121,7 +122,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	httpServer := server.NewHTTPServer(confServer, services, metrics)
 
 	// Background worker.
-	mailer, err := data.NewMailer(confData)
+	mailer, err := data.NewMailer(confData, settingRepo, box)
 	if err != nil {
 		cleanupMetrics()
 		cleanupData()

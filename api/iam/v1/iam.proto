@@ -270,6 +270,24 @@ service SettingService {
       body: "*"
     };
   }
+
+  // UpdateMailSettings saves the outgoing SMTP mail configuration.
+  // An empty smtp_password keeps the stored secret.
+  rpc UpdateMailSettings(MailSettings) returns (MailSettings) {
+    option (google.api.http) = {
+      put: "/api/admin/settings/mail"
+      body: "*"
+    };
+  }
+
+  // TestMailSettings sends a test email using the provided form values
+  // (or the stored password when smtp_password is empty).
+  rpc TestMailSettings(TestMailSettingsRequest) returns (MailTestResult) {
+    option (google.api.http) = {
+      post: "/api/admin/settings/mail/test"
+      body: "*"
+    };
+  }
 }
 
 message AuthConfig {
@@ -573,11 +591,43 @@ message ObjectStorageTestResult {
   string error = 4;
 }
 
+message MailSettings {
+  // When enabled, overrides the static mail section in config.yaml.
+  bool enabled = 1;
+  // RFC 5322 sender address, e.g. "Suno2API <no-reply@example.com>".
+  string from = 2;
+  string smtp_host = 3;
+  int32 smtp_port = 4;
+  string smtp_username = 5;
+  // Write only: never returned. Empty on update keeps the stored secret.
+  string smtp_password = 6 [(google.api.field_behavior) = INPUT_ONLY];
+  bool smtp_password_set = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // "starttls", "tls", or "none"; default "starttls".
+  string smtp_security = 8;
+  bool smtp_insecure_skip_verify = 9;
+  // Send timeout in seconds (default 30).
+  int32 timeout_seconds = 10;
+}
+
+message TestMailSettingsRequest {
+  MailSettings mail = 1;
+  // Recipient email address; when empty, sends to the signed-in admin's email.
+  string to = 2;
+}
+
+message MailTestResult {
+  bool ok = 1;
+  string to = 2;
+  int64 latency_ms = 3;
+  string error = 4;
+}
+
 message SystemSettings {
   AuthSettings auth = 1;
   OidcSettings oidc = 2;
   CaptchaSettings captcha = 3;
   ObjectStorageSettings object_storage = 4;
+  MailSettings mail = 5;
 }
 
 message AdminApiKey {

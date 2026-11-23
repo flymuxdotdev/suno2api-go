@@ -1180,10 +1180,12 @@ func (c *RoleServiceHTTPClientImpl) UpdateRole(ctx context.Context, in *UpdateRo
 
 const OperationSettingServiceGetSystemSettings = "/iam.v1.SettingService/GetSystemSettings"
 const OperationSettingServiceTestCaptchaSettings = "/iam.v1.SettingService/TestCaptchaSettings"
+const OperationSettingServiceTestMailSettings = "/iam.v1.SettingService/TestMailSettings"
 const OperationSettingServiceTestObjectStorageSettings = "/iam.v1.SettingService/TestObjectStorageSettings"
 const OperationSettingServiceTestOidcSettings = "/iam.v1.SettingService/TestOidcSettings"
 const OperationSettingServiceUpdateAuthSettings = "/iam.v1.SettingService/UpdateAuthSettings"
 const OperationSettingServiceUpdateCaptchaSettings = "/iam.v1.SettingService/UpdateCaptchaSettings"
+const OperationSettingServiceUpdateMailSettings = "/iam.v1.SettingService/UpdateMailSettings"
 const OperationSettingServiceUpdateObjectStorageSettings = "/iam.v1.SettingService/UpdateObjectStorageSettings"
 const OperationSettingServiceUpdateOidcSettings = "/iam.v1.SettingService/UpdateOidcSettings"
 
@@ -1192,6 +1194,9 @@ type SettingServiceHTTPServer interface {
 	// TestCaptchaSettings TestCaptchaSettings checks connectivity and account balance with the
 	// configured captcha provider (using the stored key when client_key is empty).
 	TestCaptchaSettings(context.Context, *CaptchaSettings) (*CaptchaTestResult, error)
+	// TestMailSettings TestMailSettings sends a test email using the provided form values
+	// (or the stored password when smtp_password is empty).
+	TestMailSettings(context.Context, *TestMailSettingsRequest) (*MailTestResult, error)
 	// TestObjectStorageSettings TestObjectStorageSettings checks connectivity and bucket reachability
 	// (using the stored secret when secret_key is empty).
 	TestObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageTestResult, error)
@@ -1202,6 +1207,9 @@ type SettingServiceHTTPServer interface {
 	// UpdateCaptchaSettings UpdateCaptchaSettings saves the captcha solving platform configuration.
 	// An empty client_key keeps the stored secret.
 	UpdateCaptchaSettings(context.Context, *CaptchaSettings) (*CaptchaSettings, error)
+	// UpdateMailSettings UpdateMailSettings saves the outgoing SMTP mail configuration.
+	// An empty smtp_password keeps the stored secret.
+	UpdateMailSettings(context.Context, *MailSettings) (*MailSettings, error)
 	// UpdateObjectStorageSettings UpdateObjectStorageSettings saves the S3-compatible object storage
 	// configuration. An empty secret_key keeps the stored secret.
 	UpdateObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageSettings, error)
@@ -1220,6 +1228,8 @@ func RegisterSettingServiceHTTPServer(s *http.Server, srv SettingServiceHTTPServ
 	r.Handle("POST", "/api/admin/settings/captcha/test", _SettingService_TestCaptchaSettings0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/admin/settings/object-storage", _SettingService_UpdateObjectStorageSettings0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/settings/object-storage/test", _SettingService_TestObjectStorageSettings0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/admin/settings/mail", _SettingService_UpdateMailSettings0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/settings/mail/test", _SettingService_TestMailSettings0_HTTP_Handler(srv))
 }
 
 func _SettingService_GetSystemSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
@@ -1374,11 +1384,52 @@ func _SettingService_TestObjectStorageSettings0_HTTP_Handler(srv SettingServiceH
 	}
 }
 
+func _SettingService_UpdateMailSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in MailSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceUpdateMailSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateMailSettings(ctx, req.(*MailSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*MailSettings)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SettingService_TestMailSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in TestMailSettingsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceTestMailSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.TestMailSettings(ctx, req.(*TestMailSettingsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*MailTestResult)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SettingServiceHTTPClient interface {
 	GetSystemSettings(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *SystemSettings, err error)
 	// TestCaptchaSettings TestCaptchaSettings checks connectivity and account balance with the
 	// configured captcha provider (using the stored key when client_key is empty).
 	TestCaptchaSettings(ctx context.Context, req *CaptchaSettings, opts ...http.CallOption) (rsp *CaptchaTestResult, err error)
+	// TestMailSettings TestMailSettings sends a test email using the provided form values
+	// (or the stored password when smtp_password is empty).
+	TestMailSettings(ctx context.Context, req *TestMailSettingsRequest, opts ...http.CallOption) (rsp *MailTestResult, err error)
 	// TestObjectStorageSettings TestObjectStorageSettings checks connectivity and bucket reachability
 	// (using the stored secret when secret_key is empty).
 	TestObjectStorageSettings(ctx context.Context, req *ObjectStorageSettings, opts ...http.CallOption) (rsp *ObjectStorageTestResult, err error)
@@ -1389,6 +1440,9 @@ type SettingServiceHTTPClient interface {
 	// UpdateCaptchaSettings UpdateCaptchaSettings saves the captcha solving platform configuration.
 	// An empty client_key keeps the stored secret.
 	UpdateCaptchaSettings(ctx context.Context, req *CaptchaSettings, opts ...http.CallOption) (rsp *CaptchaSettings, err error)
+	// UpdateMailSettings UpdateMailSettings saves the outgoing SMTP mail configuration.
+	// An empty smtp_password keeps the stored secret.
+	UpdateMailSettings(ctx context.Context, req *MailSettings, opts ...http.CallOption) (rsp *MailSettings, err error)
 	// UpdateObjectStorageSettings UpdateObjectStorageSettings saves the S3-compatible object storage
 	// configuration. An empty secret_key keeps the stored secret.
 	UpdateObjectStorageSettings(ctx context.Context, req *ObjectStorageSettings, opts ...http.CallOption) (rsp *ObjectStorageSettings, err error)
@@ -1431,6 +1485,25 @@ func (c *SettingServiceHTTPClientImpl) TestCaptchaSettings(ctx context.Context, 
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSettingServiceTestCaptchaSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TestMailSettings TestMailSettings sends a test email using the provided form values
+// (or the stored password when smtp_password is empty).
+func (c *SettingServiceHTTPClientImpl) TestMailSettings(ctx context.Context, in *TestMailSettingsRequest, opts ...http.CallOption) (*MailTestResult, error) {
+	var out MailTestResult
+	pattern := "/api/admin/settings/mail/test"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceTestMailSettings),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
@@ -1505,6 +1578,25 @@ func (c *SettingServiceHTTPClientImpl) UpdateCaptchaSettings(ctx context.Context
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSettingServiceUpdateCaptchaSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateMailSettings UpdateMailSettings saves the outgoing SMTP mail configuration.
+// An empty smtp_password keeps the stored secret.
+func (c *SettingServiceHTTPClientImpl) UpdateMailSettings(ctx context.Context, in *MailSettings, opts ...http.CallOption) (*MailSettings, error) {
+	var out MailSettings
+	pattern := "/api/admin/settings/mail"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceUpdateMailSettings),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)

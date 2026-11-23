@@ -21,40 +21,119 @@ import (
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/go-kratos/kratos/v3/log"
 )
 
 const defaultMailTimeout = 30 * time.Second
 
-// NewMailer returns the mailer the config selects: "smtp", or "console",
-// which logs messages instead of sending them.
-func NewMailer(c *conf.Data) (biz.Mailer, error) {
+// NewMailTester returns a tester that validates SMTP settings by sending a
+// real test message.
+func NewMailTester() biz.MailTester {
+	return &mailTester{}
+}
+
+type mailTester struct{}
+
+func (t *mailTester) Test(ctx context.Context, cfg biz.MailConfig, to string) error {
+	m, err := buildSMTPMailer(cfg)
+	if err != nil {
+		return err
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, min(m.timeout, 20*time.Second))
+	defer cancel()
+	return m.Send(sendCtx, &biz.Email{
+		To:      []string{to},
+		Subject: "Suno2API SMTP Test",
+		Text:    "This is a test email from Suno2API. Your SMTP settings are working.",
+		HTML:    "<p>This is a test email from <strong>Suno2API</strong>. Your SMTP settings are working.</p>",
+	})
+}
+
+// NewMailer returns a mailer backed by the static config.yaml mail settings
+// that hot-reloads admin-configured MailSettings from SettingRepo when enabled.
+func NewMailer(c *conf.Data, settings biz.SettingRepo, box *secure.Box) (biz.Mailer, error) {
 	mc := c.GetMail()
 	from, err := mail.ParseAddress(mc.GetFrom())
 	if err != nil {
 		return nil, fmt.Errorf("data: mail.from %q: %w", mc.GetFrom(), err)
 	}
+	var fallback biz.Mailer
 	switch mc.GetBackend() {
 	case "console":
-		return consoleMailer{from: from}, nil
+		fallback = consoleMailer{from: from}
 	case "smtp", "":
+		timeout := defaultMailTimeout
+		if mc.GetTimeout() != nil {
+			timeout = mc.GetTimeout().AsDuration()
+		}
+		fb, err := buildSMTPMailer(biz.MailConfig{
+			From:                   mc.GetFrom(),
+			SMTPHost:               mc.GetSmtpHost(),
+			SMTPPort:               int(mc.GetSmtpPort()),
+			SMTPUsername:           mc.GetSmtpUsername(),
+			SMTPPassword:           mc.GetSmtpPassword(),
+			SMTPSecurity:           mc.GetSmtpSecurity(),
+			SMTPInsecureSkipVerify: mc.GetSmtpInsecureSkipVerify(),
+			Timeout:                timeout,
+		})
+		if err != nil {
+			return nil, err
+		}
+		fallback = fb
 	default:
 		return nil, fmt.Errorf("data: unknown mail backend %q", mc.GetBackend())
 	}
-	switch mc.GetSmtpSecurity() {
+	if settings == nil || box == nil {
+		return fallback, nil
+	}
+	return &dynamicMailer{
+		fallback: fallback,
+		settings: settings,
+		box:      box,
+	}, nil
+}
+
+type dynamicMailer struct {
+	fallback biz.Mailer
+	settings biz.SettingRepo
+	box      *secure.Box
+}
+
+func (d *dynamicMailer) Send(ctx context.Context, e *biz.Email) error {
+	cfg, err := biz.LoadMailConfig(ctx, d.settings, d.box)
+	if err != nil {
+		return fmt.Errorf("mail: load settings: %w", err)
+	}
+	if cfg != nil {
+		m, err := buildSMTPMailer(*cfg)
+		if err != nil {
+			return err
+		}
+		return m.Send(ctx, e)
+	}
+	return d.fallback.Send(ctx, e)
+}
+
+func buildSMTPMailer(cfg biz.MailConfig) (*smtpMailer, error) {
+	from, err := mail.ParseAddress(cfg.From)
+	if err != nil {
+		return nil, fmt.Errorf("data: mail.from %q: %w", cfg.From, err)
+	}
+	switch cfg.SMTPSecurity {
 	case "starttls", "tls", "none":
 	default:
-		return nil, fmt.Errorf("data: mail.smtp_security must be starttls, tls or none, not %q", mc.GetSmtpSecurity())
+		return nil, fmt.Errorf("data: mail.smtp_security must be starttls, tls or none, not %q", cfg.SMTPSecurity)
 	}
-	if mc.GetSmtpHost() == "" || mc.GetSmtpPort() == 0 {
+	if cfg.SMTPHost == "" || cfg.SMTPPort == 0 {
 		return nil, errors.New("data: mail.smtp_host and mail.smtp_port are required for the smtp backend")
 	}
-	timeout := defaultMailTimeout
-	if mc.GetTimeout() != nil {
-		timeout = mc.GetTimeout().AsDuration()
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = defaultMailTimeout
 	}
-	return &smtpMailer{conf: mc, from: from, timeout: timeout}, nil
+	return &smtpMailer{cfg: cfg, from: from, timeout: timeout}, nil
 }
 
 type consoleMailer struct {
@@ -67,7 +146,7 @@ func (m consoleMailer) Send(_ context.Context, e *biz.Email) error {
 }
 
 type smtpMailer struct {
-	conf    *conf.Data_Mail
+	cfg     biz.MailConfig
 	from    *mail.Address
 	timeout time.Duration
 }
@@ -86,7 +165,7 @@ func (m *smtpMailer) Send(ctx context.Context, e *biz.Email) error {
 	}
 	defer client.Close()
 
-	if m.conf.GetSmtpUsername() != "" {
+	if m.cfg.SMTPUsername != "" {
 		if ok, _ := client.Extension("AUTH"); !ok {
 			return errors.New("mail: server does not offer AUTH but credentials are configured")
 		}
@@ -118,11 +197,11 @@ func (m *smtpMailer) Send(ctx context.Context, e *biz.Email) error {
 // dial connects with implicit TLS ("tls") or plain TCP, upgrading with
 // STARTTLS when configured. The whole conversation shares one deadline.
 func (m *smtpMailer) dial(ctx context.Context) (*smtp.Client, error) {
-	host := m.conf.GetSmtpHost()
-	addr := net.JoinHostPort(host, strconv.Itoa(int(m.conf.GetSmtpPort())))
+	host := m.cfg.SMTPHost
+	addr := net.JoinHostPort(host, strconv.Itoa(m.cfg.SMTPPort))
 	tlsConfig := &tls.Config{
 		ServerName:         host,
-		InsecureSkipVerify: m.conf.GetSmtpInsecureSkipVerify(), // #nosec G402 -- explicit opt-in for self-hosted test servers.
+		InsecureSkipVerify: m.cfg.SMTPInsecureSkipVerify, // #nosec G402 -- explicit opt-in for self-hosted test servers.
 		MinVersion:         tls.VersionTLS12,
 	}
 	deadline := time.Now().Add(m.timeout)
@@ -133,7 +212,7 @@ func (m *smtpMailer) dial(ctx context.Context) (*smtp.Client, error) {
 
 	var conn net.Conn
 	var err error
-	if m.conf.GetSmtpSecurity() == "tls" {
+	if m.cfg.SMTPSecurity == "tls" {
 		conn, err = (&tls.Dialer{NetDialer: dialer, Config: tlsConfig}).DialContext(ctx, "tcp", addr)
 	} else {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
@@ -150,7 +229,7 @@ func (m *smtpMailer) dial(ctx context.Context) (*smtp.Client, error) {
 		conn.Close()
 		return nil, fmt.Errorf("mail: greeting: %w", err)
 	}
-	if m.conf.GetSmtpSecurity() == "starttls" {
+	if m.cfg.SMTPSecurity == "starttls" {
 		if ok, _ := client.Extension("STARTTLS"); !ok {
 			client.Close()
 			return nil, errors.New("mail: server does not support STARTTLS")
@@ -168,9 +247,9 @@ func (m *smtpMailer) dial(ctx context.Context) (*smtp.Client, error) {
 // unencrypted connection to anything but localhost, which is what we want.
 func (m *smtpMailer) auth() smtp.Auth {
 	return &autoAuth{
-		username: m.conf.GetSmtpUsername(),
-		password: m.conf.GetSmtpPassword(),
-		host:     m.conf.GetSmtpHost(),
+		username: m.cfg.SMTPUsername,
+		password: m.cfg.SMTPPassword,
+		host:     m.cfg.SMTPHost,
 	}
 }
 

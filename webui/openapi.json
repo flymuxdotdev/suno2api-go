@@ -377,6 +377,68 @@
         }
       }
     },
+    "/api/admin/settings/mail": {
+      "put": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "UpdateMailSettings saves the outgoing SMTP mail configuration.\n An empty smtp_password keeps the stored secret.",
+        "operationId": "UpdateMailSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/settings/mail/test": {
+      "post": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "TestMailSettings sends a test email using the provided form values\n (or the stored password when smtp_password is empty).",
+        "operationId": "TestMailSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestMailSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailTestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/settings/object-storage": {
       "put": {
         "tags": [
@@ -3737,6 +3799,85 @@
           }
         }
       },
+      "MailSettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "When enabled, overrides the static mail section in config.yaml."
+          },
+          "from": {
+            "type": "string",
+            "description": "RFC 5322 sender address, e.g. \"Suno2API <no-reply@example.com>\"."
+          },
+          "smtpHost": {
+            "type": "string"
+          },
+          "smtpPort": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "smtpUsername": {
+            "type": "string"
+          },
+          "smtpPassword": {
+            "writeOnly": true,
+            "type": "string",
+            "description": "Write only: never returned. Empty on update keeps the stored secret."
+          },
+          "smtpPasswordSet": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "smtpSecurity": {
+            "type": "string",
+            "description": "\"starttls\", \"tls\", or \"none\"; default \"starttls\"."
+          },
+          "smtpInsecureSkipVerify": {
+            "type": "boolean"
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "Send timeout in seconds (default 30).",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "enabled",
+          "from",
+          "smtpHost",
+          "smtpPort",
+          "smtpUsername",
+          "smtpPassword",
+          "smtpPasswordSet",
+          "smtpSecurity",
+          "smtpInsecureSkipVerify",
+          "timeoutSeconds"
+        ]
+      },
+      "MailTestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "to": {
+            "type": "string"
+          },
+          "latencyMs": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "to",
+          "latencyMs",
+          "error"
+        ]
+      },
       "Me": {
         "type": "object",
         "properties": {
@@ -4161,14 +4302,30 @@
           },
           "objectStorage": {
             "$ref": "#/components/schemas/ObjectStorageSettings"
+          },
+          "mail": {
+            "$ref": "#/components/schemas/MailSettings"
           }
         },
         "required": [
           "auth",
           "oidc",
           "captcha",
-          "objectStorage"
+          "objectStorage",
+          "mail"
         ]
+      },
+      "TestMailSettingsRequest": {
+        "type": "object",
+        "properties": {
+          "mail": {
+            "$ref": "#/components/schemas/MailSettings"
+          },
+          "to": {
+            "type": "string",
+            "description": "Recipient email address; when empty, sends to the signed-in admin's email."
+          }
+        }
       },
       "TokenRequest": {
         "required": [

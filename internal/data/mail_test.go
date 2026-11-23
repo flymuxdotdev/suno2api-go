@@ -25,7 +25,7 @@ func TestNewMailerRejectsBadConfig(t *testing.T) {
 	}
 	for name, mc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := NewMailer(&conf.Data{Mail: mc}); err == nil {
+			if _, err := NewMailer(&conf.Data{Mail: mc}, nil, nil); err == nil {
 				t.Fatal("NewMailer accepted an invalid config")
 			}
 		})
@@ -64,7 +64,7 @@ func TestComposeEncodesUTF8AndAlternatives(t *testing.T) {
 
 func TestSMTPMailerDeliversToMailpit(t *testing.T) {
 	requireIntegration(t)
-	mailer, err := NewMailer(devConf())
+	mailer, err := NewMailer(devConf(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

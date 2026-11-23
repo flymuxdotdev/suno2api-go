@@ -67,7 +67,7 @@ func TestCaptchaSettingsLifecycleAndSolver(t *testing.T) {
 		t.Fatal(err)
 	}
 	capProv := &fakeCaptchaProvider{balance: 88.5, token: "tok-ok"}
-	uc := NewSettingUsecase(repo, nil, box, nil, capProv, nil, AuthOptions{})
+	uc := NewSettingUsecase(repo, nil, box, nil, capProv, nil, nil, AuthOptions{})
 	ctx := superCtx()
 
 	// Enabling without a key must fail.
@@ -123,7 +123,7 @@ func TestObjectStorageSettingsLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester := &fakeStorageTester{exists: true}
-	uc := NewSettingUsecase(repo, nil, box, nil, nil, tester, AuthOptions{})
+	uc := NewSettingUsecase(repo, nil, box, nil, nil, tester, nil, AuthOptions{})
 	ctx := superCtx()
 
 	saved, err := uc.SaveObjectStorage(ctx, ObjectStorageSettingsInput{
@@ -162,5 +162,66 @@ func TestObjectStorageSettingsLifecycle(t *testing.T) {
 	cfg, err := LoadObjectStorageConfig(ctx, repo, box)
 	if err != nil || cfg == nil || cfg.SecretKey != "super-s3-secret" || cfg.Bucket != "suno-media" {
 		t.Fatalf("LoadObjectStorageConfig = %+v, %v", cfg, err)
+	}
+}
+
+type fakeMailTester struct {
+	lastCfg MailConfig
+	lastTo  string
+	err     error
+}
+
+func (f *fakeMailTester) Test(_ context.Context, cfg MailConfig, to string) error {
+	f.lastCfg = cfg
+	f.lastTo = to
+	return f.err
+}
+
+func TestMailSettingsLifecycle(t *testing.T) {
+	repo := newMemSettingRepo()
+	box, err := secure.NewBox(strings.Repeat("z", 32), "test-settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tester := &fakeMailTester{}
+	uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, tester, AuthOptions{})
+	ctx := superCtx()
+
+	saved, err := uc.SaveMail(ctx, MailSettingsInput{
+		Enabled:        true,
+		From:           "Suno2API <no-reply@example.com>",
+		SMTPHost:       "smtp.example.com",
+		SMTPPort:       587,
+		SMTPUsername:   "mailer",
+		SMTPPassword:   "super-smtp-pass",
+		SMTPSecurity:   "starttls",
+		TimeoutSeconds: 25,
+	})
+	if err != nil {
+		t.Fatalf("SaveMail: %v", err)
+	}
+	if !saved.Enabled || !saved.SMTPPasswordSet || saved.SMTPHost != "smtp.example.com" {
+		t.Fatalf("unexpected saved mail settings: %+v", saved)
+	}
+	if strings.Contains(string(repo.data[settingMail]), "super-smtp-pass") {
+		t.Fatal("smtp password stored in plaintext!")
+	}
+
+	// TestMail with empty password reuses stored sealed password.
+	res, err := uc.TestMail(ctx, MailSettingsInput{
+		From:         "Suno2API <no-reply@example.com>",
+		SMTPHost:     "smtp.example.com",
+		SMTPPort:     587,
+		SMTPUsername: "mailer",
+		SMTPSecurity: "starttls",
+	}, "admin@example.com")
+	if err != nil || !res.OK || res.To != "admin@example.com" || tester.lastCfg.SMTPPassword != "super-smtp-pass" {
+		t.Fatalf("TestMail = %+v (lastPass=%q), err=%v", res, tester.lastCfg.SMTPPassword, err)
+	}
+
+	// LoadMailConfig decrypts live config when enabled.
+	cfg, err := LoadMailConfig(ctx, repo, box)
+	if err != nil || cfg == nil || cfg.SMTPPassword != "super-smtp-pass" || cfg.SMTPHost != "smtp.example.com" {
+		t.Fatalf("LoadMailConfig = %+v, %v", cfg, err)
 	}
 }

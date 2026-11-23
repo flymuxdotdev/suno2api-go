@@ -164,6 +164,37 @@ export type LoginRequest = {
     password: string;
 };
 
+export type MailSettings = {
+    /**
+     * When enabled, overrides the static mail section in config.yaml.
+     */
+    enabled: boolean;
+    /**
+     * RFC 5322 sender address, e.g. "Suno2API <no-reply@example.com>".
+     */
+    from: string;
+    smtpHost: string;
+    smtpPort: number;
+    smtpUsername: string;
+    readonly smtpPasswordSet: boolean;
+    /**
+     * "starttls", "tls", or "none"; default "starttls".
+     */
+    smtpSecurity: string;
+    smtpInsecureSkipVerify: boolean;
+    /**
+     * Send timeout in seconds (default 30).
+     */
+    timeoutSeconds: number;
+};
+
+export type MailTestResult = {
+    ok: boolean;
+    to: string;
+    latencyMs: string;
+    error: string;
+};
+
 export type Me = {
     user: User;
     roles: Array<RoleBrief>;
@@ -331,6 +362,15 @@ export type SystemSettings = {
     oidc: OidcSettings;
     captcha: CaptchaSettings;
     objectStorage: ObjectStorageSettings;
+    mail: MailSettings;
+};
+
+export type TestMailSettingsRequest = {
+    mail?: MailSettings;
+    /**
+     * Recipient email address; when empty, sends to the signed-in admin's email.
+     */
+    to?: string;
 };
 
 export type TokenRequest = {
@@ -1815,6 +1855,33 @@ export type CaptchaSettingsWritable = {
     timeoutSeconds: number;
 };
 
+export type MailSettingsWritable = {
+    /**
+     * When enabled, overrides the static mail section in config.yaml.
+     */
+    enabled: boolean;
+    /**
+     * RFC 5322 sender address, e.g. "Suno2API <no-reply@example.com>".
+     */
+    from: string;
+    smtpHost: string;
+    smtpPort: number;
+    smtpUsername: string;
+    /**
+     * Write only: never returned. Empty on update keeps the stored secret.
+     */
+    smtpPassword: string;
+    /**
+     * "starttls", "tls", or "none"; default "starttls".
+     */
+    smtpSecurity: string;
+    smtpInsecureSkipVerify: boolean;
+    /**
+     * Send timeout in seconds (default 30).
+     */
+    timeoutSeconds: number;
+};
+
 export type ObjectStorageSettingsWritable = {
     /**
      * When enabled, overrides the static object_storage section in config.yaml.
@@ -1891,6 +1958,15 @@ export type SystemSettingsWritable = {
     oidc: OidcSettingsWritable;
     captcha: CaptchaSettingsWritable;
     objectStorage: ObjectStorageSettingsWritable;
+    mail: MailSettingsWritable;
+};
+
+export type TestMailSettingsRequestWritable = {
+    mail?: MailSettingsWritable;
+    /**
+     * Recipient email address; when empty, sends to the signed-in admin's email.
+     */
+    to?: string;
 };
 
 export type RefreshSunoAccountBillingRequestWritable = {
@@ -2124,6 +2200,38 @@ export type TestCaptchaSettingsResponses = {
 };
 
 export type TestCaptchaSettingsResponse = TestCaptchaSettingsResponses[keyof TestCaptchaSettingsResponses];
+
+export type UpdateMailSettingsData = {
+    body: MailSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/mail';
+};
+
+export type UpdateMailSettingsResponses = {
+    /**
+     * OK
+     */
+    200: MailSettings;
+};
+
+export type UpdateMailSettingsResponse = UpdateMailSettingsResponses[keyof UpdateMailSettingsResponses];
+
+export type TestMailSettingsData = {
+    body: TestMailSettingsRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/mail/test';
+};
+
+export type TestMailSettingsResponses = {
+    /**
+     * OK
+     */
+    200: MailTestResult;
+};
+
+export type TestMailSettingsResponse = TestMailSettingsResponses[keyof TestMailSettingsResponses];
 
 export type UpdateObjectStorageSettingsData = {
     body: ObjectStorageSettingsWritable;

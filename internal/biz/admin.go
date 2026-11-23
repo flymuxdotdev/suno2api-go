@@ -370,10 +370,11 @@ type SettingUsecase struct {
 	oidc          OIDCProvider
 	captcha       CaptchaProvider
 	storageTester ObjectStorageTester
+	mailTester    MailTester
 	opts          AuthOptions
 }
 
-func NewSettingUsecase(settings SettingRepo, roles RoleRepo, box *secure.Box, oidc OIDCProvider, captcha CaptchaProvider, storageTester ObjectStorageTester, opts AuthOptions) *SettingUsecase {
+func NewSettingUsecase(settings SettingRepo, roles RoleRepo, box *secure.Box, oidc OIDCProvider, captcha CaptchaProvider, storageTester ObjectStorageTester, mailTester MailTester, opts AuthOptions) *SettingUsecase {
 	return &SettingUsecase{
 		settings:      settings,
 		roles:         roles,
@@ -381,6 +382,7 @@ func NewSettingUsecase(settings SettingRepo, roles RoleRepo, box *secure.Box, oi
 		oidc:          oidc,
 		captcha:       captcha,
 		storageTester: storageTester,
+		mailTester:    mailTester,
 		opts:          opts,
 	}
 }

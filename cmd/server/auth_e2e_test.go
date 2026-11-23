@@ -159,7 +159,7 @@ func newTestApp(t *testing.T) *testApp {
 		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, adminKeys, opts)),
 		User:          service.NewUserService(userUC),
 		Role:          service.NewRoleService(biz.NewRoleUsecase(roles, state)),
-		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings, roles, box, oidc, nil, nil, opts)),
+		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings, roles, box, oidc, nil, nil, nil, opts)),
 		Health:        service.NewHealthService(biz.NewHealthUsecase(data.NewHealthRepo(d))),
 		Authenticator: service.NewAuthenticator(authUC, cookies),
 	}, metrics)

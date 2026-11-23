@@ -1302,6 +1302,8 @@ const (
 	SettingService_TestCaptchaSettings_FullMethodName         = "/iam.v1.SettingService/TestCaptchaSettings"
 	SettingService_UpdateObjectStorageSettings_FullMethodName = "/iam.v1.SettingService/UpdateObjectStorageSettings"
 	SettingService_TestObjectStorageSettings_FullMethodName   = "/iam.v1.SettingService/TestObjectStorageSettings"
+	SettingService_UpdateMailSettings_FullMethodName          = "/iam.v1.SettingService/UpdateMailSettings"
+	SettingService_TestMailSettings_FullMethodName            = "/iam.v1.SettingService/TestMailSettings"
 )
 
 // SettingServiceClient is the client API for SettingService service.
@@ -1330,6 +1332,12 @@ type SettingServiceClient interface {
 	// TestObjectStorageSettings checks connectivity and bucket reachability
 	// (using the stored secret when secret_key is empty).
 	TestObjectStorageSettings(ctx context.Context, in *ObjectStorageSettings, opts ...grpc.CallOption) (*ObjectStorageTestResult, error)
+	// UpdateMailSettings saves the outgoing SMTP mail configuration.
+	// An empty smtp_password keeps the stored secret.
+	UpdateMailSettings(ctx context.Context, in *MailSettings, opts ...grpc.CallOption) (*MailSettings, error)
+	// TestMailSettings sends a test email using the provided form values
+	// (or the stored password when smtp_password is empty).
+	TestMailSettings(ctx context.Context, in *TestMailSettingsRequest, opts ...grpc.CallOption) (*MailTestResult, error)
 }
 
 type settingServiceClient struct {
@@ -1420,6 +1428,26 @@ func (c *settingServiceClient) TestObjectStorageSettings(ctx context.Context, in
 	return out, nil
 }
 
+func (c *settingServiceClient) UpdateMailSettings(ctx context.Context, in *MailSettings, opts ...grpc.CallOption) (*MailSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MailSettings)
+	err := c.cc.Invoke(ctx, SettingService_UpdateMailSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *settingServiceClient) TestMailSettings(ctx context.Context, in *TestMailSettingsRequest, opts ...grpc.CallOption) (*MailTestResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MailTestResult)
+	err := c.cc.Invoke(ctx, SettingService_TestMailSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SettingServiceServer is the server API for SettingService service.
 // All implementations must embed UnimplementedSettingServiceServer
 // for forward compatibility.
@@ -1446,6 +1474,12 @@ type SettingServiceServer interface {
 	// TestObjectStorageSettings checks connectivity and bucket reachability
 	// (using the stored secret when secret_key is empty).
 	TestObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageTestResult, error)
+	// UpdateMailSettings saves the outgoing SMTP mail configuration.
+	// An empty smtp_password keeps the stored secret.
+	UpdateMailSettings(context.Context, *MailSettings) (*MailSettings, error)
+	// TestMailSettings sends a test email using the provided form values
+	// (or the stored password when smtp_password is empty).
+	TestMailSettings(context.Context, *TestMailSettingsRequest) (*MailTestResult, error)
 	mustEmbedUnimplementedSettingServiceServer()
 }
 
@@ -1479,6 +1513,12 @@ func (UnimplementedSettingServiceServer) UpdateObjectStorageSettings(context.Con
 }
 func (UnimplementedSettingServiceServer) TestObjectStorageSettings(context.Context, *ObjectStorageSettings) (*ObjectStorageTestResult, error) {
 	return nil, status.Error(codes.Unimplemented, "method TestObjectStorageSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) UpdateMailSettings(context.Context, *MailSettings) (*MailSettings, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateMailSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) TestMailSettings(context.Context, *TestMailSettingsRequest) (*MailTestResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestMailSettings not implemented")
 }
 func (UnimplementedSettingServiceServer) mustEmbedUnimplementedSettingServiceServer() {}
 func (UnimplementedSettingServiceServer) testEmbeddedByValue()                        {}
@@ -1645,6 +1685,42 @@ func _SettingService_TestObjectStorageSettings_Handler(srv interface{}, ctx cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SettingService_UpdateMailSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MailSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).UpdateMailSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_UpdateMailSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).UpdateMailSettings(ctx, req.(*MailSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SettingService_TestMailSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TestMailSettingsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).TestMailSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_TestMailSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).TestMailSettings(ctx, req.(*TestMailSettingsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SettingService_ServiceDesc is the grpc.ServiceDesc for SettingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1683,6 +1759,14 @@ var SettingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TestObjectStorageSettings",
 			Handler:    _SettingService_TestObjectStorageSettings_Handler,
+		},
+		{
+			MethodName: "UpdateMailSettings",
+			Handler:    _SettingService_UpdateMailSettings_Handler,
+		},
+		{
+			MethodName: "TestMailSettings",
+			Handler:    _SettingService_TestMailSettings_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
