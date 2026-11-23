@@ -274,23 +274,20 @@ func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in 
 		return "", nil, nil, nil
 	}
 
+	// Per live wire captures, Suno's generation path is always hCaptcha
+	// (token_provider=1) even when /api/c/check returns captcha_version=2.
+	// Turnstile is used only by Clerk auth flows.
 	ch := biz.CaptchaChallenge{
-		WebsiteURL: sunoWebsiteURL,
-		UserAgent:  sunoChromeUA,
+		Kind:        biz.CaptchaKindHCaptcha,
+		WebsiteURL:  sunoWebsiteURL,
+		WebsiteKey:  sunoHCaptchaSiteKey,
+		IsInvisible: true,
+		UserAgent:   sunoChromeUA,
 	}
 	if in.ProxyURL != nil {
 		ch.ProxyURL = in.ProxyURL.String()
 	}
 	provID := sunoTokenProviderHCaptcha
-	if checkResp.CaptchaVersion == sunoTokenProviderTurnstile {
-		ch.Kind = biz.CaptchaKindTurnstile
-		ch.WebsiteKey = sunoTurnstileSiteKey
-		provID = sunoTokenProviderTurnstile
-	} else {
-		ch.Kind = biz.CaptchaKindHCaptcha
-		ch.WebsiteKey = sunoHCaptchaSiteKey
-		ch.IsInvisible = true
-	}
 
 	if d.captcha == nil {
 		return "", nil, v0DriverError(http.StatusServiceUnavailable, "captcha_required", "Upstream requires CAPTCHA but captcha solver is not configured"), nil
@@ -300,7 +297,7 @@ func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in 
 		if errors.Is(serr, biz.ErrCaptchaDisabled) {
 			return "", nil, v0DriverError(http.StatusServiceUnavailable, "captcha_required", "Upstream requires CAPTCHA but captcha solver is disabled"), nil
 		}
-		log.Warn("suno oauth captcha solve failed", "kind", ch.Kind, "err", serr)
+		log.Warn("suno oauth captcha solve failed", "kind", ch.Kind, "captcha_version", checkResp.CaptchaVersion, "err", serr)
 		return "", nil, v0DriverError(http.StatusServiceUnavailable, "captcha_solve_failed", "Failed to solve upstream CAPTCHA"), nil
 	}
 	return sol.Token, &provID, nil, nil

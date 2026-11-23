@@ -85,7 +85,7 @@ func newTestOAuthDriver(baseURL string, captcha *biz.CaptchaSolver) *sunoOAuthDr
 	return d
 }
 
-func TestSunoOAuthDriverGenerateAndCaptchaTurnstile(t *testing.T) {
+func TestSunoOAuthDriverGenerateAndCaptchaHCaptcha(t *testing.T) {
 	var gotGen map[string]any
 	var createdLyricsProj bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +115,7 @@ func TestSunoOAuthDriverGenerateAndCaptchaTurnstile(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	prov := &fakeCaptchaProvider{token: "solved-turnstile-tok"}
+	prov := &fakeCaptchaProvider{token: "solved-hcaptcha-tok"}
 	drv := newTestOAuthDriver(srv.URL, newEnabledCaptchaSolver(t, prov))
 
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
@@ -132,14 +132,14 @@ func TestSunoOAuthDriverGenerateAndCaptchaTurnstile(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, resp.Body)
 	}
-	if prov.gotChallenge.Kind != biz.CaptchaKindTurnstile || prov.gotChallenge.WebsiteKey != sunoTurnstileSiteKey {
+	if prov.gotChallenge.Kind != biz.CaptchaKindHCaptcha || prov.gotChallenge.WebsiteKey != sunoHCaptchaSiteKey || !prov.gotChallenge.IsInvisible {
 		t.Fatalf("unexpected captcha challenge: %+v", prov.gotChallenge)
 	}
 	if !createdLyricsProj {
 		t.Fatal("expected lyrics project to be created for custom lyrics")
 	}
-	if gotGen["token"] != "solved-turnstile-tok" || gotGen["token_provider"] != float64(sunoTokenProviderTurnstile) {
-		t.Fatalf("expected turnstile token in generate body, got %v", gotGen)
+	if gotGen["token"] != "solved-hcaptcha-tok" || gotGen["token_provider"] != float64(sunoTokenProviderHCaptcha) {
+		t.Fatalf("expected hcaptcha token in generate body, got %v", gotGen)
 	}
 	if gotGen["mv"] != sunoMiniMV {
 		t.Fatalf("mv=%v want %s", gotGen["mv"], sunoMiniMV)

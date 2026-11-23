@@ -144,7 +144,7 @@ func (p *yesCaptchaProvider) Solve(ctx context.Context, cfg biz.CaptchaConfig, c
 	for {
 		select {
 		case <-ctx.Done():
-			return biz.CaptchaSolution{}, ctx.Err()
+			return biz.CaptchaSolution{}, fmt.Errorf("yescaptcha solve cancelled after %s (taskId=%s): %w", time.Since(start).Round(time.Second), taskID, ctx.Err())
 		case <-time.After(poll):
 		}
 		if time.Now().After(deadline) {

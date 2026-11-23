@@ -6,7 +6,8 @@
 server:
   http:
     addr: ${HTTP_ADDR:0.0.0.0:8000}
-    timeout: ${HTTP_TIMEOUT:30s}
+    # Must exceed captcha solve + upstream submit latency (default 150s).
+    timeout: ${HTTP_TIMEOUT:150s}
     # Reverse proxies whose X-Forwarded-For names the real client (rate
     # limits key on it). IPs or CIDRs, comma-separated, e.g. 10.0.0.0/8.
     # Only list proxies you run: anyone listed can claim any client address.
