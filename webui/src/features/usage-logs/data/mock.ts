@@ -41,6 +41,8 @@ const MODELS: [string, number][] = [
 const OPERATION_WEIGHT: Record<SunoOperation, number> = {
   generate: 56,
   extend: 12,
+  full_song: 4,
+  infill: 4,
   cover: 10,
   lyrics: 9,
   stems: 6,
@@ -72,6 +74,20 @@ const OPERATION_SHAPE: Record<SunoOperation, OperationShape> = {
     clips: 2,
     credits: 10,
     seconds: [60, 200],
+    task: true,
+  },
+  full_song: {
+    endpoint: 'POST /v0/audio/{id}/full-song',
+    clips: 1,
+    credits: 0,
+    seconds: [15, 60],
+    task: true,
+  },
+  infill: {
+    endpoint: 'POST /v0/audio/{id}/infill',
+    clips: 2,
+    credits: 10,
+    seconds: [30, 120],
     task: true,
   },
   cover: {

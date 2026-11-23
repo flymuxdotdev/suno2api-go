@@ -89,6 +89,22 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		return v0ErrorResponse(reqID, http.StatusConflict, "clip_not_ready", "Source clip is still being submitted; please retry shortly")
 	}
 
+	// Auto-set is_infill=true when joining an infill candidate with full-song.
+	if route.Operation == "full_song" && uc.pipeline != nil && uc.pipeline.clips != nil && strings.TrimSpace(route.AffinityID) != "" {
+		if src, err := uc.pipeline.clips.GetByClipID(ctx, route.AffinityID); err == nil && src != nil && src.Operation == "infill" {
+			m := map[string]any{}
+			if len(req.Body) > 0 {
+				_ = json.Unmarshal(req.Body, &m)
+			}
+			if _, exists := m["is_infill"]; !exists {
+				m["is_infill"] = true
+				if b, merr := json.Marshal(m); merr == nil {
+					req.Body = b
+				}
+			}
+		}
+	}
+
 	count := expectedClipCount(route.Operation)
 	clipIDs := make([]string, count)
 	usageClips := make([]SunoUsageClip, count)

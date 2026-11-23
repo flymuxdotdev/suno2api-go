@@ -4,6 +4,8 @@ import { msg } from '@/i18n/msg'
 export type SunoOperation =
   | 'generate'
   | 'extend'
+  | 'full_song'
+  | 'infill'
   | 'cover'
   | 'remaster'
   | 'stems'
@@ -14,6 +16,8 @@ export type SunoOperation =
 export const SUNO_OPERATIONS: SunoOperation[] = [
   'generate',
   'extend',
+  'full_song',
+  'infill',
   'cover',
   'remaster',
   'stems',
@@ -26,6 +30,8 @@ export const SUNO_OPERATIONS: SunoOperation[] = [
 export const OPERATION_LABELS: Record<SunoOperation, string> = {
   generate: msg('Generate'),
   extend: msg('Extend'),
+  full_song: msg('Full song'),
+  infill: msg('Infill'),
   cover: msg('Cover'),
   remaster: msg('Remaster'),
   stems: msg('Stems'),

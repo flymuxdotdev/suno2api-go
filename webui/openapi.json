@@ -2479,6 +2479,53 @@
         ]
       }
     },
+    "/v0/audio/{id}/infill": {
+      "post": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "Replace a section (infill) of an existing clip between `start_s` and `end_s`,\n optionally rewriting the lyrics in that section. Poll `GET /v0/audio/{id}` for\n the replacement candidates, then join the chosen candidate with\n `POST /v0/audio/{candidate_id}/full-song` (`is_infill: true`).",
+        "operationId": "V0CreateInfill",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Source audio clip ID to edit.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V0InfillAudioRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V0SubmissionResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v0/audio/{id}/lyrics-alignment": {
       "get": {
         "tags": [
@@ -4690,6 +4737,10 @@
           "idempotency_key": {
             "type": "string",
             "description": "Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read."
+          },
+          "is_infill": {
+            "type": "boolean",
+            "description": "Set true when concatenating an infill (replace-section) candidate back into the full song.\n Omitting it auto-detects from the local clip record when available."
           }
         }
       },
@@ -4715,6 +4766,67 @@
             "type": "number",
             "description": "Experimental / creative deviation slider (0–1 fraction). Omit to leave default.",
             "format": "double"
+          }
+        }
+      },
+      "V0InfillAudioRequest": {
+        "required": [
+          "start_s",
+          "end_s"
+        ],
+        "type": "object",
+        "properties": {
+          "start_s": {
+            "type": "number",
+            "description": "Start of the section to replace, in seconds (>= 0).",
+            "format": "double"
+          },
+          "end_s": {
+            "type": "number",
+            "description": "End of the section to replace, in seconds (> start_s).",
+            "format": "double"
+          },
+          "lyrics": {
+            "type": "string",
+            "description": "Replacement lyrics for the [start_s, end_s] section (metadata.infill_lyrics)."
+          },
+          "full_lyrics": {
+            "type": "string",
+            "description": "Updated full song lyrics (`prompt`). Defaults to the source clip's lyrics when omitted."
+          },
+          "style": {
+            "type": "string",
+            "description": "Style tags (`tags`). Defaults to the source clip's style when omitted."
+          },
+          "negative_style": {
+            "type": "string",
+            "description": "Styles to steer away from (`negative_tags`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Song title. Defaults to the source clip's title when omitted."
+          },
+          "model": {
+            "type": "string",
+            "description": "Generation model label (defaults to v6 / chirp-hawk)."
+          },
+          "lyrics_updated": {
+            "type": "boolean",
+            "description": "Whether lyrics were modified (defaults to true when `lyrics` or `full_lyrics` is supplied)."
+          },
+          "context_start_s": {
+            "type": "number",
+            "description": "Optional context window start in seconds (defaults to max(0, start_s - 30)).",
+            "format": "double"
+          },
+          "context_end_s": {
+            "type": "number",
+            "description": "Optional context window end in seconds (defaults to end_s + 30).",
+            "format": "double"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Opaque key for safely retrying a creation request."
           }
         }
       },

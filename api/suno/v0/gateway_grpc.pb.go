@@ -28,6 +28,7 @@ const (
 	SunoV0GatewayService_V0CreateCover_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateCover"
 	SunoV0GatewayService_V0CreateExtension_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateExtension"
 	SunoV0GatewayService_V0CreateFullSong_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateFullSong"
+	SunoV0GatewayService_V0CreateInfill_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateInfill"
 	SunoV0GatewayService_V0CreateMashup_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateMashup"
 	SunoV0GatewayService_V0CreateStems_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateStems"
 	SunoV0GatewayService_V0GetStems_FullMethodName                = "/suno.v0.SunoV0GatewayService/V0GetStems"
@@ -73,6 +74,11 @@ type SunoV0GatewayServiceClient interface {
 	V0CreateExtension(ctx context.Context, in *V0ExtendAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
 	// Get the whole song — Get the whole song  Joins an extension (`id`) and everything it continues from into a single track. The whole chain is resolved automatically, so you only name the last extension. When an extension call returned `clip_ids`, name the one you want: each is a separate chain end. Every clip in the chain must be `complete` (`400` otherwise), and a chain is joinable up to 20 segments — the source plus 19 extensions. A longer chain returns `400` and there is no partial join.  Signed in with Suno, a chain may start at a suno.com song you extended: the join begins with that song and the songs it continues on suno.com, and `concat_clip_ids` starts with its id; those earlier suno.com songs don't count toward the 20. `404` if you can no longer see it, `403` if you can no longer remix it.  Joining is free: no credits, no usage limit, since the extends that built the chain were already metered. It is idempotent per chain — joining the same chain again returns the first join's clip (with its current status) instead of producing a second one, so retries are safe. A failed join can be retried up to 3 times per chain; after that the failed clip is returned instead of starting another job. A join that never reports back is retried the same way once no worker could still finish it (30 minutes), which also counts against the 3 attempts. Requires the same `generate.extend` feature as creating the extension.  Poll `GET /v0/audio/{id}` for the result rather than blocking on the stream endpoint — a cold join can exceed its wait window.
 	V0CreateFullSong(ctx context.Context, in *V0FullSongRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
+	// Replace a section (infill) of an existing clip between `start_s` and `end_s`,
+	// optionally rewriting the lyrics in that section. Poll `GET /v0/audio/{id}` for
+	// the replacement candidates, then join the chosen candidate with
+	// `POST /v0/audio/{candidate_id}/full-song` (`is_infill: true`).
+	V0CreateInfill(ctx context.Context, in *V0InfillAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
 	// Create a mashup — Create a mashup  Blends the source clip (`id`) with one additional clip. Mashups currently take exactly two parents. Both must be `complete` (`400` otherwise). Signed in with Suno, either may also be any suno.com song you may remix there: `404` if you can't see it, `403` if you can't remix it, `503` while it is still finishing.
 	V0CreateMashup(ctx context.Context, in *V0MashupAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
 	// Separate audio into stems — Separate audio into stems  Splits a finished clip (`id`) into stems, as suno.com's Get Stems does: two takes of the mode's parts, each stem marked with its `take`. `two` is vocals and instrumental, 4 stems in all. `twelve` is the 12 parts (vocals, backing vocals, drums, bass, guitar, keyboard, percussion, strings, synth, FX, brass, woodwinds), 24 stems in all. A part the song doesn't have still completes, as a near-silent stem. Each stem is an ordinary clip, so `GET /v0/audio/{id}`, the stream and playback tokens work on its `audio_id`. Requires the `generate.stems` feature. A stem can't be separated again, and the source can be at most 16 minutes long.  Only a suno.com user can call it for now; an API key receives 403 `user_principal_required`. Signed in with Suno, the stems are songs in the user's suno.com library and the split costs suno.com's stem price in the user's credits: 5 per take for `two` (10) and 25 per take for `twelve` (50), charged as each take's vocals stem finishes. A take whose vocals stem fails costs nothing, and its other stems are still delivered. The source must be a song in the user's suno.com library, whether it was made through this API or on suno.com itself.  The split runs in the background: poll `GET /v0/audio/{id}/stems/{group_id}` until `status` leaves `pending`, typically within a minute or two. `partial` means some stems failed and the rest are ready. Send an `Idempotency-Key` to retry safely: the same key and source return the first group instead of starting, and paying for, another.
@@ -187,6 +193,16 @@ func (c *sunoV0GatewayServiceClient) V0CreateFullSong(ctx context.Context, in *V
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0SubmissionResponse)
 	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateFullSong_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0CreateInfill(ctx context.Context, in *V0InfillAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0SubmissionResponse)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateInfill_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -416,6 +432,11 @@ type SunoV0GatewayServiceServer interface {
 	V0CreateExtension(context.Context, *V0ExtendAudioRequest) (*V0SubmissionResponse, error)
 	// Get the whole song — Get the whole song  Joins an extension (`id`) and everything it continues from into a single track. The whole chain is resolved automatically, so you only name the last extension. When an extension call returned `clip_ids`, name the one you want: each is a separate chain end. Every clip in the chain must be `complete` (`400` otherwise), and a chain is joinable up to 20 segments — the source plus 19 extensions. A longer chain returns `400` and there is no partial join.  Signed in with Suno, a chain may start at a suno.com song you extended: the join begins with that song and the songs it continues on suno.com, and `concat_clip_ids` starts with its id; those earlier suno.com songs don't count toward the 20. `404` if you can no longer see it, `403` if you can no longer remix it.  Joining is free: no credits, no usage limit, since the extends that built the chain were already metered. It is idempotent per chain — joining the same chain again returns the first join's clip (with its current status) instead of producing a second one, so retries are safe. A failed join can be retried up to 3 times per chain; after that the failed clip is returned instead of starting another job. A join that never reports back is retried the same way once no worker could still finish it (30 minutes), which also counts against the 3 attempts. Requires the same `generate.extend` feature as creating the extension.  Poll `GET /v0/audio/{id}` for the result rather than blocking on the stream endpoint — a cold join can exceed its wait window.
 	V0CreateFullSong(context.Context, *V0FullSongRequest) (*V0SubmissionResponse, error)
+	// Replace a section (infill) of an existing clip between `start_s` and `end_s`,
+	// optionally rewriting the lyrics in that section. Poll `GET /v0/audio/{id}` for
+	// the replacement candidates, then join the chosen candidate with
+	// `POST /v0/audio/{candidate_id}/full-song` (`is_infill: true`).
+	V0CreateInfill(context.Context, *V0InfillAudioRequest) (*V0SubmissionResponse, error)
 	// Create a mashup — Create a mashup  Blends the source clip (`id`) with one additional clip. Mashups currently take exactly two parents. Both must be `complete` (`400` otherwise). Signed in with Suno, either may also be any suno.com song you may remix there: `404` if you can't see it, `403` if you can't remix it, `503` while it is still finishing.
 	V0CreateMashup(context.Context, *V0MashupAudioRequest) (*V0SubmissionResponse, error)
 	// Separate audio into stems — Separate audio into stems  Splits a finished clip (`id`) into stems, as suno.com's Get Stems does: two takes of the mode's parts, each stem marked with its `take`. `two` is vocals and instrumental, 4 stems in all. `twelve` is the 12 parts (vocals, backing vocals, drums, bass, guitar, keyboard, percussion, strings, synth, FX, brass, woodwinds), 24 stems in all. A part the song doesn't have still completes, as a near-silent stem. Each stem is an ordinary clip, so `GET /v0/audio/{id}`, the stream and playback tokens work on its `audio_id`. Requires the `generate.stems` feature. A stem can't be separated again, and the source can be at most 16 minutes long.  Only a suno.com user can call it for now; an API key receives 403 `user_principal_required`. Signed in with Suno, the stems are songs in the user's suno.com library and the split costs suno.com's stem price in the user's credits: 5 per take for `two` (10) and 25 per take for `twelve` (50), charged as each take's vocals stem finishes. A take whose vocals stem fails costs nothing, and its other stems are still delivered. The source must be a song in the user's suno.com library, whether it was made through this API or on suno.com itself.  The split runs in the background: poll `GET /v0/audio/{id}/stems/{group_id}` until `status` leaves `pending`, typically within a minute or two. `partial` means some stems failed and the rest are ready. Send an `Idempotency-Key` to retry safely: the same key and source return the first group instead of starting, and paying for, another.
@@ -486,6 +507,9 @@ func (UnimplementedSunoV0GatewayServiceServer) V0CreateExtension(context.Context
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateFullSong(context.Context, *V0FullSongRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateFullSong not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0CreateInfill(context.Context, *V0InfillAudioRequest) (*V0SubmissionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0CreateInfill not implemented")
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateMashup(context.Context, *V0MashupAudioRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateMashup not implemented")
@@ -690,6 +714,24 @@ func _SunoV0GatewayService_V0CreateFullSong_Handler(srv interface{}, ctx context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(SunoV0GatewayServiceServer).V0CreateFullSong(ctx, req.(*V0FullSongRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0CreateInfill_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0InfillAudioRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0CreateInfill(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0CreateInfill_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0CreateInfill(ctx, req.(*V0InfillAudioRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1088,6 +1130,10 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "V0CreateFullSong",
 			Handler:    _SunoV0GatewayService_V0CreateFullSong_Handler,
+		},
+		{
+			MethodName: "V0CreateInfill",
+			Handler:    _SunoV0GatewayService_V0CreateInfill_Handler,
 		},
 		{
 			MethodName: "V0CreateMashup",

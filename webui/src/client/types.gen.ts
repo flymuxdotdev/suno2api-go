@@ -872,6 +872,11 @@ export type V0FullSongRequest = {
      * Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
      */
     idempotency_key?: string;
+    /**
+     * Set true when concatenating an infill (replace-section) candidate back into the full song.
+     * Omitting it auto-detects from the local clip record when available.
+     */
+    is_infill?: boolean;
 };
 
 export type V0GenerationControls = {
@@ -891,6 +896,57 @@ export type V0GenerationControls = {
      * Experimental / creative deviation slider (0–1 fraction). Omit to leave default.
      */
     weirdness?: number;
+};
+
+export type V0InfillAudioRequest = {
+    /**
+     * Start of the section to replace, in seconds (>= 0).
+     */
+    start_s: number;
+    /**
+     * End of the section to replace, in seconds (> start_s).
+     */
+    end_s: number;
+    /**
+     * Replacement lyrics for the [start_s, end_s] section (metadata.infill_lyrics).
+     */
+    lyrics?: string;
+    /**
+     * Updated full song lyrics (`prompt`). Defaults to the source clip's lyrics when omitted.
+     */
+    full_lyrics?: string;
+    /**
+     * Style tags (`tags`). Defaults to the source clip's style when omitted.
+     */
+    style?: string;
+    /**
+     * Styles to steer away from (`negative_tags`).
+     */
+    negative_style?: string;
+    /**
+     * Song title. Defaults to the source clip's title when omitted.
+     */
+    title?: string;
+    /**
+     * Generation model label (defaults to v6 / chirp-hawk).
+     */
+    model?: string;
+    /**
+     * Whether lyrics were modified (defaults to true when `lyrics` or `full_lyrics` is supplied).
+     */
+    lyrics_updated?: boolean;
+    /**
+     * Optional context window start in seconds (defaults to max(0, start_s - 30)).
+     */
+    context_start_s?: number;
+    /**
+     * Optional context window end in seconds (defaults to end_s + 30).
+     */
+    context_end_s?: number;
+    /**
+     * Opaque key for safely retrying a creation request.
+     */
+    idempotency_key?: string;
 };
 
 export type V0LyricsAlignmentResponse = {
@@ -3211,6 +3267,27 @@ export type V0CreateFullSongResponses = {
 };
 
 export type V0CreateFullSongResponse = V0CreateFullSongResponses[keyof V0CreateFullSongResponses];
+
+export type V0CreateInfillData = {
+    body: V0InfillAudioRequest;
+    path: {
+        /**
+         * Source audio clip ID to edit.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/infill';
+};
+
+export type V0CreateInfillResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateInfillResponse = V0CreateInfillResponses[keyof V0CreateInfillResponses];
 
 export type V0GetLyricsAlignmentData = {
     body?: never;

@@ -25,6 +25,7 @@ const OperationSunoV0GatewayServiceV0CreateAudio = "/suno.v0.SunoV0GatewayServic
 const OperationSunoV0GatewayServiceV0CreateCover = "/suno.v0.SunoV0GatewayService/V0CreateCover"
 const OperationSunoV0GatewayServiceV0CreateExtension = "/suno.v0.SunoV0GatewayService/V0CreateExtension"
 const OperationSunoV0GatewayServiceV0CreateFullSong = "/suno.v0.SunoV0GatewayService/V0CreateFullSong"
+const OperationSunoV0GatewayServiceV0CreateInfill = "/suno.v0.SunoV0GatewayService/V0CreateInfill"
 const OperationSunoV0GatewayServiceV0CreateMIDI = "/suno.v0.SunoV0GatewayService/V0CreateMIDI"
 const OperationSunoV0GatewayServiceV0CreateMIDIUpload = "/suno.v0.SunoV0GatewayService/V0CreateMIDIUpload"
 const OperationSunoV0GatewayServiceV0CreateMashup = "/suno.v0.SunoV0GatewayService/V0CreateMashup"
@@ -60,6 +61,11 @@ type SunoV0GatewayServiceHTTPServer interface {
 	V0CreateExtension(context.Context, *V0ExtendAudioRequest) (*V0SubmissionResponse, error)
 	// V0CreateFullSong Get the whole song — Get the whole song  Joins an extension (`id`) and everything it continues from into a single track. The whole chain is resolved automatically, so you only name the last extension. When an extension call returned `clip_ids`, name the one you want: each is a separate chain end. Every clip in the chain must be `complete` (`400` otherwise), and a chain is joinable up to 20 segments — the source plus 19 extensions. A longer chain returns `400` and there is no partial join.  Signed in with Suno, a chain may start at a suno.com song you extended: the join begins with that song and the songs it continues on suno.com, and `concat_clip_ids` starts with its id; those earlier suno.com songs don't count toward the 20. `404` if you can no longer see it, `403` if you can no longer remix it.  Joining is free: no credits, no usage limit, since the extends that built the chain were already metered. It is idempotent per chain — joining the same chain again returns the first join's clip (with its current status) instead of producing a second one, so retries are safe. A failed join can be retried up to 3 times per chain; after that the failed clip is returned instead of starting another job. A join that never reports back is retried the same way once no worker could still finish it (30 minutes), which also counts against the 3 attempts. Requires the same `generate.extend` feature as creating the extension.  Poll `GET /v0/audio/{id}` for the result rather than blocking on the stream endpoint — a cold join can exceed its wait window.
 	V0CreateFullSong(context.Context, *V0FullSongRequest) (*V0SubmissionResponse, error)
+	// V0CreateInfill Replace a section (infill) of an existing clip between `start_s` and `end_s`,
+	// optionally rewriting the lyrics in that section. Poll `GET /v0/audio/{id}` for
+	// the replacement candidates, then join the chosen candidate with
+	// `POST /v0/audio/{candidate_id}/full-song` (`is_infill: true`).
+	V0CreateInfill(context.Context, *V0InfillAudioRequest) (*V0SubmissionResponse, error)
 	// V0CreateMIDI Transcribe audio to MIDI — Transcribe audio to MIDI  Transcribes one of the signed-in suno.com user's own finished songs into a multi-track MIDI file, as suno.com's Studio does. Any song in their library works, including a stem. Requires the `audio.midi` feature (otherwise `403` `feature_not_on_plan`), a token that grants `library:read` and `credits:spend`, and a suno.com plan with Studio (Premier; otherwise `403` with reason `plan_required`). An API key gets 403.  The first call starts the transcription and answers `processing`; call again with the same id until `status` is `ok`, usually within a minute. A transcription costs 10 of the user's suno.com credits (none for a stem from suno.com's generative Get Stems), charged once when it finishes; a song already transcribed, here or in Studio, is served again for free. Tell the user the cost before the first call.  On `ok`, `url` downloads the `.mid` file under the song's title, and `instruments` lists its tracks with how many notes each has. Hosts that show apps render a download button for `url`; elsewhere, share it. `failed` means the transcription errored and nothing was charged.  Refusals carry a `reason`: `plan_required` (403, `feature_not_on_plan`), `quota_exhausted` (402, `insufficient_credits`), `invalid_asset` (404, `not_found`, a song that failed to generate) and `not_ready` (422, `not_ready`, a song still generating; call again once it has finished).
 	V0CreateMIDI(context.Context, *V0ClipIDRequest) (*V0SubmissionResponse, error)
 	// V0CreateMIDIUpload Start uploading a MIDI file — Start uploading a MIDI file  Starts uploading a MIDI file (.mid or .midi, up to 256 KB) a song can play from: pass the finished upload's `midi_upload_id` to `POST /v0/audio`. Call it as soon as the user wants a song from their own MIDI, before they attach anything, so the uploader is where they drop the file.  When the user attached a MIDI file in this chat, pass it as `file`: it is uploaded and checked at once, and the response is the finished upload, as from midi-upload-complete, with nothing left to send.  Otherwise POST the file to `upload_url` as `multipart/form-data` within 10 minutes, every `upload_fields` entry first and the file last as `file`, for example `curl -F 'key=…' -F 'policy=…' … -F 'file=@score.mid' '<upload_url>'`, and call midi-upload-complete. If you can't send the file yourself, the uploader shown with this call lets the user pick it; when it reports the upload, carry on with what the user asked for without asking again. `upload_url` and its fields are credentials for this one upload. Only for a user signed in with Suno; an API key gets 403.
@@ -113,6 +119,7 @@ func RegisterSunoV0GatewayServiceHTTPServer(s *http.Server, srv SunoV0GatewaySer
 	r.Handle("POST", "/v0/audio/{id}/covers", _SunoV0GatewayService_V0CreateCover0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/{id}/extensions", _SunoV0GatewayService_V0CreateExtension0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/{id}/full-song", _SunoV0GatewayService_V0CreateFullSong0_HTTP_Handler(srv))
+	r.Handle("POST", "/v0/audio/{id}/infill", _SunoV0GatewayService_V0CreateInfill0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/{id}/mashups", _SunoV0GatewayService_V0CreateMashup0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/{id}/stems", _SunoV0GatewayService_V0CreateStems0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/audio/{id}/stems/{group_id}", _SunoV0GatewayService_V0GetStems0_HTTP_Handler(srv))
@@ -276,6 +283,28 @@ func _SunoV0GatewayService_V0CreateFullSong0_HTTP_Handler(srv SunoV0GatewayServi
 		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0CreateFullSong)
 		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
 			return srv.V0CreateFullSong(ctx, req.(*V0FullSongRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*V0SubmissionResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SunoV0GatewayService_V0CreateInfill0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in V0InfillAudioRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0CreateInfill)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.V0CreateInfill(ctx, req.(*V0InfillAudioRequest))
 		})
 		out, err := h(ctx, &in)
 		if err != nil {
@@ -706,6 +735,11 @@ type SunoV0GatewayServiceHTTPClient interface {
 	V0CreateExtension(ctx context.Context, req *V0ExtendAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateFullSong Get the whole song — Get the whole song  Joins an extension (`id`) and everything it continues from into a single track. The whole chain is resolved automatically, so you only name the last extension. When an extension call returned `clip_ids`, name the one you want: each is a separate chain end. Every clip in the chain must be `complete` (`400` otherwise), and a chain is joinable up to 20 segments — the source plus 19 extensions. A longer chain returns `400` and there is no partial join.  Signed in with Suno, a chain may start at a suno.com song you extended: the join begins with that song and the songs it continues on suno.com, and `concat_clip_ids` starts with its id; those earlier suno.com songs don't count toward the 20. `404` if you can no longer see it, `403` if you can no longer remix it.  Joining is free: no credits, no usage limit, since the extends that built the chain were already metered. It is idempotent per chain — joining the same chain again returns the first join's clip (with its current status) instead of producing a second one, so retries are safe. A failed join can be retried up to 3 times per chain; after that the failed clip is returned instead of starting another job. A join that never reports back is retried the same way once no worker could still finish it (30 minutes), which also counts against the 3 attempts. Requires the same `generate.extend` feature as creating the extension.  Poll `GET /v0/audio/{id}` for the result rather than blocking on the stream endpoint — a cold join can exceed its wait window.
 	V0CreateFullSong(ctx context.Context, req *V0FullSongRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
+	// V0CreateInfill Replace a section (infill) of an existing clip between `start_s` and `end_s`,
+	// optionally rewriting the lyrics in that section. Poll `GET /v0/audio/{id}` for
+	// the replacement candidates, then join the chosen candidate with
+	// `POST /v0/audio/{candidate_id}/full-song` (`is_infill: true`).
+	V0CreateInfill(ctx context.Context, req *V0InfillAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateMIDI Transcribe audio to MIDI — Transcribe audio to MIDI  Transcribes one of the signed-in suno.com user's own finished songs into a multi-track MIDI file, as suno.com's Studio does. Any song in their library works, including a stem. Requires the `audio.midi` feature (otherwise `403` `feature_not_on_plan`), a token that grants `library:read` and `credits:spend`, and a suno.com plan with Studio (Premier; otherwise `403` with reason `plan_required`). An API key gets 403.  The first call starts the transcription and answers `processing`; call again with the same id until `status` is `ok`, usually within a minute. A transcription costs 10 of the user's suno.com credits (none for a stem from suno.com's generative Get Stems), charged once when it finishes; a song already transcribed, here or in Studio, is served again for free. Tell the user the cost before the first call.  On `ok`, `url` downloads the `.mid` file under the song's title, and `instruments` lists its tracks with how many notes each has. Hosts that show apps render a download button for `url`; elsewhere, share it. `failed` means the transcription errored and nothing was charged.  Refusals carry a `reason`: `plan_required` (403, `feature_not_on_plan`), `quota_exhausted` (402, `insufficient_credits`), `invalid_asset` (404, `not_found`, a song that failed to generate) and `not_ready` (422, `not_ready`, a song still generating; call again once it has finished).
 	V0CreateMIDI(ctx context.Context, req *V0ClipIDRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateMIDIUpload Start uploading a MIDI file — Start uploading a MIDI file  Starts uploading a MIDI file (.mid or .midi, up to 256 KB) a song can play from: pass the finished upload's `midi_upload_id` to `POST /v0/audio`. Call it as soon as the user wants a song from their own MIDI, before they attach anything, so the uploader is where they drop the file.  When the user attached a MIDI file in this chat, pass it as `file`: it is uploaded and checked at once, and the response is the finished upload, as from midi-upload-complete, with nothing left to send.  Otherwise POST the file to `upload_url` as `multipart/form-data` within 10 minutes, every `upload_fields` entry first and the file last as `file`, for example `curl -F 'key=…' -F 'policy=…' … -F 'file=@score.mid' '<upload_url>'`, and call midi-upload-complete. If you can't send the file yourself, the uploader shown with this call lets the user pick it; when it reports the upload, carry on with what the user asked for without asking again. `upload_url` and its fields are credentials for this one upload. Only for a user signed in with Suno; an API key gets 403.
@@ -856,6 +890,27 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateFullSong(ctx context.Contex
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSunoV0GatewayServiceV0CreateFullSong),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// V0CreateInfill Replace a section (infill) of an existing clip between `start_s` and `end_s`,
+// optionally rewriting the lyrics in that section. Poll `GET /v0/audio/{id}` for
+// the replacement candidates, then join the chosen candidate with
+// `POST /v0/audio/{candidate_id}/full-song` (`is_infill: true`).
+func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateInfill(ctx context.Context, in *V0InfillAudioRequest, opts ...http.CallOption) (*V0SubmissionResponse, error) {
+	var out V0SubmissionResponse
+	pattern := "/v0/audio/{id}/infill"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSunoV0GatewayServiceV0CreateInfill),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)

@@ -354,3 +354,108 @@ func TestSunoOAuthDriverFourStepUploadWithRedirect(t *testing.T) {
 		t.Fatalf("unexpected s3 multipart order: %v", s3PartOrder)
 	}
 }
+
+func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
+	var gotInfill map[string]any
+	var gotConcat map[string]any
+	var alignedPOSTCalled bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/c/check":
+			_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/feed/v3":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"clips": []map[string]any{{
+					"id":       "src-1",
+					"title":    "烧成秋",
+					"status":   "complete",
+					"metadata": map[string]any{"tags": "落叶", "prompt": "[Intro]\n风吹来\n大雨的夜晚\n尾声", "duration": 50.0},
+				}},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/generate/v2-web/":
+			_ = json.NewDecoder(r.Body).Decode(&gotInfill)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"clips": []map[string]any{
+					{"id": "cand-1", "status": "submitted"},
+					{"id": "cand-2", "status": "submitted"},
+				},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/generate/concat/v2/":
+			_ = json.NewDecoder(r.Body).Decode(&gotConcat)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":     "full-1",
+				"status": "queued",
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/gen/src-1/aligned_lyrics/v3":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/gen/src-1/aligned_lyrics/v3":
+			alignedPOSTCalled = true
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"state": "complete",
+				"alignment": []map[string]any{
+					{"word": "[Intro]\n", "success": true, "start_s": 0.5, "end_s": 1.0, "p_align": 1.0},
+					{"word": "风吹来\n", "success": true, "start_s": 10.0, "end_s": 12.0, "p_align": 1.0},
+					{"word": "大雨", "success": true, "start_s": 21.72, "end_s": 24.76, "p_align": 1.0},
+					{"word": "的夜晚\n", "success": true, "start_s": 25.0, "end_s": 28.0, "p_align": 1.0},
+					{"word": "尾声", "success": true, "start_s": 55.0, "end_s": 58.0, "p_align": 1.0},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	drv := newTestOAuthDriver(srv.URL, nil)
+
+	// 1. Infill (start_s=21.72, end_s=24.76, duration=50 -> ctxEnd clamped to 50, excluding "尾声" at 55s from prompt!)
+	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-1/infill",
+		Body:        []byte(`{"start_s":21.72,"end_s":24.76,"lyrics":"暴雨"}`),
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("infill failed: err=%v resp=%+v", err, resp)
+	}
+	if gotInfill["task"] != "infill" || gotInfill["continue_clip_id"] != "src-1" || gotInfill["title"] != "烧成秋" {
+		t.Fatalf("unexpected infill payload: %+v", gotInfill)
+	}
+	if gotInfill["infill_context_start_s"].(float64) != 0 || gotInfill["infill_context_end_s"].(float64) != 50 {
+		t.Fatalf("expected clamped context window [0, 50], got start=%v end=%v", gotInfill["infill_context_start_s"], gotInfill["infill_context_end_s"])
+	}
+	if gotInfill["prompt"] != "[Intro]\n风吹来\n暴雨的夜晚" {
+		t.Fatalf("expected context-sliced prompt without post-50s lyrics, got %q", gotInfill["prompt"])
+	}
+	if gotInfill["continued_aligned_prompt"] != "[Intro]\n风吹来\n暴雨的夜晚\n尾声" {
+		t.Fatalf("expected full continued_aligned_prompt with replacement applied, got %q", gotInfill["continued_aligned_prompt"])
+	}
+
+	// 2. Full song concat with is_infill=true
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/cand-1/full-song",
+		Body:        []byte(`{"is_infill":true}`),
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("concat failed: err=%v resp=%+v", err, resp)
+	}
+	if gotConcat["clip_id"] != "cand-1" || gotConcat["is_infill"] != true {
+		t.Fatalf("unexpected concat payload: %+v", gotConcat)
+	}
+
+	// 3. Lyrics alignment v3 (GET 404 -> POST fallback)
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodGet,
+		Path:        "/v0/audio/src-1/lyrics-alignment",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK || !alignedPOSTCalled {
+		t.Fatalf("lyrics-alignment v3 failed: err=%v status=%d post=%v body=%s", err, resp.StatusCode, alignedPOSTCalled, resp.Body)
+	}
+	if !strings.Contains(string(resp.Body), `"status":"complete"`) || !strings.Contains(string(resp.Body), `"大雨"`) {
+		t.Fatalf("unexpected lyrics-alignment body: %s", resp.Body)
+	}
+}

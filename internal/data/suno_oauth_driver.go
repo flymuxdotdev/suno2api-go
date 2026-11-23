@@ -143,6 +143,8 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 			return d.handleCreateExtension(ctx, in, clipID)
 		case in.Method == http.MethodPost && sub == "full-song":
 			return d.handleCreateFullSong(ctx, in, clipID)
+		case in.Method == http.MethodPost && sub == "infill":
+			return d.handleCreateInfill(ctx, in, clipID)
 		case in.Method == http.MethodPost && sub == "mashups":
 			return d.handleCreateMashup(ctx, in, clipID)
 		case in.Method == http.MethodPost && sub == "stems":
@@ -209,6 +211,11 @@ type studioGenerateRequest struct {
 	ContinuedAlignedPrompt *string  `json:"continued_aligned_prompt"`
 	ContinueAtSeconds      *float64 `json:"continue_at"`
 	MashupClipIDs          []string `json:"mashup_clip_ids,omitempty"`
+	InfillContextStartS    *float64 `json:"infill_context_start_s,omitempty"`
+	InfillContextEndS      *float64 `json:"infill_context_end_s,omitempty"`
+	InfillStartS           *float64 `json:"infill_start_s,omitempty"`
+	InfillEndS             *float64 `json:"infill_end_s,omitempty"`
+	InfillDurS             *float64 `json:"infill_dur_s,omitempty"`
 
 	TransactionUUID       string  `json:"transaction_uuid"`
 	LyricsProjectID       string  `json:"lyrics_project_id,omitempty"`
@@ -226,6 +233,8 @@ type studioGenerateMetadata struct {
 	CreateSessionToken         string                `json:"create_session_token"`
 	DisableVolumeNormalization bool                  `json:"disable_volume_normalization"`
 	IsRemix                    bool                  `json:"is_remix,omitempty"`
+	InfillLyrics               string                `json:"infill_lyrics,omitempty"`
+	LyricsUpdated              *bool                 `json:"lyrics_updated,omitempty"`
 	VocalGender                string                `json:"vocal_gender,omitempty"`
 	ControlSliders             *studioControlSliders `json:"control_sliders,omitempty"`
 }
@@ -476,12 +485,25 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 }
 
 func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
+	var req struct {
+		IsInfill *bool `json:"is_infill"`
+	}
+	if len(in.Body) > 0 {
+		_ = json.Unmarshal(in.Body, &req)
+	}
 	doer, err := d.doerFor(in.ProxyURL)
 	if err != nil {
 		return nil, err
 	}
+	studioBody := map[string]any{
+		"clip_id": clipID,
+	}
+	if req.IsInfill != nil && *req.IsInfill {
+		studioBody["is_infill"] = true
+		studioBody["project_id"] = nil
+	}
 	var out studioClipInfo
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/concat/v2/", in.AccessToken, map[string]string{"clip_id": clipID}, &out)
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/concat/v2/", in.AccessToken, studioBody, &out)
 	if err != nil {
 		return nil, err
 	}
@@ -501,6 +523,201 @@ func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoU
 		"status":     normalizeStudioClipStatus(out.Status),
 		"created_at": out.CreatedAt,
 	}), nil
+}
+
+func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
+	var req struct {
+		StartS        float64  `json:"start_s"`
+		EndS          float64  `json:"end_s"`
+		Lyrics        string   `json:"lyrics"`
+		FullLyrics    string   `json:"full_lyrics"`
+		Style         string   `json:"style"`
+		NegativeStyle string   `json:"negative_style"`
+		Title         string   `json:"title"`
+		Model         string   `json:"model"`
+		LyricsUpdated *bool    `json:"lyrics_updated"`
+		ContextStartS *float64 `json:"context_start_s"`
+		ContextEndS   *float64 `json:"context_end_s"`
+	}
+	if err := json.Unmarshal(in.Body, &req); err != nil {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
+	}
+	if req.StartS < 0 || req.EndS <= req.StartS {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", "end_s must be greater than start_s"), nil
+	}
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+
+	// Fetch source clip metadata so callers can omit title/style/full_lyrics
+	// and so prompt / continued_aligned_prompt match Suno web's exact infill window.
+	var srcClip *studioClipInfo
+	if c, ferr := d.fetchStudioClip(ctx, doer, in.AccessToken, clipID); ferr == nil && c != nil {
+		srcClip = c
+	}
+
+	title := strings.TrimSpace(req.Title)
+	tags := strings.TrimSpace(req.Style)
+	fullLyrics := strings.TrimSpace(req.FullLyrics)
+	srcPrompt := ""
+	srcDuration := 0.0
+	if srcClip != nil {
+		p, t, dSec := parseStudioClipMeta(srcClip.Metadata)
+		srcPrompt = p
+		srcDuration = dSec
+		if title == "" {
+			title = strings.TrimSpace(srcClip.Title)
+		}
+		if tags == "" {
+			tags = t
+		}
+		if fullLyrics == "" {
+			fullLyrics = srcPrompt
+		}
+	}
+
+	ctxStart := req.StartS - 30
+	if ctxStart < 0 {
+		ctxStart = 0
+	}
+	if req.ContextStartS != nil && *req.ContextStartS >= 0 {
+		ctxStart = *req.ContextStartS
+	}
+	ctxEnd := req.EndS + 30
+	if srcDuration > 0 && ctxEnd > srcDuration {
+		ctxEnd = srcDuration
+	}
+	if req.ContextEndS != nil && *req.ContextEndS > req.EndS {
+		ctxEnd = *req.ContextEndS
+	}
+	dur := req.EndS - req.StartS
+
+	// Use aligned_lyrics/v3 word timestamps to slice:
+	//   - prompt: lyrics inside [ctxStart, ctxEnd] with [start_s, end_s] replaced
+	//   - continued_aligned_prompt: full lyrics with [start_s, end_s] replaced
+	//   - metadata.infill_lyrics: replacement lyrics (or original slice if omitted)
+	contextPrompt := fullLyrics
+	continuedPrompt := fullLyrics
+	infillLyrics := req.Lyrics
+	origSection := ""
+	if words := d.fetchAlignedWordsV3(ctx, doer, in.AccessToken, clipID, srcPrompt); len(words) > 0 {
+		slicedCtx, slicedFull, orig := buildInfillPrompts(words, ctxStart, ctxEnd, req.StartS, req.EndS, req.Lyrics)
+		origSection = orig
+		if slicedCtx != "" {
+			contextPrompt = slicedCtx
+		}
+		if strings.TrimSpace(req.FullLyrics) == "" && slicedFull != "" {
+			continuedPrompt = slicedFull
+		}
+		if infillLyrics == "" {
+			infillLyrics = orig
+		}
+	}
+	if continuedPrompt == "" {
+		continuedPrompt = srcPrompt
+	}
+	if contextPrompt == "" {
+		contextPrompt = continuedPrompt
+	}
+
+	lyricsUpdated := false
+	if req.LyricsUpdated != nil {
+		lyricsUpdated = *req.LyricsUpdated
+	} else if strings.TrimSpace(req.Lyrics) != "" {
+		lyricsUpdated = origSection == "" || strings.TrimSpace(req.Lyrics) != strings.TrimSpace(origSection)
+	} else if strings.TrimSpace(req.FullLyrics) != "" && strings.TrimSpace(req.FullLyrics) != srcPrompt {
+		lyricsUpdated = true
+	}
+
+	contID := clipID
+	alignedPrompt := continuedPrompt
+	genReq := &studioGenerateRequest{
+		Task:                   "infill",
+		GenerationType:         "TEXT",
+		Title:                  title,
+		Tags:                   tags,
+		NegativeTags:           strings.TrimSpace(req.NegativeStyle),
+		MV:                     mapV0ModelToStudioMV(req.Model),
+		Prompt:                 contextPrompt,
+		ContinueClipID:         &contID,
+		ContinuedAlignedPrompt: &alignedPrompt,
+		InfillStartS:           &req.StartS,
+		InfillEndS:             &req.EndS,
+		InfillDurS:             &dur,
+		InfillContextStartS:    &ctxStart,
+		InfillContextEndS:      &ctxEnd,
+		OverrideFields:         []any{},
+		Metadata: studioGenerateMetadata{
+			CreateMode:                 "custom",
+			WebClientPathname:          "/edit-legacy/" + clipID,
+			DisableVolumeNormalization: false,
+			IsRemix:                    true,
+			InfillLyrics:               infillLyrics,
+			LyricsUpdated:              &lyricsUpdated,
+		},
+		TransactionUUID: uuid.NewString(),
+	}
+	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
+}
+
+type studioAlignedWord struct {
+	Word   string  `json:"word"`
+	StartS float64 `json:"start_s"`
+	EndS   float64 `json:"end_s"`
+}
+
+func (d *sunoOAuthDriver) fetchAlignedWordsV3(ctx context.Context, doer sunoDoer, token, clipID, fallbackLyrics string) []studioAlignedWord {
+	v3Path := "/api/gen/" + url.PathEscape(clipID) + "/aligned_lyrics/v3"
+	var resp struct {
+		State     string              `json:"state"`
+		Alignment []studioAlignedWord `json:"alignment"`
+	}
+	status, _, err := d.doStudioJSON(ctx, doer, fhttp.MethodGet, v3Path, token, nil, &resp)
+	if err == nil && status >= 200 && status < 300 && len(resp.Alignment) > 0 {
+		return resp.Alignment
+	}
+	if strings.TrimSpace(fallbackLyrics) == "" {
+		return nil
+	}
+	resp.Alignment = nil
+	status, _, err = d.doStudioJSON(ctx, doer, fhttp.MethodPost, v3Path, token, map[string]any{
+		"lyrics":              fallbackLyrics,
+		"enable_augmentation": true,
+	}, &resp)
+	if err == nil && status >= 200 && status < 300 && len(resp.Alignment) > 0 {
+		return resp.Alignment
+	}
+	return nil
+}
+
+// buildInfillPrompts slices aligned words into the ±30s context prompt and full
+// continued_aligned_prompt, replacing words whose midpoint falls inside [startS, endS].
+func buildInfillPrompts(words []studioAlignedWord, ctxStart, ctxEnd, startS, endS float64, replacement string) (contextPrompt, fullPrompt, origSection string) {
+	var beforeCtx, ctxBefore, orig, ctxAfter, afterCtx strings.Builder
+	for _, w := range words {
+		mid := (w.StartS + w.EndS) / 2
+		switch {
+		case mid < ctxStart:
+			beforeCtx.WriteString(w.Word)
+		case mid < startS:
+			ctxBefore.WriteString(w.Word)
+		case mid <= endS:
+			orig.WriteString(w.Word)
+		case mid <= ctxEnd:
+			ctxAfter.WriteString(w.Word)
+		default:
+			afterCtx.WriteString(w.Word)
+		}
+	}
+	origSection = orig.String()
+	midText := origSection
+	if replacement != "" {
+		midText = replacement
+	}
+	contextPrompt = strings.TrimSpace(ctxBefore.String() + midText + ctxAfter.String())
+	fullPrompt = strings.TrimSpace(beforeCtx.String() + ctxBefore.String() + midText + ctxAfter.String() + afterCtx.String())
+	return contextPrompt, fullPrompt, origSection
 }
 
 func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
@@ -675,6 +892,44 @@ func (d *sunoOAuthDriver) tryCreateLyricsProject(ctx context.Context, doer sunoD
 
 // --- Feed / Patch / Lyrics Alignment / Stems ---
 
+func parseStudioClipMeta(raw json.RawMessage) (prompt, tags string, duration float64) {
+	if len(raw) == 0 {
+		return "", "", 0
+	}
+	var m struct {
+		Prompt   string  `json:"prompt"`
+		Tags     string  `json:"tags"`
+		Duration float64 `json:"duration"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return "", "", 0
+	}
+	return strings.TrimSpace(m.Prompt), strings.TrimSpace(m.Tags), m.Duration
+}
+
+func (d *sunoOAuthDriver) fetchStudioClip(ctx context.Context, doer sunoDoer, token, clipID string) (*studioClipInfo, error) {
+	body := map[string]any{
+		"filters": map[string]any{
+			"ids": map[string]any{
+				"presence": "True",
+				"clipIds":  []string{clipID},
+			},
+		},
+		"limit": 1,
+	}
+	var feed struct {
+		Clips []studioClipInfo `json:"clips"`
+	}
+	status, _, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/feed/v3", token, body, &feed)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 || len(feed.Clips) == 0 {
+		return nil, nil
+	}
+	return &feed.Clips[0], nil
+}
+
 func (d *sunoOAuthDriver) handleGetAudio(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
 	doer, err := d.doerFor(in.ProxyURL)
 	if err != nil {
@@ -756,22 +1011,57 @@ func (d *sunoOAuthDriver) handleLyricsAlignment(ctx context.Context, in biz.Suno
 		return nil, err
 	}
 	var aligned struct {
+		State        string           `json:"state"`
+		Alignment    []map[string]any `json:"alignment"`
 		AlignedWords []map[string]any `json:"aligned_words"`
 	}
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodGet, "/api/gen/"+url.PathEscape(clipID)+"/aligned_lyrics/v2/", in.AccessToken, nil, &aligned)
+	v3Path := "/api/gen/" + url.PathEscape(clipID) + "/aligned_lyrics/v3"
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodGet, v3Path, in.AccessToken, nil, &aligned)
 	if err != nil {
 		return nil, err
+	}
+	// If alignment has not been triggered yet (404 or empty state), fetch the
+	// clip's lyrics and POST to aligned_lyrics/v3 to start/compute alignment.
+	if status == http.StatusNotFound || (status >= 200 && status < 300 && strings.TrimSpace(aligned.State) == "" && len(aligned.Alignment) == 0) {
+		if clip, ferr := d.fetchStudioClip(ctx, doer, in.AccessToken, clipID); ferr == nil && clip != nil {
+			if lyrics, _, _ := parseStudioClipMeta(clip.Metadata); lyrics != "" {
+				aligned = struct {
+					State        string           `json:"state"`
+					Alignment    []map[string]any `json:"alignment"`
+					AlignedWords []map[string]any `json:"aligned_words"`
+				}{}
+				status, raw, err = d.doStudioJSON(ctx, doer, fhttp.MethodPost, v3Path, in.AccessToken, map[string]any{
+					"lyrics":              lyrics,
+					"enable_augmentation": true,
+				}, &aligned)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	if status < 200 || status >= 300 {
 		return passthroughStudioError(status, raw), nil
 	}
-	words := aligned.AlignedWords
+	words := aligned.Alignment
+	if words == nil {
+		words = aligned.AlignedWords
+	}
 	if words == nil {
 		words = []map[string]any{}
 	}
+	outStatus := "complete"
+	switch strings.ToLower(strings.TrimSpace(aligned.State)) {
+	case "", "complete", "completed":
+		outStatus = "complete"
+	case "processing", "queued", "pending", "submitted":
+		outStatus = "processing"
+	default:
+		outStatus = "unavailable"
+	}
 	return v0JSONResponse(http.StatusOK, map[string]any{
 		"audio_id": clipID,
-		"status":   "complete",
+		"status":   outStatus,
 		"words":    words,
 	}), nil
 }

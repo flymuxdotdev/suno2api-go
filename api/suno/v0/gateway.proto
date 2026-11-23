@@ -67,6 +67,17 @@ service SunoV0GatewayService {
     };
   }
 
+  // Replace a section (infill) of an existing clip between `start_s` and `end_s`,
+  // optionally rewriting the lyrics in that section. Poll `GET /v0/audio/{id}` for
+  // the replacement candidates, then join the chosen candidate with
+  // `POST /v0/audio/{candidate_id}/full-song` (`is_infill: true`).
+  rpc V0CreateInfill(V0InfillAudioRequest) returns (V0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v0/audio/{id}/infill"
+      body: "*"
+    };
+  }
+
   // Create a mashup — Create a mashup  Blends the source clip (`id`) with one additional clip. Mashups currently take exactly two parents. Both must be `complete` (`400` otherwise). Signed in with Suno, either may also be any suno.com song you may remix there: `404` if you can't see it, `403` if you can't remix it, `503` while it is still finishing.
   rpc V0CreateMashup(V0MashupAudioRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
@@ -356,6 +367,44 @@ message V0FullSongRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   // Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
   string idempotency_key = 2 [json_name = "idempotency_key"];
+  // Set true when concatenating an infill (replace-section) candidate back into the full song.
+  // Omitting it auto-detects from the local clip record when available.
+  optional bool is_infill = 3 [json_name = "is_infill"];
+}
+
+message V0InfillAudioRequest {
+  // Source audio clip ID to edit.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Start of the section to replace, in seconds (>= 0).
+  double start_s = 2 [
+    json_name = "start_s",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // End of the section to replace, in seconds (> start_s).
+  double end_s = 3 [
+    json_name = "end_s",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Replacement lyrics for the [start_s, end_s] section (metadata.infill_lyrics).
+  string lyrics = 4;
+  // Updated full song lyrics (`prompt`). Defaults to the source clip's lyrics when omitted.
+  string full_lyrics = 5 [json_name = "full_lyrics"];
+  // Style tags (`tags`). Defaults to the source clip's style when omitted.
+  string style = 6;
+  // Styles to steer away from (`negative_tags`).
+  string negative_style = 7 [json_name = "negative_style"];
+  // Song title. Defaults to the source clip's title when omitted.
+  string title = 8;
+  // Generation model label (defaults to v6 / chirp-hawk).
+  string model = 9;
+  // Whether lyrics were modified (defaults to true when `lyrics` or `full_lyrics` is supplied).
+  optional bool lyrics_updated = 10 [json_name = "lyrics_updated"];
+  // Optional context window start in seconds (defaults to max(0, start_s - 30)).
+  optional double context_start_s = 11 [json_name = "context_start_s"];
+  // Optional context window end in seconds (defaults to end_s + 30).
+  optional double context_end_s = 12 [json_name = "context_end_s"];
+  // Opaque key for safely retrying a creation request.
+  string idempotency_key = 13 [json_name = "idempotency_key"];
 }
 
 message V0MashupAudioRequest {
