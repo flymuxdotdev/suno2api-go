@@ -22,20 +22,13 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import {
   streamAccountTestGenerate,
   type AccountTestStreamEvent,
 } from '../api'
-import type { SunoAccount } from '../data/types'
+import type { AccountModel, SunoAccount } from '../data/types'
 
 const DEFAULT_PROMPT = 'calm lo-fi piano beat for studying'
 
@@ -46,21 +39,18 @@ function formatElapsed(ms: number) {
 
 export function AccountTestDialog({
   account,
+  model,
   open,
   onClose,
 }: {
   account: SunoAccount
+  model: AccountModel | null
   open: boolean
   onClose: () => void
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const defaultModel =
-    account.models.find((m) => m.isDefault)?.name ??
-    account.models[0]?.name ??
-    ''
 
-  const [model, setModel] = useState(defaultModel)
   const [description, setDescription] = useState(DEFAULT_PROMPT)
   const [title, setTitle] = useState('')
   const [style, setStyle] = useState('')
@@ -91,12 +81,13 @@ export function AccountTestDialog({
   useEffect(() => {
     if (!open) {
       stopStream()
+      setEvents([])
     }
     return () => {
       abortRef.current?.abort()
       abortRef.current = null
     }
-  }, [open])
+  }, [open, model?.mv])
 
   function handleOpenChange(next: boolean) {
     if (!next) {
@@ -116,7 +107,7 @@ export function AccountTestDialog({
       await streamAccountTestGenerate(
         {
           id: account.id,
-          model: model || undefined,
+          model: model?.name || undefined,
           description,
           title: title || undefined,
           style: style || undefined,
@@ -184,8 +175,13 @@ export function AccountTestDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className='max-h-[90vh] overflow-y-auto sm:max-w-lg'>
         <DialogHeader>
-          <DialogTitle>
-            {t('Live test — {{name}}', { name: account.name })}
+          <DialogTitle className='flex flex-wrap items-center gap-2'>
+            <span>{t('Live test — {{name}}', { name: account.name })}</span>
+            {model && (
+              <Badge variant='secondary' className='font-mono text-xs'>
+                {model.label || model.name}
+              </Badge>
+            )}
           </DialogTitle>
           <DialogDescription>
             {t(
@@ -195,24 +191,6 @@ export function AccountTestDialog({
         </DialogHeader>
 
         <div className='space-y-4'>
-          {account.models.length > 0 && (
-            <div className='space-y-1.5'>
-              <Label htmlFor='test-model'>{t('Model')}</Label>
-              <Select value={model} onValueChange={setModel} disabled={running}>
-                <SelectTrigger id='test-model'>
-                  <SelectValue placeholder={t('Default model')} />
-                </SelectTrigger>
-                <SelectContent>
-                  {account.models.map((m) => (
-                    <SelectItem key={m.name} value={m.name}>
-                      {m.label || m.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-
           <div className='space-y-1.5'>
             <Label htmlFor='test-description'>{t('Description')}</Label>
             <Textarea

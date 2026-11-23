@@ -2,7 +2,6 @@ import { useState } from 'react'
 import {
   Boxes,
   Coins,
-  FlaskConical,
   KeyRound,
   MoreHorizontal,
   Power,
@@ -31,7 +30,6 @@ import {
   type AccountAction,
 } from '../lib/state'
 import { AccountModelsDialog } from './account-models-dialog'
-import { AccountTestDialog } from './account-test-dialog'
 import { ReimportTokenDialog } from './reimport-token-dialog'
 
 const ICONS: Record<AccountAction, typeof Power> = {
@@ -81,9 +79,9 @@ export function SuggestedAction({
 export function AccountMenu({ account }: { account: SunoAccount }) {
   const { t } = useTranslation()
   const run = useAccountAction()
-  const [open, setOpen] = useState<
-    'models' | 'test' | 'reimport' | 'delete' | null
-  >(null)
+  const [open, setOpen] = useState<'models' | 'reimport' | 'delete' | null>(
+    null
+  )
   const close = () => setOpen(null)
   const noFailures =
     account.failureCount === 0 && account.refreshFailureCount === 0
@@ -115,10 +113,6 @@ export function AccountMenu({ account }: { account: SunoAccount }) {
             <Boxes />
             {t('Available models')}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setOpen('test')}>
-            <FlaskConical />
-            {t('Live test')}
-          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setOpen('reimport')}>
             <RefreshCw />
@@ -139,11 +133,6 @@ export function AccountMenu({ account }: { account: SunoAccount }) {
       <AccountModelsDialog
         account={account}
         open={open === 'models'}
-        onClose={close}
-      />
-      <AccountTestDialog
-        account={account}
-        open={open === 'test'}
         onClose={close}
       />
       <ReimportTokenDialog

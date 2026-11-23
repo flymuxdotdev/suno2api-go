@@ -1,6 +1,6 @@
+import { useState } from 'react'
 import { Boxes, Play, Radio, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 import { useRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { useRefreshBilling } from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
+import { AccountTestDialog } from './account-test-dialog'
 
 type AccountModelsDialogProps = {
   account: SunoAccount
@@ -34,65 +35,87 @@ export function AccountModelsDialog({
   const relative = useRelativeTime()
   const refresh = useRefreshBilling()
   const fetchedAt = account.billing?.fetchedAt
+  const [testModel, setTestModel] = useState<AccountModel | null>(null)
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className='flex max-h-[85vh] flex-col gap-0 p-0 sm:max-w-2xl'>
-        <DialogHeader className='px-6 pt-6 pb-4'>
-          <div className='flex items-center gap-2 pe-8'>
-            <DialogTitle className='flex min-w-0 flex-1 items-center gap-2'>
-              <Boxes className='size-5 shrink-0' />
-              <span className='truncate'>
-                {t('{{name}} models', { name: account.name })}
+    <>
+      <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+        <DialogContent className='flex max-h-[85vh] flex-col gap-0 p-0 sm:max-w-2xl'>
+          <DialogHeader className='px-6 pt-6 pb-4'>
+            <div className='flex items-center gap-2 pe-8'>
+              <DialogTitle className='flex min-w-0 flex-1 items-center gap-2'>
+                <Boxes className='size-5 shrink-0' />
+                <span className='truncate'>
+                  {t('{{name}} models', { name: account.name })}
+                </span>
+              </DialogTitle>
+              <Button
+                variant='ghost'
+                size='icon'
+                className='size-8 shrink-0'
+                disabled={refresh.isPending || !account.billing}
+                onClick={() => refresh.mutate(account.id)}
+                aria-label={t('Read the models again')}
+                title={t('Read the models again')}
+              >
+                <RefreshCw
+                  className={cn(refresh.isPending && 'animate-spin')}
+                />
+              </Button>
+            </div>
+            <DialogDescription className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+              <span>
+                {t('Account {{name}}, {{count}} models', {
+                  name: account.name,
+                  count: account.models.length,
+                })}
               </span>
-            </DialogTitle>
-            <Button
-              variant='ghost'
-              size='icon'
-              className='size-8 shrink-0'
-              disabled={refresh.isPending || !account.billing}
-              onClick={() => refresh.mutate(account.id)}
-              aria-label={t('Read the models again')}
-              title={t('Read the models again')}
-            >
-              <RefreshCw className={cn(refresh.isPending && 'animate-spin')} />
-            </Button>
-          </div>
-          <DialogDescription className='flex flex-wrap items-center gap-x-2 gap-y-1'>
-            <span>
-              {t('Account {{name}}, {{count}} models', {
-                name: account.name,
-                count: account.models.length,
-              })}
-            </span>
-            {fetchedAt && (
-              <span className='inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400'>
-                <Radio className='size-3.5' />
-                {t('Live · {{when}}', { when: relative(fetchedAt) })}
-              </span>
-            )}
-          </DialogDescription>
-        </DialogHeader>
+              {fetchedAt && (
+                <span className='inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400'>
+                  <Radio className='size-3.5' />
+                  {t('Live · {{when}}', { when: relative(fetchedAt) })}
+                </span>
+              )}
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className='min-h-0 flex-1 overflow-y-auto px-6 pb-6'>
-          {account.models.length === 0 ? (
-            <p className='rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground'>
-              {t('Not known yet: the billing info has not been read.')}
-            </p>
-          ) : (
-            <ul className='space-y-3'>
-              {account.models.map((model) => (
-                <ModelCard key={model.mv} model={model} />
-              ))}
-            </ul>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+          <div className='min-h-0 flex-1 overflow-y-auto px-6 pb-6'>
+            {account.models.length === 0 ? (
+              <p className='rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground'>
+                {t('Not known yet: the billing info has not been read.')}
+              </p>
+            ) : (
+              <ul className='space-y-3'>
+                {account.models.map((model) => (
+                  <ModelCard
+                    key={model.mv}
+                    model={model}
+                    onTest={() => setTestModel(model)}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <AccountTestDialog
+        account={account}
+        model={testModel}
+        open={testModel !== null}
+        onClose={() => setTestModel(null)}
+      />
+    </>
   )
 }
 
-function ModelCard({ model }: { model: AccountModel }) {
+function ModelCard({
+  model,
+  onTest,
+}: {
+  model: AccountModel
+  onTest: () => void
+}) {
   const { t } = useTranslation()
 
   return (
@@ -117,7 +140,7 @@ function ModelCard({ model }: { model: AccountModel }) {
           variant='outline'
           size='sm'
           className='shrink-0'
-          onClick={() => toast.info(t('Real-request tests are coming soon.'))}
+          onClick={onTest}
         >
           <Play />
           {t('Real test')}
