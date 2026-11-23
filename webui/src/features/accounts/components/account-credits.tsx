@@ -1,14 +1,17 @@
+import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNumbers } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { useRefreshBilling } from '../api'
 import type { SunoAccount } from '../data/types'
 import { useShortDate } from '../lib/hooks'
 
 /**
  * Song credits left (large) with this month's usage, then visual credits,
  * downloads left and the next billing date (or, on the free plan, how
- * credits come back). Shows the billing error instead when Suno's billing
- * info could not be read. Clicking opens the full credit details.
+ * credits come back). Offers an explicit on-demand "Refresh usage" control
+ * right inside the credits section; clicking the numbers opens full details.
  */
 export function CreditsBlock({
   account,
@@ -20,22 +23,46 @@ export function CreditsBlock({
   const { t } = useTranslation()
   const fmt = useNumbers()
   const shortDate = useShortDate()
+  const refresh = useRefreshBilling()
   const billing = account.billing
+  const disabled = account.status === 'disabled'
 
   if (!billing) {
     return (
-      <div className='text-xs'>
-        <div className='text-muted-foreground'>{t('Credits')}</div>
-        <div
+      <div className='space-y-1.5 text-xs'>
+        <div className='flex items-center justify-between gap-2'>
+          <span className='text-muted-foreground'>{t('Song credits')}</span>
+        </div>
+        <button
+          type='button'
+          disabled={refresh.isPending || disabled}
+          onClick={() => refresh.mutate(account.id)}
           className={cn(
-            'mt-0.5',
-            account.billingError
-              ? 'text-red-600 dark:text-red-400'
-              : 'text-muted-foreground'
+            'flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed px-3 py-2.5 text-xs font-medium transition-colors',
+            disabled
+              ? 'cursor-not-allowed border-border/50 text-muted-foreground/60'
+              : 'cursor-pointer border-border/80 bg-muted/20 text-muted-foreground hover:border-primary/40 hover:bg-muted/50 hover:text-foreground'
           )}
         >
-          {account.billingError ?? t('No billing data yet')}
-        </div>
+          <RefreshCw
+            className={cn('size-3.5 shrink-0', refresh.isPending && 'animate-spin')}
+          />
+          <span>
+            {refresh.isPending
+              ? t('Loading usage…')
+              : disabled
+                ? t('Disabled')
+                : t('Click to load usage')}
+          </span>
+        </button>
+        {account.billingError && (
+          <div
+            className='truncate text-[11px] text-destructive'
+            title={account.billingError}
+          >
+            {account.billingError}
+          </div>
+        )}
       </div>
     )
   }
@@ -43,21 +70,38 @@ export function CreditsBlock({
   const hours = billing.replenish
     ? Math.round(billing.replenish.intervalSecs / 3600)
     : 0
+
   return (
-    <button
-      type='button'
-      onClick={onOpenDetails}
-      title={t('Credit details')}
-      className='-mx-1.5 block w-[calc(100%+0.75rem)] rounded-md px-1.5 py-1 text-start transition-colors hover:bg-muted/60'
-    >
-      <div className='flex items-end justify-between gap-3'>
-        <div>
-          <div className='text-xs text-muted-foreground'>
-            {t('Song credits')}
-          </div>
+    <div className='space-y-1'>
+      <div className='flex items-center justify-between gap-2'>
+        <span className='text-xs text-muted-foreground'>
+          {t('Song credits')}
+        </span>
+        <Button
+          type='button'
+          variant='ghost'
+          size='sm'
+          disabled={refresh.isPending || disabled}
+          onClick={() => refresh.mutate(account.id)}
+          className='h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground'
+          title={disabled ? t('Disabled') : t('Refresh usage')}
+        >
+          <RefreshCw
+            className={cn('size-3', refresh.isPending && 'animate-spin')}
+          />
+          {t('Refresh usage')}
+        </Button>
+      </div>
+      <button
+        type='button'
+        onClick={onOpenDetails}
+        title={t('Credit details')}
+        className='-mx-1.5 block w-[calc(100%+0.75rem)] rounded-md px-1.5 py-1 text-start transition-colors hover:bg-muted/60'
+      >
+        <div className='flex items-end justify-between gap-3'>
           <div
             className={cn(
-              'text-xl font-semibold tracking-tight tabular-nums',
+              'text-xl leading-none font-semibold tracking-tight tabular-nums',
               billing.credits <= 0
                 ? 'text-amber-600 dark:text-amber-400'
                 : 'text-emerald-600 dark:text-emerald-400'
@@ -65,43 +109,51 @@ export function CreditsBlock({
           >
             {fmt.number(billing.credits)}
           </div>
+          <div className='text-end text-xs text-muted-foreground tabular-nums'>
+            {t('This month {{used}} / {{limit}}', {
+              used: fmt.number(billing.monthlyUsage),
+              limit: fmt.number(billing.monthlyLimit),
+            })}
+          </div>
         </div>
-        <div className='text-end text-xs text-muted-foreground tabular-nums'>
-          {t('This month {{used}} / {{limit}}', {
-            used: fmt.number(billing.monthlyUsage),
-            limit: fmt.number(billing.monthlyLimit),
-          })}
+        <div className='mt-1.5 grid grid-cols-3 gap-2 text-[11px] text-muted-foreground'>
+          <span>
+            {t('Visual')}{' '}
+            <span className='text-foreground/80 tabular-nums'>
+              {fmt.number(billing.visualCredits)}
+            </span>
+          </span>
+          <span className='text-center'>
+            {t('Downloads')}{' '}
+            <span className='text-foreground/80 tabular-nums'>
+              {fmt.number(billing.downloadsRemaining)}
+            </span>
+          </span>
+          <span className='text-end'>
+            {billing.nextBillingAt ? (
+              <>
+                {t('Renews')}{' '}
+                <span className='text-foreground/80 tabular-nums'>
+                  {shortDate(billing.nextBillingAt)}
+                </span>
+              </>
+            ) : billing.replenish ? (
+              t('+{{credits}} every {{hours}} h', {
+                credits: billing.replenish.credits,
+                hours,
+              })
+            ) : null}
+          </span>
         </div>
-      </div>
-      <div className='mt-1.5 grid grid-cols-3 gap-2 text-[11px] text-muted-foreground'>
-        <span>
-          {t('Visual')}{' '}
-          <span className='text-foreground/80 tabular-nums'>
-            {fmt.number(billing.visualCredits)}
-          </span>
-        </span>
-        <span className='text-center'>
-          {t('Downloads')}{' '}
-          <span className='text-foreground/80 tabular-nums'>
-            {fmt.number(billing.downloadsRemaining)}
-          </span>
-        </span>
-        <span className='text-end'>
-          {billing.nextBillingAt ? (
-            <>
-              {t('Renews')}{' '}
-              <span className='text-foreground/80 tabular-nums'>
-                {shortDate(billing.nextBillingAt)}
-              </span>
-            </>
-          ) : billing.replenish ? (
-            t('+{{credits}} every {{hours}} h', {
-              credits: billing.replenish.credits,
-              hours,
-            })
-          ) : null}
-        </span>
-      </div>
-    </button>
+      </button>
+      {account.billingError && (
+        <div
+          className='truncate text-[11px] text-destructive'
+          title={account.billingError}
+        >
+          {account.billingError}
+        </div>
+      )}
+    </div>
   )
 }

@@ -43,11 +43,13 @@
   "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "The Suno models offered to clients: aliases, which versions are enabled, and their limits.",
   "The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.": "The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.",
   "The backend does not record usage yet; these are made up.": "The backend does not record usage yet; these are made up.",
+  "The backend has no accounts yet; these are made up.": "The backend has no accounts yet; these are made up.",
   "The backend has no keys yet; these are made up.": "The backend has no keys yet; these are made up.",
   "The backend has no usage data yet; these numbers are made up.": "The backend has no usage data yet; these numbers are made up.",
   "The server swaps the code for tokens when you add the account.": "The server swaps the code for tokens when you add the account.",
   "The whole address (http://localhost:…/callback?code=…), or just the code": "The whole address (http://localhost:…/callback?code=…), or just the code",
   "This address belongs to another link. Copy a new link and try again.": "This address belongs to another link. Copy a new link and try again.",
   "Title": "Title",
+  "Unavailable": "Unavailable",
   "Web session from suno.com": "Web session from suno.com"
 }

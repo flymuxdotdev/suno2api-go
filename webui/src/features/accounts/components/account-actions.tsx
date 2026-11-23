@@ -114,6 +114,15 @@ export function AccountMenu({ account }: { account: SunoAccount }) {
             {t('Available models')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuItem
+            disabled={account.status === 'disabled' || run.isPending}
+            onSelect={() =>
+              run.mutate({ action: 'refreshToken', ids: [account.id] })
+            }
+          >
+            <KeyRound />
+            {t('Refresh token')}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setOpen('reimport')}>
             <RefreshCw />
             {t('Re-import token')}

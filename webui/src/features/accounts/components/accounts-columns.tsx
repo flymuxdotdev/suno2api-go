@@ -1,9 +1,11 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import type { TFunction } from 'i18next'
-import { Pencil } from 'lucide-react'
+import { Pencil, RefreshCw } from 'lucide-react'
 import { avatarColor, avatarInitial } from '@/lib/avatar'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { useRefreshBilling } from '../api'
 import type { SunoAccount } from '../data/types'
 import { maskName } from '../lib/state'
 import { AccountMenu, SuggestedAction } from './account-actions'
@@ -104,26 +106,9 @@ export function getAccountColumns({
     {
       id: 'credits',
       header: t('Song credits'),
-      cell: ({ row: { original: a } }) =>
-        a.billing ? (
-          <div className='w-32 space-y-1'>
-            <div className='flex justify-between text-xs tabular-nums'>
-              <span className='font-medium'>{number(a.billing.credits)}</span>
-              <span className='text-muted-foreground'>
-                {number(a.billing.monthlyUsage)}/
-                {number(a.billing.monthlyLimit)}
-              </span>
-            </div>
-            <UsageBar
-              used={a.billing.monthlyUsage}
-              limit={a.billing.monthlyLimit}
-            />
-          </div>
-        ) : (
-          <span className='text-xs text-red-600 dark:text-red-400'>
-            {t('Unavailable')}
-          </span>
-        ),
+      cell: ({ row: { original: a } }) => (
+        <CreditsCell account={a} t={t} number={number} />
+      ),
     },
     {
       id: 'visualDownloads',
@@ -236,4 +221,68 @@ export function getAccountColumns({
       meta: { className: 'w-44' },
     },
   ]
+}
+
+function CreditsCell({
+  account,
+  t,
+  number,
+}: {
+  account: SunoAccount
+  t: TFunction
+  number: (n: number) => string
+}) {
+  const refresh = useRefreshBilling()
+  const disabled = account.status === 'disabled'
+
+  if (!account.billing) {
+    return (
+      <Button
+        type='button'
+        variant='outline'
+        size='sm'
+        className='h-7 gap-1 px-2 text-xs'
+        disabled={refresh.isPending || disabled}
+        onClick={() => refresh.mutate(account.id)}
+        title={account.billingError ?? t('Refresh usage')}
+      >
+        <RefreshCw
+          className={cn('size-3', refresh.isPending && 'animate-spin')}
+        />
+        {refresh.isPending ? t('Loading usage…') : t('Refresh usage')}
+      </Button>
+    )
+  }
+
+  return (
+    <div className='flex items-center gap-1.5'>
+      <div className='w-28 space-y-1'>
+        <div className='flex justify-between text-xs tabular-nums'>
+          <span className='font-medium'>{number(account.billing.credits)}</span>
+          <span className='text-muted-foreground'>
+            {number(account.billing.monthlyUsage)}/
+            {number(account.billing.monthlyLimit)}
+          </span>
+        </div>
+        <UsageBar
+          used={account.billing.monthlyUsage}
+          limit={account.billing.monthlyLimit}
+        />
+      </div>
+      <Button
+        type='button'
+        variant='ghost'
+        size='icon'
+        className='size-6 shrink-0 text-muted-foreground hover:text-foreground'
+        disabled={refresh.isPending || disabled}
+        onClick={() => refresh.mutate(account.id)}
+        title={disabled ? t('Disabled') : t('Refresh usage')}
+        aria-label={t('Refresh usage')}
+      >
+        <RefreshCw
+          className={cn('size-3', refresh.isPending && 'animate-spin')}
+        />
+      </Button>
+    </div>
+  )
 }

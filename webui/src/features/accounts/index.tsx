@@ -24,6 +24,7 @@ import {
 } from '@dnd-kit/sortable'
 import {
   ChevronDown,
+  Coins,
   FileDown,
   FileUp,
   Plus,
@@ -34,7 +35,6 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useNumbers, useRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -56,7 +56,7 @@ import {
 import { DataTablePagination } from '@/components/data-table'
 import { AppHeader } from '@/components/layout/app-header'
 import { PageFooter, SectionPage } from '@/components/layout/section-page'
-import { useAccounts, useReorderAccounts } from './api'
+import { useAccountAction, useAccounts, useReorderAccounts } from './api'
 import { AccountCard } from './components/account-card'
 import { AccountEditDialog } from './components/account-edit-dialog'
 import { getAccountColumns } from './components/accounts-columns'
@@ -155,6 +155,7 @@ export function Accounts() {
   const [importing, setImporting] = useState(false)
   const [batchImporting, setBatchImporting] = useState(false)
   const reorder = useReorderAccounts()
+  const runAction = useAccountAction()
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, {
@@ -263,6 +264,11 @@ export function Accounts() {
     store(PRIVACY_KEY, on ? 'on' : 'off')
   }
 
+  const pageActiveIds = pageRows
+    .map((r) => r.original)
+    .filter((a) => a.status !== 'disabled')
+    .map((a) => a.id)
+
   return (
     <>
       <AppHeader />
@@ -270,13 +276,24 @@ export function Accounts() {
         title={t('Accounts')}
         actions={
           <>
-            <Badge
+            <Button
               variant='outline'
-              className='border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-              title={t('The backend has no accounts yet; these are made up.')}
+              size='sm'
+              onClick={() =>
+                runAction.mutate({
+                  action: 'refreshBilling',
+                  ids: pageActiveIds,
+                })
+              }
+              disabled={runAction.isPending || pageActiveIds.length === 0}
             >
-              {t('Sample data')}
-            </Badge>
+              {runAction.isPending ? (
+                <RefreshCw className='animate-spin' />
+              ) : (
+                <Coins />
+              )}
+              {t('Refresh page usage')}
+            </Button>
             <Button
               variant='outline'
               size='sm'

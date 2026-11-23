@@ -43,11 +43,13 @@
   "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "对客户端提供的 Suno 模型：别名、启用哪些版本，以及各自的限制。",
   "The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.": "suno.com 的 __client Cookie。粘贴导出工具生成的 JSON 会同时填好会话 ID。",
   "The backend does not record usage yet; these are made up.": "后端尚未记录用量，这些是示例数据。",
+  "The backend has no accounts yet; these are made up.": "后端尚无账号数据，这些账号是虚构的。",
   "The backend has no keys yet; these are made up.": "后端尚无密钥数据，这些密钥是虚构的。",
   "The backend has no usage data yet; these numbers are made up.": "后端尚无用量数据，这些数字是虚构的。",
   "The server swaps the code for tokens when you add the account.": "添加账号时，服务器会用 code 换取 Token。",
   "The whole address (http://localhost:…/callback?code=…), or just the code": "完整地址（http://localhost:…/callback?code=…），或只粘贴 code",
   "This address belongs to another link. Copy a new link and try again.": "这个地址来自另一个授权链接。请重新复制链接后再试。",
   "Title": "标题",
+  "Unavailable": "不可用",
   "Web session from suno.com": "suno.com 网页登录会话"
 }

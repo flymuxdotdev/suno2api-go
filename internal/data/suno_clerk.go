@@ -221,20 +221,23 @@ func parseJWTExpiry(jwt string) (time.Time, error) {
 }
 
 type studioBillingResponse struct {
-	IsActive                 bool            `json:"is_active"`
-	IsPastDue                bool            `json:"is_past_due"`
-	Credits                  int64           `json:"credits"`
-	SubscriptionType         json.RawMessage `json:"subscription_type"`
-	Period                   string          `json:"period"`
-	RenewsOn                 string          `json:"renews_on"`
-	PeriodEnd                string          `json:"period_end"`
-	MonthlyUsage             int64           `json:"monthly_usage"`
-	MonthlyLimit             int64           `json:"monthly_limit"`
-	TotalCreditsLeft         int64           `json:"total_credits_left"`
-	DownloadCredits          int64           `json:"download_credits"`
-	DownloadCreditsRemaining int64           `json:"download_credits_remaining"`
-	VisualsCreditsRemaining  int64           `json:"visuals_credits_remaining"`
-	CreditRateLimit          *struct {
+	IsActive          bool            `json:"is_active"`
+	IsPastDue         bool            `json:"is_past_due"`
+	Credits           int64           `json:"credits"`
+	SubscriptionType  json.RawMessage `json:"subscription_type"`
+	Period            string          `json:"period"`
+	RenewsOn          string          `json:"renews_on"`
+	PeriodEnd         string          `json:"period_end"`
+	MonthlyUsage      int64           `json:"monthly_usage"`
+	MonthlyLimit      int64           `json:"monthly_limit"`
+	TotalCreditsLeft  int64           `json:"total_credits_left"`
+	VisualsCreditsLeft int64          `json:"visuals_credits_left"`
+	DownloadUsage     *struct {
+		CurrentPeriodDownloadsUsed  int64 `json:"current_period_downloads_used"`
+		CurrentPeriodDownloadsLimit int64 `json:"current_period_downloads_limit"`
+		AdditionalDownloadRemaining int64 `json:"additional_download_remaining"`
+	} `json:"download_usage"`
+	CreditRateLimit *struct {
 		AvailableCredits      int64 `json:"available_credits"`
 		ReplenishCredits      int64 `json:"replenish_credits"`
 		ReplenishIntervalSecs int64 `json:"replenish_interval_secs"`
@@ -292,9 +295,10 @@ func parseStudioBilling(raw []byte) (*biz.SunoOAuthBilling, error) {
 	if credits <= 0 && parsed.Credits > 0 {
 		credits = parsed.Credits
 	}
-	downloads := parsed.DownloadCreditsRemaining
-	if downloads <= 0 && parsed.DownloadCredits > 0 {
-		downloads = parsed.DownloadCredits
+	var downloads int64
+	if parsed.DownloadUsage != nil {
+		periodRem := max(parsed.DownloadUsage.CurrentPeriodDownloadsLimit-parsed.DownloadUsage.CurrentPeriodDownloadsUsed, 0)
+		downloads = periodRem + max(parsed.DownloadUsage.AdditionalDownloadRemaining, 0)
 	}
 	nextBillingAt := parseSunoTime(parsed.RenewsOn)
 	if nextBillingAt == nil {
@@ -304,7 +308,7 @@ func parseStudioBilling(raw []byte) (*biz.SunoOAuthBilling, error) {
 		Credits:            int32(credits),
 		MonthlyUsage:       int32(parsed.MonthlyUsage),
 		MonthlyLimit:       int32(parsed.MonthlyLimit),
-		VisualCredits:      int32(parsed.VisualsCreditsRemaining),
+		VisualCredits:      int32(parsed.VisualsCreditsLeft),
 		DownloadsRemaining: int32(downloads),
 		BillingPeriod:      normalizeBillingPeriod(parsed.Period),
 		NextBillingAt:      nextBillingAt,

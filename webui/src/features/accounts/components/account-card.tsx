@@ -1,13 +1,7 @@
 import { useState } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import {
-  GripVertical,
-  Pencil,
-  RefreshCw,
-  RotateCcw,
-  Wallet,
-} from 'lucide-react'
+import { GripVertical, Pencil, RotateCcw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNumbers, useRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -67,7 +61,6 @@ export function AccountCard({
   const fmt = useNumbers()
   const state = accountState(account, now)
   const name = privacy ? maskName(account.name) : account.name
-  const disabled = account.status === 'disabled'
   const reason = account.statusMessage ?? account.cooldownReason
   const [showCredits, setShowCredits] = useState(false)
 
@@ -274,28 +267,6 @@ export function AccountCard({
             <GripVertical />
           </Button>
         )}
-        <Button
-          size='icon'
-          variant='ghost'
-          className='size-8 shrink-0'
-          onClick={() => go('refreshToken')}
-          disabled={run.isPending || disabled}
-          title={disabled ? t('Disabled') : t('Refresh token')}
-          aria-label={t('Refresh token')}
-        >
-          <RefreshCw className={cn(run.isPending && 'animate-spin')} />
-        </Button>
-        <Button
-          size='icon'
-          variant='ghost'
-          className='size-8 shrink-0'
-          onClick={() => go('refreshBilling')}
-          disabled={run.isPending || disabled}
-          title={disabled ? t('Disabled') : t('Refresh credits')}
-          aria-label={t('Refresh credits')}
-        >
-          <Wallet />
-        </Button>
         <span className='min-w-0 flex-1' />
         <SuggestedAction account={account} now={now} />
         <Button
