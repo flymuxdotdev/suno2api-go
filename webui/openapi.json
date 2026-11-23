@@ -1396,6 +1396,37 @@
         }
       }
     },
+    "/api/admin/suno/usage/clips/{clipId}/media": {
+      "get": {
+        "tags": [
+          "SunoUsageService"
+        ],
+        "description": "GetSunoUsageClipMedia returns short-lived presigned playback and cover URLs\n (plus current clip status and error detail) for a clip shown in usage logs.",
+        "operationId": "GetSunoUsageClipMedia",
+        "parameters": [
+          {
+            "name": "clipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunoUsageClipMedia"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/suno/usage/facets": {
       "get": {
         "tags": [
@@ -6619,6 +6650,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "errorStage": {
+            "type": "string"
+          },
+          "errorMessage": {
+            "type": "string"
           }
         },
         "required": [
@@ -6626,7 +6663,61 @@
           "title",
           "hasDurationSec",
           "durationSec",
-          "status"
+          "status",
+          "errorStage",
+          "errorMessage"
+        ]
+      },
+      "SunoUsageClipMedia": {
+        "type": "object",
+        "properties": {
+          "clipId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "upstreamStatus": {
+            "type": "string"
+          },
+          "mediaStatus": {
+            "type": "string"
+          },
+          "errorStage": {
+            "type": "string"
+          },
+          "errorMessage": {
+            "type": "string"
+          },
+          "audioUrl": {
+            "type": "string"
+          },
+          "coverUrl": {
+            "type": "string"
+          },
+          "hasDurationSec": {
+            "type": "boolean"
+          },
+          "durationSec": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "clipId",
+          "title",
+          "status",
+          "upstreamStatus",
+          "mediaStatus",
+          "errorStage",
+          "errorMessage",
+          "audioUrl",
+          "coverUrl",
+          "hasDurationSec",
+          "durationSec"
         ]
       },
       "SunoUsageFacetRef": {
@@ -6711,6 +6802,9 @@
           },
           "userAgent": {
             "type": "string"
+          },
+          "requestParams": {
+            "$ref": "#/components/schemas/SunoUsageRequestParams"
           }
         },
         "required": [
@@ -6732,7 +6826,76 @@
           "credits",
           "durationMs",
           "clientIp",
-          "userAgent"
+          "userAgent",
+          "requestParams"
+        ]
+      },
+      "SunoUsageRequestParams": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "negativeStyle": {
+            "type": "string"
+          },
+          "lyrics": {
+            "type": "string"
+          },
+          "instrumental": {
+            "type": "boolean"
+          },
+          "vocalGender": {
+            "type": "string"
+          },
+          "weirdness": {
+            "type": "number",
+            "format": "double"
+          },
+          "styleInfluence": {
+            "type": "number",
+            "format": "double"
+          },
+          "audioInfluence": {
+            "type": "number",
+            "format": "double"
+          },
+          "variety": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "duration": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "voiceId": {
+            "type": "string"
+          },
+          "maxMode": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "style",
+          "negativeStyle",
+          "lyrics",
+          "instrumental",
+          "vocalGender",
+          "weirdness",
+          "styleInfluence",
+          "audioInfluence",
+          "variety",
+          "duration",
+          "voiceId",
+          "maxMode"
         ]
       },
       "TestSunoAccountGenerateRequest": {

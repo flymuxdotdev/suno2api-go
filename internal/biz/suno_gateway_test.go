@@ -89,6 +89,9 @@ func (r *memSunoUsageLogRepo) UpdateByRequestID(_ context.Context, requestID str
 		if upd.TaskID != nil {
 			l.TaskID = *upd.TaskID
 		}
+		if upd.Model != nil {
+			l.Model = *upd.Model
+		}
 		if upd.Status != nil {
 			l.Status = *upd.Status
 		}
@@ -116,6 +119,48 @@ func (r *memSunoUsageLogRepo) UpdateByRequestID(_ context.Context, requestID str
 		}
 		if upd.DurationMs != nil {
 			l.DurationMs = *upd.DurationMs
+		}
+		return nil
+	}
+	return nil
+}
+
+func (r *memSunoUsageLogRepo) SyncClipByRequestID(_ context.Context, requestID string, clip SunoUsageClip, model string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, l := range r.logs {
+		if l.ID != requestID {
+			continue
+		}
+		matched := false
+		for i := range l.Clips {
+			if l.Clips[i].ID != clip.ID {
+				continue
+			}
+			if clip.Title != "" {
+				l.Clips[i].Title = clip.Title
+			}
+			if clip.DurationSec != nil {
+				v := *clip.DurationSec
+				l.Clips[i].DurationSec = &v
+			}
+			if clip.Status != "" {
+				l.Clips[i].Status = clip.Status
+			}
+			if clip.ErrorStage != "" {
+				l.Clips[i].ErrorStage = clip.ErrorStage
+			}
+			if clip.ErrorMessage != "" {
+				l.Clips[i].ErrorMessage = clip.ErrorMessage
+			}
+			matched = true
+			break
+		}
+		if !matched {
+			l.Clips = append(l.Clips, clip)
+		}
+		if l.Model == "" && model != "" {
+			l.Model = model
 		}
 		return nil
 	}

@@ -22,10 +22,31 @@ type SunoUsageLogAttempt struct {
 
 // SunoUsageLogClip is stored in the clips JSONB column of SunoUsageLog.
 type SunoUsageLogClip struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	DurationSec *int   `json:"duration_sec,omitempty"`
-	Status      string `json:"status"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	DurationSec  *int   `json:"duration_sec,omitempty"`
+	Status       string `json:"status"`
+	ErrorStage   string `json:"error_stage,omitempty"`
+	ErrorMessage string `json:"error_message,omitempty"`
+}
+
+// SunoUsageLogRequestParams stores sanitized generation parameters for a
+// request (never binary uploads or secrets).
+type SunoUsageLogRequestParams struct {
+	Title          string   `json:"title,omitempty"`
+	Description    string   `json:"description,omitempty"`
+	Style          string   `json:"style,omitempty"`
+	NegativeStyle  string   `json:"negative_style,omitempty"`
+	Lyrics         string   `json:"lyrics,omitempty"`
+	Instrumental   *bool    `json:"instrumental,omitempty"`
+	VocalGender    string   `json:"vocal_gender,omitempty"`
+	Weirdness      *float64 `json:"weirdness,omitempty"`
+	StyleInfluence *float64 `json:"style_influence,omitempty"`
+	AudioInfluence *float64 `json:"audio_influence,omitempty"`
+	Variety        *int     `json:"variety,omitempty"`
+	Duration       *int     `json:"duration,omitempty"`
+	VoiceID        string   `json:"voice_id,omitempty"`
+	MaxMode        *bool    `json:"max_mode,omitempty"`
 }
 
 // SunoUsageLog records every /v0/ gateway request, its upstream attempts and cost.
@@ -53,6 +74,7 @@ func (SunoUsageLog) Fields() []ent.Field {
 		field.String("account_name").Optional().Nillable(),
 		field.JSON("attempts", []SunoUsageLogAttempt{}).Optional(),
 		field.JSON("clips", []SunoUsageLogClip{}).Optional(),
+		field.JSON("request_params", &SunoUsageLogRequestParams{}).Optional(),
 		field.Int("credits").Default(0),
 		field.Int64("duration_ms").Default(0),
 		field.String("client_ip").Default(""),

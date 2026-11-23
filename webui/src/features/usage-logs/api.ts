@@ -1,5 +1,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { getSunoUsageFacets, listSunoUsageLogs } from '@/client/sdk.gen'
+import {
+  getSunoUsageClipMedia,
+  getSunoUsageFacets,
+  listSunoUsageLogs,
+} from '@/client/sdk.gen'
 import type { SunoUsageLog as SunoUsageLogDto } from '@/client/types.gen'
 import type { SunoOperation } from '@/lib/suno'
 import type {
@@ -39,8 +43,28 @@ function toUsageLog(dto: SunoUsageLogDto): UsageLog {
       id: c.id,
       title: c.title,
       durationSec: c.hasDurationSec ? c.durationSec : null,
-      status: (c.status || 'streaming') as 'complete' | 'streaming' | 'error',
+      status: (c.status || 'streaming') as UsageLog['clips'][number]['status'],
+      errorStage: c.errorStage || null,
+      errorMessage: c.errorMessage || null,
     })),
+    requestParams: dto.requestParams
+      ? {
+          title: dto.requestParams.title || '',
+          description: dto.requestParams.description || '',
+          style: dto.requestParams.style || '',
+          negativeStyle: dto.requestParams.negativeStyle || '',
+          lyrics: dto.requestParams.lyrics || '',
+          instrumental: dto.requestParams.instrumental ?? null,
+          vocalGender: dto.requestParams.vocalGender || '',
+          weirdness: dto.requestParams.weirdness ?? null,
+          styleInfluence: dto.requestParams.styleInfluence ?? null,
+          audioInfluence: dto.requestParams.audioInfluence ?? null,
+          variety: dto.requestParams.variety ?? null,
+          duration: dto.requestParams.duration ?? null,
+          voiceId: dto.requestParams.voiceId || '',
+          maxMode: dto.requestParams.maxMode ?? null,
+        }
+      : null,
     credits: dto.credits,
     durationMs: Number(dto.durationMs || 0),
     clientIp: dto.clientIp,
@@ -91,5 +115,22 @@ export function useUsageFacets() {
       }
     },
     staleTime: 60_000,
+  })
+}
+
+/** On-demand presigned playback/cover URLs and latest error detail for a clip. */
+export function useUsageClipMedia(clipId: string | null) {
+  return useQuery({
+    queryKey: [...KEY, 'clip-media', clipId],
+    enabled: Boolean(clipId),
+    queryFn: async () => {
+      const { data } = await getSunoUsageClipMedia({
+        path: { clipId: clipId! },
+        throwOnError: true,
+      })
+      return data
+    },
+    staleTime: 10 * 60_000,
+    retry: false,
   })
 }

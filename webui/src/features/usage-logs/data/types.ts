@@ -47,7 +47,26 @@ export type UsageClip = {
   title: string
   /** Null until the clip is done. */
   durationSec: number | null
-  status: 'complete' | 'streaming' | 'error'
+  status: 'complete' | 'streaming' | 'submitted' | 'queued' | 'error' | 'unknown'
+  errorStage?: string | null
+  errorMessage?: string | null
+}
+
+export type UsageRequestParams = {
+  title: string
+  description: string
+  style: string
+  negativeStyle: string
+  lyrics: string
+  instrumental: boolean | null
+  vocalGender: string
+  weirdness: number | null
+  styleInfluence: number | null
+  audioInfluence: number | null
+  variety: number | null
+  duration: number | null
+  voiceId: string
+  maxMode: boolean | null
 }
 
 export type UsageLog = {
@@ -71,6 +90,7 @@ export type UsageLog = {
   accountName: string | null
   attempts: UsageAttempt[]
   clips: UsageClip[]
+  requestParams?: UsageRequestParams | null
   /** Suno credits spent; 0 for failed calls and free operations. */
   credits: number
   /** Submit to the last clip done (or to the answer for instant calls). */

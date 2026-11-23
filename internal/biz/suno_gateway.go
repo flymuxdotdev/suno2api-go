@@ -231,21 +231,23 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	}
 
 	// 4. Enforce API key quota before touching any upstream account.
+	reqParams := extractUsageRequestParams(req.Body)
 	if keyQuotaExceeded(key) {
 		uc.recordLog(ctx, &SunoUsageLog{
-			ID:           reqID,
-			At:           started,
-			KeyID:        key.ID,
-			KeyName:      key.Name,
-			Operation:    route.Operation,
-			Model:        route.Model,
-			Endpoint:     req.Method + " " + req.Path,
-			Status:       UsageStatusFailed,
-			ErrorType:    UsageErrKeyQuota,
-			ErrorMessage: "API key quota exceeded",
-			DurationMs:   uc.now().Sub(started).Milliseconds(),
-			ClientIP:     req.ClientIP,
-			UserAgent:    req.UserAgent,
+			ID:            reqID,
+			At:            started,
+			KeyID:         key.ID,
+			KeyName:       key.Name,
+			Operation:     route.Operation,
+			Model:         route.Model,
+			Endpoint:      req.Method + " " + req.Path,
+			Status:        UsageStatusFailed,
+			ErrorType:     UsageErrKeyQuota,
+			ErrorMessage:  "API key quota exceeded",
+			RequestParams: reqParams,
+			DurationMs:    uc.now().Sub(started).Milliseconds(),
+			ClientIP:      req.ClientIP,
+			UserAgent:     req.UserAgent,
 		})
 		return v0ErrorResponse(reqID, http.StatusTooManyRequests, "key_quota_exceeded", "API key quota exceeded")
 	}
@@ -268,19 +270,20 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				if valid, reason := uc.voiceAccountHealth(ctx, acc); !valid {
 					msg := "Voice is no longer available (" + reason + "); please re-enroll via /v0/voices"
 					uc.recordLog(ctx, &SunoUsageLog{
-						ID:           reqID,
-						At:           started,
-						KeyID:        key.ID,
-						KeyName:      key.Name,
-						Operation:    route.Operation,
-						Model:        route.Model,
-						Endpoint:     req.Method + " " + req.Path,
-						Status:       UsageStatusFailed,
-						ErrorType:    UsageErrNoAccount,
-						ErrorMessage: msg,
-						DurationMs:   uc.now().Sub(started).Milliseconds(),
-						ClientIP:     req.ClientIP,
-						UserAgent:    req.UserAgent,
+						ID:            reqID,
+						At:            started,
+						KeyID:         key.ID,
+						KeyName:       key.Name,
+						Operation:     route.Operation,
+						Model:         route.Model,
+						Endpoint:      req.Method + " " + req.Path,
+						Status:        UsageStatusFailed,
+						ErrorType:     UsageErrNoAccount,
+						ErrorMessage:  msg,
+						RequestParams: reqParams,
+						DurationMs:    uc.now().Sub(started).Milliseconds(),
+						ClientIP:      req.ClientIP,
+						UserAgent:     req.UserAgent,
 					})
 					return v0ErrorResponse(reqID, http.StatusConflict, "voice_unavailable", msg)
 				}
@@ -315,19 +318,20 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 		if len(candidates) == 0 {
 			uc.recordLog(ctx, &SunoUsageLog{
-				ID:           reqID,
-				At:           started,
-				KeyID:        key.ID,
-				KeyName:      key.Name,
-				Operation:    route.Operation,
-				Model:        route.Model,
-				Endpoint:     req.Method + " " + req.Path,
-				Status:       UsageStatusFailed,
-				ErrorType:    UsageErrNoAccount,
-				ErrorMessage: "No eligible upstream Suno account available",
-				DurationMs:   uc.now().Sub(started).Milliseconds(),
-				ClientIP:     req.ClientIP,
-				UserAgent:    req.UserAgent,
+				ID:            reqID,
+				At:            started,
+				KeyID:         key.ID,
+				KeyName:       key.Name,
+				Operation:     route.Operation,
+				Model:         route.Model,
+				Endpoint:      req.Method + " " + req.Path,
+				Status:        UsageStatusFailed,
+				ErrorType:     UsageErrNoAccount,
+				ErrorMessage:  "No eligible upstream Suno account available",
+				RequestParams: reqParams,
+				DurationMs:    uc.now().Sub(started).Milliseconds(),
+				ClientIP:      req.ClientIP,
+				UserAgent:     req.UserAgent,
 			})
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No eligible upstream Suno account available")
 		}
@@ -435,22 +439,23 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 
 			accID := acc.ID
 			uc.recordLog(ctx, &SunoUsageLog{
-				ID:          reqID,
-				At:          started,
-				KeyID:       key.ID,
-				KeyName:     key.Name,
-				Operation:   route.Operation,
-				Model:       route.Model,
-				Endpoint:    req.Method + " " + req.Path,
-				Status:      UsageStatusSuccess,
-				AccountID:   &accID,
-				AccountName: acc.Name,
-				Attempts:    attempts,
-				Clips:       clips,
-				Credits:     credits,
-				DurationMs:  uc.now().Sub(started).Milliseconds(),
-				ClientIP:    req.ClientIP,
-				UserAgent:   req.UserAgent,
+				ID:            reqID,
+				At:            started,
+				KeyID:         key.ID,
+				KeyName:       key.Name,
+				Operation:     route.Operation,
+				Model:         route.Model,
+				Endpoint:      req.Method + " " + req.Path,
+				Status:        UsageStatusSuccess,
+				AccountID:     &accID,
+				AccountName:   acc.Name,
+				Attempts:      attempts,
+				Clips:         clips,
+				RequestParams: reqParams,
+				Credits:       credits,
+				DurationMs:    uc.now().Sub(started).Milliseconds(),
+				ClientIP:      req.ClientIP,
+				UserAgent:     req.UserAgent,
 			})
 			ct := resp.ContentType
 			if ct == "" {
@@ -487,22 +492,23 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		lastAccName = lastAcc.Name
 	}
 	uc.recordLog(ctx, &SunoUsageLog{
-		ID:           reqID,
-		At:           started,
-		KeyID:        key.ID,
-		KeyName:      key.Name,
-		Operation:    route.Operation,
-		Model:        route.Model,
-		Endpoint:     req.Method + " " + req.Path,
-		Status:       UsageStatusFailed,
-		ErrorType:    lastErrType,
-		ErrorMessage: trimErr(lastErrMsg),
-		AccountID:    lastAccID,
-		AccountName:  lastAccName,
-		Attempts:     attempts,
-		DurationMs:   uc.now().Sub(started).Milliseconds(),
-		ClientIP:     req.ClientIP,
-		UserAgent:    req.UserAgent,
+		ID:            reqID,
+		At:            started,
+		KeyID:         key.ID,
+		KeyName:       key.Name,
+		Operation:     route.Operation,
+		Model:         route.Model,
+		Endpoint:      req.Method + " " + req.Path,
+		Status:        UsageStatusFailed,
+		ErrorType:     lastErrType,
+		ErrorMessage:  trimErr(lastErrMsg),
+		AccountID:     lastAccID,
+		AccountName:   lastAccName,
+		Attempts:      attempts,
+		RequestParams: reqParams,
+		DurationMs:    uc.now().Sub(started).Milliseconds(),
+		ClientIP:      req.ClientIP,
+		UserAgent:     req.UserAgent,
 	})
 
 	if lastResp != nil && lastResp.StatusCode > 0 {

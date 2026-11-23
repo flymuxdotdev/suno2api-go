@@ -325,6 +325,51 @@ func (o *mediaIngestObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 	}
 }
 
+type usageLogClipObserver struct {
+	logs SunoUsageLogRepo
+}
+
+// NewUsageLogClipObserver returns a ClipObserver that keeps suno_usage_logs
+// clip metadata (title, duration, final status) and model in sync as async
+// clips progress through polling and media ingestion.
+func NewUsageLogClipObserver(logs SunoUsageLogRepo) ClipObserver {
+	if logs == nil {
+		return nil
+	}
+	return &usageLogClipObserver{logs: logs}
+}
+
+func (o *usageLogClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
+	if o == nil || o.logs == nil || ev.Clip == nil || strings.TrimSpace(ev.Clip.RequestID) == "" {
+		return
+	}
+	switch ev.Type {
+	case ClipEventUpstreamCompleted,
+		ClipEventMediaReady,
+		ClipEventUpstreamFailed,
+		ClipEventPollTimedOut,
+		ClipEventMediaFailed:
+	default:
+		return
+	}
+	var durPtr *int
+	if ev.Clip.Duration != nil && *ev.Clip.Duration > 0 {
+		sec := int(*ev.Clip.Duration + 0.5)
+		durPtr = &sec
+	}
+	clip := SunoUsageClip{
+		ID:           ev.Clip.ClipID,
+		Title:        ev.Clip.Title,
+		DurationSec:  durPtr,
+		Status:       ev.Clip.ClientVisibleStatus(),
+		ErrorStage:   ev.Clip.ErrorStage,
+		ErrorMessage: ev.Clip.ErrorMessage,
+	}
+	if err := o.logs.SyncClipByRequestID(ctx, ev.Clip.RequestID, clip, ev.Clip.Model); err != nil {
+		log.Warn("sync usage log clip failed", "request_id", ev.Clip.RequestID, "clip_id", ev.Clip.ClipID, "err", err)
+	}
+}
+
 // CanSubmitAsync reports whether the pipeline has a queue for async submission.
 func (uc *SunoClipPipelineUsecase) CanSubmitAsync() bool {
 	return uc != nil && uc.queue != nil

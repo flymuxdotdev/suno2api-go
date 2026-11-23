@@ -52,6 +52,8 @@ type SunoUsageLog struct {
 	Attempts []schema.SunoUsageLogAttempt `json:"attempts,omitempty"`
 	// Clips holds the value of the "clips" field.
 	Clips []schema.SunoUsageLogClip `json:"clips,omitempty"`
+	// RequestParams holds the value of the "request_params" field.
+	RequestParams *schema.SunoUsageLogRequestParams `json:"request_params,omitempty"`
 	// Credits holds the value of the "credits" field.
 	Credits int `json:"credits,omitempty"`
 	// DurationMs holds the value of the "duration_ms" field.
@@ -70,7 +72,7 @@ func (*SunoUsageLog) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case sunousagelog.FieldAccountID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
-		case sunousagelog.FieldAttempts, sunousagelog.FieldClips:
+		case sunousagelog.FieldAttempts, sunousagelog.FieldClips, sunousagelog.FieldRequestParams:
 			values[i] = new([]byte)
 		case sunousagelog.FieldCredits, sunousagelog.FieldDurationMs:
 			values[i] = new(sql.NullInt64)
@@ -206,6 +208,14 @@ func (_m *SunoUsageLog) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field clips: %w", err)
 				}
 			}
+		case sunousagelog.FieldRequestParams:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field request_params", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.RequestParams); err != nil {
+					return fmt.Errorf("unmarshal field request_params: %w", err)
+				}
+			}
 		case sunousagelog.FieldCredits:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field credits", values[i])
@@ -323,6 +333,9 @@ func (_m *SunoUsageLog) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("clips=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Clips))
+	builder.WriteString(", ")
+	builder.WriteString("request_params=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RequestParams))
 	builder.WriteString(", ")
 	builder.WriteString("credits=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Credits))

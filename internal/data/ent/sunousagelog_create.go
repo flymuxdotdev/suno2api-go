@@ -185,6 +185,12 @@ func (_c *SunoUsageLogCreate) SetClips(v []schema.SunoUsageLogClip) *SunoUsageLo
 	return _c
 }
 
+// SetRequestParams sets the "request_params" field.
+func (_c *SunoUsageLogCreate) SetRequestParams(v *schema.SunoUsageLogRequestParams) *SunoUsageLogCreate {
+	_c.mutation.SetRequestParams(v)
+	return _c
+}
+
 // SetCredits sets the "credits" field.
 func (_c *SunoUsageLogCreate) SetCredits(v int) *SunoUsageLogCreate {
 	_c.mutation.SetCredits(v)
@@ -464,6 +470,10 @@ func (_c *SunoUsageLogCreate) createSpec() (*SunoUsageLog, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.Clips(); ok {
 		_spec.SetField(sunousagelog.FieldClips, field.TypeJSON, value)
 		_node.Clips = value
+	}
+	if value, ok := _c.mutation.RequestParams(); ok {
+		_spec.SetField(sunousagelog.FieldRequestParams, field.TypeJSON, value)
+		_node.RequestParams = value
 	}
 	if value, ok := _c.mutation.Credits(); ok {
 		_spec.SetField(sunousagelog.FieldCredits, field.TypeInt, value)
@@ -752,6 +762,24 @@ func (u *SunoUsageLogUpsert) UpdateClips() *SunoUsageLogUpsert {
 // ClearClips clears the value of the "clips" field.
 func (u *SunoUsageLogUpsert) ClearClips() *SunoUsageLogUpsert {
 	u.SetNull(sunousagelog.FieldClips)
+	return u
+}
+
+// SetRequestParams sets the "request_params" field.
+func (u *SunoUsageLogUpsert) SetRequestParams(v *schema.SunoUsageLogRequestParams) *SunoUsageLogUpsert {
+	u.Set(sunousagelog.FieldRequestParams, v)
+	return u
+}
+
+// UpdateRequestParams sets the "request_params" field to the value that was provided on create.
+func (u *SunoUsageLogUpsert) UpdateRequestParams() *SunoUsageLogUpsert {
+	u.SetExcluded(sunousagelog.FieldRequestParams)
+	return u
+}
+
+// ClearRequestParams clears the value of the "request_params" field.
+func (u *SunoUsageLogUpsert) ClearRequestParams() *SunoUsageLogUpsert {
+	u.SetNull(sunousagelog.FieldRequestParams)
 	return u
 }
 
@@ -1122,6 +1150,27 @@ func (u *SunoUsageLogUpsertOne) UpdateClips() *SunoUsageLogUpsertOne {
 func (u *SunoUsageLogUpsertOne) ClearClips() *SunoUsageLogUpsertOne {
 	return u.Update(func(s *SunoUsageLogUpsert) {
 		s.ClearClips()
+	})
+}
+
+// SetRequestParams sets the "request_params" field.
+func (u *SunoUsageLogUpsertOne) SetRequestParams(v *schema.SunoUsageLogRequestParams) *SunoUsageLogUpsertOne {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.SetRequestParams(v)
+	})
+}
+
+// UpdateRequestParams sets the "request_params" field to the value that was provided on create.
+func (u *SunoUsageLogUpsertOne) UpdateRequestParams() *SunoUsageLogUpsertOne {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.UpdateRequestParams()
+	})
+}
+
+// ClearRequestParams clears the value of the "request_params" field.
+func (u *SunoUsageLogUpsertOne) ClearRequestParams() *SunoUsageLogUpsertOne {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.ClearRequestParams()
 	})
 }
 
@@ -1669,6 +1718,27 @@ func (u *SunoUsageLogUpsertBulk) UpdateClips() *SunoUsageLogUpsertBulk {
 func (u *SunoUsageLogUpsertBulk) ClearClips() *SunoUsageLogUpsertBulk {
 	return u.Update(func(s *SunoUsageLogUpsert) {
 		s.ClearClips()
+	})
+}
+
+// SetRequestParams sets the "request_params" field.
+func (u *SunoUsageLogUpsertBulk) SetRequestParams(v *schema.SunoUsageLogRequestParams) *SunoUsageLogUpsertBulk {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.SetRequestParams(v)
+	})
+}
+
+// UpdateRequestParams sets the "request_params" field to the value that was provided on create.
+func (u *SunoUsageLogUpsertBulk) UpdateRequestParams() *SunoUsageLogUpsertBulk {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.UpdateRequestParams()
+	})
+}
+
+// ClearRequestParams clears the value of the "request_params" field.
+func (u *SunoUsageLogUpsertBulk) ClearRequestParams() *SunoUsageLogUpsertBulk {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.ClearRequestParams()
 	})
 }
 

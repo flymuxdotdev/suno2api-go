@@ -19,12 +19,16 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationSunoUsageServiceGetSunoDashboardStats = "/suno.v1.SunoUsageService/GetSunoDashboardStats"
+const OperationSunoUsageServiceGetSunoUsageClipMedia = "/suno.v1.SunoUsageService/GetSunoUsageClipMedia"
 const OperationSunoUsageServiceGetSunoUsageFacets = "/suno.v1.SunoUsageService/GetSunoUsageFacets"
 const OperationSunoUsageServiceListSunoUsageLogs = "/suno.v1.SunoUsageService/ListSunoUsageLogs"
 
 type SunoUsageServiceHTTPServer interface {
 	// GetSunoDashboardStats GetSunoDashboardStats returns aggregated metrics for the overview page.
 	GetSunoDashboardStats(context.Context, *GetSunoDashboardStatsRequest) (*SunoDashboardStats, error)
+	// GetSunoUsageClipMedia GetSunoUsageClipMedia returns short-lived presigned playback and cover URLs
+	// (plus current clip status and error detail) for a clip shown in usage logs.
+	GetSunoUsageClipMedia(context.Context, *GetSunoUsageClipMediaRequest) (*SunoUsageClipMedia, error)
 	// GetSunoUsageFacets GetSunoUsageFacets returns distinct models, keys and accounts for filters.
 	GetSunoUsageFacets(context.Context, *emptypb.Empty) (*GetSunoUsageFacetsReply, error)
 	// ListSunoUsageLogs ListSunoUsageLogs returns gateway request logs matching the filters.
@@ -36,6 +40,7 @@ func RegisterSunoUsageServiceHTTPServer(s *http.Server, srv SunoUsageServiceHTTP
 	r.Handle("GET", "/api/admin/suno/usage/logs", _SunoUsageService_ListSunoUsageLogs0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/admin/suno/usage/facets", _SunoUsageService_GetSunoUsageFacets0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/admin/suno/dashboard", _SunoUsageService_GetSunoDashboardStats0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/admin/suno/usage/clips/{clip_id}/media", _SunoUsageService_GetSunoUsageClipMedia0_HTTP_Handler(srv))
 }
 
 func _SunoUsageService_ListSunoUsageLogs0_HTTP_Handler(srv SunoUsageServiceHTTPServer) func(ctx http.Context) error {
@@ -95,9 +100,34 @@ func _SunoUsageService_GetSunoDashboardStats0_HTTP_Handler(srv SunoUsageServiceH
 	}
 }
 
+func _SunoUsageService_GetSunoUsageClipMedia0_HTTP_Handler(srv SunoUsageServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in GetSunoUsageClipMediaRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoUsageServiceGetSunoUsageClipMedia)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.GetSunoUsageClipMedia(ctx, req.(*GetSunoUsageClipMediaRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SunoUsageClipMedia)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SunoUsageServiceHTTPClient interface {
 	// GetSunoDashboardStats GetSunoDashboardStats returns aggregated metrics for the overview page.
 	GetSunoDashboardStats(ctx context.Context, req *GetSunoDashboardStatsRequest, opts ...http.CallOption) (rsp *SunoDashboardStats, err error)
+	// GetSunoUsageClipMedia GetSunoUsageClipMedia returns short-lived presigned playback and cover URLs
+	// (plus current clip status and error detail) for a clip shown in usage logs.
+	GetSunoUsageClipMedia(ctx context.Context, req *GetSunoUsageClipMediaRequest, opts ...http.CallOption) (rsp *SunoUsageClipMedia, err error)
 	// GetSunoUsageFacets GetSunoUsageFacets returns distinct models, keys and accounts for filters.
 	GetSunoUsageFacets(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *GetSunoUsageFacetsReply, err error)
 	// ListSunoUsageLogs ListSunoUsageLogs returns gateway request logs matching the filters.
@@ -120,6 +150,24 @@ func (c *SunoUsageServiceHTTPClientImpl) GetSunoDashboardStats(ctx context.Conte
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationSunoUsageServiceGetSunoDashboardStats),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetSunoUsageClipMedia GetSunoUsageClipMedia returns short-lived presigned playback and cover URLs
+// (plus current clip status and error detail) for a clip shown in usage logs.
+func (c *SunoUsageServiceHTTPClientImpl) GetSunoUsageClipMedia(ctx context.Context, in *GetSunoUsageClipMediaRequest, opts ...http.CallOption) (*SunoUsageClipMedia, error) {
+	var out SunoUsageClipMedia
+	pattern := "/api/admin/suno/usage/clips/{clip_id}/media"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationSunoUsageServiceGetSunoUsageClipMedia),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)

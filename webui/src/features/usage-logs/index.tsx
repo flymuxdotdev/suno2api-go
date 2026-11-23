@@ -286,6 +286,9 @@ function LogRow({ log, onOpen }: { log: UsageLog; onOpen: () => void }) {
   const relative = useRelativeTime()
   const fmt = useNumbers()
   const songs = log.clips.filter((c) => c.status === 'complete').length
+  const failedClips = log.clips.filter(
+    (c) => c.status === 'error' || c.status === 'unknown'
+  ).length
 
   return (
     <TableRow
@@ -323,7 +326,10 @@ function LogRow({ log, onOpen }: { log: UsageLog; onOpen: () => void }) {
             {t(STATUS_LABELS[log.status])}
           </Badge>
           {log.errorType && (
-            <span className='text-[11px] text-muted-foreground'>
+            <span
+              className='text-[11px] text-muted-foreground'
+              title={log.errorMessage ?? undefined}
+            >
               {t(ERROR_LABELS[log.errorType])}
             </span>
           )}
@@ -332,8 +338,25 @@ function LogRow({ log, onOpen }: { log: UsageLog; onOpen: () => void }) {
       <TableCell>
         <AttemptChain log={log} />
       </TableCell>
-      <TableCell className='text-end tabular-nums'>
-        {log.clips.length === 0 ? '—' : songs}
+      <TableCell
+        className={cn(
+          'text-end tabular-nums',
+          failedClips > 0 && 'text-amber-600 dark:text-amber-400'
+        )}
+        title={
+          failedClips > 0
+            ? t('{{failed}} of {{total}} clips failed', {
+                failed: failedClips,
+                total: log.clips.length,
+              })
+            : undefined
+        }
+      >
+        {log.clips.length === 0
+          ? '—'
+          : failedClips > 0
+            ? `${songs}/${log.clips.length}`
+            : songs}
       </TableCell>
       <TableCell className='text-end tabular-nums'>
         {log.credits === 0 ? '—' : fmt.number(log.credits)}

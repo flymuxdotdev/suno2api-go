@@ -381,6 +381,7 @@ var (
 		{Name: "account_name", Type: field.TypeString, Nullable: true},
 		{Name: "attempts", Type: field.TypeJSON, Nullable: true},
 		{Name: "clips", Type: field.TypeJSON, Nullable: true},
+		{Name: "request_params", Type: field.TypeJSON, Nullable: true},
 		{Name: "credits", Type: field.TypeInt, Default: 0},
 		{Name: "duration_ms", Type: field.TypeInt64, Default: 0},
 		{Name: "client_ip", Type: field.TypeString, Default: ""},

@@ -476,3 +476,75 @@ func TestSunoGatewayThreeTierAffinity(t *testing.T) {
 		t.Fatalf("stems AffinityRequired expected 503, got %d %s", rStems.StatusCode, rStems.Body)
 	}
 }
+
+func TestUsageLogClipObserverSyncsStatusTitleDurationAndModel(t *testing.T) {
+	ctx := context.Background()
+	logs := &memSunoUsageLogRepo{}
+	_ = logs.Create(ctx, &SunoUsageLog{
+		ID:        "req-1",
+		Operation: "generate",
+		Model:     "",
+		Status:    UsageStatusSuccess,
+		Clips: []SunoUsageClip{
+			{ID: "clip-1", Status: ClipUpstreamSubmitted},
+			{ID: "clip-2", Status: ClipUpstreamSubmitted},
+		},
+	})
+
+	obs := NewUsageLogClipObserver(logs)
+	dur := 83.96
+	obs.OnClipEvent(ctx, ClipEvent{
+		Type: ClipEventUpstreamCompleted,
+		Clip: &SunoClip{
+			ClipID:         "clip-1",
+			RequestID:      "req-1",
+			Title:          "Neon Rain",
+			Model:          "v6",
+			Duration:       &dur,
+			UpstreamStatus: ClipUpstreamComplete,
+			MediaStatus:    ClipMediaPending,
+		},
+	})
+
+	got, _ := logs.GetByRequestID(ctx, "req-1")
+	if got.Model != "v6" {
+		t.Fatalf("expected model v6, got %q", got.Model)
+	}
+	if got.Clips[0].Status != ClipUpstreamStreaming || got.Clips[0].Title != "Neon Rain" {
+		t.Fatalf("expected streaming + title while media pending, got %+v", got.Clips[0])
+	}
+	if got.Clips[0].DurationSec == nil || *got.Clips[0].DurationSec != 84 {
+		t.Fatalf("expected rounded duration 84, got %+v", got.Clips[0].DurationSec)
+	}
+
+	// Media ready transitions clip-1 to complete; clip-2 fails upstream.
+	obs.OnClipEvent(ctx, ClipEvent{
+		Type: ClipEventMediaReady,
+		Clip: &SunoClip{
+			ClipID:         "clip-1",
+			RequestID:      "req-1",
+			Title:          "Neon Rain",
+			Model:          "v6",
+			Duration:       &dur,
+			UpstreamStatus: ClipUpstreamComplete,
+			MediaStatus:    ClipMediaReady,
+		},
+	})
+	obs.OnClipEvent(ctx, ClipEvent{
+		Type: ClipEventUpstreamFailed,
+		Clip: &SunoClip{
+			ClipID:         "clip-2",
+			RequestID:      "req-1",
+			UpstreamStatus: ClipUpstreamError,
+			MediaStatus:    ClipMediaPending,
+		},
+	})
+
+	got, _ = logs.GetByRequestID(ctx, "req-1")
+	if got.Clips[0].Status != ClipUpstreamComplete {
+		t.Fatalf("expected clip-1 complete, got %+v", got.Clips[0])
+	}
+	if got.Clips[1].Status != ClipUpstreamError {
+		t.Fatalf("expected clip-2 error, got %+v", got.Clips[1])
+	}
+}

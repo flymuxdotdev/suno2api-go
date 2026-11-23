@@ -82,10 +82,11 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	}
 	sunoGroupUC := biz.NewSunoGroupUsecase(sunoGroupRepo)
 	sunoAPIKeyUC := biz.NewSunoAPIKeyUsecase(sunoAPIKeyRepo)
-	sunoUsageUC := biz.NewSunoUsageUsecase(sunoUsageLogRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAPIKeyRepo)
+	sunoUsageUC := biz.NewSunoUsageUsecase(sunoUsageLogRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAPIKeyRepo, sunoClipRepo, objectStore)
 
 	sunoDrivers := data.NewSunoDrivers(captchaSolver)
 	sunoClipPipelineUC := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUC, sunoProxyUC, sunoDrivers)
+	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo))
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)
 
 	// HTTP services & server.

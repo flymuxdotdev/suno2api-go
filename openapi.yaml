@@ -877,6 +877,27 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.ListSunoProxyAccountsReply'
+    /api/admin/suno/usage/clips/{clipId}/media:
+        get:
+            tags:
+                - SunoUsageService
+            description: |-
+                GetSunoUsageClipMedia returns short-lived presigned playback and cover URLs
+                 (plus current clip status and error detail) for a clip shown in usage logs.
+            operationId: SunoUsageService_GetSunoUsageClipMedia
+            parameters:
+                - name: clipId
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.SunoUsageClipMedia'
     /api/admin/suno/usage/facets:
         get:
             tags:
@@ -3929,6 +3950,36 @@ components:
                     format: int32
                 status:
                     type: string
+                errorStage:
+                    type: string
+                errorMessage:
+                    type: string
+        suno.v1.SunoUsageClipMedia:
+            type: object
+            properties:
+                clipId:
+                    type: string
+                title:
+                    type: string
+                status:
+                    type: string
+                upstreamStatus:
+                    type: string
+                mediaStatus:
+                    type: string
+                errorStage:
+                    type: string
+                errorMessage:
+                    type: string
+                audioUrl:
+                    type: string
+                coverUrl:
+                    type: string
+                hasDurationSec:
+                    type: boolean
+                durationSec:
+                    type: integer
+                    format: int32
         suno.v1.SunoUsageFacetRef:
             type: object
             properties:
@@ -3983,6 +4034,44 @@ components:
                     type: string
                 userAgent:
                     type: string
+                requestParams:
+                    $ref: '#/components/schemas/suno.v1.SunoUsageRequestParams'
+        suno.v1.SunoUsageRequestParams:
+            type: object
+            properties:
+                title:
+                    type: string
+                description:
+                    type: string
+                style:
+                    type: string
+                negativeStyle:
+                    type: string
+                lyrics:
+                    type: string
+                instrumental:
+                    type: boolean
+                vocalGender:
+                    type: string
+                weirdness:
+                    type: number
+                    format: double
+                styleInfluence:
+                    type: number
+                    format: double
+                audioInfluence:
+                    type: number
+                    format: double
+                variety:
+                    type: integer
+                    format: int32
+                duration:
+                    type: integer
+                    format: int32
+                voiceId:
+                    type: string
+                maxMode:
+                    type: boolean
         suno.v1.TestSunoAccountGenerateRequest:
             required:
                 - id

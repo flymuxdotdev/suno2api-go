@@ -167,6 +167,29 @@ func (s *SunoUsageService) GetSunoDashboardStats(ctx context.Context, req *v1.Ge
 	}, nil
 }
 
+func (s *SunoUsageService) GetSunoUsageClipMedia(ctx context.Context, req *v1.GetSunoUsageClipMediaRequest) (*v1.SunoUsageClipMedia, error) {
+	media, err := s.uc.GetClipMedia(ctx, req.GetClipId())
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.SunoUsageClipMedia{
+		ClipId:         media.ClipID,
+		Title:          media.Title,
+		Status:         media.Status,
+		UpstreamStatus: media.UpstreamStatus,
+		MediaStatus:    media.MediaStatus,
+		ErrorStage:     media.ErrorStage,
+		ErrorMessage:   media.ErrorMessage,
+		AudioUrl:       media.AudioURL,
+		CoverUrl:       media.CoverURL,
+	}
+	if media.DurationSec != nil {
+		out.HasDurationSec = true
+		out.DurationSec = int32(*media.DurationSec)
+	}
+	return out, nil
+}
+
 func toSunoUsageLogProto(e *biz.SunoUsageLog) *v1.SunoUsageLog {
 	attempts := make([]*v1.SunoUsageAttempt, 0, len(e.Attempts))
 	for _, a := range e.Attempts {
@@ -187,9 +210,11 @@ func toSunoUsageLogProto(e *biz.SunoUsageLog) *v1.SunoUsageLog {
 	clips := make([]*v1.SunoUsageClip, 0, len(e.Clips))
 	for _, c := range e.Clips {
 		item := &v1.SunoUsageClip{
-			Id:     c.ID,
-			Title:  c.Title,
-			Status: c.Status,
+			Id:           c.ID,
+			Title:        c.Title,
+			Status:       c.Status,
+			ErrorStage:   c.ErrorStage,
+			ErrorMessage: c.ErrorMessage,
 		}
 		if c.DurationSec != nil {
 			item.HasDurationSec = true
@@ -201,25 +226,52 @@ func toSunoUsageLogProto(e *biz.SunoUsageLog) *v1.SunoUsageLog {
 	if e.AccountID != nil && *e.AccountID != uuid.Nil {
 		accID = e.AccountID.String()
 	}
+	var reqParams *v1.SunoUsageRequestParams
+	if e.RequestParams != nil {
+		p := e.RequestParams
+		reqParams = &v1.SunoUsageRequestParams{
+			Title:          p.Title,
+			Description:    p.Description,
+			Style:          p.Style,
+			NegativeStyle:  p.NegativeStyle,
+			Lyrics:         p.Lyrics,
+			Instrumental:   p.Instrumental,
+			VocalGender:    p.VocalGender,
+			Weirdness:      p.Weirdness,
+			StyleInfluence: p.StyleInfluence,
+			AudioInfluence: p.AudioInfluence,
+			VoiceId:        p.VoiceID,
+			MaxMode:        p.MaxMode,
+		}
+		if p.Variety != nil {
+			v := int32(*p.Variety)
+			reqParams.Variety = &v
+		}
+		if p.Duration != nil {
+			d := int32(*p.Duration)
+			reqParams.Duration = &d
+		}
+	}
 	return &v1.SunoUsageLog{
-		Id:           e.ID,
-		TaskId:       e.TaskID,
-		At:           timestamppb.New(e.At),
-		KeyId:        e.KeyID.String(),
-		KeyName:      e.KeyName,
-		Operation:    e.Operation,
-		Model:        e.Model,
-		Endpoint:     e.Endpoint,
-		Status:       e.Status,
-		ErrorType:    e.ErrorType,
-		ErrorMessage: e.ErrorMessage,
-		AccountId:    accID,
-		AccountName:  e.AccountName,
-		Attempts:     attempts,
-		Clips:        clips,
-		Credits:      int32(e.Credits),
-		DurationMs:   e.DurationMs,
-		ClientIp:     e.ClientIP,
-		UserAgent:    e.UserAgent,
+		Id:            e.ID,
+		TaskId:        e.TaskID,
+		At:            timestamppb.New(e.At),
+		KeyId:         e.KeyID.String(),
+		KeyName:       e.KeyName,
+		Operation:     e.Operation,
+		Model:         e.Model,
+		Endpoint:      e.Endpoint,
+		Status:        e.Status,
+		ErrorType:     e.ErrorType,
+		ErrorMessage:  e.ErrorMessage,
+		AccountId:     accID,
+		AccountName:   e.AccountName,
+		Attempts:      attempts,
+		Clips:         clips,
+		Credits:       int32(e.Credits),
+		DurationMs:    e.DurationMs,
+		ClientIp:      e.ClientIP,
+		UserAgent:     e.UserAgent,
+		RequestParams: reqParams,
 	}
 }

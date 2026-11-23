@@ -416,19 +416,19 @@ func init() {
 	// sunousagelog.DefaultModel holds the default value on creation for the model field.
 	sunousagelog.DefaultModel = sunousagelogDescModel.Default.(string)
 	// sunousagelogDescCredits is the schema descriptor for credits field.
-	sunousagelogDescCredits := sunousagelogFields[14].Descriptor()
+	sunousagelogDescCredits := sunousagelogFields[15].Descriptor()
 	// sunousagelog.DefaultCredits holds the default value on creation for the credits field.
 	sunousagelog.DefaultCredits = sunousagelogDescCredits.Default.(int)
 	// sunousagelogDescDurationMs is the schema descriptor for duration_ms field.
-	sunousagelogDescDurationMs := sunousagelogFields[15].Descriptor()
+	sunousagelogDescDurationMs := sunousagelogFields[16].Descriptor()
 	// sunousagelog.DefaultDurationMs holds the default value on creation for the duration_ms field.
 	sunousagelog.DefaultDurationMs = sunousagelogDescDurationMs.Default.(int64)
 	// sunousagelogDescClientIP is the schema descriptor for client_ip field.
-	sunousagelogDescClientIP := sunousagelogFields[16].Descriptor()
+	sunousagelogDescClientIP := sunousagelogFields[17].Descriptor()
 	// sunousagelog.DefaultClientIP holds the default value on creation for the client_ip field.
 	sunousagelog.DefaultClientIP = sunousagelogDescClientIP.Default.(string)
 	// sunousagelogDescUserAgent is the schema descriptor for user_agent field.
-	sunousagelogDescUserAgent := sunousagelogFields[17].Descriptor()
+	sunousagelogDescUserAgent := sunousagelogFields[18].Descriptor()
 	// sunousagelog.DefaultUserAgent holds the default value on creation for the user_agent field.
 	sunousagelog.DefaultUserAgent = sunousagelogDescUserAgent.Default.(string)
 	// sunousagelogDescID is the schema descriptor for id field.

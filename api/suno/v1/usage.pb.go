@@ -250,6 +250,8 @@ type SunoUsageClip struct {
 	HasDurationSec bool                   `protobuf:"varint,3,opt,name=has_duration_sec,json=hasDurationSec,proto3" json:"has_duration_sec,omitempty"`
 	DurationSec    int32                  `protobuf:"varint,4,opt,name=duration_sec,json=durationSec,proto3" json:"duration_sec,omitempty"`
 	Status         string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	ErrorStage     string                 `protobuf:"bytes,6,opt,name=error_stage,json=errorStage,proto3" json:"error_stage,omitempty"`
+	ErrorMessage   string                 `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -319,34 +321,365 @@ func (x *SunoUsageClip) GetStatus() string {
 	return ""
 }
 
-type SunoUsageLog struct {
+func (x *SunoUsageClip) GetErrorStage() string {
+	if x != nil {
+		return x.ErrorStage
+	}
+	return ""
+}
+
+func (x *SunoUsageClip) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+type GetSunoUsageClipMediaRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	TaskId        string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	At            *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=at,proto3" json:"at,omitempty"`
-	KeyId         string                 `protobuf:"bytes,4,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`
-	KeyName       string                 `protobuf:"bytes,5,opt,name=key_name,json=keyName,proto3" json:"key_name,omitempty"`
-	Operation     string                 `protobuf:"bytes,6,opt,name=operation,proto3" json:"operation,omitempty"`
-	Model         string                 `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
-	Endpoint      string                 `protobuf:"bytes,8,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
-	Status        string                 `protobuf:"bytes,9,opt,name=status,proto3" json:"status,omitempty"`
-	ErrorType     string                 `protobuf:"bytes,10,opt,name=error_type,json=errorType,proto3" json:"error_type,omitempty"`
-	ErrorMessage  string                 `protobuf:"bytes,11,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
-	AccountId     string                 `protobuf:"bytes,12,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	AccountName   string                 `protobuf:"bytes,13,opt,name=account_name,json=accountName,proto3" json:"account_name,omitempty"`
-	Attempts      []*SunoUsageAttempt    `protobuf:"bytes,14,rep,name=attempts,proto3" json:"attempts,omitempty"`
-	Clips         []*SunoUsageClip       `protobuf:"bytes,15,rep,name=clips,proto3" json:"clips,omitempty"`
-	Credits       int32                  `protobuf:"varint,16,opt,name=credits,proto3" json:"credits,omitempty"`
-	DurationMs    int64                  `protobuf:"varint,17,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
-	ClientIp      string                 `protobuf:"bytes,18,opt,name=client_ip,json=clientIp,proto3" json:"client_ip,omitempty"`
-	UserAgent     string                 `protobuf:"bytes,19,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
+	ClipId        string                 `protobuf:"bytes,1,opt,name=clip_id,json=clipId,proto3" json:"clip_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSunoUsageClipMediaRequest) Reset() {
+	*x = GetSunoUsageClipMediaRequest{}
+	mi := &file_suno_v1_usage_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSunoUsageClipMediaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSunoUsageClipMediaRequest) ProtoMessage() {}
+
+func (x *GetSunoUsageClipMediaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_usage_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSunoUsageClipMediaRequest.ProtoReflect.Descriptor instead.
+func (*GetSunoUsageClipMediaRequest) Descriptor() ([]byte, []int) {
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetSunoUsageClipMediaRequest) GetClipId() string {
+	if x != nil {
+		return x.ClipId
+	}
+	return ""
+}
+
+type SunoUsageClipMedia struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ClipId         string                 `protobuf:"bytes,1,opt,name=clip_id,json=clipId,proto3" json:"clip_id,omitempty"`
+	Title          string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Status         string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	UpstreamStatus string                 `protobuf:"bytes,4,opt,name=upstream_status,json=upstreamStatus,proto3" json:"upstream_status,omitempty"`
+	MediaStatus    string                 `protobuf:"bytes,5,opt,name=media_status,json=mediaStatus,proto3" json:"media_status,omitempty"`
+	ErrorStage     string                 `protobuf:"bytes,6,opt,name=error_stage,json=errorStage,proto3" json:"error_stage,omitempty"`
+	ErrorMessage   string                 `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	AudioUrl       string                 `protobuf:"bytes,8,opt,name=audio_url,json=audioUrl,proto3" json:"audio_url,omitempty"`
+	CoverUrl       string                 `protobuf:"bytes,9,opt,name=cover_url,json=coverUrl,proto3" json:"cover_url,omitempty"`
+	HasDurationSec bool                   `protobuf:"varint,10,opt,name=has_duration_sec,json=hasDurationSec,proto3" json:"has_duration_sec,omitempty"`
+	DurationSec    int32                  `protobuf:"varint,11,opt,name=duration_sec,json=durationSec,proto3" json:"duration_sec,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SunoUsageClipMedia) Reset() {
+	*x = SunoUsageClipMedia{}
+	mi := &file_suno_v1_usage_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SunoUsageClipMedia) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SunoUsageClipMedia) ProtoMessage() {}
+
+func (x *SunoUsageClipMedia) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_usage_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SunoUsageClipMedia.ProtoReflect.Descriptor instead.
+func (*SunoUsageClipMedia) Descriptor() ([]byte, []int) {
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *SunoUsageClipMedia) GetClipId() string {
+	if x != nil {
+		return x.ClipId
+	}
+	return ""
+}
+
+func (x *SunoUsageClipMedia) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SunoUsageClipMedia) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *SunoUsageClipMedia) GetUpstreamStatus() string {
+	if x != nil {
+		return x.UpstreamStatus
+	}
+	return ""
+}
+
+func (x *SunoUsageClipMedia) GetMediaStatus() string {
+	if x != nil {
+		return x.MediaStatus
+	}
+	return ""
+}
+
+func (x *SunoUsageClipMedia) GetErrorStage() string {
+	if x != nil {
+		return x.ErrorStage
+	}
+	return ""
+}
+
+func (x *SunoUsageClipMedia) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *SunoUsageClipMedia) GetAudioUrl() string {
+	if x != nil {
+		return x.AudioUrl
+	}
+	return ""
+}
+
+func (x *SunoUsageClipMedia) GetCoverUrl() string {
+	if x != nil {
+		return x.CoverUrl
+	}
+	return ""
+}
+
+func (x *SunoUsageClipMedia) GetHasDurationSec() bool {
+	if x != nil {
+		return x.HasDurationSec
+	}
+	return false
+}
+
+func (x *SunoUsageClipMedia) GetDurationSec() int32 {
+	if x != nil {
+		return x.DurationSec
+	}
+	return 0
+}
+
+type SunoUsageRequestParams struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Title          string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Description    string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	Style          string                 `protobuf:"bytes,3,opt,name=style,proto3" json:"style,omitempty"`
+	NegativeStyle  string                 `protobuf:"bytes,4,opt,name=negative_style,json=negativeStyle,proto3" json:"negative_style,omitempty"`
+	Lyrics         string                 `protobuf:"bytes,5,opt,name=lyrics,proto3" json:"lyrics,omitempty"`
+	Instrumental   *bool                  `protobuf:"varint,6,opt,name=instrumental,proto3,oneof" json:"instrumental,omitempty"`
+	VocalGender    string                 `protobuf:"bytes,7,opt,name=vocal_gender,json=vocalGender,proto3" json:"vocal_gender,omitempty"`
+	Weirdness      *float64               `protobuf:"fixed64,8,opt,name=weirdness,proto3,oneof" json:"weirdness,omitempty"`
+	StyleInfluence *float64               `protobuf:"fixed64,9,opt,name=style_influence,json=styleInfluence,proto3,oneof" json:"style_influence,omitempty"`
+	AudioInfluence *float64               `protobuf:"fixed64,10,opt,name=audio_influence,json=audioInfluence,proto3,oneof" json:"audio_influence,omitempty"`
+	Variety        *int32                 `protobuf:"varint,11,opt,name=variety,proto3,oneof" json:"variety,omitempty"`
+	Duration       *int32                 `protobuf:"varint,12,opt,name=duration,proto3,oneof" json:"duration,omitempty"`
+	VoiceId        string                 `protobuf:"bytes,13,opt,name=voice_id,json=voiceId,proto3" json:"voice_id,omitempty"`
+	MaxMode        *bool                  `protobuf:"varint,14,opt,name=max_mode,json=maxMode,proto3,oneof" json:"max_mode,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SunoUsageRequestParams) Reset() {
+	*x = SunoUsageRequestParams{}
+	mi := &file_suno_v1_usage_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SunoUsageRequestParams) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SunoUsageRequestParams) ProtoMessage() {}
+
+func (x *SunoUsageRequestParams) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_usage_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SunoUsageRequestParams.ProtoReflect.Descriptor instead.
+func (*SunoUsageRequestParams) Descriptor() ([]byte, []int) {
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *SunoUsageRequestParams) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SunoUsageRequestParams) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *SunoUsageRequestParams) GetStyle() string {
+	if x != nil {
+		return x.Style
+	}
+	return ""
+}
+
+func (x *SunoUsageRequestParams) GetNegativeStyle() string {
+	if x != nil {
+		return x.NegativeStyle
+	}
+	return ""
+}
+
+func (x *SunoUsageRequestParams) GetLyrics() string {
+	if x != nil {
+		return x.Lyrics
+	}
+	return ""
+}
+
+func (x *SunoUsageRequestParams) GetInstrumental() bool {
+	if x != nil && x.Instrumental != nil {
+		return *x.Instrumental
+	}
+	return false
+}
+
+func (x *SunoUsageRequestParams) GetVocalGender() string {
+	if x != nil {
+		return x.VocalGender
+	}
+	return ""
+}
+
+func (x *SunoUsageRequestParams) GetWeirdness() float64 {
+	if x != nil && x.Weirdness != nil {
+		return *x.Weirdness
+	}
+	return 0
+}
+
+func (x *SunoUsageRequestParams) GetStyleInfluence() float64 {
+	if x != nil && x.StyleInfluence != nil {
+		return *x.StyleInfluence
+	}
+	return 0
+}
+
+func (x *SunoUsageRequestParams) GetAudioInfluence() float64 {
+	if x != nil && x.AudioInfluence != nil {
+		return *x.AudioInfluence
+	}
+	return 0
+}
+
+func (x *SunoUsageRequestParams) GetVariety() int32 {
+	if x != nil && x.Variety != nil {
+		return *x.Variety
+	}
+	return 0
+}
+
+func (x *SunoUsageRequestParams) GetDuration() int32 {
+	if x != nil && x.Duration != nil {
+		return *x.Duration
+	}
+	return 0
+}
+
+func (x *SunoUsageRequestParams) GetVoiceId() string {
+	if x != nil {
+		return x.VoiceId
+	}
+	return ""
+}
+
+func (x *SunoUsageRequestParams) GetMaxMode() bool {
+	if x != nil && x.MaxMode != nil {
+		return *x.MaxMode
+	}
+	return false
+}
+
+type SunoUsageLog struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Id            string                  `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	TaskId        string                  `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	At            *timestamppb.Timestamp  `protobuf:"bytes,3,opt,name=at,proto3" json:"at,omitempty"`
+	KeyId         string                  `protobuf:"bytes,4,opt,name=key_id,json=keyId,proto3" json:"key_id,omitempty"`
+	KeyName       string                  `protobuf:"bytes,5,opt,name=key_name,json=keyName,proto3" json:"key_name,omitempty"`
+	Operation     string                  `protobuf:"bytes,6,opt,name=operation,proto3" json:"operation,omitempty"`
+	Model         string                  `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
+	Endpoint      string                  `protobuf:"bytes,8,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
+	Status        string                  `protobuf:"bytes,9,opt,name=status,proto3" json:"status,omitempty"`
+	ErrorType     string                  `protobuf:"bytes,10,opt,name=error_type,json=errorType,proto3" json:"error_type,omitempty"`
+	ErrorMessage  string                  `protobuf:"bytes,11,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	AccountId     string                  `protobuf:"bytes,12,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	AccountName   string                  `protobuf:"bytes,13,opt,name=account_name,json=accountName,proto3" json:"account_name,omitempty"`
+	Attempts      []*SunoUsageAttempt     `protobuf:"bytes,14,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	Clips         []*SunoUsageClip        `protobuf:"bytes,15,rep,name=clips,proto3" json:"clips,omitempty"`
+	Credits       int32                   `protobuf:"varint,16,opt,name=credits,proto3" json:"credits,omitempty"`
+	DurationMs    int64                   `protobuf:"varint,17,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	ClientIp      string                  `protobuf:"bytes,18,opt,name=client_ip,json=clientIp,proto3" json:"client_ip,omitempty"`
+	UserAgent     string                  `protobuf:"bytes,19,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
+	RequestParams *SunoUsageRequestParams `protobuf:"bytes,20,opt,name=request_params,json=requestParams,proto3" json:"request_params,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SunoUsageLog) Reset() {
 	*x = SunoUsageLog{}
-	mi := &file_suno_v1_usage_proto_msgTypes[3]
+	mi := &file_suno_v1_usage_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -358,7 +691,7 @@ func (x *SunoUsageLog) String() string {
 func (*SunoUsageLog) ProtoMessage() {}
 
 func (x *SunoUsageLog) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[3]
+	mi := &file_suno_v1_usage_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -371,7 +704,7 @@ func (x *SunoUsageLog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoUsageLog.ProtoReflect.Descriptor instead.
 func (*SunoUsageLog) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{3}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SunoUsageLog) GetId() string {
@@ -507,6 +840,13 @@ func (x *SunoUsageLog) GetUserAgent() string {
 	return ""
 }
 
+func (x *SunoUsageLog) GetRequestParams() *SunoUsageRequestParams {
+	if x != nil {
+		return x.RequestParams
+	}
+	return nil
+}
+
 type ListSunoUsageLogsReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Logs          []*SunoUsageLog        `protobuf:"bytes,1,rep,name=logs,proto3" json:"logs,omitempty"`
@@ -517,7 +857,7 @@ type ListSunoUsageLogsReply struct {
 
 func (x *ListSunoUsageLogsReply) Reset() {
 	*x = ListSunoUsageLogsReply{}
-	mi := &file_suno_v1_usage_proto_msgTypes[4]
+	mi := &file_suno_v1_usage_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -529,7 +869,7 @@ func (x *ListSunoUsageLogsReply) String() string {
 func (*ListSunoUsageLogsReply) ProtoMessage() {}
 
 func (x *ListSunoUsageLogsReply) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[4]
+	mi := &file_suno_v1_usage_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -542,7 +882,7 @@ func (x *ListSunoUsageLogsReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSunoUsageLogsReply.ProtoReflect.Descriptor instead.
 func (*ListSunoUsageLogsReply) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{4}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListSunoUsageLogsReply) GetLogs() []*SunoUsageLog {
@@ -569,7 +909,7 @@ type SunoUsageFacetRef struct {
 
 func (x *SunoUsageFacetRef) Reset() {
 	*x = SunoUsageFacetRef{}
-	mi := &file_suno_v1_usage_proto_msgTypes[5]
+	mi := &file_suno_v1_usage_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -581,7 +921,7 @@ func (x *SunoUsageFacetRef) String() string {
 func (*SunoUsageFacetRef) ProtoMessage() {}
 
 func (x *SunoUsageFacetRef) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[5]
+	mi := &file_suno_v1_usage_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -594,7 +934,7 @@ func (x *SunoUsageFacetRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoUsageFacetRef.ProtoReflect.Descriptor instead.
 func (*SunoUsageFacetRef) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{5}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SunoUsageFacetRef) GetId() string {
@@ -622,7 +962,7 @@ type GetSunoUsageFacetsReply struct {
 
 func (x *GetSunoUsageFacetsReply) Reset() {
 	*x = GetSunoUsageFacetsReply{}
-	mi := &file_suno_v1_usage_proto_msgTypes[6]
+	mi := &file_suno_v1_usage_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -634,7 +974,7 @@ func (x *GetSunoUsageFacetsReply) String() string {
 func (*GetSunoUsageFacetsReply) ProtoMessage() {}
 
 func (x *GetSunoUsageFacetsReply) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[6]
+	mi := &file_suno_v1_usage_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -647,7 +987,7 @@ func (x *GetSunoUsageFacetsReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSunoUsageFacetsReply.ProtoReflect.Descriptor instead.
 func (*GetSunoUsageFacetsReply) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{6}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetSunoUsageFacetsReply) GetModels() []string {
@@ -681,7 +1021,7 @@ type GetSunoDashboardStatsRequest struct {
 
 func (x *GetSunoDashboardStatsRequest) Reset() {
 	*x = GetSunoDashboardStatsRequest{}
-	mi := &file_suno_v1_usage_proto_msgTypes[7]
+	mi := &file_suno_v1_usage_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -693,7 +1033,7 @@ func (x *GetSunoDashboardStatsRequest) String() string {
 func (*GetSunoDashboardStatsRequest) ProtoMessage() {}
 
 func (x *GetSunoDashboardStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[7]
+	mi := &file_suno_v1_usage_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -706,7 +1046,7 @@ func (x *GetSunoDashboardStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSunoDashboardStatsRequest.ProtoReflect.Descriptor instead.
 func (*GetSunoDashboardStatsRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{7}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetSunoDashboardStatsRequest) GetRange() string {
@@ -731,7 +1071,7 @@ type SunoDashboardSummary struct {
 
 func (x *SunoDashboardSummary) Reset() {
 	*x = SunoDashboardSummary{}
-	mi := &file_suno_v1_usage_proto_msgTypes[8]
+	mi := &file_suno_v1_usage_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -743,7 +1083,7 @@ func (x *SunoDashboardSummary) String() string {
 func (*SunoDashboardSummary) ProtoMessage() {}
 
 func (x *SunoDashboardSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[8]
+	mi := &file_suno_v1_usage_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -756,7 +1096,7 @@ func (x *SunoDashboardSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoDashboardSummary.ProtoReflect.Descriptor instead.
 func (*SunoDashboardSummary) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{8}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SunoDashboardSummary) GetTasks() int64 {
@@ -820,7 +1160,7 @@ type SunoTrendPoint struct {
 
 func (x *SunoTrendPoint) Reset() {
 	*x = SunoTrendPoint{}
-	mi := &file_suno_v1_usage_proto_msgTypes[9]
+	mi := &file_suno_v1_usage_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -832,7 +1172,7 @@ func (x *SunoTrendPoint) String() string {
 func (*SunoTrendPoint) ProtoMessage() {}
 
 func (x *SunoTrendPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[9]
+	mi := &file_suno_v1_usage_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -845,7 +1185,7 @@ func (x *SunoTrendPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoTrendPoint.ProtoReflect.Descriptor instead.
 func (*SunoTrendPoint) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{9}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SunoTrendPoint) GetTs() *timestamppb.Timestamp {
@@ -889,7 +1229,7 @@ type SunoModelUsage struct {
 
 func (x *SunoModelUsage) Reset() {
 	*x = SunoModelUsage{}
-	mi := &file_suno_v1_usage_proto_msgTypes[10]
+	mi := &file_suno_v1_usage_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -901,7 +1241,7 @@ func (x *SunoModelUsage) String() string {
 func (*SunoModelUsage) ProtoMessage() {}
 
 func (x *SunoModelUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[10]
+	mi := &file_suno_v1_usage_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -914,7 +1254,7 @@ func (x *SunoModelUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoModelUsage.ProtoReflect.Descriptor instead.
 func (*SunoModelUsage) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{10}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SunoModelUsage) GetModel() string {
@@ -963,7 +1303,7 @@ type SunoOperationUsage struct {
 
 func (x *SunoOperationUsage) Reset() {
 	*x = SunoOperationUsage{}
-	mi := &file_suno_v1_usage_proto_msgTypes[11]
+	mi := &file_suno_v1_usage_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -975,7 +1315,7 @@ func (x *SunoOperationUsage) String() string {
 func (*SunoOperationUsage) ProtoMessage() {}
 
 func (x *SunoOperationUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[11]
+	mi := &file_suno_v1_usage_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -988,7 +1328,7 @@ func (x *SunoOperationUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoOperationUsage.ProtoReflect.Descriptor instead.
 func (*SunoOperationUsage) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{11}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SunoOperationUsage) GetOperation() string {
@@ -1025,7 +1365,7 @@ type SunoAccountPoolStats struct {
 
 func (x *SunoAccountPoolStats) Reset() {
 	*x = SunoAccountPoolStats{}
-	mi := &file_suno_v1_usage_proto_msgTypes[12]
+	mi := &file_suno_v1_usage_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1037,7 +1377,7 @@ func (x *SunoAccountPoolStats) String() string {
 func (*SunoAccountPoolStats) ProtoMessage() {}
 
 func (x *SunoAccountPoolStats) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[12]
+	mi := &file_suno_v1_usage_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1050,7 +1390,7 @@ func (x *SunoAccountPoolStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoAccountPoolStats.ProtoReflect.Descriptor instead.
 func (*SunoAccountPoolStats) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{12}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SunoAccountPoolStats) GetTotal() int64 {
@@ -1102,7 +1442,7 @@ type SunoClientKeyUsage struct {
 
 func (x *SunoClientKeyUsage) Reset() {
 	*x = SunoClientKeyUsage{}
-	mi := &file_suno_v1_usage_proto_msgTypes[13]
+	mi := &file_suno_v1_usage_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1114,7 +1454,7 @@ func (x *SunoClientKeyUsage) String() string {
 func (*SunoClientKeyUsage) ProtoMessage() {}
 
 func (x *SunoClientKeyUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[13]
+	mi := &file_suno_v1_usage_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1127,7 +1467,7 @@ func (x *SunoClientKeyUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoClientKeyUsage.ProtoReflect.Descriptor instead.
 func (*SunoClientKeyUsage) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{13}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SunoClientKeyUsage) GetId() string {
@@ -1185,7 +1525,7 @@ type SunoClientKeyOthers struct {
 
 func (x *SunoClientKeyOthers) Reset() {
 	*x = SunoClientKeyOthers{}
-	mi := &file_suno_v1_usage_proto_msgTypes[14]
+	mi := &file_suno_v1_usage_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1197,7 +1537,7 @@ func (x *SunoClientKeyOthers) String() string {
 func (*SunoClientKeyOthers) ProtoMessage() {}
 
 func (x *SunoClientKeyOthers) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[14]
+	mi := &file_suno_v1_usage_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1210,7 +1550,7 @@ func (x *SunoClientKeyOthers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoClientKeyOthers.ProtoReflect.Descriptor instead.
 func (*SunoClientKeyOthers) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{14}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SunoClientKeyOthers) GetCount() int64 {
@@ -1258,7 +1598,7 @@ type SunoKeyRanking struct {
 
 func (x *SunoKeyRanking) Reset() {
 	*x = SunoKeyRanking{}
-	mi := &file_suno_v1_usage_proto_msgTypes[15]
+	mi := &file_suno_v1_usage_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1270,7 +1610,7 @@ func (x *SunoKeyRanking) String() string {
 func (*SunoKeyRanking) ProtoMessage() {}
 
 func (x *SunoKeyRanking) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[15]
+	mi := &file_suno_v1_usage_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1283,7 +1623,7 @@ func (x *SunoKeyRanking) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoKeyRanking.ProtoReflect.Descriptor instead.
 func (*SunoKeyRanking) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{15}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *SunoKeyRanking) GetTop() []*SunoClientKeyUsage {
@@ -1315,7 +1655,7 @@ type SunoDashboardStats struct {
 
 func (x *SunoDashboardStats) Reset() {
 	*x = SunoDashboardStats{}
-	mi := &file_suno_v1_usage_proto_msgTypes[16]
+	mi := &file_suno_v1_usage_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1327,7 +1667,7 @@ func (x *SunoDashboardStats) String() string {
 func (*SunoDashboardStats) ProtoMessage() {}
 
 func (x *SunoDashboardStats) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_usage_proto_msgTypes[16]
+	mi := &file_suno_v1_usage_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1340,7 +1680,7 @@ func (x *SunoDashboardStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoDashboardStats.ProtoReflect.Descriptor instead.
 func (*SunoDashboardStats) Descriptor() ([]byte, []int) {
-	return file_suno_v1_usage_proto_rawDescGZIP(), []int{16}
+	return file_suno_v1_usage_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SunoDashboardStats) GetRange() string {
@@ -1421,13 +1761,57 @@ const file_suno_v1_usage_proto_rawDesc = "" +
 	"httpStatus\x12\x1f\n" +
 	"\vduration_ms\x18\a \x01(\x03R\n" +
 	"durationMs\x12\x14\n" +
-	"\x05error\x18\b \x01(\tR\x05error\"\x9a\x01\n" +
+	"\x05error\x18\b \x01(\tR\x05error\"\xe0\x01\n" +
 	"\rSunoUsageClip\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12(\n" +
 	"\x10has_duration_sec\x18\x03 \x01(\bR\x0ehasDurationSec\x12!\n" +
 	"\fduration_sec\x18\x04 \x01(\x05R\vdurationSec\x12\x16\n" +
-	"\x06status\x18\x05 \x01(\tR\x06status\"\xdf\x04\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\x12\x1f\n" +
+	"\verror_stage\x18\x06 \x01(\tR\n" +
+	"errorStage\x12#\n" +
+	"\rerror_message\x18\a \x01(\tR\ferrorMessage\"7\n" +
+	"\x1cGetSunoUsageClipMediaRequest\x12\x17\n" +
+	"\aclip_id\x18\x01 \x01(\tR\x06clipId\"\xf4\x02\n" +
+	"\x12SunoUsageClipMedia\x12\x17\n" +
+	"\aclip_id\x18\x01 \x01(\tR\x06clipId\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12'\n" +
+	"\x0fupstream_status\x18\x04 \x01(\tR\x0eupstreamStatus\x12!\n" +
+	"\fmedia_status\x18\x05 \x01(\tR\vmediaStatus\x12\x1f\n" +
+	"\verror_stage\x18\x06 \x01(\tR\n" +
+	"errorStage\x12#\n" +
+	"\rerror_message\x18\a \x01(\tR\ferrorMessage\x12\x1b\n" +
+	"\taudio_url\x18\b \x01(\tR\baudioUrl\x12\x1b\n" +
+	"\tcover_url\x18\t \x01(\tR\bcoverUrl\x12(\n" +
+	"\x10has_duration_sec\x18\n" +
+	" \x01(\bR\x0ehasDurationSec\x12!\n" +
+	"\fduration_sec\x18\v \x01(\x05R\vdurationSec\"\xd8\x04\n" +
+	"\x16SunoUsageRequestParams\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x14\n" +
+	"\x05style\x18\x03 \x01(\tR\x05style\x12%\n" +
+	"\x0enegative_style\x18\x04 \x01(\tR\rnegativeStyle\x12\x16\n" +
+	"\x06lyrics\x18\x05 \x01(\tR\x06lyrics\x12'\n" +
+	"\finstrumental\x18\x06 \x01(\bH\x00R\finstrumental\x88\x01\x01\x12!\n" +
+	"\fvocal_gender\x18\a \x01(\tR\vvocalGender\x12!\n" +
+	"\tweirdness\x18\b \x01(\x01H\x01R\tweirdness\x88\x01\x01\x12,\n" +
+	"\x0fstyle_influence\x18\t \x01(\x01H\x02R\x0estyleInfluence\x88\x01\x01\x12,\n" +
+	"\x0faudio_influence\x18\n" +
+	" \x01(\x01H\x03R\x0eaudioInfluence\x88\x01\x01\x12\x1d\n" +
+	"\avariety\x18\v \x01(\x05H\x04R\avariety\x88\x01\x01\x12\x1f\n" +
+	"\bduration\x18\f \x01(\x05H\x05R\bduration\x88\x01\x01\x12\x19\n" +
+	"\bvoice_id\x18\r \x01(\tR\avoiceId\x12\x1e\n" +
+	"\bmax_mode\x18\x0e \x01(\bH\x06R\amaxMode\x88\x01\x01B\x0f\n" +
+	"\r_instrumentalB\f\n" +
+	"\n" +
+	"_weirdnessB\x12\n" +
+	"\x10_style_influenceB\x12\n" +
+	"\x10_audio_influenceB\n" +
+	"\n" +
+	"\b_varietyB\v\n" +
+	"\t_durationB\v\n" +
+	"\t_max_mode\"\xa7\x05\n" +
 	"\fSunoUsageLog\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12*\n" +
@@ -1452,7 +1836,8 @@ const file_suno_v1_usage_proto_rawDesc = "" +
 	"durationMs\x12\x1b\n" +
 	"\tclient_ip\x18\x12 \x01(\tR\bclientIp\x12\x1d\n" +
 	"\n" +
-	"user_agent\x18\x13 \x01(\tR\tuserAgent\"Y\n" +
+	"user_agent\x18\x13 \x01(\tR\tuserAgent\x12F\n" +
+	"\x0erequest_params\x18\x14 \x01(\v2\x1f.suno.v1.SunoUsageRequestParamsR\rrequestParams\"Y\n" +
 	"\x16ListSunoUsageLogsReply\x12)\n" +
 	"\x04logs\x18\x01 \x03(\v2\x15.suno.v1.SunoUsageLogR\x04logs\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"7\n" +
@@ -1521,11 +1906,12 @@ const file_suno_v1_usage_proto_rawDesc = "" +
 	"operations\x18\x05 \x03(\v2\x1b.suno.v1.SunoOperationUsageR\n" +
 	"operations\x121\n" +
 	"\x04pool\x18\x06 \x01(\v2\x1d.suno.v1.SunoAccountPoolStatsR\x04pool\x12+\n" +
-	"\x04keys\x18\a \x01(\v2\x17.suno.v1.SunoKeyRankingR\x04keys2\x85\x03\n" +
+	"\x04keys\x18\a \x01(\v2\x17.suno.v1.SunoKeyRankingR\x04keys2\x98\x04\n" +
 	"\x10SunoUsageService\x12{\n" +
 	"\x11ListSunoUsageLogs\x12!.suno.v1.ListSunoUsageLogsRequest\x1a\x1f.suno.v1.ListSunoUsageLogsReply\"\"\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/admin/suno/usage/logs\x12t\n" +
 	"\x12GetSunoUsageFacets\x12\x16.google.protobuf.Empty\x1a .suno.v1.GetSunoUsageFacetsReply\"$\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/admin/suno/usage/facets\x12~\n" +
-	"\x15GetSunoDashboardStats\x12%.suno.v1.GetSunoDashboardStatsRequest\x1a\x1b.suno.v1.SunoDashboardStats\"!\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/admin/suno/dashboardB.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
+	"\x15GetSunoDashboardStats\x12%.suno.v1.GetSunoDashboardStatsRequest\x1a\x1b.suno.v1.SunoDashboardStats\"!\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/admin/suno/dashboard\x12\x90\x01\n" +
+	"\x15GetSunoUsageClipMedia\x12%.suno.v1.GetSunoUsageClipMediaRequest\x1a\x1b.suno.v1.SunoUsageClipMedia\"3\x82\xd3\xe4\x93\x02-\x12+/api/admin/suno/usage/clips/{clip_id}/mediaB.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (
 	file_suno_v1_usage_proto_rawDescOnce sync.Once
@@ -1539,55 +1925,61 @@ func file_suno_v1_usage_proto_rawDescGZIP() []byte {
 	return file_suno_v1_usage_proto_rawDescData
 }
 
-var file_suno_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_suno_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_suno_v1_usage_proto_goTypes = []any{
 	(*ListSunoUsageLogsRequest)(nil),     // 0: suno.v1.ListSunoUsageLogsRequest
 	(*SunoUsageAttempt)(nil),             // 1: suno.v1.SunoUsageAttempt
 	(*SunoUsageClip)(nil),                // 2: suno.v1.SunoUsageClip
-	(*SunoUsageLog)(nil),                 // 3: suno.v1.SunoUsageLog
-	(*ListSunoUsageLogsReply)(nil),       // 4: suno.v1.ListSunoUsageLogsReply
-	(*SunoUsageFacetRef)(nil),            // 5: suno.v1.SunoUsageFacetRef
-	(*GetSunoUsageFacetsReply)(nil),      // 6: suno.v1.GetSunoUsageFacetsReply
-	(*GetSunoDashboardStatsRequest)(nil), // 7: suno.v1.GetSunoDashboardStatsRequest
-	(*SunoDashboardSummary)(nil),         // 8: suno.v1.SunoDashboardSummary
-	(*SunoTrendPoint)(nil),               // 9: suno.v1.SunoTrendPoint
-	(*SunoModelUsage)(nil),               // 10: suno.v1.SunoModelUsage
-	(*SunoOperationUsage)(nil),           // 11: suno.v1.SunoOperationUsage
-	(*SunoAccountPoolStats)(nil),         // 12: suno.v1.SunoAccountPoolStats
-	(*SunoClientKeyUsage)(nil),           // 13: suno.v1.SunoClientKeyUsage
-	(*SunoClientKeyOthers)(nil),          // 14: suno.v1.SunoClientKeyOthers
-	(*SunoKeyRanking)(nil),               // 15: suno.v1.SunoKeyRanking
-	(*SunoDashboardStats)(nil),           // 16: suno.v1.SunoDashboardStats
-	(*timestamppb.Timestamp)(nil),        // 17: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                // 18: google.protobuf.Empty
+	(*GetSunoUsageClipMediaRequest)(nil), // 3: suno.v1.GetSunoUsageClipMediaRequest
+	(*SunoUsageClipMedia)(nil),           // 4: suno.v1.SunoUsageClipMedia
+	(*SunoUsageRequestParams)(nil),       // 5: suno.v1.SunoUsageRequestParams
+	(*SunoUsageLog)(nil),                 // 6: suno.v1.SunoUsageLog
+	(*ListSunoUsageLogsReply)(nil),       // 7: suno.v1.ListSunoUsageLogsReply
+	(*SunoUsageFacetRef)(nil),            // 8: suno.v1.SunoUsageFacetRef
+	(*GetSunoUsageFacetsReply)(nil),      // 9: suno.v1.GetSunoUsageFacetsReply
+	(*GetSunoDashboardStatsRequest)(nil), // 10: suno.v1.GetSunoDashboardStatsRequest
+	(*SunoDashboardSummary)(nil),         // 11: suno.v1.SunoDashboardSummary
+	(*SunoTrendPoint)(nil),               // 12: suno.v1.SunoTrendPoint
+	(*SunoModelUsage)(nil),               // 13: suno.v1.SunoModelUsage
+	(*SunoOperationUsage)(nil),           // 14: suno.v1.SunoOperationUsage
+	(*SunoAccountPoolStats)(nil),         // 15: suno.v1.SunoAccountPoolStats
+	(*SunoClientKeyUsage)(nil),           // 16: suno.v1.SunoClientKeyUsage
+	(*SunoClientKeyOthers)(nil),          // 17: suno.v1.SunoClientKeyOthers
+	(*SunoKeyRanking)(nil),               // 18: suno.v1.SunoKeyRanking
+	(*SunoDashboardStats)(nil),           // 19: suno.v1.SunoDashboardStats
+	(*timestamppb.Timestamp)(nil),        // 20: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                // 21: google.protobuf.Empty
 }
 var file_suno_v1_usage_proto_depIdxs = []int32{
-	17, // 0: suno.v1.SunoUsageLog.at:type_name -> google.protobuf.Timestamp
+	20, // 0: suno.v1.SunoUsageLog.at:type_name -> google.protobuf.Timestamp
 	1,  // 1: suno.v1.SunoUsageLog.attempts:type_name -> suno.v1.SunoUsageAttempt
 	2,  // 2: suno.v1.SunoUsageLog.clips:type_name -> suno.v1.SunoUsageClip
-	3,  // 3: suno.v1.ListSunoUsageLogsReply.logs:type_name -> suno.v1.SunoUsageLog
-	5,  // 4: suno.v1.GetSunoUsageFacetsReply.keys:type_name -> suno.v1.SunoUsageFacetRef
-	5,  // 5: suno.v1.GetSunoUsageFacetsReply.accounts:type_name -> suno.v1.SunoUsageFacetRef
-	17, // 6: suno.v1.SunoTrendPoint.ts:type_name -> google.protobuf.Timestamp
-	13, // 7: suno.v1.SunoKeyRanking.top:type_name -> suno.v1.SunoClientKeyUsage
-	14, // 8: suno.v1.SunoKeyRanking.others:type_name -> suno.v1.SunoClientKeyOthers
-	8,  // 9: suno.v1.SunoDashboardStats.summary:type_name -> suno.v1.SunoDashboardSummary
-	9,  // 10: suno.v1.SunoDashboardStats.trend:type_name -> suno.v1.SunoTrendPoint
-	10, // 11: suno.v1.SunoDashboardStats.models:type_name -> suno.v1.SunoModelUsage
-	11, // 12: suno.v1.SunoDashboardStats.operations:type_name -> suno.v1.SunoOperationUsage
-	12, // 13: suno.v1.SunoDashboardStats.pool:type_name -> suno.v1.SunoAccountPoolStats
-	15, // 14: suno.v1.SunoDashboardStats.keys:type_name -> suno.v1.SunoKeyRanking
-	0,  // 15: suno.v1.SunoUsageService.ListSunoUsageLogs:input_type -> suno.v1.ListSunoUsageLogsRequest
-	18, // 16: suno.v1.SunoUsageService.GetSunoUsageFacets:input_type -> google.protobuf.Empty
-	7,  // 17: suno.v1.SunoUsageService.GetSunoDashboardStats:input_type -> suno.v1.GetSunoDashboardStatsRequest
-	4,  // 18: suno.v1.SunoUsageService.ListSunoUsageLogs:output_type -> suno.v1.ListSunoUsageLogsReply
-	6,  // 19: suno.v1.SunoUsageService.GetSunoUsageFacets:output_type -> suno.v1.GetSunoUsageFacetsReply
-	16, // 20: suno.v1.SunoUsageService.GetSunoDashboardStats:output_type -> suno.v1.SunoDashboardStats
-	18, // [18:21] is the sub-list for method output_type
-	15, // [15:18] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	5,  // 3: suno.v1.SunoUsageLog.request_params:type_name -> suno.v1.SunoUsageRequestParams
+	6,  // 4: suno.v1.ListSunoUsageLogsReply.logs:type_name -> suno.v1.SunoUsageLog
+	8,  // 5: suno.v1.GetSunoUsageFacetsReply.keys:type_name -> suno.v1.SunoUsageFacetRef
+	8,  // 6: suno.v1.GetSunoUsageFacetsReply.accounts:type_name -> suno.v1.SunoUsageFacetRef
+	20, // 7: suno.v1.SunoTrendPoint.ts:type_name -> google.protobuf.Timestamp
+	16, // 8: suno.v1.SunoKeyRanking.top:type_name -> suno.v1.SunoClientKeyUsage
+	17, // 9: suno.v1.SunoKeyRanking.others:type_name -> suno.v1.SunoClientKeyOthers
+	11, // 10: suno.v1.SunoDashboardStats.summary:type_name -> suno.v1.SunoDashboardSummary
+	12, // 11: suno.v1.SunoDashboardStats.trend:type_name -> suno.v1.SunoTrendPoint
+	13, // 12: suno.v1.SunoDashboardStats.models:type_name -> suno.v1.SunoModelUsage
+	14, // 13: suno.v1.SunoDashboardStats.operations:type_name -> suno.v1.SunoOperationUsage
+	15, // 14: suno.v1.SunoDashboardStats.pool:type_name -> suno.v1.SunoAccountPoolStats
+	18, // 15: suno.v1.SunoDashboardStats.keys:type_name -> suno.v1.SunoKeyRanking
+	0,  // 16: suno.v1.SunoUsageService.ListSunoUsageLogs:input_type -> suno.v1.ListSunoUsageLogsRequest
+	21, // 17: suno.v1.SunoUsageService.GetSunoUsageFacets:input_type -> google.protobuf.Empty
+	10, // 18: suno.v1.SunoUsageService.GetSunoDashboardStats:input_type -> suno.v1.GetSunoDashboardStatsRequest
+	3,  // 19: suno.v1.SunoUsageService.GetSunoUsageClipMedia:input_type -> suno.v1.GetSunoUsageClipMediaRequest
+	7,  // 20: suno.v1.SunoUsageService.ListSunoUsageLogs:output_type -> suno.v1.ListSunoUsageLogsReply
+	9,  // 21: suno.v1.SunoUsageService.GetSunoUsageFacets:output_type -> suno.v1.GetSunoUsageFacetsReply
+	19, // 22: suno.v1.SunoUsageService.GetSunoDashboardStats:output_type -> suno.v1.SunoDashboardStats
+	4,  // 23: suno.v1.SunoUsageService.GetSunoUsageClipMedia:output_type -> suno.v1.SunoUsageClipMedia
+	20, // [20:24] is the sub-list for method output_type
+	16, // [16:20] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_suno_v1_usage_proto_init() }
@@ -1595,13 +1987,14 @@ func file_suno_v1_usage_proto_init() {
 	if File_suno_v1_usage_proto != nil {
 		return
 	}
+	file_suno_v1_usage_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_suno_v1_usage_proto_rawDesc), len(file_suno_v1_usage_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -1653,6 +1653,22 @@ export type SunoUsageClip = {
     hasDurationSec: boolean;
     durationSec: number;
     status: string;
+    errorStage: string;
+    errorMessage: string;
+};
+
+export type SunoUsageClipMedia = {
+    clipId: string;
+    title: string;
+    status: string;
+    upstreamStatus: string;
+    mediaStatus: string;
+    errorStage: string;
+    errorMessage: string;
+    audioUrl: string;
+    coverUrl: string;
+    hasDurationSec: boolean;
+    durationSec: number;
 };
 
 export type SunoUsageFacetRef = {
@@ -1680,6 +1696,24 @@ export type SunoUsageLog = {
     durationMs: string;
     clientIp: string;
     userAgent: string;
+    requestParams: SunoUsageRequestParams;
+};
+
+export type SunoUsageRequestParams = {
+    title: string;
+    description: string;
+    style: string;
+    negativeStyle: string;
+    lyrics: string;
+    instrumental: boolean;
+    vocalGender: string;
+    weirdness: number;
+    styleInfluence: number;
+    audioInfluence: number;
+    variety: number;
+    duration: number;
+    voiceId: string;
+    maxMode: boolean;
 };
 
 export type TestSunoAccountGenerateRequest = {
@@ -2633,6 +2667,24 @@ export type ListSunoProxyAccountsResponses = {
 };
 
 export type ListSunoProxyAccountsResponse = ListSunoProxyAccountsResponses[keyof ListSunoProxyAccountsResponses];
+
+export type GetSunoUsageClipMediaData = {
+    body?: never;
+    path: {
+        clipId: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/usage/clips/{clipId}/media';
+};
+
+export type GetSunoUsageClipMediaResponses = {
+    /**
+     * OK
+     */
+    200: SunoUsageClipMedia;
+};
+
+export type GetSunoUsageClipMediaResponse = GetSunoUsageClipMediaResponses[keyof GetSunoUsageClipMediaResponses];
 
 export type GetSunoUsageFacetsData = {
     body?: never;

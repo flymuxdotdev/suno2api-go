@@ -272,6 +272,18 @@ func (_u *SunoUsageLogUpdate) ClearClips() *SunoUsageLogUpdate {
 	return _u
 }
 
+// SetRequestParams sets the "request_params" field.
+func (_u *SunoUsageLogUpdate) SetRequestParams(v *schema.SunoUsageLogRequestParams) *SunoUsageLogUpdate {
+	_u.mutation.SetRequestParams(v)
+	return _u
+}
+
+// ClearRequestParams clears the value of the "request_params" field.
+func (_u *SunoUsageLogUpdate) ClearRequestParams() *SunoUsageLogUpdate {
+	_u.mutation.ClearRequestParams()
+	return _u
+}
+
 // SetCredits sets the "credits" field.
 func (_u *SunoUsageLogUpdate) SetCredits(v int) *SunoUsageLogUpdate {
 	_u.mutation.ResetCredits()
@@ -473,6 +485,12 @@ func (_u *SunoUsageLogUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.ClipsCleared() {
 		_spec.ClearField(sunousagelog.FieldClips, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.RequestParams(); ok {
+		_spec.SetField(sunousagelog.FieldRequestParams, field.TypeJSON, value)
+	}
+	if _u.mutation.RequestParamsCleared() {
+		_spec.ClearField(sunousagelog.FieldRequestParams, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.Credits(); ok {
 		_spec.SetField(sunousagelog.FieldCredits, field.TypeInt, value)
@@ -754,6 +772,18 @@ func (_u *SunoUsageLogUpdateOne) ClearClips() *SunoUsageLogUpdateOne {
 	return _u
 }
 
+// SetRequestParams sets the "request_params" field.
+func (_u *SunoUsageLogUpdateOne) SetRequestParams(v *schema.SunoUsageLogRequestParams) *SunoUsageLogUpdateOne {
+	_u.mutation.SetRequestParams(v)
+	return _u
+}
+
+// ClearRequestParams clears the value of the "request_params" field.
+func (_u *SunoUsageLogUpdateOne) ClearRequestParams() *SunoUsageLogUpdateOne {
+	_u.mutation.ClearRequestParams()
+	return _u
+}
+
 // SetCredits sets the "credits" field.
 func (_u *SunoUsageLogUpdateOne) SetCredits(v int) *SunoUsageLogUpdateOne {
 	_u.mutation.ResetCredits()
@@ -985,6 +1015,12 @@ func (_u *SunoUsageLogUpdateOne) sqlSave(ctx context.Context) (_node *SunoUsageL
 	}
 	if _u.mutation.ClipsCleared() {
 		_spec.ClearField(sunousagelog.FieldClips, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.RequestParams(); ok {
+		_spec.SetField(sunousagelog.FieldRequestParams, field.TypeJSON, value)
+	}
+	if _u.mutation.RequestParamsCleared() {
+		_spec.ClearField(sunousagelog.FieldRequestParams, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.Credits(); ok {
 		_spec.SetField(sunousagelog.FieldCredits, field.TypeInt, value)

@@ -46,6 +46,8 @@ const (
 	FieldAttempts = "attempts"
 	// FieldClips holds the string denoting the clips field in the database.
 	FieldClips = "clips"
+	// FieldRequestParams holds the string denoting the request_params field in the database.
+	FieldRequestParams = "request_params"
 	// FieldCredits holds the string denoting the credits field in the database.
 	FieldCredits = "credits"
 	// FieldDurationMs holds the string denoting the duration_ms field in the database.
@@ -77,6 +79,7 @@ var Columns = []string{
 	FieldAccountName,
 	FieldAttempts,
 	FieldClips,
+	FieldRequestParams,
 	FieldCredits,
 	FieldDurationMs,
 	FieldClientIP,

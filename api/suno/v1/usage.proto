@@ -25,6 +25,12 @@ service SunoUsageService {
   rpc GetSunoDashboardStats(GetSunoDashboardStatsRequest) returns (SunoDashboardStats) {
     option (google.api.http) = {get: "/api/admin/suno/dashboard"};
   }
+
+  // GetSunoUsageClipMedia returns short-lived presigned playback and cover URLs
+  // (plus current clip status and error detail) for a clip shown in usage logs.
+  rpc GetSunoUsageClipMedia(GetSunoUsageClipMediaRequest) returns (SunoUsageClipMedia) {
+    option (google.api.http) = {get: "/api/admin/suno/usage/clips/{clip_id}/media"};
+  }
 }
 
 message ListSunoUsageLogsRequest {
@@ -60,6 +66,43 @@ message SunoUsageClip {
   bool has_duration_sec = 3;
   int32 duration_sec = 4;
   string status = 5;
+  string error_stage = 6;
+  string error_message = 7;
+}
+
+message GetSunoUsageClipMediaRequest {
+  string clip_id = 1;
+}
+
+message SunoUsageClipMedia {
+  string clip_id = 1;
+  string title = 2;
+  string status = 3;
+  string upstream_status = 4;
+  string media_status = 5;
+  string error_stage = 6;
+  string error_message = 7;
+  string audio_url = 8;
+  string cover_url = 9;
+  bool has_duration_sec = 10;
+  int32 duration_sec = 11;
+}
+
+message SunoUsageRequestParams {
+  string title = 1;
+  string description = 2;
+  string style = 3;
+  string negative_style = 4;
+  string lyrics = 5;
+  optional bool instrumental = 6;
+  string vocal_gender = 7;
+  optional double weirdness = 8;
+  optional double style_influence = 9;
+  optional double audio_influence = 10;
+  optional int32 variety = 11;
+  optional int32 duration = 12;
+  string voice_id = 13;
+  optional bool max_mode = 14;
 }
 
 message SunoUsageLog {
@@ -82,6 +125,7 @@ message SunoUsageLog {
   int64 duration_ms = 17;
   string client_ip = 18;
   string user_agent = 19;
+  SunoUsageRequestParams request_params = 20;
 }
 
 message ListSunoUsageLogsReply {

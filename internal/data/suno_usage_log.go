@@ -37,10 +37,12 @@ func (r *sunoUsageLogRepo) Create(ctx context.Context, entry *biz.SunoUsageLog) 
 	clips := make([]schema.SunoUsageLogClip, 0, len(entry.Clips))
 	for _, c := range entry.Clips {
 		clips = append(clips, schema.SunoUsageLogClip{
-			ID:          c.ID,
-			Title:       c.Title,
-			DurationSec: c.DurationSec,
-			Status:      c.Status,
+			ID:           c.ID,
+			Title:        c.Title,
+			DurationSec:  c.DurationSec,
+			Status:       c.Status,
+			ErrorStage:   c.ErrorStage,
+			ErrorMessage: c.ErrorMessage,
 		})
 	}
 
@@ -74,6 +76,9 @@ func (r *sunoUsageLogRepo) Create(ctx context.Context, entry *biz.SunoUsageLog) 
 	if entry.AccountName != "" {
 		b.SetAccountName(entry.AccountName)
 	}
+	if entry.RequestParams != nil {
+		b.SetRequestParams(usageRequestParamsToSchema(entry.RequestParams))
+	}
 	if !entry.At.IsZero() {
 		b.SetCreatedAt(entry.At)
 	}
@@ -102,6 +107,9 @@ func (r *sunoUsageLogRepo) UpdateByRequestID(ctx context.Context, requestID stri
 		} else {
 			q.SetTaskID(*upd.TaskID)
 		}
+	}
+	if upd.Model != nil {
+		q.SetModel(*upd.Model)
 	}
 	if upd.Status != nil {
 		q.SetStatus(*upd.Status)
@@ -145,10 +153,12 @@ func (r *sunoUsageLogRepo) UpdateByRequestID(ctx context.Context, requestID stri
 		clips := make([]schema.SunoUsageLogClip, 0, len(upd.Clips))
 		for _, c := range upd.Clips {
 			clips = append(clips, schema.SunoUsageLogClip{
-				ID:          c.ID,
-				Title:       c.Title,
-				DurationSec: c.DurationSec,
-				Status:      c.Status,
+				ID:           c.ID,
+				Title:        c.Title,
+				DurationSec:  c.DurationSec,
+				Status:       c.Status,
+				ErrorStage:   c.ErrorStage,
+				ErrorMessage: c.ErrorMessage,
 			})
 		}
 		q.SetClips(clips)
@@ -161,6 +171,79 @@ func (r *sunoUsageLogRepo) UpdateByRequestID(ctx context.Context, requestID stri
 	}
 	_, err := q.Save(ctx)
 	return err
+}
+
+func (r *sunoUsageLogRepo) SyncClipByRequestID(ctx context.Context, requestID string, clip biz.SunoUsageClip, model string) error {
+	if strings.TrimSpace(requestID) == "" || strings.TrimSpace(clip.ID) == "" {
+		return nil
+	}
+	tx, err := r.data.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	row, err := tx.SunoUsageLog.Query().
+		Where(sunousagelog.RequestIDEQ(requestID)).
+		ForUpdate().
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	clips := make([]schema.SunoUsageLogClip, len(row.Clips))
+	copy(clips, row.Clips)
+	matched := false
+	for i := range clips {
+		if clips[i].ID != clip.ID {
+			continue
+		}
+		if clip.Title != "" {
+			clips[i].Title = clip.Title
+		}
+		if clip.DurationSec != nil {
+			v := *clip.DurationSec
+			clips[i].DurationSec = &v
+		}
+		if clip.Status != "" {
+			clips[i].Status = clip.Status
+		}
+		if clip.ErrorStage != "" {
+			clips[i].ErrorStage = clip.ErrorStage
+		}
+		if clip.ErrorMessage != "" {
+			clips[i].ErrorMessage = clip.ErrorMessage
+		}
+		matched = true
+		break
+	}
+	if !matched {
+		var dur *int
+		if clip.DurationSec != nil {
+			v := *clip.DurationSec
+			dur = &v
+		}
+		clips = append(clips, schema.SunoUsageLogClip{
+			ID:           clip.ID,
+			Title:        clip.Title,
+			DurationSec:  dur,
+			Status:       clip.Status,
+			ErrorStage:   clip.ErrorStage,
+			ErrorMessage: clip.ErrorMessage,
+		})
+	}
+
+	upd := tx.SunoUsageLog.UpdateOneID(row.ID).SetClips(clips)
+	if strings.TrimSpace(row.Model) == "" && strings.TrimSpace(model) != "" {
+		upd.SetModel(strings.TrimSpace(model))
+	}
+	if err := upd.Exec(ctx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *sunoUsageLogRepo) List(ctx context.Context, filter biz.SunoUsageFilter) ([]*biz.SunoUsageLog, int64, error) {
@@ -256,10 +339,12 @@ func sunoUsageLogToBiz(row *ent.SunoUsageLog) *biz.SunoUsageLog {
 	clips := make([]biz.SunoUsageClip, 0, len(row.Clips))
 	for _, c := range row.Clips {
 		clips = append(clips, biz.SunoUsageClip{
-			ID:          c.ID,
-			Title:       c.Title,
-			DurationSec: c.DurationSec,
-			Status:      c.Status,
+			ID:           c.ID,
+			Title:        c.Title,
+			DurationSec:  c.DurationSec,
+			Status:       c.Status,
+			ErrorStage:   c.ErrorStage,
+			ErrorMessage: c.ErrorMessage,
 		})
 	}
 	out := &biz.SunoUsageLog{
@@ -291,7 +376,54 @@ func sunoUsageLogToBiz(row *ent.SunoUsageLog) *biz.SunoUsageLog {
 	if row.AccountName != nil {
 		out.AccountName = *row.AccountName
 	}
+	if row.RequestParams != nil {
+		out.RequestParams = usageRequestParamsToBiz(row.RequestParams)
+	}
 	return out
+}
+
+func usageRequestParamsToSchema(p *biz.SunoUsageRequestParams) *schema.SunoUsageLogRequestParams {
+	if p == nil {
+		return nil
+	}
+	return &schema.SunoUsageLogRequestParams{
+		Title:          p.Title,
+		Description:    p.Description,
+		Style:          p.Style,
+		NegativeStyle:  p.NegativeStyle,
+		Lyrics:         p.Lyrics,
+		Instrumental:   p.Instrumental,
+		VocalGender:    p.VocalGender,
+		Weirdness:      p.Weirdness,
+		StyleInfluence: p.StyleInfluence,
+		AudioInfluence: p.AudioInfluence,
+		Variety:        p.Variety,
+		Duration:       p.Duration,
+		VoiceID:        p.VoiceID,
+		MaxMode:        p.MaxMode,
+	}
+}
+
+func usageRequestParamsToBiz(p *schema.SunoUsageLogRequestParams) *biz.SunoUsageRequestParams {
+	if p == nil {
+		return nil
+	}
+	return &biz.SunoUsageRequestParams{
+		Title:          p.Title,
+		Description:    p.Description,
+		Style:          p.Style,
+		NegativeStyle:  p.NegativeStyle,
+		Lyrics:         p.Lyrics,
+		Instrumental:   p.Instrumental,
+		VocalGender:    p.VocalGender,
+		Weirdness:      p.Weirdness,
+		StyleInfluence: p.StyleInfluence,
+		AudioInfluence: p.AudioInfluence,
+		Variety:        p.Variety,
+		Duration:       p.Duration,
+		VoiceID:        p.VoiceID,
+		MaxMode:        p.MaxMode,
+	}
 }
 
 func usageLogMatchesQuery(entry *biz.SunoUsageLog, needle string) bool {

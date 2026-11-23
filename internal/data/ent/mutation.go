@@ -9329,6 +9329,7 @@ type SunoUsageLogMutation struct {
 	appendattempts []schema.SunoUsageLogAttempt
 	clips          *[]schema.SunoUsageLogClip
 	appendclips    []schema.SunoUsageLogClip
+	request_params **schema.SunoUsageLogRequestParams
 	credits        *int
 	addcredits     *int
 	duration_ms    *int64
@@ -10144,6 +10145,55 @@ func (m *SunoUsageLogMutation) ResetClips() {
 	delete(m.clearedFields, sunousagelog.FieldClips)
 }
 
+// SetRequestParams sets the "request_params" field.
+func (m *SunoUsageLogMutation) SetRequestParams(sulrp *schema.SunoUsageLogRequestParams) {
+	m.request_params = &sulrp
+}
+
+// RequestParams returns the value of the "request_params" field in the mutation.
+func (m *SunoUsageLogMutation) RequestParams() (r *schema.SunoUsageLogRequestParams, exists bool) {
+	v := m.request_params
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestParams returns the old "request_params" field's value of the SunoUsageLog entity.
+// If the SunoUsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoUsageLogMutation) OldRequestParams(ctx context.Context) (v *schema.SunoUsageLogRequestParams, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestParams is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestParams requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestParams: %w", err)
+	}
+	return oldValue.RequestParams, nil
+}
+
+// ClearRequestParams clears the value of the "request_params" field.
+func (m *SunoUsageLogMutation) ClearRequestParams() {
+	m.request_params = nil
+	m.clearedFields[sunousagelog.FieldRequestParams] = struct{}{}
+}
+
+// RequestParamsCleared returns if the "request_params" field was cleared in this mutation.
+func (m *SunoUsageLogMutation) RequestParamsCleared() bool {
+	_, ok := m.clearedFields[sunousagelog.FieldRequestParams]
+	return ok
+}
+
+// ResetRequestParams resets all changes to the "request_params" field.
+func (m *SunoUsageLogMutation) ResetRequestParams() {
+	m.request_params = nil
+	delete(m.clearedFields, sunousagelog.FieldRequestParams)
+}
+
 // SetCredits sets the "credits" field.
 func (m *SunoUsageLogMutation) SetCredits(i int) {
 	m.credits = &i
@@ -10362,7 +10412,7 @@ func (m *SunoUsageLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoUsageLogMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 21)
 	if m.created_at != nil {
 		fields = append(fields, sunousagelog.FieldCreatedAt)
 	}
@@ -10410,6 +10460,9 @@ func (m *SunoUsageLogMutation) Fields() []string {
 	}
 	if m.clips != nil {
 		fields = append(fields, sunousagelog.FieldClips)
+	}
+	if m.request_params != nil {
+		fields = append(fields, sunousagelog.FieldRequestParams)
 	}
 	if m.credits != nil {
 		fields = append(fields, sunousagelog.FieldCredits)
@@ -10463,6 +10516,8 @@ func (m *SunoUsageLogMutation) Field(name string) (ent.Value, bool) {
 		return m.Attempts()
 	case sunousagelog.FieldClips:
 		return m.Clips()
+	case sunousagelog.FieldRequestParams:
+		return m.RequestParams()
 	case sunousagelog.FieldCredits:
 		return m.Credits()
 	case sunousagelog.FieldDurationMs:
@@ -10512,6 +10567,8 @@ func (m *SunoUsageLogMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldAttempts(ctx)
 	case sunousagelog.FieldClips:
 		return m.OldClips(ctx)
+	case sunousagelog.FieldRequestParams:
+		return m.OldRequestParams(ctx)
 	case sunousagelog.FieldCredits:
 		return m.OldCredits(ctx)
 	case sunousagelog.FieldDurationMs:
@@ -10641,6 +10698,13 @@ func (m *SunoUsageLogMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetClips(v)
 		return nil
+	case sunousagelog.FieldRequestParams:
+		v, ok := value.(*schema.SunoUsageLogRequestParams)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestParams(v)
+		return nil
 	case sunousagelog.FieldCredits:
 		v, ok := value.(int)
 		if !ok {
@@ -10747,6 +10811,9 @@ func (m *SunoUsageLogMutation) ClearedFields() []string {
 	if m.FieldCleared(sunousagelog.FieldClips) {
 		fields = append(fields, sunousagelog.FieldClips)
 	}
+	if m.FieldCleared(sunousagelog.FieldRequestParams) {
+		fields = append(fields, sunousagelog.FieldRequestParams)
+	}
 	return fields
 }
 
@@ -10781,6 +10848,9 @@ func (m *SunoUsageLogMutation) ClearField(name string) error {
 		return nil
 	case sunousagelog.FieldClips:
 		m.ClearClips()
+		return nil
+	case sunousagelog.FieldRequestParams:
+		m.ClearRequestParams()
 		return nil
 	}
 	return fmt.Errorf("unknown SunoUsageLog nullable field %s", name)
@@ -10837,6 +10907,9 @@ func (m *SunoUsageLogMutation) ResetField(name string) error {
 		return nil
 	case sunousagelog.FieldClips:
 		m.ResetClips()
+		return nil
+	case sunousagelog.FieldRequestParams:
+		m.ResetRequestParams()
 		return nil
 	case sunousagelog.FieldCredits:
 		m.ResetCredits()

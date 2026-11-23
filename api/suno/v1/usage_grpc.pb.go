@@ -23,6 +23,7 @@ const (
 	SunoUsageService_ListSunoUsageLogs_FullMethodName     = "/suno.v1.SunoUsageService/ListSunoUsageLogs"
 	SunoUsageService_GetSunoUsageFacets_FullMethodName    = "/suno.v1.SunoUsageService/GetSunoUsageFacets"
 	SunoUsageService_GetSunoDashboardStats_FullMethodName = "/suno.v1.SunoUsageService/GetSunoDashboardStats"
+	SunoUsageService_GetSunoUsageClipMedia_FullMethodName = "/suno.v1.SunoUsageService/GetSunoUsageClipMedia"
 )
 
 // SunoUsageServiceClient is the client API for SunoUsageService service.
@@ -38,6 +39,9 @@ type SunoUsageServiceClient interface {
 	GetSunoUsageFacets(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*GetSunoUsageFacetsReply, error)
 	// GetSunoDashboardStats returns aggregated metrics for the overview page.
 	GetSunoDashboardStats(ctx context.Context, in *GetSunoDashboardStatsRequest, opts ...grpc.CallOption) (*SunoDashboardStats, error)
+	// GetSunoUsageClipMedia returns short-lived presigned playback and cover URLs
+	// (plus current clip status and error detail) for a clip shown in usage logs.
+	GetSunoUsageClipMedia(ctx context.Context, in *GetSunoUsageClipMediaRequest, opts ...grpc.CallOption) (*SunoUsageClipMedia, error)
 }
 
 type sunoUsageServiceClient struct {
@@ -78,6 +82,16 @@ func (c *sunoUsageServiceClient) GetSunoDashboardStats(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *sunoUsageServiceClient) GetSunoUsageClipMedia(ctx context.Context, in *GetSunoUsageClipMediaRequest, opts ...grpc.CallOption) (*SunoUsageClipMedia, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SunoUsageClipMedia)
+	err := c.cc.Invoke(ctx, SunoUsageService_GetSunoUsageClipMedia_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SunoUsageServiceServer is the server API for SunoUsageService service.
 // All implementations must embed UnimplementedSunoUsageServiceServer
 // for forward compatibility.
@@ -91,6 +105,9 @@ type SunoUsageServiceServer interface {
 	GetSunoUsageFacets(context.Context, *emptypb.Empty) (*GetSunoUsageFacetsReply, error)
 	// GetSunoDashboardStats returns aggregated metrics for the overview page.
 	GetSunoDashboardStats(context.Context, *GetSunoDashboardStatsRequest) (*SunoDashboardStats, error)
+	// GetSunoUsageClipMedia returns short-lived presigned playback and cover URLs
+	// (plus current clip status and error detail) for a clip shown in usage logs.
+	GetSunoUsageClipMedia(context.Context, *GetSunoUsageClipMediaRequest) (*SunoUsageClipMedia, error)
 	mustEmbedUnimplementedSunoUsageServiceServer()
 }
 
@@ -109,6 +126,9 @@ func (UnimplementedSunoUsageServiceServer) GetSunoUsageFacets(context.Context, *
 }
 func (UnimplementedSunoUsageServiceServer) GetSunoDashboardStats(context.Context, *GetSunoDashboardStatsRequest) (*SunoDashboardStats, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetSunoDashboardStats not implemented")
+}
+func (UnimplementedSunoUsageServiceServer) GetSunoUsageClipMedia(context.Context, *GetSunoUsageClipMediaRequest) (*SunoUsageClipMedia, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetSunoUsageClipMedia not implemented")
 }
 func (UnimplementedSunoUsageServiceServer) mustEmbedUnimplementedSunoUsageServiceServer() {}
 func (UnimplementedSunoUsageServiceServer) testEmbeddedByValue()                          {}
@@ -185,6 +205,24 @@ func _SunoUsageService_GetSunoDashboardStats_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SunoUsageService_GetSunoUsageClipMedia_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetSunoUsageClipMediaRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoUsageServiceServer).GetSunoUsageClipMedia(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoUsageService_GetSunoUsageClipMedia_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoUsageServiceServer).GetSunoUsageClipMedia(ctx, req.(*GetSunoUsageClipMediaRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SunoUsageService_ServiceDesc is the grpc.ServiceDesc for SunoUsageService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -203,6 +241,10 @@ var SunoUsageService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetSunoDashboardStats",
 			Handler:    _SunoUsageService_GetSunoDashboardStats_Handler,
+		},
+		{
+			MethodName: "GetSunoUsageClipMedia",
+			Handler:    _SunoUsageService_GetSunoUsageClipMedia_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

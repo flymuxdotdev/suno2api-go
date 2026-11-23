@@ -2,10 +2,13 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
 
+	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 )
 
@@ -40,33 +43,70 @@ type SunoUsageAttempt struct {
 
 // SunoUsageClip summarizes one clip returned by a generation/read call.
 type SunoUsageClip struct {
-	ID          string
-	Title       string
-	DurationSec *int
-	Status      string
+	ID           string
+	Title        string
+	DurationSec  *int
+	Status       string
+	ErrorStage   string
+	ErrorMessage string
+}
+
+// SunoUsageClipMedia holds fresh presigned playback/cover URLs and current
+// pipeline status/error details for a clip inspected in admin usage logs.
+type SunoUsageClipMedia struct {
+	ClipID         string
+	Title          string
+	Status         string
+	UpstreamStatus string
+	MediaStatus    string
+	ErrorStage     string
+	ErrorMessage   string
+	AudioURL       string
+	CoverURL       string
+	DurationSec    *int
+}
+
+// SunoUsageRequestParams holds sanitized generation parameters recorded on a
+// usage log entry (never binary uploads or credentials).
+type SunoUsageRequestParams struct {
+	Title          string
+	Description    string
+	Style          string
+	NegativeStyle  string
+	Lyrics         string
+	Instrumental   *bool
+	VocalGender    string
+	Weirdness      *float64
+	StyleInfluence *float64
+	AudioInfluence *float64
+	Variety        *int
+	Duration       *int
+	VoiceID        string
+	MaxMode        *bool
 }
 
 // SunoUsageLog is the domain object for one /v0/ gateway request trace.
 type SunoUsageLog struct {
-	ID           string
-	TaskID       string
-	At           time.Time
-	KeyID        uuid.UUID
-	KeyName      string
-	Operation    string
-	Model        string
-	Endpoint     string
-	Status       string
-	ErrorType    string
-	ErrorMessage string
-	AccountID    *uuid.UUID
-	AccountName  string
-	Attempts     []SunoUsageAttempt
-	Clips        []SunoUsageClip
-	Credits      int
-	DurationMs   int64
-	ClientIP     string
-	UserAgent    string
+	ID            string
+	TaskID        string
+	At            time.Time
+	KeyID         uuid.UUID
+	KeyName       string
+	Operation     string
+	Model         string
+	Endpoint      string
+	Status        string
+	ErrorType     string
+	ErrorMessage  string
+	AccountID     *uuid.UUID
+	AccountName   string
+	Attempts      []SunoUsageAttempt
+	Clips         []SunoUsageClip
+	RequestParams *SunoUsageRequestParams
+	Credits       int
+	DurationMs    int64
+	ClientIP      string
+	UserAgent     string
 }
 
 // SunoUsageFilter filters ListSunoUsageLogs queries.
@@ -181,6 +221,7 @@ type SunoDashboardStats struct {
 // suno:submit_clip / suno:poll_clip / SSE test stages complete).
 type SunoUsageLogUpdate struct {
 	TaskID       *string
+	Model        *string
 	Status       *string
 	ErrorType    *string
 	ErrorMessage *string
@@ -199,6 +240,9 @@ type SunoUsageLogRepo interface {
 	Create(ctx context.Context, entry *SunoUsageLog) error
 	GetByRequestID(ctx context.Context, requestID string) (*SunoUsageLog, error)
 	UpdateByRequestID(ctx context.Context, requestID string, upd SunoUsageLogUpdate) error
+	// SyncClipByRequestID atomically updates a single clip entry (and fills
+	// model when empty) on the log row identified by requestID.
+	SyncClipByRequestID(ctx context.Context, requestID string, clip SunoUsageClip, model string) error
 	List(ctx context.Context, filter SunoUsageFilter) ([]*SunoUsageLog, int64, error)
 	ListSince(ctx context.Context, since time.Time) ([]*SunoUsageLog, error)
 	DistinctModels(ctx context.Context) ([]string, error)
@@ -210,18 +254,173 @@ type SunoUsageUsecase struct {
 	accounts SunoAccountRepo
 	state    SunoAccountStateRepo
 	keys     SunoAPIKeyRepo
+	clips    SunoClipRepo
+	store    ObjectStore
 	now      func() time.Time
 }
 
 // NewSunoUsageUsecase creates a SunoUsageUsecase.
-func NewSunoUsageUsecase(logs SunoUsageLogRepo, accounts SunoAccountRepo, state SunoAccountStateRepo, keys SunoAPIKeyRepo) *SunoUsageUsecase {
+func NewSunoUsageUsecase(
+	logs SunoUsageLogRepo,
+	accounts SunoAccountRepo,
+	state SunoAccountStateRepo,
+	keys SunoAPIKeyRepo,
+	clips SunoClipRepo,
+	store ObjectStore,
+) *SunoUsageUsecase {
 	return &SunoUsageUsecase{
 		logs:     logs,
 		accounts: accounts,
 		state:    state,
 		keys:     keys,
+		clips:    clips,
+		store:    store,
 		now:      func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// GetClipMedia returns presigned playback/cover URLs and latest error details
+// for a clip shown in usage logs (supports both /v0/ tracked clips and Live Test clips).
+func (uc *SunoUsageUsecase) GetClipMedia(ctx context.Context, clipID string) (*SunoUsageClipMedia, error) {
+	if _, err := Require(ctx, PermUsageRead); err != nil {
+		return nil, err
+	}
+	clipID = strings.TrimSpace(clipID)
+	if clipID == "" {
+		return nil, kerrors.BadRequest("INVALID_ARGUMENT", "clip_id is required")
+	}
+
+	if uc.clips != nil {
+		clip, err := uc.clips.GetByClipID(ctx, clipID)
+		if err == nil && clip != nil {
+			out := &SunoUsageClipMedia{
+				ClipID:         clip.ClipID,
+				Title:          clip.Title,
+				Status:         clip.ClientVisibleStatus(),
+				UpstreamStatus: clip.UpstreamStatus,
+				MediaStatus:    clip.MediaStatus,
+				ErrorStage:     clip.ErrorStage,
+				ErrorMessage:   clip.ErrorMessage,
+			}
+			if clip.Duration != nil && *clip.Duration > 0 {
+				sec := int(*clip.Duration + 0.5)
+				out.DurationSec = &sec
+			}
+			if uc.store != nil {
+				if clip.AudioObjectKey != "" {
+					if u, perr := uc.store.PresignGet(ctx, clip.AudioObjectKey, sunoPresignTTL, ""); perr == nil {
+						out.AudioURL = u
+					}
+				}
+				if clip.CoverObjectKey != "" {
+					if u, perr := uc.store.PresignGet(ctx, clip.CoverObjectKey, sunoPresignTTL, ""); perr == nil {
+						out.CoverURL = u
+					}
+				}
+			}
+			return out, nil
+		}
+		if err != nil && !errors.Is(err, ErrSunoClipNotFound) {
+			return nil, err
+		}
+	}
+
+	// Fallback for Live Test clips ingested directly to clips/test/<clipID>/audio.mp3.
+	if uc.store != nil {
+		testKey := "clips/test/" + clipID + "/audio.mp3"
+		if _, err := uc.store.Stat(ctx, testKey); err == nil {
+			if u, perr := uc.store.PresignGet(ctx, testKey, sunoPresignTTL, ""); perr == nil {
+				return &SunoUsageClipMedia{
+					ClipID:         clipID,
+					Status:         ClipUpstreamComplete,
+					UpstreamStatus: ClipUpstreamComplete,
+					MediaStatus:    ClipMediaReady,
+					AudioURL:       u,
+				}, nil
+			}
+		}
+	}
+
+	return nil, kerrors.NotFound("CLIP_NOT_FOUND", "Clip media not found")
+}
+
+const maxUsageParamRunes = 4096
+
+func truncateParamText(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxUsageParamRunes {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= maxUsageParamRunes {
+		return s
+	}
+	return string(runes[:maxUsageParamRunes]) + "…"
+}
+
+// extractUsageRequestParams parses lightweight generation parameters from a
+// JSON request body for audit display. Non-JSON or empty bodies return nil.
+func extractUsageRequestParams(body []byte) *SunoUsageRequestParams {
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" || trimmed[0] != '{' {
+		return nil
+	}
+	var raw struct {
+		Title         string `json:"title"`
+		Description   string `json:"description"`
+		Style         string `json:"style"`
+		NegativeStyle string `json:"negative_style"`
+		Lyrics        string `json:"lyrics"`
+		Prompt        string `json:"prompt"`
+		Script        string `json:"script"`
+		Instrumental  *bool  `json:"instrumental"`
+		VocalGender   string `json:"vocal_gender"`
+		Duration      *int   `json:"duration"`
+		VoiceID       string `json:"voice_id"`
+		MaxMode       *bool  `json:"max_mode"`
+		Controls      *struct {
+			Weirdness      *float64 `json:"weirdness"`
+			StyleInfluence *float64 `json:"style_influence"`
+			AudioInfluence *float64 `json:"audio_influence"`
+			Variety        *int     `json:"variety"`
+		} `json:"controls"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil
+	}
+	desc := raw.Description
+	if desc == "" {
+		desc = raw.Prompt
+	}
+	lyrics := raw.Lyrics
+	if lyrics == "" {
+		lyrics = raw.Script
+	}
+	p := &SunoUsageRequestParams{
+		Title:         truncateParamText(raw.Title),
+		Description:   truncateParamText(desc),
+		Style:         truncateParamText(raw.Style),
+		NegativeStyle: truncateParamText(raw.NegativeStyle),
+		Lyrics:        truncateParamText(lyrics),
+		Instrumental:  raw.Instrumental,
+		VocalGender:   strings.TrimSpace(raw.VocalGender),
+		Duration:      raw.Duration,
+		VoiceID:       strings.TrimSpace(raw.VoiceID),
+		MaxMode:       raw.MaxMode,
+	}
+	if raw.Controls != nil {
+		p.Weirdness = raw.Controls.Weirdness
+		p.StyleInfluence = raw.Controls.StyleInfluence
+		p.AudioInfluence = raw.Controls.AudioInfluence
+		p.Variety = raw.Controls.Variety
+	}
+	if p.Title == "" && p.Description == "" && p.Style == "" && p.NegativeStyle == "" &&
+		p.Lyrics == "" && p.Instrumental == nil && p.VocalGender == "" &&
+		p.Weirdness == nil && p.StyleInfluence == nil && p.AudioInfluence == nil &&
+		p.Variety == nil && p.Duration == nil && p.VoiceID == "" && p.MaxMode == nil {
+		return nil
+	}
+	return p
 }
 
 // ListLogs returns filtered gateway request logs.

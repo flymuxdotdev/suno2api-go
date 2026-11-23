@@ -112,19 +112,20 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 	}
 
 	uc.recordLog(ctx, &SunoUsageLog{
-		ID:         reqID,
-		TaskID:     clipIDs[0],
-		At:         started,
-		KeyID:      key.ID,
-		KeyName:    key.Name,
-		Operation:  route.Operation,
-		Model:      route.Model,
-		Endpoint:   req.Method + " " + req.Path,
-		Status:     UsageStatusRunning,
-		Clips:      usageClips,
-		DurationMs: uc.now().Sub(started).Milliseconds(),
-		ClientIP:   req.ClientIP,
-		UserAgent:  req.UserAgent,
+		ID:            reqID,
+		TaskID:        clipIDs[0],
+		At:            started,
+		KeyID:         key.ID,
+		KeyName:       key.Name,
+		Operation:     route.Operation,
+		Model:         route.Model,
+		Endpoint:      req.Method + " " + req.Path,
+		Status:        UsageStatusRunning,
+		Clips:         usageClips,
+		RequestParams: extractUsageRequestParams(req.Body),
+		DurationMs:    uc.now().Sub(started).Milliseconds(),
+		ClientIP:      req.ClientIP,
+		UserAgent:     req.UserAgent,
 	})
 
 	payload := SunoSubmitClipPayload{
@@ -546,18 +547,19 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 		keyLabel = "Admin Test (" + p.User.Email + ")"
 	}
 	uc.recordLog(ctx, &SunoUsageLog{
-		ID:          reqID,
-		At:          started,
-		KeyID:       uuid.Nil,
-		KeyName:     keyLabel,
-		Operation:   "test_generate",
-		Model:       strings.TrimSpace(in.Model),
-		Endpoint:    "POST /api/admin/suno/accounts/" + accountID.String() + "/test-generate/stream",
-		Status:      UsageStatusRunning,
-		AccountID:   &accID,
-		AccountName: acc.Name,
-		ClientIP:    clientIP,
-		UserAgent:   userAgent,
+		ID:            reqID,
+		At:            started,
+		KeyID:         uuid.Nil,
+		KeyName:       keyLabel,
+		Operation:     "test_generate",
+		Model:         strings.TrimSpace(in.Model),
+		Endpoint:      "POST /api/admin/suno/accounts/" + accountID.String() + "/test-generate/stream",
+		Status:        UsageStatusRunning,
+		AccountID:     &accID,
+		AccountName:   acc.Name,
+		RequestParams: extractUsageRequestParams(rawBody),
+		ClientIP:      clientIP,
+		UserAgent:     userAgent,
 	})
 
 	finalStatus := UsageStatusFailed

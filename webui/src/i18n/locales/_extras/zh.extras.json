@@ -56,7 +56,6 @@
   "The whole address (http://localhost:…/callback?code=…), or just the code": "完整地址（http://localhost:…/callback?code=…），或只粘贴 code",
   "This address belongs to another link. Copy a new link and try again.": "这个地址来自另一个授权链接。请重新复制链接后再试。",
   "This authorization link has expired or was already used. Copy a new link and try again.": "该授权链接已过期或已被使用，请复制新链接后重试。",
-  "Title": "标题",
   "Unavailable": "不可用",
   "Web session from suno.com": "suno.com 网页登录会话",
   "When off, the server uses the static object_storage section in config.yaml.": "关闭时回退使用 config.yaml 中的静态 object_storage 配置。"

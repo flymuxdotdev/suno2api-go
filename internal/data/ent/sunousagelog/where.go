@@ -1025,6 +1025,16 @@ func ClipsNotNil() predicate.SunoUsageLog {
 	return predicate.SunoUsageLog(sql.FieldNotNull(FieldClips))
 }
 
+// RequestParamsIsNil applies the IsNil predicate on the "request_params" field.
+func RequestParamsIsNil() predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldIsNull(FieldRequestParams))
+}
+
+// RequestParamsNotNil applies the NotNil predicate on the "request_params" field.
+func RequestParamsNotNil() predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldNotNull(FieldRequestParams))
+}
+
 // CreditsEQ applies the EQ predicate on the "credits" field.
 func CreditsEQ(v int) predicate.SunoUsageLog {
 	return predicate.SunoUsageLog(sql.FieldEQ(FieldCredits, v))
