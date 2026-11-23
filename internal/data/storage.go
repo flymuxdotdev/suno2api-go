@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/minio/minio-go/v7"
@@ -59,34 +58,17 @@ func (t *objectStorageTester) Test(ctx context.Context, cfg biz.ObjectStorageCon
 	return b.client.BucketExists(checkCtx, cfg.Bucket)
 }
 
-// NewObjectStore connects to the S3-compatible store configured in config.yaml
-// and supports hot-reloading admin-configured ObjectStorageSettings from
-// SettingRepo when enabled.
-func NewObjectStore(c *conf.Data, settings biz.SettingRepo, box *secure.Box) (biz.ObjectStore, error) {
-	oc := c.GetObjectStorage()
-	if oc.GetBucket() == "" {
-		return nil, errors.New("data: object_storage.bucket is required")
-	}
-	fbCfg := biz.ObjectStorageConfig{
-		Endpoint:       oc.GetEndpoint(),
-		PublicEndpoint: oc.GetPublicEndpoint(),
-		Region:         oc.GetRegion(),
-		Bucket:         oc.GetBucket(),
-		AccessKey:      oc.GetAccessKey(),
-		SecretKey:      oc.GetSecretKey(),
-		BucketLookup:   oc.GetBucketLookup(),
-		KeyPrefix:      oc.GetKeyPrefix(),
-		CreateBucket:   oc.GetCreateBucket(),
-	}
-	fb, err := buildS3Backend(context.Background(), fbCfg, fbCfg.CreateBucket)
-	if err != nil {
-		return nil, err
-	}
+// ErrObjectStorageNotConfigured is returned when object storage has not been
+// configured and enabled in the admin console's System Settings.
+var ErrObjectStorageNotConfigured = errors.New("object storage is not configured in system settings")
+
+// NewObjectStore returns an S3-compatible ObjectStore that reads its live
+// configuration from SettingRepo (configured in the admin console).
+func NewObjectStore(settings biz.SettingRepo, box *secure.Box) biz.ObjectStore {
 	return &objectStore{
-		fallback: fb,
 		settings: settings,
 		box:      box,
-	}, nil
+	}
 }
 
 func buildS3Backend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBucket bool) (*s3Backend, error) {
@@ -158,14 +140,20 @@ func configFingerprint(cfg biz.ObjectStorageConfig) string {
 
 func (s *objectStore) active(ctx context.Context) (*s3Backend, error) {
 	if s.settings == nil || s.box == nil {
-		return s.fallback, nil
+		if s.fallback != nil {
+			return s.fallback, nil
+		}
+		return nil, ErrObjectStorageNotConfigured
 	}
 	cfg, err := biz.LoadObjectStorageConfig(ctx, s.settings, s.box)
 	if err != nil {
 		return nil, err
 	}
 	if cfg == nil {
-		return s.fallback, nil
+		if s.fallback != nil {
+			return s.fallback, nil
+		}
+		return nil, ErrObjectStorageNotConfigured
 	}
 	fp := configFingerprint(*cfg)
 	s.mu.RLock()

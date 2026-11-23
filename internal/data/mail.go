@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/go-kratos/kratos/v3/log"
@@ -51,48 +50,18 @@ func (t *mailTester) Test(ctx context.Context, cfg biz.MailConfig, to string) er
 	})
 }
 
-// NewMailer returns a mailer backed by the static config.yaml mail settings
-// that hot-reloads admin-configured MailSettings from SettingRepo when enabled.
-func NewMailer(c *conf.Data, settings biz.SettingRepo, box *secure.Box) (biz.Mailer, error) {
-	mc := c.GetMail()
-	from, err := mail.ParseAddress(mc.GetFrom())
-	if err != nil {
-		return nil, fmt.Errorf("data: mail.from %q: %w", mc.GetFrom(), err)
-	}
-	var fallback biz.Mailer
-	switch mc.GetBackend() {
-	case "console":
-		fallback = consoleMailer{from: from}
-	case "smtp", "":
-		timeout := defaultMailTimeout
-		if mc.GetTimeout() != nil {
-			timeout = mc.GetTimeout().AsDuration()
-		}
-		fb, err := buildSMTPMailer(biz.MailConfig{
-			From:                   mc.GetFrom(),
-			SMTPHost:               mc.GetSmtpHost(),
-			SMTPPort:               int(mc.GetSmtpPort()),
-			SMTPUsername:           mc.GetSmtpUsername(),
-			SMTPPassword:           mc.GetSmtpPassword(),
-			SMTPSecurity:           mc.GetSmtpSecurity(),
-			SMTPInsecureSkipVerify: mc.GetSmtpInsecureSkipVerify(),
-			Timeout:                timeout,
-		})
-		if err != nil {
-			return nil, err
-		}
-		fallback = fb
-	default:
-		return nil, fmt.Errorf("data: unknown mail backend %q", mc.GetBackend())
-	}
+// NewMailer returns a mailer that reads admin-configured SMTP settings from
+// SettingRepo at send time and falls back to console logging when unconfigured.
+func NewMailer(settings biz.SettingRepo, box *secure.Box) biz.Mailer {
+	fallback := consoleMailer{from: &mail.Address{Name: "Suno2API", Address: "no-reply@localhost"}}
 	if settings == nil || box == nil {
-		return fallback, nil
+		return fallback
 	}
 	return &dynamicMailer{
 		fallback: fallback,
 		settings: settings,
 		box:      box,
-	}, nil
+	}
 }
 
 type dynamicMailer struct {

@@ -58,5 +58,6 @@
   "This authorization link has expired or was already used. Copy a new link and try again.": "该授权链接已过期或已被使用，请复制新链接后重试。",
   "Title": "标题",
   "Unavailable": "不可用",
-  "Web session from suno.com": "suno.com 网页登录会话"
+  "Web session from suno.com": "suno.com 网页登录会话",
+  "When off, the server uses the static object_storage section in config.yaml.": "关闭时回退使用 config.yaml 中的静态 object_storage 配置。"
 }

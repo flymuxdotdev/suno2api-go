@@ -15,10 +15,11 @@ import (
 func TestObjectStoreRoundTrip(t *testing.T) {
 	requireIntegration(t)
 	ctx := context.Background()
-	store, err := NewObjectStore(devConf(), nil, nil)
+	fb, err := buildS3Backend(ctx, devObjectStorageConfig(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	store := &objectStore{fallback: fb}
 	key := "it/" + time.Now().Format("150405.000000000") + ".txt"
 	t.Cleanup(func() { _ = store.Delete(ctx, key) })
 

@@ -803,7 +803,7 @@
     "What the group is for": "用途说明，方便以后辨认",
     "When enabled, outgoing verification and password reset emails use these SMTP settings immediately without restarting.": "开启后，邮箱验证与密码重置邮件将立即使用此处配置发出，无需重启服务。",
     "When it expires": "到期后",
-    "When off, the server uses the static object_storage section in config.yaml.": "关闭时回退使用 config.yaml 中的静态 object_storage 配置。",
+    "When off, object storage is disabled and generated audio will not be uploaded.": "关闭时对象存储处于未启用状态，生成的音频不会被上传。",
     "Who can create an account and how they sign in.": "谁可以注册账号，以及如何登录。",
     "Whole-solve budget between 10 and 600 seconds.": "单次求解总超时，范围 10 到 600 秒。",
     "With username and password": "带用户名和密码",

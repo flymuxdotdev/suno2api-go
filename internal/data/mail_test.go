@@ -13,20 +13,18 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
 )
 
-func TestNewMailerRejectsBadConfig(t *testing.T) {
-	cases := map[string]*conf.Data_Mail{
-		"bad from":     {Backend: "smtp", From: "not an address", SmtpHost: "h", SmtpPort: 25, SmtpSecurity: "none"},
-		"bad backend":  {Backend: "pigeon", From: "a@example.com"},
-		"bad security": {Backend: "smtp", From: "a@example.com", SmtpHost: "h", SmtpPort: 25, SmtpSecurity: "ssl"},
-		"no host":      {Backend: "smtp", From: "a@example.com", SmtpSecurity: "none"},
+func TestBuildSMTPMailerRejectsBadConfig(t *testing.T) {
+	cases := map[string]biz.MailConfig{
+		"bad from":     {From: "not an address", SMTPHost: "h", SMTPPort: 25, SMTPSecurity: "none"},
+		"bad security": {From: "a@example.com", SMTPHost: "h", SMTPPort: 25, SMTPSecurity: "ssl"},
+		"no host":      {From: "a@example.com", SMTPSecurity: "none"},
 	}
 	for name, mc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := NewMailer(&conf.Data{Mail: mc}, nil, nil); err == nil {
-				t.Fatal("NewMailer accepted an invalid config")
+			if _, err := buildSMTPMailer(mc); err == nil {
+				t.Fatal("buildSMTPMailer accepted an invalid config")
 			}
 		})
 	}
@@ -64,7 +62,7 @@ func TestComposeEncodesUTF8AndAlternatives(t *testing.T) {
 
 func TestSMTPMailerDeliversToMailpit(t *testing.T) {
 	requireIntegration(t)
-	mailer, err := NewMailer(devConf(), nil, nil)
+	mailer, err := buildSMTPMailer(devMailConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

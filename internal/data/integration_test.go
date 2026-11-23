@@ -6,11 +6,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
 
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // Integration tests talk to the docker compose services (`make dev-up`).
@@ -23,27 +24,26 @@ func requireIntegration(t *testing.T) {
 	}
 }
 
-// devConf mirrors configs/config.yaml's local defaults.
-func devConf() *conf.Data {
-	return &conf.Data{
-		Mail: &conf.Data_Mail{
-			Backend:      "smtp",
-			From:         "Suno2API <no-reply@example.com>",
-			SmtpHost:     "127.0.0.1",
-			SmtpPort:     21025,
-			SmtpSecurity: "none",
-			Timeout:      durationpb.New(10e9),
-		},
-		ObjectStorage: &conf.Data_ObjectStorage{
-			Endpoint:     "http://127.0.0.1:29000",
-			Region:       "us-east-1",
-			AccessKey:    "suno2api",
-			SecretKey:    "suno2api-secret",
-			Bucket:       "suno2api-test",
-			BucketLookup: "path",
-			KeyPrefix:    "test",
-			CreateBucket: true,
-		},
+func devMailConfig() biz.MailConfig {
+	return biz.MailConfig{
+		From:         "Suno2API <no-reply@example.com>",
+		SMTPHost:     "127.0.0.1",
+		SMTPPort:     21025,
+		SMTPSecurity: "none",
+		Timeout:      10 * time.Second,
+	}
+}
+
+func devObjectStorageConfig() biz.ObjectStorageConfig {
+	return biz.ObjectStorageConfig{
+		Endpoint:     "http://127.0.0.1:29000",
+		Region:       "us-east-1",
+		AccessKey:    "suno2api",
+		SecretKey:    "suno2api-secret",
+		Bucket:       "suno2api-test",
+		BucketLookup: "path",
+		KeyPrefix:    "test",
+		CreateBucket: true,
 	}
 }
 

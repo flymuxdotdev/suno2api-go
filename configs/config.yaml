@@ -53,32 +53,6 @@ data:
     dial_timeout: ${REDIS_DIAL_TIMEOUT:5s}
     read_timeout: ${REDIS_READ_TIMEOUT:0.5s}
     write_timeout: ${REDIS_WRITE_TIMEOUT:0.5s}
-  mail:
-    # smtp, or console (logs mail instead of sending). Local docker compose
-    # runs Mailpit: read mail at http://127.0.0.1:28025.
-    backend: ${MAIL_BACKEND:smtp}
-    from: ${MAIL_FROM:Suno2API <no-reply@example.com>}
-    timeout: ${MAIL_TIMEOUT:30s}
-    smtp_host: ${SMTP_HOST:127.0.0.1}
-    smtp_port: ${SMTP_PORT:21025}
-    smtp_username: ${SMTP_USERNAME:}
-    smtp_password: ${SMTP_PASSWORD:}
-    # starttls, tls (implicit, usually port 465) or none.
-    smtp_security: ${SMTP_SECURITY:none}
-    smtp_insecure_skip_verify: ${SMTP_INSECURE_SKIP_VERIFY:false}
-  # Any S3-compatible store (MinIO, AWS S3, R2, OSS, COS, RustFS).
-  object_storage:
-    endpoint: ${S3_ENDPOINT:http://127.0.0.1:29000}
-    # URL browsers use for presigned links, when it differs from endpoint.
-    public_endpoint: ${S3_PUBLIC_ENDPOINT:}
-    region: ${S3_REGION:us-east-1}
-    access_key: ${S3_ACCESS_KEY:suno2api}
-    secret_key: ${S3_SECRET_KEY:suno2api-secret}
-    bucket: ${S3_BUCKET:suno2api}
-    # auto, path or dns. MinIO wants path.
-    bucket_lookup: ${S3_BUCKET_LOOKUP:path}
-    key_prefix: ${S3_KEY_PREFIX:}
-    create_bucket: ${S3_CREATE_BUCKET:true}
 auth:
   # Required, no default: 32+ random bytes (`openssl rand -base64 48`).
   # Encrypts secrets stored in the database (the SSO client secret); the

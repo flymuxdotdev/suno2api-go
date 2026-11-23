@@ -60,11 +60,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	sunoClipRepo := data.NewSunoClipRepo(d)
 	sunoClipQueue := data.NewSunoClipQueue(d)
 
-	objectStore, err := data.NewObjectStore(confData, settingRepo, box)
-	if err != nil {
-		cleanupData()
-		return nil, nil, err
-	}
+	objectStore := data.NewObjectStore(settingRepo, box)
 
 	// Business usecases.
 	todoUC := biz.NewTodoUsecase(todoRepo)
@@ -121,12 +117,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	httpServer := server.NewHTTPServer(confServer, services, metrics)
 
 	// Background worker.
-	mailer, err := data.NewMailer(confData, settingRepo, box)
-	if err != nil {
-		cleanupMetrics()
-		cleanupData()
-		return nil, nil, err
-	}
+	mailer := data.NewMailer(settingRepo, box)
 	mailUC := biz.NewMailUsecase(mailer)
 	maintenanceUC := biz.NewMaintenanceUsecase(authStateRepo)
 	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoGatewayUC)

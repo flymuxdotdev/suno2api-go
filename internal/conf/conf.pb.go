@@ -246,8 +246,6 @@ type Data struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Database      *Data_Database         `protobuf:"bytes,1,opt,name=database,proto3" json:"database,omitempty"`
 	Redis         *Data_Redis            `protobuf:"bytes,2,opt,name=redis,proto3" json:"redis,omitempty"`
-	Mail          *Data_Mail             `protobuf:"bytes,3,opt,name=mail,proto3" json:"mail,omitempty"`
-	ObjectStorage *Data_ObjectStorage    `protobuf:"bytes,4,opt,name=object_storage,json=objectStorage,proto3" json:"object_storage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -292,20 +290,6 @@ func (x *Data) GetDatabase() *Data_Database {
 func (x *Data) GetRedis() *Data_Redis {
 	if x != nil {
 		return x.Redis
-	}
-	return nil
-}
-
-func (x *Data) GetMail() *Data_Mail {
-	if x != nil {
-		return x.Mail
-	}
-	return nil
-}
-
-func (x *Data) GetObjectStorage() *Data_ObjectStorage {
-	if x != nil {
-		return x.ObjectStorage
 	}
 	return nil
 }
@@ -745,234 +729,6 @@ func (x *Data_Redis) GetWriteTimeout() *durationpb.Duration {
 	return nil
 }
 
-// Outgoing mail.
-type Data_Mail struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// "smtp" sends; "console" logs the message instead (development).
-	Backend string `protobuf:"bytes,1,opt,name=backend,proto3" json:"backend,omitempty"`
-	// Sender, e.g. "Suno2API <no-reply@example.com>".
-	From         string `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
-	SmtpHost     string `protobuf:"bytes,3,opt,name=smtp_host,json=smtpHost,proto3" json:"smtp_host,omitempty"`
-	SmtpPort     int32  `protobuf:"varint,4,opt,name=smtp_port,json=smtpPort,proto3" json:"smtp_port,omitempty"`
-	SmtpUsername string `protobuf:"bytes,5,opt,name=smtp_username,json=smtpUsername,proto3" json:"smtp_username,omitempty"`
-	SmtpPassword string `protobuf:"bytes,6,opt,name=smtp_password,json=smtpPassword,proto3" json:"smtp_password,omitempty"`
-	// "starttls", "tls" (implicit TLS, usually port 465) or "none".
-	SmtpSecurity string `protobuf:"bytes,7,opt,name=smtp_security,json=smtpSecurity,proto3" json:"smtp_security,omitempty"`
-	// Skip certificate verification. Only for self-hosted test servers.
-	SmtpInsecureSkipVerify bool                 `protobuf:"varint,8,opt,name=smtp_insecure_skip_verify,json=smtpInsecureSkipVerify,proto3" json:"smtp_insecure_skip_verify,omitempty"`
-	Timeout                *durationpb.Duration `protobuf:"bytes,9,opt,name=timeout,proto3" json:"timeout,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
-}
-
-func (x *Data_Mail) Reset() {
-	*x = Data_Mail{}
-	mi := &file_conf_conf_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Data_Mail) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Data_Mail) ProtoMessage() {}
-
-func (x *Data_Mail) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Data_Mail.ProtoReflect.Descriptor instead.
-func (*Data_Mail) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{3, 2}
-}
-
-func (x *Data_Mail) GetBackend() string {
-	if x != nil {
-		return x.Backend
-	}
-	return ""
-}
-
-func (x *Data_Mail) GetFrom() string {
-	if x != nil {
-		return x.From
-	}
-	return ""
-}
-
-func (x *Data_Mail) GetSmtpHost() string {
-	if x != nil {
-		return x.SmtpHost
-	}
-	return ""
-}
-
-func (x *Data_Mail) GetSmtpPort() int32 {
-	if x != nil {
-		return x.SmtpPort
-	}
-	return 0
-}
-
-func (x *Data_Mail) GetSmtpUsername() string {
-	if x != nil {
-		return x.SmtpUsername
-	}
-	return ""
-}
-
-func (x *Data_Mail) GetSmtpPassword() string {
-	if x != nil {
-		return x.SmtpPassword
-	}
-	return ""
-}
-
-func (x *Data_Mail) GetSmtpSecurity() string {
-	if x != nil {
-		return x.SmtpSecurity
-	}
-	return ""
-}
-
-func (x *Data_Mail) GetSmtpInsecureSkipVerify() bool {
-	if x != nil {
-		return x.SmtpInsecureSkipVerify
-	}
-	return false
-}
-
-func (x *Data_Mail) GetTimeout() *durationpb.Duration {
-	if x != nil {
-		return x.Timeout
-	}
-	return nil
-}
-
-// S3-compatible object storage (MinIO, AWS S3, R2, OSS, COS, ...).
-type Data_ObjectStorage struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Base URL the server reaches the store at, e.g. http://127.0.0.1:9000.
-	Endpoint string `protobuf:"bytes,1,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
-	// Base URL browsers use for presigned URLs, when it differs from
-	// endpoint (e.g. a public domain in front of MinIO). Empty: endpoint.
-	PublicEndpoint string `protobuf:"bytes,2,opt,name=public_endpoint,json=publicEndpoint,proto3" json:"public_endpoint,omitempty"`
-	Region         string `protobuf:"bytes,3,opt,name=region,proto3" json:"region,omitempty"`
-	AccessKey      string `protobuf:"bytes,4,opt,name=access_key,json=accessKey,proto3" json:"access_key,omitempty"`
-	SecretKey      string `protobuf:"bytes,5,opt,name=secret_key,json=secretKey,proto3" json:"secret_key,omitempty"`
-	Bucket         string `protobuf:"bytes,6,opt,name=bucket,proto3" json:"bucket,omitempty"`
-	// "auto", "path" or "dns" bucket addressing. MinIO wants "path".
-	BucketLookup string `protobuf:"bytes,7,opt,name=bucket_lookup,json=bucketLookup,proto3" json:"bucket_lookup,omitempty"`
-	// Prefix for every object key, e.g. "suno2api/".
-	KeyPrefix string `protobuf:"bytes,8,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
-	// Create the bucket on startup when it is missing (development).
-	CreateBucket  bool `protobuf:"varint,9,opt,name=create_bucket,json=createBucket,proto3" json:"create_bucket,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Data_ObjectStorage) Reset() {
-	*x = Data_ObjectStorage{}
-	mi := &file_conf_conf_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Data_ObjectStorage) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Data_ObjectStorage) ProtoMessage() {}
-
-func (x *Data_ObjectStorage) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Data_ObjectStorage.ProtoReflect.Descriptor instead.
-func (*Data_ObjectStorage) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{3, 3}
-}
-
-func (x *Data_ObjectStorage) GetEndpoint() string {
-	if x != nil {
-		return x.Endpoint
-	}
-	return ""
-}
-
-func (x *Data_ObjectStorage) GetPublicEndpoint() string {
-	if x != nil {
-		return x.PublicEndpoint
-	}
-	return ""
-}
-
-func (x *Data_ObjectStorage) GetRegion() string {
-	if x != nil {
-		return x.Region
-	}
-	return ""
-}
-
-func (x *Data_ObjectStorage) GetAccessKey() string {
-	if x != nil {
-		return x.AccessKey
-	}
-	return ""
-}
-
-func (x *Data_ObjectStorage) GetSecretKey() string {
-	if x != nil {
-		return x.SecretKey
-	}
-	return ""
-}
-
-func (x *Data_ObjectStorage) GetBucket() string {
-	if x != nil {
-		return x.Bucket
-	}
-	return ""
-}
-
-func (x *Data_ObjectStorage) GetBucketLookup() string {
-	if x != nil {
-		return x.BucketLookup
-	}
-	return ""
-}
-
-func (x *Data_ObjectStorage) GetKeyPrefix() string {
-	if x != nil {
-		return x.KeyPrefix
-	}
-	return ""
-}
-
-func (x *Data_ObjectStorage) GetCreateBucket() bool {
-	if x != nil {
-		return x.CreateBucket
-	}
-	return false
-}
-
 var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
@@ -1011,12 +767,10 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\x04path\x18\x03 \x01(\tR\x04path\x1aD\n" +
 	"\x06Worker\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12 \n" +
-	"\vconcurrency\x18\x02 \x01(\x05R\vconcurrencyJ\x04\b\x02\x10\x03R\x04grpc\"\xd5\v\n" +
+	"\vconcurrency\x18\x02 \x01(\x05R\vconcurrencyJ\x04\b\x02\x10\x03R\x04grpc\"\xe5\x05\n" +
 	"\x04Data\x125\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x19.kratos.api.Data.DatabaseR\bdatabase\x12,\n" +
-	"\x05redis\x18\x02 \x01(\v2\x16.kratos.api.Data.RedisR\x05redis\x12)\n" +
-	"\x04mail\x18\x03 \x01(\v2\x15.kratos.api.Data.MailR\x04mail\x12E\n" +
-	"\x0eobject_storage\x18\x04 \x01(\v2\x1e.kratos.api.Data.ObjectStorageR\robjectStorage\x1as\n" +
+	"\x05redis\x18\x02 \x01(\v2\x16.kratos.api.Data.RedisR\x05redis\x1as\n" +
 	"\bDatabase\x12\x16\n" +
 	"\x06driver\x18\x01 \x01(\tR\x06driver\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x14\n" +
@@ -1039,30 +793,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\fdial_timeout\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\vdialTimeout\x12<\n" +
 	"\fread_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\vreadTimeout\x12>\n" +
 	"\rwrite_timeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\fwriteTimeoutJ\x04\b\a\x10\bR\n" +
-	"key_prefix\x1a\xcd\x02\n" +
-	"\x04Mail\x12\x18\n" +
-	"\abackend\x18\x01 \x01(\tR\abackend\x12\x12\n" +
-	"\x04from\x18\x02 \x01(\tR\x04from\x12\x1b\n" +
-	"\tsmtp_host\x18\x03 \x01(\tR\bsmtpHost\x12\x1b\n" +
-	"\tsmtp_port\x18\x04 \x01(\x05R\bsmtpPort\x12#\n" +
-	"\rsmtp_username\x18\x05 \x01(\tR\fsmtpUsername\x12#\n" +
-	"\rsmtp_password\x18\x06 \x01(\tR\fsmtpPassword\x12#\n" +
-	"\rsmtp_security\x18\a \x01(\tR\fsmtpSecurity\x129\n" +
-	"\x19smtp_insecure_skip_verify\x18\b \x01(\bR\x16smtpInsecureSkipVerify\x123\n" +
-	"\atimeout\x18\t \x01(\v2\x19.google.protobuf.DurationR\atimeout\x1a\xab\x02\n" +
-	"\rObjectStorage\x12\x1a\n" +
-	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12'\n" +
-	"\x0fpublic_endpoint\x18\x02 \x01(\tR\x0epublicEndpoint\x12\x16\n" +
-	"\x06region\x18\x03 \x01(\tR\x06region\x12\x1d\n" +
-	"\n" +
-	"access_key\x18\x04 \x01(\tR\taccessKey\x12\x1d\n" +
-	"\n" +
-	"secret_key\x18\x05 \x01(\tR\tsecretKey\x12\x16\n" +
-	"\x06bucket\x18\x06 \x01(\tR\x06bucket\x12#\n" +
-	"\rbucket_lookup\x18\a \x01(\tR\fbucketLookup\x12\x1d\n" +
-	"\n" +
-	"key_prefix\x18\b \x01(\tR\tkeyPrefix\x12#\n" +
-	"\rcreate_bucket\x18\t \x01(\bR\fcreateBucketB2Z0github.com/aapeli/suno2api-go/internal/conf;confb\x06proto3"
+	"key_prefixB2Z0github.com/aapeli/suno2api-go/internal/conf;confb\x06proto3"
 
 var (
 	file_conf_conf_proto_rawDescOnce sync.Once
@@ -1076,7 +807,7 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: kratos.api.Bootstrap
 	(*Auth)(nil),                // 1: kratos.api.Auth
@@ -1087,34 +818,29 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Server_Worker)(nil),       // 6: kratos.api.Server.Worker
 	(*Data_Database)(nil),       // 7: kratos.api.Data.Database
 	(*Data_Redis)(nil),          // 8: kratos.api.Data.Redis
-	(*Data_Mail)(nil),           // 9: kratos.api.Data.Mail
-	(*Data_ObjectStorage)(nil),  // 10: kratos.api.Data.ObjectStorage
-	(*durationpb.Duration)(nil), // 11: google.protobuf.Duration
+	(*durationpb.Duration)(nil), // 9: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	2,  // 0: kratos.api.Bootstrap.server:type_name -> kratos.api.Server
 	3,  // 1: kratos.api.Bootstrap.data:type_name -> kratos.api.Data
 	1,  // 2: kratos.api.Bootstrap.auth:type_name -> kratos.api.Auth
-	11, // 3: kratos.api.Auth.session_ttl:type_name -> google.protobuf.Duration
-	11, // 4: kratos.api.Auth.email_verify_ttl:type_name -> google.protobuf.Duration
-	11, // 5: kratos.api.Auth.password_reset_ttl:type_name -> google.protobuf.Duration
+	9,  // 3: kratos.api.Auth.session_ttl:type_name -> google.protobuf.Duration
+	9,  // 4: kratos.api.Auth.email_verify_ttl:type_name -> google.protobuf.Duration
+	9,  // 5: kratos.api.Auth.password_reset_ttl:type_name -> google.protobuf.Duration
 	4,  // 6: kratos.api.Server.http:type_name -> kratos.api.Server.HTTP
 	6,  // 7: kratos.api.Server.worker:type_name -> kratos.api.Server.Worker
 	5,  // 8: kratos.api.Server.metrics:type_name -> kratos.api.Server.Metrics
 	7,  // 9: kratos.api.Data.database:type_name -> kratos.api.Data.Database
 	8,  // 10: kratos.api.Data.redis:type_name -> kratos.api.Data.Redis
-	9,  // 11: kratos.api.Data.mail:type_name -> kratos.api.Data.Mail
-	10, // 12: kratos.api.Data.object_storage:type_name -> kratos.api.Data.ObjectStorage
-	11, // 13: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
-	11, // 14: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
-	11, // 15: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
-	11, // 16: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
-	11, // 17: kratos.api.Data.Mail.timeout:type_name -> google.protobuf.Duration
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	9,  // 11: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
+	9,  // 12: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
+	9,  // 13: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
+	9,  // 14: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -1128,7 +854,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -139,7 +139,7 @@ export function ObjectStorageSettingsForm({
         name='enabled'
         label={t('Override object storage from console')}
         description={t(
-          'When off, the server uses the static object_storage section in config.yaml.'
+          'When off, object storage is disabled and generated audio will not be uploaded.'
         )}
       />
 

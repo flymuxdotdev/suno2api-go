@@ -815,7 +815,7 @@
     "What the group is for": "What the group is for",
     "When enabled, outgoing verification and password reset emails use these SMTP settings immediately without restarting.": "When enabled, outgoing verification and password reset emails use these SMTP settings immediately without restarting.",
     "When it expires": "When it expires",
-    "When off, the server uses the static object_storage section in config.yaml.": "When off, the server uses the static object_storage section in config.yaml.",
+    "When off, object storage is disabled and generated audio will not be uploaded.": "When off, object storage is disabled and generated audio will not be uploaded.",
     "Who can create an account and how they sign in.": "Who can create an account and how they sign in.",
     "Whole-solve budget between 10 and 600 seconds.": "Whole-solve budget between 10 and 600 seconds.",
     "With username and password": "With username and password",

@@ -58,5 +58,6 @@
   "This authorization link has expired or was already used. Copy a new link and try again.": "This authorization link has expired or was already used. Copy a new link and try again.",
   "Title": "Title",
   "Unavailable": "Unavailable",
-  "Web session from suno.com": "Web session from suno.com"
+  "Web session from suno.com": "Web session from suno.com",
+  "When off, the server uses the static object_storage section in config.yaml.": "When off, the server uses the static object_storage section in config.yaml."
 }
