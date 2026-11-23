@@ -164,6 +164,11 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 			"credits": 9500,
 			"total_credits_left": 9800,
 			"subscription_type": true,
+			"period": "month",
+			"renews_on": "2026-12-15T17:15:32Z",
+			"period_end": "2026-12-15T17:15:32Z",
+			"download_credits_remaining": 67,
+			"visuals_credits_remaining": 450,
 			"monthly_usage": 200,
 			"monthly_limit": 10000,
 			"plan": {"name": "Premier Plan", "plan_key": "premier"},
@@ -188,6 +193,20 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 	}
 	if b.Tier != "premier" || b.Billing.Credits != 9800 || b.Billing.MonthlyUsage != 200 || b.Billing.MonthlyLimit != 10000 {
 		t.Fatalf("unexpected billing: %+v", b)
+	}
+	if b.Billing.BillingPeriod != "month" || b.Billing.DownloadsRemaining != 67 || b.Billing.VisualCredits != 450 {
+		t.Fatalf("unexpected billing extras: %+v", b.Billing)
+	}
+	if b.Billing.NextBillingAt == nil || b.Billing.NextBillingAt.Format(time.RFC3339) != "2026-12-15T17:15:32Z" {
+		t.Fatalf("unexpected next billing at: %+v", b.Billing.NextBillingAt)
+	}
+	// Fallback to period_end when renews_on is absent (e.g. cancelled subscription).
+	fb, err := parseStudioBilling([]byte(`{"is_active":true,"period":"annual","period_end":"2027-01-01T00:00:00Z"}`))
+	if err != nil {
+		t.Fatalf("parseStudioBilling fallback: %v", err)
+	}
+	if fb.Billing.BillingPeriod != "year" || fb.Billing.NextBillingAt == nil || fb.Billing.NextBillingAt.Format(time.RFC3339) != "2027-01-01T00:00:00Z" {
+		t.Fatalf("unexpected period_end fallback: %+v", fb.Billing)
 	}
 	if b.Billing.Replenish == nil || b.Billing.Replenish.Credits != 50 || b.Billing.Replenish.IntervalSecs != 86400 {
 		t.Fatalf("unexpected replenish: %+v", b.Billing.Replenish)

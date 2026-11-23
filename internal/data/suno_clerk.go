@@ -221,14 +221,20 @@ func parseJWTExpiry(jwt string) (time.Time, error) {
 }
 
 type studioBillingResponse struct {
-	IsActive         bool            `json:"is_active"`
-	IsPastDue        bool            `json:"is_past_due"`
-	Credits          int64           `json:"credits"`
-	SubscriptionType json.RawMessage `json:"subscription_type"`
-	MonthlyUsage     int64           `json:"monthly_usage"`
-	MonthlyLimit     int64           `json:"monthly_limit"`
-	TotalCreditsLeft int64           `json:"total_credits_left"`
-	CreditRateLimit  *struct {
+	IsActive                 bool            `json:"is_active"`
+	IsPastDue                bool            `json:"is_past_due"`
+	Credits                  int64           `json:"credits"`
+	SubscriptionType         json.RawMessage `json:"subscription_type"`
+	Period                   string          `json:"period"`
+	RenewsOn                 string          `json:"renews_on"`
+	PeriodEnd                string          `json:"period_end"`
+	MonthlyUsage             int64           `json:"monthly_usage"`
+	MonthlyLimit             int64           `json:"monthly_limit"`
+	TotalCreditsLeft         int64           `json:"total_credits_left"`
+	DownloadCredits          int64           `json:"download_credits"`
+	DownloadCreditsRemaining int64           `json:"download_credits_remaining"`
+	VisualsCreditsRemaining  int64           `json:"visuals_credits_remaining"`
+	CreditRateLimit          *struct {
 		AvailableCredits      int64 `json:"available_credits"`
 		ReplenishCredits      int64 `json:"replenish_credits"`
 		ReplenishIntervalSecs int64 `json:"replenish_interval_secs"`
@@ -286,12 +292,24 @@ func parseStudioBilling(raw []byte) (*biz.SunoOAuthBilling, error) {
 	if credits <= 0 && parsed.Credits > 0 {
 		credits = parsed.Credits
 	}
+	downloads := parsed.DownloadCreditsRemaining
+	if downloads <= 0 && parsed.DownloadCredits > 0 {
+		downloads = parsed.DownloadCredits
+	}
+	nextBillingAt := parseSunoTime(parsed.RenewsOn)
+	if nextBillingAt == nil {
+		nextBillingAt = parseSunoTime(parsed.PeriodEnd)
+	}
 	billing := biz.SunoAccountBilling{
-		Credits:      int32(credits),
-		MonthlyUsage: int32(parsed.MonthlyUsage),
-		MonthlyLimit: int32(parsed.MonthlyLimit),
-		IsPastDue:    parsed.IsPastDue,
-		FetchedAt:    time.Now().UTC(),
+		Credits:            int32(credits),
+		MonthlyUsage:       int32(parsed.MonthlyUsage),
+		MonthlyLimit:       int32(parsed.MonthlyLimit),
+		VisualCredits:      int32(parsed.VisualsCreditsRemaining),
+		DownloadsRemaining: int32(downloads),
+		BillingPeriod:      normalizeBillingPeriod(parsed.Period),
+		NextBillingAt:      nextBillingAt,
+		IsPastDue:          parsed.IsPastDue,
+		FetchedAt:          time.Now().UTC(),
 	}
 	if parsed.CreditRateLimit != nil {
 		billing.Replenish = &biz.SunoAccountBillingReplenish{
