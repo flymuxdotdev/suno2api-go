@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CreateAdminApiKeyData, CreateAdminApiKeyResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateTodoData, CreateTodoResponses, CreateUserData, CreateUserResponses, DeleteAdminApiKeyData, DeleteAdminApiKeyResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, DeleteTodoData, DeleteTodoResponses, FinishOidcData, FinishOidcResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSunoDashboardStatsData, GetSunoDashboardStatsResponses, GetSunoUsageFacetsData, GetSunoUsageFacetsResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetTodoData, GetTodoResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListAdminApiKeysData, ListAdminApiKeysResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListSunoUsageLogsData, ListSunoUsageLogsResponses, ListTodosData, ListTodosResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartOidcData, StartOidcResponses, SyncTodosData, SyncTodosResponses, TestCaptchaSettingsData, TestCaptchaSettingsResponses, TestMailSettingsData, TestMailSettingsResponses, TestObjectStorageSettingsData, TestObjectStorageSettingsResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponses, TestSunoProxiesData, TestSunoProxiesResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponses, UpdateMailSettingsData, UpdateMailSettingsResponses, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateTodoData, UpdateTodoResponses, UpdateUserData, UpdateUserResponses, V0CompleteMidiUploadData, V0CompleteMidiUploadResponses, V0CompleteUploadSessionData, V0CompleteUploadSessionResponses, V0CreateAudioData, V0CreateAudioResponses, V0CreateCoverData, V0CreateCoverResponses, V0CreateExtensionData, V0CreateExtensionResponses, V0CreateFullSongData, V0CreateFullSongResponses, V0CreateMashupData, V0CreateMashupResponses, V0CreateMidiData, V0CreateMidiResponses, V0CreateMidiUploadData, V0CreateMidiUploadResponses, V0CreateSoundsData, V0CreateSoundsResponses, V0CreateSpeechData, V0CreateSpeechResponses, V0CreateStemsData, V0CreateStemsResponses, V0CreateUploadSessionData, V0CreateUploadSessionResponses, V0CreateVoiceData, V0CreateVoiceResponses, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponses, V0DownloadAudioData, V0DownloadAudioResponses, V0GetAudioAnalysisData, V0GetAudioAnalysisResponses, V0GetAudioData, V0GetAudioResponses, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponses, V0GetStemsData, V0GetStemsResponses, V0GetVoicePhraseData, V0GetVoicePhraseResponses, V0GetVoiceStatusData, V0GetVoiceStatusResponses, V0ListVoicesData, V0ListVoicesResponses, V0ListVoiceVerificationsData, V0ListVoiceVerificationsResponses, V0PatchAudioData, V0PatchAudioResponses, V0UploadAudioData, V0UploadAudioResponses, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponses, VerifyEmailData, VerifyEmailResponses, WatchTodosData, WatchTodosResponses } from './types.gen';
+import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CreateAdminApiKeyData, CreateAdminApiKeyResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateUserData, CreateUserResponses, DeleteAdminApiKeyData, DeleteAdminApiKeyResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, FinishOidcData, FinishOidcResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSunoDashboardStatsData, GetSunoDashboardStatsResponses, GetSunoUsageFacetsData, GetSunoUsageFacetsResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListAdminApiKeysData, ListAdminApiKeysResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListSunoUsageLogsData, ListSunoUsageLogsResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartOidcData, StartOidcResponses, TestCaptchaSettingsData, TestCaptchaSettingsResponses, TestMailSettingsData, TestMailSettingsResponses, TestObjectStorageSettingsData, TestObjectStorageSettingsResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponses, TestSunoProxiesData, TestSunoProxiesResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponses, UpdateMailSettingsData, UpdateMailSettingsResponses, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateUserData, UpdateUserResponses, V0CompleteMidiUploadData, V0CompleteMidiUploadResponses, V0CompleteUploadSessionData, V0CompleteUploadSessionResponses, V0CreateAudioData, V0CreateAudioResponses, V0CreateCoverData, V0CreateCoverResponses, V0CreateExtensionData, V0CreateExtensionResponses, V0CreateFullSongData, V0CreateFullSongResponses, V0CreateMashupData, V0CreateMashupResponses, V0CreateMidiData, V0CreateMidiResponses, V0CreateMidiUploadData, V0CreateMidiUploadResponses, V0CreateSoundsData, V0CreateSoundsResponses, V0CreateSpeechData, V0CreateSpeechResponses, V0CreateStemsData, V0CreateStemsResponses, V0CreateUploadSessionData, V0CreateUploadSessionResponses, V0CreateVoiceData, V0CreateVoiceResponses, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponses, V0DownloadAudioData, V0DownloadAudioResponses, V0GetAudioAnalysisData, V0GetAudioAnalysisResponses, V0GetAudioData, V0GetAudioResponses, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponses, V0GetStemsData, V0GetStemsResponses, V0GetVoicePhraseData, V0GetVoicePhraseResponses, V0GetVoiceStatusData, V0GetVoiceStatusResponses, V0ListVoicesData, V0ListVoicesResponses, V0ListVoiceVerificationsData, V0ListVoiceVerificationsResponses, V0PatchAudioData, V0PatchAudioResponses, V0UploadAudioData, V0UploadAudioResponses, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponses, VerifyEmailData, VerifyEmailResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -728,93 +728,6 @@ export const verifyEmail = <ThrowOnError extends boolean = false>(options: Optio
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * CreateTodo creates a new todo item and returns the persisted record
- * with the server-assigned id, created_at, and updated_at populated.
- * Returns INVALID_ARGUMENT if the request payload fails validation.
- */
-export const createTodo = <ThrowOnError extends boolean = false>(options: Options<CreateTodoData, ThrowOnError>): RequestResult<CreateTodoResponses, unknown, ThrowOnError> => (options.client ?? client).post<CreateTodoResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/v1/todos/create',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * ListTodos returns a page of todo items, optionally filtered and ordered.
- * Use the next_page_token from TodoSet to retrieve subsequent pages.
- * Returns INVALID_ARGUMENT if filter, order_by, or page_token are malformed.
- */
-export const listTodos = <ThrowOnError extends boolean = false>(options?: Options<ListTodosData, ThrowOnError>): RequestResult<ListTodosResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListTodosResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/v1/todos/list',
-    ...options
-});
-
-/**
- * SyncTodos opens a bidirectional stream for two-way synchronization.
- * The client sends SyncTodoRequest messages describing local changes, and
- * the server pushes back TodoEvent messages reflecting the resulting state.
- * The stream stays open until either side closes it.
- */
-export const syncTodos = <ThrowOnError extends boolean = false>(options: Options<SyncTodosData, ThrowOnError>): RequestResult<SyncTodosResponses, unknown, ThrowOnError> => (options.client ?? client).post<SyncTodosResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/v1/todos/sync',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * UpdateTodo applies a partial update to an existing todo item using a
- * FieldMask. Only the fields listed in update_mask are overwritten; all
- * other fields are left unchanged.
- * Returns NOT_FOUND if the target todo does not exist, or
- * INVALID_ARGUMENT if update_mask references unknown fields.
- */
-export const updateTodo = <ThrowOnError extends boolean = false>(options: Options<UpdateTodoData, ThrowOnError>): RequestResult<UpdateTodoResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateTodoResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/v1/todos/update',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * WatchTodos opens a server-side stream that emits a TodoEvent for every
- * create, update, or delete that matches the supplied filter and ordering.
- * The stream remains open until the client cancels or the server terminates it.
- */
-export const watchTodos = <ThrowOnError extends boolean = false>(options?: Options<WatchTodosData, ThrowOnError>): RequestResult<WatchTodosResponses, unknown, ThrowOnError> => (options?.client ?? client).get<WatchTodosResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/v1/todos/watch',
-    ...options
-});
-
-/**
- * DeleteTodo soft-deletes a todo item by its id. The record is retained by
- * the server but no longer appears in GetTodo or ListTodos results.
- * Returns NOT_FOUND if no todo exists with the supplied id.
- */
-export const deleteTodo = <ThrowOnError extends boolean = false>(options: Options<DeleteTodoData, ThrowOnError>): RequestResult<DeleteTodoResponses, unknown, ThrowOnError> => (options.client ?? client).delete<DeleteTodoResponses, unknown, ThrowOnError>({ url: '/api/v1/todos/{id}', ...options });
-
-/**
- * GetTodo returns a single todo item by its id.
- * Returns NOT_FOUND if no todo exists with the supplied id.
- */
-export const getTodo = <ThrowOnError extends boolean = false>(options: Options<GetTodoData, ThrowOnError>): RequestResult<GetTodoResponses, unknown, ThrowOnError> => (options.client ?? client).get<GetTodoResponses, unknown, ThrowOnError>({
-    responseType: 'json',
-    url: '/api/v1/todos/{id}',
-    ...options
 });
 
 /**

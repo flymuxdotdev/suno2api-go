@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
-	v1 "github.com/aapeli/suno2api-go/api/todo/v1"
+	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/service"
@@ -85,20 +85,20 @@ func TestCSRFGuard(t *testing.T) {
 }
 
 func TestDecodeRequestBindsBodyField(t *testing.T) {
-	// `body: "todo"` routes bind **Todo, which starts out nil.
-	var in v1.CreateTodoRequest
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/todos/create", strings.NewReader(`{"title":"hi","unknown":1}`))
-	if err := decodeRequest(req, &in.Todo); err != nil {
+	// Nested proto pointer fields start nil; decodeRequest allocates and unmarshals into them.
+	var in sunov1.ImportSunoAccountRequest
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/suno/accounts/import", strings.NewReader(`{"authType":"oauth","unknown":1}`))
+	if err := decodeRequest(req, &in.Credentials); err != nil {
 		t.Fatal(err)
 	}
-	if in.GetTodo().GetTitle() != "hi" {
-		t.Fatalf("decoded %+v, want title hi", in.GetTodo())
+	if in.GetCredentials().GetAuthType() != "oauth" {
+		t.Fatalf("decoded %+v, want authType oauth", in.GetCredentials())
 	}
 }
 
 func TestEncodeResponseUsesProtoJSON(t *testing.T) {
 	rec := httptest.NewRecorder()
-	err := encodeResponse(rec, httptest.NewRequest(http.MethodGet, "/", nil), &v1.TodoSet{})
+	err := encodeResponse(rec, httptest.NewRequest(http.MethodGet, "/", nil), &sunov1.ListSunoGroupsReply{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestEncodeResponseUsesProtoJSON(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got["nextPageToken"] != "" || len(got["todos"].([]any)) != 0 {
+	if len(got) != 1 || len(got["groups"].([]any)) != 0 {
 		t.Fatalf("body = %s", rec.Body)
 	}
 }

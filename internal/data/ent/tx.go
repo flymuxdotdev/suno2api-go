@@ -32,8 +32,6 @@ type Tx struct {
 	SunoUsageLog *SunoUsageLogClient
 	// SystemSetting is the client for interacting with the SystemSetting builders.
 	SystemSetting *SystemSettingClient
-	// Todo is the client for interacting with the Todo builders.
-	Todo *TodoClient
 	// TotpRecoveryCode is the client for interacting with the TotpRecoveryCode builders.
 	TotpRecoveryCode *TotpRecoveryCodeClient
 	// User is the client for interacting with the User builders.
@@ -181,7 +179,6 @@ func (tx *Tx) init() {
 	tx.SunoResource = NewSunoResourceClient(tx.config)
 	tx.SunoUsageLog = NewSunoUsageLogClient(tx.config)
 	tx.SystemSetting = NewSystemSettingClient(tx.config)
-	tx.Todo = NewTodoClient(tx.config)
 	tx.TotpRecoveryCode = NewTotpRecoveryCodeClient(tx.config)
 	tx.User = NewUserClient(tx.config)
 	tx.UserIdentity = NewUserIdentityClient(tx.config)

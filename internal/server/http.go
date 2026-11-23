@@ -8,7 +8,6 @@ import (
 	iamv1 "github.com/aapeli/suno2api-go/api/iam/v1"
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
 	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
-	v1 "github.com/aapeli/suno2api-go/api/todo/v1"
 	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/server/webui"
 
@@ -62,7 +61,6 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 		opts = append(opts, http.Timeout(c.Http.Timeout.AsDuration()))
 	}
 	srv := http.NewServer(opts...)
-	v1.RegisterTodoServiceHTTPServer(srv, svc.Todo)
 	iamv1.RegisterAuthServiceHTTPServer(srv, svc.Auth)
 	iamv1.RegisterAccountServiceHTTPServer(srv, svc.Account)
 	iamv1.RegisterUserServiceHTTPServer(srv, svc.User)

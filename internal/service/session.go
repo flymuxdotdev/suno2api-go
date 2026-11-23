@@ -206,7 +206,8 @@ const (
 	maxDisplayName = 64
 	maxRoleName    = 64
 	maxRoleDesc    = 500
-	maxPageSize    = 100
+	defaultPageSize = 20
+	maxPageSize     = 100
 )
 
 var roleCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{1,63}$`)

@@ -154,7 +154,6 @@ func newTestApp(t *testing.T) *testApp {
 	}
 	t.Cleanup(mcleanup)
 	srv := server.NewHTTPServer(cs, &server.Services{
-		Todo:          service.NewTodoService(biz.NewTodoUsecase(data.NewTodoRepo(d))),
 		Auth:          service.NewAuthService(authUC, cookies, ips),
 		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, adminKeys, opts)),
 		User:          service.NewUserService(userUC),

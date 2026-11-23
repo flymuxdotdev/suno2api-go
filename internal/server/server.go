@@ -6,7 +6,6 @@ import (
 
 // Services are the API implementations the HTTP server registers.
 type Services struct {
-	Todo        *service.TodoService
 	Auth        *service.AuthService
 	Account     *service.AccountService
 	User        *service.UserService

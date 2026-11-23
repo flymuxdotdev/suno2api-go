@@ -4,8 +4,8 @@ import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOption
 import type { AxiosError } from 'axios';
 
 import { client } from '../client.gen';
-import { batchImportSunoAccounts, changePassword, createAdminApiKey, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createTodo, createUser, deleteAdminApiKey, deleteRole, deleteSunoGroups, deleteSunoProxies, deleteTodo, finishOidc, forgotPassword, getAuthConfig, getMe, getSunoDashboardStats, getSunoUsageFacets, getSystemSettings, getTodo, getUser, importSunoAccount, listAdminApiKeys, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listTodos, listUsers, login, logout, type Options, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startOidc, syncTodos, testCaptchaSettings, testMailSettings, testObjectStorageSettings, testOidcSettings, testSunoAccountGenerateStream, testSunoProxies, updateAuthSettings, updateCaptchaSettings, updateMailSettings, updateObjectStorageSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateTodo, updateUser, v0CompleteMidiUpload, v0CompleteUploadSession, v0CreateAudio, v0CreateCover, v0CreateExtension, v0CreateFullSong, v0CreateMashup, v0CreateMidi, v0CreateMidiUpload, v0CreateSounds, v0CreateSpeech, v0CreateStems, v0CreateUploadSession, v0CreateVoice, v0CreateVoiceVerification, v0DownloadAudio, v0GetAudio, v0GetAudioAnalysis, v0GetLyricsAlignment, v0GetStems, v0GetVoicePhrase, v0GetVoiceStatus, v0ListVoices, v0ListVoiceVerifications, v0PatchAudio, v0UploadAudio, v0UploadVoiceRecording, verifyEmail, watchTodos } from '../sdk.gen';
-import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateAdminApiKeyData, CreateAdminApiKeyResponse, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateTodoData, CreateTodoResponse, CreateUserData, CreateUserResponse, DeleteAdminApiKeyData, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, DeleteTodoData, FinishOidcData, FinishOidcResponse, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetTodoData, GetTodoResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListAdminApiKeysData, ListAdminApiKeysResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListTodosData, ListTodosResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartOidcData, StartOidcResponse, SyncTodosData, SyncTodosResponse, TestCaptchaSettingsData, TestCaptchaSettingsResponse, TestMailSettingsData, TestMailSettingsResponse, TestObjectStorageSettingsData, TestObjectStorageSettingsResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponse, TestSunoProxiesData, TestSunoProxiesResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponse, UpdateMailSettingsData, UpdateMailSettingsResponse, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateTodoData, UpdateTodoResponse, UpdateUserData, UpdateUserResponse, V0CompleteMidiUploadData, V0CompleteMidiUploadResponse, V0CompleteUploadSessionData, V0CompleteUploadSessionResponse, V0CreateAudioData, V0CreateAudioResponse, V0CreateCoverData, V0CreateCoverResponse, V0CreateExtensionData, V0CreateExtensionResponse, V0CreateFullSongData, V0CreateFullSongResponse, V0CreateMashupData, V0CreateMashupResponse, V0CreateMidiData, V0CreateMidiResponse, V0CreateMidiUploadData, V0CreateMidiUploadResponse, V0CreateSoundsData, V0CreateSoundsResponse, V0CreateSpeechData, V0CreateSpeechResponse, V0CreateStemsData, V0CreateStemsResponse, V0CreateUploadSessionData, V0CreateUploadSessionResponse, V0CreateVoiceData, V0CreateVoiceResponse, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponse, V0DownloadAudioData, V0DownloadAudioResponse, V0GetAudioAnalysisData, V0GetAudioAnalysisResponse, V0GetAudioData, V0GetAudioResponse, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponse, V0GetStemsData, V0GetStemsResponse, V0GetVoicePhraseData, V0GetVoicePhraseResponse, V0GetVoiceStatusData, V0GetVoiceStatusResponse, V0ListVoicesData, V0ListVoicesResponse, V0ListVoiceVerificationsData, V0ListVoiceVerificationsResponse, V0PatchAudioData, V0PatchAudioResponse, V0UploadAudioData, V0UploadAudioResponse, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponse, VerifyEmailData, WatchTodosData, WatchTodosResponse } from '../types.gen';
+import { batchImportSunoAccounts, changePassword, createAdminApiKey, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createUser, deleteAdminApiKey, deleteRole, deleteSunoGroups, deleteSunoProxies, finishOidc, forgotPassword, getAuthConfig, getMe, getSunoDashboardStats, getSunoUsageFacets, getSystemSettings, getUser, importSunoAccount, listAdminApiKeys, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listUsers, login, logout, type Options, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startOidc, testCaptchaSettings, testMailSettings, testObjectStorageSettings, testOidcSettings, testSunoAccountGenerateStream, testSunoProxies, updateAuthSettings, updateCaptchaSettings, updateMailSettings, updateObjectStorageSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateUser, v0CompleteMidiUpload, v0CompleteUploadSession, v0CreateAudio, v0CreateCover, v0CreateExtension, v0CreateFullSong, v0CreateMashup, v0CreateMidi, v0CreateMidiUpload, v0CreateSounds, v0CreateSpeech, v0CreateStems, v0CreateUploadSession, v0CreateVoice, v0CreateVoiceVerification, v0DownloadAudio, v0GetAudio, v0GetAudioAnalysis, v0GetLyricsAlignment, v0GetStems, v0GetVoicePhrase, v0GetVoiceStatus, v0ListVoices, v0ListVoiceVerifications, v0PatchAudio, v0UploadAudio, v0UploadVoiceRecording, verifyEmail } from '../sdk.gen';
+import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateAdminApiKeyData, CreateAdminApiKeyResponse, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateUserData, CreateUserResponse, DeleteAdminApiKeyData, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, FinishOidcData, FinishOidcResponse, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListAdminApiKeysData, ListAdminApiKeysResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartOidcData, StartOidcResponse, TestCaptchaSettingsData, TestCaptchaSettingsResponse, TestMailSettingsData, TestMailSettingsResponse, TestObjectStorageSettingsData, TestObjectStorageSettingsResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponse, TestSunoProxiesData, TestSunoProxiesResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponse, UpdateMailSettingsData, UpdateMailSettingsResponse, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateUserData, UpdateUserResponse, V0CompleteMidiUploadData, V0CompleteMidiUploadResponse, V0CompleteUploadSessionData, V0CompleteUploadSessionResponse, V0CreateAudioData, V0CreateAudioResponse, V0CreateCoverData, V0CreateCoverResponse, V0CreateExtensionData, V0CreateExtensionResponse, V0CreateFullSongData, V0CreateFullSongResponse, V0CreateMashupData, V0CreateMashupResponse, V0CreateMidiData, V0CreateMidiResponse, V0CreateMidiUploadData, V0CreateMidiUploadResponse, V0CreateSoundsData, V0CreateSoundsResponse, V0CreateSpeechData, V0CreateSpeechResponse, V0CreateStemsData, V0CreateStemsResponse, V0CreateUploadSessionData, V0CreateUploadSessionResponse, V0CreateVoiceData, V0CreateVoiceResponse, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponse, V0DownloadAudioData, V0DownloadAudioResponse, V0GetAudioAnalysisData, V0GetAudioAnalysisResponse, V0GetAudioData, V0GetAudioResponse, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponse, V0GetStemsData, V0GetStemsResponse, V0GetVoicePhraseData, V0GetVoicePhraseResponse, V0GetVoiceStatusData, V0GetVoiceStatusResponse, V0ListVoicesData, V0ListVoicesResponse, V0ListVoiceVerificationsData, V0ListVoiceVerificationsResponse, V0PatchAudioData, V0PatchAudioResponse, V0UploadAudioData, V0UploadAudioResponse, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponse, VerifyEmailData } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseURL' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -1200,144 +1200,6 @@ export const verifyEmailMutation = (options?: Partial<Options<VerifyEmailData>>)
     };
     return mutationOptions;
 };
-
-/**
- * CreateTodo creates a new todo item and returns the persisted record
- * with the server-assigned id, created_at, and updated_at populated.
- * Returns INVALID_ARGUMENT if the request payload fails validation.
- */
-export const createTodoMutation = (options?: Partial<Options<CreateTodoData>>): UseMutationOptions<CreateTodoResponse, AxiosError<DefaultError>, Options<CreateTodoData>> => {
-    const mutationOptions: UseMutationOptions<CreateTodoResponse, AxiosError<DefaultError>, Options<CreateTodoData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createTodo({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-export const listTodosQueryKey = (options?: Options<ListTodosData>) => createQueryKey('listTodos', options);
-
-/**
- * ListTodos returns a page of todo items, optionally filtered and ordered.
- * Use the next_page_token from TodoSet to retrieve subsequent pages.
- * Returns INVALID_ARGUMENT if filter, order_by, or page_token are malformed.
- */
-export const listTodosOptions = (options?: Options<ListTodosData>) => queryOptions<ListTodosResponse, AxiosError<DefaultError>, ListTodosResponse, ReturnType<typeof listTodosQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listTodos({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
-    queryKey: listTodosQueryKey(options)
-});
-
-/**
- * SyncTodos opens a bidirectional stream for two-way synchronization.
- * The client sends SyncTodoRequest messages describing local changes, and
- * the server pushes back TodoEvent messages reflecting the resulting state.
- * The stream stays open until either side closes it.
- */
-export const syncTodosMutation = (options?: Partial<Options<SyncTodosData>>): UseMutationOptions<SyncTodosResponse, AxiosError<DefaultError>, Options<SyncTodosData>> => {
-    const mutationOptions: UseMutationOptions<SyncTodosResponse, AxiosError<DefaultError>, Options<SyncTodosData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await syncTodos({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * UpdateTodo applies a partial update to an existing todo item using a
- * FieldMask. Only the fields listed in update_mask are overwritten; all
- * other fields are left unchanged.
- * Returns NOT_FOUND if the target todo does not exist, or
- * INVALID_ARGUMENT if update_mask references unknown fields.
- */
-export const updateTodoMutation = (options?: Partial<Options<UpdateTodoData>>): UseMutationOptions<UpdateTodoResponse, AxiosError<DefaultError>, Options<UpdateTodoData>> => {
-    const mutationOptions: UseMutationOptions<UpdateTodoResponse, AxiosError<DefaultError>, Options<UpdateTodoData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await updateTodo({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-export const watchTodosQueryKey = (options?: Options<WatchTodosData>) => createQueryKey('watchTodos', options);
-
-/**
- * WatchTodos opens a server-side stream that emits a TodoEvent for every
- * create, update, or delete that matches the supplied filter and ordering.
- * The stream remains open until the client cancels or the server terminates it.
- */
-export const watchTodosOptions = (options?: Options<WatchTodosData>) => queryOptions<WatchTodosResponse, AxiosError<DefaultError>, WatchTodosResponse, ReturnType<typeof watchTodosQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await watchTodos({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
-    queryKey: watchTodosQueryKey(options)
-});
-
-/**
- * DeleteTodo soft-deletes a todo item by its id. The record is retained by
- * the server but no longer appears in GetTodo or ListTodos results.
- * Returns NOT_FOUND if no todo exists with the supplied id.
- */
-export const deleteTodoMutation = (options?: Partial<Options<DeleteTodoData>>): UseMutationOptions<unknown, AxiosError<DefaultError>, Options<DeleteTodoData>> => {
-    const mutationOptions: UseMutationOptions<unknown, AxiosError<DefaultError>, Options<DeleteTodoData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteTodo({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-export const getTodoQueryKey = (options: Options<GetTodoData>) => createQueryKey('getTodo', options);
-
-/**
- * GetTodo returns a single todo item by its id.
- * Returns NOT_FOUND if no todo exists with the supplied id.
- */
-export const getTodoOptions = (options: Options<GetTodoData>) => queryOptions<GetTodoResponse, AxiosError<DefaultError>, GetTodoResponse, ReturnType<typeof getTodoQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getTodo({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
-    queryKey: getTodoQueryKey(options)
-});
 
 /**
  * Generate audio — Generate audio  Generates a new audio clip in one of two modes. **Simple:** `description` alone; the lyrics and style are written for you. **Custom:** `lyrics`, usually with `style` and `title`. Mixing the modes returns a `400`: `description` takes no `style`, and no `lyrics` unless `instrumental` is `true`. With `instrumental: true`, `lyrics` and `description` may both be omitted. For a suno.com user, simple mode can also work from up to 10 of their songs in `reference_audio_ids`, to remix, sample, remaster, restyle, mash up or split stems from them, or to edit one, with `description` saying what to do. For a straight cover, extension or two-song mashup, the dedicated routes give more control. Through MCP, a suno.com sign-in gets 2 songs per call, charged to their credits, so confirm before making several calls at once; for a sound effect, a loop or a sting of a few seconds, use sounds-create. Poll `GET /v0/audio/{id}` for the result: the clip is playable once `status` is `streaming`.

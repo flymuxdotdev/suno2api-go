@@ -35,7 +35,6 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	}
 
 	// Data repositories & external clients.
-	todoRepo := data.NewTodoRepo(d)
 	userRepo := data.NewUserRepo(d)
 	roleRepo := data.NewRoleRepo(d)
 	settingRepo := data.NewSettingRepo(d)
@@ -63,7 +62,6 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	objectStore := data.NewObjectStore(settingRepo, box)
 
 	// Business usecases.
-	todoUC := biz.NewTodoUsecase(todoRepo)
 	authUC := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, adminAPIKeyRepo, mailQueue, box, oidcProvider, authOptions)
 	accountUC := biz.NewAccountUsecase(userRepo, authStateRepo, adminAPIKeyRepo, authOptions)
 	userUC := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
@@ -92,7 +90,6 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 
 	// HTTP services & server.
 	services := &server.Services{
-		Todo:          service.NewTodoService(todoUC),
 		Auth:          service.NewAuthService(authUC, cookies, ipResolver),
 		Account:       service.NewAccountService(accountUC),
 		User:          service.NewUserService(userUC),

@@ -22,7 +22,6 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
 	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
-	"github.com/aapeli/suno2api-go/internal/data/ent/todo"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
 	"github.com/aapeli/suno2api-go/internal/data/ent/useridentity"
@@ -96,7 +95,6 @@ func checkColumn(t, c string) error {
 			sunoresource.Table:     sunoresource.ValidColumn,
 			sunousagelog.Table:     sunousagelog.ValidColumn,
 			systemsetting.Table:    systemsetting.ValidColumn,
-			todo.Table:             todo.ValidColumn,
 			totprecoverycode.Table: totprecoverycode.ValidColumn,
 			user.Table:             user.ValidColumn,
 			useridentity.Table:     useridentity.ValidColumn,
