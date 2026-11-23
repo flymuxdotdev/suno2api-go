@@ -1009,7 +1009,7 @@ export type V0SoundsResponse = {
 
 export type V0SubmissionResponse = {
     /**
-     * Created audio clip or task ID.
+     * Primary generated audio clip or task ID.
      */
     id?: string;
     /**
@@ -1020,6 +1020,10 @@ export type V0SubmissionResponse = {
      * Creation timestamp in RFC 3339 format.
      */
     created_at?: string;
+    /**
+     * All clip IDs created by this submission (Suno typically generates 2 clips per request).
+     */
+    clip_ids?: Array<string>;
 };
 
 export type V0UploadAudioRequest = {
@@ -1457,15 +1461,8 @@ export type SunoAccountPoolStats = {
     creditsLeft: string;
 };
 
-export type SunoAccountTestEvent = {
-    /**
-     * Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".
-     */
-    stage: string;
-    message: string;
-    elapsedMs: string;
-    requestId: string;
-    clipId: string;
+export type SunoAccountTestClip = {
+    id: string;
     status: string;
     title: string;
     model: string;
@@ -1475,6 +1472,18 @@ export type SunoAccountTestEvent = {
     coverImageUrl: string;
     hasDuration: boolean;
     duration: number;
+    error: string;
+};
+
+export type SunoAccountTestEvent = {
+    /**
+     * Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".
+     */
+    stage: string;
+    message: string;
+    elapsedMs: string;
+    requestId: string;
+    clips: Array<SunoAccountTestClip>;
     error: string;
 };
 

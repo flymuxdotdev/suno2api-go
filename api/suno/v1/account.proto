@@ -268,21 +268,26 @@ message TestSunoAccountGenerateRequest {
   bool instrumental = 7;
 }
 
+message SunoAccountTestClip {
+  string id = 1;
+  string status = 2;
+  string title = 3;
+  string model = 4;
+  string style = 5;
+  string lyrics = 6;
+  string song_url = 7;
+  string cover_image_url = 8;
+  bool has_duration = 9;
+  double duration = 10;
+  string error = 11;
+}
+
 message SunoAccountTestEvent {
   // Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".
   string stage = 1;
   string message = 2;
   int64 elapsed_ms = 3;
   string request_id = 4;
-  string clip_id = 5;
-  string status = 6;
-  string title = 7;
-  string model = 8;
-  string style = 9;
-  string lyrics = 10;
-  string song_url = 11;
-  string cover_image_url = 12;
-  bool has_duration = 13;
-  double duration = 14;
-  string error = 15;
+  repeated SunoAccountTestClip clips = 5;
+  string error = 6;
 }

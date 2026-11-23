@@ -1621,12 +1621,14 @@ func (x *V0CreateSpeechRequest) GetIdempotencyKey() string {
 
 type V0SubmissionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Created audio clip or task ID.
+	// Primary generated audio clip or task ID.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Current generation status (e.g. "submitted", "queued", "streaming", "complete", "error").
 	Status string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
 	// Creation timestamp in RFC 3339 format.
-	CreatedAt     *string `protobuf:"bytes,3,opt,name=created_at,proto3,oneof" json:"created_at,omitempty"`
+	CreatedAt *string `protobuf:"bytes,3,opt,name=created_at,proto3,oneof" json:"created_at,omitempty"`
+	// All clip IDs created by this submission (Suno typically generates 2 clips per request).
+	ClipIds       []string `protobuf:"bytes,4,rep,name=clip_ids,proto3" json:"clip_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1680,6 +1682,13 @@ func (x *V0SubmissionResponse) GetCreatedAt() string {
 		return *x.CreatedAt
 	}
 	return ""
+}
+
+func (x *V0SubmissionResponse) GetClipIds() []string {
+	if x != nil {
+		return x.ClipIds
+	}
+	return nil
 }
 
 type V0SoundsResponse struct {
@@ -2822,13 +2831,14 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x0fidempotency_key\x18\r \x01(\tR\x0fidempotency_keyB\v\n" +
 	"\t_durationB\x14\n" +
 	"\x12_duration_guidanceB\x12\n" +
-	"\x10_duration_strict\"r\n" +
+	"\x10_duration_strict\"\x8e\x01\n" +
 	"\x14V0SubmissionResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12#\n" +
 	"\n" +
 	"created_at\x18\x03 \x01(\tH\x00R\n" +
-	"created_at\x88\x01\x01B\r\n" +
+	"created_at\x88\x01\x01\x12\x1a\n" +
+	"\bclip_ids\x18\x04 \x03(\tR\bclip_idsB\r\n" +
 	"\v_created_at\"\x8a\x01\n" +
 	"\x10V0SoundsResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +

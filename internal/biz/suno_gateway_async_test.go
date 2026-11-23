@@ -99,16 +99,20 @@ func TestStreamAccountTestGenerateRecordsAuditLog(t *testing.T) {
 			return &SunoUpstreamResponse{
 				StatusCode:  http.StatusOK,
 				ContentType: "application/json",
-				Body:        []byte(`{"id":"test-clip-1","status":"submitted"}`),
+				Body:        []byte(`{"id":"test-clip-1","status":"submitted","clip_ids":["test-clip-1","test-clip-2"]}`),
 			}, nil
 		}
-		if req.Method == http.MethodGet && req.Path == "/v0/audio/test-clip-1" {
+		if req.Method == http.MethodGet && (req.Path == "/v0/audio/test-clip-1" || req.Path == "/v0/audio/test-clip-2") {
+			cid := "test-clip-1"
+			if req.Path == "/v0/audio/test-clip-2" {
+				cid = "test-clip-2"
+			}
 			body, _ := json.Marshal(map[string]any{
-				"id":              "test-clip-1",
+				"id":              cid,
 				"status":          "complete",
-				"title":           "Test Song",
-				"song_url":        "https://cdn.suno.com/test.mp3",
-				"cover_image_url": "https://cdn.suno.com/test.jpg",
+				"title":           "Test Song " + cid,
+				"song_url":        "https://cdn.suno.com/" + cid + ".mp3",
+				"cover_image_url": "https://cdn.suno.com/" + cid + ".jpg",
 				"metadata":        map[string]any{"duration": 42.5},
 			})
 			return &SunoUpstreamResponse{
@@ -158,7 +162,7 @@ func TestStreamAccountTestGenerateRecordsAuditLog(t *testing.T) {
 	if entry.Operation != "test_generate" || entry.Status != UsageStatusSuccess || entry.KeyName != "Admin Test (admin@example.com)" {
 		t.Fatalf("unexpected audit log: %+v", entry)
 	}
-	if len(entry.Attempts) != 1 || len(entry.Clips) != 1 || entry.Clips[0].ID != "test-clip-1" {
+	if len(entry.Attempts) != 1 || len(entry.Clips) != 2 || entry.Clips[0].ID != "test-clip-1" || entry.Clips[1].ID != "test-clip-2" {
 		t.Fatalf("unexpected audit log attempts/clips: attempts=%+v clips=%+v", entry.Attempts, entry.Clips)
 	}
 }

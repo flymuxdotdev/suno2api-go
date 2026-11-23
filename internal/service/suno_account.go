@@ -188,26 +188,33 @@ func (s *SunoAccountService) TestSunoAccountGenerateStream(req *sunov1.TestSunoA
 		Lyrics:       req.GetLyrics(),
 		Instrumental: req.GetInstrumental(),
 	}, client.IP, client.UserAgent, func(ev biz.SunoAccountTestEvent) error {
-		msg := &sunov1.SunoAccountTestEvent{
-			Stage:         ev.Stage,
-			Message:       ev.Message,
-			ElapsedMs:     ev.ElapsedMs,
-			RequestId:     ev.RequestID,
-			ClipId:        ev.ClipID,
-			Status:        ev.Status,
-			Title:         ev.Title,
-			Model:         ev.Model,
-			Style:         ev.Style,
-			Lyrics:        ev.Lyrics,
-			SongUrl:       ev.SongURL,
-			CoverImageUrl: ev.CoverImageURL,
-			Error:         ev.Error,
+		clips := make([]*sunov1.SunoAccountTestClip, 0, len(ev.Clips))
+		for _, c := range ev.Clips {
+			pc := &sunov1.SunoAccountTestClip{
+				Id:            c.ID,
+				Status:        c.Status,
+				Title:         c.Title,
+				Model:         c.Model,
+				Style:         c.Style,
+				Lyrics:        c.Lyrics,
+				SongUrl:       c.SongURL,
+				CoverImageUrl: c.CoverImageURL,
+				Error:         c.Error,
+			}
+			if c.Duration != nil {
+				pc.HasDuration = true
+				pc.Duration = *c.Duration
+			}
+			clips = append(clips, pc)
 		}
-		if ev.Duration != nil {
-			msg.HasDuration = true
-			msg.Duration = *ev.Duration
-		}
-		return stream.Send(msg)
+		return stream.Send(&sunov1.SunoAccountTestEvent{
+			Stage:     ev.Stage,
+			Message:   ev.Message,
+			ElapsedMs: ev.ElapsedMs,
+			RequestId: ev.RequestID,
+			Clips:     clips,
+			Error:     ev.Error,
+		})
 	})
 }
 

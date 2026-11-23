@@ -24,9 +24,10 @@ type V0DownloadAudioRequest struct {
 
 // V0SubmissionResponse is parsed internally by account live-test probes.
 type V0SubmissionResponse struct {
-	ID        string `json:"id"`
-	Status    string `json:"status"`
-	CreatedAt string `json:"created_at,omitempty"`
+	ID        string   `json:"id"`
+	Status    string   `json:"status"`
+	CreatedAt string   `json:"created_at,omitempty"`
+	ClipIDs   []string `json:"clip_ids,omitempty"`
 }
 
 // V0AudioMetadata is nested inside V0AudioClipResponse.

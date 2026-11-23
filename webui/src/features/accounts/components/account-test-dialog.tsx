@@ -62,15 +62,8 @@ export function AccountTestDialog({
   const abortRef = useRef<AbortController | null>(null)
 
   const latest = events.length > 0 ? events[events.length - 1] : null
-  const clipId = latest?.clipId || events.find((e) => e.clipId)?.clipId || ''
-  const coverImageUrl =
-    latest?.coverImageUrl ||
-    events.find((e) => e.coverImageUrl)?.coverImageUrl ||
-    ''
-  const songUrl =
-    latest?.songUrl || events.find((e) => e.songUrl)?.songUrl || ''
-  const clipTitle = latest?.title || events.find((e) => e.title)?.title || ''
-  const clipModel = latest?.model || events.find((e) => e.model)?.model || ''
+  const latestClips =
+    [...events].reverse().find((e) => e.clips.length > 0)?.clips ?? []
 
   function stopStream() {
     abortRef.current?.abort()
@@ -130,15 +123,7 @@ export function AccountTestDialog({
             message: msg,
             elapsedMs: prev[prev.length - 1]?.elapsedMs ?? 0,
             requestId: '',
-            clipId: '',
-            status: 'error',
-            title: '',
-            model: '',
-            style: '',
-            lyrics: '',
-            songUrl: '',
-            coverImageUrl: '',
-            duration: null,
+            clips: [],
             error: msg,
           },
         ])
@@ -266,9 +251,6 @@ export function AccountTestDialog({
                     <AlertCircle className='size-4 text-destructive' />
                   )}
                   <Badge variant='outline'>{stageLabel(latest.stage)}</Badge>
-                  {clipModel && (
-                    <Badge variant='secondary'>{clipModel}</Badge>
-                  )}
                 </div>
                 <span className='font-mono text-xs text-muted-foreground'>
                   {formatElapsed(latest.elapsedMs)}
@@ -299,41 +281,66 @@ export function AccountTestDialog({
                 ))}
               </div>
 
-              {(clipId || clipTitle) && (
-                <div className='space-y-1 border-t pt-2 text-xs text-muted-foreground'>
-                  {clipId && (
-                    <div className='truncate font-mono'>
-                      {t('Clip ID')}: {clipId}
+              {latestClips.length > 0 && (
+                <div className='space-y-2 border-t pt-2'>
+                  {latestClips.map((c, idx) => (
+                    <div
+                      key={c.id || idx}
+                      className='space-y-2 rounded-md border bg-background p-2.5 text-xs'
+                    >
+                      <div className='flex items-start gap-2.5'>
+                        {c.coverImageUrl && (
+                          <img
+                            src={c.coverImageUrl}
+                            alt={c.title || c.id}
+                            className='size-14 shrink-0 rounded object-cover'
+                          />
+                        )}
+                        <div className='min-w-0 flex-1 space-y-1'>
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <Badge variant='outline' className='text-[11px]'>
+                              {c.status || 'submitted'}
+                            </Badge>
+                            {c.model && (
+                              <Badge
+                                variant='secondary'
+                                className='text-[11px]'
+                              >
+                                {c.model}
+                              </Badge>
+                            )}
+                            {c.duration != null && (
+                              <span className='font-mono text-[11px] text-muted-foreground'>
+                                {Math.round(c.duration)}s
+                              </span>
+                            )}
+                          </div>
+                          {c.title && (
+                            <div className='truncate font-medium'>
+                              {c.title}
+                            </div>
+                          )}
+                          <div className='truncate font-mono text-[11px] text-muted-foreground'>
+                            {c.id}
+                          </div>
+                          {c.error && (
+                            <div className='text-destructive'>{c.error}</div>
+                          )}
+                        </div>
+                      </div>
+                      {c.songUrl && (
+                        <a
+                          href={c.songUrl}
+                          target='_blank'
+                          rel='noreferrer'
+                          className='inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-4 hover:underline'
+                        >
+                          <ExternalLink className='size-3.5' />
+                          {t('Open on Suno')}
+                        </a>
+                      )}
                     </div>
-                  )}
-                  {clipTitle && (
-                    <div>
-                      {t('Title')}: {clipTitle}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {coverImageUrl && (
-                <img
-                  src={coverImageUrl}
-                  alt={clipTitle || clipId}
-                  className='h-24 w-24 rounded-md object-cover'
-                />
-              )}
-
-              {songUrl && (
-                <div className='space-y-2'>
-                  <audio controls src={songUrl} className='h-8 w-full' />
-                  <a
-                    href={songUrl}
-                    target='_blank'
-                    rel='noreferrer'
-                    className='inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-4 hover:underline'
-                  >
-                    <ExternalLink className='size-3.5' />
-                    {t('Open on Suno')}
-                  </a>
+                  ))}
                 </div>
               )}
             </div>

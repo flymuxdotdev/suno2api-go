@@ -5132,7 +5132,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Created audio clip or task ID."
+            "description": "Primary generated audio clip or task ID."
           },
           "status": {
             "type": "string",
@@ -5141,6 +5141,13 @@
           "created_at": {
             "type": "string",
             "description": "Creation timestamp in RFC 3339 format."
+          },
+          "clip_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All clip IDs created by this submission (Suno typically generates 2 clips per request)."
           }
         }
       },
@@ -6276,23 +6283,10 @@
           "creditsLeft"
         ]
       },
-      "SunoAccountTestEvent": {
+      "SunoAccountTestClip": {
         "type": "object",
         "properties": {
-          "stage": {
-            "type": "string",
-            "description": "Stage name: \"auth\", \"captcha\", \"submitting\", \"polling\", \"complete\", or \"error\"."
-          },
-          "message": {
-            "type": "string"
-          },
-          "elapsedMs": {
-            "type": "string"
-          },
-          "requestId": {
-            "type": "string"
-          },
-          "clipId": {
+          "id": {
             "type": "string"
           },
           "status": {
@@ -6328,11 +6322,7 @@
           }
         },
         "required": [
-          "stage",
-          "message",
-          "elapsedMs",
-          "requestId",
-          "clipId",
+          "id",
           "status",
           "title",
           "model",
@@ -6342,6 +6332,41 @@
           "coverImageUrl",
           "hasDuration",
           "duration",
+          "error"
+        ]
+      },
+      "SunoAccountTestEvent": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "description": "Stage name: \"auth\", \"captcha\", \"submitting\", \"polling\", \"complete\", or \"error\"."
+          },
+          "message": {
+            "type": "string"
+          },
+          "elapsedMs": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SunoAccountTestClip"
+            }
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "message",
+          "elapsedMs",
+          "requestId",
+          "clips",
           "error"
         ]
       },

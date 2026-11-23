@@ -396,12 +396,8 @@ export type AccountTestGenerateInput = {
   instrumental: boolean
 }
 
-export type AccountTestStreamEvent = {
-  stage: 'auth' | 'captcha' | 'submitting' | 'polling' | 'complete' | 'error' | string
-  message: string
-  elapsedMs: number
-  requestId: string
-  clipId: string
+export type AccountTestClip = {
+  id: string
   status: string
   title: string
   model: string
@@ -410,6 +406,22 @@ export type AccountTestStreamEvent = {
   songUrl: string
   coverImageUrl: string
   duration: number | null
+  error: string
+}
+
+export type AccountTestStreamEvent = {
+  stage:
+    | 'auth'
+    | 'captcha'
+    | 'submitting'
+    | 'polling'
+    | 'complete'
+    | 'error'
+    | string
+  message: string
+  elapsedMs: number
+  requestId: string
+  clips: AccountTestClip[]
   error: string
 }
 
@@ -474,25 +486,28 @@ export async function streamAccountTestGenerate(
     if (!raw) return
     try {
       const parsed = JSON.parse(raw) as Record<string, unknown>
+      const rawClips = Array.isArray(parsed.clips)
+        ? (parsed.clips as Record<string, unknown>[])
+        : []
+      const clips: AccountTestClip[] = rawClips.map((c) => ({
+        id: String(c.id ?? ''),
+        status: String(c.status ?? ''),
+        title: String(c.title ?? ''),
+        model: String(c.model ?? ''),
+        style: String(c.style ?? ''),
+        lyrics: String(c.lyrics ?? ''),
+        songUrl: String(c.songUrl ?? c.song_url ?? ''),
+        coverImageUrl: String(c.coverImageUrl ?? c.cover_image_url ?? ''),
+        duration:
+          c.hasDuration || c.has_duration ? Number(c.duration ?? 0) : null,
+        error: String(c.error ?? ''),
+      }))
       onEvent({
         stage: String(parsed.stage ?? ''),
         message: String(parsed.message ?? ''),
         elapsedMs: Number(parsed.elapsedMs ?? parsed.elapsed_ms ?? 0),
         requestId: String(parsed.requestId ?? parsed.request_id ?? ''),
-        clipId: String(parsed.clipId ?? parsed.clip_id ?? ''),
-        status: String(parsed.status ?? ''),
-        title: String(parsed.title ?? ''),
-        model: String(parsed.model ?? ''),
-        style: String(parsed.style ?? ''),
-        lyrics: String(parsed.lyrics ?? ''),
-        songUrl: String(parsed.songUrl ?? parsed.song_url ?? ''),
-        coverImageUrl: String(
-          parsed.coverImageUrl ?? parsed.cover_image_url ?? ''
-        ),
-        duration:
-          parsed.hasDuration || parsed.has_duration
-            ? Number(parsed.duration ?? 0)
-            : null,
+        clips,
         error: String(parsed.error ?? ''),
       })
     } catch {

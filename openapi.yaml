@@ -3192,13 +3192,18 @@ components:
             properties:
                 id:
                     type: string
-                    description: Created audio clip or task ID.
+                    description: Primary generated audio clip or task ID.
                 status:
                     type: string
                     description: Current generation status (e.g. "submitted", "queued", "streaming", "complete", "error").
                 created_at:
                     type: string
                     description: Creation timestamp in RFC 3339 format.
+                clip_ids:
+                    type: array
+                    items:
+                        type: string
+                    description: All clip IDs created by this submission (Suno typically generates 2 clips per request).
         suno.v0.V0UploadAudioRequest:
             required:
                 - file
@@ -3843,19 +3848,10 @@ components:
                     type: string
                 creditsLeft:
                     type: string
-        suno.v1.SunoAccountTestEvent:
+        suno.v1.SunoAccountTestClip:
             type: object
             properties:
-                stage:
-                    type: string
-                    description: 'Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".'
-                message:
-                    type: string
-                elapsedMs:
-                    type: string
-                requestId:
-                    type: string
-                clipId:
+                id:
                     type: string
                 status:
                     type: string
@@ -3876,6 +3872,24 @@ components:
                 duration:
                     type: number
                     format: double
+                error:
+                    type: string
+        suno.v1.SunoAccountTestEvent:
+            type: object
+            properties:
+                stage:
+                    type: string
+                    description: 'Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".'
+                message:
+                    type: string
+                elapsedMs:
+                    type: string
+                requestId:
+                    type: string
+                clips:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.SunoAccountTestClip'
                 error:
                     type: string
         suno.v1.SunoClientKeyOthers:

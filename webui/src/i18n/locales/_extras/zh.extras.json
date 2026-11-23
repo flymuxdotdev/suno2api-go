@@ -2,6 +2,7 @@
   "Account type": "账号类型",
   "Authentication": "身份认证",
   "Back to dashboard": "返回仪表盘",
+  "Clip ID": "音频 ID",
   "Coming soon": "即将上线",
   "Default model": "默认模型",
   "Dispatch Policy": "调度策略",
@@ -24,5 +25,6 @@
   "Session ID": "会话 ID",
   "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "对客户端提供的 Suno 模型：别名、启用哪些版本，以及各自的限制。",
   "The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.": "suno.com 的 __client Cookie。粘贴导出工具生成的 JSON 会同时填好会话 ID。",
+  "Title": "标题",
   "Web session from suno.com": "suno.com 网页登录会话"
 }

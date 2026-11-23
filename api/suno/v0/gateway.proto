@@ -467,12 +467,14 @@ message V0CreateSpeechRequest {
 }
 
 message V0SubmissionResponse {
-  // Created audio clip or task ID.
+  // Primary generated audio clip or task ID.
   string id = 1;
   // Current generation status (e.g. "submitted", "queued", "streaming", "complete", "error").
   string status = 2;
   // Creation timestamp in RFC 3339 format.
   optional string created_at = 3 [json_name = "created_at"];
+  // All clip IDs created by this submission (Suno typically generates 2 clips per request).
+  repeated string clip_ids = 4 [json_name = "clip_ids"];
 }
 
 message V0SoundsResponse {

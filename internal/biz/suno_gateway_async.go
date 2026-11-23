@@ -36,20 +36,12 @@ func NotifyDriverStage(ctx context.Context, stage, message string) {
 
 // SunoAccountTestEvent is one real-time SSE frame streamed by StreamAccountTestGenerate.
 type SunoAccountTestEvent struct {
-	Stage         string
-	Message       string
-	ElapsedMs     int64
-	RequestID     string
-	ClipID        string
-	Status        string
-	Title         string
-	Model         string
-	Style         string
-	Lyrics        string
-	SongURL       string
-	CoverImageURL string
-	Duration      *float64
-	Error         string
+	Stage     string
+	Message   string
+	ElapsedMs int64
+	RequestID string
+	Clips     []SunoAccountTestClipResult
+	Error     string
 }
 
 func expectedClipCount(operation string) int {
@@ -649,7 +641,7 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 	}
 
 	var parsed V0SubmissionResponse
-	if err := json.Unmarshal(resp.Body, &parsed); err != nil || parsed.ID == "" {
+	if err := json.Unmarshal(resp.Body, &parsed); err != nil || (parsed.ID == "" && len(parsed.ClipIDs) == 0) {
 		finalErrType = UsageErrUpstreamError
 		finalErrMsg = "invalid submission response from upstream"
 		_ = send(SunoAccountTestEvent{
@@ -660,13 +652,31 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 		return nil
 	}
 
-	clipID := parsed.ID
-	finalClips = []SunoUsageClip{{ID: clipID, Status: parsed.Status}}
+	clipIDs := parsed.ClipIDs
+	if len(clipIDs) == 0 && parsed.ID != "" {
+		clipIDs = []string{parsed.ID}
+	}
+	initStatus := parsed.Status
+	if initStatus == "" {
+		initStatus = ClipUpstreamSubmitted
+	}
+	clipStates := make([]SunoAccountTestClipResult, len(clipIDs))
+	finalClips = make([]SunoUsageClip, len(clipIDs))
+	for i, id := range clipIDs {
+		clipStates[i] = SunoAccountTestClipResult{ID: id, Status: initStatus}
+		finalClips[i] = SunoUsageClip{ID: id, Status: initStatus}
+	}
+
+	cloneClips := func() []SunoAccountTestClipResult {
+		out := make([]SunoAccountTestClipResult, len(clipStates))
+		copy(out, clipStates)
+		return out
+	}
+
 	if err := send(SunoAccountTestEvent{
 		Stage:   "polling",
-		Message: "Submitted to Suno, waiting for audio",
-		ClipID:  clipID,
-		Status:  parsed.Status,
+		Message: fmt.Sprintf("Submitted %d clip(s) to Suno, waiting for audio", len(clipIDs)),
+		Clips:   cloneClips(),
 	}); err != nil {
 		finalErrType = UsageErrNetwork
 		finalErrMsg = "client disconnected"
@@ -690,89 +700,98 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 			finalErrMsg = "test timed out waiting for clip completion"
 			_ = send(SunoAccountTestEvent{
 				Stage:   "error",
-				ClipID:  clipID,
 				Message: finalErrMsg,
+				Clips:   cloneClips(),
 				Error:   finalErrMsg,
 			})
 			return nil
 		}
 
-		clipRes, cerr := uc.GetAccountTestClip(ctx, accountID, clipID)
-		if cerr != nil {
-			if ctx.Err() != nil {
-				finalErrType = UsageErrNetwork
-				finalErrMsg = "cancelled by operator"
+		allTerminal := true
+		completedCount := 0
+		var firstErr string
+		for i, id := range clipIDs {
+			if clipStates[i].Status == ClipUpstreamComplete {
+				completedCount++
+				continue
+			}
+			if clipStates[i].Status == ClipUpstreamError {
+				if firstErr == "" && clipStates[i].Error != "" {
+					firstErr = clipStates[i].Error
+				}
+				continue
+			}
+
+			clipRes, cerr := uc.GetAccountTestClip(ctx, accountID, id)
+			if cerr != nil {
+				if ctx.Err() != nil {
+					finalErrType = UsageErrNetwork
+					finalErrMsg = "cancelled by operator"
+					return nil
+				}
+				allTerminal = false
+				continue
+			}
+			clipStates[i] = *clipRes
+
+			var durSec *int
+			if clipRes.Duration != nil {
+				d := int(*clipRes.Duration)
+				durSec = &d
+			}
+			finalClips[i] = SunoUsageClip{
+				ID:          id,
+				Title:       clipRes.Title,
+				DurationSec: durSec,
+				Status:      clipRes.Status,
+			}
+
+			switch clipRes.Status {
+			case ClipUpstreamComplete:
+				completedCount++
+			case ClipUpstreamError:
+				if firstErr == "" {
+					firstErr = strings.TrimSpace(clipRes.Error)
+				}
+			default:
+				allTerminal = false
+			}
+		}
+
+		if allTerminal {
+			if completedCount > 0 {
+				finalStatus = UsageStatusSuccess
+				finalCredits = completedCount * 5
+				_ = send(SunoAccountTestEvent{
+					Stage:   "complete",
+					Message: fmt.Sprintf("Completed %d/%d clip(s)", completedCount, len(clipIDs)),
+					Clips:   cloneClips(),
+				})
 				return nil
 			}
-			continue
-		}
-
-		var durSec *int
-		if clipRes.Duration != nil {
-			d := int(*clipRes.Duration)
-			durSec = &d
-		}
-		finalClips = []SunoUsageClip{{
-			ID:          clipID,
-			Title:       clipRes.Title,
-			DurationSec: durSec,
-			Status:      clipRes.Status,
-		}}
-
-		switch clipRes.Status {
-		case ClipUpstreamComplete:
-			finalStatus = UsageStatusSuccess
-			finalCredits = 5
-			_ = send(SunoAccountTestEvent{
-				Stage:         "complete",
-				Message:       "Generation completed",
-				ClipID:        clipID,
-				Status:        clipRes.Status,
-				Title:         clipRes.Title,
-				Model:         clipRes.Model,
-				Style:         clipRes.Style,
-				Lyrics:        clipRes.Lyrics,
-				SongURL:       clipRes.SongURL,
-				CoverImageURL: clipRes.CoverImageURL,
-				Duration:      clipRes.Duration,
-			})
-			return nil
-		case ClipUpstreamError:
-			msg := strings.TrimSpace(clipRes.Error)
+			msg := firstErr
 			if msg == "" {
 				msg = "upstream generation failed"
 			}
 			finalErrType = UsageErrGenerationFailed
 			finalErrMsg = msg
 			_ = send(SunoAccountTestEvent{
-				Stage:         "error",
-				Message:       msg,
-				ClipID:        clipID,
-				Status:        clipRes.Status,
-				Title:         clipRes.Title,
-				Model:         clipRes.Model,
-				CoverImageURL: clipRes.CoverImageURL,
-				Error:         msg,
+				Stage:   "error",
+				Message: msg,
+				Clips:   cloneClips(),
+				Error:   msg,
 			})
 			return nil
-		default:
-			if err := send(SunoAccountTestEvent{
-				Stage:         "polling",
-				Message:       "Generating (" + clipRes.Status + ")",
-				ClipID:        clipID,
-				Status:        clipRes.Status,
-				Title:         clipRes.Title,
-				Model:         clipRes.Model,
-				Style:         clipRes.Style,
-				Lyrics:        clipRes.Lyrics,
-				SongURL:       clipRes.SongURL,
-				CoverImageURL: clipRes.CoverImageURL,
-				Duration:      clipRes.Duration,
-			}); err != nil {
-				finalErrType = UsageErrNetwork
-				finalErrMsg = "client disconnected"
-				return err
-			}
+		}
+
+		if err := send(SunoAccountTestEvent{
+			Stage:   "polling",
+			Message: fmt.Sprintf("Generating (%d/%d ready)", completedCount, len(clipIDs)),
+			Clips:   cloneClips(),
+		}); err != nil {
+			finalErrType = UsageErrNetwork
+			finalErrMsg = "client disconnected"
+			return err
 		}
 	}
 }

@@ -2,6 +2,7 @@
   "Account type": "Account type",
   "Authentication": "Authentication",
   "Back to dashboard": "Back to dashboard",
+  "Clip ID": "Clip ID",
   "Coming soon": "Coming soon",
   "Default model": "Default model",
   "Dispatch Policy": "Dispatch Policy",
@@ -24,5 +25,6 @@
   "Session ID": "Session ID",
   "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "The Suno models offered to clients: aliases, which versions are enabled, and their limits.",
   "The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.": "The __client cookie from suno.com. Pasting the exporter JSON also fills in the session ID.",
+  "Title": "Title",
   "Web session from suno.com": "Web session from suno.com"
 }
