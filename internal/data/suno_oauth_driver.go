@@ -41,7 +41,7 @@ const (
 
 	sunoHCaptchaSiteKey  = "d65453de-3f1a-4aac-9366-a0f06e52b2ce"
 	sunoTurnstileSiteKey = "0x4AAAAAADI7xDNyj-3LcIbi"
-	sunoWebsiteURL       = "https://suno.com"
+	sunoWebsiteURL       = "https://suno.com/create"
 
 	sunoUploadS3Host = "suno-uploads.s3.amazonaws.com"
 )
@@ -274,20 +274,23 @@ func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in 
 		return "", nil, nil, nil
 	}
 
-	// Per live wire captures, Suno's generation path is always hCaptcha
-	// (token_provider=1) even when /api/c/check returns captcha_version=2.
-	// Turnstile is used only by Clerk auth flows.
 	ch := biz.CaptchaChallenge{
-		Kind:        biz.CaptchaKindHCaptcha,
-		WebsiteURL:  sunoWebsiteURL,
-		WebsiteKey:  sunoHCaptchaSiteKey,
-		IsInvisible: true,
-		UserAgent:   sunoChromeUA,
+		WebsiteURL: sunoWebsiteURL,
 	}
 	if in.ProxyURL != nil {
 		ch.ProxyURL = in.ProxyURL.String()
 	}
 	provID := sunoTokenProviderHCaptcha
+	if checkResp.CaptchaVersion == sunoTokenProviderTurnstile {
+		ch.Kind = biz.CaptchaKindTurnstile
+		ch.WebsiteKey = sunoTurnstileSiteKey
+		provID = sunoTokenProviderTurnstile
+	} else {
+		ch.Kind = biz.CaptchaKindHCaptcha
+		ch.WebsiteKey = sunoHCaptchaSiteKey
+		ch.IsInvisible = true
+		ch.UserAgent = sunoChromeUA
+	}
 
 	if d.captcha == nil {
 		return "", nil, v0DriverError(http.StatusServiceUnavailable, "captcha_required", "Upstream requires CAPTCHA but captcha solver is not configured"), nil
