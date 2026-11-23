@@ -130,7 +130,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	}
 	mailUC := biz.NewMailUsecase(mailer)
 	maintenanceUC := biz.NewMaintenanceUsecase(authStateRepo)
-	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoAccountUC, sunoGatewayUC)
+	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoGatewayUC)
 	worker, err := server.NewWorker(confServer, data.RedisClient(d), taskSvc)
 	if err != nil {
 		cleanupMetrics()

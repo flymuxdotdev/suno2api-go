@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Boxes, Play, Radio, RefreshCw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Boxes, Loader2, Play, Radio, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -36,6 +36,22 @@ export function AccountModelsDialog({
   const refresh = useRefreshBilling()
   const fetchedAt = account.billing?.fetchedAt
   const [testModel, setTestModel] = useState<AccountModel | null>(null)
+  const autoFetchedRef = useRef(false)
+
+  useEffect(() => {
+    if (!open) {
+      autoFetchedRef.current = false
+      return
+    }
+    if (
+      !autoFetchedRef.current &&
+      account.models.length === 0 &&
+      !refresh.isPending
+    ) {
+      autoFetchedRef.current = true
+      refresh.mutate(account.id)
+    }
+  }, [open, account.id, account.models.length, refresh])
 
   return (
     <>
@@ -53,7 +69,7 @@ export function AccountModelsDialog({
                 variant='ghost'
                 size='icon'
                 className='size-8 shrink-0'
-                disabled={refresh.isPending || !account.billing}
+                disabled={refresh.isPending}
                 onClick={() => refresh.mutate(account.id)}
                 aria-label={t('Read the models again')}
                 title={t('Read the models again')}
@@ -81,9 +97,30 @@ export function AccountModelsDialog({
 
           <div className='min-h-0 flex-1 overflow-y-auto px-6 pb-6'>
             {account.models.length === 0 ? (
-              <p className='rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground'>
-                {t('Not known yet: the billing info has not been read.')}
-              </p>
+              refresh.isPending ? (
+                <div className='flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground'>
+                  <Loader2 className='size-5 animate-spin' />
+                  <span>{t('Loading available models…')}</span>
+                </div>
+              ) : (
+                <div className='flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground'>
+                  <p>{t('Not known yet: the billing info has not been read.')}</p>
+                  {account.billingError && (
+                    <p className='max-w-md text-xs text-destructive'>
+                      {account.billingError}
+                    </p>
+                  )}
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => refresh.mutate(account.id)}
+                  >
+                    <RefreshCw />
+                    {t('Refresh now')}
+                  </Button>
+                </div>
+              )
             ) : (
               <ul className='space-y-3'>
                 {account.models.map((model) => (

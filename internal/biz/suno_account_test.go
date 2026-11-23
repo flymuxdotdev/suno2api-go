@@ -729,12 +729,10 @@ func TestSunoAccountPermissionsAndBulkAction(t *testing.T) {
 	}
 }
 
-func TestSunoAccountSyncActiveAccounts(t *testing.T) {
+func TestSunoAccountRefreshBillingRetainsSnapshotOnError(t *testing.T) {
+	failNext := false
 	oauth := &fakeSunoOAuthClient{
 		refreshFn: func(_ context.Context, _ *url.URL, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
-			if refreshToken == "revoked_secret" {
-				return nil, &SunoUpstreamError{StatusCode: 401, Revoked: true, Message: "session expired"}
-			}
 			return &SunoOAuthTokenSet{
 				AccessToken:  "jwt_" + refreshToken,
 				SessionID:    sessionID,
@@ -742,52 +740,54 @@ func TestSunoAccountSyncActiveAccounts(t *testing.T) {
 				ClerkVersion: "5.117.0",
 			}, nil
 		},
-		billingFn: func(_ context.Context, _ *url.URL, accessToken string) (*SunoOAuthBilling, error) {
-			if accessToken == "jwt_empty_secret" {
-				return &SunoOAuthBilling{
-					Tier:    SunoTierPro,
-					Billing: SunoAccountBilling{Credits: 0},
-				}, nil
+		billingFn: func(_ context.Context, _ *url.URL, _ string) (*SunoOAuthBilling, error) {
+			if failNext {
+				return nil, &SunoUpstreamError{StatusCode: 503, Message: "upstream unavailable"}
 			}
 			return &SunoOAuthBilling{
 				Tier:    SunoTierPro,
 				Billing: SunoAccountBilling{Credits: 500},
+				Models:  []SunoAccountModel{{Name: "v4.5", MV: "chirp-auk", Label: "v4.5"}},
 			}, nil
 		},
 	}
 	uc, repo, _ := newTestSunoAccountUsecaseWithOAuth(t, oauth, &fakeSunoMCPClient{})
-	ctx := context.Background()
+	ctx := superCtx()
 
-	mkAcc := func(name, secret string) *SunoAccount {
-		sealed, _ := uc.sealCredentials(SunoAccountCredentials{RefreshToken: secret, SessionID: "sess_" + name})
-		acc, _ := repo.Create(ctx, &SunoAccount{
-			Name:                 name,
-			AuthType:             SunoAuthTypeOAuth,
-			Status:               SunoAccountStatusActive,
-			Tier:                 SunoTierPro,
-			CredentialsEncrypted: sealed,
-			Weight:               1,
-		})
-		return acc
-	}
-	okAcc := mkAcc("healthy", "ok_secret")
-	emptyAcc := mkAcc("empty", "empty_secret")
-	revokedAcc := mkAcc("revoked", "revoked_secret")
-
-	synced, cooled, failed, err := uc.SyncActiveAccounts(ctx)
+	sealed, _ := uc.sealCredentials(SunoAccountCredentials{RefreshToken: "ok_secret", SessionID: "sess_ok"})
+	acc, err := repo.Create(ctx, &SunoAccount{
+		Name:                 "healthy",
+		AuthType:             SunoAuthTypeOAuth,
+		Status:               SunoAccountStatusActive,
+		Tier:                 SunoTierPro,
+		CredentialsEncrypted: sealed,
+		Weight:               1,
+	})
 	if err != nil {
-		t.Fatalf("SyncActiveAccounts: %v", err)
+		t.Fatalf("create account: %v", err)
 	}
-	if synced != 2 || cooled != 1 || failed != 1 {
-		t.Fatalf("got synced=%d cooled=%d failed=%d, want 2/1/1", synced, cooled, failed)
+
+	got, err := uc.RefreshBilling(ctx, acc.ID)
+	if err != nil {
+		t.Fatalf("first RefreshBilling: %v", err)
 	}
-	if got, _ := repo.Get(ctx, okAcc.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive {
-		t.Fatalf("healthy account should stay active without cooldown: %+v", got)
+	if got.Billing == nil || got.Billing.Credits != 500 || len(got.Models) != 1 {
+		t.Fatalf("unexpected first billing snapshot: %+v", got)
 	}
-	if got, _ := repo.Get(ctx, emptyAcc.ID); got.CooldownUntil == nil {
-		t.Fatalf("zero-credit account should be cooled down")
+
+	failNext = true
+	if _, err := uc.RefreshBilling(ctx, acc.ID); err == nil {
+		t.Fatal("expected error on second RefreshBilling")
 	}
-	if got, _ := repo.Get(ctx, revokedAcc.ID); got.Status != SunoAccountStatusError {
-		t.Fatalf("revoked account should be marked error, got %s", got.Status)
+
+	listed, err := uc.ListAccounts(ctx)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("ListAccounts: %v (%d)", err, len(listed))
+	}
+	if listed[0].Billing == nil || listed[0].Billing.Credits != 500 || len(listed[0].Models) != 1 {
+		t.Fatalf("expected prior billing/models snapshot to be retained on error, got %+v", listed[0])
+	}
+	if listed[0].BillingError == "" {
+		t.Fatal("expected BillingError to be recorded on refresh failure")
 	}
 }

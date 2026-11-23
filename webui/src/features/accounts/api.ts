@@ -342,7 +342,12 @@ export function useRefreshBilling() {
       })
       return toAccount(data)
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<SunoAccount[]>(KEY, (prev) =>
+        prev?.map((item) => (item.id === updated.id ? updated : item))
+      )
+      return queryClient.invalidateQueries({ queryKey: KEY })
+    },
     onError: (err) => {
       toast.error(apiErrorMessage(err))
     },

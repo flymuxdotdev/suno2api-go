@@ -18,12 +18,11 @@ type TaskService struct {
 	maintenance *biz.MaintenanceUsecase
 	proxies     *biz.SunoProxyUsecase
 	clips       *biz.SunoClipPipelineUsecase
-	accounts    *biz.SunoAccountUsecase
 	gateway     *biz.SunoGatewayUsecase
 }
 
-func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, clips *biz.SunoClipPipelineUsecase, accounts *biz.SunoAccountUsecase, gateway *biz.SunoGatewayUsecase) *TaskService {
-	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, clips: clips, accounts: accounts, gateway: gateway}
+func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, clips *biz.SunoClipPipelineUsecase, gateway *biz.SunoGatewayUsecase) *TaskService {
+	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, clips: clips, gateway: gateway}
 }
 
 // Register adds every task handler to the worker's mux.
@@ -34,7 +33,6 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoSubmitClip, s.submitSunoClip)
 	mux.HandleFunc(biz.TaskSunoPollClip, s.pollSunoClip)
 	mux.HandleFunc(biz.TaskSunoMediaIngest, s.ingestSunoMedia)
-	mux.HandleFunc(biz.TaskSunoSyncAccounts, s.syncSunoAccounts)
 }
 
 func (s *TaskService) sendEmail(ctx context.Context, t *asynq.Task) error {
@@ -91,20 +89,6 @@ func (s *TaskService) ingestSunoMedia(ctx context.Context, t *asynq.Task) error 
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
 	return s.clips.IngestMedia(ctx, p)
-}
-
-func (s *TaskService) syncSunoAccounts(ctx context.Context, _ *asynq.Task) error {
-	if s.accounts == nil {
-		return nil
-	}
-	synced, cooled, failed, err := s.accounts.SyncActiveAccounts(ctx)
-	if err != nil {
-		return err
-	}
-	if synced > 0 || cooled > 0 || failed > 0 {
-		log.Info("synced active suno oauth accounts", "synced", synced, "cooled", cooled, "failed", failed)
-	}
-	return nil
 }
 
 // FinalizeExhausted is called by the worker ErrorHandler when a retryable

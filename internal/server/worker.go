@@ -27,7 +27,6 @@ var schedule = []struct {
 }{
 	{"17 3 * * *", biz.TaskPruneSessionIndexes, 23 * time.Hour},
 	{"* * * * *", biz.TaskSweepExpiredProxies, 50 * time.Second},
-	{"*/10 * * * *", biz.TaskSunoSyncAccounts, 9 * time.Minute},
 }
 
 // Worker runs background tasks and the scheduler that enqueues periodic
