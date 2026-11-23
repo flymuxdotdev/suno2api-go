@@ -100,11 +100,6 @@ func CredentialsEncrypted(v string) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldEQ(FieldCredentialsEncrypted, v))
 }
 
-// McpClientID applies equality check predicate on the "mcp_client_id" field. It's identical to McpClientIDEQ.
-func McpClientID(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldEQ(FieldMcpClientID, v))
-}
-
 // TokenExpiresAt applies equality check predicate on the "token_expires_at" field. It's identical to TokenExpiresAtEQ.
 func TokenExpiresAt(v time.Time) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldEQ(FieldTokenExpiresAt, v))
@@ -708,91 +703,6 @@ func CredentialsEncryptedEqualFold(v string) predicate.SunoAccount {
 // CredentialsEncryptedContainsFold applies the ContainsFold predicate on the "credentials_encrypted" field.
 func CredentialsEncryptedContainsFold(v string) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldContainsFold(FieldCredentialsEncrypted, v))
-}
-
-// McpClientIDEQ applies the EQ predicate on the "mcp_client_id" field.
-func McpClientIDEQ(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldEQ(FieldMcpClientID, v))
-}
-
-// McpClientIDNEQ applies the NEQ predicate on the "mcp_client_id" field.
-func McpClientIDNEQ(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldNEQ(FieldMcpClientID, v))
-}
-
-// McpClientIDIn applies the In predicate on the "mcp_client_id" field.
-func McpClientIDIn(vs ...string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldIn(FieldMcpClientID, vs...))
-}
-
-// McpClientIDNotIn applies the NotIn predicate on the "mcp_client_id" field.
-func McpClientIDNotIn(vs ...string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldNotIn(FieldMcpClientID, vs...))
-}
-
-// McpClientIDGT applies the GT predicate on the "mcp_client_id" field.
-func McpClientIDGT(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldGT(FieldMcpClientID, v))
-}
-
-// McpClientIDGTE applies the GTE predicate on the "mcp_client_id" field.
-func McpClientIDGTE(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldGTE(FieldMcpClientID, v))
-}
-
-// McpClientIDLT applies the LT predicate on the "mcp_client_id" field.
-func McpClientIDLT(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldLT(FieldMcpClientID, v))
-}
-
-// McpClientIDLTE applies the LTE predicate on the "mcp_client_id" field.
-func McpClientIDLTE(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldLTE(FieldMcpClientID, v))
-}
-
-// McpClientIDContains applies the Contains predicate on the "mcp_client_id" field.
-func McpClientIDContains(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldContains(FieldMcpClientID, v))
-}
-
-// McpClientIDHasPrefix applies the HasPrefix predicate on the "mcp_client_id" field.
-func McpClientIDHasPrefix(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldHasPrefix(FieldMcpClientID, v))
-}
-
-// McpClientIDHasSuffix applies the HasSuffix predicate on the "mcp_client_id" field.
-func McpClientIDHasSuffix(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldHasSuffix(FieldMcpClientID, v))
-}
-
-// McpClientIDIsNil applies the IsNil predicate on the "mcp_client_id" field.
-func McpClientIDIsNil() predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldIsNull(FieldMcpClientID))
-}
-
-// McpClientIDNotNil applies the NotNil predicate on the "mcp_client_id" field.
-func McpClientIDNotNil() predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldNotNull(FieldMcpClientID))
-}
-
-// McpClientIDEqualFold applies the EqualFold predicate on the "mcp_client_id" field.
-func McpClientIDEqualFold(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldEqualFold(FieldMcpClientID, v))
-}
-
-// McpClientIDContainsFold applies the ContainsFold predicate on the "mcp_client_id" field.
-func McpClientIDContainsFold(v string) predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldContainsFold(FieldMcpClientID, v))
-}
-
-// McpScopesIsNil applies the IsNil predicate on the "mcp_scopes" field.
-func McpScopesIsNil() predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldIsNull(FieldMcpScopes))
-}
-
-// McpScopesNotNil applies the NotNil predicate on the "mcp_scopes" field.
-func McpScopesNotNil() predicate.SunoAccount {
-	return predicate.SunoAccount(sql.FieldNotNull(FieldMcpScopes))
 }
 
 // TokenExpiresAtEQ applies the EQ predicate on the "token_expires_at" field.

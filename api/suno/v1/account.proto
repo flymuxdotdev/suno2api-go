@@ -9,8 +9,7 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
 
-// SunoAccountService manages the upstream Suno account pool (MCP OAuth 2.1
-// grants and future web OAuth sessions). Protected by console sessions and
+// SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and
 // account:* RBAC permissions.
 service SunoAccountService {
   // ListSunoAccounts returns the upstream Suno account pool in display order.
@@ -84,11 +83,6 @@ service SunoAccountService {
   }
 }
 
-message McpGrant {
-  string client_id = 1;
-  repeated string scopes = 2;
-}
-
 message AccountGroupRef {
   string id = 1;
   string name = 2;
@@ -137,9 +131,8 @@ message SunoAccount {
   string id = 1;
   string name = 2;
   string note = 3;
-  // "oauth" or "mcp".
+  // "oauth".
   string auth_type = 4;
-  McpGrant mcp = 5;
   // "active", "disabled" or "error".
   string status = 6;
   string status_message = 7;
@@ -174,15 +167,9 @@ message ListSunoAccountsReply {
 }
 
 message AccountCredentialsInput {
-  // "oauth" or "mcp".
+  // "oauth".
   string auth_type = 1 [(google.api.field_behavior) = REQUIRED];
-  // MCP authorization-code flow: started flow ID and callback code.
-  string mcp_flow_id = 2;
-  string mcp_code = 3;
-  // MCP manual import: OAuth client ID and refresh token.
-  string mcp_client_id = 4;
-  string mcp_refresh_token = 5;
-  // Web OAuth (Clerk) credentials (reserved for future support).
+  // Web OAuth (Clerk) credentials.
   string oauth_refresh_token = 6;
   string oauth_session_id = 7;
 }

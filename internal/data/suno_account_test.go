@@ -22,9 +22,8 @@ func TestSunoAccountRepoIntegration(t *testing.T) {
 
 	exp := time.Now().UTC().Add(15 * time.Minute).Truncate(time.Microsecond)
 	a1, err := repo.Create(ctx, &biz.SunoAccount{
-		Name:                 "mcp-one",
-		AuthType:             biz.SunoAuthTypeMCP,
-		MCP:                  &biz.SunoMCPGrant{ClientID: "cid_1", Scopes: []string{"api:v0", "offline_access"}},
+		Name:                 "oauth-one",
+		AuthType:             biz.SunoAuthTypeOAuth,
 		Status:               biz.SunoAccountStatusActive,
 		Tier:                 biz.SunoTierPremier,
 		CredentialsEncrypted: "sealed_1",
@@ -35,9 +34,8 @@ func TestSunoAccountRepoIntegration(t *testing.T) {
 		t.Fatalf("Create a1: %v", err)
 	}
 	a2, err := repo.Create(ctx, &biz.SunoAccount{
-		Name:                 "mcp-two",
-		AuthType:             biz.SunoAuthTypeMCP,
-		MCP:                  &biz.SunoMCPGrant{ClientID: "cid_2", Scopes: []string{"api:v0"}},
+		Name:                 "oauth-two",
+		AuthType:             biz.SunoAuthTypeOAuth,
 		Status:               biz.SunoAccountStatusActive,
 		Tier:                 biz.SunoTierPro,
 		CredentialsEncrypted: "sealed_2",
@@ -58,12 +56,12 @@ func TestSunoAccountRepoIntegration(t *testing.T) {
 
 	// Update metadata.
 	updated, err := repo.Update(ctx, a1.ID, biz.SunoAccountUpdateInput{
-		Name:     "mcp-one-renamed",
+		Name:     "oauth-one-renamed",
 		Note:     "primary",
 		Priority: 10,
 		Weight:   3,
 	})
-	if err != nil || updated.Name != "mcp-one-renamed" || updated.Priority != 10 || updated.Weight != 3 {
+	if err != nil || updated.Name != "oauth-one-renamed" || updated.Priority != 10 || updated.Weight != 3 {
 		t.Fatalf("Update: %+v, err=%v", updated, err)
 	}
 

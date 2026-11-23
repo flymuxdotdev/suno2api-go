@@ -28,8 +28,6 @@ func (SunoAccount) Fields() []ent.Field {
 		field.String("tier").Default("free"),
 		// Sealed JSON credentials blob encrypted with secure.Box.
 		field.String("credentials_encrypted").Sensitive(),
-		field.String("mcp_client_id").Optional().Nillable(),
-		field.Strings("mcp_scopes").Optional(),
 		field.Time("token_expires_at").Optional().Nillable(),
 		field.Time("cooldown_until").Optional().Nillable(),
 		field.String("cooldown_reason").Optional().Nillable(),
@@ -57,7 +55,7 @@ func (SunoAccount) Indexes() []ent.Index {
 func (SunoAccount) Annotations() []schema.Annotation {
 	return []schema.Annotation{
 		entsql.Annotation{Checks: map[string]string{
-			"suno_account_auth_type": "auth_type IN ('mcp', 'oauth')",
+			"suno_account_auth_type": "auth_type = 'oauth'",
 			"suno_account_status":    "status IN ('active', 'disabled', 'error')",
 			"suno_account_tier":      "tier IN ('free', 'pro', 'premier')",
 			"suno_account_weight":    "weight >= 1",

@@ -21,17 +21,6 @@ const PROXIES = PROXY_SEEDS.map((p) => ({
 }))
 const BOUND_PROXIES = PROXIES.slice(0, 4)
 
-const MCP_SCOPES = [
-  'api:v0',
-  'credits:spend',
-  'download',
-  'library:read',
-  'library:search',
-  'library:write',
-  'offline_access',
-  'profile:read',
-]
-
 const PLAN: Record<AccountTier, { limit: number }> = {
   free: { limit: 50 },
   pro: { limit: 2_500 },
@@ -141,15 +130,9 @@ function build(now: number): SunoAccount[] {
     const failures = Math.round(rnd() * 40) + (error ? 60 : 0)
     const successes = Math.round(200 + rnd() * 2400)
 
-    // A handful of accounts use the official MCP grant.
-    const mcp = n % 5 === 3
-
     return {
       id: `acc_${String(n).padStart(3, '0')}`,
-      authType: mcp ? 'mcp' : 'oauth',
-      mcp: mcp
-        ? { clientId: `client_${(n * 7919).toString(36)}`, scopes: MCP_SCOPES }
-        : null,
+      authType: 'oauth',
       name:
         tier === 'free' ? `trial-${n}` : `studio-${String(n).padStart(2, '0')}`,
       note: pick(NOTES),

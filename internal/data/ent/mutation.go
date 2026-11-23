@@ -3120,9 +3120,6 @@ type SunoAccountMutation struct {
 	status_message           *string
 	tier                     *string
 	credentials_encrypted    *string
-	mcp_client_id            *string
-	mcp_scopes               *[]string
-	appendmcp_scopes         []string
 	token_expires_at         *time.Time
 	cooldown_until           *time.Time
 	cooldown_reason          *string
@@ -3586,120 +3583,6 @@ func (m *SunoAccountMutation) OldCredentialsEncrypted(ctx context.Context) (v st
 // ResetCredentialsEncrypted resets all changes to the "credentials_encrypted" field.
 func (m *SunoAccountMutation) ResetCredentialsEncrypted() {
 	m.credentials_encrypted = nil
-}
-
-// SetMcpClientID sets the "mcp_client_id" field.
-func (m *SunoAccountMutation) SetMcpClientID(s string) {
-	m.mcp_client_id = &s
-}
-
-// McpClientID returns the value of the "mcp_client_id" field in the mutation.
-func (m *SunoAccountMutation) McpClientID() (r string, exists bool) {
-	v := m.mcp_client_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldMcpClientID returns the old "mcp_client_id" field's value of the SunoAccount entity.
-// If the SunoAccount object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SunoAccountMutation) OldMcpClientID(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldMcpClientID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldMcpClientID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldMcpClientID: %w", err)
-	}
-	return oldValue.McpClientID, nil
-}
-
-// ClearMcpClientID clears the value of the "mcp_client_id" field.
-func (m *SunoAccountMutation) ClearMcpClientID() {
-	m.mcp_client_id = nil
-	m.clearedFields[sunoaccount.FieldMcpClientID] = struct{}{}
-}
-
-// McpClientIDCleared returns if the "mcp_client_id" field was cleared in this mutation.
-func (m *SunoAccountMutation) McpClientIDCleared() bool {
-	_, ok := m.clearedFields[sunoaccount.FieldMcpClientID]
-	return ok
-}
-
-// ResetMcpClientID resets all changes to the "mcp_client_id" field.
-func (m *SunoAccountMutation) ResetMcpClientID() {
-	m.mcp_client_id = nil
-	delete(m.clearedFields, sunoaccount.FieldMcpClientID)
-}
-
-// SetMcpScopes sets the "mcp_scopes" field.
-func (m *SunoAccountMutation) SetMcpScopes(s []string) {
-	m.mcp_scopes = &s
-	m.appendmcp_scopes = nil
-}
-
-// McpScopes returns the value of the "mcp_scopes" field in the mutation.
-func (m *SunoAccountMutation) McpScopes() (r []string, exists bool) {
-	v := m.mcp_scopes
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldMcpScopes returns the old "mcp_scopes" field's value of the SunoAccount entity.
-// If the SunoAccount object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SunoAccountMutation) OldMcpScopes(ctx context.Context) (v []string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldMcpScopes is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldMcpScopes requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldMcpScopes: %w", err)
-	}
-	return oldValue.McpScopes, nil
-}
-
-// AppendMcpScopes adds s to the "mcp_scopes" field.
-func (m *SunoAccountMutation) AppendMcpScopes(s []string) {
-	m.appendmcp_scopes = append(m.appendmcp_scopes, s...)
-}
-
-// AppendedMcpScopes returns the list of values that were appended to the "mcp_scopes" field in this mutation.
-func (m *SunoAccountMutation) AppendedMcpScopes() ([]string, bool) {
-	if len(m.appendmcp_scopes) == 0 {
-		return nil, false
-	}
-	return m.appendmcp_scopes, true
-}
-
-// ClearMcpScopes clears the value of the "mcp_scopes" field.
-func (m *SunoAccountMutation) ClearMcpScopes() {
-	m.mcp_scopes = nil
-	m.appendmcp_scopes = nil
-	m.clearedFields[sunoaccount.FieldMcpScopes] = struct{}{}
-}
-
-// McpScopesCleared returns if the "mcp_scopes" field was cleared in this mutation.
-func (m *SunoAccountMutation) McpScopesCleared() bool {
-	_, ok := m.clearedFields[sunoaccount.FieldMcpScopes]
-	return ok
-}
-
-// ResetMcpScopes resets all changes to the "mcp_scopes" field.
-func (m *SunoAccountMutation) ResetMcpScopes() {
-	m.mcp_scopes = nil
-	m.appendmcp_scopes = nil
-	delete(m.clearedFields, sunoaccount.FieldMcpScopes)
 }
 
 // SetTokenExpiresAt sets the "token_expires_at" field.
@@ -4366,7 +4249,7 @@ func (m *SunoAccountMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoAccountMutation) Fields() []string {
-	fields := make([]string, 0, 23)
+	fields := make([]string, 0, 21)
 	if m.created_at != nil {
 		fields = append(fields, sunoaccount.FieldCreatedAt)
 	}
@@ -4393,12 +4276,6 @@ func (m *SunoAccountMutation) Fields() []string {
 	}
 	if m.credentials_encrypted != nil {
 		fields = append(fields, sunoaccount.FieldCredentialsEncrypted)
-	}
-	if m.mcp_client_id != nil {
-		fields = append(fields, sunoaccount.FieldMcpClientID)
-	}
-	if m.mcp_scopes != nil {
-		fields = append(fields, sunoaccount.FieldMcpScopes)
 	}
 	if m.token_expires_at != nil {
 		fields = append(fields, sunoaccount.FieldTokenExpiresAt)
@@ -4462,10 +4339,6 @@ func (m *SunoAccountMutation) Field(name string) (ent.Value, bool) {
 		return m.Tier()
 	case sunoaccount.FieldCredentialsEncrypted:
 		return m.CredentialsEncrypted()
-	case sunoaccount.FieldMcpClientID:
-		return m.McpClientID()
-	case sunoaccount.FieldMcpScopes:
-		return m.McpScopes()
 	case sunoaccount.FieldTokenExpiresAt:
 		return m.TokenExpiresAt()
 	case sunoaccount.FieldCooldownUntil:
@@ -4517,10 +4390,6 @@ func (m *SunoAccountMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldTier(ctx)
 	case sunoaccount.FieldCredentialsEncrypted:
 		return m.OldCredentialsEncrypted(ctx)
-	case sunoaccount.FieldMcpClientID:
-		return m.OldMcpClientID(ctx)
-	case sunoaccount.FieldMcpScopes:
-		return m.OldMcpScopes(ctx)
 	case sunoaccount.FieldTokenExpiresAt:
 		return m.OldTokenExpiresAt(ctx)
 	case sunoaccount.FieldCooldownUntil:
@@ -4616,20 +4485,6 @@ func (m *SunoAccountMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCredentialsEncrypted(v)
-		return nil
-	case sunoaccount.FieldMcpClientID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetMcpClientID(v)
-		return nil
-	case sunoaccount.FieldMcpScopes:
-		v, ok := value.([]string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetMcpScopes(v)
 		return nil
 	case sunoaccount.FieldTokenExpiresAt:
 		v, ok := value.(time.Time)
@@ -4823,12 +4678,6 @@ func (m *SunoAccountMutation) ClearedFields() []string {
 	if m.FieldCleared(sunoaccount.FieldStatusMessage) {
 		fields = append(fields, sunoaccount.FieldStatusMessage)
 	}
-	if m.FieldCleared(sunoaccount.FieldMcpClientID) {
-		fields = append(fields, sunoaccount.FieldMcpClientID)
-	}
-	if m.FieldCleared(sunoaccount.FieldMcpScopes) {
-		fields = append(fields, sunoaccount.FieldMcpScopes)
-	}
 	if m.FieldCleared(sunoaccount.FieldTokenExpiresAt) {
 		fields = append(fields, sunoaccount.FieldTokenExpiresAt)
 	}
@@ -4863,12 +4712,6 @@ func (m *SunoAccountMutation) ClearField(name string) error {
 	switch name {
 	case sunoaccount.FieldStatusMessage:
 		m.ClearStatusMessage()
-		return nil
-	case sunoaccount.FieldMcpClientID:
-		m.ClearMcpClientID()
-		return nil
-	case sunoaccount.FieldMcpScopes:
-		m.ClearMcpScopes()
 		return nil
 	case sunoaccount.FieldTokenExpiresAt:
 		m.ClearTokenExpiresAt()
@@ -4922,12 +4765,6 @@ func (m *SunoAccountMutation) ResetField(name string) error {
 		return nil
 	case sunoaccount.FieldCredentialsEncrypted:
 		m.ResetCredentialsEncrypted()
-		return nil
-	case sunoaccount.FieldMcpClientID:
-		m.ResetMcpClientID()
-		return nil
-	case sunoaccount.FieldMcpScopes:
-		m.ResetMcpScopes()
 		return nil
 	case sunoaccount.FieldTokenExpiresAt:
 		m.ResetTokenExpiresAt()

@@ -35,8 +35,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// SunoAccountService manages the upstream Suno account pool (MCP OAuth 2.1
-// grants and future web OAuth sessions). Protected by console sessions and
+// SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and
 // account:* RBAC permissions.
 type SunoAccountServiceClient interface {
 	// ListSunoAccounts returns the upstream Suno account pool in display order.
@@ -171,8 +170,7 @@ type SunoAccountService_TestSunoAccountGenerateStreamClient = grpc.ServerStreami
 // All implementations must embed UnimplementedSunoAccountServiceServer
 // for forward compatibility.
 //
-// SunoAccountService manages the upstream Suno account pool (MCP OAuth 2.1
-// grants and future web OAuth sessions). Protected by console sessions and
+// SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and
 // account:* RBAC permissions.
 type SunoAccountServiceServer interface {
 	// ListSunoAccounts returns the upstream Suno account pool in display order.

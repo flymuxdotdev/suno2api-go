@@ -10,7 +10,6 @@ export function downloadAccounts(accounts: SunoAccount[], now = new Date()) {
     name: a.name,
     note: a.note,
     type: a.authType,
-    clientId: a.mcp?.clientId ?? null,
     plan: a.tier,
     status: a.status,
     group: a.group?.name ?? null,

@@ -10,7 +10,6 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
-	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
@@ -138,44 +137,6 @@ func (_u *SunoAccountUpdate) SetNillableCredentialsEncrypted(v *string) *SunoAcc
 	if v != nil {
 		_u.SetCredentialsEncrypted(*v)
 	}
-	return _u
-}
-
-// SetMcpClientID sets the "mcp_client_id" field.
-func (_u *SunoAccountUpdate) SetMcpClientID(v string) *SunoAccountUpdate {
-	_u.mutation.SetMcpClientID(v)
-	return _u
-}
-
-// SetNillableMcpClientID sets the "mcp_client_id" field if the given value is not nil.
-func (_u *SunoAccountUpdate) SetNillableMcpClientID(v *string) *SunoAccountUpdate {
-	if v != nil {
-		_u.SetMcpClientID(*v)
-	}
-	return _u
-}
-
-// ClearMcpClientID clears the value of the "mcp_client_id" field.
-func (_u *SunoAccountUpdate) ClearMcpClientID() *SunoAccountUpdate {
-	_u.mutation.ClearMcpClientID()
-	return _u
-}
-
-// SetMcpScopes sets the "mcp_scopes" field.
-func (_u *SunoAccountUpdate) SetMcpScopes(v []string) *SunoAccountUpdate {
-	_u.mutation.SetMcpScopes(v)
-	return _u
-}
-
-// AppendMcpScopes appends value to the "mcp_scopes" field.
-func (_u *SunoAccountUpdate) AppendMcpScopes(v []string) *SunoAccountUpdate {
-	_u.mutation.AppendMcpScopes(v)
-	return _u
-}
-
-// ClearMcpScopes clears the value of the "mcp_scopes" field.
-func (_u *SunoAccountUpdate) ClearMcpScopes() *SunoAccountUpdate {
-	_u.mutation.ClearMcpScopes()
 	return _u
 }
 
@@ -508,23 +469,6 @@ func (_u *SunoAccountUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if value, ok := _u.mutation.CredentialsEncrypted(); ok {
 		_spec.SetField(sunoaccount.FieldCredentialsEncrypted, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.McpClientID(); ok {
-		_spec.SetField(sunoaccount.FieldMcpClientID, field.TypeString, value)
-	}
-	if _u.mutation.McpClientIDCleared() {
-		_spec.ClearField(sunoaccount.FieldMcpClientID, field.TypeString)
-	}
-	if value, ok := _u.mutation.McpScopes(); ok {
-		_spec.SetField(sunoaccount.FieldMcpScopes, field.TypeJSON, value)
-	}
-	if value, ok := _u.mutation.AppendedMcpScopes(); ok {
-		_spec.AddModifier(func(u *sql.UpdateBuilder) {
-			sqljson.Append(u, sunoaccount.FieldMcpScopes, value)
-		})
-	}
-	if _u.mutation.McpScopesCleared() {
-		_spec.ClearField(sunoaccount.FieldMcpScopes, field.TypeJSON)
-	}
 	if value, ok := _u.mutation.TokenExpiresAt(); ok {
 		_spec.SetField(sunoaccount.FieldTokenExpiresAt, field.TypeTime, value)
 	}
@@ -726,44 +670,6 @@ func (_u *SunoAccountUpdateOne) SetNillableCredentialsEncrypted(v *string) *Suno
 	if v != nil {
 		_u.SetCredentialsEncrypted(*v)
 	}
-	return _u
-}
-
-// SetMcpClientID sets the "mcp_client_id" field.
-func (_u *SunoAccountUpdateOne) SetMcpClientID(v string) *SunoAccountUpdateOne {
-	_u.mutation.SetMcpClientID(v)
-	return _u
-}
-
-// SetNillableMcpClientID sets the "mcp_client_id" field if the given value is not nil.
-func (_u *SunoAccountUpdateOne) SetNillableMcpClientID(v *string) *SunoAccountUpdateOne {
-	if v != nil {
-		_u.SetMcpClientID(*v)
-	}
-	return _u
-}
-
-// ClearMcpClientID clears the value of the "mcp_client_id" field.
-func (_u *SunoAccountUpdateOne) ClearMcpClientID() *SunoAccountUpdateOne {
-	_u.mutation.ClearMcpClientID()
-	return _u
-}
-
-// SetMcpScopes sets the "mcp_scopes" field.
-func (_u *SunoAccountUpdateOne) SetMcpScopes(v []string) *SunoAccountUpdateOne {
-	_u.mutation.SetMcpScopes(v)
-	return _u
-}
-
-// AppendMcpScopes appends value to the "mcp_scopes" field.
-func (_u *SunoAccountUpdateOne) AppendMcpScopes(v []string) *SunoAccountUpdateOne {
-	_u.mutation.AppendMcpScopes(v)
-	return _u
-}
-
-// ClearMcpScopes clears the value of the "mcp_scopes" field.
-func (_u *SunoAccountUpdateOne) ClearMcpScopes() *SunoAccountUpdateOne {
-	_u.mutation.ClearMcpScopes()
 	return _u
 }
 
@@ -1125,23 +1031,6 @@ func (_u *SunoAccountUpdateOne) sqlSave(ctx context.Context) (_node *SunoAccount
 	}
 	if value, ok := _u.mutation.CredentialsEncrypted(); ok {
 		_spec.SetField(sunoaccount.FieldCredentialsEncrypted, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.McpClientID(); ok {
-		_spec.SetField(sunoaccount.FieldMcpClientID, field.TypeString, value)
-	}
-	if _u.mutation.McpClientIDCleared() {
-		_spec.ClearField(sunoaccount.FieldMcpClientID, field.TypeString)
-	}
-	if value, ok := _u.mutation.McpScopes(); ok {
-		_spec.SetField(sunoaccount.FieldMcpScopes, field.TypeJSON, value)
-	}
-	if value, ok := _u.mutation.AppendedMcpScopes(); ok {
-		_spec.AddModifier(func(u *sql.UpdateBuilder) {
-			sqljson.Append(u, sunoaccount.FieldMcpScopes, value)
-		})
-	}
-	if _u.mutation.McpScopesCleared() {
-		_spec.ClearField(sunoaccount.FieldMcpScopes, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.TokenExpiresAt(); ok {
 		_spec.SetField(sunoaccount.FieldTokenExpiresAt, field.TypeTime, value)

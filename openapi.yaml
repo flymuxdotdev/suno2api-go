@@ -3330,20 +3330,10 @@ components:
             properties:
                 authType:
                     type: string
-                    description: '"oauth" or "mcp".'
-                mcpFlowId:
-                    type: string
-                    description: 'MCP authorization-code flow: started flow ID and callback code.'
-                mcpCode:
-                    type: string
-                mcpClientId:
-                    type: string
-                    description: 'MCP manual import: OAuth client ID and refresh token.'
-                mcpRefreshToken:
-                    type: string
+                    description: '"oauth".'
                 oauthRefreshToken:
                     type: string
-                    description: Web OAuth (Clerk) credentials (reserved for future support).
+                    description: Web OAuth (Clerk) credentials.
                 oauthSessionId:
                     type: string
         suno.v1.AccountGroupRef:
@@ -3568,15 +3558,6 @@ components:
                         $ref: '#/components/schemas/suno.v1.SunoUsageLog'
                 total:
                     type: string
-        suno.v1.McpGrant:
-            type: object
-            properties:
-                clientId:
-                    type: string
-                scopes:
-                    type: array
-                    items:
-                        type: string
         suno.v1.RefreshSunoAccountBillingRequest:
             required:
                 - id
@@ -3741,9 +3722,7 @@ components:
                     type: string
                 authType:
                     type: string
-                    description: '"oauth" or "mcp".'
-                mcp:
-                    $ref: '#/components/schemas/suno.v1.McpGrant'
+                    description: '"oauth".'
                 status:
                     type: string
                     description: '"active", "disabled" or "error".'
@@ -4051,7 +4030,7 @@ components:
                     type: string
                 authType:
                     type: string
-                    description: '"oauth" or "mcp".'
+                    description: '"oauth".'
                 status:
                     type: string
                     description: '"active", "disabled" or "error".'
@@ -4417,8 +4396,7 @@ tags:
          /v0/ gateway data plane. Protected by api_key:* RBAC permissions.
     - name: SunoAccountService
       description: |-
-        SunoAccountService manages the upstream Suno account pool (MCP OAuth 2.1
-         grants and future web OAuth sessions). Protected by console sessions and
+        SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and
          account:* RBAC permissions.
     - name: SunoGroupService
       description: |-

@@ -228,7 +228,7 @@ func newGatewayFixture() *gatewayFixture {
 	logRepo := newMemSunoUsageLogRepo()
 	tokens := &fakeTokenProvider{tokens: map[uuid.UUID]string{}, refresh: map[uuid.UUID]string{}}
 	drv := &fakeSunoDriver{
-		authType: SunoAuthTypeMCP,
+		authType: SunoAuthTypeOAuth,
 		caps: map[SunoCapability]bool{
 			SunoCapAudio:     true,
 			SunoCapUpload:    true,
@@ -271,7 +271,7 @@ func (f *gatewayFixture) addAccount(t *testing.T, name string, priority int, tok
 	t.Helper()
 	a, err := f.accRepo.Create(context.Background(), &SunoAccount{
 		Name:     name,
-		AuthType: SunoAuthTypeMCP,
+		AuthType: SunoAuthTypeOAuth,
 		Status:   SunoAccountStatusActive,
 		Priority: priority,
 		Weight:   1,
@@ -576,12 +576,12 @@ func TestSunoGatewayVoiceStatusAndUnavailableError(t *testing.T) {
 	}
 }
 
-func TestSunoGatewayCapabilityRoutingBlocksMCPEnroll(t *testing.T) {
+func TestSunoGatewayCapabilityRoutingBlocksUnsupportedCap(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
-	f.addAccount(t, "mcp1", 1, "tok1")
+	f.addAccount(t, "acc1", 1, "tok1")
 
-	// POST /v0/voices requires SunoCapVoiceEnroll; MCP driver does not support it -> 503 no_eligible_account.
+	// POST /v0/voices requires SunoCapVoiceEnroll; driver does not advertise it -> 503 no_eligible_account.
 	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/voices",

@@ -1161,21 +1161,11 @@ export type AccountBillingReplenish = {
 
 export type AccountCredentialsInput = {
     /**
-     * "oauth" or "mcp".
+     * "oauth".
      */
-    authType: 'oauth' | 'mcp';
+    authType: string;
     /**
-     * MCP authorization-code flow: started flow ID and callback code.
-     */
-    mcpFlowId?: string;
-    mcpCode?: string;
-    /**
-     * MCP manual import: OAuth client ID and refresh token.
-     */
-    mcpClientId?: string;
-    mcpRefreshToken?: string;
-    /**
-     * Web OAuth (Clerk) credentials (reserved for future support).
+     * Web OAuth (Clerk) credentials.
      */
     oauthRefreshToken?: string;
     oauthSessionId?: string;
@@ -1305,11 +1295,6 @@ export type ListSunoUsageLogsReply = {
     total: string;
 };
 
-export type McpGrant = {
-    clientId: string;
-    scopes: Array<string>;
-};
-
 export type RefreshSunoAccountBillingRequest = {
     [key: string]: unknown;
 };
@@ -1404,10 +1389,9 @@ export type SunoAccount = {
     name: string;
     note: string;
     /**
-     * "oauth" or "mcp".
+     * "oauth".
      */
-    authType: 'oauth' | 'mcp';
-    mcp: McpGrant;
+    authType: string;
     /**
      * "active", "disabled" or "error".
      */
@@ -1596,9 +1580,9 @@ export type SunoProxyAccountRef = {
     id: string;
     name: string;
     /**
-     * "oauth" or "mcp".
+     * "oauth".
      */
-    authType: 'oauth' | 'mcp';
+    authType: string;
     /**
      * "active", "disabled" or "error".
      */

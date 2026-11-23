@@ -1,5 +1,5 @@
 import { msg } from '@/i18n/msg'
-import { Clock, Crown, Globe, Plug } from 'lucide-react'
+import { Clock, Crown, Globe } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -47,28 +47,17 @@ export function TierBadge({ tier }: { tier: AccountTier }) {
   )
 }
 
-/** OAuth (web session) or MCP (official grant): two request paths. */
-export function AuthTypeBadge({ type }: { type: AccountAuthType }) {
+/** OAuth (suno.com web session) badge. */
+export function AuthTypeBadge({ type: _type }: { type: AccountAuthType }) {
   const { t } = useTranslation()
-  const mcp = type === 'mcp'
-  const Icon = mcp ? Plug : Globe
   return (
     <Badge
       variant='outline'
-      className={cn(
-        'gap-1 px-1.5 py-0 font-medium',
-        mcp
-          ? 'border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300'
-          : 'text-muted-foreground'
-      )}
-      title={
-        mcp
-          ? t('MCP: the official API (api.suno.com)')
-          : t('OAuth: the suno.com web session')
-      }
+      className='gap-1 px-1.5 py-0 font-medium text-muted-foreground'
+      title={t('OAuth: the suno.com web session')}
     >
-      <Icon className='size-3' />
-      {mcp ? 'MCP' : 'OAuth'}
+      <Globe className='size-3' />
+      OAuth
     </Badge>
   )
 }

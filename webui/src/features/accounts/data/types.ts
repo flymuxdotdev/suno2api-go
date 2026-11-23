@@ -11,42 +11,17 @@ export type AccountStatus = 'active' | 'disabled' | 'error'
 export type AccountTier = 'free' | 'pro' | 'premier'
 
 /**
- * How the gateway reaches Suno for this account; an account is one or the
- * other, and the two take different request paths.
+ * How the gateway reaches Suno for this account:
  * - oauth: the suno.com web session (Clerk __client cookie + session id),
- *   calling the web API.
- * - mcp: Suno's official OAuth 2.1 grant (needs MCP access from Suno),
- *   calling api.suno.com/mcp and /v0.
+ *   calling the web Studio API.
  */
-export type AccountAuthType = 'oauth' | 'mcp'
+export type AccountAuthType = 'oauth'
 
 /** Credentials pasted in to add an account or replace its tokens. */
-export type AccountCredentials =
-  | { type: 'oauth'; refreshToken: string; sessionId: string }
-  | { type: 'mcp'; grant: McpGrantInput }
-
-/**
- * An MCP grant: the code from an authorization the server started (the
- * usual way), or a client id and refresh token obtained elsewhere.
- */
-export type McpGrantInput =
-  | { flowId: string; code: string }
-  | { clientId: string; refreshToken: string }
-
-/**
- * An MCP authorization the server started: the link to open, and the
- * state the callback must carry back.
- */
-export type McpAuthFlow = {
-  flowId: string
-  authUrl: string
-  state: string
-}
-
-/** What an MCP grant holds besides the (hidden) tokens. */
-export type McpGrant = {
-  clientId: string
-  scopes: string[]
+export type AccountCredentials = {
+  type: 'oauth'
+  refreshToken: string
+  sessionId: string
 }
 
 /** Live billing info, cached by the backend for a few minutes. */
@@ -98,8 +73,6 @@ export type SunoAccount = {
   name: string
   note: string
   authType: AccountAuthType
-  /** Set for MCP accounts only. */
-  mcp: McpGrant | null
   status: AccountStatus
   /** Why the account is in error, e.g. the refresh token was revoked. */
   statusMessage: string | null

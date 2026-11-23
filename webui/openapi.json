@@ -5348,29 +5348,11 @@
         "properties": {
           "authType": {
             "type": "string",
-            "description": "\"oauth\" or \"mcp\".",
-            "enum": [
-              "oauth",
-              "mcp"
-            ]
-          },
-          "mcpFlowId": {
-            "type": "string",
-            "description": "MCP authorization-code flow: started flow ID and callback code."
-          },
-          "mcpCode": {
-            "type": "string"
-          },
-          "mcpClientId": {
-            "type": "string",
-            "description": "MCP manual import: OAuth client ID and refresh token."
-          },
-          "mcpRefreshToken": {
-            "type": "string"
+            "description": "\"oauth\"."
           },
           "oauthRefreshToken": {
             "type": "string",
-            "description": "Web OAuth (Clerk) credentials (reserved for future support)."
+            "description": "Web OAuth (Clerk) credentials."
           },
           "oauthSessionId": {
             "type": "string"
@@ -5790,24 +5772,6 @@
           "total"
         ]
       },
-      "McpGrant": {
-        "type": "object",
-        "properties": {
-          "clientId": {
-            "type": "string"
-          },
-          "scopes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "clientId",
-          "scopes"
-        ]
-      },
       "RefreshSunoAccountBillingRequest": {
         "type": "object",
         "properties": {}
@@ -6070,14 +6034,7 @@
           },
           "authType": {
             "type": "string",
-            "description": "\"oauth\" or \"mcp\".",
-            "enum": [
-              "oauth",
-              "mcp"
-            ]
-          },
-          "mcp": {
-            "$ref": "#/components/schemas/McpGrant"
+            "description": "\"oauth\"."
           },
           "status": {
             "type": "string",
@@ -6191,7 +6148,6 @@
           "name",
           "note",
           "authType",
-          "mcp",
           "status",
           "statusMessage",
           "cooldownUntil",
@@ -6715,11 +6671,7 @@
           },
           "authType": {
             "type": "string",
-            "description": "\"oauth\" or \"mcp\".",
-            "enum": [
-              "oauth",
-              "mcp"
-            ]
+            "description": "\"oauth\"."
           },
           "status": {
             "type": "string",
@@ -7345,7 +7297,7 @@
     },
     {
       "name": "SunoAccountService",
-      "description": "SunoAccountService manages the upstream Suno account pool (MCP OAuth 2.1\n grants and future web OAuth sessions). Protected by console sessions and\n account:* RBAC permissions."
+      "description": "SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and\n account:* RBAC permissions."
     },
     {
       "name": "SunoGroupService",

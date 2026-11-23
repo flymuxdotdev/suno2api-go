@@ -103,14 +103,6 @@ func (r *sunoAccountRepo) Create(ctx context.Context, a *biz.SunoAccount) (*biz.
 	if a.CooldownReason != "" {
 		b.SetCooldownReason(a.CooldownReason)
 	}
-	if a.MCP != nil {
-		if a.MCP.ClientID != "" {
-			b.SetMcpClientID(a.MCP.ClientID)
-		}
-		if len(a.MCP.Scopes) > 0 {
-			b.SetMcpScopes(slices.Clone(a.MCP.Scopes))
-		}
-	}
 
 	row, err := b.Save(ctx)
 	if err != nil {
@@ -169,12 +161,6 @@ func (r *sunoAccountRepo) UpdateTokens(ctx context.Context, id uuid.UUID, upd bi
 	b := r.data.db.SunoAccount.UpdateOneID(id).
 		SetCredentialsEncrypted(upd.CredentialsEncrypted)
 
-	if upd.MCPClientID != nil {
-		b.SetMcpClientID(*upd.MCPClientID)
-	}
-	if upd.MCPScopes != nil {
-		b.SetMcpScopes(slices.Clone(upd.MCPScopes))
-	}
 	if upd.TokenExpiresAt != nil {
 		b.SetTokenExpiresAt(*upd.TokenExpiresAt)
 	}
@@ -482,20 +468,6 @@ func sunoAccountToBiz(row *ent.SunoAccount) *biz.SunoAccount {
 	}
 	if row.CooldownReason != nil {
 		a.CooldownReason = *row.CooldownReason
-	}
-	if row.AuthType == biz.SunoAuthTypeMCP {
-		clientID := ""
-		if row.McpClientID != nil {
-			clientID = *row.McpClientID
-		}
-		scopes := row.McpScopes
-		if scopes == nil {
-			scopes = []string{}
-		}
-		a.MCP = &biz.SunoMCPGrant{
-			ClientID: clientID,
-			Scopes:   slices.Clone(scopes),
-		}
 	}
 	return a
 }

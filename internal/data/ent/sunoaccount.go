@@ -3,7 +3,6 @@
 package ent
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -37,10 +36,6 @@ type SunoAccount struct {
 	Tier string `json:"tier,omitempty"`
 	// CredentialsEncrypted holds the value of the "credentials_encrypted" field.
 	CredentialsEncrypted string `json:"-"`
-	// McpClientID holds the value of the "mcp_client_id" field.
-	McpClientID *string `json:"mcp_client_id,omitempty"`
-	// McpScopes holds the value of the "mcp_scopes" field.
-	McpScopes []string `json:"mcp_scopes,omitempty"`
 	// TokenExpiresAt holds the value of the "token_expires_at" field.
 	TokenExpiresAt *time.Time `json:"token_expires_at,omitempty"`
 	// CooldownUntil holds the value of the "cooldown_until" field.
@@ -75,11 +70,9 @@ func (*SunoAccount) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case sunoaccount.FieldGroupID, sunoaccount.FieldProxyID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
-		case sunoaccount.FieldMcpScopes:
-			values[i] = new([]byte)
 		case sunoaccount.FieldPriority, sunoaccount.FieldWeight, sunoaccount.FieldPosition, sunoaccount.FieldSuccessCount, sunoaccount.FieldFailureCount, sunoaccount.FieldRefreshFailureCount:
 			values[i] = new(sql.NullInt64)
-		case sunoaccount.FieldName, sunoaccount.FieldNote, sunoaccount.FieldAuthType, sunoaccount.FieldStatus, sunoaccount.FieldStatusMessage, sunoaccount.FieldTier, sunoaccount.FieldCredentialsEncrypted, sunoaccount.FieldMcpClientID, sunoaccount.FieldCooldownReason:
+		case sunoaccount.FieldName, sunoaccount.FieldNote, sunoaccount.FieldAuthType, sunoaccount.FieldStatus, sunoaccount.FieldStatusMessage, sunoaccount.FieldTier, sunoaccount.FieldCredentialsEncrypted, sunoaccount.FieldCooldownReason:
 			values[i] = new(sql.NullString)
 		case sunoaccount.FieldCreatedAt, sunoaccount.FieldUpdatedAt, sunoaccount.FieldTokenExpiresAt, sunoaccount.FieldCooldownUntil, sunoaccount.FieldLastUsedAt:
 			values[i] = new(sql.NullTime)
@@ -160,21 +153,6 @@ func (_m *SunoAccount) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field credentials_encrypted", values[i])
 			} else if value.Valid {
 				_m.CredentialsEncrypted = value.String
-			}
-		case sunoaccount.FieldMcpClientID:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field mcp_client_id", values[i])
-			} else if value.Valid {
-				_m.McpClientID = new(string)
-				*_m.McpClientID = value.String
-			}
-		case sunoaccount.FieldMcpScopes:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field mcp_scopes", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.McpScopes); err != nil {
-					return fmt.Errorf("unmarshal field mcp_scopes: %w", err)
-				}
 			}
 		case sunoaccount.FieldTokenExpiresAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -317,14 +295,6 @@ func (_m *SunoAccount) String() string {
 	builder.WriteString(_m.Tier)
 	builder.WriteString(", ")
 	builder.WriteString("credentials_encrypted=<sensitive>")
-	builder.WriteString(", ")
-	if v := _m.McpClientID; v != nil {
-		builder.WriteString("mcp_client_id=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	builder.WriteString("mcp_scopes=")
-	builder.WriteString(fmt.Sprintf("%v", _m.McpScopes))
 	builder.WriteString(", ")
 	if v := _m.TokenExpiresAt; v != nil {
 		builder.WriteString("token_expires_at=")

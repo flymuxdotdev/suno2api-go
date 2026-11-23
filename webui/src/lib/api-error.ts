@@ -66,15 +66,6 @@ const MESSAGES: Record<string, string> = {
   cannot_disable_self: msg("You can't disable your own account."),
   last_superadmin: msg('At least one active super administrator must remain.'),
   suno_account_not_found: msg('This Suno account no longer exists.'),
-  suno_mcp_flow_expired: msg(
-    'This authorization link has expired or was already used. Copy a new link and try again.'
-  ),
-  suno_mcp_register_failed: msg(
-    'Could not start MCP authorization with Suno. Please try again.'
-  ),
-  suno_mcp_exchange_failed: msg(
-    'Could not exchange the authorization code with Suno. Check the callback and try again.'
-  ),
   suno_token_refresh_failed: msg(
     'Could not refresh the Suno token. Re-import the account credentials if the token was revoked.'
   ),

@@ -321,7 +321,7 @@ type SunoProxyAccountRef struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// "oauth" or "mcp".
+	// "oauth".
 	AuthType string `protobuf:"bytes,3,opt,name=auth_type,json=authType,proto3" json:"auth_type,omitempty"`
 	// "active", "disabled" or "error".
 	Status        string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`

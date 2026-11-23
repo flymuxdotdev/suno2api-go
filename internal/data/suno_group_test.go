@@ -39,7 +39,7 @@ func TestSunoGroupRepoIntegration(t *testing.T) {
 	// Bind an account to g1 and verify account count + account.GroupName enrichment.
 	acc, err := accounts.Create(ctx, &biz.SunoAccount{
 		Name:                 "acc-in-group",
-		AuthType:             biz.SunoAuthTypeMCP,
+		AuthType:             biz.SunoAuthTypeOAuth,
 		Status:               biz.SunoAccountStatusActive,
 		Tier:                 biz.SunoTierPremier,
 		CredentialsEncrypted: "sealed",

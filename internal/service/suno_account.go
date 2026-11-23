@@ -213,10 +213,6 @@ func convertSunoCredentials(in *sunov1.AccountCredentialsInput) biz.SunoCredenti
 	}
 	return biz.SunoCredentialsInput{
 		AuthType:          in.GetAuthType(),
-		MCPFlowID:         in.GetMcpFlowId(),
-		MCPCode:           in.GetMcpCode(),
-		MCPClientID:       in.GetMcpClientId(),
-		MCPRefreshToken:   in.GetMcpRefreshToken(),
 		OAuthRefreshToken: in.GetOauthRefreshToken(),
 		OAuthSessionID:    in.GetOauthSessionId(),
 	}
@@ -266,12 +262,6 @@ func sunoAccountToProto(a *biz.SunoAccount) *sunov1.SunoAccount {
 		Position:            int32(a.Position),
 		TodayTasks:          int32(a.TodayTasks),
 		Rpm:                 int32(a.RPM),
-	}
-	if a.MCP != nil {
-		out.Mcp = &sunov1.McpGrant{
-			ClientId: a.MCP.ClientID,
-			Scopes:   a.MCP.Scopes,
-		}
 	}
 	if a.GroupID != nil && a.GroupName != "" {
 		out.Group = &sunov1.AccountGroupRef{

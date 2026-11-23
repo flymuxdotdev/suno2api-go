@@ -25,9 +25,8 @@ type ReimportTokenDialogProps = {
 }
 
 /**
- * Replaces an account's tokens, e.g. after the refresh token was revoked:
- * a new web session for an OAuth account, a new grant for an MCP one. The
- * type itself does not change.
+ * Replaces an account's web OAuth credentials, e.g. after the refresh token was
+ * revoked.
  */
 export function ReimportTokenDialog({
   account,
@@ -35,14 +34,11 @@ export function ReimportTokenDialog({
   onClose,
 }: ReimportTokenDialogProps) {
   const { t } = useTranslation()
-  const mcp = account.authType === 'mcp'
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className='sm:max-w-lg'>
         <DialogHeader>
-          <DialogTitle>
-            {mcp ? t('Re-authorize MCP') : t('Re-import token')}
-          </DialogTitle>
+          <DialogTitle>{t('Re-import token')}</DialogTitle>
           <DialogDescription>
             {t(
               'New credentials for {{name}}. They are checked with Suno before they replace the old ones.',
@@ -65,11 +61,7 @@ function ReimportForm({
 }) {
   const { t } = useTranslation()
   const reimport = useReimportToken()
-  // An MCP grant keeps its client unless a new one is pasted.
-  const [draft, setDraft] = useState<CredentialDraft>({
-    ...EMPTY_DRAFT,
-    clientId: account.mcp?.clientId ?? '',
-  })
+  const [draft, setDraft] = useState<CredentialDraft>(EMPTY_DRAFT)
   const credentials = draftToCredentials(account.authType, draft)
 
   return (

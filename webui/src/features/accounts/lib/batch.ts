@@ -7,7 +7,6 @@ const str = (v: unknown) =>
 function toCredentials(record: unknown): AccountCredentials | null {
   if (!record || typeof record !== 'object') return null
   const r = record as Record<string, unknown>
-  // MCP grants are no longer onboarded as pool accounts.
   if (str(r.client_id ?? r.clientId)) return null
   const refreshToken = str(r.refresh_token ?? r.refreshToken ?? r.__client)
   if (!refreshToken) return null
@@ -17,14 +16,13 @@ function toCredentials(record: unknown): AccountCredentials | null {
 
 type BatchParse = {
   accounts: AccountCredentials[]
-  /** Records (or lines) that are neither OAuth nor MCP credentials. */
+  /** Records (or lines) that are not valid OAuth credentials. */
   invalid: number
 }
 
 /**
  * Reads a batch of accounts: a JSON array, or one JSON object per line.
- * Each object is the cookie exporter's (refreshToken + sessionId: OAuth)
- * or an MCP token file (client_id + refresh_token: MCP).
+ * Each object is the cookie exporter's (refreshToken + optional sessionId).
  */
 export function parseBatch(text: string): BatchParse {
   const input = text.trim()

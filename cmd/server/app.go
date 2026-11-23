@@ -51,7 +51,6 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	sunoAccountRepo := data.NewSunoAccountRepo(d)
 	sunoAccountStateRepo := data.NewSunoAccountStateRepo(d)
 	sunoOAuthClient := data.NewSunoOAuthClient()
-	sunoMCPClient := data.NewSunoMCPClient()
 	sunoGroupRepo := data.NewSunoGroupRepo(d)
 	sunoProxyRepo := data.NewSunoProxyRepo(d)
 	sunoProxyProber := data.NewSunoProxyProber()
@@ -82,7 +81,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 		cleanupData()
 		return nil, nil, err
 	}
-	sunoAccountUC, err := biz.NewSunoAccountUsecase(sunoAccountRepo, sunoAccountStateRepo, sunoOAuthClient, sunoMCPClient, sunoProxyUC, auth)
+	sunoAccountUC, err := biz.NewSunoAccountUsecase(sunoAccountRepo, sunoAccountStateRepo, sunoOAuthClient, sunoProxyUC, auth)
 	if err != nil {
 		cleanupData()
 		return nil, nil, err

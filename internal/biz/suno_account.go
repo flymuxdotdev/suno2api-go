@@ -2,8 +2,6 @@ package biz
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +20,6 @@ import (
 )
 
 const (
-	SunoAuthTypeMCP   = "mcp"
 	SunoAuthTypeOAuth = "oauth"
 
 	SunoAccountStatusActive   = "active"
@@ -33,25 +30,13 @@ const (
 	SunoTierPro     = "pro"
 	SunoTierPremier = "premier"
 
-	// Suno MCP OAuth defaults (see docs/suno-v0/suno_mcp_oauth.py).
-	SunoMCPDefaultRedirectURI = "http://localhost:8941/callback"
-	SunoMCPDefaultScope       = "api:v0 credits:spend download library:read library:search library:write offline_access profile:read"
-	SunoMCPDefaultClientName  = "suno2api"
-	SunoMCPAuthorizeURL       = "https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/"
-
-	sunoMCPFlowTTL       = 15 * time.Minute
-	sunoRefreshLockTTL   = 30 * time.Second
-	sunoRefreshSafetyWin = 2 * time.Minute
-	sunoOAuthSafetyWin   = 15 * time.Second
-	sunoBillingCacheTTL  = 0 // Persist last manual snapshot until refreshed or deleted.
-	sunoCredBoxPurpose   = "suno-account-credentials"
+	sunoOAuthSafetyWin  = 15 * time.Second
+	sunoBillingCacheTTL = 0 // Persist last manual snapshot until refreshed or deleted.
+	sunoCredBoxPurpose  = "suno-account-credentials"
 )
 
 var (
 	ErrSunoAccountNotFound     = kerrors.NotFound(sunov1.SunoErrorReason_SUNO_ACCOUNT_NOT_FOUND.String(), "Suno account not found")
-	ErrSunoMCPFlowExpired      = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_MCP_FLOW_EXPIRED.String(), "MCP authorization link has expired or was already used")
-	ErrSunoMCPRegisterFailed   = kerrors.New(502, sunov1.SunoErrorReason_SUNO_MCP_REGISTER_FAILED.String(), "Failed to register OAuth client with Suno")
-	ErrSunoMCPExchangeFailed   = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_MCP_EXCHANGE_FAILED.String(), "Failed to exchange authorization code with Suno")
 	ErrSunoTokenRefreshFailed  = kerrors.New(502, sunov1.SunoErrorReason_SUNO_TOKEN_REFRESH_FAILED.String(), "Failed to refresh Suno token")
 	ErrSunoUpstreamFailed      = kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), "Suno upstream request failed")
 	ErrSunoInvalidCredentials  = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_INVALID_CREDENTIALS.String(), "Invalid Suno credentials")
@@ -76,35 +61,11 @@ func (e *SunoUpstreamError) Error() string {
 	return fmt.Sprintf("suno upstream (%d)", e.StatusCode)
 }
 
-// SunoMCPGrant holds the non-secret metadata of an MCP OAuth grant.
-type SunoMCPGrant struct {
-	ClientID string
-	Scopes   []string
-}
-
-// SunoMCPAuthFlow is returned when starting an MCP OAuth authorization.
-type SunoMCPAuthFlow struct {
-	FlowID  string
-	AuthURL string
-	State   string
-}
-
-// PendingMCPFlow is the short-lived authorization state stored in Redis.
-type PendingMCPFlow struct {
-	ClientID    string `json:"client_id"`
-	Verifier    string `json:"verifier"`
-	State       string `json:"state"`
-	RedirectURI string `json:"redirect_uri"`
-	Scope       string `json:"scope"`
-}
-
 // SunoAccountCredentials is the plaintext secret payload sealed at rest.
-// For oauth accounts, only long-lived Clerk credentials (RefreshToken,
-// SessionID, ClerkVersion) are stored in Postgres; short-lived JWTs live
-// exclusively in Redis.
+// Only long-lived Clerk credentials (RefreshToken, SessionID, ClerkVersion)
+// are stored in Postgres; short-lived JWTs live exclusively in Redis.
 type SunoAccountCredentials struct {
 	RefreshToken string `json:"refresh_token"`
-	AccessToken  string `json:"access_token,omitempty"`
 	SessionID    string `json:"session_id,omitempty"`
 	ClerkVersion string `json:"clerk_version,omitempty"`
 }
@@ -158,7 +119,6 @@ type SunoAccount struct {
 	Name                 string
 	Note                 string
 	AuthType             string
-	MCP                  *SunoMCPGrant
 	Status               string
 	StatusMessage        string
 	CooldownUntil        *time.Time
@@ -191,10 +151,6 @@ type SunoAccount struct {
 // SunoCredentialsInput carries credentials submitted by an operator.
 type SunoCredentialsInput struct {
 	AuthType          string
-	MCPFlowID         string
-	MCPCode           string
-	MCPClientID       string
-	MCPRefreshToken   string
 	OAuthRefreshToken string
 	OAuthSessionID    string
 }
@@ -220,8 +176,6 @@ type SunoAccountUpdateInput struct {
 // SunoAccountTokenUpdate persists refreshed or reimported tokens.
 type SunoAccountTokenUpdate struct {
 	CredentialsEncrypted string
-	MCPClientID          *string
-	MCPScopes            []string
 	TokenExpiresAt       *time.Time
 	Tier                 *string
 	Status               *string
@@ -234,30 +188,6 @@ type SunoAccountBatchResult struct {
 	Succeeded int
 	Failed    int
 	Errors    []string
-}
-
-// SunoMCPTokenSet is returned by Suno's OAuth token endpoint.
-type SunoMCPTokenSet struct {
-	AccessToken  string
-	RefreshToken string
-	ExpiresIn    int
-	Scope        string
-}
-
-// SunoProfile is returned by GET /v0/me.
-type SunoProfile struct {
-	Handle      string
-	DisplayName string
-	AvatarURL   string
-	ProfileURL  string
-}
-
-// SunoUsage is returned by GET /v0/account/usage.
-type SunoUsage struct {
-	Tier          string
-	AllowedModels []string
-	Features      []string
-	Billing       SunoAccountBilling
 }
 
 // SunoOAuthTokenSet is returned by Clerk's two-step session refresh flow.
@@ -296,14 +226,8 @@ type SunoAccountRepo interface {
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
-// SunoAccountStateRepo stores short-lived OAuth JWTs, distributed refresh
-// locks, live billing caches, and legacy MCP OAuth flows in Redis.
+// SunoAccountStateRepo stores short-lived OAuth JWTs and billing caches in Redis.
 type SunoAccountStateRepo interface {
-	SaveMCPFlow(ctx context.Context, flowID string, flow *PendingMCPFlow, ttl time.Duration) error
-	TakeMCPFlow(ctx context.Context, flowID string) (*PendingMCPFlow, error)
-	// AcquireRefreshLock acquires a single-key distributed lock for accountID.
-	// Release must be called when unlock != nil.
-	AcquireRefreshLock(ctx context.Context, accountID uuid.UUID, ttl time.Duration) (unlock func(context.Context), ok bool, err error)
 	GetOAuthJWT(ctx context.Context, accountID uuid.UUID) (jwt string, expiresAt time.Time, err error)
 	SetOAuthJWT(ctx context.Context, accountID uuid.UUID, jwt string, expiresAt time.Time, ttl time.Duration) error
 	DeleteOAuthJWT(ctx context.Context, accountID uuid.UUID) error
@@ -319,29 +243,18 @@ type SunoOAuthClient interface {
 	GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string) (*SunoOAuthBilling, error)
 }
 
-// SunoMCPClient talks to Suno's OAuth 2.1 endpoints and /v0 account endpoints.
-// Transitional only — new account enrollment uses SunoOAuthClient.
-type SunoMCPClient interface {
-	RegisterClient(ctx context.Context, proxyURL *url.URL, clientName, redirectURI string) (clientID string, err error)
-	ExchangeCode(ctx context.Context, proxyURL *url.URL, clientID, code, redirectURI, verifier string) (*SunoMCPTokenSet, error)
-	RefreshToken(ctx context.Context, proxyURL *url.URL, clientID, refreshToken string) (*SunoMCPTokenSet, error)
-	GetMe(ctx context.Context, proxyURL *url.URL, accessToken string) (*SunoProfile, error)
-	GetUsage(ctx context.Context, proxyURL *url.URL, accessToken string) (*SunoUsage, error)
-}
-
 // SunoAccountUsecase manages upstream Suno accounts.
 type SunoAccountUsecase struct {
 	repo              SunoAccountRepo
 	state             SunoAccountStateRepo
 	oauth             SunoOAuthClient
-	mcp               SunoMCPClient
 	proxies           SunoProxyResolver
 	box               *secure.Box
 	oauthRefreshGroup singleflight.Group
 }
 
 // NewSunoAccountUsecase wires the usecase with a dedicated credential sealing box.
-func NewSunoAccountUsecase(repo SunoAccountRepo, state SunoAccountStateRepo, oauth SunoOAuthClient, mcp SunoMCPClient, proxies SunoProxyResolver, c *conf.Auth) (*SunoAccountUsecase, error) {
+func NewSunoAccountUsecase(repo SunoAccountRepo, state SunoAccountStateRepo, oauth SunoOAuthClient, proxies SunoProxyResolver, c *conf.Auth) (*SunoAccountUsecase, error) {
 	box, err := secure.NewBox(c.GetSecretKey(), sunoCredBoxPurpose)
 	if err != nil {
 		return nil, fmt.Errorf("suno account box: %w", err)
@@ -350,15 +263,14 @@ func NewSunoAccountUsecase(repo SunoAccountRepo, state SunoAccountStateRepo, oau
 		repo:    repo,
 		state:   state,
 		oauth:   oauth,
-		mcp:     mcp,
 		proxies: proxies,
 		box:     box,
 	}, nil
 }
 
 // NewSunoAccountUsecaseWithBox is a constructor for tests supplying a box directly.
-func NewSunoAccountUsecaseWithBox(repo SunoAccountRepo, state SunoAccountStateRepo, oauth SunoOAuthClient, mcp SunoMCPClient, proxies SunoProxyResolver, box *secure.Box) *SunoAccountUsecase {
-	return &SunoAccountUsecase{repo: repo, state: state, oauth: oauth, mcp: mcp, proxies: proxies, box: box}
+func NewSunoAccountUsecaseWithBox(repo SunoAccountRepo, state SunoAccountStateRepo, oauth SunoOAuthClient, proxies SunoProxyResolver, box *secure.Box) *SunoAccountUsecase {
+	return &SunoAccountUsecase{repo: repo, state: state, oauth: oauth, proxies: proxies, box: box}
 }
 
 func (uc *SunoAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UUID) (*url.URL, error) {
@@ -419,9 +331,6 @@ func (uc *SunoAccountUsecase) BatchImportAccounts(ctx context.Context, items []S
 
 func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImportInput) (*SunoAccount, error) {
 	if in.Credentials.AuthType != SunoAuthTypeOAuth {
-		if in.Credentials.AuthType == SunoAuthTypeMCP {
-			return nil, ErrSunoUnsupportedAuthType
-		}
 		return nil, Invalid("auth_type must be oauth")
 	}
 	if uc.oauth == nil {
@@ -521,9 +430,6 @@ func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, c
 		return nil, err
 	}
 	if cred.AuthType != SunoAuthTypeOAuth {
-		if cred.AuthType == SunoAuthTypeMCP {
-			return nil, ErrSunoUnsupportedAuthType
-		}
 		return nil, Invalid("auth_type must be oauth")
 	}
 	if existing.AuthType != SunoAuthTypeOAuth || uc.oauth == nil {
@@ -697,96 +603,17 @@ func (uc *SunoAccountUsecase) RunAction(ctx context.Context, action string, ids 
 	return res, nil
 }
 
-// RefreshAccountToken refreshes an account's access token under a cluster-safe
-// single-key Redis lock. For oauth accounts, short-lived Clerk JWTs are cached
-// exclusively in Redis (never written to Postgres on routine refreshes).
+// RefreshAccountToken refreshes an oauth account's short-lived Clerk JWT,
+// caching it exclusively in Redis (never written to Postgres on routine refreshes).
 func (uc *SunoAccountUsecase) RefreshAccountToken(ctx context.Context, id uuid.UUID, force bool) (*SunoAccount, error) {
 	account, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if account.AuthType == SunoAuthTypeOAuth {
-		_, updated, err := uc.getOAuthAccessToken(ctx, account, force)
-		if err != nil {
-			return nil, err
-		}
-		uc.attachCachedBilling(ctx, updated)
-		return updated, nil
-	}
-	if account.AuthType != SunoAuthTypeMCP {
+	if account.AuthType != SunoAuthTypeOAuth {
 		return nil, ErrSunoUnsupportedAuthType
 	}
-	if !force && tokenFresh(account.TokenExpiresAt) {
-		return account, nil
-	}
-
-	unlock, err := uc.acquireRefreshLockWithRetry(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock(ctx)
-
-	// Re-read after acquiring the lock in case another replica just refreshed.
-	account, err = uc.repo.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if !force && tokenFresh(account.TokenExpiresAt) {
-		return account, nil
-	}
-	if account.MCP == nil || account.MCP.ClientID == "" {
-		return nil, ErrSunoInvalidCredentials
-	}
-
-	proxyURL, err := uc.resolveProxy(ctx, account.ProxyID)
-	if err != nil {
-		return nil, err
-	}
-
-	creds, err := uc.unsealCredentials(account.CredentialsEncrypted)
-	if err != nil || strings.TrimSpace(creds.RefreshToken) == "" {
-		return nil, ErrSunoInvalidCredentials
-	}
-
-	tok, err := uc.mcp.RefreshToken(ctx, proxyURL, account.MCP.ClientID, creds.RefreshToken)
-	if err != nil {
-		var uerr *SunoUpstreamError
-		revoked := errors.As(err, &uerr) && uerr.Revoked
-		_ = uc.repo.RecordRefreshFailure(ctx, id, revoked, err.Error())
-		log.Warn("suno mcp token refresh failed", "account_id", id, "revoked", revoked, "err", err)
-		return nil, ErrSunoTokenRefreshFailed
-	}
-
-	newRefresh := tok.RefreshToken
-	if newRefresh == "" {
-		newRefresh = creds.RefreshToken
-	}
-	sealed, err := uc.sealCredentials(SunoAccountCredentials{
-		RefreshToken: newRefresh,
-		AccessToken:  tok.AccessToken,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	expiresAt := tokenExpiry(tok.ExpiresIn)
-	zero := 0
-	empty := ""
-	upd := SunoAccountTokenUpdate{
-		CredentialsEncrypted: sealed,
-		TokenExpiresAt:       &expiresAt,
-		StatusMessage:        &empty,
-		RefreshFailureCount:  &zero,
-	}
-	if tok.Scope != "" {
-		upd.MCPScopes = splitScopes(tok.Scope)
-	}
-	if account.Status == SunoAccountStatusError {
-		active := SunoAccountStatusActive
-		upd.Status = &active
-	}
-
-	updated, err := uc.repo.UpdateTokens(ctx, id, upd)
+	_, updated, err := uc.getOAuthAccessToken(ctx, account, force)
 	if err != nil {
 		return nil, err
 	}
@@ -916,56 +743,30 @@ func (uc *SunoAccountUsecase) getOAuthAccessToken(ctx context.Context, account *
 	}
 }
 
-// AccessToken returns a valid access token for an upstream account, refreshing
-// it under the distributed lock if needed.
+// AccessToken returns a valid Clerk access JWT for an upstream oauth account,
+// refreshing lazily via singleflight + Redis cache when needed.
 func (uc *SunoAccountUsecase) AccessToken(ctx context.Context, id uuid.UUID) (string, *SunoAccount, error) {
 	account, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return "", nil, err
 	}
-	if account.AuthType == SunoAuthTypeOAuth {
-		return uc.getOAuthAccessToken(ctx, account, false)
+	if account.AuthType != SunoAuthTypeOAuth {
+		return "", nil, ErrSunoUnsupportedAuthType
 	}
-	account, err = uc.RefreshAccountToken(ctx, id, false)
-	if err != nil {
-		return "", nil, err
-	}
-	creds, err := uc.unsealCredentials(account.CredentialsEncrypted)
-	if err != nil {
-		return "", nil, ErrSunoInvalidCredentials
-	}
-	if creds.AccessToken == "" {
-		account, err = uc.RefreshAccountToken(ctx, id, true)
-		if err != nil {
-			return "", nil, err
-		}
-		creds, err = uc.unsealCredentials(account.CredentialsEncrypted)
-		if err != nil || creds.AccessToken == "" {
-			return "", nil, ErrSunoInvalidCredentials
-		}
-	}
-	return creds.AccessToken, account, nil
+	return uc.getOAuthAccessToken(ctx, account, false)
 }
 
-// ForceRefreshAccessToken forces a single distributed-locked token refresh and
-// returns the newly minted access token.
+// ForceRefreshAccessToken forces a Clerk access JWT refresh and returns the
+// newly minted token.
 func (uc *SunoAccountUsecase) ForceRefreshAccessToken(ctx context.Context, id uuid.UUID) (string, *SunoAccount, error) {
 	account, err := uc.repo.Get(ctx, id)
 	if err != nil {
 		return "", nil, err
 	}
-	if account.AuthType == SunoAuthTypeOAuth {
-		return uc.getOAuthAccessToken(ctx, account, true)
+	if account.AuthType != SunoAuthTypeOAuth {
+		return "", nil, ErrSunoUnsupportedAuthType
 	}
-	account, err = uc.RefreshAccountToken(ctx, id, true)
-	if err != nil {
-		return "", nil, err
-	}
-	creds, err := uc.unsealCredentials(account.CredentialsEncrypted)
-	if err != nil || creds.AccessToken == "" {
-		return "", nil, ErrSunoInvalidCredentials
-	}
-	return creds.AccessToken, account, nil
+	return uc.getOAuthAccessToken(ctx, account, true)
 }
 
 func (uc *SunoAccountUsecase) recordBillingError(ctx context.Context, id uuid.UUID, err error) {
@@ -985,6 +786,9 @@ func (uc *SunoAccountUsecase) recordBillingError(ctx context.Context, id uuid.UU
 }
 
 func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID) (*SunoAccount, error) {
+	if uc.oauth == nil {
+		return nil, ErrSunoUnsupportedAuthType
+	}
 	accessToken, account, err := uc.AccessToken(ctx, id)
 	if err != nil {
 		return nil, err
@@ -994,62 +798,23 @@ func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID) 
 		return nil, err
 	}
 
-	if account.AuthType == SunoAuthTypeOAuth {
-		if uc.oauth == nil {
-			return nil, ErrSunoUnsupportedAuthType
-		}
-		b, err := uc.oauth.GetBilling(ctx, proxyURL, accessToken)
-		if err != nil {
-			var uerr *SunoUpstreamError
-			if errors.As(err, &uerr) && uerr.StatusCode == 401 {
-				if freshToken, refreshed, rerr := uc.ForceRefreshAccessToken(ctx, id); rerr == nil && freshToken != "" {
-					account = refreshed
-					b, err = uc.oauth.GetBilling(ctx, proxyURL, freshToken)
-				}
-			}
-		}
-		if err != nil {
-			uc.recordBillingError(ctx, id, err)
-			log.Warn("suno studio /api/billing/info/ failed", "account_id", id, "err", err)
-			return nil, ErrSunoUpstreamFailed
-		}
-
-		tier := normalizeTier(b.Tier)
-		if tier != account.Tier {
-			if updated, uerr := uc.repo.UpdateTier(ctx, id, tier); uerr == nil {
-				account = updated
-			}
-		}
-		cached := &SunoAccountCachedBilling{
-			Tier:    tier,
-			Billing: &b.Billing,
-			Models:  b.Models,
-		}
-		_ = uc.state.SetBillingCache(ctx, id, cached, sunoBillingCacheTTL)
-		applyCachedBilling(account, cached)
-		return account, nil
-	}
-
-	usage, err := uc.mcp.GetUsage(ctx, proxyURL, accessToken)
+	b, err := uc.oauth.GetBilling(ctx, proxyURL, accessToken)
 	if err != nil {
 		var uerr *SunoUpstreamError
 		if errors.As(err, &uerr) && uerr.StatusCode == 401 {
-			// Access token rejected early; force a single refresh and retry.
-			if refreshed, rerr := uc.RefreshAccountToken(ctx, id, true); rerr == nil {
-				if creds, cerr := uc.unsealCredentials(refreshed.CredentialsEncrypted); cerr == nil && creds.AccessToken != "" {
-					account = refreshed
-					usage, err = uc.mcp.GetUsage(ctx, proxyURL, creds.AccessToken)
-				}
+			if freshToken, refreshed, rerr := uc.ForceRefreshAccessToken(ctx, id); rerr == nil && freshToken != "" {
+				account = refreshed
+				b, err = uc.oauth.GetBilling(ctx, proxyURL, freshToken)
 			}
 		}
 	}
 	if err != nil {
 		uc.recordBillingError(ctx, id, err)
-		log.Warn("suno /v0/account/usage failed", "account_id", id, "err", err)
+		log.Warn("suno studio /api/billing/info/ failed", "account_id", id, "err", err)
 		return nil, ErrSunoUpstreamFailed
 	}
 
-	tier := normalizeTier(usage.Tier)
+	tier := normalizeTier(b.Tier)
 	if tier != account.Tier {
 		if updated, uerr := uc.repo.UpdateTier(ctx, id, tier); uerr == nil {
 			account = updated
@@ -1057,33 +822,12 @@ func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID) 
 	}
 	cached := &SunoAccountCachedBilling{
 		Tier:    tier,
-		Billing: &usage.Billing,
-		Models:  buildAccountModels(usage.AllowedModels),
+		Billing: &b.Billing,
+		Models:  b.Models,
 	}
 	_ = uc.state.SetBillingCache(ctx, id, cached, sunoBillingCacheTTL)
 	applyCachedBilling(account, cached)
 	return account, nil
-}
-
-func (uc *SunoAccountUsecase) acquireRefreshLockWithRetry(ctx context.Context, id uuid.UUID) (func(context.Context), error) {
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		unlock, ok, err := uc.state.AcquireRefreshLock(ctx, id, sunoRefreshLockTTL)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			return unlock, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, ErrSunoTokenRefreshFailed
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
 }
 
 func (uc *SunoAccountUsecase) sealCredentials(creds SunoAccountCredentials) (string, error) {
@@ -1147,20 +891,6 @@ func oauthJWTCacheTTL(expiresAt time.Time) time.Duration {
 	return rem
 }
 
-func tokenFresh(expiresAt *time.Time) bool {
-	if expiresAt == nil {
-		return false
-	}
-	return time.Until(*expiresAt) > sunoRefreshSafetyWin
-}
-
-func tokenExpiry(expiresIn int) time.Time {
-	if expiresIn <= 0 {
-		expiresIn = 900
-	}
-	return time.Now().Add(time.Duration(expiresIn) * time.Second)
-}
-
 func normalizeTier(raw string) string {
 	s := strings.ToLower(strings.TrimSpace(raw))
 	switch {
@@ -1173,45 +903,9 @@ func normalizeTier(raw string) string {
 	}
 }
 
-func splitScopes(scope string) []string {
-	parts := strings.Fields(scope)
-	if parts == nil {
-		return []string{}
-	}
-	return parts
-}
-
-func buildAccountModels(allowed []string) []SunoAccountModel {
-	if len(allowed) == 0 {
-		return nil
-	}
-	out := make([]SunoAccountModel, 0, len(allowed))
-	for i, m := range allowed {
-		m = strings.TrimSpace(m)
-		if m == "" {
-			continue
-		}
-		out = append(out, SunoAccountModel{
-			Name:      m,
-			MV:        m,
-			Label:     "Suno " + m,
-			IsDefault: i == 0,
-		})
-	}
-	return out
-}
-
 func shortID(s string) string {
 	if len(s) <= 8 {
 		return s
 	}
 	return s[:8]
-}
-
-func randomURLToken(numBytes int) string {
-	b := make([]byte, numBytes)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return base64.RawURLEncoding.EncodeToString(b)
 }

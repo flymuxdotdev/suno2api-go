@@ -32,10 +32,6 @@ const (
 	FieldTier = "tier"
 	// FieldCredentialsEncrypted holds the string denoting the credentials_encrypted field in the database.
 	FieldCredentialsEncrypted = "credentials_encrypted"
-	// FieldMcpClientID holds the string denoting the mcp_client_id field in the database.
-	FieldMcpClientID = "mcp_client_id"
-	// FieldMcpScopes holds the string denoting the mcp_scopes field in the database.
-	FieldMcpScopes = "mcp_scopes"
 	// FieldTokenExpiresAt holds the string denoting the token_expires_at field in the database.
 	FieldTokenExpiresAt = "token_expires_at"
 	// FieldCooldownUntil holds the string denoting the cooldown_until field in the database.
@@ -76,8 +72,6 @@ var Columns = []string{
 	FieldStatusMessage,
 	FieldTier,
 	FieldCredentialsEncrypted,
-	FieldMcpClientID,
-	FieldMcpScopes,
 	FieldTokenExpiresAt,
 	FieldCooldownUntil,
 	FieldCooldownReason,
@@ -184,11 +178,6 @@ func ByTier(opts ...sql.OrderTermOption) OrderOption {
 // ByCredentialsEncrypted orders the results by the credentials_encrypted field.
 func ByCredentialsEncrypted(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCredentialsEncrypted, opts...).ToFunc()
-}
-
-// ByMcpClientID orders the results by the mcp_client_id field.
-func ByMcpClientID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldMcpClientID, opts...).ToFunc()
 }
 
 // ByTokenExpiresAt orders the results by the token_expires_at field.

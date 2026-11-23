@@ -134,26 +134,6 @@ func (_c *SunoAccountCreate) SetCredentialsEncrypted(v string) *SunoAccountCreat
 	return _c
 }
 
-// SetMcpClientID sets the "mcp_client_id" field.
-func (_c *SunoAccountCreate) SetMcpClientID(v string) *SunoAccountCreate {
-	_c.mutation.SetMcpClientID(v)
-	return _c
-}
-
-// SetNillableMcpClientID sets the "mcp_client_id" field if the given value is not nil.
-func (_c *SunoAccountCreate) SetNillableMcpClientID(v *string) *SunoAccountCreate {
-	if v != nil {
-		_c.SetMcpClientID(*v)
-	}
-	return _c
-}
-
-// SetMcpScopes sets the "mcp_scopes" field.
-func (_c *SunoAccountCreate) SetMcpScopes(v []string) *SunoAccountCreate {
-	_c.mutation.SetMcpScopes(v)
-	return _c
-}
-
 // SetTokenExpiresAt sets the "token_expires_at" field.
 func (_c *SunoAccountCreate) SetTokenExpiresAt(v time.Time) *SunoAccountCreate {
 	_c.mutation.SetTokenExpiresAt(v)
@@ -541,14 +521,6 @@ func (_c *SunoAccountCreate) createSpec() (*SunoAccount, *sqlgraph.CreateSpec) {
 		_spec.SetField(sunoaccount.FieldCredentialsEncrypted, field.TypeString, value)
 		_node.CredentialsEncrypted = value
 	}
-	if value, ok := _c.mutation.McpClientID(); ok {
-		_spec.SetField(sunoaccount.FieldMcpClientID, field.TypeString, value)
-		_node.McpClientID = &value
-	}
-	if value, ok := _c.mutation.McpScopes(); ok {
-		_spec.SetField(sunoaccount.FieldMcpScopes, field.TypeJSON, value)
-		_node.McpScopes = value
-	}
 	if value, ok := _c.mutation.TokenExpiresAt(); ok {
 		_spec.SetField(sunoaccount.FieldTokenExpiresAt, field.TypeTime, value)
 		_node.TokenExpiresAt = &value
@@ -748,42 +720,6 @@ func (u *SunoAccountUpsert) SetCredentialsEncrypted(v string) *SunoAccountUpsert
 // UpdateCredentialsEncrypted sets the "credentials_encrypted" field to the value that was provided on create.
 func (u *SunoAccountUpsert) UpdateCredentialsEncrypted() *SunoAccountUpsert {
 	u.SetExcluded(sunoaccount.FieldCredentialsEncrypted)
-	return u
-}
-
-// SetMcpClientID sets the "mcp_client_id" field.
-func (u *SunoAccountUpsert) SetMcpClientID(v string) *SunoAccountUpsert {
-	u.Set(sunoaccount.FieldMcpClientID, v)
-	return u
-}
-
-// UpdateMcpClientID sets the "mcp_client_id" field to the value that was provided on create.
-func (u *SunoAccountUpsert) UpdateMcpClientID() *SunoAccountUpsert {
-	u.SetExcluded(sunoaccount.FieldMcpClientID)
-	return u
-}
-
-// ClearMcpClientID clears the value of the "mcp_client_id" field.
-func (u *SunoAccountUpsert) ClearMcpClientID() *SunoAccountUpsert {
-	u.SetNull(sunoaccount.FieldMcpClientID)
-	return u
-}
-
-// SetMcpScopes sets the "mcp_scopes" field.
-func (u *SunoAccountUpsert) SetMcpScopes(v []string) *SunoAccountUpsert {
-	u.Set(sunoaccount.FieldMcpScopes, v)
-	return u
-}
-
-// UpdateMcpScopes sets the "mcp_scopes" field to the value that was provided on create.
-func (u *SunoAccountUpsert) UpdateMcpScopes() *SunoAccountUpsert {
-	u.SetExcluded(sunoaccount.FieldMcpScopes)
-	return u
-}
-
-// ClearMcpScopes clears the value of the "mcp_scopes" field.
-func (u *SunoAccountUpsert) ClearMcpScopes() *SunoAccountUpsert {
-	u.SetNull(sunoaccount.FieldMcpScopes)
 	return u
 }
 
@@ -1170,48 +1106,6 @@ func (u *SunoAccountUpsertOne) SetCredentialsEncrypted(v string) *SunoAccountUps
 func (u *SunoAccountUpsertOne) UpdateCredentialsEncrypted() *SunoAccountUpsertOne {
 	return u.Update(func(s *SunoAccountUpsert) {
 		s.UpdateCredentialsEncrypted()
-	})
-}
-
-// SetMcpClientID sets the "mcp_client_id" field.
-func (u *SunoAccountUpsertOne) SetMcpClientID(v string) *SunoAccountUpsertOne {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.SetMcpClientID(v)
-	})
-}
-
-// UpdateMcpClientID sets the "mcp_client_id" field to the value that was provided on create.
-func (u *SunoAccountUpsertOne) UpdateMcpClientID() *SunoAccountUpsertOne {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.UpdateMcpClientID()
-	})
-}
-
-// ClearMcpClientID clears the value of the "mcp_client_id" field.
-func (u *SunoAccountUpsertOne) ClearMcpClientID() *SunoAccountUpsertOne {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.ClearMcpClientID()
-	})
-}
-
-// SetMcpScopes sets the "mcp_scopes" field.
-func (u *SunoAccountUpsertOne) SetMcpScopes(v []string) *SunoAccountUpsertOne {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.SetMcpScopes(v)
-	})
-}
-
-// UpdateMcpScopes sets the "mcp_scopes" field to the value that was provided on create.
-func (u *SunoAccountUpsertOne) UpdateMcpScopes() *SunoAccountUpsertOne {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.UpdateMcpScopes()
-	})
-}
-
-// ClearMcpScopes clears the value of the "mcp_scopes" field.
-func (u *SunoAccountUpsertOne) ClearMcpScopes() *SunoAccountUpsertOne {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.ClearMcpScopes()
 	})
 }
 
@@ -1801,48 +1695,6 @@ func (u *SunoAccountUpsertBulk) SetCredentialsEncrypted(v string) *SunoAccountUp
 func (u *SunoAccountUpsertBulk) UpdateCredentialsEncrypted() *SunoAccountUpsertBulk {
 	return u.Update(func(s *SunoAccountUpsert) {
 		s.UpdateCredentialsEncrypted()
-	})
-}
-
-// SetMcpClientID sets the "mcp_client_id" field.
-func (u *SunoAccountUpsertBulk) SetMcpClientID(v string) *SunoAccountUpsertBulk {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.SetMcpClientID(v)
-	})
-}
-
-// UpdateMcpClientID sets the "mcp_client_id" field to the value that was provided on create.
-func (u *SunoAccountUpsertBulk) UpdateMcpClientID() *SunoAccountUpsertBulk {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.UpdateMcpClientID()
-	})
-}
-
-// ClearMcpClientID clears the value of the "mcp_client_id" field.
-func (u *SunoAccountUpsertBulk) ClearMcpClientID() *SunoAccountUpsertBulk {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.ClearMcpClientID()
-	})
-}
-
-// SetMcpScopes sets the "mcp_scopes" field.
-func (u *SunoAccountUpsertBulk) SetMcpScopes(v []string) *SunoAccountUpsertBulk {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.SetMcpScopes(v)
-	})
-}
-
-// UpdateMcpScopes sets the "mcp_scopes" field to the value that was provided on create.
-func (u *SunoAccountUpsertBulk) UpdateMcpScopes() *SunoAccountUpsertBulk {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.UpdateMcpScopes()
-	})
-}
-
-// ClearMcpScopes clears the value of the "mcp_scopes" field.
-func (u *SunoAccountUpsertBulk) ClearMcpScopes() *SunoAccountUpsertBulk {
-	return u.Update(func(s *SunoAccountUpsert) {
-		s.ClearMcpScopes()
 	})
 }
 

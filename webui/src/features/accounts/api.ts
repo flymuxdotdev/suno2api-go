@@ -66,10 +66,7 @@ function toAccount(dto: SunoAccountDto): SunoAccount {
     id: dto.id,
     name: dto.name,
     note: dto.note,
-    authType: dto.authType,
-    mcp: dto.mcp
-      ? { clientId: dto.mcp.clientId, scopes: dto.mcp.scopes ?? [] }
-      : null,
+    authType: 'oauth',
     status: dto.status,
     statusMessage: dto.statusMessage || null,
     cooldownUntil: dto.cooldownUntil ?? null,
@@ -110,24 +107,10 @@ function toAccount(dto: SunoAccountDto): SunoAccount {
 function toCredentialsInput(
   credentials: AccountCredentials
 ): AccountCredentialsInput {
-  if (credentials.type === 'oauth') {
-    return {
-      authType: 'oauth',
-      oauthRefreshToken: credentials.refreshToken,
-      oauthSessionId: credentials.sessionId,
-    }
-  }
-  if ('flowId' in credentials.grant) {
-    return {
-      authType: 'mcp',
-      mcpFlowId: credentials.grant.flowId,
-      mcpCode: credentials.grant.code,
-    }
-  }
   return {
-    authType: 'mcp',
-    mcpClientId: credentials.grant.clientId,
-    mcpRefreshToken: credentials.grant.refreshToken,
+    authType: 'oauth',
+    oauthRefreshToken: credentials.refreshToken,
+    oauthSessionId: credentials.sessionId,
   }
 }
 

@@ -137,8 +137,6 @@ var (
 		{Name: "status_message", Type: field.TypeString, Nullable: true},
 		{Name: "tier", Type: field.TypeString, Default: "free"},
 		{Name: "credentials_encrypted", Type: field.TypeString},
-		{Name: "mcp_client_id", Type: field.TypeString, Nullable: true},
-		{Name: "mcp_scopes", Type: field.TypeJSON, Nullable: true},
 		{Name: "token_expires_at", Type: field.TypeTime, Nullable: true},
 		{Name: "cooldown_until", Type: field.TypeTime, Nullable: true},
 		{Name: "cooldown_reason", Type: field.TypeString, Nullable: true},
@@ -166,7 +164,7 @@ var (
 			{
 				Name:    "sunoaccount_position_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[17], SunoAccountsColumns[1]},
+				Columns: []*schema.Column{SunoAccountsColumns[15], SunoAccountsColumns[1]},
 			},
 			{
 				Name:    "sunoaccount_status",
@@ -176,12 +174,12 @@ var (
 			{
 				Name:    "sunoaccount_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[18]},
+				Columns: []*schema.Column{SunoAccountsColumns[16]},
 			},
 			{
 				Name:    "sunoaccount_proxy_id",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[19]},
+				Columns: []*schema.Column{SunoAccountsColumns[17]},
 			},
 		},
 	}
@@ -611,7 +609,7 @@ func init() {
 	}
 	SunoAccountsTable.Annotation = &entsql.Annotation{}
 	SunoAccountsTable.Annotation.Checks = map[string]string{
-		"suno_account_auth_type": "auth_type IN ('mcp', 'oauth')",
+		"suno_account_auth_type": "auth_type = 'oauth'",
 		"suno_account_status":    "status IN ('active', 'disabled', 'error')",
 		"suno_account_tier":      "tier IN ('free', 'pro', 'premier')",
 		"suno_account_weight":    "weight >= 1",

@@ -59,7 +59,7 @@ func TestSunoProxyRepoIntegration(t *testing.T) {
 	// Bind one account to primary-1 and verify ProxyDisplay + capacity enforcement.
 	acc1, err := accounts.Create(ctx, &biz.SunoAccount{
 		Name:                 "acc-1",
-		AuthType:             biz.SunoAuthTypeMCP,
+		AuthType:             biz.SunoAuthTypeOAuth,
 		Status:               biz.SunoAccountStatusActive,
 		Tier:                 biz.SunoTierPro,
 		CredentialsEncrypted: "sealed",
@@ -76,7 +76,7 @@ func TestSunoProxyRepoIntegration(t *testing.T) {
 	// Second account exceeding max_accounts=1 must be rejected.
 	if _, err := accounts.Create(ctx, &biz.SunoAccount{
 		Name:                 "acc-2",
-		AuthType:             biz.SunoAuthTypeMCP,
+		AuthType:             biz.SunoAuthTypeOAuth,
 		Status:               biz.SunoAccountStatusActive,
 		Tier:                 biz.SunoTierFree,
 		CredentialsEncrypted: "sealed",

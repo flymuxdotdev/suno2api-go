@@ -29,9 +29,6 @@ type SunoErrorReason int32
 const (
 	SunoErrorReason_SUNO_ERROR_REASON_UNSPECIFIED SunoErrorReason = 0
 	SunoErrorReason_SUNO_ACCOUNT_NOT_FOUND        SunoErrorReason = 1
-	SunoErrorReason_SUNO_MCP_FLOW_EXPIRED         SunoErrorReason = 2
-	SunoErrorReason_SUNO_MCP_REGISTER_FAILED      SunoErrorReason = 3
-	SunoErrorReason_SUNO_MCP_EXCHANGE_FAILED      SunoErrorReason = 4
 	SunoErrorReason_SUNO_TOKEN_REFRESH_FAILED     SunoErrorReason = 5
 	SunoErrorReason_SUNO_UPSTREAM_FAILED          SunoErrorReason = 6
 	SunoErrorReason_SUNO_INVALID_CREDENTIALS      SunoErrorReason = 7
@@ -52,9 +49,6 @@ var (
 	SunoErrorReason_name = map[int32]string{
 		0:  "SUNO_ERROR_REASON_UNSPECIFIED",
 		1:  "SUNO_ACCOUNT_NOT_FOUND",
-		2:  "SUNO_MCP_FLOW_EXPIRED",
-		3:  "SUNO_MCP_REGISTER_FAILED",
-		4:  "SUNO_MCP_EXCHANGE_FAILED",
 		5:  "SUNO_TOKEN_REFRESH_FAILED",
 		6:  "SUNO_UPSTREAM_FAILED",
 		7:  "SUNO_INVALID_CREDENTIALS",
@@ -69,9 +63,6 @@ var (
 	SunoErrorReason_value = map[string]int32{
 		"SUNO_ERROR_REASON_UNSPECIFIED": 0,
 		"SUNO_ACCOUNT_NOT_FOUND":        1,
-		"SUNO_MCP_FLOW_EXPIRED":         2,
-		"SUNO_MCP_REGISTER_FAILED":      3,
-		"SUNO_MCP_EXCHANGE_FAILED":      4,
 		"SUNO_TOKEN_REFRESH_FAILED":     5,
 		"SUNO_UPSTREAM_FAILED":          6,
 		"SUNO_INVALID_CREDENTIALS":      7,
@@ -116,13 +107,10 @@ var File_suno_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_suno_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1asuno/v1/error_reason.proto\x12\asuno.v1*\xc3\x03\n" +
+	"\x1asuno/v1/error_reason.proto\x12\asuno.v1*\xec\x02\n" +
 	"\x0fSunoErrorReason\x12!\n" +
 	"\x1dSUNO_ERROR_REASON_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16SUNO_ACCOUNT_NOT_FOUND\x10\x01\x12\x19\n" +
-	"\x15SUNO_MCP_FLOW_EXPIRED\x10\x02\x12\x1c\n" +
-	"\x18SUNO_MCP_REGISTER_FAILED\x10\x03\x12\x1c\n" +
-	"\x18SUNO_MCP_EXCHANGE_FAILED\x10\x04\x12\x1d\n" +
+	"\x16SUNO_ACCOUNT_NOT_FOUND\x10\x01\x12\x1d\n" +
 	"\x19SUNO_TOKEN_REFRESH_FAILED\x10\x05\x12\x18\n" +
 	"\x14SUNO_UPSTREAM_FAILED\x10\x06\x12\x1c\n" +
 	"\x18SUNO_INVALID_CREDENTIALS\x10\a\x12\x1e\n" +

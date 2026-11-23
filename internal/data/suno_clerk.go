@@ -515,3 +515,28 @@ func applyStudioHeaders(req *fhttp.Request, contentType, bearer string) {
 	}
 	req.Header = h
 }
+
+func parseSunoTime(raw string) *time.Time {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			u := t.UTC()
+			return &u
+		}
+	}
+	return nil
+}
+
+func normalizeBillingPeriod(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "month", "monthly":
+		return "month"
+	case "year", "yearly", "annual", "annually":
+		return "year"
+	default:
+		return ""
+	}
+}
