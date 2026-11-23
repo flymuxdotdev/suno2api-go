@@ -846,86 +846,6 @@
         }
       }
     },
-    "/api/admin/suno/accounts/{id}/test-clips/{clipId}": {
-      "get": {
-        "tags": [
-          "SunoAccountService"
-        ],
-        "description": "GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.",
-        "operationId": "GetSunoAccountTestClip",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "clipId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GetSunoAccountTestClipReply"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/admin/suno/accounts/{id}/test-generate": {
-      "post": {
-        "tags": [
-          "SunoAccountService"
-        ],
-        "description": "TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.",
-        "operationId": "TestSunoAccountGenerate",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TestSunoAccountGenerateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TestSunoAccountGenerateReply"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/admin/suno/accounts/{id}/test-generate/stream": {
       "post": {
         "tags": [
@@ -5728,66 +5648,6 @@
           }
         }
       },
-      "GetSunoAccountTestClipReply": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "songUrl": {
-            "type": "string"
-          },
-          "coverImageUrl": {
-            "type": "string"
-          },
-          "error": {
-            "type": "string"
-          },
-          "model": {
-            "type": "string"
-          },
-          "style": {
-            "type": "string"
-          },
-          "lyrics": {
-            "type": "string"
-          },
-          "hasDuration": {
-            "type": "boolean"
-          },
-          "duration": {
-            "type": "number",
-            "format": "double"
-          },
-          "latencyMs": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "status",
-          "createdAt",
-          "songUrl",
-          "coverImageUrl",
-          "error",
-          "model",
-          "style",
-          "lyrics",
-          "hasDuration",
-          "duration",
-          "latencyMs"
-        ]
-      },
       "GetSunoUsageFacetsReply": {
         "type": "object",
         "properties": {
@@ -7203,29 +7063,6 @@
           "durationMs",
           "clientIp",
           "userAgent"
-        ]
-      },
-      "TestSunoAccountGenerateReply": {
-        "type": "object",
-        "properties": {
-          "clipId": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "latencyMs": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "clipId",
-          "status",
-          "createdAt",
-          "latencyMs"
         ]
       },
       "TestSunoAccountGenerateRequest": {

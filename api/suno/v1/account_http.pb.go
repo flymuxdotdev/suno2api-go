@@ -19,7 +19,6 @@ var _ = new(context.Context)
 const _ = http.SupportPackageIsVersion3
 
 const OperationSunoAccountServiceBatchImportSunoAccounts = "/suno.v1.SunoAccountService/BatchImportSunoAccounts"
-const OperationSunoAccountServiceGetSunoAccountTestClip = "/suno.v1.SunoAccountService/GetSunoAccountTestClip"
 const OperationSunoAccountServiceImportSunoAccount = "/suno.v1.SunoAccountService/ImportSunoAccount"
 const OperationSunoAccountServiceListSunoAccounts = "/suno.v1.SunoAccountService/ListSunoAccounts"
 const OperationSunoAccountServiceRefreshSunoAccountBilling = "/suno.v1.SunoAccountService/RefreshSunoAccountBilling"
@@ -27,15 +26,12 @@ const OperationSunoAccountServiceReimportSunoAccountToken = "/suno.v1.SunoAccoun
 const OperationSunoAccountServiceReorderSunoAccounts = "/suno.v1.SunoAccountService/ReorderSunoAccounts"
 const OperationSunoAccountServiceRunSunoAccountAction = "/suno.v1.SunoAccountService/RunSunoAccountAction"
 const OperationSunoAccountServiceStartMcpAuth = "/suno.v1.SunoAccountService/StartMcpAuth"
-const OperationSunoAccountServiceTestSunoAccountGenerate = "/suno.v1.SunoAccountService/TestSunoAccountGenerate"
 const OperationSunoAccountServiceTestSunoAccountGenerateStream = "/suno.v1.SunoAccountService/TestSunoAccountGenerateStream"
 const OperationSunoAccountServiceUpdateSunoAccount = "/suno.v1.SunoAccountService/UpdateSunoAccount"
 
 type SunoAccountServiceHTTPServer interface {
 	// BatchImportSunoAccounts BatchImportSunoAccounts imports multiple accounts with shared settings.
 	BatchImportSunoAccounts(context.Context, *BatchImportSunoAccountsRequest) (*BatchImportSunoAccountsReply, error)
-	// GetSunoAccountTestClip GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
-	GetSunoAccountTestClip(context.Context, *GetSunoAccountTestClipRequest) (*GetSunoAccountTestClipReply, error)
 	// ImportSunoAccount ImportSunoAccount validates credentials with Suno and adds an account.
 	ImportSunoAccount(context.Context, *ImportSunoAccountRequest) (*SunoAccount, error)
 	// ListSunoAccounts ListSunoAccounts returns the upstream Suno account pool in display order.
@@ -51,8 +47,6 @@ type SunoAccountServiceHTTPServer interface {
 	// StartMcpAuth StartMcpAuth registers a dynamic OAuth client with Suno and returns the
 	// authorization URL and state for the operator to approve in a browser.
 	StartMcpAuth(context.Context, *emptypb.Empty) (*McpAuthFlow, error)
-	// TestSunoAccountGenerate TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
-	TestSunoAccountGenerate(context.Context, *TestSunoAccountGenerateRequest) (*TestSunoAccountGenerateReply, error)
 	// TestSunoAccountGenerateStream TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, SunoAccountService_TestSunoAccountGenerateStreamServer) error
@@ -71,8 +65,6 @@ func RegisterSunoAccountServiceHTTPServer(s *http.Server, srv SunoAccountService
 	r.Handle("POST", "/api/admin/suno/accounts/reorder", _SunoAccountService_ReorderSunoAccounts0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/actions", _SunoAccountService_RunSunoAccountAction0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/{id}/refresh-billing", _SunoAccountService_RefreshSunoAccountBilling0_HTTP_Handler(srv))
-	r.Handle("POST", "/api/admin/suno/accounts/{id}/test-generate", _SunoAccountService_TestSunoAccountGenerate0_HTTP_Handler(srv))
-	r.Handle("GET", "/api/admin/suno/accounts/{id}/test-clips/{clip_id}", _SunoAccountService_GetSunoAccountTestClip0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/{id}/test-generate/stream", _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv))
 }
 
@@ -264,50 +256,6 @@ func _SunoAccountService_RefreshSunoAccountBilling0_HTTP_Handler(srv SunoAccount
 	}
 }
 
-func _SunoAccountService_TestSunoAccountGenerate0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in TestSunoAccountGenerateRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationSunoAccountServiceTestSunoAccountGenerate)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.TestSunoAccountGenerate(ctx, req.(*TestSunoAccountGenerateRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*TestSunoAccountGenerateReply)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _SunoAccountService_GetSunoAccountTestClip0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in GetSunoAccountTestClipRequest
-		if err := ctx.BindQuery(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationSunoAccountServiceGetSunoAccountTestClip)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.GetSunoAccountTestClip(ctx, req.(*GetSunoAccountTestClipRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*GetSunoAccountTestClipReply)
-		return ctx.Result(200, reply)
-	}
-}
-
 func _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in TestSunoAccountGenerateRequest
@@ -331,8 +279,6 @@ func _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv SunoAcc
 type SunoAccountServiceHTTPClient interface {
 	// BatchImportSunoAccounts BatchImportSunoAccounts imports multiple accounts with shared settings.
 	BatchImportSunoAccounts(ctx context.Context, req *BatchImportSunoAccountsRequest, opts ...http.CallOption) (rsp *BatchImportSunoAccountsReply, err error)
-	// GetSunoAccountTestClip GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
-	GetSunoAccountTestClip(ctx context.Context, req *GetSunoAccountTestClipRequest, opts ...http.CallOption) (rsp *GetSunoAccountTestClipReply, err error)
 	// ImportSunoAccount ImportSunoAccount validates credentials with Suno and adds an account.
 	ImportSunoAccount(ctx context.Context, req *ImportSunoAccountRequest, opts ...http.CallOption) (rsp *SunoAccount, err error)
 	// ListSunoAccounts ListSunoAccounts returns the upstream Suno account pool in display order.
@@ -348,8 +294,6 @@ type SunoAccountServiceHTTPClient interface {
 	// StartMcpAuth StartMcpAuth registers a dynamic OAuth client with Suno and returns the
 	// authorization URL and state for the operator to approve in a browser.
 	StartMcpAuth(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *McpAuthFlow, err error)
-	// TestSunoAccountGenerate TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
-	TestSunoAccountGenerate(ctx context.Context, req *TestSunoAccountGenerateRequest, opts ...http.CallOption) (rsp *TestSunoAccountGenerateReply, err error)
 	// TestSunoAccountGenerateStream TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(ctx context.Context, req *TestSunoAccountGenerateRequest, opts ...http.CallOption) (SunoAccountService_TestSunoAccountGenerateStreamClient, error)
@@ -389,23 +333,6 @@ func (c *SunoAccountServiceHTTPClientImpl) BatchImportSunoAccounts(ctx context.C
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetSunoAccountTestClip GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
-func (c *SunoAccountServiceHTTPClientImpl) GetSunoAccountTestClip(ctx context.Context, in *GetSunoAccountTestClipRequest, opts ...http.CallOption) (*GetSunoAccountTestClipReply, error) {
-	var out GetSunoAccountTestClipReply
-	pattern := "/api/admin/suno/accounts/{id}/test-clips/{clip_id}"
-	path := http.BuildPath(pattern, in, http.WithQueryParams())
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.Operation(OperationSunoAccountServiceGetSunoAccountTestClip),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -529,24 +456,6 @@ func (c *SunoAccountServiceHTTPClientImpl) StartMcpAuth(ctx context.Context, in 
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSunoAccountServiceStartMcpAuth),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// TestSunoAccountGenerate TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
-func (c *SunoAccountServiceHTTPClientImpl) TestSunoAccountGenerate(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...http.CallOption) (*TestSunoAccountGenerateReply, error) {
-	var out TestSunoAccountGenerateReply
-	pattern := "/api/admin/suno/accounts/{id}/test-generate"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationSunoAccountServiceTestSunoAccountGenerate),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)

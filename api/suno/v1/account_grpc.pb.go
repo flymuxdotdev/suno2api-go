@@ -29,8 +29,6 @@ const (
 	SunoAccountService_ReorderSunoAccounts_FullMethodName           = "/suno.v1.SunoAccountService/ReorderSunoAccounts"
 	SunoAccountService_RunSunoAccountAction_FullMethodName          = "/suno.v1.SunoAccountService/RunSunoAccountAction"
 	SunoAccountService_RefreshSunoAccountBilling_FullMethodName     = "/suno.v1.SunoAccountService/RefreshSunoAccountBilling"
-	SunoAccountService_TestSunoAccountGenerate_FullMethodName       = "/suno.v1.SunoAccountService/TestSunoAccountGenerate"
-	SunoAccountService_GetSunoAccountTestClip_FullMethodName        = "/suno.v1.SunoAccountService/GetSunoAccountTestClip"
 	SunoAccountService_TestSunoAccountGenerateStream_FullMethodName = "/suno.v1.SunoAccountService/TestSunoAccountGenerateStream"
 )
 
@@ -61,10 +59,6 @@ type SunoAccountServiceClient interface {
 	RunSunoAccountAction(ctx context.Context, in *RunSunoAccountActionRequest, opts ...grpc.CallOption) (*RunSunoAccountActionReply, error)
 	// RefreshSunoAccountBilling fetches live usage and credits from Suno.
 	RefreshSunoAccountBilling(ctx context.Context, in *RefreshSunoAccountBillingRequest, opts ...grpc.CallOption) (*SunoAccount, error)
-	// TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
-	TestSunoAccountGenerate(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (*TestSunoAccountGenerateReply, error)
-	// GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
-	GetSunoAccountTestClip(ctx context.Context, in *GetSunoAccountTestClipRequest, opts ...grpc.CallOption) (*GetSunoAccountTestClipReply, error)
 	// TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SunoAccountTestEvent], error)
@@ -168,26 +162,6 @@ func (c *sunoAccountServiceClient) RefreshSunoAccountBilling(ctx context.Context
 	return out, nil
 }
 
-func (c *sunoAccountServiceClient) TestSunoAccountGenerate(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (*TestSunoAccountGenerateReply, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(TestSunoAccountGenerateReply)
-	err := c.cc.Invoke(ctx, SunoAccountService_TestSunoAccountGenerate_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoAccountServiceClient) GetSunoAccountTestClip(ctx context.Context, in *GetSunoAccountTestClipRequest, opts ...grpc.CallOption) (*GetSunoAccountTestClipReply, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(GetSunoAccountTestClipReply)
-	err := c.cc.Invoke(ctx, SunoAccountService_GetSunoAccountTestClip_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *sunoAccountServiceClient) TestSunoAccountGenerateStream(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SunoAccountTestEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &SunoAccountService_ServiceDesc.Streams[0], SunoAccountService_TestSunoAccountGenerateStream_FullMethodName, cOpts...)
@@ -234,10 +208,6 @@ type SunoAccountServiceServer interface {
 	RunSunoAccountAction(context.Context, *RunSunoAccountActionRequest) (*RunSunoAccountActionReply, error)
 	// RefreshSunoAccountBilling fetches live usage and credits from Suno.
 	RefreshSunoAccountBilling(context.Context, *RefreshSunoAccountBillingRequest) (*SunoAccount, error)
-	// TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
-	TestSunoAccountGenerate(context.Context, *TestSunoAccountGenerateRequest) (*TestSunoAccountGenerateReply, error)
-	// GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
-	GetSunoAccountTestClip(context.Context, *GetSunoAccountTestClipRequest) (*GetSunoAccountTestClipReply, error)
 	// TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, grpc.ServerStreamingServer[SunoAccountTestEvent]) error
@@ -277,12 +247,6 @@ func (UnimplementedSunoAccountServiceServer) RunSunoAccountAction(context.Contex
 }
 func (UnimplementedSunoAccountServiceServer) RefreshSunoAccountBilling(context.Context, *RefreshSunoAccountBillingRequest) (*SunoAccount, error) {
 	return nil, status.Error(codes.Unimplemented, "method RefreshSunoAccountBilling not implemented")
-}
-func (UnimplementedSunoAccountServiceServer) TestSunoAccountGenerate(context.Context, *TestSunoAccountGenerateRequest) (*TestSunoAccountGenerateReply, error) {
-	return nil, status.Error(codes.Unimplemented, "method TestSunoAccountGenerate not implemented")
-}
-func (UnimplementedSunoAccountServiceServer) GetSunoAccountTestClip(context.Context, *GetSunoAccountTestClipRequest) (*GetSunoAccountTestClipReply, error) {
-	return nil, status.Error(codes.Unimplemented, "method GetSunoAccountTestClip not implemented")
 }
 func (UnimplementedSunoAccountServiceServer) TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, grpc.ServerStreamingServer[SunoAccountTestEvent]) error {
 	return status.Error(codes.Unimplemented, "method TestSunoAccountGenerateStream not implemented")
@@ -470,42 +434,6 @@ func _SunoAccountService_RefreshSunoAccountBilling_Handler(srv interface{}, ctx 
 	return interceptor(ctx, in, info, handler)
 }
 
-func _SunoAccountService_TestSunoAccountGenerate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(TestSunoAccountGenerateRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoAccountServiceServer).TestSunoAccountGenerate(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoAccountService_TestSunoAccountGenerate_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoAccountServiceServer).TestSunoAccountGenerate(ctx, req.(*TestSunoAccountGenerateRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _SunoAccountService_GetSunoAccountTestClip_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(GetSunoAccountTestClipRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoAccountServiceServer).GetSunoAccountTestClip(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoAccountService_GetSunoAccountTestClip_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoAccountServiceServer).GetSunoAccountTestClip(ctx, req.(*GetSunoAccountTestClipRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _SunoAccountService_TestSunoAccountGenerateStream_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(TestSunoAccountGenerateRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -559,14 +487,6 @@ var SunoAccountService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RefreshSunoAccountBilling",
 			Handler:    _SunoAccountService_RefreshSunoAccountBilling_Handler,
-		},
-		{
-			MethodName: "TestSunoAccountGenerate",
-			Handler:    _SunoAccountService_TestSunoAccountGenerate_Handler,
-		},
-		{
-			MethodName: "GetSunoAccountTestClip",
-			Handler:    _SunoAccountService_GetSunoAccountTestClip_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

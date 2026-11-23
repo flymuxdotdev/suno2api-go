@@ -546,55 +546,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.SunoAccount'
-    /api/admin/suno/accounts/{id}/test-clips/{clipId}:
-        get:
-            tags:
-                - SunoAccountService
-            description: GetSunoAccountTestClip polls GET /v0/audio/{clip_id} against a specific account.
-            operationId: SunoAccountService_GetSunoAccountTestClip
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                    type: string
-                - name: clipId
-                  in: path
-                  required: true
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/suno.v1.GetSunoAccountTestClipReply'
-    /api/admin/suno/accounts/{id}/test-generate:
-        post:
-            tags:
-                - SunoAccountService
-            description: TestSunoAccountGenerate submits a live /v0/audio generation against a specific account.
-            operationId: SunoAccountService_TestSunoAccountGenerate
-            parameters:
-                - name: id
-                  in: path
-                  required: true
-                  schema:
-                    type: string
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/suno.v1.TestSunoAccountGenerateRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/suno.v1.TestSunoAccountGenerateReply'
     /api/admin/suno/accounts/{id}/test-generate/stream:
         post:
             tags:
@@ -3549,36 +3500,6 @@ components:
                     type: array
                     items:
                         type: string
-        suno.v1.GetSunoAccountTestClipReply:
-            type: object
-            properties:
-                id:
-                    type: string
-                title:
-                    type: string
-                status:
-                    type: string
-                createdAt:
-                    type: string
-                songUrl:
-                    type: string
-                coverImageUrl:
-                    type: string
-                error:
-                    type: string
-                model:
-                    type: string
-                style:
-                    type: string
-                lyrics:
-                    type: string
-                hasDuration:
-                    type: boolean
-                duration:
-                    type: number
-                    format: double
-                latencyMs:
-                    type: string
         suno.v1.GetSunoUsageFacetsReply:
             type: object
             properties:
@@ -4308,17 +4229,6 @@ components:
                 clientIp:
                     type: string
                 userAgent:
-                    type: string
-        suno.v1.TestSunoAccountGenerateReply:
-            type: object
-            properties:
-                clipId:
-                    type: string
-                status:
-                    type: string
-                createdAt:
-                    type: string
-                latencyMs:
                     type: string
         suno.v1.TestSunoAccountGenerateRequest:
             required:

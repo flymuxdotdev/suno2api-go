@@ -1257,22 +1257,6 @@ export type DeleteSunoProxiesRequest = {
     ids: Array<string>;
 };
 
-export type GetSunoAccountTestClipReply = {
-    id: string;
-    title: string;
-    status: string;
-    createdAt: string;
-    songUrl: string;
-    coverImageUrl: string;
-    error: string;
-    model: string;
-    style: string;
-    lyrics: string;
-    hasDuration: boolean;
-    duration: number;
-    latencyMs: string;
-};
-
 export type GetSunoUsageFacetsReply = {
     models: Array<string>;
     keys: Array<SunoUsageFacetRef>;
@@ -1705,13 +1689,6 @@ export type SunoUsageLog = {
     durationMs: string;
     clientIp: string;
     userAgent: string;
-};
-
-export type TestSunoAccountGenerateReply = {
-    clipId: string;
-    status: string;
-    createdAt: string;
-    latencyMs: string;
 };
 
 export type TestSunoAccountGenerateRequest = {
@@ -2465,43 +2442,6 @@ export type ReimportSunoAccountTokenResponses = {
 };
 
 export type ReimportSunoAccountTokenResponse = ReimportSunoAccountTokenResponses[keyof ReimportSunoAccountTokenResponses];
-
-export type GetSunoAccountTestClipData = {
-    body?: never;
-    path: {
-        id: string;
-        clipId: string;
-    };
-    query?: never;
-    url: '/api/admin/suno/accounts/{id}/test-clips/{clipId}';
-};
-
-export type GetSunoAccountTestClipResponses = {
-    /**
-     * OK
-     */
-    200: GetSunoAccountTestClipReply;
-};
-
-export type GetSunoAccountTestClipResponse = GetSunoAccountTestClipResponses[keyof GetSunoAccountTestClipResponses];
-
-export type TestSunoAccountGenerateData = {
-    body: TestSunoAccountGenerateRequest;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/api/admin/suno/accounts/{id}/test-generate';
-};
-
-export type TestSunoAccountGenerateResponses = {
-    /**
-     * OK
-     */
-    200: TestSunoAccountGenerateReply;
-};
-
-export type TestSunoAccountGenerateResponse = TestSunoAccountGenerateResponses[keyof TestSunoAccountGenerateResponses];
 
 export type TestSunoAccountGenerateStreamData = {
     body: TestSunoAccountGenerateRequest;

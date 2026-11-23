@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   batchImportSunoAccounts,
-  getSunoAccountTestClip,
   importSunoAccount,
   listSunoAccounts,
   listSunoProxies,
@@ -10,7 +9,6 @@ import {
   reorderSunoAccounts,
   runSunoAccountAction,
   startMcpAuth,
-  testSunoAccountGenerate,
   updateSunoAccount,
 } from '@/client/sdk.gen'
 import type {
@@ -519,98 +517,4 @@ export async function streamAccountTestGenerate(
   } finally {
     reader.releaseLock()
   }
-}
-
-export type AccountTestGenerateResult = {
-  clipId: string
-  status: string
-  createdAt: string
-  latencyMs: number
-}
-
-type AccountTestClip = {
-  id: string
-  title: string
-  status: string
-  createdAt: string
-  songUrl: string
-  coverImageUrl: string
-  error: string
-  model: string
-  style: string
-  lyrics: string
-  duration: number | null
-  latencyMs: number
-}
-
-/** Submits a live /v0/audio test generation against one upstream account. */
-export function useTestAccountGenerate() {
-  return useMutation({
-    mutationFn: async (
-      input: AccountTestGenerateInput
-    ): Promise<AccountTestGenerateResult> => {
-      const { data } = await testSunoAccountGenerate({
-        path: { id: input.id },
-        body: {
-          model: input.model || undefined,
-          description: input.description,
-          title: input.title || undefined,
-          style: input.style || undefined,
-          lyrics: input.lyrics || undefined,
-          instrumental: input.instrumental,
-        },
-        throwOnError: true,
-      })
-      return {
-        clipId: data.clipId,
-        status: data.status,
-        createdAt: data.createdAt,
-        latencyMs: Number(data.latencyMs || 0),
-      }
-    },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err))
-    },
-  })
-}
-
-const ACTIVE_CLIP_STATUSES = new Set(['submitted', 'queued', 'streaming'])
-
-/** Polls GET /v0/audio/{clipId} for a live account test clip while in flight. */
-export function useAccountTestClip(
-  accountId: string,
-  clipId: string | null,
-  enabled: boolean
-) {
-  return useQuery({
-    queryKey: ['account-test-clip', accountId, clipId],
-    enabled: enabled && Boolean(clipId),
-    queryFn: async (): Promise<AccountTestClip> => {
-      const { data } = await getSunoAccountTestClip({
-        path: { id: accountId, clipId: clipId ?? '' },
-        throwOnError: true,
-      })
-      return {
-        id: data.id,
-        title: data.title,
-        status: data.status,
-        createdAt: data.createdAt,
-        songUrl: data.songUrl,
-        coverImageUrl: data.coverImageUrl,
-        error: data.error,
-        model: data.model,
-        style: data.style,
-        lyrics: data.lyrics,
-        duration: data.hasDuration ? data.duration : null,
-        latencyMs: Number(data.latencyMs || 0),
-      }
-    },
-    refetchInterval: (query) => {
-      const st = query.state.data?.status
-      if (!st || ACTIVE_CLIP_STATUSES.has(st)) {
-        return 3_000
-      }
-      return false
-    },
-  })
 }
