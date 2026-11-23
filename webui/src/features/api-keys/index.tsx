@@ -20,7 +20,6 @@ import {
 import { useTranslation } from 'react-i18next'
 import { useNumbers, useRelativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -216,13 +215,6 @@ export function ApiKeys() {
         title={t('API Keys')}
         actions={
           <>
-            <Badge
-              variant='outline'
-              className='border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-              title={t('The backend has no keys yet; these are made up.')}
-            >
-              {t('Sample data')}
-            </Badge>
             <Button
               variant='outline'
               size='sm'

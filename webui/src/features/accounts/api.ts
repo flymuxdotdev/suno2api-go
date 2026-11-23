@@ -8,7 +8,6 @@ import {
   reimportSunoAccountToken,
   reorderSunoAccounts,
   runSunoAccountAction,
-  startMcpAuth,
   updateSunoAccount,
 } from '@/client/sdk.gen'
 import type {
@@ -22,7 +21,6 @@ import type {
   AccountBilling,
   AccountCredentials,
   AccountPatch,
-  McpAuthFlow,
   SunoAccount,
 } from './data/types'
 import { ACTION_LABELS, type AccountAction } from './lib/state'
@@ -332,23 +330,6 @@ export function useBatchImport() {
   })
 }
 
-/** Starts an MCP authorization flow on the server. */
-export function useStartMcpAuth() {
-  return useMutation({
-    mutationFn: async (): Promise<McpAuthFlow> => {
-      const { data } = await startMcpAuth({ throwOnError: true })
-      return {
-        flowId: data.flowId,
-        authUrl: data.authUrl,
-        state: data.state,
-      }
-    },
-    onError: (err) => {
-      toast.error(apiErrorMessage(err))
-    },
-  })
-}
-
 /** Fetches live billing info (credits, downloads, models) from Suno. */
 export function useRefreshBilling() {
   const queryClient = useQueryClient()
@@ -404,6 +385,7 @@ export type AccountTestClip = {
   style: string
   lyrics: string
   songUrl: string
+  audioUrl: string
   coverImageUrl: string
   duration: number | null
   error: string
@@ -497,6 +479,7 @@ export async function streamAccountTestGenerate(
         style: String(c.style ?? ''),
         lyrics: String(c.lyrics ?? ''),
         songUrl: String(c.songUrl ?? c.song_url ?? ''),
+        audioUrl: String(c.audioUrl ?? c.audio_url ?? ''),
         coverImageUrl: String(c.coverImageUrl ?? c.cover_image_url ?? ''),
         duration:
           c.hasDuration || c.has_duration ? Number(c.duration ?? 0) : null,

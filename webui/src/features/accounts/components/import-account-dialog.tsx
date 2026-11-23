@@ -77,7 +77,6 @@ function ImportForm({ onDone }: { onDone: () => void }) {
           value={draft}
           onChange={setDraft}
           idPrefix='import'
-          mcpModeSwitch={false}
         />
 
         <AccountSettingsFields

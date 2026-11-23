@@ -9,6 +9,7 @@ export type SunoOperation =
   | 'stems'
   | 'lyrics'
   | 'export'
+  | 'test_generate'
 
 export const SUNO_OPERATIONS: SunoOperation[] = [
   'generate',
@@ -18,6 +19,7 @@ export const SUNO_OPERATIONS: SunoOperation[] = [
   'stems',
   'lyrics',
   'export',
+  'test_generate',
 ]
 
 /** Translate with t() where shown. */
@@ -29,4 +31,5 @@ export const OPERATION_LABELS: Record<SunoOperation, string> = {
   stems: msg('Stems'),
   lyrics: msg('Lyrics'),
   export: msg('Export'),
+  test_generate: msg('Live test'),
 }

@@ -28,8 +28,9 @@ import (
 )
 
 const (
-	sunoStudioTimeout       = 120 * time.Second
-	sunoMaxCiphertextBytes  = 80 << 20 // 80 MiB
+	sunoStudioTimeout          = 120 * time.Second
+	maxSunoGatewayResponseSize = 10 << 20 // 10 MiB
+	sunoMaxCiphertextBytes     = 80 << 20 // 80 MiB
 	sunoMaxUploadErrorBytes = 4096
 
 	sunoDefaultMV = "chirp-hawk"
@@ -59,6 +60,13 @@ type sunoOAuthDriver struct {
 	directOnce sync.Once
 	directDoer sunoDoer
 	directErr  error
+}
+
+// NewSunoDrivers returns the registered upstream Suno drivers (oauth primary).
+func NewSunoDrivers(captcha *biz.CaptchaSolver) []biz.SunoDriver {
+	return []biz.SunoDriver{
+		newSunoOAuthDriver(defaultStudioBaseURL, captcha, nil),
+	}
 }
 
 func newSunoOAuthDriver(studioBaseURL string, captcha *biz.CaptchaSolver, factory func(proxyURL *url.URL) (sunoDoer, error)) *sunoOAuthDriver {

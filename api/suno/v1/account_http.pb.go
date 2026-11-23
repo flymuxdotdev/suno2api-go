@@ -25,7 +25,6 @@ const OperationSunoAccountServiceRefreshSunoAccountBilling = "/suno.v1.SunoAccou
 const OperationSunoAccountServiceReimportSunoAccountToken = "/suno.v1.SunoAccountService/ReimportSunoAccountToken"
 const OperationSunoAccountServiceReorderSunoAccounts = "/suno.v1.SunoAccountService/ReorderSunoAccounts"
 const OperationSunoAccountServiceRunSunoAccountAction = "/suno.v1.SunoAccountService/RunSunoAccountAction"
-const OperationSunoAccountServiceStartMcpAuth = "/suno.v1.SunoAccountService/StartMcpAuth"
 const OperationSunoAccountServiceTestSunoAccountGenerateStream = "/suno.v1.SunoAccountService/TestSunoAccountGenerateStream"
 const OperationSunoAccountServiceUpdateSunoAccount = "/suno.v1.SunoAccountService/UpdateSunoAccount"
 
@@ -44,9 +43,6 @@ type SunoAccountServiceHTTPServer interface {
 	ReorderSunoAccounts(context.Context, *ReorderSunoAccountsRequest) (*emptypb.Empty, error)
 	// RunSunoAccountAction RunSunoAccountAction applies a bulk action to one or more accounts.
 	RunSunoAccountAction(context.Context, *RunSunoAccountActionRequest) (*RunSunoAccountActionReply, error)
-	// StartMcpAuth StartMcpAuth registers a dynamic OAuth client with Suno and returns the
-	// authorization URL and state for the operator to approve in a browser.
-	StartMcpAuth(context.Context, *emptypb.Empty) (*McpAuthFlow, error)
 	// TestSunoAccountGenerateStream TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, SunoAccountService_TestSunoAccountGenerateStreamServer) error
@@ -56,7 +52,6 @@ type SunoAccountServiceHTTPServer interface {
 
 func RegisterSunoAccountServiceHTTPServer(s *http.Server, srv SunoAccountServiceHTTPServer) {
 	r := s.Route("/")
-	r.Handle("POST", "/api/admin/suno/accounts/mcp/auth/start", _SunoAccountService_StartMcpAuth0_HTTP_Handler(srv))
 	r.Handle("GET", "/api/admin/suno/accounts", _SunoAccountService_ListSunoAccounts0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/import", _SunoAccountService_ImportSunoAccount0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/batch-import", _SunoAccountService_BatchImportSunoAccounts0_HTTP_Handler(srv))
@@ -74,25 +69,6 @@ type SunoAccountService_TestSunoAccountGenerateStreamHTTPServer struct {
 
 func (x *SunoAccountService_TestSunoAccountGenerateStreamHTTPServer) Send(m *SunoAccountTestEvent) error {
 	return x.ServerStream.Send(m)
-}
-
-func _SunoAccountService_StartMcpAuth0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in emptypb.Empty
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationSunoAccountServiceStartMcpAuth)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.StartMcpAuth(ctx, req.(*emptypb.Empty))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*McpAuthFlow)
-		return ctx.Result(200, reply)
-	}
 }
 
 func _SunoAccountService_ListSunoAccounts0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
@@ -291,9 +267,6 @@ type SunoAccountServiceHTTPClient interface {
 	ReorderSunoAccounts(ctx context.Context, req *ReorderSunoAccountsRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
 	// RunSunoAccountAction RunSunoAccountAction applies a bulk action to one or more accounts.
 	RunSunoAccountAction(ctx context.Context, req *RunSunoAccountActionRequest, opts ...http.CallOption) (rsp *RunSunoAccountActionReply, err error)
-	// StartMcpAuth StartMcpAuth registers a dynamic OAuth client with Suno and returns the
-	// authorization URL and state for the operator to approve in a browser.
-	StartMcpAuth(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *McpAuthFlow, err error)
 	// TestSunoAccountGenerateStream TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(ctx context.Context, req *TestSunoAccountGenerateRequest, opts ...http.CallOption) (SunoAccountService_TestSunoAccountGenerateStreamClient, error)
@@ -437,25 +410,6 @@ func (c *SunoAccountServiceHTTPClientImpl) RunSunoAccountAction(ctx context.Cont
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSunoAccountServiceRunSunoAccountAction),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StartMcpAuth StartMcpAuth registers a dynamic OAuth client with Suno and returns the
-// authorization URL and state for the operator to approve in a browser.
-func (c *SunoAccountServiceHTTPClientImpl) StartMcpAuth(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*McpAuthFlow, error) {
-	var out McpAuthFlow
-	pattern := "/api/admin/suno/accounts/mcp/auth/start"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationSunoAccountServiceStartMcpAuth),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)

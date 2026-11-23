@@ -87,22 +87,7 @@ export function UsageLogs() {
   return (
     <>
       <AppHeader />
-      <SectionPage
-        title={t('Usage Logs')}
-        actions={
-          <>
-            <Badge
-              variant='outline'
-              className='border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-              title={t(
-                'The backend does not record usage yet; these are made up.'
-              )}
-            >
-              {t('Sample data')}
-            </Badge>
-          </>
-        }
-      >
+      <SectionPage title={t('Usage Logs')}>
         <div className='flex min-h-0 flex-1 flex-col gap-3'>
           <div className='flex flex-wrap items-center gap-2'>
             <Select

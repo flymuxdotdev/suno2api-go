@@ -328,6 +328,9 @@ export function AccountTestDialog({
                           )}
                         </div>
                       </div>
+                      {c.audioUrl && (
+                        <audio controls src={c.audioUrl} className='h-8 w-full' />
+                      )}
                       {c.songUrl && (
                         <a
                           href={c.songUrl}

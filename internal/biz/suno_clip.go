@@ -605,6 +605,32 @@ func (uc *SunoClipPipelineUsecase) MarkPollTimedOut(ctx context.Context, clipID,
 	}
 }
 
+// IngestTestAudio downloads (and decrypts via SunoClipMediaFetcher if needed)
+// a completed test clip's audio, uploads it to object storage, and returns a
+// playable presigned URL.
+func (uc *SunoClipPipelineUsecase) IngestTestAudio(ctx context.Context, accountID uuid.UUID, clipID, upstreamAudioURL string) (string, error) {
+	if uc == nil || uc.store == nil || strings.TrimSpace(upstreamAudioURL) == "" {
+		return "", nil
+	}
+	audioBytes, ct, err := uc.downloadAudio(ctx, &SunoClip{
+		ClipID:           clipID,
+		UpstreamClipID:   clipID,
+		AccountID:        accountID,
+		UpstreamAudioURL: upstreamAudioURL,
+	})
+	if err != nil {
+		return "", err
+	}
+	if ct == "" {
+		ct = "audio/mpeg"
+	}
+	objKey := "clips/test/" + strings.TrimSpace(clipID) + "/audio.mp3"
+	if _, err := uc.store.Put(ctx, objKey, bytes.NewReader(audioBytes), int64(len(audioBytes)), ct); err != nil {
+		return "", err
+	}
+	return uc.store.PresignGet(ctx, objKey, sunoPresignTTL, "")
+}
+
 // IngestMedia idempotently downloads/decrypts audio and cover art into ObjectStore
 // using deterministic keys so retries skip already-ingested assets.
 func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload SunoMediaIngestPayload) error {

@@ -703,8 +703,10 @@ func TestSunoAccountPermissionsAndBulkAction(t *testing.T) {
 		User:   &User{ID: uuid.Must(uuid.NewV7()), Status: UserActive},
 		Access: &Access{Permissions: []string{PermAccountRead}},
 	})
-	if _, err := uc.StartMcpAuth(roCtx); err == nil {
-		t.Fatal("expected StartMcpAuth to fail without account:create")
+	if _, err := uc.ImportAccount(roCtx, SunoAccountImportInput{
+		Credentials: SunoCredentialsInput{AuthType: SunoAuthTypeOAuth, OAuthRefreshToken: "r"},
+	}); err == nil {
+		t.Fatal("expected ImportAccount to fail without account:create")
 	}
 
 	ctx := superCtx()

@@ -677,27 +677,6 @@
         }
       }
     },
-    "/api/admin/suno/accounts/mcp/auth/start": {
-      "post": {
-        "tags": [
-          "SunoAccountService"
-        ],
-        "description": "StartMcpAuth registers a dynamic OAuth client with Suno and returns the\n authorization URL and state for the operator to approve in a browser.",
-        "operationId": "StartMcpAuth",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/McpAuthFlow"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/admin/suno/accounts/reorder": {
       "post": {
         "tags": [
@@ -5811,25 +5790,6 @@
           "total"
         ]
       },
-      "McpAuthFlow": {
-        "type": "object",
-        "properties": {
-          "flowId": {
-            "type": "string"
-          },
-          "authUrl": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "flowId",
-          "authUrl",
-          "state"
-        ]
-      },
       "McpGrant": {
         "type": "object",
         "properties": {
@@ -6319,6 +6279,10 @@
           },
           "error": {
             "type": "string"
+          },
+          "audioUrl": {
+            "type": "string",
+            "description": "Decrypted audio presigned URL from object storage (populated on complete)."
           }
         },
         "required": [
@@ -6332,7 +6296,8 @@
           "coverImageUrl",
           "hasDuration",
           "duration",
-          "error"
+          "error",
+          "audioUrl"
         ]
       },
       "SunoAccountTestEvent": {

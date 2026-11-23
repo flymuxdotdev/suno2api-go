@@ -46,6 +46,7 @@ const OPERATION_WEIGHT: Record<SunoOperation, number> = {
   stems: 6,
   export: 4,
   remaster: 3,
+  test_generate: 2,
 }
 
 type OperationShape = {
@@ -107,6 +108,13 @@ const OPERATION_SHAPE: Record<SunoOperation, OperationShape> = {
     credits: 0,
     seconds: [4, 22],
     task: false,
+  },
+  test_generate: {
+    endpoint: 'POST /api/admin/suno/accounts/{id}/test-generate/stream',
+    clips: 2,
+    credits: 10,
+    seconds: [15, 45],
+    task: true,
   },
 }
 

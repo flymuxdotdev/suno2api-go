@@ -20,7 +20,6 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	SunoAccountService_StartMcpAuth_FullMethodName                  = "/suno.v1.SunoAccountService/StartMcpAuth"
 	SunoAccountService_ListSunoAccounts_FullMethodName              = "/suno.v1.SunoAccountService/ListSunoAccounts"
 	SunoAccountService_ImportSunoAccount_FullMethodName             = "/suno.v1.SunoAccountService/ImportSunoAccount"
 	SunoAccountService_BatchImportSunoAccounts_FullMethodName       = "/suno.v1.SunoAccountService/BatchImportSunoAccounts"
@@ -40,9 +39,6 @@ const (
 // grants and future web OAuth sessions). Protected by console sessions and
 // account:* RBAC permissions.
 type SunoAccountServiceClient interface {
-	// StartMcpAuth registers a dynamic OAuth client with Suno and returns the
-	// authorization URL and state for the operator to approve in a browser.
-	StartMcpAuth(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*McpAuthFlow, error)
 	// ListSunoAccounts returns the upstream Suno account pool in display order.
 	ListSunoAccounts(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSunoAccountsReply, error)
 	// ImportSunoAccount validates credentials with Suno and adds an account.
@@ -70,16 +66,6 @@ type sunoAccountServiceClient struct {
 
 func NewSunoAccountServiceClient(cc grpc.ClientConnInterface) SunoAccountServiceClient {
 	return &sunoAccountServiceClient{cc}
-}
-
-func (c *sunoAccountServiceClient) StartMcpAuth(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*McpAuthFlow, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(McpAuthFlow)
-	err := c.cc.Invoke(ctx, SunoAccountService_StartMcpAuth_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func (c *sunoAccountServiceClient) ListSunoAccounts(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSunoAccountsReply, error) {
@@ -189,9 +175,6 @@ type SunoAccountService_TestSunoAccountGenerateStreamClient = grpc.ServerStreami
 // grants and future web OAuth sessions). Protected by console sessions and
 // account:* RBAC permissions.
 type SunoAccountServiceServer interface {
-	// StartMcpAuth registers a dynamic OAuth client with Suno and returns the
-	// authorization URL and state for the operator to approve in a browser.
-	StartMcpAuth(context.Context, *emptypb.Empty) (*McpAuthFlow, error)
 	// ListSunoAccounts returns the upstream Suno account pool in display order.
 	ListSunoAccounts(context.Context, *emptypb.Empty) (*ListSunoAccountsReply, error)
 	// ImportSunoAccount validates credentials with Suno and adds an account.
@@ -221,9 +204,6 @@ type SunoAccountServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedSunoAccountServiceServer struct{}
 
-func (UnimplementedSunoAccountServiceServer) StartMcpAuth(context.Context, *emptypb.Empty) (*McpAuthFlow, error) {
-	return nil, status.Error(codes.Unimplemented, "method StartMcpAuth not implemented")
-}
 func (UnimplementedSunoAccountServiceServer) ListSunoAccounts(context.Context, *emptypb.Empty) (*ListSunoAccountsReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListSunoAccounts not implemented")
 }
@@ -270,24 +250,6 @@ func RegisterSunoAccountServiceServer(s grpc.ServiceRegistrar, srv SunoAccountSe
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&SunoAccountService_ServiceDesc, srv)
-}
-
-func _SunoAccountService_StartMcpAuth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoAccountServiceServer).StartMcpAuth(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoAccountService_StartMcpAuth_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoAccountServiceServer).StartMcpAuth(ctx, req.(*emptypb.Empty))
-	}
-	return interceptor(ctx, in, info, handler)
 }
 
 func _SunoAccountService_ListSunoAccounts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -452,10 +414,6 @@ var SunoAccountService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "suno.v1.SunoAccountService",
 	HandlerType: (*SunoAccountServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "StartMcpAuth",
-			Handler:    _SunoAccountService_StartMcpAuth_Handler,
-		},
 		{
 			MethodName: "ListSunoAccounts",
 			Handler:    _SunoAccountService_ListSunoAccounts_Handler,

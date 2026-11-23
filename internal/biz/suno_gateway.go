@@ -562,18 +562,20 @@ type SunoAccountTestGenerateInput struct {
 
 // SunoAccountTestClipResult is returned when polling a live test clip.
 type SunoAccountTestClipResult struct {
-	ID            string
-	Title         string
-	Status        string
-	CreatedAt     string
-	SongURL       string
-	CoverImageURL string
-	Error         string
-	Model         string
-	Style         string
-	Lyrics        string
-	Duration      *float64
-	LatencyMs     int64
+	ID               string
+	Title            string
+	Status           string
+	CreatedAt        string
+	SongURL          string
+	AudioURL         string
+	UpstreamAudioURL string
+	CoverImageURL    string
+	Error            string
+	Model            string
+	Style            string
+	Lyrics           string
+	Duration         *float64
+	LatencyMs        int64
 }
 
 // GetAccountTestClip polls GET /v0/audio/{clipID} against one specific account.
@@ -620,6 +622,9 @@ func (uc *SunoGatewayUsecase) GetAccountTestClip(ctx context.Context, accountID 
 	}
 	if parsed.SongURL != nil {
 		out.SongURL = *parsed.SongURL
+	}
+	if polled, perr := parsePolledClip(resp.Body); perr == nil && polled != nil {
+		out.UpstreamAudioURL = polled.AudioURL
 	}
 	if parsed.CoverImageURL != nil {
 		out.CoverImageURL = *parsed.CoverImageURL

@@ -116,9 +116,7 @@ export function AccountMenu({ account }: { account: SunoAccount }) {
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setOpen('reimport')}>
             <RefreshCw />
-            {account.authType === 'mcp'
-              ? t('Re-authorize MCP')
-              : t('Re-import token')}
+            {t('Re-import token')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem

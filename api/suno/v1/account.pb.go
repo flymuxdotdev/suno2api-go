@@ -24,66 +24,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type McpAuthFlow struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FlowId        string                 `protobuf:"bytes,1,opt,name=flow_id,json=flowId,proto3" json:"flow_id,omitempty"`
-	AuthUrl       string                 `protobuf:"bytes,2,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"`
-	State         string                 `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *McpAuthFlow) Reset() {
-	*x = McpAuthFlow{}
-	mi := &file_suno_v1_account_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *McpAuthFlow) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*McpAuthFlow) ProtoMessage() {}
-
-func (x *McpAuthFlow) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use McpAuthFlow.ProtoReflect.Descriptor instead.
-func (*McpAuthFlow) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *McpAuthFlow) GetFlowId() string {
-	if x != nil {
-		return x.FlowId
-	}
-	return ""
-}
-
-func (x *McpAuthFlow) GetAuthUrl() string {
-	if x != nil {
-		return x.AuthUrl
-	}
-	return ""
-}
-
-func (x *McpAuthFlow) GetState() string {
-	if x != nil {
-		return x.State
-	}
-	return ""
-}
-
 type McpGrant struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ClientId      string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
@@ -94,7 +34,7 @@ type McpGrant struct {
 
 func (x *McpGrant) Reset() {
 	*x = McpGrant{}
-	mi := &file_suno_v1_account_proto_msgTypes[1]
+	mi := &file_suno_v1_account_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -106,7 +46,7 @@ func (x *McpGrant) String() string {
 func (*McpGrant) ProtoMessage() {}
 
 func (x *McpGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[1]
+	mi := &file_suno_v1_account_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -119,7 +59,7 @@ func (x *McpGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpGrant.ProtoReflect.Descriptor instead.
 func (*McpGrant) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{1}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *McpGrant) GetClientId() string {
@@ -146,7 +86,7 @@ type AccountGroupRef struct {
 
 func (x *AccountGroupRef) Reset() {
 	*x = AccountGroupRef{}
-	mi := &file_suno_v1_account_proto_msgTypes[2]
+	mi := &file_suno_v1_account_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -158,7 +98,7 @@ func (x *AccountGroupRef) String() string {
 func (*AccountGroupRef) ProtoMessage() {}
 
 func (x *AccountGroupRef) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[2]
+	mi := &file_suno_v1_account_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -171,7 +111,7 @@ func (x *AccountGroupRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountGroupRef.ProtoReflect.Descriptor instead.
 func (*AccountGroupRef) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{2}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *AccountGroupRef) GetId() string {
@@ -199,7 +139,7 @@ type AccountProxyRef struct {
 
 func (x *AccountProxyRef) Reset() {
 	*x = AccountProxyRef{}
-	mi := &file_suno_v1_account_proto_msgTypes[3]
+	mi := &file_suno_v1_account_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -211,7 +151,7 @@ func (x *AccountProxyRef) String() string {
 func (*AccountProxyRef) ProtoMessage() {}
 
 func (x *AccountProxyRef) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[3]
+	mi := &file_suno_v1_account_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -224,7 +164,7 @@ func (x *AccountProxyRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountProxyRef.ProtoReflect.Descriptor instead.
 func (*AccountProxyRef) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{3}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *AccountProxyRef) GetId() string {
@@ -258,7 +198,7 @@ type AccountBillingReplenish struct {
 
 func (x *AccountBillingReplenish) Reset() {
 	*x = AccountBillingReplenish{}
-	mi := &file_suno_v1_account_proto_msgTypes[4]
+	mi := &file_suno_v1_account_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -270,7 +210,7 @@ func (x *AccountBillingReplenish) String() string {
 func (*AccountBillingReplenish) ProtoMessage() {}
 
 func (x *AccountBillingReplenish) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[4]
+	mi := &file_suno_v1_account_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -283,7 +223,7 @@ func (x *AccountBillingReplenish) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountBillingReplenish.ProtoReflect.Descriptor instead.
 func (*AccountBillingReplenish) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{4}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AccountBillingReplenish) GetCredits() int32 {
@@ -320,7 +260,7 @@ type AccountBilling struct {
 
 func (x *AccountBilling) Reset() {
 	*x = AccountBilling{}
-	mi := &file_suno_v1_account_proto_msgTypes[5]
+	mi := &file_suno_v1_account_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -332,7 +272,7 @@ func (x *AccountBilling) String() string {
 func (*AccountBilling) ProtoMessage() {}
 
 func (x *AccountBilling) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[5]
+	mi := &file_suno_v1_account_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -345,7 +285,7 @@ func (x *AccountBilling) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountBilling.ProtoReflect.Descriptor instead.
 func (*AccountBilling) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{5}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AccountBilling) GetCredits() int32 {
@@ -431,7 +371,7 @@ type AccountModel struct {
 
 func (x *AccountModel) Reset() {
 	*x = AccountModel{}
-	mi := &file_suno_v1_account_proto_msgTypes[6]
+	mi := &file_suno_v1_account_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -443,7 +383,7 @@ func (x *AccountModel) String() string {
 func (*AccountModel) ProtoMessage() {}
 
 func (x *AccountModel) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[6]
+	mi := &file_suno_v1_account_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -456,7 +396,7 @@ func (x *AccountModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountModel.ProtoReflect.Descriptor instead.
 func (*AccountModel) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{6}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *AccountModel) GetName() string {
@@ -504,7 +444,7 @@ type AccountHealthBucket struct {
 
 func (x *AccountHealthBucket) Reset() {
 	*x = AccountHealthBucket{}
-	mi := &file_suno_v1_account_proto_msgTypes[7]
+	mi := &file_suno_v1_account_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -516,7 +456,7 @@ func (x *AccountHealthBucket) String() string {
 func (*AccountHealthBucket) ProtoMessage() {}
 
 func (x *AccountHealthBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[7]
+	mi := &file_suno_v1_account_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -529,7 +469,7 @@ func (x *AccountHealthBucket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountHealthBucket.ProtoReflect.Descriptor instead.
 func (*AccountHealthBucket) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{7}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AccountHealthBucket) GetHasData() bool {
@@ -587,7 +527,7 @@ type SunoAccount struct {
 
 func (x *SunoAccount) Reset() {
 	*x = SunoAccount{}
-	mi := &file_suno_v1_account_proto_msgTypes[8]
+	mi := &file_suno_v1_account_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -599,7 +539,7 @@ func (x *SunoAccount) String() string {
 func (*SunoAccount) ProtoMessage() {}
 
 func (x *SunoAccount) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[8]
+	mi := &file_suno_v1_account_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -612,7 +552,7 @@ func (x *SunoAccount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoAccount.ProtoReflect.Descriptor instead.
 func (*SunoAccount) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{8}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SunoAccount) GetId() string {
@@ -813,7 +753,7 @@ type ListSunoAccountsReply struct {
 
 func (x *ListSunoAccountsReply) Reset() {
 	*x = ListSunoAccountsReply{}
-	mi := &file_suno_v1_account_proto_msgTypes[9]
+	mi := &file_suno_v1_account_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -825,7 +765,7 @@ func (x *ListSunoAccountsReply) String() string {
 func (*ListSunoAccountsReply) ProtoMessage() {}
 
 func (x *ListSunoAccountsReply) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[9]
+	mi := &file_suno_v1_account_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -838,7 +778,7 @@ func (x *ListSunoAccountsReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSunoAccountsReply.ProtoReflect.Descriptor instead.
 func (*ListSunoAccountsReply) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{9}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListSunoAccountsReply) GetAccounts() []*SunoAccount {
@@ -867,7 +807,7 @@ type AccountCredentialsInput struct {
 
 func (x *AccountCredentialsInput) Reset() {
 	*x = AccountCredentialsInput{}
-	mi := &file_suno_v1_account_proto_msgTypes[10]
+	mi := &file_suno_v1_account_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -879,7 +819,7 @@ func (x *AccountCredentialsInput) String() string {
 func (*AccountCredentialsInput) ProtoMessage() {}
 
 func (x *AccountCredentialsInput) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[10]
+	mi := &file_suno_v1_account_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -892,7 +832,7 @@ func (x *AccountCredentialsInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountCredentialsInput.ProtoReflect.Descriptor instead.
 func (*AccountCredentialsInput) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{10}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AccountCredentialsInput) GetAuthType() string {
@@ -956,7 +896,7 @@ type ImportSunoAccountRequest struct {
 
 func (x *ImportSunoAccountRequest) Reset() {
 	*x = ImportSunoAccountRequest{}
-	mi := &file_suno_v1_account_proto_msgTypes[11]
+	mi := &file_suno_v1_account_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -968,7 +908,7 @@ func (x *ImportSunoAccountRequest) String() string {
 func (*ImportSunoAccountRequest) ProtoMessage() {}
 
 func (x *ImportSunoAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[11]
+	mi := &file_suno_v1_account_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -981,7 +921,7 @@ func (x *ImportSunoAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportSunoAccountRequest.ProtoReflect.Descriptor instead.
 func (*ImportSunoAccountRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{11}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ImportSunoAccountRequest) GetCredentials() *AccountCredentialsInput {
@@ -1024,7 +964,7 @@ type BatchImportSunoAccountsRequest struct {
 
 func (x *BatchImportSunoAccountsRequest) Reset() {
 	*x = BatchImportSunoAccountsRequest{}
-	mi := &file_suno_v1_account_proto_msgTypes[12]
+	mi := &file_suno_v1_account_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1036,7 +976,7 @@ func (x *BatchImportSunoAccountsRequest) String() string {
 func (*BatchImportSunoAccountsRequest) ProtoMessage() {}
 
 func (x *BatchImportSunoAccountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[12]
+	mi := &file_suno_v1_account_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1049,7 +989,7 @@ func (x *BatchImportSunoAccountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchImportSunoAccountsRequest.ProtoReflect.Descriptor instead.
 func (*BatchImportSunoAccountsRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{12}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *BatchImportSunoAccountsRequest) GetAccounts() []*AccountCredentialsInput {
@@ -1091,7 +1031,7 @@ type BatchImportSunoAccountsReply struct {
 
 func (x *BatchImportSunoAccountsReply) Reset() {
 	*x = BatchImportSunoAccountsReply{}
-	mi := &file_suno_v1_account_proto_msgTypes[13]
+	mi := &file_suno_v1_account_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1103,7 +1043,7 @@ func (x *BatchImportSunoAccountsReply) String() string {
 func (*BatchImportSunoAccountsReply) ProtoMessage() {}
 
 func (x *BatchImportSunoAccountsReply) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[13]
+	mi := &file_suno_v1_account_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1116,7 +1056,7 @@ func (x *BatchImportSunoAccountsReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchImportSunoAccountsReply.ProtoReflect.Descriptor instead.
 func (*BatchImportSunoAccountsReply) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{13}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *BatchImportSunoAccountsReply) GetImported() int32 {
@@ -1150,7 +1090,7 @@ type ReimportSunoAccountTokenRequest struct {
 
 func (x *ReimportSunoAccountTokenRequest) Reset() {
 	*x = ReimportSunoAccountTokenRequest{}
-	mi := &file_suno_v1_account_proto_msgTypes[14]
+	mi := &file_suno_v1_account_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1162,7 +1102,7 @@ func (x *ReimportSunoAccountTokenRequest) String() string {
 func (*ReimportSunoAccountTokenRequest) ProtoMessage() {}
 
 func (x *ReimportSunoAccountTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[14]
+	mi := &file_suno_v1_account_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1175,7 +1115,7 @@ func (x *ReimportSunoAccountTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReimportSunoAccountTokenRequest.ProtoReflect.Descriptor instead.
 func (*ReimportSunoAccountTokenRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{14}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ReimportSunoAccountTokenRequest) GetId() string {
@@ -1207,7 +1147,7 @@ type UpdateSunoAccountRequest struct {
 
 func (x *UpdateSunoAccountRequest) Reset() {
 	*x = UpdateSunoAccountRequest{}
-	mi := &file_suno_v1_account_proto_msgTypes[15]
+	mi := &file_suno_v1_account_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1219,7 +1159,7 @@ func (x *UpdateSunoAccountRequest) String() string {
 func (*UpdateSunoAccountRequest) ProtoMessage() {}
 
 func (x *UpdateSunoAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[15]
+	mi := &file_suno_v1_account_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1232,7 +1172,7 @@ func (x *UpdateSunoAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSunoAccountRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSunoAccountRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{15}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *UpdateSunoAccountRequest) GetId() string {
@@ -1293,7 +1233,7 @@ type ReorderSunoAccountsRequest struct {
 
 func (x *ReorderSunoAccountsRequest) Reset() {
 	*x = ReorderSunoAccountsRequest{}
-	mi := &file_suno_v1_account_proto_msgTypes[16]
+	mi := &file_suno_v1_account_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1305,7 +1245,7 @@ func (x *ReorderSunoAccountsRequest) String() string {
 func (*ReorderSunoAccountsRequest) ProtoMessage() {}
 
 func (x *ReorderSunoAccountsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[16]
+	mi := &file_suno_v1_account_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1318,7 +1258,7 @@ func (x *ReorderSunoAccountsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReorderSunoAccountsRequest.ProtoReflect.Descriptor instead.
 func (*ReorderSunoAccountsRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{16}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ReorderSunoAccountsRequest) GetIds() []string {
@@ -1340,7 +1280,7 @@ type RunSunoAccountActionRequest struct {
 
 func (x *RunSunoAccountActionRequest) Reset() {
 	*x = RunSunoAccountActionRequest{}
-	mi := &file_suno_v1_account_proto_msgTypes[17]
+	mi := &file_suno_v1_account_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1352,7 +1292,7 @@ func (x *RunSunoAccountActionRequest) String() string {
 func (*RunSunoAccountActionRequest) ProtoMessage() {}
 
 func (x *RunSunoAccountActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[17]
+	mi := &file_suno_v1_account_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1365,7 +1305,7 @@ func (x *RunSunoAccountActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunSunoAccountActionRequest.ProtoReflect.Descriptor instead.
 func (*RunSunoAccountActionRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{17}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RunSunoAccountActionRequest) GetAction() string {
@@ -1393,7 +1333,7 @@ type RunSunoAccountActionReply struct {
 
 func (x *RunSunoAccountActionReply) Reset() {
 	*x = RunSunoAccountActionReply{}
-	mi := &file_suno_v1_account_proto_msgTypes[18]
+	mi := &file_suno_v1_account_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1405,7 +1345,7 @@ func (x *RunSunoAccountActionReply) String() string {
 func (*RunSunoAccountActionReply) ProtoMessage() {}
 
 func (x *RunSunoAccountActionReply) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[18]
+	mi := &file_suno_v1_account_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1418,7 +1358,7 @@ func (x *RunSunoAccountActionReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunSunoAccountActionReply.ProtoReflect.Descriptor instead.
 func (*RunSunoAccountActionReply) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{18}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RunSunoAccountActionReply) GetSucceeded() int32 {
@@ -1451,7 +1391,7 @@ type RefreshSunoAccountBillingRequest struct {
 
 func (x *RefreshSunoAccountBillingRequest) Reset() {
 	*x = RefreshSunoAccountBillingRequest{}
-	mi := &file_suno_v1_account_proto_msgTypes[19]
+	mi := &file_suno_v1_account_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1463,7 +1403,7 @@ func (x *RefreshSunoAccountBillingRequest) String() string {
 func (*RefreshSunoAccountBillingRequest) ProtoMessage() {}
 
 func (x *RefreshSunoAccountBillingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[19]
+	mi := &file_suno_v1_account_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1476,7 +1416,7 @@ func (x *RefreshSunoAccountBillingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshSunoAccountBillingRequest.ProtoReflect.Descriptor instead.
 func (*RefreshSunoAccountBillingRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{19}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RefreshSunoAccountBillingRequest) GetId() string {
@@ -1501,7 +1441,7 @@ type TestSunoAccountGenerateRequest struct {
 
 func (x *TestSunoAccountGenerateRequest) Reset() {
 	*x = TestSunoAccountGenerateRequest{}
-	mi := &file_suno_v1_account_proto_msgTypes[20]
+	mi := &file_suno_v1_account_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1513,7 +1453,7 @@ func (x *TestSunoAccountGenerateRequest) String() string {
 func (*TestSunoAccountGenerateRequest) ProtoMessage() {}
 
 func (x *TestSunoAccountGenerateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[20]
+	mi := &file_suno_v1_account_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1526,7 +1466,7 @@ func (x *TestSunoAccountGenerateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestSunoAccountGenerateRequest.ProtoReflect.Descriptor instead.
 func (*TestSunoAccountGenerateRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{20}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TestSunoAccountGenerateRequest) GetId() string {
@@ -1591,13 +1531,15 @@ type SunoAccountTestClip struct {
 	HasDuration   bool                   `protobuf:"varint,9,opt,name=has_duration,json=hasDuration,proto3" json:"has_duration,omitempty"`
 	Duration      float64                `protobuf:"fixed64,10,opt,name=duration,proto3" json:"duration,omitempty"`
 	Error         string                 `protobuf:"bytes,11,opt,name=error,proto3" json:"error,omitempty"`
+	// Decrypted audio presigned URL from object storage (populated on complete).
+	AudioUrl      string `protobuf:"bytes,12,opt,name=audio_url,json=audioUrl,proto3" json:"audio_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SunoAccountTestClip) Reset() {
 	*x = SunoAccountTestClip{}
-	mi := &file_suno_v1_account_proto_msgTypes[21]
+	mi := &file_suno_v1_account_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1609,7 +1551,7 @@ func (x *SunoAccountTestClip) String() string {
 func (*SunoAccountTestClip) ProtoMessage() {}
 
 func (x *SunoAccountTestClip) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[21]
+	mi := &file_suno_v1_account_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1622,7 +1564,7 @@ func (x *SunoAccountTestClip) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoAccountTestClip.ProtoReflect.Descriptor instead.
 func (*SunoAccountTestClip) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{21}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SunoAccountTestClip) GetId() string {
@@ -1702,6 +1644,13 @@ func (x *SunoAccountTestClip) GetError() string {
 	return ""
 }
 
+func (x *SunoAccountTestClip) GetAudioUrl() string {
+	if x != nil {
+		return x.AudioUrl
+	}
+	return ""
+}
+
 type SunoAccountTestEvent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Stage name: "auth", "captcha", "submitting", "polling", "complete", or "error".
@@ -1717,7 +1666,7 @@ type SunoAccountTestEvent struct {
 
 func (x *SunoAccountTestEvent) Reset() {
 	*x = SunoAccountTestEvent{}
-	mi := &file_suno_v1_account_proto_msgTypes[22]
+	mi := &file_suno_v1_account_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1729,7 +1678,7 @@ func (x *SunoAccountTestEvent) String() string {
 func (*SunoAccountTestEvent) ProtoMessage() {}
 
 func (x *SunoAccountTestEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[22]
+	mi := &file_suno_v1_account_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1742,7 +1691,7 @@ func (x *SunoAccountTestEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoAccountTestEvent.ProtoReflect.Descriptor instead.
 func (*SunoAccountTestEvent) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{22}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SunoAccountTestEvent) GetStage() string {
@@ -1791,11 +1740,7 @@ var File_suno_v1_account_proto protoreflect.FileDescriptor
 
 const file_suno_v1_account_proto_rawDesc = "" +
 	"\n" +
-	"\x15suno/v1/account.proto\x12\asuno.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"W\n" +
-	"\vMcpAuthFlow\x12\x17\n" +
-	"\aflow_id\x18\x01 \x01(\tR\x06flowId\x12\x19\n" +
-	"\bauth_url\x18\x02 \x01(\tR\aauthUrl\x12\x14\n" +
-	"\x05state\x18\x03 \x01(\tR\x05state\"?\n" +
+	"\x15suno/v1/account.proto\x12\asuno.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"?\n" +
 	"\bMcpGrant\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x16\n" +
 	"\x06scopes\x18\x02 \x03(\tR\x06scopes\"5\n" +
@@ -1917,7 +1862,7 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x14\n" +
 	"\x05style\x18\x05 \x01(\tR\x05style\x12\x16\n" +
 	"\x06lyrics\x18\x06 \x01(\tR\x06lyrics\x12\"\n" +
-	"\finstrumental\x18\a \x01(\bR\finstrumental\"\xaf\x02\n" +
+	"\finstrumental\x18\a \x01(\bR\finstrumental\"\xcc\x02\n" +
 	"\x13SunoAccountTestClip\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x14\n" +
@@ -1930,7 +1875,8 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\fhas_duration\x18\t \x01(\bR\vhasDuration\x12\x1a\n" +
 	"\bduration\x18\n" +
 	" \x01(\x01R\bduration\x12\x14\n" +
-	"\x05error\x18\v \x01(\tR\x05error\"\xce\x01\n" +
+	"\x05error\x18\v \x01(\tR\x05error\x12\x1b\n" +
+	"\taudio_url\x18\f \x01(\tR\baudioUrl\"\xce\x01\n" +
 	"\x14SunoAccountTestEvent\x12\x14\n" +
 	"\x05stage\x18\x01 \x01(\tR\x05stage\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1d\n" +
@@ -1939,10 +1885,8 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x04 \x01(\tR\trequestId\x122\n" +
 	"\x05clips\x18\x05 \x03(\v2\x1c.suno.v1.SunoAccountTestClipR\x05clips\x12\x14\n" +
-	"\x05error\x18\x06 \x01(\tR\x05error2\xe9\n" +
-	"\n" +
-	"\x12SunoAccountService\x12p\n" +
-	"\fStartMcpAuth\x12\x16.google.protobuf.Empty\x1a\x14.suno.v1.McpAuthFlow\"2\x82\xd3\xe4\x93\x02,:\x01*\"'/api/admin/suno/accounts/mcp/auth/start\x12l\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error2\xf7\t\n" +
+	"\x12SunoAccountService\x12l\n" +
 	"\x10ListSunoAccounts\x12\x16.google.protobuf.Empty\x1a\x1e.suno.v1.ListSunoAccountsReply\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/api/admin/suno/accounts\x12x\n" +
 	"\x11ImportSunoAccount\x12!.suno.v1.ImportSunoAccountRequest\x1a\x14.suno.v1.SunoAccount\"*\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/admin/suno/accounts/import\x12\x9b\x01\n" +
 	"\x17BatchImportSunoAccounts\x12'.suno.v1.BatchImportSunoAccountsRequest\x1a%.suno.v1.BatchImportSunoAccountsReply\"0\x82\xd3\xe4\x93\x02*:\x01*\"%/api/admin/suno/accounts/batch-import\x12\x8d\x01\n" +
@@ -1965,75 +1909,72 @@ func file_suno_v1_account_proto_rawDescGZIP() []byte {
 	return file_suno_v1_account_proto_rawDescData
 }
 
-var file_suno_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_suno_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_suno_v1_account_proto_goTypes = []any{
-	(*McpAuthFlow)(nil),                      // 0: suno.v1.McpAuthFlow
-	(*McpGrant)(nil),                         // 1: suno.v1.McpGrant
-	(*AccountGroupRef)(nil),                  // 2: suno.v1.AccountGroupRef
-	(*AccountProxyRef)(nil),                  // 3: suno.v1.AccountProxyRef
-	(*AccountBillingReplenish)(nil),          // 4: suno.v1.AccountBillingReplenish
-	(*AccountBilling)(nil),                   // 5: suno.v1.AccountBilling
-	(*AccountModel)(nil),                     // 6: suno.v1.AccountModel
-	(*AccountHealthBucket)(nil),              // 7: suno.v1.AccountHealthBucket
-	(*SunoAccount)(nil),                      // 8: suno.v1.SunoAccount
-	(*ListSunoAccountsReply)(nil),            // 9: suno.v1.ListSunoAccountsReply
-	(*AccountCredentialsInput)(nil),          // 10: suno.v1.AccountCredentialsInput
-	(*ImportSunoAccountRequest)(nil),         // 11: suno.v1.ImportSunoAccountRequest
-	(*BatchImportSunoAccountsRequest)(nil),   // 12: suno.v1.BatchImportSunoAccountsRequest
-	(*BatchImportSunoAccountsReply)(nil),     // 13: suno.v1.BatchImportSunoAccountsReply
-	(*ReimportSunoAccountTokenRequest)(nil),  // 14: suno.v1.ReimportSunoAccountTokenRequest
-	(*UpdateSunoAccountRequest)(nil),         // 15: suno.v1.UpdateSunoAccountRequest
-	(*ReorderSunoAccountsRequest)(nil),       // 16: suno.v1.ReorderSunoAccountsRequest
-	(*RunSunoAccountActionRequest)(nil),      // 17: suno.v1.RunSunoAccountActionRequest
-	(*RunSunoAccountActionReply)(nil),        // 18: suno.v1.RunSunoAccountActionReply
-	(*RefreshSunoAccountBillingRequest)(nil), // 19: suno.v1.RefreshSunoAccountBillingRequest
-	(*TestSunoAccountGenerateRequest)(nil),   // 20: suno.v1.TestSunoAccountGenerateRequest
-	(*SunoAccountTestClip)(nil),              // 21: suno.v1.SunoAccountTestClip
-	(*SunoAccountTestEvent)(nil),             // 22: suno.v1.SunoAccountTestEvent
-	(*timestamppb.Timestamp)(nil),            // 23: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                    // 24: google.protobuf.Empty
+	(*McpGrant)(nil),                         // 0: suno.v1.McpGrant
+	(*AccountGroupRef)(nil),                  // 1: suno.v1.AccountGroupRef
+	(*AccountProxyRef)(nil),                  // 2: suno.v1.AccountProxyRef
+	(*AccountBillingReplenish)(nil),          // 3: suno.v1.AccountBillingReplenish
+	(*AccountBilling)(nil),                   // 4: suno.v1.AccountBilling
+	(*AccountModel)(nil),                     // 5: suno.v1.AccountModel
+	(*AccountHealthBucket)(nil),              // 6: suno.v1.AccountHealthBucket
+	(*SunoAccount)(nil),                      // 7: suno.v1.SunoAccount
+	(*ListSunoAccountsReply)(nil),            // 8: suno.v1.ListSunoAccountsReply
+	(*AccountCredentialsInput)(nil),          // 9: suno.v1.AccountCredentialsInput
+	(*ImportSunoAccountRequest)(nil),         // 10: suno.v1.ImportSunoAccountRequest
+	(*BatchImportSunoAccountsRequest)(nil),   // 11: suno.v1.BatchImportSunoAccountsRequest
+	(*BatchImportSunoAccountsReply)(nil),     // 12: suno.v1.BatchImportSunoAccountsReply
+	(*ReimportSunoAccountTokenRequest)(nil),  // 13: suno.v1.ReimportSunoAccountTokenRequest
+	(*UpdateSunoAccountRequest)(nil),         // 14: suno.v1.UpdateSunoAccountRequest
+	(*ReorderSunoAccountsRequest)(nil),       // 15: suno.v1.ReorderSunoAccountsRequest
+	(*RunSunoAccountActionRequest)(nil),      // 16: suno.v1.RunSunoAccountActionRequest
+	(*RunSunoAccountActionReply)(nil),        // 17: suno.v1.RunSunoAccountActionReply
+	(*RefreshSunoAccountBillingRequest)(nil), // 18: suno.v1.RefreshSunoAccountBillingRequest
+	(*TestSunoAccountGenerateRequest)(nil),   // 19: suno.v1.TestSunoAccountGenerateRequest
+	(*SunoAccountTestClip)(nil),              // 20: suno.v1.SunoAccountTestClip
+	(*SunoAccountTestEvent)(nil),             // 21: suno.v1.SunoAccountTestEvent
+	(*timestamppb.Timestamp)(nil),            // 22: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                    // 23: google.protobuf.Empty
 }
 var file_suno_v1_account_proto_depIdxs = []int32{
-	23, // 0: suno.v1.AccountBilling.next_billing_at:type_name -> google.protobuf.Timestamp
-	4,  // 1: suno.v1.AccountBilling.replenish:type_name -> suno.v1.AccountBillingReplenish
-	23, // 2: suno.v1.AccountBilling.fetched_at:type_name -> google.protobuf.Timestamp
-	1,  // 3: suno.v1.SunoAccount.mcp:type_name -> suno.v1.McpGrant
-	23, // 4: suno.v1.SunoAccount.cooldown_until:type_name -> google.protobuf.Timestamp
-	5,  // 5: suno.v1.SunoAccount.billing:type_name -> suno.v1.AccountBilling
-	2,  // 6: suno.v1.SunoAccount.group:type_name -> suno.v1.AccountGroupRef
-	3,  // 7: suno.v1.SunoAccount.proxy:type_name -> suno.v1.AccountProxyRef
-	23, // 8: suno.v1.SunoAccount.token_expires_at:type_name -> google.protobuf.Timestamp
-	23, // 9: suno.v1.SunoAccount.last_used_at:type_name -> google.protobuf.Timestamp
-	23, // 10: suno.v1.SunoAccount.created_at:type_name -> google.protobuf.Timestamp
-	7,  // 11: suno.v1.SunoAccount.health:type_name -> suno.v1.AccountHealthBucket
-	6,  // 12: suno.v1.SunoAccount.models:type_name -> suno.v1.AccountModel
-	8,  // 13: suno.v1.ListSunoAccountsReply.accounts:type_name -> suno.v1.SunoAccount
-	10, // 14: suno.v1.ImportSunoAccountRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
-	10, // 15: suno.v1.BatchImportSunoAccountsRequest.accounts:type_name -> suno.v1.AccountCredentialsInput
-	10, // 16: suno.v1.ReimportSunoAccountTokenRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
-	21, // 17: suno.v1.SunoAccountTestEvent.clips:type_name -> suno.v1.SunoAccountTestClip
-	24, // 18: suno.v1.SunoAccountService.StartMcpAuth:input_type -> google.protobuf.Empty
-	24, // 19: suno.v1.SunoAccountService.ListSunoAccounts:input_type -> google.protobuf.Empty
-	11, // 20: suno.v1.SunoAccountService.ImportSunoAccount:input_type -> suno.v1.ImportSunoAccountRequest
-	12, // 21: suno.v1.SunoAccountService.BatchImportSunoAccounts:input_type -> suno.v1.BatchImportSunoAccountsRequest
-	14, // 22: suno.v1.SunoAccountService.ReimportSunoAccountToken:input_type -> suno.v1.ReimportSunoAccountTokenRequest
-	15, // 23: suno.v1.SunoAccountService.UpdateSunoAccount:input_type -> suno.v1.UpdateSunoAccountRequest
-	16, // 24: suno.v1.SunoAccountService.ReorderSunoAccounts:input_type -> suno.v1.ReorderSunoAccountsRequest
-	17, // 25: suno.v1.SunoAccountService.RunSunoAccountAction:input_type -> suno.v1.RunSunoAccountActionRequest
-	19, // 26: suno.v1.SunoAccountService.RefreshSunoAccountBilling:input_type -> suno.v1.RefreshSunoAccountBillingRequest
-	20, // 27: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:input_type -> suno.v1.TestSunoAccountGenerateRequest
-	0,  // 28: suno.v1.SunoAccountService.StartMcpAuth:output_type -> suno.v1.McpAuthFlow
-	9,  // 29: suno.v1.SunoAccountService.ListSunoAccounts:output_type -> suno.v1.ListSunoAccountsReply
-	8,  // 30: suno.v1.SunoAccountService.ImportSunoAccount:output_type -> suno.v1.SunoAccount
-	13, // 31: suno.v1.SunoAccountService.BatchImportSunoAccounts:output_type -> suno.v1.BatchImportSunoAccountsReply
-	8,  // 32: suno.v1.SunoAccountService.ReimportSunoAccountToken:output_type -> suno.v1.SunoAccount
-	8,  // 33: suno.v1.SunoAccountService.UpdateSunoAccount:output_type -> suno.v1.SunoAccount
-	24, // 34: suno.v1.SunoAccountService.ReorderSunoAccounts:output_type -> google.protobuf.Empty
-	18, // 35: suno.v1.SunoAccountService.RunSunoAccountAction:output_type -> suno.v1.RunSunoAccountActionReply
-	8,  // 36: suno.v1.SunoAccountService.RefreshSunoAccountBilling:output_type -> suno.v1.SunoAccount
-	22, // 37: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:output_type -> suno.v1.SunoAccountTestEvent
-	28, // [28:38] is the sub-list for method output_type
-	18, // [18:28] is the sub-list for method input_type
+	22, // 0: suno.v1.AccountBilling.next_billing_at:type_name -> google.protobuf.Timestamp
+	3,  // 1: suno.v1.AccountBilling.replenish:type_name -> suno.v1.AccountBillingReplenish
+	22, // 2: suno.v1.AccountBilling.fetched_at:type_name -> google.protobuf.Timestamp
+	0,  // 3: suno.v1.SunoAccount.mcp:type_name -> suno.v1.McpGrant
+	22, // 4: suno.v1.SunoAccount.cooldown_until:type_name -> google.protobuf.Timestamp
+	4,  // 5: suno.v1.SunoAccount.billing:type_name -> suno.v1.AccountBilling
+	1,  // 6: suno.v1.SunoAccount.group:type_name -> suno.v1.AccountGroupRef
+	2,  // 7: suno.v1.SunoAccount.proxy:type_name -> suno.v1.AccountProxyRef
+	22, // 8: suno.v1.SunoAccount.token_expires_at:type_name -> google.protobuf.Timestamp
+	22, // 9: suno.v1.SunoAccount.last_used_at:type_name -> google.protobuf.Timestamp
+	22, // 10: suno.v1.SunoAccount.created_at:type_name -> google.protobuf.Timestamp
+	6,  // 11: suno.v1.SunoAccount.health:type_name -> suno.v1.AccountHealthBucket
+	5,  // 12: suno.v1.SunoAccount.models:type_name -> suno.v1.AccountModel
+	7,  // 13: suno.v1.ListSunoAccountsReply.accounts:type_name -> suno.v1.SunoAccount
+	9,  // 14: suno.v1.ImportSunoAccountRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
+	9,  // 15: suno.v1.BatchImportSunoAccountsRequest.accounts:type_name -> suno.v1.AccountCredentialsInput
+	9,  // 16: suno.v1.ReimportSunoAccountTokenRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
+	20, // 17: suno.v1.SunoAccountTestEvent.clips:type_name -> suno.v1.SunoAccountTestClip
+	23, // 18: suno.v1.SunoAccountService.ListSunoAccounts:input_type -> google.protobuf.Empty
+	10, // 19: suno.v1.SunoAccountService.ImportSunoAccount:input_type -> suno.v1.ImportSunoAccountRequest
+	11, // 20: suno.v1.SunoAccountService.BatchImportSunoAccounts:input_type -> suno.v1.BatchImportSunoAccountsRequest
+	13, // 21: suno.v1.SunoAccountService.ReimportSunoAccountToken:input_type -> suno.v1.ReimportSunoAccountTokenRequest
+	14, // 22: suno.v1.SunoAccountService.UpdateSunoAccount:input_type -> suno.v1.UpdateSunoAccountRequest
+	15, // 23: suno.v1.SunoAccountService.ReorderSunoAccounts:input_type -> suno.v1.ReorderSunoAccountsRequest
+	16, // 24: suno.v1.SunoAccountService.RunSunoAccountAction:input_type -> suno.v1.RunSunoAccountActionRequest
+	18, // 25: suno.v1.SunoAccountService.RefreshSunoAccountBilling:input_type -> suno.v1.RefreshSunoAccountBillingRequest
+	19, // 26: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:input_type -> suno.v1.TestSunoAccountGenerateRequest
+	8,  // 27: suno.v1.SunoAccountService.ListSunoAccounts:output_type -> suno.v1.ListSunoAccountsReply
+	7,  // 28: suno.v1.SunoAccountService.ImportSunoAccount:output_type -> suno.v1.SunoAccount
+	12, // 29: suno.v1.SunoAccountService.BatchImportSunoAccounts:output_type -> suno.v1.BatchImportSunoAccountsReply
+	7,  // 30: suno.v1.SunoAccountService.ReimportSunoAccountToken:output_type -> suno.v1.SunoAccount
+	7,  // 31: suno.v1.SunoAccountService.UpdateSunoAccount:output_type -> suno.v1.SunoAccount
+	23, // 32: suno.v1.SunoAccountService.ReorderSunoAccounts:output_type -> google.protobuf.Empty
+	17, // 33: suno.v1.SunoAccountService.RunSunoAccountAction:output_type -> suno.v1.RunSunoAccountActionReply
+	7,  // 34: suno.v1.SunoAccountService.RefreshSunoAccountBilling:output_type -> suno.v1.SunoAccount
+	21, // 35: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:output_type -> suno.v1.SunoAccountTestEvent
+	27, // [27:36] is the sub-list for method output_type
+	18, // [18:27] is the sub-list for method input_type
 	18, // [18:18] is the sub-list for extension type_name
 	18, // [18:18] is the sub-list for extension extendee
 	0,  // [0:18] is the sub-list for field type_name
@@ -2050,7 +1991,7 @@ func file_suno_v1_account_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_suno_v1_account_proto_rawDesc), len(file_suno_v1_account_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -129,7 +129,6 @@ export function AccountsToolbar({
         <SelectContent>
           <SelectItem value='all'>{t('All types')}</SelectItem>
           <SelectItem value='oauth'>OAuth</SelectItem>
-          <SelectItem value='mcp'>MCP</SelectItem>
         </SelectContent>
       </Select>
       <Select

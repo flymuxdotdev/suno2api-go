@@ -3,7 +3,6 @@ package biz
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -369,51 +368,6 @@ func (uc *SunoAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UU
 		return nil, nil
 	}
 	return uc.proxies.ResolveProxyURL(ctx, proxyID)
-}
-
-// StartMcpAuth registers a dynamic OAuth client with Suno and stores the PKCE
-// flow in Redis for single-use completion.
-func (uc *SunoAccountUsecase) StartMcpAuth(ctx context.Context) (*SunoMCPAuthFlow, error) {
-	if _, err := Require(ctx, PermAccountCreate); err != nil {
-		return nil, err
-	}
-	clientID, err := uc.mcp.RegisterClient(ctx, nil, SunoMCPDefaultClientName, SunoMCPDefaultRedirectURI)
-	if err != nil {
-		log.Warn("suno mcp register failed", "err", err)
-		return nil, ErrSunoMCPRegisterFailed
-	}
-
-	flowID := secure.NewToken()
-	state := randomURLToken(16)
-	verifier := randomURLToken(48)
-	sum := sha256.Sum256([]byte(verifier))
-	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
-
-	pending := &PendingMCPFlow{
-		ClientID:    clientID,
-		Verifier:    verifier,
-		State:       state,
-		RedirectURI: SunoMCPDefaultRedirectURI,
-		Scope:       SunoMCPDefaultScope,
-	}
-	if err := uc.state.SaveMCPFlow(ctx, flowID, pending, sunoMCPFlowTTL); err != nil {
-		return nil, err
-	}
-
-	params := url.Values{
-		"client_id":             {clientID},
-		"response_type":         {"code"},
-		"redirect_uri":          {SunoMCPDefaultRedirectURI},
-		"scope":                 {SunoMCPDefaultScope},
-		"state":                 {state},
-		"code_challenge":        {challenge},
-		"code_challenge_method": {"S256"},
-	}
-	return &SunoMCPAuthFlow{
-		FlowID:  flowID,
-		AuthURL: SunoMCPAuthorizeURL + "?" + params.Encode(),
-		State:   state,
-	}, nil
 }
 
 // ListAccounts returns all upstream accounts enriched with cached billing info.

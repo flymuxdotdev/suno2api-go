@@ -436,25 +436,6 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.SunoAccount'
-    /api/admin/suno/accounts/mcp/auth/start:
-        post:
-            tags:
-                - SunoAccountService
-            description: |-
-                StartMcpAuth registers a dynamic OAuth client with Suno and returns the
-                 authorization URL and state for the operator to approve in a browser.
-            operationId: SunoAccountService_StartMcpAuth
-            requestBody:
-                content:
-                    application/json: {}
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/suno.v1.McpAuthFlow'
     /api/admin/suno/accounts/reorder:
         post:
             tags:
@@ -3587,15 +3568,6 @@ components:
                         $ref: '#/components/schemas/suno.v1.SunoUsageLog'
                 total:
                     type: string
-        suno.v1.McpAuthFlow:
-            type: object
-            properties:
-                flowId:
-                    type: string
-                authUrl:
-                    type: string
-                state:
-                    type: string
         suno.v1.McpGrant:
             type: object
             properties:
@@ -3874,6 +3846,9 @@ components:
                     format: double
                 error:
                     type: string
+                audioUrl:
+                    type: string
+                    description: Decrypted audio presigned URL from object storage (populated on complete).
         suno.v1.SunoAccountTestEvent:
             type: object
             properties:

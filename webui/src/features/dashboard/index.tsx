@@ -3,7 +3,6 @@ import { msg } from '@/i18n/msg'
 import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -36,15 +35,6 @@ export function Dashboard() {
         title={t('Dashboard')}
         actions={
           <>
-            <Badge
-              variant='outline'
-              className='border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-              title={t(
-                'The backend has no usage data yet; these numbers are made up.'
-              )}
-            >
-              {t('Sample data')}
-            </Badge>
             <Tabs
               value={range}
               onValueChange={(v) => setRange(v as DashboardRange)}

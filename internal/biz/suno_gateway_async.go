@@ -748,6 +748,13 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 
 			switch clipRes.Status {
 			case ClipUpstreamComplete:
+				if uc.pipeline != nil && clipRes.UpstreamAudioURL != "" && clipStates[i].AudioURL == "" {
+					if audioURL, ierr := uc.pipeline.IngestTestAudio(ctx, accountID, id, clipRes.UpstreamAudioURL); ierr == nil && audioURL != "" {
+						clipStates[i].AudioURL = audioURL
+					} else if ierr != nil {
+						log.Warn("suno test audio ingest failed", "clip_id", id, "err", ierr)
+					}
+				}
 				completedCount++
 			case ClipUpstreamError:
 				if firstErr == "" {

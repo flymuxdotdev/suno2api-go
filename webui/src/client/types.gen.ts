@@ -1305,12 +1305,6 @@ export type ListSunoUsageLogsReply = {
     total: string;
 };
 
-export type McpAuthFlow = {
-    flowId: string;
-    authUrl: string;
-    state: string;
-};
-
 export type McpGrant = {
     clientId: string;
     scopes: Array<string>;
@@ -1473,6 +1467,10 @@ export type SunoAccountTestClip = {
     hasDuration: boolean;
     duration: number;
     error: string;
+    /**
+     * Decrypted audio presigned URL from object storage (populated on complete).
+     */
+    audioUrl: string;
 };
 
 export type SunoAccountTestEvent = {
@@ -2367,22 +2365,6 @@ export type ImportSunoAccountResponses = {
 };
 
 export type ImportSunoAccountResponse = ImportSunoAccountResponses[keyof ImportSunoAccountResponses];
-
-export type StartMcpAuthData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/admin/suno/accounts/mcp/auth/start';
-};
-
-export type StartMcpAuthResponses = {
-    /**
-     * OK
-     */
-    200: McpAuthFlow;
-};
-
-export type StartMcpAuthResponse = StartMcpAuthResponses[keyof StartMcpAuthResponses];
 
 export type ReorderSunoAccountsData = {
     body: ReorderSunoAccountsRequest;

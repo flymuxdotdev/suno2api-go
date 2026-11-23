@@ -26,18 +26,6 @@ func NewSunoAccountService(uc *biz.SunoAccountUsecase, gw *biz.SunoGatewayUsecas
 	return &SunoAccountService{uc: uc, gw: gw, ips: ips}
 }
 
-func (s *SunoAccountService) StartMcpAuth(ctx context.Context, _ *emptypb.Empty) (*sunov1.McpAuthFlow, error) {
-	flow, err := s.uc.StartMcpAuth(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &sunov1.McpAuthFlow{
-		FlowId:  flow.FlowID,
-		AuthUrl: flow.AuthURL,
-		State:   flow.State,
-	}, nil
-}
-
 func (s *SunoAccountService) ListSunoAccounts(ctx context.Context, _ *emptypb.Empty) (*sunov1.ListSunoAccountsReply, error) {
 	accounts, err := s.uc.ListAccounts(ctx)
 	if err != nil {
@@ -198,6 +186,7 @@ func (s *SunoAccountService) TestSunoAccountGenerateStream(req *sunov1.TestSunoA
 				Style:         c.Style,
 				Lyrics:        c.Lyrics,
 				SongUrl:       c.SongURL,
+				AudioUrl:      c.AudioURL,
 				CoverImageUrl: c.CoverImageURL,
 				Error:         c.Error,
 			}
