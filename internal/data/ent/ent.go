@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/aapeli/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
@@ -85,6 +86,7 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
+			adminapikey.Table:      adminapikey.ValidColumn,
 			role.Table:             role.ValidColumn,
 			sunoapikey.Table:       sunoapikey.ValidColumn,
 			sunoaccount.Table:      sunoaccount.ValidColumn,

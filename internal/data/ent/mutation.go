@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
@@ -40,6 +41,7 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
+	TypeAdminAPIKey      = "AdminAPIKey"
 	TypeRole             = "Role"
 	TypeSunoAPIKey       = "SunoAPIKey"
 	TypeSunoAccount      = "SunoAccount"
@@ -54,6 +56,811 @@ const (
 	TypeUser             = "User"
 	TypeUserIdentity     = "UserIdentity"
 )
+
+// AdminAPIKeyMutation represents an operation that mutates the AdminAPIKey nodes in the graph.
+type AdminAPIKeyMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *uuid.UUID
+	created_at    *time.Time
+	updated_at    *time.Time
+	name          *string
+	key_hash      *string
+	masked_key    *string
+	expires_at    *time.Time
+	last_used_at  *time.Time
+	clearedFields map[string]struct{}
+	user          *uuid.UUID
+	cleareduser   bool
+	done          bool
+	oldValue      func(context.Context) (*AdminAPIKey, error)
+	predicates    []predicate.AdminAPIKey
+}
+
+var _ ent.Mutation = (*AdminAPIKeyMutation)(nil)
+
+// adminapikeyOption allows management of the mutation configuration using functional options.
+type adminapikeyOption func(*AdminAPIKeyMutation)
+
+// newAdminAPIKeyMutation creates new mutation for the AdminAPIKey entity.
+func newAdminAPIKeyMutation(c config, op Op, opts ...adminapikeyOption) *AdminAPIKeyMutation {
+	m := &AdminAPIKeyMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAdminAPIKey,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAdminAPIKeyID sets the ID field of the mutation.
+func withAdminAPIKeyID(id uuid.UUID) adminapikeyOption {
+	return func(m *AdminAPIKeyMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AdminAPIKey
+		)
+		m.oldValue = func(ctx context.Context) (*AdminAPIKey, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AdminAPIKey.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAdminAPIKey sets the old AdminAPIKey of the mutation.
+func withAdminAPIKey(node *AdminAPIKey) adminapikeyOption {
+	return func(m *AdminAPIKeyMutation) {
+		m.oldValue = func(context.Context) (*AdminAPIKey, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AdminAPIKeyMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AdminAPIKeyMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AdminAPIKey entities.
+func (m *AdminAPIKeyMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AdminAPIKeyMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AdminAPIKeyMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AdminAPIKey.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AdminAPIKeyMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AdminAPIKeyMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AdminAPIKey entity.
+// If the AdminAPIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAPIKeyMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AdminAPIKeyMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AdminAPIKeyMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AdminAPIKeyMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AdminAPIKey entity.
+// If the AdminAPIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAPIKeyMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AdminAPIKeyMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetUserID sets the "user_id" field.
+func (m *AdminAPIKeyMutation) SetUserID(u uuid.UUID) {
+	m.user = &u
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *AdminAPIKeyMutation) UserID() (r uuid.UUID, exists bool) {
+	v := m.user
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the AdminAPIKey entity.
+// If the AdminAPIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAPIKeyMutation) OldUserID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *AdminAPIKeyMutation) ResetUserID() {
+	m.user = nil
+}
+
+// SetName sets the "name" field.
+func (m *AdminAPIKeyMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *AdminAPIKeyMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the AdminAPIKey entity.
+// If the AdminAPIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAPIKeyMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *AdminAPIKeyMutation) ResetName() {
+	m.name = nil
+}
+
+// SetKeyHash sets the "key_hash" field.
+func (m *AdminAPIKeyMutation) SetKeyHash(s string) {
+	m.key_hash = &s
+}
+
+// KeyHash returns the value of the "key_hash" field in the mutation.
+func (m *AdminAPIKeyMutation) KeyHash() (r string, exists bool) {
+	v := m.key_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKeyHash returns the old "key_hash" field's value of the AdminAPIKey entity.
+// If the AdminAPIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAPIKeyMutation) OldKeyHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKeyHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKeyHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKeyHash: %w", err)
+	}
+	return oldValue.KeyHash, nil
+}
+
+// ResetKeyHash resets all changes to the "key_hash" field.
+func (m *AdminAPIKeyMutation) ResetKeyHash() {
+	m.key_hash = nil
+}
+
+// SetMaskedKey sets the "masked_key" field.
+func (m *AdminAPIKeyMutation) SetMaskedKey(s string) {
+	m.masked_key = &s
+}
+
+// MaskedKey returns the value of the "masked_key" field in the mutation.
+func (m *AdminAPIKeyMutation) MaskedKey() (r string, exists bool) {
+	v := m.masked_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMaskedKey returns the old "masked_key" field's value of the AdminAPIKey entity.
+// If the AdminAPIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAPIKeyMutation) OldMaskedKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMaskedKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMaskedKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMaskedKey: %w", err)
+	}
+	return oldValue.MaskedKey, nil
+}
+
+// ResetMaskedKey resets all changes to the "masked_key" field.
+func (m *AdminAPIKeyMutation) ResetMaskedKey() {
+	m.masked_key = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *AdminAPIKeyMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *AdminAPIKeyMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the AdminAPIKey entity.
+// If the AdminAPIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAPIKeyMutation) OldExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (m *AdminAPIKeyMutation) ClearExpiresAt() {
+	m.expires_at = nil
+	m.clearedFields[adminapikey.FieldExpiresAt] = struct{}{}
+}
+
+// ExpiresAtCleared returns if the "expires_at" field was cleared in this mutation.
+func (m *AdminAPIKeyMutation) ExpiresAtCleared() bool {
+	_, ok := m.clearedFields[adminapikey.FieldExpiresAt]
+	return ok
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *AdminAPIKeyMutation) ResetExpiresAt() {
+	m.expires_at = nil
+	delete(m.clearedFields, adminapikey.FieldExpiresAt)
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (m *AdminAPIKeyMutation) SetLastUsedAt(t time.Time) {
+	m.last_used_at = &t
+}
+
+// LastUsedAt returns the value of the "last_used_at" field in the mutation.
+func (m *AdminAPIKeyMutation) LastUsedAt() (r time.Time, exists bool) {
+	v := m.last_used_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastUsedAt returns the old "last_used_at" field's value of the AdminAPIKey entity.
+// If the AdminAPIKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AdminAPIKeyMutation) OldLastUsedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastUsedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastUsedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastUsedAt: %w", err)
+	}
+	return oldValue.LastUsedAt, nil
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (m *AdminAPIKeyMutation) ClearLastUsedAt() {
+	m.last_used_at = nil
+	m.clearedFields[adminapikey.FieldLastUsedAt] = struct{}{}
+}
+
+// LastUsedAtCleared returns if the "last_used_at" field was cleared in this mutation.
+func (m *AdminAPIKeyMutation) LastUsedAtCleared() bool {
+	_, ok := m.clearedFields[adminapikey.FieldLastUsedAt]
+	return ok
+}
+
+// ResetLastUsedAt resets all changes to the "last_used_at" field.
+func (m *AdminAPIKeyMutation) ResetLastUsedAt() {
+	m.last_used_at = nil
+	delete(m.clearedFields, adminapikey.FieldLastUsedAt)
+}
+
+// ClearUser clears the "user" edge to the User entity.
+func (m *AdminAPIKeyMutation) ClearUser() {
+	m.cleareduser = true
+	m.clearedFields[adminapikey.FieldUserID] = struct{}{}
+}
+
+// UserCleared reports if the "user" edge to the User entity was cleared.
+func (m *AdminAPIKeyMutation) UserCleared() bool {
+	return m.cleareduser
+}
+
+// UserIDs returns the "user" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// UserID instead. It exists only for internal usage by the builders.
+func (m *AdminAPIKeyMutation) UserIDs() (ids []uuid.UUID) {
+	if id := m.user; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetUser resets all changes to the "user" edge.
+func (m *AdminAPIKeyMutation) ResetUser() {
+	m.user = nil
+	m.cleareduser = false
+}
+
+// Where appends a list predicates to the AdminAPIKeyMutation builder.
+func (m *AdminAPIKeyMutation) Where(ps ...predicate.AdminAPIKey) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AdminAPIKeyMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AdminAPIKeyMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AdminAPIKey, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AdminAPIKeyMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AdminAPIKeyMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AdminAPIKey).
+func (m *AdminAPIKeyMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AdminAPIKeyMutation) Fields() []string {
+	fields := make([]string, 0, 8)
+	if m.created_at != nil {
+		fields = append(fields, adminapikey.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, adminapikey.FieldUpdatedAt)
+	}
+	if m.user != nil {
+		fields = append(fields, adminapikey.FieldUserID)
+	}
+	if m.name != nil {
+		fields = append(fields, adminapikey.FieldName)
+	}
+	if m.key_hash != nil {
+		fields = append(fields, adminapikey.FieldKeyHash)
+	}
+	if m.masked_key != nil {
+		fields = append(fields, adminapikey.FieldMaskedKey)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, adminapikey.FieldExpiresAt)
+	}
+	if m.last_used_at != nil {
+		fields = append(fields, adminapikey.FieldLastUsedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AdminAPIKeyMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case adminapikey.FieldCreatedAt:
+		return m.CreatedAt()
+	case adminapikey.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case adminapikey.FieldUserID:
+		return m.UserID()
+	case adminapikey.FieldName:
+		return m.Name()
+	case adminapikey.FieldKeyHash:
+		return m.KeyHash()
+	case adminapikey.FieldMaskedKey:
+		return m.MaskedKey()
+	case adminapikey.FieldExpiresAt:
+		return m.ExpiresAt()
+	case adminapikey.FieldLastUsedAt:
+		return m.LastUsedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AdminAPIKeyMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case adminapikey.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case adminapikey.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case adminapikey.FieldUserID:
+		return m.OldUserID(ctx)
+	case adminapikey.FieldName:
+		return m.OldName(ctx)
+	case adminapikey.FieldKeyHash:
+		return m.OldKeyHash(ctx)
+	case adminapikey.FieldMaskedKey:
+		return m.OldMaskedKey(ctx)
+	case adminapikey.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case adminapikey.FieldLastUsedAt:
+		return m.OldLastUsedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown AdminAPIKey field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AdminAPIKeyMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case adminapikey.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case adminapikey.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case adminapikey.FieldUserID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case adminapikey.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case adminapikey.FieldKeyHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKeyHash(v)
+		return nil
+	case adminapikey.FieldMaskedKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMaskedKey(v)
+		return nil
+	case adminapikey.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case adminapikey.FieldLastUsedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastUsedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAPIKey field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AdminAPIKeyMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AdminAPIKeyMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AdminAPIKeyMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown AdminAPIKey numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AdminAPIKeyMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(adminapikey.FieldExpiresAt) {
+		fields = append(fields, adminapikey.FieldExpiresAt)
+	}
+	if m.FieldCleared(adminapikey.FieldLastUsedAt) {
+		fields = append(fields, adminapikey.FieldLastUsedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AdminAPIKeyMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AdminAPIKeyMutation) ClearField(name string) error {
+	switch name {
+	case adminapikey.FieldExpiresAt:
+		m.ClearExpiresAt()
+		return nil
+	case adminapikey.FieldLastUsedAt:
+		m.ClearLastUsedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAPIKey nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AdminAPIKeyMutation) ResetField(name string) error {
+	switch name {
+	case adminapikey.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case adminapikey.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case adminapikey.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case adminapikey.FieldName:
+		m.ResetName()
+		return nil
+	case adminapikey.FieldKeyHash:
+		m.ResetKeyHash()
+		return nil
+	case adminapikey.FieldMaskedKey:
+		m.ResetMaskedKey()
+		return nil
+	case adminapikey.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case adminapikey.FieldLastUsedAt:
+		m.ResetLastUsedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAPIKey field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AdminAPIKeyMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.user != nil {
+		edges = append(edges, adminapikey.EdgeUser)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AdminAPIKeyMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case adminapikey.EdgeUser:
+		if id := m.user; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AdminAPIKeyMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AdminAPIKeyMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AdminAPIKeyMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.cleareduser {
+		edges = append(edges, adminapikey.EdgeUser)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AdminAPIKeyMutation) EdgeCleared(name string) bool {
+	switch name {
+	case adminapikey.EdgeUser:
+		return m.cleareduser
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AdminAPIKeyMutation) ClearEdge(name string) error {
+	switch name {
+	case adminapikey.EdgeUser:
+		m.ClearUser()
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAPIKey unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AdminAPIKeyMutation) ResetEdge(name string) error {
+	switch name {
+	case adminapikey.EdgeUser:
+		m.ResetUser()
+		return nil
+	}
+	return fmt.Errorf("unknown AdminAPIKey edge %s", name)
+}
 
 // RoleMutation represents an operation that mutates the Role nodes in the graph.
 type RoleMutation struct {
@@ -11843,6 +12650,9 @@ type UserMutation struct {
 	identities            map[uuid.UUID]struct{}
 	removedidentities     map[uuid.UUID]struct{}
 	clearedidentities     bool
+	admin_api_keys        map[uuid.UUID]struct{}
+	removedadmin_api_keys map[uuid.UUID]struct{}
+	clearedadmin_api_keys bool
 	done                  bool
 	oldValue              func(context.Context) (*User, error)
 	predicates            []predicate.User
@@ -12526,6 +13336,60 @@ func (m *UserMutation) ResetIdentities() {
 	m.removedidentities = nil
 }
 
+// AddAdminAPIKeyIDs adds the "admin_api_keys" edge to the AdminAPIKey entity by ids.
+func (m *UserMutation) AddAdminAPIKeyIDs(ids ...uuid.UUID) {
+	if m.admin_api_keys == nil {
+		m.admin_api_keys = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.admin_api_keys[ids[i]] = struct{}{}
+	}
+}
+
+// ClearAdminAPIKeys clears the "admin_api_keys" edge to the AdminAPIKey entity.
+func (m *UserMutation) ClearAdminAPIKeys() {
+	m.clearedadmin_api_keys = true
+}
+
+// AdminAPIKeysCleared reports if the "admin_api_keys" edge to the AdminAPIKey entity was cleared.
+func (m *UserMutation) AdminAPIKeysCleared() bool {
+	return m.clearedadmin_api_keys
+}
+
+// RemoveAdminAPIKeyIDs removes the "admin_api_keys" edge to the AdminAPIKey entity by IDs.
+func (m *UserMutation) RemoveAdminAPIKeyIDs(ids ...uuid.UUID) {
+	if m.removedadmin_api_keys == nil {
+		m.removedadmin_api_keys = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.admin_api_keys, ids[i])
+		m.removedadmin_api_keys[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedAdminAPIKeys returns the removed IDs of the "admin_api_keys" edge to the AdminAPIKey entity.
+func (m *UserMutation) RemovedAdminAPIKeysIDs() (ids []uuid.UUID) {
+	for id := range m.removedadmin_api_keys {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// AdminAPIKeysIDs returns the "admin_api_keys" edge IDs in the mutation.
+func (m *UserMutation) AdminAPIKeysIDs() (ids []uuid.UUID) {
+	for id := range m.admin_api_keys {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetAdminAPIKeys resets all changes to the "admin_api_keys" edge.
+func (m *UserMutation) ResetAdminAPIKeys() {
+	m.admin_api_keys = nil
+	m.clearedadmin_api_keys = false
+	m.removedadmin_api_keys = nil
+}
+
 // Where appends a list predicates to the UserMutation builder.
 func (m *UserMutation) Where(ps ...predicate.User) {
 	m.predicates = append(m.predicates, ps...)
@@ -12839,7 +13703,7 @@ func (m *UserMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *UserMutation) AddedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.roles != nil {
 		edges = append(edges, user.EdgeRoles)
 	}
@@ -12848,6 +13712,9 @@ func (m *UserMutation) AddedEdges() []string {
 	}
 	if m.identities != nil {
 		edges = append(edges, user.EdgeIdentities)
+	}
+	if m.admin_api_keys != nil {
+		edges = append(edges, user.EdgeAdminAPIKeys)
 	}
 	return edges
 }
@@ -12874,13 +13741,19 @@ func (m *UserMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeAdminAPIKeys:
+		ids := make([]ent.Value, 0, len(m.admin_api_keys))
+		for id := range m.admin_api_keys {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *UserMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.removedroles != nil {
 		edges = append(edges, user.EdgeRoles)
 	}
@@ -12889,6 +13762,9 @@ func (m *UserMutation) RemovedEdges() []string {
 	}
 	if m.removedidentities != nil {
 		edges = append(edges, user.EdgeIdentities)
+	}
+	if m.removedadmin_api_keys != nil {
+		edges = append(edges, user.EdgeAdminAPIKeys)
 	}
 	return edges
 }
@@ -12915,13 +13791,19 @@ func (m *UserMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeAdminAPIKeys:
+		ids := make([]ent.Value, 0, len(m.removedadmin_api_keys))
+		for id := range m.removedadmin_api_keys {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *UserMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.clearedroles {
 		edges = append(edges, user.EdgeRoles)
 	}
@@ -12930,6 +13812,9 @@ func (m *UserMutation) ClearedEdges() []string {
 	}
 	if m.clearedidentities {
 		edges = append(edges, user.EdgeIdentities)
+	}
+	if m.clearedadmin_api_keys {
+		edges = append(edges, user.EdgeAdminAPIKeys)
 	}
 	return edges
 }
@@ -12944,6 +13829,8 @@ func (m *UserMutation) EdgeCleared(name string) bool {
 		return m.clearedrecovery_codes
 	case user.EdgeIdentities:
 		return m.clearedidentities
+	case user.EdgeAdminAPIKeys:
+		return m.clearedadmin_api_keys
 	}
 	return false
 }
@@ -12968,6 +13855,9 @@ func (m *UserMutation) ResetEdge(name string) error {
 		return nil
 	case user.EdgeIdentities:
 		m.ResetIdentities()
+		return nil
+	case user.EdgeAdminAPIKeys:
+		m.ResetAdminAPIKeys()
 		return nil
 	}
 	return fmt.Errorf("unknown User edge %s", name)

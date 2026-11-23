@@ -34,13 +34,31 @@ import {
   type NavGroup as NavGroupProps,
 } from './types'
 
-export function NavGroup({ title, items }: NavGroupProps) {
+export function NavGroup({
+  title,
+  items,
+  showDivider = false,
+}: NavGroupProps & { showDivider?: boolean }) {
   const { t } = useTranslation()
   const { state, isMobile } = useSidebar()
   const href = useLocation({ select: (location) => location.href })
+  const collapsed = state === 'collapsed' && !isMobile
   return (
-    <SidebarGroup>
-      {title && <SidebarGroupLabel>{t(title)}</SidebarGroupLabel>}
+    <SidebarGroup className='px-2 py-0'>
+      {collapsed ? (
+        showDivider && (
+          <div
+            className='mx-auto my-1 h-px w-6 bg-sidebar-border/70'
+            aria-hidden='true'
+          />
+        )
+      ) : (
+        title && (
+          <SidebarGroupLabel className='h-auto px-2.5 pt-0 pb-1.5 text-[10px] font-bold tracking-[0.08em] text-sidebar-foreground/45 uppercase select-none'>
+            {t(title)}
+          </SidebarGroupLabel>
+        )
+      )}
       <SidebarMenu>
         {items.map((item) => {
           const key = `${item.title}-${item.url}`

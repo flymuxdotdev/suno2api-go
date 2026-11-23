@@ -1,6 +1,5 @@
 {
   "Account type": "账号类型",
-  "Administration": "系统管理",
   "Authentication": "身份认证",
   "Back to dashboard": "返回仪表盘",
   "Coming soon": "即将上线",
@@ -16,7 +15,6 @@
   "Optional — automatically discovered when omitted.": "可选，留空时将自动获取。",
   "Paste OAuth exports and MCP token files, one per line or as a JSON array.": "粘贴 OAuth 导出数据或 MCP Token 文件，每行一个，或一个 JSON 数组。",
   "Personal": "个人",
-  "Resources": "资源管理",
   "Routing": "调度路由",
   "Session ID": "会话 ID",
   "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "对客户端提供的 Suno 模型：别名、启用哪些版本，以及各自的限制。",

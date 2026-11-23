@@ -2570,6 +2570,286 @@ func (x *SystemSettings) GetObjectStorage() *ObjectStorageSettings {
 	return nil
 }
 
+type AdminApiKey struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	MaskedKey string                 `protobuf:"bytes,3,opt,name=masked_key,json=maskedKey,proto3" json:"masked_key,omitempty"`
+	// Null when the key does not expire.
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// Null when the key has never been used.
+	LastUsedAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminApiKey) Reset() {
+	*x = AdminApiKey{}
+	mi := &file_iam_v1_iam_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminApiKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminApiKey) ProtoMessage() {}
+
+func (x *AdminApiKey) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminApiKey.ProtoReflect.Descriptor instead.
+func (*AdminApiKey) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *AdminApiKey) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AdminApiKey) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AdminApiKey) GetMaskedKey() string {
+	if x != nil {
+		return x.MaskedKey
+	}
+	return ""
+}
+
+func (x *AdminApiKey) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *AdminApiKey) GetLastUsedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastUsedAt
+	}
+	return nil
+}
+
+func (x *AdminApiKey) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+type AdminApiKeyList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Keys          []*AdminApiKey         `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminApiKeyList) Reset() {
+	*x = AdminApiKeyList{}
+	mi := &file_iam_v1_iam_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminApiKeyList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminApiKeyList) ProtoMessage() {}
+
+func (x *AdminApiKeyList) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminApiKeyList.ProtoReflect.Descriptor instead.
+func (*AdminApiKeyList) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *AdminApiKeyList) GetKeys() []*AdminApiKey {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+type CreateAdminApiKeyRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Optional expiry in days (0 means never expires).
+	ExpiresInDays int32 `protobuf:"varint,2,opt,name=expires_in_days,json=expiresInDays,proto3" json:"expires_in_days,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateAdminApiKeyRequest) Reset() {
+	*x = CreateAdminApiKeyRequest{}
+	mi := &file_iam_v1_iam_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAdminApiKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAdminApiKeyRequest) ProtoMessage() {}
+
+func (x *CreateAdminApiKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAdminApiKeyRequest.ProtoReflect.Descriptor instead.
+func (*CreateAdminApiKeyRequest) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *CreateAdminApiKeyRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateAdminApiKeyRequest) GetExpiresInDays() int32 {
+	if x != nil {
+		return x.ExpiresInDays
+	}
+	return 0
+}
+
+type CreateAdminApiKeyReply struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ApiKey *AdminApiKey           `protobuf:"bytes,1,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	// Plaintext sk-admin-... secret, returned once on creation.
+	PlainKey      string `protobuf:"bytes,2,opt,name=plain_key,json=plainKey,proto3" json:"plain_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateAdminApiKeyReply) Reset() {
+	*x = CreateAdminApiKeyReply{}
+	mi := &file_iam_v1_iam_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAdminApiKeyReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAdminApiKeyReply) ProtoMessage() {}
+
+func (x *CreateAdminApiKeyReply) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAdminApiKeyReply.ProtoReflect.Descriptor instead.
+func (*CreateAdminApiKeyReply) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *CreateAdminApiKeyReply) GetApiKey() *AdminApiKey {
+	if x != nil {
+		return x.ApiKey
+	}
+	return nil
+}
+
+func (x *CreateAdminApiKeyReply) GetPlainKey() string {
+	if x != nil {
+		return x.PlainKey
+	}
+	return ""
+}
+
+type DeleteAdminApiKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteAdminApiKeyRequest) Reset() {
+	*x = DeleteAdminApiKeyRequest{}
+	mi := &file_iam_v1_iam_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteAdminApiKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteAdminApiKeyRequest) ProtoMessage() {}
+
+func (x *DeleteAdminApiKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_iam_v1_iam_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteAdminApiKeyRequest.ProtoReflect.Descriptor instead.
+func (*DeleteAdminApiKeyRequest) Descriptor() ([]byte, []int) {
+	return file_iam_v1_iam_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *DeleteAdminApiKeyRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 var File_iam_v1_iam_proto protoreflect.FileDescriptor
 
 const file_iam_v1_iam_proto_rawDesc = "" +
@@ -2779,7 +3059,28 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x04auth\x18\x01 \x01(\v2\x14.iam.v1.AuthSettingsR\x04auth\x12(\n" +
 	"\x04oidc\x18\x02 \x01(\v2\x14.iam.v1.OidcSettingsR\x04oidc\x121\n" +
 	"\acaptcha\x18\x03 \x01(\v2\x17.iam.v1.CaptchaSettingsR\acaptcha\x12D\n" +
-	"\x0eobject_storage\x18\x04 \x01(\v2\x1d.iam.v1.ObjectStorageSettingsR\robjectStorage2\x8e\b\n" +
+	"\x0eobject_storage\x18\x04 \x01(\v2\x1d.iam.v1.ObjectStorageSettingsR\robjectStorage\"\x84\x02\n" +
+	"\vAdminApiKey\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"masked_key\x18\x03 \x01(\tR\tmaskedKey\x129\n" +
+	"\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12<\n" +
+	"\flast_used_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"lastUsedAt\x129\n" +
+	"\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\":\n" +
+	"\x0fAdminApiKeyList\x12'\n" +
+	"\x04keys\x18\x01 \x03(\v2\x13.iam.v1.AdminApiKeyR\x04keys\"[\n" +
+	"\x18CreateAdminApiKeyRequest\x12\x17\n" +
+	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\x12&\n" +
+	"\x0fexpires_in_days\x18\x02 \x01(\x05R\rexpiresInDays\"c\n" +
+	"\x16CreateAdminApiKeyReply\x12,\n" +
+	"\aapi_key\x18\x01 \x01(\v2\x13.iam.v1.AdminApiKeyR\x06apiKey\x12\x1b\n" +
+	"\tplain_key\x18\x02 \x01(\tR\bplainKey\"/\n" +
+	"\x18DeleteAdminApiKeyRequest\x12\x13\n" +
+	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id2\x8e\b\n" +
 	"\vAuthService\x12U\n" +
 	"\rGetAuthConfig\x12\x16.google.protobuf.Empty\x1a\x12.iam.v1.AuthConfig\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/api/auth/config\x12M\n" +
 	"\x05Login\x12\x14.iam.v1.LoginRequest\x1a\x12.iam.v1.LoginReply\"\x1a\x82\xd3\xe4\x93\x02\x14:\x01*\"\x0f/api/auth/login\x12U\n" +
@@ -2793,10 +3094,13 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\rResetPassword\x12\x1c.iam.v1.ResetPasswordRequest\x1a\x16.google.protobuf.Empty\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/auth/reset-password\x12^\n" +
 	"\tStartOidc\x12\x18.iam.v1.StartOidcRequest\x1a\x16.iam.v1.StartOidcReply\"\x1f\x82\xd3\xe4\x93\x02\x19:\x01*\"\x14/api/auth/oidc/start\x12d\n" +
 	"\n" +
-	"FinishOidc\x12\x19.iam.v1.FinishOidcRequest\x1a\x17.iam.v1.FinishOidcReply\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/auth/oidc/callback2\xd9\x01\n" +
+	"FinishOidc\x12\x19.iam.v1.FinishOidcRequest\x1a\x17.iam.v1.FinishOidcReply\"\"\x82\xd3\xe4\x93\x02\x1c:\x01*\"\x17/api/auth/oidc/callback2\xa9\x04\n" +
 	"\x0eAccountService\x12\\\n" +
 	"\rUpdateProfile\x12\x1c.iam.v1.UpdateProfileRequest\x1a\f.iam.v1.User\"\x1f\x82\xd3\xe4\x93\x02\x19:\x01*2\x14/api/account/profile\x12i\n" +
-	"\x0eChangePassword\x12\x1d.iam.v1.ChangePasswordRequest\x1a\x16.google.protobuf.Empty\" \x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/account/password2\xec\x02\n" +
+	"\x0eChangePassword\x12\x1d.iam.v1.ChangePasswordRequest\x1a\x16.google.protobuf.Empty\" \x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/account/password\x12b\n" +
+	"\x10ListAdminApiKeys\x12\x16.google.protobuf.Empty\x1a\x17.iam.v1.AdminApiKeyList\"\x1d\x82\xd3\xe4\x93\x02\x17\x12\x15/api/account/api-keys\x12w\n" +
+	"\x11CreateAdminApiKey\x12 .iam.v1.CreateAdminApiKeyRequest\x1a\x1e.iam.v1.CreateAdminApiKeyReply\" \x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/api/account/api-keys\x12q\n" +
+	"\x11DeleteAdminApiKey\x12 .iam.v1.DeleteAdminApiKeyRequest\x1a\x16.google.protobuf.Empty\"\"\x82\xd3\xe4\x93\x02\x1c*\x1a/api/account/api-keys/{id}2\xec\x02\n" +
 	"\vUserService\x12Q\n" +
 	"\tListUsers\x12\x18.iam.v1.ListUsersRequest\x1a\x10.iam.v1.UserPage\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/api/admin/users\x12S\n" +
 	"\aGetUser\x12\x16.iam.v1.GetUserRequest\x1a\x11.iam.v1.AdminUser\"\x1d\x82\xd3\xe4\x93\x02\x17\x12\x15/api/admin/users/{id}\x12W\n" +
@@ -2835,135 +3139,151 @@ func file_iam_v1_iam_proto_rawDescGZIP() []byte {
 	return file_iam_v1_iam_proto_rawDescData
 }
 
-var file_iam_v1_iam_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_iam_v1_iam_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
 var file_iam_v1_iam_proto_goTypes = []any{
-	(*AuthConfig)(nil),              // 0: iam.v1.AuthConfig
-	(*LoginRequest)(nil),            // 1: iam.v1.LoginRequest
-	(*LoginReply)(nil),              // 2: iam.v1.LoginReply
-	(*RegisterRequest)(nil),         // 3: iam.v1.RegisterRequest
-	(*RegisterReply)(nil),           // 4: iam.v1.RegisterReply
-	(*TokenRequest)(nil),            // 5: iam.v1.TokenRequest
-	(*EmailRequest)(nil),            // 6: iam.v1.EmailRequest
-	(*ResetPasswordRequest)(nil),    // 7: iam.v1.ResetPasswordRequest
-	(*StartOidcRequest)(nil),        // 8: iam.v1.StartOidcRequest
-	(*StartOidcReply)(nil),          // 9: iam.v1.StartOidcReply
-	(*FinishOidcRequest)(nil),       // 10: iam.v1.FinishOidcRequest
-	(*FinishOidcReply)(nil),         // 11: iam.v1.FinishOidcReply
-	(*User)(nil),                    // 12: iam.v1.User
-	(*RoleBrief)(nil),               // 13: iam.v1.RoleBrief
-	(*Me)(nil),                      // 14: iam.v1.Me
-	(*UpdateProfileRequest)(nil),    // 15: iam.v1.UpdateProfileRequest
-	(*ChangePasswordRequest)(nil),   // 16: iam.v1.ChangePasswordRequest
-	(*AdminUser)(nil),               // 17: iam.v1.AdminUser
-	(*ListUsersRequest)(nil),        // 18: iam.v1.ListUsersRequest
-	(*UserPage)(nil),                // 19: iam.v1.UserPage
-	(*GetUserRequest)(nil),          // 20: iam.v1.GetUserRequest
-	(*CreateUserRequest)(nil),       // 21: iam.v1.CreateUserRequest
-	(*UpdateUserRequest)(nil),       // 22: iam.v1.UpdateUserRequest
-	(*Permission)(nil),              // 23: iam.v1.Permission
-	(*PermissionList)(nil),          // 24: iam.v1.PermissionList
-	(*Role)(nil),                    // 25: iam.v1.Role
-	(*RoleList)(nil),                // 26: iam.v1.RoleList
-	(*CreateRoleRequest)(nil),       // 27: iam.v1.CreateRoleRequest
-	(*UpdateRoleRequest)(nil),       // 28: iam.v1.UpdateRoleRequest
-	(*DeleteRoleRequest)(nil),       // 29: iam.v1.DeleteRoleRequest
-	(*AuthSettings)(nil),            // 30: iam.v1.AuthSettings
-	(*OidcSettings)(nil),            // 31: iam.v1.OidcSettings
-	(*OidcTestResult)(nil),          // 32: iam.v1.OidcTestResult
-	(*CaptchaSettings)(nil),         // 33: iam.v1.CaptchaSettings
-	(*CaptchaTestResult)(nil),       // 34: iam.v1.CaptchaTestResult
-	(*ObjectStorageSettings)(nil),   // 35: iam.v1.ObjectStorageSettings
-	(*ObjectStorageTestResult)(nil), // 36: iam.v1.ObjectStorageTestResult
-	(*SystemSettings)(nil),          // 37: iam.v1.SystemSettings
-	(*timestamppb.Timestamp)(nil),   // 38: google.protobuf.Timestamp
-	(*structpb.ListValue)(nil),      // 39: google.protobuf.ListValue
-	(*emptypb.Empty)(nil),           // 40: google.protobuf.Empty
+	(*AuthConfig)(nil),               // 0: iam.v1.AuthConfig
+	(*LoginRequest)(nil),             // 1: iam.v1.LoginRequest
+	(*LoginReply)(nil),               // 2: iam.v1.LoginReply
+	(*RegisterRequest)(nil),          // 3: iam.v1.RegisterRequest
+	(*RegisterReply)(nil),            // 4: iam.v1.RegisterReply
+	(*TokenRequest)(nil),             // 5: iam.v1.TokenRequest
+	(*EmailRequest)(nil),             // 6: iam.v1.EmailRequest
+	(*ResetPasswordRequest)(nil),     // 7: iam.v1.ResetPasswordRequest
+	(*StartOidcRequest)(nil),         // 8: iam.v1.StartOidcRequest
+	(*StartOidcReply)(nil),           // 9: iam.v1.StartOidcReply
+	(*FinishOidcRequest)(nil),        // 10: iam.v1.FinishOidcRequest
+	(*FinishOidcReply)(nil),          // 11: iam.v1.FinishOidcReply
+	(*User)(nil),                     // 12: iam.v1.User
+	(*RoleBrief)(nil),                // 13: iam.v1.RoleBrief
+	(*Me)(nil),                       // 14: iam.v1.Me
+	(*UpdateProfileRequest)(nil),     // 15: iam.v1.UpdateProfileRequest
+	(*ChangePasswordRequest)(nil),    // 16: iam.v1.ChangePasswordRequest
+	(*AdminUser)(nil),                // 17: iam.v1.AdminUser
+	(*ListUsersRequest)(nil),         // 18: iam.v1.ListUsersRequest
+	(*UserPage)(nil),                 // 19: iam.v1.UserPage
+	(*GetUserRequest)(nil),           // 20: iam.v1.GetUserRequest
+	(*CreateUserRequest)(nil),        // 21: iam.v1.CreateUserRequest
+	(*UpdateUserRequest)(nil),        // 22: iam.v1.UpdateUserRequest
+	(*Permission)(nil),               // 23: iam.v1.Permission
+	(*PermissionList)(nil),           // 24: iam.v1.PermissionList
+	(*Role)(nil),                     // 25: iam.v1.Role
+	(*RoleList)(nil),                 // 26: iam.v1.RoleList
+	(*CreateRoleRequest)(nil),        // 27: iam.v1.CreateRoleRequest
+	(*UpdateRoleRequest)(nil),        // 28: iam.v1.UpdateRoleRequest
+	(*DeleteRoleRequest)(nil),        // 29: iam.v1.DeleteRoleRequest
+	(*AuthSettings)(nil),             // 30: iam.v1.AuthSettings
+	(*OidcSettings)(nil),             // 31: iam.v1.OidcSettings
+	(*OidcTestResult)(nil),           // 32: iam.v1.OidcTestResult
+	(*CaptchaSettings)(nil),          // 33: iam.v1.CaptchaSettings
+	(*CaptchaTestResult)(nil),        // 34: iam.v1.CaptchaTestResult
+	(*ObjectStorageSettings)(nil),    // 35: iam.v1.ObjectStorageSettings
+	(*ObjectStorageTestResult)(nil),  // 36: iam.v1.ObjectStorageTestResult
+	(*SystemSettings)(nil),           // 37: iam.v1.SystemSettings
+	(*AdminApiKey)(nil),              // 38: iam.v1.AdminApiKey
+	(*AdminApiKeyList)(nil),          // 39: iam.v1.AdminApiKeyList
+	(*CreateAdminApiKeyRequest)(nil), // 40: iam.v1.CreateAdminApiKeyRequest
+	(*CreateAdminApiKeyReply)(nil),   // 41: iam.v1.CreateAdminApiKeyReply
+	(*DeleteAdminApiKeyRequest)(nil), // 42: iam.v1.DeleteAdminApiKeyRequest
+	(*timestamppb.Timestamp)(nil),    // 43: google.protobuf.Timestamp
+	(*structpb.ListValue)(nil),       // 44: google.protobuf.ListValue
+	(*emptypb.Empty)(nil),            // 45: google.protobuf.Empty
 }
 var file_iam_v1_iam_proto_depIdxs = []int32{
-	38, // 0: iam.v1.User.last_login_at:type_name -> google.protobuf.Timestamp
-	38, // 1: iam.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	43, // 0: iam.v1.User.last_login_at:type_name -> google.protobuf.Timestamp
+	43, // 1: iam.v1.User.created_at:type_name -> google.protobuf.Timestamp
 	12, // 2: iam.v1.Me.user:type_name -> iam.v1.User
 	13, // 3: iam.v1.Me.roles:type_name -> iam.v1.RoleBrief
-	38, // 4: iam.v1.AdminUser.last_login_at:type_name -> google.protobuf.Timestamp
-	38, // 5: iam.v1.AdminUser.created_at:type_name -> google.protobuf.Timestamp
-	38, // 6: iam.v1.AdminUser.updated_at:type_name -> google.protobuf.Timestamp
+	43, // 4: iam.v1.AdminUser.last_login_at:type_name -> google.protobuf.Timestamp
+	43, // 5: iam.v1.AdminUser.created_at:type_name -> google.protobuf.Timestamp
+	43, // 6: iam.v1.AdminUser.updated_at:type_name -> google.protobuf.Timestamp
 	13, // 7: iam.v1.AdminUser.roles:type_name -> iam.v1.RoleBrief
 	17, // 8: iam.v1.UserPage.items:type_name -> iam.v1.AdminUser
-	39, // 9: iam.v1.UpdateUserRequest.role_ids:type_name -> google.protobuf.ListValue
+	44, // 9: iam.v1.UpdateUserRequest.role_ids:type_name -> google.protobuf.ListValue
 	23, // 10: iam.v1.PermissionList.permissions:type_name -> iam.v1.Permission
-	38, // 11: iam.v1.Role.created_at:type_name -> google.protobuf.Timestamp
-	38, // 12: iam.v1.Role.updated_at:type_name -> google.protobuf.Timestamp
+	43, // 11: iam.v1.Role.created_at:type_name -> google.protobuf.Timestamp
+	43, // 12: iam.v1.Role.updated_at:type_name -> google.protobuf.Timestamp
 	25, // 13: iam.v1.RoleList.roles:type_name -> iam.v1.Role
-	39, // 14: iam.v1.UpdateRoleRequest.permissions:type_name -> google.protobuf.ListValue
+	44, // 14: iam.v1.UpdateRoleRequest.permissions:type_name -> google.protobuf.ListValue
 	30, // 15: iam.v1.SystemSettings.auth:type_name -> iam.v1.AuthSettings
 	31, // 16: iam.v1.SystemSettings.oidc:type_name -> iam.v1.OidcSettings
 	33, // 17: iam.v1.SystemSettings.captcha:type_name -> iam.v1.CaptchaSettings
 	35, // 18: iam.v1.SystemSettings.object_storage:type_name -> iam.v1.ObjectStorageSettings
-	40, // 19: iam.v1.AuthService.GetAuthConfig:input_type -> google.protobuf.Empty
-	1,  // 20: iam.v1.AuthService.Login:input_type -> iam.v1.LoginRequest
-	40, // 21: iam.v1.AuthService.Logout:input_type -> google.protobuf.Empty
-	40, // 22: iam.v1.AuthService.GetMe:input_type -> google.protobuf.Empty
-	3,  // 23: iam.v1.AuthService.Register:input_type -> iam.v1.RegisterRequest
-	5,  // 24: iam.v1.AuthService.VerifyEmail:input_type -> iam.v1.TokenRequest
-	6,  // 25: iam.v1.AuthService.ResendVerification:input_type -> iam.v1.EmailRequest
-	6,  // 26: iam.v1.AuthService.ForgotPassword:input_type -> iam.v1.EmailRequest
-	7,  // 27: iam.v1.AuthService.ResetPassword:input_type -> iam.v1.ResetPasswordRequest
-	8,  // 28: iam.v1.AuthService.StartOidc:input_type -> iam.v1.StartOidcRequest
-	10, // 29: iam.v1.AuthService.FinishOidc:input_type -> iam.v1.FinishOidcRequest
-	15, // 30: iam.v1.AccountService.UpdateProfile:input_type -> iam.v1.UpdateProfileRequest
-	16, // 31: iam.v1.AccountService.ChangePassword:input_type -> iam.v1.ChangePasswordRequest
-	18, // 32: iam.v1.UserService.ListUsers:input_type -> iam.v1.ListUsersRequest
-	20, // 33: iam.v1.UserService.GetUser:input_type -> iam.v1.GetUserRequest
-	21, // 34: iam.v1.UserService.CreateUser:input_type -> iam.v1.CreateUserRequest
-	22, // 35: iam.v1.UserService.UpdateUser:input_type -> iam.v1.UpdateUserRequest
-	40, // 36: iam.v1.RoleService.ListPermissions:input_type -> google.protobuf.Empty
-	40, // 37: iam.v1.RoleService.ListRoles:input_type -> google.protobuf.Empty
-	27, // 38: iam.v1.RoleService.CreateRole:input_type -> iam.v1.CreateRoleRequest
-	28, // 39: iam.v1.RoleService.UpdateRole:input_type -> iam.v1.UpdateRoleRequest
-	29, // 40: iam.v1.RoleService.DeleteRole:input_type -> iam.v1.DeleteRoleRequest
-	40, // 41: iam.v1.SettingService.GetSystemSettings:input_type -> google.protobuf.Empty
-	30, // 42: iam.v1.SettingService.UpdateAuthSettings:input_type -> iam.v1.AuthSettings
-	31, // 43: iam.v1.SettingService.UpdateOidcSettings:input_type -> iam.v1.OidcSettings
-	31, // 44: iam.v1.SettingService.TestOidcSettings:input_type -> iam.v1.OidcSettings
-	33, // 45: iam.v1.SettingService.UpdateCaptchaSettings:input_type -> iam.v1.CaptchaSettings
-	33, // 46: iam.v1.SettingService.TestCaptchaSettings:input_type -> iam.v1.CaptchaSettings
-	35, // 47: iam.v1.SettingService.UpdateObjectStorageSettings:input_type -> iam.v1.ObjectStorageSettings
-	35, // 48: iam.v1.SettingService.TestObjectStorageSettings:input_type -> iam.v1.ObjectStorageSettings
-	0,  // 49: iam.v1.AuthService.GetAuthConfig:output_type -> iam.v1.AuthConfig
-	2,  // 50: iam.v1.AuthService.Login:output_type -> iam.v1.LoginReply
-	40, // 51: iam.v1.AuthService.Logout:output_type -> google.protobuf.Empty
-	14, // 52: iam.v1.AuthService.GetMe:output_type -> iam.v1.Me
-	4,  // 53: iam.v1.AuthService.Register:output_type -> iam.v1.RegisterReply
-	40, // 54: iam.v1.AuthService.VerifyEmail:output_type -> google.protobuf.Empty
-	40, // 55: iam.v1.AuthService.ResendVerification:output_type -> google.protobuf.Empty
-	40, // 56: iam.v1.AuthService.ForgotPassword:output_type -> google.protobuf.Empty
-	40, // 57: iam.v1.AuthService.ResetPassword:output_type -> google.protobuf.Empty
-	9,  // 58: iam.v1.AuthService.StartOidc:output_type -> iam.v1.StartOidcReply
-	11, // 59: iam.v1.AuthService.FinishOidc:output_type -> iam.v1.FinishOidcReply
-	12, // 60: iam.v1.AccountService.UpdateProfile:output_type -> iam.v1.User
-	40, // 61: iam.v1.AccountService.ChangePassword:output_type -> google.protobuf.Empty
-	19, // 62: iam.v1.UserService.ListUsers:output_type -> iam.v1.UserPage
-	17, // 63: iam.v1.UserService.GetUser:output_type -> iam.v1.AdminUser
-	17, // 64: iam.v1.UserService.CreateUser:output_type -> iam.v1.AdminUser
-	17, // 65: iam.v1.UserService.UpdateUser:output_type -> iam.v1.AdminUser
-	24, // 66: iam.v1.RoleService.ListPermissions:output_type -> iam.v1.PermissionList
-	26, // 67: iam.v1.RoleService.ListRoles:output_type -> iam.v1.RoleList
-	25, // 68: iam.v1.RoleService.CreateRole:output_type -> iam.v1.Role
-	25, // 69: iam.v1.RoleService.UpdateRole:output_type -> iam.v1.Role
-	40, // 70: iam.v1.RoleService.DeleteRole:output_type -> google.protobuf.Empty
-	37, // 71: iam.v1.SettingService.GetSystemSettings:output_type -> iam.v1.SystemSettings
-	30, // 72: iam.v1.SettingService.UpdateAuthSettings:output_type -> iam.v1.AuthSettings
-	31, // 73: iam.v1.SettingService.UpdateOidcSettings:output_type -> iam.v1.OidcSettings
-	32, // 74: iam.v1.SettingService.TestOidcSettings:output_type -> iam.v1.OidcTestResult
-	33, // 75: iam.v1.SettingService.UpdateCaptchaSettings:output_type -> iam.v1.CaptchaSettings
-	34, // 76: iam.v1.SettingService.TestCaptchaSettings:output_type -> iam.v1.CaptchaTestResult
-	35, // 77: iam.v1.SettingService.UpdateObjectStorageSettings:output_type -> iam.v1.ObjectStorageSettings
-	36, // 78: iam.v1.SettingService.TestObjectStorageSettings:output_type -> iam.v1.ObjectStorageTestResult
-	49, // [49:79] is the sub-list for method output_type
-	19, // [19:49] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	43, // 19: iam.v1.AdminApiKey.expires_at:type_name -> google.protobuf.Timestamp
+	43, // 20: iam.v1.AdminApiKey.last_used_at:type_name -> google.protobuf.Timestamp
+	43, // 21: iam.v1.AdminApiKey.created_at:type_name -> google.protobuf.Timestamp
+	38, // 22: iam.v1.AdminApiKeyList.keys:type_name -> iam.v1.AdminApiKey
+	38, // 23: iam.v1.CreateAdminApiKeyReply.api_key:type_name -> iam.v1.AdminApiKey
+	45, // 24: iam.v1.AuthService.GetAuthConfig:input_type -> google.protobuf.Empty
+	1,  // 25: iam.v1.AuthService.Login:input_type -> iam.v1.LoginRequest
+	45, // 26: iam.v1.AuthService.Logout:input_type -> google.protobuf.Empty
+	45, // 27: iam.v1.AuthService.GetMe:input_type -> google.protobuf.Empty
+	3,  // 28: iam.v1.AuthService.Register:input_type -> iam.v1.RegisterRequest
+	5,  // 29: iam.v1.AuthService.VerifyEmail:input_type -> iam.v1.TokenRequest
+	6,  // 30: iam.v1.AuthService.ResendVerification:input_type -> iam.v1.EmailRequest
+	6,  // 31: iam.v1.AuthService.ForgotPassword:input_type -> iam.v1.EmailRequest
+	7,  // 32: iam.v1.AuthService.ResetPassword:input_type -> iam.v1.ResetPasswordRequest
+	8,  // 33: iam.v1.AuthService.StartOidc:input_type -> iam.v1.StartOidcRequest
+	10, // 34: iam.v1.AuthService.FinishOidc:input_type -> iam.v1.FinishOidcRequest
+	15, // 35: iam.v1.AccountService.UpdateProfile:input_type -> iam.v1.UpdateProfileRequest
+	16, // 36: iam.v1.AccountService.ChangePassword:input_type -> iam.v1.ChangePasswordRequest
+	45, // 37: iam.v1.AccountService.ListAdminApiKeys:input_type -> google.protobuf.Empty
+	40, // 38: iam.v1.AccountService.CreateAdminApiKey:input_type -> iam.v1.CreateAdminApiKeyRequest
+	42, // 39: iam.v1.AccountService.DeleteAdminApiKey:input_type -> iam.v1.DeleteAdminApiKeyRequest
+	18, // 40: iam.v1.UserService.ListUsers:input_type -> iam.v1.ListUsersRequest
+	20, // 41: iam.v1.UserService.GetUser:input_type -> iam.v1.GetUserRequest
+	21, // 42: iam.v1.UserService.CreateUser:input_type -> iam.v1.CreateUserRequest
+	22, // 43: iam.v1.UserService.UpdateUser:input_type -> iam.v1.UpdateUserRequest
+	45, // 44: iam.v1.RoleService.ListPermissions:input_type -> google.protobuf.Empty
+	45, // 45: iam.v1.RoleService.ListRoles:input_type -> google.protobuf.Empty
+	27, // 46: iam.v1.RoleService.CreateRole:input_type -> iam.v1.CreateRoleRequest
+	28, // 47: iam.v1.RoleService.UpdateRole:input_type -> iam.v1.UpdateRoleRequest
+	29, // 48: iam.v1.RoleService.DeleteRole:input_type -> iam.v1.DeleteRoleRequest
+	45, // 49: iam.v1.SettingService.GetSystemSettings:input_type -> google.protobuf.Empty
+	30, // 50: iam.v1.SettingService.UpdateAuthSettings:input_type -> iam.v1.AuthSettings
+	31, // 51: iam.v1.SettingService.UpdateOidcSettings:input_type -> iam.v1.OidcSettings
+	31, // 52: iam.v1.SettingService.TestOidcSettings:input_type -> iam.v1.OidcSettings
+	33, // 53: iam.v1.SettingService.UpdateCaptchaSettings:input_type -> iam.v1.CaptchaSettings
+	33, // 54: iam.v1.SettingService.TestCaptchaSettings:input_type -> iam.v1.CaptchaSettings
+	35, // 55: iam.v1.SettingService.UpdateObjectStorageSettings:input_type -> iam.v1.ObjectStorageSettings
+	35, // 56: iam.v1.SettingService.TestObjectStorageSettings:input_type -> iam.v1.ObjectStorageSettings
+	0,  // 57: iam.v1.AuthService.GetAuthConfig:output_type -> iam.v1.AuthConfig
+	2,  // 58: iam.v1.AuthService.Login:output_type -> iam.v1.LoginReply
+	45, // 59: iam.v1.AuthService.Logout:output_type -> google.protobuf.Empty
+	14, // 60: iam.v1.AuthService.GetMe:output_type -> iam.v1.Me
+	4,  // 61: iam.v1.AuthService.Register:output_type -> iam.v1.RegisterReply
+	45, // 62: iam.v1.AuthService.VerifyEmail:output_type -> google.protobuf.Empty
+	45, // 63: iam.v1.AuthService.ResendVerification:output_type -> google.protobuf.Empty
+	45, // 64: iam.v1.AuthService.ForgotPassword:output_type -> google.protobuf.Empty
+	45, // 65: iam.v1.AuthService.ResetPassword:output_type -> google.protobuf.Empty
+	9,  // 66: iam.v1.AuthService.StartOidc:output_type -> iam.v1.StartOidcReply
+	11, // 67: iam.v1.AuthService.FinishOidc:output_type -> iam.v1.FinishOidcReply
+	12, // 68: iam.v1.AccountService.UpdateProfile:output_type -> iam.v1.User
+	45, // 69: iam.v1.AccountService.ChangePassword:output_type -> google.protobuf.Empty
+	39, // 70: iam.v1.AccountService.ListAdminApiKeys:output_type -> iam.v1.AdminApiKeyList
+	41, // 71: iam.v1.AccountService.CreateAdminApiKey:output_type -> iam.v1.CreateAdminApiKeyReply
+	45, // 72: iam.v1.AccountService.DeleteAdminApiKey:output_type -> google.protobuf.Empty
+	19, // 73: iam.v1.UserService.ListUsers:output_type -> iam.v1.UserPage
+	17, // 74: iam.v1.UserService.GetUser:output_type -> iam.v1.AdminUser
+	17, // 75: iam.v1.UserService.CreateUser:output_type -> iam.v1.AdminUser
+	17, // 76: iam.v1.UserService.UpdateUser:output_type -> iam.v1.AdminUser
+	24, // 77: iam.v1.RoleService.ListPermissions:output_type -> iam.v1.PermissionList
+	26, // 78: iam.v1.RoleService.ListRoles:output_type -> iam.v1.RoleList
+	25, // 79: iam.v1.RoleService.CreateRole:output_type -> iam.v1.Role
+	25, // 80: iam.v1.RoleService.UpdateRole:output_type -> iam.v1.Role
+	45, // 81: iam.v1.RoleService.DeleteRole:output_type -> google.protobuf.Empty
+	37, // 82: iam.v1.SettingService.GetSystemSettings:output_type -> iam.v1.SystemSettings
+	30, // 83: iam.v1.SettingService.UpdateAuthSettings:output_type -> iam.v1.AuthSettings
+	31, // 84: iam.v1.SettingService.UpdateOidcSettings:output_type -> iam.v1.OidcSettings
+	32, // 85: iam.v1.SettingService.TestOidcSettings:output_type -> iam.v1.OidcTestResult
+	33, // 86: iam.v1.SettingService.UpdateCaptchaSettings:output_type -> iam.v1.CaptchaSettings
+	34, // 87: iam.v1.SettingService.TestCaptchaSettings:output_type -> iam.v1.CaptchaTestResult
+	35, // 88: iam.v1.SettingService.UpdateObjectStorageSettings:output_type -> iam.v1.ObjectStorageSettings
+	36, // 89: iam.v1.SettingService.TestObjectStorageSettings:output_type -> iam.v1.ObjectStorageTestResult
+	57, // [57:90] is the sub-list for method output_type
+	24, // [24:57] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_iam_v1_iam_proto_init() }
@@ -2979,7 +3299,7 @@ func file_iam_v1_iam_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_iam_v1_iam_proto_rawDesc), len(file_iam_v1_iam_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   38,
+			NumMessages:   43,
 			NumExtensions: 0,
 			NumServices:   5,
 		},

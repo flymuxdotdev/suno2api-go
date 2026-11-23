@@ -7,6 +7,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/biz"
 
 	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // AccountService is the signed-in user's own account.
@@ -40,4 +41,46 @@ func (s *AccountService) ChangePassword(ctx context.Context, req *v1.ChangePassw
 		return nil, err
 	}
 	return &emptypb.Empty{}, s.uc.ChangePassword(ctx, req.GetCurrentPassword(), req.GetNewPassword())
+}
+
+func (s *AccountService) ListAdminApiKeys(ctx context.Context, _ *emptypb.Empty) (*v1.AdminApiKeyList, error) {
+	keys, err := s.uc.ListAdminAPIKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*v1.AdminApiKey, len(keys))
+	for i, k := range keys {
+		out[i] = adminAPIKeyReply(k)
+	}
+	return &v1.AdminApiKeyList{Keys: out}, nil
+}
+
+func (s *AccountService) CreateAdminApiKey(ctx context.Context, req *v1.CreateAdminApiKeyRequest) (*v1.CreateAdminApiKeyReply, error) {
+	key, plain, err := s.uc.CreateAdminAPIKey(ctx, req.GetName(), req.GetExpiresInDays())
+	if err != nil {
+		return nil, err
+	}
+	return &v1.CreateAdminApiKeyReply{
+		ApiKey:   adminAPIKeyReply(key),
+		PlainKey: plain,
+	}, nil
+}
+
+func (s *AccountService) DeleteAdminApiKey(ctx context.Context, req *v1.DeleteAdminApiKeyRequest) (*emptypb.Empty, error) {
+	id, err := parseID("id", req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, s.uc.DeleteAdminAPIKey(ctx, id)
+}
+
+func adminAPIKeyReply(k *biz.AdminAPIKey) *v1.AdminApiKey {
+	return &v1.AdminApiKey{
+		Id:         k.ID.String(),
+		Name:       k.Name,
+		MaskedKey:  k.MaskedKey,
+		ExpiresAt:  timestampOrNil(k.ExpiresAt),
+		LastUsedAt: timestampOrNil(k.LastUsedAt),
+		CreatedAt:  timestamppb.New(k.CreatedAt),
+	}
 }

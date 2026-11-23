@@ -41,6 +41,8 @@ const (
 	EdgeRecoveryCodes = "recovery_codes"
 	// EdgeIdentities holds the string denoting the identities edge name in mutations.
 	EdgeIdentities = "identities"
+	// EdgeAdminAPIKeys holds the string denoting the admin_api_keys edge name in mutations.
+	EdgeAdminAPIKeys = "admin_api_keys"
 	// Table holds the table name of the user in the database.
 	Table = "users"
 	// RolesTable is the table that holds the roles relation/edge. The primary key declared below.
@@ -62,6 +64,13 @@ const (
 	IdentitiesInverseTable = "user_identities"
 	// IdentitiesColumn is the table column denoting the identities relation/edge.
 	IdentitiesColumn = "user_id"
+	// AdminAPIKeysTable is the table that holds the admin_api_keys relation/edge.
+	AdminAPIKeysTable = "admin_api_keys"
+	// AdminAPIKeysInverseTable is the table name for the AdminAPIKey entity.
+	// It exists in this package in order to avoid circular dependency with the "adminapikey" package.
+	AdminAPIKeysInverseTable = "admin_api_keys"
+	// AdminAPIKeysColumn is the table column denoting the admin_api_keys relation/edge.
+	AdminAPIKeysColumn = "user_id"
 )
 
 // Columns holds all SQL columns for user fields.
@@ -209,6 +218,20 @@ func ByIdentities(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newIdentitiesStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByAdminAPIKeysCount orders the results by admin_api_keys count.
+func ByAdminAPIKeysCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newAdminAPIKeysStep(), opts...)
+	}
+}
+
+// ByAdminAPIKeys orders the results by admin_api_keys terms.
+func ByAdminAPIKeys(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newAdminAPIKeysStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newRolesStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -228,5 +251,12 @@ func newIdentitiesStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(IdentitiesInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, IdentitiesTable, IdentitiesColumn),
+	)
+}
+func newAdminAPIKeysStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(AdminAPIKeysInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, AdminAPIKeysTable, AdminAPIKeysColumn),
 	)
 }

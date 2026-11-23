@@ -40,6 +40,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	roleRepo := data.NewRoleRepo(d)
 	settingRepo := data.NewSettingRepo(d)
 	authStateRepo := data.NewAuthStateRepo(d, auth)
+	adminAPIKeyRepo := data.NewAdminAPIKeyRepo(d)
 	healthRepo := data.NewHealthRepo(d)
 	mailQueue := data.NewMailQueue(d)
 	oidcProvider := data.NewOIDCProvider()
@@ -67,8 +68,8 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 
 	// Business usecases.
 	todoUC := biz.NewTodoUsecase(todoRepo)
-	authUC := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, mailQueue, box, oidcProvider, authOptions)
-	accountUC := biz.NewAccountUsecase(userRepo, authStateRepo, authOptions)
+	authUC := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, adminAPIKeyRepo, mailQueue, box, oidcProvider, authOptions)
+	accountUC := biz.NewAccountUsecase(userRepo, authStateRepo, adminAPIKeyRepo, authOptions)
 	userUC := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
 	roleUC := biz.NewRoleUsecase(roleRepo, authStateRepo)
 	settingUC := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, captchaProvider, objectStorageTester, authOptions)

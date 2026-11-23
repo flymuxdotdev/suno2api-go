@@ -16,6 +16,7 @@ import (
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/aapeli/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
@@ -36,6 +37,8 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
+	// AdminAPIKey is the client for interacting with the AdminAPIKey builders.
+	AdminAPIKey *AdminAPIKeyClient
 	// Role is the client for interacting with the Role builders.
 	Role *RoleClient
 	// SunoAPIKey is the client for interacting with the SunoAPIKey builders.
@@ -73,6 +76,7 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
+	c.AdminAPIKey = NewAdminAPIKeyClient(c.config)
 	c.Role = NewRoleClient(c.config)
 	c.SunoAPIKey = NewSunoAPIKeyClient(c.config)
 	c.SunoAccount = NewSunoAccountClient(c.config)
@@ -178,6 +182,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	return &Tx{
 		ctx:              ctx,
 		config:           cfg,
+		AdminAPIKey:      NewAdminAPIKeyClient(cfg),
 		Role:             NewRoleClient(cfg),
 		SunoAPIKey:       NewSunoAPIKeyClient(cfg),
 		SunoAccount:      NewSunoAccountClient(cfg),
@@ -210,6 +215,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	return &Tx{
 		ctx:              ctx,
 		config:           cfg,
+		AdminAPIKey:      NewAdminAPIKeyClient(cfg),
 		Role:             NewRoleClient(cfg),
 		SunoAPIKey:       NewSunoAPIKeyClient(cfg),
 		SunoAccount:      NewSunoAccountClient(cfg),
@@ -229,7 +235,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		Role.
+//		AdminAPIKey.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -252,9 +258,9 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup, c.SunoProxy,
-		c.SunoResource, c.SunoUsageLog, c.SystemSetting, c.Todo, c.TotpRecoveryCode,
-		c.User, c.UserIdentity,
+		c.AdminAPIKey, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup,
+		c.SunoProxy, c.SunoResource, c.SunoUsageLog, c.SystemSetting, c.Todo,
+		c.TotpRecoveryCode, c.User, c.UserIdentity,
 	} {
 		n.Use(hooks...)
 	}
@@ -264,9 +270,9 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup, c.SunoProxy,
-		c.SunoResource, c.SunoUsageLog, c.SystemSetting, c.Todo, c.TotpRecoveryCode,
-		c.User, c.UserIdentity,
+		c.AdminAPIKey, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup,
+		c.SunoProxy, c.SunoResource, c.SunoUsageLog, c.SystemSetting, c.Todo,
+		c.TotpRecoveryCode, c.User, c.UserIdentity,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -275,6 +281,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
+	case *AdminAPIKeyMutation:
+		return c.AdminAPIKey.mutate(ctx, m)
 	case *RoleMutation:
 		return c.Role.mutate(ctx, m)
 	case *SunoAPIKeyMutation:
@@ -303,6 +311,155 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.UserIdentity.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
+	}
+}
+
+// AdminAPIKeyClient is a client for the AdminAPIKey schema.
+type AdminAPIKeyClient struct {
+	config
+}
+
+// NewAdminAPIKeyClient returns a client for the AdminAPIKey from the given config.
+func NewAdminAPIKeyClient(c config) *AdminAPIKeyClient {
+	return &AdminAPIKeyClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `adminapikey.Hooks(f(g(h())))`.
+func (c *AdminAPIKeyClient) Use(hooks ...Hook) {
+	c.hooks.AdminAPIKey = append(c.hooks.AdminAPIKey, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `adminapikey.Intercept(f(g(h())))`.
+func (c *AdminAPIKeyClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AdminAPIKey = append(c.inters.AdminAPIKey, interceptors...)
+}
+
+// Create returns a builder for creating a AdminAPIKey entity.
+func (c *AdminAPIKeyClient) Create() *AdminAPIKeyCreate {
+	mutation := newAdminAPIKeyMutation(c.config, OpCreate)
+	return &AdminAPIKeyCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AdminAPIKey entities.
+func (c *AdminAPIKeyClient) CreateBulk(builders ...*AdminAPIKeyCreate) *AdminAPIKeyCreateBulk {
+	return &AdminAPIKeyCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AdminAPIKeyClient) MapCreateBulk(slice any, setFunc func(*AdminAPIKeyCreate, int)) *AdminAPIKeyCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AdminAPIKeyCreateBulk{err: fmt.Errorf("calling to AdminAPIKeyClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AdminAPIKeyCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AdminAPIKeyCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AdminAPIKey.
+func (c *AdminAPIKeyClient) Update() *AdminAPIKeyUpdate {
+	mutation := newAdminAPIKeyMutation(c.config, OpUpdate)
+	return &AdminAPIKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AdminAPIKeyClient) UpdateOne(_m *AdminAPIKey) *AdminAPIKeyUpdateOne {
+	mutation := newAdminAPIKeyMutation(c.config, OpUpdateOne, withAdminAPIKey(_m))
+	return &AdminAPIKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AdminAPIKeyClient) UpdateOneID(id uuid.UUID) *AdminAPIKeyUpdateOne {
+	mutation := newAdminAPIKeyMutation(c.config, OpUpdateOne, withAdminAPIKeyID(id))
+	return &AdminAPIKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AdminAPIKey.
+func (c *AdminAPIKeyClient) Delete() *AdminAPIKeyDelete {
+	mutation := newAdminAPIKeyMutation(c.config, OpDelete)
+	return &AdminAPIKeyDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AdminAPIKeyClient) DeleteOne(_m *AdminAPIKey) *AdminAPIKeyDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AdminAPIKeyClient) DeleteOneID(id uuid.UUID) *AdminAPIKeyDeleteOne {
+	builder := c.Delete().Where(adminapikey.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AdminAPIKeyDeleteOne{builder}
+}
+
+// Query returns a query builder for AdminAPIKey.
+func (c *AdminAPIKeyClient) Query() *AdminAPIKeyQuery {
+	return &AdminAPIKeyQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAdminAPIKey},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AdminAPIKey entity by its id.
+func (c *AdminAPIKeyClient) Get(ctx context.Context, id uuid.UUID) (*AdminAPIKey, error) {
+	return c.Query().Where(adminapikey.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AdminAPIKeyClient) GetX(ctx context.Context, id uuid.UUID) *AdminAPIKey {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryUser queries the user edge of a AdminAPIKey.
+func (c *AdminAPIKeyClient) QueryUser(_m *AdminAPIKey) *UserQuery {
+	query := (&UserClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(adminapikey.Table, adminapikey.FieldID, id),
+			sqlgraph.To(user.Table, user.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, adminapikey.UserTable, adminapikey.UserColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *AdminAPIKeyClient) Hooks() []Hook {
+	return c.hooks.AdminAPIKey
+}
+
+// Interceptors returns the client interceptors.
+func (c *AdminAPIKeyClient) Interceptors() []Interceptor {
+	return c.inters.AdminAPIKey
+}
+
+func (c *AdminAPIKeyClient) mutate(ctx context.Context, m *AdminAPIKeyMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AdminAPIKeyCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AdminAPIKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AdminAPIKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AdminAPIKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AdminAPIKey mutation op: %q", m.Op())
 	}
 }
 
@@ -1957,6 +2114,22 @@ func (c *UserClient) QueryIdentities(_m *User) *UserIdentityQuery {
 	return query
 }
 
+// QueryAdminAPIKeys queries the admin_api_keys edge of a User.
+func (c *UserClient) QueryAdminAPIKeys(_m *User) *AdminAPIKeyQuery {
+	query := (&AdminAPIKeyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, id),
+			sqlgraph.To(adminapikey.Table, adminapikey.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.AdminAPIKeysTable, user.AdminAPIKeysColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *UserClient) Hooks() []Hook {
 	return c.hooks.User
@@ -2134,13 +2307,13 @@ func (c *UserIdentityClient) mutate(ctx context.Context, m *UserIdentityMutation
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy, SunoResource,
-		SunoUsageLog, SystemSetting, Todo, TotpRecoveryCode, User,
+		AdminAPIKey, Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy,
+		SunoResource, SunoUsageLog, SystemSetting, Todo, TotpRecoveryCode, User,
 		UserIdentity []ent.Hook
 	}
 	inters struct {
-		Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy, SunoResource,
-		SunoUsageLog, SystemSetting, Todo, TotpRecoveryCode, User,
+		AdminAPIKey, Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy,
+		SunoResource, SunoUsageLog, SystemSetting, Todo, TotpRecoveryCode, User,
 		UserIdentity []ent.Interceptor
 	}
 )

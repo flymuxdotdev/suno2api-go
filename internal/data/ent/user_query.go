@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/aapeli/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
@@ -31,6 +32,7 @@ type UserQuery struct {
 	withRoles         *RoleQuery
 	withRecoveryCodes *TotpRecoveryCodeQuery
 	withIdentities    *UserIdentityQuery
+	withAdminAPIKeys  *AdminAPIKeyQuery
 	modifiers         []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
@@ -127,6 +129,28 @@ func (_q *UserQuery) QueryIdentities() *UserIdentityQuery {
 			sqlgraph.From(user.Table, user.FieldID, selector),
 			sqlgraph.To(useridentity.Table, useridentity.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, user.IdentitiesTable, user.IdentitiesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryAdminAPIKeys chains the current query on the "admin_api_keys" edge.
+func (_q *UserQuery) QueryAdminAPIKeys() *AdminAPIKeyQuery {
+	query := (&AdminAPIKeyClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(adminapikey.Table, adminapikey.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.AdminAPIKeysTable, user.AdminAPIKeysColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -329,6 +353,7 @@ func (_q *UserQuery) Clone() *UserQuery {
 		withRoles:         _q.withRoles.Clone(),
 		withRecoveryCodes: _q.withRecoveryCodes.Clone(),
 		withIdentities:    _q.withIdentities.Clone(),
+		withAdminAPIKeys:  _q.withAdminAPIKeys.Clone(),
 		// clone intermediate query.
 		sql:       _q.sql.Clone(),
 		path:      _q.path,
@@ -366,6 +391,17 @@ func (_q *UserQuery) WithIdentities(opts ...func(*UserIdentityQuery)) *UserQuery
 		opt(query)
 	}
 	_q.withIdentities = query
+	return _q
+}
+
+// WithAdminAPIKeys tells the query-builder to eager-load the nodes that are connected to
+// the "admin_api_keys" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithAdminAPIKeys(opts ...func(*AdminAPIKeyQuery)) *UserQuery {
+	query := (&AdminAPIKeyClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withAdminAPIKeys = query
 	return _q
 }
 
@@ -447,10 +483,11 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 	var (
 		nodes       = []*User{}
 		_spec       = _q.querySpec()
-		loadedTypes = [3]bool{
+		loadedTypes = [4]bool{
 			_q.withRoles != nil,
 			_q.withRecoveryCodes != nil,
 			_q.withIdentities != nil,
+			_q.withAdminAPIKeys != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -492,6 +529,13 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 		if err := _q.loadIdentities(ctx, query, nodes,
 			func(n *User) { n.Edges.Identities = []*UserIdentity{} },
 			func(n *User, e *UserIdentity) { n.Edges.Identities = append(n.Edges.Identities, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withAdminAPIKeys; query != nil {
+		if err := _q.loadAdminAPIKeys(ctx, query, nodes,
+			func(n *User) { n.Edges.AdminAPIKeys = []*AdminAPIKey{} },
+			func(n *User, e *AdminAPIKey) { n.Edges.AdminAPIKeys = append(n.Edges.AdminAPIKeys, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -604,6 +648,36 @@ func (_q *UserQuery) loadIdentities(ctx context.Context, query *UserIdentityQuer
 	}
 	query.Where(predicate.UserIdentity(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(user.IdentitiesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.UserID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "user_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadAdminAPIKeys(ctx context.Context, query *AdminAPIKeyQuery, nodes []*User, init func(*User), assign func(*User, *AdminAPIKey)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(adminapikey.FieldUserID)
+	}
+	query.Where(predicate.AdminAPIKey(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.AdminAPIKeysColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

@@ -6,6 +6,55 @@ info:
     title: ""
     version: 0.0.1
 paths:
+    /api/account/api-keys:
+        get:
+            tags:
+                - AccountService
+            description: ListAdminApiKeys returns the signed-in user's personal admin API keys.
+            operationId: AccountService_ListAdminApiKeys
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.AdminApiKeyList'
+        post:
+            tags:
+                - AccountService
+            description: |-
+                CreateAdminApiKey issues a new personal admin API key (sk-admin-...)
+                 inheriting the user's RBAC permissions. The plaintext key is returned once.
+            operationId: AccountService_CreateAdminApiKey
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.CreateAdminApiKeyRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.CreateAdminApiKeyReply'
+    /api/account/api-keys/{id}:
+        delete:
+            tags:
+                - AccountService
+            description: DeleteAdminApiKey permanently revokes one of the user's personal admin API keys.
+            operationId: AccountService_DeleteAdminApiKey
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
     /api/account/password:
         post:
             tags:
@@ -2003,6 +2052,33 @@ components:
                  The JSON representation for `ListValue` is JSON array.
         google.protobuf.Value:
             description: Represents a dynamically typed value which can be either null, a number, a string, a boolean, a recursive struct value, or a list of values.
+        iam.v1.AdminApiKey:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                maskedKey:
+                    type: string
+                expiresAt:
+                    type: string
+                    description: Null when the key does not expire.
+                    format: date-time
+                lastUsedAt:
+                    type: string
+                    description: Null when the key has never been used.
+                    format: date-time
+                createdAt:
+                    type: string
+                    format: date-time
+        iam.v1.AdminApiKeyList:
+            type: object
+            properties:
+                keys:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/iam.v1.AdminApiKey'
         iam.v1.AdminUser:
             type: object
             properties:
@@ -2105,6 +2181,25 @@ components:
                     type: string
                 newPassword:
                     type: string
+        iam.v1.CreateAdminApiKeyReply:
+            type: object
+            properties:
+                apiKey:
+                    $ref: '#/components/schemas/iam.v1.AdminApiKey'
+                plainKey:
+                    type: string
+                    description: Plaintext sk-admin-... secret, returned once on creation.
+        iam.v1.CreateAdminApiKeyRequest:
+            required:
+                - name
+            type: object
+            properties:
+                name:
+                    type: string
+                expiresInDays:
+                    type: integer
+                    description: Optional expiry in days (0 means never expires).
+                    format: int32
         iam.v1.CreateRoleRequest:
             required:
                 - code

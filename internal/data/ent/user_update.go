@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/aapeli/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
@@ -220,6 +221,21 @@ func (_u *UserUpdate) AddIdentities(v ...*UserIdentity) *UserUpdate {
 	return _u.AddIdentityIDs(ids...)
 }
 
+// AddAdminAPIKeyIDs adds the "admin_api_keys" edge to the AdminAPIKey entity by IDs.
+func (_u *UserUpdate) AddAdminAPIKeyIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.AddAdminAPIKeyIDs(ids...)
+	return _u
+}
+
+// AddAdminAPIKeys adds the "admin_api_keys" edges to the AdminAPIKey entity.
+func (_u *UserUpdate) AddAdminAPIKeys(v ...*AdminAPIKey) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAdminAPIKeyIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdate) Mutation() *UserMutation {
 	return _u.mutation
@@ -286,6 +302,27 @@ func (_u *UserUpdate) RemoveIdentities(v ...*UserIdentity) *UserUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveIdentityIDs(ids...)
+}
+
+// ClearAdminAPIKeys clears all "admin_api_keys" edges to the AdminAPIKey entity.
+func (_u *UserUpdate) ClearAdminAPIKeys() *UserUpdate {
+	_u.mutation.ClearAdminAPIKeys()
+	return _u
+}
+
+// RemoveAdminAPIKeyIDs removes the "admin_api_keys" edge to AdminAPIKey entities by IDs.
+func (_u *UserUpdate) RemoveAdminAPIKeyIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.RemoveAdminAPIKeyIDs(ids...)
+	return _u
+}
+
+// RemoveAdminAPIKeys removes "admin_api_keys" edges to AdminAPIKey entities.
+func (_u *UserUpdate) RemoveAdminAPIKeys(v ...*AdminAPIKey) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAdminAPIKeyIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -513,6 +550,51 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.AdminAPIKeysCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAPIKeysTable,
+			Columns: []string{user.AdminAPIKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminapikey.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAdminAPIKeysIDs(); len(nodes) > 0 && !_u.mutation.AdminAPIKeysCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAPIKeysTable,
+			Columns: []string{user.AdminAPIKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminapikey.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AdminAPIKeysIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAPIKeysTable,
+			Columns: []string{user.AdminAPIKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminapikey.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -722,6 +804,21 @@ func (_u *UserUpdateOne) AddIdentities(v ...*UserIdentity) *UserUpdateOne {
 	return _u.AddIdentityIDs(ids...)
 }
 
+// AddAdminAPIKeyIDs adds the "admin_api_keys" edge to the AdminAPIKey entity by IDs.
+func (_u *UserUpdateOne) AddAdminAPIKeyIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.AddAdminAPIKeyIDs(ids...)
+	return _u
+}
+
+// AddAdminAPIKeys adds the "admin_api_keys" edges to the AdminAPIKey entity.
+func (_u *UserUpdateOne) AddAdminAPIKeys(v ...*AdminAPIKey) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAdminAPIKeyIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdateOne) Mutation() *UserMutation {
 	return _u.mutation
@@ -788,6 +885,27 @@ func (_u *UserUpdateOne) RemoveIdentities(v ...*UserIdentity) *UserUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveIdentityIDs(ids...)
+}
+
+// ClearAdminAPIKeys clears all "admin_api_keys" edges to the AdminAPIKey entity.
+func (_u *UserUpdateOne) ClearAdminAPIKeys() *UserUpdateOne {
+	_u.mutation.ClearAdminAPIKeys()
+	return _u
+}
+
+// RemoveAdminAPIKeyIDs removes the "admin_api_keys" edge to AdminAPIKey entities by IDs.
+func (_u *UserUpdateOne) RemoveAdminAPIKeyIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.RemoveAdminAPIKeyIDs(ids...)
+	return _u
+}
+
+// RemoveAdminAPIKeys removes "admin_api_keys" edges to AdminAPIKey entities.
+func (_u *UserUpdateOne) RemoveAdminAPIKeys(v ...*AdminAPIKey) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAdminAPIKeyIDs(ids...)
 }
 
 // Where appends a list predicates to the UserUpdate builder.
@@ -1038,6 +1156,51 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(useridentity.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.AdminAPIKeysCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAPIKeysTable,
+			Columns: []string{user.AdminAPIKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminapikey.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAdminAPIKeysIDs(); len(nodes) > 0 && !_u.mutation.AdminAPIKeysCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAPIKeysTable,
+			Columns: []string{user.AdminAPIKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminapikey.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AdminAPIKeysIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAPIKeysTable,
+			Columns: []string{user.AdminAPIKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminapikey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

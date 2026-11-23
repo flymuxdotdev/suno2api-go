@@ -140,7 +140,8 @@ func newTestApp(t *testing.T) *testApp {
 		t.Fatal(err)
 	}
 	oidc := data.NewOIDCProvider()
-	authUC := biz.NewAuthUsecase(users, roles, settings, state, mail, box, oidc, opts)
+	adminKeys := data.NewAdminAPIKeyRepo(d)
+	authUC := biz.NewAuthUsecase(users, roles, settings, state, adminKeys, mail, box, oidc, opts)
 	userUC := biz.NewUserUsecase(users, roles, state)
 	cookies := service.NewCookies(ca, opts)
 	ips, err := service.NewClientIP(cs)
@@ -155,7 +156,7 @@ func newTestApp(t *testing.T) *testApp {
 	srv := server.NewHTTPServer(cs, &server.Services{
 		Todo:          service.NewTodoService(biz.NewTodoUsecase(data.NewTodoRepo(d))),
 		Auth:          service.NewAuthService(authUC, cookies, ips),
-		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, opts)),
+		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, adminKeys, opts)),
 		User:          service.NewUserService(userUC),
 		Role:          service.NewRoleService(biz.NewRoleUsecase(roles, state)),
 		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings, roles, box, oidc, nil, nil, opts)),
@@ -505,4 +506,74 @@ func TestE2EHealth(t *testing.T) {
 	if r.status != 200 || len(r.body) != 1 || r.body["status"] != "ok" {
 		t.Fatalf("health = %d %v", r.status, r.body)
 	}
+}
+
+func TestE2EAdminAPIKeys(t *testing.T) {
+	app := newTestApp(t)
+	admin := app.browser()
+	admin.mustLogin(adminEmail, adminPassword)
+
+	// Create a personal admin API key.
+	created := admin.post("/api/account/api-keys", map[string]any{"name": "Chrome Extension", "expiresInDays": 30})
+	expect(t, created, 200, "")
+	plainKey, _ := created.body["plainKey"].(string)
+	if !strings.HasPrefix(plainKey, biz.AdminAPIKeyPrefix) {
+		t.Fatalf("plainKey = %q, want %s prefix", plainKey, biz.AdminAPIKeyPrefix)
+	}
+	keyObj := created.body["apiKey"].(map[string]any)
+	keyID := keyObj["id"].(string)
+
+	// Helper calling the API with Bearer token only (no cookies, no X-Requested-With).
+	callBearer := func(method, path, token string, body any) reply {
+		t.Helper()
+		var rdr *bytes.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rdr = bytes.NewReader(b)
+		} else {
+			rdr = bytes.NewReader(nil)
+		}
+		req, err := http.NewRequest(method, app.url+path, rdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return reply{status: resp.StatusCode, body: out, header: resp.Header}
+	}
+
+	// Valid Bearer key authenticates GET and unsafe POST without CSRF header.
+	me := callBearer(http.MethodGet, "/api/auth/me", plainKey, nil)
+	expect(t, me, 200, "")
+	if me.body["user"].(map[string]any)["email"] != adminEmail {
+		t.Fatalf("bearer me = %v", me.body)
+	}
+	expect(t, callBearer(http.MethodGet, "/api/admin/users", plainKey, nil), 200, "")
+
+	// Session-only operations reject API key callers (no privilege escalation).
+	expect(t, callBearer(http.MethodPost, "/api/account/api-keys", plainKey, map[string]any{"name": "nested"}), 403, "forbidden")
+	expect(t, callBearer(http.MethodDelete, "/api/account/api-keys/"+keyID, plainKey, nil), 403, "forbidden")
+
+	// Plain user's key inherits only their permissions (no user:read -> 403).
+	app.createUser(admin, "plain@example.com", "plain-password-1", "user")
+	plain := app.browser()
+	plain.mustLogin("plain@example.com", "plain-password-1")
+	plainCreated := plain.post("/api/account/api-keys", map[string]any{"name": "Plain Key"})
+	expect(t, plainCreated, 200, "")
+	plainBearer := plainCreated.body["plainKey"].(string)
+	expect(t, callBearer(http.MethodGet, "/api/auth/me", plainBearer, nil), 200, "")
+	expect(t, callBearer(http.MethodGet, "/api/admin/users", plainBearer, nil), 403, "forbidden")
+
+	// Revoking the key invalidates it immediately.
+	expect(t, admin.do(http.MethodDelete, "/api/account/api-keys/"+keyID, nil), 200, "")
+	expect(t, callBearer(http.MethodGet, "/api/auth/me", plainKey, nil), 401, "unauthorized")
 }

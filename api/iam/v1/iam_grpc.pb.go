@@ -544,8 +544,11 @@ var AuthService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	AccountService_UpdateProfile_FullMethodName  = "/iam.v1.AccountService/UpdateProfile"
-	AccountService_ChangePassword_FullMethodName = "/iam.v1.AccountService/ChangePassword"
+	AccountService_UpdateProfile_FullMethodName     = "/iam.v1.AccountService/UpdateProfile"
+	AccountService_ChangePassword_FullMethodName    = "/iam.v1.AccountService/ChangePassword"
+	AccountService_ListAdminApiKeys_FullMethodName  = "/iam.v1.AccountService/ListAdminApiKeys"
+	AccountService_CreateAdminApiKey_FullMethodName = "/iam.v1.AccountService/CreateAdminApiKey"
+	AccountService_DeleteAdminApiKey_FullMethodName = "/iam.v1.AccountService/DeleteAdminApiKey"
 )
 
 // AccountServiceClient is the client API for AccountService service.
@@ -557,6 +560,13 @@ type AccountServiceClient interface {
 	UpdateProfile(ctx context.Context, in *UpdateProfileRequest, opts ...grpc.CallOption) (*User, error)
 	// ChangePassword signs out every other session.
 	ChangePassword(ctx context.Context, in *ChangePasswordRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// ListAdminApiKeys returns the signed-in user's personal admin API keys.
+	ListAdminApiKeys(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*AdminApiKeyList, error)
+	// CreateAdminApiKey issues a new personal admin API key (sk-admin-...)
+	// inheriting the user's RBAC permissions. The plaintext key is returned once.
+	CreateAdminApiKey(ctx context.Context, in *CreateAdminApiKeyRequest, opts ...grpc.CallOption) (*CreateAdminApiKeyReply, error)
+	// DeleteAdminApiKey permanently revokes one of the user's personal admin API keys.
+	DeleteAdminApiKey(ctx context.Context, in *DeleteAdminApiKeyRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type accountServiceClient struct {
@@ -587,6 +597,36 @@ func (c *accountServiceClient) ChangePassword(ctx context.Context, in *ChangePas
 	return out, nil
 }
 
+func (c *accountServiceClient) ListAdminApiKeys(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*AdminApiKeyList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminApiKeyList)
+	err := c.cc.Invoke(ctx, AccountService_ListAdminApiKeys_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *accountServiceClient) CreateAdminApiKey(ctx context.Context, in *CreateAdminApiKeyRequest, opts ...grpc.CallOption) (*CreateAdminApiKeyReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateAdminApiKeyReply)
+	err := c.cc.Invoke(ctx, AccountService_CreateAdminApiKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *accountServiceClient) DeleteAdminApiKey(ctx context.Context, in *DeleteAdminApiKeyRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, AccountService_DeleteAdminApiKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AccountServiceServer is the server API for AccountService service.
 // All implementations must embed UnimplementedAccountServiceServer
 // for forward compatibility.
@@ -596,6 +636,13 @@ type AccountServiceServer interface {
 	UpdateProfile(context.Context, *UpdateProfileRequest) (*User, error)
 	// ChangePassword signs out every other session.
 	ChangePassword(context.Context, *ChangePasswordRequest) (*emptypb.Empty, error)
+	// ListAdminApiKeys returns the signed-in user's personal admin API keys.
+	ListAdminApiKeys(context.Context, *emptypb.Empty) (*AdminApiKeyList, error)
+	// CreateAdminApiKey issues a new personal admin API key (sk-admin-...)
+	// inheriting the user's RBAC permissions. The plaintext key is returned once.
+	CreateAdminApiKey(context.Context, *CreateAdminApiKeyRequest) (*CreateAdminApiKeyReply, error)
+	// DeleteAdminApiKey permanently revokes one of the user's personal admin API keys.
+	DeleteAdminApiKey(context.Context, *DeleteAdminApiKeyRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedAccountServiceServer()
 }
 
@@ -611,6 +658,15 @@ func (UnimplementedAccountServiceServer) UpdateProfile(context.Context, *UpdateP
 }
 func (UnimplementedAccountServiceServer) ChangePassword(context.Context, *ChangePasswordRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ChangePassword not implemented")
+}
+func (UnimplementedAccountServiceServer) ListAdminApiKeys(context.Context, *emptypb.Empty) (*AdminApiKeyList, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAdminApiKeys not implemented")
+}
+func (UnimplementedAccountServiceServer) CreateAdminApiKey(context.Context, *CreateAdminApiKeyRequest) (*CreateAdminApiKeyReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAdminApiKey not implemented")
+}
+func (UnimplementedAccountServiceServer) DeleteAdminApiKey(context.Context, *DeleteAdminApiKeyRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteAdminApiKey not implemented")
 }
 func (UnimplementedAccountServiceServer) mustEmbedUnimplementedAccountServiceServer() {}
 func (UnimplementedAccountServiceServer) testEmbeddedByValue()                        {}
@@ -669,6 +725,60 @@ func _AccountService_ChangePassword_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AccountService_ListAdminApiKeys_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccountServiceServer).ListAdminApiKeys(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AccountService_ListAdminApiKeys_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccountServiceServer).ListAdminApiKeys(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AccountService_CreateAdminApiKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateAdminApiKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccountServiceServer).CreateAdminApiKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AccountService_CreateAdminApiKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccountServiceServer).CreateAdminApiKey(ctx, req.(*CreateAdminApiKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AccountService_DeleteAdminApiKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteAdminApiKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccountServiceServer).DeleteAdminApiKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AccountService_DeleteAdminApiKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccountServiceServer).DeleteAdminApiKey(ctx, req.(*DeleteAdminApiKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AccountService_ServiceDesc is the grpc.ServiceDesc for AccountService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -683,6 +793,18 @@ var AccountService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ChangePassword",
 			Handler:    _AccountService_ChangePassword_Handler,
+		},
+		{
+			MethodName: "ListAdminApiKeys",
+			Handler:    _AccountService_ListAdminApiKeys_Handler,
+		},
+		{
+			MethodName: "CreateAdminApiKey",
+			Handler:    _AccountService_CreateAdminApiKey_Handler,
+		},
+		{
+			MethodName: "DeleteAdminApiKey",
+			Handler:    _AccountService_DeleteAdminApiKey_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

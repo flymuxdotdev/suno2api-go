@@ -42,6 +42,8 @@ func (User) Edges() []ent.Edge {
 			Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("identities", UserIdentity.Type).
 			Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("admin_api_keys", AdminAPIKey.Type).
+			Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/aapeli/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
@@ -210,6 +211,21 @@ func (_c *UserCreate) AddIdentities(v ...*UserIdentity) *UserCreate {
 	return _c.AddIdentityIDs(ids...)
 }
 
+// AddAdminAPIKeyIDs adds the "admin_api_keys" edge to the AdminAPIKey entity by IDs.
+func (_c *UserCreate) AddAdminAPIKeyIDs(ids ...uuid.UUID) *UserCreate {
+	_c.mutation.AddAdminAPIKeyIDs(ids...)
+	return _c
+}
+
+// AddAdminAPIKeys adds the "admin_api_keys" edges to the AdminAPIKey entity.
+func (_c *UserCreate) AddAdminAPIKeys(v ...*AdminAPIKey) *UserCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddAdminAPIKeyIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_c *UserCreate) Mutation() *UserMutation {
 	return _c.mutation
@@ -404,6 +420,22 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(useridentity.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.AdminAPIKeysIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AdminAPIKeysTable,
+			Columns: []string{user.AdminAPIKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(adminapikey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

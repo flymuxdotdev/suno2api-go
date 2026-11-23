@@ -1,6 +1,5 @@
 {
   "Account type": "Account type",
-  "Administration": "Administration",
   "Authentication": "Authentication",
   "Back to dashboard": "Back to dashboard",
   "Coming soon": "Coming soon",
@@ -16,7 +15,6 @@
   "Optional — automatically discovered when omitted.": "Optional — automatically discovered when omitted.",
   "Paste OAuth exports and MCP token files, one per line or as a JSON array.": "Paste OAuth exports and MCP token files, one per line or as a JSON array.",
   "Personal": "Personal",
-  "Resources": "Resources",
   "Routing": "Routing",
   "Session ID": "Session ID",
   "The Suno models offered to clients: aliases, which versions are enabled, and their limits.": "The Suno models offered to clients: aliases, which versions are enabled, and their limits.",

@@ -52,9 +52,11 @@ type UserEdges struct {
 	RecoveryCodes []*TotpRecoveryCode `json:"recovery_codes,omitempty"`
 	// Identities holds the value of the identities edge.
 	Identities []*UserIdentity `json:"identities,omitempty"`
+	// AdminAPIKeys holds the value of the admin_api_keys edge.
+	AdminAPIKeys []*AdminAPIKey `json:"admin_api_keys,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [3]bool
+	loadedTypes [4]bool
 }
 
 // RolesOrErr returns the Roles value or an error if the edge
@@ -82,6 +84,15 @@ func (e UserEdges) IdentitiesOrErr() ([]*UserIdentity, error) {
 		return e.Identities, nil
 	}
 	return nil, &NotLoadedError{edge: "identities"}
+}
+
+// AdminAPIKeysOrErr returns the AdminAPIKeys value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) AdminAPIKeysOrErr() ([]*AdminAPIKey, error) {
+	if e.loadedTypes[3] {
+		return e.AdminAPIKeys, nil
+	}
+	return nil, &NotLoadedError{edge: "admin_api_keys"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -206,6 +217,11 @@ func (_m *User) QueryRecoveryCodes() *TotpRecoveryCodeQuery {
 // QueryIdentities queries the "identities" edge of the User entity.
 func (_m *User) QueryIdentities() *UserIdentityQuery {
 	return NewUserClient(_m.config).QueryIdentities(_m)
+}
+
+// QueryAdminAPIKeys queries the "admin_api_keys" edge of the User entity.
+func (_m *User) QueryAdminAPIKeys() *AdminAPIKeyQuery {
+	return NewUserClient(_m.config).QueryAdminAPIKeys(_m)
 }
 
 // Update returns a builder for updating this User.

@@ -9,6 +9,49 @@ import (
 )
 
 var (
+	// AdminAPIKeysColumns holds the columns for the "admin_api_keys" table.
+	AdminAPIKeysColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "name", Type: field.TypeString},
+		{Name: "key_hash", Type: field.TypeString, Unique: true},
+		{Name: "masked_key", Type: field.TypeString},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+		{Name: "user_id", Type: field.TypeUUID},
+	}
+	// AdminAPIKeysTable holds the schema information for the "admin_api_keys" table.
+	AdminAPIKeysTable = &schema.Table{
+		Name:       "admin_api_keys",
+		Columns:    AdminAPIKeysColumns,
+		PrimaryKey: []*schema.Column{AdminAPIKeysColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "admin_api_keys_users_admin_api_keys",
+				Columns:    []*schema.Column{AdminAPIKeysColumns[8]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "adminapikey_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{AdminAPIKeysColumns[2]},
+			},
+			{
+				Name:    "adminapikey_user_id",
+				Unique:  false,
+				Columns: []*schema.Column{AdminAPIKeysColumns[8]},
+			},
+			{
+				Name:    "adminapikey_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{AdminAPIKeysColumns[1]},
+			},
+		},
+	}
 	// RolesColumns holds the columns for the "roles" table.
 	RolesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -530,6 +573,7 @@ var (
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
+		AdminAPIKeysTable,
 		RolesTable,
 		SunoAPIKeysTable,
 		SunoAccountsTable,
@@ -548,6 +592,7 @@ var (
 )
 
 func init() {
+	AdminAPIKeysTable.ForeignKeys[0].RefTable = UsersTable
 	RolesTable.Annotation = &entsql.Annotation{}
 	RolesTable.Annotation.Checks = map[string]string{
 		"role_code_format": "code ~ '^[a-z][a-z0-9_]{1,63}$'",

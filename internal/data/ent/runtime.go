@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/data/ent/adminapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/role"
 	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
@@ -27,6 +28,27 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	adminapikeyMixin := schema.AdminAPIKey{}.Mixin()
+	adminapikeyMixinFields0 := adminapikeyMixin[0].Fields()
+	_ = adminapikeyMixinFields0
+	adminapikeyMixinFields1 := adminapikeyMixin[1].Fields()
+	_ = adminapikeyMixinFields1
+	adminapikeyFields := schema.AdminAPIKey{}.Fields()
+	_ = adminapikeyFields
+	// adminapikeyDescCreatedAt is the schema descriptor for created_at field.
+	adminapikeyDescCreatedAt := adminapikeyMixinFields1[0].Descriptor()
+	// adminapikey.DefaultCreatedAt holds the default value on creation for the created_at field.
+	adminapikey.DefaultCreatedAt = adminapikeyDescCreatedAt.Default.(func() time.Time)
+	// adminapikeyDescUpdatedAt is the schema descriptor for updated_at field.
+	adminapikeyDescUpdatedAt := adminapikeyMixinFields1[1].Descriptor()
+	// adminapikey.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	adminapikey.DefaultUpdatedAt = adminapikeyDescUpdatedAt.Default.(func() time.Time)
+	// adminapikey.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	adminapikey.UpdateDefaultUpdatedAt = adminapikeyDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// adminapikeyDescID is the schema descriptor for id field.
+	adminapikeyDescID := adminapikeyMixinFields0[0].Descriptor()
+	// adminapikey.DefaultID holds the default value on creation for the id field.
+	adminapikey.DefaultID = adminapikeyDescID.Default.(func() uuid.UUID)
 	roleMixin := schema.Role{}.Mixin()
 	roleMixinFields0 := roleMixin[0].Fields()
 	_ = roleMixinFields0

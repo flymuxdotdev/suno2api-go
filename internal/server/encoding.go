@@ -286,12 +286,18 @@ var errMissingCSRFHeader = errors.New("missing X-Requested-With header")
 // clients simply send the header.
 func csrfGuard(next stdhttp.Handler) stdhttp.Handler {
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && !safeMethod(r.Method) && r.Header.Get("X-Requested-With") == "" {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !safeMethod(r.Method) &&
+			r.Header.Get("X-Requested-With") == "" && !hasBearerAuth(r) {
 			writeError(w, stdhttp.StatusForbidden, errorBody{Code: "csrf_failed", Message: errMissingCSRFHeader.Error()})
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func hasBearerAuth(r *stdhttp.Request) bool {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	return len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ")
 }
 
 func safeMethod(method string) bool {

@@ -127,6 +127,25 @@ service AccountService {
       body: "*"
     };
   }
+
+  // ListAdminApiKeys returns the signed-in user's personal admin API keys.
+  rpc ListAdminApiKeys(google.protobuf.Empty) returns (AdminApiKeyList) {
+    option (google.api.http) = {get: "/api/account/api-keys"};
+  }
+
+  // CreateAdminApiKey issues a new personal admin API key (sk-admin-...)
+  // inheriting the user's RBAC permissions. The plaintext key is returned once.
+  rpc CreateAdminApiKey(CreateAdminApiKeyRequest) returns (CreateAdminApiKeyReply) {
+    option (google.api.http) = {
+      post: "/api/account/api-keys"
+      body: "*"
+    };
+  }
+
+  // DeleteAdminApiKey permanently revokes one of the user's personal admin API keys.
+  rpc DeleteAdminApiKey(DeleteAdminApiKeyRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/account/api-keys/{id}"};
+  }
 }
 
 // UserService manages accounts. Needs user:read / user:create / user:update.
@@ -559,4 +578,35 @@ message SystemSettings {
   OidcSettings oidc = 2;
   CaptchaSettings captcha = 3;
   ObjectStorageSettings object_storage = 4;
+}
+
+message AdminApiKey {
+  string id = 1;
+  string name = 2;
+  string masked_key = 3;
+  // Null when the key does not expire.
+  google.protobuf.Timestamp expires_at = 4;
+  // Null when the key has never been used.
+  google.protobuf.Timestamp last_used_at = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message AdminApiKeyList {
+  repeated AdminApiKey keys = 1;
+}
+
+message CreateAdminApiKeyRequest {
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+  // Optional expiry in days (0 means never expires).
+  int32 expires_in_days = 2;
+}
+
+message CreateAdminApiKeyReply {
+  AdminApiKey api_key = 1;
+  // Plaintext sk-admin-... secret, returned once on creation.
+  string plain_key = 2;
+}
+
+message DeleteAdminApiKeyRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
 }

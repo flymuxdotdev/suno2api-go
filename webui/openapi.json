@@ -5,6 +5,81 @@
     "version": "0.0.1"
   },
   "paths": {
+    "/api/account/api-keys": {
+      "get": {
+        "tags": [
+          "AccountService"
+        ],
+        "description": "ListAdminApiKeys returns the signed-in user's personal admin API keys.",
+        "operationId": "ListAdminApiKeys",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApiKeyList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "AccountService"
+        ],
+        "description": "CreateAdminApiKey issues a new personal admin API key (sk-admin-...)\n inheriting the user's RBAC permissions. The plaintext key is returned once.",
+        "operationId": "CreateAdminApiKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdminApiKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateAdminApiKeyReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/api-keys/{id}": {
+      "delete": {
+        "tags": [
+          "AccountService"
+        ],
+        "description": "DeleteAdminApiKey permanently revokes one of the user's personal admin API keys.",
+        "operationId": "DeleteAdminApiKey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {}
+          }
+        }
+      }
+    },
     "/api/account/password": {
       "post": {
         "tags": [
@@ -3269,6 +3344,62 @@
           "type": "string"
         }
       },
+      "AdminApiKey": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "maskedKey": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when the key does not expire.",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when the key has never been used.",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "maskedKey",
+          "expiresAt",
+          "lastUsedAt",
+          "createdAt"
+        ]
+      },
+      "AdminApiKeyList": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminApiKey"
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
       "AdminUser": {
         "type": "object",
         "properties": {
@@ -3450,6 +3581,38 @@
           },
           "newPassword": {
             "type": "string"
+          }
+        }
+      },
+      "CreateAdminApiKeyReply": {
+        "type": "object",
+        "properties": {
+          "apiKey": {
+            "$ref": "#/components/schemas/AdminApiKey"
+          },
+          "plainKey": {
+            "type": "string",
+            "description": "Plaintext sk-admin-... secret, returned once on creation."
+          }
+        },
+        "required": [
+          "apiKey",
+          "plainKey"
+        ]
+      },
+      "CreateAdminApiKeyRequest": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "expiresInDays": {
+            "type": "integer",
+            "description": "Optional expiry in days (0 means never expires).",
+            "format": "int32"
           }
         }
       },

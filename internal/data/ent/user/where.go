@@ -740,6 +740,29 @@ func HasIdentitiesWith(preds ...predicate.UserIdentity) predicate.User {
 	})
 }
 
+// HasAdminAPIKeys applies the HasEdge predicate on the "admin_api_keys" edge.
+func HasAdminAPIKeys() predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, AdminAPIKeysTable, AdminAPIKeysColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasAdminAPIKeysWith applies the HasEdge predicate on the "admin_api_keys" edge with a given conditions (other predicates).
+func HasAdminAPIKeysWith(preds ...predicate.AdminAPIKey) predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := newAdminAPIKeysStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.User) predicate.User {
 	return predicate.User(sql.AndPredicates(predicates...))

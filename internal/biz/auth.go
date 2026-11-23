@@ -75,14 +75,52 @@ type AuthUsecase struct {
 	roles    RoleRepo
 	settings SettingRepo
 	state    AuthStateRepo
+	keys     AdminAPIKeyRepo
 	mail     MailQueue
 	box      *secure.Box
 	oidc     OIDCProvider
 	opts     AuthOptions
 }
 
-func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, mail MailQueue, box *secure.Box, oidc OIDCProvider, opts AuthOptions) *AuthUsecase {
-	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, mail: mail, box: box, oidc: oidc, opts: opts}
+func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, keys AdminAPIKeyRepo, mail MailQueue, box *secure.Box, oidc OIDCProvider, opts AuthOptions) *AuthUsecase {
+	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, keys: keys, mail: mail, box: box, oidc: oidc, opts: opts}
+}
+
+// AuthenticateAdminAPIKey resolves a personal admin API key (sk-admin-...) to
+// its owning user's principal and live RBAC access. Session is nil on the
+// returned principal so session-only operations (password change, key minting)
+// can reject API-key callers.
+func (uc *AuthUsecase) AuthenticateAdminAPIKey(ctx context.Context, rawKey string) (*Principal, error) {
+	rawKey = strings.TrimSpace(rawKey)
+	if uc.keys == nil || !strings.HasPrefix(rawKey, AdminAPIKeyPrefix) {
+		return nil, nil
+	}
+	key, err := uc.keys.GetByHash(ctx, hashAdminAPIKey(rawKey))
+	if errors.Is(err, ErrAdminAPIKeyNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if key.Expired(now) {
+		return nil, nil
+	}
+	user, err := uc.users.Get(ctx, key.UserID)
+	if errors.Is(err, ErrUserNotFound) || (err == nil && !user.Active()) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	access, err := loadAccess(ctx, uc.users, uc.state, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	if key.LastUsedAt == nil || now.Sub(*key.LastUsedAt) > time.Minute {
+		_ = uc.keys.TouchLastUsed(ctx, key.ID, now)
+	}
+	return &Principal{User: user, Session: nil, Access: access}, nil
 }
 
 // Authenticate resolves a session cookie to its principal. It returns nil

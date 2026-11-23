@@ -26,9 +26,9 @@ export function AppSidebar() {
       <SidebarHeader>
         <AppTitle />
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className='gap-3 py-2'>
         {navGroups.map((props, i) => (
-          <NavGroup key={props.title ?? i} {...props} />
+          <NavGroup key={props.title ?? i} {...props} showDivider={i > 0} />
         ))}
       </SidebarContent>
       <SidebarFooter>

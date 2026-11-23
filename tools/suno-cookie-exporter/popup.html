@@ -128,7 +128,6 @@
         <section class="card">
           <div class="card-header">
             <span class="card-title" data-i18n="sectionUpstream">Upstream Settings</span>
-            <span class="tag tag-optional" data-i18n="badgeSoon">Preview</span>
           </div>
           <div class="upstream-body">
             <label class="field">
@@ -139,9 +138,12 @@
               <span class="field-label" data-i18n="labelAdminApiKey">Admin API Key</span>
               <input id="adminKeyInput" class="input" type="password" autocomplete="off" spellcheck="false" data-i18n-placeholder="placeholderAdminApiKey" />
             </label>
-            <div class="actions">
-              <button id="backBtn" class="btn btn-secondary" type="button" data-i18n="btnBack">Back</button>
-              <button id="saveUpstreamBtn" class="btn btn-primary" type="button" data-i18n="btnSaveUpstream">Save Settings</button>
+            <div class="actions-stack">
+              <div class="actions">
+                <button id="testUpstreamBtn" class="btn btn-secondary" type="button" data-i18n="btnTestUpstream">Test</button>
+                <button id="saveUpstreamBtn" class="btn btn-primary" type="button" data-i18n="btnSaveUpstream">Save</button>
+              </div>
+              <button id="backBtn" class="btn btn-secondary btn-full" type="button" data-i18n="btnBack">Back</button>
             </div>
             <p class="upstream-hint" data-i18n="upstreamHint"></p>
           </div>

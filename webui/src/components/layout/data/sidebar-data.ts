@@ -14,14 +14,13 @@ import { type SidebarData } from '../types'
 
 // Titles are i18n keys (see `msg`); they are translated where rendered.
 // Items with a `permission` are hidden from users without it (useNavGroups);
-// the matching routes enforce the same permission in `beforeLoad`. One
-// column without group headings: overview, resources, routing, then
-// administration. A settings area that outgrows the System Settings page
-// gets its own item here, not a nested sidebar. The profile is in the
-// account menu at the foot of the sidebar, not here.
+// the matching routes enforce the same permission in `beforeLoad`. Grouped
+// into three clear sections: overview, gateway resources, and administration.
+// The profile is in the account menu at the foot of the sidebar, not here.
 export const sidebarData: SidebarData = {
   navGroups: [
     {
+      title: msg('Overview'),
       items: [
         {
           title: msg('Dashboard'),
@@ -34,6 +33,11 @@ export const sidebarData: SidebarData = {
           icon: ScrollText,
           permission: 'usage:read',
         },
+      ],
+    },
+    {
+      title: msg('Resources'),
+      items: [
         {
           title: msg('Accounts'),
           url: '/accounts',
@@ -58,6 +62,11 @@ export const sidebarData: SidebarData = {
           icon: Globe,
           permission: 'proxy:read',
         },
+      ],
+    },
+    {
+      title: msg('Administration'),
+      items: [
         {
           title: msg('User Management'),
           url: '/users',

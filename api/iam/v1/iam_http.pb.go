@@ -533,11 +533,21 @@ func (c *AuthServiceHTTPClientImpl) VerifyEmail(ctx context.Context, in *TokenRe
 }
 
 const OperationAccountServiceChangePassword = "/iam.v1.AccountService/ChangePassword"
+const OperationAccountServiceCreateAdminApiKey = "/iam.v1.AccountService/CreateAdminApiKey"
+const OperationAccountServiceDeleteAdminApiKey = "/iam.v1.AccountService/DeleteAdminApiKey"
+const OperationAccountServiceListAdminApiKeys = "/iam.v1.AccountService/ListAdminApiKeys"
 const OperationAccountServiceUpdateProfile = "/iam.v1.AccountService/UpdateProfile"
 
 type AccountServiceHTTPServer interface {
 	// ChangePassword ChangePassword signs out every other session.
 	ChangePassword(context.Context, *ChangePasswordRequest) (*emptypb.Empty, error)
+	// CreateAdminApiKey CreateAdminApiKey issues a new personal admin API key (sk-admin-...)
+	// inheriting the user's RBAC permissions. The plaintext key is returned once.
+	CreateAdminApiKey(context.Context, *CreateAdminApiKeyRequest) (*CreateAdminApiKeyReply, error)
+	// DeleteAdminApiKey DeleteAdminApiKey permanently revokes one of the user's personal admin API keys.
+	DeleteAdminApiKey(context.Context, *DeleteAdminApiKeyRequest) (*emptypb.Empty, error)
+	// ListAdminApiKeys ListAdminApiKeys returns the signed-in user's personal admin API keys.
+	ListAdminApiKeys(context.Context, *emptypb.Empty) (*AdminApiKeyList, error)
 	UpdateProfile(context.Context, *UpdateProfileRequest) (*User, error)
 }
 
@@ -545,6 +555,9 @@ func RegisterAccountServiceHTTPServer(s *http.Server, srv AccountServiceHTTPServ
 	r := s.Route("/")
 	r.Handle("PATCH", "/api/account/profile", _AccountService_UpdateProfile0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/account/password", _AccountService_ChangePassword0_HTTP_Handler(srv))
+	r.Handle("GET", "/api/account/api-keys", _AccountService_ListAdminApiKeys0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/account/api-keys", _AccountService_CreateAdminApiKey0_HTTP_Handler(srv))
+	r.Handle("DELETE", "/api/account/api-keys/{id}", _AccountService_DeleteAdminApiKey0_HTTP_Handler(srv))
 }
 
 func _AccountService_UpdateProfile0_HTTP_Handler(srv AccountServiceHTTPServer) func(ctx http.Context) error {
@@ -585,9 +598,76 @@ func _AccountService_ChangePassword0_HTTP_Handler(srv AccountServiceHTTPServer) 
 	}
 }
 
+func _AccountService_ListAdminApiKeys0_HTTP_Handler(srv AccountServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in emptypb.Empty
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAccountServiceListAdminApiKeys)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListAdminApiKeys(ctx, req.(*emptypb.Empty))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*AdminApiKeyList)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AccountService_CreateAdminApiKey0_HTTP_Handler(srv AccountServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CreateAdminApiKeyRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAccountServiceCreateAdminApiKey)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CreateAdminApiKey(ctx, req.(*CreateAdminApiKeyRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*CreateAdminApiKeyReply)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _AccountService_DeleteAdminApiKey0_HTTP_Handler(srv AccountServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in DeleteAdminApiKeyRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationAccountServiceDeleteAdminApiKey)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.DeleteAdminApiKey(ctx, req.(*DeleteAdminApiKeyRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*emptypb.Empty)
+		return ctx.Result(200, reply)
+	}
+}
+
 type AccountServiceHTTPClient interface {
 	// ChangePassword ChangePassword signs out every other session.
 	ChangePassword(ctx context.Context, req *ChangePasswordRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	// CreateAdminApiKey CreateAdminApiKey issues a new personal admin API key (sk-admin-...)
+	// inheriting the user's RBAC permissions. The plaintext key is returned once.
+	CreateAdminApiKey(ctx context.Context, req *CreateAdminApiKeyRequest, opts ...http.CallOption) (rsp *CreateAdminApiKeyReply, err error)
+	// DeleteAdminApiKey DeleteAdminApiKey permanently revokes one of the user's personal admin API keys.
+	DeleteAdminApiKey(ctx context.Context, req *DeleteAdminApiKeyRequest, opts ...http.CallOption) (rsp *emptypb.Empty, err error)
+	// ListAdminApiKeys ListAdminApiKeys returns the signed-in user's personal admin API keys.
+	ListAdminApiKeys(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *AdminApiKeyList, err error)
 	UpdateProfile(ctx context.Context, req *UpdateProfileRequest, opts ...http.CallOption) (rsp *User, err error)
 }
 
@@ -611,6 +691,59 @@ func (c *AccountServiceHTTPClientImpl) ChangePassword(ctx context.Context, in *C
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateAdminApiKey CreateAdminApiKey issues a new personal admin API key (sk-admin-...)
+// inheriting the user's RBAC permissions. The plaintext key is returned once.
+func (c *AccountServiceHTTPClientImpl) CreateAdminApiKey(ctx context.Context, in *CreateAdminApiKeyRequest, opts ...http.CallOption) (*CreateAdminApiKeyReply, error) {
+	var out CreateAdminApiKeyReply
+	pattern := "/api/account/api-keys"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationAccountServiceCreateAdminApiKey),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteAdminApiKey DeleteAdminApiKey permanently revokes one of the user's personal admin API keys.
+func (c *AccountServiceHTTPClientImpl) DeleteAdminApiKey(ctx context.Context, in *DeleteAdminApiKeyRequest, opts ...http.CallOption) (*emptypb.Empty, error) {
+	var out emptypb.Empty
+	pattern := "/api/account/api-keys/{id}"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationAccountServiceDeleteAdminApiKey),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAdminApiKeys ListAdminApiKeys returns the signed-in user's personal admin API keys.
+func (c *AccountServiceHTTPClientImpl) ListAdminApiKeys(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*AdminApiKeyList, error) {
+	var out AdminApiKeyList
+	pattern := "/api/account/api-keys"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationAccountServiceListAdminApiKeys),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

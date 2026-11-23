@@ -6,6 +6,25 @@ export type ClientOptions = {
 
 export type ListValue = Array<string>;
 
+export type AdminApiKey = {
+    id: string;
+    name: string;
+    maskedKey: string;
+    /**
+     * Null when the key does not expire.
+     */
+    expiresAt: string | null;
+    /**
+     * Null when the key has never been used.
+     */
+    lastUsedAt: string | null;
+    createdAt: string;
+};
+
+export type AdminApiKeyList = {
+    keys: Array<AdminApiKey>;
+};
+
 export type AdminUser = {
     id: string;
     email: string;
@@ -77,6 +96,22 @@ export type CaptchaTestResult = {
 export type ChangePasswordRequest = {
     currentPassword: string;
     newPassword: string;
+};
+
+export type CreateAdminApiKeyReply = {
+    apiKey: AdminApiKey;
+    /**
+     * Plaintext sk-admin-... secret, returned once on creation.
+     */
+    plainKey: string;
+};
+
+export type CreateAdminApiKeyRequest = {
+    name: string;
+    /**
+     * Optional expiry in days (0 means never expires).
+     */
+    expiresInDays?: number;
 };
 
 export type CreateRoleRequest = {
@@ -1864,6 +1899,54 @@ export type RefreshSunoAccountBillingRequestWritable = {
 
 export type RotateSunoApiKeyRequestWritable = {
     [key: string]: unknown;
+};
+
+export type ListAdminApiKeysData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/account/api-keys';
+};
+
+export type ListAdminApiKeysResponses = {
+    /**
+     * OK
+     */
+    200: AdminApiKeyList;
+};
+
+export type ListAdminApiKeysResponse = ListAdminApiKeysResponses[keyof ListAdminApiKeysResponses];
+
+export type CreateAdminApiKeyData = {
+    body: CreateAdminApiKeyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/account/api-keys';
+};
+
+export type CreateAdminApiKeyResponses = {
+    /**
+     * OK
+     */
+    200: CreateAdminApiKeyReply;
+};
+
+export type CreateAdminApiKeyResponse = CreateAdminApiKeyResponses[keyof CreateAdminApiKeyResponses];
+
+export type DeleteAdminApiKeyData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/account/api-keys/{id}';
+};
+
+export type DeleteAdminApiKeyResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
 };
 
 export type ChangePasswordData = {

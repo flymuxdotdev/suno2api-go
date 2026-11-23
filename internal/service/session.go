@@ -105,6 +105,18 @@ func readCookie(ctx context.Context, name string) string {
 	return ck.Value
 }
 
+func readAdminBearer(ctx context.Context) string {
+	req, ok := khttp.RequestFromServerContext(ctx)
+	if !ok {
+		return ""
+	}
+	tok := extractBearerToken(req.Header.Get("Authorization"))
+	if strings.HasPrefix(tok, biz.AdminAPIKeyPrefix) {
+		return tok
+	}
+	return ""
+}
+
 // NewClientIP builds the resolver for the client's address from
 // server.http.trusted_proxies.
 func NewClientIP(c *conf.Server) (*clientip.Resolver, error) {
@@ -153,6 +165,18 @@ func (a *Authenticator) Middleware() middleware.Middleware {
 				return nil, biz.ErrUnauthorized
 			}
 			op := tr.Operation()
+			if bearer := readAdminBearer(ctx); bearer != "" {
+				principal, err := a.auth.AuthenticateAdminAPIKey(ctx, bearer)
+				if err != nil {
+					log.Error("authenticate admin api key", "err", err)
+					return nil, err
+				}
+				if principal == nil {
+					return nil, biz.ErrUnauthorized
+				}
+				ctx = biz.WithPrincipal(ctx, principal)
+				return next(ctx, req)
+			}
 			principal, revoke, err := a.auth.Authenticate(ctx, a.cookies.session(ctx))
 			if err != nil {
 				log.Error("authenticate", "err", err)
