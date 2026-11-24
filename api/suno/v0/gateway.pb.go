@@ -294,14 +294,10 @@ type V0CreateAudioRequest struct {
 	VocalGender string `protobuf:"bytes,12,opt,name=vocal_gender,proto3" json:"vocal_gender,omitempty"`
 	// ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one overrides instrumental. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
 	VoiceId string `protobuf:"bytes,13,opt,name=voice_id,proto3" json:"voice_id,omitempty"`
-	// A MIDI score for the song to play, from midi-upload-complete (`POST /v0/midi/uploads`). Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only, so no `lyrics` or `style`. Needs `model` `v6-wild`, which is the default with a score; any other model returns 400. It counts as one of `reference_audio_ids`' 10. As on suno.com, the song stays `queued` until a copyright check on the score passes, so it never streams early; a match fails it uncharged. Only for a suno.com user's song: an API key or `test_mode` returns 400.
+	// A MIDI score for the song to play, from midi-upload-complete (`POST /v0/midi/uploads`). Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only, so no `lyrics` or `style`. Needs `model` `v6-wild`, which is the default with a score; any other model returns 400. As on suno.com, the song stays `queued` until a copyright check on the score passes, so it never streams early; a match fails it uncharged.
 	MidiUploadId string `protobuf:"bytes,14,opt,name=midi_upload_id,proto3" json:"midi_upload_id,omitempty"`
-	// Up to 10 suno.com songs for the AI to work from. Use it to sample or chop a song, remaster it, cover it in a new style, mash songs up, pull out or drop a stem (an instrumental, an a cappella, the drums), take inspiration from a song, or edit one: change a few words or lines of its lyrics, redo a time range, add or cut a section, or add or drop an instrument. A small edit keeps the rest of the song's own audio; changing words in more than 5 places re-sings the whole song as a cover. For an edit, pass just that song and send no `duration`, `instrumental` or `vocal_gender`, which make the song regenerate whole. Say what to do in `description`, naming the songs by title, e.g. "chop the vocal hook from Sunrise into a lo-fi beat" or "in Sunrise, change 'the light is gone' to 'the light came home'"; never put an id or link in `description`. Simple mode only, so no `lyrics` or `style`. Ids come from `GET /v0/library` (and its search and liked lists), a playlist, or a song made earlier; each must be finished, and the user's own or one suno.com lets them remix (else 403, or 404 if they can't see it). Only for a suno.com user's song: an API key or `test_mode` returns 400.
-	ReferenceAudioIds []string `protobuf:"bytes,15,rep,name=reference_audio_ids,proto3" json:"reference_audio_ids,omitempty"`
 	// Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
 	Controls *V0GenerationControls `protobuf:"bytes,16,opt,name=controls,proto3" json:"controls,omitempty"`
-	// A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
-	WorkspaceId string `protobuf:"bytes,17,opt,name=workspace_id,proto3" json:"workspace_id,omitempty"`
 	// Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
 	IdempotencyKey string `protobuf:"bytes,18,opt,name=idempotency_key,proto3" json:"idempotency_key,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -436,25 +432,11 @@ func (x *V0CreateAudioRequest) GetMidiUploadId() string {
 	return ""
 }
 
-func (x *V0CreateAudioRequest) GetReferenceAudioIds() []string {
-	if x != nil {
-		return x.ReferenceAudioIds
-	}
-	return nil
-}
-
 func (x *V0CreateAudioRequest) GetControls() *V0GenerationControls {
 	if x != nil {
 		return x.Controls
 	}
 	return nil
-}
-
-func (x *V0CreateAudioRequest) GetWorkspaceId() string {
-	if x != nil {
-		return x.WorkspaceId
-	}
-	return ""
 }
 
 func (x *V0CreateAudioRequest) GetIdempotencyKey() string {
@@ -618,8 +600,6 @@ type V0CoverAudioRequest struct {
 	VoiceId string `protobuf:"bytes,9,opt,name=voice_id,proto3" json:"voice_id,omitempty"`
 	// Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
 	Controls *V0GenerationControls `protobuf:"bytes,10,opt,name=controls,proto3" json:"controls,omitempty"`
-	// A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
-	WorkspaceId string `protobuf:"bytes,11,opt,name=workspace_id,proto3" json:"workspace_id,omitempty"`
 	// Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
 	IdempotencyKey string `protobuf:"bytes,12,opt,name=idempotency_key,proto3" json:"idempotency_key,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -726,13 +706,6 @@ func (x *V0CoverAudioRequest) GetControls() *V0GenerationControls {
 	return nil
 }
 
-func (x *V0CoverAudioRequest) GetWorkspaceId() string {
-	if x != nil {
-		return x.WorkspaceId
-	}
-	return ""
-}
-
 func (x *V0CoverAudioRequest) GetIdempotencyKey() string {
 	if x != nil {
 		return x.IdempotencyKey
@@ -766,8 +739,6 @@ type V0ExtendAudioRequest struct {
 	VoiceId string `protobuf:"bytes,11,opt,name=voice_id,proto3" json:"voice_id,omitempty"`
 	// Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
 	Controls *V0GenerationControls `protobuf:"bytes,12,opt,name=controls,proto3" json:"controls,omitempty"`
-	// A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
-	WorkspaceId string `protobuf:"bytes,13,opt,name=workspace_id,proto3" json:"workspace_id,omitempty"`
 	// Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
 	IdempotencyKey string `protobuf:"bytes,14,opt,name=idempotency_key,proto3" json:"idempotency_key,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -886,13 +857,6 @@ func (x *V0ExtendAudioRequest) GetControls() *V0GenerationControls {
 		return x.Controls
 	}
 	return nil
-}
-
-func (x *V0ExtendAudioRequest) GetWorkspaceId() string {
-	if x != nil {
-		return x.WorkspaceId
-	}
-	return ""
 }
 
 func (x *V0ExtendAudioRequest) GetIdempotencyKey() string {
@@ -1139,8 +1103,6 @@ type V0MashupAudioRequest struct {
 	Duration int32 `protobuf:"varint,9,opt,name=duration,proto3" json:"duration,omitempty"`
 	// Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
 	Controls *V0GenerationControls `protobuf:"bytes,10,opt,name=controls,proto3" json:"controls,omitempty"`
-	// A workspace to file the new song in, from `GET /v0/workspaces`. Only for a suno.com user's song: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
-	WorkspaceId string `protobuf:"bytes,11,opt,name=workspace_id,proto3" json:"workspace_id,omitempty"`
 	// Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
 	IdempotencyKey string `protobuf:"bytes,12,opt,name=idempotency_key,proto3" json:"idempotency_key,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -1245,13 +1207,6 @@ func (x *V0MashupAudioRequest) GetControls() *V0GenerationControls {
 		return x.Controls
 	}
 	return nil
-}
-
-func (x *V0MashupAudioRequest) GetWorkspaceId() string {
-	if x != nil {
-		return x.WorkspaceId
-	}
-	return ""
 }
 
 func (x *V0MashupAudioRequest) GetIdempotencyKey() string {
@@ -1653,8 +1608,6 @@ type V0CreateSpeechRequest struct {
 	VocalGender string `protobuf:"bytes,10,opt,name=vocal_gender,proto3" json:"vocal_gender,omitempty"`
 	// Optional voice ID to speak in. Choose from the preset voices listed in the Quickstart, or, if your plan includes voice cloning, one of your own voices. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
 	VoiceId string `protobuf:"bytes,11,opt,name=voice_id,proto3" json:"voice_id,omitempty"`
-	// A workspace to file the new clip in, from `GET /v0/workspaces`. Only for a suno.com user's clip: an API key or `test_mode` returns 400, and a workspace the user may not add to returns 403.
-	WorkspaceId string `protobuf:"bytes,12,opt,name=workspace_id,proto3" json:"workspace_id,omitempty"`
 	// Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
 	IdempotencyKey string `protobuf:"bytes,13,opt,name=idempotency_key,proto3" json:"idempotency_key,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -1764,13 +1717,6 @@ func (x *V0CreateSpeechRequest) GetVocalGender() string {
 func (x *V0CreateSpeechRequest) GetVoiceId() string {
 	if x != nil {
 		return x.VoiceId
-	}
-	return ""
-}
-
-func (x *V0CreateSpeechRequest) GetWorkspaceId() string {
-	if x != nil {
-		return x.WorkspaceId
 	}
 	return ""
 }
@@ -2871,7 +2817,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"collection\x12\x16\n" +
 	"\x06cursor\x18\x02 \x01(\tR\x06cursor\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x14\n" +
-	"\x05query\x18\x04 \x01(\tR\x05query\"\xd7\x05\n" +
+	"\x05query\x18\x04 \x01(\tR\x05query\"\x81\x05\n" +
 	"\x14V0CreateAudioRequest\x12 \n" +
 	"\vdescription\x18\x01 \x01(\tR\vdescription\x12\x14\n" +
 	"\x05style\x18\x02 \x01(\tR\x05style\x12&\n" +
@@ -2887,10 +2833,8 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x0fduration_strict\x18\v \x01(\bH\x02R\x0fduration_strict\x88\x01\x01\x12\"\n" +
 	"\fvocal_gender\x18\f \x01(\tR\fvocal_gender\x12\x1a\n" +
 	"\bvoice_id\x18\r \x01(\tR\bvoice_id\x12&\n" +
-	"\x0emidi_upload_id\x18\x0e \x01(\tR\x0emidi_upload_id\x120\n" +
-	"\x13reference_audio_ids\x18\x0f \x03(\tR\x13reference_audio_ids\x129\n" +
-	"\bcontrols\x18\x10 \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12\"\n" +
-	"\fworkspace_id\x18\x11 \x01(\tR\fworkspace_id\x12(\n" +
+	"\x0emidi_upload_id\x18\x0e \x01(\tR\x0emidi_upload_id\x129\n" +
+	"\bcontrols\x18\x10 \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12(\n" +
 	"\x0fidempotency_key\x18\x12 \x01(\tR\x0fidempotency_keyB\v\n" +
 	"\t_durationB\x14\n" +
 	"\x12_duration_guidanceB\x12\n" +
@@ -2905,7 +2849,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x06format\x18\x02 \x01(\tR\x06format\x12\x1d\n" +
 	"\aconfirm\x18\x03 \x01(\bH\x00R\aconfirm\x88\x01\x01B\n" +
 	"\n" +
-	"\b_confirm\"\x89\x03\n" +
+	"\b_confirm\"\xe5\x02\n" +
 	"\x13V0CoverAudioRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x14\n" +
 	"\x05style\x18\x02 \x01(\tR\x05style\x12&\n" +
@@ -2917,9 +2861,8 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\bduration\x18\b \x01(\x05R\bduration\x12\x1a\n" +
 	"\bvoice_id\x18\t \x01(\tR\bvoice_id\x129\n" +
 	"\bcontrols\x18\n" +
-	" \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12\"\n" +
-	"\fworkspace_id\x18\v \x01(\tR\fworkspace_id\x12(\n" +
-	"\x0fidempotency_key\x18\f \x01(\tR\x0fidempotency_key\"\xe5\x03\n" +
+	" \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12(\n" +
+	"\x0fidempotency_key\x18\f \x01(\tR\x0fidempotency_key\"\xc1\x03\n" +
 	"\x14V0ExtendAudioRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12%\n" +
 	"\vcontinue_at\x18\x02 \x01(\x01H\x00R\vcontinue_at\x88\x01\x01\x12\x14\n" +
@@ -2933,8 +2876,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\bduration\x18\n" +
 	" \x01(\x05R\bduration\x12\x1a\n" +
 	"\bvoice_id\x18\v \x01(\tR\bvoice_id\x129\n" +
-	"\bcontrols\x18\f \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12\"\n" +
-	"\fworkspace_id\x18\r \x01(\tR\fworkspace_id\x12(\n" +
+	"\bcontrols\x18\f \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12(\n" +
 	"\x0fidempotency_key\x18\x0e \x01(\tR\x0fidempotency_keyB\x0e\n" +
 	"\f_continue_at\"\x83\x01\n" +
 	"\x11V0FullSongRequest\x12\x13\n" +
@@ -2960,7 +2902,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x0fidempotency_key\x18\r \x01(\tR\x0fidempotency_keyB\x11\n" +
 	"\x0f_lyrics_updatedB\x12\n" +
 	"\x10_context_start_sB\x10\n" +
-	"\x0e_context_end_s\"\xa5\x03\n" +
+	"\x0e_context_end_s\"\x81\x03\n" +
 	"\x14V0MashupAudioRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x125\n" +
 	"\x13additional_audio_id\x18\x02 \x01(\tB\x03\xe0A\x02R\x13additional_audio_id\x12\x14\n" +
@@ -2972,8 +2914,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\bmax_mode\x18\b \x01(\bR\bmax_mode\x12\x1a\n" +
 	"\bduration\x18\t \x01(\x05R\bduration\x129\n" +
 	"\bcontrols\x18\n" +
-	" \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12\"\n" +
-	"\fworkspace_id\x18\v \x01(\tR\fworkspace_id\x12(\n" +
+	" \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12(\n" +
 	"\x0fidempotency_key\x18\f \x01(\tR\x0fidempotency_key\"n\n" +
 	"\x14V0CreateStemsRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x17\n" +
@@ -2997,7 +2938,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x03key\x18\x03 \x01(\tR\x03key\x12\x14\n" +
 	"\x05tempo\x18\x04 \x01(\x05R\x05tempo\x12\x12\n" +
 	"\x04loop\x18\x05 \x01(\bR\x04loop\x12(\n" +
-	"\x0fidempotency_key\x18\x06 \x01(\tR\x0fidempotency_key\"\x89\x04\n" +
+	"\x0fidempotency_key\x18\x06 \x01(\tR\x0fidempotency_key\"\xe5\x03\n" +
 	"\x15V0CreateSpeechRequest\x12\x16\n" +
 	"\x06script\x18\x01 \x01(\tR\x06script\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
@@ -3010,8 +2951,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x0fduration_strict\x18\t \x01(\bH\x02R\x0fduration_strict\x88\x01\x01\x12\"\n" +
 	"\fvocal_gender\x18\n" +
 	" \x01(\tR\fvocal_gender\x12\x1a\n" +
-	"\bvoice_id\x18\v \x01(\tR\bvoice_id\x12\"\n" +
-	"\fworkspace_id\x18\f \x01(\tR\fworkspace_id\x12(\n" +
+	"\bvoice_id\x18\v \x01(\tR\bvoice_id\x12(\n" +
 	"\x0fidempotency_key\x18\r \x01(\tR\x0fidempotency_keyB\v\n" +
 	"\t_durationB\x14\n" +
 	"\x12_duration_guidanceB\x12\n" +

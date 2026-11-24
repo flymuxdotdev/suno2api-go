@@ -630,34 +630,29 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 		lyricsUpdated = true
 	}
 
+	captchaToken, captchaProvider, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	if err != nil || errResp != nil {
+		return errResp, err
+	}
+
 	contID := clipID
 	alignedPrompt := continuedPrompt
-	genReq := &studioGenerateRequest{
-		Task:                   "infill",
-		GenerationType:         "TEXT",
-		Title:                  title,
-		Tags:                   tags,
-		NegativeTags:           strings.TrimSpace(req.NegativeStyle),
-		MV:                     mapV0ModelToStudioMV(req.Model),
-		Prompt:                 contextPrompt,
-		ContinueClipID:         &contID,
-		ContinuedAlignedPrompt: &alignedPrompt,
-		InfillStartS:           &req.StartS,
-		InfillEndS:             &req.EndS,
-		InfillDurS:             &dur,
-		InfillContextStartS:    &ctxStart,
-		InfillContextEndS:      &ctxEnd,
-		OverrideFields:         []any{},
-		Metadata: studioGenerateMetadata{
-			CreateMode:                 "custom",
-			WebClientPathname:          "/edit-legacy/" + clipID,
-			DisableVolumeNormalization: false,
-			IsRemix:                    true,
-			InfillLyrics:               infillLyrics,
-			LyricsUpdated:              &lyricsUpdated,
-		},
-		TransactionUUID: uuid.NewString(),
-	}
+	genReq := buildBaseStudioGenerate(in.Account, req.Model, title, req.NegativeStyle, false, false, captchaToken, captchaProvider)
+	genReq.Task = "infill"
+	genReq.MakeInstrumental = nil
+	genReq.Tags = tags
+	genReq.Prompt = contextPrompt
+	genReq.ContinueClipID = &contID
+	genReq.ContinuedAlignedPrompt = &alignedPrompt
+	genReq.InfillStartS = &req.StartS
+	genReq.InfillEndS = &req.EndS
+	genReq.InfillDurS = &dur
+	genReq.InfillContextStartS = &ctxStart
+	genReq.InfillContextEndS = &ctxEnd
+	genReq.Metadata.WebClientPathname = "/edit-legacy/" + clipID
+	genReq.Metadata.IsRemix = true
+	genReq.Metadata.InfillLyrics = infillLyrics
+	genReq.Metadata.LyricsUpdated = &lyricsUpdated
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
 }
 

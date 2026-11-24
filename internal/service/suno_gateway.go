@@ -69,12 +69,6 @@ func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0Cr
 		route.AffinityMode = biz.AffinityRequired
 		route.AffinityType = biz.SunoResourceMIDIUpload
 		route.AffinityID = mid
-	} else if len(req.GetReferenceAudioIds()) > 0 {
-		if refID := strings.TrimSpace(req.GetReferenceAudioIds()[0]); refID != "" {
-			route.AffinityMode = biz.AffinityPreferred
-			route.AffinityType = biz.SunoResourceClip
-			route.AffinityID = refID
-		}
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio", req, out); err != nil {
