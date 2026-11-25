@@ -102,7 +102,6 @@ type SunoGatewayRoute struct {
 	AffinityMode    AffinityMode
 	AffinityType    string
 	AffinityID      string
-	IsVoiceStatus   bool
 	LocalClipRead   bool
 	LocalDownload   bool
 	TracksAsyncClip bool
@@ -217,12 +216,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	}
 	route := *req.Route
 
-	// 3. Gateway-specific read-only voice status check.
-	if route.IsVoiceStatus {
-		return uc.handleVoiceStatus(ctx, reqID, key, route.AffinityID)
-	}
-
-	// 3b. Local-read fast path for tracked clips (GET /v0/audio/{id} and
+	// 3. Local-read fast path for tracked clips (GET /v0/audio/{id} and
 	// POST /v0/audio/{id}/download) so reads never block on upstream or S3 download.
 	if uc.pipeline != nil && route.LocalClipRead {
 		if resp := uc.tryLocalClipRead(ctx, reqID, route, req.Body); resp != nil {
@@ -524,35 +518,6 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}
 	return v0ErrorResponse(reqID, http.StatusBadGateway, "upstream_error", "Upstream Suno request failed")
-}
-
-func (uc *SunoGatewayUsecase) handleVoiceStatus(ctx context.Context, reqID string, _ *SunoAPIKey, voiceID string) *SunoGatewayResponse {
-	res, err := uc.resources.Get(ctx, SunoResourceVoice, voiceID)
-	if err != nil {
-		log.Error("suno voice status lookup failed", "request_id", reqID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
-	}
-	if res == nil {
-		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Voice not found")
-	}
-	acc, err := uc.accounts.Get(ctx, res.AccountID)
-	if err != nil && !errors.Is(err, ErrSunoAccountNotFound) {
-		log.Error("suno voice status account lookup failed", "request_id", reqID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
-	}
-	valid, reason := uc.voiceAccountHealth(ctx, acc)
-	body, _ := json.Marshal(V0VoiceStatusResponse{
-		VoiceID:              voiceID,
-		Valid:                valid,
-		Reason:               reason,
-		RequiresReEnrollment: !valid,
-	})
-	return &SunoGatewayResponse{
-		StatusCode:  http.StatusOK,
-		ContentType: "application/json",
-		Body:        body,
-		RequestID:   reqID,
-	}
 }
 
 // SunoAccountTestGenerateInput carries operator-entered parameters for a live

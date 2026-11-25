@@ -21,7 +21,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 var (
@@ -250,7 +249,7 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0CreateStems(ctx context.Context, req *sunov0.V0CreateStemsRequest) (*sunov0.V0SubmissionResponse, error) {
+func (s *SunoGatewayService) V0CreateStems(ctx context.Context, req *sunov0.V0CreateStemsRequest) (*sunov0.V0StemGroupResponse, error) {
 	mode := strings.TrimSpace(req.GetMode())
 	if mode != "two" && mode != "twelve" {
 		return nil, v0InvalidRequest(`mode must be one of "two", "twelve"`)
@@ -266,14 +265,14 @@ func (s *SunoGatewayService) V0CreateStems(ctx context.Context, req *sunov0.V0Cr
 		AffinityID:   id,
 		EmitsType:    biz.SunoResourceStemGroup,
 	}
-	out := &sunov0.V0SubmissionResponse{}
+	out := &sunov0.V0StemGroupResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/stems", bodyMsg, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0GetStems(ctx context.Context, req *sunov0.V0GetStemsRequest) (*structpb.Struct, error) {
+func (s *SunoGatewayService) V0GetStems(ctx context.Context, req *sunov0.V0GetStemsRequest) (*sunov0.V0StemGroupResponse, error) {
 	id := strings.TrimSpace(req.GetId())
 	groupID := strings.TrimSpace(req.GetGroupId())
 	route := &biz.SunoGatewayRoute{
@@ -283,14 +282,14 @@ func (s *SunoGatewayService) V0GetStems(ctx context.Context, req *sunov0.V0GetSt
 		AffinityType: biz.SunoResourceClip,
 		AffinityID:   id,
 	}
-	out := &structpb.Struct{}
+	out := &sunov0.V0StemGroupResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/audio/"+id+"/stems/"+groupID, nil, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0CreateMIDI(ctx context.Context, req *sunov0.V0ClipIDRequest) (*sunov0.V0SubmissionResponse, error) {
+func (s *SunoGatewayService) V0CreateMIDI(ctx context.Context, req *sunov0.V0ClipIDRequest) (*sunov0.V0MIDITranscriptionResponse, error) {
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
 		Operation:    "midi",
@@ -299,7 +298,7 @@ func (s *SunoGatewayService) V0CreateMIDI(ctx context.Context, req *sunov0.V0Cli
 		AffinityType: biz.SunoResourceClip,
 		AffinityID:   id,
 	}
-	out := &sunov0.V0SubmissionResponse{}
+	out := &sunov0.V0MIDITranscriptionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/midi", nil, out); err != nil {
 		return nil, err
 	}
@@ -427,7 +426,7 @@ func (s *SunoGatewayService) V0CreateMIDIUpload(ctx context.Context, req *sunov0
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0CompleteMIDIUpload(ctx context.Context, req *sunov0.V0ClipIDRequest) (*structpb.Struct, error) {
+func (s *SunoGatewayService) V0CompleteMIDIUpload(ctx context.Context, req *sunov0.V0ClipIDRequest) (*sunov0.V0MIDIUploadCompleteResponse, error) {
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
 		Operation:    "export",
@@ -436,14 +435,14 @@ func (s *SunoGatewayService) V0CompleteMIDIUpload(ctx context.Context, req *suno
 		AffinityType: biz.SunoResourceMIDIUpload,
 		AffinityID:   id,
 	}
-	out := &structpb.Struct{}
+	out := &sunov0.V0MIDIUploadCompleteResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/midi/uploads/"+id+"/complete", nil, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0CreateSounds(ctx context.Context, req *sunov0.V0CreateSoundsRequest) (*sunov0.V0SoundsResponse, error) {
+func (s *SunoGatewayService) V0CreateSounds(ctx context.Context, req *sunov0.V0CreateSoundsRequest) (*sunov0.V0SubmissionResponse, error) {
 	if strings.TrimSpace(req.GetDescription()) == "" {
 		return nil, v0InvalidRequest("description is required")
 	}
@@ -454,7 +453,7 @@ func (s *SunoGatewayService) V0CreateSounds(ctx context.Context, req *sunov0.V0C
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
 	}
-	out := &sunov0.V0SoundsResponse{}
+	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/sounds", req, out); err != nil {
 		return nil, err
 	}
@@ -492,83 +491,67 @@ func (s *SunoGatewayService) V0ListVoices(ctx context.Context, _ *sunov0.V0ListV
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0CreateVoice(ctx context.Context, req *structpb.Struct) (*structpb.Struct, error) {
+func (s *SunoGatewayService) V0CreateVoice(ctx context.Context, req *sunov0.V0CreateVoiceRequest) (*sunov0.V0VoiceItem, error) {
 	route := &biz.SunoGatewayRoute{
 		Operation:    "generate",
 		Capability:   biz.SunoCapVoiceEnroll,
 		AffinityMode: biz.AffinityNone,
 		EmitsType:    biz.SunoResourceVoice,
 	}
-	out := &structpb.Struct{}
+	out := &sunov0.V0VoiceItem{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices", req, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0UploadVoiceRecording(ctx context.Context, req *structpb.Struct) (*structpb.Struct, error) {
+func (s *SunoGatewayService) V0UploadVoiceRecording(ctx context.Context, req *sunov0.V0UploadVoiceRecordingRequest) (*sunov0.V0VoiceRecordingResponse, error) {
 	route := &biz.SunoGatewayRoute{
 		Operation:    "generate",
 		Capability:   biz.SunoCapVoiceEnroll,
 		AffinityMode: biz.AffinityNone,
 	}
-	out := &structpb.Struct{}
+	out := &sunov0.V0VoiceRecordingResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices/recordings", req, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0GetVoicePhrase(ctx context.Context, _ *emptypb.Empty) (*structpb.Struct, error) {
+func (s *SunoGatewayService) V0GetVoicePhrase(ctx context.Context, _ *emptypb.Empty) (*sunov0.V0VoicePhraseResponse, error) {
 	route := &biz.SunoGatewayRoute{
 		Operation:    "generate",
 		Capability:   biz.SunoCapVoiceEnroll,
 		AffinityMode: biz.AffinityNone,
 	}
-	out := &structpb.Struct{}
+	out := &sunov0.V0VoicePhraseResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices/phrase", nil, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0ListVoiceVerifications(ctx context.Context, _ *emptypb.Empty) (*structpb.Struct, error) {
+func (s *SunoGatewayService) V0ListVoiceVerifications(ctx context.Context, _ *emptypb.Empty) (*sunov0.V0VoiceVerificationListResponse, error) {
 	route := &biz.SunoGatewayRoute{
 		Operation:    "generate",
 		Capability:   biz.SunoCapVoiceEnroll,
 		AffinityMode: biz.AffinityNone,
 	}
-	out := &structpb.Struct{}
+	out := &sunov0.V0VoiceVerificationListResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices/verifications", nil, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0CreateVoiceVerification(ctx context.Context, req *structpb.Struct) (*structpb.Struct, error) {
+func (s *SunoGatewayService) V0CreateVoiceVerification(ctx context.Context, req *sunov0.V0CreateVoiceVerificationRequest) (*sunov0.V0VoiceVerification, error) {
 	route := &biz.SunoGatewayRoute{
 		Operation:    "generate",
 		Capability:   biz.SunoCapVoiceEnroll,
 		AffinityMode: biz.AffinityNone,
 	}
-	out := &structpb.Struct{}
+	out := &sunov0.V0VoiceVerification{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices/verifications", req, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (s *SunoGatewayService) V0GetVoiceStatus(ctx context.Context, req *sunov0.V0ClipIDRequest) (*sunov0.V0VoiceStatusResponse, error) {
-	id := strings.TrimSpace(req.GetId())
-	route := &biz.SunoGatewayRoute{
-		Operation:     "generate",
-		IsVoiceStatus: true,
-		AffinityMode:  biz.AffinityRequired,
-		AffinityType:  biz.SunoResourceVoice,
-		AffinityID:    id,
-	}
-	out := &sunov0.V0VoiceStatusResponse{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices/"+id+"/status", nil, out); err != nil {
 		return nil, err
 	}
 	return out, nil

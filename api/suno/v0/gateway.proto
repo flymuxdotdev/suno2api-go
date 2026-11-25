@@ -5,16 +5,40 @@ package suno.v0;
 import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/empty.proto";
-import "google/protobuf/struct.proto";
+import "google/protobuf/wrappers.proto";
 
 option go_package = "github.com/aapeli/suno2api-go/api/suno/v0;v0";
 
-// SunoV0GatewayService declares the Suno v0-compatible multi-account gateway
-// data-plane API contract. Authenticate with `Authorization: Bearer sk-suno-...`.
-// Served by internal/service/suno_gateway.go through Kratos HTTP transport
-// (native snake_case protojson, no CSRF).
+// Suno v0-compatible data-plane API. It follows Suno's official `/v0/` JSON
+// contract (reconstructed from Suno's MCP tool schemas and verified against the
+// live API), plus a few gateway extensions that are marked as such.
+//
+// - **Authentication**: `Authorization: Bearer <api_key>` on every request.
+// - **Bodies**: snake_case JSON. A field described as *nullable* is always
+//   present and holds `null` when it has no value; a field described as
+//   *optional* is omitted entirely. Unknown request fields are ignored.
+// - **Errors**: a non-2xx status with `{"error": "<message>", "code":
+//   "<snake_case_code>"}`. Codes Suno returns are passed through unchanged (for
+//   example `invalid_request`, `not_found`, `forbidden`); the gateway adds a
+//   few of its own, such as `no_eligible_account`.
+// - **Credits**: every response carries an `X-Suno-Credits-Used` header with the
+//   number of credits the call consumed. Credits never appear in JSON bodies.
+// - **Generation is asynchronous**: creation endpoints return a submission
+//   receipt at once. Poll `GET /v0/audio/{id}` until `status` is `complete`
+//   (audio ready) or `error` (reason in `error`).
+// - **IDs**: every `id` a response returns is a gateway ID. Pass it back to this
+//   API unchanged; it is not a suno.com clip ID.
+//
+// This document is the gateway's contract. Not every endpoint is served by the
+// gateway yet.
 service SunoV0GatewayService {
-  // Generate audio — Generate audio  Generates a new audio clip in one of two modes. **Simple:** `description` alone; the lyrics and style are written for you. **Custom:** `lyrics`, usually with `style` and `title`. Mixing the modes returns a `400`: `description` takes no `style`, and no `lyrics` unless `instrumental` is `true`. With `instrumental: true`, `lyrics` and `description` may both be omitted. For a suno.com user, simple mode can also work from up to 10 of their songs in `reference_audio_ids`, to remix, sample, remaster, restyle, mash up or split stems from them, or to edit one, with `description` saying what to do. For a straight cover, extension or two-song mashup, the dedicated routes give more control. Through MCP, a suno.com sign-in gets 2 songs per call, charged to their credits, so confirm before making several calls at once; for a sound effect, a loop or a sting of a few seconds, use sounds-create. Poll `GET /v0/audio/{id}` for the result: the clip is playable once `status` is `streaming`.
+  // Generates new audio, usually two clips per request. Returns a submission
+  // receipt; poll `GET /v0/audio/{id}` for each clip in `clip_ids`.
+  //
+  // Two modes. **Simple:** send `description` alone and the lyrics and style are
+  // written for you. **Custom:** send `lyrics`, usually with `style` and
+  // `title`. Mixing the modes returns `400`. With `instrumental: true`, both
+  // `lyrics` and `description` may be omitted.
   rpc V0CreateAudio(V0CreateAudioRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio"
@@ -22,12 +46,22 @@ service SunoV0GatewayService {
     };
   }
 
-  // Retrieve audio — Retrieve audio  Retrieves the current state of an audio clip. Poll after any creation call. A generated clip is playable once `status` reaches `streaming`: play it through `GET /v0/audio/{id}/stream`, or share `song_url` when it is present. Keep polling until `complete` or `error` only when you need the finished file or its duration. It reads one clip per call, by `id`; through MCP, audio-wait takes several clips' `ids` at once. A suno.com song's `metadata` also carries the settings its Song Details shows: `model`, `negative_style`, `max_mode` and `controls`.
+  // Retrieves the current state of an audio clip. Poll it after any creation
+  // call.
+  //
+  // `status` moves through `submitted`, `queued` and `streaming` to `complete`,
+  // or ends in `error` with the reason in `error`. On this gateway, `complete`
+  // means the finished audio is ready to download through
+  // `POST /v0/audio/{id}/download`. A generation Suno rejects ends as an `error`
+  // clip rather than failing the creation call.
   rpc V0GetAudio(V0ClipIDRequest) returns (V0AudioClipResponse) {
     option (google.api.http) = {get: "/v0/audio/{id}"};
   }
 
-  // Edit a song — Edit a song  Changes the title, lyrics, caption or any combination of them on a song in the signed-in suno.com user's library. The caption is the song's description on its suno.com page; an empty string clears it. It never changes who can see the song. Only for a suno.com user whose token grants `library:write`; an API key gets 403.  Titles, lyrics and captions pass the same content check suno.com runs: disallowed text returns 400, and so does a caption over 500 characters.  New lyrics are aligned again, as on suno.com: `GET /v0/audio/{id}/lyrics-alignment` times the new words once that run lands.
+  // Changes the title, lyrics, caption or any combination of them on a clip.
+  // Only the fields sent are changed, and the response echoes them; an empty
+  // string clears a field. The caption is the song's description on its
+  // suno.com page.
   rpc V0PatchAudio(V0PatchAudioRequest) returns (V0AudioPatchResponse) {
     option (google.api.http) = {
       patch: "/v0/audio/{id}"
@@ -35,7 +69,16 @@ service SunoV0GatewayService {
     };
   }
 
-  // Download an audio clip (mp3/wav). Omitting confirm=true previews credit cost.
+  // Returns a URL to download the finished audio as `mp3` (the default) or
+  // `wav`, following Suno's three-state contract.
+  //
+  // Without `confirm: true` the answer is `requires_credit`, with the cost in
+  // `credits_remaining` and a `message` to show the user. With `confirm: true`
+  // it is `processing` while the file is prepared (call again in a few
+  // seconds), then `ok` with a signed `url` that works until `expires_at`.
+  //
+  // The gateway serves the audio from its own storage, so a download never
+  // spends a Suno download credit.
   rpc V0DownloadAudio(V0DownloadAudioRequest) returns (V0AudioDownloadResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/download"
@@ -43,7 +86,13 @@ service SunoV0GatewayService {
     };
   }
 
-  // Create a cover — Create a cover  Creates a new audio clip by covering an existing one with a new style or voice. The source must be `complete` (`400` otherwise). A voice always sings, so supplying voice_id keeps the vocals even with no lyrics. Signed in with Suno, the source may also be any suno.com song you may remix there: `404` if you can't see it, `403` if you can't remix it, `503` while it is still finishing. A cover takes its source's title unless you set `title`.
+  // Creates a new clip by covering an existing one with a new style or voice.
+  // The source must be `complete`. Returns a submission receipt.
+  //
+  // An empty body is valid and starts a cover with default settings. Omitted
+  // `lyrics` make the cover instrumental unless `voice_id` is set, so pass the
+  // source's lyrics to keep its vocals. The cover takes its source's title
+  // unless you set `title`.
   rpc V0CreateCover(V0CoverAudioRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/covers"
@@ -51,7 +100,12 @@ service SunoV0GatewayService {
     };
   }
 
-  // Create an extension — Create an extension  Continues the source clip (`id`) from `continue_at` seconds. The new clip contains **only the continuation**, not the source followed by it — join the chain with `POST /v0/audio/{id}/full-song` to get the whole song. The source must be `complete` (`400` otherwise), and `continue_at` is relative to the source clip's own audio. A response with `clip_ids` made one continuation per id, each the end of its own chain: extend or join the one you want, not both. Signed in with Suno, the source may also be any suno.com song you may remix there: `404` if you can't see it, `403` if you can't remix it, `503` while it is still finishing. A chain that starts at such a song joins with `full-song` like any other.
+  // Continues the source clip from `continue_at` seconds. The source must be
+  // `complete`. Returns a submission receipt.
+  //
+  // The new clip contains **only the continuation**, not the source followed by
+  // it. Join it back with `POST /v0/audio/{id}/full-song` to get the whole
+  // song. If `clip_ids` lists several clips, each is a separate continuation.
   rpc V0CreateExtension(V0ExtendAudioRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/extensions"
@@ -59,7 +113,12 @@ service SunoV0GatewayService {
     };
   }
 
-  // Get the whole song — Get the whole song  Joins an extension (`id`) and everything it continues from into a single track. The whole chain is resolved automatically, so you only name the last extension. When an extension call returned `clip_ids`, name the one you want: each is a separate chain end. Every clip in the chain must be `complete` (`400` otherwise), and a chain is joinable up to 20 segments — the source plus 19 extensions. A longer chain returns `400` and there is no partial join.  Signed in with Suno, a chain may start at a suno.com song you extended: the join begins with that song and the songs it continues on suno.com, and `concat_clip_ids` starts with its id; those earlier suno.com songs don't count toward the 20. `404` if you can no longer see it, `403` if you can no longer remix it.  Joining is free: no credits, no usage limit, since the extends that built the chain were already metered. It is idempotent per chain — joining the same chain again returns the first join's clip (with its current status) instead of producing a second one, so retries are safe. A failed join can be retried up to 3 times per chain; after that the failed clip is returned instead of starting another job. A join that never reports back is retried the same way once no worker could still finish it (30 minutes), which also counts against the 3 attempts. Requires the same `generate.extend` feature as creating the extension.  Poll `GET /v0/audio/{id}` for the result rather than blocking on the stream endpoint — a cold join can exceed its wait window.
+  // Joins an extension (`id`) and everything it continues from into a single
+  // track. Name the last extension of the chain; the rest is resolved
+  // automatically. Every clip in the chain must be `complete`.
+  //
+  // Joining is free and idempotent per chain: joining the same chain again
+  // returns the same clip with its current status, so retries are safe.
   rpc V0CreateFullSong(V0FullSongRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/full-song"
@@ -67,10 +126,13 @@ service SunoV0GatewayService {
     };
   }
 
-  // Replace a section (infill) of an existing clip between `start_s` and `end_s`,
-  // optionally rewriting the lyrics in that section. Poll `GET /v0/audio/{id}` for
-  // the replacement candidates, then join the chosen candidate with
-  // `POST /v0/audio/{candidate_id}/full-song` (`is_infill: true`).
+  // **Gateway extension**, with no official Suno equivalent. Replaces the
+  // section of an existing clip between `start_s` and `end_s` seconds with
+  // newly generated audio, optionally singing new `lyrics` for that section.
+  //
+  // Returns up to two replacement candidates in `clip_ids`. Poll them with
+  // `GET /v0/audio/{id}`, then join the chosen one back with
+  // `POST /v0/audio/{candidate_id}/full-song`.
   rpc V0CreateInfill(V0InfillAudioRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/infill"
@@ -78,7 +140,9 @@ service SunoV0GatewayService {
     };
   }
 
-  // Create a mashup — Create a mashup  Blends the source clip (`id`) with one additional clip. Mashups currently take exactly two parents. Both must be `complete` (`400` otherwise). Signed in with Suno, either may also be any suno.com song you may remix there: `404` if you can't see it, `403` if you can't remix it, `503` while it is still finishing.
+  // Blends the source clip (`id`) with one additional clip
+  // (`additional_audio_id`). Both must be `complete`. Returns a submission
+  // receipt.
   rpc V0CreateMashup(V0MashupAudioRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/mashups"
@@ -86,35 +150,73 @@ service SunoV0GatewayService {
     };
   }
 
-  // Separate audio into stems — Separate audio into stems  Splits a finished clip (`id`) into stems, as suno.com's Get Stems does: two takes of the mode's parts, each stem marked with its `take`. `two` is vocals and instrumental, 4 stems in all. `twelve` is the 12 parts (vocals, backing vocals, drums, bass, guitar, keyboard, percussion, strings, synth, FX, brass, woodwinds), 24 stems in all. A part the song doesn't have still completes, as a near-silent stem. Each stem is an ordinary clip, so `GET /v0/audio/{id}`, the stream and playback tokens work on its `audio_id`. Requires the `generate.stems` feature. A stem can't be separated again, and the source can be at most 16 minutes long.  Only a suno.com user can call it for now; an API key receives 403 `user_principal_required`. Signed in with Suno, the stems are songs in the user's suno.com library and the split costs suno.com's stem price in the user's credits: 5 per take for `two` (10) and 25 per take for `twelve` (50), charged as each take's vocals stem finishes. A take whose vocals stem fails costs nothing, and its other stems are still delivered. The source must be a song in the user's suno.com library, whether it was made through this API or on suno.com itself.  The split runs in the background: poll `GET /v0/audio/{id}/stems/{group_id}` until `status` leaves `pending`, typically within a minute or two. `partial` means some stems failed and the rest are ready. Send an `Idempotency-Key` to retry safely: the same key and source return the first group instead of starting, and paying for, another.
-  rpc V0CreateStems(V0CreateStemsRequest) returns (V0SubmissionResponse) {
+  // Splits a finished clip into stems, as suno.com's Get Stems does: two takes
+  // of the mode's parts, each stem marked with its `take`. `two` gives a vocals
+  // and an instrumental stem (4 stems in all); `twelve` gives 12 parts (24
+  // stems in all).
+  //
+  // The split runs in the background. Poll
+  // `GET /v0/audio/{id}/stems/{group_id}` with the returned `id` until `status`
+  // leaves `pending`, typically within a minute or two.
+  rpc V0CreateStems(V0CreateStemsRequest) returns (V0StemGroupResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/stems"
       body: "*"
     };
   }
 
-  // Retrieve stems — Retrieve stems  Returns a stem group made by `POST /v0/audio/{id}/stems`. `status` is `pending` until every stem has finished, then `complete`, `error`, or `partial` when only some stems succeeded. Each stem's `audio_id` is a clip.
-  rpc V0GetStems(V0GetStemsRequest) returns (google.protobuf.Struct) {
+  // Returns a stem group made by `POST /v0/audio/{id}/stems`. Each stem's
+  // `audio_id` is an ordinary clip.
+  rpc V0GetStems(V0GetStemsRequest) returns (V0StemGroupResponse) {
     option (google.api.http) = {get: "/v0/audio/{id}/stems/{group_id}"};
   }
 
-  // Transcribe audio to MIDI — Transcribe audio to MIDI  Transcribes one of the signed-in suno.com user's own finished songs into a multi-track MIDI file, as suno.com's Studio does. Any song in their library works, including a stem. Requires the `audio.midi` feature (otherwise `403` `feature_not_on_plan`), a token that grants `library:read` and `credits:spend`, and a suno.com plan with Studio (Premier; otherwise `403` with reason `plan_required`). An API key gets 403.  The first call starts the transcription and answers `processing`; call again with the same id until `status` is `ok`, usually within a minute. A transcription costs 10 of the user's suno.com credits (none for a stem from suno.com's generative Get Stems), charged once when it finishes; a song already transcribed, here or in Studio, is served again for free. Tell the user the cost before the first call.  On `ok`, `url` downloads the `.mid` file under the song's title, and `instruments` lists its tracks with how many notes each has. Hosts that show apps render a download button for `url`; elsewhere, share it. `failed` means the transcription errored and nothing was charged.  Refusals carry a `reason`: `plan_required` (403, `feature_not_on_plan`), `quota_exhausted` (402, `insufficient_credits`), `invalid_asset` (404, `not_found`, a song that failed to generate) and `not_ready` (422, `not_ready`, a song still generating; call again once it has finished).
-  rpc V0CreateMIDI(V0ClipIDRequest) returns (V0SubmissionResponse) {
+  // Transcribes a finished clip into a multi-track MIDI file.
+  //
+  // The first call starts the transcription and answers `processing`. Call
+  // again with the same `id` until `status` is `ok`, usually within a minute.
+  // On `ok`, `url` downloads the `.mid` file and `instruments` lists its
+  // tracks.
+  rpc V0CreateMIDI(V0ClipIDRequest) returns (V0MIDITranscriptionResponse) {
     option (google.api.http) = {post: "/v0/audio/{id}/midi"};
   }
 
-  // Retrieve audio analysis — Retrieve audio analysis  Returns what the clip sounds like and its musical timing map. `terms` and `labels` describe the audio itself, as heard by a tagging model rather than taken from the prompt: the voice, instruments, genre, mood and how polished the mix is. Use them to check a take against what was asked for, or to compare takes and pick one, e.g. for a video.  The timing map has every beat with its position in the bar, the tempo, the meter, structural sections and the key. This is what syncing video to music needs, e.g. cutting on every downbeat (`bar_position: 1`) or changing scene where a section starts. Sections that share a `label` repeat the same material, so a recurring label is usually the chorus. For word timings use `GET /v0/audio/{id}/lyrics-alignment`.  Analysis is a separate model run, so it is not ready the moment the clip is. The first request starts the run; it is not charged, and repeating it does not start a second one. The beats (with `bpm`, `time_signature` and `key`), the sections (with `duration_s`) and the description (`terms` and `labels`) are separate runs, and each part is served as soon as its run completes, even while `status` is still `processing`. A run that fails is tried again, up to three times in all, so a part can arrive minutes later.  `status` is `processing` while a run is expected, in flight or due to be tried again; poll until it leaves `processing`, typically within a minute. It is then `complete` when at least one part succeeded, or `unavailable` when none did. Either way no further run starts, so stop polling; a part left empty or null failed every try. `key` can also be null when the key could not be determined.  A song in the caller's own suno.com library is analysed too, for a token with `library:read`, five at a time: the rest read `processing` until one of those finishes.
+  // Returns what the clip sounds like and its musical timing map.
+  //
+  // `terms` and `labels` describe the audio itself, as heard by a tagging
+  // model: the voice, instruments, genre and mood. The timing map has every
+  // beat with its position in the bar (`beats`), the tempo (`bpm`), the meter
+  // (`time_signature`), structural `sections` and the `key`. Sections that
+  // share a `label` repeat the same material, so a recurring label is usually
+  // the chorus.
+  //
+  // Analysis is a separate model run. The first request starts it and answers
+  // `processing`, with empty arrays and null values. Each part is served as
+  // soon as its run completes, even while `status` is still `processing`; poll
+  // until `status` leaves it. It then reads `complete` when at least one part
+  // succeeded, or `unavailable` when none did. Either way no further run
+  // starts, and a part left empty or null failed.
   rpc V0GetAudioAnalysis(V0ClipIDRequest) returns (V0AudioAnalysisResponse) {
     option (google.api.http) = {get: "/v0/audio/{id}/analysis"};
   }
 
-  // Retrieve lyric alignment — Retrieve lyric alignment  Returns the clip's lyrics with the span of audio each word is sung over — what a karaoke or caption display needs.  Alignment is produced by a separate model run, so it is not ready the moment the clip is. Poll until `status` leaves `processing`, or subscribe to the `audio.alignment.ready` webhook. The first request for a clip that has no alignment yet starts the run; it is not charged, and repeating it does not start a second one.  `status` is `complete` once the words are in hand (`words` is legitimately empty for an instrumental), `processing` while a run is expected or in flight, and `unavailable` when no alignment could be produced — a final answer, so stop polling on it. Word timings are best-effort: a word the aligner could not place carries `success: false` and a span inferred from its neighbour.  A song in the caller's own suno.com library, for a token with `library:read`, gets the alignment suno.com stored for it. No run starts for one, so a song suno.com never aligned is `unavailable`, though one made in the last ten minutes reads `processing` while suno.com aligns it.
+  // Returns the clip's lyrics with the span of audio each word is sung over,
+  // for a karaoke or caption display.
+  //
+  // Alignment is a separate model run. The first request for a clip that has no
+  // alignment yet starts it. Poll until `status` leaves `processing`. It then
+  // reads `complete` once the words are in hand (`words` is legitimately empty
+  // for an instrumental), or `unavailable` when no alignment could be produced.
   rpc V0GetLyricsAlignment(V0ClipIDRequest) returns (V0LyricsAlignmentResponse) {
     option (google.api.http) = {get: "/v0/audio/{id}/lyrics-alignment"};
   }
 
-  // Upload an audio file directly as multipart/form-data (`file` binary + optional `title`). Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`.
+  // Uploads an audio file as `multipart/form-data`: the `file` part with the
+  // binary content, plus an optional `title`. Returns a submission receipt;
+  // poll `GET /v0/audio/{id}`.
+  //
+  // Suno validates the audio afterwards: an unsupported file ends with
+  // `status: "error"` and the reason in `error`.
   rpc V0UploadAudio(V0UploadAudioRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/uploads"
@@ -122,7 +224,15 @@ service SunoV0GatewayService {
     };
   }
 
-  // Start an upload — Start an upload  Starts an upload whose file goes straight to storage rather than through the request body. Use it for files too large to send inline, and whenever the file's bytes are not at hand, such as a file the user attached in a chat. Call it as soon as the user wants to use their own audio, before they attach anything, so the uploader is where they drop the file.  When the user attached the file in this chat, pass it as `file`: the upload starts at once and the response is the clip, as from `POST /v0/audio/upload-sessions/{id}/complete`, with nothing left to send.  Otherwise the response holds the clip `id` the upload will become and two ways to send the file, each good for one file for one hour:  - `upload_url`: send the raw file bytes in one HTTP `PUT`, for example   `curl -T song.mp3 "<upload_url>"`. Quote the URL. - `upload_page_url`: a page where the user picks the file in their browser.   Give it to the user when you cannot read the file yourself.  If the user attached a file in the chat but you passed no `file`, or the call refused it, and you can't `PUT` it yourself, still call this endpoint so the uploader opens, then ask them to pick the same file there or at `upload_page_url`.  Both are credentials for this one upload, so share them only with the person uploading. Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`, then poll `GET /v0/audio/{id}` as for `POST /v0/audio/uploads`. Formats and limits are the same as that endpoint's. When the uploader reports the upload, carry on with what the user asked for, such as a cover of it, without asking again.  This endpoint requires the `audio.upload` feature.
+  // Starts an upload whose file goes straight to storage rather than through
+  // the request body. Use it for files too large to send inline.
+  //
+  // The response holds the clip `id` the upload will become and two ways to
+  // send the file, each good for one file for one hour:
+  // - `upload_url`: send the raw file bytes in one HTTP `PUT`.
+  // - `upload_page_url`: a page where the user picks the file in a browser.
+  //
+  // Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`.
   rpc V0CreateUploadSession(V0UploadSessionRequest) returns (V0UploadSessionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/upload-sessions"
@@ -130,7 +240,9 @@ service SunoV0GatewayService {
     };
   }
 
-  // Complete an upload — Complete an upload  Starts processing the file sent to an upload session's `upload_url` or `upload_page_url`, exactly as `POST /v0/audio/uploads` would. Returns `409` if the file is sent again while this call runs, and while no file has arrived: if the user is uploading through the page, wait until they say it finished. Completing the same session again returns `409` while the first call is still starting it, then the clip that call started.  Poll `GET /v0/audio/{id}` until `status` is `complete` or `error`. The lyrics are transcribed from the vocals and can be misheard; fix them with `PATCH /v0/audio/{id}`.
+  // Starts processing the file sent to an upload session, exactly as
+  // `POST /v0/audio/uploads` would. Returns `409` while no file has arrived or
+  // the first call is still running. Poll `GET /v0/audio/{id}`.
   rpc V0CompleteUploadSession(V0UploadSessionCompleteRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/upload-sessions/{id}/complete"
@@ -138,7 +250,13 @@ service SunoV0GatewayService {
     };
   }
 
-  // Start uploading a MIDI file — Start uploading a MIDI file  Starts uploading a MIDI file (.mid or .midi, up to 256 KB) a song can play from: pass the finished upload's `midi_upload_id` to `POST /v0/audio`. Call it as soon as the user wants a song from their own MIDI, before they attach anything, so the uploader is where they drop the file.  When the user attached a MIDI file in this chat, pass it as `file`: it is uploaded and checked at once, and the response is the finished upload, as from midi-upload-complete, with nothing left to send.  Otherwise POST the file to `upload_url` as `multipart/form-data` within 10 minutes, every `upload_fields` entry first and the file last as `file`, for example `curl -F 'key=…' -F 'policy=…' … -F 'file=@score.mid' '<upload_url>'`, and call midi-upload-complete. If you can't send the file yourself, the uploader shown with this call lets the user pick it; when it reports the upload, carry on with what the user asked for without asking again. `upload_url` and its fields are credentials for this one upload. Only for a user signed in with Suno; an API key gets 403.
+  // Starts uploading a MIDI file (.mid or .midi, at most `max_bytes`) that a
+  // song can play from.
+  //
+  // POST the file to `upload_url` as `multipart/form-data`, every
+  // `upload_fields` entry first and the file last as `file`, then call
+  // `POST /v0/midi/uploads/{id}/complete`. `upload_url` and its fields are
+  // credentials for this one upload.
   rpc V0CreateMIDIUpload(V0MIDIUploadRequest) returns (V0MIDIUploadResponse) {
     option (google.api.http) = {
       post: "/v0/midi/uploads"
@@ -146,20 +264,26 @@ service SunoV0GatewayService {
     };
   }
 
-  // Finish uploading a MIDI file — Finish uploading a MIDI file  Finishes a midi-upload-create upload once its file is sent. The file must be a MIDI score with notes, under 256 KB; anything else is a 400, and a file not sent yet is a 404. Pass the answer's `midi_upload_id` to `POST /v0/audio`. Calling it again for a finished upload returns the same answer. Only for a user signed in with Suno; an API key gets 403.
-  rpc V0CompleteMIDIUpload(V0ClipIDRequest) returns (google.protobuf.Struct) {
+  // Finishes a MIDI upload once its file is sent. The file must be a MIDI score
+  // with notes; anything else is a `400`, and a file not sent yet is a `404`.
+  // Calling it again for a finished upload returns the same answer.
+  rpc V0CompleteMIDIUpload(V0ClipIDRequest) returns (V0MIDIUploadCompleteResponse) {
     option (google.api.http) = {post: "/v0/midi/uploads/{id}/complete"};
   }
 
-  // Generate a sound — Generate a sound  Generates two short sound effects, one-shots or loops from a description, not songs, as suno.com's Sounds does. Set `loop` for a seamless loop, and `tempo` and `key` to fit it to a track. Both are ordinary clips, named in `clip_ids` — poll `GET /v0/audio/{id}` for each. The model is chosen for you, and the length is up to the model. Only a signed-in suno.com user can call it: the sounds land in their suno.com library, each charged 1 credit like suno.com's Sounds. An API key receives 403 `user_principal_required`, and a user on a suno.com plan below Pro (Free or Basic) 403 `feature_not_on_plan`.
-  rpc V0CreateSounds(V0CreateSoundsRequest) returns (V0SoundsResponse) {
+  // Generates two short sound effects, one-shots or loops, from a description.
+  // Both are ordinary clips named in `clip_ids`; poll `GET /v0/audio/{id}` for
+  // each. The model is chosen for you and the length is up to the model.
+  rpc V0CreateSounds(V0CreateSoundsRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/sounds"
       body: "*"
     };
   }
 
-  // Generate speech — Generate speech  Generates spoken-word audio. Exactly one of `script` (spoken verbatim) or `prompt` (the AI writes the words) must be provided. Providing `style` alongside `prompt` returns a `400`. The result is an ordinary clip — poll `GET /v0/audio/{id}`, and stream or mint a playback URL for it the same way. Speech always generates on the default model, so there is no `model` to choose, and no `instrumental` — speech is the voice. Requires the speech grant on your plan.
+  // Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
+  // or `prompt` (the AI writes the words); `style` is only valid with `script`.
+  // Speech always uses the default model. Returns a submission receipt.
   rpc V0CreateSpeech(V0CreateSpeechRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/speech"
@@ -167,53 +291,63 @@ service SunoV0GatewayService {
     };
   }
 
-  // List suno.com voices — List suno.com voices  For a user signed in with Suno: lists the voices in their suno.com library, newest first. Pass a voice's `id` as `voice_id` to audio-create, speech-create, audio-covers-create or audio-extensions-create to sing in it. `collection` picks the user's own voices (the default) or the ones they loved, which holds the voices they saved or favorited on suno.com. Page with `next_cursor`. Pass `query` to find a voice by name or id instead of paging. A name is searched only within `collection`, so when a voice isn't in `own`, check `loved` before saying it isn't there. An API-key account gets a 403.
+  // Lists voices that can be passed as `voice_id` to the generation endpoints.
+  //
+  // `collection` picks the account's own voices (the default) or the ones it
+  // loved. Page with `next_cursor`, or pass `query` to find a voice by name or
+  // id instead of paging.
   rpc V0ListVoices(V0ListVoicesRequest) returns (V0VoicesListResponse) {
     option (google.api.http) = {get: "/v0/voices"};
   }
 
-  // Create a cloned voice — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
-  rpc V0CreateVoice(google.protobuf.Struct) returns (google.protobuf.Struct) {
+  // **Gateway extension.** Creates a voice from a verified voice recording.
+  //
+  // Official Suno answers this route with `403` for API clients (voices are
+  // created on suno.com), so the request and response shapes here are modelled
+  // on the Suno Android app and have not been verified against a live call.
+  // Field meanings are inferred from that app's model. The same applies to the
+  // other `/v0/voices` creation and verification routes.
+  rpc V0CreateVoice(V0CreateVoiceRequest) returns (V0VoiceItem) {
     option (google.api.http) = {
       post: "/v0/voices"
       body: "*"
     };
   }
 
-  // Upload a voice enrollment recording — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
-  rpc V0UploadVoiceRecording(google.protobuf.Struct) returns (google.protobuf.Struct) {
+  // **Gateway extension.** Extracts the vocals from an uploaded audio file to
+  // make a voice recording. See `POST /v0/voices` for the provenance of these
+  // shapes.
+  rpc V0UploadVoiceRecording(V0UploadVoiceRecordingRequest) returns (V0VoiceRecordingResponse) {
     option (google.api.http) = {
       post: "/v0/voices/recordings"
       body: "*"
     };
   }
 
-  // Get a voice verification phrase — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
-  rpc V0GetVoicePhrase(google.protobuf.Empty) returns (google.protobuf.Struct) {
+  // **Gateway extension.** Returns the phrase a user reads aloud to verify a
+  // voice recording. See `POST /v0/voices` for the provenance of these shapes.
+  rpc V0GetVoicePhrase(google.protobuf.Empty) returns (V0VoicePhraseResponse) {
     option (google.api.http) = {get: "/v0/voices/phrase"};
   }
 
-  // List voice verifications — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
-  rpc V0ListVoiceVerifications(google.protobuf.Empty) returns (google.protobuf.Struct) {
+  // **Gateway extension.** Lists voice verifications. See `POST /v0/voices` for
+  // the provenance of these shapes; the list wrapper is inferred.
+  rpc V0ListVoiceVerifications(google.protobuf.Empty) returns (V0VoiceVerificationListResponse) {
     option (google.api.http) = {get: "/v0/voices/verifications"};
   }
 
-  // Submit a voice verification — Routed exclusively to the `oauth` (Clerk/Studio) account pool; returns 503 `no_eligible_account` when only `mcp` accounts are available.
-  rpc V0CreateVoiceVerification(google.protobuf.Struct) returns (google.protobuf.Struct) {
+  // **Gateway extension.** Submits a recording of the verification phrase. See
+  // `POST /v0/voices` for the provenance of these shapes.
+  rpc V0CreateVoiceVerification(V0CreateVoiceVerificationRequest) returns (V0VoiceVerification) {
     option (google.api.http) = {
       post: "/v0/voices/verifications"
       body: "*"
     };
   }
-
-  // Gateway extension: check whether a cloned voice is still usable on its owning account.
-  rpc V0GetVoiceStatus(V0ClipIDRequest) returns (V0VoiceStatusResponse) {
-    option (google.api.http) = {get: "/v0/voices/{id}/status"};
-  }
 }
 
 message V0ClipIDRequest {
-  // Audio clip, upload session, MIDI upload, or voice ID.
+  // Audio clip, upload session, or MIDI upload ID.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
@@ -227,145 +361,153 @@ message V0GetStemsRequest {
   ];
 }
 
+// Generation-control sliders. Omit a slider to leave the model's default alone:
+// there is no value that means "no change", so `0` is a real setting.
 message V0GenerationControls {
-  // How strongly to follow the source audio (0–1 fraction). Omit to leave default.
+  // How strongly to follow the source audio (0–1 fraction).
   optional double audio_influence = 1 [json_name = "audio_influence"];
-  // How strongly to adhere to style tags (0–1 fraction). Omit to leave default.
+  // How strongly to adhere to the style tags (0–1 fraction).
   optional double style_influence = 2 [json_name = "style_influence"];
-  // Variation across takes (whole number 0–4). Omit to leave default.
+  // Variation across takes (whole number 0–4).
   optional int32 variety = 3;
-  // Experimental / creative deviation slider (0–1 fraction). Omit to leave default.
+  // Experimental, creative deviation (0–1 fraction).
   optional double weirdness = 4;
 }
 
 message V0ListVoicesRequest {
-  // "own" or "loved". Picks the user's own voices (default) or saved/favorited voices.
+  // "own" or "loved". The account's own voices (the default), or the voices it loved.
   string collection = 1;
   // Pagination cursor (`next_cursor` from the previous page).
   string cursor = 2;
   // Maximum number of voices to return per page.
   int32 limit = 3;
-  // Search text matching voice name (within `collection`) or exact voice ID.
+  // Search text matching a voice name (within `collection`) or an exact voice ID.
   string query = 4;
 }
 
 message V0CreateAudioRequest {
-  // Natural language description; the AI generates lyrics and style. Simple mode: send it without `lyrics` or `style`.
+  // Natural language description; the AI writes the lyrics and style. Simple mode: send it without `lyrics` or `style`.
   string description = 1;
   // Genre and style tags (e.g. "jazz melancholic"). Not valid with `description`.
   string style = 2;
-  // Styles to steer away from (e.g. "polka, accordion"). Only valid alongside caller-supplied tags — sending it with `description` returns 400, since there are no tags of your own to steer. Requires the advanced-controls grant on your plan; sending it without returns 403.
+  // Styles to steer away from (e.g. "polka, accordion"). Only valid alongside `style`.
   string negative_style = 3 [json_name = "negative_style"];
-  // Custom lyrics for the audio. Custom mode; not valid with `description` unless `instrumental` is `true`.
+  // Custom lyrics. Custom mode; not valid with `description` unless `instrumental` is `true`.
   string lyrics = 4;
+  // Display title for the clip.
   string title = 5;
-  // Generation model label. Omit to use your plan's default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`. If the user hasn't picked one, tell them which label you're sending, or that their default applies.
+  // Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
   string model = 6;
-  // Generate an instrumental with no vocals. A voice_id always sings, so it takes precedence over this flag.
+  // Generate an instrumental with no vocals. A `voice_id` always sings, so it takes precedence over this flag.
   bool instrumental = 7;
-  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the song's credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Needs `lyrics` or `style`; with only a `description` it returns 400. Only for a suno.com user's song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.
+  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits. Needs `lyrics` or `style`; with only a `description` it returns 400.
   bool max_mode = 8 [json_name = "max_mode"];
-  // Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose. The result is a target, not a guarantee.
   optional int32 duration = 9;
-  // Size AI-written lyrics to `duration` so short targets produce short songs (on by default when `duration` is set). Only meaningful with `duration` — sending it alone returns 400. Set false to restore length-unaware lyrics; custom `lyrics` are never rewritten either way.
+  // Size AI-written lyrics to `duration` so short targets produce short songs (on by default when `duration` is set). Only meaningful with `duration`.
   optional bool duration_guidance = 10 [json_name = "duration_guidance"];
-  // Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped at the target, so a song that would overrun is truncated at the cap instead of running long. Combined with the default duration-sized lyrics, most clips end naturally before the cap; a clip that does hit the cap ends abruptly rather than with an outro. Set false to keep `duration` as a soft target the model may overshoot. Only meaningful with `duration` — sending it alone returns 400.
+  // Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped, so a clip that hits the cap ends abruptly. Set false to keep `duration` a soft target. Only meaningful with `duration`.
   optional bool duration_strict = 11 [json_name = "duration_strict"];
-  // "male" or "female". Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+  // "male" or "female". Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.
   string vocal_gender = 12 [json_name = "vocal_gender"];
-  // ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one overrides instrumental. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+  // ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always sings, so it overrides `instrumental`.
   string voice_id = 13 [json_name = "voice_id"];
-  // A MIDI score for the song to play, from midi-upload-complete (`POST /v0/midi/uploads`). Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only, so no `lyrics` or `style`. Needs `model` `v6-wild`, which is the default with a score; any other model returns 400. As on suno.com, the song stays `queued` until a copyright check on the score passes, so it never streams early; a match fails it uncharged.
+  // A MIDI score for the song to play, from `POST /v0/midi/uploads/{id}/complete`. Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only. Needs model `v6-wild`.
   string midi_upload_id = 14 [json_name = "midi_upload_id"];
-  // Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+  // Optional generation-control sliders.
   V0GenerationControls controls = 16;
-  // Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 18 [json_name = "idempotency_key"];
 }
 
 message V0PatchAudioRequest {
   // Audio clip ID.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
-  string title = 2;
-  // The song's description on its suno.com page. An empty string clears it. An @handle in it stays plain text; no one is notified.
-  string caption = 3;
-  string lyrics = 4;
+  // New title. Omit to leave it unchanged; an empty string clears it.
+  optional string title = 2;
+  // New caption: the song's description on its suno.com page. Omit to leave it unchanged; an empty string clears it.
+  optional string caption = 3;
+  // New lyrics. Omit to leave them unchanged; an empty string clears them.
+  optional string lyrics = 4;
 }
 
 message V0DownloadAudioRequest {
+  // Audio clip ID.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // "mp3" or "wav". Output audio format; defaults to "mp3".
+  // "mp3" or "wav". Format of the file; defaults to "mp3".
   string format = 2;
-  // Set true to confirm spending 1 download credit; omit or false to preview cost.
+  // Set true to confirm the download; omit or false to get the `requires_credit` preview first.
   optional bool confirm = 3;
 }
 
 message V0CoverAudioRequest {
-  // Audio clip ID.
+  // Audio clip ID of the song to cover.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   // New style or genre tags to apply.
   string style = 2;
-  // Styles to steer away from (e.g. "polka, accordion"). Requires the advanced- controls grant on your plan; sending it without returns 403.
+  // Styles to steer away from (e.g. "polka, accordion").
   string negative_style = 3 [json_name = "negative_style"];
-  // Lyrics to sing. The source's lyrics are not carried over: omitted, the cover is instrumental unless `voice_id` is set, so pass the source's lyrics to keep its vocals.
+  // Lyrics to sing. The source's lyrics are not carried over: omitted, the cover is instrumental unless `voice_id` is set.
   string lyrics = 4;
-  // Defaults to the source clip's title.
+  // Title of the cover. Defaults to the source clip's title.
   string title = 5;
-  // Generation model label. Omit to use your plan's default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`.
+  // Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
   string model = 6;
-  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the song's credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Only for a suno.com user's song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.
+  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
   bool max_mode = 7 [json_name = "max_mode"];
-  // Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose.
   int32 duration = 8;
-  // ID of a voice to use, from POST /v0/voices. A voice always sings, so supplying one keeps the vocals even with no lyrics. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+  // ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always sings, so it keeps the vocals even with no `lyrics`.
   string voice_id = 9 [json_name = "voice_id"];
-  // Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+  // Optional generation-control sliders.
   V0GenerationControls controls = 10;
-  // Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 12 [json_name = "idempotency_key"];
 }
 
 message V0ExtendAudioRequest {
-  // Audio clip ID.
+  // Audio clip ID of the clip to continue.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   // Seconds into the source clip to continue from.
-  optional double continue_at = 2 [json_name = "continue_at"];
+  optional double continue_at = 2 [
+    json_name = "continue_at",
+    (google.api.field_behavior) = REQUIRED
+  ];
   // Style or genre tags for the continuation.
   string style = 3;
-  // Styles to steer away from (e.g. "polka, accordion"). Requires the advanced- controls grant on your plan; sending it without returns 403.
+  // Styles to steer away from (e.g. "polka, accordion").
   string negative_style = 4 [json_name = "negative_style"];
   // Lyrics for the continuation. Omit to let the model continue the source's lyrics.
   string lyrics = 5;
-  // Defaults to the source clip's title.
+  // Title of the continuation. Defaults to the source clip's title.
   string title = 6;
-  // Generation model label. Omit to use your plan's default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`.
+  // Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
   string model = 7;
-  // Force a vocal-free continuation. Omitted, the extension matches the source: a source with vocals keeps singing, an instrumental source stays instrumental. A voice_id always sings, so it takes precedence over this flag.
+  // Force a vocal-free continuation. Omitted, the extension matches the source: a source with vocals keeps singing, an instrumental source stays instrumental. A `voice_id` always sings, so it takes precedence.
   bool instrumental = 8;
-  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the song's credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Only for a suno.com user's song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.
+  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
   bool max_mode = 9 [json_name = "max_mode"];
-  // Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose.
   int32 duration = 10;
-  // ID of a voice to sing the continuation. Supplying one implies vocals, so it overrides an instrumental source. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+  // ID of a voice to sing the continuation, from `GET /v0/voices`. A voice always sings, so it overrides an instrumental source.
   string voice_id = 11 [json_name = "voice_id"];
-  // Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+  // Optional generation-control sliders.
   V0GenerationControls controls = 12;
-  // Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 14 [json_name = "idempotency_key"];
 }
 
 message V0FullSongRequest {
-  // Audio clip ID.
+  // Audio clip ID of the last extension in the chain.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 2 [json_name = "idempotency_key"];
-  // Set true when concatenating an infill (replace-section) candidate back into the full song.
-  // Omitting it auto-detects from the local clip record when available.
+  // Set true when joining an infill (replace-section) candidate back into the song. The gateway detects this itself when it can, so it is normally omitted.
   optional bool is_infill = 3 [json_name = "is_infill"];
 }
 
 message V0InfillAudioRequest {
-  // Source audio clip ID to edit.
+  // Audio clip ID of the clip to edit.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   // Start of the section to replace, in seconds (>= 0).
   double start_s = 2 [
@@ -377,77 +519,77 @@ message V0InfillAudioRequest {
     json_name = "end_s",
     (google.api.field_behavior) = REQUIRED
   ];
-  // Replacement lyrics for the [start_s, end_s] section (metadata.infill_lyrics).
+  // Replacement lyrics for the section. Omit to keep the original lyrics and only regenerate the audio.
   string lyrics = 4;
-  // Updated full song lyrics (`prompt`). Defaults to the source clip's lyrics when omitted.
+  // Updated lyrics for the whole song. Defaults to the source clip's lyrics.
   string full_lyrics = 5 [json_name = "full_lyrics"];
-  // Style tags (`tags`). Defaults to the source clip's style when omitted.
+  // Style tags. Defaults to the source clip's style.
   string style = 6;
-  // Styles to steer away from (`negative_tags`).
+  // Styles to steer away from (e.g. "polka, accordion").
   string negative_style = 7 [json_name = "negative_style"];
-  // Song title. Defaults to the source clip's title when omitted.
+  // Title of the candidates. Defaults to the source clip's title.
   string title = 8;
-  // Generation model label (defaults to v6 / chirp-hawk).
+  // Generation model label. Omit to use the default.
   string model = 9;
-  // Whether lyrics were modified (defaults to true when `lyrics` or `full_lyrics` is supplied).
+  // Whether the lyrics changed. Defaults to true when `lyrics` or `full_lyrics` is sent.
   optional bool lyrics_updated = 10 [json_name = "lyrics_updated"];
-  // Optional context window start in seconds (defaults to max(0, start_s - 30)).
+  // Start of the context window in seconds (defaults to max(0, start_s - 30)).
   optional double context_start_s = 11 [json_name = "context_start_s"];
-  // Optional context window end in seconds (defaults to end_s + 30).
+  // End of the context window in seconds (defaults to end_s + 30).
   optional double context_end_s = 12 [json_name = "context_end_s"];
-  // Opaque key for safely retrying a creation request.
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation.
   string idempotency_key = 13 [json_name = "idempotency_key"];
 }
 
 message V0MashupAudioRequest {
-  // Audio clip ID.
+  // Audio clip ID of the first clip to blend.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // Audio clip ID to blend with the source clip.
+  // Audio clip ID of the second clip to blend with the first.
   string additional_audio_id = 2 [
     json_name = "additional_audio_id",
     (google.api.field_behavior) = REQUIRED
   ];
   // Style or genre tags.
   string style = 3;
-  // Styles to steer away from (e.g. "polka, accordion"). Requires the advanced- controls grant on your plan; sending it without returns 403.
+  // Styles to steer away from (e.g. "polka, accordion").
   string negative_style = 4 [json_name = "negative_style"];
+  // Lyrics for the mashup.
   string lyrics = 5;
+  // Title of the mashup.
   string title = 6;
-  // Generation model label. Omit to use your plan's default. Labels beyond the default are granted per plan: an unknown label returns 400, one your plan does not hold returns 403. `GET /v0/account/usage` lists the labels you may send as `allowed_models`.
+  // Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
   string model = 7;
-  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the song's credits. Set it only when the user asks for Max Mode by name, and only on the songs they ask it for; never turn it on yourself to improve a song. Only for a suno.com user's song on a plan with Max Mode: an API key or `test_mode` returns 400, and a plan without it returns 403.
+  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
   bool max_mode = 8 [json_name = "max_mode"];
-  // Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose.
   int32 duration = 9;
-  // Optional generation-control sliders, each a 0–1 fraction (suno.com shows the same values as 0–100%) but `variety`, a whole number 0–4. Omit a slider to leave the model's own default alone — there is no value that means "no change", so `0` is a real setting, not an unset one. Requires the advanced-controls grant on your plan; sending one without it returns 403, and a value outside 0–1 returns 400.
+  // Optional generation-control sliders.
   V0GenerationControls controls = 10;
-  // Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 12 [json_name = "idempotency_key"];
 }
 
 message V0CreateStemsRequest {
-  // Audio clip ID.
+  // Audio clip ID of the clip to split.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // "two" or "twelve". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 stems. Both as suno.com's Get Stems makes them.
+  // "two" or "twelve". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 parts.
   string mode = 2 [(google.api.field_behavior) = REQUIRED];
-  // Opaque key for safely retrying the split. Reusing it for another source or mode returns `409` `idempotency_key_reused`; a retry while the first request is still running returns `409` `idempotency_in_progress`, so retry with the same key.
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry starts another split.
   string idempotency_key = 3 [json_name = "idempotency_key"];
 }
 
 message V0UploadAudioRequest {
-  // Audio file binary content (sent as multipart/form-data field "file").
+  // Audio file binary content, sent as the multipart/form-data part "file".
   bytes file = 1 [(google.api.field_behavior) = REQUIRED];
   // Optional display title for the uploaded audio clip.
   string title = 2;
-  // Original uploaded filename from the multipart form part.
+  // Original file name, taken from the multipart form part.
   string filename = 3;
 }
 
 message V0UploadSessionRequest {
-  // Optional display title. Pass the file's name if you know it.
+  // Optional display title for the clip. Pass the file's name if you know it.
   string title = 1;
-  // File extension such as "mp3" or "wav".
-  string extension = 2;
 }
 
 message V0UploadSessionCompleteRequest {
@@ -465,7 +607,7 @@ message V0MIDIUploadRequest {
 message V0CreateSoundsRequest {
   // What the sound is, e.g. "rain on a tin roof" or "boom bap drums".
   string description = 1 [(google.api.field_behavior) = REQUIRED];
-  // Defaults to the description.
+  // Title of the sound clips. Defaults to the description.
   string title = 2;
   // Musical key, major or minor. Omit to let the model choose.
   string key = 3;
@@ -473,203 +615,545 @@ message V0CreateSoundsRequest {
   int32 tempo = 4;
   // Make a seamless loop rather than a one-shot.
   bool loop = 5;
-  // Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 6 [json_name = "idempotency_key"];
 }
 
 message V0CreateSpeechRequest {
   // The words to speak, performed verbatim. Exactly one of `script` or `prompt` is required.
   string script = 1;
-  // What the speech should say; the AI writes the words. Exactly one of `script` or `prompt` is required. The spoken-word instruction shares the engine's prompt budget, so the cap is 2947 characters, or 2887 with `backing_music`.
+  // What the speech should say; the AI writes the words. Exactly one of `script` or `prompt` is required. At most 2947 characters, or 2887 with `backing_music`.
   string prompt = 2;
-  // Delivery tags (e.g. "calm narrator, warm"), and the music bed's style when `backing_music` is set. Only valid with `script` — sending it with `prompt` returns 400.
+  // Delivery tags (e.g. "calm narrator, warm"), and the music bed's style when `backing_music` is set. Only valid with `script`.
   string style = 3;
-  // Styles to steer away from (e.g. "polka, accordion"). Only valid alongside caller-supplied tags — sending it with `prompt` returns 400, since there are no tags of your own to steer. Requires the advanced-controls grant on your plan; sending it without returns 403.
+  // Styles to steer away from (e.g. "polka, accordion"). Only valid with `script`.
   string negative_style = 4 [json_name = "negative_style"];
+  // Title of the clip.
   string title = 5;
   // Keep a music bed under the speech. Default is no music at all.
   bool backing_music = 6 [json_name = "backing_music"];
-  // Target length of the generated audio in seconds, 15–360. Omit to let the model choose. A value outside the range returns 400; the result is a target, not a guarantee.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose.
   optional int32 duration = 7;
-  // Size AI-written words to `duration` so short targets produce short speech (on by default when `duration` is set). Only meaningful with `duration` — sending it alone returns 400. A `script` is never rewritten either way.
+  // Size AI-written words to `duration` so short targets produce short speech (on by default when `duration` is set). Only meaningful with `duration`.
   optional bool duration_guidance = 8 [json_name = "duration_guidance"];
-  // Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped at the target, so audio that would overrun is truncated at the cap. Set false to keep `duration` as a soft target. Only meaningful with `duration` — sending it alone returns 400.
+  // Guarantee the clip never runs longer than `duration` (on by default when `duration` is set). Set false to keep `duration` a soft target. Only meaningful with `duration`.
   optional bool duration_strict = 9 [json_name = "duration_strict"];
-  // "male" or "female". Force the gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence — a named voice already has a gender — and any other value returns 400. Requires the advanced-controls grant on your plan; sending it without returns 403.
+  // "male" or "female". Gender of the voice. Omit to let the model choose. A `voice_id` takes precedence.
   string vocal_gender = 10 [json_name = "vocal_gender"];
-  // Optional voice ID to speak in. Choose from the preset voices listed in the Quickstart, or, if your plan includes voice cloning, one of your own voices. The voice must belong to your account and be "ready" — an unknown voice returns 404, one still processing returns 400. Signed in with Suno, it is instead one of your suno.com voices, from GET /v0/voices.
+  // ID of a voice to speak in, from `GET /v0/voices`.
   string voice_id = 11 [json_name = "voice_id"];
-  // Opaque key for safely retrying a creation request. Keys contain 1–255 bytes, are scoped to the authenticated account across all supported creation operations, and are retained for at least 24 hours. Repeating the same key with the same operation and parameters returns the original resource and sets `Idempotency-Replayed: true`; reusing it with different input returns `409`. A replay never re-emits webhooks. Audio replays return the current clip status from a live read.
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 13 [json_name = "idempotency_key"];
 }
 
+// Creates a voice from a verified voice recording. Modelled on the Suno Android
+// app's persona creation call; field meanings are inferred from its model.
+message V0CreateVoiceRequest {
+  // ID of the voice recording the voice is built from, from POST /v0/voices/recordings.
+  string voice_recording_id = 1 [json_name = "voice_recording_id"];
+  // ID of the accepted verification of that recording, from POST /v0/voices/verifications.
+  string verification_id = 2 [json_name = "verification_id"];
+  // Display name of the voice.
+  string name = 3 [(google.api.field_behavior) = REQUIRED];
+  // Description of the voice.
+  string description = 4;
+  // Whether the voice is shared publicly. Defaults to false.
+  optional bool is_public = 5 [json_name = "is_public"];
+  // Type of persona. Defaults to "vox".
+  string persona_type = 6 [json_name = "persona_type"];
+  // Self-rated singing skill of the voice.
+  string singer_skill_level = 7 [json_name = "singer_skill_level"];
+  // Whether the persona is a voice recording. Defaults to true.
+  optional bool is_voice_recording = 8 [json_name = "is_voice_recording"];
+  // Origin of the voice, as set by the Suno app.
+  string source = 9;
+  // Style tags describing the voice.
+  string user_input_styles = 10 [json_name = "user_input_styles"];
+  // ID of the extracted vocal audio.
+  string vox_audio_id = 11 [json_name = "vox_audio_id"];
+  // Start of the span of the recording to use, in seconds.
+  optional double vocal_start_s = 12 [json_name = "vocal_start_s"];
+  // End of the span of the recording to use, in seconds.
+  optional double vocal_end_s = 13 [json_name = "vocal_end_s"];
+  // ID of the uploaded audio the recording was made from.
+  string upload_id = 14 [json_name = "upload_id"];
+  // ID of the generated clip the voice was made from.
+  string root_clip_id = 15 [json_name = "root_clip_id"];
+  // Where the creation was started, as set by the Suno app.
+  string entry_source = 16 [json_name = "entry_source"];
+  // ID of the promotional content shown when creation started, if any.
+  string takeover_content_id = 17 [json_name = "takeover_content_id"];
+}
+
+// Extracts the vocals from an uploaded audio file to make a voice recording.
+// Modelled on the Suno Android app; field meanings are inferred from its model.
+message V0UploadVoiceRecordingRequest {
+  // ID of the uploaded audio.
+  string upload_id = 1 [
+    json_name = "upload_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Start of the span of the audio to use, in seconds. Omit to use it all.
+  optional double vocal_start_s = 2 [json_name = "vocal_start_s"];
+  // End of the span of the audio to use, in seconds. Omit to use it all.
+  optional double vocal_end_s = 3 [json_name = "vocal_end_s"];
+  // Kind of recording.
+  string recording_type = 4 [json_name = "recording_type"];
+  // ID of the voice session this recording belongs to, if any.
+  string voice_session_id = 5 [json_name = "voice_session_id"];
+}
+
+// Submits a recording of the verification phrase. Modelled on the Suno Android
+// app.
+message V0CreateVoiceVerificationRequest {
+  // ID of the voice recording being verified, from POST /v0/voices/recordings.
+  string voice_recording_id = 1 [
+    json_name = "voice_recording_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // ID of the uploaded recording of the phrase.
+  string verification_recording_id = 2 [
+    json_name = "verification_recording_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // ID of the phrase that was read, from GET /v0/voices/phrase.
+  string phrase_id = 3 [
+    json_name = "phrase_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+}
+
+// Receipt of an asynchronous operation. Poll the resource until it reaches a
+// terminal state.
 message V0SubmissionResponse {
-  // Primary generated audio clip or task ID.
-  string id = 1;
-  // Current generation status (e.g. "submitted", "queued", "streaming", "complete", "error").
-  string status = 2;
-  // Creation timestamp in RFC 3339 format.
-  optional string created_at = 3 [json_name = "created_at"];
-  // All clip IDs created by this submission (Suno typically generates 2 clips per request).
+  // ID of the primary clip created.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Submission status. Starts as "submitted"; replaying an existing resource reports its current status.
+  string status = 2 [(google.api.field_behavior) = REQUIRED];
+  // Creation time in RFC 3339 format.
+  string created_at = 3 [
+    json_name = "created_at",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // IDs of every clip created. Omitted when the operation creates a single clip.
   repeated string clip_ids = 4 [json_name = "clip_ids"];
 }
 
-message V0SoundsResponse {
-  // Primary generated clip ID.
-  string id = 1;
-  // All clip IDs created by this sounds request.
-  repeated string clip_ids = 2 [json_name = "clip_ids"];
-  // Current generation status.
-  string status = 3;
-  // Creation timestamp in RFC 3339 format.
-  optional string created_at = 4 [json_name = "created_at"];
-}
-
-message V0AudioMetadata {
-  // Original prompt description.
-  optional string description = 1;
-  // Audio duration in seconds once completed.
-  optional double duration = 2;
-  // Lyrics text or "[Instrumental]".
-  optional string lyrics = 3;
-  // Suno model version used (e.g. "v6", "v6-mini", "v6-wild").
-  optional string model = 4;
-  // Resolved or custom musical style prompt.
-  optional string style = 5;
-  // Clip generation type (e.g. "generate", "cover", "extend").
-  optional string type = 6;
-}
-
+// An audio clip and its current state.
 message V0AudioClipResponse {
-  // Unique audio clip ID.
-  string id = 1;
-  // Track title.
-  string title = 2;
-  // Clip lifecycle status ("submitted", "queued", "streaming", "complete", "error").
-  string status = 3;
-  // Creation timestamp in RFC 3339 format.
-  string created_at = 4 [json_name = "created_at"];
-  // Suno web playback page URL (https://suno.com/song/{id}).
-  optional string song_url = 5 [json_name = "song_url"];
-  // Cover art image URL.
-  optional string cover_image_url = 6 [json_name = "cover_image_url"];
-  // High-resolution cover art image URL.
-  optional string cover_image_large_url = 7 [json_name = "cover_image_large_url"];
-  // Failure reason when status is "error".
-  optional string error = 8;
-  // Generation metadata for the clip.
-  V0AudioMetadata metadata = 9;
+  // Clip ID.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Title.
+  string title = 2 [(google.api.field_behavior) = REQUIRED];
+  // Lifecycle status. Observed values, in order: "submitted", "queued", "streaming", "complete"; "error" when generation failed.
+  string status = 3 [(google.api.field_behavior) = REQUIRED];
+  // Creation time in RFC 3339 format.
+  string created_at = 4 [
+    json_name = "created_at",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Suno page of the song (https://suno.com/song/{id}). Null until the clip reaches "streaming".
+  google.protobuf.StringValue song_url = 5 [
+    json_name = "song_url",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Cover art URL. Null until the clip reaches "streaming".
+  google.protobuf.StringValue cover_image_url = 6 [
+    json_name = "cover_image_url",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // High-resolution cover art URL. Null until the clip reaches "streaming".
+  google.protobuf.StringValue cover_image_large_url = 7 [
+    json_name = "cover_image_large_url",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Why generation failed. Null unless `status` is "error".
+  google.protobuf.StringValue error = 8 [(google.api.field_behavior) = REQUIRED];
+  // Generation metadata.
+  V0AudioMetadata metadata = 9 [(google.api.field_behavior) = REQUIRED];
+  // Handle of the account that owns the clip. Only present for clips that exist in a Suno library.
+  optional string handle = 10;
+  // Number of comments. Only present for clips that exist in a Suno library.
+  optional int32 comment_count = 11 [json_name = "comment_count"];
+  // Number of likes. Only present for clips that exist in a Suno library.
+  optional int32 like_count = 12 [json_name = "like_count"];
+  // Whether the calling account liked the clip. Only present for clips that exist in a Suno library.
+  optional bool liked = 13;
+  // Number of plays. Only present for clips that exist in a Suno library.
+  optional int32 play_count = 14 [json_name = "play_count"];
+  // Visibility of the clip, "private" or "public". Only present for clips that exist in a Suno library.
+  optional string visibility = 15;
 }
 
+// Generation metadata of an audio clip.
+message V0AudioMetadata {
+  // The description the clip was generated from. Null when there is none.
+  google.protobuf.StringValue description = 1 [(google.api.field_behavior) = REQUIRED];
+  // Duration in seconds. Null until the clip is complete.
+  google.protobuf.DoubleValue duration = 2 [(google.api.field_behavior) = REQUIRED];
+  // Lyrics, or "[Instrumental]". Null when the clip has no lyrics.
+  google.protobuf.StringValue lyrics = 3 [(google.api.field_behavior) = REQUIRED];
+  // Model label the clip was generated with, e.g. "v6". Omitted for uploaded audio.
+  optional string model = 4;
+  // Style tags. Null when there are none.
+  google.protobuf.StringValue style = 5 [(google.api.field_behavior) = REQUIRED];
+  // How the clip was made. Observed values: "generate", "cover", "extend", "upload".
+  string type = 6 [(google.api.field_behavior) = REQUIRED];
+  // For a cover, the ID of the source clip.
+  optional string cover_audio_id = 7 [json_name = "cover_audio_id"];
+  // The control sliders the clip was generated with, when any were set.
+  V0GenerationControls controls = 8;
+}
+
+// Echoes the fields changed by PATCH /v0/audio/{id}.
 message V0AudioPatchResponse {
-  // Updated audio clip ID.
-  string id = 1;
-  // Updated track title.
+  // Audio clip ID.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // New title. Present only if it was changed.
   optional string title = 2;
-  // Updated caption.
+  // New caption. Present only if it was changed.
   optional string caption = 3;
-  // Updated lyrics.
+  // New lyrics. Present only if it was changed.
   optional string lyrics = 4;
 }
 
+// Download state of an audio clip, following Suno's three-state contract.
 message V0AudioDownloadResponse {
-  // Download status ("requires_credit" when previewing, or ready status when confirmed).
-  string status = 1;
-  // Requested output format ("mp3" or "wav").
-  optional string format = 2;
-  // Remaining download credits on the owning account.
+  // "requires_credit", "processing" or "ok".
+  string status = 1 [(google.api.field_behavior) = REQUIRED];
+  // "mp3" or "wav". Format of the file.
+  string format = 2 [(google.api.field_behavior) = REQUIRED];
+  // Download credits left on the account. Only present with "requires_credit".
   optional int32 credits_remaining = 3 [json_name = "credits_remaining"];
-  // Human-readable status or confirmation prompt.
+  // Human-readable explanation of the state, to show the user.
   optional string message = 4;
-  // Direct downloadable audio URL when confirmed.
+  // Signed URL of the audio file. Only present with "ok".
   optional string url = 5;
-  // Alternate direct download URL field when confirmed.
-  optional string download_url = 6 [json_name = "download_url"];
+  // When `url` stops working, in RFC 3339 format. Only present with "ok".
+  optional string expires_at = 6 [json_name = "expires_at"];
 }
 
+// A stem group made by POST /v0/audio/{id}/stems.
+message V0StemGroupResponse {
+  // Stem group ID, to poll with GET /v0/audio/{id}/stems/{group_id}.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // ID of the clip that was split.
+  string source_audio_id = 2 [
+    json_name = "source_audio_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // "two" or "twelve". Mode the split ran in.
+  string mode = 3 [(google.api.field_behavior) = REQUIRED];
+  // Group status: "pending" until every stem has finished, then "complete", "error", or "partial" when only some stems succeeded.
+  string status = 4 [(google.api.field_behavior) = REQUIRED];
+  // Creation time in RFC 3339 format.
+  string created_at = 5 [
+    json_name = "created_at",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // The stems: two takes of each part.
+  repeated V0Stem stems = 6 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One stem of a stem group.
+message V0Stem {
+  // Part name, e.g. "vocals" or "instrumental".
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+  // ID of the stem, an ordinary clip.
+  string audio_id = 2 [
+    json_name = "audio_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Take number, starting at 1.
+  int32 take = 3 [(google.api.field_behavior) = REQUIRED];
+  // Stem status, "pending" or "complete".
+  string status = 4 [(google.api.field_behavior) = REQUIRED];
+  // Duration in seconds.
+  double duration = 5;
+}
+
+// Transcription state of an audio clip, following Suno's two-step contract.
+message V0MIDITranscriptionResponse {
+  // Status of the transcription. Observed values: "processing", then "ok"; "failed" when it errored.
+  string status = 1 [(google.api.field_behavior) = REQUIRED];
+  // Human-readable explanation of the state. Present with "processing".
+  optional string message = 2;
+  // Signed URL of the .mid file. Only present with "ok".
+  optional string url = 3;
+  // When `url` stops working, in RFC 3339 format. Only present with "ok".
+  optional string expires_at = 4 [json_name = "expires_at"];
+  // Tracks of the transcription. Only present with "ok".
+  repeated V0MIDIInstrument instruments = 5;
+}
+
+// One track of a transcribed MIDI file.
+message V0MIDIInstrument {
+  // Instrument name, e.g. "Acoustic Guitar (steel)".
+  string name = 1 [(google.api.field_behavior) = REQUIRED];
+  // General MIDI program number.
+  int32 program = 2 [(google.api.field_behavior) = REQUIRED];
+  // Whether the track is a drum track.
+  bool is_drum = 3 [
+    json_name = "is_drum",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Number of notes in the track.
+  int32 note_count = 4 [
+    json_name = "note_count",
+    (google.api.field_behavior) = REQUIRED
+  ];
+}
+
+// A finished MIDI upload.
+message V0MIDIUploadCompleteResponse {
+  // ID to pass as `midi_upload_id` to POST /v0/audio.
+  string midi_upload_id = 1 [
+    json_name = "midi_upload_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+}
+
+// Musical analysis of an audio clip.
 message V0AudioAnalysisResponse {
   // Analyzed audio clip ID.
-  string audio_id = 1 [json_name = "audio_id"];
-  // Analysis status ("processing" or "complete").
-  string status = 2;
-  // Detected tempo in beats per minute.
-  optional double bpm = 3;
-  // Analyzed duration in seconds.
-  optional double duration_s = 4 [json_name = "duration_s"];
-  // Detected musical key.
-  optional string key = 5;
-  // Detected time signature.
-  optional string time_signature = 6 [json_name = "time_signature"];
-  // Beat timestamps array.
-  repeated google.protobuf.Struct beats = 7;
-  // Detected musical labels.
-  repeated google.protobuf.Struct labels = 8;
-  // Detected song structure sections.
-  repeated google.protobuf.Struct sections = 9;
-  // Descriptive musical terms.
-  repeated google.protobuf.Struct terms = 10;
+  string audio_id = 1 [
+    json_name = "audio_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Status of the analysis. Observed values: "processing"; "complete" once at least one part succeeded; "unavailable" when none did.
+  string status = 2 [(google.api.field_behavior) = REQUIRED];
+  // Tempo in beats per minute. Null until the beat map is ready, or if it failed.
+  google.protobuf.DoubleValue bpm = 3 [(google.api.field_behavior) = REQUIRED];
+  // Duration in seconds. Null until the section map is ready, or if it failed.
+  google.protobuf.DoubleValue duration_s = 4 [
+    json_name = "duration_s",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Musical key, e.g. "D major". Null until determined, or if the key could not be determined.
+  google.protobuf.StringValue key = 5 [(google.api.field_behavior) = REQUIRED];
+  // Meter, e.g. "4/4". Null until determined. Its non-null form has not been observed yet.
+  google.protobuf.StringValue time_signature = 6 [
+    json_name = "time_signature",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Every beat with its position in the bar. Empty until the beat map is ready.
+  repeated V0AnalysisBeat beats = 7 [(google.api.field_behavior) = REQUIRED];
+  // What the audio sounds like, each with its probability. Empty until the description is ready.
+  repeated V0AnalysisLabel labels = 8 [(google.api.field_behavior) = REQUIRED];
+  // Structural sections of the song. Empty until the section map is ready.
+  repeated V0AnalysisSection sections = 9 [(google.api.field_behavior) = REQUIRED];
+  // Descriptive musical terms. Empty until the description is ready.
+  repeated string terms = 10 [(google.api.field_behavior) = REQUIRED];
 }
 
+// One beat of the timing map.
+message V0AnalysisBeat {
+  // Time of the beat in seconds.
+  double time_s = 1 [
+    json_name = "time_s",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Position of the beat in its bar, starting at 1 (1 is a downbeat).
+  int32 bar_position = 2 [
+    json_name = "bar_position",
+    (google.api.field_behavior) = REQUIRED
+  ];
+}
+
+// A tag describing what the audio sounds like.
+message V0AnalysisLabel {
+  // Label, e.g. "content:music".
+  string label = 1 [(google.api.field_behavior) = REQUIRED];
+  // Confidence, between 0 and 1.
+  double probability = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// A structural section of the song.
+message V0AnalysisSection {
+  // Start of the section in seconds.
+  double start_s = 1 [
+    json_name = "start_s",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // End of the section in seconds.
+  double end_s = 2 [
+    json_name = "end_s",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // What the section is. Sections sharing a label repeat the same material.
+  string label = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Word-level timing of a clip's lyrics.
 message V0LyricsAlignmentResponse {
   // Audio clip ID.
-  string audio_id = 1 [json_name = "audio_id"];
-  // Alignment status ("processing" or "complete").
-  string status = 2;
-  // Word-level timing alignment items.
-  repeated google.protobuf.Struct words = 3;
+  string audio_id = 1 [
+    json_name = "audio_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Status of the alignment. Observed values: "processing"; "complete" once the words are in hand; "unavailable" when no alignment could be produced.
+  string status = 2 [(google.api.field_behavior) = REQUIRED];
+  // One entry per word. Empty for an instrumental.
+  repeated V0AlignedWord words = 3 [(google.api.field_behavior) = REQUIRED];
 }
 
+// One word and the span of audio it is sung over.
+message V0AlignedWord {
+  // The word, including any leading space.
+  string word = 1 [(google.api.field_behavior) = REQUIRED];
+  // Start of the span in seconds.
+  double start_s = 2 [
+    json_name = "start_s",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // End of the span in seconds.
+  double end_s = 3 [
+    json_name = "end_s",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // False when the aligner could not place the word and the span was inferred from its neighbours.
+  bool success = 4 [(google.api.field_behavior) = REQUIRED];
+  // Alignment score of the word.
+  double p_align = 5 [
+    json_name = "p_align",
+    (google.api.field_behavior) = REQUIRED
+  ];
+}
+
+// An upload session: where to send an audio file.
 message V0UploadSessionResponse {
-  // Upload session ID to pass to POST /v0/audio/upload-sessions/{id}/complete.
-  string id = 1;
-  // Expiration timestamp for the upload URL.
-  optional string expires_at = 2 [json_name = "expires_at"];
-  // Browser upload page URL where a user can pick the file directly.
-  optional string upload_page_url = 3 [json_name = "upload_page_url"];
-  // One-time S3 presigned PUT URL for sending the raw audio bytes directly.
-  optional string upload_url = 4 [json_name = "upload_url"];
+  // ID of the clip the upload becomes, and of the session to complete.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // When the upload URLs stop working, in RFC 3339 format.
+  string expires_at = 2 [
+    json_name = "expires_at",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Page where the user picks the file in a browser.
+  string upload_page_url = 3 [
+    json_name = "upload_page_url",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // One-time URL for a single HTTP PUT of the raw file bytes.
+  string upload_url = 4 [
+    json_name = "upload_url",
+    (google.api.field_behavior) = REQUIRED
+  ];
 }
 
+// Where to send a MIDI file.
 message V0MIDIUploadResponse {
-  // MIDI upload ID to pass to /complete and POST /v0/audio.
-  string midi_upload_id = 1 [json_name = "midi_upload_id"];
-  // Maximum allowed MIDI file size in bytes.
-  optional int64 max_bytes = 2 [json_name = "max_bytes"];
-  // Target URL for multipart S3 upload.
-  optional string upload_url = 3 [json_name = "upload_url"];
-  // Signed form fields required for the upload POST.
-  map<string, string> upload_fields = 4 [json_name = "upload_fields"];
+  // ID to pass to POST /v0/midi/uploads/{id}/complete, then as `midi_upload_id` to POST /v0/audio.
+  string midi_upload_id = 1 [
+    json_name = "midi_upload_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Largest MIDI file accepted, in bytes.
+  int32 max_bytes = 2 [
+    json_name = "max_bytes",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // URL to POST the file to.
+  string upload_url = 3 [
+    json_name = "upload_url",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Signed form fields to send before the file.
+  map<string, string> upload_fields = 4 [
+    json_name = "upload_fields",
+    (google.api.field_behavior) = REQUIRED
+  ];
 }
 
+// A voice that can sing generated lyrics.
 message V0VoiceItem {
   // Voice ID.
-  string id = 1;
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
   // Voice display name.
-  string name = 2;
-  // Voice description.
-  optional string description = 3;
-  // Voice source (e.g. "recording").
-  optional string source = 4;
-  // Whether the voice is publicly shared.
-  bool is_public = 5 [json_name = "is_public"];
-  // Whether the voice is owned by the upstream account.
-  bool is_owned = 6 [json_name = "is_owned"];
+  string name = 2 [(google.api.field_behavior) = REQUIRED];
+  // Description of the voice. Null when there is none.
+  google.protobuf.StringValue description = 3 [(google.api.field_behavior) = REQUIRED];
+  // How the voice was made. Observed values: "recording", "generated_clip".
+  string source = 4 [(google.api.field_behavior) = REQUIRED];
+  // Whether the voice is shared publicly.
+  bool is_public = 5 [
+    json_name = "is_public",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Whether the voice belongs to the calling account.
+  bool is_owned = 6 [
+    json_name = "is_owned",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Portrait of the voice. Only present when one was set.
+  optional string image_url = 7 [json_name = "image_url"];
+  // For a voice made from a generated clip, the ID of that clip.
+  optional string root_clip_id = 8 [json_name = "root_clip_id"];
 }
 
+// One page of voices.
 message V0VoicesListResponse {
-  // List of available voices.
-  repeated V0VoiceItem voices = 1;
-  // Cursor to pass as `cursor` for the next page; omitted on the last page.
+  // Voices in the page.
+  repeated V0VoiceItem voices = 1 [(google.api.field_behavior) = REQUIRED];
+  // Cursor to pass as `cursor` for the next page. Omitted on the last page.
   optional string next_cursor = 2 [json_name = "next_cursor"];
 }
 
-message V0VoiceStatusResponse {
-  // Cloned voice ID checked.
-  string voice_id = 1 [json_name = "voice_id"];
-  // True when the owning upstream account is active and has credits.
-  bool valid = 2;
-  // Health reason: "active", "account_exhausted", or "account_unavailable".
-  string reason = 3;
-  // True when the caller should prompt the user to re-enroll the voice.
-  bool requires_re_enrollment = 4 [json_name = "requires_re_enrollment"];
+// The phrase a user reads aloud to verify a voice recording. Modelled on the
+// Suno Android app.
+message V0VoicePhraseResponse {
+  // ID to send back when submitting the verification.
+  string phrase_id = 1 [
+    json_name = "phrase_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // The phrase to read aloud.
+  string phrase_text = 2 [
+    json_name = "phrase_text",
+    (google.api.field_behavior) = REQUIRED
+  ];
+}
+
+// A voice recording made from uploaded audio. Modelled on the Suno Android app.
+message V0VoiceRecordingResponse {
+  // ID of the processed clip that holds the extracted vocals.
+  string id = 1;
+  // Processing status of the extracted vocals.
+  string status = 2;
+  // ID of the uploaded audio it was made from.
+  optional string source_clip_id = 3 [json_name = "source_clip_id"];
+  // ID to pass as `voice_recording_id` once processing is complete.
+  optional string voice_recording_id = 4 [json_name = "voice_recording_id"];
+  // Start of the span of the audio used, in seconds.
+  optional double vocal_start_s = 5 [json_name = "vocal_start_s"];
+  // End of the span of the audio used, in seconds.
+  optional double vocal_end_s = 6 [json_name = "vocal_end_s"];
+  // URL of the extracted vocal audio.
+  optional string vocal_audio_url = 7 [json_name = "vocal_audio_url"];
+}
+
+// A verification of a voice recording. Modelled on the Suno Android app.
+message V0VoiceVerification {
+  // Verification ID.
+  string id = 1;
+  // Verification status.
+  string status = 2;
+  // ID of the voice recording being verified.
+  optional string voice_recording_id = 3 [json_name = "voice_recording_id"];
+  // ID of the uploaded recording of the phrase.
+  optional string verification_recording_id = 4 [json_name = "verification_recording_id"];
+  // The phrase that was read.
+  optional string verification_prompt_text = 5 [json_name = "verification_prompt_text"];
+  // Why the verification was rejected. Null unless it was rejected.
+  optional string rejection_reason = 6 [json_name = "rejection_reason"];
+  // Creation time in RFC 3339 format.
+  optional string created_at = 7 [json_name = "created_at"];
+  // Last update time in RFC 3339 format.
+  optional string updated_at = 8 [json_name = "updated_at"];
+}
+
+// One page of voice verifications. The wrapper is inferred.
+message V0VoiceVerificationListResponse {
+  // Verifications of the calling account.
+  repeated V0VoiceVerification verifications = 1;
 }

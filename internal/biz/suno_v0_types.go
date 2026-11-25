@@ -70,11 +70,3 @@ type V0AudioDownloadResponse struct {
 	URL              *string `json:"url,omitempty"`
 	DownloadURL      *string `json:"download_url,omitempty"`
 }
-
-// V0VoiceStatusResponse is built locally by SunoGatewayUsecase.handleVoiceStatus.
-type V0VoiceStatusResponse struct {
-	VoiceID              string `json:"voice_id"`
-	Valid                bool   `json:"valid"`
-	Reason               string `json:"reason"`
-	RequiresReEnrollment bool   `json:"requires_re_enrollment"`
-}

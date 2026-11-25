@@ -120,7 +120,7 @@ func TestV0EncodingSnakeCaseAndErrorShape(t *testing.T) {
 	err := encodeResponse(rec, httptest.NewRequest(http.MethodPost, "/v0/audio", nil), &sunov0.V0SubmissionResponse{
 		Id:        "clip-1",
 		Status:    "submitted",
-		CreatedAt: &createdAt,
+		CreatedAt: createdAt,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -152,22 +152,22 @@ func TestV0EncodingSnakeCaseAndErrorShape(t *testing.T) {
 }
 
 func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
-	// V0VoiceStatusResponse: valid=false and requires_re_enrollment=false must both be serialized.
+	// V0VoiceItem: is_public=false and is_owned=false must both be serialized.
 	for _, tc := range []struct {
 		name     string
-		valid    bool
-		reEnroll bool
+		isPublic bool
+		isOwned  bool
 	}{
-		{"unavailable voice", false, true},
-		{"active voice", true, false},
+		{"private voice", false, true},
+		{"public voice", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			err := encodeResponse(rec, httptest.NewRequest(http.MethodGet, "/v0/voices/v1/status", nil), &sunov0.V0VoiceStatusResponse{
-				VoiceId:              "v1",
-				Valid:                tc.valid,
-				Reason:               "active",
-				RequiresReEnrollment: tc.reEnroll,
+			err := encodeResponse(rec, httptest.NewRequest(http.MethodGet, "/v0/voices", nil), &sunov0.V0VoiceItem{
+				Id:       "v1",
+				Name:     "Voice",
+				IsPublic: tc.isPublic,
+				IsOwned:  tc.isOwned,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -176,11 +176,11 @@ func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if got["valid"] != tc.valid {
-				t.Fatalf("valid=%v (present=%v) want %v, body=%s", got["valid"], got["valid"] != nil, tc.valid, rec.Body)
+			if got["is_public"] != tc.isPublic {
+				t.Fatalf("is_public=%v (present=%v) want %v, body=%s", got["is_public"], got["is_public"] != nil, tc.isPublic, rec.Body)
 			}
-			if got["requires_re_enrollment"] != tc.reEnroll {
-				t.Fatalf("requires_re_enrollment=%v want %v, body=%s", got["requires_re_enrollment"], tc.reEnroll, rec.Body)
+			if got["is_owned"] != tc.isOwned {
+				t.Fatalf("is_owned=%v want %v, body=%s", got["is_owned"], tc.isOwned, rec.Body)
 			}
 		})
 	}
@@ -188,11 +188,10 @@ func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
 	// V0AudioDownloadResponse: populated optional zero (credits_remaining=0) is emitted,
 	// while unset optional fields (url, message) are omitted.
 	zeroCredits := int32(0)
-	format := "mp3"
 	dlRec := httptest.NewRecorder()
 	if err := encodeResponse(dlRec, httptest.NewRequest(http.MethodPost, "/v0/audio/c1/download", nil), &sunov0.V0AudioDownloadResponse{
 		Status:           "requires_credit",
-		Format:           &format,
+		Format:           "mp3",
 		CreditsRemaining: &zeroCredits,
 	}); err != nil {
 		t.Fatal(err)

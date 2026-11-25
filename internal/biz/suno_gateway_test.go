@@ -2,7 +2,6 @@ package biz
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
@@ -542,10 +541,9 @@ func TestSunoGatewayResourceAffinityAndCrossKeyIsolation(t *testing.T) {
 	}
 }
 
-func TestSunoGatewayVoiceStatusAndUnavailableError(t *testing.T) {
+func TestSunoGatewayVoiceUnavailableError(t *testing.T) {
 	f := newGatewayFixture()
 	keyA, kA := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
-	keyB, _ := f.addKey(t, "keyB", SunoKeyBillingCalls, nil)
 	a1 := f.addAccount(t, "oauth1", 1, "tok1")
 
 	_ = f.resRepo.UpsertMany(context.Background(), []SunoResource{{
@@ -555,52 +553,10 @@ func TestSunoGatewayVoiceStatusAndUnavailableError(t *testing.T) {
 		APIKeyID:     kA.ID,
 	}})
 
-	voiceStatusRoute := &SunoGatewayRoute{
-		Operation:     "generate",
-		IsVoiceStatus: true,
-		AffinityMode:  AffinityRequired,
-		AffinityType:  SunoResourceVoice,
-		AffinityID:    "voice-1",
-	}
-
-	// Active account -> valid=true.
-	r1 := f.uc.Handle(context.Background(), SunoGatewayRequest{
-		Method:      http.MethodGet,
-		Path:        "/v0/voices/voice-1/status",
-		BearerToken: keyA,
-		Route:       voiceStatusRoute,
-	})
-	if r1.StatusCode != 200 || !strings.Contains(string(r1.Body), `"valid":true`) {
-		t.Fatalf("status=%d body=%s", r1.StatusCode, r1.Body)
-	}
-
-	// Cross-key check is allowed (valid API keys share gateway resources).
-	rCross := f.uc.Handle(context.Background(), SunoGatewayRequest{
-		Method:      http.MethodGet,
-		Path:        "/v0/voices/voice-1/status",
-		BearerToken: keyB,
-		Route:       voiceStatusRoute,
-	})
-	if rCross.StatusCode != 200 || !strings.Contains(string(rCross.Body), `"valid":true`) {
-		t.Fatalf("cross-key status=%d body=%s want 200 valid=true", rCross.StatusCode, rCross.Body)
-	}
-
-	// Exhausted cached billing -> valid=false, reason=account_exhausted, POST /v0/audio returns 409 voice_unavailable.
+	// Exhausted cached billing -> POST /v0/audio with that voice returns 409 voice_unavailable.
 	_ = f.stateRepo.SetBillingCache(context.Background(), a1.ID, &SunoAccountCachedBilling{
 		Billing: &SunoAccountBilling{Credits: 0},
 	}, time.Minute)
-	r2 := f.uc.Handle(context.Background(), SunoGatewayRequest{
-		Method:      http.MethodGet,
-		Path:        "/v0/voices/voice-1/status",
-		BearerToken: keyA,
-		Route:       voiceStatusRoute,
-	})
-	var parsed map[string]any
-	_ = json.Unmarshal(r2.Body, &parsed)
-	if parsed["valid"] != false || parsed["reason"] != "account_exhausted" || parsed["requires_re_enrollment"] != true {
-		t.Fatalf("unexpected voice status payload: %s", r2.Body)
-	}
-
 	rGen := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio",
