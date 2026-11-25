@@ -1236,7 +1236,7 @@ type V0CreateStemsRequest struct {
 	Mode string `protobuf:"bytes,2,opt,name=mode,proto3" json:"mode,omitempty"`
 	// Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry starts another split.
 	IdempotencyKey string `protobuf:"bytes,3,opt,name=idempotency_key,proto3" json:"idempotency_key,omitempty"`
-	// Gateway extension. Instrument or stem name to extract when `mode` is "extract" (e.g. "Lead Vocal", "Drums", "Electric Guitar", "String Section").
+	// Gateway extension. Exact instrument or stem name to extract when `mode` is "extract" (e.g. "Lead Vocal", "Drum Kit", "Electric Guitar", "String Section"). See the `POST /v0/audio/{id}/stems` description for all 240 supported names.
 	StemName      string `protobuf:"bytes,4,opt,name=stem_name,proto3" json:"stem_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

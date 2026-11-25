@@ -121,9 +121,30 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// Speech always uses the default model. Returns a submission receipt.
 	V0CreateSpeech(context.Context, *V0CreateSpeechRequest) (*V0SubmissionResponse, error)
 	// V0CreateStems Splits a finished clip into stems, as suno.com's Get Stems does: two takes
-	// of the mode's parts, each stem marked with its `take`. `two` gives a vocals
-	// and an instrumental stem (4 stems in all); `twelve` gives 12 parts (24
-	// stems in all).
+	// of the mode's parts, each stem marked with its `take`.
+	//
+	// Modes:
+	// - `two`: splits into Vocals and Instrumental (4 stems in all).
+	// - `twelve`: auto-splits into 12 core instrument groups (`Lead Vocal`,
+	//   `Backing Vocals`, `Drum Kit`, `Bass`, `Guitar`, `Keyboards`,
+	//   `Percussion`, `String Section`, `Synth`, `Sound Effects`,
+	//   `Brass Section`, `Woodwinds`).
+	// - `extract` (**gateway extension**): extracts a single instrument/track
+	//   named by `stem_name` (one call per track).
+	//
+	// Supported `stem_name` values for `mode: "extract"` (240 tracks across 12 groups):
+	// - **Vocals (7)**: `Choir`, `Lead Vocal`, `Soprano Voice`, `Synth Voice`, `Vocal Ad-Libs`, `Vocal Chop`, `Vocal Effects`
+	// - **Backing Vocals (1)**: `Backing Vocals`
+	// - **Drums (13)**: `808`, `Acoustic Drum Kit`, `Bass Drum`, `Cymbals`, `Drum Fills`, `Drum Kit`, `Electronic Drum Kit`, `Hi-Hat`, `Kick`, `Snare`, `Sticks`, `Taiko`, `Timpani`
+	// - **Bass (11)**: `Acoustic Bass`, `Bass`, `Bass Guitar`, `Bowed Bass`, `Double Bass`, `Electric Bass`, `Fretless Bass`, `Guitarron`, `Sub Bass`, `Synth Bass`, `Upright Bass`
+	// - **Guitar (39)**: `12-String Guitar`, `Acoustic Guitar`, `Baglama`, `Bajo Quinto`, `Banjo`, `Baritone Guitar`, `Bouzouki`, `Charango`, `Classical Guitar`, `Clean Guitar`, `Cumbus`, `Distorted Electric Guitar`, `Dobro`, `E-Bow`, `Electric Guitar`, `Guitar`, `Guitar Synth`, `Lap Steel Guitar`, `Lead Acoustic Guitar`, `Lead Electric Guitar`, `Lead Guitar`, `Lute`, `Mandolin`, `Nylon Guitar`, `Oud`, `Pedal Steel Guitar`, `Reverse Guitar`, `Rhythm Acoustic Guitar`, `Rhythm Acoustic Guitar (Arpeggio)`, `Rhythm Electric Guitar`, `Rhythm Electric Guitar (Arpeggio)`, `Rhythm Guitar`, `Ronroco`, `Sarod`, `Shamisen`, `Sitar`, `Solo Guitar`, `Ukulele`, `Wah Guitar`
+	// - **Keyboard (19)**: `Accordion`, `Celesta`, `Clavinet`, `Digital Piano`, `Dulcitone`, `Electric Piano`, `Grand Piano`, `Harmonium`, `Harpsichord`, `Keyboards`, `Melodica`, `Music Box`, `Organ`, `Piano`, `Prepared Piano`, `Pump Organ`, `Rhodes`, `Toy Piano`, `Wurlitzer`
+	// - **Percussion (44)**: `Agogo`, `Bells`, `Berimbau`, `Body Percussion`, `Bongos`, `Cabasa`, `Castanets`, `Chimes`, `Clap`, `Congas`, `Cowbell`, `Djembe`, `Electronic Percussion`, `Ethnic Percussion`, `Finger Cymbal`, `Finger Snap`, `Frame Drum`, `Glockenspiel`, `Gong`, `Hand Clap`, `Janggu`, `Latin Percussion`, `Lokole`, `Mallets`, `Maracas`, `Marimba`, `Metal Bars`, `Metals`, `Ohayashi`, `Orchestral Percussion`, `Percussion`, `Pitched Percussion`, `Rain Stick`, `Shaker`, `Steel Drums`, `Tabla`, `Talking Drum`, `Tambourine`, `Timbales`, `Triangle`, `Tubular Bells`, `Vibraphone`, `Wind Chimes`, `Xylophone`
+	// - **Strings (29)**: `Ajaeng`, `Cello`, `Cimbalom`, `Dulcimer`, `Fiddle`, `Gayageum`, `Haegeum`, `Hammered Dulcimer`, `Harp`, `Koto`, `Legato Strings`, `Low Strings`, `Nyatiti`, `Orchestra`, `Orutu`, `Pizzicato Strings`, `Plucked Strings`, `Qanun`, `Salterio`, `Santur`, `Solo Cello`, `Solo Violin`, `Staccato Strings`, `String Section`, `Synth Strings`, `Viola`, `Violin`, `Yangqin`, `Zither`
+	// - **Woodwinds (29)**: `Alto Flute`, `Alto Saxophone`, `Bagpipes`, `Bansuri`, `Baritone Saxophone`, `Bassoon`, `Clarinet`, `Daegeum`, `Didgeridoo`, `Duduk`, `English Horn`, `Flute`, `Fue`, `Fula Flute`, `Harmonica`, `Ney`, `Oboe`, `Ocarina`, `Pan Flute`, `Piccolo`, `Piri`, `Recorder`, `Saxophone`, `Shakuhachi`, `Soprano Saxophone`, `Tenor Saxophone`, `Whistle`, `Woodwinds`, `Zurna`
+	// - **Brass (12)**: `Brass Section`, `Cornet`, `Flugelhorn`, `French Horn`, `Horns`, `Low Brass`, `Muted Trumpet`, `Sousaphone`, `Synth Brass`, `Trombone`, `Trumpet`, `Tuba`
+	// - **Synth (21)**: `Arpeggiated Synth`, `Arpeggiator`, `Braams`, `Drone`, `Moog`, `Pluck`, `Saw`, `Stabs`, `Synth`, `Synth Ambient`, `Synth Arp`, `Synth Drone`, `Synth Flute`, `Synth Keys`, `Synth Lead`, `Synth Pad`, `Synth Pluck`, `Synth Pulses`, `Synth Sequence`, `Synth Stabs`, `Theremin`
+	// - **FX (15)**: `Clock`, `Dolceola`, `Impacts`, `Jew's Harp`, `Kazoo`, `Orchestra Hit`, `Ostinato`, `Reverb`, `Reverse`, `Risers`, `Sound Design`, `Sound Effects`, `Sting`, `Sub Hits`, `Transitions`
 	//
 	// The split runs in the background. Poll
 	// `GET /v0/audio/{id}/stems/{group_id}` with the returned `id` until `status`
@@ -932,9 +953,30 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// Speech always uses the default model. Returns a submission receipt.
 	V0CreateSpeech(ctx context.Context, req *V0CreateSpeechRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateStems Splits a finished clip into stems, as suno.com's Get Stems does: two takes
-	// of the mode's parts, each stem marked with its `take`. `two` gives a vocals
-	// and an instrumental stem (4 stems in all); `twelve` gives 12 parts (24
-	// stems in all).
+	// of the mode's parts, each stem marked with its `take`.
+	//
+	// Modes:
+	// - `two`: splits into Vocals and Instrumental (4 stems in all).
+	// - `twelve`: auto-splits into 12 core instrument groups (`Lead Vocal`,
+	//   `Backing Vocals`, `Drum Kit`, `Bass`, `Guitar`, `Keyboards`,
+	//   `Percussion`, `String Section`, `Synth`, `Sound Effects`,
+	//   `Brass Section`, `Woodwinds`).
+	// - `extract` (**gateway extension**): extracts a single instrument/track
+	//   named by `stem_name` (one call per track).
+	//
+	// Supported `stem_name` values for `mode: "extract"` (240 tracks across 12 groups):
+	// - **Vocals (7)**: `Choir`, `Lead Vocal`, `Soprano Voice`, `Synth Voice`, `Vocal Ad-Libs`, `Vocal Chop`, `Vocal Effects`
+	// - **Backing Vocals (1)**: `Backing Vocals`
+	// - **Drums (13)**: `808`, `Acoustic Drum Kit`, `Bass Drum`, `Cymbals`, `Drum Fills`, `Drum Kit`, `Electronic Drum Kit`, `Hi-Hat`, `Kick`, `Snare`, `Sticks`, `Taiko`, `Timpani`
+	// - **Bass (11)**: `Acoustic Bass`, `Bass`, `Bass Guitar`, `Bowed Bass`, `Double Bass`, `Electric Bass`, `Fretless Bass`, `Guitarron`, `Sub Bass`, `Synth Bass`, `Upright Bass`
+	// - **Guitar (39)**: `12-String Guitar`, `Acoustic Guitar`, `Baglama`, `Bajo Quinto`, `Banjo`, `Baritone Guitar`, `Bouzouki`, `Charango`, `Classical Guitar`, `Clean Guitar`, `Cumbus`, `Distorted Electric Guitar`, `Dobro`, `E-Bow`, `Electric Guitar`, `Guitar`, `Guitar Synth`, `Lap Steel Guitar`, `Lead Acoustic Guitar`, `Lead Electric Guitar`, `Lead Guitar`, `Lute`, `Mandolin`, `Nylon Guitar`, `Oud`, `Pedal Steel Guitar`, `Reverse Guitar`, `Rhythm Acoustic Guitar`, `Rhythm Acoustic Guitar (Arpeggio)`, `Rhythm Electric Guitar`, `Rhythm Electric Guitar (Arpeggio)`, `Rhythm Guitar`, `Ronroco`, `Sarod`, `Shamisen`, `Sitar`, `Solo Guitar`, `Ukulele`, `Wah Guitar`
+	// - **Keyboard (19)**: `Accordion`, `Celesta`, `Clavinet`, `Digital Piano`, `Dulcitone`, `Electric Piano`, `Grand Piano`, `Harmonium`, `Harpsichord`, `Keyboards`, `Melodica`, `Music Box`, `Organ`, `Piano`, `Prepared Piano`, `Pump Organ`, `Rhodes`, `Toy Piano`, `Wurlitzer`
+	// - **Percussion (44)**: `Agogo`, `Bells`, `Berimbau`, `Body Percussion`, `Bongos`, `Cabasa`, `Castanets`, `Chimes`, `Clap`, `Congas`, `Cowbell`, `Djembe`, `Electronic Percussion`, `Ethnic Percussion`, `Finger Cymbal`, `Finger Snap`, `Frame Drum`, `Glockenspiel`, `Gong`, `Hand Clap`, `Janggu`, `Latin Percussion`, `Lokole`, `Mallets`, `Maracas`, `Marimba`, `Metal Bars`, `Metals`, `Ohayashi`, `Orchestral Percussion`, `Percussion`, `Pitched Percussion`, `Rain Stick`, `Shaker`, `Steel Drums`, `Tabla`, `Talking Drum`, `Tambourine`, `Timbales`, `Triangle`, `Tubular Bells`, `Vibraphone`, `Wind Chimes`, `Xylophone`
+	// - **Strings (29)**: `Ajaeng`, `Cello`, `Cimbalom`, `Dulcimer`, `Fiddle`, `Gayageum`, `Haegeum`, `Hammered Dulcimer`, `Harp`, `Koto`, `Legato Strings`, `Low Strings`, `Nyatiti`, `Orchestra`, `Orutu`, `Pizzicato Strings`, `Plucked Strings`, `Qanun`, `Salterio`, `Santur`, `Solo Cello`, `Solo Violin`, `Staccato Strings`, `String Section`, `Synth Strings`, `Viola`, `Violin`, `Yangqin`, `Zither`
+	// - **Woodwinds (29)**: `Alto Flute`, `Alto Saxophone`, `Bagpipes`, `Bansuri`, `Baritone Saxophone`, `Bassoon`, `Clarinet`, `Daegeum`, `Didgeridoo`, `Duduk`, `English Horn`, `Flute`, `Fue`, `Fula Flute`, `Harmonica`, `Ney`, `Oboe`, `Ocarina`, `Pan Flute`, `Piccolo`, `Piri`, `Recorder`, `Saxophone`, `Shakuhachi`, `Soprano Saxophone`, `Tenor Saxophone`, `Whistle`, `Woodwinds`, `Zurna`
+	// - **Brass (12)**: `Brass Section`, `Cornet`, `Flugelhorn`, `French Horn`, `Horns`, `Low Brass`, `Muted Trumpet`, `Sousaphone`, `Synth Brass`, `Trombone`, `Trumpet`, `Tuba`
+	// - **Synth (21)**: `Arpeggiated Synth`, `Arpeggiator`, `Braams`, `Drone`, `Moog`, `Pluck`, `Saw`, `Stabs`, `Synth`, `Synth Ambient`, `Synth Arp`, `Synth Drone`, `Synth Flute`, `Synth Keys`, `Synth Lead`, `Synth Pad`, `Synth Pluck`, `Synth Pulses`, `Synth Sequence`, `Synth Stabs`, `Theremin`
+	// - **FX (15)**: `Clock`, `Dolceola`, `Impacts`, `Jew's Harp`, `Kazoo`, `Orchestra Hit`, `Ostinato`, `Reverb`, `Reverse`, `Risers`, `Sound Design`, `Sound Effects`, `Sting`, `Sub Hits`, `Transitions`
 	//
 	// The split runs in the background. Poll
 	// `GET /v0/audio/{id}/stems/{group_id}` with the returned `id` until `status`
@@ -1351,9 +1393,30 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateSpeech(ctx context.Context,
 }
 
 // V0CreateStems Splits a finished clip into stems, as suno.com's Get Stems does: two takes
-// of the mode's parts, each stem marked with its `take`. `two` gives a vocals
-// and an instrumental stem (4 stems in all); `twelve` gives 12 parts (24
-// stems in all).
+// of the mode's parts, each stem marked with its `take`.
+//
+// Modes:
+// - `two`: splits into Vocals and Instrumental (4 stems in all).
+// - `twelve`: auto-splits into 12 core instrument groups (`Lead Vocal`,
+//   `Backing Vocals`, `Drum Kit`, `Bass`, `Guitar`, `Keyboards`,
+//   `Percussion`, `String Section`, `Synth`, `Sound Effects`,
+//   `Brass Section`, `Woodwinds`).
+// - `extract` (**gateway extension**): extracts a single instrument/track
+//   named by `stem_name` (one call per track).
+//
+// Supported `stem_name` values for `mode: "extract"` (240 tracks across 12 groups):
+// - **Vocals (7)**: `Choir`, `Lead Vocal`, `Soprano Voice`, `Synth Voice`, `Vocal Ad-Libs`, `Vocal Chop`, `Vocal Effects`
+// - **Backing Vocals (1)**: `Backing Vocals`
+// - **Drums (13)**: `808`, `Acoustic Drum Kit`, `Bass Drum`, `Cymbals`, `Drum Fills`, `Drum Kit`, `Electronic Drum Kit`, `Hi-Hat`, `Kick`, `Snare`, `Sticks`, `Taiko`, `Timpani`
+// - **Bass (11)**: `Acoustic Bass`, `Bass`, `Bass Guitar`, `Bowed Bass`, `Double Bass`, `Electric Bass`, `Fretless Bass`, `Guitarron`, `Sub Bass`, `Synth Bass`, `Upright Bass`
+// - **Guitar (39)**: `12-String Guitar`, `Acoustic Guitar`, `Baglama`, `Bajo Quinto`, `Banjo`, `Baritone Guitar`, `Bouzouki`, `Charango`, `Classical Guitar`, `Clean Guitar`, `Cumbus`, `Distorted Electric Guitar`, `Dobro`, `E-Bow`, `Electric Guitar`, `Guitar`, `Guitar Synth`, `Lap Steel Guitar`, `Lead Acoustic Guitar`, `Lead Electric Guitar`, `Lead Guitar`, `Lute`, `Mandolin`, `Nylon Guitar`, `Oud`, `Pedal Steel Guitar`, `Reverse Guitar`, `Rhythm Acoustic Guitar`, `Rhythm Acoustic Guitar (Arpeggio)`, `Rhythm Electric Guitar`, `Rhythm Electric Guitar (Arpeggio)`, `Rhythm Guitar`, `Ronroco`, `Sarod`, `Shamisen`, `Sitar`, `Solo Guitar`, `Ukulele`, `Wah Guitar`
+// - **Keyboard (19)**: `Accordion`, `Celesta`, `Clavinet`, `Digital Piano`, `Dulcitone`, `Electric Piano`, `Grand Piano`, `Harmonium`, `Harpsichord`, `Keyboards`, `Melodica`, `Music Box`, `Organ`, `Piano`, `Prepared Piano`, `Pump Organ`, `Rhodes`, `Toy Piano`, `Wurlitzer`
+// - **Percussion (44)**: `Agogo`, `Bells`, `Berimbau`, `Body Percussion`, `Bongos`, `Cabasa`, `Castanets`, `Chimes`, `Clap`, `Congas`, `Cowbell`, `Djembe`, `Electronic Percussion`, `Ethnic Percussion`, `Finger Cymbal`, `Finger Snap`, `Frame Drum`, `Glockenspiel`, `Gong`, `Hand Clap`, `Janggu`, `Latin Percussion`, `Lokole`, `Mallets`, `Maracas`, `Marimba`, `Metal Bars`, `Metals`, `Ohayashi`, `Orchestral Percussion`, `Percussion`, `Pitched Percussion`, `Rain Stick`, `Shaker`, `Steel Drums`, `Tabla`, `Talking Drum`, `Tambourine`, `Timbales`, `Triangle`, `Tubular Bells`, `Vibraphone`, `Wind Chimes`, `Xylophone`
+// - **Strings (29)**: `Ajaeng`, `Cello`, `Cimbalom`, `Dulcimer`, `Fiddle`, `Gayageum`, `Haegeum`, `Hammered Dulcimer`, `Harp`, `Koto`, `Legato Strings`, `Low Strings`, `Nyatiti`, `Orchestra`, `Orutu`, `Pizzicato Strings`, `Plucked Strings`, `Qanun`, `Salterio`, `Santur`, `Solo Cello`, `Solo Violin`, `Staccato Strings`, `String Section`, `Synth Strings`, `Viola`, `Violin`, `Yangqin`, `Zither`
+// - **Woodwinds (29)**: `Alto Flute`, `Alto Saxophone`, `Bagpipes`, `Bansuri`, `Baritone Saxophone`, `Bassoon`, `Clarinet`, `Daegeum`, `Didgeridoo`, `Duduk`, `English Horn`, `Flute`, `Fue`, `Fula Flute`, `Harmonica`, `Ney`, `Oboe`, `Ocarina`, `Pan Flute`, `Piccolo`, `Piri`, `Recorder`, `Saxophone`, `Shakuhachi`, `Soprano Saxophone`, `Tenor Saxophone`, `Whistle`, `Woodwinds`, `Zurna`
+// - **Brass (12)**: `Brass Section`, `Cornet`, `Flugelhorn`, `French Horn`, `Horns`, `Low Brass`, `Muted Trumpet`, `Sousaphone`, `Synth Brass`, `Trombone`, `Trumpet`, `Tuba`
+// - **Synth (21)**: `Arpeggiated Synth`, `Arpeggiator`, `Braams`, `Drone`, `Moog`, `Pluck`, `Saw`, `Stabs`, `Synth`, `Synth Ambient`, `Synth Arp`, `Synth Drone`, `Synth Flute`, `Synth Keys`, `Synth Lead`, `Synth Pad`, `Synth Pluck`, `Synth Pulses`, `Synth Sequence`, `Synth Stabs`, `Theremin`
+// - **FX (15)**: `Clock`, `Dolceola`, `Impacts`, `Jew's Harp`, `Kazoo`, `Orchestra Hit`, `Ostinato`, `Reverb`, `Reverse`, `Risers`, `Sound Design`, `Sound Effects`, `Sting`, `Sub Hits`, `Transitions`
 //
 // The split runs in the background. Poll
 // `GET /v0/audio/{id}/stems/{group_id}` with the returned `id` until `status`
