@@ -1111,6 +1111,15 @@ func extractV0ResourcesAndClips(route SunoGatewayRoute, body []byte) ([]extracte
 				}
 			}
 		}
+		if arr, ok := v["stems"].([]any); ok {
+			for _, elem := range arr {
+				if obj, ok := elem.(map[string]any); ok {
+					if audioID, ok := obj["audio_id"].(string); ok && strings.TrimSpace(audioID) != "" {
+						addRes(SunoResourceClip, audioID)
+					}
+				}
+			}
+		}
 		if arr, ok := v["items"].([]any); ok && route.EmitsType == SunoResourceClip {
 			for _, elem := range arr {
 				if obj, ok := elem.(map[string]any); ok {

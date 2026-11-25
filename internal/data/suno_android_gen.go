@@ -75,13 +75,14 @@ func optKDouble(v *float64) any {
 }
 
 type androidControlSliders struct {
-	Weirdness   *float64
-	StyleWeight *float64
-	AudioWeight *float64
+	Weirdness     *float64
+	StyleWeight   *float64
+	AudioWeight   *float64
+	AugCreativity *int32
 }
 
 func (s *androidControlSliders) hasAny() bool {
-	return s != nil && (s.Weirdness != nil || s.StyleWeight != nil || s.AudioWeight != nil)
+	return s != nil && (s.Weirdness != nil || s.StyleWeight != nil || s.AudioWeight != nil || s.AugCreativity != nil)
 }
 
 func (s *androidControlSliders) marshalOrdered() json.RawMessage {
@@ -92,25 +93,28 @@ func (s *androidControlSliders) marshalOrdered() json.RawMessage {
 		{"weirdness_constraint", optKDouble(s.Weirdness), s.Weirdness == nil},
 		{"style_weight", optKDouble(s.StyleWeight), s.StyleWeight == nil},
 		{"audio_weight", optKDouble(s.AudioWeight), s.AudioWeight == nil},
+		{"aug_creativity", s.AugCreativity, s.AugCreativity == nil},
 	}))
 }
 
 type androidGenMetadata struct {
 	UserTier       string
+	ControlSliders *androidControlSliders
+	VocalGender    string
 	CreateMode     string
 	IsSpeech       bool
-	VocalGender    string
-	ControlSliders *androidControlSliders
+	BackingMusic   *bool
 }
 
 func (m androidGenMetadata) marshalOrdered() json.RawMessage {
 	sliders := m.ControlSliders.marshalOrdered()
 	return json.RawMessage(orderedJSON([]kv{
 		{"user_tier", m.UserTier, m.UserTier == ""},
+		{"control_sliders", sliders, sliders == nil},
+		{"vocal_gender", m.VocalGender, m.VocalGender == ""},
 		{"create_mode", m.CreateMode, false},
 		{"is_speech", m.IsSpeech, false},
-		{"vocal_gender", m.VocalGender, m.VocalGender == ""},
-		{"control_sliders", sliders, sliders == nil},
+		{"backing_music", m.BackingMusic, m.BackingMusic == nil},
 	}))
 }
 
@@ -123,11 +127,11 @@ type androidGenParams struct {
 	Title                string
 	Task                 string
 	GptDescriptionPrompt string
-	Metadata             androidGenMetadata
-	MakeInstrumental     bool
 	PersonaID            string
 	ArtistClipID         string
 	CoverClipID          string
+	Metadata             androidGenMetadata
+	MakeInstrumental     bool
 	ContinueClipID       string
 	ContinueAt           *float64
 	InfillStartS         *float64
@@ -157,11 +161,11 @@ func (p *androidGenParams) MarshalJSON() ([]byte, error) {
 		{"title", p.Title, false},
 		{"task", p.Task, false},
 		{"gpt_description_prompt", p.GptDescriptionPrompt, false},
-		{"metadata", p.Metadata.marshalOrdered(), false},
-		{"make_instrumental", p.MakeInstrumental, false},
 		{"persona_id", p.PersonaID, p.PersonaID == ""},
 		{"artist_clip_id", p.ArtistClipID, p.ArtistClipID == ""},
 		{"cover_clip_id", p.CoverClipID, p.CoverClipID == ""},
+		{"metadata", p.Metadata.marshalOrdered(), false},
+		{"make_instrumental", p.MakeInstrumental, false},
 		{"continue_clip_id", p.ContinueClipID, p.ContinueClipID == ""},
 		{"continue_at", optKDouble(p.ContinueAt), p.ContinueAt == nil},
 		{"infill_start_s", optKDouble(p.InfillStartS), p.InfillStartS == nil},

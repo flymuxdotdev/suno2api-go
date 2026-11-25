@@ -223,6 +223,42 @@ func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
 	if _, hasCursor := listGot["next_cursor"]; hasCursor {
 		t.Fatalf("expected unset optional next_cursor to be omitted, got %s", listRec.Body)
 	}
+
+	// W11: unset wrapper fields (StringValue / DoubleValue) emit explicit null,
+	// while unset proto3 optional fields remain omitted.
+	clipRec := httptest.NewRecorder()
+	if err := encodeResponse(clipRec, httptest.NewRequest(http.MethodGet, "/v0/audio/c1", nil), &sunov0.V0AudioClipResponse{
+		Id:        "c1",
+		Title:     "Demo",
+		Status:    "submitted",
+		CreatedAt: "2026-11-25T00:00:00Z",
+		Metadata:  &sunov0.V0AudioMetadata{Type: "generate"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var clipGot map[string]any
+	if err := json.Unmarshal(clipRec.Body.Bytes(), &clipGot); err != nil {
+		t.Fatal(err)
+	}
+	for _, nullable := range []string{"song_url", "cover_image_url", "cover_image_large_url", "error"} {
+		val, exists := clipGot[nullable]
+		if !exists || val != nil {
+			t.Fatalf("expected %s to be explicit null, got exists=%v val=%v body=%s", nullable, exists, val, clipRec.Body)
+		}
+	}
+	if _, hasHandle := clipGot["handle"]; hasHandle {
+		t.Fatalf("expected unset optional handle to be omitted, got %s", clipRec.Body)
+	}
+	metaGot, _ := clipGot["metadata"].(map[string]any)
+	for _, nullable := range []string{"description", "duration", "lyrics", "style"} {
+		val, exists := metaGot[nullable]
+		if !exists || val != nil {
+			t.Fatalf("expected metadata.%s to be explicit null, got exists=%v val=%v body=%s", nullable, exists, val, clipRec.Body)
+		}
+	}
+	if _, hasModel := metaGot["model"]; hasModel {
+		t.Fatalf("expected unset optional metadata.model to be omitted, got %s", clipRec.Body)
+	}
 }
 
 func TestDecodeV0MultipartUpload(t *testing.T) {

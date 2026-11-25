@@ -46,7 +46,7 @@ type SunoAccountTestEvent struct {
 
 func expectedClipCount(operation string) int {
 	switch strings.ToLower(strings.TrimSpace(operation)) {
-	case "full_song", "sound", "sounds", "speech":
+	case "full_song", "speech":
 		return 1
 	default:
 		return 2

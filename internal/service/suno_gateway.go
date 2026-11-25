@@ -478,6 +478,12 @@ func (s *SunoGatewayService) V0CreateSpeech(ctx context.Context, req *sunov0.V0C
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
 	}
+	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
+		route.Capability = biz.SunoCapVoiceGenerate
+		route.AffinityMode = biz.AffinityRequired
+		route.AffinityType = biz.SunoResourceVoice
+		route.AffinityID = vid
+	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/speech", req, out); err != nil {
 		return nil, err

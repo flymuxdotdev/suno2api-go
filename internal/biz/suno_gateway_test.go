@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
@@ -622,5 +623,45 @@ func TestSunoGatewaySoundsPersistsAllClipIDs(t *testing.T) {
 	}
 	if got, _ := f.resRepo.Get(context.Background(), SunoResourceClip, "c2"); got == nil || got.APIKeyID != k.ID {
 		t.Fatalf("expected second clip_id c2 to be persisted in resource affinity repo, got %+v", got)
+	}
+}
+
+func TestSunoGatewaySoundsAsyncAllocatesTwoClips(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	f.addAccount(t, "acc1", 1, "tok1")
+
+	clipRepo := newMemSunoClipRepo()
+	clipQueue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, clipQueue, nil, nil, f.tokens, nil, nil)
+
+	r := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/sounds",
+		Body:        []byte(`{"description":"soft rain"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "sounds",
+			Capability:      SunoCapSounds,
+			AffinityMode:    AffinityNone,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
+	})
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("sounds async status=%d body=%s", r.StatusCode, r.Body)
+	}
+	var out struct {
+		ID      string   `json:"id"`
+		ClipIDs []string `json:"clip_ids"`
+	}
+	if err := json.Unmarshal(r.Body, &out); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if len(out.ClipIDs) != 2 || out.ID != out.ClipIDs[0] {
+		t.Fatalf("expected 2 clip_ids with id==clip_ids[0], got id=%q clip_ids=%v", out.ID, out.ClipIDs)
+	}
+	if len(clipQueue.submits) != 1 || len(clipQueue.submits[0].ClipIDs) != 2 {
+		t.Fatalf("expected 1 submit task with 2 clip IDs, got %+v", clipQueue.submits)
 	}
 }

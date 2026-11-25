@@ -24,8 +24,8 @@ const maxV0RequestBodyBytes = 32 << 20 // 32 MiB for audio uploads
 
 var (
 	v0MarshalOpts = stdprotojson.MarshalOptions{
-		UseProtoNames:     true,
-		EmitDefaultValues: true,
+		UseProtoNames:   true,
+		EmitUnpopulated: true,
 	}
 	v0UnmarshalOpts = stdprotojson.UnmarshalOptions{
 		DiscardUnknown: true,
@@ -40,7 +40,9 @@ func isV0Path(path string) bool {
 // names (matching the generated OpenAPI document), every field present even at
 // its zero value, RFC 3339 timestamps, and unknown request fields ignored.
 // The data-plane (/v0/) HTTP API speaks native snake_case protojson with
-// unpopulated fields omitted, matching Suno's official /v0/ contract.
+// unpopulated fields emitted (so wrapper types serialize as null and empty
+// lists as [], while unset proto3 optional fields remain omitted), matching
+// Suno's official /v0/ contract.
 
 func decodeRequest(r *stdhttp.Request, v any) error {
 	msg, ok := protoTarget(v)
