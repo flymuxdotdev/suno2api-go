@@ -665,3 +665,79 @@ func TestSunoGatewaySoundsAsyncAllocatesTwoClips(t *testing.T) {
 		t.Fatalf("expected 1 submit task with 2 clip IDs, got %+v", clipQueue.submits)
 	}
 }
+
+func TestSunoGatewayStemsTrackClipsForLocalDownload(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	_ = f.resRepo.UpsertMany(context.Background(), []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "src-clip-1",
+		AccountID:    acc.ID,
+		APIKeyID:     k.ID,
+	}})
+
+	clipRepo := newMemSunoClipRepo()
+	clipQueue := &memSunoClipQueue{}
+	store := newMemObjectStore()
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, clipQueue, store, nil, f.tokens, nil, nil)
+
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusOK,
+			Body: []byte(`{
+				"id":"grp-1",
+				"source_audio_id":"src-clip-1",
+				"mode":"extract",
+				"status":"pending",
+				"created_at":"2026-11-25T00:00:00Z",
+				"stems":[{"name":"lead vocal","audio_id":"stem-clip-1","take":1,"status":"pending"}]
+			}`),
+		}, nil
+	}
+
+	// 1. POST /v0/audio/{id}/stems tracks stem-clip-1 in suno_clips and enqueues poll.
+	r := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-clip-1/stems",
+		Body:        []byte(`{"mode":"extract","stem_name":"Lead Vocal"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:    "stems",
+			Capability:   SunoCapAudio,
+			AffinityMode: AffinityRequired,
+			AffinityType: SunoResourceClip,
+			AffinityID:   "src-clip-1",
+			EmitsType:    SunoResourceStemGroup,
+		},
+	})
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("create stems status=%d body=%s", r.StatusCode, r.Body)
+	}
+	if _, err := clipRepo.GetByClipID(context.Background(), "stem-clip-1"); err != nil {
+		t.Fatalf("expected stem-clip-1 to be tracked in suno_clips: %v", err)
+	}
+	if len(clipQueue.polls) != 1 || clipQueue.polls[0].ClipID != "stem-clip-1" {
+		t.Fatalf("expected poll task enqueued for stem-clip-1, got %+v", clipQueue.polls)
+	}
+
+	// 2. POST /v0/audio/stem-clip-1/download is served locally (no 501!) once tracked.
+	dlResp := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/stem-clip-1/download",
+		Body:        []byte(`{"confirm":true,"format":"mp3"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:     "export",
+			Capability:    SunoCapAudio,
+			AffinityMode:  AffinityPreferred,
+			AffinityType:  SunoResourceClip,
+			AffinityID:    "stem-clip-1",
+			LocalClipRead: true,
+			LocalDownload: true,
+		},
+	})
+	if dlResp.StatusCode != http.StatusOK || !strings.Contains(string(dlResp.Body), `"status":"processing"`) {
+		t.Fatalf("expected local download processing state for stem clip, got status=%d body=%s", dlResp.StatusCode, dlResp.Body)
+	}
+}

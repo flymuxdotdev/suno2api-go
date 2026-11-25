@@ -1,0 +1,269 @@
+package data
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"math"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
+
+	fhttp "github.com/bogdanfinn/fhttp"
+)
+
+const (
+	sunoMIDIDownloadTTL     = time.Hour
+	midiTicksPerQuarter     = 480
+	midiMicrosPerQuarter120 = 500000 // 120 BPM => 960 ticks/sec
+	midiTicksPerSecond      = float64(midiTicksPerQuarter) * 1e6 / float64(midiMicrosPerQuarter120)
+)
+
+type studioMIDIResponse struct {
+	State       string                 `json:"state"`
+	Instruments []studioMIDIInstrument `json:"instruments"`
+}
+
+type studioMIDIInstrument struct {
+	Name    string           `json:"name"`
+	Program int              `json:"program"`
+	IsDrum  bool             `json:"is_drum"`
+	Notes   []studioMIDINote `json:"notes"`
+}
+
+type studioMIDINote struct {
+	Pitch    int     `json:"pitch"`
+	Start    float64 `json:"start"`
+	End      float64 `json:"end"`
+	Velocity float64 `json:"velocity"`
+}
+
+func (d *sunoOAuthDriver) handleCreateMIDI(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+	var resp studioMIDIResponse
+	midiPath := "/api/gen/" + url.PathEscape(clipID) + "/midi"
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodGet, midiPath, in.AccessToken, nil, &resp)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		return passthroughStudioError(status, raw), nil
+	}
+
+	switch strings.ToLower(strings.TrimSpace(resp.State)) {
+	case "running", "processing", "queued", "pending", "submitted":
+		return v0JSONResponse(http.StatusOK, map[string]any{
+			"status":  "processing",
+			"message": "MIDI transcription is in progress; call again shortly.",
+		}), nil
+	case "error", "failed":
+		return v0JSONResponse(http.StatusOK, map[string]any{
+			"status":  "failed",
+			"message": "MIDI transcription failed.",
+		}), nil
+	}
+
+	if d.store == nil {
+		return v0DriverError(http.StatusServiceUnavailable, "storage_unavailable", "Object storage is not configured for MIDI downloads"), nil
+	}
+
+	merged := mergeMIDIInstruments(resp.Instruments)
+	midiBytes := encodeStandardMIDI(merged)
+
+	objectKey := "clips/" + clipID + "/transcription.mid"
+	if _, err := d.store.Put(ctx, objectKey, bytes.NewReader(midiBytes), int64(len(midiBytes)), "audio/midi"); err != nil {
+		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to store MIDI transcription"), nil
+	}
+	dlURL, err := d.store.PresignGet(ctx, objectKey, sunoMIDIDownloadTTL, clipID+".mid")
+	if err != nil {
+		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to sign MIDI download URL"), nil
+	}
+	expiresAt := time.Now().UTC().Add(sunoMIDIDownloadTTL).Format(time.RFC3339)
+
+	instrumentsOut := make([]map[string]any, 0, len(merged))
+	for _, inst := range merged {
+		instrumentsOut = append(instrumentsOut, map[string]any{
+			"name":       inst.Name,
+			"program":    inst.Program,
+			"is_drum":    inst.IsDrum,
+			"note_count": len(inst.Notes),
+		})
+	}
+	return v0JSONResponse(http.StatusOK, map[string]any{
+		"status":      "ok",
+		"url":         dlURL,
+		"expires_at":  expiresAt,
+		"instruments": instrumentsOut,
+	}), nil
+}
+
+// mergeMIDIInstruments coalesces chunked Suno MIDI instrument entries that share
+// the same (name, program, is_drum) while preserving first-seen order.
+func mergeMIDIInstruments(raw []studioMIDIInstrument) []studioMIDIInstrument {
+	type key struct {
+		name    string
+		program int
+		isDrum  bool
+	}
+	index := make(map[key]int, len(raw))
+	out := make([]studioMIDIInstrument, 0, len(raw))
+	for _, inst := range raw {
+		k := key{
+			name:    strings.TrimSpace(inst.Name),
+			program: inst.Program,
+			isDrum:  inst.IsDrum,
+		}
+		if k.name == "" {
+			if k.isDrum {
+				k.name = "Drums"
+			} else {
+				k.name = "Instrument"
+			}
+		}
+		if idx, exists := index[k]; exists {
+			out[idx].Notes = append(out[idx].Notes, inst.Notes...)
+			continue
+		}
+		index[k] = len(out)
+		notes := make([]studioMIDINote, len(inst.Notes))
+		copy(notes, inst.Notes)
+		out = append(out, studioMIDIInstrument{
+			Name:    k.name,
+			Program: k.program,
+			IsDrum:  k.isDrum,
+			Notes:   notes,
+		})
+	}
+	return out
+}
+
+type midiEvent struct {
+	tick   uint64
+	noteOn bool
+	data   []byte
+}
+
+// encodeStandardMIDI builds a Standard MIDI File (SMF Type 1) at 120 BPM
+// (480 ticks/quarter = 960 ticks/sec) with one track per instrument.
+func encodeStandardMIDI(instruments []studioMIDIInstrument) []byte {
+	var out bytes.Buffer
+	numTracks := uint16(1 + len(instruments))
+
+	// MThd header: length=6, format=1, ntrks, division=480.
+	out.WriteString("MThd")
+	_ = binary.Write(&out, binary.BigEndian, uint32(6))
+	_ = binary.Write(&out, binary.BigEndian, uint16(1))
+	_ = binary.Write(&out, binary.BigEndian, numTracks)
+	_ = binary.Write(&out, binary.BigEndian, uint16(midiTicksPerQuarter))
+
+	// Track 0: tempo map (120 BPM = 500,000 us/quarter).
+	var tempoTrack bytes.Buffer
+	writeMIDIVLQ(&tempoTrack, 0)
+	tempoTrack.Write([]byte{0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20})
+	writeMIDIVLQ(&tempoTrack, 0)
+	tempoTrack.Write([]byte{0xFF, 0x2F, 0x00})
+	writeMIDITrack(&out, tempoTrack.Bytes())
+
+	nextCh := 0
+	for _, inst := range instruments {
+		ch := 9
+		if !inst.IsDrum {
+			if nextCh == 9 {
+				nextCh++
+			}
+			ch = nextCh % 16
+			if ch == 9 {
+				ch = 0
+			}
+			nextCh++
+		}
+
+		var trk bytes.Buffer
+		// Track Name meta-event.
+		nameBytes := []byte(inst.Name)
+		writeMIDIVLQ(&trk, 0)
+		trk.Write([]byte{0xFF, 0x03})
+		writeMIDIVLQ(&trk, uint64(len(nameBytes)))
+		trk.Write(nameBytes)
+
+		// Program Change for pitched instruments.
+		if !inst.IsDrum {
+			prog := byte(max(0, min(127, inst.Program)))
+			writeMIDIVLQ(&trk, 0)
+			trk.Write([]byte{0xC0 | byte(ch), prog})
+		}
+
+		events := make([]midiEvent, 0, len(inst.Notes)*2)
+		for _, n := range inst.Notes {
+			pitch := byte(max(0, min(127, n.Pitch)))
+			vel := int(math.Round(n.Velocity * 127))
+			if vel < 1 {
+				vel = 1
+			}
+			if vel > 127 {
+				vel = 127
+			}
+			startSec := max(0, n.Start)
+			endSec := max(startSec+0.01, n.End)
+			startTick := uint64(math.Round(startSec * midiTicksPerSecond))
+			endTick := uint64(math.Round(endSec * midiTicksPerSecond))
+			if endTick <= startTick {
+				endTick = startTick + 1
+			}
+			events = append(events,
+				midiEvent{tick: startTick, noteOn: true, data: []byte{0x90 | byte(ch), pitch, byte(vel)}},
+				midiEvent{tick: endTick, noteOn: false, data: []byte{0x80 | byte(ch), pitch, 0}},
+			)
+		}
+		sort.SliceStable(events, func(i, j int) bool {
+			if events[i].tick != events[j].tick {
+				return events[i].tick < events[j].tick
+			}
+			// Note Off before Note On at identical timestamps.
+			return !events[i].noteOn && events[j].noteOn
+		})
+
+		var prevTick uint64
+		for _, ev := range events {
+			delta := ev.tick - prevTick
+			prevTick = ev.tick
+			writeMIDIVLQ(&trk, delta)
+			trk.Write(ev.data)
+		}
+
+		// End of Track.
+		writeMIDIVLQ(&trk, 0)
+		trk.Write([]byte{0xFF, 0x2F, 0x00})
+		writeMIDITrack(&out, trk.Bytes())
+	}
+	return out.Bytes()
+}
+
+func writeMIDITrack(dst *bytes.Buffer, payload []byte) {
+	dst.WriteString("MTrk")
+	_ = binary.Write(dst, binary.BigEndian, uint32(len(payload)))
+	dst.Write(payload)
+}
+
+func writeMIDIVLQ(dst *bytes.Buffer, v uint64) {
+	var buf [10]byte
+	n := 0
+	buf[n] = byte(v & 0x7F)
+	n++
+	v >>= 7
+	for v > 0 {
+		buf[n] = byte((v & 0x7F) | 0x80)
+		n++
+		v >>= 7
+	}
+	for i := n - 1; i >= 0; i-- {
+		dst.WriteByte(buf[i])
+	}
+}

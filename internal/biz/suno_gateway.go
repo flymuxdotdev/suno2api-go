@@ -489,7 +489,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				}
 			}
 			credits := estimateCredits(route, resp.Body, len(clips))
-			if uc.pipeline != nil && route.TracksAsyncClip && len(clips) > 0 {
+			if uc.pipeline != nil && (route.TracksAsyncClip || route.EmitsType == SunoResourceStemGroup) && len(clips) > 0 {
 				perClipCredits := 0
 				if len(clips) > 0 && credits > 0 {
 					perClipCredits = credits / len(clips)
@@ -1115,7 +1115,20 @@ func extractV0ResourcesAndClips(route SunoGatewayRoute, body []byte) ([]extracte
 			for _, elem := range arr {
 				if obj, ok := elem.(map[string]any); ok {
 					if audioID, ok := obj["audio_id"].(string); ok && strings.TrimSpace(audioID) != "" {
-						addRes(SunoResourceClip, audioID)
+						id := strings.TrimSpace(audioID)
+						addRes(SunoResourceClip, id)
+						if route.EmitsType == SunoResourceStemGroup {
+							name, _ := obj["name"].(string)
+							st, _ := obj["status"].(string)
+							if st == "" {
+								st = ClipUpstreamSubmitted
+							}
+							clips = append(clips, SunoUsageClip{
+								ID:     id,
+								Title:  name,
+								Status: st,
+							})
+						}
 					}
 				}
 			}
