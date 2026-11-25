@@ -64,7 +64,7 @@ describe('NavFooter', () => {
       .element(screen.getByRole('link', { name: /^Home$/i }))
       .toHaveAttribute('href', '/')
     const docs = screen.getByRole('link', { name: /^Docs$/i })
-    await expect.element(docs).toHaveAttribute('href', '/api/docs')
+    await expect.element(docs).toHaveAttribute('href', '/swagger')
     await expect.element(docs).toHaveAttribute('target', '_blank')
     await expect
       .element(screen.getByRole('button', { name: /^Toggle theme$/i }))

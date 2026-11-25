@@ -8,8 +8,8 @@ import { Separator } from '@/components/ui/separator'
 import { useSidebar } from '@/components/ui/sidebar'
 import { ThemeSwitch } from '@/components/theme-switch'
 
-// Interactive API reference served by the backend (FastAPI's Swagger UI).
-const DOCS_URL = '/api/docs'
+// Interactive API reference served by the backend (authenticated Swagger UI).
+const DOCS_URL = '/swagger'
 
 const iconButton = 'scale-95 rounded-full'
 
