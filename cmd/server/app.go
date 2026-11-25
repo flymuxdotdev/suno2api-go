@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
@@ -14,7 +17,7 @@ import (
 
 // buildApp explicitly assembles all layers (data -> biz -> service -> server)
 // and returns the Kratos application along with a LIFO cleanup function.
-func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logger *slog.Logger) (*kratos.App, func(), error) {
+func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voice *conf.Voice, logger *slog.Logger) (*kratos.App, func(), error) {
 	d, cleanupData, err := data.NewData(confData)
 	if err != nil {
 		return nil, nil, err
@@ -88,6 +91,12 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	sunoClipPipelineUC := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUC, sunoProxyUC, sunoDrivers)
 	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo))
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)
+	sunoVoiceUC, err := newSunoVoiceUsecase(voice, d, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAccountUC, sunoProxyUC, objectStore, sunoDrivers, sunoUsageLogRepo)
+	if err != nil {
+		cleanupData()
+		return nil, nil, err
+	}
+	sunoGatewayUC.UseVoices(sunoVoiceUC)
 
 	// HTTP services & server.
 	services := &server.Services{
@@ -118,7 +127,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	mailer := data.NewMailer(settingRepo, box)
 	mailUC := biz.NewMailUsecase(mailer)
 	maintenanceUC := biz.NewMaintenanceUsecase(authStateRepo)
-	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoGatewayUC)
+	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoGatewayUC, sunoVoiceUC)
 	worker, err := server.NewWorker(confServer, data.RedisClient(d), taskSvc)
 	if err != nil {
 		cleanupMetrics()
@@ -131,6 +140,47 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 		cleanupMetrics()
 		cleanupData()
 	}, nil
+}
+
+// voiceProviderVolcengine is the only cloning provider implemented.
+const voiceProviderVolcengine = "volcengine"
+
+// newSunoVoiceUsecase assembles the voice usecase. With voice cloning
+// disabled it returns a usecase that refuses every voice route: the gateway
+// then answers them with 503.
+func newSunoVoiceUsecase(
+	cfg *conf.Voice,
+	d *data.Data,
+	keys biz.SunoAPIKeyRepo,
+	accounts biz.SunoAccountRepo,
+	state biz.SunoAccountStateRepo,
+	tokens biz.SunoTokenProvider,
+	proxies biz.SunoProxyResolver,
+	store biz.ObjectStore,
+	drivers []biz.SunoDriver,
+	logs biz.SunoUsageLogRepo,
+) (*biz.SunoVoiceUsecase, error) {
+	voices := data.NewSunoVoiceRepo(d)
+	enrolments := data.NewSunoVoiceEnrolmentRepo(d)
+	queue := data.NewSunoVoiceQueue(d)
+	if cfg == nil || !cfg.GetEnabled() {
+		return biz.NewSunoVoiceUsecase(voices, enrolments, keys, accounts, state, tokens, proxies, store, drivers, nil, nil, queue, logs), nil
+	}
+	if provider := cfg.GetProvider(); provider != "" && provider != voiceProviderVolcengine {
+		return nil, fmt.Errorf("voice.provider %q is not supported: only %q is", provider, voiceProviderVolcengine)
+	}
+	if cfg.GetApiKey() == "" {
+		return nil, errors.New("voice.enabled needs voice.api_key")
+	}
+	// Nearly every phone records AAC. A build that cannot decode it would
+	// turn those recordings away one by one; better not to start.
+	if !data.AACDecodingEnabled() {
+		return nil, errors.New("voice.enabled needs AAC decoding: build with -tags aacfdk")
+	}
+	timeout := time.Duration(cfg.GetTimeoutSeconds()) * time.Second
+	cloner := data.NewVolcengineVoiceCloner(cfg.GetApiKey(), cfg.GetBaseUrl(), timeout)
+	audio := data.NewAudioConverter()
+	return biz.NewSunoVoiceUsecase(voices, enrolments, keys, accounts, state, tokens, proxies, store, drivers, cloner, audio, queue, logs), nil
 }
 
 // buildUsers assembles only the user usecase for the create-superuser CLI command.

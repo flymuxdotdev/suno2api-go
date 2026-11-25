@@ -18,6 +18,15 @@ import (
 
 const defaultWorkerConcurrency = 10
 
+// sunoTasks are retried on the short, capped backoff below: their work is
+// waiting on them.
+var sunoTasks = map[string]bool{
+	biz.TaskSunoSubmitClip:  true,
+	biz.TaskSunoPollClip:    true,
+	biz.TaskSunoMediaIngest: true,
+	biz.TaskSunoVoiceBind:   true,
+}
+
 // Scheduled tasks. Unique keeps one enqueue per period even when several
 // instances run a scheduler; the TTL is a bit under the period.
 var schedule = []struct {
@@ -27,6 +36,7 @@ var schedule = []struct {
 }{
 	{"17 3 * * *", biz.TaskPruneSessionIndexes, 23 * time.Hour},
 	{"* * * * *", biz.TaskSweepExpiredProxies, 50 * time.Second},
+	{"41 3 * * *", biz.TaskSunoPruneVoiceRecordings, 23 * time.Hour},
 }
 
 // Worker runs background tasks and the scheduler that enqueues periodic
@@ -53,7 +63,7 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 			Logger:          logger,
 			ShutdownTimeout: 10 * time.Second,
 			RetryDelayFunc: func(n int, err error, t *asynq.Task) time.Duration {
-				if t != nil && (t.Type() == biz.TaskSunoSubmitClip || t.Type() == biz.TaskSunoPollClip || t.Type() == biz.TaskSunoMediaIngest) {
+				if t != nil && sunoTasks[t.Type()] {
 					base := time.Duration(1<<min(n, 5)) * 5 * time.Second
 					if base > 2*time.Minute {
 						base = 2 * time.Minute

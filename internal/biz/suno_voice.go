@@ -1,0 +1,492 @@
+package biz
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// A voice is tied to the upstream account that created it. The gateway keeps
+// three things apart so a voice outlives its account:
+//
+//   - the sample: the customer's recording, in object storage;
+//   - the voice: the ID clients use, which never changes;
+//   - the instances: the upstream personas that implement the voice, one
+//     account at a time.
+//
+// The first instance comes from the customer's own enrolment, where they
+// read Suno's verification phrase. Later ones are created unattended, with
+// the phrase synthesized from the sample (VoiceCloner).
+
+// Steps of the voice enrolment flow, as named by SunoGatewayRoute.VoiceStep.
+const (
+	VoiceStepRecording         = "recording"
+	VoiceStepPhrase            = "phrase"
+	VoiceStepVerify            = "verify"
+	VoiceStepCreate            = "create"
+	VoiceStepListVoices        = "list_voices"
+	VoiceStepListVerifications = "list_verifications"
+)
+
+// Usage log operation names of the voice routes.
+const (
+	VoiceOperationEnroll = "voice_enroll"
+	VoiceOperationRebind = "voice_rebind"
+)
+
+// Kinds of voice recording (suno_voice_recordings.kind).
+const (
+	VoiceRecordingSource       = "source"
+	VoiceRecordingVerification = "verification"
+)
+
+// Voice states (suno_voices.state). A voice is ready once it has an
+// instance; it is an error when rebuilding it failed for good.
+const (
+	VoiceStateReady = "ready"
+	VoiceStateError = "error"
+)
+
+// Instance statuses (suno_voice_instances.status).
+const (
+	VoiceInstanceReady       = "ready"
+	VoiceInstanceUnavailable = "unavailable"
+)
+
+// Verification statuses (suno_voice_verifications.status).
+const (
+	VoiceVerificationPending  = "pending"
+	VoiceVerificationApproved = "approved"
+	VoiceVerificationRejected = "rejected"
+	VoiceVerificationError    = "error"
+)
+
+// defaultVoiceLanguage is what a voice gets when the client names none.
+const defaultVoiceLanguage = "zh"
+
+// voiceItemSource is the /v0/ "source" of a voice made from a recording.
+// Every voice of the gateway is one: Studio's own source field
+// ("random_song") is not what the /v0/ contract means by it.
+const voiceItemSource = "recording"
+
+const (
+	// Suno rejects a source recording shorter than this.
+	VoiceSampleMinSeconds = 10.0
+	// Suno uses only the first 30 seconds of a recording, and a WAV that
+	// long also stays under the cloning provider's 10 MB.
+	VoiceVocalMaxSeconds = 30.0
+	VoiceMaxUploadBytes  = 10 << 20
+	// A source recording or phrase that took no part in a voice by then
+	// was abandoned, and is deleted.
+	VoiceOrphanAge = 24 * time.Hour
+
+	voiceEnrolmentListLimit = 50
+	// How many undecided verifications one list request asks Suno about.
+	voiceVerificationRefreshLimit = 10
+)
+
+var (
+	ErrSunoVoiceNotFound         = errors.New("suno voice not found")
+	ErrVoiceRecordingNotFound    = errors.New("voice recording not found")
+	ErrVoicePhraseNotFound       = errors.New("voice phrase not found")
+	ErrVoiceVerificationNotFound = errors.New("voice verification not found")
+	// ErrVoicePhraseMismatch means the phrase was issued by another
+	// upstream account than the one holding the source recording.
+	ErrVoicePhraseMismatch       = errors.New("the verification phrase was issued for another upstream account")
+	ErrVoiceSampleTooShort       = errors.New("the voice sample is shorter than 10 seconds")
+	ErrVoiceSampleTooLarge       = errors.New("the voice sample exceeds 10 MB")
+	ErrVoiceSampleUnreadable     = errors.New("the voice sample is not audio the gateway can decode")
+	ErrVoiceNotSourceRecording   = errors.New("voice_recording_id is not a source recording")
+	ErrVoiceInvalidLanguage      = errors.New("the voice language must be a short code such as \"zh\"")
+	ErrVoiceRecordingNotReady    = errors.New("voice recording is still being processed")
+	ErrVoiceRecordingUnavailable = errors.New("voice recording is not available on this gateway")
+	// ErrVoiceSampleMissing means nothing is kept to rebuild the voice from.
+	ErrVoiceSampleMissing = errors.New("no sample is kept for the voice")
+	// ErrVoiceUnavailable means no rebuild is possible on this gateway:
+	// voice cloning is not configured.
+	ErrVoiceUnavailable = errors.New("voice cloning is disabled")
+	// ErrVoiceSlotsFull means the account cannot hold another voice persona.
+	ErrVoiceSlotsFull = errors.New("the upstream account's voice slots are full")
+	// ErrVoiceAccountUnavailable means the account holding a source
+	// recording the client named can no longer enrol voices.
+	ErrVoiceAccountUnavailable = errors.New("the upstream account holding the voice recording is unavailable")
+	// ErrVoiceVerificationRejected means Suno did not accept the synthesized
+	// phrase as the customer's voice.
+	ErrVoiceVerificationRejected = errors.New("speaker verification was rejected")
+	// ErrVoiceNoAccount means no upstream account can take the voice.
+	ErrVoiceNoAccount = errors.New("no eligible upstream account for the voice")
+	// ErrVoiceBinding means another replica is rebuilding the voice.
+	ErrVoiceBinding = errors.New("the voice is being rebuilt")
+	// ErrVoiceDriverUnsupported means the account's driver cannot enrol voices.
+	ErrVoiceDriverUnsupported = errors.New("the upstream driver does not support voices")
+)
+
+// VoiceFailedError reports a voice that cannot be used because rebuilding
+// it failed for good.
+type VoiceFailedError struct {
+	Message string
+}
+
+func (e *VoiceFailedError) Error() string { return "the voice cannot be rebuilt: " + e.Message }
+
+// voiceLanguage returns language as the /v0/ voices API names a language:
+// a lowercase code of two or three letters. It is "" when language is not
+// one. Which languages Suno has a verification phrase for is Suno's to say
+// when the phrase is asked for.
+func voiceLanguage(language string) string {
+	language = strings.ToLower(strings.TrimSpace(language))
+	if len(language) < 2 || len(language) > 3 {
+		return ""
+	}
+	for _, r := range language {
+		if r < 'a' || r > 'z' {
+			return ""
+		}
+	}
+	return language
+}
+
+// SunoVoice is a customer's voice as clients see it. ID is the voice_id.
+type SunoVoice struct {
+	ID                uuid.UUID
+	APIKeyID          uuid.UUID
+	SourceRecordingID string
+	Name              string
+	Description       string
+	Language          string
+	State             string
+	ErrorMessage      string
+	BindLeaseUntil    *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+// SunoVoiceInstance is one upstream persona implementing a SunoVoice.
+// NativePersonaID is an internal ID of that account and is never returned
+// to clients.
+type SunoVoiceInstance struct {
+	ID                uuid.UUID
+	VoiceID           uuid.UUID
+	AccountID         uuid.UUID
+	NativePersonaID   string
+	SourceRecordingID string
+	Status            string
+	UnavailableReason string
+	Generation        int
+	LastCheckedAt     *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+// SunoVoiceRecording is one recording Suno processed during an enrolment.
+// ID is Suno's voice_recording_id, passed through to clients. Only a source
+// recording keeps its sample.
+type SunoVoiceRecording struct {
+	ID              string
+	AccountID       uuid.UUID
+	APIKeyID        uuid.UUID
+	Kind            string
+	ProcessedClipID string
+	SampleObjectKey string
+	VocalStartS     float64
+	VocalEndS       float64
+	VoiceID         *uuid.UUID
+	CreatedAt       time.Time
+}
+
+// SunoVoiceVerification is a speaker match Suno ran between a source
+// recording and a recording of the verification phrase. ID is Suno's
+// verification_id, passed through to clients.
+type SunoVoiceVerification struct {
+	ID                      string
+	AccountID               uuid.UUID
+	APIKeyID                uuid.UUID
+	VoiceRecordingID        string
+	VerificationRecordingID string
+	PhraseID                string
+	PhraseText              string
+	Status                  string
+	RejectionReason         string
+	VoiceID                 *uuid.UUID
+	CreatedAt               time.Time
+}
+
+// SunoVoiceRepo stores voices and their instances.
+type SunoVoiceRepo interface {
+	// EnrolVoice stores a voice together with its first ready instance, and
+	// closes the enrolment it came from, all in one transaction: the voice's
+	// source recording and the verification (verificationID, when there is
+	// one) then belong to the voice, and the verification's phrase is
+	// consumed.
+	EnrolVoice(ctx context.Context, v *SunoVoice, inst *SunoVoiceInstance, verificationID string) error
+	GetVoice(ctx context.Context, id uuid.UUID) (*SunoVoice, error)
+	ListVoices(ctx context.Context) ([]*SunoVoice, error)
+	// SetVoiceError marks a voice unusable until a rebuild succeeds.
+	SetVoiceError(ctx context.Context, id uuid.UUID, message string) error
+	// AcquireBindLease takes the voice's rebuild lease until, so that only
+	// one replica rebuilds it. False when another replica holds the lease.
+	AcquireBindLease(ctx context.Context, id uuid.UUID, now, until time.Time) (bool, error)
+	// ReleaseBindLease drops a lease that runs out at until.
+	ReleaseBindLease(ctx context.Context, id uuid.UUID, until time.Time) error
+	// ReadyVoiceInstance returns the instance currently implementing the
+	// voice, or nil when there is none.
+	ReadyVoiceInstance(ctx context.Context, voiceID uuid.UUID) (*SunoVoiceInstance, error)
+	// VoiceInstanceOnAccount returns the voice's newest instance on the
+	// account, whatever its status, or nil when there is none.
+	VoiceInstanceOnAccount(ctx context.Context, voiceID, accountID uuid.UUID) (*SunoVoiceInstance, error)
+	MarkVoiceInstanceUnavailable(ctx context.Context, instanceID uuid.UUID, reason string, at time.Time) error
+	// PublishVoiceInstance makes the instance the ready one: any instance
+	// that was ready becomes unavailable, and the voice becomes ready again.
+	PublishVoiceInstance(ctx context.Context, voiceID, accountID uuid.UUID, nativePersonaID, sourceRecordingID string, at time.Time) (*SunoVoiceInstance, error)
+}
+
+// SunoVoiceEnrolmentRepo stores what the enrolment steps produce.
+type SunoVoiceEnrolmentRepo interface {
+	CreateVoiceRecording(ctx context.Context, r *SunoVoiceRecording) error
+	GetVoiceRecording(ctx context.Context, id string) (*SunoVoiceRecording, error)
+	// LatestOpenSourceVoiceRecording returns the key's newest source
+	// recording that has not become a voice.
+	LatestOpenSourceVoiceRecording(ctx context.Context, apiKeyID uuid.UUID) (*SunoVoiceRecording, error)
+	// OrphanVoiceRecordings returns source recordings older than before
+	// that never became a voice, oldest first.
+	OrphanVoiceRecordings(ctx context.Context, before time.Time, limit int) ([]*SunoVoiceRecording, error)
+	DeleteVoiceRecording(ctx context.Context, id string) error
+
+	CreateVoicePhrase(ctx context.Context, p *SunoVoicePhraseRecord) error
+	GetVoicePhrase(ctx context.Context, id string) (*SunoVoicePhraseRecord, error)
+	// LatestVoicePhrase returns the key's most recently issued phrase, or
+	// nil when it has none.
+	LatestVoicePhrase(ctx context.Context, apiKeyID uuid.UUID) (*SunoVoicePhraseRecord, error)
+	// ConsumeVoicePhrase forgets a phrase: the one a voice was created
+	// with, or one issued by an account that can no longer take the voice.
+	ConsumeVoicePhrase(ctx context.Context, id string) error
+	// DeleteVoicePhrasesOlderThan forgets phrases issued before cutOff and
+	// returns how many it dropped.
+	DeleteVoicePhrasesOlderThan(ctx context.Context, cutOff time.Time, limit int) (int, error)
+
+	CreateVoiceVerification(ctx context.Context, v *SunoVoiceVerification) error
+	GetVoiceVerification(ctx context.Context, id string) (*SunoVoiceVerification, error)
+	ListVoiceVerifications(ctx context.Context, apiKeyID uuid.UUID, limit int) ([]*SunoVoiceVerification, error)
+	// RefreshVoiceVerification stores the status Suno reports now.
+	RefreshVoiceVerification(ctx context.Context, id, status, rejectionReason string) error
+}
+
+// SunoVoicePhraseRecord is a verification phrase Suno issued to a client
+// key, and the account it counts on.
+type SunoVoicePhraseRecord struct {
+	// ID is Suno's phrase_id.
+	ID         string
+	AccountID  uuid.UUID
+	APIKeyID   uuid.UUID
+	Language   string
+	PhraseText string
+	CreatedAt  time.Time
+}
+
+// SunoVoiceRecordingParams are the options of POST /v0/voices/recordings.
+type SunoVoiceRecordingParams struct {
+	VocalStartS float64
+	VocalEndS   float64
+	// Verification marks the recording as one of the verification phrase.
+	Verification bool
+	// SourceRecordingID names the source recording a verification recording
+	// belongs to, which is the account it has to go to.
+	SourceRecordingID string
+	// Ext is the uploaded file's extension, only used to decode it.
+	Ext string
+}
+
+// Background tasks.
+const (
+	// TaskSunoVoiceBind rebuilds a voice on another upstream account.
+	TaskSunoVoiceBind = "suno:voice_bind"
+	// TaskSunoPruneVoiceRecordings deletes the samples of recordings that
+	// never became a voice.
+	TaskSunoPruneVoiceRecordings = "suno:prune_voice_recordings"
+)
+
+// SunoVoiceBindPayload asks for one rebuild of a voice.
+type SunoVoiceBindPayload struct {
+	VoiceID uuid.UUID `json:"voice_id"`
+	// GroupID restricts the accounts to those of the client key's group.
+	GroupID *uuid.UUID `json:"group_id,omitempty"`
+	// Exclude lists accounts the voice must not be rebuilt on.
+	Exclude    []uuid.UUID `json:"exclude,omitempty"`
+	DeadlineAt time.Time   `json:"deadline_at"`
+}
+
+// SunoVoiceQueue queues voice tasks.
+type SunoVoiceQueue interface {
+	// EnqueueVoiceBind queues a rebuild; a queued or running rebuild of the
+	// same voice makes it a no-op.
+	EnqueueVoiceBind(ctx context.Context, p SunoVoiceBindPayload, delay time.Duration) error
+}
+
+// SunoVoiceClient is implemented by drivers that can enrol voice personas on
+// one upstream account. It is reached by type assertion, as
+// SunoClipMediaFetcher is.
+type SunoVoiceClient interface {
+	// ListVoicePersonas returns the account's personas and how many voice
+	// personas it may hold.
+	ListVoicePersonas(ctx context.Context, in SunoUpstreamRequest) (*SunoPersonaList, error)
+	GetVoicePersona(ctx context.Context, in SunoUpstreamRequest, personaID string) (*SunoPersona, error)
+	// GetVoiceVerificationPhrase returns the short-lived phrase a customer
+	// reads aloud to verify a recording.
+	GetVoiceVerificationPhrase(ctx context.Context, in SunoUpstreamRequest, language string) (*SunoVoicePhrase, error)
+	// UploadVoiceRecording uploads a PCM WAV as a voice recording and
+	// waits up to req.WaitForProcessing for Suno to process it.
+	UploadVoiceRecording(ctx context.Context, in SunoUpstreamRequest, req SunoVoiceRecordingUpload) (*SunoProcessedVoice, error)
+	// SubmitVoiceVerification starts the speaker match and waits up to
+	// req.WaitForResult for its answer.
+	SubmitVoiceVerification(ctx context.Context, in SunoUpstreamRequest, req SunoVoiceVerificationRequest) (*SunoVoiceVerificationResult, error)
+	GetVoiceVerification(ctx context.Context, in SunoUpstreamRequest, verificationID string) (*SunoVoiceVerificationResult, error)
+	CreateVoicePersona(ctx context.Context, in SunoUpstreamRequest, req SunoCreatePersonaRequest) (*SunoPersona, error)
+}
+
+// SunoPersona is a voice persona on one upstream account.
+type SunoPersona struct {
+	ID          string
+	Name        string
+	Description string
+	PersonaType string
+	Source      string
+	RootClipID  string
+	VocalClipID string
+	VocalStartS float64
+	VocalEndS   float64
+	ImageURL    string
+	IsPublic    bool
+	IsOwned     bool
+	IsTrashed   bool
+	IsHidden    bool
+}
+
+// SunoPersonaList is the account's personas.
+type SunoPersonaList struct {
+	Personas          []SunoPersona
+	VoicePersonaCount int
+	MaxVoicePersonas  int
+}
+
+// SlotsFull reports that the account cannot hold another voice persona.
+func (p *SunoPersonaList) SlotsFull() bool {
+	return p != nil && p.MaxVoicePersonas > 0 && p.VoicePersonaCount >= p.MaxVoicePersonas
+}
+
+// SunoVoicePhrase is the text a customer reads aloud.
+type SunoVoicePhrase struct {
+	PhraseID   string
+	PhraseText string
+}
+
+// SunoVoiceRecordingUpload is one recording to process.
+type SunoVoiceRecordingUpload struct {
+	// WAV is a 48 kHz mono PCM WAV.
+	WAV []byte
+	// Filename is reported to Suno, e.g. "verification-<ms>.wav".
+	Filename string
+	// VocalStartS and VocalEndS bound the part of a source recording to use.
+	VocalStartS float64
+	VocalEndS   float64
+	// Verification marks a recording of the verification phrase, which is
+	// processed differently from a source recording.
+	Verification      bool
+	WaitForProcessing time.Duration
+}
+
+// SunoProcessedVoice is Suno's processed recording.
+type SunoProcessedVoice struct {
+	ID               string
+	Status           string
+	VoiceRecordingID string
+	SourceClipID     string
+	VocalAudioURL    string
+	VocalStartS      float64
+	VocalEndS        float64
+}
+
+// Ready reports a processed recording.
+func (c *SunoProcessedVoice) Ready() bool {
+	return c != nil && (c.Status == "complete" || c.Status == "completed" || c.Status == "ready" || c.Status == "success")
+}
+
+// Failed reports a recording Suno could not process.
+func (c *SunoProcessedVoice) Failed() bool {
+	return c != nil && (c.Status == "error" || c.Status == "failed" || c.Status == "rejected")
+}
+
+// SunoVoiceVerificationRequest is a speaker match to run.
+type SunoVoiceVerificationRequest struct {
+	VoiceRecordingID        string
+	VerificationRecordingID string
+	PhraseID                string
+	WaitForResult           time.Duration
+}
+
+// SunoVoiceVerificationResult is Suno's answer to a speaker match.
+type SunoVoiceVerificationResult struct {
+	ID                      string
+	Status                  string
+	RejectionReason         string
+	VoiceRecordingID        string
+	VerificationRecordingID string
+	VerificationPromptText  string
+}
+
+// Approved and Rejected report a match Suno has decided.
+func (v *SunoVoiceVerificationResult) Approved() bool {
+	return v != nil && v.Status == "approved"
+}
+
+func (v *SunoVoiceVerificationResult) Rejected() bool {
+	return v != nil && (v.Status == "rejected" || v.Status == "failed" || v.Status == "error")
+}
+
+// SunoUpstreamStatus, SunoUpstreamCode and SunoUpstreamMessage return the
+// matching field of the SunoUpstreamError in err, or a zero value when err
+// is something else.
+func SunoUpstreamStatus(err error) int {
+	var ue *SunoUpstreamError
+	if errors.As(err, &ue) {
+		return ue.StatusCode
+	}
+	return 0
+}
+
+func SunoUpstreamCode(err error) string {
+	var ue *SunoUpstreamError
+	if errors.As(err, &ue) {
+		return ue.Code
+	}
+	return ""
+}
+
+func SunoUpstreamMessage(err error) string {
+	var ue *SunoUpstreamError
+	if errors.As(err, &ue) {
+		return ue.Message
+	}
+	return ""
+}
+
+// SunoCreatePersonaRequest creates a persona from a verified recording. The
+// field names are Suno's.
+type SunoCreatePersonaRequest struct {
+	Name             string
+	Description      string
+	ImageS3ID        string
+	IsPublic         bool
+	PersonaType      string
+	VoxAudioID       string
+	VocalStartS      float64
+	VocalEndS        float64
+	UserInputStyles  string
+	Source           string
+	SingerSkillLevel string
+	IsVoiceRecording bool
+	VoiceRecordingID string
+	VerificationID   string
+}

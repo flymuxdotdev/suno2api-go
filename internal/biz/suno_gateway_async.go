@@ -231,21 +231,33 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	}
 
 	route := payload.Route
-	candidates, errType, errMsg, retryable := uc.resolveSubmitCandidates(ctx, payload.GroupID, route)
-	if len(candidates) == 0 {
-		if retryable && !payload.DeadlineAt.IsZero() && uc.now().Add(10*time.Second).Before(payload.DeadlineAt) {
-			return fmt.Errorf("suno submit waiting for eligible account: %s", errMsg)
-		}
-		uc.failSubmittedBatch(ctx, payload, attempts, nil, errType, errMsg, ClipErrStageUpstream)
-		return nil
-	}
-
 	req := SunoGatewayRequest{
 		Method:      payload.Method,
 		Path:        payload.Path,
 		RawQuery:    payload.RawQuery,
 		ContentType: payload.ContentType,
 		Body:        payload.Body,
+	}
+
+	// A voice_id names a gateway voice, not an upstream resource: the
+	// voice usecase knows which account implements it now, and starts a
+	// rebuild when that account can no longer be used.
+	var (
+		candidates      []*SunoAccount
+		errType, errMsg string
+		retryable       bool
+	)
+	if uc.voices != nil && route.AffinityType == SunoResourceVoice {
+		candidates, errType, errMsg, retryable = uc.voices.SubmitCandidates(ctx, payload.GroupID, route.AffinityID, &req)
+	} else {
+		candidates, errType, errMsg, retryable = uc.resolveSubmitCandidates(ctx, payload.GroupID, route)
+	}
+	if len(candidates) == 0 {
+		if retryable && !payload.DeadlineAt.IsZero() && uc.now().Add(10*time.Second).Before(payload.DeadlineAt) {
+			return fmt.Errorf("suno submit waiting for eligible account: %s", errMsg)
+		}
+		uc.failSubmittedBatch(ctx, payload, attempts, nil, errType, errMsg, ClipErrStageUpstream)
+		return nil
 	}
 
 	var (

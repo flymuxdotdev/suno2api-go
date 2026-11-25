@@ -21,6 +21,11 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceverification"
 	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
@@ -85,19 +90,24 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			adminapikey.Table:      adminapikey.ValidColumn,
-			role.Table:             role.ValidColumn,
-			sunoapikey.Table:       sunoapikey.ValidColumn,
-			sunoaccount.Table:      sunoaccount.ValidColumn,
-			sunoclip.Table:         sunoclip.ValidColumn,
-			sunogroup.Table:        sunogroup.ValidColumn,
-			sunoproxy.Table:        sunoproxy.ValidColumn,
-			sunoresource.Table:     sunoresource.ValidColumn,
-			sunousagelog.Table:     sunousagelog.ValidColumn,
-			systemsetting.Table:    systemsetting.ValidColumn,
-			totprecoverycode.Table: totprecoverycode.ValidColumn,
-			user.Table:             user.ValidColumn,
-			useridentity.Table:     useridentity.ValidColumn,
+			adminapikey.Table:           adminapikey.ValidColumn,
+			role.Table:                  role.ValidColumn,
+			sunoapikey.Table:            sunoapikey.ValidColumn,
+			sunoaccount.Table:           sunoaccount.ValidColumn,
+			sunoclip.Table:              sunoclip.ValidColumn,
+			sunogroup.Table:             sunogroup.ValidColumn,
+			sunoproxy.Table:             sunoproxy.ValidColumn,
+			sunoresource.Table:          sunoresource.ValidColumn,
+			sunousagelog.Table:          sunousagelog.ValidColumn,
+			sunovoice.Table:             sunovoice.ValidColumn,
+			sunovoiceinstance.Table:     sunovoiceinstance.ValidColumn,
+			sunovoicephrase.Table:       sunovoicephrase.ValidColumn,
+			sunovoicerecording.Table:    sunovoicerecording.ValidColumn,
+			sunovoiceverification.Table: sunovoiceverification.ValidColumn,
+			systemsetting.Table:         systemsetting.ValidColumn,
+			totprecoverycode.Table:      totprecoverycode.ValidColumn,
+			user.Table:                  user.ValidColumn,
+			useridentity.Table:          useridentity.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

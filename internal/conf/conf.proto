@@ -9,6 +9,24 @@ message Bootstrap {
   Server server = 1;
   Data data = 2;
   Auth auth = 3;
+  Voice voice = 4;
+}
+
+// Voice cloning: rebuilds a customer's voice on another upstream account
+// once the account that created it can no longer be used. Off by default.
+// Voice cloning. Recordings are converted to WAV with pure-Go decoders;
+// decoding AAC (what phones record) takes the aacfdk build tag.
+message Voice {
+  bool enabled = 1;
+  // Cloning provider identifier (currently "volcengine"). A provider must
+  // never require a human in the loop: the voice is rebuilt unattended.
+  string provider = 2;
+  // Provider API key. Required when enabled; never commit a real one.
+  string api_key = 3;
+  // Optional provider endpoint override; empty uses the provider default.
+  string base_url = 4;
+  // Whole synthesis timeout in seconds (default 60).
+  int32 timeout_seconds = 6;
 }
 
 // Sign-in, sessions and account emails.

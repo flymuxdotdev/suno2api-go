@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"mime/multipart"
 	stdhttp "net/http"
+	"path"
 	"strconv"
 	"strings"
 
@@ -33,12 +34,18 @@ var (
 	}
 )
 
+// sunoGateway is what the service hands /v0/ requests to: the gateway
+// usecase, or a stand-in in tests.
+type sunoGateway interface {
+	Handle(ctx context.Context, req biz.SunoGatewayRequest) *biz.SunoGatewayResponse
+}
+
 // SunoGatewayService implements sunov0.SunoV0GatewayServiceHTTPServer on top
 // of Kratos' protobuf HTTP transport.
 type SunoGatewayService struct {
 	sunov0.UnimplementedSunoV0GatewayServiceServer
 
-	uc  *biz.SunoGatewayUsecase
+	uc  sunoGateway
 	ips *clientip.Resolver
 }
 
@@ -478,11 +485,15 @@ func (s *SunoGatewayService) V0CreateSpeech(ctx context.Context, req *sunov0.V0C
 	return out, nil
 }
 
+// The voice routes follow the enrolment flow, whose steps and their order
+// POST /v0/voices documents. The service only names the step on the route
+// and passes the request on: which upstream account takes it, and what is
+// recorded afterwards, is the voice usecase's.
 func (s *SunoGatewayService) V0ListVoices(ctx context.Context, _ *sunov0.V0ListVoicesRequest) (*sunov0.V0VoicesListResponse, error) {
 	route := &biz.SunoGatewayRoute{
-		Operation:    "generate",
-		Capability:   biz.SunoCapVoiceRead,
-		AffinityMode: biz.AffinityNone,
+		Operation:  biz.VoiceOperationEnroll,
+		VoiceStep:  biz.VoiceStepListVoices,
+		Capability: biz.SunoCapVoiceRead,
 	}
 	out := &sunov0.V0VoicesListResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices", nil, out); err != nil {
@@ -493,36 +504,51 @@ func (s *SunoGatewayService) V0ListVoices(ctx context.Context, _ *sunov0.V0ListV
 
 func (s *SunoGatewayService) V0CreateVoice(ctx context.Context, req *sunov0.V0CreateVoiceRequest) (*sunov0.V0VoiceItem, error) {
 	route := &biz.SunoGatewayRoute{
-		Operation:    "generate",
-		Capability:   biz.SunoCapVoiceEnroll,
-		AffinityMode: biz.AffinityNone,
-		EmitsType:    biz.SunoResourceVoice,
+		Operation:  biz.VoiceOperationEnroll,
+		VoiceStep:  biz.VoiceStepCreate,
+		Capability: biz.SunoCapVoiceEnroll,
 	}
 	out := &sunov0.V0VoiceItem{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices", req, out); err != nil {
+	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices", proto.Clone(req), out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
 func (s *SunoGatewayService) V0UploadVoiceRecording(ctx context.Context, req *sunov0.V0UploadVoiceRecordingRequest) (*sunov0.V0VoiceRecordingResponse, error) {
+	kind := strings.TrimSpace(req.GetRecordingType())
+	if kind != "" && kind != biz.VoiceRecordingSource && kind != biz.VoiceRecordingVerification {
+		return nil, v0InvalidRequest(`recording_type must be "source" or "verification"`)
+	}
 	route := &biz.SunoGatewayRoute{
-		Operation:    "generate",
+		Operation:    biz.VoiceOperationEnroll,
+		VoiceStep:    biz.VoiceStepRecording,
 		Capability:   biz.SunoCapVoiceEnroll,
 		AffinityMode: biz.AffinityNone,
+		VoiceRecording: biz.SunoVoiceRecordingParams{
+			VocalStartS:       req.GetVocalStartS(),
+			VocalEndS:         req.GetVocalEndS(),
+			Verification:      kind == biz.VoiceRecordingVerification,
+			SourceRecordingID: strings.TrimSpace(req.GetVoiceRecordingId()),
+			Ext:               strings.TrimPrefix(strings.ToLower(path.Ext(req.GetFilename())), "."),
+		},
 	}
 	out := &sunov0.V0VoiceRecordingResponse{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices/recordings", req, out); err != nil {
+	if err := s.executeRaw(ctx, route, stdhttp.MethodPost, "/v0/voices/recordings", "application/octet-stream", req.GetFile(), out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0GetVoicePhrase(ctx context.Context, _ *emptypb.Empty) (*sunov0.V0VoicePhraseResponse, error) {
+func (s *SunoGatewayService) V0GetVoicePhrase(ctx context.Context, req *sunov0.V0VoicePhraseRequest) (*sunov0.V0VoicePhraseResponse, error) {
 	route := &biz.SunoGatewayRoute{
-		Operation:    "generate",
-		Capability:   biz.SunoCapVoiceEnroll,
-		AffinityMode: biz.AffinityNone,
+		Operation:     biz.VoiceOperationEnroll,
+		VoiceStep:     biz.VoiceStepPhrase,
+		Capability:    biz.SunoCapVoiceEnroll,
+		VoiceLanguage: strings.TrimSpace(req.GetLanguage()),
+		// A named source recording settles the account: the phrase only
+		// counts on the one that holds the recording.
+		VoiceSourceRecordingID: strings.TrimSpace(req.GetVoiceRecordingId()),
 	}
 	out := &sunov0.V0VoicePhraseResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices/phrase", nil, out); err != nil {
@@ -533,9 +559,8 @@ func (s *SunoGatewayService) V0GetVoicePhrase(ctx context.Context, _ *emptypb.Em
 
 func (s *SunoGatewayService) V0ListVoiceVerifications(ctx context.Context, _ *emptypb.Empty) (*sunov0.V0VoiceVerificationListResponse, error) {
 	route := &biz.SunoGatewayRoute{
-		Operation:    "generate",
-		Capability:   biz.SunoCapVoiceEnroll,
-		AffinityMode: biz.AffinityNone,
+		Operation: biz.VoiceOperationEnroll,
+		VoiceStep: biz.VoiceStepListVerifications,
 	}
 	out := &sunov0.V0VoiceVerificationListResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices/verifications", nil, out); err != nil {
@@ -546,12 +571,12 @@ func (s *SunoGatewayService) V0ListVoiceVerifications(ctx context.Context, _ *em
 
 func (s *SunoGatewayService) V0CreateVoiceVerification(ctx context.Context, req *sunov0.V0CreateVoiceVerificationRequest) (*sunov0.V0VoiceVerification, error) {
 	route := &biz.SunoGatewayRoute{
-		Operation:    "generate",
-		Capability:   biz.SunoCapVoiceEnroll,
-		AffinityMode: biz.AffinityNone,
+		Operation:  biz.VoiceOperationEnroll,
+		VoiceStep:  biz.VoiceStepVerify,
+		Capability: biz.SunoCapVoiceEnroll,
 	}
 	out := &sunov0.V0VoiceVerification{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices/verifications", req, out); err != nil {
+	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices/verifications", proto.Clone(req), out); err != nil {
 		return nil, err
 	}
 	return out, nil

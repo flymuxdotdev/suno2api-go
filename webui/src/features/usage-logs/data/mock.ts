@@ -49,6 +49,8 @@ const OPERATION_WEIGHT: Record<SunoOperation, number> = {
   export: 4,
   remaster: 3,
   test_generate: 2,
+  voice_enroll: 2,
+  voice_rebind: 1,
 }
 
 type OperationShape = {
@@ -130,6 +132,20 @@ const OPERATION_SHAPE: Record<SunoOperation, OperationShape> = {
     clips: 2,
     credits: 10,
     seconds: [15, 45],
+    task: true,
+  },
+  voice_enroll: {
+    endpoint: 'POST /v0/voices/recordings',
+    clips: 0,
+    credits: 0,
+    seconds: [20, 45],
+    task: false,
+  },
+  voice_rebind: {
+    endpoint: 'suno:voice_bind',
+    clips: 0,
+    credits: 0,
+    seconds: [90, 280],
     task: true,
   },
 }

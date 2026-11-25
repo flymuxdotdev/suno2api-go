@@ -66,3 +66,16 @@ auth:
   session_ttl: ${AUTH_SESSION_TTL:604800s}
   email_verify_ttl: ${AUTH_EMAIL_VERIFY_TTL:86400s}
   password_reset_ttl: ${AUTH_PASSWORD_RESET_TTL:3600s}
+# Voice cloning: a voice is tied to the upstream account that created it.
+# When that account can no longer be used, the gateway rebuilds the voice
+# on another account by synthesizing the verification phrase with the
+# provider below. Off by default; enabling it needs a provider API key and a
+# binary built with -tags aacfdk, which is what decodes the AAC that phones
+# record (the Makefile and the Dockerfile build with it).
+voice:
+  enabled: ${VOICE_ENABLED:false}
+  provider: ${VOICE_PROVIDER:volcengine}
+  # Required when enabled, no default.
+  api_key: ${VOICE_API_KEY:}
+  base_url: ${VOICE_BASE_URL:https://openspeech.bytedance.com}
+  timeout_seconds: ${VOICE_TIMEOUT_SECONDS:60}

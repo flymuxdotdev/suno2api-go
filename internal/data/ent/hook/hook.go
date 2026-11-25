@@ -117,6 +117,66 @@ func (f SunoUsageLogFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoUsageLogMutation", m)
 }
 
+// The SunoVoiceFunc type is an adapter to allow the use of ordinary
+// function as SunoVoice mutator.
+type SunoVoiceFunc func(context.Context, *ent.SunoVoiceMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoVoiceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoVoiceMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoVoiceMutation", m)
+}
+
+// The SunoVoiceInstanceFunc type is an adapter to allow the use of ordinary
+// function as SunoVoiceInstance mutator.
+type SunoVoiceInstanceFunc func(context.Context, *ent.SunoVoiceInstanceMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoVoiceInstanceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoVoiceInstanceMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoVoiceInstanceMutation", m)
+}
+
+// The SunoVoicePhraseFunc type is an adapter to allow the use of ordinary
+// function as SunoVoicePhrase mutator.
+type SunoVoicePhraseFunc func(context.Context, *ent.SunoVoicePhraseMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoVoicePhraseFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoVoicePhraseMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoVoicePhraseMutation", m)
+}
+
+// The SunoVoiceRecordingFunc type is an adapter to allow the use of ordinary
+// function as SunoVoiceRecording mutator.
+type SunoVoiceRecordingFunc func(context.Context, *ent.SunoVoiceRecordingMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoVoiceRecordingFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoVoiceRecordingMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoVoiceRecordingMutation", m)
+}
+
+// The SunoVoiceVerificationFunc type is an adapter to allow the use of ordinary
+// function as SunoVoiceVerification mutator.
+type SunoVoiceVerificationFunc func(context.Context, *ent.SunoVoiceVerificationMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoVoiceVerificationFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoVoiceVerificationMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoVoiceVerificationMutation", m)
+}
+
 // The SystemSettingFunc type is an adapter to allow the use of ordinary
 // function as SystemSetting mutator.
 type SystemSettingFunc func(context.Context, *ent.SystemSettingMutation) (ent.Value, error)

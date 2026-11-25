@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 
@@ -19,10 +20,11 @@ type TaskService struct {
 	proxies     *biz.SunoProxyUsecase
 	clips       *biz.SunoClipPipelineUsecase
 	gateway     *biz.SunoGatewayUsecase
+	voices      *biz.SunoVoiceUsecase
 }
 
-func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, clips *biz.SunoClipPipelineUsecase, gateway *biz.SunoGatewayUsecase) *TaskService {
-	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, clips: clips, gateway: gateway}
+func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, clips *biz.SunoClipPipelineUsecase, gateway *biz.SunoGatewayUsecase, voices *biz.SunoVoiceUsecase) *TaskService {
+	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, clips: clips, gateway: gateway, voices: voices}
 }
 
 // Register adds every task handler to the worker's mux.
@@ -33,6 +35,8 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoSubmitClip, s.submitSunoClip)
 	mux.HandleFunc(biz.TaskSunoPollClip, s.pollSunoClip)
 	mux.HandleFunc(biz.TaskSunoMediaIngest, s.ingestSunoMedia)
+	mux.HandleFunc(biz.TaskSunoVoiceBind, s.rebuildSunoVoice)
+	mux.HandleFunc(biz.TaskSunoPruneVoiceRecordings, s.pruneVoiceEnrolment)
 }
 
 func (s *TaskService) sendEmail(ctx context.Context, t *asynq.Task) error {
@@ -89,6 +93,31 @@ func (s *TaskService) ingestSunoMedia(ctx context.Context, t *asynq.Task) error 
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
 	return s.clips.IngestMedia(ctx, p)
+}
+
+func (s *TaskService) rebuildSunoVoice(ctx context.Context, t *asynq.Task) error {
+	if s.voices == nil {
+		return nil
+	}
+	var p biz.SunoVoiceBindPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.voices.Rebuild(ctx, p)
+}
+
+func (s *TaskService) pruneVoiceEnrolment(ctx context.Context, _ *asynq.Task) error {
+	if s.voices == nil {
+		return nil
+	}
+	recordings, phrases, err := s.voices.PruneVoiceEnrolment(ctx, time.Now().Add(-biz.VoiceOrphanAge))
+	if err != nil {
+		return err
+	}
+	if recordings+phrases > 0 {
+		log.Info("pruned abandoned voice enrolment records", "recordings", recordings, "phrases", phrases)
+	}
+	return nil
 }
 
 // FinalizeExhausted is called by the worker ErrorHandler when a retryable

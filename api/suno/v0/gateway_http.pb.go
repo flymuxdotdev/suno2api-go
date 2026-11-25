@@ -139,16 +139,40 @@ type SunoV0GatewayServiceHTTPServer interface {
 	//
 	// Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`.
 	V0CreateUploadSession(context.Context, *V0UploadSessionRequest) (*V0UploadSessionResponse, error)
-	// V0CreateVoice **Gateway extension.** Creates a voice from a verified voice recording.
+	// V0CreateVoice **Gateway extension.** Creates a voice from a source recording that the
+	// customer verified by reading a phrase aloud.
+	//
+	// A voice is enrolled in these steps. The source recording (1) has to
+	// come before the verification (4); the phrase (2) may be fetched before
+	// or after the source recording.
+	//
+	//  1. `POST /v0/voices/recordings` with the source audio.
+	//  2. `GET /v0/voices/phrase` for the text to read.
+	//  3. `POST /v0/voices/recordings` with a recording of that phrase, its
+	//     `recording_type` set to `verification`.
+	//  4. `POST /v0/voices/verifications`, followed through
+	//     `GET /v0/voices/verifications` until the verification is `approved`.
+	//  5. This call, naming the source recording and the approved verification.
+	//
+	// All of it has to happen on one upstream account. The gateway keeps it
+	// there itself, whichever of the phrase and the source recording the
+	// client asks for first. The customer reads the phrase personally: the
+	// gateway offers no way to create a voice without that verification.
 	//
 	// Official Suno answers this route with `403` for API clients (voices are
-	// created on suno.com), so the request and response shapes here are modelled
-	// on the Suno Android app and have not been verified against a live call.
-	// Field meanings are inferred from that app's model. The same applies to the
-	// other `/v0/voices` creation and verification routes.
+	// created on suno.com), so the shapes are modelled on the Suno Android
+	// app and have not been verified against a live call. Field meanings are
+	// inferred from that app's model. The same applies to the other
+	// `/v0/voices` creation and verification routes.
 	V0CreateVoice(context.Context, *V0CreateVoiceRequest) (*V0VoiceItem, error)
-	// V0CreateVoiceVerification **Gateway extension.** Submits a recording of the verification phrase. See
-	// `POST /v0/voices` for the provenance of these shapes.
+	// V0CreateVoiceVerification **Gateway extension.** Submits the speaker match between the source
+	// recording and the recording of the verification phrase. The answer is
+	// usually `pending`: follow it through `GET /v0/voices/verifications`
+	// until it is `approved` or `rejected`.
+	//
+	// `phrase_account_mismatch` (`409`) means the phrase was issued for
+	// another account than the source recording. Fetch a new phrase with the
+	// source recording's `voice_recording_id`, read it and submit again.
 	V0CreateVoiceVerification(context.Context, *V0CreateVoiceVerificationRequest) (*V0VoiceVerification, error)
 	// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default) or
 	// `wav`, following Suno's three-state contract.
@@ -197,17 +221,26 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// V0GetStems Returns a stem group made by `POST /v0/audio/{id}/stems`. Each stem's
 	// `audio_id` is an ordinary clip.
 	V0GetStems(context.Context, *V0GetStemsRequest) (*V0StemGroupResponse, error)
-	// V0GetVoicePhrase **Gateway extension.** Returns the phrase a user reads aloud to verify a
-	// voice recording. See `POST /v0/voices` for the provenance of these shapes.
-	V0GetVoicePhrase(context.Context, *emptypb.Empty) (*V0VoicePhraseResponse, error)
-	// V0ListVoiceVerifications **Gateway extension.** Lists voice verifications. See `POST /v0/voices` for
-	// the provenance of these shapes; the list wrapper is inferred.
-	V0ListVoiceVerifications(context.Context, *emptypb.Empty) (*V0VoiceVerificationListResponse, error)
-	// V0ListVoices Lists voices that can be passed as `voice_id` to the generation endpoints.
+	// V0GetVoicePhrase **Gateway extension.** Returns the phrase a customer reads aloud to
+	// verify a voice recording. It expires within about a minute, so read and
+	// submit it at once; an expired phrase gets `422`.
 	//
-	// `collection` picks the account's own voices (the default) or the ones it
-	// loved. Page with `next_cursor`, or pass `query` to find a voice by name or
-	// id instead of paging.
+	// A phrase only counts on the upstream account that issued it, and the
+	// gateway settles that account as `POST /v0/voices` describes: with a
+	// source recording already uploaded it is that recording's account;
+	// otherwise whichever account issues the phrase becomes the enrolment's.
+	// Pass the source recording's `voice_recording_id` to name the account.
+	V0GetVoicePhrase(context.Context, *V0VoicePhraseRequest) (*V0VoicePhraseResponse, error)
+	// V0ListVoiceVerifications **Gateway extension.** Lists the client's voice verifications, newest
+	// first, with the status Suno reports now. Suno has no list endpoint, so
+	// the gateway lists what it recorded; the list wrapper is inferred.
+	V0ListVoiceVerifications(context.Context, *emptypb.Empty) (*V0VoiceVerificationListResponse, error)
+	// V0ListVoices Lists the voices that can be passed as `voice_id` to `POST /v0/audio`.
+	//
+	// The gateway returns every voice it holds, newest first, each with its
+	// `status`: `ready`, or `error` once rebuilding it failed for good (the
+	// reason is in `error`). `collection`, `cursor`, `limit` and `query` are
+	// accepted and ignored.
 	V0ListVoices(context.Context, *V0ListVoicesRequest) (*V0VoicesListResponse, error)
 	// V0PatchAudio Changes the title, lyrics, caption or any combination of them on a clip.
 	// Only the fields sent are changed, and the response echoes them; an empty
@@ -221,9 +254,17 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// Suno validates the audio afterwards: an unsupported file ends with
 	// `status: "error"` and the reason in `error`.
 	V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0SubmissionResponse, error)
-	// V0UploadVoiceRecording **Gateway extension.** Extracts the vocals from an uploaded audio file to
-	// make a voice recording. See `POST /v0/voices` for the provenance of these
-	// shapes.
+	// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files and
+	// has Suno extract its vocals: the customer's voice sample
+	// (`recording_type` `source`, the default), or the recording of the
+	// verification phrase (`recording_type` `verification`). Sent as
+	// `multipart/form-data`.
+	//
+	// The gateway converts the file to WAV and keeps only the first 30
+	// seconds of a source recording. A source recording's sample is kept, so
+	// the voice can later be rebuilt on another account; a verification
+	// recording is not kept. See `POST /v0/voices` for the flow and for the
+	// provenance of these shapes.
 	V0UploadVoiceRecording(context.Context, *V0UploadVoiceRecordingRequest) (*V0VoiceRecordingResponse, error)
 }
 
@@ -761,13 +802,13 @@ func _SunoV0GatewayService_V0UploadVoiceRecording0_HTTP_Handler(srv SunoV0Gatewa
 
 func _SunoV0GatewayService_V0GetVoicePhrase0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
-		var in emptypb.Empty
+		var in V0VoicePhraseRequest
 		if err := ctx.BindQuery(&in); err != nil {
 			return err
 		}
 		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0GetVoicePhrase)
 		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.V0GetVoicePhrase(ctx, req.(*emptypb.Empty))
+			return srv.V0GetVoicePhrase(ctx, req.(*V0VoicePhraseRequest))
 		})
 		out, err := h(ctx, &in)
 		if err != nil {
@@ -909,16 +950,40 @@ type SunoV0GatewayServiceHTTPClient interface {
 	//
 	// Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`.
 	V0CreateUploadSession(ctx context.Context, req *V0UploadSessionRequest, opts ...http.CallOption) (rsp *V0UploadSessionResponse, err error)
-	// V0CreateVoice **Gateway extension.** Creates a voice from a verified voice recording.
+	// V0CreateVoice **Gateway extension.** Creates a voice from a source recording that the
+	// customer verified by reading a phrase aloud.
+	//
+	// A voice is enrolled in these steps. The source recording (1) has to
+	// come before the verification (4); the phrase (2) may be fetched before
+	// or after the source recording.
+	//
+	//  1. `POST /v0/voices/recordings` with the source audio.
+	//  2. `GET /v0/voices/phrase` for the text to read.
+	//  3. `POST /v0/voices/recordings` with a recording of that phrase, its
+	//     `recording_type` set to `verification`.
+	//  4. `POST /v0/voices/verifications`, followed through
+	//     `GET /v0/voices/verifications` until the verification is `approved`.
+	//  5. This call, naming the source recording and the approved verification.
+	//
+	// All of it has to happen on one upstream account. The gateway keeps it
+	// there itself, whichever of the phrase and the source recording the
+	// client asks for first. The customer reads the phrase personally: the
+	// gateway offers no way to create a voice without that verification.
 	//
 	// Official Suno answers this route with `403` for API clients (voices are
-	// created on suno.com), so the request and response shapes here are modelled
-	// on the Suno Android app and have not been verified against a live call.
-	// Field meanings are inferred from that app's model. The same applies to the
-	// other `/v0/voices` creation and verification routes.
+	// created on suno.com), so the shapes are modelled on the Suno Android
+	// app and have not been verified against a live call. Field meanings are
+	// inferred from that app's model. The same applies to the other
+	// `/v0/voices` creation and verification routes.
 	V0CreateVoice(ctx context.Context, req *V0CreateVoiceRequest, opts ...http.CallOption) (rsp *V0VoiceItem, err error)
-	// V0CreateVoiceVerification **Gateway extension.** Submits a recording of the verification phrase. See
-	// `POST /v0/voices` for the provenance of these shapes.
+	// V0CreateVoiceVerification **Gateway extension.** Submits the speaker match between the source
+	// recording and the recording of the verification phrase. The answer is
+	// usually `pending`: follow it through `GET /v0/voices/verifications`
+	// until it is `approved` or `rejected`.
+	//
+	// `phrase_account_mismatch` (`409`) means the phrase was issued for
+	// another account than the source recording. Fetch a new phrase with the
+	// source recording's `voice_recording_id`, read it and submit again.
 	V0CreateVoiceVerification(ctx context.Context, req *V0CreateVoiceVerificationRequest, opts ...http.CallOption) (rsp *V0VoiceVerification, err error)
 	// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default) or
 	// `wav`, following Suno's three-state contract.
@@ -967,17 +1032,26 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// V0GetStems Returns a stem group made by `POST /v0/audio/{id}/stems`. Each stem's
 	// `audio_id` is an ordinary clip.
 	V0GetStems(ctx context.Context, req *V0GetStemsRequest, opts ...http.CallOption) (rsp *V0StemGroupResponse, err error)
-	// V0GetVoicePhrase **Gateway extension.** Returns the phrase a user reads aloud to verify a
-	// voice recording. See `POST /v0/voices` for the provenance of these shapes.
-	V0GetVoicePhrase(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *V0VoicePhraseResponse, err error)
-	// V0ListVoiceVerifications **Gateway extension.** Lists voice verifications. See `POST /v0/voices` for
-	// the provenance of these shapes; the list wrapper is inferred.
-	V0ListVoiceVerifications(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *V0VoiceVerificationListResponse, err error)
-	// V0ListVoices Lists voices that can be passed as `voice_id` to the generation endpoints.
+	// V0GetVoicePhrase **Gateway extension.** Returns the phrase a customer reads aloud to
+	// verify a voice recording. It expires within about a minute, so read and
+	// submit it at once; an expired phrase gets `422`.
 	//
-	// `collection` picks the account's own voices (the default) or the ones it
-	// loved. Page with `next_cursor`, or pass `query` to find a voice by name or
-	// id instead of paging.
+	// A phrase only counts on the upstream account that issued it, and the
+	// gateway settles that account as `POST /v0/voices` describes: with a
+	// source recording already uploaded it is that recording's account;
+	// otherwise whichever account issues the phrase becomes the enrolment's.
+	// Pass the source recording's `voice_recording_id` to name the account.
+	V0GetVoicePhrase(ctx context.Context, req *V0VoicePhraseRequest, opts ...http.CallOption) (rsp *V0VoicePhraseResponse, err error)
+	// V0ListVoiceVerifications **Gateway extension.** Lists the client's voice verifications, newest
+	// first, with the status Suno reports now. Suno has no list endpoint, so
+	// the gateway lists what it recorded; the list wrapper is inferred.
+	V0ListVoiceVerifications(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *V0VoiceVerificationListResponse, err error)
+	// V0ListVoices Lists the voices that can be passed as `voice_id` to `POST /v0/audio`.
+	//
+	// The gateway returns every voice it holds, newest first, each with its
+	// `status`: `ready`, or `error` once rebuilding it failed for good (the
+	// reason is in `error`). `collection`, `cursor`, `limit` and `query` are
+	// accepted and ignored.
 	V0ListVoices(ctx context.Context, req *V0ListVoicesRequest, opts ...http.CallOption) (rsp *V0VoicesListResponse, err error)
 	// V0PatchAudio Changes the title, lyrics, caption or any combination of them on a clip.
 	// Only the fields sent are changed, and the response echoes them; an empty
@@ -991,9 +1065,17 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// Suno validates the audio afterwards: an unsupported file ends with
 	// `status: "error"` and the reason in `error`.
 	V0UploadAudio(ctx context.Context, req *V0UploadAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
-	// V0UploadVoiceRecording **Gateway extension.** Extracts the vocals from an uploaded audio file to
-	// make a voice recording. See `POST /v0/voices` for the provenance of these
-	// shapes.
+	// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files and
+	// has Suno extract its vocals: the customer's voice sample
+	// (`recording_type` `source`, the default), or the recording of the
+	// verification phrase (`recording_type` `verification`). Sent as
+	// `multipart/form-data`.
+	//
+	// The gateway converts the file to WAV and keeps only the first 30
+	// seconds of a source recording. A source recording's sample is kept, so
+	// the voice can later be rebuilt on another account; a verification
+	// recording is not kept. See `POST /v0/voices` for the flow and for the
+	// provenance of these shapes.
 	V0UploadVoiceRecording(ctx context.Context, req *V0UploadVoiceRecordingRequest, opts ...http.CallOption) (rsp *V0VoiceRecordingResponse, err error)
 }
 
@@ -1319,13 +1401,31 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateUploadSession(ctx context.C
 	return &out, nil
 }
 
-// V0CreateVoice **Gateway extension.** Creates a voice from a verified voice recording.
+// V0CreateVoice **Gateway extension.** Creates a voice from a source recording that the
+// customer verified by reading a phrase aloud.
+//
+// A voice is enrolled in these steps. The source recording (1) has to
+// come before the verification (4); the phrase (2) may be fetched before
+// or after the source recording.
+//
+//  1. `POST /v0/voices/recordings` with the source audio.
+//  2. `GET /v0/voices/phrase` for the text to read.
+//  3. `POST /v0/voices/recordings` with a recording of that phrase, its
+//     `recording_type` set to `verification`.
+//  4. `POST /v0/voices/verifications`, followed through
+//     `GET /v0/voices/verifications` until the verification is `approved`.
+//  5. This call, naming the source recording and the approved verification.
+//
+// All of it has to happen on one upstream account. The gateway keeps it
+// there itself, whichever of the phrase and the source recording the
+// client asks for first. The customer reads the phrase personally: the
+// gateway offers no way to create a voice without that verification.
 //
 // Official Suno answers this route with `403` for API clients (voices are
-// created on suno.com), so the request and response shapes here are modelled
-// on the Suno Android app and have not been verified against a live call.
-// Field meanings are inferred from that app's model. The same applies to the
-// other `/v0/voices` creation and verification routes.
+// created on suno.com), so the shapes are modelled on the Suno Android
+// app and have not been verified against a live call. Field meanings are
+// inferred from that app's model. The same applies to the other
+// `/v0/voices` creation and verification routes.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateVoice(ctx context.Context, in *V0CreateVoiceRequest, opts ...http.CallOption) (*V0VoiceItem, error) {
 	var out V0VoiceItem
 	pattern := "/v0/voices"
@@ -1343,8 +1443,14 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateVoice(ctx context.Context, 
 	return &out, nil
 }
 
-// V0CreateVoiceVerification **Gateway extension.** Submits a recording of the verification phrase. See
-// `POST /v0/voices` for the provenance of these shapes.
+// V0CreateVoiceVerification **Gateway extension.** Submits the speaker match between the source
+// recording and the recording of the verification phrase. The answer is
+// usually `pending`: follow it through `GET /v0/voices/verifications`
+// until it is `approved` or `rejected`.
+//
+// `phrase_account_mismatch` (`409`) means the phrase was issued for
+// another account than the source recording. Fetch a new phrase with the
+// source recording's `voice_recording_id`, read it and submit again.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateVoiceVerification(ctx context.Context, in *V0CreateVoiceVerificationRequest, opts ...http.CallOption) (*V0VoiceVerification, error) {
 	var out V0VoiceVerification
 	pattern := "/v0/voices/verifications"
@@ -1485,9 +1591,16 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetStems(ctx context.Context, in 
 	return &out, nil
 }
 
-// V0GetVoicePhrase **Gateway extension.** Returns the phrase a user reads aloud to verify a
-// voice recording. See `POST /v0/voices` for the provenance of these shapes.
-func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoicePhrase(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*V0VoicePhraseResponse, error) {
+// V0GetVoicePhrase **Gateway extension.** Returns the phrase a customer reads aloud to
+// verify a voice recording. It expires within about a minute, so read and
+// submit it at once; an expired phrase gets `422`.
+//
+// A phrase only counts on the upstream account that issued it, and the
+// gateway settles that account as `POST /v0/voices` describes: with a
+// source recording already uploaded it is that recording's account;
+// otherwise whichever account issues the phrase becomes the enrolment's.
+// Pass the source recording's `voice_recording_id` to name the account.
+func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoicePhrase(ctx context.Context, in *V0VoicePhraseRequest, opts ...http.CallOption) (*V0VoicePhraseResponse, error) {
 	var out V0VoicePhraseResponse
 	pattern := "/v0/voices/phrase"
 	path := http.BuildPath(pattern, in, http.WithQueryParams())
@@ -1503,8 +1616,9 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoicePhrase(ctx context.Contex
 	return &out, nil
 }
 
-// V0ListVoiceVerifications **Gateway extension.** Lists voice verifications. See `POST /v0/voices` for
-// the provenance of these shapes; the list wrapper is inferred.
+// V0ListVoiceVerifications **Gateway extension.** Lists the client's voice verifications, newest
+// first, with the status Suno reports now. Suno has no list endpoint, so
+// the gateway lists what it recorded; the list wrapper is inferred.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0ListVoiceVerifications(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*V0VoiceVerificationListResponse, error) {
 	var out V0VoiceVerificationListResponse
 	pattern := "/v0/voices/verifications"
@@ -1521,11 +1635,12 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0ListVoiceVerifications(ctx contex
 	return &out, nil
 }
 
-// V0ListVoices Lists voices that can be passed as `voice_id` to the generation endpoints.
+// V0ListVoices Lists the voices that can be passed as `voice_id` to `POST /v0/audio`.
 //
-// `collection` picks the account's own voices (the default) or the ones it
-// loved. Page with `next_cursor`, or pass `query` to find a voice by name or
-// id instead of paging.
+// The gateway returns every voice it holds, newest first, each with its
+// `status`: `ready`, or `error` once rebuilding it failed for good (the
+// reason is in `error`). `collection`, `cursor`, `limit` and `query` are
+// accepted and ignored.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0ListVoices(ctx context.Context, in *V0ListVoicesRequest, opts ...http.CallOption) (*V0VoicesListResponse, error) {
 	var out V0VoicesListResponse
 	pattern := "/v0/voices"
@@ -1586,9 +1701,17 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0UploadAudio(ctx context.Context, 
 	return &out, nil
 }
 
-// V0UploadVoiceRecording **Gateway extension.** Extracts the vocals from an uploaded audio file to
-// make a voice recording. See `POST /v0/voices` for the provenance of these
-// shapes.
+// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files and
+// has Suno extract its vocals: the customer's voice sample
+// (`recording_type` `source`, the default), or the recording of the
+// verification phrase (`recording_type` `verification`). Sent as
+// `multipart/form-data`.
+//
+// The gateway converts the file to WAV and keeps only the first 30
+// seconds of a source recording. A source recording's sample is kept, so
+// the voice can later be rebuilt on another account; a verification
+// recording is not kept. See `POST /v0/voices` for the flow and for the
+// provenance of these shapes.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0UploadVoiceRecording(ctx context.Context, in *V0UploadVoiceRecordingRequest, opts ...http.CallOption) (*V0VoiceRecordingResponse, error) {
 	var out V0VoiceRecordingResponse
 	pattern := "/v0/voices/recordings"

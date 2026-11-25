@@ -295,7 +295,12 @@ type V0CreateAudioRequest struct {
 	DurationStrict *bool `protobuf:"varint,11,opt,name=duration_strict,proto3,oneof" json:"duration_strict,omitempty"`
 	// "male" or "female". Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.
 	VocalGender string `protobuf:"bytes,12,opt,name=vocal_gender,proto3" json:"vocal_gender,omitempty"`
-	// ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always sings, so it overrides `instrumental`.
+	// ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always
+	// sings, so it overrides `instrumental`. Only `POST /v0/audio` honours it.
+	// The voice ID is the gateway's and outlives the upstream account that
+	// created it: when that account can no longer be used, the gateway
+	// rebuilds the voice on another one, and a generation asked for in the
+	// meantime waits for that.
 	VoiceId string `protobuf:"bytes,13,opt,name=voice_id,proto3" json:"voice_id,omitempty"`
 	// A MIDI score for the song to play, from `POST /v0/midi/uploads/{id}/complete`. Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only. Needs model `v6-wild`.
 	MidiUploadId string `protobuf:"bytes,14,opt,name=midi_upload_id,proto3" json:"midi_upload_id,omitempty"`
@@ -1727,39 +1732,50 @@ func (x *V0CreateSpeechRequest) GetIdempotencyKey() string {
 	return ""
 }
 
-// Creates a voice from a verified voice recording. Modelled on the Suno Android
-// app's persona creation call; field meanings are inferred from its model.
+// Creates a voice from a source recording and its approved verification.
+// Modelled on the Suno Android app's persona creation call; field meanings
+// are inferred from its model.
 type V0CreateVoiceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// ID of the voice recording the voice is built from, from POST /v0/voices/recordings.
+	// The source recording the voice is built from: `voice_recording_id` of
+	// a POST /v0/voices/recordings upload.
 	VoiceRecordingId string `protobuf:"bytes,1,opt,name=voice_recording_id,proto3" json:"voice_recording_id,omitempty"`
-	// ID of the accepted verification of that recording, from POST /v0/voices/verifications.
+	// The approved verification of that recording, from POST /v0/voices/verifications.
 	VerificationId string `protobuf:"bytes,2,opt,name=verification_id,proto3" json:"verification_id,omitempty"`
 	// Display name of the voice.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	// Description of the voice.
 	Description string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
-	// Whether the voice is shared publicly. Defaults to false.
+	// Language of the sample, as a short lowercase code such as "zh" or "en".
+	// A voice speaks the language its verification phrase was fetched in, so
+	// the gateway takes the language from that phrase and this field only
+	// stands in when there is no record of it. Defaults to "zh".
+	Language string `protobuf:"bytes,18,opt,name=language,proto3" json:"language,omitempty"`
+	// Whether the voice is shared publicly. The gateway keeps every voice
+	// private, so this is accepted and ignored.
 	IsPublic *bool `protobuf:"varint,5,opt,name=is_public,proto3,oneof" json:"is_public,omitempty"`
 	// Type of persona. Defaults to "vox".
 	PersonaType string `protobuf:"bytes,6,opt,name=persona_type,proto3" json:"persona_type,omitempty"`
 	// Self-rated singing skill of the voice.
 	SingerSkillLevel string `protobuf:"bytes,7,opt,name=singer_skill_level,proto3" json:"singer_skill_level,omitempty"`
-	// Whether the persona is a voice recording. Defaults to true.
+	// Whether the persona is a voice recording. Always true for this gateway.
 	IsVoiceRecording *bool `protobuf:"varint,8,opt,name=is_voice_recording,proto3,oneof" json:"is_voice_recording,omitempty"`
-	// Origin of the voice, as set by the Suno app.
+	// Origin of the voice, as set by the Suno app. Defaults to "random_song".
 	Source string `protobuf:"bytes,9,opt,name=source,proto3" json:"source,omitempty"`
 	// Style tags describing the voice.
 	UserInputStyles string `protobuf:"bytes,10,opt,name=user_input_styles,proto3" json:"user_input_styles,omitempty"`
-	// ID of the extracted vocal audio.
+	// ID of the extracted vocal audio. Filled in by the gateway from the
+	// source recording when omitted.
 	VoxAudioId string `protobuf:"bytes,11,opt,name=vox_audio_id,proto3" json:"vox_audio_id,omitempty"`
-	// Start of the span of the recording to use, in seconds.
+	// Start and end of the span of the recording to use, in seconds. Filled
+	// in by the gateway from the source recording when omitted.
 	VocalStartS *float64 `protobuf:"fixed64,12,opt,name=vocal_start_s,proto3,oneof" json:"vocal_start_s,omitempty"`
-	// End of the span of the recording to use, in seconds.
-	VocalEndS *float64 `protobuf:"fixed64,13,opt,name=vocal_end_s,proto3,oneof" json:"vocal_end_s,omitempty"`
-	// ID of the uploaded audio the recording was made from.
+	VocalEndS   *float64 `protobuf:"fixed64,13,opt,name=vocal_end_s,proto3,oneof" json:"vocal_end_s,omitempty"`
+	// ID of the uploaded audio the recording was made from. Filled in by the
+	// gateway from the source recording when omitted.
 	UploadId string `protobuf:"bytes,14,opt,name=upload_id,proto3" json:"upload_id,omitempty"`
-	// ID of the generated clip the voice was made from.
+	// ID of the generated clip the voice was made from. Left out: this
+	// gateway creates voices from recordings, not from clips.
 	RootClipId string `protobuf:"bytes,15,opt,name=root_clip_id,proto3" json:"root_clip_id,omitempty"`
 	// Where the creation was started, as set by the Suno app.
 	EntrySource string `protobuf:"bytes,16,opt,name=entry_source,proto3" json:"entry_source,omitempty"`
@@ -1823,6 +1839,13 @@ func (x *V0CreateVoiceRequest) GetName() string {
 func (x *V0CreateVoiceRequest) GetDescription() string {
 	if x != nil {
 		return x.Description
+	}
+	return ""
+}
+
+func (x *V0CreateVoiceRequest) GetLanguage() string {
+	if x != nil {
+		return x.Language
 	}
 	return ""
 }
@@ -1918,22 +1941,36 @@ func (x *V0CreateVoiceRequest) GetTakeoverContentId() string {
 	return ""
 }
 
-// Extracts the vocals from an uploaded audio file to make a voice recording.
-// Modelled on the Suno Android app; field meanings are inferred from its model.
+// One of an enrolment's two audio files: the customer's voice sample, or
+// the customer's reading of the verification phrase. Sent as
+// multipart/form-data. Modelled on the Suno Android app; field meanings are
+// inferred from its model.
 type V0UploadVoiceRecordingRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// ID of the uploaded audio.
-	UploadId string `protobuf:"bytes,1,opt,name=upload_id,proto3" json:"upload_id,omitempty"`
-	// Start of the span of the audio to use, in seconds. Omit to use it all.
-	VocalStartS *float64 `protobuf:"fixed64,2,opt,name=vocal_start_s,proto3,oneof" json:"vocal_start_s,omitempty"`
-	// End of the span of the audio to use, in seconds. Omit to use it all.
-	VocalEndS *float64 `protobuf:"fixed64,3,opt,name=vocal_end_s,proto3,oneof" json:"vocal_end_s,omitempty"`
-	// Kind of recording.
-	RecordingType string `protobuf:"bytes,4,opt,name=recording_type,proto3" json:"recording_type,omitempty"`
-	// ID of the voice session this recording belongs to, if any.
-	VoiceSessionId string `protobuf:"bytes,5,opt,name=voice_session_id,proto3" json:"voice_session_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The audio file, as the multipart form-data part "file". At least 10
+	// seconds and at most 10 MB; only the first 30 seconds are used. The
+	// gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC), ADTS (AAC),
+	// Ogg (Vorbis and Opus) and WebM (Opus), knowing a file by its content
+	// and not by its name; anything else is an `invalid_request`.
+	File []byte `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
+	// "source" or "verification". The customer's voice sample by default, or
+	// the recording of the verification phrase.
+	RecordingType string `protobuf:"bytes,2,opt,name=recording_type,proto3" json:"recording_type,omitempty"`
+	// Start of the span of a source recording to use, in seconds. Omit to
+	// start at the beginning.
+	VocalStartS *float64 `protobuf:"fixed64,3,opt,name=vocal_start_s,proto3,oneof" json:"vocal_start_s,omitempty"`
+	// End of the span of a source recording to use, in seconds. Omit to use
+	// up to 30 seconds.
+	VocalEndS *float64 `protobuf:"fixed64,4,opt,name=vocal_end_s,proto3,oneof" json:"vocal_end_s,omitempty"`
+	// For a verification recording: the source recording it belongs to, as
+	// `voice_recording_id`. It then goes to that recording's account. Omit
+	// when no source recording has been uploaded yet.
+	VoiceRecordingId string `protobuf:"bytes,5,opt,name=voice_recording_id,proto3" json:"voice_recording_id,omitempty"`
+	// Original file name, taken from the multipart form part. Set by the
+	// gateway; clients need not send it.
+	Filename      string `protobuf:"bytes,6,opt,name=filename,proto3" json:"filename,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *V0UploadVoiceRecordingRequest) Reset() {
@@ -1966,9 +2003,16 @@ func (*V0UploadVoiceRecordingRequest) Descriptor() ([]byte, []int) {
 	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{20}
 }
 
-func (x *V0UploadVoiceRecordingRequest) GetUploadId() string {
+func (x *V0UploadVoiceRecordingRequest) GetFile() []byte {
 	if x != nil {
-		return x.UploadId
+		return x.File
+	}
+	return nil
+}
+
+func (x *V0UploadVoiceRecordingRequest) GetRecordingType() string {
+	if x != nil {
+		return x.RecordingType
 	}
 	return ""
 }
@@ -1987,16 +2031,16 @@ func (x *V0UploadVoiceRecordingRequest) GetVocalEndS() float64 {
 	return 0
 }
 
-func (x *V0UploadVoiceRecordingRequest) GetRecordingType() string {
+func (x *V0UploadVoiceRecordingRequest) GetVoiceRecordingId() string {
 	if x != nil {
-		return x.RecordingType
+		return x.VoiceRecordingId
 	}
 	return ""
 }
 
-func (x *V0UploadVoiceRecordingRequest) GetVoiceSessionId() string {
+func (x *V0UploadVoiceRecordingRequest) GetFilename() string {
 	if x != nil {
-		return x.VoiceSessionId
+		return x.Filename
 	}
 	return ""
 }
@@ -2066,6 +2110,65 @@ func (x *V0CreateVoiceVerificationRequest) GetPhraseId() string {
 	return ""
 }
 
+// Asks for a verification phrase.
+type V0VoicePhraseRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Language of the phrase, as a short lowercase code such as "zh" or "en".
+	// It is also the language of the voice made with it. Which languages have
+	// a phrase is Suno's to say. Defaults to "zh".
+	Language string `protobuf:"bytes,1,opt,name=language,proto3" json:"language,omitempty"`
+	// The source recording the phrase will verify, as `voice_recording_id`.
+	// The phrase is then issued by that recording's account. Omit when no
+	// source recording has been uploaded yet.
+	VoiceRecordingId string `protobuf:"bytes,2,opt,name=voice_recording_id,proto3" json:"voice_recording_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *V0VoicePhraseRequest) Reset() {
+	*x = V0VoicePhraseRequest{}
+	mi := &file_suno_v0_gateway_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *V0VoicePhraseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*V0VoicePhraseRequest) ProtoMessage() {}
+
+func (x *V0VoicePhraseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v0_gateway_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use V0VoicePhraseRequest.ProtoReflect.Descriptor instead.
+func (*V0VoicePhraseRequest) Descriptor() ([]byte, []int) {
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *V0VoicePhraseRequest) GetLanguage() string {
+	if x != nil {
+		return x.Language
+	}
+	return ""
+}
+
+func (x *V0VoicePhraseRequest) GetVoiceRecordingId() string {
+	if x != nil {
+		return x.VoiceRecordingId
+	}
+	return ""
+}
+
 // Receipt of an asynchronous operation. Poll the resource until it reaches a
 // terminal state.
 type V0SubmissionResponse struct {
@@ -2084,7 +2187,7 @@ type V0SubmissionResponse struct {
 
 func (x *V0SubmissionResponse) Reset() {
 	*x = V0SubmissionResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[22]
+	mi := &file_suno_v0_gateway_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2096,7 +2199,7 @@ func (x *V0SubmissionResponse) String() string {
 func (*V0SubmissionResponse) ProtoMessage() {}
 
 func (x *V0SubmissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[22]
+	mi := &file_suno_v0_gateway_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2109,7 +2212,7 @@ func (x *V0SubmissionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0SubmissionResponse.ProtoReflect.Descriptor instead.
 func (*V0SubmissionResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{22}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *V0SubmissionResponse) GetId() string {
@@ -2179,7 +2282,7 @@ type V0AudioClipResponse struct {
 
 func (x *V0AudioClipResponse) Reset() {
 	*x = V0AudioClipResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[23]
+	mi := &file_suno_v0_gateway_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2191,7 +2294,7 @@ func (x *V0AudioClipResponse) String() string {
 func (*V0AudioClipResponse) ProtoMessage() {}
 
 func (x *V0AudioClipResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[23]
+	mi := &file_suno_v0_gateway_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2204,7 +2307,7 @@ func (x *V0AudioClipResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0AudioClipResponse.ProtoReflect.Descriptor instead.
 func (*V0AudioClipResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{23}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *V0AudioClipResponse) GetId() string {
@@ -2337,7 +2440,7 @@ type V0AudioMetadata struct {
 
 func (x *V0AudioMetadata) Reset() {
 	*x = V0AudioMetadata{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[24]
+	mi := &file_suno_v0_gateway_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2349,7 +2452,7 @@ func (x *V0AudioMetadata) String() string {
 func (*V0AudioMetadata) ProtoMessage() {}
 
 func (x *V0AudioMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[24]
+	mi := &file_suno_v0_gateway_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2362,7 +2465,7 @@ func (x *V0AudioMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0AudioMetadata.ProtoReflect.Descriptor instead.
 func (*V0AudioMetadata) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{24}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *V0AudioMetadata) GetDescription() *wrapperspb.StringValue {
@@ -2438,7 +2541,7 @@ type V0AudioPatchResponse struct {
 
 func (x *V0AudioPatchResponse) Reset() {
 	*x = V0AudioPatchResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[25]
+	mi := &file_suno_v0_gateway_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2450,7 +2553,7 @@ func (x *V0AudioPatchResponse) String() string {
 func (*V0AudioPatchResponse) ProtoMessage() {}
 
 func (x *V0AudioPatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[25]
+	mi := &file_suno_v0_gateway_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2463,7 +2566,7 @@ func (x *V0AudioPatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0AudioPatchResponse.ProtoReflect.Descriptor instead.
 func (*V0AudioPatchResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{25}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *V0AudioPatchResponse) GetId() string {
@@ -2515,7 +2618,7 @@ type V0AudioDownloadResponse struct {
 
 func (x *V0AudioDownloadResponse) Reset() {
 	*x = V0AudioDownloadResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[26]
+	mi := &file_suno_v0_gateway_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2527,7 +2630,7 @@ func (x *V0AudioDownloadResponse) String() string {
 func (*V0AudioDownloadResponse) ProtoMessage() {}
 
 func (x *V0AudioDownloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[26]
+	mi := &file_suno_v0_gateway_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2540,7 +2643,7 @@ func (x *V0AudioDownloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0AudioDownloadResponse.ProtoReflect.Descriptor instead.
 func (*V0AudioDownloadResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{26}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *V0AudioDownloadResponse) GetStatus() string {
@@ -2606,7 +2709,7 @@ type V0StemGroupResponse struct {
 
 func (x *V0StemGroupResponse) Reset() {
 	*x = V0StemGroupResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[27]
+	mi := &file_suno_v0_gateway_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2618,7 +2721,7 @@ func (x *V0StemGroupResponse) String() string {
 func (*V0StemGroupResponse) ProtoMessage() {}
 
 func (x *V0StemGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[27]
+	mi := &file_suno_v0_gateway_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2631,7 +2734,7 @@ func (x *V0StemGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0StemGroupResponse.ProtoReflect.Descriptor instead.
 func (*V0StemGroupResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{27}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *V0StemGroupResponse) GetId() string {
@@ -2695,7 +2798,7 @@ type V0Stem struct {
 
 func (x *V0Stem) Reset() {
 	*x = V0Stem{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[28]
+	mi := &file_suno_v0_gateway_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2707,7 +2810,7 @@ func (x *V0Stem) String() string {
 func (*V0Stem) ProtoMessage() {}
 
 func (x *V0Stem) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[28]
+	mi := &file_suno_v0_gateway_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2720,7 +2823,7 @@ func (x *V0Stem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0Stem.ProtoReflect.Descriptor instead.
 func (*V0Stem) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{28}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *V0Stem) GetName() string {
@@ -2777,7 +2880,7 @@ type V0MIDITranscriptionResponse struct {
 
 func (x *V0MIDITranscriptionResponse) Reset() {
 	*x = V0MIDITranscriptionResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[29]
+	mi := &file_suno_v0_gateway_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2789,7 +2892,7 @@ func (x *V0MIDITranscriptionResponse) String() string {
 func (*V0MIDITranscriptionResponse) ProtoMessage() {}
 
 func (x *V0MIDITranscriptionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[29]
+	mi := &file_suno_v0_gateway_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2802,7 +2905,7 @@ func (x *V0MIDITranscriptionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0MIDITranscriptionResponse.ProtoReflect.Descriptor instead.
 func (*V0MIDITranscriptionResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{29}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *V0MIDITranscriptionResponse) GetStatus() string {
@@ -2857,7 +2960,7 @@ type V0MIDIInstrument struct {
 
 func (x *V0MIDIInstrument) Reset() {
 	*x = V0MIDIInstrument{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[30]
+	mi := &file_suno_v0_gateway_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2869,7 +2972,7 @@ func (x *V0MIDIInstrument) String() string {
 func (*V0MIDIInstrument) ProtoMessage() {}
 
 func (x *V0MIDIInstrument) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[30]
+	mi := &file_suno_v0_gateway_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2882,7 +2985,7 @@ func (x *V0MIDIInstrument) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0MIDIInstrument.ProtoReflect.Descriptor instead.
 func (*V0MIDIInstrument) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{30}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *V0MIDIInstrument) GetName() string {
@@ -2924,7 +3027,7 @@ type V0MIDIUploadCompleteResponse struct {
 
 func (x *V0MIDIUploadCompleteResponse) Reset() {
 	*x = V0MIDIUploadCompleteResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[31]
+	mi := &file_suno_v0_gateway_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2936,7 +3039,7 @@ func (x *V0MIDIUploadCompleteResponse) String() string {
 func (*V0MIDIUploadCompleteResponse) ProtoMessage() {}
 
 func (x *V0MIDIUploadCompleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[31]
+	mi := &file_suno_v0_gateway_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2949,7 +3052,7 @@ func (x *V0MIDIUploadCompleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0MIDIUploadCompleteResponse.ProtoReflect.Descriptor instead.
 func (*V0MIDIUploadCompleteResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{31}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *V0MIDIUploadCompleteResponse) GetMidiUploadId() string {
@@ -2988,7 +3091,7 @@ type V0AudioAnalysisResponse struct {
 
 func (x *V0AudioAnalysisResponse) Reset() {
 	*x = V0AudioAnalysisResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[32]
+	mi := &file_suno_v0_gateway_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3000,7 +3103,7 @@ func (x *V0AudioAnalysisResponse) String() string {
 func (*V0AudioAnalysisResponse) ProtoMessage() {}
 
 func (x *V0AudioAnalysisResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[32]
+	mi := &file_suno_v0_gateway_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3013,7 +3116,7 @@ func (x *V0AudioAnalysisResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0AudioAnalysisResponse.ProtoReflect.Descriptor instead.
 func (*V0AudioAnalysisResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{32}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *V0AudioAnalysisResponse) GetAudioId() string {
@@ -3099,7 +3202,7 @@ type V0AnalysisBeat struct {
 
 func (x *V0AnalysisBeat) Reset() {
 	*x = V0AnalysisBeat{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[33]
+	mi := &file_suno_v0_gateway_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3111,7 +3214,7 @@ func (x *V0AnalysisBeat) String() string {
 func (*V0AnalysisBeat) ProtoMessage() {}
 
 func (x *V0AnalysisBeat) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[33]
+	mi := &file_suno_v0_gateway_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3124,7 +3227,7 @@ func (x *V0AnalysisBeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0AnalysisBeat.ProtoReflect.Descriptor instead.
 func (*V0AnalysisBeat) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{33}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *V0AnalysisBeat) GetTimeS() float64 {
@@ -3154,7 +3257,7 @@ type V0AnalysisLabel struct {
 
 func (x *V0AnalysisLabel) Reset() {
 	*x = V0AnalysisLabel{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[34]
+	mi := &file_suno_v0_gateway_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3166,7 +3269,7 @@ func (x *V0AnalysisLabel) String() string {
 func (*V0AnalysisLabel) ProtoMessage() {}
 
 func (x *V0AnalysisLabel) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[34]
+	mi := &file_suno_v0_gateway_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3179,7 +3282,7 @@ func (x *V0AnalysisLabel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0AnalysisLabel.ProtoReflect.Descriptor instead.
 func (*V0AnalysisLabel) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{34}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *V0AnalysisLabel) GetLabel() string {
@@ -3211,7 +3314,7 @@ type V0AnalysisSection struct {
 
 func (x *V0AnalysisSection) Reset() {
 	*x = V0AnalysisSection{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[35]
+	mi := &file_suno_v0_gateway_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3223,7 +3326,7 @@ func (x *V0AnalysisSection) String() string {
 func (*V0AnalysisSection) ProtoMessage() {}
 
 func (x *V0AnalysisSection) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[35]
+	mi := &file_suno_v0_gateway_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3236,7 +3339,7 @@ func (x *V0AnalysisSection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0AnalysisSection.ProtoReflect.Descriptor instead.
 func (*V0AnalysisSection) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{35}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *V0AnalysisSection) GetStartS() float64 {
@@ -3275,7 +3378,7 @@ type V0LyricsAlignmentResponse struct {
 
 func (x *V0LyricsAlignmentResponse) Reset() {
 	*x = V0LyricsAlignmentResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[36]
+	mi := &file_suno_v0_gateway_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3287,7 +3390,7 @@ func (x *V0LyricsAlignmentResponse) String() string {
 func (*V0LyricsAlignmentResponse) ProtoMessage() {}
 
 func (x *V0LyricsAlignmentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[36]
+	mi := &file_suno_v0_gateway_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3300,7 +3403,7 @@ func (x *V0LyricsAlignmentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0LyricsAlignmentResponse.ProtoReflect.Descriptor instead.
 func (*V0LyricsAlignmentResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{36}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *V0LyricsAlignmentResponse) GetAudioId() string {
@@ -3343,7 +3446,7 @@ type V0AlignedWord struct {
 
 func (x *V0AlignedWord) Reset() {
 	*x = V0AlignedWord{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[37]
+	mi := &file_suno_v0_gateway_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3355,7 +3458,7 @@ func (x *V0AlignedWord) String() string {
 func (*V0AlignedWord) ProtoMessage() {}
 
 func (x *V0AlignedWord) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[37]
+	mi := &file_suno_v0_gateway_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3368,7 +3471,7 @@ func (x *V0AlignedWord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0AlignedWord.ProtoReflect.Descriptor instead.
 func (*V0AlignedWord) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{37}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *V0AlignedWord) GetWord() string {
@@ -3423,7 +3526,7 @@ type V0UploadSessionResponse struct {
 
 func (x *V0UploadSessionResponse) Reset() {
 	*x = V0UploadSessionResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[38]
+	mi := &file_suno_v0_gateway_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3435,7 +3538,7 @@ func (x *V0UploadSessionResponse) String() string {
 func (*V0UploadSessionResponse) ProtoMessage() {}
 
 func (x *V0UploadSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[38]
+	mi := &file_suno_v0_gateway_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3448,7 +3551,7 @@ func (x *V0UploadSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0UploadSessionResponse.ProtoReflect.Descriptor instead.
 func (*V0UploadSessionResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{38}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *V0UploadSessionResponse) GetId() string {
@@ -3496,7 +3599,7 @@ type V0MIDIUploadResponse struct {
 
 func (x *V0MIDIUploadResponse) Reset() {
 	*x = V0MIDIUploadResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[39]
+	mi := &file_suno_v0_gateway_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3508,7 +3611,7 @@ func (x *V0MIDIUploadResponse) String() string {
 func (*V0MIDIUploadResponse) ProtoMessage() {}
 
 func (x *V0MIDIUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[39]
+	mi := &file_suno_v0_gateway_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3521,7 +3624,7 @@ func (x *V0MIDIUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0MIDIUploadResponse.ProtoReflect.Descriptor instead.
 func (*V0MIDIUploadResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{39}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *V0MIDIUploadResponse) GetMidiUploadId() string {
@@ -3570,14 +3673,21 @@ type V0VoiceItem struct {
 	// Portrait of the voice. Only present when one was set.
 	ImageUrl *string `protobuf:"bytes,7,opt,name=image_url,proto3,oneof" json:"image_url,omitempty"`
 	// For a voice made from a generated clip, the ID of that clip.
-	RootClipId    *string `protobuf:"bytes,8,opt,name=root_clip_id,proto3,oneof" json:"root_clip_id,omitempty"`
+	RootClipId *string `protobuf:"bytes,8,opt,name=root_clip_id,proto3,oneof" json:"root_clip_id,omitempty"`
+	// Gateway field. "ready", or "error" once the voice's upstream account
+	// could no longer be used and rebuilding the voice failed for good.
+	Status string `protobuf:"bytes,9,opt,name=status,proto3" json:"status,omitempty"`
+	// Gateway field. Language of the sample and of the verification phrase.
+	Language string `protobuf:"bytes,10,opt,name=language,proto3" json:"language,omitempty"`
+	// Gateway field. Why the voice is in error. Null unless `status` is "error".
+	Error         *wrapperspb.StringValue `protobuf:"bytes,11,opt,name=error,proto3" json:"error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *V0VoiceItem) Reset() {
 	*x = V0VoiceItem{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[40]
+	mi := &file_suno_v0_gateway_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3589,7 +3699,7 @@ func (x *V0VoiceItem) String() string {
 func (*V0VoiceItem) ProtoMessage() {}
 
 func (x *V0VoiceItem) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[40]
+	mi := &file_suno_v0_gateway_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3602,7 +3712,7 @@ func (x *V0VoiceItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0VoiceItem.ProtoReflect.Descriptor instead.
 func (*V0VoiceItem) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{40}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *V0VoiceItem) GetId() string {
@@ -3661,6 +3771,27 @@ func (x *V0VoiceItem) GetRootClipId() string {
 	return ""
 }
 
+func (x *V0VoiceItem) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *V0VoiceItem) GetLanguage() string {
+	if x != nil {
+		return x.Language
+	}
+	return ""
+}
+
+func (x *V0VoiceItem) GetError() *wrapperspb.StringValue {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
 // One page of voices.
 type V0VoicesListResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3674,7 +3805,7 @@ type V0VoicesListResponse struct {
 
 func (x *V0VoicesListResponse) Reset() {
 	*x = V0VoicesListResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[41]
+	mi := &file_suno_v0_gateway_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3686,7 +3817,7 @@ func (x *V0VoicesListResponse) String() string {
 func (*V0VoicesListResponse) ProtoMessage() {}
 
 func (x *V0VoicesListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[41]
+	mi := &file_suno_v0_gateway_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3699,7 +3830,7 @@ func (x *V0VoicesListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0VoicesListResponse.ProtoReflect.Descriptor instead.
 func (*V0VoicesListResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{41}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *V0VoicesListResponse) GetVoices() []*V0VoiceItem {
@@ -3730,7 +3861,7 @@ type V0VoicePhraseResponse struct {
 
 func (x *V0VoicePhraseResponse) Reset() {
 	*x = V0VoicePhraseResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[42]
+	mi := &file_suno_v0_gateway_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3742,7 +3873,7 @@ func (x *V0VoicePhraseResponse) String() string {
 func (*V0VoicePhraseResponse) ProtoMessage() {}
 
 func (x *V0VoicePhraseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[42]
+	mi := &file_suno_v0_gateway_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3755,7 +3886,7 @@ func (x *V0VoicePhraseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0VoicePhraseResponse.ProtoReflect.Descriptor instead.
 func (*V0VoicePhraseResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{42}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *V0VoicePhraseResponse) GetPhraseId() string {
@@ -3795,7 +3926,7 @@ type V0VoiceRecordingResponse struct {
 
 func (x *V0VoiceRecordingResponse) Reset() {
 	*x = V0VoiceRecordingResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[43]
+	mi := &file_suno_v0_gateway_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3807,7 +3938,7 @@ func (x *V0VoiceRecordingResponse) String() string {
 func (*V0VoiceRecordingResponse) ProtoMessage() {}
 
 func (x *V0VoiceRecordingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[43]
+	mi := &file_suno_v0_gateway_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3820,7 +3951,7 @@ func (x *V0VoiceRecordingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0VoiceRecordingResponse.ProtoReflect.Descriptor instead.
 func (*V0VoiceRecordingResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{43}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *V0VoiceRecordingResponse) GetId() string {
@@ -3897,7 +4028,7 @@ type V0VoiceVerification struct {
 
 func (x *V0VoiceVerification) Reset() {
 	*x = V0VoiceVerification{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[44]
+	mi := &file_suno_v0_gateway_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3909,7 +4040,7 @@ func (x *V0VoiceVerification) String() string {
 func (*V0VoiceVerification) ProtoMessage() {}
 
 func (x *V0VoiceVerification) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[44]
+	mi := &file_suno_v0_gateway_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3922,7 +4053,7 @@ func (x *V0VoiceVerification) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0VoiceVerification.ProtoReflect.Descriptor instead.
 func (*V0VoiceVerification) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{44}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *V0VoiceVerification) GetId() string {
@@ -3992,7 +4123,7 @@ type V0VoiceVerificationListResponse struct {
 
 func (x *V0VoiceVerificationListResponse) Reset() {
 	*x = V0VoiceVerificationListResponse{}
-	mi := &file_suno_v0_gateway_proto_msgTypes[45]
+	mi := &file_suno_v0_gateway_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4004,7 +4135,7 @@ func (x *V0VoiceVerificationListResponse) String() string {
 func (*V0VoiceVerificationListResponse) ProtoMessage() {}
 
 func (x *V0VoiceVerificationListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v0_gateway_proto_msgTypes[45]
+	mi := &file_suno_v0_gateway_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4017,7 +4148,7 @@ func (x *V0VoiceVerificationListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use V0VoiceVerificationListResponse.ProtoReflect.Descriptor instead.
 func (*V0VoiceVerificationListResponse) Descriptor() ([]byte, []int) {
-	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{45}
+	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *V0VoiceVerificationListResponse) GetVerifications() []*V0VoiceVerification {
@@ -4195,12 +4326,13 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x0fidempotency_key\x18\r \x01(\tR\x0fidempotency_keyB\v\n" +
 	"\t_durationB\x14\n" +
 	"\x12_duration_guidanceB\x12\n" +
-	"\x10_duration_strict\"\xf2\x05\n" +
-	"\x14V0CreateVoiceRequest\x12.\n" +
-	"\x12voice_recording_id\x18\x01 \x01(\tR\x12voice_recording_id\x12(\n" +
-	"\x0fverification_id\x18\x02 \x01(\tR\x0fverification_id\x12\x17\n" +
+	"\x10_duration_strict\"\x98\x06\n" +
+	"\x14V0CreateVoiceRequest\x123\n" +
+	"\x12voice_recording_id\x18\x01 \x01(\tB\x03\xe0A\x02R\x12voice_recording_id\x12-\n" +
+	"\x0fverification_id\x18\x02 \x01(\tB\x03\xe0A\x02R\x0fverification_id\x12\x17\n" +
 	"\x04name\x18\x03 \x01(\tB\x03\xe0A\x02R\x04name\x12 \n" +
-	"\vdescription\x18\x04 \x01(\tR\vdescription\x12!\n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x12\x1a\n" +
+	"\blanguage\x18\x12 \x01(\tR\blanguage\x12!\n" +
 	"\tis_public\x18\x05 \x01(\bH\x00R\tis_public\x88\x01\x01\x12\"\n" +
 	"\fpersona_type\x18\x06 \x01(\tR\fpersona_type\x12.\n" +
 	"\x12singer_skill_level\x18\a \x01(\tR\x12singer_skill_level\x123\n" +
@@ -4219,19 +4351,23 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"_is_publicB\x15\n" +
 	"\x13_is_voice_recordingB\x10\n" +
 	"\x0e_vocal_start_sB\x0e\n" +
-	"\f_vocal_end_s\"\x8a\x02\n" +
-	"\x1dV0UploadVoiceRecordingRequest\x12!\n" +
-	"\tupload_id\x18\x01 \x01(\tB\x03\xe0A\x02R\tupload_id\x12)\n" +
-	"\rvocal_start_s\x18\x02 \x01(\x01H\x00R\rvocal_start_s\x88\x01\x01\x12%\n" +
-	"\vvocal_end_s\x18\x03 \x01(\x01H\x01R\vvocal_end_s\x88\x01\x01\x12&\n" +
-	"\x0erecording_type\x18\x04 \x01(\tR\x0erecording_type\x12*\n" +
-	"\x10voice_session_id\x18\x05 \x01(\tR\x10voice_session_idB\x10\n" +
+	"\f_vocal_end_s\"\xa0\x02\n" +
+	"\x1dV0UploadVoiceRecordingRequest\x12\x17\n" +
+	"\x04file\x18\x01 \x01(\fB\x03\xe0A\x02R\x04file\x12&\n" +
+	"\x0erecording_type\x18\x02 \x01(\tR\x0erecording_type\x12)\n" +
+	"\rvocal_start_s\x18\x03 \x01(\x01H\x00R\rvocal_start_s\x88\x01\x01\x12%\n" +
+	"\vvocal_end_s\x18\x04 \x01(\x01H\x01R\vvocal_end_s\x88\x01\x01\x12.\n" +
+	"\x12voice_recording_id\x18\x05 \x01(\tR\x12voice_recording_id\x12\x1a\n" +
+	"\bfilename\x18\x06 \x01(\tR\bfilenameB\x10\n" +
 	"\x0e_vocal_start_sB\x0e\n" +
 	"\f_vocal_end_s\"\xbd\x01\n" +
 	" V0CreateVoiceVerificationRequest\x123\n" +
 	"\x12voice_recording_id\x18\x01 \x01(\tB\x03\xe0A\x02R\x12voice_recording_id\x12A\n" +
 	"\x19verification_recording_id\x18\x02 \x01(\tB\x03\xe0A\x02R\x19verification_recording_id\x12!\n" +
-	"\tphrase_id\x18\x03 \x01(\tB\x03\xe0A\x02R\tphrase_id\"\x89\x01\n" +
+	"\tphrase_id\x18\x03 \x01(\tB\x03\xe0A\x02R\tphrase_id\"b\n" +
+	"\x14V0VoicePhraseRequest\x12\x1a\n" +
+	"\blanguage\x18\x01 \x01(\tR\blanguage\x12.\n" +
+	"\x12voice_recording_id\x18\x02 \x01(\tR\x12voice_recording_id\"\x89\x01\n" +
 	"\x14V0SubmissionResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x1b\n" +
 	"\x06status\x18\x02 \x01(\tB\x03\xe0A\x02R\x06status\x12#\n" +
@@ -4392,7 +4528,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\rupload_fields\x18\x04 \x03(\v2/.suno.v0.V0MIDIUploadResponse.UploadFieldsEntryB\x03\xe0A\x02R\rupload_fields\x1a?\n" +
 	"\x11UploadFieldsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xcc\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc3\x03\n" +
 	"\vV0VoiceItem\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tB\x03\xe0A\x02R\x04name\x12C\n" +
@@ -4401,7 +4537,11 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\tis_public\x18\x05 \x01(\bB\x03\xe0A\x02R\tis_public\x12\x1f\n" +
 	"\bis_owned\x18\x06 \x01(\bB\x03\xe0A\x02R\bis_owned\x12!\n" +
 	"\timage_url\x18\a \x01(\tH\x00R\timage_url\x88\x01\x01\x12'\n" +
-	"\froot_clip_id\x18\b \x01(\tH\x01R\froot_clip_id\x88\x01\x01B\f\n" +
+	"\froot_clip_id\x18\b \x01(\tH\x01R\froot_clip_id\x88\x01\x01\x12\x1b\n" +
+	"\x06status\x18\t \x01(\tB\x03\xe0A\x02R\x06status\x12\x1f\n" +
+	"\blanguage\x18\n" +
+	" \x01(\tB\x03\xe0A\x02R\blanguage\x127\n" +
+	"\x05error\x18\v \x01(\v2\x1c.google.protobuf.StringValueB\x03\xe0A\x02R\x05errorB\f\n" +
 	"\n" +
 	"_image_urlB\x0f\n" +
 	"\r_root_clip_id\"\x80\x01\n" +
@@ -4445,7 +4585,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\v_created_atB\r\n" +
 	"\v_updated_at\"e\n" +
 	"\x1fV0VoiceVerificationListResponse\x12B\n" +
-	"\rverifications\x18\x01 \x03(\v2\x1c.suno.v0.V0VoiceVerificationR\rverifications2\xbe\x18\n" +
+	"\rverifications\x18\x01 \x03(\v2\x1c.suno.v0.V0VoiceVerificationR\rverifications2\xc5\x18\n" +
 	"\x14SunoV0GatewayService\x12c\n" +
 	"\rV0CreateAudio\x12\x1d.suno.v0.V0CreateAudioRequest\x1a\x1d.suno.v0.V0SubmissionResponse\"\x14\x82\xd3\xe4\x93\x02\x0e:\x01*\"\t/v0/audio\x12\\\n" +
 	"\n" +
@@ -4476,8 +4616,8 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"/v0/voices\x12[\n" +
 	"\rV0CreateVoice\x12\x1d.suno.v0.V0CreateVoiceRequest\x1a\x14.suno.v0.V0VoiceItem\"\x15\x82\xd3\xe4\x93\x02\x0f:\x01*\"\n" +
 	"/v0/voices\x12\x85\x01\n" +
-	"\x16V0UploadVoiceRecording\x12&.suno.v0.V0UploadVoiceRecordingRequest\x1a!.suno.v0.V0VoiceRecordingResponse\" \x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/v0/voices/recordings\x12e\n" +
-	"\x10V0GetVoicePhrase\x12\x16.google.protobuf.Empty\x1a\x1e.suno.v0.V0VoicePhraseResponse\"\x19\x82\xd3\xe4\x93\x02\x13\x12\x11/v0/voices/phrase\x12~\n" +
+	"\x16V0UploadVoiceRecording\x12&.suno.v0.V0UploadVoiceRecordingRequest\x1a!.suno.v0.V0VoiceRecordingResponse\" \x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/v0/voices/recordings\x12l\n" +
+	"\x10V0GetVoicePhrase\x12\x1d.suno.v0.V0VoicePhraseRequest\x1a\x1e.suno.v0.V0VoicePhraseResponse\"\x19\x82\xd3\xe4\x93\x02\x13\x12\x11/v0/voices/phrase\x12~\n" +
 	"\x18V0ListVoiceVerifications\x12\x16.google.protobuf.Empty\x1a(.suno.v0.V0VoiceVerificationListResponse\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v0/voices/verifications\x12\x89\x01\n" +
 	"\x19V0CreateVoiceVerification\x12).suno.v0.V0CreateVoiceVerificationRequest\x1a\x1c.suno.v0.V0VoiceVerification\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v0/voices/verificationsB.Z,github.com/aapeli/suno2api-go/api/suno/v0;v0b\x06proto3"
 
@@ -4493,7 +4633,7 @@ func file_suno_v0_gateway_proto_rawDescGZIP() []byte {
 	return file_suno_v0_gateway_proto_rawDescData
 }
 
-var file_suno_v0_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
+var file_suno_v0_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
 var file_suno_v0_gateway_proto_goTypes = []any{
 	(*V0ClipIDRequest)(nil),                  // 0: suno.v0.V0ClipIDRequest
 	(*V0GetStemsRequest)(nil),                // 1: suno.v0.V0GetStemsRequest
@@ -4517,123 +4657,125 @@ var file_suno_v0_gateway_proto_goTypes = []any{
 	(*V0CreateVoiceRequest)(nil),             // 19: suno.v0.V0CreateVoiceRequest
 	(*V0UploadVoiceRecordingRequest)(nil),    // 20: suno.v0.V0UploadVoiceRecordingRequest
 	(*V0CreateVoiceVerificationRequest)(nil), // 21: suno.v0.V0CreateVoiceVerificationRequest
-	(*V0SubmissionResponse)(nil),             // 22: suno.v0.V0SubmissionResponse
-	(*V0AudioClipResponse)(nil),              // 23: suno.v0.V0AudioClipResponse
-	(*V0AudioMetadata)(nil),                  // 24: suno.v0.V0AudioMetadata
-	(*V0AudioPatchResponse)(nil),             // 25: suno.v0.V0AudioPatchResponse
-	(*V0AudioDownloadResponse)(nil),          // 26: suno.v0.V0AudioDownloadResponse
-	(*V0StemGroupResponse)(nil),              // 27: suno.v0.V0StemGroupResponse
-	(*V0Stem)(nil),                           // 28: suno.v0.V0Stem
-	(*V0MIDITranscriptionResponse)(nil),      // 29: suno.v0.V0MIDITranscriptionResponse
-	(*V0MIDIInstrument)(nil),                 // 30: suno.v0.V0MIDIInstrument
-	(*V0MIDIUploadCompleteResponse)(nil),     // 31: suno.v0.V0MIDIUploadCompleteResponse
-	(*V0AudioAnalysisResponse)(nil),          // 32: suno.v0.V0AudioAnalysisResponse
-	(*V0AnalysisBeat)(nil),                   // 33: suno.v0.V0AnalysisBeat
-	(*V0AnalysisLabel)(nil),                  // 34: suno.v0.V0AnalysisLabel
-	(*V0AnalysisSection)(nil),                // 35: suno.v0.V0AnalysisSection
-	(*V0LyricsAlignmentResponse)(nil),        // 36: suno.v0.V0LyricsAlignmentResponse
-	(*V0AlignedWord)(nil),                    // 37: suno.v0.V0AlignedWord
-	(*V0UploadSessionResponse)(nil),          // 38: suno.v0.V0UploadSessionResponse
-	(*V0MIDIUploadResponse)(nil),             // 39: suno.v0.V0MIDIUploadResponse
-	(*V0VoiceItem)(nil),                      // 40: suno.v0.V0VoiceItem
-	(*V0VoicesListResponse)(nil),             // 41: suno.v0.V0VoicesListResponse
-	(*V0VoicePhraseResponse)(nil),            // 42: suno.v0.V0VoicePhraseResponse
-	(*V0VoiceRecordingResponse)(nil),         // 43: suno.v0.V0VoiceRecordingResponse
-	(*V0VoiceVerification)(nil),              // 44: suno.v0.V0VoiceVerification
-	(*V0VoiceVerificationListResponse)(nil),  // 45: suno.v0.V0VoiceVerificationListResponse
-	nil,                                      // 46: suno.v0.V0MIDIUploadResponse.UploadFieldsEntry
-	(*wrapperspb.StringValue)(nil),           // 47: google.protobuf.StringValue
-	(*wrapperspb.DoubleValue)(nil),           // 48: google.protobuf.DoubleValue
-	(*emptypb.Empty)(nil),                    // 49: google.protobuf.Empty
+	(*V0VoicePhraseRequest)(nil),             // 22: suno.v0.V0VoicePhraseRequest
+	(*V0SubmissionResponse)(nil),             // 23: suno.v0.V0SubmissionResponse
+	(*V0AudioClipResponse)(nil),              // 24: suno.v0.V0AudioClipResponse
+	(*V0AudioMetadata)(nil),                  // 25: suno.v0.V0AudioMetadata
+	(*V0AudioPatchResponse)(nil),             // 26: suno.v0.V0AudioPatchResponse
+	(*V0AudioDownloadResponse)(nil),          // 27: suno.v0.V0AudioDownloadResponse
+	(*V0StemGroupResponse)(nil),              // 28: suno.v0.V0StemGroupResponse
+	(*V0Stem)(nil),                           // 29: suno.v0.V0Stem
+	(*V0MIDITranscriptionResponse)(nil),      // 30: suno.v0.V0MIDITranscriptionResponse
+	(*V0MIDIInstrument)(nil),                 // 31: suno.v0.V0MIDIInstrument
+	(*V0MIDIUploadCompleteResponse)(nil),     // 32: suno.v0.V0MIDIUploadCompleteResponse
+	(*V0AudioAnalysisResponse)(nil),          // 33: suno.v0.V0AudioAnalysisResponse
+	(*V0AnalysisBeat)(nil),                   // 34: suno.v0.V0AnalysisBeat
+	(*V0AnalysisLabel)(nil),                  // 35: suno.v0.V0AnalysisLabel
+	(*V0AnalysisSection)(nil),                // 36: suno.v0.V0AnalysisSection
+	(*V0LyricsAlignmentResponse)(nil),        // 37: suno.v0.V0LyricsAlignmentResponse
+	(*V0AlignedWord)(nil),                    // 38: suno.v0.V0AlignedWord
+	(*V0UploadSessionResponse)(nil),          // 39: suno.v0.V0UploadSessionResponse
+	(*V0MIDIUploadResponse)(nil),             // 40: suno.v0.V0MIDIUploadResponse
+	(*V0VoiceItem)(nil),                      // 41: suno.v0.V0VoiceItem
+	(*V0VoicesListResponse)(nil),             // 42: suno.v0.V0VoicesListResponse
+	(*V0VoicePhraseResponse)(nil),            // 43: suno.v0.V0VoicePhraseResponse
+	(*V0VoiceRecordingResponse)(nil),         // 44: suno.v0.V0VoiceRecordingResponse
+	(*V0VoiceVerification)(nil),              // 45: suno.v0.V0VoiceVerification
+	(*V0VoiceVerificationListResponse)(nil),  // 46: suno.v0.V0VoiceVerificationListResponse
+	nil,                                      // 47: suno.v0.V0MIDIUploadResponse.UploadFieldsEntry
+	(*wrapperspb.StringValue)(nil),           // 48: google.protobuf.StringValue
+	(*wrapperspb.DoubleValue)(nil),           // 49: google.protobuf.DoubleValue
+	(*emptypb.Empty)(nil),                    // 50: google.protobuf.Empty
 }
 var file_suno_v0_gateway_proto_depIdxs = []int32{
 	2,  // 0: suno.v0.V0CreateAudioRequest.controls:type_name -> suno.v0.V0GenerationControls
 	2,  // 1: suno.v0.V0CoverAudioRequest.controls:type_name -> suno.v0.V0GenerationControls
 	2,  // 2: suno.v0.V0ExtendAudioRequest.controls:type_name -> suno.v0.V0GenerationControls
 	2,  // 3: suno.v0.V0MashupAudioRequest.controls:type_name -> suno.v0.V0GenerationControls
-	47, // 4: suno.v0.V0AudioClipResponse.song_url:type_name -> google.protobuf.StringValue
-	47, // 5: suno.v0.V0AudioClipResponse.cover_image_url:type_name -> google.protobuf.StringValue
-	47, // 6: suno.v0.V0AudioClipResponse.cover_image_large_url:type_name -> google.protobuf.StringValue
-	47, // 7: suno.v0.V0AudioClipResponse.error:type_name -> google.protobuf.StringValue
-	24, // 8: suno.v0.V0AudioClipResponse.metadata:type_name -> suno.v0.V0AudioMetadata
-	47, // 9: suno.v0.V0AudioMetadata.description:type_name -> google.protobuf.StringValue
-	48, // 10: suno.v0.V0AudioMetadata.duration:type_name -> google.protobuf.DoubleValue
-	47, // 11: suno.v0.V0AudioMetadata.lyrics:type_name -> google.protobuf.StringValue
-	47, // 12: suno.v0.V0AudioMetadata.style:type_name -> google.protobuf.StringValue
+	48, // 4: suno.v0.V0AudioClipResponse.song_url:type_name -> google.protobuf.StringValue
+	48, // 5: suno.v0.V0AudioClipResponse.cover_image_url:type_name -> google.protobuf.StringValue
+	48, // 6: suno.v0.V0AudioClipResponse.cover_image_large_url:type_name -> google.protobuf.StringValue
+	48, // 7: suno.v0.V0AudioClipResponse.error:type_name -> google.protobuf.StringValue
+	25, // 8: suno.v0.V0AudioClipResponse.metadata:type_name -> suno.v0.V0AudioMetadata
+	48, // 9: suno.v0.V0AudioMetadata.description:type_name -> google.protobuf.StringValue
+	49, // 10: suno.v0.V0AudioMetadata.duration:type_name -> google.protobuf.DoubleValue
+	48, // 11: suno.v0.V0AudioMetadata.lyrics:type_name -> google.protobuf.StringValue
+	48, // 12: suno.v0.V0AudioMetadata.style:type_name -> google.protobuf.StringValue
 	2,  // 13: suno.v0.V0AudioMetadata.controls:type_name -> suno.v0.V0GenerationControls
-	28, // 14: suno.v0.V0StemGroupResponse.stems:type_name -> suno.v0.V0Stem
-	30, // 15: suno.v0.V0MIDITranscriptionResponse.instruments:type_name -> suno.v0.V0MIDIInstrument
-	48, // 16: suno.v0.V0AudioAnalysisResponse.bpm:type_name -> google.protobuf.DoubleValue
-	48, // 17: suno.v0.V0AudioAnalysisResponse.duration_s:type_name -> google.protobuf.DoubleValue
-	47, // 18: suno.v0.V0AudioAnalysisResponse.key:type_name -> google.protobuf.StringValue
-	47, // 19: suno.v0.V0AudioAnalysisResponse.time_signature:type_name -> google.protobuf.StringValue
-	33, // 20: suno.v0.V0AudioAnalysisResponse.beats:type_name -> suno.v0.V0AnalysisBeat
-	34, // 21: suno.v0.V0AudioAnalysisResponse.labels:type_name -> suno.v0.V0AnalysisLabel
-	35, // 22: suno.v0.V0AudioAnalysisResponse.sections:type_name -> suno.v0.V0AnalysisSection
-	37, // 23: suno.v0.V0LyricsAlignmentResponse.words:type_name -> suno.v0.V0AlignedWord
-	46, // 24: suno.v0.V0MIDIUploadResponse.upload_fields:type_name -> suno.v0.V0MIDIUploadResponse.UploadFieldsEntry
-	47, // 25: suno.v0.V0VoiceItem.description:type_name -> google.protobuf.StringValue
-	40, // 26: suno.v0.V0VoicesListResponse.voices:type_name -> suno.v0.V0VoiceItem
-	44, // 27: suno.v0.V0VoiceVerificationListResponse.verifications:type_name -> suno.v0.V0VoiceVerification
-	4,  // 28: suno.v0.SunoV0GatewayService.V0CreateAudio:input_type -> suno.v0.V0CreateAudioRequest
-	0,  // 29: suno.v0.SunoV0GatewayService.V0GetAudio:input_type -> suno.v0.V0ClipIDRequest
-	5,  // 30: suno.v0.SunoV0GatewayService.V0PatchAudio:input_type -> suno.v0.V0PatchAudioRequest
-	6,  // 31: suno.v0.SunoV0GatewayService.V0DownloadAudio:input_type -> suno.v0.V0DownloadAudioRequest
-	7,  // 32: suno.v0.SunoV0GatewayService.V0CreateCover:input_type -> suno.v0.V0CoverAudioRequest
-	8,  // 33: suno.v0.SunoV0GatewayService.V0CreateExtension:input_type -> suno.v0.V0ExtendAudioRequest
-	9,  // 34: suno.v0.SunoV0GatewayService.V0CreateFullSong:input_type -> suno.v0.V0FullSongRequest
-	10, // 35: suno.v0.SunoV0GatewayService.V0CreateInfill:input_type -> suno.v0.V0InfillAudioRequest
-	11, // 36: suno.v0.SunoV0GatewayService.V0CreateMashup:input_type -> suno.v0.V0MashupAudioRequest
-	12, // 37: suno.v0.SunoV0GatewayService.V0CreateStems:input_type -> suno.v0.V0CreateStemsRequest
-	1,  // 38: suno.v0.SunoV0GatewayService.V0GetStems:input_type -> suno.v0.V0GetStemsRequest
-	0,  // 39: suno.v0.SunoV0GatewayService.V0CreateMIDI:input_type -> suno.v0.V0ClipIDRequest
-	0,  // 40: suno.v0.SunoV0GatewayService.V0GetAudioAnalysis:input_type -> suno.v0.V0ClipIDRequest
-	0,  // 41: suno.v0.SunoV0GatewayService.V0GetLyricsAlignment:input_type -> suno.v0.V0ClipIDRequest
-	13, // 42: suno.v0.SunoV0GatewayService.V0UploadAudio:input_type -> suno.v0.V0UploadAudioRequest
-	14, // 43: suno.v0.SunoV0GatewayService.V0CreateUploadSession:input_type -> suno.v0.V0UploadSessionRequest
-	15, // 44: suno.v0.SunoV0GatewayService.V0CompleteUploadSession:input_type -> suno.v0.V0UploadSessionCompleteRequest
-	16, // 45: suno.v0.SunoV0GatewayService.V0CreateMIDIUpload:input_type -> suno.v0.V0MIDIUploadRequest
-	0,  // 46: suno.v0.SunoV0GatewayService.V0CompleteMIDIUpload:input_type -> suno.v0.V0ClipIDRequest
-	17, // 47: suno.v0.SunoV0GatewayService.V0CreateSounds:input_type -> suno.v0.V0CreateSoundsRequest
-	18, // 48: suno.v0.SunoV0GatewayService.V0CreateSpeech:input_type -> suno.v0.V0CreateSpeechRequest
-	3,  // 49: suno.v0.SunoV0GatewayService.V0ListVoices:input_type -> suno.v0.V0ListVoicesRequest
-	19, // 50: suno.v0.SunoV0GatewayService.V0CreateVoice:input_type -> suno.v0.V0CreateVoiceRequest
-	20, // 51: suno.v0.SunoV0GatewayService.V0UploadVoiceRecording:input_type -> suno.v0.V0UploadVoiceRecordingRequest
-	49, // 52: suno.v0.SunoV0GatewayService.V0GetVoicePhrase:input_type -> google.protobuf.Empty
-	49, // 53: suno.v0.SunoV0GatewayService.V0ListVoiceVerifications:input_type -> google.protobuf.Empty
-	21, // 54: suno.v0.SunoV0GatewayService.V0CreateVoiceVerification:input_type -> suno.v0.V0CreateVoiceVerificationRequest
-	22, // 55: suno.v0.SunoV0GatewayService.V0CreateAudio:output_type -> suno.v0.V0SubmissionResponse
-	23, // 56: suno.v0.SunoV0GatewayService.V0GetAudio:output_type -> suno.v0.V0AudioClipResponse
-	25, // 57: suno.v0.SunoV0GatewayService.V0PatchAudio:output_type -> suno.v0.V0AudioPatchResponse
-	26, // 58: suno.v0.SunoV0GatewayService.V0DownloadAudio:output_type -> suno.v0.V0AudioDownloadResponse
-	22, // 59: suno.v0.SunoV0GatewayService.V0CreateCover:output_type -> suno.v0.V0SubmissionResponse
-	22, // 60: suno.v0.SunoV0GatewayService.V0CreateExtension:output_type -> suno.v0.V0SubmissionResponse
-	22, // 61: suno.v0.SunoV0GatewayService.V0CreateFullSong:output_type -> suno.v0.V0SubmissionResponse
-	22, // 62: suno.v0.SunoV0GatewayService.V0CreateInfill:output_type -> suno.v0.V0SubmissionResponse
-	22, // 63: suno.v0.SunoV0GatewayService.V0CreateMashup:output_type -> suno.v0.V0SubmissionResponse
-	27, // 64: suno.v0.SunoV0GatewayService.V0CreateStems:output_type -> suno.v0.V0StemGroupResponse
-	27, // 65: suno.v0.SunoV0GatewayService.V0GetStems:output_type -> suno.v0.V0StemGroupResponse
-	29, // 66: suno.v0.SunoV0GatewayService.V0CreateMIDI:output_type -> suno.v0.V0MIDITranscriptionResponse
-	32, // 67: suno.v0.SunoV0GatewayService.V0GetAudioAnalysis:output_type -> suno.v0.V0AudioAnalysisResponse
-	36, // 68: suno.v0.SunoV0GatewayService.V0GetLyricsAlignment:output_type -> suno.v0.V0LyricsAlignmentResponse
-	22, // 69: suno.v0.SunoV0GatewayService.V0UploadAudio:output_type -> suno.v0.V0SubmissionResponse
-	38, // 70: suno.v0.SunoV0GatewayService.V0CreateUploadSession:output_type -> suno.v0.V0UploadSessionResponse
-	22, // 71: suno.v0.SunoV0GatewayService.V0CompleteUploadSession:output_type -> suno.v0.V0SubmissionResponse
-	39, // 72: suno.v0.SunoV0GatewayService.V0CreateMIDIUpload:output_type -> suno.v0.V0MIDIUploadResponse
-	31, // 73: suno.v0.SunoV0GatewayService.V0CompleteMIDIUpload:output_type -> suno.v0.V0MIDIUploadCompleteResponse
-	22, // 74: suno.v0.SunoV0GatewayService.V0CreateSounds:output_type -> suno.v0.V0SubmissionResponse
-	22, // 75: suno.v0.SunoV0GatewayService.V0CreateSpeech:output_type -> suno.v0.V0SubmissionResponse
-	41, // 76: suno.v0.SunoV0GatewayService.V0ListVoices:output_type -> suno.v0.V0VoicesListResponse
-	40, // 77: suno.v0.SunoV0GatewayService.V0CreateVoice:output_type -> suno.v0.V0VoiceItem
-	43, // 78: suno.v0.SunoV0GatewayService.V0UploadVoiceRecording:output_type -> suno.v0.V0VoiceRecordingResponse
-	42, // 79: suno.v0.SunoV0GatewayService.V0GetVoicePhrase:output_type -> suno.v0.V0VoicePhraseResponse
-	45, // 80: suno.v0.SunoV0GatewayService.V0ListVoiceVerifications:output_type -> suno.v0.V0VoiceVerificationListResponse
-	44, // 81: suno.v0.SunoV0GatewayService.V0CreateVoiceVerification:output_type -> suno.v0.V0VoiceVerification
-	55, // [55:82] is the sub-list for method output_type
-	28, // [28:55] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	29, // 14: suno.v0.V0StemGroupResponse.stems:type_name -> suno.v0.V0Stem
+	31, // 15: suno.v0.V0MIDITranscriptionResponse.instruments:type_name -> suno.v0.V0MIDIInstrument
+	49, // 16: suno.v0.V0AudioAnalysisResponse.bpm:type_name -> google.protobuf.DoubleValue
+	49, // 17: suno.v0.V0AudioAnalysisResponse.duration_s:type_name -> google.protobuf.DoubleValue
+	48, // 18: suno.v0.V0AudioAnalysisResponse.key:type_name -> google.protobuf.StringValue
+	48, // 19: suno.v0.V0AudioAnalysisResponse.time_signature:type_name -> google.protobuf.StringValue
+	34, // 20: suno.v0.V0AudioAnalysisResponse.beats:type_name -> suno.v0.V0AnalysisBeat
+	35, // 21: suno.v0.V0AudioAnalysisResponse.labels:type_name -> suno.v0.V0AnalysisLabel
+	36, // 22: suno.v0.V0AudioAnalysisResponse.sections:type_name -> suno.v0.V0AnalysisSection
+	38, // 23: suno.v0.V0LyricsAlignmentResponse.words:type_name -> suno.v0.V0AlignedWord
+	47, // 24: suno.v0.V0MIDIUploadResponse.upload_fields:type_name -> suno.v0.V0MIDIUploadResponse.UploadFieldsEntry
+	48, // 25: suno.v0.V0VoiceItem.description:type_name -> google.protobuf.StringValue
+	48, // 26: suno.v0.V0VoiceItem.error:type_name -> google.protobuf.StringValue
+	41, // 27: suno.v0.V0VoicesListResponse.voices:type_name -> suno.v0.V0VoiceItem
+	45, // 28: suno.v0.V0VoiceVerificationListResponse.verifications:type_name -> suno.v0.V0VoiceVerification
+	4,  // 29: suno.v0.SunoV0GatewayService.V0CreateAudio:input_type -> suno.v0.V0CreateAudioRequest
+	0,  // 30: suno.v0.SunoV0GatewayService.V0GetAudio:input_type -> suno.v0.V0ClipIDRequest
+	5,  // 31: suno.v0.SunoV0GatewayService.V0PatchAudio:input_type -> suno.v0.V0PatchAudioRequest
+	6,  // 32: suno.v0.SunoV0GatewayService.V0DownloadAudio:input_type -> suno.v0.V0DownloadAudioRequest
+	7,  // 33: suno.v0.SunoV0GatewayService.V0CreateCover:input_type -> suno.v0.V0CoverAudioRequest
+	8,  // 34: suno.v0.SunoV0GatewayService.V0CreateExtension:input_type -> suno.v0.V0ExtendAudioRequest
+	9,  // 35: suno.v0.SunoV0GatewayService.V0CreateFullSong:input_type -> suno.v0.V0FullSongRequest
+	10, // 36: suno.v0.SunoV0GatewayService.V0CreateInfill:input_type -> suno.v0.V0InfillAudioRequest
+	11, // 37: suno.v0.SunoV0GatewayService.V0CreateMashup:input_type -> suno.v0.V0MashupAudioRequest
+	12, // 38: suno.v0.SunoV0GatewayService.V0CreateStems:input_type -> suno.v0.V0CreateStemsRequest
+	1,  // 39: suno.v0.SunoV0GatewayService.V0GetStems:input_type -> suno.v0.V0GetStemsRequest
+	0,  // 40: suno.v0.SunoV0GatewayService.V0CreateMIDI:input_type -> suno.v0.V0ClipIDRequest
+	0,  // 41: suno.v0.SunoV0GatewayService.V0GetAudioAnalysis:input_type -> suno.v0.V0ClipIDRequest
+	0,  // 42: suno.v0.SunoV0GatewayService.V0GetLyricsAlignment:input_type -> suno.v0.V0ClipIDRequest
+	13, // 43: suno.v0.SunoV0GatewayService.V0UploadAudio:input_type -> suno.v0.V0UploadAudioRequest
+	14, // 44: suno.v0.SunoV0GatewayService.V0CreateUploadSession:input_type -> suno.v0.V0UploadSessionRequest
+	15, // 45: suno.v0.SunoV0GatewayService.V0CompleteUploadSession:input_type -> suno.v0.V0UploadSessionCompleteRequest
+	16, // 46: suno.v0.SunoV0GatewayService.V0CreateMIDIUpload:input_type -> suno.v0.V0MIDIUploadRequest
+	0,  // 47: suno.v0.SunoV0GatewayService.V0CompleteMIDIUpload:input_type -> suno.v0.V0ClipIDRequest
+	17, // 48: suno.v0.SunoV0GatewayService.V0CreateSounds:input_type -> suno.v0.V0CreateSoundsRequest
+	18, // 49: suno.v0.SunoV0GatewayService.V0CreateSpeech:input_type -> suno.v0.V0CreateSpeechRequest
+	3,  // 50: suno.v0.SunoV0GatewayService.V0ListVoices:input_type -> suno.v0.V0ListVoicesRequest
+	19, // 51: suno.v0.SunoV0GatewayService.V0CreateVoice:input_type -> suno.v0.V0CreateVoiceRequest
+	20, // 52: suno.v0.SunoV0GatewayService.V0UploadVoiceRecording:input_type -> suno.v0.V0UploadVoiceRecordingRequest
+	22, // 53: suno.v0.SunoV0GatewayService.V0GetVoicePhrase:input_type -> suno.v0.V0VoicePhraseRequest
+	50, // 54: suno.v0.SunoV0GatewayService.V0ListVoiceVerifications:input_type -> google.protobuf.Empty
+	21, // 55: suno.v0.SunoV0GatewayService.V0CreateVoiceVerification:input_type -> suno.v0.V0CreateVoiceVerificationRequest
+	23, // 56: suno.v0.SunoV0GatewayService.V0CreateAudio:output_type -> suno.v0.V0SubmissionResponse
+	24, // 57: suno.v0.SunoV0GatewayService.V0GetAudio:output_type -> suno.v0.V0AudioClipResponse
+	26, // 58: suno.v0.SunoV0GatewayService.V0PatchAudio:output_type -> suno.v0.V0AudioPatchResponse
+	27, // 59: suno.v0.SunoV0GatewayService.V0DownloadAudio:output_type -> suno.v0.V0AudioDownloadResponse
+	23, // 60: suno.v0.SunoV0GatewayService.V0CreateCover:output_type -> suno.v0.V0SubmissionResponse
+	23, // 61: suno.v0.SunoV0GatewayService.V0CreateExtension:output_type -> suno.v0.V0SubmissionResponse
+	23, // 62: suno.v0.SunoV0GatewayService.V0CreateFullSong:output_type -> suno.v0.V0SubmissionResponse
+	23, // 63: suno.v0.SunoV0GatewayService.V0CreateInfill:output_type -> suno.v0.V0SubmissionResponse
+	23, // 64: suno.v0.SunoV0GatewayService.V0CreateMashup:output_type -> suno.v0.V0SubmissionResponse
+	28, // 65: suno.v0.SunoV0GatewayService.V0CreateStems:output_type -> suno.v0.V0StemGroupResponse
+	28, // 66: suno.v0.SunoV0GatewayService.V0GetStems:output_type -> suno.v0.V0StemGroupResponse
+	30, // 67: suno.v0.SunoV0GatewayService.V0CreateMIDI:output_type -> suno.v0.V0MIDITranscriptionResponse
+	33, // 68: suno.v0.SunoV0GatewayService.V0GetAudioAnalysis:output_type -> suno.v0.V0AudioAnalysisResponse
+	37, // 69: suno.v0.SunoV0GatewayService.V0GetLyricsAlignment:output_type -> suno.v0.V0LyricsAlignmentResponse
+	23, // 70: suno.v0.SunoV0GatewayService.V0UploadAudio:output_type -> suno.v0.V0SubmissionResponse
+	39, // 71: suno.v0.SunoV0GatewayService.V0CreateUploadSession:output_type -> suno.v0.V0UploadSessionResponse
+	23, // 72: suno.v0.SunoV0GatewayService.V0CompleteUploadSession:output_type -> suno.v0.V0SubmissionResponse
+	40, // 73: suno.v0.SunoV0GatewayService.V0CreateMIDIUpload:output_type -> suno.v0.V0MIDIUploadResponse
+	32, // 74: suno.v0.SunoV0GatewayService.V0CompleteMIDIUpload:output_type -> suno.v0.V0MIDIUploadCompleteResponse
+	23, // 75: suno.v0.SunoV0GatewayService.V0CreateSounds:output_type -> suno.v0.V0SubmissionResponse
+	23, // 76: suno.v0.SunoV0GatewayService.V0CreateSpeech:output_type -> suno.v0.V0SubmissionResponse
+	42, // 77: suno.v0.SunoV0GatewayService.V0ListVoices:output_type -> suno.v0.V0VoicesListResponse
+	41, // 78: suno.v0.SunoV0GatewayService.V0CreateVoice:output_type -> suno.v0.V0VoiceItem
+	44, // 79: suno.v0.SunoV0GatewayService.V0UploadVoiceRecording:output_type -> suno.v0.V0VoiceRecordingResponse
+	43, // 80: suno.v0.SunoV0GatewayService.V0GetVoicePhrase:output_type -> suno.v0.V0VoicePhraseResponse
+	46, // 81: suno.v0.SunoV0GatewayService.V0ListVoiceVerifications:output_type -> suno.v0.V0VoiceVerificationListResponse
+	45, // 82: suno.v0.SunoV0GatewayService.V0CreateVoiceVerification:output_type -> suno.v0.V0VoiceVerification
+	56, // [56:83] is the sub-list for method output_type
+	29, // [29:56] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_suno_v0_gateway_proto_init() }
@@ -4651,22 +4793,22 @@ func file_suno_v0_gateway_proto_init() {
 	file_suno_v0_gateway_proto_msgTypes[18].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[19].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[20].OneofWrappers = []any{}
-	file_suno_v0_gateway_proto_msgTypes[23].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[24].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[25].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[26].OneofWrappers = []any{}
-	file_suno_v0_gateway_proto_msgTypes[29].OneofWrappers = []any{}
-	file_suno_v0_gateway_proto_msgTypes[40].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[27].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[30].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[41].OneofWrappers = []any{}
-	file_suno_v0_gateway_proto_msgTypes[43].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[42].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[44].OneofWrappers = []any{}
+	file_suno_v0_gateway_proto_msgTypes[45].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_suno_v0_gateway_proto_rawDesc), len(file_suno_v0_gateway_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   47,
+			NumMessages:   48,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

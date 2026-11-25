@@ -107,7 +107,7 @@ jobs:
             fi
             mkdir -p "${STAGE}/configs"
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
-              -tags embedwebui \
+              -tags embedwebui,aacfdk \
               -trimpath \
               -ldflags "-s -w -X main.Version=${TAG}" \
               -o "${STAGE}/${BIN}" ./cmd/server

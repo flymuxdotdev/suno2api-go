@@ -15,6 +15,11 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceverification"
 	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
@@ -435,6 +440,191 @@ func init() {
 	sunousagelogDescID := sunousagelogMixinFields0[0].Descriptor()
 	// sunousagelog.DefaultID holds the default value on creation for the id field.
 	sunousagelog.DefaultID = sunousagelogDescID.Default.(func() uuid.UUID)
+	sunovoiceMixin := schema.SunoVoice{}.Mixin()
+	sunovoiceMixinFields0 := sunovoiceMixin[0].Fields()
+	_ = sunovoiceMixinFields0
+	sunovoiceMixinFields1 := sunovoiceMixin[1].Fields()
+	_ = sunovoiceMixinFields1
+	sunovoiceFields := schema.SunoVoice{}.Fields()
+	_ = sunovoiceFields
+	// sunovoiceDescCreatedAt is the schema descriptor for created_at field.
+	sunovoiceDescCreatedAt := sunovoiceMixinFields1[0].Descriptor()
+	// sunovoice.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunovoice.DefaultCreatedAt = sunovoiceDescCreatedAt.Default.(func() time.Time)
+	// sunovoiceDescUpdatedAt is the schema descriptor for updated_at field.
+	sunovoiceDescUpdatedAt := sunovoiceMixinFields1[1].Descriptor()
+	// sunovoice.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunovoice.DefaultUpdatedAt = sunovoiceDescUpdatedAt.Default.(func() time.Time)
+	// sunovoice.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunovoice.UpdateDefaultUpdatedAt = sunovoiceDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunovoiceDescSourceRecordingID is the schema descriptor for source_recording_id field.
+	sunovoiceDescSourceRecordingID := sunovoiceFields[1].Descriptor()
+	// sunovoice.DefaultSourceRecordingID holds the default value on creation for the source_recording_id field.
+	sunovoice.DefaultSourceRecordingID = sunovoiceDescSourceRecordingID.Default.(string)
+	// sunovoiceDescName is the schema descriptor for name field.
+	sunovoiceDescName := sunovoiceFields[2].Descriptor()
+	// sunovoice.DefaultName holds the default value on creation for the name field.
+	sunovoice.DefaultName = sunovoiceDescName.Default.(string)
+	// sunovoiceDescDescription is the schema descriptor for description field.
+	sunovoiceDescDescription := sunovoiceFields[3].Descriptor()
+	// sunovoice.DefaultDescription holds the default value on creation for the description field.
+	sunovoice.DefaultDescription = sunovoiceDescDescription.Default.(string)
+	// sunovoiceDescLanguage is the schema descriptor for language field.
+	sunovoiceDescLanguage := sunovoiceFields[4].Descriptor()
+	// sunovoice.DefaultLanguage holds the default value on creation for the language field.
+	sunovoice.DefaultLanguage = sunovoiceDescLanguage.Default.(string)
+	// sunovoice.LanguageValidator is a validator for the "language" field. It is called by the builders before save.
+	sunovoice.LanguageValidator = sunovoiceDescLanguage.Validators[0].(func(string) error)
+	// sunovoiceDescState is the schema descriptor for state field.
+	sunovoiceDescState := sunovoiceFields[5].Descriptor()
+	// sunovoice.DefaultState holds the default value on creation for the state field.
+	sunovoice.DefaultState = sunovoiceDescState.Default.(string)
+	// sunovoiceDescErrorMessage is the schema descriptor for error_message field.
+	sunovoiceDescErrorMessage := sunovoiceFields[6].Descriptor()
+	// sunovoice.DefaultErrorMessage holds the default value on creation for the error_message field.
+	sunovoice.DefaultErrorMessage = sunovoiceDescErrorMessage.Default.(string)
+	// sunovoiceDescID is the schema descriptor for id field.
+	sunovoiceDescID := sunovoiceMixinFields0[0].Descriptor()
+	// sunovoice.DefaultID holds the default value on creation for the id field.
+	sunovoice.DefaultID = sunovoiceDescID.Default.(func() uuid.UUID)
+	sunovoiceinstanceMixin := schema.SunoVoiceInstance{}.Mixin()
+	sunovoiceinstanceMixinFields0 := sunovoiceinstanceMixin[0].Fields()
+	_ = sunovoiceinstanceMixinFields0
+	sunovoiceinstanceMixinFields1 := sunovoiceinstanceMixin[1].Fields()
+	_ = sunovoiceinstanceMixinFields1
+	sunovoiceinstanceFields := schema.SunoVoiceInstance{}.Fields()
+	_ = sunovoiceinstanceFields
+	// sunovoiceinstanceDescCreatedAt is the schema descriptor for created_at field.
+	sunovoiceinstanceDescCreatedAt := sunovoiceinstanceMixinFields1[0].Descriptor()
+	// sunovoiceinstance.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunovoiceinstance.DefaultCreatedAt = sunovoiceinstanceDescCreatedAt.Default.(func() time.Time)
+	// sunovoiceinstanceDescUpdatedAt is the schema descriptor for updated_at field.
+	sunovoiceinstanceDescUpdatedAt := sunovoiceinstanceMixinFields1[1].Descriptor()
+	// sunovoiceinstance.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunovoiceinstance.DefaultUpdatedAt = sunovoiceinstanceDescUpdatedAt.Default.(func() time.Time)
+	// sunovoiceinstance.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunovoiceinstance.UpdateDefaultUpdatedAt = sunovoiceinstanceDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunovoiceinstanceDescNativePersonaID is the schema descriptor for native_persona_id field.
+	sunovoiceinstanceDescNativePersonaID := sunovoiceinstanceFields[2].Descriptor()
+	// sunovoiceinstance.DefaultNativePersonaID holds the default value on creation for the native_persona_id field.
+	sunovoiceinstance.DefaultNativePersonaID = sunovoiceinstanceDescNativePersonaID.Default.(string)
+	// sunovoiceinstanceDescSourceRecordingID is the schema descriptor for source_recording_id field.
+	sunovoiceinstanceDescSourceRecordingID := sunovoiceinstanceFields[3].Descriptor()
+	// sunovoiceinstance.DefaultSourceRecordingID holds the default value on creation for the source_recording_id field.
+	sunovoiceinstance.DefaultSourceRecordingID = sunovoiceinstanceDescSourceRecordingID.Default.(string)
+	// sunovoiceinstanceDescStatus is the schema descriptor for status field.
+	sunovoiceinstanceDescStatus := sunovoiceinstanceFields[4].Descriptor()
+	// sunovoiceinstance.DefaultStatus holds the default value on creation for the status field.
+	sunovoiceinstance.DefaultStatus = sunovoiceinstanceDescStatus.Default.(string)
+	// sunovoiceinstanceDescUnavailableReason is the schema descriptor for unavailable_reason field.
+	sunovoiceinstanceDescUnavailableReason := sunovoiceinstanceFields[5].Descriptor()
+	// sunovoiceinstance.DefaultUnavailableReason holds the default value on creation for the unavailable_reason field.
+	sunovoiceinstance.DefaultUnavailableReason = sunovoiceinstanceDescUnavailableReason.Default.(string)
+	// sunovoiceinstanceDescGeneration is the schema descriptor for generation field.
+	sunovoiceinstanceDescGeneration := sunovoiceinstanceFields[6].Descriptor()
+	// sunovoiceinstance.DefaultGeneration holds the default value on creation for the generation field.
+	sunovoiceinstance.DefaultGeneration = sunovoiceinstanceDescGeneration.Default.(int)
+	// sunovoiceinstanceDescID is the schema descriptor for id field.
+	sunovoiceinstanceDescID := sunovoiceinstanceMixinFields0[0].Descriptor()
+	// sunovoiceinstance.DefaultID holds the default value on creation for the id field.
+	sunovoiceinstance.DefaultID = sunovoiceinstanceDescID.Default.(func() uuid.UUID)
+	sunovoicephraseMixin := schema.SunoVoicePhrase{}.Mixin()
+	sunovoicephraseMixinFields0 := sunovoicephraseMixin[0].Fields()
+	_ = sunovoicephraseMixinFields0
+	sunovoicephraseFields := schema.SunoVoicePhrase{}.Fields()
+	_ = sunovoicephraseFields
+	// sunovoicephraseDescCreatedAt is the schema descriptor for created_at field.
+	sunovoicephraseDescCreatedAt := sunovoicephraseMixinFields0[0].Descriptor()
+	// sunovoicephrase.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunovoicephrase.DefaultCreatedAt = sunovoicephraseDescCreatedAt.Default.(func() time.Time)
+	// sunovoicephraseDescUpdatedAt is the schema descriptor for updated_at field.
+	sunovoicephraseDescUpdatedAt := sunovoicephraseMixinFields0[1].Descriptor()
+	// sunovoicephrase.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunovoicephrase.DefaultUpdatedAt = sunovoicephraseDescUpdatedAt.Default.(func() time.Time)
+	// sunovoicephrase.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunovoicephrase.UpdateDefaultUpdatedAt = sunovoicephraseDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunovoicephraseDescLanguage is the schema descriptor for language field.
+	sunovoicephraseDescLanguage := sunovoicephraseFields[3].Descriptor()
+	// sunovoicephrase.DefaultLanguage holds the default value on creation for the language field.
+	sunovoicephrase.DefaultLanguage = sunovoicephraseDescLanguage.Default.(string)
+	// sunovoicephraseDescPhraseText is the schema descriptor for phrase_text field.
+	sunovoicephraseDescPhraseText := sunovoicephraseFields[4].Descriptor()
+	// sunovoicephrase.DefaultPhraseText holds the default value on creation for the phrase_text field.
+	sunovoicephrase.DefaultPhraseText = sunovoicephraseDescPhraseText.Default.(string)
+	sunovoicerecordingMixin := schema.SunoVoiceRecording{}.Mixin()
+	sunovoicerecordingMixinFields0 := sunovoicerecordingMixin[0].Fields()
+	_ = sunovoicerecordingMixinFields0
+	sunovoicerecordingFields := schema.SunoVoiceRecording{}.Fields()
+	_ = sunovoicerecordingFields
+	// sunovoicerecordingDescCreatedAt is the schema descriptor for created_at field.
+	sunovoicerecordingDescCreatedAt := sunovoicerecordingMixinFields0[0].Descriptor()
+	// sunovoicerecording.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunovoicerecording.DefaultCreatedAt = sunovoicerecordingDescCreatedAt.Default.(func() time.Time)
+	// sunovoicerecordingDescUpdatedAt is the schema descriptor for updated_at field.
+	sunovoicerecordingDescUpdatedAt := sunovoicerecordingMixinFields0[1].Descriptor()
+	// sunovoicerecording.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunovoicerecording.DefaultUpdatedAt = sunovoicerecordingDescUpdatedAt.Default.(func() time.Time)
+	// sunovoicerecording.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunovoicerecording.UpdateDefaultUpdatedAt = sunovoicerecordingDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunovoicerecordingDescKind is the schema descriptor for kind field.
+	sunovoicerecordingDescKind := sunovoicerecordingFields[3].Descriptor()
+	// sunovoicerecording.DefaultKind holds the default value on creation for the kind field.
+	sunovoicerecording.DefaultKind = sunovoicerecordingDescKind.Default.(string)
+	// sunovoicerecordingDescProcessedClipID is the schema descriptor for processed_clip_id field.
+	sunovoicerecordingDescProcessedClipID := sunovoicerecordingFields[4].Descriptor()
+	// sunovoicerecording.DefaultProcessedClipID holds the default value on creation for the processed_clip_id field.
+	sunovoicerecording.DefaultProcessedClipID = sunovoicerecordingDescProcessedClipID.Default.(string)
+	// sunovoicerecordingDescSampleObjectKey is the schema descriptor for sample_object_key field.
+	sunovoicerecordingDescSampleObjectKey := sunovoicerecordingFields[5].Descriptor()
+	// sunovoicerecording.DefaultSampleObjectKey holds the default value on creation for the sample_object_key field.
+	sunovoicerecording.DefaultSampleObjectKey = sunovoicerecordingDescSampleObjectKey.Default.(string)
+	// sunovoicerecordingDescVocalStartS is the schema descriptor for vocal_start_s field.
+	sunovoicerecordingDescVocalStartS := sunovoicerecordingFields[6].Descriptor()
+	// sunovoicerecording.DefaultVocalStartS holds the default value on creation for the vocal_start_s field.
+	sunovoicerecording.DefaultVocalStartS = sunovoicerecordingDescVocalStartS.Default.(float64)
+	// sunovoicerecordingDescVocalEndS is the schema descriptor for vocal_end_s field.
+	sunovoicerecordingDescVocalEndS := sunovoicerecordingFields[7].Descriptor()
+	// sunovoicerecording.DefaultVocalEndS holds the default value on creation for the vocal_end_s field.
+	sunovoicerecording.DefaultVocalEndS = sunovoicerecordingDescVocalEndS.Default.(float64)
+	sunovoiceverificationMixin := schema.SunoVoiceVerification{}.Mixin()
+	sunovoiceverificationMixinFields0 := sunovoiceverificationMixin[0].Fields()
+	_ = sunovoiceverificationMixinFields0
+	sunovoiceverificationFields := schema.SunoVoiceVerification{}.Fields()
+	_ = sunovoiceverificationFields
+	// sunovoiceverificationDescCreatedAt is the schema descriptor for created_at field.
+	sunovoiceverificationDescCreatedAt := sunovoiceverificationMixinFields0[0].Descriptor()
+	// sunovoiceverification.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunovoiceverification.DefaultCreatedAt = sunovoiceverificationDescCreatedAt.Default.(func() time.Time)
+	// sunovoiceverificationDescUpdatedAt is the schema descriptor for updated_at field.
+	sunovoiceverificationDescUpdatedAt := sunovoiceverificationMixinFields0[1].Descriptor()
+	// sunovoiceverification.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunovoiceverification.DefaultUpdatedAt = sunovoiceverificationDescUpdatedAt.Default.(func() time.Time)
+	// sunovoiceverification.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunovoiceverification.UpdateDefaultUpdatedAt = sunovoiceverificationDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunovoiceverificationDescVoiceRecordingID is the schema descriptor for voice_recording_id field.
+	sunovoiceverificationDescVoiceRecordingID := sunovoiceverificationFields[3].Descriptor()
+	// sunovoiceverification.DefaultVoiceRecordingID holds the default value on creation for the voice_recording_id field.
+	sunovoiceverification.DefaultVoiceRecordingID = sunovoiceverificationDescVoiceRecordingID.Default.(string)
+	// sunovoiceverificationDescVerificationRecordingID is the schema descriptor for verification_recording_id field.
+	sunovoiceverificationDescVerificationRecordingID := sunovoiceverificationFields[4].Descriptor()
+	// sunovoiceverification.DefaultVerificationRecordingID holds the default value on creation for the verification_recording_id field.
+	sunovoiceverification.DefaultVerificationRecordingID = sunovoiceverificationDescVerificationRecordingID.Default.(string)
+	// sunovoiceverificationDescPhraseID is the schema descriptor for phrase_id field.
+	sunovoiceverificationDescPhraseID := sunovoiceverificationFields[5].Descriptor()
+	// sunovoiceverification.DefaultPhraseID holds the default value on creation for the phrase_id field.
+	sunovoiceverification.DefaultPhraseID = sunovoiceverificationDescPhraseID.Default.(string)
+	// sunovoiceverificationDescPhraseText is the schema descriptor for phrase_text field.
+	sunovoiceverificationDescPhraseText := sunovoiceverificationFields[6].Descriptor()
+	// sunovoiceverification.DefaultPhraseText holds the default value on creation for the phrase_text field.
+	sunovoiceverification.DefaultPhraseText = sunovoiceverificationDescPhraseText.Default.(string)
+	// sunovoiceverificationDescStatus is the schema descriptor for status field.
+	sunovoiceverificationDescStatus := sunovoiceverificationFields[7].Descriptor()
+	// sunovoiceverification.DefaultStatus holds the default value on creation for the status field.
+	sunovoiceverification.DefaultStatus = sunovoiceverificationDescStatus.Default.(string)
+	// sunovoiceverificationDescRejectionReason is the schema descriptor for rejection_reason field.
+	sunovoiceverificationDescRejectionReason := sunovoiceverificationFields[8].Descriptor()
+	// sunovoiceverification.DefaultRejectionReason holds the default value on creation for the rejection_reason field.
+	sunovoiceverification.DefaultRejectionReason = sunovoiceverificationDescRejectionReason.Default.(string)
 	systemsettingFields := schema.SystemSetting{}.Fields()
 	_ = systemsettingFields
 	// systemsettingDescUpdatedAt is the schema descriptor for updated_at field.

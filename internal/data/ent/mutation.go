@@ -23,6 +23,11 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceverification"
 	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
@@ -39,19 +44,24 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeAdminAPIKey      = "AdminAPIKey"
-	TypeRole             = "Role"
-	TypeSunoAPIKey       = "SunoAPIKey"
-	TypeSunoAccount      = "SunoAccount"
-	TypeSunoClip         = "SunoClip"
-	TypeSunoGroup        = "SunoGroup"
-	TypeSunoProxy        = "SunoProxy"
-	TypeSunoResource     = "SunoResource"
-	TypeSunoUsageLog     = "SunoUsageLog"
-	TypeSystemSetting    = "SystemSetting"
-	TypeTotpRecoveryCode = "TotpRecoveryCode"
-	TypeUser             = "User"
-	TypeUserIdentity     = "UserIdentity"
+	TypeAdminAPIKey           = "AdminAPIKey"
+	TypeRole                  = "Role"
+	TypeSunoAPIKey            = "SunoAPIKey"
+	TypeSunoAccount           = "SunoAccount"
+	TypeSunoClip              = "SunoClip"
+	TypeSunoGroup             = "SunoGroup"
+	TypeSunoProxy             = "SunoProxy"
+	TypeSunoResource          = "SunoResource"
+	TypeSunoUsageLog          = "SunoUsageLog"
+	TypeSunoVoice             = "SunoVoice"
+	TypeSunoVoiceInstance     = "SunoVoiceInstance"
+	TypeSunoVoicePhrase       = "SunoVoicePhrase"
+	TypeSunoVoiceRecording    = "SunoVoiceRecording"
+	TypeSunoVoiceVerification = "SunoVoiceVerification"
+	TypeSystemSetting         = "SystemSetting"
+	TypeTotpRecoveryCode      = "TotpRecoveryCode"
+	TypeUser                  = "User"
+	TypeUserIdentity          = "UserIdentity"
 )
 
 // AdminAPIKeyMutation represents an operation that mutates the AdminAPIKey nodes in the graph.
@@ -10973,6 +10983,4127 @@ func (m *SunoUsageLogMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *SunoUsageLogMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown SunoUsageLog edge %s", name)
+}
+
+// SunoVoiceMutation represents an operation that mutates the SunoVoice nodes in the graph.
+type SunoVoiceMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *uuid.UUID
+	created_at          *time.Time
+	updated_at          *time.Time
+	api_key_id          *uuid.UUID
+	source_recording_id *string
+	name                *string
+	description         *string
+	language            *string
+	state               *string
+	error_message       *string
+	bind_lease_until    *time.Time
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*SunoVoice, error)
+	predicates          []predicate.SunoVoice
+}
+
+var _ ent.Mutation = (*SunoVoiceMutation)(nil)
+
+// sunovoiceOption allows management of the mutation configuration using functional options.
+type sunovoiceOption func(*SunoVoiceMutation)
+
+// newSunoVoiceMutation creates new mutation for the SunoVoice entity.
+func newSunoVoiceMutation(c config, op Op, opts ...sunovoiceOption) *SunoVoiceMutation {
+	m := &SunoVoiceMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSunoVoice,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSunoVoiceID sets the ID field of the mutation.
+func withSunoVoiceID(id uuid.UUID) sunovoiceOption {
+	return func(m *SunoVoiceMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SunoVoice
+		)
+		m.oldValue = func(ctx context.Context) (*SunoVoice, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SunoVoice.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSunoVoice sets the old SunoVoice of the mutation.
+func withSunoVoice(node *SunoVoice) sunovoiceOption {
+	return func(m *SunoVoiceMutation) {
+		m.oldValue = func(context.Context) (*SunoVoice, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SunoVoiceMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SunoVoiceMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of SunoVoice entities.
+func (m *SunoVoiceMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SunoVoiceMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SunoVoiceMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SunoVoice.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SunoVoiceMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SunoVoiceMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SunoVoiceMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SunoVoiceMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SunoVoiceMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SunoVoiceMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *SunoVoiceMutation) SetAPIKeyID(u uuid.UUID) {
+	m.api_key_id = &u
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *SunoVoiceMutation) APIKeyID() (r uuid.UUID, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldAPIKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *SunoVoiceMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+}
+
+// SetSourceRecordingID sets the "source_recording_id" field.
+func (m *SunoVoiceMutation) SetSourceRecordingID(s string) {
+	m.source_recording_id = &s
+}
+
+// SourceRecordingID returns the value of the "source_recording_id" field in the mutation.
+func (m *SunoVoiceMutation) SourceRecordingID() (r string, exists bool) {
+	v := m.source_recording_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceRecordingID returns the old "source_recording_id" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldSourceRecordingID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceRecordingID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceRecordingID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceRecordingID: %w", err)
+	}
+	return oldValue.SourceRecordingID, nil
+}
+
+// ResetSourceRecordingID resets all changes to the "source_recording_id" field.
+func (m *SunoVoiceMutation) ResetSourceRecordingID() {
+	m.source_recording_id = nil
+}
+
+// SetName sets the "name" field.
+func (m *SunoVoiceMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *SunoVoiceMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *SunoVoiceMutation) ResetName() {
+	m.name = nil
+}
+
+// SetDescription sets the "description" field.
+func (m *SunoVoiceMutation) SetDescription(s string) {
+	m.description = &s
+}
+
+// Description returns the value of the "description" field in the mutation.
+func (m *SunoVoiceMutation) Description() (r string, exists bool) {
+	v := m.description
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDescription returns the old "description" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldDescription(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDescription is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDescription requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDescription: %w", err)
+	}
+	return oldValue.Description, nil
+}
+
+// ResetDescription resets all changes to the "description" field.
+func (m *SunoVoiceMutation) ResetDescription() {
+	m.description = nil
+}
+
+// SetLanguage sets the "language" field.
+func (m *SunoVoiceMutation) SetLanguage(s string) {
+	m.language = &s
+}
+
+// Language returns the value of the "language" field in the mutation.
+func (m *SunoVoiceMutation) Language() (r string, exists bool) {
+	v := m.language
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLanguage returns the old "language" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldLanguage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLanguage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLanguage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLanguage: %w", err)
+	}
+	return oldValue.Language, nil
+}
+
+// ResetLanguage resets all changes to the "language" field.
+func (m *SunoVoiceMutation) ResetLanguage() {
+	m.language = nil
+}
+
+// SetState sets the "state" field.
+func (m *SunoVoiceMutation) SetState(s string) {
+	m.state = &s
+}
+
+// State returns the value of the "state" field in the mutation.
+func (m *SunoVoiceMutation) State() (r string, exists bool) {
+	v := m.state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldState returns the old "state" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldState(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldState: %w", err)
+	}
+	return oldValue.State, nil
+}
+
+// ResetState resets all changes to the "state" field.
+func (m *SunoVoiceMutation) ResetState() {
+	m.state = nil
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (m *SunoVoiceMutation) SetErrorMessage(s string) {
+	m.error_message = &s
+}
+
+// ErrorMessage returns the value of the "error_message" field in the mutation.
+func (m *SunoVoiceMutation) ErrorMessage() (r string, exists bool) {
+	v := m.error_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorMessage returns the old "error_message" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldErrorMessage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorMessage: %w", err)
+	}
+	return oldValue.ErrorMessage, nil
+}
+
+// ResetErrorMessage resets all changes to the "error_message" field.
+func (m *SunoVoiceMutation) ResetErrorMessage() {
+	m.error_message = nil
+}
+
+// SetBindLeaseUntil sets the "bind_lease_until" field.
+func (m *SunoVoiceMutation) SetBindLeaseUntil(t time.Time) {
+	m.bind_lease_until = &t
+}
+
+// BindLeaseUntil returns the value of the "bind_lease_until" field in the mutation.
+func (m *SunoVoiceMutation) BindLeaseUntil() (r time.Time, exists bool) {
+	v := m.bind_lease_until
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBindLeaseUntil returns the old "bind_lease_until" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldBindLeaseUntil(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBindLeaseUntil is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBindLeaseUntil requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBindLeaseUntil: %w", err)
+	}
+	return oldValue.BindLeaseUntil, nil
+}
+
+// ClearBindLeaseUntil clears the value of the "bind_lease_until" field.
+func (m *SunoVoiceMutation) ClearBindLeaseUntil() {
+	m.bind_lease_until = nil
+	m.clearedFields[sunovoice.FieldBindLeaseUntil] = struct{}{}
+}
+
+// BindLeaseUntilCleared returns if the "bind_lease_until" field was cleared in this mutation.
+func (m *SunoVoiceMutation) BindLeaseUntilCleared() bool {
+	_, ok := m.clearedFields[sunovoice.FieldBindLeaseUntil]
+	return ok
+}
+
+// ResetBindLeaseUntil resets all changes to the "bind_lease_until" field.
+func (m *SunoVoiceMutation) ResetBindLeaseUntil() {
+	m.bind_lease_until = nil
+	delete(m.clearedFields, sunovoice.FieldBindLeaseUntil)
+}
+
+// Where appends a list predicates to the SunoVoiceMutation builder.
+func (m *SunoVoiceMutation) Where(ps ...predicate.SunoVoice) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SunoVoiceMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SunoVoiceMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SunoVoice, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SunoVoiceMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SunoVoiceMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SunoVoice).
+func (m *SunoVoiceMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SunoVoiceMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.created_at != nil {
+		fields = append(fields, sunovoice.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, sunovoice.FieldUpdatedAt)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, sunovoice.FieldAPIKeyID)
+	}
+	if m.source_recording_id != nil {
+		fields = append(fields, sunovoice.FieldSourceRecordingID)
+	}
+	if m.name != nil {
+		fields = append(fields, sunovoice.FieldName)
+	}
+	if m.description != nil {
+		fields = append(fields, sunovoice.FieldDescription)
+	}
+	if m.language != nil {
+		fields = append(fields, sunovoice.FieldLanguage)
+	}
+	if m.state != nil {
+		fields = append(fields, sunovoice.FieldState)
+	}
+	if m.error_message != nil {
+		fields = append(fields, sunovoice.FieldErrorMessage)
+	}
+	if m.bind_lease_until != nil {
+		fields = append(fields, sunovoice.FieldBindLeaseUntil)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SunoVoiceMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case sunovoice.FieldCreatedAt:
+		return m.CreatedAt()
+	case sunovoice.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case sunovoice.FieldAPIKeyID:
+		return m.APIKeyID()
+	case sunovoice.FieldSourceRecordingID:
+		return m.SourceRecordingID()
+	case sunovoice.FieldName:
+		return m.Name()
+	case sunovoice.FieldDescription:
+		return m.Description()
+	case sunovoice.FieldLanguage:
+		return m.Language()
+	case sunovoice.FieldState:
+		return m.State()
+	case sunovoice.FieldErrorMessage:
+		return m.ErrorMessage()
+	case sunovoice.FieldBindLeaseUntil:
+		return m.BindLeaseUntil()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SunoVoiceMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case sunovoice.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case sunovoice.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case sunovoice.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case sunovoice.FieldSourceRecordingID:
+		return m.OldSourceRecordingID(ctx)
+	case sunovoice.FieldName:
+		return m.OldName(ctx)
+	case sunovoice.FieldDescription:
+		return m.OldDescription(ctx)
+	case sunovoice.FieldLanguage:
+		return m.OldLanguage(ctx)
+	case sunovoice.FieldState:
+		return m.OldState(ctx)
+	case sunovoice.FieldErrorMessage:
+		return m.OldErrorMessage(ctx)
+	case sunovoice.FieldBindLeaseUntil:
+		return m.OldBindLeaseUntil(ctx)
+	}
+	return nil, fmt.Errorf("unknown SunoVoice field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoiceMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case sunovoice.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case sunovoice.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case sunovoice.FieldAPIKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case sunovoice.FieldSourceRecordingID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceRecordingID(v)
+		return nil
+	case sunovoice.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case sunovoice.FieldDescription:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDescription(v)
+		return nil
+	case sunovoice.FieldLanguage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLanguage(v)
+		return nil
+	case sunovoice.FieldState:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetState(v)
+		return nil
+	case sunovoice.FieldErrorMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorMessage(v)
+		return nil
+	case sunovoice.FieldBindLeaseUntil:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBindLeaseUntil(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoice field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SunoVoiceMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SunoVoiceMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoiceMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown SunoVoice numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SunoVoiceMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(sunovoice.FieldBindLeaseUntil) {
+		fields = append(fields, sunovoice.FieldBindLeaseUntil)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SunoVoiceMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SunoVoiceMutation) ClearField(name string) error {
+	switch name {
+	case sunovoice.FieldBindLeaseUntil:
+		m.ClearBindLeaseUntil()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoice nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SunoVoiceMutation) ResetField(name string) error {
+	switch name {
+	case sunovoice.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case sunovoice.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case sunovoice.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case sunovoice.FieldSourceRecordingID:
+		m.ResetSourceRecordingID()
+		return nil
+	case sunovoice.FieldName:
+		m.ResetName()
+		return nil
+	case sunovoice.FieldDescription:
+		m.ResetDescription()
+		return nil
+	case sunovoice.FieldLanguage:
+		m.ResetLanguage()
+		return nil
+	case sunovoice.FieldState:
+		m.ResetState()
+		return nil
+	case sunovoice.FieldErrorMessage:
+		m.ResetErrorMessage()
+		return nil
+	case sunovoice.FieldBindLeaseUntil:
+		m.ResetBindLeaseUntil()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoice field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SunoVoiceMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SunoVoiceMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SunoVoiceMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SunoVoiceMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SunoVoiceMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SunoVoiceMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SunoVoiceMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoice unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SunoVoiceMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoice edge %s", name)
+}
+
+// SunoVoiceInstanceMutation represents an operation that mutates the SunoVoiceInstance nodes in the graph.
+type SunoVoiceInstanceMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *uuid.UUID
+	created_at          *time.Time
+	updated_at          *time.Time
+	voice_id            *uuid.UUID
+	account_id          *uuid.UUID
+	native_persona_id   *string
+	source_recording_id *string
+	status              *string
+	unavailable_reason  *string
+	generation          *int
+	addgeneration       *int
+	last_checked_at     *time.Time
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*SunoVoiceInstance, error)
+	predicates          []predicate.SunoVoiceInstance
+}
+
+var _ ent.Mutation = (*SunoVoiceInstanceMutation)(nil)
+
+// sunovoiceinstanceOption allows management of the mutation configuration using functional options.
+type sunovoiceinstanceOption func(*SunoVoiceInstanceMutation)
+
+// newSunoVoiceInstanceMutation creates new mutation for the SunoVoiceInstance entity.
+func newSunoVoiceInstanceMutation(c config, op Op, opts ...sunovoiceinstanceOption) *SunoVoiceInstanceMutation {
+	m := &SunoVoiceInstanceMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSunoVoiceInstance,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSunoVoiceInstanceID sets the ID field of the mutation.
+func withSunoVoiceInstanceID(id uuid.UUID) sunovoiceinstanceOption {
+	return func(m *SunoVoiceInstanceMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SunoVoiceInstance
+		)
+		m.oldValue = func(ctx context.Context) (*SunoVoiceInstance, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SunoVoiceInstance.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSunoVoiceInstance sets the old SunoVoiceInstance of the mutation.
+func withSunoVoiceInstance(node *SunoVoiceInstance) sunovoiceinstanceOption {
+	return func(m *SunoVoiceInstanceMutation) {
+		m.oldValue = func(context.Context) (*SunoVoiceInstance, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SunoVoiceInstanceMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SunoVoiceInstanceMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of SunoVoiceInstance entities.
+func (m *SunoVoiceInstanceMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SunoVoiceInstanceMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SunoVoiceInstanceMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SunoVoiceInstance.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SunoVoiceInstanceMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SunoVoiceInstanceMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SunoVoiceInstanceMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SunoVoiceInstanceMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SunoVoiceInstanceMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SunoVoiceInstanceMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetVoiceID sets the "voice_id" field.
+func (m *SunoVoiceInstanceMutation) SetVoiceID(u uuid.UUID) {
+	m.voice_id = &u
+}
+
+// VoiceID returns the value of the "voice_id" field in the mutation.
+func (m *SunoVoiceInstanceMutation) VoiceID() (r uuid.UUID, exists bool) {
+	v := m.voice_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVoiceID returns the old "voice_id" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldVoiceID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVoiceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVoiceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVoiceID: %w", err)
+	}
+	return oldValue.VoiceID, nil
+}
+
+// ResetVoiceID resets all changes to the "voice_id" field.
+func (m *SunoVoiceInstanceMutation) ResetVoiceID() {
+	m.voice_id = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *SunoVoiceInstanceMutation) SetAccountID(u uuid.UUID) {
+	m.account_id = &u
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *SunoVoiceInstanceMutation) AccountID() (r uuid.UUID, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldAccountID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *SunoVoiceInstanceMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
+// SetNativePersonaID sets the "native_persona_id" field.
+func (m *SunoVoiceInstanceMutation) SetNativePersonaID(s string) {
+	m.native_persona_id = &s
+}
+
+// NativePersonaID returns the value of the "native_persona_id" field in the mutation.
+func (m *SunoVoiceInstanceMutation) NativePersonaID() (r string, exists bool) {
+	v := m.native_persona_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNativePersonaID returns the old "native_persona_id" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldNativePersonaID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNativePersonaID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNativePersonaID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNativePersonaID: %w", err)
+	}
+	return oldValue.NativePersonaID, nil
+}
+
+// ResetNativePersonaID resets all changes to the "native_persona_id" field.
+func (m *SunoVoiceInstanceMutation) ResetNativePersonaID() {
+	m.native_persona_id = nil
+}
+
+// SetSourceRecordingID sets the "source_recording_id" field.
+func (m *SunoVoiceInstanceMutation) SetSourceRecordingID(s string) {
+	m.source_recording_id = &s
+}
+
+// SourceRecordingID returns the value of the "source_recording_id" field in the mutation.
+func (m *SunoVoiceInstanceMutation) SourceRecordingID() (r string, exists bool) {
+	v := m.source_recording_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceRecordingID returns the old "source_recording_id" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldSourceRecordingID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceRecordingID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceRecordingID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceRecordingID: %w", err)
+	}
+	return oldValue.SourceRecordingID, nil
+}
+
+// ResetSourceRecordingID resets all changes to the "source_recording_id" field.
+func (m *SunoVoiceInstanceMutation) ResetSourceRecordingID() {
+	m.source_recording_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *SunoVoiceInstanceMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *SunoVoiceInstanceMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *SunoVoiceInstanceMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetUnavailableReason sets the "unavailable_reason" field.
+func (m *SunoVoiceInstanceMutation) SetUnavailableReason(s string) {
+	m.unavailable_reason = &s
+}
+
+// UnavailableReason returns the value of the "unavailable_reason" field in the mutation.
+func (m *SunoVoiceInstanceMutation) UnavailableReason() (r string, exists bool) {
+	v := m.unavailable_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUnavailableReason returns the old "unavailable_reason" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldUnavailableReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUnavailableReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUnavailableReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUnavailableReason: %w", err)
+	}
+	return oldValue.UnavailableReason, nil
+}
+
+// ResetUnavailableReason resets all changes to the "unavailable_reason" field.
+func (m *SunoVoiceInstanceMutation) ResetUnavailableReason() {
+	m.unavailable_reason = nil
+}
+
+// SetGeneration sets the "generation" field.
+func (m *SunoVoiceInstanceMutation) SetGeneration(i int) {
+	m.generation = &i
+	m.addgeneration = nil
+}
+
+// Generation returns the value of the "generation" field in the mutation.
+func (m *SunoVoiceInstanceMutation) Generation() (r int, exists bool) {
+	v := m.generation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGeneration returns the old "generation" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldGeneration(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGeneration is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGeneration requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGeneration: %w", err)
+	}
+	return oldValue.Generation, nil
+}
+
+// AddGeneration adds i to the "generation" field.
+func (m *SunoVoiceInstanceMutation) AddGeneration(i int) {
+	if m.addgeneration != nil {
+		*m.addgeneration += i
+	} else {
+		m.addgeneration = &i
+	}
+}
+
+// AddedGeneration returns the value that was added to the "generation" field in this mutation.
+func (m *SunoVoiceInstanceMutation) AddedGeneration() (r int, exists bool) {
+	v := m.addgeneration
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetGeneration resets all changes to the "generation" field.
+func (m *SunoVoiceInstanceMutation) ResetGeneration() {
+	m.generation = nil
+	m.addgeneration = nil
+}
+
+// SetLastCheckedAt sets the "last_checked_at" field.
+func (m *SunoVoiceInstanceMutation) SetLastCheckedAt(t time.Time) {
+	m.last_checked_at = &t
+}
+
+// LastCheckedAt returns the value of the "last_checked_at" field in the mutation.
+func (m *SunoVoiceInstanceMutation) LastCheckedAt() (r time.Time, exists bool) {
+	v := m.last_checked_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastCheckedAt returns the old "last_checked_at" field's value of the SunoVoiceInstance entity.
+// If the SunoVoiceInstance object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceInstanceMutation) OldLastCheckedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastCheckedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastCheckedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastCheckedAt: %w", err)
+	}
+	return oldValue.LastCheckedAt, nil
+}
+
+// ClearLastCheckedAt clears the value of the "last_checked_at" field.
+func (m *SunoVoiceInstanceMutation) ClearLastCheckedAt() {
+	m.last_checked_at = nil
+	m.clearedFields[sunovoiceinstance.FieldLastCheckedAt] = struct{}{}
+}
+
+// LastCheckedAtCleared returns if the "last_checked_at" field was cleared in this mutation.
+func (m *SunoVoiceInstanceMutation) LastCheckedAtCleared() bool {
+	_, ok := m.clearedFields[sunovoiceinstance.FieldLastCheckedAt]
+	return ok
+}
+
+// ResetLastCheckedAt resets all changes to the "last_checked_at" field.
+func (m *SunoVoiceInstanceMutation) ResetLastCheckedAt() {
+	m.last_checked_at = nil
+	delete(m.clearedFields, sunovoiceinstance.FieldLastCheckedAt)
+}
+
+// Where appends a list predicates to the SunoVoiceInstanceMutation builder.
+func (m *SunoVoiceInstanceMutation) Where(ps ...predicate.SunoVoiceInstance) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SunoVoiceInstanceMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SunoVoiceInstanceMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SunoVoiceInstance, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SunoVoiceInstanceMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SunoVoiceInstanceMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SunoVoiceInstance).
+func (m *SunoVoiceInstanceMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SunoVoiceInstanceMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.created_at != nil {
+		fields = append(fields, sunovoiceinstance.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, sunovoiceinstance.FieldUpdatedAt)
+	}
+	if m.voice_id != nil {
+		fields = append(fields, sunovoiceinstance.FieldVoiceID)
+	}
+	if m.account_id != nil {
+		fields = append(fields, sunovoiceinstance.FieldAccountID)
+	}
+	if m.native_persona_id != nil {
+		fields = append(fields, sunovoiceinstance.FieldNativePersonaID)
+	}
+	if m.source_recording_id != nil {
+		fields = append(fields, sunovoiceinstance.FieldSourceRecordingID)
+	}
+	if m.status != nil {
+		fields = append(fields, sunovoiceinstance.FieldStatus)
+	}
+	if m.unavailable_reason != nil {
+		fields = append(fields, sunovoiceinstance.FieldUnavailableReason)
+	}
+	if m.generation != nil {
+		fields = append(fields, sunovoiceinstance.FieldGeneration)
+	}
+	if m.last_checked_at != nil {
+		fields = append(fields, sunovoiceinstance.FieldLastCheckedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SunoVoiceInstanceMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case sunovoiceinstance.FieldCreatedAt:
+		return m.CreatedAt()
+	case sunovoiceinstance.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case sunovoiceinstance.FieldVoiceID:
+		return m.VoiceID()
+	case sunovoiceinstance.FieldAccountID:
+		return m.AccountID()
+	case sunovoiceinstance.FieldNativePersonaID:
+		return m.NativePersonaID()
+	case sunovoiceinstance.FieldSourceRecordingID:
+		return m.SourceRecordingID()
+	case sunovoiceinstance.FieldStatus:
+		return m.Status()
+	case sunovoiceinstance.FieldUnavailableReason:
+		return m.UnavailableReason()
+	case sunovoiceinstance.FieldGeneration:
+		return m.Generation()
+	case sunovoiceinstance.FieldLastCheckedAt:
+		return m.LastCheckedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SunoVoiceInstanceMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case sunovoiceinstance.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case sunovoiceinstance.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case sunovoiceinstance.FieldVoiceID:
+		return m.OldVoiceID(ctx)
+	case sunovoiceinstance.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case sunovoiceinstance.FieldNativePersonaID:
+		return m.OldNativePersonaID(ctx)
+	case sunovoiceinstance.FieldSourceRecordingID:
+		return m.OldSourceRecordingID(ctx)
+	case sunovoiceinstance.FieldStatus:
+		return m.OldStatus(ctx)
+	case sunovoiceinstance.FieldUnavailableReason:
+		return m.OldUnavailableReason(ctx)
+	case sunovoiceinstance.FieldGeneration:
+		return m.OldGeneration(ctx)
+	case sunovoiceinstance.FieldLastCheckedAt:
+		return m.OldLastCheckedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown SunoVoiceInstance field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoiceInstanceMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case sunovoiceinstance.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case sunovoiceinstance.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case sunovoiceinstance.FieldVoiceID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVoiceID(v)
+		return nil
+	case sunovoiceinstance.FieldAccountID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case sunovoiceinstance.FieldNativePersonaID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNativePersonaID(v)
+		return nil
+	case sunovoiceinstance.FieldSourceRecordingID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceRecordingID(v)
+		return nil
+	case sunovoiceinstance.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case sunovoiceinstance.FieldUnavailableReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUnavailableReason(v)
+		return nil
+	case sunovoiceinstance.FieldGeneration:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGeneration(v)
+		return nil
+	case sunovoiceinstance.FieldLastCheckedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastCheckedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceInstance field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SunoVoiceInstanceMutation) AddedFields() []string {
+	var fields []string
+	if m.addgeneration != nil {
+		fields = append(fields, sunovoiceinstance.FieldGeneration)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SunoVoiceInstanceMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case sunovoiceinstance.FieldGeneration:
+		return m.AddedGeneration()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoiceInstanceMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case sunovoiceinstance.FieldGeneration:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddGeneration(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceInstance numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SunoVoiceInstanceMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(sunovoiceinstance.FieldLastCheckedAt) {
+		fields = append(fields, sunovoiceinstance.FieldLastCheckedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SunoVoiceInstanceMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SunoVoiceInstanceMutation) ClearField(name string) error {
+	switch name {
+	case sunovoiceinstance.FieldLastCheckedAt:
+		m.ClearLastCheckedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceInstance nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SunoVoiceInstanceMutation) ResetField(name string) error {
+	switch name {
+	case sunovoiceinstance.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case sunovoiceinstance.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case sunovoiceinstance.FieldVoiceID:
+		m.ResetVoiceID()
+		return nil
+	case sunovoiceinstance.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case sunovoiceinstance.FieldNativePersonaID:
+		m.ResetNativePersonaID()
+		return nil
+	case sunovoiceinstance.FieldSourceRecordingID:
+		m.ResetSourceRecordingID()
+		return nil
+	case sunovoiceinstance.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case sunovoiceinstance.FieldUnavailableReason:
+		m.ResetUnavailableReason()
+		return nil
+	case sunovoiceinstance.FieldGeneration:
+		m.ResetGeneration()
+		return nil
+	case sunovoiceinstance.FieldLastCheckedAt:
+		m.ResetLastCheckedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceInstance field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SunoVoiceInstanceMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SunoVoiceInstanceMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SunoVoiceInstanceMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SunoVoiceInstanceMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SunoVoiceInstanceMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SunoVoiceInstanceMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SunoVoiceInstanceMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoiceInstance unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SunoVoiceInstanceMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoiceInstance edge %s", name)
+}
+
+// SunoVoicePhraseMutation represents an operation that mutates the SunoVoicePhrase nodes in the graph.
+type SunoVoicePhraseMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *string
+	created_at    *time.Time
+	updated_at    *time.Time
+	account_id    *uuid.UUID
+	api_key_id    *uuid.UUID
+	language      *string
+	phrase_text   *string
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*SunoVoicePhrase, error)
+	predicates    []predicate.SunoVoicePhrase
+}
+
+var _ ent.Mutation = (*SunoVoicePhraseMutation)(nil)
+
+// sunovoicephraseOption allows management of the mutation configuration using functional options.
+type sunovoicephraseOption func(*SunoVoicePhraseMutation)
+
+// newSunoVoicePhraseMutation creates new mutation for the SunoVoicePhrase entity.
+func newSunoVoicePhraseMutation(c config, op Op, opts ...sunovoicephraseOption) *SunoVoicePhraseMutation {
+	m := &SunoVoicePhraseMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSunoVoicePhrase,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSunoVoicePhraseID sets the ID field of the mutation.
+func withSunoVoicePhraseID(id string) sunovoicephraseOption {
+	return func(m *SunoVoicePhraseMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SunoVoicePhrase
+		)
+		m.oldValue = func(ctx context.Context) (*SunoVoicePhrase, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SunoVoicePhrase.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSunoVoicePhrase sets the old SunoVoicePhrase of the mutation.
+func withSunoVoicePhrase(node *SunoVoicePhrase) sunovoicephraseOption {
+	return func(m *SunoVoicePhraseMutation) {
+		m.oldValue = func(context.Context) (*SunoVoicePhrase, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SunoVoicePhraseMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SunoVoicePhraseMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of SunoVoicePhrase entities.
+func (m *SunoVoicePhraseMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SunoVoicePhraseMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SunoVoicePhraseMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SunoVoicePhrase.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SunoVoicePhraseMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SunoVoicePhraseMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SunoVoicePhrase entity.
+// If the SunoVoicePhrase object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoicePhraseMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SunoVoicePhraseMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SunoVoicePhraseMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SunoVoicePhraseMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SunoVoicePhrase entity.
+// If the SunoVoicePhrase object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoicePhraseMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SunoVoicePhraseMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *SunoVoicePhraseMutation) SetAccountID(u uuid.UUID) {
+	m.account_id = &u
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *SunoVoicePhraseMutation) AccountID() (r uuid.UUID, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the SunoVoicePhrase entity.
+// If the SunoVoicePhrase object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoicePhraseMutation) OldAccountID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *SunoVoicePhraseMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *SunoVoicePhraseMutation) SetAPIKeyID(u uuid.UUID) {
+	m.api_key_id = &u
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *SunoVoicePhraseMutation) APIKeyID() (r uuid.UUID, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the SunoVoicePhrase entity.
+// If the SunoVoicePhrase object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoicePhraseMutation) OldAPIKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *SunoVoicePhraseMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+}
+
+// SetLanguage sets the "language" field.
+func (m *SunoVoicePhraseMutation) SetLanguage(s string) {
+	m.language = &s
+}
+
+// Language returns the value of the "language" field in the mutation.
+func (m *SunoVoicePhraseMutation) Language() (r string, exists bool) {
+	v := m.language
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLanguage returns the old "language" field's value of the SunoVoicePhrase entity.
+// If the SunoVoicePhrase object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoicePhraseMutation) OldLanguage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLanguage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLanguage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLanguage: %w", err)
+	}
+	return oldValue.Language, nil
+}
+
+// ResetLanguage resets all changes to the "language" field.
+func (m *SunoVoicePhraseMutation) ResetLanguage() {
+	m.language = nil
+}
+
+// SetPhraseText sets the "phrase_text" field.
+func (m *SunoVoicePhraseMutation) SetPhraseText(s string) {
+	m.phrase_text = &s
+}
+
+// PhraseText returns the value of the "phrase_text" field in the mutation.
+func (m *SunoVoicePhraseMutation) PhraseText() (r string, exists bool) {
+	v := m.phrase_text
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPhraseText returns the old "phrase_text" field's value of the SunoVoicePhrase entity.
+// If the SunoVoicePhrase object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoicePhraseMutation) OldPhraseText(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPhraseText is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPhraseText requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPhraseText: %w", err)
+	}
+	return oldValue.PhraseText, nil
+}
+
+// ResetPhraseText resets all changes to the "phrase_text" field.
+func (m *SunoVoicePhraseMutation) ResetPhraseText() {
+	m.phrase_text = nil
+}
+
+// Where appends a list predicates to the SunoVoicePhraseMutation builder.
+func (m *SunoVoicePhraseMutation) Where(ps ...predicate.SunoVoicePhrase) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SunoVoicePhraseMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SunoVoicePhraseMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SunoVoicePhrase, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SunoVoicePhraseMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SunoVoicePhraseMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SunoVoicePhrase).
+func (m *SunoVoicePhraseMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SunoVoicePhraseMutation) Fields() []string {
+	fields := make([]string, 0, 6)
+	if m.created_at != nil {
+		fields = append(fields, sunovoicephrase.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, sunovoicephrase.FieldUpdatedAt)
+	}
+	if m.account_id != nil {
+		fields = append(fields, sunovoicephrase.FieldAccountID)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, sunovoicephrase.FieldAPIKeyID)
+	}
+	if m.language != nil {
+		fields = append(fields, sunovoicephrase.FieldLanguage)
+	}
+	if m.phrase_text != nil {
+		fields = append(fields, sunovoicephrase.FieldPhraseText)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SunoVoicePhraseMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case sunovoicephrase.FieldCreatedAt:
+		return m.CreatedAt()
+	case sunovoicephrase.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case sunovoicephrase.FieldAccountID:
+		return m.AccountID()
+	case sunovoicephrase.FieldAPIKeyID:
+		return m.APIKeyID()
+	case sunovoicephrase.FieldLanguage:
+		return m.Language()
+	case sunovoicephrase.FieldPhraseText:
+		return m.PhraseText()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SunoVoicePhraseMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case sunovoicephrase.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case sunovoicephrase.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case sunovoicephrase.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case sunovoicephrase.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case sunovoicephrase.FieldLanguage:
+		return m.OldLanguage(ctx)
+	case sunovoicephrase.FieldPhraseText:
+		return m.OldPhraseText(ctx)
+	}
+	return nil, fmt.Errorf("unknown SunoVoicePhrase field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoicePhraseMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case sunovoicephrase.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case sunovoicephrase.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case sunovoicephrase.FieldAccountID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case sunovoicephrase.FieldAPIKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case sunovoicephrase.FieldLanguage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLanguage(v)
+		return nil
+	case sunovoicephrase.FieldPhraseText:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPhraseText(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoicePhrase field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SunoVoicePhraseMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SunoVoicePhraseMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoicePhraseMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown SunoVoicePhrase numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SunoVoicePhraseMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SunoVoicePhraseMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SunoVoicePhraseMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown SunoVoicePhrase nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SunoVoicePhraseMutation) ResetField(name string) error {
+	switch name {
+	case sunovoicephrase.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case sunovoicephrase.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case sunovoicephrase.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case sunovoicephrase.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case sunovoicephrase.FieldLanguage:
+		m.ResetLanguage()
+		return nil
+	case sunovoicephrase.FieldPhraseText:
+		m.ResetPhraseText()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoicePhrase field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SunoVoicePhraseMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SunoVoicePhraseMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SunoVoicePhraseMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SunoVoicePhraseMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SunoVoicePhraseMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SunoVoicePhraseMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SunoVoicePhraseMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoicePhrase unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SunoVoicePhraseMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoicePhrase edge %s", name)
+}
+
+// SunoVoiceRecordingMutation represents an operation that mutates the SunoVoiceRecording nodes in the graph.
+type SunoVoiceRecordingMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *string
+	created_at        *time.Time
+	updated_at        *time.Time
+	account_id        *uuid.UUID
+	api_key_id        *uuid.UUID
+	kind              *string
+	processed_clip_id *string
+	sample_object_key *string
+	vocal_start_s     *float64
+	addvocal_start_s  *float64
+	vocal_end_s       *float64
+	addvocal_end_s    *float64
+	voice_id          *uuid.UUID
+	clearedFields     map[string]struct{}
+	done              bool
+	oldValue          func(context.Context) (*SunoVoiceRecording, error)
+	predicates        []predicate.SunoVoiceRecording
+}
+
+var _ ent.Mutation = (*SunoVoiceRecordingMutation)(nil)
+
+// sunovoicerecordingOption allows management of the mutation configuration using functional options.
+type sunovoicerecordingOption func(*SunoVoiceRecordingMutation)
+
+// newSunoVoiceRecordingMutation creates new mutation for the SunoVoiceRecording entity.
+func newSunoVoiceRecordingMutation(c config, op Op, opts ...sunovoicerecordingOption) *SunoVoiceRecordingMutation {
+	m := &SunoVoiceRecordingMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSunoVoiceRecording,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSunoVoiceRecordingID sets the ID field of the mutation.
+func withSunoVoiceRecordingID(id string) sunovoicerecordingOption {
+	return func(m *SunoVoiceRecordingMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SunoVoiceRecording
+		)
+		m.oldValue = func(ctx context.Context) (*SunoVoiceRecording, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SunoVoiceRecording.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSunoVoiceRecording sets the old SunoVoiceRecording of the mutation.
+func withSunoVoiceRecording(node *SunoVoiceRecording) sunovoicerecordingOption {
+	return func(m *SunoVoiceRecordingMutation) {
+		m.oldValue = func(context.Context) (*SunoVoiceRecording, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SunoVoiceRecordingMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SunoVoiceRecordingMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of SunoVoiceRecording entities.
+func (m *SunoVoiceRecordingMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SunoVoiceRecordingMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SunoVoiceRecordingMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SunoVoiceRecording.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SunoVoiceRecordingMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SunoVoiceRecordingMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SunoVoiceRecordingMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SunoVoiceRecordingMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SunoVoiceRecordingMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SunoVoiceRecordingMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *SunoVoiceRecordingMutation) SetAccountID(u uuid.UUID) {
+	m.account_id = &u
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *SunoVoiceRecordingMutation) AccountID() (r uuid.UUID, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldAccountID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *SunoVoiceRecordingMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *SunoVoiceRecordingMutation) SetAPIKeyID(u uuid.UUID) {
+	m.api_key_id = &u
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *SunoVoiceRecordingMutation) APIKeyID() (r uuid.UUID, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldAPIKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *SunoVoiceRecordingMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+}
+
+// SetKind sets the "kind" field.
+func (m *SunoVoiceRecordingMutation) SetKind(s string) {
+	m.kind = &s
+}
+
+// Kind returns the value of the "kind" field in the mutation.
+func (m *SunoVoiceRecordingMutation) Kind() (r string, exists bool) {
+	v := m.kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKind returns the old "kind" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldKind(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKind: %w", err)
+	}
+	return oldValue.Kind, nil
+}
+
+// ResetKind resets all changes to the "kind" field.
+func (m *SunoVoiceRecordingMutation) ResetKind() {
+	m.kind = nil
+}
+
+// SetProcessedClipID sets the "processed_clip_id" field.
+func (m *SunoVoiceRecordingMutation) SetProcessedClipID(s string) {
+	m.processed_clip_id = &s
+}
+
+// ProcessedClipID returns the value of the "processed_clip_id" field in the mutation.
+func (m *SunoVoiceRecordingMutation) ProcessedClipID() (r string, exists bool) {
+	v := m.processed_clip_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProcessedClipID returns the old "processed_clip_id" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldProcessedClipID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProcessedClipID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProcessedClipID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProcessedClipID: %w", err)
+	}
+	return oldValue.ProcessedClipID, nil
+}
+
+// ResetProcessedClipID resets all changes to the "processed_clip_id" field.
+func (m *SunoVoiceRecordingMutation) ResetProcessedClipID() {
+	m.processed_clip_id = nil
+}
+
+// SetSampleObjectKey sets the "sample_object_key" field.
+func (m *SunoVoiceRecordingMutation) SetSampleObjectKey(s string) {
+	m.sample_object_key = &s
+}
+
+// SampleObjectKey returns the value of the "sample_object_key" field in the mutation.
+func (m *SunoVoiceRecordingMutation) SampleObjectKey() (r string, exists bool) {
+	v := m.sample_object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSampleObjectKey returns the old "sample_object_key" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldSampleObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSampleObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSampleObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSampleObjectKey: %w", err)
+	}
+	return oldValue.SampleObjectKey, nil
+}
+
+// ResetSampleObjectKey resets all changes to the "sample_object_key" field.
+func (m *SunoVoiceRecordingMutation) ResetSampleObjectKey() {
+	m.sample_object_key = nil
+}
+
+// SetVocalStartS sets the "vocal_start_s" field.
+func (m *SunoVoiceRecordingMutation) SetVocalStartS(f float64) {
+	m.vocal_start_s = &f
+	m.addvocal_start_s = nil
+}
+
+// VocalStartS returns the value of the "vocal_start_s" field in the mutation.
+func (m *SunoVoiceRecordingMutation) VocalStartS() (r float64, exists bool) {
+	v := m.vocal_start_s
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVocalStartS returns the old "vocal_start_s" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldVocalStartS(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVocalStartS is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVocalStartS requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVocalStartS: %w", err)
+	}
+	return oldValue.VocalStartS, nil
+}
+
+// AddVocalStartS adds f to the "vocal_start_s" field.
+func (m *SunoVoiceRecordingMutation) AddVocalStartS(f float64) {
+	if m.addvocal_start_s != nil {
+		*m.addvocal_start_s += f
+	} else {
+		m.addvocal_start_s = &f
+	}
+}
+
+// AddedVocalStartS returns the value that was added to the "vocal_start_s" field in this mutation.
+func (m *SunoVoiceRecordingMutation) AddedVocalStartS() (r float64, exists bool) {
+	v := m.addvocal_start_s
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVocalStartS resets all changes to the "vocal_start_s" field.
+func (m *SunoVoiceRecordingMutation) ResetVocalStartS() {
+	m.vocal_start_s = nil
+	m.addvocal_start_s = nil
+}
+
+// SetVocalEndS sets the "vocal_end_s" field.
+func (m *SunoVoiceRecordingMutation) SetVocalEndS(f float64) {
+	m.vocal_end_s = &f
+	m.addvocal_end_s = nil
+}
+
+// VocalEndS returns the value of the "vocal_end_s" field in the mutation.
+func (m *SunoVoiceRecordingMutation) VocalEndS() (r float64, exists bool) {
+	v := m.vocal_end_s
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVocalEndS returns the old "vocal_end_s" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldVocalEndS(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVocalEndS is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVocalEndS requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVocalEndS: %w", err)
+	}
+	return oldValue.VocalEndS, nil
+}
+
+// AddVocalEndS adds f to the "vocal_end_s" field.
+func (m *SunoVoiceRecordingMutation) AddVocalEndS(f float64) {
+	if m.addvocal_end_s != nil {
+		*m.addvocal_end_s += f
+	} else {
+		m.addvocal_end_s = &f
+	}
+}
+
+// AddedVocalEndS returns the value that was added to the "vocal_end_s" field in this mutation.
+func (m *SunoVoiceRecordingMutation) AddedVocalEndS() (r float64, exists bool) {
+	v := m.addvocal_end_s
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVocalEndS resets all changes to the "vocal_end_s" field.
+func (m *SunoVoiceRecordingMutation) ResetVocalEndS() {
+	m.vocal_end_s = nil
+	m.addvocal_end_s = nil
+}
+
+// SetVoiceID sets the "voice_id" field.
+func (m *SunoVoiceRecordingMutation) SetVoiceID(u uuid.UUID) {
+	m.voice_id = &u
+}
+
+// VoiceID returns the value of the "voice_id" field in the mutation.
+func (m *SunoVoiceRecordingMutation) VoiceID() (r uuid.UUID, exists bool) {
+	v := m.voice_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVoiceID returns the old "voice_id" field's value of the SunoVoiceRecording entity.
+// If the SunoVoiceRecording object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceRecordingMutation) OldVoiceID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVoiceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVoiceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVoiceID: %w", err)
+	}
+	return oldValue.VoiceID, nil
+}
+
+// ClearVoiceID clears the value of the "voice_id" field.
+func (m *SunoVoiceRecordingMutation) ClearVoiceID() {
+	m.voice_id = nil
+	m.clearedFields[sunovoicerecording.FieldVoiceID] = struct{}{}
+}
+
+// VoiceIDCleared returns if the "voice_id" field was cleared in this mutation.
+func (m *SunoVoiceRecordingMutation) VoiceIDCleared() bool {
+	_, ok := m.clearedFields[sunovoicerecording.FieldVoiceID]
+	return ok
+}
+
+// ResetVoiceID resets all changes to the "voice_id" field.
+func (m *SunoVoiceRecordingMutation) ResetVoiceID() {
+	m.voice_id = nil
+	delete(m.clearedFields, sunovoicerecording.FieldVoiceID)
+}
+
+// Where appends a list predicates to the SunoVoiceRecordingMutation builder.
+func (m *SunoVoiceRecordingMutation) Where(ps ...predicate.SunoVoiceRecording) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SunoVoiceRecordingMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SunoVoiceRecordingMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SunoVoiceRecording, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SunoVoiceRecordingMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SunoVoiceRecordingMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SunoVoiceRecording).
+func (m *SunoVoiceRecordingMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SunoVoiceRecordingMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.created_at != nil {
+		fields = append(fields, sunovoicerecording.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, sunovoicerecording.FieldUpdatedAt)
+	}
+	if m.account_id != nil {
+		fields = append(fields, sunovoicerecording.FieldAccountID)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, sunovoicerecording.FieldAPIKeyID)
+	}
+	if m.kind != nil {
+		fields = append(fields, sunovoicerecording.FieldKind)
+	}
+	if m.processed_clip_id != nil {
+		fields = append(fields, sunovoicerecording.FieldProcessedClipID)
+	}
+	if m.sample_object_key != nil {
+		fields = append(fields, sunovoicerecording.FieldSampleObjectKey)
+	}
+	if m.vocal_start_s != nil {
+		fields = append(fields, sunovoicerecording.FieldVocalStartS)
+	}
+	if m.vocal_end_s != nil {
+		fields = append(fields, sunovoicerecording.FieldVocalEndS)
+	}
+	if m.voice_id != nil {
+		fields = append(fields, sunovoicerecording.FieldVoiceID)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SunoVoiceRecordingMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case sunovoicerecording.FieldCreatedAt:
+		return m.CreatedAt()
+	case sunovoicerecording.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case sunovoicerecording.FieldAccountID:
+		return m.AccountID()
+	case sunovoicerecording.FieldAPIKeyID:
+		return m.APIKeyID()
+	case sunovoicerecording.FieldKind:
+		return m.Kind()
+	case sunovoicerecording.FieldProcessedClipID:
+		return m.ProcessedClipID()
+	case sunovoicerecording.FieldSampleObjectKey:
+		return m.SampleObjectKey()
+	case sunovoicerecording.FieldVocalStartS:
+		return m.VocalStartS()
+	case sunovoicerecording.FieldVocalEndS:
+		return m.VocalEndS()
+	case sunovoicerecording.FieldVoiceID:
+		return m.VoiceID()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SunoVoiceRecordingMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case sunovoicerecording.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case sunovoicerecording.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case sunovoicerecording.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case sunovoicerecording.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case sunovoicerecording.FieldKind:
+		return m.OldKind(ctx)
+	case sunovoicerecording.FieldProcessedClipID:
+		return m.OldProcessedClipID(ctx)
+	case sunovoicerecording.FieldSampleObjectKey:
+		return m.OldSampleObjectKey(ctx)
+	case sunovoicerecording.FieldVocalStartS:
+		return m.OldVocalStartS(ctx)
+	case sunovoicerecording.FieldVocalEndS:
+		return m.OldVocalEndS(ctx)
+	case sunovoicerecording.FieldVoiceID:
+		return m.OldVoiceID(ctx)
+	}
+	return nil, fmt.Errorf("unknown SunoVoiceRecording field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoiceRecordingMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case sunovoicerecording.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case sunovoicerecording.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case sunovoicerecording.FieldAccountID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case sunovoicerecording.FieldAPIKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case sunovoicerecording.FieldKind:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKind(v)
+		return nil
+	case sunovoicerecording.FieldProcessedClipID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProcessedClipID(v)
+		return nil
+	case sunovoicerecording.FieldSampleObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSampleObjectKey(v)
+		return nil
+	case sunovoicerecording.FieldVocalStartS:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVocalStartS(v)
+		return nil
+	case sunovoicerecording.FieldVocalEndS:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVocalEndS(v)
+		return nil
+	case sunovoicerecording.FieldVoiceID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVoiceID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceRecording field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SunoVoiceRecordingMutation) AddedFields() []string {
+	var fields []string
+	if m.addvocal_start_s != nil {
+		fields = append(fields, sunovoicerecording.FieldVocalStartS)
+	}
+	if m.addvocal_end_s != nil {
+		fields = append(fields, sunovoicerecording.FieldVocalEndS)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SunoVoiceRecordingMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case sunovoicerecording.FieldVocalStartS:
+		return m.AddedVocalStartS()
+	case sunovoicerecording.FieldVocalEndS:
+		return m.AddedVocalEndS()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoiceRecordingMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case sunovoicerecording.FieldVocalStartS:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVocalStartS(v)
+		return nil
+	case sunovoicerecording.FieldVocalEndS:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVocalEndS(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceRecording numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SunoVoiceRecordingMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(sunovoicerecording.FieldVoiceID) {
+		fields = append(fields, sunovoicerecording.FieldVoiceID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SunoVoiceRecordingMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SunoVoiceRecordingMutation) ClearField(name string) error {
+	switch name {
+	case sunovoicerecording.FieldVoiceID:
+		m.ClearVoiceID()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceRecording nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SunoVoiceRecordingMutation) ResetField(name string) error {
+	switch name {
+	case sunovoicerecording.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case sunovoicerecording.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case sunovoicerecording.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case sunovoicerecording.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case sunovoicerecording.FieldKind:
+		m.ResetKind()
+		return nil
+	case sunovoicerecording.FieldProcessedClipID:
+		m.ResetProcessedClipID()
+		return nil
+	case sunovoicerecording.FieldSampleObjectKey:
+		m.ResetSampleObjectKey()
+		return nil
+	case sunovoicerecording.FieldVocalStartS:
+		m.ResetVocalStartS()
+		return nil
+	case sunovoicerecording.FieldVocalEndS:
+		m.ResetVocalEndS()
+		return nil
+	case sunovoicerecording.FieldVoiceID:
+		m.ResetVoiceID()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceRecording field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SunoVoiceRecordingMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SunoVoiceRecordingMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SunoVoiceRecordingMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SunoVoiceRecordingMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SunoVoiceRecordingMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SunoVoiceRecordingMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SunoVoiceRecordingMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoiceRecording unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SunoVoiceRecordingMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoiceRecording edge %s", name)
+}
+
+// SunoVoiceVerificationMutation represents an operation that mutates the SunoVoiceVerification nodes in the graph.
+type SunoVoiceVerificationMutation struct {
+	config
+	op                        Op
+	typ                       string
+	id                        *string
+	created_at                *time.Time
+	updated_at                *time.Time
+	account_id                *uuid.UUID
+	api_key_id                *uuid.UUID
+	voice_recording_id        *string
+	verification_recording_id *string
+	phrase_id                 *string
+	phrase_text               *string
+	status                    *string
+	rejection_reason          *string
+	voice_id                  *uuid.UUID
+	clearedFields             map[string]struct{}
+	done                      bool
+	oldValue                  func(context.Context) (*SunoVoiceVerification, error)
+	predicates                []predicate.SunoVoiceVerification
+}
+
+var _ ent.Mutation = (*SunoVoiceVerificationMutation)(nil)
+
+// sunovoiceverificationOption allows management of the mutation configuration using functional options.
+type sunovoiceverificationOption func(*SunoVoiceVerificationMutation)
+
+// newSunoVoiceVerificationMutation creates new mutation for the SunoVoiceVerification entity.
+func newSunoVoiceVerificationMutation(c config, op Op, opts ...sunovoiceverificationOption) *SunoVoiceVerificationMutation {
+	m := &SunoVoiceVerificationMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSunoVoiceVerification,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSunoVoiceVerificationID sets the ID field of the mutation.
+func withSunoVoiceVerificationID(id string) sunovoiceverificationOption {
+	return func(m *SunoVoiceVerificationMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SunoVoiceVerification
+		)
+		m.oldValue = func(ctx context.Context) (*SunoVoiceVerification, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SunoVoiceVerification.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSunoVoiceVerification sets the old SunoVoiceVerification of the mutation.
+func withSunoVoiceVerification(node *SunoVoiceVerification) sunovoiceverificationOption {
+	return func(m *SunoVoiceVerificationMutation) {
+		m.oldValue = func(context.Context) (*SunoVoiceVerification, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SunoVoiceVerificationMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SunoVoiceVerificationMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of SunoVoiceVerification entities.
+func (m *SunoVoiceVerificationMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SunoVoiceVerificationMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SunoVoiceVerificationMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SunoVoiceVerification.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SunoVoiceVerificationMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SunoVoiceVerificationMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SunoVoiceVerificationMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SunoVoiceVerificationMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SunoVoiceVerificationMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SunoVoiceVerificationMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *SunoVoiceVerificationMutation) SetAccountID(u uuid.UUID) {
+	m.account_id = &u
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *SunoVoiceVerificationMutation) AccountID() (r uuid.UUID, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldAccountID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *SunoVoiceVerificationMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *SunoVoiceVerificationMutation) SetAPIKeyID(u uuid.UUID) {
+	m.api_key_id = &u
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *SunoVoiceVerificationMutation) APIKeyID() (r uuid.UUID, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldAPIKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *SunoVoiceVerificationMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+}
+
+// SetVoiceRecordingID sets the "voice_recording_id" field.
+func (m *SunoVoiceVerificationMutation) SetVoiceRecordingID(s string) {
+	m.voice_recording_id = &s
+}
+
+// VoiceRecordingID returns the value of the "voice_recording_id" field in the mutation.
+func (m *SunoVoiceVerificationMutation) VoiceRecordingID() (r string, exists bool) {
+	v := m.voice_recording_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVoiceRecordingID returns the old "voice_recording_id" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldVoiceRecordingID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVoiceRecordingID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVoiceRecordingID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVoiceRecordingID: %w", err)
+	}
+	return oldValue.VoiceRecordingID, nil
+}
+
+// ResetVoiceRecordingID resets all changes to the "voice_recording_id" field.
+func (m *SunoVoiceVerificationMutation) ResetVoiceRecordingID() {
+	m.voice_recording_id = nil
+}
+
+// SetVerificationRecordingID sets the "verification_recording_id" field.
+func (m *SunoVoiceVerificationMutation) SetVerificationRecordingID(s string) {
+	m.verification_recording_id = &s
+}
+
+// VerificationRecordingID returns the value of the "verification_recording_id" field in the mutation.
+func (m *SunoVoiceVerificationMutation) VerificationRecordingID() (r string, exists bool) {
+	v := m.verification_recording_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVerificationRecordingID returns the old "verification_recording_id" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldVerificationRecordingID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVerificationRecordingID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVerificationRecordingID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVerificationRecordingID: %w", err)
+	}
+	return oldValue.VerificationRecordingID, nil
+}
+
+// ResetVerificationRecordingID resets all changes to the "verification_recording_id" field.
+func (m *SunoVoiceVerificationMutation) ResetVerificationRecordingID() {
+	m.verification_recording_id = nil
+}
+
+// SetPhraseID sets the "phrase_id" field.
+func (m *SunoVoiceVerificationMutation) SetPhraseID(s string) {
+	m.phrase_id = &s
+}
+
+// PhraseID returns the value of the "phrase_id" field in the mutation.
+func (m *SunoVoiceVerificationMutation) PhraseID() (r string, exists bool) {
+	v := m.phrase_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPhraseID returns the old "phrase_id" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldPhraseID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPhraseID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPhraseID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPhraseID: %w", err)
+	}
+	return oldValue.PhraseID, nil
+}
+
+// ResetPhraseID resets all changes to the "phrase_id" field.
+func (m *SunoVoiceVerificationMutation) ResetPhraseID() {
+	m.phrase_id = nil
+}
+
+// SetPhraseText sets the "phrase_text" field.
+func (m *SunoVoiceVerificationMutation) SetPhraseText(s string) {
+	m.phrase_text = &s
+}
+
+// PhraseText returns the value of the "phrase_text" field in the mutation.
+func (m *SunoVoiceVerificationMutation) PhraseText() (r string, exists bool) {
+	v := m.phrase_text
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPhraseText returns the old "phrase_text" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldPhraseText(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPhraseText is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPhraseText requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPhraseText: %w", err)
+	}
+	return oldValue.PhraseText, nil
+}
+
+// ResetPhraseText resets all changes to the "phrase_text" field.
+func (m *SunoVoiceVerificationMutation) ResetPhraseText() {
+	m.phrase_text = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *SunoVoiceVerificationMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *SunoVoiceVerificationMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *SunoVoiceVerificationMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetRejectionReason sets the "rejection_reason" field.
+func (m *SunoVoiceVerificationMutation) SetRejectionReason(s string) {
+	m.rejection_reason = &s
+}
+
+// RejectionReason returns the value of the "rejection_reason" field in the mutation.
+func (m *SunoVoiceVerificationMutation) RejectionReason() (r string, exists bool) {
+	v := m.rejection_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRejectionReason returns the old "rejection_reason" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldRejectionReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRejectionReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRejectionReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRejectionReason: %w", err)
+	}
+	return oldValue.RejectionReason, nil
+}
+
+// ResetRejectionReason resets all changes to the "rejection_reason" field.
+func (m *SunoVoiceVerificationMutation) ResetRejectionReason() {
+	m.rejection_reason = nil
+}
+
+// SetVoiceID sets the "voice_id" field.
+func (m *SunoVoiceVerificationMutation) SetVoiceID(u uuid.UUID) {
+	m.voice_id = &u
+}
+
+// VoiceID returns the value of the "voice_id" field in the mutation.
+func (m *SunoVoiceVerificationMutation) VoiceID() (r uuid.UUID, exists bool) {
+	v := m.voice_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVoiceID returns the old "voice_id" field's value of the SunoVoiceVerification entity.
+// If the SunoVoiceVerification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceVerificationMutation) OldVoiceID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVoiceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVoiceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVoiceID: %w", err)
+	}
+	return oldValue.VoiceID, nil
+}
+
+// ClearVoiceID clears the value of the "voice_id" field.
+func (m *SunoVoiceVerificationMutation) ClearVoiceID() {
+	m.voice_id = nil
+	m.clearedFields[sunovoiceverification.FieldVoiceID] = struct{}{}
+}
+
+// VoiceIDCleared returns if the "voice_id" field was cleared in this mutation.
+func (m *SunoVoiceVerificationMutation) VoiceIDCleared() bool {
+	_, ok := m.clearedFields[sunovoiceverification.FieldVoiceID]
+	return ok
+}
+
+// ResetVoiceID resets all changes to the "voice_id" field.
+func (m *SunoVoiceVerificationMutation) ResetVoiceID() {
+	m.voice_id = nil
+	delete(m.clearedFields, sunovoiceverification.FieldVoiceID)
+}
+
+// Where appends a list predicates to the SunoVoiceVerificationMutation builder.
+func (m *SunoVoiceVerificationMutation) Where(ps ...predicate.SunoVoiceVerification) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SunoVoiceVerificationMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SunoVoiceVerificationMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SunoVoiceVerification, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SunoVoiceVerificationMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SunoVoiceVerificationMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SunoVoiceVerification).
+func (m *SunoVoiceVerificationMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SunoVoiceVerificationMutation) Fields() []string {
+	fields := make([]string, 0, 11)
+	if m.created_at != nil {
+		fields = append(fields, sunovoiceverification.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, sunovoiceverification.FieldUpdatedAt)
+	}
+	if m.account_id != nil {
+		fields = append(fields, sunovoiceverification.FieldAccountID)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, sunovoiceverification.FieldAPIKeyID)
+	}
+	if m.voice_recording_id != nil {
+		fields = append(fields, sunovoiceverification.FieldVoiceRecordingID)
+	}
+	if m.verification_recording_id != nil {
+		fields = append(fields, sunovoiceverification.FieldVerificationRecordingID)
+	}
+	if m.phrase_id != nil {
+		fields = append(fields, sunovoiceverification.FieldPhraseID)
+	}
+	if m.phrase_text != nil {
+		fields = append(fields, sunovoiceverification.FieldPhraseText)
+	}
+	if m.status != nil {
+		fields = append(fields, sunovoiceverification.FieldStatus)
+	}
+	if m.rejection_reason != nil {
+		fields = append(fields, sunovoiceverification.FieldRejectionReason)
+	}
+	if m.voice_id != nil {
+		fields = append(fields, sunovoiceverification.FieldVoiceID)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SunoVoiceVerificationMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case sunovoiceverification.FieldCreatedAt:
+		return m.CreatedAt()
+	case sunovoiceverification.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case sunovoiceverification.FieldAccountID:
+		return m.AccountID()
+	case sunovoiceverification.FieldAPIKeyID:
+		return m.APIKeyID()
+	case sunovoiceverification.FieldVoiceRecordingID:
+		return m.VoiceRecordingID()
+	case sunovoiceverification.FieldVerificationRecordingID:
+		return m.VerificationRecordingID()
+	case sunovoiceverification.FieldPhraseID:
+		return m.PhraseID()
+	case sunovoiceverification.FieldPhraseText:
+		return m.PhraseText()
+	case sunovoiceverification.FieldStatus:
+		return m.Status()
+	case sunovoiceverification.FieldRejectionReason:
+		return m.RejectionReason()
+	case sunovoiceverification.FieldVoiceID:
+		return m.VoiceID()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SunoVoiceVerificationMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case sunovoiceverification.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case sunovoiceverification.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case sunovoiceverification.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case sunovoiceverification.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case sunovoiceverification.FieldVoiceRecordingID:
+		return m.OldVoiceRecordingID(ctx)
+	case sunovoiceverification.FieldVerificationRecordingID:
+		return m.OldVerificationRecordingID(ctx)
+	case sunovoiceverification.FieldPhraseID:
+		return m.OldPhraseID(ctx)
+	case sunovoiceverification.FieldPhraseText:
+		return m.OldPhraseText(ctx)
+	case sunovoiceverification.FieldStatus:
+		return m.OldStatus(ctx)
+	case sunovoiceverification.FieldRejectionReason:
+		return m.OldRejectionReason(ctx)
+	case sunovoiceverification.FieldVoiceID:
+		return m.OldVoiceID(ctx)
+	}
+	return nil, fmt.Errorf("unknown SunoVoiceVerification field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoiceVerificationMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case sunovoiceverification.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case sunovoiceverification.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case sunovoiceverification.FieldAccountID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case sunovoiceverification.FieldAPIKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case sunovoiceverification.FieldVoiceRecordingID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVoiceRecordingID(v)
+		return nil
+	case sunovoiceverification.FieldVerificationRecordingID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVerificationRecordingID(v)
+		return nil
+	case sunovoiceverification.FieldPhraseID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPhraseID(v)
+		return nil
+	case sunovoiceverification.FieldPhraseText:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPhraseText(v)
+		return nil
+	case sunovoiceverification.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case sunovoiceverification.FieldRejectionReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRejectionReason(v)
+		return nil
+	case sunovoiceverification.FieldVoiceID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVoiceID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceVerification field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SunoVoiceVerificationMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SunoVoiceVerificationMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoVoiceVerificationMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown SunoVoiceVerification numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SunoVoiceVerificationMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(sunovoiceverification.FieldVoiceID) {
+		fields = append(fields, sunovoiceverification.FieldVoiceID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SunoVoiceVerificationMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SunoVoiceVerificationMutation) ClearField(name string) error {
+	switch name {
+	case sunovoiceverification.FieldVoiceID:
+		m.ClearVoiceID()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceVerification nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SunoVoiceVerificationMutation) ResetField(name string) error {
+	switch name {
+	case sunovoiceverification.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case sunovoiceverification.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case sunovoiceverification.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case sunovoiceverification.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case sunovoiceverification.FieldVoiceRecordingID:
+		m.ResetVoiceRecordingID()
+		return nil
+	case sunovoiceverification.FieldVerificationRecordingID:
+		m.ResetVerificationRecordingID()
+		return nil
+	case sunovoiceverification.FieldPhraseID:
+		m.ResetPhraseID()
+		return nil
+	case sunovoiceverification.FieldPhraseText:
+		m.ResetPhraseText()
+		return nil
+	case sunovoiceverification.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case sunovoiceverification.FieldRejectionReason:
+		m.ResetRejectionReason()
+		return nil
+	case sunovoiceverification.FieldVoiceID:
+		m.ResetVoiceID()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoVoiceVerification field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SunoVoiceVerificationMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SunoVoiceVerificationMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SunoVoiceVerificationMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SunoVoiceVerificationMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SunoVoiceVerificationMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SunoVoiceVerificationMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SunoVoiceVerificationMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoiceVerification unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SunoVoiceVerificationMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown SunoVoiceVerification edge %s", name)
 }
 
 // SystemSettingMutation represents an operation that mutates the SystemSetting nodes in the graph.

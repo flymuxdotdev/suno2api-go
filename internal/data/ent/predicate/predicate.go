@@ -33,6 +33,21 @@ type SunoResource func(*sql.Selector)
 // SunoUsageLog is the predicate function for sunousagelog builders.
 type SunoUsageLog func(*sql.Selector)
 
+// SunoVoice is the predicate function for sunovoice builders.
+type SunoVoice func(*sql.Selector)
+
+// SunoVoiceInstance is the predicate function for sunovoiceinstance builders.
+type SunoVoiceInstance func(*sql.Selector)
+
+// SunoVoicePhrase is the predicate function for sunovoicephrase builders.
+type SunoVoicePhrase func(*sql.Selector)
+
+// SunoVoiceRecording is the predicate function for sunovoicerecording builders.
+type SunoVoiceRecording func(*sql.Selector)
+
+// SunoVoiceVerification is the predicate function for sunovoiceverification builders.
+type SunoVoiceVerification func(*sql.Selector)
+
 // SystemSetting is the predicate function for systemsetting builders.
 type SystemSetting func(*sql.Selector)
 

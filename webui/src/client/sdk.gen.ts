@@ -1121,11 +1121,12 @@ export const v0CreateSpeech = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
- * Lists voices that can be passed as `voice_id` to the generation endpoints.
+ * Lists the voices that can be passed as `voice_id` to `POST /v0/audio`.
  *
- * `collection` picks the account's own voices (the default) or the ones it
- * loved. Page with `next_cursor`, or pass `query` to find a voice by name or
- * id instead of paging.
+ * The gateway returns every voice it holds, newest first, each with its
+ * `status`: `ready`, or `error` once rebuilding it failed for good (the
+ * reason is in `error`). `collection`, `cursor`, `limit` and `query` are
+ * accepted and ignored.
  */
 export const v0ListVoices = <ThrowOnError extends boolean = false>(options?: Options<V0ListVoicesData, ThrowOnError>): RequestResult<V0ListVoicesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<V0ListVoicesResponses, unknown, ThrowOnError>({
     responseType: 'json',
@@ -1135,13 +1136,31 @@ export const v0ListVoices = <ThrowOnError extends boolean = false>(options?: Opt
 });
 
 /**
- * **Gateway extension.** Creates a voice from a verified voice recording.
+ * **Gateway extension.** Creates a voice from a source recording that the
+ * customer verified by reading a phrase aloud.
+ *
+ * A voice is enrolled in these steps. The source recording (1) has to
+ * come before the verification (4); the phrase (2) may be fetched before
+ * or after the source recording.
+ *
+ * 1. `POST /v0/voices/recordings` with the source audio.
+ * 2. `GET /v0/voices/phrase` for the text to read.
+ * 3. `POST /v0/voices/recordings` with a recording of that phrase, its
+ * `recording_type` set to `verification`.
+ * 4. `POST /v0/voices/verifications`, followed through
+ * `GET /v0/voices/verifications` until the verification is `approved`.
+ * 5. This call, naming the source recording and the approved verification.
+ *
+ * All of it has to happen on one upstream account. The gateway keeps it
+ * there itself, whichever of the phrase and the source recording the
+ * client asks for first. The customer reads the phrase personally: the
+ * gateway offers no way to create a voice without that verification.
  *
  * Official Suno answers this route with `403` for API clients (voices are
- * created on suno.com), so the request and response shapes here are modelled
- * on the Suno Android app and have not been verified against a live call.
- * Field meanings are inferred from that app's model. The same applies to the
- * other `/v0/voices` creation and verification routes.
+ * created on suno.com), so the shapes are modelled on the Suno Android
+ * app and have not been verified against a live call. Field meanings are
+ * inferred from that app's model. The same applies to the other
+ * `/v0/voices` creation and verification routes.
  */
 export const v0CreateVoice = <ThrowOnError extends boolean = false>(options: Options<V0CreateVoiceData, ThrowOnError>): RequestResult<V0CreateVoiceResponses, unknown, ThrowOnError> => (options.client ?? client).post<V0CreateVoiceResponses, unknown, ThrowOnError>({
     responseType: 'json',
@@ -1155,8 +1174,15 @@ export const v0CreateVoice = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * **Gateway extension.** Returns the phrase a user reads aloud to verify a
- * voice recording. See `POST /v0/voices` for the provenance of these shapes.
+ * **Gateway extension.** Returns the phrase a customer reads aloud to
+ * verify a voice recording. It expires within about a minute, so read and
+ * submit it at once; an expired phrase gets `422`.
+ *
+ * A phrase only counts on the upstream account that issued it, and the
+ * gateway settles that account as `POST /v0/voices` describes: with a
+ * source recording already uploaded it is that recording's account;
+ * otherwise whichever account issues the phrase becomes the enrolment's.
+ * Pass the source recording's `voice_recording_id` to name the account.
  */
 export const v0GetVoicePhrase = <ThrowOnError extends boolean = false>(options?: Options<V0GetVoicePhraseData, ThrowOnError>): RequestResult<V0GetVoicePhraseResponses, unknown, ThrowOnError> => (options?.client ?? client).get<V0GetVoicePhraseResponses, unknown, ThrowOnError>({
     responseType: 'json',
@@ -1166,24 +1192,34 @@ export const v0GetVoicePhrase = <ThrowOnError extends boolean = false>(options?:
 });
 
 /**
- * **Gateway extension.** Extracts the vocals from an uploaded audio file to
- * make a voice recording. See `POST /v0/voices` for the provenance of these
- * shapes.
+ * **Gateway extension.** Uploads one of an enrolment's two audio files and
+ * has Suno extract its vocals: the customer's voice sample
+ * (`recording_type` `source`, the default), or the recording of the
+ * verification phrase (`recording_type` `verification`). Sent as
+ * `multipart/form-data`.
+ *
+ * The gateway converts the file to WAV and keeps only the first 30
+ * seconds of a source recording. A source recording's sample is kept, so
+ * the voice can later be rebuilt on another account; a verification
+ * recording is not kept. See `POST /v0/voices` for the flow and for the
+ * provenance of these shapes.
  */
 export const v0UploadVoiceRecording = <ThrowOnError extends boolean = false>(options: Options<V0UploadVoiceRecordingData, ThrowOnError>): RequestResult<V0UploadVoiceRecordingResponses, unknown, ThrowOnError> => (options.client ?? client).post<V0UploadVoiceRecordingResponses, unknown, ThrowOnError>({
+    ...formDataBodySerializer,
     responseType: 'json',
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/v0/voices/recordings',
     ...options,
     headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': null,
         ...options.headers
     }
 });
 
 /**
- * **Gateway extension.** Lists voice verifications. See `POST /v0/voices` for
- * the provenance of these shapes; the list wrapper is inferred.
+ * **Gateway extension.** Lists the client's voice verifications, newest
+ * first, with the status Suno reports now. Suno has no list endpoint, so
+ * the gateway lists what it recorded; the list wrapper is inferred.
  */
 export const v0ListVoiceVerifications = <ThrowOnError extends boolean = false>(options?: Options<V0ListVoiceVerificationsData, ThrowOnError>): RequestResult<V0ListVoiceVerificationsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<V0ListVoiceVerificationsResponses, unknown, ThrowOnError>({
     responseType: 'json',
@@ -1193,8 +1229,14 @@ export const v0ListVoiceVerifications = <ThrowOnError extends boolean = false>(o
 });
 
 /**
- * **Gateway extension.** Submits a recording of the verification phrase. See
- * `POST /v0/voices` for the provenance of these shapes.
+ * **Gateway extension.** Submits the speaker match between the source
+ * recording and the recording of the verification phrase. The answer is
+ * usually `pending`: follow it through `GET /v0/voices/verifications`
+ * until it is `approved` or `rejected`.
+ *
+ * `phrase_account_mismatch` (`409`) means the phrase was issued for
+ * another account than the source recording. Fetch a new phrase with the
+ * source recording's `voice_recording_id`, read it and submit again.
  */
 export const v0CreateVoiceVerification = <ThrowOnError extends boolean = false>(options: Options<V0CreateVoiceVerificationData, ThrowOnError>): RequestResult<V0CreateVoiceVerificationResponses, unknown, ThrowOnError> => (options.client ?? client).post<V0CreateVoiceVerificationResponses, unknown, ThrowOnError>({
     responseType: 'json',

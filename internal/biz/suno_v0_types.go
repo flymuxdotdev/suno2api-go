@@ -68,5 +68,5 @@ type V0AudioDownloadResponse struct {
 	CreditsRemaining *int    `json:"credits_remaining,omitempty"`
 	Message          *string `json:"message,omitempty"`
 	URL              *string `json:"url,omitempty"`
-	DownloadURL      *string `json:"download_url,omitempty"`
+	ExpiresAt        *string `json:"expires_at,omitempty"`
 }

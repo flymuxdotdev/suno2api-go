@@ -12,6 +12,8 @@ export type SunoOperation =
   | 'lyrics'
   | 'export'
   | 'test_generate'
+  | 'voice_enroll'
+  | 'voice_rebind'
 
 export const SUNO_OPERATIONS: SunoOperation[] = [
   'generate',
@@ -24,6 +26,8 @@ export const SUNO_OPERATIONS: SunoOperation[] = [
   'lyrics',
   'export',
   'test_generate',
+  'voice_enroll',
+  'voice_rebind',
 ]
 
 /** Translate with t() where shown. */
@@ -38,4 +42,6 @@ export const OPERATION_LABELS: Record<SunoOperation, string> = {
   lyrics: msg('Lyrics'),
   export: msg('Export'),
   test_generate: msg('Live test'),
+  voice_enroll: msg('Voice enrolment'),
+  voice_rebind: msg('Voice rebuild'),
 }

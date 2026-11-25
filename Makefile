@@ -4,6 +4,16 @@ VERSION=$(shell git describe --tags --always --dirty)
 # auth.secret_key has no default; local runs use this unless the
 # environment already sets SUNO2API_AUTH_SECRET_KEY. Development only.
 export SUNO2API_AUTH_SECRET_KEY ?= dev-only-insecure-secret-key-change-me-0000
+# Voice cloning decodes the AAC that phones record, and go-mediatoolkit
+# keeps its AAC decoders behind a build tag. Every build and test here
+# carries it; a build without it still runs, but refuses M4A, MP4 and ADTS
+# recordings (the server says so at startup when voice cloning is on).
+GO_TAG ?= aacfdk
+# The binaries are static and pure Go, as the Dockerfile and the release
+# builds make them. With cgo on, go-mediatoolkit would link its C reference
+# codecs instead of its Go ones, and a C compiler would be needed; this way
+# none is, and what is tested is what ships.
+export CGO_ENABLED := 0
 
 .PHONY: init
 # install the code generators
@@ -61,7 +71,7 @@ dev-down:
 .PHONY: run
 # run the server against the local services (no embedded web UI)
 run:
-	go run ./cmd/server -conf ./configs
+	go run -tags $(GO_TAG) ./cmd/server -conf ./configs
 
 .PHONY: webui-dev
 # run the Vite dev server; it proxies /api/ to :8000
@@ -71,7 +81,7 @@ webui-dev:
 .PHONY: dev
 # local services, the API on :8000 and the web UI on :5173 together; Ctrl-C stops both
 dev: dev-up
-	mkdir -p bin/ && go build -o ./bin/server-dev ./cmd/server
+	mkdir -p bin/ && go build -tags $(GO_TAG) -o ./bin/server-dev ./cmd/server
 	@./bin/server-dev -conf ./configs & api=$$!; \
 	trap 'kill $$api 2>/dev/null; wait $$api 2>/dev/null' INT TERM EXIT; \
 	echo "API: http://localhost:8000  Web UI: http://localhost:5173"; \
@@ -101,18 +111,18 @@ migrate:
 .PHONY: test
 # unit tests
 test:
-	go test ./...
+	go test -tags $(GO_TAG) ./...
 
 .PHONY: test-integration
 # unit tests plus the ones that need `make dev-up`, and the migration drift check
 test-integration:
-	SUNO2API_INTEGRATION=1 go test ./...
+	SUNO2API_INTEGRATION=1 go test -tags $(GO_TAG) ./...
 	go run ./cmd/migration -check
 
 .PHONY: test-redis-modes
 # Redis-backed code against standalone, sentinel and cluster (after dev-up and redis-modes-up)
 test-redis-modes:
-	SUNO2API_REDIS_MODES=1 go test ./internal/data/ -run 'Redis|EveryRedisMode' -v
+	SUNO2API_REDIS_MODES=1 go test -tags $(GO_TAG) ./internal/data/ -run 'Redis|EveryRedisMode' -v
 
 .PHONY: webui
 # build the web UI into internal/server/webui/dist
@@ -122,12 +132,12 @@ webui:
 .PHONY: build
 # build the server with the web UI embedded
 build: webui
-	mkdir -p bin/ && go build -tags embedwebui -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./cmd/server
+	mkdir -p bin/ && go build -tags embedwebui,$(GO_TAG) -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./cmd/server
 
 .PHONY: build-api
 # build the server without the web UI
 build-api:
-	mkdir -p bin/ && go build -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./cmd/server
+	mkdir -p bin/ && go build -tags $(GO_TAG) -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./cmd/server
 
 # show help
 help:

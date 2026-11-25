@@ -25,6 +25,11 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceverification"
 	"github.com/aapeli/suno2api-go/internal/data/ent/systemsetting"
 	"github.com/aapeli/suno2api-go/internal/data/ent/totprecoverycode"
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
@@ -54,6 +59,16 @@ type Client struct {
 	SunoResource *SunoResourceClient
 	// SunoUsageLog is the client for interacting with the SunoUsageLog builders.
 	SunoUsageLog *SunoUsageLogClient
+	// SunoVoice is the client for interacting with the SunoVoice builders.
+	SunoVoice *SunoVoiceClient
+	// SunoVoiceInstance is the client for interacting with the SunoVoiceInstance builders.
+	SunoVoiceInstance *SunoVoiceInstanceClient
+	// SunoVoicePhrase is the client for interacting with the SunoVoicePhrase builders.
+	SunoVoicePhrase *SunoVoicePhraseClient
+	// SunoVoiceRecording is the client for interacting with the SunoVoiceRecording builders.
+	SunoVoiceRecording *SunoVoiceRecordingClient
+	// SunoVoiceVerification is the client for interacting with the SunoVoiceVerification builders.
+	SunoVoiceVerification *SunoVoiceVerificationClient
 	// SystemSetting is the client for interacting with the SystemSetting builders.
 	SystemSetting *SystemSettingClient
 	// TotpRecoveryCode is the client for interacting with the TotpRecoveryCode builders.
@@ -82,6 +97,11 @@ func (c *Client) init() {
 	c.SunoProxy = NewSunoProxyClient(c.config)
 	c.SunoResource = NewSunoResourceClient(c.config)
 	c.SunoUsageLog = NewSunoUsageLogClient(c.config)
+	c.SunoVoice = NewSunoVoiceClient(c.config)
+	c.SunoVoiceInstance = NewSunoVoiceInstanceClient(c.config)
+	c.SunoVoicePhrase = NewSunoVoicePhraseClient(c.config)
+	c.SunoVoiceRecording = NewSunoVoiceRecordingClient(c.config)
+	c.SunoVoiceVerification = NewSunoVoiceVerificationClient(c.config)
 	c.SystemSetting = NewSystemSettingClient(c.config)
 	c.TotpRecoveryCode = NewTotpRecoveryCodeClient(c.config)
 	c.User = NewUserClient(c.config)
@@ -176,21 +196,26 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:              ctx,
-		config:           cfg,
-		AdminAPIKey:      NewAdminAPIKeyClient(cfg),
-		Role:             NewRoleClient(cfg),
-		SunoAPIKey:       NewSunoAPIKeyClient(cfg),
-		SunoAccount:      NewSunoAccountClient(cfg),
-		SunoClip:         NewSunoClipClient(cfg),
-		SunoGroup:        NewSunoGroupClient(cfg),
-		SunoProxy:        NewSunoProxyClient(cfg),
-		SunoResource:     NewSunoResourceClient(cfg),
-		SunoUsageLog:     NewSunoUsageLogClient(cfg),
-		SystemSetting:    NewSystemSettingClient(cfg),
-		TotpRecoveryCode: NewTotpRecoveryCodeClient(cfg),
-		User:             NewUserClient(cfg),
-		UserIdentity:     NewUserIdentityClient(cfg),
+		ctx:                   ctx,
+		config:                cfg,
+		AdminAPIKey:           NewAdminAPIKeyClient(cfg),
+		Role:                  NewRoleClient(cfg),
+		SunoAPIKey:            NewSunoAPIKeyClient(cfg),
+		SunoAccount:           NewSunoAccountClient(cfg),
+		SunoClip:              NewSunoClipClient(cfg),
+		SunoGroup:             NewSunoGroupClient(cfg),
+		SunoProxy:             NewSunoProxyClient(cfg),
+		SunoResource:          NewSunoResourceClient(cfg),
+		SunoUsageLog:          NewSunoUsageLogClient(cfg),
+		SunoVoice:             NewSunoVoiceClient(cfg),
+		SunoVoiceInstance:     NewSunoVoiceInstanceClient(cfg),
+		SunoVoicePhrase:       NewSunoVoicePhraseClient(cfg),
+		SunoVoiceRecording:    NewSunoVoiceRecordingClient(cfg),
+		SunoVoiceVerification: NewSunoVoiceVerificationClient(cfg),
+		SystemSetting:         NewSystemSettingClient(cfg),
+		TotpRecoveryCode:      NewTotpRecoveryCodeClient(cfg),
+		User:                  NewUserClient(cfg),
+		UserIdentity:          NewUserIdentityClient(cfg),
 	}, nil
 }
 
@@ -208,21 +233,26 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:              ctx,
-		config:           cfg,
-		AdminAPIKey:      NewAdminAPIKeyClient(cfg),
-		Role:             NewRoleClient(cfg),
-		SunoAPIKey:       NewSunoAPIKeyClient(cfg),
-		SunoAccount:      NewSunoAccountClient(cfg),
-		SunoClip:         NewSunoClipClient(cfg),
-		SunoGroup:        NewSunoGroupClient(cfg),
-		SunoProxy:        NewSunoProxyClient(cfg),
-		SunoResource:     NewSunoResourceClient(cfg),
-		SunoUsageLog:     NewSunoUsageLogClient(cfg),
-		SystemSetting:    NewSystemSettingClient(cfg),
-		TotpRecoveryCode: NewTotpRecoveryCodeClient(cfg),
-		User:             NewUserClient(cfg),
-		UserIdentity:     NewUserIdentityClient(cfg),
+		ctx:                   ctx,
+		config:                cfg,
+		AdminAPIKey:           NewAdminAPIKeyClient(cfg),
+		Role:                  NewRoleClient(cfg),
+		SunoAPIKey:            NewSunoAPIKeyClient(cfg),
+		SunoAccount:           NewSunoAccountClient(cfg),
+		SunoClip:              NewSunoClipClient(cfg),
+		SunoGroup:             NewSunoGroupClient(cfg),
+		SunoProxy:             NewSunoProxyClient(cfg),
+		SunoResource:          NewSunoResourceClient(cfg),
+		SunoUsageLog:          NewSunoUsageLogClient(cfg),
+		SunoVoice:             NewSunoVoiceClient(cfg),
+		SunoVoiceInstance:     NewSunoVoiceInstanceClient(cfg),
+		SunoVoicePhrase:       NewSunoVoicePhraseClient(cfg),
+		SunoVoiceRecording:    NewSunoVoiceRecordingClient(cfg),
+		SunoVoiceVerification: NewSunoVoiceVerificationClient(cfg),
+		SystemSetting:         NewSystemSettingClient(cfg),
+		TotpRecoveryCode:      NewTotpRecoveryCodeClient(cfg),
+		User:                  NewUserClient(cfg),
+		UserIdentity:          NewUserIdentityClient(cfg),
 	}, nil
 }
 
@@ -253,8 +283,9 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AdminAPIKey, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup,
-		c.SunoProxy, c.SunoResource, c.SunoUsageLog, c.SystemSetting,
-		c.TotpRecoveryCode, c.User, c.UserIdentity,
+		c.SunoProxy, c.SunoResource, c.SunoUsageLog, c.SunoVoice, c.SunoVoiceInstance,
+		c.SunoVoicePhrase, c.SunoVoiceRecording, c.SunoVoiceVerification,
+		c.SystemSetting, c.TotpRecoveryCode, c.User, c.UserIdentity,
 	} {
 		n.Use(hooks...)
 	}
@@ -265,8 +296,9 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AdminAPIKey, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup,
-		c.SunoProxy, c.SunoResource, c.SunoUsageLog, c.SystemSetting,
-		c.TotpRecoveryCode, c.User, c.UserIdentity,
+		c.SunoProxy, c.SunoResource, c.SunoUsageLog, c.SunoVoice, c.SunoVoiceInstance,
+		c.SunoVoicePhrase, c.SunoVoiceRecording, c.SunoVoiceVerification,
+		c.SystemSetting, c.TotpRecoveryCode, c.User, c.UserIdentity,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -293,6 +325,16 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.SunoResource.mutate(ctx, m)
 	case *SunoUsageLogMutation:
 		return c.SunoUsageLog.mutate(ctx, m)
+	case *SunoVoiceMutation:
+		return c.SunoVoice.mutate(ctx, m)
+	case *SunoVoiceInstanceMutation:
+		return c.SunoVoiceInstance.mutate(ctx, m)
+	case *SunoVoicePhraseMutation:
+		return c.SunoVoicePhrase.mutate(ctx, m)
+	case *SunoVoiceRecordingMutation:
+		return c.SunoVoiceRecording.mutate(ctx, m)
+	case *SunoVoiceVerificationMutation:
+		return c.SunoVoiceVerification.mutate(ctx, m)
 	case *SystemSettingMutation:
 		return c.SystemSetting.mutate(ctx, m)
 	case *TotpRecoveryCodeMutation:
@@ -1535,6 +1577,671 @@ func (c *SunoUsageLogClient) mutate(ctx context.Context, m *SunoUsageLogMutation
 	}
 }
 
+// SunoVoiceClient is a client for the SunoVoice schema.
+type SunoVoiceClient struct {
+	config
+}
+
+// NewSunoVoiceClient returns a client for the SunoVoice from the given config.
+func NewSunoVoiceClient(c config) *SunoVoiceClient {
+	return &SunoVoiceClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sunovoice.Hooks(f(g(h())))`.
+func (c *SunoVoiceClient) Use(hooks ...Hook) {
+	c.hooks.SunoVoice = append(c.hooks.SunoVoice, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sunovoice.Intercept(f(g(h())))`.
+func (c *SunoVoiceClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SunoVoice = append(c.inters.SunoVoice, interceptors...)
+}
+
+// Create returns a builder for creating a SunoVoice entity.
+func (c *SunoVoiceClient) Create() *SunoVoiceCreate {
+	mutation := newSunoVoiceMutation(c.config, OpCreate)
+	return &SunoVoiceCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SunoVoice entities.
+func (c *SunoVoiceClient) CreateBulk(builders ...*SunoVoiceCreate) *SunoVoiceCreateBulk {
+	return &SunoVoiceCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SunoVoiceClient) MapCreateBulk(slice any, setFunc func(*SunoVoiceCreate, int)) *SunoVoiceCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SunoVoiceCreateBulk{err: fmt.Errorf("calling to SunoVoiceClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SunoVoiceCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SunoVoiceCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SunoVoice.
+func (c *SunoVoiceClient) Update() *SunoVoiceUpdate {
+	mutation := newSunoVoiceMutation(c.config, OpUpdate)
+	return &SunoVoiceUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SunoVoiceClient) UpdateOne(_m *SunoVoice) *SunoVoiceUpdateOne {
+	mutation := newSunoVoiceMutation(c.config, OpUpdateOne, withSunoVoice(_m))
+	return &SunoVoiceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SunoVoiceClient) UpdateOneID(id uuid.UUID) *SunoVoiceUpdateOne {
+	mutation := newSunoVoiceMutation(c.config, OpUpdateOne, withSunoVoiceID(id))
+	return &SunoVoiceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SunoVoice.
+func (c *SunoVoiceClient) Delete() *SunoVoiceDelete {
+	mutation := newSunoVoiceMutation(c.config, OpDelete)
+	return &SunoVoiceDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SunoVoiceClient) DeleteOne(_m *SunoVoice) *SunoVoiceDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SunoVoiceClient) DeleteOneID(id uuid.UUID) *SunoVoiceDeleteOne {
+	builder := c.Delete().Where(sunovoice.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SunoVoiceDeleteOne{builder}
+}
+
+// Query returns a query builder for SunoVoice.
+func (c *SunoVoiceClient) Query() *SunoVoiceQuery {
+	return &SunoVoiceQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSunoVoice},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SunoVoice entity by its id.
+func (c *SunoVoiceClient) Get(ctx context.Context, id uuid.UUID) (*SunoVoice, error) {
+	return c.Query().Where(sunovoice.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SunoVoiceClient) GetX(ctx context.Context, id uuid.UUID) *SunoVoice {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SunoVoiceClient) Hooks() []Hook {
+	return c.hooks.SunoVoice
+}
+
+// Interceptors returns the client interceptors.
+func (c *SunoVoiceClient) Interceptors() []Interceptor {
+	return c.inters.SunoVoice
+}
+
+func (c *SunoVoiceClient) mutate(ctx context.Context, m *SunoVoiceMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SunoVoiceCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SunoVoiceUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SunoVoiceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SunoVoiceDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SunoVoice mutation op: %q", m.Op())
+	}
+}
+
+// SunoVoiceInstanceClient is a client for the SunoVoiceInstance schema.
+type SunoVoiceInstanceClient struct {
+	config
+}
+
+// NewSunoVoiceInstanceClient returns a client for the SunoVoiceInstance from the given config.
+func NewSunoVoiceInstanceClient(c config) *SunoVoiceInstanceClient {
+	return &SunoVoiceInstanceClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sunovoiceinstance.Hooks(f(g(h())))`.
+func (c *SunoVoiceInstanceClient) Use(hooks ...Hook) {
+	c.hooks.SunoVoiceInstance = append(c.hooks.SunoVoiceInstance, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sunovoiceinstance.Intercept(f(g(h())))`.
+func (c *SunoVoiceInstanceClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SunoVoiceInstance = append(c.inters.SunoVoiceInstance, interceptors...)
+}
+
+// Create returns a builder for creating a SunoVoiceInstance entity.
+func (c *SunoVoiceInstanceClient) Create() *SunoVoiceInstanceCreate {
+	mutation := newSunoVoiceInstanceMutation(c.config, OpCreate)
+	return &SunoVoiceInstanceCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SunoVoiceInstance entities.
+func (c *SunoVoiceInstanceClient) CreateBulk(builders ...*SunoVoiceInstanceCreate) *SunoVoiceInstanceCreateBulk {
+	return &SunoVoiceInstanceCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SunoVoiceInstanceClient) MapCreateBulk(slice any, setFunc func(*SunoVoiceInstanceCreate, int)) *SunoVoiceInstanceCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SunoVoiceInstanceCreateBulk{err: fmt.Errorf("calling to SunoVoiceInstanceClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SunoVoiceInstanceCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SunoVoiceInstanceCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SunoVoiceInstance.
+func (c *SunoVoiceInstanceClient) Update() *SunoVoiceInstanceUpdate {
+	mutation := newSunoVoiceInstanceMutation(c.config, OpUpdate)
+	return &SunoVoiceInstanceUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SunoVoiceInstanceClient) UpdateOne(_m *SunoVoiceInstance) *SunoVoiceInstanceUpdateOne {
+	mutation := newSunoVoiceInstanceMutation(c.config, OpUpdateOne, withSunoVoiceInstance(_m))
+	return &SunoVoiceInstanceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SunoVoiceInstanceClient) UpdateOneID(id uuid.UUID) *SunoVoiceInstanceUpdateOne {
+	mutation := newSunoVoiceInstanceMutation(c.config, OpUpdateOne, withSunoVoiceInstanceID(id))
+	return &SunoVoiceInstanceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SunoVoiceInstance.
+func (c *SunoVoiceInstanceClient) Delete() *SunoVoiceInstanceDelete {
+	mutation := newSunoVoiceInstanceMutation(c.config, OpDelete)
+	return &SunoVoiceInstanceDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SunoVoiceInstanceClient) DeleteOne(_m *SunoVoiceInstance) *SunoVoiceInstanceDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SunoVoiceInstanceClient) DeleteOneID(id uuid.UUID) *SunoVoiceInstanceDeleteOne {
+	builder := c.Delete().Where(sunovoiceinstance.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SunoVoiceInstanceDeleteOne{builder}
+}
+
+// Query returns a query builder for SunoVoiceInstance.
+func (c *SunoVoiceInstanceClient) Query() *SunoVoiceInstanceQuery {
+	return &SunoVoiceInstanceQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSunoVoiceInstance},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SunoVoiceInstance entity by its id.
+func (c *SunoVoiceInstanceClient) Get(ctx context.Context, id uuid.UUID) (*SunoVoiceInstance, error) {
+	return c.Query().Where(sunovoiceinstance.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SunoVoiceInstanceClient) GetX(ctx context.Context, id uuid.UUID) *SunoVoiceInstance {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SunoVoiceInstanceClient) Hooks() []Hook {
+	return c.hooks.SunoVoiceInstance
+}
+
+// Interceptors returns the client interceptors.
+func (c *SunoVoiceInstanceClient) Interceptors() []Interceptor {
+	return c.inters.SunoVoiceInstance
+}
+
+func (c *SunoVoiceInstanceClient) mutate(ctx context.Context, m *SunoVoiceInstanceMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SunoVoiceInstanceCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SunoVoiceInstanceUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SunoVoiceInstanceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SunoVoiceInstanceDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SunoVoiceInstance mutation op: %q", m.Op())
+	}
+}
+
+// SunoVoicePhraseClient is a client for the SunoVoicePhrase schema.
+type SunoVoicePhraseClient struct {
+	config
+}
+
+// NewSunoVoicePhraseClient returns a client for the SunoVoicePhrase from the given config.
+func NewSunoVoicePhraseClient(c config) *SunoVoicePhraseClient {
+	return &SunoVoicePhraseClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sunovoicephrase.Hooks(f(g(h())))`.
+func (c *SunoVoicePhraseClient) Use(hooks ...Hook) {
+	c.hooks.SunoVoicePhrase = append(c.hooks.SunoVoicePhrase, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sunovoicephrase.Intercept(f(g(h())))`.
+func (c *SunoVoicePhraseClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SunoVoicePhrase = append(c.inters.SunoVoicePhrase, interceptors...)
+}
+
+// Create returns a builder for creating a SunoVoicePhrase entity.
+func (c *SunoVoicePhraseClient) Create() *SunoVoicePhraseCreate {
+	mutation := newSunoVoicePhraseMutation(c.config, OpCreate)
+	return &SunoVoicePhraseCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SunoVoicePhrase entities.
+func (c *SunoVoicePhraseClient) CreateBulk(builders ...*SunoVoicePhraseCreate) *SunoVoicePhraseCreateBulk {
+	return &SunoVoicePhraseCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SunoVoicePhraseClient) MapCreateBulk(slice any, setFunc func(*SunoVoicePhraseCreate, int)) *SunoVoicePhraseCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SunoVoicePhraseCreateBulk{err: fmt.Errorf("calling to SunoVoicePhraseClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SunoVoicePhraseCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SunoVoicePhraseCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SunoVoicePhrase.
+func (c *SunoVoicePhraseClient) Update() *SunoVoicePhraseUpdate {
+	mutation := newSunoVoicePhraseMutation(c.config, OpUpdate)
+	return &SunoVoicePhraseUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SunoVoicePhraseClient) UpdateOne(_m *SunoVoicePhrase) *SunoVoicePhraseUpdateOne {
+	mutation := newSunoVoicePhraseMutation(c.config, OpUpdateOne, withSunoVoicePhrase(_m))
+	return &SunoVoicePhraseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SunoVoicePhraseClient) UpdateOneID(id string) *SunoVoicePhraseUpdateOne {
+	mutation := newSunoVoicePhraseMutation(c.config, OpUpdateOne, withSunoVoicePhraseID(id))
+	return &SunoVoicePhraseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SunoVoicePhrase.
+func (c *SunoVoicePhraseClient) Delete() *SunoVoicePhraseDelete {
+	mutation := newSunoVoicePhraseMutation(c.config, OpDelete)
+	return &SunoVoicePhraseDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SunoVoicePhraseClient) DeleteOne(_m *SunoVoicePhrase) *SunoVoicePhraseDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SunoVoicePhraseClient) DeleteOneID(id string) *SunoVoicePhraseDeleteOne {
+	builder := c.Delete().Where(sunovoicephrase.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SunoVoicePhraseDeleteOne{builder}
+}
+
+// Query returns a query builder for SunoVoicePhrase.
+func (c *SunoVoicePhraseClient) Query() *SunoVoicePhraseQuery {
+	return &SunoVoicePhraseQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSunoVoicePhrase},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SunoVoicePhrase entity by its id.
+func (c *SunoVoicePhraseClient) Get(ctx context.Context, id string) (*SunoVoicePhrase, error) {
+	return c.Query().Where(sunovoicephrase.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SunoVoicePhraseClient) GetX(ctx context.Context, id string) *SunoVoicePhrase {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SunoVoicePhraseClient) Hooks() []Hook {
+	return c.hooks.SunoVoicePhrase
+}
+
+// Interceptors returns the client interceptors.
+func (c *SunoVoicePhraseClient) Interceptors() []Interceptor {
+	return c.inters.SunoVoicePhrase
+}
+
+func (c *SunoVoicePhraseClient) mutate(ctx context.Context, m *SunoVoicePhraseMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SunoVoicePhraseCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SunoVoicePhraseUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SunoVoicePhraseUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SunoVoicePhraseDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SunoVoicePhrase mutation op: %q", m.Op())
+	}
+}
+
+// SunoVoiceRecordingClient is a client for the SunoVoiceRecording schema.
+type SunoVoiceRecordingClient struct {
+	config
+}
+
+// NewSunoVoiceRecordingClient returns a client for the SunoVoiceRecording from the given config.
+func NewSunoVoiceRecordingClient(c config) *SunoVoiceRecordingClient {
+	return &SunoVoiceRecordingClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sunovoicerecording.Hooks(f(g(h())))`.
+func (c *SunoVoiceRecordingClient) Use(hooks ...Hook) {
+	c.hooks.SunoVoiceRecording = append(c.hooks.SunoVoiceRecording, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sunovoicerecording.Intercept(f(g(h())))`.
+func (c *SunoVoiceRecordingClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SunoVoiceRecording = append(c.inters.SunoVoiceRecording, interceptors...)
+}
+
+// Create returns a builder for creating a SunoVoiceRecording entity.
+func (c *SunoVoiceRecordingClient) Create() *SunoVoiceRecordingCreate {
+	mutation := newSunoVoiceRecordingMutation(c.config, OpCreate)
+	return &SunoVoiceRecordingCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SunoVoiceRecording entities.
+func (c *SunoVoiceRecordingClient) CreateBulk(builders ...*SunoVoiceRecordingCreate) *SunoVoiceRecordingCreateBulk {
+	return &SunoVoiceRecordingCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SunoVoiceRecordingClient) MapCreateBulk(slice any, setFunc func(*SunoVoiceRecordingCreate, int)) *SunoVoiceRecordingCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SunoVoiceRecordingCreateBulk{err: fmt.Errorf("calling to SunoVoiceRecordingClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SunoVoiceRecordingCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SunoVoiceRecordingCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SunoVoiceRecording.
+func (c *SunoVoiceRecordingClient) Update() *SunoVoiceRecordingUpdate {
+	mutation := newSunoVoiceRecordingMutation(c.config, OpUpdate)
+	return &SunoVoiceRecordingUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SunoVoiceRecordingClient) UpdateOne(_m *SunoVoiceRecording) *SunoVoiceRecordingUpdateOne {
+	mutation := newSunoVoiceRecordingMutation(c.config, OpUpdateOne, withSunoVoiceRecording(_m))
+	return &SunoVoiceRecordingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SunoVoiceRecordingClient) UpdateOneID(id string) *SunoVoiceRecordingUpdateOne {
+	mutation := newSunoVoiceRecordingMutation(c.config, OpUpdateOne, withSunoVoiceRecordingID(id))
+	return &SunoVoiceRecordingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SunoVoiceRecording.
+func (c *SunoVoiceRecordingClient) Delete() *SunoVoiceRecordingDelete {
+	mutation := newSunoVoiceRecordingMutation(c.config, OpDelete)
+	return &SunoVoiceRecordingDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SunoVoiceRecordingClient) DeleteOne(_m *SunoVoiceRecording) *SunoVoiceRecordingDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SunoVoiceRecordingClient) DeleteOneID(id string) *SunoVoiceRecordingDeleteOne {
+	builder := c.Delete().Where(sunovoicerecording.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SunoVoiceRecordingDeleteOne{builder}
+}
+
+// Query returns a query builder for SunoVoiceRecording.
+func (c *SunoVoiceRecordingClient) Query() *SunoVoiceRecordingQuery {
+	return &SunoVoiceRecordingQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSunoVoiceRecording},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SunoVoiceRecording entity by its id.
+func (c *SunoVoiceRecordingClient) Get(ctx context.Context, id string) (*SunoVoiceRecording, error) {
+	return c.Query().Where(sunovoicerecording.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SunoVoiceRecordingClient) GetX(ctx context.Context, id string) *SunoVoiceRecording {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SunoVoiceRecordingClient) Hooks() []Hook {
+	return c.hooks.SunoVoiceRecording
+}
+
+// Interceptors returns the client interceptors.
+func (c *SunoVoiceRecordingClient) Interceptors() []Interceptor {
+	return c.inters.SunoVoiceRecording
+}
+
+func (c *SunoVoiceRecordingClient) mutate(ctx context.Context, m *SunoVoiceRecordingMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SunoVoiceRecordingCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SunoVoiceRecordingUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SunoVoiceRecordingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SunoVoiceRecordingDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SunoVoiceRecording mutation op: %q", m.Op())
+	}
+}
+
+// SunoVoiceVerificationClient is a client for the SunoVoiceVerification schema.
+type SunoVoiceVerificationClient struct {
+	config
+}
+
+// NewSunoVoiceVerificationClient returns a client for the SunoVoiceVerification from the given config.
+func NewSunoVoiceVerificationClient(c config) *SunoVoiceVerificationClient {
+	return &SunoVoiceVerificationClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sunovoiceverification.Hooks(f(g(h())))`.
+func (c *SunoVoiceVerificationClient) Use(hooks ...Hook) {
+	c.hooks.SunoVoiceVerification = append(c.hooks.SunoVoiceVerification, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sunovoiceverification.Intercept(f(g(h())))`.
+func (c *SunoVoiceVerificationClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SunoVoiceVerification = append(c.inters.SunoVoiceVerification, interceptors...)
+}
+
+// Create returns a builder for creating a SunoVoiceVerification entity.
+func (c *SunoVoiceVerificationClient) Create() *SunoVoiceVerificationCreate {
+	mutation := newSunoVoiceVerificationMutation(c.config, OpCreate)
+	return &SunoVoiceVerificationCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SunoVoiceVerification entities.
+func (c *SunoVoiceVerificationClient) CreateBulk(builders ...*SunoVoiceVerificationCreate) *SunoVoiceVerificationCreateBulk {
+	return &SunoVoiceVerificationCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SunoVoiceVerificationClient) MapCreateBulk(slice any, setFunc func(*SunoVoiceVerificationCreate, int)) *SunoVoiceVerificationCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SunoVoiceVerificationCreateBulk{err: fmt.Errorf("calling to SunoVoiceVerificationClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SunoVoiceVerificationCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SunoVoiceVerificationCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SunoVoiceVerification.
+func (c *SunoVoiceVerificationClient) Update() *SunoVoiceVerificationUpdate {
+	mutation := newSunoVoiceVerificationMutation(c.config, OpUpdate)
+	return &SunoVoiceVerificationUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SunoVoiceVerificationClient) UpdateOne(_m *SunoVoiceVerification) *SunoVoiceVerificationUpdateOne {
+	mutation := newSunoVoiceVerificationMutation(c.config, OpUpdateOne, withSunoVoiceVerification(_m))
+	return &SunoVoiceVerificationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SunoVoiceVerificationClient) UpdateOneID(id string) *SunoVoiceVerificationUpdateOne {
+	mutation := newSunoVoiceVerificationMutation(c.config, OpUpdateOne, withSunoVoiceVerificationID(id))
+	return &SunoVoiceVerificationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SunoVoiceVerification.
+func (c *SunoVoiceVerificationClient) Delete() *SunoVoiceVerificationDelete {
+	mutation := newSunoVoiceVerificationMutation(c.config, OpDelete)
+	return &SunoVoiceVerificationDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SunoVoiceVerificationClient) DeleteOne(_m *SunoVoiceVerification) *SunoVoiceVerificationDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SunoVoiceVerificationClient) DeleteOneID(id string) *SunoVoiceVerificationDeleteOne {
+	builder := c.Delete().Where(sunovoiceverification.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SunoVoiceVerificationDeleteOne{builder}
+}
+
+// Query returns a query builder for SunoVoiceVerification.
+func (c *SunoVoiceVerificationClient) Query() *SunoVoiceVerificationQuery {
+	return &SunoVoiceVerificationQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSunoVoiceVerification},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SunoVoiceVerification entity by its id.
+func (c *SunoVoiceVerificationClient) Get(ctx context.Context, id string) (*SunoVoiceVerification, error) {
+	return c.Query().Where(sunovoiceverification.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SunoVoiceVerificationClient) GetX(ctx context.Context, id string) *SunoVoiceVerification {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SunoVoiceVerificationClient) Hooks() []Hook {
+	return c.hooks.SunoVoiceVerification
+}
+
+// Interceptors returns the client interceptors.
+func (c *SunoVoiceVerificationClient) Interceptors() []Interceptor {
+	return c.inters.SunoVoiceVerification
+}
+
+func (c *SunoVoiceVerificationClient) mutate(ctx context.Context, m *SunoVoiceVerificationMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SunoVoiceVerificationCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SunoVoiceVerificationUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SunoVoiceVerificationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SunoVoiceVerificationDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SunoVoiceVerification mutation op: %q", m.Op())
+	}
+}
+
 // SystemSettingClient is a client for the SystemSetting schema.
 type SystemSettingClient struct {
 	config
@@ -2167,12 +2874,14 @@ func (c *UserIdentityClient) mutate(ctx context.Context, m *UserIdentityMutation
 type (
 	hooks struct {
 		AdminAPIKey, Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy,
-		SunoResource, SunoUsageLog, SystemSetting, TotpRecoveryCode, User,
-		UserIdentity []ent.Hook
+		SunoResource, SunoUsageLog, SunoVoice, SunoVoiceInstance, SunoVoicePhrase,
+		SunoVoiceRecording, SunoVoiceVerification, SystemSetting, TotpRecoveryCode,
+		User, UserIdentity []ent.Hook
 	}
 	inters struct {
 		AdminAPIKey, Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy,
-		SunoResource, SunoUsageLog, SystemSetting, TotpRecoveryCode, User,
-		UserIdentity []ent.Interceptor
+		SunoResource, SunoUsageLog, SunoVoice, SunoVoiceInstance, SunoVoicePhrase,
+		SunoVoiceRecording, SunoVoiceVerification, SystemSetting, TotpRecoveryCode,
+		User, UserIdentity []ent.Interceptor
 	}
 )

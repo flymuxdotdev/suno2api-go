@@ -1,0 +1,131 @@
+package data
+
+import (
+	"context"
+	"net/http"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
+)
+
+// Suno takes a moment to know an upload, and may ask to slow down: both
+// are waited out on the same account instead of failing the recording.
+// Anything else it says is final.
+func TestOAuthDriverVoiceStemIsRetriedWhileSunoCatchesUp(t *testing.T) {
+	drv, suno := newVoiceStudio(t)
+	suno.script(func(s *voiceStudio) {
+		s.stemAnswers = []studioAnswer{
+			jsonAnswer(http.StatusNotFound, map[string]string{"detail": "Upload not found"}),
+			jsonAnswer(http.StatusTooManyRequests, map[string]string{"detail": "Too many requests"}),
+			{}, // Suno has caught up.
+		}
+	})
+
+	status, body := forward(t, drv, recordingRequest("", 12))
+	wantOK(t, status, body)
+	if body["status"] != "complete" || body["voice_recording_id"] != "rec-3" {
+		t.Errorf("recording = %v; want the third stem request's result", body)
+	}
+	if _, stems, _, _ := suno.counters(); stems != 3 {
+		t.Errorf("stem requested %d times, want 3", stems)
+	}
+	stem := "POST /api/processed_clip/voice-vox-stem"
+	if calls := suno.allCalls(); !reflect.DeepEqual(calls, []string{
+		"GET /api/persona/get-personas/", "POST /api/uploads/audio/", "POST /s3/upload",
+		"POST /api/uploads/audio/up-1/upload-finish/", stem, stem, stem,
+	}) {
+		t.Errorf("calls = %v; the upload must not be repeated while its stem is retried", calls)
+	}
+
+	// An upload Suno will not process is not tried again on its behalf.
+	suno.script(func(s *voiceStudio) {
+		s.stemAnswers = []studioAnswer{jsonAnswer(http.StatusBadRequest, map[string]string{"detail": "Audio is too short"})}
+	})
+	status, body = forward(t, drv, recordingRequest("", 12))
+	wantStatus(t, status, body, http.StatusBadRequest, "invalid_request")
+	if _, stems, _, _ := suno.counters(); stems != 4 {
+		t.Errorf("stem requested %d times in all, want 4", stems)
+	}
+}
+
+// A recording or a match Suno has not decided yet is polled until it has,
+// for as long as the caller allows.
+func TestOAuthDriverVoiceWaitsForSunoToDecide(t *testing.T) {
+	drv, suno := newVoiceStudio(t)
+	suno.script(func(s *voiceStudio) {
+		s.stemStatuses = []string{"streaming"}
+		s.clipStatuses = []string{"streaming", "complete"}
+		s.matchStatus = "pending"
+		s.matchPollStatuses = []string{"pending", "approved"}
+	})
+	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "", nil)
+
+	clip, err := drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{
+		WAV: testWAV(12), VocalEndS: 12, WaitForProcessing: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	if !clip.Ready() || clip.ID != "clip-1" || clip.VoiceRecordingID != "rec-1" {
+		t.Errorf("clip = %+v; want it read complete", clip)
+	}
+	match, err := drv.SubmitVoiceVerification(context.Background(), in, biz.SunoVoiceVerificationRequest{
+		VoiceRecordingID: "rec-1", VerificationRecordingID: "rec-2", PhraseID: "phrase-1", WaitForResult: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("match: %v", err)
+	}
+	if !match.Approved() || match.ID != "ver-1" {
+		t.Errorf("match = %+v; want it read approved", match)
+	}
+	if _, _, clipReads, matchReads := suno.counters(); clipReads != 2 || matchReads != 2 {
+		t.Errorf("clip read %d times and match %d times; want each polled until decided", clipReads, matchReads)
+	}
+
+	// With no time to wait, the last state is returned as it is.
+	suno.script(func(s *voiceStudio) {
+		s.stemStatuses = []string{"streaming"}
+		s.matchStatus = "pending"
+	})
+	clip, err = drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{WAV: testWAV(12), VocalEndS: 12})
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	if clip.Ready() || clip.Status != "streaming" {
+		t.Errorf("clip = %+v; want it still streaming", clip)
+	}
+	match, err = drv.SubmitVoiceVerification(context.Background(), in, biz.SunoVoiceVerificationRequest{
+		VoiceRecordingID: "rec-1", VerificationRecordingID: "rec-2", PhraseID: "phrase-1",
+	})
+	if err != nil {
+		t.Fatalf("match: %v", err)
+	}
+	if match.Approved() || match.Rejected() {
+		t.Errorf("match = %+v; want it still pending", match)
+	}
+	if _, _, clipReads, matchReads := suno.counters(); clipReads != 2 || matchReads != 2 {
+		t.Errorf("clip read %d times and match %d times; want neither polled", clipReads, matchReads)
+	}
+}
+
+// A recording Suno could not process is reported as such, and so is a
+// match it rejected.
+func TestOAuthDriverVoiceReportsWhatSunoRejected(t *testing.T) {
+	drv, suno := newVoiceStudio(t)
+	suno.script(func(s *voiceStudio) { s.stemStatuses = []string{"error"} })
+
+	status, body := forward(t, drv, recordingRequest("", 12))
+	wantStatus(t, status, body, http.StatusUnprocessableEntity, "voice_recording_failed")
+
+	suno.script(func(s *voiceStudio) {
+		s.matchStatus = "rejected"
+	})
+	status, body = forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices/verifications", "",
+		[]byte(`{"voice_recording_id":"rec-1","verification_recording_id":"rec-2","phrase_id":"phrase-1"}`)))
+	wantOK(t, status, body)
+	if body["status"] != "rejected" {
+		t.Errorf("verification = %v; Suno's rejection is the client's to see", body)
+	}
+}

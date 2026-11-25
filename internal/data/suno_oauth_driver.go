@@ -31,7 +31,7 @@ const (
 	sunoStudioTimeout          = 120 * time.Second
 	maxSunoGatewayResponseSize = 10 << 20 // 10 MiB
 	sunoMaxCiphertextBytes     = 80 << 20 // 80 MiB
-	sunoMaxUploadErrorBytes = 4096
+	sunoMaxUploadErrorBytes    = 4096
 
 	sunoDefaultMV = "chirp-hawk"
 	sunoMiniMV    = "chirp-goose"
@@ -56,6 +56,10 @@ type sunoOAuthDriver struct {
 	doerFactory   func(proxyURL *url.URL) (sunoDoer, error)
 	// allowAnyUploadHost is only set in unit tests targeting httptest servers.
 	allowAnyUploadHost bool
+	// Pacing of the voice enrolment calls. Zero means the defaults, which
+	// follow Suno's web app; tests shorten them.
+	voiceStemDelay time.Duration
+	voicePollEvery time.Duration
 
 	directOnce sync.Once
 	directDoer sunoDoer
@@ -89,7 +93,8 @@ func (d *sunoOAuthDriver) AuthType() string {
 
 func (d *sunoOAuthDriver) Supports(cap biz.SunoCapability) bool {
 	switch cap {
-	case biz.SunoCapAudio, biz.SunoCapUpload, biz.SunoCapSounds, biz.SunoCapSpeech:
+	case biz.SunoCapAudio, biz.SunoCapUpload, biz.SunoCapSounds, biz.SunoCapSpeech,
+		biz.SunoCapVoiceRead, biz.SunoCapVoiceEnroll, biz.SunoCapVoiceGenerate:
 		return true
 	default:
 		return false
@@ -154,6 +159,10 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 		}
 	}
 
+	if isVoicePath(segs) {
+		return d.forwardVoice(ctx, in, segs)
+	}
+
 	return v0DriverError(http.StatusNotImplemented, "not_implemented", fmt.Sprintf("oauth driver does not support %s %s", in.Method, in.Path)), nil
 }
 
@@ -187,14 +196,14 @@ func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstrea
 // --- Studio Generation & Captcha ---
 
 type studioGenerateRequest struct {
-	Token          string                 `json:"token"`
-	TokenProvider  *int                   `json:"token_provider"`
-	GenerationType string                 `json:"generation_type"`
-	Title          string                 `json:"title"`
-	Prompt         string                 `json:"prompt"`
-	Tags           string                 `json:"tags"`
-	NegativeTags   string                 `json:"negative_tags"`
-	MV             string                 `json:"mv"`
+	Token          string `json:"token"`
+	TokenProvider  *int   `json:"token_provider"`
+	GenerationType string `json:"generation_type"`
+	Title          string `json:"title"`
+	Prompt         string `json:"prompt"`
+	Tags           string `json:"tags"`
+	NegativeTags   string `json:"negative_tags"`
+	MV             string `json:"mv"`
 
 	MakeInstrumental *bool                  `json:"make_instrumental,omitempty"`
 	Metadata         studioGenerateMetadata `json:"metadata"`
@@ -387,6 +396,16 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 				genReq.LyricsProjectID = projID
 			}
 		}
+	}
+
+	// A voice persona sings the lyrics: no cover or continuation clip is
+	// involved, so those stay null. Custom mode with task "vox" is the
+	// combination Suno's own client sends; simple mode keeps its task.
+	if personaID := strings.TrimSpace(in.PersonaID); personaID != "" {
+		if !isSimple {
+			genReq.Task = "vox"
+		}
+		genReq.PersonaID = &personaID
 	}
 
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)

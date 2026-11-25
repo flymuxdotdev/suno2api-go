@@ -24,6 +24,8 @@ const (
 	sunoPollAttemptTimeout   = 30 * time.Second
 	sunoIngestMaxRetry       = 5
 	sunoIngestAttemptTimeout = 3 * time.Minute
+	sunoVoiceBindMaxRetry    = 4
+	sunoVoiceBindAttemptTime = 6 * time.Minute
 )
 
 type mailQueue struct {
@@ -109,6 +111,38 @@ func (q *sunoClipQueue) EnqueueMediaIngest(ctx context.Context, p biz.SunoMediaI
 		asynq.MaxRetry(sunoIngestMaxRetry),
 		asynq.Timeout(sunoIngestAttemptTimeout),
 	)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
+}
+
+// NewSunoVoiceQueue creates a biz.SunoVoiceQueue on the shared Redis client.
+func NewSunoVoiceQueue(data *Data) biz.SunoVoiceQueue {
+	return &sunoClipQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
+}
+
+// EnqueueVoiceBind queues the rebuild of a voice. A rebuild of the same
+// voice in the same cycle that is already queued or running makes it a
+// no-op.
+//
+// The cycle is part of the task ID on purpose. asynq keeps the ID of a task
+// that failed its last retry, so an ID without the cycle would keep the
+// voice from being rebuilt again for days.
+func (q *sunoClipQueue) EnqueueVoiceBind(ctx context.Context, p biz.SunoVoiceBindPayload, delay time.Duration) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	opts := []asynq.Option{
+		asynq.TaskID(fmt.Sprintf("suno:voice_bind:%s:%d", p.VoiceID, p.DeadlineAt.Unix())),
+		asynq.MaxRetry(sunoVoiceBindMaxRetry),
+		asynq.Timeout(sunoVoiceBindAttemptTime),
+	}
+	if delay > 0 {
+		opts = append(opts, asynq.ProcessIn(delay))
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoVoiceBind, raw), opts...)
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
 	}

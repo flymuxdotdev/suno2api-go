@@ -1,0 +1,301 @@
+package data
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
+
+	"entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
+)
+
+// The voice stores against Postgres. Two repos stand for two replicas.
+func TestSunoVoiceReposIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	repo, other := NewSunoVoiceRepo(d), NewSunoVoiceRepo(d)
+	enrolments := NewSunoVoiceEnrolmentRepo(d)
+	keyID, acc1, acc2 := uuid.New(), uuid.New(), uuid.New()
+
+	t.Run("enrolling a voice closes its enrolment in one transaction", func(t *testing.T) {
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+			ID: "rec-1", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-1", VocalEndS: 12,
+		}))
+		must(t, enrolments.CreateVoicePhrase(ctx, &biz.SunoVoicePhraseRecord{ID: "phrase-1", AccountID: acc1, APIKeyID: keyID, Language: "en"}))
+		must(t, enrolments.CreateVoiceVerification(ctx, &biz.SunoVoiceVerification{
+			ID: "ver-1", AccountID: acc1, APIKeyID: keyID, VoiceRecordingID: "rec-1", PhraseID: "phrase-1", Status: biz.VoiceVerificationApproved,
+		}))
+
+		voice := &biz.SunoVoice{ID: uuid.New(), APIKeyID: keyID, SourceRecordingID: "rec-1", Name: "My voice", Language: "en"}
+		instance := &biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc1, NativePersonaID: "persona-1", SourceRecordingID: "rec-1"}
+		must(t, repo.EnrolVoice(ctx, voice, instance, "ver-1"))
+
+		stored, err := repo.GetVoice(ctx, voice.ID)
+		must(t, err)
+		if stored.State != biz.VoiceStateReady || stored.Language != "en" || stored.Name != "My voice" {
+			t.Errorf("voice = %+v", stored)
+		}
+		ready, err := repo.ReadyVoiceInstance(ctx, voice.ID)
+		must(t, err)
+		if ready == nil || ready.AccountID != acc1 || ready.Generation != 1 || ready.NativePersonaID != "persona-1" {
+			t.Errorf("instance = %+v; want the first one ready", ready)
+		}
+		rec, err := enrolments.GetVoiceRecording(ctx, "rec-1")
+		must(t, err)
+		if rec.VoiceID == nil || *rec.VoiceID != voice.ID {
+			t.Errorf("the recording does not belong to the voice: %+v", rec)
+		}
+		verification, err := enrolments.GetVoiceVerification(ctx, "ver-1")
+		must(t, err)
+		if verification.VoiceID == nil || *verification.VoiceID != voice.ID {
+			t.Errorf("the verification does not belong to the voice: %+v", verification)
+		}
+		if _, err := enrolments.GetVoicePhrase(ctx, "phrase-1"); !errors.Is(err, biz.ErrVoicePhraseNotFound) {
+			t.Errorf("the phrase is still there: %v", err)
+		}
+		// The recording no longer waits for a voice.
+		if open, err := enrolments.LatestOpenSourceVoiceRecording(ctx, keyID); open != nil || err != nil && !errors.Is(err, biz.ErrVoiceRecordingNotFound) {
+			t.Errorf("open recording = %+v, %v; want none", open, err)
+		}
+	})
+
+	t.Run("a failed enrolment leaves nothing behind", func(t *testing.T) {
+		first, err := repo.ListVoices(ctx)
+		must(t, err)
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+			ID: "rec-2", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-2", VocalEndS: 12,
+		}))
+		must(t, enrolments.CreateVoicePhrase(ctx, &biz.SunoVoicePhraseRecord{ID: "phrase-2", AccountID: acc1, APIKeyID: keyID, Language: "en"}))
+		must(t, enrolments.CreateVoiceVerification(ctx, &biz.SunoVoiceVerification{
+			ID: "ver-2", AccountID: acc1, APIKeyID: keyID, VoiceRecordingID: "rec-2", PhraseID: "phrase-2",
+		}))
+		taken, err := repo.ReadyVoiceInstance(ctx, first[0].ID)
+		must(t, err)
+
+		// The voice is stored and then its instance is not: the instance's
+		// ID is the first voice's.
+		voice := &biz.SunoVoice{ID: uuid.New(), APIKeyID: keyID, SourceRecordingID: "rec-2", Name: "Second", Language: "en"}
+		instance := &biz.SunoVoiceInstance{ID: taken.ID, AccountID: acc2, NativePersonaID: "persona-2", SourceRecordingID: "rec-2"}
+		if err := repo.EnrolVoice(ctx, voice, instance, "ver-2"); err == nil {
+			t.Fatal("the enrolment succeeded with a taken instance ID")
+		}
+		if _, err := repo.GetVoice(ctx, voice.ID); !errors.Is(err, biz.ErrSunoVoiceNotFound) {
+			t.Errorf("the voice was stored: %v", err)
+		}
+		if rec, err := enrolments.GetVoiceRecording(ctx, "rec-2"); err != nil || rec.VoiceID != nil {
+			t.Errorf("the recording was attached: %+v, %v", rec, err)
+		}
+		if _, err := enrolments.GetVoicePhrase(ctx, "phrase-2"); err != nil {
+			t.Errorf("the phrase was consumed: %v", err)
+		}
+	})
+
+	t.Run("a voice has one ready instance", func(t *testing.T) {
+		now := time.Now().UTC()
+		voiceID := uuid.New()
+		must(t, repo.EnrolVoice(ctx,
+			&biz.SunoVoice{ID: voiceID, APIKeyID: keyID, SourceRecordingID: "rec-3", Name: "Third", Language: "en"},
+			&biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc1, NativePersonaID: "persona-3", SourceRecordingID: "rec-3"}, ""))
+
+		// Rebuilt on the other account, by the other replica.
+		second, err := other.PublishVoiceInstance(ctx, voiceID, acc2, "persona-4", "rec-4", now)
+		must(t, err)
+		if second.Status != biz.VoiceInstanceReady || second.Generation != 2 {
+			t.Errorf("published = %+v; want it ready, generation 2", second)
+		}
+		first, err := repo.VoiceInstanceOnAccount(ctx, voiceID, acc1)
+		must(t, err)
+		if first.Status != biz.VoiceInstanceUnavailable || first.UnavailableReason != "superseded" {
+			t.Errorf("the first instance = %+v; want it superseded", first)
+		}
+
+		// Back on the first account: its persona is on record, so no new
+		// instance is made.
+		again, err := repo.PublishVoiceInstance(ctx, voiceID, acc1, "persona-3", "rec-5", now)
+		must(t, err)
+		if again.ID != first.ID || again.Generation != 3 || again.SourceRecordingID != "rec-5" {
+			t.Errorf("published again = %+v; want the first instance back, generation 3", again)
+		}
+		ready, err := other.ReadyVoiceInstance(ctx, voiceID)
+		must(t, err)
+		if ready == nil || ready.AccountID != acc1 {
+			t.Errorf("ready instance = %+v; want the first account's", ready)
+		}
+		// The database itself refuses a second ready instance.
+		_, err = d.db.SunoVoiceInstance.Create().
+			SetID(uuid.New()).SetVoiceID(voiceID).SetAccountID(uuid.New()).SetNativePersonaID("persona-x").
+			SetSourceRecordingID("rec-x").SetStatus(biz.VoiceInstanceReady).Save(ctx)
+		if err == nil {
+			t.Error("the database took a second ready instance")
+		}
+		// A persona on record for another voice is not taken over.
+		otherVoice := uuid.New()
+		must(t, repo.EnrolVoice(ctx,
+			&biz.SunoVoice{ID: otherVoice, APIKeyID: keyID, SourceRecordingID: "rec-6", Name: "Fourth", Language: "en"},
+			&biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc2, NativePersonaID: "persona-6", SourceRecordingID: "rec-6"}, ""))
+		if _, err := repo.PublishVoiceInstance(ctx, otherVoice, acc1, "persona-3", "rec-6", now); err == nil {
+			t.Error("a voice was published with another voice's persona")
+		}
+		ready, err = repo.ReadyVoiceInstance(ctx, voiceID)
+		must(t, err)
+		if ready == nil || ready.AccountID != acc1 {
+			t.Errorf("ready instance = %+v; the failed publish must change nothing", ready)
+		}
+	})
+
+	t.Run("the rebuild lease is held by one replica at a time", func(t *testing.T) {
+		voices, err := repo.ListVoices(ctx)
+		must(t, err)
+		voiceID := voices[len(voices)-1].ID
+		now := time.Now().UTC()
+
+		ok, err := repo.AcquireBindLease(ctx, voiceID, now, now.Add(time.Minute))
+		must(t, err)
+		if !ok {
+			t.Fatal("the first replica did not get the lease")
+		}
+		ok, err = other.AcquireBindLease(ctx, voiceID, now.Add(time.Second), now.Add(2*time.Minute))
+		must(t, err)
+		if ok {
+			t.Fatal("the second replica got a lease that is held")
+		}
+		// Once it has run out it is free again.
+		ok, err = other.AcquireBindLease(ctx, voiceID, now.Add(2*time.Minute), now.Add(3*time.Minute))
+		must(t, err)
+		if !ok {
+			t.Fatal("the lease was not retaken after it ran out")
+		}
+		// Only the holder's release frees it.
+		must(t, repo.ReleaseBindLease(ctx, voiceID, now.Add(time.Minute)))
+		stored, err := repo.GetVoice(ctx, voiceID)
+		must(t, err)
+		if stored.BindLeaseUntil == nil || !stored.BindLeaseUntil.Equal(now.Add(3*time.Minute)) {
+			t.Errorf("lease = %v; want the holder's", stored.BindLeaseUntil)
+		}
+		must(t, other.ReleaseBindLease(ctx, voiceID, now.Add(3*time.Minute)))
+		stored, err = repo.GetVoice(ctx, voiceID)
+		must(t, err)
+		if stored.BindLeaseUntil != nil {
+			t.Errorf("lease = %v; want none", stored.BindLeaseUntil)
+		}
+
+		// Whatever the timing, one of many replicas gets it.
+		var got atomic.Int32
+		var wg sync.WaitGroup
+		for i := range 12 {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				r := NewSunoVoiceRepo(d)
+				at := now.Add(time.Duration(i) * time.Millisecond)
+				if ok, err := r.AcquireBindLease(ctx, voiceID, at, at.Add(time.Minute)); err != nil {
+					t.Errorf("replica %d: %v", i, err)
+				} else if ok {
+					got.Add(1)
+				}
+			}(i)
+		}
+		wg.Wait()
+		if got.Load() != 1 {
+			t.Errorf("%d replicas hold the lease, want 1", got.Load())
+		}
+	})
+
+	t.Run("a voice that cannot be rebuilt is an error, and frees its lease", func(t *testing.T) {
+		voices, err := repo.ListVoices(ctx)
+		must(t, err)
+		voice := voices[len(voices)-1]
+		now := time.Now().UTC()
+		ok, err := repo.AcquireBindLease(ctx, voice.ID, now.Add(time.Hour), now.Add(2*time.Hour))
+		must(t, err)
+		if !ok {
+			t.Fatal("the lease was not taken")
+		}
+		must(t, other.SetVoiceError(ctx, voice.ID, "voiceprint check not passed"))
+		stored, err := repo.GetVoice(ctx, voice.ID)
+		must(t, err)
+		if stored.State != biz.VoiceStateError || stored.ErrorMessage != "voiceprint check not passed" || stored.BindLeaseUntil != nil {
+			t.Errorf("voice = %+v; want it in error with no lease", stored)
+		}
+	})
+
+	t.Run("a phrase issued again replaces the one on record", func(t *testing.T) {
+		must(t, enrolments.CreateVoicePhrase(ctx, &biz.SunoVoicePhraseRecord{ID: "phrase-9", AccountID: acc1, APIKeyID: keyID, Language: "en"}))
+		latest, err := enrolments.LatestVoicePhrase(ctx, keyID)
+		must(t, err)
+		if latest == nil || latest.ID != "phrase-9" || latest.AccountID != acc1 {
+			t.Fatalf("latest phrase = %+v", latest)
+		}
+		issued := latest.CreatedAt
+		time.Sleep(2 * time.Millisecond)
+		must(t, enrolments.CreateVoicePhrase(ctx, &biz.SunoVoicePhraseRecord{ID: "phrase-9", AccountID: acc2, APIKeyID: keyID, Language: "ja", PhraseText: "読み上げて"}))
+		latest, err = enrolments.LatestVoicePhrase(ctx, keyID)
+		must(t, err)
+		if latest == nil || latest.AccountID != acc2 || latest.Language != "ja" || latest.PhraseText != "読み上げて" {
+			t.Errorf("latest phrase = %+v; want the one issued again, by the other account", latest)
+		}
+		if !latest.CreatedAt.After(issued) {
+			t.Errorf("the phrase issued again kept the old issue time %v", issued)
+		}
+		// The phrases of another key are not this key's.
+		if other, err := enrolments.LatestVoicePhrase(ctx, uuid.New()); err != nil || other != nil {
+			t.Errorf("another key's phrase = %+v, %v; want none", other, err)
+		}
+	})
+
+	t.Run("only recordings that never became a voice are orphans", func(t *testing.T) {
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+			ID: "rec-old", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, SampleObjectKey: "voices/recordings/rec-old/sample.wav",
+		}))
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+			ID: "rec-older", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, SampleObjectKey: "voices/recordings/rec-older/sample.wav",
+		}))
+		// A verification is never an orphan, whatever became of it.
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{ID: "ver-rec", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingVerification}))
+		backdate(t, d, time.Now().UTC().Add(-2*time.Hour), "rec-old", "rec-older", "ver-rec")
+
+		// "rec-2" is open too, but was uploaded just now.
+		before := time.Now().UTC().Add(-time.Hour)
+		orphans, err := enrolments.OrphanVoiceRecordings(ctx, before, 10)
+		must(t, err)
+		ids := make([]string, len(orphans))
+		for i, o := range orphans {
+			ids[i] = o.ID
+		}
+		if strings.Join(ids, ",") != "rec-old,rec-older" {
+			t.Fatalf("orphans = %v; want the two abandoned source recordings, oldest first", ids)
+		}
+		if limited, err := enrolments.OrphanVoiceRecordings(ctx, before, 1); err != nil || len(limited) != 1 {
+			t.Errorf("orphans with a limit of 1 = %+v, %v", limited, err)
+		}
+		must(t, enrolments.DeleteVoiceRecording(ctx, "rec-old"))
+		if _, err := enrolments.GetVoiceRecording(ctx, "rec-old"); !errors.Is(err, biz.ErrVoiceRecordingNotFound) {
+			t.Errorf("the recording is still there: %v", err)
+		}
+	})
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// backdate makes recordings look as if they were uploaded at at. The
+// column is immutable to ent, so it is written the direct way.
+func backdate(t *testing.T, d *Data, at time.Time, ids ...string) {
+	t.Helper()
+	_, err := d.db.SunoVoiceRecording.Update().
+		Where(sunovoicerecording.IDIn(ids...)).
+		Modify(func(u *sql.UpdateBuilder) { u.Set(sunovoicerecording.FieldCreatedAt, at) }).
+		Save(context.Background())
+	must(t, err)
+}

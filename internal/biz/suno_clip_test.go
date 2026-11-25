@@ -548,3 +548,76 @@ func TestUsageLogClipObserverSyncsStatusTitleDurationAndModel(t *testing.T) {
 		t.Fatalf("expected clip-2 error, got %+v", got.Clips[1])
 	}
 }
+
+func TestLocalDownloadThreeStateContract(t *testing.T) {
+	f := newGatewayFixture()
+	store := newMemObjectStore()
+	clipRepo := newMemSunoClipRepo()
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, store, f.accRepo, nil, nil, []SunoDriver{f.driver})
+	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	acc := f.addAccount(t, "acc1", 10, "tok1")
+
+	ctx := context.Background()
+	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
+		ClipID:         "clip-proc",
+		AccountID:      acc.ID,
+		APIKeyID:       k.ID,
+		UpstreamStatus: ClipUpstreamStreaming,
+		MediaStatus:    ClipMediaPending,
+	})
+	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
+		ClipID:         "clip-ready",
+		AccountID:      acc.ID,
+		APIKeyID:       k.ID,
+		Title:          "Neon Rain",
+		UpstreamStatus: ClipUpstreamComplete,
+		MediaStatus:    ClipMediaReady,
+		AudioObjectKey: "clips/clip-ready/audio.m4a",
+	})
+
+	callDownload := func(clipID, body string) *SunoGatewayResponse {
+		return f.uc.Handle(ctx, SunoGatewayRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio/" + clipID + "/download",
+			Body:        []byte(body),
+			BearerToken: rawKey,
+			Route: &SunoGatewayRoute{
+				Operation:     "export",
+				Capability:    SunoCapAudio,
+				AffinityMode:  AffinityRequired,
+				AffinityType:  SunoResourceClip,
+				AffinityID:    clipID,
+				LocalClipRead: true,
+				LocalDownload: true,
+			},
+		})
+	}
+
+	// 1. Without confirm:true -> requires_credit
+	r1 := callDownload("clip-ready", `{}`)
+	if r1.StatusCode != http.StatusOK || !strings.Contains(string(r1.Body), `"status":"requires_credit"`) {
+		t.Fatalf("expected requires_credit without confirm, got %d %s", r1.StatusCode, r1.Body)
+	}
+
+	// 2. With confirm:true while still ingesting -> processing
+	r2 := callDownload("clip-proc", `{"confirm":true,"format":"mp3"}`)
+	if r2.StatusCode != http.StatusOK || !strings.Contains(string(r2.Body), `"status":"processing"`) {
+		t.Fatalf("expected processing for pending clip, got %d %s", r2.StatusCode, r2.Body)
+	}
+
+	// 3. With confirm:true when ready -> ok + url + expires_at (no download_url)
+	r3 := callDownload("clip-ready", `{"confirm":true,"format":"mp3"}`)
+	if r3.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 ok, got %d %s", r3.StatusCode, r3.Body)
+	}
+	var dl map[string]any
+	if err := json.Unmarshal(r3.Body, &dl); err != nil {
+		t.Fatalf("unmarshal download body: %v", err)
+	}
+	if dl["status"] != "ok" || dl["url"] == "" || dl["expires_at"] == "" {
+		t.Fatalf("expected ok + url + expires_at, got %+v", dl)
+	}
+	if _, hasLegacy := dl["download_url"]; hasLegacy {
+		t.Fatalf("unexpected legacy download_url field in %+v", dl)
+	}
+}

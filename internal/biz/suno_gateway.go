@@ -71,6 +71,9 @@ type SunoUpstreamRequest struct {
 	ProxyURL    *url.URL
 	AccessToken string
 	Account     *SunoAccount
+	// PersonaID is the account's own voice persona ID a generation is to
+	// sing with. The gateway resolves its voice_id to it before the call.
+	PersonaID string
 }
 
 // SunoUpstreamResponse is the normalized /v0/ HTTP response returned by a driver.
@@ -108,6 +111,19 @@ type SunoGatewayRoute struct {
 	FreeCredits     bool
 	Model           string
 	EmitsType       string
+	// VoiceStep names the voice enrolment step this route performs, when
+	// it is one; see the VoiceStep constants.
+	VoiceStep string
+	// VoiceRecording carries the options of POST /v0/voices/recordings.
+	VoiceRecording SunoVoiceRecordingParams
+	// VoiceLanguage is the language asked of GET /v0/voices/phrase.
+	VoiceLanguage string
+	// VoiceSourceRecordingID is the source recording GET /v0/voices/phrase
+	// names through voice_recording_id, when it does.
+	VoiceSourceRecordingID string
+	// NativePersonaID is filled in for a generation with a voice_id: the
+	// account's own persona ID that implements the voice.
+	NativePersonaID string
 }
 
 // SunoGatewayRequest represents an incoming /v0/ HTTP request from a client.
@@ -122,6 +138,9 @@ type SunoGatewayRequest struct {
 	ClientIP    string
 	UserAgent   string
 	Route       *SunoGatewayRoute
+	// NativePersonaID is the upstream persona a generation with a voice_id
+	// sings with, resolved by the voice usecase.
+	NativePersonaID string
 }
 
 // SunoGatewayResponse is written directly to the /v0/ HTTP client.
@@ -155,6 +174,7 @@ type SunoGatewayUsecase struct {
 	proxies   SunoProxyResolver
 	pipeline  *SunoClipPipelineUsecase
 	drivers   map[string]SunoDriver
+	voices    *SunoVoiceUsecase
 	now       func() time.Time
 }
 
@@ -192,6 +212,12 @@ func NewSunoGatewayUsecase(
 	}
 }
 
+// UseVoices lets the gateway resolve voice_ids and run the voice enrolment
+// steps through the voice usecase.
+func (uc *SunoGatewayUsecase) UseVoices(voices *SunoVoiceUsecase) {
+	uc.voices = voices
+}
+
 // Handle processes one /v0/ gateway request end-to-end.
 func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest) *SunoGatewayResponse {
 	started := uc.now()
@@ -215,6 +241,20 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Endpoint not found")
 	}
 	route := *req.Route
+
+	// 2b. The voice routes all go through the voice usecase: its lists never
+	// reach an upstream account, and it is the only way to work with voices.
+	if route.VoiceStep != "" {
+		if uc.voices == nil || !uc.voices.Enabled() {
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
+		}
+		switch route.VoiceStep {
+		case VoiceStepListVoices:
+			return uc.voices.ListVoices(ctx, reqID)
+		case VoiceStepListVerifications:
+			return uc.voices.ListVerifications(ctx, reqID, key.ID)
+		}
+	}
 
 	// 3. Local-read fast path for tracked clips (GET /v0/audio/{id} and
 	// POST /v0/audio/{id}/download) so reads never block on upstream or S3 download.
@@ -246,9 +286,68 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		return v0ErrorResponse(reqID, http.StatusTooManyRequests, "key_quota_exceeded", "API key quota exceeded")
 	}
 
+	// 4b. A voice enrolment step: settle which account it belongs to and
+	// ready the request for the driver.
+	var voiceState *VoiceStepState
+	if uc.voices != nil && route.VoiceStep != "" {
+		state, verr := uc.voices.PrepareVoiceStep(ctx, key, &route, &req)
+		if verr != nil {
+			return VoiceStepErrorResponse(reqID, verr)
+		}
+		voiceState = state
+	}
+
 	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).
 	var candidates []*SunoAccount
-	if route.AffinityMode != AffinityNone && route.AffinityType != "" {
+	switch {
+	case voiceState != nil && voiceState.account != nil:
+		// A voice enrolment step whose account the voice usecase settled:
+		// the one holding a record the step is tied to.
+		candidates = []*SunoAccount{voiceState.account}
+	case route.AffinityType == SunoResourceVoice:
+		// A voice_id names a gateway voice, not an upstream resource: the
+		// voice usecase knows which account implements it now.
+		if uc.voices == nil || !uc.voices.Enabled() {
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
+		}
+		resolution, verr := uc.voices.ResolveVoice(ctx, key.GroupID, route.AffinityID)
+		if verr != nil || resolution.Instance == nil {
+			status, code, msg := http.StatusConflict, "voice_unavailable", "Voice is not available on this gateway"
+			switch {
+			case errors.Is(verr, ErrSunoVoiceNotFound):
+				status, code, msg = http.StatusNotFound, "not_found", "Voice not found"
+			case verr != nil:
+				var failed *VoiceFailedError
+				if !errors.As(verr, &failed) {
+					log.Error("suno gateway voice lookup failed", "request_id", reqID, "err", verr)
+					return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
+				}
+				msg = failed.Error()
+			case resolution.Waiting:
+				msg = "The voice is being rebuilt on another account; retry shortly"
+			}
+			uc.recordLog(ctx, &SunoUsageLog{
+				ID:            reqID,
+				At:            started,
+				KeyID:         key.ID,
+				KeyName:       key.Name,
+				Operation:     route.Operation,
+				Model:         route.Model,
+				Endpoint:      req.Method + " " + req.Path,
+				Status:        UsageStatusFailed,
+				ErrorType:     UsageErrNoAccount,
+				ErrorMessage:  msg,
+				RequestParams: reqParams,
+				DurationMs:    uc.now().Sub(started).Milliseconds(),
+				ClientIP:      req.ClientIP,
+				UserAgent:     req.UserAgent,
+			})
+			return v0ErrorResponse(reqID, status, code, msg)
+		}
+		route.NativePersonaID = resolution.Instance.NativePersonaID
+		req.NativePersonaID = route.NativePersonaID
+		candidates = []*SunoAccount{resolution.Account}
+	case route.AffinityMode != AffinityNone && route.AffinityType != "":
 		res, rerr := uc.resources.Get(ctx, route.AffinityType, route.AffinityID)
 		if rerr != nil {
 			log.Error("suno gateway resource lookup failed", "request_id", reqID, "err", rerr)
@@ -259,28 +358,6 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			if aerr != nil && !errors.Is(aerr, ErrSunoAccountNotFound) {
 				log.Error("suno gateway account lookup failed", "request_id", reqID, "err", aerr)
 				return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
-			}
-			if route.AffinityType == SunoResourceVoice {
-				if valid, reason := uc.voiceAccountHealth(ctx, acc); !valid {
-					msg := "Voice is no longer available (" + reason + "); please re-enroll via /v0/voices"
-					uc.recordLog(ctx, &SunoUsageLog{
-						ID:            reqID,
-						At:            started,
-						KeyID:         key.ID,
-						KeyName:       key.Name,
-						Operation:     route.Operation,
-						Model:         route.Model,
-						Endpoint:      req.Method + " " + req.Path,
-						Status:        UsageStatusFailed,
-						ErrorType:     UsageErrNoAccount,
-						ErrorMessage:  msg,
-						RequestParams: reqParams,
-						DurationMs:    uc.now().Sub(started).Milliseconds(),
-						ClientIP:      req.ClientIP,
-						UserAgent:     req.UserAgent,
-					})
-					return v0ErrorResponse(reqID, http.StatusConflict, "voice_unavailable", msg)
-				}
 			}
 			if acc != nil && acc.Status == SunoAccountStatusActive {
 				drv := uc.drivers[acc.AuthType]
@@ -387,6 +464,14 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		})
 
 		if errType == "" && resp != nil {
+			if voiceState != nil {
+				completed, cerr := uc.voices.CompleteVoiceStep(ctx, key.ID, acc.ID, route, voiceState, resp)
+				if cerr != nil {
+					log.Error("suno gateway voice bookkeeping failed", "request_id", reqID, "err", cerr)
+					return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
+				}
+				resp = completed
+			}
 			_ = uc.accounts.RecordCallResult(ctx, acc.ID, true, uc.now())
 			extracted, clips := extractV0ResourcesAndClips(route, resp.Body)
 			if len(extracted) > 0 {
@@ -622,20 +707,6 @@ func (uc *SunoGatewayUsecase) GetAccountTestClip(ctx context.Context, accountID 
 	return out, nil
 }
 
-func (uc *SunoGatewayUsecase) voiceAccountHealth(ctx context.Context, acc *SunoAccount) (valid bool, reason string) {
-	if acc == nil || acc.Status != SunoAccountStatusActive {
-		return false, "account_unavailable"
-	}
-	if uc.state != nil {
-		if cached, err := uc.state.GetBillingCache(ctx, acc.ID); err == nil && cached != nil && cached.Billing != nil {
-			if cached.Billing.Credits <= 0 || cached.Billing.IsPastDue {
-				return false, "account_exhausted"
-			}
-		}
-	}
-	return true, "active"
-}
-
 func (uc *SunoGatewayUsecase) executeAttempt(
 	ctx context.Context,
 	drv SunoDriver,
@@ -666,6 +737,7 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		ProxyURL:    proxyURL,
 		AccessToken: token,
 		Account:     acc,
+		PersonaID:   req.NativePersonaID,
 	}
 
 	resp, err = drv.Forward(ctx, upReq)
@@ -811,6 +883,10 @@ func classifyUpstreamFailure(status int, body []byte) (errType, msg string, fail
 	msg = extractUpstreamMessage(status, body)
 	lower := strings.ToLower(msg)
 	switch {
+	case status == http.StatusConflict && upstreamErrorCode(body) == voiceSlotsFullCode:
+		// The account is healthy, it only has no room for another voice:
+		// try the next one without holding this against it.
+		return UsageErrNoAccount, msg, true
 	case status == http.StatusUnauthorized:
 		return UsageErrAuthFailed, msg, true
 	case status == http.StatusPaymentRequired || strings.Contains(lower, "credit") || strings.Contains(lower, "insufficient"):
@@ -825,6 +901,21 @@ func classifyUpstreamFailure(status int, body []byte) (errType, msg string, fail
 		// 400, 403, 404, 409 etc.: client error, never fail over.
 		return UsageErrBadRequest, msg, false
 	}
+}
+
+// voiceSlotsFullCode is the code a driver answers with when the account
+// cannot hold another voice persona.
+const voiceSlotsFullCode = "voice_slots_full"
+
+// upstreamErrorCode returns the code of a driver's error body.
+func upstreamErrorCode(body []byte) string {
+	var parsed struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return ""
+	}
+	return strings.TrimSpace(parsed.Code)
 }
 
 func extractUpstreamMessage(status int, body []byte) string {
@@ -881,14 +972,33 @@ func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string
 		if format == "" {
 			format = "mp3"
 		}
-		if req.Confirm != nil && !*req.Confirm {
-			msg := "Audio is stored locally; call with confirm: true to mint a download URL."
+		if req.Confirm == nil || !*req.Confirm {
+			msg := "Call again with confirm: true to mint a download URL."
 			preview := V0AudioDownloadResponse{
-				Status:  "ready",
+				Status:  "requires_credit",
 				Format:  format,
 				Message: &msg,
 			}
 			raw, _ := json.Marshal(preview)
+			return &SunoGatewayResponse{
+				StatusCode:  http.StatusOK,
+				ContentType: "application/json",
+				Body:        raw,
+				RequestID:   reqID,
+				CreditsUsed: 0,
+			}
+		}
+		if clip.AudioObjectKey == "" {
+			if clip.UpstreamStatus == ClipUpstreamError || clip.UpstreamStatus == ClipUpstreamUnknown || clip.MediaStatus == ClipMediaFailed {
+				return v0ErrorResponse(reqID, http.StatusUnprocessableEntity, "not_ready", "Audio clip failed to generate or ingest")
+			}
+			msg := "the file is being prepared; call again in a few seconds"
+			pending := V0AudioDownloadResponse{
+				Status:  "processing",
+				Format:  format,
+				Message: &msg,
+			}
+			raw, _ := json.Marshal(pending)
 			return &SunoGatewayResponse{
 				StatusCode:  http.StatusOK,
 				ContentType: "application/json",

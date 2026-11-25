@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime/multipart"
 	stdhttp "net/http"
 	"reflect"
+	"strconv"
 	"strings"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
@@ -64,8 +66,11 @@ func decodeRequest(r *stdhttp.Request, v any) error {
 func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
 	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
 	if strings.HasPrefix(ct, "multipart/") {
-		if uploadReq, ok := msg.(*sunov0.V0UploadAudioRequest); ok {
-			return decodeV0MultipartUpload(r, uploadReq)
+		switch req := msg.(type) {
+		case *sunov0.V0UploadAudioRequest:
+			return decodeV0MultipartUpload(r, req)
+		case *sunov0.V0UploadVoiceRecordingRequest:
+			return decodeV0MultipartVoiceRecording(r, req)
 		}
 	}
 	limited := io.LimitReader(r.Body, maxV0RequestBodyBytes+1)
@@ -85,34 +90,96 @@ func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
 	return nil
 }
 
-func decodeV0MultipartUpload(r *stdhttp.Request, dst *sunov0.V0UploadAudioRequest) error {
+// v0MultipartUpload is a decoded /v0/ multipart upload: its "file" part and
+// the form it came in.
+type v0MultipartUpload struct {
+	file []byte
+	// name is the file part's file name, which may be empty.
+	name string
+	form *multipart.Form
+}
+
+// removeTemp deletes the temporary files ParseMultipartForm may have
+// written for large uploads.
+func (u *v0MultipartUpload) removeTemp() {
+	if u != nil && u.form != nil {
+		_ = u.form.RemoveAll()
+	}
+}
+
+// readV0MultipartUpload reads the "file" part of a multipart /v0/ upload.
+func readV0MultipartUpload(r *stdhttp.Request) (*v0MultipartUpload, error) {
 	r.Body = stdhttp.MaxBytesReader(nil, r.Body, maxV0RequestBodyBytes)
 	if err := r.ParseMultipartForm(maxV0RequestBodyBytes); err != nil {
 		var maxErr *stdhttp.MaxBytesError
 		if errors.As(err, &maxErr) {
-			return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
+			return nil, kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
 		}
-		return kerrors.BadRequest("INVALID_REQUEST", "invalid multipart/form-data body")
+		return nil, kerrors.BadRequest("INVALID_REQUEST", "invalid multipart/form-data body")
 	}
-	if r.MultipartForm != nil {
-		defer func() { _ = r.MultipartForm.RemoveAll() }()
-	}
+	upload := &v0MultipartUpload{form: r.MultipartForm}
 	f, hdr, err := r.FormFile("file")
 	if err != nil {
-		return kerrors.BadRequest("INVALID_REQUEST", `multipart field "file" is required`)
+		upload.removeTemp()
+		return nil, kerrors.BadRequest("INVALID_REQUEST", `multipart field "file" is required`)
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, maxV0RequestBodyBytes+1))
+	upload.file, err = io.ReadAll(io.LimitReader(f, maxV0RequestBodyBytes+1))
 	if err != nil {
-		return kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
+		upload.removeTemp()
+		return nil, kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
 	}
-	if len(data) > maxV0RequestBodyBytes {
-		return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
+	if len(upload.file) > maxV0RequestBodyBytes {
+		upload.removeTemp()
+		return nil, kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
 	}
-	dst.File = data
-	dst.Title = r.FormValue("title")
 	if hdr != nil {
-		dst.Filename = hdr.Filename
+		upload.name = hdr.Filename
+	}
+	return upload, nil
+}
+
+func decodeV0MultipartUpload(r *stdhttp.Request, dst *sunov0.V0UploadAudioRequest) error {
+	upload, err := readV0MultipartUpload(r)
+	if err != nil {
+		return err
+	}
+	defer upload.removeTemp()
+	dst.File = upload.file
+	dst.Title = r.FormValue("title")
+	dst.Filename = upload.name
+	return nil
+}
+
+// decodeV0MultipartVoiceRecording reads POST /v0/voices/recordings, whose
+// options are plain form fields next to the file.
+func decodeV0MultipartVoiceRecording(r *stdhttp.Request, dst *sunov0.V0UploadVoiceRecordingRequest) error {
+	upload, err := readV0MultipartUpload(r)
+	if err != nil {
+		return err
+	}
+	defer upload.removeTemp()
+	dst.File = upload.file
+	dst.Filename = upload.name
+	dst.RecordingType = r.FormValue("recording_type")
+	dst.VoiceRecordingId = r.FormValue("voice_recording_id")
+	// The vocal range is optional, so a field left out stays unset.
+	for _, field := range []struct {
+		name  string
+		value **float64
+	}{
+		{"vocal_start_s", &dst.VocalStartS},
+		{"vocal_end_s", &dst.VocalEndS},
+	} {
+		raw := strings.TrimSpace(r.FormValue(field.name))
+		if raw == "" {
+			continue
+		}
+		value, perr := strconv.ParseFloat(raw, 64)
+		if perr != nil {
+			return kerrors.BadRequest("INVALID_REQUEST", field.name+" must be a number")
+		}
+		*field.value = &value
 	}
 	return nil
 }

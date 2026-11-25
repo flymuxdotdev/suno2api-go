@@ -1,0 +1,300 @@
+package data
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
+
+	"github.com/google/uuid"
+)
+
+// volcengineStub is a test Volcengine. What it answers is scripted through
+// answer, which sees each call's path and JSON body.
+type volcengineStub struct {
+	mu     sync.Mutex
+	srv    *httptest.Server
+	calls  []stubCall
+	demos  []string // the demo clips asked for
+	answer func(path string, body map[string]any, n int) (int, any)
+	demo   []byte // what a demo clip holds; three seconds of WAV unless set
+
+	// url is called for where the demo clips are served from.
+	url func() string
+}
+
+// registered is a voice that is ready, with a demo clip per model.
+func (s *volcengineStub) registered() map[string]any {
+	return map[string]any{
+		"status": 2,
+		"speaker_status": []map[string]any{
+			{"model_type": 1, "demo_audio": s.url() + "/demo-1.wav"},
+			{"model_type": 4, "demo_audio": s.url() + "/demo-4.wav"},
+		},
+	}
+}
+
+// demosTaken returns the demo clips asked for.
+func (s *volcengineStub) demosTaken() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.demos...)
+}
+
+type stubCall struct {
+	path      string
+	body      map[string]any
+	apiKey    string
+	requestID string
+}
+
+func (s *volcengineStub) handle(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		// A demo clip.
+		s.mu.Lock()
+		s.demos = append(s.demos, r.URL.Path)
+		s.mu.Unlock()
+		s.mu.Lock()
+		demo := s.demo
+		s.mu.Unlock()
+		w.Header().Set("Content-Type", "audio/wav")
+		_, _ = w.Write(demo)
+		return
+	}
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	s.mu.Lock()
+	s.calls = append(s.calls, stubCall{path: r.URL.Path, body: body, apiKey: r.Header.Get("X-Api-Key"), requestID: r.Header.Get("X-Api-Request-Id")})
+	n := len(s.calls)
+	status, out := s.answer(r.URL.Path, body, n)
+	s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+// newVolcengineStub starts a test Volcengine whose every call answers with
+// answer, and a cloner against it that does not wait between polls.
+func newVolcengineStub(t *testing.T, answer func(path string, body map[string]any, n int) (int, any)) (*volcengineVoiceCloner, *volcengineStub) {
+	t.Helper()
+	s := &volcengineStub{answer: answer, demo: testWAV(3)}
+	s.srv = httptest.NewServer(http.HandlerFunc(s.handle))
+	t.Cleanup(s.srv.Close)
+	s.url = func() string { return s.srv.URL }
+	cloner := NewVolcengineVoiceCloner("test-key", s.srv.URL, 5*time.Second).(*volcengineVoiceCloner)
+	cloner.pollEvery = time.Millisecond
+	return cloner, s
+}
+
+func (s *volcengineStub) callsTo(path string) []stubCall {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []stubCall
+	for _, c := range s.calls {
+		if c.path == path {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func wantPermanent(t *testing.T, err error, want bool) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("the call succeeded; want an error")
+	}
+	if got := errors.Is(err, biz.ErrVoiceClonerRejected); got != want {
+		t.Fatalf("sample refused = %v, want %v (%v)", got, want, err)
+	}
+}
+
+// A call registers a throwaway voice with the phrase as its demo text and
+// returns the demo clip, whatever the provider serves it as, as the PCM
+// WAV Suno takes.
+func TestVolcengineVoiceClonerSpeak(t *testing.T) {
+	demo := "请朗读这句话，然后稍等片刻"
+	cloner, stub := newVolcengineStub(t, nil)
+	stub.answer = func(string, map[string]any, int) (int, any) { return http.StatusOK, stub.registered() }
+	// The provider serves demos as MP3.
+	stub.demo, _ = os.ReadFile(filepath.Join(testDir, "sweep-441-mono-64.mp3"))
+	if len(stub.demo) == 0 {
+		t.Fatal("the MP3 fixture is missing")
+	}
+
+	wav, err := cloner.Speak(context.Background(), biz.VoiceSpeechInput{Sample: testWAV(12), Language: "en", Text: demo})
+	if err != nil {
+		t.Fatalf("speak: %v", err)
+	}
+	seconds, ok := wavDuration(wav)
+	if len(wav) < 44 || !bytes.Equal(wav[0:4], []byte("RIFF")) || binary.LittleEndian.Uint16(wav[22:]) != 1 ||
+		binary.LittleEndian.Uint32(wav[24:]) != 48000 || binary.LittleEndian.Uint16(wav[34:]) != 16 {
+		t.Fatalf("the clip is not a 48 kHz mono 16-bit WAV: %d bytes", len(wav))
+	}
+	if !ok || seconds < 0.59 || seconds > 0.66 {
+		t.Errorf("the clip is %v seconds (ok=%v); want the 0.6 s demo, give or take the codec's padding", seconds, ok)
+	}
+
+	calls := stub.callsTo(volcengineClonePath)
+	if len(calls) != 1 {
+		t.Fatalf("voice_clone called %d times, want 1", len(calls))
+	}
+	call := calls[0]
+	name, _ := call.body["custom_speaker_id"].(string)
+	audio, _ := call.body["audio"].(map[string]any)
+	extra, _ := call.body["extra_params"].(map[string]any)
+	if _, err := uuid.Parse(call.requestID); err != nil {
+		t.Errorf("X-Api-Request-Id = %q; want a UUID", call.requestID)
+	}
+	if call.apiKey != "test-key" || call.body["speaker_id"] != "custom_speaker_id" || !regexp.MustCompile(`^sz[a-z0-9]{20}$`).MatchString(name) {
+		t.Errorf("request = api key %q, speaker %v, name %q", call.apiKey, call.body["speaker_id"], name)
+	}
+	if audio["format"] != "wav" || audio["data"] != base64.StdEncoding.EncodeToString(testWAV(12)) {
+		t.Errorf("audio = format %v, %d bytes of base64; want the sample as a WAV", audio["format"], len(audio["data"].(string)))
+	}
+	if call.body["language"] != float64(1) || extra["demo_text"] != demo {
+		t.Errorf("language = %v, demo_text = %v; want English and the phrase", call.body["language"], extra["demo_text"])
+	}
+	// The demo of the newest model is the clip taken.
+	if demos := stub.demosTaken(); len(demos) != 1 || demos[0] != "/demo-4.wav" {
+		t.Errorf("demos = %v, want the newest model's", demos)
+	}
+}
+
+// Registration that is still training is asked about until it is done, and
+// the demo clip of the newest model is the one taken.
+func TestVolcengineVoiceClonerWaitsForTraining(t *testing.T) {
+	// The registration answers "training"; asking again answers "ready".
+	cloner, stub := newVolcengineStub(t, nil)
+	stub.answer = func(path string, _ map[string]any, _ int) (int, any) {
+		if path == volcengineClonePath {
+			training := stub.registered()
+			training["status"] = 1
+			return http.StatusOK, training
+		}
+		return http.StatusOK, stub.registered()
+	}
+
+	if _, err := cloner.Speak(context.Background(), biz.VoiceSpeechInput{Sample: testWAV(12), Language: "zh", Text: "请朗读这句话"}); err != nil {
+		t.Fatalf("speak: %v", err)
+	}
+	gets := stub.callsTo(volcengineGetVoicePath)
+	if len(gets) != 1 {
+		t.Fatalf("get_voice called %d times, want 1", len(gets))
+	}
+	clone := stub.callsTo(volcengineClonePath)[0].body
+	if gets[0].body["custom_speaker_id"] != clone["custom_speaker_id"] || gets[0].body["speaker_id"] != "custom_speaker_id" {
+		t.Errorf("get_voice asked about %v; want the voice that was registered as %v", gets[0].body, clone["custom_speaker_id"])
+	}
+}
+
+// Only an answer that says the sample itself was refused counts against
+// the voice. A provider that is out of order, out of credit or misconfigured
+// must leave voices as they are.
+func TestVolcengineVoiceClonerOnlySampleRefusalIsPermanent(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  int
+		body    any
+		code    int // the code the answer carries, when it names one
+		refused bool
+	}{
+		{"voiceprint check not passed", 400, map[string]any{"code": 45001104}, 45001104, true},
+		{"audio could not be decoded", 400, map[string]any{"code": 45001105}, 45001105, true},
+		{"poor audio", 400, map[string]any{"code": 45001114}, 45001114, true},
+		{"no vocals", 400, map[string]any{"code": 45001122}, 45001122, true},
+		{"audio refused by moderation", 400, map[string]any{"code": 45001127}, 45001127, true},
+		{"audio's words refused by moderation", 400, map[string]any{"code": 45001128}, 45001128, true},
+
+		{"upload failed", 400, map[string]any{"code": 45001101}, 45001101, false},
+		{"ASR failed", 400, map[string]any{"code": 45001102}, 45001102, false},
+		{"WER check failed", 400, map[string]any{"code": 45001109}, 45001109, false},
+		{"demo text refused by moderation", 400, map[string]any{"code": 45001125}, 45001125, false},
+		{"training limit", 400, map[string]any{"code": 45001123}, 45001123, false},
+		{"bad parameter", 400, map[string]any{"code": 45001001}, 45001001, false},
+		{"service failure", 500, map[string]any{"code": 55001307}, 55001307, false},
+		{"a code the docs do not list", 400, map[string]any{"code": 45009999}, 45009999, false},
+		{"key rejected", 401, map[string]any{"message": "Authentication failed"}, 0, false},
+		{"not allowed", 403, map[string]string{}, 0, false},
+		{"rate limited", 429, map[string]string{}, 0, false},
+		{"not JSON", 502, "<html>bad gateway</html>", 0, false},
+		{"training failed", 200, map[string]any{"status": 3}, 0, false},
+		{"never heard of it", 200, map[string]any{"status": 0}, 0, false},
+		{"no demo clip", 200, map[string]any{"status": 2}, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cloner, _ := newVolcengineStub(t, func(string, map[string]any, int) (int, any) { return tc.status, tc.body })
+			_, err := cloner.Speak(context.Background(), biz.VoiceSpeechInput{Sample: testWAV(12), Language: "zh", Text: "请朗读这句话"})
+			wantPermanent(t, err, tc.refused)
+			if tc.code != 0 && !strings.Contains(err.Error(), fmt.Sprintf("code %d", tc.code)) {
+				t.Errorf("error %q does not name Volcengine's code %d", err, tc.code)
+			}
+		})
+	}
+}
+
+// What the provider cannot take is refused before it is asked, and without
+// counting against the voice: a language it does not speak is a gap of the
+// provider, not a fault of the sample.
+func TestVolcengineVoiceClonerRefusesWhatItCannotTake(t *testing.T) {
+	cloner, stub := newVolcengineStub(t, nil)
+	stub.answer = func(string, map[string]any, int) (int, any) { return http.StatusOK, stub.registered() }
+	sample := testWAV(12)
+
+	for _, in := range []biz.VoiceSpeechInput{
+		{Sample: sample, Language: "ru", Text: "прочтите эту фразу"},
+		{Sample: sample, Language: "", Text: "请朗读这句话"},
+		{Sample: sample, Language: "zh", Text: "短"},
+		{Sample: sample, Language: "zh", Text: strings.Repeat("长", 301)},
+		{Sample: nil, Language: "zh", Text: "请朗读这句话"},
+	} {
+		_, err := cloner.Speak(context.Background(), in)
+		wantPermanent(t, err, false)
+	}
+	if calls := stub.callsTo(volcengineClonePath); len(calls) != 0 {
+		t.Errorf("voice_clone was called %d times with what cannot work", len(calls))
+	}
+
+	// Every language the provider documents maps to its code.
+	for language, code := range volcengineLanguages {
+		_, _ = cloner.Speak(context.Background(), biz.VoiceSpeechInput{Sample: sample, Language: language, Text: "请朗读这句话"})
+		calls := stub.callsTo(volcengineClonePath)
+		if got := calls[len(calls)-1].body["language"]; got != float64(code) {
+			t.Errorf("language %q was sent as %v, want %d", language, got, code)
+		}
+	}
+}
+
+// Ping tells a key the provider accepts from one it does not.
+func TestVolcengineVoiceClonerPing(t *testing.T) {
+	cloner, _ := newVolcengineStub(t, func(string, map[string]any, int) (int, any) {
+		return http.StatusNotFound, map[string]any{"code": 45001107, "message": "SpeakerID not found"}
+	})
+	if err := cloner.Ping(context.Background()); err != nil {
+		t.Errorf("ping with a good key: %v", err)
+	}
+
+	cloner, _ = newVolcengineStub(t, func(string, map[string]any, int) (int, any) {
+		return http.StatusUnauthorized, map[string]any{"message": "Authentication failed"}
+	})
+	if err := cloner.Ping(context.Background()); err == nil {
+		t.Error("ping with a rejected key succeeded")
+	}
+
+	if err := NewVolcengineVoiceCloner("", "", 0).Ping(context.Background()); err == nil {
+		t.Error("ping without a key succeeded")
+	}
+}

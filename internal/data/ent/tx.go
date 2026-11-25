@@ -30,6 +30,16 @@ type Tx struct {
 	SunoResource *SunoResourceClient
 	// SunoUsageLog is the client for interacting with the SunoUsageLog builders.
 	SunoUsageLog *SunoUsageLogClient
+	// SunoVoice is the client for interacting with the SunoVoice builders.
+	SunoVoice *SunoVoiceClient
+	// SunoVoiceInstance is the client for interacting with the SunoVoiceInstance builders.
+	SunoVoiceInstance *SunoVoiceInstanceClient
+	// SunoVoicePhrase is the client for interacting with the SunoVoicePhrase builders.
+	SunoVoicePhrase *SunoVoicePhraseClient
+	// SunoVoiceRecording is the client for interacting with the SunoVoiceRecording builders.
+	SunoVoiceRecording *SunoVoiceRecordingClient
+	// SunoVoiceVerification is the client for interacting with the SunoVoiceVerification builders.
+	SunoVoiceVerification *SunoVoiceVerificationClient
 	// SystemSetting is the client for interacting with the SystemSetting builders.
 	SystemSetting *SystemSettingClient
 	// TotpRecoveryCode is the client for interacting with the TotpRecoveryCode builders.
@@ -178,6 +188,11 @@ func (tx *Tx) init() {
 	tx.SunoProxy = NewSunoProxyClient(tx.config)
 	tx.SunoResource = NewSunoResourceClient(tx.config)
 	tx.SunoUsageLog = NewSunoUsageLogClient(tx.config)
+	tx.SunoVoice = NewSunoVoiceClient(tx.config)
+	tx.SunoVoiceInstance = NewSunoVoiceInstanceClient(tx.config)
+	tx.SunoVoicePhrase = NewSunoVoicePhraseClient(tx.config)
+	tx.SunoVoiceRecording = NewSunoVoiceRecordingClient(tx.config)
+	tx.SunoVoiceVerification = NewSunoVoiceVerificationClient(tx.config)
 	tx.SystemSetting = NewSystemSettingClient(tx.config)
 	tx.TotpRecoveryCode = NewTotpRecoveryCodeClient(tx.config)
 	tx.User = NewUserClient(tx.config)

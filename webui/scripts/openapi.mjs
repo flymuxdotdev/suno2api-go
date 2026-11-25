@@ -27,6 +27,15 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const source = path.resolve(here, '../../openapi.yaml')
 const target = path.resolve(here, '../openapi.json')
 
+// Routes whose body is sent as multipart/form-data instead of the JSON the
+// document describes.
+const MULTIPART_UPLOADS = {
+  '/v0/audio/uploads': { fileDescription: 'Audio file to upload (e.g. mp3, wav, m4a).' },
+  '/v0/voices/recordings': {
+    fileDescription: 'Voice recording to upload (e.g. wav, mp3, m4a).',
+  },
+}
+
 const doc = parse(readFileSync(source, 'utf8'))
 
 // Schema names.
@@ -83,28 +92,24 @@ for (const [route, item] of Object.entries(doc.paths ?? {})) {
       op.security = [{ BearerAuth: [] }]
     }
     // Multipart form-data uploads: protoc-gen-openapi emits application/json
-    // for body: "*", so rewrite POST /v0/audio/uploads to multipart/form-data
-    // with a binary file input for Swagger UI.
-    if (route === '/v0/audio/uploads' && method === 'post') {
+    // for body: "*", so rewrite them to multipart/form-data with a binary
+    // file input for Swagger UI. The request's other properties are the
+    // form's text fields.
+    const multipart = method === 'post' && MULTIPART_UPLOADS[route]
+    if (multipart) {
+      const bodyRef = op.requestBody?.content?.['application/json']?.schema?.$ref
+      const schema = bodyRef && schemas[bodyRef.replace('#/components/schemas/', '')]
+      const properties = {
+        file: { type: 'string', format: 'binary', description: multipart.fileDescription },
+      }
+      for (const [name, prop] of Object.entries(schema?.properties ?? {})) {
+        if (name !== 'file' && name !== 'filename') properties[name] = prop
+      }
       op.requestBody = {
         required: true,
         content: {
           'multipart/form-data': {
-            schema: {
-              type: 'object',
-              required: ['file'],
-              properties: {
-                file: {
-                  type: 'string',
-                  format: 'binary',
-                  description: 'Audio file to upload (e.g. mp3, wav, m4a).',
-                },
-                title: {
-                  type: 'string',
-                  description: 'Optional display title for the uploaded clip.',
-                },
-              },
-            },
+            schema: { type: 'object', required: ['file'], properties },
           },
         },
       }

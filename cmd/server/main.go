@@ -115,7 +115,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	app, cleanup, err := buildApp(bc.Server, bc.Data, bc.Auth, logger)
+	app, cleanup, err := buildApp(bc.Server, bc.Data, bc.Auth, bc.Voice, logger)
 	if err != nil {
 		panic(err)
 	}

@@ -420,6 +420,201 @@ var (
 			},
 		},
 	}
+	// SunoVoicesColumns holds the columns for the "suno_voices" table.
+	SunoVoicesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "api_key_id", Type: field.TypeUUID},
+		{Name: "source_recording_id", Type: field.TypeString, Default: ""},
+		{Name: "name", Type: field.TypeString, Default: ""},
+		{Name: "description", Type: field.TypeString, Size: 2147483647, Default: ""},
+		{Name: "language", Type: field.TypeString, Size: 3, Default: "zh"},
+		{Name: "state", Type: field.TypeString, Default: "ready"},
+		{Name: "error_message", Type: field.TypeString, Size: 2147483647, Default: ""},
+		{Name: "bind_lease_until", Type: field.TypeTime, Nullable: true},
+	}
+	// SunoVoicesTable holds the schema information for the "suno_voices" table.
+	SunoVoicesTable = &schema.Table{
+		Name:       "suno_voices",
+		Columns:    SunoVoicesColumns,
+		PrimaryKey: []*schema.Column{SunoVoicesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunovoice_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoicesColumns[2]},
+			},
+			{
+				Name:    "sunovoice_api_key_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoicesColumns[3], SunoVoicesColumns[1]},
+			},
+			{
+				Name:    "sunovoice_state",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoicesColumns[8]},
+			},
+		},
+	}
+	// SunoVoiceInstancesColumns holds the columns for the "suno_voice_instances" table.
+	SunoVoiceInstancesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "voice_id", Type: field.TypeUUID},
+		{Name: "account_id", Type: field.TypeUUID},
+		{Name: "native_persona_id", Type: field.TypeString, Default: ""},
+		{Name: "source_recording_id", Type: field.TypeString, Default: ""},
+		{Name: "status", Type: field.TypeString, Default: "ready"},
+		{Name: "unavailable_reason", Type: field.TypeString, Default: ""},
+		{Name: "generation", Type: field.TypeInt, Default: 1},
+		{Name: "last_checked_at", Type: field.TypeTime, Nullable: true},
+	}
+	// SunoVoiceInstancesTable holds the schema information for the "suno_voice_instances" table.
+	SunoVoiceInstancesTable = &schema.Table{
+		Name:       "suno_voice_instances",
+		Columns:    SunoVoiceInstancesColumns,
+		PrimaryKey: []*schema.Column{SunoVoiceInstancesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunovoiceinstance_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceInstancesColumns[2]},
+			},
+			{
+				Name:    "sunovoiceinstance_account_id_native_persona_id",
+				Unique:  true,
+				Columns: []*schema.Column{SunoVoiceInstancesColumns[4], SunoVoiceInstancesColumns[5]},
+			},
+			{
+				Name:    "sunovoiceinstance_voice_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceInstancesColumns[3], SunoVoiceInstancesColumns[7]},
+			},
+			{
+				Name:    "sunovoiceinstance_voice_id",
+				Unique:  true,
+				Columns: []*schema.Column{SunoVoiceInstancesColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "status = 'ready'",
+				},
+			},
+		},
+	}
+	// SunoVoicePhrasesColumns holds the columns for the "suno_voice_phrases" table.
+	SunoVoicePhrasesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "account_id", Type: field.TypeUUID},
+		{Name: "api_key_id", Type: field.TypeUUID},
+		{Name: "language", Type: field.TypeString, Default: "zh"},
+		{Name: "phrase_text", Type: field.TypeString, Default: ""},
+	}
+	// SunoVoicePhrasesTable holds the schema information for the "suno_voice_phrases" table.
+	SunoVoicePhrasesTable = &schema.Table{
+		Name:       "suno_voice_phrases",
+		Columns:    SunoVoicePhrasesColumns,
+		PrimaryKey: []*schema.Column{SunoVoicePhrasesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunovoicephrase_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoicePhrasesColumns[2]},
+			},
+			{
+				Name:    "sunovoicephrase_api_key_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoicePhrasesColumns[4], SunoVoicePhrasesColumns[1]},
+			},
+		},
+	}
+	// SunoVoiceRecordingsColumns holds the columns for the "suno_voice_recordings" table.
+	SunoVoiceRecordingsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "account_id", Type: field.TypeUUID},
+		{Name: "api_key_id", Type: field.TypeUUID},
+		{Name: "kind", Type: field.TypeString, Default: "source"},
+		{Name: "processed_clip_id", Type: field.TypeString, Default: ""},
+		{Name: "sample_object_key", Type: field.TypeString, Default: ""},
+		{Name: "vocal_start_s", Type: field.TypeFloat64, Default: 0},
+		{Name: "vocal_end_s", Type: field.TypeFloat64, Default: 0},
+		{Name: "voice_id", Type: field.TypeUUID, Nullable: true},
+	}
+	// SunoVoiceRecordingsTable holds the schema information for the "suno_voice_recordings" table.
+	SunoVoiceRecordingsTable = &schema.Table{
+		Name:       "suno_voice_recordings",
+		Columns:    SunoVoiceRecordingsColumns,
+		PrimaryKey: []*schema.Column{SunoVoiceRecordingsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunovoicerecording_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceRecordingsColumns[2]},
+			},
+			{
+				Name:    "sunovoicerecording_api_key_id_kind_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceRecordingsColumns[4], SunoVoiceRecordingsColumns[5], SunoVoiceRecordingsColumns[1]},
+			},
+			{
+				Name:    "sunovoicerecording_account_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceRecordingsColumns[3]},
+			},
+			{
+				Name:    "sunovoicerecording_voice_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceRecordingsColumns[10]},
+			},
+		},
+	}
+	// SunoVoiceVerificationsColumns holds the columns for the "suno_voice_verifications" table.
+	SunoVoiceVerificationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "account_id", Type: field.TypeUUID},
+		{Name: "api_key_id", Type: field.TypeUUID},
+		{Name: "voice_recording_id", Type: field.TypeString, Default: ""},
+		{Name: "verification_recording_id", Type: field.TypeString, Default: ""},
+		{Name: "phrase_id", Type: field.TypeString, Default: ""},
+		{Name: "phrase_text", Type: field.TypeString, Default: ""},
+		{Name: "status", Type: field.TypeString, Default: "pending"},
+		{Name: "rejection_reason", Type: field.TypeString, Default: ""},
+		{Name: "voice_id", Type: field.TypeUUID, Nullable: true},
+	}
+	// SunoVoiceVerificationsTable holds the schema information for the "suno_voice_verifications" table.
+	SunoVoiceVerificationsTable = &schema.Table{
+		Name:       "suno_voice_verifications",
+		Columns:    SunoVoiceVerificationsColumns,
+		PrimaryKey: []*schema.Column{SunoVoiceVerificationsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunovoiceverification_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceVerificationsColumns[2]},
+			},
+			{
+				Name:    "sunovoiceverification_api_key_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceVerificationsColumns[4], SunoVoiceVerificationsColumns[1]},
+			},
+			{
+				Name:    "sunovoiceverification_voice_recording_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceVerificationsColumns[5]},
+			},
+			{
+				Name:    "sunovoiceverification_account_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceVerificationsColumns[3]},
+			},
+		},
+	}
 	// SystemSettingsColumns holds the columns for the "system_settings" table.
 	SystemSettingsColumns = []*schema.Column{
 		{Name: "key", Type: field.TypeString},
@@ -559,6 +754,11 @@ var (
 		SunoProxiesTable,
 		SunoResourcesTable,
 		SunoUsageLogsTable,
+		SunoVoicesTable,
+		SunoVoiceInstancesTable,
+		SunoVoicePhrasesTable,
+		SunoVoiceRecordingsTable,
+		SunoVoiceVerificationsTable,
 		SystemSettingsTable,
 		TotpRecoveryCodesTable,
 		UsersTable,
@@ -611,6 +811,22 @@ func init() {
 	SunoUsageLogsTable.Annotation = &entsql.Annotation{}
 	SunoUsageLogsTable.Annotation.Checks = map[string]string{
 		"suno_usage_log_status": "status IN ('success', 'failed', 'running')",
+	}
+	SunoVoicesTable.Annotation = &entsql.Annotation{}
+	SunoVoicesTable.Annotation.Checks = map[string]string{
+		"suno_voice_state": "state IN ('ready', 'error')",
+	}
+	SunoVoiceInstancesTable.Annotation = &entsql.Annotation{}
+	SunoVoiceInstancesTable.Annotation.Checks = map[string]string{
+		"suno_voice_instance_status": "status IN ('ready', 'unavailable')",
+	}
+	SunoVoiceRecordingsTable.Annotation = &entsql.Annotation{}
+	SunoVoiceRecordingsTable.Annotation.Checks = map[string]string{
+		"suno_voice_recording_kind": "kind IN ('source', 'verification')",
+	}
+	SunoVoiceVerificationsTable.Annotation = &entsql.Annotation{}
+	SunoVoiceVerificationsTable.Annotation.Checks = map[string]string{
+		"suno_voice_verification_status": "status IN ('pending', 'approved', 'rejected', 'error')",
 	}
 	TotpRecoveryCodesTable.ForeignKeys[0].RefTable = UsersTable
 	UsersTable.Annotation = &entsql.Annotation{}

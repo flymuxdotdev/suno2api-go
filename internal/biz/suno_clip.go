@@ -852,11 +852,12 @@ func (uc *SunoClipPipelineUsecase) BuildLocalDownloadResponse(ctx context.Contex
 	if err != nil {
 		return nil, false, err
 	}
+	expiresAt := uc.now().Add(sunoPresignTTL).UTC().Format(time.RFC3339)
 	return &V0AudioDownloadResponse{
-		Status:      "ready",
-		Format:      format,
-		URL:         &u,
-		DownloadURL: &u,
+		Status:    "ok",
+		Format:    format,
+		URL:       &u,
+		ExpiresAt: &expiresAt,
 	}, true, nil
 }
 

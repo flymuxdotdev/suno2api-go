@@ -541,42 +541,6 @@ func TestSunoGatewayResourceAffinityAndCrossKeyIsolation(t *testing.T) {
 	}
 }
 
-func TestSunoGatewayVoiceUnavailableError(t *testing.T) {
-	f := newGatewayFixture()
-	keyA, kA := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
-	a1 := f.addAccount(t, "oauth1", 1, "tok1")
-
-	_ = f.resRepo.UpsertMany(context.Background(), []SunoResource{{
-		ResourceType: SunoResourceVoice,
-		ResourceID:   "voice-1",
-		AccountID:    a1.ID,
-		APIKeyID:     kA.ID,
-	}})
-
-	// Exhausted cached billing -> POST /v0/audio with that voice returns 409 voice_unavailable.
-	_ = f.stateRepo.SetBillingCache(context.Background(), a1.ID, &SunoAccountCachedBilling{
-		Billing: &SunoAccountBilling{Credits: 0},
-	}, time.Minute)
-	rGen := f.uc.Handle(context.Background(), SunoGatewayRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/audio",
-		Body:        []byte(`{"prompt":"sing","voice_id":"voice-1"}`),
-		BearerToken: keyA,
-		Route: &SunoGatewayRoute{
-			Operation:       "generate",
-			Capability:      SunoCapVoiceGenerate,
-			AffinityMode:    AffinityRequired,
-			AffinityType:    SunoResourceVoice,
-			AffinityID:      "voice-1",
-			EmitsType:       SunoResourceClip,
-			TracksAsyncClip: true,
-		},
-	})
-	if rGen.StatusCode != http.StatusConflict || !strings.Contains(string(rGen.Body), `"voice_unavailable"`) {
-		t.Fatalf("expected 409 voice_unavailable, got %d %s", rGen.StatusCode, rGen.Body)
-	}
-}
-
 func TestSunoGatewayCapabilityRoutingBlocksUnsupportedCap(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
