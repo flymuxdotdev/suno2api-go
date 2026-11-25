@@ -153,9 +153,24 @@ func TestSunoOAuthDriverControlsSpeechAndPatchMetadata(t *testing.T) {
 }
 
 func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {
+	var gotGenBodies []map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/edit/stem/src-1":
+		case "/api/c/check":
+			_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+		case "/api/generate/v2/":
+			var m map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&m)
+			gotGenBodies = append(gotGenBodies, m)
+			if m["stem_task"] == "extract" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": "grp-extract",
+					"clips": []map[string]any{
+						{"id": "se1", "title": "Song (Lead Vocal)", "status": "submitted"},
+					},
+				})
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id": "grp-1",
 				"clips": []map[string]any{
@@ -174,6 +189,14 @@ func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {
 					{"id": "s4", "title": "Song (Instrumental)", "status": "complete", "metadata": map[string]any{"duration": 120.5}},
 				},
 			})
+		case "/api/clip/src-1/stems/pages":
+			_ = json.NewEncoder(w).Encode(map[string]any{"pages": 1})
+		case "/api/clip/src-1/stems":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"stems": []map[string]any{
+					{"id": "s1", "title": "Song (Vocals)", "status": "complete", "created_at": "2026-11-25T00:00:00Z"},
+				},
+			})
 		default:
 			http.NotFound(w, r)
 		}
@@ -182,7 +205,7 @@ func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {
 
 	drv := newTestOAuthDriver(srv.URL, nil)
 
-	// 1. Create stems.
+	// 1. Create stems (two) via POST /api/generate/v2/ task=gen_stem.
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio/src-1/stems",
@@ -191,6 +214,10 @@ func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {
 	})
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("create stems failed: err=%v resp=%+v", err, resp)
+	}
+	if len(gotGenBodies) != 1 || gotGenBodies[0]["task"] != "gen_stem" || gotGenBodies[0]["mv"] != sunoStemModelMV ||
+		gotGenBodies[0]["stem_task"] != "two" || gotGenBodies[0]["stem_type_group_name"] != "Two" || gotGenBodies[0]["continue_clip_id"] != "src-1" {
+		t.Fatalf("unexpected gen_stem body: %+v", gotGenBodies)
 	}
 	var created struct {
 		ID            string `json:"id"`
@@ -214,7 +241,21 @@ func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {
 		t.Fatalf("unexpected stem takes: %+v", created.Stems)
 	}
 
-	// 2. Get stems -> complete.
+	// 2. Create single-track extract stem (gateway extension).
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-1/stems",
+		AccessToken: "jwt-1",
+		Body:        []byte(`{"mode":"extract","stem_name":"Lead Vocal"}`),
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("create extract stem failed: err=%v resp=%+v", err, resp)
+	}
+	if gotGenBodies[1]["stem_task"] != "extract" || gotGenBodies[1]["stem_name"] != "Lead Vocal" || gotGenBodies[1]["stem_type_group_name"] != "Lead Vocal" {
+		t.Fatalf("unexpected extract body: %+v", gotGenBodies[1])
+	}
+
+	// 3. Get stems -> complete via feed/v3.
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/audio/src-1/stems/grp-1",
@@ -238,7 +279,17 @@ func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {
 		t.Fatalf("unexpected polled stems: %+v", polled)
 	}
 
-	// 3. Mismatched source clip returns 404.
+	// 4. Expired group ID falls back to /api/clip/{id}/stems/pages.
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodGet,
+		Path:        "/v0/audio/src-1/stems/expired-grp",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), `"s1"`) {
+		t.Fatalf("expected fallback stems from pages, got err=%v resp=%+v", err, resp)
+	}
+
+	// 5. Mismatched source clip returns 404.
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/audio/other-clip/stems/grp-1",
@@ -246,6 +297,84 @@ func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {
 	})
 	if err != nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected 404 for wrong source clip, got err=%v resp=%+v", err, resp)
+	}
+}
+
+func TestSunoOAuthDriverAudioAnalysis(t *testing.T) {
+	running := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/gen/clip-1/key":
+			if running {
+				_ = json.NewEncoder(w).Encode(map[string]any{"state": "running"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"state": "complete", "key": "A_major"})
+		case "/api/gen/clip-1/downbeats":
+			if running {
+				_ = json.NewEncoder(w).Encode(map[string]any{"state": "running"})
+				return
+			}
+			// 120 BPM (0.5s per beat) in 4/4 time.
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"state": "complete",
+				"downbeats": [][]float64{
+					{0.5, 1.0}, {1.0, 2.0}, {1.5, 3.0}, {2.0, 4.0},
+					{2.5, 1.0}, {3.0, 2.0}, {3.5, 3.0}, {4.0, 4.0},
+				},
+			})
+		case "/api/feed/v3":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"clips": []map[string]any{{
+					"id":       "clip-1",
+					"metadata": map[string]any{"duration": 180.5},
+				}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	drv := newTestOAuthDriver(srv.URL, nil)
+
+	// 1. Running state -> processing.
+	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodGet,
+		Path:        "/v0/audio/clip-1/analysis",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), `"status":"processing"`) {
+		t.Fatalf("expected processing analysis, got err=%v resp=%+v", err, resp)
+	}
+
+	// 2. Complete state -> key, bpm=120, time_signature=4/4, beats, duration_s.
+	running = false
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodGet,
+		Path:        "/v0/audio/clip-1/analysis",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("complete analysis failed: err=%v resp=%+v", err, resp)
+	}
+	var out struct {
+		AudioID       string  `json:"audio_id"`
+		Status        string  `json:"status"`
+		BPM           float64 `json:"bpm"`
+		DurationS     float64 `json:"duration_s"`
+		Key           string  `json:"key"`
+		TimeSignature string  `json:"time_signature"`
+		Beats         []struct {
+			TimeS       float64 `json:"time_s"`
+			BarPosition int     `json:"bar_position"`
+		} `json:"beats"`
+	}
+	if err := json.Unmarshal(resp.Body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.AudioID != "clip-1" || out.Status != "complete" || out.Key != "A major" || out.BPM != 120 || out.TimeSignature != "4/4" || out.DurationS != 180.5 || len(out.Beats) != 8 {
+		t.Fatalf("unexpected analysis response: %+v", out)
 	}
 }
 

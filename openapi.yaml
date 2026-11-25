@@ -3117,10 +3117,13 @@ components:
                     description: Audio clip ID of the clip to split.
                 mode:
                     type: string
-                    description: '"two" or "twelve". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 parts.'
+                    description: '"two", "twelve", or "extract" (gateway extension when `stem_name` is set). `two`: vocals and instrumental. `twelve`: 12 instrument stems. `extract`: single instrument named by `stem_name`.'
                 idempotency_key:
                     type: string
                     description: 'Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry starts another split.'
+                stem_name:
+                    type: string
+                    description: Gateway extension. Instrument or stem name to extract when `mode` is "extract" (e.g. "Lead Vocal", "Drums", "Electric Guitar", "String Section").
         suno.v0.V0CreateVoiceRequest:
             required:
                 - voice_recording_id

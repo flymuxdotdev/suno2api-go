@@ -189,6 +189,8 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 			return d.handleCreateMashup(ctx, in, clipID)
 		case in.Method == http.MethodPost && sub == "stems":
 			return d.handleCreateStems(ctx, in, clipID)
+		case in.Method == http.MethodGet && sub == "analysis":
+			return d.handleGetAudioAnalysis(ctx, in, clipID)
 		case in.Method == http.MethodGet && sub == "lyrics-alignment":
 			return d.handleLyricsAlignment(ctx, in, clipID)
 		}

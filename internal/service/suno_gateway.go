@@ -257,13 +257,25 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 }
 
 func (s *SunoGatewayService) V0CreateStems(ctx context.Context, req *sunov0.V0CreateStemsRequest) (*sunov0.V0StemGroupResponse, error) {
-	mode := strings.TrimSpace(req.GetMode())
-	if mode != "two" && mode != "twelve" {
-		return nil, v0InvalidRequest(`mode must be one of "two", "twelve"`)
+	mode := strings.ToLower(strings.TrimSpace(req.GetMode()))
+	stemName := strings.TrimSpace(req.GetStemName())
+	if mode == "" && stemName != "" {
+		mode = "extract"
+	}
+	switch mode {
+	case "two", "twelve":
+	case "extract":
+		if stemName == "" {
+			return nil, v0InvalidRequest(`stem_name is required when mode is "extract"`)
+		}
+	default:
+		return nil, v0InvalidRequest(`mode must be one of "two", "twelve", "extract"`)
 	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0CreateStemsRequest)
 	bodyMsg.Id = ""
+	bodyMsg.Mode = mode
+	bodyMsg.StemName = stemName
 	route := &biz.SunoGatewayRoute{
 		Operation:    "stems",
 		Capability:   biz.SunoCapAudio,

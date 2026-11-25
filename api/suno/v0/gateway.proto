@@ -618,10 +618,12 @@ message V0MashupAudioRequest {
 message V0CreateStemsRequest {
   // Audio clip ID of the clip to split.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // "two" or "twelve". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 parts.
+  // "two", "twelve", or "extract" (gateway extension when `stem_name` is set). `two`: vocals and instrumental. `twelve`: 12 instrument stems. `extract`: single instrument named by `stem_name`.
   string mode = 2 [(google.api.field_behavior) = REQUIRED];
   // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry starts another split.
   string idempotency_key = 3 [json_name = "idempotency_key"];
+  // Gateway extension. Instrument or stem name to extract when `mode` is "extract" (e.g. "Lead Vocal", "Drums", "Electric Guitar", "String Section").
+  string stem_name = 4 [json_name = "stem_name"];
 }
 
 message V0UploadAudioRequest {

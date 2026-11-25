@@ -1232,12 +1232,14 @@ type V0CreateStemsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Audio clip ID of the clip to split.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// "two" or "twelve". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 parts.
+	// "two", "twelve", or "extract" (gateway extension when `stem_name` is set). `two`: vocals and instrumental. `twelve`: 12 instrument stems. `extract`: single instrument named by `stem_name`.
 	Mode string `protobuf:"bytes,2,opt,name=mode,proto3" json:"mode,omitempty"`
 	// Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry starts another split.
 	IdempotencyKey string `protobuf:"bytes,3,opt,name=idempotency_key,proto3" json:"idempotency_key,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Gateway extension. Instrument or stem name to extract when `mode` is "extract" (e.g. "Lead Vocal", "Drums", "Electric Guitar", "String Section").
+	StemName      string `protobuf:"bytes,4,opt,name=stem_name,proto3" json:"stem_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *V0CreateStemsRequest) Reset() {
@@ -1287,6 +1289,13 @@ func (x *V0CreateStemsRequest) GetMode() string {
 func (x *V0CreateStemsRequest) GetIdempotencyKey() string {
 	if x != nil {
 		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *V0CreateStemsRequest) GetStemName() string {
+	if x != nil {
+		return x.StemName
 	}
 	return ""
 }
@@ -4287,11 +4296,12 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\bduration\x18\t \x01(\x05R\bduration\x129\n" +
 	"\bcontrols\x18\n" +
 	" \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12(\n" +
-	"\x0fidempotency_key\x18\f \x01(\tR\x0fidempotency_key\"n\n" +
+	"\x0fidempotency_key\x18\f \x01(\tR\x0fidempotency_key\"\x8c\x01\n" +
 	"\x14V0CreateStemsRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x17\n" +
 	"\x04mode\x18\x02 \x01(\tB\x03\xe0A\x02R\x04mode\x12(\n" +
-	"\x0fidempotency_key\x18\x03 \x01(\tR\x0fidempotency_key\"a\n" +
+	"\x0fidempotency_key\x18\x03 \x01(\tR\x0fidempotency_key\x12\x1c\n" +
+	"\tstem_name\x18\x04 \x01(\tR\tstem_name\"a\n" +
 	"\x14V0UploadAudioRequest\x12\x17\n" +
 	"\x04file\x18\x01 \x01(\fB\x03\xe0A\x02R\x04file\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1a\n" +

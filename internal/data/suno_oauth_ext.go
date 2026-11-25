@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +24,8 @@ import (
 const (
 	sunoStemGroupTTL     = 24 * time.Hour
 	sunoUploadSessionTTL = time.Hour
+	sunoStemModelMV      = "chirp-v3-5-b"
+	sunoStemTypeID       = 91
 )
 
 type sunoStemGroupRecord struct {
@@ -90,25 +96,64 @@ func (d *sunoOAuthDriver) deleteDriverKey(ctx context.Context, key string) {
 
 func (d *sunoOAuthDriver) handleCreateStems(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
 	var req struct {
-		Mode string `json:"mode"`
+		Mode     string `json:"mode"`
+		StemName string `json:"stem_name"`
 	}
 	if len(in.Body) > 0 {
-		_ = json.Unmarshal(in.Body, &req)
+		if err := json.Unmarshal(in.Body, &req); err != nil {
+			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
+		}
 	}
-	mode := strings.TrimSpace(req.Mode)
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	stemName := strings.TrimSpace(req.StemName)
 	if mode == "" {
-		mode = "two"
+		if stemName != "" {
+			mode = "extract"
+		} else {
+			mode = "two"
+		}
 	}
+	var stemTask, groupName string
+	switch mode {
+	case "two":
+		stemTask = "two"
+		groupName = "Two"
+	case "twelve":
+		stemTask = "twelve"
+		groupName = "Twelve"
+	case "extract":
+		if stemName == "" {
+			return v0DriverError(http.StatusBadRequest, "invalid_request", `stem_name is required when mode is "extract"`), nil
+		}
+		stemTask = "extract"
+		groupName = stemName
+	default:
+		return v0DriverError(http.StatusBadRequest, "invalid_request", `mode must be one of "two", "twelve", "extract"`), nil
+	}
+
 	doer, err := d.doerFor(in.ProxyURL)
 	if err != nil {
 		return nil, err
 	}
-	body := map[string]any{}
-	if mode == "twelve" {
-		body["stem_type_id"] = 91
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	if err != nil || errResp != nil {
+		return errResp, err
 	}
+
+	stemTypeID := sunoStemTypeID
+	genReq := buildBaseAndroidGenerate(in.Account, sunoStemModelMV, "", "", true, captchaToken)
+	genReq.Task = "gen_stem"
+	genReq.ContinueClipID = strings.TrimSpace(clipID)
+	genReq.IsRemix = true
+	genReq.StemTypeID = &stemTypeID
+	genReq.StemTypeGroupName = groupName
+	genReq.StemTask = stemTask
+	if stemTask == "extract" {
+		genReq.StemName = stemName
+	}
+
 	var out studioGenerateResponse
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/edit/stem/"+url.PathEscape(clipID), in.AccessToken, body, &out)
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, &out)
 	if err != nil {
 		return nil, err
 	}
@@ -148,18 +193,37 @@ func (d *sunoOAuthDriver) handleCreateStems(ctx context.Context, in biz.SunoUpst
 }
 
 func (d *sunoOAuthDriver) handleGetStems(ctx context.Context, in biz.SunoUpstreamRequest, clipID, groupID string) (*biz.SunoUpstreamResponse, error) {
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+
 	var rec sunoStemGroupRecord
 	ok, err := d.loadDriverJSON(ctx, redisKey("suno", "stems", groupID), &rec)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || (rec.SourceAudioID != "" && rec.SourceAudioID != clipID) {
-		return v0DriverError(http.StatusNotFound, "not_found", "Stem group not found"), nil
+	if !ok {
+		// Fallback when Redis group state expired: query Suno's clip stems pages directly.
+		clips, ferr := d.fetchClipStemsPages(ctx, doer, in.AccessToken, clipID)
+		if ferr != nil {
+			return nil, ferr
+		}
+		if len(clips) == 0 {
+			return v0DriverError(http.StatusNotFound, "not_found", "Stem group not found"), nil
+		}
+		stems := buildV0StemsFromStudioClips(clips)
+		return v0JSONResponse(http.StatusOK, map[string]any{
+			"id":              groupID,
+			"source_audio_id": clipID,
+			"mode":            "twelve",
+			"status":          aggregateStemGroupStatus(stems),
+			"created_at":      clips[0].CreatedAt,
+			"stems":           stems,
+		}), nil
 	}
-
-	doer, err := d.doerFor(in.ProxyURL)
-	if err != nil {
-		return nil, err
+	if rec.SourceAudioID != "" && rec.SourceAudioID != clipID {
+		return v0DriverError(http.StatusNotFound, "not_found", "Stem group not found"), nil
 	}
 
 	var clips []studioClipInfo
@@ -205,6 +269,31 @@ func (d *sunoOAuthDriver) handleGetStems(ctx context.Context, in biz.SunoUpstrea
 		"created_at":      rec.CreatedAt,
 		"stems":           stems,
 	}), nil
+}
+
+func (d *sunoOAuthDriver) fetchClipStemsPages(ctx context.Context, doer sunoDoer, bearer, clipID string) ([]studioClipInfo, error) {
+	var pagesResp struct {
+		Pages int `json:"pages"`
+	}
+	pagesPath := "/api/clip/" + url.PathEscape(clipID) + "/stems/pages"
+	status, _, err := d.doStudioJSON(ctx, doer, fhttp.MethodGet, pagesPath, bearer, nil, &pagesResp)
+	if err != nil || status < 200 || status >= 300 || pagesResp.Pages <= 0 {
+		return nil, err
+	}
+	maxPages := min(pagesResp.Pages, 16)
+	var all []studioClipInfo
+	for page := 0; page < maxPages; page++ {
+		var pageResp struct {
+			Stems []studioClipInfo `json:"stems"`
+		}
+		pagePath := "/api/clip/" + url.PathEscape(clipID) + "/stems?page=" + strconv.Itoa(page)
+		st, _, perr := d.doStudioJSON(ctx, doer, fhttp.MethodGet, pagePath, bearer, nil, &pageResp)
+		if perr != nil || st < 200 || st >= 300 {
+			break
+		}
+		all = append(all, pageResp.Stems...)
+	}
+	return all, nil
 }
 
 func buildV0StemsFromStudioClips(clips []studioClipInfo) []map[string]any {
@@ -395,4 +484,169 @@ func (d *sunoOAuthDriver) handleCompleteUploadSession(ctx context.Context, in bi
 		d.deleteDriverKey(ctx, key)
 	}
 	return resp, nil
+}
+
+// --- Audio Analysis (GET /api/gen/{id}/key + GET /api/gen/{id}/downbeats) ---
+
+func (d *sunoOAuthDriver) handleGetAudioAnalysis(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+
+	var keyResp struct {
+		State string `json:"state"`
+		Key   string `json:"key"`
+	}
+	keyPath := "/api/gen/" + url.PathEscape(clipID) + "/key"
+	keyStatus, keyRaw, keyErr := d.doStudioJSON(ctx, doer, fhttp.MethodGet, keyPath, in.AccessToken, nil, &keyResp)
+	if keyErr != nil {
+		return nil, keyErr
+	}
+
+	var dbResp struct {
+		State     string      `json:"state"`
+		Downbeats [][]float64 `json:"downbeats"`
+	}
+	dbPath := "/api/gen/" + url.PathEscape(clipID) + "/downbeats"
+	dbStatus, dbRaw, dbErr := d.doStudioJSON(ctx, doer, fhttp.MethodGet, dbPath, in.AccessToken, nil, &dbResp)
+	if dbErr != nil {
+		return nil, dbErr
+	}
+
+	// If both endpoints failed with client/auth errors, passthrough the upstream error.
+	keyOK := keyStatus >= 200 && keyStatus < 300
+	dbOK := dbStatus >= 200 && dbStatus < 300
+	if !keyOK && !dbOK {
+		if keyStatus == http.StatusNotFound || keyStatus == http.StatusUnauthorized || keyStatus == http.StatusForbidden {
+			return passthroughStudioError(keyStatus, keyRaw), nil
+		}
+		return passthroughStudioError(dbStatus, dbRaw), nil
+	}
+
+	isRunning := func(state string) bool {
+		switch strings.ToLower(strings.TrimSpace(state)) {
+		case "running", "processing", "queued", "pending", "submitted":
+			return true
+		default:
+			return false
+		}
+	}
+
+	beats := make([]map[string]any, 0, len(dbResp.Downbeats))
+	if dbOK {
+		for _, pair := range dbResp.Downbeats {
+			if len(pair) < 2 {
+				continue
+			}
+			beats = append(beats, map[string]any{
+				"time_s":       pair[0],
+				"bar_position": int(math.Round(pair[1])),
+			})
+		}
+	}
+
+	formattedKey := formatSunoMusicalKey(keyResp.Key)
+	bpm := deriveBPMFromDownbeats(dbResp.Downbeats)
+	timeSig := deriveTimeSignatureFromDownbeats(dbResp.Downbeats)
+
+	var durationS float64
+	if clip, ferr := d.fetchStudioClip(ctx, doer, in.AccessToken, clipID); ferr == nil && clip != nil {
+		_, _, durationS = parseStudioClipMeta(clip.Metadata)
+	}
+
+	outStatus := "unavailable"
+	if (keyOK && isRunning(keyResp.State)) || (dbOK && isRunning(dbResp.State)) {
+		outStatus = "processing"
+	} else if formattedKey != "" || len(beats) > 0 {
+		outStatus = "complete"
+	}
+
+	payload := map[string]any{
+		"audio_id": clipID,
+		"status":   outStatus,
+		"beats":    beats,
+		"labels":   []any{},
+		"sections": []any{},
+		"terms":    []string{},
+	}
+	if bpm > 0 {
+		payload["bpm"] = bpm
+	}
+	if durationS > 0 {
+		payload["duration_s"] = durationS
+	}
+	if formattedKey != "" {
+		payload["key"] = formattedKey
+	}
+	if timeSig != "" {
+		payload["time_signature"] = timeSig
+	}
+	return v0JSONResponse(http.StatusOK, payload), nil
+}
+
+func formatSunoMusicalKey(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	return strings.ReplaceAll(s, "_", " ")
+}
+
+func deriveBPMFromDownbeats(downbeats [][]float64) float64 {
+	if len(downbeats) < 2 {
+		return 0
+	}
+	dts := make([]float64, 0, len(downbeats)-1)
+	for i := 1; i < len(downbeats); i++ {
+		if len(downbeats[i]) < 1 || len(downbeats[i-1]) < 1 {
+			continue
+		}
+		dt := downbeats[i][0] - downbeats[i-1][0]
+		if dt > 0.1 && dt < 5.0 {
+			dts = append(dts, dt)
+		}
+	}
+	if len(dts) == 0 {
+		return 0
+	}
+	sort.Float64s(dts)
+	median := dts[len(dts)/2]
+	return math.Round((60.0/median)*100) / 100
+}
+
+func deriveTimeSignatureFromDownbeats(downbeats [][]float64) string {
+	if len(downbeats) < 2 {
+		return ""
+	}
+	counts := make(map[int]int)
+	var curMax int
+	for _, pair := range downbeats {
+		if len(pair) < 2 {
+			continue
+		}
+		pos := int(math.Round(pair[1]))
+		if pos == 1 && curMax > 0 {
+			counts[curMax]++
+			curMax = 1
+			continue
+		}
+		if pos > curMax {
+			curMax = pos
+		}
+	}
+	if curMax > 0 && len(counts) == 0 {
+		counts[curMax]++
+	}
+	bestBeats, bestFreq := 0, 0
+	for beatsPerBar, freq := range counts {
+		if beatsPerBar >= 2 && beatsPerBar <= 12 && (freq > bestFreq || (freq == bestFreq && beatsPerBar > bestBeats)) {
+			bestBeats = beatsPerBar
+			bestFreq = freq
+		}
+	}
+	if bestBeats == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d/4", bestBeats)
 }
