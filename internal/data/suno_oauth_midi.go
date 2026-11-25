@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"math"
 	"net/http"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 
 const (
 	sunoMIDIDownloadTTL     = time.Hour
+	sunoMIDIMaxBytes        = 262144 // 256 KiB, matching Suno Studio's MIDI upload limit
 	midiTicksPerQuarter     = 480
 	midiMicrosPerQuarter120 = 500000 // 120 BPM => 960 ticks/sec
 	midiTicksPerSecond      = float64(midiTicksPerQuarter) * 1e6 / float64(midiMicrosPerQuarter120)
@@ -266,4 +268,97 @@ func writeMIDIVLQ(dst *bytes.Buffer, v uint64) {
 	for i := n - 1; i >= 0; i-- {
 		dst.WriteByte(buf[i])
 	}
+}
+
+// --- MIDI Uploads (POST /v0/midi/uploads, POST /v0/midi/uploads/{id}/complete) ---
+
+func parseMIDIExtension(filename string) (string, bool) {
+	lower := strings.ToLower(strings.TrimSpace(filename))
+	switch {
+	case lower == "":
+		return "mid", true
+	case strings.HasSuffix(lower, ".midi"):
+		return "midi", true
+	case strings.HasSuffix(lower, ".mid"):
+		return "mid", true
+	default:
+		return "", false
+	}
+}
+
+func (d *sunoOAuthDriver) handleCreateMIDIUpload(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
+	var req struct {
+		Filename string `json:"filename"`
+	}
+	if len(in.Body) > 0 {
+		if err := json.Unmarshal(in.Body, &req); err != nil {
+			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
+		}
+	}
+	ext, ok := parseMIDIExtension(req.Filename)
+	if !ok {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", "filename must end with .mid or .midi"), nil
+	}
+
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		ID       string            `json:"id"`
+		URL      string            `json:"url"`
+		Fields   map[string]string `json:"fields"`
+		MaxBytes int               `json:"max_bytes"`
+	}
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/uploads/midi/", in.AccessToken, map[string]any{
+		"extension": ext,
+	}, &resp)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		return passthroughStudioError(status, raw), nil
+	}
+
+	maxBytes := resp.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = sunoMIDIMaxBytes
+	}
+	fields := resp.Fields
+	if fields == nil {
+		fields = map[string]string{}
+	}
+	return v0JSONResponse(http.StatusOK, map[string]any{
+		"midi_upload_id": strings.TrimSpace(resp.ID),
+		"max_bytes":      maxBytes,
+		"upload_url":     strings.TrimSpace(resp.URL),
+		"upload_fields":  fields,
+	}), nil
+}
+
+func (d *sunoOAuthDriver) handleCompleteMIDIUpload(ctx context.Context, in biz.SunoUpstreamRequest, uploadID string) (*biz.SunoUpstreamResponse, error) {
+	uploadID = strings.TrimSpace(uploadID)
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		UploadID string `json:"upload_id"`
+	}
+	finishPath := "/api/uploads/midi/" + url.PathEscape(uploadID) + "/upload-finish/"
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, finishPath, in.AccessToken, nil, &resp)
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		return passthroughStudioError(status, raw), nil
+	}
+
+	id := strings.TrimSpace(resp.UploadID)
+	if id == "" {
+		id = uploadID
+	}
+	return v0JSONResponse(http.StatusOK, map[string]any{
+		"midi_upload_id": id,
+	}), nil
 }

@@ -142,10 +142,11 @@ type androidGenParams struct {
 	IsRemix           bool
 	HybridRewrite     bool
 	OverrideFields    []any
-	StemTypeID        *int
-	StemTypeGroupName string
-	StemTask          string
-	StemName          string
+	StemTypeID         *int
+	StemTypeGroupName  string
+	StemTask           string
+	StemName           string
+	UserUploadedMIDIID string
 }
 
 func (p *androidGenParams) MarshalJSON() ([]byte, error) {
@@ -184,5 +185,6 @@ func (p *androidGenParams) MarshalJSON() ([]byte, error) {
 		{"stem_type_group_name", p.StemTypeGroupName, p.StemTypeGroupName == ""},
 		{"stem_task", p.StemTask, p.StemTask == ""},
 		{"stem_name", p.StemName, p.StemName == ""},
+		{"user_uploaded_midi_id", p.UserUploadedMIDIID, p.UserUploadedMIDIID == ""},
 	}), nil
 }

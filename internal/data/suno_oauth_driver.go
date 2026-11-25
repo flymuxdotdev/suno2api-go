@@ -150,11 +150,19 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 		return d.handleUploadAudio(ctx, in)
 	case in.Method == http.MethodPost && path == "/v0/audio/upload-sessions":
 		return d.handleCreateUploadSession(ctx, in)
+	case in.Method == http.MethodPost && path == "/v0/midi/uploads":
+		return d.handleCreateMIDIUpload(ctx, in)
 
 	// /v0/audio/upload-sessions/{id}/complete
 	case len(segs) == 5 && segs[0] == "v0" && segs[1] == "audio" && segs[2] == "upload-sessions" && segs[4] == "complete":
 		if in.Method == http.MethodPost {
 			return d.handleCompleteUploadSession(ctx, in, segs[3])
+		}
+
+	// /v0/midi/uploads/{id}/complete
+	case len(segs) == 5 && segs[0] == "v0" && segs[1] == "midi" && segs[2] == "uploads" && segs[4] == "complete":
+		if in.Method == http.MethodPost {
+			return d.handleCompleteMIDIUpload(ctx, in, segs[3])
 		}
 
 	// /v0/audio/{id}
@@ -348,6 +356,7 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 		Model         string             `json:"model"`
 		Instrumental  bool               `json:"instrumental"`
 		VocalGender   string             `json:"vocal_gender"`
+		MIDIUploadID  string             `json:"midi_upload_id"`
 		Controls      *v0ControlsRequest `json:"controls"`
 	}
 	if len(in.Body) > 0 {
@@ -368,11 +377,18 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 	desc := strings.TrimSpace(req.Description)
 	style := strings.TrimSpace(req.Style)
 	lyrics := strings.TrimSpace(req.Lyrics)
-	isSimple := desc != "" && style == "" && lyrics == ""
+	midiID := strings.TrimSpace(req.MIDIUploadID)
+	isSimple := (desc != "" || midiID != "") && style == "" && lyrics == ""
 
-	genReq := buildBaseAndroidGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, req.Instrumental, captchaToken)
+	model := strings.TrimSpace(req.Model)
+	if model == "" && midiID != "" {
+		model = "v6-wild"
+	}
+
+	genReq := buildBaseAndroidGenerate(in.Account, model, req.Title, req.NegativeStyle, req.Instrumental, captchaToken)
 	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
+	genReq.UserUploadedMIDIID = midiID
 	if isSimple {
 		genReq.Metadata.CreateMode = "simple"
 		genReq.Task = "agentic_thinking"
