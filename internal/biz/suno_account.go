@@ -78,6 +78,7 @@ type SunoAccountBillingReplenish struct {
 
 // SunoAccountBilling is cached live usage/billing info from Suno.
 type SunoAccountBilling struct {
+	PlanID             string                       `json:"plan_id,omitempty"`
 	Credits            int32                        `json:"credits"`
 	MonthlyUsage       int32                        `json:"monthly_usage"`
 	MonthlyLimit       int32                        `json:"monthly_limit"`

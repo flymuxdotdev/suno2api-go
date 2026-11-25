@@ -85,22 +85,23 @@ func newTestOAuthDriver(baseURL string, captcha *biz.CaptchaSolver) *sunoOAuthDr
 	return d
 }
 
-func TestSunoOAuthDriverGenerateAndCaptchaTurnstile(t *testing.T) {
+func TestSunoOAuthDriverGenerateAndCaptchaHCaptcha(t *testing.T) {
 	var gotGen map[string]any
-	var createdLyricsProj bool
+	var gotUA, gotAnonID string
+	var gotWebHeader bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/c/check":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"required":        true,
-				"captcha_version": 2,
+				"captcha_version": 1,
 			})
-		case "/api/lyrics-projects":
-			createdLyricsProj = true
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": "lp-1"})
-		case "/api/lyrics-projects/lp-1/flush":
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": "lp-1"})
-		case "/api/generate/v2-web/":
+		case "/api/generate/v2/":
+			gotUA = r.Header.Get("User-Agent")
+			gotAnonID = r.Header.Get("Anonymous-Id")
+			if r.Header.Get("Sec-Ch-Ua") != "" || r.Header.Get("Origin") != "" || r.Header.Get("Referer") != "" {
+				gotWebHeader = true
+			}
 			_ = json.NewDecoder(r.Body).Decode(&gotGen)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id": "batch-1",
@@ -115,7 +116,7 @@ func TestSunoOAuthDriverGenerateAndCaptchaTurnstile(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	prov := &fakeCaptchaProvider{token: "solved-turnstile-tok"}
+	prov := &fakeCaptchaProvider{token: "solved-hcaptcha-tok"}
 	drv := newTestOAuthDriver(srv.URL, newEnabledCaptchaSolver(t, prov))
 
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
@@ -123,8 +124,11 @@ func TestSunoOAuthDriverGenerateAndCaptchaTurnstile(t *testing.T) {
 		Path:        "/v0/audio",
 		ContentType: "application/json",
 		AccessToken: "jwt-1",
-		Account:     &biz.SunoAccount{ID: uuid.New()},
-		Body:        []byte(`{"lyrics":"hello world","style":"indie rock","model":"v6-mini","title":"Demo"}`),
+		Account: &biz.SunoAccount{
+			ID:      uuid.New(),
+			Billing: &biz.SunoAccountBilling{PlanID: "plan-premier-123"},
+		},
+		Body: []byte(`{"lyrics":"hello world","style":"indie rock","model":"v6-mini","title":"Demo"}`),
 	})
 	if err != nil {
 		t.Fatalf("Forward: %v", err)
@@ -132,14 +136,22 @@ func TestSunoOAuthDriverGenerateAndCaptchaTurnstile(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, resp.Body)
 	}
-	if prov.gotChallenge.Kind != biz.CaptchaKindTurnstile || prov.gotChallenge.WebsiteKey != sunoTurnstileSiteKey || prov.gotChallenge.WebsiteURL != sunoWebsiteURL {
+	if gotUA != sunoAndroidUA || gotAnonID == "" || gotWebHeader {
+		t.Fatalf("unexpected headers: ua=%q anon=%q webHeader=%v", gotUA, gotAnonID, gotWebHeader)
+	}
+	if prov.gotChallenge.Kind != biz.CaptchaKindHCaptcha || prov.gotChallenge.WebsiteKey != sunoHCaptchaSiteKey || prov.gotChallenge.WebsiteURL != sunoWebsiteURL || prov.gotChallenge.UserAgent != sunoAndroidUA {
 		t.Fatalf("unexpected captcha challenge: %+v", prov.gotChallenge)
 	}
-	if !createdLyricsProj {
-		t.Fatal("expected lyrics project to be created for custom lyrics")
+	if gotGen["token"] != "solved-hcaptcha-tok" {
+		t.Fatalf("expected hcaptcha token in generate body, got %v", gotGen)
 	}
-	if gotGen["token"] != "solved-turnstile-tok" || gotGen["token_provider"] != float64(sunoTokenProviderTurnstile) {
-		t.Fatalf("expected turnstile token in generate body, got %v", gotGen)
+	for _, webOnly := range []string{"token_provider", "transaction_uuid", "lyrics_project_id"} {
+		if _, exists := gotGen[webOnly]; exists {
+			t.Fatalf("unexpected web-only field %q in Android generate body: %v", webOnly, gotGen)
+		}
+	}
+	if meta, _ := gotGen["metadata"].(map[string]any); meta["user_tier"] != "plan-premier-123" {
+		t.Fatalf("metadata.user_tier=%v want plan-premier-123", meta["user_tier"])
 	}
 	if gotGen["mv"] != sunoMiniMV {
 		t.Fatalf("mv=%v want %s", gotGen["mv"], sunoMiniMV)
@@ -157,13 +169,46 @@ func TestSunoOAuthDriverGenerateAndCaptchaTurnstile(t *testing.T) {
 	}
 }
 
+func TestSunoOAuthDriverCaptchaPreflightFailureProceeds(t *testing.T) {
+	genCalled := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/c/check":
+			http.Error(w, "upstream flake", http.StatusBadGateway)
+		case "/api/generate/v2/":
+			genCalled = true
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":    "batch-1",
+				"clips": []map[string]any{{"id": "clip-1", "status": "submitted"}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	drv := newTestOAuthDriver(srv.URL, nil)
+	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		AccessToken: "jwt-1",
+		Body:        []byte(`{"description":"chill lo-fi"}`),
+	})
+	if err != nil {
+		t.Fatalf("Forward: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || !genCalled {
+		t.Fatalf("expected preflight 502 to proceed to /api/generate/v2/, got status=%d genCalled=%v body=%s", resp.StatusCode, genCalled, resp.Body)
+	}
+}
+
 func TestSunoOAuthDriverCaptchaDisabledReturns503(t *testing.T) {
 	genCalled := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/c/check":
 			_ = json.NewEncoder(w).Encode(map[string]any{"required": true, "captcha_version": 1})
-		case "/api/generate/v2-web/":
+		case "/api/generate/v2/":
 			genCalled = true
 		}
 	}))
@@ -373,7 +418,7 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 					"metadata": map[string]any{"tags": "落叶", "prompt": "[Intro]\n风吹来\n大雨的夜晚\n尾声", "duration": 50.0},
 				}},
 			})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/generate/v2-web/":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/generate/v2/":
 			_ = json.NewDecoder(r.Body).Decode(&gotInfill)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"clips": []map[string]any{
@@ -419,17 +464,16 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("infill failed: err=%v resp=%+v", err, resp)
 	}
-	if gotInfill["task"] != "infill" || gotInfill["continue_clip_id"] != "src-1" || gotInfill["title"] != "烧成秋" {
+	if gotInfill["task"] != "infill" || gotInfill["continue_clip_id"] != "src-1" || gotInfill["title"] != "烧成秋" || gotInfill["is_remix"] != true {
 		t.Fatalf("unexpected infill payload: %+v", gotInfill)
-	}
-	if gotInfill["infill_context_start_s"].(float64) != 0 || gotInfill["infill_context_end_s"].(float64) != 50 {
-		t.Fatalf("expected clamped context window [0, 50], got start=%v end=%v", gotInfill["infill_context_start_s"], gotInfill["infill_context_end_s"])
 	}
 	if gotInfill["prompt"] != "[Intro]\n风吹来\n暴雨的夜晚" {
 		t.Fatalf("expected context-sliced prompt without post-50s lyrics, got %q", gotInfill["prompt"])
 	}
-	if gotInfill["continued_aligned_prompt"] != "[Intro]\n风吹来\n暴雨的夜晚\n尾声" {
-		t.Fatalf("expected full continued_aligned_prompt with replacement applied, got %q", gotInfill["continued_aligned_prompt"])
+	for _, webOnly := range []string{"infill_dur_s", "infill_context_start_s", "infill_context_end_s", "continued_aligned_prompt", "token_provider", "transaction_uuid"} {
+		if _, exists := gotInfill[webOnly]; exists {
+			t.Fatalf("unexpected web-only infill field %q in %+v", webOnly, gotInfill)
+		}
 	}
 
 	// 2. Full song concat with is_infill=true

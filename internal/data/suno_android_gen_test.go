@@ -1,0 +1,97 @@
+package data
+
+import (
+	"testing"
+)
+
+func TestAndroidGenParamsMarshalJSON(t *testing.T) {
+	f64 := func(v float64) *float64 { return &v }
+
+	tests := []struct {
+		name string
+		in   *androidGenParams
+		want string
+	}{
+		{
+			name: "standard custom generation matches APK §4.1",
+			in: &androidGenParams{
+				Prompt: "[Verse]\nQuiet test\n[End]\n",
+				MV:     "chirp-hawk",
+				Tags:   "acoustic, soft",
+				Title:  "compat probe",
+				Metadata: androidGenMetadata{
+					UserTier:   "plan-uuid-1",
+					CreateMode: "custom",
+				},
+			},
+			want: `{"prompt":"[Verse]\nQuiet test\n[End]\n","mv":"chirp-hawk","tags":"acoustic, soft","negative_tags":"","title":"compat probe","task":"","gpt_description_prompt":"","metadata":{"user_tier":"plan-uuid-1","create_mode":"custom","is_speech":false},"make_instrumental":false,"generation_type":"TEXT","hybrid_rewrite":false,"override_fields":[]}`,
+		},
+		{
+			name: "instrumental simple mode with unescaped HTML characters",
+			in: &androidGenParams{
+				MV:                   "chirp-hawk",
+				GptDescriptionPrompt: "rock & roll <loud> > soft",
+				Task:                 "agentic_thinking",
+				MakeInstrumental:     true,
+				Metadata: androidGenMetadata{
+					UserTier:   "plan-1",
+					CreateMode: "simple",
+				},
+			},
+			want: `{"prompt":"","mv":"chirp-hawk","tags":"","negative_tags":"","title":"","task":"agentic_thinking","gpt_description_prompt":"rock & roll <loud> > soft","metadata":{"user_tier":"plan-1","create_mode":"simple","is_speech":false},"make_instrumental":true,"generation_type":"TEXT","hybrid_rewrite":false,"override_fields":[]}`,
+		},
+		{
+			name: "infill matches APK §4.2 with kdouble integral and fractional floats",
+			in: &androidGenParams{
+				Prompt:         "new lyrics",
+				MV:             "chirp-hawk",
+				Tags:           "pop",
+				Title:          "my song",
+				Task:           "infill",
+				ContinueClipID: "clip-src",
+				InfillStartS:   f64(30),
+				InfillEndS:     f64(45.5),
+				IsRemix:        true,
+				Metadata: androidGenMetadata{
+					UserTier:   "plan-1",
+					CreateMode: "custom",
+				},
+			},
+			want: `{"prompt":"new lyrics","mv":"chirp-hawk","tags":"pop","negative_tags":"","title":"my song","task":"infill","gpt_description_prompt":"","metadata":{"user_tier":"plan-1","create_mode":"custom","is_speech":false},"make_instrumental":false,"continue_clip_id":"clip-src","infill_start_s":30.0,"infill_end_s":45.5,"generation_type":"TEXT","is_remix":true,"hybrid_rewrite":false,"override_fields":[]}`,
+		},
+		{
+			name: "control sliders, vocal gender, speech, persona and captcha token",
+			in: &androidGenParams{
+				Prompt:    "hello world",
+				MV:        "chirp-hawk",
+				Tags:      "spoken word",
+				Task:      "vox",
+				PersonaID: "persona-1",
+				Token:     "hcaptcha-tok",
+				Metadata: androidGenMetadata{
+					UserTier:    "plan-1",
+					CreateMode:  "custom",
+					IsSpeech:    true,
+					VocalGender: "f",
+					ControlSliders: &androidControlSliders{
+						Weirdness:   f64(0.5),
+						StyleWeight: f64(1),
+					},
+				},
+			},
+			want: `{"prompt":"hello world","mv":"chirp-hawk","tags":"spoken word","negative_tags":"","title":"","task":"vox","gpt_description_prompt":"","metadata":{"user_tier":"plan-1","create_mode":"custom","is_speech":true,"vocal_gender":"f","control_sliders":{"weirdness_constraint":0.5,"style_weight":1.0}},"make_instrumental":false,"persona_id":"persona-1","generation_type":"TEXT","token":"hcaptcha-tok","hybrid_rewrite":false,"override_fields":[]}`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := encodeJSONNoEscapeHTML(tc.in)
+			if err != nil {
+				t.Fatalf("encodeJSONNoEscapeHTML: %v", err)
+			}
+			if string(got) != tc.want {
+				t.Fatalf("got:\n  %s\nwant:\n  %s", string(got), tc.want)
+			}
+		})
+	}
+}

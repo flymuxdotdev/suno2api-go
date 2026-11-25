@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 
@@ -37,15 +36,29 @@ const (
 	sunoMiniMV    = "chirp-goose"
 	sunoWildMV    = "chirp-hawk-wild"
 
-	sunoTokenProviderHCaptcha  = 1
-	sunoTokenProviderTurnstile = 2
-
-	sunoHCaptchaSiteKey  = "d65453de-3f1a-4aac-9366-a0f06e52b2ce"
-	sunoTurnstileSiteKey = "0x4AAAAAADI7xDNyj-3LcIbi"
-	sunoWebsiteURL       = "https://suno.com/create"
+	// Android APK 1.98.0 hCaptcha sitekey (APK does not use Turnstile).
+	sunoHCaptchaSiteKey = "a4009992-d7fe-47aa-948e-e746000840c2"
+	sunoWebsiteURL      = "https://suno.com/create"
 
 	sunoUploadS3Host = "suno-uploads.s3.amazonaws.com"
 )
+
+type sunoAnonIDCtxKey struct{}
+
+func withSunoAnonID(ctx context.Context, acc *biz.SunoAccount) context.Context {
+	var id uuid.UUID
+	if acc != nil {
+		id = acc.ID
+	}
+	return context.WithValue(ctx, sunoAnonIDCtxKey{}, sunoAndroidAnonID(id))
+}
+
+func sunoAnonIDFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(sunoAnonIDCtxKey{}).(string); ok && v != "" {
+		return v
+	}
+	return sunoAndroidAnonID(uuid.Nil)
+}
 
 var sunoUserTierNamespace = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
 
@@ -115,6 +128,7 @@ func (d *sunoOAuthDriver) doerFor(proxyURL *url.URL) (sunoDoer, error) {
 }
 
 func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
+	ctx = withSunoAnonID(ctx, in.Account)
 	path := strings.TrimRight(strings.TrimSpace(in.Path), "/")
 	segs := splitV0Path(path)
 
@@ -168,6 +182,7 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 
 // FetchClipAudio implements biz.SunoClipMediaFetcher for encrypted v6 clips.
 func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstreamRequest, clipID, audioURL string) ([]byte, string, error) {
+	ctx = withSunoAnonID(ctx, in.Account)
 	audioURL = strings.TrimSpace(audioURL)
 	if audioURL == "" {
 		return nil, "", fmt.Errorf("suno oauth fetch audio: empty audio url")
@@ -194,64 +209,6 @@ func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstrea
 }
 
 // --- Studio Generation & Captcha ---
-
-type studioGenerateRequest struct {
-	Token          string `json:"token"`
-	TokenProvider  *int   `json:"token_provider"`
-	GenerationType string `json:"generation_type"`
-	Title          string `json:"title"`
-	Prompt         string `json:"prompt"`
-	Tags           string `json:"tags"`
-	NegativeTags   string `json:"negative_tags"`
-	MV             string `json:"mv"`
-
-	MakeInstrumental *bool                  `json:"make_instrumental,omitempty"`
-	Metadata         studioGenerateMetadata `json:"metadata"`
-	OverrideFields   []any                  `json:"override_fields"`
-
-	CoverClipID            *string  `json:"cover_clip_id"`
-	CoverStartSeconds      *float64 `json:"cover_start_s"`
-	CoverEndSeconds        *float64 `json:"cover_end_s"`
-	PersonaID              *string  `json:"persona_id"`
-	ArtistClipID           *string  `json:"artist_clip_id"`
-	ArtistStartSeconds     *float64 `json:"artist_start_s"`
-	ArtistEndSeconds       *float64 `json:"artist_end_s"`
-	ContinueClipID         *string  `json:"continue_clip_id"`
-	ContinuedAlignedPrompt *string  `json:"continued_aligned_prompt"`
-	ContinueAtSeconds      *float64 `json:"continue_at"`
-	MashupClipIDs          []string `json:"mashup_clip_ids,omitempty"`
-	InfillContextStartS    *float64 `json:"infill_context_start_s,omitempty"`
-	InfillContextEndS      *float64 `json:"infill_context_end_s,omitempty"`
-	InfillStartS           *float64 `json:"infill_start_s,omitempty"`
-	InfillEndS             *float64 `json:"infill_end_s,omitempty"`
-	InfillDurS             *float64 `json:"infill_dur_s,omitempty"`
-
-	TransactionUUID       string  `json:"transaction_uuid"`
-	LyricsProjectID       string  `json:"lyrics_project_id,omitempty"`
-	UserUploadedImagesB64 *string `json:"user_uploaded_images_b64"`
-	Task                  string  `json:"task,omitempty"`
-	GptDescriptionPrompt  string  `json:"gpt_description_prompt,omitempty"`
-}
-
-type studioGenerateMetadata struct {
-	CreateMode                 string                `json:"create_mode"`
-	IsMaxMode                  bool                  `json:"is_max_mode"`
-	IsMumble                   bool                  `json:"is_mumble"`
-	WebClientPathname          string                `json:"web_client_pathname"`
-	UserTier                   string                `json:"user_tier"`
-	CreateSessionToken         string                `json:"create_session_token"`
-	DisableVolumeNormalization bool                  `json:"disable_volume_normalization"`
-	IsRemix                    bool                  `json:"is_remix,omitempty"`
-	InfillLyrics               string                `json:"infill_lyrics,omitempty"`
-	LyricsUpdated              *bool                 `json:"lyrics_updated,omitempty"`
-	VocalGender                string                `json:"vocal_gender,omitempty"`
-	ControlSliders             *studioControlSliders `json:"control_sliders,omitempty"`
-}
-
-type studioControlSliders struct {
-	Weirdness   *float64 `json:"weirdness_constraint,omitempty"`
-	StyleWeight *float64 `json:"style_weight,omitempty"`
-}
 
 type studioGenerateResponse struct {
 	ID        string           `json:"id"`
@@ -285,53 +242,45 @@ type studioRights struct {
 	IV  string `json:"iv"`
 }
 
-func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest) (token string, provider *int, errResp *biz.SunoUpstreamResponse, err error) {
+func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest) (token string, errResp *biz.SunoUpstreamResponse, err error) {
 	var checkResp struct {
 		Required       bool `json:"required"`
 		CaptchaVersion int  `json:"captcha_version"`
 	}
-	status, raw, doErr := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/c/check", in.AccessToken, map[string]string{"ctype": "generation"}, &checkResp)
-	if doErr != nil {
-		return "", nil, nil, doErr
-	}
-	if status < 200 || status >= 300 {
-		return "", nil, passthroughStudioError(status, raw), nil
+	status, _, doErr := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/c/check", in.AccessToken, map[string]string{"ctype": "generation"}, &checkResp)
+	if doErr != nil || status < 200 || status >= 300 {
+		// Follow Android APK behavior: proceed with submission if preflight fails.
+		log.Warn("suno oauth captcha preflight failed, proceeding without token", "status", status, "err", doErr)
+		return "", nil, nil
 	}
 	if !checkResp.Required {
-		return "", nil, nil, nil
+		return "", nil, nil
 	}
 
 	ch := biz.CaptchaChallenge{
-		WebsiteURL: sunoWebsiteURL,
+		Kind:        biz.CaptchaKindHCaptcha,
+		WebsiteURL:  sunoWebsiteURL,
+		WebsiteKey:  sunoHCaptchaSiteKey,
+		IsInvisible: true,
+		UserAgent:   sunoAndroidUA,
 	}
 	if in.ProxyURL != nil {
 		ch.ProxyURL = in.ProxyURL.String()
 	}
-	provID := sunoTokenProviderHCaptcha
-	if checkResp.CaptchaVersion == sunoTokenProviderTurnstile {
-		ch.Kind = biz.CaptchaKindTurnstile
-		ch.WebsiteKey = sunoTurnstileSiteKey
-		provID = sunoTokenProviderTurnstile
-	} else {
-		ch.Kind = biz.CaptchaKindHCaptcha
-		ch.WebsiteKey = sunoHCaptchaSiteKey
-		ch.IsInvisible = true
-		ch.UserAgent = sunoChromeUA
-	}
 
 	if d.captcha == nil {
-		return "", nil, v0DriverError(http.StatusServiceUnavailable, "captcha_required", "Upstream requires CAPTCHA but captcha solver is not configured"), nil
+		return "", v0DriverError(http.StatusServiceUnavailable, "captcha_required", "Upstream requires CAPTCHA but captcha solver is not configured"), nil
 	}
 	biz.NotifyDriverStage(ctx, "captcha", fmt.Sprintf("Solving %s challenge", ch.Kind))
 	sol, serr := d.captcha.Solve(ctx, ch)
 	if serr != nil {
 		if errors.Is(serr, biz.ErrCaptchaDisabled) {
-			return "", nil, v0DriverError(http.StatusServiceUnavailable, "captcha_required", "Upstream requires CAPTCHA but captcha solver is disabled"), nil
+			return "", v0DriverError(http.StatusServiceUnavailable, "captcha_required", "Upstream requires CAPTCHA but captcha solver is disabled"), nil
 		}
 		log.Warn("suno oauth captcha solve failed", "kind", ch.Kind, "captcha_version", checkResp.CaptchaVersion, "err", serr)
-		return "", nil, v0DriverError(http.StatusServiceUnavailable, "captcha_solve_failed", "Failed to solve upstream CAPTCHA"), nil
+		return "", v0DriverError(http.StatusServiceUnavailable, "captcha_solve_failed", "Failed to solve upstream CAPTCHA"), nil
 	}
-	return sol.Token, &provID, nil, nil
+	return sol.Token, nil, nil
 }
 
 func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
@@ -343,11 +292,11 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 		Title         string `json:"title"`
 		Model         string `json:"model"`
 		Instrumental  bool   `json:"instrumental"`
-		MaxMode       bool   `json:"max_mode"`
 		VocalGender   string `json:"vocal_gender"`
 		Controls      *struct {
 			Weirdness      *float64 `json:"weirdness"`
 			StyleInfluence *float64 `json:"style_influence"`
+			AudioWeight    *float64 `json:"audio_weight"`
 		} `json:"controls"`
 	}
 	if len(in.Body) > 0 {
@@ -360,7 +309,7 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 	if err != nil {
 		return nil, err
 	}
-	captchaToken, captchaProvider, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
 		return errResp, err
 	}
@@ -370,17 +319,18 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 	lyrics := strings.TrimSpace(req.Lyrics)
 	isSimple := desc != "" && style == "" && lyrics == ""
 
-	genReq := buildBaseStudioGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, req.Instrumental, req.MaxMode, captchaToken, captchaProvider)
+	genReq := buildBaseAndroidGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, req.Instrumental, captchaToken)
 	switch strings.ToLower(strings.TrimSpace(req.VocalGender)) {
 	case "m", "male":
 		genReq.Metadata.VocalGender = "m"
 	case "f", "female":
 		genReq.Metadata.VocalGender = "f"
 	}
-	if req.Controls != nil && (req.Controls.Weirdness != nil || req.Controls.StyleInfluence != nil) {
-		genReq.Metadata.ControlSliders = &studioControlSliders{
+	if req.Controls != nil && (req.Controls.Weirdness != nil || req.Controls.StyleInfluence != nil || req.Controls.AudioWeight != nil) {
+		genReq.Metadata.ControlSliders = &androidControlSliders{
 			Weirdness:   req.Controls.Weirdness,
 			StyleWeight: req.Controls.StyleInfluence,
+			AudioWeight: req.Controls.AudioWeight,
 		}
 	}
 	if isSimple {
@@ -391,21 +341,16 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 		genReq.Metadata.CreateMode = "custom"
 		genReq.Prompt = lyrics
 		genReq.Tags = style
-		if lyrics != "" {
-			if projID := d.tryCreateLyricsProject(ctx, doer, in.AccessToken, style, lyrics); projID != "" {
-				genReq.LyricsProjectID = projID
-			}
-		}
 	}
 
 	// A voice persona sings the lyrics: no cover or continuation clip is
-	// involved, so those stay null. Custom mode with task "vox" is the
+	// involved, so those stay omitted. Custom mode with task "vox" is the
 	// combination Suno's own client sends; simple mode keeps its task.
 	if personaID := strings.TrimSpace(in.PersonaID); personaID != "" {
 		if !isSimple {
 			genReq.Task = "vox"
 		}
-		genReq.PersonaID = &personaID
+		genReq.PersonaID = personaID
 	}
 
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
@@ -418,10 +363,10 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 		Lyrics        string `json:"lyrics"`
 		Title         string `json:"title"`
 		Model         string `json:"model"`
-		MaxMode       bool   `json:"max_mode"`
 		Controls      *struct {
 			Weirdness      *float64 `json:"weirdness"`
 			StyleInfluence *float64 `json:"style_influence"`
+			AudioWeight    *float64 `json:"audio_weight"`
 		} `json:"controls"`
 	}
 	if len(in.Body) > 0 {
@@ -434,24 +379,24 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 	if err != nil {
 		return nil, err
 	}
-	captchaToken, captchaProvider, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
 		return errResp, err
 	}
 
 	instrumental := strings.TrimSpace(req.Lyrics) == ""
-	genReq := buildBaseStudioGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, instrumental, req.MaxMode, captchaToken, captchaProvider)
+	genReq := buildBaseAndroidGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
-	genReq.Metadata.IsRemix = true
+	genReq.IsRemix = true
 	genReq.Task = "cover"
-	cid := strings.TrimSpace(clipID)
-	genReq.CoverClipID = &cid
+	genReq.CoverClipID = strings.TrimSpace(clipID)
 	genReq.Prompt = strings.TrimSpace(req.Lyrics)
 	genReq.Tags = strings.TrimSpace(req.Style)
-	if req.Controls != nil && (req.Controls.Weirdness != nil || req.Controls.StyleInfluence != nil) {
-		genReq.Metadata.ControlSliders = &studioControlSliders{
+	if req.Controls != nil && (req.Controls.Weirdness != nil || req.Controls.StyleInfluence != nil || req.Controls.AudioWeight != nil) {
+		genReq.Metadata.ControlSliders = &androidControlSliders{
 			Weirdness:   req.Controls.Weirdness,
 			StyleWeight: req.Controls.StyleInfluence,
+			AudioWeight: req.Controls.AudioWeight,
 		}
 	}
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
@@ -466,10 +411,10 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 		Title         string   `json:"title"`
 		Model         string   `json:"model"`
 		Instrumental  bool     `json:"instrumental"`
-		MaxMode       bool     `json:"max_mode"`
 		Controls      *struct {
 			Weirdness      *float64 `json:"weirdness"`
 			StyleInfluence *float64 `json:"style_influence"`
+			AudioWeight    *float64 `json:"audio_weight"`
 		} `json:"controls"`
 	}
 	if len(in.Body) > 0 {
@@ -482,22 +427,22 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 	if err != nil {
 		return nil, err
 	}
-	captchaToken, captchaProvider, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
 		return errResp, err
 	}
 
-	genReq := buildBaseStudioGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, req.Instrumental, req.MaxMode, captchaToken, captchaProvider)
+	genReq := buildBaseAndroidGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, req.Instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
-	cid := strings.TrimSpace(clipID)
-	genReq.ContinueClipID = &cid
-	genReq.ContinueAtSeconds = req.ContinueAt
+	genReq.ContinueClipID = strings.TrimSpace(clipID)
+	genReq.ContinueAt = req.ContinueAt
 	genReq.Prompt = strings.TrimSpace(req.Lyrics)
 	genReq.Tags = strings.TrimSpace(req.Style)
-	if req.Controls != nil && (req.Controls.Weirdness != nil || req.Controls.StyleInfluence != nil) {
-		genReq.Metadata.ControlSliders = &studioControlSliders{
+	if req.Controls != nil && (req.Controls.Weirdness != nil || req.Controls.StyleInfluence != nil || req.Controls.AudioWeight != nil) {
+		genReq.Metadata.ControlSliders = &androidControlSliders{
 			Weirdness:   req.Controls.Weirdness,
 			StyleWeight: req.Controls.StyleInfluence,
+			AudioWeight: req.Controls.AudioWeight,
 		}
 	}
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
@@ -554,7 +499,6 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 		NegativeStyle string   `json:"negative_style"`
 		Title         string   `json:"title"`
 		Model         string   `json:"model"`
-		LyricsUpdated *bool    `json:"lyrics_updated"`
 		ContextStartS *float64 `json:"context_start_s"`
 		ContextEndS   *float64 `json:"context_end_s"`
 	}
@@ -570,7 +514,7 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	}
 
 	// Fetch source clip metadata so callers can omit title/style/full_lyrics
-	// and so prompt / continued_aligned_prompt match Suno web's exact infill window.
+	// and so prompt matches the ±30s infill window.
 	var srcClip *studioClipInfo
 	if c, ferr := d.fetchStudioClip(ctx, doer, in.AccessToken, clipID); ferr == nil && c != nil {
 		srcClip = c
@@ -610,68 +554,33 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	if req.ContextEndS != nil && *req.ContextEndS > req.EndS {
 		ctxEnd = *req.ContextEndS
 	}
-	dur := req.EndS - req.StartS
 
-	// Use aligned_lyrics/v3 word timestamps to slice:
-	//   - prompt: lyrics inside [ctxStart, ctxEnd] with [start_s, end_s] replaced
-	//   - continued_aligned_prompt: full lyrics with [start_s, end_s] replaced
-	//   - metadata.infill_lyrics: replacement lyrics (or original slice if omitted)
+	// Use aligned_lyrics/v3 word timestamps to slice the ±30s context window
+	// around [start_s, end_s] with replacement lyrics substituted in.
 	contextPrompt := fullLyrics
-	continuedPrompt := fullLyrics
-	infillLyrics := req.Lyrics
-	origSection := ""
 	if words := d.fetchAlignedWordsV3(ctx, doer, in.AccessToken, clipID, srcPrompt); len(words) > 0 {
-		slicedCtx, slicedFull, orig := buildInfillPrompts(words, ctxStart, ctxEnd, req.StartS, req.EndS, req.Lyrics)
-		origSection = orig
+		slicedCtx, _, _ := buildInfillPrompts(words, ctxStart, ctxEnd, req.StartS, req.EndS, req.Lyrics)
 		if slicedCtx != "" {
 			contextPrompt = slicedCtx
 		}
-		if strings.TrimSpace(req.FullLyrics) == "" && slicedFull != "" {
-			continuedPrompt = slicedFull
-		}
-		if infillLyrics == "" {
-			infillLyrics = orig
-		}
-	}
-	if continuedPrompt == "" {
-		continuedPrompt = srcPrompt
 	}
 	if contextPrompt == "" {
-		contextPrompt = continuedPrompt
+		contextPrompt = srcPrompt
 	}
 
-	lyricsUpdated := false
-	if req.LyricsUpdated != nil {
-		lyricsUpdated = *req.LyricsUpdated
-	} else if strings.TrimSpace(req.Lyrics) != "" {
-		lyricsUpdated = origSection == "" || strings.TrimSpace(req.Lyrics) != strings.TrimSpace(origSection)
-	} else if strings.TrimSpace(req.FullLyrics) != "" && strings.TrimSpace(req.FullLyrics) != srcPrompt {
-		lyricsUpdated = true
-	}
-
-	captchaToken, captchaProvider, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
 		return errResp, err
 	}
 
-	contID := clipID
-	alignedPrompt := continuedPrompt
-	genReq := buildBaseStudioGenerate(in.Account, req.Model, title, req.NegativeStyle, false, false, captchaToken, captchaProvider)
+	genReq := buildBaseAndroidGenerate(in.Account, req.Model, title, req.NegativeStyle, false, captchaToken)
 	genReq.Task = "infill"
-	genReq.MakeInstrumental = nil
 	genReq.Tags = tags
 	genReq.Prompt = contextPrompt
-	genReq.ContinueClipID = &contID
-	genReq.ContinuedAlignedPrompt = &alignedPrompt
+	genReq.ContinueClipID = strings.TrimSpace(clipID)
 	genReq.InfillStartS = &req.StartS
 	genReq.InfillEndS = &req.EndS
-	genReq.InfillDurS = &dur
-	genReq.InfillContextStartS = &ctxStart
-	genReq.InfillContextEndS = &ctxEnd
-	genReq.Metadata.WebClientPathname = "/edit-legacy/" + clipID
-	genReq.Metadata.IsRemix = true
-	genReq.Metadata.InfillLyrics = infillLyrics
-	genReq.Metadata.LyricsUpdated = &lyricsUpdated
+	genReq.IsRemix = true
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
 }
 
@@ -742,7 +651,6 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 		Lyrics            string `json:"lyrics"`
 		Title             string `json:"title"`
 		Model             string `json:"model"`
-		MaxMode           bool   `json:"max_mode"`
 	}
 	if len(in.Body) > 0 {
 		if err := json.Unmarshal(in.Body, &req); err != nil {
@@ -754,14 +662,14 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 	if err != nil {
 		return nil, err
 	}
-	captchaToken, captchaProvider, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
 		return errResp, err
 	}
 
-	genReq := buildBaseStudioGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, strings.TrimSpace(req.Lyrics) == "", req.MaxMode, captchaToken, captchaProvider)
+	genReq := buildBaseAndroidGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, strings.TrimSpace(req.Lyrics) == "", captchaToken)
 	genReq.Metadata.CreateMode = "custom"
-	genReq.Metadata.IsRemix = true
+	genReq.IsRemix = true
 	genReq.Task = "mashup"
 	genReq.MashupClipIDs = []string{strings.TrimSpace(clipID), strings.TrimSpace(req.AdditionalAudioID)}
 	genReq.Prompt = strings.TrimSpace(req.Lyrics)
@@ -787,7 +695,7 @@ func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUps
 	if err != nil {
 		return nil, err
 	}
-	captchaToken, captchaProvider, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
 		return errResp, err
 	}
@@ -802,7 +710,7 @@ func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUps
 	if k := strings.TrimSpace(req.Key); k != "" {
 		desc += ", key of " + k
 	}
-	genReq := buildBaseStudioGenerate(in.Account, "", req.Title, "", true, false, captchaToken, captchaProvider)
+	genReq := buildBaseAndroidGenerate(in.Account, "", req.Title, "", true, captchaToken)
 	genReq.Metadata.CreateMode = "simple"
 	genReq.Task = "agentic_thinking"
 	genReq.GptDescriptionPrompt = desc
@@ -827,12 +735,13 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 	if err != nil {
 		return nil, err
 	}
-	captchaToken, captchaProvider, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
 	if err != nil || errResp != nil {
 		return errResp, err
 	}
 
-	genReq := buildBaseStudioGenerate(in.Account, "", req.Title, req.NegativeStyle, false, false, captchaToken, captchaProvider)
+	genReq := buildBaseAndroidGenerate(in.Account, "", req.Title, req.NegativeStyle, false, captchaToken)
+	genReq.Metadata.IsSpeech = true
 	if script := strings.TrimSpace(req.Script); script != "" {
 		genReq.Metadata.CreateMode = "custom"
 		genReq.Prompt = script
@@ -849,10 +758,10 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
 }
 
-func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, bearer string, genReq *studioGenerateRequest, includeClipIDs bool) (*biz.SunoUpstreamResponse, error) {
+func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, bearer string, genReq *androidGenParams, includeClipIDs bool) (*biz.SunoUpstreamResponse, error) {
 	biz.NotifyDriverStage(ctx, "submitting", "Submitting generation request to Suno Studio")
 	var out studioGenerateResponse
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2-web/", bearer, genReq, &out)
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", bearer, genReq, &out)
 	if err != nil {
 		return nil, err
 	}
@@ -879,29 +788,6 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, bea
 		payload["clip_ids"] = clipIDs
 	}
 	return v0JSONResponse(http.StatusOK, payload), nil
-}
-
-func (d *sunoOAuthDriver) tryCreateLyricsProject(ctx context.Context, doer sunoDoer, bearer, tags, lyrics string) string {
-	title := strings.TrimSpace(tags)
-	if title == "" {
-		title = strings.TrimSpace(lyrics)
-	}
-	if utf8.RuneCountInString(title) > 200 {
-		title = string([]rune(title)[:200])
-	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	status, _, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/lyrics-projects", bearer, map[string]string{"title": title}, &created)
-	if err != nil || status < 200 || status >= 300 || strings.TrimSpace(created.ID) == "" {
-		return ""
-	}
-	body := lyrics
-	if tags != "" && !strings.Contains(lyrics, "[Style of Music]") {
-		body = "[Style of Music]\n" + strings.TrimRight(tags, "\n") + "\n\n" + lyrics
-	}
-	_, _, _ = d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/lyrics-projects/"+url.PathEscape(created.ID)+"/flush", bearer, map[string]string{"lyrics": body}, nil)
-	return created.ID
 }
 
 // --- Feed / Patch / Lyrics Alignment / Stems ---
@@ -1068,7 +954,7 @@ func (d *sunoOAuthDriver) handleLyricsAlignment(ctx context.Context, in biz.Suno
 	switch strings.ToLower(strings.TrimSpace(aligned.State)) {
 	case "", "complete", "completed":
 		outStatus = "complete"
-	case "processing", "queued", "pending", "submitted":
+	case "processing", "queued", "pending", "submitted", "running":
 		outStatus = "processing"
 	default:
 		outStatus = "unavailable"
@@ -1308,13 +1194,13 @@ func (d *sunoOAuthDriver) getCiphertext(ctx context.Context, doer sunoDoer, rawU
 	if err != nil {
 		return nil, err
 	}
-	req.Header = sunoCiphertextHeaders()
+	applyAndroidHeaders(req, "", "", sunoAnonIDFromContext(ctx))
 	resp, err := doer.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, sunoMaxCiphertextBytes+1))
+	body, err := readSunoResponseBody(resp, sunoMaxCiphertextBytes+1)
 	if err != nil {
 		return nil, err
 	}
@@ -1332,25 +1218,27 @@ func (d *sunoOAuthDriver) getCiphertext(ctx context.Context, doer sunoDoer, rawU
 
 func (d *sunoOAuthDriver) doStudioJSON(ctx context.Context, doer sunoDoer, method, path, bearer string, body any, out any) (int, []byte, error) {
 	var reqBody io.Reader
+	var contentType string
 	if body != nil {
-		enc, err := json.Marshal(body)
+		enc, err := encodeJSONNoEscapeHTML(body)
 		if err != nil {
 			return 0, nil, err
 		}
 		reqBody = bytes.NewReader(enc)
+		contentType = "application/json"
 	}
 	req, err := fhttp.NewRequestWithContext(ctx, method, d.studioBaseURL+path, reqBody)
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header = sunoStudioXHRHeaders(bearer, body != nil)
+	applyAndroidHeaders(req, contentType, bearer, sunoAnonIDFromContext(ctx))
 
 	resp, err := doer.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxSunoGatewayResponseSize))
+	respBody, err := readSunoResponseBody(resp, maxSunoGatewayResponseSize)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -1362,94 +1250,33 @@ func (d *sunoOAuthDriver) doStudioJSON(ctx context.Context, doer sunoDoer, metho
 	return resp.StatusCode, respBody, nil
 }
 
-func sunoStudioXHRHeaders(bearer string, hasBody bool) fhttp.Header {
-	order := []string{"accept", "accept-language"}
-	if hasBody {
-		order = append(order, "content-type")
-	}
-	order = append(order,
-		"authorization",
-		"origin",
-		"referer",
-		"sec-ch-ua",
-		"sec-ch-ua-mobile",
-		"sec-ch-ua-platform",
-		"sec-fetch-dest",
-		"sec-fetch-mode",
-		"sec-fetch-site",
-		"user-agent",
-	)
-	h := fhttp.Header{
-		"accept":             {"application/json"},
-		"accept-language":    {"en-US,en;q=0.9"},
-		"authorization":      {"Bearer " + bearer},
-		"origin":             {"https://suno.com"},
-		"referer":            {"https://suno.com/"},
-		"sec-ch-ua":          {sunoSecChUA},
-		"sec-ch-ua-mobile":   {"?0"},
-		"sec-ch-ua-platform": {`"macOS"`},
-		"sec-fetch-dest":     {"empty"},
-		"sec-fetch-mode":     {"cors"},
-		"sec-fetch-site":     {"same-site"},
-		"user-agent":         {sunoChromeUA},
-
-		fhttp.HeaderOrderKey:  order,
-		fhttp.PHeaderOrderKey: {":method", ":authority", ":scheme", ":path"},
-	}
-	if hasBody {
-		h["content-type"] = []string{"application/json"}
-	}
-	return h
-}
-
-func sunoCiphertextHeaders() fhttp.Header {
-	return fhttp.Header{
-		"accept":             {"*/*"},
-		"accept-language":    {"en-US,en;q=0.9"},
-		"origin":             {"https://suno.com"},
-		"referer":            {"https://suno.com/"},
-		"sec-ch-ua":          {sunoSecChUA},
-		"sec-ch-ua-mobile":   {"?0"},
-		"sec-ch-ua-platform": {`"macOS"`},
-		"sec-fetch-dest":     {"empty"},
-		"sec-fetch-mode":     {"cors"},
-		"sec-fetch-site":     {"cross-site"},
-		"user-agent":         {sunoChromeUA},
-
-		fhttp.HeaderOrderKey: []string{
-			"accept", "accept-language", "origin", "referer",
-			"sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform",
-			"sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site", "user-agent",
-		},
-		fhttp.PHeaderOrderKey: {":method", ":authority", ":scheme", ":path"},
-	}
-}
-
 // --- Pure Mapping Helpers ---
 
-func buildBaseStudioGenerate(acc *biz.SunoAccount, model, title, negTags string, instrumental, maxMode bool, captchaToken string, captchaProvider *int) *studioGenerateRequest {
+func buildBaseAndroidGenerate(acc *biz.SunoAccount, model, title, negTags string, instrumental bool, captchaToken string) *androidGenParams {
 	accID := uuid.Nil
+	var userTier string
 	if acc != nil {
 		accID = acc.ID
+		if acc.Billing != nil {
+			userTier = strings.TrimSpace(acc.Billing.PlanID)
+		}
 	}
-	inst := instrumental
-	return &studioGenerateRequest{
-		Token:            captchaToken,
-		TokenProvider:    captchaProvider,
-		GenerationType:   "TEXT",
+	if userTier == "" {
+		userTier = uuid.NewSHA1(sunoUserTierNamespace, []byte("suno-account:"+accID.String())).String()
+	}
+	return &androidGenParams{
+		MV:               mapV0ModelToStudioMV(model),
 		Title:            strings.TrimSpace(title),
 		NegativeTags:     strings.TrimSpace(negTags),
-		MV:               mapV0ModelToStudioMV(model),
-		MakeInstrumental: &inst,
-		Metadata: studioGenerateMetadata{
-			CreateMode:         "custom",
-			IsMaxMode:          maxMode,
-			WebClientPathname:  "/create",
-			UserTier:           uuid.NewSHA1(sunoUserTierNamespace, []byte("suno-account:"+accID.String())).String(),
-			CreateSessionToken: uuid.NewString(),
+		MakeInstrumental: instrumental,
+		GenerationType:   "TEXT",
+		Token:            captchaToken,
+		Metadata: androidGenMetadata{
+			UserTier:   userTier,
+			CreateMode: "custom",
+			IsSpeech:   false,
 		},
-		OverrideFields:  []any{},
-		TransactionUUID: uuid.NewString(),
+		OverrideFields: []any{},
 	}
 }
 

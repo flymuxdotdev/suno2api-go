@@ -26,7 +26,7 @@ type sunoProxyProber struct {
 }
 
 // NewSunoProxyProber creates a biz.SunoProxyProber that tests exit IP and Suno
-// reachability through a proxy URL using the same Chrome 146 TLS fingerprint
+// reachability through a proxy URL using the same Android OkHttp TLS fingerprint
 // as production Suno traffic.
 func NewSunoProxyProber() biz.SunoProxyProber {
 	return &sunoProxyProber{
@@ -49,7 +49,7 @@ func (p *sunoProxyProber) Probe(ctx context.Context, proxyURL *url.URL) *biz.Sun
 	if err != nil {
 		return &biz.SunoProxyCheck{OK: false, Error: err.Error(), CheckedAt: now}
 	}
-	applyChromeHeaders(ipReq, "", "")
+	applyAndroidHeaders(ipReq, "", "", "")
 	ipResp, err := client.Do(ipReq)
 	if err != nil {
 		return &biz.SunoProxyCheck{OK: false, Error: trimProbeErr(err.Error()), CheckedAt: now}
@@ -74,11 +74,11 @@ func (p *sunoProxyProber) Probe(ctx context.Context, proxyURL *url.URL) *biz.Sun
 	}
 	_ = json.Unmarshal(ipBody, &geo)
 
-	// 2. Check whether Suno is reachable through this proxy with the Chrome 146 fingerprint.
+	// 2. Check whether Suno is reachable through this proxy with the Android OkHttp fingerprint.
 	sunoStatus := "blocked"
 	sunoReq, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, p.sunoProbeURL, nil)
 	if err == nil {
-		applyChromeHeaders(sunoReq, "", "")
+		applyAndroidHeaders(sunoReq, "", "", "")
 		if sunoResp, serr := client.Do(sunoReq); serr == nil {
 			sunoBody, _ := io.ReadAll(io.LimitReader(sunoResp.Body, 16<<10))
 			sunoResp.Body.Close()

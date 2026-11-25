@@ -266,7 +266,7 @@ func (s *voiceStudio) answer(path string) any {
 		}
 	case "/api/c/check":
 		return map[string]any{"required": false}
-	case "/api/generate/v2-web/":
+	case "/api/generate/v2/":
 		return map[string]any{
 			"id":    "batch-1",
 			"clips": []map[string]any{{"id": "clip-1", "status": "submitted", "created_at": "2026-11-21T00:00:00Z"}},

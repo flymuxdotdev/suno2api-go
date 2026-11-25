@@ -182,7 +182,7 @@ func TestOAuthDriverGenerateWithPersona(t *testing.T) {
 		in.PersonaID = "persona-1"
 		status, body := forward(t, drv, in)
 		wantOK(t, status, body)
-		sent := suno.sent("/api/generate/v2-web/")
+		sent := suno.sent("/api/generate/v2/")
 		if sent["persona_id"] != "persona-1" || sent["task"] != tc.task {
 			t.Errorf("%s mode: persona_id = %v, task = %v; want persona-1 and %s", tc.mode, sent["persona_id"], sent["task"], tc.task)
 		}

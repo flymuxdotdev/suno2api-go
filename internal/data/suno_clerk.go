@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
+	"github.com/google/uuid"
 )
 
 const (
@@ -38,7 +38,7 @@ type sunoOAuthClient struct {
 	directErr  error
 }
 
-// NewSunoOAuthClient creates a Chrome-146 fingerprinted Clerk + Studio client.
+// NewSunoOAuthClient creates an Android OkHttp-fingerprinted Clerk + Studio client.
 func NewSunoOAuthClient() biz.SunoOAuthClient {
 	return newSunoOAuthClient(defaultClerkBaseURL, defaultStudioBaseURL, nil)
 }
@@ -243,6 +243,7 @@ type studioBillingResponse struct {
 		ReplenishIntervalSecs int64 `json:"replenish_interval_secs"`
 	} `json:"credit_rate_limit"`
 	Plan *struct {
+		ID      string `json:"id"`
 		Name    string `json:"name"`
 		PlanKey string `json:"plan_key"`
 	} `json:"plan"`
@@ -304,7 +305,12 @@ func parseStudioBilling(raw []byte) (*biz.SunoOAuthBilling, error) {
 	if nextBillingAt == nil {
 		nextBillingAt = parseSunoTime(parsed.PeriodEnd)
 	}
+	var planID string
+	if parsed.Plan != nil {
+		planID = strings.TrimSpace(parsed.Plan.ID)
+	}
 	billing := biz.SunoAccountBilling{
+		PlanID:             planID,
 		Credits:            int32(credits),
 		MonthlyUsage:       int32(parsed.MonthlyUsage),
 		MonthlyLimit:       int32(parsed.MonthlyLimit),
@@ -408,7 +414,7 @@ func (c *sunoOAuthClient) execute(proxyURL *url.URL, req *fhttp.Request) ([]byte
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxClerkResponseSize))
+	body, err := readSunoResponseBody(resp, maxClerkResponseSize)
 	if err != nil {
 		return nil, err
 	}
@@ -431,89 +437,25 @@ func (c *sunoOAuthClient) execute(proxyURL *url.URL, req *fhttp.Request) ([]byte
 }
 
 func applyClerkHeaders(req *fhttp.Request, cookie string, hasBody bool) {
-	order := []string{"accept", "accept-language"}
+	order := make([]string, 0, 5)
+	h := fhttp.Header{
+		"accept-encoding": {"gzip"},
+		"user-agent":      {sunoAndroidUA},
+		"accept-language": {"en-US"},
+		"cookie":          {cookie},
+	}
 	if hasBody {
 		order = append(order, "content-type")
-	}
-	order = append(order,
-		"cookie",
-		"origin",
-		"referer",
-		"sec-ch-ua",
-		"sec-ch-ua-mobile",
-		"sec-ch-ua-platform",
-		"sec-fetch-dest",
-		"sec-fetch-mode",
-		"sec-fetch-site",
-		"user-agent",
-	)
-
-	h := fhttp.Header{
-		"accept":             {"*/*"},
-		"accept-language":    {"en-US,en;q=0.9"},
-		"cookie":             {cookie},
-		"origin":             {"https://suno.com"},
-		"referer":            {"https://suno.com/"},
-		"sec-ch-ua":          {sunoSecChUA},
-		"sec-ch-ua-mobile":   {"?0"},
-		"sec-ch-ua-platform": {`"macOS"`},
-		"sec-fetch-dest":     {"empty"},
-		"sec-fetch-mode":     {"cors"},
-		"sec-fetch-site":     {"same-site"},
-		"user-agent":         {sunoChromeUA},
-
-		fhttp.HeaderOrderKey:  order,
-		fhttp.PHeaderOrderKey: {":method", ":authority", ":scheme", ":path"},
-	}
-	if hasBody {
 		h["content-type"] = []string{"application/json"}
 	}
+	order = append(order, "accept-encoding", "user-agent", "accept-language", "cookie")
+	h[fhttp.HeaderOrderKey] = order
+	h[fhttp.PHeaderOrderKey] = []string{":method", ":path", ":scheme", ":authority"}
 	req.Header = h
 }
 
 func applyStudioHeaders(req *fhttp.Request, contentType, bearer string) {
-	order := []string{"accept", "accept-language"}
-	if bearer != "" {
-		order = append(order, "authorization")
-	}
-	if contentType != "" {
-		order = append(order, "content-type")
-	}
-	order = append(order,
-		"origin",
-		"referer",
-		"sec-ch-ua",
-		"sec-ch-ua-mobile",
-		"sec-ch-ua-platform",
-		"sec-fetch-dest",
-		"sec-fetch-mode",
-		"sec-fetch-site",
-		"user-agent",
-	)
-
-	h := fhttp.Header{
-		"accept":             {"application/json, text/plain, */*"},
-		"accept-language":    {"en-US,en;q=0.9"},
-		"origin":             {"https://suno.com"},
-		"referer":            {"https://suno.com/"},
-		"sec-ch-ua":          {sunoSecChUA},
-		"sec-ch-ua-mobile":   {"?0"},
-		"sec-ch-ua-platform": {`"macOS"`},
-		"sec-fetch-dest":     {"empty"},
-		"sec-fetch-mode":     {"cors"},
-		"sec-fetch-site":     {"same-site"},
-		"user-agent":         {sunoChromeUA},
-
-		fhttp.HeaderOrderKey:  order,
-		fhttp.PHeaderOrderKey: {":method", ":authority", ":scheme", ":path"},
-	}
-	if bearer != "" {
-		h["authorization"] = []string{"Bearer " + bearer}
-	}
-	if contentType != "" {
-		h["content-type"] = []string{contentType}
-	}
-	req.Header = h
+	applyAndroidHeaders(req, contentType, bearer, sunoAndroidAnonID(uuid.Nil))
 }
 
 func parseSunoTime(raw string) *time.Time {

@@ -1,0 +1,176 @@
+package data
+
+import (
+	"bytes"
+	"encoding/json"
+	"strconv"
+	"strings"
+)
+
+// kv is a single JSON object member. orderedJSON emits pairs in declaration
+// order (Go maps randomize key order) and skips entries with Omit==true or Value==nil.
+type kv struct {
+	Key   string
+	Value any
+	Omit  bool
+}
+
+// orderedJSON encodes pairs as a compact JSON object matching Kotlin's
+// kotlinx.serialization (encodeDefaults=true, explicitNulls=false, no HTML escaping).
+func orderedJSON(pairs []kv) []byte {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	first := true
+	for _, p := range pairs {
+		if p.Omit || p.Value == nil {
+			continue
+		}
+		if !first {
+			b.WriteByte(',')
+		}
+		first = false
+		kb, _ := json.Marshal(p.Key)
+		b.Write(kb)
+		b.WriteByte(':')
+		var vb bytes.Buffer
+		enc := json.NewEncoder(&vb)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(p.Value)
+		b.Write(bytes.TrimRight(vb.Bytes(), "\n"))
+	}
+	b.WriteByte('}')
+	return b.Bytes()
+}
+
+// encodeJSONNoEscapeHTML encodes v as compact JSON without escaping <, >, &.
+// Standard json.Marshal re-escapes HTML characters even on json.Marshaler
+// outputs, so Studio JSON bodies use this helper instead.
+func encodeJSONNoEscapeHTML(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
+
+// kdouble formats float64 like Kotlin/JVM: integral values print with ".0"
+// (e.g. 30.0 instead of 30).
+type kdouble float64
+
+func (d kdouble) MarshalJSON() ([]byte, error) {
+	s := strconv.FormatFloat(float64(d), 'g', -1, 64)
+	if !strings.ContainsAny(s, ".eE") {
+		s += ".0"
+	}
+	return []byte(s), nil
+}
+
+func optKDouble(v *float64) any {
+	if v == nil {
+		return nil
+	}
+	return kdouble(*v)
+}
+
+type androidControlSliders struct {
+	Weirdness   *float64
+	StyleWeight *float64
+	AudioWeight *float64
+}
+
+func (s *androidControlSliders) hasAny() bool {
+	return s != nil && (s.Weirdness != nil || s.StyleWeight != nil || s.AudioWeight != nil)
+}
+
+func (s *androidControlSliders) marshalOrdered() json.RawMessage {
+	if !s.hasAny() {
+		return nil
+	}
+	return json.RawMessage(orderedJSON([]kv{
+		{"weirdness_constraint", optKDouble(s.Weirdness), s.Weirdness == nil},
+		{"style_weight", optKDouble(s.StyleWeight), s.StyleWeight == nil},
+		{"audio_weight", optKDouble(s.AudioWeight), s.AudioWeight == nil},
+	}))
+}
+
+type androidGenMetadata struct {
+	UserTier       string
+	CreateMode     string
+	IsSpeech       bool
+	VocalGender    string
+	ControlSliders *androidControlSliders
+}
+
+func (m androidGenMetadata) marshalOrdered() json.RawMessage {
+	sliders := m.ControlSliders.marshalOrdered()
+	return json.RawMessage(orderedJSON([]kv{
+		{"user_tier", m.UserTier, m.UserTier == ""},
+		{"create_mode", m.CreateMode, false},
+		{"is_speech", m.IsSpeech, false},
+		{"vocal_gender", m.VocalGender, m.VocalGender == ""},
+		{"control_sliders", sliders, sliders == nil},
+	}))
+}
+
+// androidGenParams models Suno Android 1.98.0's GenParamsSpec for POST /api/generate/v2/.
+type androidGenParams struct {
+	Prompt               string
+	MV                   string
+	Tags                 string
+	NegativeTags         string
+	Title                string
+	Task                 string
+	GptDescriptionPrompt string
+	Metadata             androidGenMetadata
+	MakeInstrumental     bool
+	PersonaID            string
+	ArtistClipID         string
+	CoverClipID          string
+	ContinueClipID       string
+	ContinueAt           *float64
+	InfillStartS         *float64
+	InfillEndS           *float64
+	MashupClipIDs        []string
+	GenerationType       string
+	Token                string
+	IsRemix              bool
+	HybridRewrite        bool
+	OverrideFields       []any
+}
+
+func (p *androidGenParams) MarshalJSON() ([]byte, error) {
+	genType := p.GenerationType
+	if genType == "" {
+		genType = "TEXT"
+	}
+	overrideFields := p.OverrideFields
+	if overrideFields == nil {
+		overrideFields = []any{}
+	}
+	return orderedJSON([]kv{
+		{"prompt", p.Prompt, false},
+		{"mv", p.MV, false},
+		{"tags", p.Tags, false},
+		{"negative_tags", p.NegativeTags, false},
+		{"title", p.Title, false},
+		{"task", p.Task, false},
+		{"gpt_description_prompt", p.GptDescriptionPrompt, false},
+		{"metadata", p.Metadata.marshalOrdered(), false},
+		{"make_instrumental", p.MakeInstrumental, false},
+		{"persona_id", p.PersonaID, p.PersonaID == ""},
+		{"artist_clip_id", p.ArtistClipID, p.ArtistClipID == ""},
+		{"cover_clip_id", p.CoverClipID, p.CoverClipID == ""},
+		{"continue_clip_id", p.ContinueClipID, p.ContinueClipID == ""},
+		{"continue_at", optKDouble(p.ContinueAt), p.ContinueAt == nil},
+		{"infill_start_s", optKDouble(p.InfillStartS), p.InfillStartS == nil},
+		{"infill_end_s", optKDouble(p.InfillEndS), p.InfillEndS == nil},
+		{"mashup_clip_ids", p.MashupClipIDs, len(p.MashupClipIDs) == 0},
+		{"generation_type", genType, false},
+		{"token", p.Token, p.Token == ""},
+		{"is_remix", p.IsRemix, !p.IsRemix},
+		{"hybrid_rewrite", p.HybridRewrite, false},
+		{"override_fields", overrideFields, false},
+	}), nil
+}

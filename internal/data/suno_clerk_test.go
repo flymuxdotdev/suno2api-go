@@ -154,8 +154,11 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if r.Header.Get("Origin") != "https://suno.com" {
-			t.Errorf("expected Origin https://suno.com, got %q", r.Header.Get("Origin"))
+		if r.Header.Get("User-Agent") != sunoAndroidUA {
+			t.Errorf("expected User-Agent %q, got %q", sunoAndroidUA, r.Header.Get("User-Agent"))
+		}
+		if r.Header.Get("Origin") != "" {
+			t.Errorf("expected no Origin header on Android request, got %q", r.Header.Get("Origin"))
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
@@ -175,7 +178,7 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 			},
 			"monthly_usage": 200,
 			"monthly_limit": 10000,
-			"plan": {"name": "Premier Plan", "plan_key": "premier"},
+			"plan": {"id": "plan-id-premier", "name": "Premier Plan", "plan_key": "premier"},
 			"credit_rate_limit": {
 				"available_credits": 50,
 				"replenish_credits": 50,
@@ -195,7 +198,7 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetBilling: %v", err)
 	}
-	if b.Tier != "premier" || b.Billing.Credits != 9800 || b.Billing.MonthlyUsage != 200 || b.Billing.MonthlyLimit != 10000 {
+	if b.Tier != "premier" || b.Billing.PlanID != "plan-id-premier" || b.Billing.Credits != 9800 || b.Billing.MonthlyUsage != 200 || b.Billing.MonthlyLimit != 10000 {
 		t.Fatalf("unexpected billing: %+v", b)
 	}
 	if b.Billing.BillingPeriod != "month" || b.Billing.DownloadsRemaining != 67 || b.Billing.VisualCredits != 375 {
