@@ -154,7 +154,9 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		voices, err := repo.ListVoices(ctx)
 		must(t, err)
 		voiceID := voices[len(voices)-1].ID
-		now := time.Now().UTC()
+		// Postgres keeps a timestamp to the microsecond, and Linux gives
+		// time.Now() more; the lease is compared with what was stored.
+		now := time.Now().UTC().Truncate(time.Microsecond)
 
 		ok, err := repo.AcquireBindLease(ctx, voiceID, now, now.Add(time.Minute))
 		must(t, err)
