@@ -290,7 +290,11 @@ func (d *sunoOAuthDriver) GetVoiceVerificationPhrase(ctx context.Context, in biz
 }
 
 func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoUpstreamRequest, req biz.SunoVoiceRecordingUpload) (*biz.SunoProcessedVoice, error) {
-	if len(req.WAV) < 44 {
+	ext := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(req.Extension)), ".")
+	if ext == "" {
+		ext = "wav"
+	}
+	if len(req.Audio) == 0 || (ext == "wav" && len(req.Audio) < 44) {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "voice recording is empty"}
 	}
 	doer, err := d.doerFor(in.ProxyURL)
@@ -299,12 +303,12 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 	}
 	filename := strings.TrimSpace(req.Filename)
 	if filename == "" {
-		filename = fmt.Sprintf("verification-%d.wav", time.Now().UnixMilli())
+		filename = fmt.Sprintf("verification-%d.%s", time.Now().UnixMilli(), ext)
 	}
 
 	var upload studioAudioUpload
 	if err := d.voiceCall(ctx, doer, fhttp.MethodPost, "/api/uploads/audio/", in.AccessToken, map[string]string{
-		"extension":   "wav",
+		"extension":   ext,
 		"upload_type": voiceRecordingUploadType,
 	}, &upload); err != nil {
 		return nil, err
@@ -314,7 +318,7 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 	}
 
 	// The S3 form carries no Suno credentials; its host is fixed by Suno.
-	if err := d.uploadAudioToS3(ctx, doer, &upload, filename, req.WAV); err != nil {
+	if err := d.uploadAudioToS3(ctx, doer, &upload, filename, req.Audio); err != nil {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadGateway, Code: "upload_failed", Message: err.Error()}
 	}
 	if err := d.voiceCall(ctx, doer, fhttp.MethodPost,
@@ -547,12 +551,20 @@ func voiceUpstreamResponse(err error) *biz.SunoUpstreamResponse {
 	return v0DriverError(http.StatusBadGateway, "upstream_error", err.Error())
 }
 
-// handleVoiceRecording is POST /v0/voices/recordings. The gateway has
-// already turned the upload into a PCM WAV (the body); the options arrive
-// as query parameters.
+// handleVoiceRecording is POST /v0/voices/recordings. Verification recordings
+// arrive as 44.1 kHz mono PCM WAV; source recordings arrive verbatim in their
+// original format. Options arrive as query parameters.
 func (d *sunoOAuthDriver) handleVoiceRecording(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
 	q, _ := url.ParseQuery(in.RawQuery)
 	verification := strings.TrimSpace(q.Get("recording_type")) == "verification"
+	ext := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(q.Get("extension"))), ".")
+	if ext == "" {
+		if format := audioFormatOf(in.Body); format != "" {
+			ext = format.ext()
+		} else {
+			ext = "wav"
+		}
+	}
 
 	// The recording is checked before Suno is asked anything.
 	start, _ := strconv.ParseFloat(q.Get("vocal_start_s"), 64)
@@ -560,16 +572,20 @@ func (d *sunoOAuthDriver) handleVoiceRecording(ctx context.Context, in biz.SunoU
 	if start < 0 {
 		start = 0
 	}
-	if duration, ok := wavDuration(in.Body); ok {
-		if end <= start {
-			end = duration
-		}
-		if end > voiceVocalMaxS {
-			end = voiceVocalMaxS
+	if ext == "wav" {
+		if duration, ok := wavDuration(in.Body); ok && end <= start {
+			end = min(duration, start+voiceVocalMaxS)
 		}
 	}
+	if end > start+voiceVocalMaxS {
+		end = start + voiceVocalMaxS
+	}
 	if end <= start {
-		return v0DriverError(http.StatusBadRequest, "invalid_request", "the voice recording is not a valid WAV"), nil
+		msg := "vocal_end_s must be greater than vocal_start_s"
+		if verification || ext == "wav" {
+			msg = "the voice recording is not a valid WAV"
+		}
+		return v0DriverError(http.StatusBadRequest, "invalid_request", msg), nil
 	}
 
 	if !verification {
@@ -585,8 +601,9 @@ func (d *sunoOAuthDriver) handleVoiceRecording(ctx context.Context, in biz.SunoU
 		prefix = "verification"
 	}
 	clip, err := d.UploadVoiceRecording(ctx, in, biz.SunoVoiceRecordingUpload{
-		WAV:               in.Body,
-		Filename:          fmt.Sprintf("%s-%d.wav", prefix, time.Now().UnixMilli()),
+		Audio:             in.Body,
+		Extension:         ext,
+		Filename:          fmt.Sprintf("%s-%d.%s", prefix, time.Now().UnixMilli(), ext),
 		VocalStartS:       start,
 		VocalEndS:         end,
 		Verification:      verification,

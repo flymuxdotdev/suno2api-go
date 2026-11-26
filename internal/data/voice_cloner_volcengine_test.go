@@ -141,8 +141,8 @@ func TestVolcengineVoiceClonerSpeak(t *testing.T) {
 	}
 	seconds, ok := wavDuration(wav)
 	if len(wav) < 44 || !bytes.Equal(wav[0:4], []byte("RIFF")) || binary.LittleEndian.Uint16(wav[22:]) != 1 ||
-		binary.LittleEndian.Uint32(wav[24:]) != 48000 || binary.LittleEndian.Uint16(wav[34:]) != 16 {
-		t.Fatalf("the clip is not a 48 kHz mono 16-bit WAV: %d bytes", len(wav))
+		binary.LittleEndian.Uint32(wav[24:]) != 44100 || binary.LittleEndian.Uint16(wav[34:]) != 16 {
+		t.Fatalf("the clip is not a 44.1 kHz mono 16-bit WAV: %d bytes", len(wav))
 	}
 	if !ok || seconds < 0.59 || seconds > 0.66 {
 		t.Errorf("the clip is %v seconds (ok=%v); want the 0.6 s demo, give or take the codec's padding", seconds, ok)

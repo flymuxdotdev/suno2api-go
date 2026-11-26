@@ -61,6 +61,30 @@ const (
 	formatWebM audioFormat = "WebM"
 )
 
+// ext returns the canonical lowercase file extension for a recognised container.
+func (f audioFormat) ext() string {
+	switch f {
+	case formatWAV:
+		return "wav"
+	case formatAIFF:
+		return "aiff"
+	case formatFLAC:
+		return "flac"
+	case formatMP3:
+		return "mp3"
+	case formatMP4:
+		return "m4a"
+	case formatADTS:
+		return "aac"
+	case formatOgg:
+		return "ogg"
+	case formatWebM:
+		return "webm"
+	default:
+		return "wav"
+	}
+}
+
 var (
 	ebmlMagic = []byte{0x1A, 0x45, 0xDF, 0xA3}
 	opusHead  = []byte("OpusHead")

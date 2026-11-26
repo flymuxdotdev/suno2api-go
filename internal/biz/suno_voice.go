@@ -384,8 +384,13 @@ type SunoVoicePhrase struct {
 
 // SunoVoiceRecordingUpload is one recording to process.
 type SunoVoiceRecordingUpload struct {
-	// WAV is a 48 kHz mono PCM WAV.
-	WAV []byte
+	// Audio holds the recording bytes to upload. Verification recordings and
+	// rebuild samples are 44.1 kHz mono 16-bit PCM WAV; client-uploaded source
+	// recordings are forwarded verbatim without transcoding.
+	Audio []byte
+	// Extension is the audio file extension reported to Suno (e.g. "wav", "mp3").
+	// Empty defaults to "wav".
+	Extension string
 	// Filename is reported to Suno, e.g. "verification-<ms>.wav".
 	Filename string
 	// VocalStartS and VocalEndS bound the part of a source recording to use.

@@ -188,3 +188,27 @@ func TestOAuthDriverGenerateWithPersona(t *testing.T) {
 		}
 	}
 }
+
+// A client-uploaded source recording in a non-WAV format (e.g. MP3) is
+// forwarded verbatim with its extension and vocal_start_s/vocal_end_s range
+// even when vocal_start_s exceeds 30 s.
+func TestOAuthDriverVoiceSourceRecordingPassthrough(t *testing.T) {
+	drv, suno := newVoiceStudio(t)
+	rawMP3 := []byte("ID3\x03\x00\x00\x00\x00\x00\x00raw-mp3-payload-bytes")
+	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "extension=mp3&vocal_start_s=60&vocal_end_s=90", rawMP3)
+	in.ContentType = "application/octet-stream"
+
+	status, body := forward(t, drv, in)
+	wantOK(t, status, body)
+
+	if upload := suno.sent("/api/uploads/audio/"); upload["extension"] != "mp3" || upload["upload_type"] != "voice_recording" {
+		t.Errorf("upload request = %v; want extension=mp3", upload)
+	}
+	if stem := suno.sent("/api/processed_clip/voice-vox-stem"); stem["vocal_start_s"] != 60.0 || stem["vocal_end_s"] != 90.0 {
+		t.Errorf("stem request = %v; want vocal_start_s=60 vocal_end_s=90", stem)
+	}
+	uploads := suno.uploaded()
+	if len(uploads) != 1 || !bytes.Equal(uploads[0].audio, rawMP3) || !strings.HasSuffix(uploads[0].filename, ".mp3") {
+		t.Errorf("S3 upload = %+v; want verbatim raw MP3 with .mp3 filename", uploads)
+	}
+}

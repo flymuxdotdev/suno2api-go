@@ -287,7 +287,8 @@ func (uc *SunoVoiceUsecase) uploadForRebuild(ctx context.Context, call func(func
 	}
 	return voiceCall1(call, func(in SunoUpstreamRequest) (*SunoProcessedVoice, error) {
 		return client.UploadVoiceRecording(ctx, in, SunoVoiceRecordingUpload{
-			WAV:               wav,
+			Audio:             wav,
+			Extension:         "wav",
 			Filename:          fmt.Sprintf("%s-%d.wav", prefix, uc.now().UnixMilli()),
 			VocalStartS:       0,
 			VocalEndS:         vocalEnd,
@@ -336,8 +337,10 @@ func (uc *SunoVoiceUsecase) loadSample(ctx context.Context, voice *SunoVoice) ([
 	if len(sample) == 0 || len(sample) > voiceMaxSample {
 		return nil, 0, ErrVoiceSampleMissing
 	}
-	vocalEnd := rec.VocalEndS
-	if vocalEnd <= 0 {
+	// The stored sample is already trimmed to [VocalStartS, VocalEndS], so on
+	// rebuild it starts at 0 and spans the slice length.
+	vocalEnd := rec.VocalEndS - rec.VocalStartS
+	if vocalEnd <= 0 || vocalEnd > VoiceVocalMaxSeconds {
 		vocalEnd = VoiceVocalMaxSeconds
 	}
 	return sample, vocalEnd, nil

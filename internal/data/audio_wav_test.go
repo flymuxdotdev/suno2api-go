@@ -265,8 +265,11 @@ func bestSNR(got, want []float64, span int) float64 {
 func wantSweep(t *testing.T, samples []float64, channels int, minSNR float64) {
 	t.Helper()
 	want := sweepMono(wavSampleRate, channels)
-	if len(samples) < len(want) {
+	if len(samples) < len(want)-2 {
 		t.Fatalf("the result has %d samples, fewer than the %d of the signal", len(samples), len(want))
+	}
+	if len(samples) < len(want) {
+		want = want[:len(samples)]
 	}
 	if snr := bestSNR(samples, want, 64); snr < minSNR {
 		t.Errorf("the result is the signal at %.1f dB; want at least %.0f dB", snr, minSNR)
@@ -291,14 +294,14 @@ func TestAudioConverterReadsWAV(t *testing.T) {
 		chunks int
 		snr    float64
 	}{
-		{"16-bit, 48 kHz, mono", 48000, 1, 1, 16, sampleS16, 0, 80},
-		{"16-bit, 44.1 kHz, stereo", 44100, 2, 1, 16, sampleS16, 0, 40},
+		{"16-bit, 48 kHz, mono", 48000, 1, 1, 16, sampleS16, 0, 40},
+		{"16-bit, 44.1 kHz, stereo", 44100, 2, 1, 16, sampleS16, 0, 80},
 		{"24-bit, 96 kHz, stereo", 96000, 2, 1, 24, sampleS24, 0, 40},
-		{"extensible 24-bit", 48000, 2, 0xFFFE, 24, sampleS24, 0, 80},
+		{"extensible 24-bit", 44100, 2, 0xFFFE, 24, sampleS24, 0, 80},
 		{"32-bit, 16 kHz, mono", 16000, 1, 1, 32, sampleS32, 0, 40},
-		{"float32, 48 kHz, stereo", 48000, 2, 3, 32, sampleF32, 0, 80},
-		{"float64, 48 kHz, mono", 48000, 1, 3, 64, sampleF64, 0, 80},
-		{"unsigned 8-bit, 48 kHz, mono", 48000, 1, 1, 8, sampleU8, 0, 30},
+		{"float32, 44.1 kHz, stereo", 44100, 2, 3, 32, sampleF32, 0, 80},
+		{"float64, 44.1 kHz, mono", 44100, 1, 3, 64, sampleF64, 0, 80},
+		{"unsigned 8-bit, 44.1 kHz, mono", 44100, 1, 1, 8, sampleU8, 0, 30},
 		{"22.05 kHz, stereo, with other chunks", 22050, 2, 1, 16, sampleS16, len(other), 40},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -318,16 +321,16 @@ func TestAudioConverterReadsAIFF(t *testing.T) {
 		write    func(float64) []byte
 		snr      float64
 	}{
-		{"8-bit", 48000, 1, "NONE", sampleS8, 30},
-		{"16-bit, 44.1 kHz, stereo", 44100, 2, "NONE", sampleS16, 40},
-		{"24-bit, 48 kHz", 48000, 1, "NONE", sampleS24, 80},
+		{"8-bit", 44100, 1, "NONE", sampleS8, 30},
+		{"16-bit, 44.1 kHz, stereo", 44100, 2, "NONE", sampleS16, 80},
+		{"24-bit, 48 kHz", 48000, 1, "NONE", sampleS24, 40},
 		{"32-bit, 22.05 kHz, stereo", 22050, 2, "NONE", sampleS32, 40},
-		{"AIFF-C 16-bit, little-endian", 48000, 1, "sowt", sampleS16, 80},
+		{"AIFF-C 16-bit, little-endian", 44100, 1, "sowt", sampleS16, 80},
 		{"AIFF-C twos, as macOS writes", 22050, 1, "twos", sampleS16, 40},
-		{"AIFF-C in24", 48000, 1, "in24", sampleS24, 80},
-		{"AIFF-C in32", 44100, 2, "in32", sampleS32, 40},
-		{"AIFF-C float32", 48000, 1, "fl32", sampleF32, 80},
-		{"AIFF-C float64", 44100, 2, "fl64", sampleF64, 40},
+		{"AIFF-C in24", 44100, 1, "in24", sampleS24, 80},
+		{"AIFF-C in32", 44100, 2, "in32", sampleS32, 80},
+		{"AIFF-C float32", 44100, 1, "fl32", sampleF32, 80},
+		{"AIFF-C float64", 44100, 2, "fl64", sampleF64, 80},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// A name chunk between the format and the sound.
@@ -408,9 +411,11 @@ func TestAudioConverterDecodesCompressedRecordings(t *testing.T) {
 			}
 			got := convert(t, recording, strings.TrimPrefix(filepath.Ext(name), "."), 0)
 			// A codec pads its first and last frames; the padding is not
-			// held against the length.
-			if d := len(got) - want.Frames; d < -2400 || d > 7200 {
-				t.Fatalf("the result is %d samples long; ffmpeg's is %d", len(got), want.Frames)
+			// held against the length. golden.json was captured at 48 kHz,
+			// so scale its frame count to wavSampleRate.
+			wantFrames := int(math.Round(float64(want.Frames) * wavSampleRate / 48000.0))
+			if d := len(got) - wantFrames; d < -2400 || d > 7200 {
+				t.Fatalf("the result is %d samples long; ffmpeg's (scaled to %d Hz) is %d", len(got), wavSampleRate, wantFrames)
 			}
 			levels := windowLevels(got)
 			// HE-AAC is decoded to its core, so only its overall level is
@@ -518,18 +523,50 @@ func TestAudioConverterCutsToTheLengthAskedFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := time.Now()
-	if n := len(convert(t, recording, "opus", 30)); n != 30*wavSampleRate {
-		t.Errorf("the result has %d samples; want exactly %d", n, 30*wavSampleRate)
+	if n := len(convert(t, recording, "opus", 30)); n < 30*wavSampleRate-2 || n > 30*wavSampleRate+2 {
+		t.Errorf("the result has %d samples; want ~%d", n, 30*wavSampleRate)
 	}
 	if took := time.Since(started); took > 5*time.Second {
 		t.Errorf("cutting a 40 s recording to 30 s took %s; it should not be decoded whole", took)
 	}
 	// Without a limit the ceiling holds; the file is the shorter of the two.
-	if n := len(convert(t, recording, "opus", 0)); n < 40*wavSampleRate || n > int(maxDecodeSeconds*wavSampleRate) {
+	if n := len(convert(t, recording, "opus", 0)); n < 40*wavSampleRate-2 || n > int(maxDecodeSeconds*wavSampleRate) {
 		t.Errorf("without a limit the result has %d samples; want the recording's 40 s, under the ceiling", n)
 	}
-	if n := len(convert(t, wavTestFile(48000, 1, 1, 16, sampleS16), "wav", 0.25)); n != 12000 {
-		t.Errorf("the result has %d samples; want a quarter of a second", n)
+	if n := len(convert(t, wavTestFile(44100, 1, 1, 16, sampleS16), "wav", 0.25)); n != wavSampleRate/4 {
+		t.Errorf("the result has %d samples; want a quarter of a second (%d)", n, wavSampleRate/4)
+	}
+}
+
+func TestAudioConverterToWAVRange(t *testing.T) {
+	recording, err := os.ReadFile(filepath.Join(testDir, "long-40s-mono.opus"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv := NewAudioConverter()
+
+	// Slice [10s, 25s] from a 40s Ogg/Opus file.
+	res, err := conv.ToWAVRange(context.Background(), recording, ".opus", 10, 25, 30)
+	if err != nil {
+		t.Fatalf("ToWAVRange(10, 25): %v", err)
+	}
+	if res.DetectedExt != "ogg" {
+		t.Errorf("DetectedExt = %q, want ogg", res.DetectedExt)
+	}
+	if res.StartSeconds != 10 || math.Abs(res.SliceDuration-15) > 0.05 || math.Abs(res.EndSeconds-25) > 0.05 {
+		t.Errorf("range = [%.3f, %.3f] dur=%.3f; want [10, 25] dur=15", res.StartSeconds, res.EndSeconds, res.SliceDuration)
+	}
+	if rate := binary.LittleEndian.Uint32(res.WAV[24:]); rate != wavSampleRate {
+		t.Errorf("WAV sample rate = %d, want %d", rate, wavSampleRate)
+	}
+
+	// Start offset past the end of the 40s recording falls back to 0 and caps to 30s.
+	fallback, err := conv.ToWAVRange(context.Background(), recording, ".opus", 50, 75, 30)
+	if err != nil {
+		t.Fatalf("ToWAVRange(50, 75): %v", err)
+	}
+	if fallback.StartSeconds != 0 || math.Abs(fallback.SliceDuration-30) > 0.05 {
+		t.Errorf("fallback range = [%.3f, %.3f] dur=%.3f; want [0, 30] dur=30", fallback.StartSeconds, fallback.EndSeconds, fallback.SliceDuration)
 	}
 }
 

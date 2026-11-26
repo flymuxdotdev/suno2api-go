@@ -286,10 +286,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// testWAV builds seconds of silence in the format Suno's voice recordings
-// take: 48 kHz mono 16-bit PCM.
+// testWAV builds seconds of silence in the format Suno's Android voice
+// recorder produces: 44.1 kHz mono 16-bit PCM.
 func testWAV(seconds int) []byte {
-	data := make([]byte, 48000*2*seconds)
+	data := make([]byte, 44100*2*seconds)
 	out := make([]byte, 0, 44+len(data))
 	out = append(out, 'R', 'I', 'F', 'F')
 	out = binary.LittleEndian.AppendUint32(out, uint32(36+len(data)))
@@ -297,7 +297,7 @@ func testWAV(seconds int) []byte {
 	out = binary.LittleEndian.AppendUint32(out, 16)
 	// PCM, mono.
 	out = binary.LittleEndian.AppendUint16(binary.LittleEndian.AppendUint16(out, 1), 1)
-	out = binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(out, 48000), 96000)
+	out = binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(out, 44100), 88200)
 	// Two bytes per sample, 16 bits per sample.
 	out = binary.LittleEndian.AppendUint16(binary.LittleEndian.AppendUint16(out, 2), 16)
 	out = append(out, 'd', 'a', 't', 'a')

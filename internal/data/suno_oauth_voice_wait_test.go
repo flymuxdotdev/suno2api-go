@@ -63,7 +63,7 @@ func TestOAuthDriverVoiceWaitsForSunoToDecide(t *testing.T) {
 	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "", nil)
 
 	clip, err := drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{
-		WAV: testWAV(12), VocalEndS: 12, WaitForProcessing: 5 * time.Second,
+		Audio: testWAV(12), VocalEndS: 12, WaitForProcessing: 5 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("upload: %v", err)
@@ -89,7 +89,7 @@ func TestOAuthDriverVoiceWaitsForSunoToDecide(t *testing.T) {
 		s.stemStatuses = []string{"streaming"}
 		s.matchStatus = "pending"
 	})
-	clip, err = drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{WAV: testWAV(12), VocalEndS: 12})
+	clip, err = drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{Audio: testWAV(12), VocalEndS: 12})
 	if err != nil {
 		t.Fatalf("upload: %v", err)
 	}

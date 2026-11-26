@@ -442,13 +442,15 @@ func (c *fakeVoiceCloner) callCount() int {
 }
 
 type fakeAudioConverter struct {
-	mu         sync.Mutex
-	calls      int
-	wav        []byte
-	duration   float64
-	err        error
-	maxSeconds []float64
-	exts       []string
+	mu          sync.Mutex
+	calls       int
+	rangeCalls  int
+	wav         []byte
+	duration    float64
+	detectedExt string
+	err         error
+	maxSeconds  []float64
+	exts        []string
 }
 
 func (c *fakeAudioConverter) ToWAV(_ context.Context, _ []byte, ext string, maxSeconds float64) ([]byte, float64, error) {
@@ -461,6 +463,46 @@ func (c *fakeAudioConverter) ToWAV(_ context.Context, _ []byte, ext string, maxS
 		return nil, 0, c.err
 	}
 	return c.wav, c.duration, nil
+}
+
+func (c *fakeAudioConverter) ToWAVRange(_ context.Context, _ []byte, ext string, startSeconds, endSeconds, maxSpanSeconds float64) (*AudioRangeResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls++
+	c.rangeCalls++
+	c.exts = append(c.exts, ext)
+	c.maxSeconds = append(c.maxSeconds, maxSpanSeconds)
+	if c.err != nil {
+		return nil, c.err
+	}
+	start := startSeconds
+	if start < 0 {
+		start = 0
+	}
+	dur := c.duration
+	if endSeconds > start {
+		span := min(endSeconds-start, maxSpanSeconds)
+		if span < dur {
+			dur = span
+		}
+	}
+	if maxSpanSeconds > 0 && dur > maxSpanSeconds {
+		dur = maxSpanSeconds
+	}
+	detected := c.detectedExt
+	if detected == "" {
+		detected = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
+	}
+	if detected == "" {
+		detected = "wav"
+	}
+	return &AudioRangeResult{
+		WAV:           c.wav,
+		StartSeconds:  start,
+		EndSeconds:    start + dur,
+		SliceDuration: dur,
+		DetectedExt:   detected,
+	}, nil
 }
 
 type voiceObjectStore struct {
@@ -645,12 +687,16 @@ func (d *fakeVoiceDriver) forwardRecording(_ context.Context, in SunoUpstreamReq
 	}
 	start, _ := strconv.ParseFloat(q.Get("vocal_start_s"), 64)
 	end, _ := strconv.ParseFloat(q.Get("vocal_end_s"), 64)
+	ext := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(q.Get("extension"))), ".")
+	if ext == "" {
+		ext = "wav"
+	}
 	prefix := "persona-preview"
 	if verification {
 		prefix = "verification"
 	}
 	clip, err := d.UploadVoiceRecording(context.Background(), in, SunoVoiceRecordingUpload{
-		WAV: in.Body, Filename: prefix + "-" + strconv.FormatInt(time.Now().UnixMilli(), 10) + ".wav",
+		Audio: in.Body, Extension: ext, Filename: prefix + "-" + strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + ext,
 		VocalStartS: start, VocalEndS: end, Verification: verification,
 	})
 	if err != nil {
@@ -971,9 +1017,9 @@ func TestVoiceEnrolmentPhraseFirstKeepsOneAccount(t *testing.T) {
 		t.Fatalf("converter calls = %+v; want one conversion of the .mp3, capped at 30 s", f.audio)
 	}
 	upload := f.driver.uploads[0]
-	if string(upload.WAV) != "converted sample wav" || upload.Verification || upload.VocalStartS != 0 || upload.VocalEndS != 12 ||
-		!strings.HasPrefix(upload.Filename, "persona-preview-") || !strings.HasSuffix(upload.Filename, ".wav") {
-		t.Fatalf("source upload = %+v; want the converted WAV, vocals 0..12 s", upload)
+	if string(upload.Audio) != "mp3 bytes" || upload.Extension != "mp3" || upload.Verification || upload.VocalStartS != 0 || upload.VocalEndS != 12 ||
+		!strings.HasPrefix(upload.Filename, "persona-preview-") || !strings.HasSuffix(upload.Filename, ".mp3") {
+		t.Fatalf("source upload = %+v; want the original mp3 bytes forwarded verbatim, vocals 0..12 s", upload)
 	}
 	rec, err := f.enrolments.GetVoiceRecording(context.Background(), "rec-1")
 	if err != nil || rec.Kind != VoiceRecordingSource || rec.AccountID != a1.ID || rec.APIKeyID != key.ID ||
@@ -1779,11 +1825,11 @@ func TestRebuildVoice(t *testing.T) {
 	}
 	// The kept sample is what was uploaded and what the phrase was read in.
 	source, verification := f.driver.uploads[0], f.driver.uploads[1]
-	if string(source.WAV) != "kept sample wav" || source.Verification || source.VocalStartS != 0 || source.VocalEndS != 20 ||
+	if string(source.Audio) != "kept sample wav" || source.Verification || source.VocalStartS != 0 || source.VocalEndS != 20 ||
 		!strings.HasPrefix(source.Filename, "persona-preview-") || !strings.HasSuffix(source.Filename, ".wav") {
 		t.Errorf("source upload = %+v", source)
 	}
-	if string(verification.WAV) != "synthesized phrase wav" || !verification.Verification || !strings.HasPrefix(verification.Filename, "verification-") {
+	if string(verification.Audio) != "synthesized phrase wav" || !verification.Verification || !strings.HasPrefix(verification.Filename, "verification-") {
 		t.Errorf("verification upload = %+v", verification)
 	}
 	if len(f.cloner.calls) != 1 {
@@ -2178,6 +2224,74 @@ func TestPruneVoiceEnrolment(t *testing.T) {
 		if _, err := f.enrolments.GetVoiceRecording(ctx, id); err != nil {
 			t.Errorf("recording %s was pruned: %v", id, err)
 		}
+	}
+}
+
+// A long source recording with vocal_start_s=60, vocal_end_s=90 is forwarded
+// verbatim to Suno while the sliced 30s WAV is stored for rebuilds; when the
+// voice is later rebuilt on another account, the stored slice is uploaded with
+// 0..30 (not 60..90).
+func TestVoiceSourcePassthroughAndOffsetRebuild(t *testing.T) {
+	f := newVoiceFixture(t)
+	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	f.addAccount(t, "acc2", 2, "tok2")
+
+	f.audio.wav = []byte("sliced-30s-wav")
+	f.audio.duration = 30
+	f.audio.detectedExt = "flac"
+
+	rawSource := []byte("raw-long-flac-audio")
+	resp := f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{
+		VocalStartS: 60,
+		VocalEndS:   90,
+		Ext:         ".flac",
+	}), http.MethodPost, "/v0/voices/recordings", rawSource)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("source upload: %d %s", resp.StatusCode, resp.Body)
+	}
+	if len(f.driver.uploads) != 1 {
+		t.Fatalf("uploads = %d, want 1", len(f.driver.uploads))
+	}
+	srcUpload := f.driver.uploads[0]
+	if string(srcUpload.Audio) != string(rawSource) || srcUpload.Extension != "flac" ||
+		srcUpload.VocalStartS != 60 || srcUpload.VocalEndS != 90 {
+		t.Fatalf("source upload = %+v; want verbatim raw flac with range 60..90", srcUpload)
+	}
+
+	// Enrol voice using the source recording so we can test Rebuild.
+	ctx := context.Background()
+	voice := &SunoVoice{
+		ID:                uuid.New(),
+		APIKeyID:          key.ID,
+		SourceRecordingID: "rec-1",
+		Name:              "OffsetVoice",
+		Language:          "zh",
+	}
+	if err := f.voices.EnrolVoice(ctx, voice, &SunoVoiceInstance{
+		AccountID:         a1.ID,
+		NativePersonaID:   "persona-old",
+		SourceRecordingID: "rec-1",
+	}, ""); err != nil {
+		t.Fatalf("enrol voice: %v", err)
+	}
+
+	// Rebuild on acc2 should upload the stored sliced WAV with range 0..30.
+	f.driver.uploads = nil
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
+		VoiceID:    voice.ID,
+		Exclude:    []uuid.UUID{a1.ID},
+		DeadlineAt: time.Now().Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if len(f.driver.uploads) < 1 {
+		t.Fatalf("rebuild uploads = 0")
+	}
+	rebuiltSrc := f.driver.uploads[0]
+	if string(rebuiltSrc.Audio) != "sliced-30s-wav" || rebuiltSrc.Extension != "wav" ||
+		rebuiltSrc.VocalStartS != 0 || rebuiltSrc.VocalEndS != 30 {
+		t.Fatalf("rebuilt source upload = %+v; want sliced-30s-wav with range 0..30", rebuiltSrc)
 	}
 }
 

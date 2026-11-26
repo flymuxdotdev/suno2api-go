@@ -295,8 +295,11 @@ func (uc *SunoVoiceUsecase) recordingAccount(ctx context.Context, recordingID st
 	return rec, acc, nil
 }
 
-// prepareRecording turns the upload into the WAV Suno takes and remembers
-// how much of it to use.
+// prepareRecording validates and routes a voice recording upload.
+// Verification recordings are converted to 44.1 kHz mono 16-bit PCM WAV
+// before forwarding to Suno. Source recordings are forwarded verbatim without
+// transcoding, while the requested [vocal_start_s, vocal_end_s] slice is
+// extracted as a 44.1 kHz WAV in state.wav for ObjectStore / future rebuilds.
 func (uc *SunoVoiceUsecase) prepareRecording(ctx context.Context, key *SunoAPIKey, route *SunoGatewayRoute, req *SunoGatewayRequest) (*VoiceStepState, error) {
 	if len(req.Body) > VoiceMaxUploadBytes {
 		return nil, ErrVoiceSampleTooLarge
@@ -305,33 +308,49 @@ func (uc *SunoVoiceUsecase) prepareRecording(ctx context.Context, key *SunoAPIKe
 		return nil, ErrVoiceUnavailable
 	}
 	params := route.VoiceRecording
-	wav, duration, err := uc.audio.ToWAV(ctx, req.Body, params.Ext, VoiceVocalMaxSeconds)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrVoiceSampleUnreadable, err)
-	}
-	if duration < VoiceSampleMinSeconds {
-		return nil, fmt.Errorf("%w (%.1f seconds)", ErrVoiceSampleTooShort, duration)
-	}
-
-	start, end := params.VocalStartS, params.VocalEndS
-	if start < 0 || start >= duration {
-		start = 0
-	}
-	if end <= start || end > duration {
-		end = min(duration, VoiceVocalMaxSeconds)
-	}
 	q := url.Values{}
-	q.Set("vocal_start_s", fmt.Sprintf("%f", start))
-	q.Set("vocal_end_s", fmt.Sprintf("%f", end))
-	route.VoiceRecording.VocalStartS, route.VoiceRecording.VocalEndS = start, end
 
-	state := &VoiceStepState{wav: wav, duration: duration, verification: params.Verification}
+	var state *VoiceStepState
+	if params.Verification {
+		wav, duration, err := uc.audio.ToWAV(ctx, req.Body, params.Ext, VoiceVocalMaxSeconds)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrVoiceSampleUnreadable, err)
+		}
+		start, end := 0.0, min(duration, VoiceVocalMaxSeconds)
+		q.Set("recording_type", "verification")
+		q.Set("extension", "wav")
+		q.Set("vocal_start_s", fmt.Sprintf("%f", start))
+		q.Set("vocal_end_s", fmt.Sprintf("%f", end))
+		route.VoiceRecording.VocalStartS, route.VoiceRecording.VocalEndS = start, end
+
+		state = &VoiceStepState{wav: wav, duration: duration, verification: true}
+		req.Body = wav
+		req.ContentType = "audio/wav"
+	} else {
+		sliced, err := uc.audio.ToWAVRange(ctx, req.Body, params.Ext, params.VocalStartS, params.VocalEndS, VoiceVocalMaxSeconds)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrVoiceSampleUnreadable, err)
+		}
+		if sliced.SliceDuration < VoiceSampleMinSeconds {
+			return nil, fmt.Errorf("%w (%.1f seconds)", ErrVoiceSampleTooShort, sliced.SliceDuration)
+		}
+		start, end := sliced.StartSeconds, sliced.EndSeconds
+		ext := firstNonEmpty(
+			strings.TrimPrefix(strings.ToLower(strings.TrimSpace(sliced.DetectedExt)), "."),
+			strings.TrimPrefix(strings.ToLower(strings.TrimSpace(params.Ext)), "."),
+			"wav",
+		)
+		q.Set("extension", ext)
+		q.Set("vocal_start_s", fmt.Sprintf("%f", start))
+		q.Set("vocal_end_s", fmt.Sprintf("%f", end))
+		route.VoiceRecording.VocalStartS, route.VoiceRecording.VocalEndS = start, end
+
+		state = &VoiceStepState{wav: sliced.WAV, duration: sliced.SliceDuration, verification: false}
+	}
+
 	// A verification recording is matched against a source one, which Suno
 	// has to hold on the same account.
 	needRecording := params.Verification
-	if needRecording {
-		q.Set("recording_type", "verification")
-	}
 	if sourceID := strings.TrimSpace(params.SourceRecordingID); sourceID != "" {
 		rec, acc, rerr := uc.recordingAccount(ctx, sourceID)
 		if rerr != nil {
@@ -350,8 +369,6 @@ func (uc *SunoVoiceUsecase) prepareRecording(ctx context.Context, key *SunoAPIKe
 		}
 	}
 
-	req.Body = wav
-	req.ContentType = "audio/wav"
 	req.RawQuery = q.Encode()
 	return state, nil
 }
