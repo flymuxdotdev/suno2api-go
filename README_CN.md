@@ -1,0 +1,278 @@
+<div align="center">
+
+<img src="webui/src/assets/brand/suno2api-mark.png" alt="Suno2API Logo" width="128" />
+
+# Suno2API
+
+<p>
+  <a href="https://golang.org/"><img src="https://img.shields.io/badge/Go-1.26-00ADD8.svg" alt="Go" height="20" /></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB.svg" alt="React" height="20" /></a>
+  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-15+-336791.svg" alt="PostgreSQL" height="20" /></a>
+  <a href="https://redis.io/"><img src="https://img.shields.io/badge/Redis-7+-DC382D.svg" alt="Redis" height="20" /></a>
+  <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-Ready-2496ED.svg" alt="Docker" height="20" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License" height="20" /></a>
+</p>
+
+**自托管多账号 Suno API 网关平台**
+
+[English](README.md) | 中文 | [日本語](README_JA.md)
+
+</div>
+
+## ⚠️ 重要提醒
+
+使用本项目前，请务必仔细阅读以下内容：
+
+- **🚨 服务条款风险**：使用本项目可能违反 Suno 等上游服务商的服务条款。请在使用前仔细阅读相关服务商的用户协议，由此产生的一切风险由用户自行承担。
+- **⚖️ 合规使用**：请在符合您所在国家或地区法律法规的前提下使用本项目（包括版权、声音肖像权与授权、AI 生成内容合规等要求），严禁将其用于任何违法违规用途。
+- **📖 免责声明**：本项目仅供技术学习与研究使用，作者不对因使用本项目导致的账户封禁、积分损失、服务中断、数据丢失或其他任何直接或间接损失承担责任。
+- **🚫 无商业授权**：本项目从未授权任何个人或组织基于本项目开展任何形式的商业化运营。任何以本项目名义或基于本项目从事的商业行为均与本项目及其开发者无关，由此产生的一切纠纷、损失和法律责任由行为主体自行承担。
+
+## ❤️ 赞助商
+
+<details open>
+<summary>点击折叠</summary>
+
+<table>
+<tr>
+<td width="180" align="center"><a href="http://suno2api.com"><img src="webui/src/assets/brand/suno2api-logo.webp" alt="Suno2API" width="150"></a></td>
+<td>感谢 <a href="http://suno2api.com">Suno2API (suno2api.com)</a> 赞助本项目！</td>
+</tr>
+</table>
+
+</details>
+
+## 项目简介
+
+Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平台。客户端只需使用网关签发的 API Key 调用统一的 Suno `/v0/` 兼容 REST API，服务端即可集中管理上游 Suno 账号池、自动保活与刷新会话、同步积分余额、智能调度与故障转移、异步抓取媒体至 S3 对象存储，并支持跨账号音色克隆重建。
+
+## 核心特性
+
+- **上游账号池管理** — 集中管理多个 Suno 账号（Web OAuth / Clerk 会话），支持自动会话保活、积分与账单同步、健康度监控，并附带配套 Chrome 扩展（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）一键导出账号 Cookie。
+- **智能调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、限流或积分耗尽自动冷却，以及资源亲和路由（后续编辑/下载自动路由回原账号）。
+- **Suno `/v0/` 兼容数据面** — 提供统一的 `/v0/` REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、分轨（Stems）、MIDI 转录、音频分析、歌词对齐、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆；积分消耗通过 `X-Suno-Credits-Used` 响应头透出。
+- **异步媒体管线与对象存储** — 基于 Asynq 后台队列实现非阻塞生成；生成的音频与封面自动转存至任意 S3 兼容对象存储（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等），通过预签名 URL 分发。
+- **跨账号音色克隆** — 网关独立维护 `voice_id`，当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。
+- **客户端 API Key 与配额管理** — 支持签发、分组、轮换、启停客户端 API Key，支持积分/调用次数配额限制，以及逐请求的用量统计与重试链路追踪日志。
+- **多副本高可用架构** — 无状态 API 节点搭配 PostgreSQL 与 Redis（支持 Standalone、Sentinel、Cluster 三种模式），内置分布式刷新锁与定时任务去重。
+- **管理控制台与权限体系** — 内置 React 19 管理后台，支持基于角色的权限控制（RBAC）、OpenID Connect (OIDC) 单点登录、Prometheus 指标监控（`/metrics`）与鉴权 Swagger 文档（`/swagger`）。
+
+## 技术栈
+
+| 组件 | 技术选型 |
+|------|----------|
+| 后端 | Go 1.26, Kratos v3, Ent, Asynq |
+| 前端 | React 19, Vite, TanStack Router / Query, shadcn/ui, Tailwind CSS v4 |
+| 数据库 | PostgreSQL 15+（Atlas / Goose 版本化迁移） |
+| 缓存与队列 | Redis 7+（Standalone / Sentinel / Cluster） |
+| 对象存储 | 任意 S3 兼容存储（RustFS、MinIO、AWS S3、R2、OSS、COS） |
+
+---
+
+## API 概览
+
+客户端通过 `Authorization: Bearer <api_key>` 调用 `/v0/` 数据面接口：
+
+```bash
+# 提交音乐生成任务
+curl -X POST http://localhost:8000/v0/audio \
+  -H "Authorization: Bearer <your-api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "description": "Upbeat synthwave track for late-night coding",
+    "instrumental": true
+  }'
+
+# 查询生成状态并获取预签名媒体链接
+curl http://localhost:8000/v0/audio/<clip_id> \
+  -H "Authorization: Bearer <your-api-key>"
+```
+
+- **积分上报**：积分消耗仅通过 `X-Suno-Credits-Used` HTTP 响应头返回，保持 JSON 响应体与 Suno `/v0/` 官方协议严格兼容。
+- **接口文档**：完整 OpenAPI 文档位于 [`openapi.yaml`](openapi.yaml)，服务运行后可通过 `/swagger` 在线查看（需登录管理后台）。
+
+---
+
+## 部署指南
+
+### 方式一：Docker 部署（推荐）
+
+每次发布均会自动构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 GHCR，镜像内已打包前端 Web UI 与默认 [`configs/config.yaml`](configs/config.yaml)。
+
+#### 前置要求
+
+- Docker 20.10+
+- PostgreSQL 15+
+- Redis 7+
+- 任意 S3 兼容对象存储（MinIO、RustFS、AWS S3、Cloudflare R2 等）
+
+#### 快速启动
+
+```bash
+# 1. 拉取镜像（或本地执行 `docker build -t suno2api .` 构建）
+docker pull ghcr.io/flymuxdotdev/suno2api-go:latest
+
+# 2. 生成加密密钥（多副本部署时所有实例必须保持一致）
+SECRET_KEY="$(openssl rand -base64 48)"
+
+# 3. 创建初始超级管理员（会自动执行数据库迁移）
+docker run --rm -it \
+  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
+  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
+  -e SUNO2API_REDIS_ADDR='redis:6379' \
+  ghcr.io/flymuxdotdev/suno2api-go:latest \
+  ./server -conf /data/conf create-superuser
+
+# 4. 启动 Suno2API
+docker run -d --name suno2api \
+  -p 8000:8000 \
+  -p 127.0.0.1:9464:9464 \
+  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
+  -e SUNO2API_AUTH_PUBLIC_BASE_URL='https://suno.example.com' \
+  -e SUNO2API_AUTH_COOKIE_SECURE='true' \
+  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
+  -e SUNO2API_REDIS_ADDR='redis:6379' \
+  ghcr.io/flymuxdotdev/suno2api-go:latest
+```
+
+> **提示**：对象存储、邮件（SMTP）、OIDC 单点登录和验证码求解器等配置均可在登录管理后台后通过「系统设置」在线配置。如果设置了 `SUNO2API_DATABASE_AUTO_MIGRATE=false`，可单独运行 `./server -conf /data/conf migrate` 执行迁移。
+
+---
+
+### 方式二：预编译二进制包
+
+前往 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 下载对应平台的预编译包（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）以及配套 Chrome Cookie 导出扩展（`.crx` / `.zip`）。
+
+```bash
+tar -xzf suno2api_<version>_linux_amd64.tar.gz
+
+export SUNO2API_AUTH_SECRET_KEY="$(openssl rand -base64 48)"
+export SUNO2API_DATABASE_SOURCE='postgres://user:pass@127.0.0.1:5432/suno2api?sslmode=disable'
+export SUNO2API_REDIS_ADDR='127.0.0.1:6379'
+
+# 创建初始超级管理员
+./suno2api -conf ./configs create-superuser
+
+# 启动服务
+./suno2api -conf ./configs
+```
+
+---
+
+### 方式三：源码编译与本地开发
+
+#### 前置要求
+
+- Go 1.26+
+- Node.js 26+ & pnpm 12+（详见 [`webui/package.json`](webui/package.json)）
+- Docker 与 Docker Compose（用于启动本地 Postgres、Redis、RustFS S3、Mailpit）
+- `buf`（Protobuf 代码生成，运行 `make init` 安装）
+
+#### 本地开发
+
+```bash
+# 启动本地依赖服务：Postgres (:25432)、Redis (:26379)、S3/RustFS (:29000)、Mailpit (:28025)
+make dev-up
+
+# 创建初始超级管理员
+make create-superuser
+
+# 同时启动后端 (:8000) 与前端 Vite 开发服务器 (:5173)
+make dev
+```
+
+#### 从源码构建生产二进制
+
+```bash
+# 构建前端并打包为内嵌 Web UI 的纯 Go 静态二进制（bin/server）
+make build
+
+# 或仅构建 API 服务端（不含内嵌 Web UI）
+make build-api
+```
+
+> **构建标签说明**：官方发布与 `make build` 默认使用 `CGO_ENABLED=0` 与 `-tags embedwebui,aacfdk` 构建。其中 `aacfdk` 标签启用纯 Go AAC 解码器（来自 `go-mediatoolkit`），用于音色克隆功能解析手机录音。如不需要 AAC 解码或希望二进制中不包含 FDK-AAC 衍生代码，编译时可移除 `aacfdk` 标签。
+
+---
+
+## 配置说明
+
+[`configs/config.yaml`](configs/config.yaml) 为完整配置模板，其中所有 `${NAME:default}` 占位符均可通过环境变量 `SUNO2API_<NAME>` 覆盖：
+
+| 环境变量 | 默认值 | 说明 |
+|----------|--------|------|
+| `SUNO2API_AUTH_SECRET_KEY` | *(必填)* | 32 字节以上随机密钥（`openssl rand -base64 48`），用于加密数据库中的敏感凭证（多副本须保持一致） |
+| `SUNO2API_AUTH_PUBLIC_BASE_URL` | `http://localhost:5173` | 管理控制台公网访问地址（用于邮件链接与 OIDC 回调） |
+| `SUNO2API_AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时请设为 `true` |
+| `SUNO2API_DATABASE_SOURCE` | 本地 compose Postgres | PostgreSQL 连接串（`postgres://user:pass@host:5432/db?sslmode=...`） |
+| `SUNO2API_DATABASE_AUTO_MIGRATE` | `true` | 启动时自动执行数据库迁移（内置分布式咨询锁） |
+| `SUNO2API_REDIS_MODE` | `standalone` | Redis 模式：`standalone`、`sentinel` 或 `cluster` |
+| `SUNO2API_REDIS_ADDR` / `_ADDRS` | `127.0.0.1:26379` | Redis 地址（Sentinel/Cluster 模式使用逗号分隔多地址） |
+| `SUNO2API_REDIS_PASSWORD` | *(空)* | Redis 密码 / ACL 凭证 |
+| `SUNO2API_HTTP_TRUSTED_PROXIES` | *(空)* | 信任的反向代理 IP/CIDR（逗号分隔），用于识别真实客户端 IP |
+| `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus 指标监听地址（留空关闭；请勿暴露到公网） |
+| `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | 是否启用内置 Asynq 后台任务队列及并发数 |
+| `SUNO2API_VOICE_ENABLED` / `_API_KEY` | `false` / *(空)* | 是否启用跨账号音色自动重建及合成服务密钥 |
+
+### 健康检查与可观测性
+
+- **健康检查**：`GET /api/health`（免鉴权），正常返回 `200 {"status":"ok"}`，Postgres 或 Redis 不可达时返回 `503 {"status":"degraded"}`。
+- **指标监控**：`server.metrics` 在 `:9464/metrics` 暴露 Go 运行时指标及接口级请求计数与耗时直方图。
+- **Redis 多模式**：原生兼容 `standalone`、`sentinel` 与 `cluster` 模式（可通过 `make test-redis-modes` 验证）。
+
+---
+
+## 项目结构
+
+```text
+suno2api-go/
+├── api/                         # Protobuf 接口定义（iam/v1, suno/v1, suno/v0）与生成代码
+├── cmd/
+│   ├── server/                  # 服务端入口及 CLI 子命令（migrate, create-superuser）
+│   └── migration/               # Atlas 数据库迁移生成与漂移检查工具
+├── configs/                     # 默认 config.yaml（支持 ${ENV:default} 环境变量覆盖）
+├── docs/                        # 参考协议文档与 Suno v0 接口说明
+├── internal/
+│   ├── biz/                     # 领域模型、核心用例、仓储与上游驱动接口
+│   ├── conf/                    # 配置结构 Protobuf 定义
+│   ├── data/                    # Ent/Postgres、Redis、S3、SMTP、Suno 上游与音频解码实现
+│   ├── server/                  # Kratos HTTP 服务、双平面编解码器、Asynq Worker 与监控指标
+│   └── service/                 # 控制面（/api/）与数据面（/v0/）传输适配层
+├── tools/
+│   └── suno-cookie-exporter/    # 配套 Chrome 扩展，用于一键导出 Suno 会话
+├── webui/                       # React 19 + Vite + shadcn/ui 管理控制台
+├── LICENSES/                    # 第三方开源许可文本
+├── LICENSE                      # Apache License 2.0
+└── NOTICE                       # 第三方署名与版权声明
+```
+
+## Star History
+
+<a href="https://star-history.dera.page/#flymuxdotdev/suno2api-go&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
+   <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
+ </picture>
+</a>
+
+---
+
+## 开源协议
+
+本项目基于 [Apache License 2.0](LICENSE) 开源。
+
+第三方依赖与署名声明详见 [NOTICE](NOTICE) 与 [`LICENSES/`](LICENSES/) 目录。特别说明：
+
+- [`bogdanfinn/tls-client`](https://github.com/bogdanfinn/tls-client) 采用 **BSD-4-Clause** 协议（[`LICENSES/tls-client-BSD-4-Clause.txt`](LICENSES/tls-client-BSD-4-Clause.txt)）。
+- 当使用 `-tags aacfdk` 构建时（Makefile、Dockerfile 与官方 Release 默认开启），[`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) 会链接源自 **Fraunhofer FDK AAC Codec Library for Android** 的纯 Go 实现（[`LICENSES/fdk-aac.txt`](LICENSES/fdk-aac.txt)），该协议为非传染性宽松协议且不包含专利授权。
+
+Copyright (c) 2026 The Suno2API Authors
+
+---
+
+<div align="center">
+
+**如果这个项目对你有帮助，欢迎点一个 Star 支持一下！**
+
+</div>

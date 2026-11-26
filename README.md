@@ -1,232 +1,278 @@
+<div align="center">
+
+<img src="webui/src/assets/brand/suno2api-mark.png" alt="Suno2API Logo" width="128" />
+
 # Suno2API
 
-Kratos service (HTTP API only, protobuf-first, Wire) with a React admin console
-in `webui/`. Conventions for code changes are in [AGENTS.md](AGENTS.md).
+<p>
+  <a href="https://golang.org/"><img src="https://img.shields.io/badge/Go-1.26-00ADD8.svg" alt="Go" height="20" /></a>
+  <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-19-61DAFB.svg" alt="React" height="20" /></a>
+  <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-15+-336791.svg" alt="PostgreSQL" height="20" /></a>
+  <a href="https://redis.io/"><img src="https://img.shields.io/badge/Redis-7+-DC382D.svg" alt="Redis" height="20" /></a>
+  <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-Ready-2496ED.svg" alt="Docker" height="20" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License" height="20" /></a>
+</p>
 
-## Stack
+**Self-Hosted Multi-Account Suno API Gateway Platform**
 
-| Part | Choice |
-|---|---|
-| Backend | Go · Kratos v3 · Wire · ent |
-| Database | PostgreSQL · versioned migrations (Atlas diff → goose files) |
-| Cache | Redis (go-redis) |
-| Mail | SMTP (STARTTLS / implicit TLS, PLAIN / LOGIN) or console |
-| Object storage | Any S3-compatible store (MinIO, S3, R2, OSS, COS, RustFS) via minio-go |
-| Frontend | Vite · React 19 · TanStack Router / Query · shadcn/ui · Tailwind v4 |
+English | [中文](README_CN.md) | [日本語](README_JA.md)
 
-## Quick start
+</div>
 
-Needs Go (see `go.mod`), Docker, Node + pnpm (see `webui/.nvmrc` and
-`webui/package.json`), and `buf` for code generation (`make init`).
+## ⚠️ Important Notice
+
+Please read the following carefully before using this project:
+
+- **🚨 Terms of Service Risk**: Using this project may violate the Terms of Service of Suno and other upstream providers. Please review the relevant providers' user agreements before use; all risks arising from such use are borne solely by the user.
+- **⚖️ Compliant Use**: Use this project only in compliance with the laws and regulations of your country or region (including copyright, voice likeness/consent, and AI-generated content regulations). Any unlawful use is strictly prohibited.
+- **📖 Disclaimer**: This project is provided for technical learning and research purposes only. The authors assume no liability for account bans, credit loss, service interruptions, data loss, or any other direct or indirect damages resulting from the use of this project.
+- **🚫 No Commercial Authorization**: The developers of this project have never authorized any individual or organization to conduct any form of commercial operation based on this project. Any commercial activity conducted in the name of or based on this project is unrelated to this project and its developers, and all resulting disputes, losses, and legal liabilities shall be borne solely by the party conducting such activity.
+
+## ❤️ Sponsors
+
+<details open>
+<summary>Click to collapse</summary>
+
+<table>
+<tr>
+<td width="180" align="center"><a href="http://suno2api.com"><img src="webui/src/assets/brand/suno2api-logo.webp" alt="Suno2API" width="150"></a></td>
+<td>Thanks to <a href="http://suno2api.com">Suno2API (suno2api.com)</a> for sponsoring this project!</td>
+</tr>
+</table>
+
+</details>
+
+## Overview
+
+Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a single stable, Suno `/v0/`-compatible REST API using gateway-issued API keys, while the server centrally manages upstream Suno accounts, session refresh, credit tracking, intelligent scheduling, failover, asynchronous media ingestion to S3-compatible object storage, and voice cloning portability.
+
+## Features
+
+- **Upstream Account Pool** — Centrally manage multiple Suno accounts (web OAuth / Clerk sessions) with automatic session warm-up, billing/credit sync, health tracking, and a companion Chrome extension ([`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)) for exporting account cookies.
+- **Smart Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), automatic cooldown on quota exhaustion or rate limits, and resource affinity routing so follow-up operations stay on the owning account.
+- **Suno `/v0/` Compatible Data Plane** — Unified `/v0/` REST API covering music generation, covers, extensions, full-song, infill, mashups, stems, MIDI transcription, audio analysis, lyrics alignment, sounds, speech, audio/MIDI uploads, and voice cloning, with credit reporting via the `X-Suno-Credits-Used` response header.
+- **Async Clip Pipeline & Object Storage** — Non-blocking generation powered by Asynq background workers; generated audio and cover art are ingested into any S3-compatible object store (RustFS, MinIO, AWS S3, Cloudflare R2, OSS, COS) and served via presigned URLs.
+- **Account-Independent Voice Cloning** — Gateway-managed voice IDs outlive individual upstream accounts and can automatically rebuild onto another healthy account when the original account becomes unavailable.
+- **Client API Keys & Quotas** — Issue, group, rotate, enable, and disable client API keys with credit or call quotas, plus per-request usage statistics and attempt-level tracing logs.
+- **Multi-Replica Ready** — Horizontally scalable stateless API instances backed by PostgreSQL and Redis (Standalone, Sentinel, or Cluster), with distributed refresh locks and deduplicated periodic tasks.
+- **Admin Console & IAM** — Embedded React 19 management console with role-based permissions (RBAC), OpenID Connect (OIDC) SSO, Prometheus metrics (`/metrics`), and authenticated Swagger UI (`/swagger`).
+
+## Tech Stack
+
+| Component | Technology |
+|-----------|------------|
+| Backend | Go 1.26, Kratos v3, Ent, Asynq |
+| Frontend | React 19, Vite, TanStack Router / Query, shadcn/ui, Tailwind CSS v4 |
+| Database | PostgreSQL 15+ (versioned Atlas / Goose migrations) |
+| Cache / Queue | Redis 7+ (Standalone / Sentinel / Cluster) |
+| Object Storage | S3-compatible (RustFS, MinIO, AWS S3, R2, OSS, COS) |
+
+---
+
+## API Overview
+
+Client applications authenticate against the `/v0/` data plane with `Authorization: Bearer <api_key>`:
 
 ```bash
-make dev-up            # Postgres :25432, Redis :26379, S3 :29000 (console :29001), Mailpit :21025 (inbox :28025)
-make create-superuser  # first super administrator (applies migrations first)
-make run               # API on :8000, Prometheus metrics on :9464; applies pending migrations
-make webui-dev         # in another terminal: http://localhost:5173, proxies /api/ to :8000
+# Submit a music generation request
+curl -X POST http://localhost:8000/v0/audio \
+  -H "Authorization: Bearer <your-api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "description": "Upbeat synthwave track for late-night coding",
+    "instrumental": true
+  }'
+
+# Poll clip status and retrieve presigned media URLs
+curl http://localhost:8000/v0/audio/<clip_id> \
+  -H "Authorization: Bearer <your-api-key>"
 ```
 
-Or `make dev` for all three at once: the services, the API on :8000 and the
-web UI on :5173 in one terminal; Ctrl-C stops the API and the web UI.
+- **Credit Reporting**: Credit consumption is returned strictly in the `X-Suno-Credits-Used` HTTP response header so JSON payloads remain strictly compatible with the Suno `/v0/` schema.
+- **API Documentation**: Full OpenAPI documentation is generated in [`openapi.yaml`](openapi.yaml) and served interactively at `/swagger` (requires an authenticated admin session).
 
-In development the browser talks only to Vite, so there is no CORS. Mail
-lands in Mailpit at http://127.0.0.1:28025.
+---
 
-## Layout
+## Deployment
 
-```text
-api/                     Protobuf APIs, generated Go bindings
-cmd/server/              Server entrypoint (`server migrate` applies migrations)
-cmd/migration/           Migration generator / drift check (dev tool)
-configs/                 config.yaml; ${ENV:default} placeholders, no secrets
-internal/conf/           Config proto
-internal/server/         HTTP/gRPC servers, JSON codec, error shape, CSRF guard
-internal/server/webui/   Embedded SPA (dist/ is built, not committed)
-internal/service/        Transport adapters (DTO ↔ DO)
-internal/biz/            Domain models, usecases, repo / mailer / store interfaces
-internal/data/           ent, Redis, SMTP and S3 implementations
-internal/data/migrations Versioned SQL migrations (embedded)
-webui/                   Admin console source
-openapi.yaml             Generated OpenAPI document
-```
+### Method 1: Docker (Recommended)
 
-## Database migrations
+Pre-built multi-architecture images (`linux/amd64`, `linux/arm64`) are published to GHCR on each release, carrying the embedded Web UI and default [`configs/config.yaml`](configs/config.yaml).
+
+#### Prerequisites
+
+- Docker 20.10+
+- PostgreSQL 15+
+- Redis 7+
+- S3-compatible object storage (MinIO, RustFS, AWS S3, Cloudflare R2, etc.)
+
+#### Quick Start
 
 ```bash
-# after editing internal/data/ent/schema
-make generate                    # regenerate ent and Wire
-make migration name=add_users    # writes internal/data/migrations/<ts>_add_users.sql
-make migration-check             # fails if the schema has unmigrated changes (CI runs it)
-make migrate                     # apply to the configured database
+# 1. Pull the image (or build locally with `docker build -t suno2api .`)
+docker pull ghcr.io/flymuxdotdev/suno2api-go:latest
+
+# 2. Generate an encryption key (keep this consistent across all replicas)
+SECRET_KEY="$(openssl rand -base64 48)"
+
+# 3. Create the initial super administrator (applies migrations automatically)
+docker run --rm -it \
+  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
+  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
+  -e SUNO2API_REDIS_ADDR='redis:6379' \
+  ghcr.io/flymuxdotdev/suno2api-go:latest \
+  ./server -conf /data/conf create-superuser
+
+# 4. Run Suno2API
+docker run -d --name suno2api \
+  -p 8000:8000 \
+  -p 127.0.0.1:9464:9464 \
+  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
+  -e SUNO2API_AUTH_PUBLIC_BASE_URL='https://suno.example.com' \
+  -e SUNO2API_AUTH_COOKIE_SECURE='true' \
+  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
+  -e SUNO2API_REDIS_ADDR='redis:6379' \
+  ghcr.io/flymuxdotdev/suno2api-go:latest
 ```
 
-The generator replays the existing migrations into a throwaway database on
-the compose Postgres (`MIGRATION_DEV_URL` overrides it) and writes only the
-difference. Review every generated file. The server applies pending
-migrations at startup when `data.database.auto_migrate` is true; with
-several instances an advisory lock keeps it safe, or set it false and run
-`server -conf <dir> migrate` as a deploy step.
+> **Note:** Object storage, mail (SMTP), OIDC SSO, and Captcha solver settings can be configured directly from the Admin Console after signing in. Run `./server -conf /data/conf migrate` as a separate deploy step if you set `SUNO2API_DATABASE_AUTO_MIGRATE=false`.
 
-## Commands
+---
+
+### Method 2: Pre-built Binaries
+
+Download the archive for your platform (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`) along with the companion Chrome Cookie Exporter extension (`.crx` / `.zip`) from [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases).
 
 ```bash
-make help              # every target
-make api               # regenerate API bindings and openapi.yaml
-make gen-client        # api, then the web UI's TypeScript client
-make config            # regenerate the config proto
-make all               # api + config + go generate (ent, Wire) + go mod tidy
-make test              # unit tests
-make test-integration  # plus tests against the compose services, plus migration-check
-make build             # build webui, then bin/server with the SPA embedded
-make build-api         # bin/server without the SPA
+tar -xzf suno2api_<version>_linux_amd64.tar.gz
+
+export SUNO2API_AUTH_SECRET_KEY="$(openssl rand -base64 48)"
+export SUNO2API_DATABASE_SOURCE='postgres://user:pass@127.0.0.1:5432/suno2api?sslmode=disable'
+export SUNO2API_REDIS_ADDR='127.0.0.1:6379'
+
+# Create initial super administrator
+./suno2api -conf ./configs create-superuser
+
+# Start the server
+./suno2api -conf ./configs
 ```
 
-Frontend checks run from `webui/`: `pnpm lint`, `pnpm format:check`,
-`pnpm exec tsc -b`, `pnpm knip`, `pnpm test`, `pnpm build`.
+---
 
-### CI
+### Method 3: Build from Source & Local Development
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes and
-pull requests to `main` (and by hand), in four parallel jobs:
+#### Prerequisites
 
-| Job | Checks |
-|---|---|
-| Go | `gofmt`, `go vet`, build with and without the embedded UI, every Go test including integration, end-to-end and the Redis Sentinel/Cluster tests (against `docker compose --profile redis-modes up`), migration drift |
-| Generated code is current | regenerates protos, config, ent, Wire, `go.mod` and the web UI client; fails if anything differs from the commit |
-| Web UI | lint, format, types, knip, browser tests (including the i18n sync check), build |
-| Docker image builds | `docker build` of the release image (not pushed) |
+- Go 1.26+
+- Node.js 26+ & pnpm 12+ (see [`webui/package.json`](webui/package.json))
+- Docker & Docker Compose (for local Postgres, Redis, RustFS S3, and Mailpit)
+- `buf` for protobuf code generation (`make init`)
 
-Locally the same checks are `make test-integration`, `make test-redis-modes`
-and the frontend commands above.
+#### Local Development
 
-## Sign-in and permissions
+```bash
+# Start local Postgres (:25432), Redis (:26379), S3/RustFS (:29000), Mailpit (:28025)
+make dev-up
 
-Accounts, roles and settings live in `api/iam/v1` (sign-in, sessions, single
-sign-on, email verification, password reset, users, roles, system
-settings), ported from SubStudio:
+# Create the first super administrator
+make create-superuser
 
-- Sessions are an opaque token in an HttpOnly, SameSite=Lax cookie; Redis
-  holds only its SHA-256 and the expiry slides. Password change or reset,
-  and disabling an account, end the affected sessions.
-- Single sign-on: one OpenID Connect provider (Casdoor, Keycloak, …),
-  configured in System Settings and stored in the database (client secret
-  sealed with `auth.secret_key`, never returned). Authorization code flow
-  with PKCE, a state bound to the browser by cookie and single-use in
-  Redis, and a nonce; ID tokens must be signed with the provider's keys.
-  Accounts are linked by issuer + subject (`user_identities`), matched by
-  verified email on first sign-in, and optionally created. "Single sign-on
-  only" hides the password form; super administrators keep a password way
-  in at `/sign-in?password=1`. Register
-  `<auth.public_base_url>/api/auth/oidc/callback` at the provider.
-- Passwords are argon2id. There is no local two-factor step; strong
-  sign-in belongs to the identity provider behind SSO. Sign-in, registration and email endpoints are rate
-  limited, and answers do not reveal whether an account exists.
-- Permission codes (`resource:action`) are declared in
-  `internal/biz/iam.go`. Built-in roles `superadmin` (passes every check)
-  and `user` (self-registration default) are created on startup. Nobody
-  can grant a permission they lack or manage a more privileged account, and
-  the last active super administrator cannot be disabled or demoted.
-- Every API operation except the sign-in endpoints needs a session.
+# Run backend (:8000) and Vite Web UI (:5173) together
+make dev
+```
+
+#### Production Build from Source
+
+```bash
+# Build Web UI and embed it into a static pure-Go binary (bin/server)
+make build
+
+# Or build API-only without the embedded Web UI
+make build-api
+```
+
+> **Build Tags Note:** Release builds and `make build` compile with `CGO_ENABLED=0` and `-tags embedwebui,aacfdk`. The `aacfdk` tag enables pure-Go AAC decoding (via `go-mediatoolkit`) required when voice cloning is enabled. Omit `aacfdk` if you do not need AAC decoding or wish to exclude FDK-AAC-derived code from your binary.
+
+---
 
 ## Configuration
 
-[`configs/config.yaml`](configs/config.yaml) is the whole configuration and
-is built into the image. Every setting there is written as
-`${NAME:default}`; set the environment variable `SUNO2API_NAME` to override
-it. Names follow `<SECTION>_<FIELD>` (`HTTP_*`, `METRICS_*`,
-`DATABASE_*`, `REDIS_*`, `MAIL_*` / `SMTP_*`, `S3_*`, `AUTH_*`); read the
-file for the full list and what each one does. Values are written as in the
-file: durations in seconds (`30s`, `3600s`), lists comma-separated,
-booleans `true` / `false`. An empty value counts as set (an empty
-`SUNO2API_METRICS_ADDR` turns metrics off).
+[`configs/config.yaml`](configs/config.yaml) contains the complete configuration template. Every `${NAME:default}` placeholder can be overridden via the environment variable `SUNO2API_<NAME>`:
 
-What a deployment usually sets:
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SUNO2API_AUTH_SECRET_KEY` | *(required)* | 32+ random bytes (`openssl rand -base64 48`); seals secrets stored in Postgres (must match across replicas) |
+| `SUNO2API_AUTH_PUBLIC_BASE_URL` | `http://localhost:5173` | Public origin of the admin console (used for email & OIDC links) |
+| `SUNO2API_AUTH_COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
+| `SUNO2API_DATABASE_SOURCE` | local compose Postgres | PostgreSQL DSN (`postgres://user:pass@host:5432/db?sslmode=...`) |
+| `SUNO2API_DATABASE_AUTO_MIGRATE` | `true` | Automatically apply pending migrations on startup (advisory-locked) |
+| `SUNO2API_REDIS_MODE` | `standalone` | `standalone`, `sentinel`, or `cluster` |
+| `SUNO2API_REDIS_ADDR` / `_ADDRS` | `127.0.0.1:26379` | Redis address (or comma-separated addresses for Sentinel/Cluster) |
+| `SUNO2API_REDIS_PASSWORD` | *(empty)* | Redis password / ACL credentials |
+| `SUNO2API_HTTP_TRUSTED_PROXIES` | *(empty)* | Comma-separated reverse proxy IPs/CIDRs for real client IP extraction |
+| `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus metrics listener (empty disables metrics; keep off public internet) |
+| `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | Enable embedded Asynq background worker and concurrency |
+| `SUNO2API_VOICE_ENABLED` / `_API_KEY` | `false` / *(empty)* | Enable automatic voice-cloning rebuilds across accounts |
 
-| Variable | Default | |
-|---|---|---|
-| `SUNO2API_AUTH_SECRET_KEY` | none, required | 32+ random bytes (`openssl rand -base64 48`); encrypts secrets the console stores in the database |
-| `SUNO2API_AUTH_PUBLIC_BASE_URL` | `http://localhost:5173` | the console's URL, used in email links |
-| `SUNO2API_AUTH_COOKIE_SECURE` | `false` | `true` behind HTTPS |
-| `SUNO2API_DATABASE_SOURCE` | local compose Postgres | `postgres://user:pass@host:5432/db?sslmode=...` |
-| `SUNO2API_REDIS_MODE` / `_ADDR` / `_ADDRS` / `_PASSWORD` | standalone, local compose Redis | see Redis below |
-| `SUNO2API_SMTP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_SECURITY`, `SUNO2API_MAIL_FROM` | local Mailpit | outgoing mail |
-| `SUNO2API_S3_ENDPOINT` / `_ACCESS_KEY` / `_SECRET_KEY` / `_BUCKET` | local compose S3 | object storage |
-| `SUNO2API_HTTP_TRUSTED_PROXIES` | empty | your reverse proxies (IPs/CIDRs), so the real client IP is used |
-| `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus endpoint; empty turns it off |
-| `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | background worker in this instance |
+### Health & Observability
 
-A new configuration key gets a placeholder in the same style, so it can be
-overridden too.
+- **Health Check**: `GET /api/health` (no auth) returns `200 {"status":"ok"}` or `503 {"status":"degraded"}` when Postgres or Redis is unreachable.
+- **Metrics**: `server.metrics` exposes Go runtime metrics and per-operation request counters/histograms on `:9464/metrics`.
+- **Redis Modes**: Supports `standalone`, `sentinel`, and `cluster` out of the box (verified via `make test-redis-modes`).
 
-### Health, client IP, background worker
+---
 
-- `GET /api/health` needs no session and answers 200 `{"status":"ok"}`,
-  or 503 `{"status":"degraded"}` when Postgres or Redis does not answer
-  within 2 s. It says nothing about which one failed (it may be reachable
-  from outside); the server log does. Use it for load balancer and
-  container probes.
-- Behind a reverse proxy set `server.http.trusted_proxies`
-  (`SUNO2API_HTTP_TRUSTED_PROXIES=10.0.0.0/8`). The client address (rate
-  limits, session records) is then read from `X-Forwarded-For`, right to
-  left, skipping trusted hops; from anyone else the header is ignored, so
-  it cannot be forged.
-- Email goes through a queue (asynq on the configured Redis, any mode): the
-  request only enqueues; the worker sends and retries failures with
-  backoff (up to 10 times). The worker also runs daily maintenance
-  (pruning expired sessions from users' session indexes). It runs inside
-  every instance by default; scheduled jobs are deduplicated across
-  instances.
+## Project Structure
 
-### Metrics
-
-`server.metrics` serves Prometheus metrics on a listener of its own
-(default `0.0.0.0:9464`, path `/metrics`), separate from the API port and
-without sign-in, so bind or firewall it where only Prometheus reaches it.
-Remove the section to turn it off. It exposes Go runtime and process
-metrics plus, per API operation:
-
-- `server_requests_code_total{kind, operation, code, reason}`
-- `server_requests_seconds{kind, operation}` (histogram)
-
-### Redis
-
-`data.redis.mode` selects the deployment:
-
-| Mode | Settings |
-|---|---|
-| `standalone` (default) | `addr`, optional `db` |
-| `sentinel` | `addrs` = the sentinels, `master_name`, optional `db`, `sentinel_username` / `sentinel_password` |
-| `cluster` | `addrs` = some of the nodes (the rest are discovered); `db` must be 0 |
-
-All modes take `username` / `password` (ACL) and `tls`. `addrs` entries may be
-comma-separated, so one variable carries the list:
-
-```bash
-SUNO2API_REDIS_MODE=cluster SUNO2API_REDIS_ADDRS=10.0.0.1:6379,10.0.0.2:6379 ./bin/server -conf ./configs
+```text
+suno2api-go/
+├── api/                         # Protobuf contracts (iam/v1, suno/v1, suno/v0) & generated stubs
+├── cmd/
+│   ├── server/                  # Main server entrypoint, CLI commands (migrate, create-superuser)
+│   └── migration/               # Atlas schema diff & migration drift checker
+├── configs/                     # Default config.yaml with ${ENV:default} placeholders
+├── docs/                        # Reference specifications & Suno v0 API notes
+├── internal/
+│   ├── biz/                     # Domain models, usecases, repository & driver interfaces
+│   ├── conf/                    # Typed configuration protobuf
+│   ├── data/                    # Ent/Postgres, Redis, S3, SMTP, Suno upstream & audio drivers
+│   ├── server/                  # Kratos HTTP server, dual-plane codecs, Asynq worker, metrics
+│   └── service/                 # Control-plane (/api/) and data-plane (/v0/) transport adapters
+├── tools/
+│   └── suno-cookie-exporter/    # Companion Chrome extension for exporting Suno sessions
+├── webui/                       # React 19 + Vite + shadcn/ui admin console
+├── LICENSES/                    # Third-party license texts
+├── LICENSE                      # Apache License 2.0
+└── NOTICE                       # Third-party attributions & copyright notices
 ```
 
-`make redis-modes-up` starts a local Sentinel (sentinels on :26392, master
-`suno2api`) and Cluster (:27001-27003) to try them;
-`make test-redis-modes` runs the Redis-backed code against all three.
+## Star History
 
-## Docker
+<a href="https://star-history.dera.page/#flymuxdotdev/suno2api-go&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
+   <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
+ </picture>
+</a>
 
-```bash
-docker build --build-arg VERSION=$(git describe --tags --always) -t suno2api .
-docker run --rm -p 8000:8000 -p 127.0.0.1:9464:9464 \
-  -e SUNO2API_AUTH_SECRET_KEY="$(openssl rand -base64 48)" \
-  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
-  -e SUNO2API_REDIS_ADDR=redis:6379 \
-  suno2api
-```
-
-The image carries the web UI and `configs/config.yaml` (at
-`/data/conf/config.yaml`), so environment variables are enough; mount your
-own `/data/conf` to replace the file instead. Run
-`server -conf /data/conf migrate` as a separate step when
-`SUNO2API_DATABASE_AUTO_MIGRATE=false`.
+---
 
 ## License
 
-Apache License 2.0; see [LICENSE](LICENSE). Parts come from MIT-licensed
-projects whose notices are kept in [NOTICE](NOTICE).
+This project is licensed under the [Apache License 2.0](LICENSE).
+
+Third-party components and attributions are documented in [NOTICE](NOTICE) and [`LICENSES/`](LICENSES/). In particular:
+
+- [`bogdanfinn/tls-client`](https://github.com/bogdanfinn/tls-client) is licensed under the **BSD-4-Clause** license ([`LICENSES/tls-client-BSD-4-Clause.txt`](LICENSES/tls-client-BSD-4-Clause.txt)).
+- When built with `-tags aacfdk` (enabled by default in the Makefile, Dockerfile, and release builds), [`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) links a pure-Go port derived from the **Fraunhofer FDK AAC Codec Library for Android** ([`LICENSES/fdk-aac.txt`](LICENSES/fdk-aac.txt)), which is permissive (non-copyleft) and grants no patent licenses.
+
+Copyright (c) 2026 The Suno2API Authors
+
+---
+
+<div align="center">
+
+**If you find this project useful, please give it a star!**
+
+</div>

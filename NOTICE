@@ -3,13 +3,31 @@ Copyright 2026 The Suno2API Authors
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
-This product includes software from these projects, under their own
-licenses:
+This product includes software from the following third-party projects,
+each under its own license:
 
 - go-kratos/kratos-layout (https://github.com/go-kratos/kratos-layout)
   The service skeleton this project started from.
-  MIT License, Copyright (c) 2020 go-kratos. See LICENSES/kratos-layout-MIT.txt.
+  MIT License, Copyright (c) 2020 go-kratos.
+  See LICENSES/kratos-layout-MIT.txt.
 
 - satnaing/shadcn-admin (https://github.com/satnaing/shadcn-admin)
   The base of the web console in webui/.
-  MIT License, Copyright (c) 2024 Sat Naing. See webui/LICENSE.
+  MIT License, Copyright (c) 2024 Sat Naing.
+  See webui/LICENSE.
+
+- bogdanfinn/tls-client (https://github.com/bogdanfinn/tls-client)
+  Outbound TLS fingerprint HTTP client.
+  BSD-4-Clause License, Copyright (c) 2023 Bogdan Finn.
+  This product includes software developed by Bogdan Finn.
+  See LICENSES/tls-client-BSD-4-Clause.txt.
+
+- daniel-sullivan/go-mediatoolkit (https://github.com/daniel-sullivan/go-mediatoolkit)
+  Audio decoding and processing (MIT License, Copyright (c) 2026 Daniel Sullivan).
+  When built with the `aacfdk` build tag (enabled by default in the Makefile,
+  Dockerfile, and release builds), this product also incorporates a pure-Go port
+  derived from the Fraunhofer FDK AAC Codec Library for Android, licensed under
+  the Software License for The Fraunhofer FDK AAC Codec Library for Android
+  (FDK-AAC), Copyright 1995 - 2018 Fraunhofer-Gesellschaft zur Förderung der
+  angewandten Forschung e.V. No patent licenses are granted by the FDK-AAC
+  license. See LICENSES/fdk-aac.txt.
