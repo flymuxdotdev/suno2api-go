@@ -119,6 +119,10 @@ type SunoGatewayRoute struct {
 	// NativePersonaID is filled in for a generation with a voice_id: the
 	// account's own persona ID that implements the voice.
 	NativePersonaID string
+	// ClipIDFields names the JSON fields of the body that hold a clip ID,
+	// as the path holds AffinityID. A gateway clip ID found there is sent
+	// to Suno as the clip's upstream ID.
+	ClipIDFields []string
 }
 
 // SunoGatewayRequest represents an incoming /v0/ HTTP request from a client.
@@ -305,6 +309,14 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			return VoiceStepErrorResponse(reqID, verr)
 		}
 		voiceState = state
+	}
+
+	// 4c. A clip the request names in its body is the gateway's, as the one
+	// in its path is: Suno is told its upstream ID.
+	if body, notReady := uc.rewriteClipIDFields(ctx, route, req.Body); notReady {
+		return v0ErrorResponse(reqID, http.StatusConflict, "clip_not_ready", "Source clip is still being submitted; please retry shortly")
+	} else {
+		req.Body = body
 	}
 
 	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).

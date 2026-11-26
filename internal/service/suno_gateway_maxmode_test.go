@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
+	"github.com/aapeli/suno2api-go/internal/biz"
 )
 
 func refBool(v bool) *bool          { return &v }
@@ -145,5 +146,35 @@ func TestSunoGatewayServiceRefusesNegativeDuration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			wantGatewayError(t, tc.call(), http.StatusBadRequest, "INVALID_REQUEST")
 		})
+	}
+}
+
+// A mashup names two clips, and the second travels in the body: the route
+// says so, that the gateway may tell Suno its upstream ID. A rework is
+// shown a clip too; Suno takes any clip there, so its owner is preferred
+// and not required.
+func TestSunoGatewayServiceNamesTheClipsARouteWorksOn(t *testing.T) {
+	ctx := context.Background()
+	gw := &recordingGateway{}
+	if _, err := (&SunoGatewayService{uc: gw}).V0CreateMashup(ctx, &sunov0.V0MashupAudioRequest{Id: "src-1", AdditionalAudioId: "extra-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if fields := gw.got.Route.ClipIDFields; len(fields) != 1 || fields[0] != "additional_audio_id" {
+		t.Fatalf("ClipIDFields = %v; want the field that carries the second clip", fields)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(gw.got.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["additional_audio_id"] != "extra-1" {
+		t.Fatalf("body = %v; the second clip should travel as the client named it", body)
+	}
+
+	gw = &recordingGateway{}
+	if _, err := (&SunoGatewayService{uc: gw}).V0CreateInfill(ctx, &sunov0.V0InfillAudioRequest{Id: "src-1", StartS: 10, EndS: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if r := gw.got.Route; r.AffinityMode != biz.AffinityPreferred || r.AffinityType != biz.SunoResourceClip || r.AffinityID != "src-1" {
+		t.Fatalf("route = %+v; want the clip's owner preferred", r)
 	}
 }

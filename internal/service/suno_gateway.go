@@ -227,10 +227,12 @@ func (s *SunoGatewayService) V0CreateInfill(ctx context.Context, req *sunov0.V0I
 	}
 	bodyMsg := proto.Clone(req).(*sunov0.V0InfillAudioRequest)
 	bodyMsg.Id = ""
+	// Suno reworks a part of any clip it is shown, not only its owner's, so
+	// the owner is preferred and another account is tried when it cannot.
 	route := &biz.SunoGatewayRoute{
 		Operation:       "infill",
 		Capability:      biz.SunoCapAudio,
-		AffinityMode:    biz.AffinityRequired,
+		AffinityMode:    biz.AffinityPreferred,
 		AffinityType:    biz.SunoResourceClip,
 		AffinityID:      id,
 		Model:           strings.TrimSpace(req.GetModel()),
@@ -264,6 +266,7 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
 		MaxMode:         req.GetMaxMode(),
+		ClipIDFields:    []string{"additional_audio_id"},
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/mashups", bodyMsg, out); err != nil {

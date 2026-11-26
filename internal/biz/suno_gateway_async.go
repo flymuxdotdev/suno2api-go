@@ -76,6 +76,46 @@ func (uc *SunoGatewayUsecase) rewriteClipAffinityPath(ctx context.Context, route
 	return path, false
 }
 
+// rewriteClipIDFields does what rewriteClipAffinityPath does for the clips a
+// request names in its body, such as the second clip of a mashup. An ID the
+// gateway does not know is left as it is: the client has an upstream one.
+// Returns (rewrittenBody, notReady).
+func (uc *SunoGatewayUsecase) rewriteClipIDFields(ctx context.Context, route SunoGatewayRoute, body []byte) ([]byte, bool) {
+	if uc.pipeline == nil || len(route.ClipIDFields) == 0 || len(body) == 0 {
+		return body, false
+	}
+	var fields map[string]any
+	if json.Unmarshal(body, &fields) != nil {
+		return body, false
+	}
+	changed := false
+	for _, name := range route.ClipIDFields {
+		id, _ := fields[name].(string)
+		if strings.TrimSpace(id) == "" {
+			continue
+		}
+		clip, err := uc.pipeline.GetClip(ctx, id)
+		if err != nil || clip == nil {
+			continue
+		}
+		if clip.UpstreamClipID == "" && !clip.IsUpstreamTerminal() && clip.AccountID == uuid.Nil {
+			return body, true
+		}
+		if upID := clip.EffectiveUpstreamClipID(); upID != "" && upID != id {
+			fields[name] = upID
+			changed = true
+		}
+	}
+	if !changed {
+		return body, false
+	}
+	rewritten, err := json.Marshal(fields)
+	if err != nil {
+		return body, false
+	}
+	return rewritten, false
+}
+
 // enqueueAsyncGeneration persists locally-allocated clip IDs + a running usage
 // log, enqueues TaskSunoSubmitClip, and immediately returns 200 OK (< 50ms).
 func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(

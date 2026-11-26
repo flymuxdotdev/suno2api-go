@@ -496,6 +496,63 @@ func TestSunoGatewayThreeTierAffinity(t *testing.T) {
 	}
 }
 
+// The second clip of a mashup travels in the body. A gateway clip ID there
+// reaches Suno as the clip's upstream ID; one still being submitted is
+// waited for; one the gateway does not know is passed on as it is.
+func TestGatewayClipIDsInTheBodyReachSunoAsUpstreamIDs(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	f.addAccount(t, "acc1", 1, "tok1")
+	clipRepo := newMemSunoClipRepo()
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	ctx := context.Background()
+	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "local-2", AccountID: uuid.New(), APIKeyID: k.ID, UpstreamClipID: "up-2",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+	})
+	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "local-pending", APIKeyID: k.ID, UpstreamStatus: ClipUpstreamSubmitted, MediaStatus: ClipMediaPending,
+	})
+
+	var bodies []string
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		bodies = append(bodies, string(req.Body))
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"new-clip","status":"submitted"}`)}, nil
+	}
+	mashup := func(extra string) *SunoGatewayResponse {
+		body, _ := json.Marshal(map[string]any{"additional_audio_id": extra, "duration": 45})
+		return f.uc.Handle(ctx, SunoGatewayRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio/src-1/mashups",
+			Body:        body,
+			BearerToken: rawKey,
+			Route: &SunoGatewayRoute{
+				Operation: "cover", Capability: SunoCapAudio,
+				AffinityMode: AffinityNone, AffinityType: SunoResourceClip, AffinityID: "src-1",
+				EmitsType: SunoResourceClip, ClipIDFields: []string{"additional_audio_id"},
+			},
+		})
+	}
+
+	if resp := mashup("local-2"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.StatusCode, resp.Body)
+	}
+	if bodies[0] != `{"additional_audio_id":"up-2","duration":45}` {
+		t.Fatalf("Suno was told %s; want the clip's upstream ID and nothing else changed", bodies[0])
+	}
+
+	if resp := mashup("an-upstream-id-the-client-has"); resp.StatusCode != http.StatusOK || len(bodies) != 2 {
+		t.Fatalf("status = %d, bodies = %d; an ID the gateway does not know should be passed on", resp.StatusCode, len(bodies))
+	}
+	if bodies[1] != `{"additional_audio_id":"an-upstream-id-the-client-has","duration":45}` {
+		t.Fatalf("Suno was told %s; want it as the client wrote it", bodies[1])
+	}
+
+	if resp := mashup("local-pending"); resp.StatusCode != http.StatusConflict || !strings.Contains(string(resp.Body), "clip_not_ready") || len(bodies) != 2 {
+		t.Fatalf("status = %d body = %s; a clip still being submitted should be waited for, and Suno not asked", resp.StatusCode, resp.Body)
+	}
+}
+
 func TestUsageLogClipObserverSyncsStatusTitleDurationAndModel(t *testing.T) {
 	ctx := context.Background()
 	logs := &memSunoUsageLogRepo{}
