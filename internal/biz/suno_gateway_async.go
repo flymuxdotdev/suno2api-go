@@ -471,6 +471,9 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 	groupID *uuid.UUID,
 	route SunoGatewayRoute,
 ) (candidates []*SunoAccount, errType string, errMsg string, retryable bool) {
+	// For a route that only prefers it, the owner of what the request works
+	// from is held back until the pool has said who may be scheduled.
+	var owner *SunoAccount
 	if route.AffinityMode != AffinityNone && route.AffinityType != "" {
 		res, err := uc.resources.Get(ctx, route.AffinityType, route.AffinityID)
 		if err != nil {
@@ -484,7 +487,11 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 			if acc != nil && acc.Status == SunoAccountStatusActive {
 				drv := uc.drivers[acc.AuthType]
 				if drv != nil && drv.Supports(route.Capability) {
-					candidates = []*SunoAccount{acc}
+					if route.AffinityMode == AffinityRequired {
+						candidates = []*SunoAccount{acc}
+					} else {
+						owner = acc
+					}
 				} else if route.AffinityMode == AffinityRequired {
 					return nil, UsageErrNoAccount, "No upstream driver supports this operation", false
 				}
@@ -502,11 +509,10 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 			return nil, UsageErrUpstreamError, err.Error(), true
 		}
 		pool := uc.selectCandidates(ctx, all, groupID, route.Capability, uc.now(), route.Operation)
-		for _, a := range pool {
-			if len(candidates) > 0 && candidates[0].ID == a.ID {
-				continue
-			}
-			candidates = append(candidates, a)
+		if len(candidates) == 0 {
+			candidates = ownerFirst(pool, owner)
+		} else {
+			candidates = append(candidates, pool...)
 		}
 		if len(candidates) == 0 {
 			return nil, UsageErrNoAccount, "No eligible upstream Suno account available", true
