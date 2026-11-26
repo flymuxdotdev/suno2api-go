@@ -3,11 +3,14 @@ package data
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/google/uuid"
+
+	"entgo.io/ent/dialect/sql"
 )
 
 type sunoClipRepo struct {
@@ -180,6 +183,36 @@ func (r *sunoClipRepo) UpdateMedia(ctx context.Context, clipID string, upd biz.S
 		return nil, false, err
 	}
 	return clip, n > 0, nil
+}
+
+func (r *sunoClipRepo) ListStale(ctx context.Context, before time.Time, limit int) ([]*biz.SunoClip, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	// Still in the making: Suno has not answered, or has and the media has
+	// not arrived.
+	rows, err := r.data.db.SunoClip.Query().
+		Where(
+			sunoclip.UpdatedAtLT(before),
+			sunoclip.Or(
+				sunoclip.UpstreamStatusIn(biz.ClipUpstreamSubmitted, biz.ClipUpstreamQueued, biz.ClipUpstreamStreaming),
+				sunoclip.And(
+					sunoclip.UpstreamStatusEQ(biz.ClipUpstreamComplete),
+					sunoclip.MediaStatusIn(biz.ClipMediaPending, biz.ClipMediaProcessing),
+				),
+			),
+		).
+		Order(sunoclip.ByUpdatedAt(sql.OrderAsc())).
+		Limit(limit).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*biz.SunoClip, len(rows))
+	for i, row := range rows {
+		out[i] = sunoClipToBiz(row)
+	}
+	return out, nil
 }
 
 func sunoClipToBiz(row *ent.SunoClip) *biz.SunoClip {

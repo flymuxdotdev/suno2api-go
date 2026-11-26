@@ -18,13 +18,14 @@ type TaskService struct {
 	mail        *biz.MailUsecase
 	maintenance *biz.MaintenanceUsecase
 	proxies     *biz.SunoProxyUsecase
+	accounts    *biz.SunoAccountUsecase
 	clips       *biz.SunoClipPipelineUsecase
 	gateway     *biz.SunoGatewayUsecase
 	voices      *biz.SunoVoiceUsecase
 }
 
-func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, clips *biz.SunoClipPipelineUsecase, gateway *biz.SunoGatewayUsecase, voices *biz.SunoVoiceUsecase) *TaskService {
-	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, clips: clips, gateway: gateway, voices: voices}
+func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, accounts *biz.SunoAccountUsecase, clips *biz.SunoClipPipelineUsecase, gateway *biz.SunoGatewayUsecase, voices *biz.SunoVoiceUsecase) *TaskService {
+	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, accounts: accounts, clips: clips, gateway: gateway, voices: voices}
 }
 
 // Register adds every task handler to the worker's mux.
@@ -36,6 +37,8 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoPollClip, s.pollSunoClip)
 	mux.HandleFunc(biz.TaskSunoMediaIngest, s.ingestSunoMedia)
 	mux.HandleFunc(biz.TaskSunoVoiceBind, s.rebuildSunoVoice)
+	mux.HandleFunc(biz.TaskSunoMaintainPool, s.maintainSunoPool)
+	mux.HandleFunc(biz.TaskSunoSweepClips, s.sweepSunoClips)
 	mux.HandleFunc(biz.TaskSunoPruneVoiceRecordings, s.pruneVoiceEnrolment)
 }
 
@@ -93,6 +96,36 @@ func (s *TaskService) ingestSunoMedia(ctx context.Context, t *asynq.Task) error 
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
 	return s.clips.IngestMedia(ctx, p)
+}
+
+func (s *TaskService) maintainSunoPool(ctx context.Context, _ *asynq.Task) error {
+	if s.accounts == nil {
+		return nil
+	}
+	res, err := s.accounts.MaintainPool(ctx)
+	if err != nil {
+		return err
+	}
+	if changed := res.Recovered + res.Revoked + res.Cooled + res.Cleared; changed > 0 {
+		log.Info("maintained the Suno account pool", "checked", res.Checked,
+			"recovered", res.Recovered, "revoked", res.Revoked, "cooled", res.Cooled, "cleared", res.Cleared)
+	}
+	return nil
+}
+
+func (s *TaskService) sweepSunoClips(ctx context.Context, _ *asynq.Task) error {
+	if s.clips == nil {
+		return nil
+	}
+	res, err := s.clips.SweepStale(ctx)
+	if err != nil {
+		return err
+	}
+	if res.Repolled+res.Reingesting+res.GivenUp > 0 {
+		log.Warn("gave back to clips what lost tasks left waiting",
+			"repolled", res.Repolled, "reingesting", res.Reingesting, "given_up", res.GivenUp)
+	}
+	return nil
 }
 
 func (s *TaskService) rebuildSunoVoice(ctx context.Context, t *asynq.Task) error {

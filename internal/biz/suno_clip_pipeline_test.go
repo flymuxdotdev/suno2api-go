@@ -75,6 +75,7 @@ func newPipelineFixture(t *testing.T, drv SunoDriver) *pipelineFixture {
 	p.pipeline = NewSunoClipPipelineUsecase(p.clips, p.queue, p.store, f.accRepo, f.tokens, nil, []SunoDriver{drv})
 	p.pipeline.AddObserver(p.events)
 	p.pipeline.now = func() time.Time { return p.clock }
+	p.clips.now = func() time.Time { return p.clock }
 	return p
 }
 
@@ -524,5 +525,107 @@ func TestQuotaIsSettledAfterTheClientHangsUp(t *testing.T) {
 	}
 	if a := accountOf(t, f, acc.ID); a.CooldownUntil != nil || a.FailureCount != 0 {
 		t.Fatalf("account: cooldown %v, failures %d; the client's going away is not its fault", a.CooldownUntil, a.FailureCount)
+	}
+}
+
+// A task can be lost with its queue, or spend its retries on a storage
+// fault. The sweep gives the clips it left behind what they were waiting
+// for: a poll, a try at their media, or an end. A clip that is done, or
+// already given up, is not touched.
+func TestSweepGivesBackWhatLostTasksLeftWaiting(t *testing.T) {
+	p := newPipelineFixture(t, nil)
+	owner := p.addAccount(t, "owner", 1, "tok-owner")
+	ctx := context.Background()
+	p.clip(t, &SunoClip{ClipID: "polling", AccountID: owner.ID, UpstreamStatus: ClipUpstreamQueued, MediaStatus: ClipMediaPending, CreditsUsed: 5})
+	p.clip(t, &SunoClip{ClipID: "ingesting", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaProcessing, CreditsUsed: 5})
+	p.clip(t, &SunoClip{
+		ClipID: "unrecorded", APIKeyID: uuid.New(), RequestID: "req-1",
+		UpstreamStatus: ClipUpstreamSubmitted, MediaStatus: ClipMediaPending,
+	})
+	p.clip(t, &SunoClip{ClipID: "ready", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady})
+	p.clip(t, &SunoClip{ClipID: "failed", AccountID: owner.ID, UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending})
+	p.clip(t, &SunoClip{ClipID: "media-failed", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaFailed})
+	made := p.clock
+
+	// Eight minutes on: nothing has been written to any of them. A
+	// submission still has the two minutes of its own it has left.
+	p.clock = made.Add(8 * time.Minute)
+	res, err := p.pipeline.SweepStale(ctx)
+	if err != nil {
+		t.Fatalf("SweepStale: %v", err)
+	}
+	if res.Repolled != 1 || res.Reingesting != 1 || res.GivenUp != 0 {
+		t.Fatalf("sweep = %+v; want one clip asked about again and one's media tried again", res)
+	}
+	if len(p.queue.polls) != 1 || p.queue.polls[0].ClipID != "polling" || !p.queue.polls[0].DeadlineAt.Equal(made.Add(sunoSubmitMaxDuration+sunoPollMaxDuration)) {
+		t.Fatalf("polls = %+v; want the lost poll put back under the clip's own deadline", p.queue.polls)
+	}
+	if len(p.queue.ingests) != 1 || p.queue.ingests[0].ClipID != "ingesting" || !p.queue.ingests[0].DeadlineAt.Equal(made.Add(sunoMediaIngestMaxDuration)) {
+		t.Fatalf("ingests = %+v; want the lost try put back under the clip's own deadline", p.queue.ingests)
+	}
+	if c := p.stored(t, "polling"); c.UpstreamStatus != ClipUpstreamQueued || !strings.Contains(c.ErrorMessage, "asked about again") {
+		t.Fatalf("clip = %+v; want it unchanged but for why it is waiting", c)
+	}
+	if c := p.stored(t, "unrecorded"); c.UpstreamStatus != ClipUpstreamSubmitted {
+		t.Fatalf("clip = %s; its submission's time was not up", c.UpstreamStatus)
+	}
+
+	// A minute later nothing is asked for the same clip again: asking was
+	// written down, and counts as progress.
+	p.clock = made.Add(9 * time.Minute)
+	if res, err = p.pipeline.SweepStale(ctx); err != nil || res.Repolled+res.Reingesting != 0 {
+		t.Fatalf("sweep = %+v, %v; want nothing asked for again at once", res, err)
+	}
+	if len(p.queue.polls) != 1 || len(p.queue.ingests) != 1 {
+		t.Fatalf("polls = %d, ingests = %d; want one of each", len(p.queue.polls), len(p.queue.ingests))
+	}
+
+	// Three minutes more: the submission that was never recorded is given
+	// up as unknown, which claims neither success nor failure.
+	p.clock = made.Add(12 * time.Minute)
+	if res, err = p.pipeline.SweepStale(ctx); err != nil || res.GivenUp != 1 {
+		t.Fatalf("sweep = %+v, %v; want the unrecorded submission given up", res, err)
+	}
+	c := p.stored(t, "unrecorded")
+	if c.UpstreamStatus != ClipUpstreamUnknown || c.ErrorStage != ClipErrStageSubmitTimeout || !strings.Contains(c.ErrorMessage, "whether Suno made the clip is unknown") {
+		t.Fatalf("clip = %s/%s %q; want it unknown, saying so", c.UpstreamStatus, c.ErrorStage, c.ErrorMessage)
+	}
+	last := p.events.events[len(p.events.events)-1]
+	if last.Type != ClipEventSubmitUnknown || last.Clip.ClipID != "unrecorded" {
+		t.Fatalf("last event = %s for %s; want the clip's giving up told", last.Type, last.Clip.ClipID)
+	}
+}
+
+// A request does not stay running once every one of its clips has ended,
+// whatever became of the task that was to close it.
+func TestARequestEndsOnceEveryClipHasEnded(t *testing.T) {
+	ctx := context.Background()
+	logs := &memSunoUsageLogRepo{}
+	_ = logs.Create(ctx, &SunoUsageLog{
+		ID: "req-1", Operation: "generate", Status: UsageStatusRunning,
+		Clips: []SunoUsageClip{{ID: "clip-1", Status: ClipUpstreamSubmitted}, {ID: "clip-2", Status: ClipUpstreamSubmitted}},
+	})
+	obs := NewUsageLogClipObserver(logs, nil)
+
+	// The first clip fails: the request waits for the second.
+	obs.OnClipEvent(ctx, ClipEvent{Type: ClipEventUpstreamFailed, Clip: &SunoClip{
+		ClipID: "clip-1", RequestID: "req-1", UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending,
+	}})
+	if got, _ := logs.GetByRequestID(ctx, "req-1"); got.Status != UsageStatusRunning {
+		t.Fatalf("status = %s; a clip is still being made", got.Status)
+	}
+	// The second is made, but its media is not in yet.
+	obs.OnClipEvent(ctx, ClipEvent{Type: ClipEventUpstreamCompleted, Clip: &SunoClip{
+		ClipID: "clip-2", RequestID: "req-1", UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaPending,
+	}})
+	if got, _ := logs.GetByRequestID(ctx, "req-1"); got.Status != UsageStatusRunning {
+		t.Fatalf("status = %s; the second clip is not done until its media is in", got.Status)
+	}
+	// It is: the request is over, and failed for the first clip.
+	obs.OnClipEvent(ctx, ClipEvent{Type: ClipEventMediaReady, Clip: &SunoClip{
+		ClipID: "clip-2", RequestID: "req-1", UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+	}})
+	if got, _ := logs.GetByRequestID(ctx, "req-1"); got.Status != UsageStatusFailed {
+		t.Fatalf("status = %s; want the request closed as failed", got.Status)
 	}
 }

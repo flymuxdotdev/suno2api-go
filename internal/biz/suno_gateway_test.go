@@ -159,6 +159,13 @@ func (r *memSunoUsageLogRepo) SyncClipByRequestID(_ context.Context, requestID s
 		if !matched {
 			l.Clips = append(l.Clips, clip)
 		}
+		statuses := make([]string, len(l.Clips))
+		for i := range l.Clips {
+			statuses[i] = l.Clips[i].Status
+		}
+		if status, over := UsageStatusOnceEveryClipEnded(l.Status, statuses); over {
+			l.Status = status
+		}
 		if l.Model == "" && model != "" {
 			l.Model = model
 		}

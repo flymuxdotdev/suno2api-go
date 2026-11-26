@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,8 @@ import (
 type memSunoClipRepo struct {
 	mu    sync.Mutex
 	clips map[string]*SunoClip
+	// now is the clock writes are stamped with; nil means the real one.
+	now func() time.Time
 	// bindErrs is how many binds still fail, as a storage that is down would.
 	bindErrs int
 }
@@ -44,7 +47,7 @@ func (r *memSunoClipRepo) UpsertSubmitted(_ context.Context, c *SunoClip) error 
 		return nil
 	}
 	cp := cloneClip(c)
-	cp.CreatedAt = time.Now().UTC()
+	cp.CreatedAt = r.stamp()
 	cp.UpdatedAt = cp.CreatedAt
 	r.clips[c.ClipID] = cp
 	return nil
@@ -102,7 +105,7 @@ func (r *memSunoClipRepo) UpdateUpstream(_ context.Context, clipID string, upd S
 	if upd.CreditsUsed != nil {
 		c.CreditsUsed = *upd.CreditsUsed
 	}
-	c.UpdatedAt = time.Now().UTC()
+	c.UpdatedAt = r.stamp()
 	return cloneClip(c), true, nil
 }
 
@@ -134,7 +137,7 @@ func (r *memSunoClipRepo) UpdateMedia(_ context.Context, clipID string, upd Suno
 	if upd.CoverLargeObjectKey != nil {
 		c.CoverLargeObjectKey = *upd.CoverLargeObjectKey
 	}
-	c.UpdatedAt = time.Now().UTC()
+	c.UpdatedAt = r.stamp()
 	return cloneClip(c), true, nil
 }
 
@@ -154,6 +157,33 @@ func (r *memSunoClipRepo) BindUpstream(_ context.Context, clipID string, account
 		c.UpstreamClipID = upstreamClipID
 	}
 	return nil
+}
+
+func (r *memSunoClipRepo) stamp() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now().UTC()
+}
+
+func (r *memSunoClipRepo) ListStale(_ context.Context, before time.Time, limit int) ([]*SunoClip, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*SunoClip
+	for _, c := range r.clips {
+		if !c.UpdatedAt.Before(before) {
+			continue
+		}
+		if c.IsUpstreamTerminal() && (c.UpstreamStatus != ClipUpstreamComplete || c.MediaStatus == ClipMediaReady || c.MediaStatus == ClipMediaFailed) {
+			continue
+		}
+		out = append(out, cloneClip(c))
+	}
+	slices.SortFunc(out, func(a, b *SunoClip) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }
 
 type memSunoClipQueue struct {

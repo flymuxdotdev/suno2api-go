@@ -21,10 +21,12 @@ const defaultWorkerConcurrency = 10
 // sunoTasks are retried on the short, capped backoff below: their work is
 // waiting on them.
 var sunoTasks = map[string]bool{
-	biz.TaskSunoSubmitClip:  true,
-	biz.TaskSunoPollClip:    true,
-	biz.TaskSunoMediaIngest: true,
-	biz.TaskSunoVoiceBind:   true,
+	biz.TaskSunoSubmitClip:   true,
+	biz.TaskSunoPollClip:     true,
+	biz.TaskSunoMediaIngest:  true,
+	biz.TaskSunoVoiceBind:    true,
+	biz.TaskSunoSweepClips:   true,
+	biz.TaskSunoMaintainPool: true,
 }
 
 // Scheduled tasks. Unique keeps one enqueue per period even when several
@@ -37,6 +39,8 @@ var schedule = []struct {
 	{"17 3 * * *", biz.TaskPruneSessionIndexes, 23 * time.Hour},
 	{"* * * * *", biz.TaskSweepExpiredProxies, 50 * time.Second},
 	{"41 3 * * *", biz.TaskSunoPruneVoiceRecordings, 23 * time.Hour},
+	{"*/5 * * * *", biz.TaskSunoMaintainPool, 4*time.Minute + 50*time.Second},
+	{"* * * * *", biz.TaskSunoSweepClips, 50 * time.Second},
 }
 
 // Worker runs background tasks and the scheduler that enqueues periodic

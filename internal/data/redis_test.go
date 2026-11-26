@@ -261,4 +261,30 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 	if ops, err := s.UnsupportedOperations(ctx, accID); err != nil || len(ops) != 2 {
 		t.Fatalf("UnsupportedOperations = %v, %v; want infill and stems", ops, err)
 	}
+
+	// The right to refresh a session: one holder at a time, and only the
+	// holder's own word gives it back.
+	holder, err := s.AcquireRefreshLock(ctx, accID, time.Minute)
+	if err != nil || holder == "" {
+		t.Fatalf("AcquireRefreshLock = %q, %v; want the right taken", holder, err)
+	}
+	if second, err := s.AcquireRefreshLock(ctx, accID, time.Minute); err != nil || second != "" {
+		t.Fatalf("AcquireRefreshLock again = %q, %v; the right was taken twice", second, err)
+	}
+	if err := s.ReleaseRefreshLock(ctx, accID, "a-right-that-ran-out"); err != nil {
+		t.Fatal("ReleaseRefreshLock:", err)
+	}
+	if third, err := s.AcquireRefreshLock(ctx, accID, time.Minute); err != nil || third != "" {
+		t.Fatalf("AcquireRefreshLock = %q, %v; a holder whose right ran out took the next holder's away", third, err)
+	}
+	if err := s.ReleaseRefreshLock(ctx, accID, holder); err != nil {
+		t.Fatal("ReleaseRefreshLock:", err)
+	}
+	fourth, err := s.AcquireRefreshLock(ctx, accID, time.Minute)
+	if err != nil || fourth == "" {
+		t.Fatalf("AcquireRefreshLock = %q, %v; want the right given back", fourth, err)
+	}
+	if err := s.ReleaseRefreshLock(ctx, accID, fourth); err != nil {
+		t.Fatal("ReleaseRefreshLock:", err)
+	}
 }

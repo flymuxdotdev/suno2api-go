@@ -237,6 +237,15 @@ func (r *sunoUsageLogRepo) SyncClipByRequestID(ctx context.Context, requestID st
 	}
 
 	upd := tx.SunoUsageLog.UpdateOneID(row.ID).SetClips(clips)
+	// A request whose every clip has ended does not stay running, whatever
+	// became of the task that was to close it.
+	statuses := make([]string, len(clips))
+	for i := range clips {
+		statuses[i] = clips[i].Status
+	}
+	if status, over := biz.UsageStatusOnceEveryClipEnded(row.Status, statuses); over {
+		upd.SetStatus(status)
+	}
 	if strings.TrimSpace(row.Model) == "" && strings.TrimSpace(model) != "" {
 		upd.SetModel(strings.TrimSpace(model))
 	}

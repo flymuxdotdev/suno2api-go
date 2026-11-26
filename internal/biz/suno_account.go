@@ -30,7 +30,13 @@ const (
 	SunoTierPro     = "pro"
 	SunoTierPremier = "premier"
 
-	sunoOAuthSafetyWin  = 15 * time.Second
+	sunoOAuthSafetyWin = 15 * time.Second
+
+	// The right to refresh an account's session outlives the refresh's own
+	// 30s budget, and is not waited for longer than a refresh takes.
+	sunoRefreshLockTTL  = 45 * time.Second
+	sunoRefreshLockWait = 5 * time.Second
+	sunoRefreshLockStep = 250 * time.Millisecond
 	sunoBillingCacheTTL = 0 // Persist last manual snapshot until refreshed or deleted.
 	sunoCredBoxPurpose  = "suno-account-credentials"
 )
@@ -274,6 +280,13 @@ type SunoAccountStateRepo interface {
 	// does not offer the operation; UnsupportedOperations lists them.
 	MarkOperationUnsupported(ctx context.Context, accountID uuid.UUID, operation string) error
 	UnsupportedOperations(ctx context.Context, accountID uuid.UUID) ([]string, error)
+	// AcquireRefreshLock takes, across every replica, the right to refresh
+	// an account's session for ttl. It returns the right's token, or an
+	// empty one when another replica holds it.
+	AcquireRefreshLock(ctx context.Context, accountID uuid.UUID, ttl time.Duration) (string, error)
+	// ReleaseRefreshLock gives the right back, when token is the one it was
+	// taken with: a holder whose right ran out does not take the next one's.
+	ReleaseRefreshLock(ctx context.Context, accountID uuid.UUID, token string) error
 }
 
 // SunoOAuthClient talks to Suno's Clerk auth host (auth.suno.com) and Studio
@@ -291,6 +304,9 @@ type SunoAccountUsecase struct {
 	proxies           SunoProxyResolver
 	box               *secure.Box
 	oauthRefreshGroup singleflight.Group
+	// refreshLockWait is how long a refresh waits for the replica that
+	// holds the right to it. Tests shorten it.
+	refreshLockWait time.Duration
 }
 
 // NewSunoAccountUsecase wires the usecase with a dedicated credential sealing box.
@@ -666,10 +682,12 @@ type oauthRefreshResult struct {
 	account *SunoAccount
 }
 
-// getOAuthAccessToken returns a valid Clerk JWT for an oauth account, caching
-// it in Redis and coalescing concurrent in-process refreshes lock-free via
-// singleflight (Clerk __client cookies are reusable and idempotent across
-// replicas, so no distributed lock is required).
+// getOAuthAccessToken returns a valid Clerk JWT for an oauth account. The
+// JWT is cached in Redis for every replica; calls in this process are
+// coalesced by singleflight, and one refresh at a time is made across the
+// replicas, under a lock in Redis: what a refresh is asked with is rotated
+// by the answer, so two at once would each wear out what the other was
+// about to keep.
 func (uc *SunoAccountUsecase) getOAuthAccessToken(ctx context.Context, account *SunoAccount, force bool) (string, *SunoAccount, error) {
 	if uc.oauth == nil {
 		return "", nil, ErrSunoUnsupportedAuthType
@@ -700,6 +718,17 @@ func (uc *SunoAccountUsecase) getOAuthAccessToken(ctx context.Context, account *
 				accCopy.TokenExpiresAt = &expCopy
 				return oauthRefreshResult{token: jwt, account: &accCopy}, nil
 			}
+		}
+
+		lockToken, shared, err := uc.takeRefreshRight(bgCtx, account, force)
+		if err != nil {
+			return nil, err
+		}
+		if shared != nil {
+			return *shared, nil
+		}
+		if lockToken != "" {
+			defer uc.giveRefreshRightBack(id, lockToken)
 		}
 
 		freshAcc, err := uc.repo.Get(bgCtx, id)
@@ -805,8 +834,78 @@ func (uc *SunoAccountUsecase) getOAuthAccessToken(ctx context.Context, account *
 	}
 }
 
+// takeRefreshRight waits for the right to refresh an account's session,
+// which one replica holds at a time. What the holder mints is put in the
+// cache for the others, so a JWT that arrived there meanwhile is returned in
+// place of the right, before it as well as once it is taken: a holder may
+// finish between the cache being read and the right being got. A holder
+// that takes too long, or has failed, is not waited for past
+// refreshLockWait; and a cache that cannot be reached costs no refresh: the
+// right is done without.
+func (uc *SunoAccountUsecase) takeRefreshRight(ctx context.Context, account *SunoAccount, force bool) (lockToken string, shared *oauthRefreshResult, err error) {
+	id := account.ID
+	before, _, _ := uc.state.GetOAuthJWT(ctx, id)
+	// mintedMeanwhile reports a JWT put in the cache since this began, and
+	// still worth using. A forced refresh has no use for the one it was
+	// refused, which may be what is cached.
+	mintedMeanwhile := func() *oauthRefreshResult {
+		jwt, exp, cerr := uc.state.GetOAuthJWT(ctx, id)
+		if cerr != nil || jwt == "" || !oauthJWTFresh(exp) || (force && jwt == before) {
+			return nil
+		}
+		accCopy := *account
+		expCopy := exp
+		accCopy.TokenExpiresAt = &expCopy
+		return &oauthRefreshResult{token: jwt, account: &accCopy}
+	}
+	deadline := time.Now().Add(uc.refreshLockPatience())
+	for {
+		lockToken, err := uc.state.AcquireRefreshLock(ctx, id, sunoRefreshLockTTL)
+		if err != nil {
+			log.Warn("suno oauth refresh lock could not be taken", "account_id", id, "err", err)
+			return "", nil, nil
+		}
+		if lockToken != "" {
+			if result := mintedMeanwhile(); result != nil {
+				uc.giveRefreshRightBack(id, lockToken)
+				return "", result, nil
+			}
+			return lockToken, nil, nil
+		}
+		if result := mintedMeanwhile(); result != nil {
+			return "", result, nil
+		}
+		if !time.Now().Before(deadline) {
+			log.Warn("suno oauth refresh lock waited out", "account_id", id)
+			return "", nil, nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", nil, ctx.Err()
+		case <-time.After(sunoRefreshLockStep):
+		}
+	}
+}
+
+// giveRefreshRightBack releases the right to refresh, on a context of its
+// own: the refresh's may be spent by then.
+func (uc *SunoAccountUsecase) giveRefreshRightBack(id uuid.UUID, lockToken string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := uc.state.ReleaseRefreshLock(ctx, id, lockToken); err != nil {
+		log.Warn("suno oauth refresh lock could not be released", "account_id", id, "err", err)
+	}
+}
+
+func (uc *SunoAccountUsecase) refreshLockPatience() time.Duration {
+	if uc.refreshLockWait > 0 {
+		return uc.refreshLockWait
+	}
+	return sunoRefreshLockWait
+}
+
 // AccessToken returns a valid Clerk access JWT for an upstream oauth account,
-// refreshing lazily via singleflight + Redis cache when needed.
+// refreshing lazily under the replicas' shared lock and caching it in Redis.
 func (uc *SunoAccountUsecase) AccessToken(ctx context.Context, id uuid.UUID) (string, *SunoAccount, error) {
 	account, err := uc.repo.Get(ctx, id)
 	if err != nil {

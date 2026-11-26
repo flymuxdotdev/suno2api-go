@@ -2,9 +2,13 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // A refresh reads the account, asks Clerk, and writes back. The
@@ -113,4 +117,187 @@ func TestRefreshRecoversOnlyWhatItMay(t *testing.T) {
 			t.Errorf("an account in %s came back %s; want %s", status, after.Status, want)
 		}
 	}
+}
+
+// anotherReplica stands in for another replica of the service: it holds the
+// right to refresh an account and, unless told otherwise, finishes its
+// refresh a little later.
+func anotherReplica(state *memSunoStateRepo, id uuid.UUID) {
+	state.mu.Lock()
+	state.refreshLock[id] = "held-by-another-replica"
+	state.mu.Unlock()
+}
+
+func (s *memSunoStateRepo) lockHeldBy(id uuid.UUID) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refreshLock[id]
+}
+
+// The right to refresh an account is held by one replica at a time. The
+// others wait for its result and take it from the cache: Clerk is asked
+// once, and the right is given back when the refresh is done.
+func TestRefreshTakesTheHoldersResultFromTheCache(t *testing.T) {
+	var clerkCalls atomic.Int32
+	oauth := &fakeSunoOAuthClient{
+		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+			clerkCalls.Add(1)
+			return &SunoOAuthTokenSet{AccessToken: "jwt_minted_here", SessionID: sessionID, ExpiresAt: time.Now().Add(2 * time.Minute).UTC()}, nil
+		},
+	}
+	uc, _, state := newTestSunoAccountUsecaseWithOAuth(t, oauth)
+	ctx := superCtx()
+	acc := importOAuthAccount(t, uc, state, &clerkCalls, "clerk_refresh")
+
+	anotherReplica(state, acc.ID)
+	type answer struct {
+		token string
+		err   error
+	}
+	got := make(chan answer, 1)
+	go func() {
+		token, _, err := uc.AccessToken(ctx, acc.ID)
+		got <- answer{token, err}
+	}()
+
+	// The other replica finishes while this one waits.
+	time.Sleep(3 * sunoRefreshLockStep)
+	exp := time.Now().Add(2 * time.Minute).UTC()
+	_ = state.SetOAuthJWT(ctx, acc.ID, "jwt_minted_there", exp, time.Minute)
+	_ = state.ReleaseRefreshLock(ctx, acc.ID, "held-by-another-replica")
+
+	select {
+	case a := <-got:
+		if a.err != nil || a.token != "jwt_minted_there" {
+			t.Fatalf("AccessToken = %q, %v; want the holder's JWT from the cache", a.token, a.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the refresh did not take the holder's result")
+	}
+	if clerkCalls.Load() != 0 {
+		t.Fatalf("Clerk was asked %d times; the holder's refresh was enough", clerkCalls.Load())
+	}
+	if held := state.lockHeldBy(acc.ID); held != "" {
+		t.Fatalf("the right is still held by %q; it should have been given back", held)
+	}
+
+	// With the right to itself, the refresh is made, and the right given back.
+	if token, _, err := uc.AccessToken(ctx, acc.ID); err != nil || token != "jwt_minted_there" {
+		t.Fatalf("AccessToken = %q, %v; the cached JWT was still fresh", token, err)
+	}
+	_ = state.DeleteOAuthJWT(ctx, acc.ID)
+	if token, _, err := uc.AccessToken(ctx, acc.ID); err != nil || token != "jwt_minted_here" {
+		t.Fatalf("AccessToken = %q, %v; want a refresh of its own", token, err)
+	}
+	if clerkCalls.Load() != 1 || state.lockHeldBy(acc.ID) != "" {
+		t.Fatalf("Clerk asked %d times, right held by %q; want one refresh and the right given back", clerkCalls.Load(), state.lockHeldBy(acc.ID))
+	}
+}
+
+// A holder that fails leaves nothing in the cache. It is not waited for
+// for good: the refresh is made without the right, which stays the holder's.
+func TestRefreshStopsWaitingForAHolderThatNeverFinishes(t *testing.T) {
+	var clerkCalls atomic.Int32
+	oauth := &fakeSunoOAuthClient{
+		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+			clerkCalls.Add(1)
+			return &SunoOAuthTokenSet{AccessToken: "jwt_minted_here", SessionID: sessionID, ExpiresAt: time.Now().Add(2 * time.Minute).UTC()}, nil
+		},
+	}
+	uc, _, state := newTestSunoAccountUsecaseWithOAuth(t, oauth)
+	uc.refreshLockWait = 300 * time.Millisecond
+	ctx := superCtx()
+	acc := importOAuthAccount(t, uc, state, &clerkCalls, "clerk_refresh")
+
+	anotherReplica(state, acc.ID)
+	if token, _, err := uc.AccessToken(ctx, acc.ID); err != nil || token != "jwt_minted_here" {
+		t.Fatalf("AccessToken = %q, %v; the refresh should have been made without the right", token, err)
+	}
+	if clerkCalls.Load() != 1 || state.lockHeldBy(acc.ID) != "held-by-another-replica" {
+		t.Fatalf("Clerk asked %d times, right held by %q; the other replica's right should have been left to it", clerkCalls.Load(), state.lockHeldBy(acc.ID))
+	}
+}
+
+// A refresh forced by a refused JWT waits for the right too, and takes a
+// JWT minted meanwhile for the one it would have asked for.
+func TestForcedRefreshTakesAJWTMintedMeanwhile(t *testing.T) {
+	var clerkCalls atomic.Int32
+	oauth := &fakeSunoOAuthClient{
+		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+			clerkCalls.Add(1)
+			return &SunoOAuthTokenSet{AccessToken: "jwt_minted_here", SessionID: sessionID, ExpiresAt: time.Now().Add(2 * time.Minute).UTC()}, nil
+		},
+	}
+	uc, _, state := newTestSunoAccountUsecaseWithOAuth(t, oauth)
+	ctx := superCtx()
+	acc := importOAuthAccount(t, uc, state, &clerkCalls, "clerk_refresh")
+
+	anotherReplica(state, acc.ID)
+	type answer struct {
+		token string
+		err   error
+	}
+	got := make(chan answer, 1)
+	go func() {
+		token, _, err := uc.ForceRefreshAccessToken(ctx, acc.ID)
+		got <- answer{token, err}
+	}()
+	// The holder releases the right before its JWT is in the cache, so
+	// that this one gets the right and has to look once more.
+	time.Sleep(3 * sunoRefreshLockStep)
+	_ = state.ReleaseRefreshLock(ctx, acc.ID, "held-by-another-replica")
+	_ = state.SetOAuthJWT(ctx, acc.ID, "jwt_minted_there", time.Now().Add(2*time.Minute).UTC(), time.Minute)
+
+	select {
+	case a := <-got:
+		if a.err != nil || a.token != "jwt_minted_there" {
+			t.Fatalf("ForceRefreshAccessToken = %q, %v; want the JWT minted meanwhile", a.token, a.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the forced refresh did not finish")
+	}
+	if clerkCalls.Load() != 0 || state.lockHeldBy(acc.ID) != "" {
+		t.Fatalf("Clerk asked %d times, right held by %q; want no refresh and the right given back", clerkCalls.Load(), state.lockHeldBy(acc.ID))
+	}
+}
+
+// A cache that cannot be reached costs no refresh: the right is done
+// without, as before there was one.
+func TestRefreshGoesOnWhenTheCacheCannotBeReached(t *testing.T) {
+	var clerkCalls atomic.Int32
+	oauth := &fakeSunoOAuthClient{
+		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+			clerkCalls.Add(1)
+			return &SunoOAuthTokenSet{AccessToken: "jwt_minted_here", SessionID: sessionID, ExpiresAt: time.Now().Add(2 * time.Minute).UTC()}, nil
+		},
+	}
+	uc, _, state := newTestSunoAccountUsecaseWithOAuth(t, oauth)
+	ctx := superCtx()
+	acc := importOAuthAccount(t, uc, state, &clerkCalls, "clerk_refresh")
+
+	state.lockErr = errors.New("redis is down")
+	if token, _, err := uc.AccessToken(ctx, acc.ID); err != nil || token != "jwt_minted_here" {
+		t.Fatalf("AccessToken = %q, %v; the cache being down should cost no refresh", token, err)
+	}
+	if clerkCalls.Load() != 1 {
+		t.Fatalf("Clerk was asked %d times; want once", clerkCalls.Load())
+	}
+}
+
+// importOAuthAccount imports an account the way the console does, which
+// asks Clerk once and keeps that JWT. The JWT is dropped, so that the next
+// caller has to refresh, and Clerk is counted from zero.
+func importOAuthAccount(t *testing.T, uc *SunoAccountUsecase, state *memSunoStateRepo, clerkCalls *atomic.Int32, refreshToken string) *SunoAccount {
+	t.Helper()
+	acc, err := uc.ImportAccount(superCtx(), SunoAccountImportInput{
+		Credentials: SunoCredentialsInput{AuthType: SunoAuthTypeOAuth, OAuthRefreshToken: refreshToken, OAuthSessionID: "sess_1"},
+	})
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if err := state.DeleteOAuthJWT(context.Background(), acc.ID); err != nil {
+		t.Fatal(err)
+	}
+	clerkCalls.Store(0)
+	return acc
 }

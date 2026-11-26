@@ -295,6 +295,10 @@ type memSunoStateRepo struct {
 	jwts        map[uuid.UUID]memOAuthJWT
 	authFail    map[uuid.UUID]int
 	unsupported map[uuid.UUID]map[string]bool
+	refreshLock map[uuid.UUID]string
+	// lockErr makes taking the refresh lock fail, as a cache that cannot
+	// be reached would.
+	lockErr error
 }
 
 func newMemSunoStateRepo() *memSunoStateRepo {
@@ -303,6 +307,7 @@ func newMemSunoStateRepo() *memSunoStateRepo {
 		jwts:        map[uuid.UUID]memOAuthJWT{},
 		authFail:    map[uuid.UUID]int{},
 		unsupported: map[uuid.UUID]map[string]bool{},
+		refreshLock: map[uuid.UUID]string{},
 	}
 }
 
@@ -386,6 +391,29 @@ func (s *memSunoStateRepo) SetOAuthJWT(_ context.Context, id uuid.UUID, jwt stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.jwts[id] = memOAuthJWT{jwt: jwt, exp: expiresAt}
+	return nil
+}
+
+func (s *memSunoStateRepo) AcquireRefreshLock(_ context.Context, id uuid.UUID, _ time.Duration) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lockErr != nil {
+		return "", s.lockErr
+	}
+	if s.refreshLock[id] != "" {
+		return "", nil
+	}
+	token := uuid.NewString()
+	s.refreshLock[id] = token
+	return token, nil
+}
+
+func (s *memSunoStateRepo) ReleaseRefreshLock(_ context.Context, id uuid.UUID, token string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refreshLock[id] == token {
+		delete(s.refreshLock, id)
+	}
 	return nil
 }
 

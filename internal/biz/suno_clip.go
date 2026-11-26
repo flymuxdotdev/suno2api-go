@@ -40,14 +40,19 @@ const (
 	TaskSunoSubmitClip  = "suno:submit_clip"
 	TaskSunoPollClip    = "suno:poll_clip"
 	TaskSunoMediaIngest = "suno:media_ingest"
+	TaskSunoSweepClips  = "suno:sweep_clips"
 
 	sunoSubmitMaxDuration      = 5 * time.Minute
 	sunoSubmitWaitStep         = 15 * time.Second
 	sunoPollInitialDelay       = 5 * time.Second
 	sunoPollMaxDuration        = 10 * time.Minute
 	sunoMediaIngestMaxDuration = 15 * time.Minute
-	sunoPresignTTL             = time.Hour
-	sunoMediaDownloadLimit     = 80 << 20 // 80 MiB
+	// A clip in the making that was not written to for this long has
+	// nothing waiting for it: no poll or ingest goes longer between writes.
+	sunoClipStaleAfter     = 5 * time.Minute
+	sunoSweepBatch         = 200
+	sunoPresignTTL         = time.Hour
+	sunoMediaDownloadLimit = 80 << 20 // 80 MiB
 )
 
 // ErrSunoClipNotFound is returned when a clip ID has no local record.
@@ -180,6 +185,9 @@ type SunoClipRepo interface {
 	// UpdateMedia updates media ingestion progress; returns applied=false if
 	// media_status is already ready.
 	UpdateMedia(ctx context.Context, clipID string, upd SunoClipMediaUpdate) (*SunoClip, bool, error)
+	// ListStale returns the clips still in the making that were last written
+	// to before the given time, the oldest first, up to limit.
+	ListStale(ctx context.Context, before time.Time, limit int) ([]*SunoClip, error)
 }
 
 // SunoSubmitClipPayload is the Asynq payload for TaskSunoSubmitClip.
@@ -346,6 +354,27 @@ func (o *mediaIngestObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 	if err := o.queue.EnqueueMediaIngest(ctx, payload, 0); err != nil {
 		log.Warn("enqueue media_ingest failed", "clip_id", ev.Clip.ClipID, "err", err)
 	}
+}
+
+// UsageStatusOnceEveryClipEnded says whether a request still marked as
+// running is over, every one of its clips having ended, and with what
+// status: failed if any of them failed, else successful. It is given each
+// clip's status as the client sees it.
+func UsageStatusOnceEveryClipEnded(status string, clipStatuses []string) (string, bool) {
+	if status != UsageStatusRunning || len(clipStatuses) == 0 {
+		return "", false
+	}
+	out := UsageStatusSuccess
+	for _, s := range clipStatuses {
+		switch s {
+		case ClipUpstreamError:
+			out = UsageStatusFailed
+		case ClipUpstreamComplete:
+		default:
+			return "", false
+		}
+	}
+	return out, true
 }
 
 type usageLogClipObserver struct {
@@ -895,6 +924,120 @@ func (uc *SunoClipPipelineUsecase) waitForIngest(ctx context.Context, clip *Suno
 	}
 	// The try could not be scheduled: this one is tried again.
 	return cause
+}
+
+// SunoClipSweep is what one sweep of the clips in the making found and did.
+type SunoClipSweep struct {
+	// Repolled are asked about again: nothing was waiting for Suno's answer.
+	Repolled int
+	// Reingesting have their media tried again.
+	Reingesting int
+	// GivenUp are submissions that were never recorded. Whether Suno made
+	// them is unknown, and what their keys reserved for them is left for
+	// someone to settle.
+	GivenUp int
+}
+
+// SweepStale goes over the clips that are still being made and that nothing
+// has written to for a while, which means nothing is waiting for them: a
+// task was lost, or spent its retries on a storage fault. Each gets back
+// what it was waiting for, a poll or a try at its media, under the deadline
+// it still has. A submission that was never recorded in its time is given
+// up as unknown.
+func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSweep, error) {
+	now := uc.now()
+	stale, err := uc.clips.ListStale(ctx, now.Add(-sunoClipStaleAfter), sunoSweepBatch)
+	if err != nil {
+		return SunoClipSweep{}, err
+	}
+	var res SunoClipSweep
+	for _, clip := range stale {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		// A clip has ten minutes after the five its submission had.
+		pollDeadline := clip.CreatedAt.Add(sunoSubmitMaxDuration + sunoPollMaxDuration)
+		switch {
+		case clip.UpstreamClipID == "" && clip.AccountID == uuid.Nil:
+			// Suno's answer was never recorded, and no submission has
+			// its five minutes any more.
+			if now.Before(clip.CreatedAt.Add(sunoSubmitMaxDuration + sunoClipStaleAfter)) {
+				continue
+			}
+			uc.giveUpUnrecorded(ctx, clip)
+			res.GivenUp++
+		case clip.UpstreamStatus == ClipUpstreamComplete:
+			if uc.queue == nil {
+				continue
+			}
+			payload := SunoMediaIngestPayload{
+				ClipID: clip.ClipID, Attempt: sweepAttempt(now), DeadlineAt: clip.UpdatedAt.Add(sunoMediaIngestMaxDuration),
+			}
+			if uerr := uc.queue.EnqueueMediaIngest(ctx, payload, 0); uerr == nil {
+				res.Reingesting++
+				uc.noteAskedAgain(ctx, clip, true)
+			}
+		default:
+			if uc.queue == nil {
+				continue
+			}
+			payload := SunoPollClipPayload{ClipID: clip.ClipID, Attempt: sweepAttempt(now), DeadlineAt: pollDeadline}
+			if uerr := uc.queue.EnqueuePoll(ctx, payload, 0); uerr == nil {
+				res.Repolled++
+				uc.noteAskedAgain(ctx, clip, false)
+			}
+		}
+	}
+	return res, nil
+}
+
+// noteAskedAgain says on the clip why it is waiting. The write also counts
+// as progress, so that the next sweep does not ask for it again at once.
+func (uc *SunoClipPipelineUsecase) noteAskedAgain(ctx context.Context, clip *SunoClip, media bool) {
+	what := "Suno's answer"
+	if media {
+		what = "the clip's media"
+	}
+	waitingFor := "asked about again: nothing was waiting for " + what
+	if media {
+		_, _, _ = uc.clips.UpdateMedia(ctx, clip.ClipID, SunoClipMediaUpdate{ErrorMessage: &waitingFor})
+		return
+	}
+	_, _, _ = uc.clips.UpdateUpstream(ctx, clip.ClipID, SunoClipUpstreamUpdate{
+		UpstreamStatus: clip.UpstreamStatus,
+		ErrorMessage:   &waitingFor,
+	})
+}
+
+// giveUpUnrecorded closes a clip whose submission left no trace. Nothing is
+// said about Suno, and nothing is given back: what the key reserved is only
+// known to the task that was lost, so it is left on record to be settled.
+func (uc *SunoClipPipelineUsecase) giveUpUnrecorded(ctx context.Context, clip *SunoClip) {
+	stage := ClipErrStageSubmitTimeout
+	msg := "the submission was not recorded within its deadline; whether Suno made the clip is unknown"
+	updated, applied, err := uc.clips.UpdateUpstream(ctx, clip.ClipID, SunoClipUpstreamUpdate{
+		UpstreamStatus: ClipUpstreamUnknown,
+		ErrorStage:     &stage,
+		ErrorMessage:   &msg,
+	})
+	if err != nil {
+		log.Warn("suno sweep could not give a clip up", "clip_id", clip.ClipID, "err", err)
+		return
+	}
+	if !applied {
+		return
+	}
+	log.Error("suno clip submission was never recorded", "clip_id", clip.ClipID,
+		"request_id", clip.RequestID, "api_key_id", clip.APIKeyID,
+		"err", "what the key reserved for it was not given back")
+	uc.emit(ctx, ClipEventSubmitUnknown, updated)
+}
+
+// sweepAttempt numbers a task the sweep puts in. It is the minute, so that
+// two sweeps in one minute ask for the same task, which is delivered once,
+// and no sweep's task shares an ID with the clip's own attempts.
+func sweepAttempt(now time.Time) int {
+	return int(now.Unix() / 60)
 }
 
 // MarkMediaIngestFailed records media ingestion failure while preserving

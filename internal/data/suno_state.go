@@ -160,6 +160,34 @@ func (s *sunoAccountStateRepo) UnsupportedOperations(ctx context.Context, accoun
 	return s.rdb().SMembers(ctx, s.unsupportedOpsKey(accountID)).Result()
 }
 
+func (s *sunoAccountStateRepo) refreshLockKey(id uuid.UUID) string {
+	return redisKey("suno_refresh_lock", id.String())
+}
+
+func (s *sunoAccountStateRepo) AcquireRefreshLock(ctx context.Context, accountID uuid.UUID, ttl time.Duration) (string, error) {
+	// One key, so that it lands in one slot of a cluster. The value tells
+	// the holder's right from the next one's.
+	token := uuid.NewString()
+	acquired, err := s.rdb().SetNX(ctx, s.refreshLockKey(accountID), token, ttl).Result()
+	if err != nil || !acquired {
+		return "", err
+	}
+	return token, nil
+}
+
+// releaseRefreshLock gives the right back only to who took it: a holder
+// whose right ran out must not take the next holder's away.
+var releaseRefreshLock = redis.NewScript(`
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+	return redis.call('DEL', KEYS[1])
+end
+return 0
+`)
+
+func (s *sunoAccountStateRepo) ReleaseRefreshLock(ctx context.Context, accountID uuid.UUID, token string) error {
+	return releaseRefreshLock.Run(ctx, s.rdb(), []string{s.refreshLockKey(accountID)}, token).Err()
+}
+
 // How long the gateway remembers what it learned about an account.
 const (
 	sunoAuthFailureTTL   = 24 * time.Hour
