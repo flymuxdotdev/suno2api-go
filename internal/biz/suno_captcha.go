@@ -12,12 +12,12 @@ import (
 )
 
 const (
-	settingCaptcha             = "captcha"
-	CaptchaProviderYesCaptcha  = "yescaptcha"
-	defaultCaptchaTimeoutSecs  = 120
-	minCaptchaTimeoutSecs      = 10
-	maxCaptchaTimeoutSecs      = 600
-	yesCaptchaDefaultBaseURL   = "https://api.yescaptcha.com"
+	settingCaptcha            = "captcha"
+	CaptchaProviderYesCaptcha = "yescaptcha"
+	defaultCaptchaTimeoutSecs = 120
+	minCaptchaTimeoutSecs     = 10
+	maxCaptchaTimeoutSecs     = 600
+	yesCaptchaDefaultBaseURL  = "https://api.yescaptcha.com"
 )
 
 // CaptchaKind identifies the captcha challenge type.

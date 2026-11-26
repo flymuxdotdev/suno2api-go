@@ -43,7 +43,9 @@ export function AdminApiKeysSection() {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
-  const { data, isLoading } = useQuery(listAdminApiKeysOptions())
+  // A key is judged against the moment the list was fetched, not the moment
+  // it is drawn.
+  const { data, isLoading, dataUpdatedAt } = useQuery(listAdminApiKeysOptions())
   const keys = data?.keys ?? []
 
   const [createOpen, setCreateOpen] = useState(false)
@@ -104,14 +106,16 @@ export function AdminApiKeysSection() {
     try {
       await navigator.clipboard.writeText(text)
       setCopiedField(field)
-      setTimeout(() => setCopiedField((cur) => (cur === field ? null : cur)), 2000)
+      setTimeout(
+        () => setCopiedField((cur) => (cur === field ? null : cur)),
+        2000
+      )
     } catch {
       toast.error(t('Could not copy to clipboard'))
     }
   }
 
-  const serverUrl =
-    typeof window !== 'undefined' ? window.location.origin : ''
+  const serverUrl = typeof window !== 'undefined' ? window.location.origin : ''
 
   return (
     <>
@@ -146,7 +150,7 @@ export function AdminApiKeysSection() {
           <div className='divide-y rounded-lg border'>
             {keys.map((k) => {
               const expired =
-                k.expiresAt && new Date(k.expiresAt).getTime() < Date.now()
+                k.expiresAt && new Date(k.expiresAt).getTime() < dataUpdatedAt
               return (
                 <div
                   key={k.id}

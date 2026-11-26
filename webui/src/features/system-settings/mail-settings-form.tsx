@@ -198,7 +198,9 @@ export function MailSettingsForm({
                 </SelectContent>
               </Select>
               <FormDescription>
-                {t('Transport encryption used when connecting to the SMTP server.')}
+                {t(
+                  'Transport encryption used when connecting to the SMTP server.'
+                )}
               </FormDescription>
             </FormItem>
           )}
@@ -243,7 +245,9 @@ export function MailSettingsForm({
               </FormControl>
               <FormDescription>
                 {settings.smtpPasswordSet
-                  ? t('Encrypted at rest. Leave blank to keep the current password.')
+                  ? t(
+                      'Encrypted at rest. Leave blank to keep the current password.'
+                    )
                   : t('Encrypted at rest before saving.')}
               </FormDescription>
             </FormItem>
@@ -262,10 +266,7 @@ export function MailSettingsForm({
 
       {!readOnly && (
         <SettingsGroup title={t('Test delivery')}>
-          <div
-            data-settings-span='full'
-            className='flex flex-col gap-3'
-          >
+          <div data-settings-span='full' className='flex flex-col gap-3'>
             <p className='text-xs text-muted-foreground'>
               {t(
                 'Send a test email with the current form values before saving.'

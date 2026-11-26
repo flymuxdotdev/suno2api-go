@@ -17,9 +17,9 @@ describe('parseBatch', () => {
   })
 
   it('reads a JSON array', () => {
-    expect(parseBatch(JSON.stringify([oauth, oauthBare])).accounts).toHaveLength(
-      2
-    )
+    expect(
+      parseBatch(JSON.stringify([oauth, oauthBare])).accounts
+    ).toHaveLength(2)
   })
 
   it('counts lines that are not valid OAuth credentials', () => {

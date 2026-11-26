@@ -1,7 +1,14 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getSystemSettingsOptions } from '@/client/@tanstack/react-query.gen'
-import { HardDrive, KeyRound, Lock, Mail, Shield, ShieldCheck } from 'lucide-react'
+import {
+  HardDrive,
+  KeyRound,
+  Lock,
+  Mail,
+  Shield,
+  ShieldCheck,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -35,7 +42,9 @@ export function SystemSettings() {
   const settings = useQuery(getSystemSettingsOptions())
   const data = settings.data
   const [section, setSection] = useState<SettingsSection>('auth')
-  const tabRefs = useRef<Partial<Record<SettingsSection, HTMLButtonElement | null>>>({})
+  const tabRefs = useRef<
+    Partial<Record<SettingsSection, HTMLButtonElement | null>>
+  >({})
 
   const tabs: {
     key: SettingsSection
@@ -234,7 +243,9 @@ export function SystemSettings() {
               </>
             ) : (
               <p className='text-sm text-muted-foreground'>
-                {settings.isError ? t('Something went wrong!') : t('Loading...')}
+                {settings.isError
+                  ? t('Something went wrong!')
+                  : t('Loading...')}
               </p>
             )}
           </div>

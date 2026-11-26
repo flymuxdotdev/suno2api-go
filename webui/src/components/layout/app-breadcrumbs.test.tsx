@@ -36,12 +36,11 @@ const groups = sidebarData.navGroups
 
 describe('breadcrumbTrail', () => {
   it('names just the item when its group has no title', () => {
-    expect(breadcrumbTrail(groups, '/')).toEqual([
+    const untitled: NavGroup[] = [{ items: [{ title: 'Dashboard', url: '/' }] }]
+    expect(breadcrumbTrail(untitled, '/')).toEqual([
       { title: 'Dashboard', url: '/' },
     ])
-    expect(breadcrumbTrail(groups, '/usage-logs')).toEqual([
-      { title: 'Usage Logs', url: '/usage-logs' },
-    ])
+    expect(breadcrumbTrail(untitled, '/usage-logs')).toEqual([])
   })
 
   it('names the group first when it has a title', () => {
@@ -56,9 +55,11 @@ describe('breadcrumbTrail', () => {
 
   it('covers pages below an item and ignores a trailing slash', () => {
     expect(breadcrumbTrail(groups, '/users/123')).toEqual([
+      { title: 'Administration' },
       { title: 'User Management', url: '/users' },
     ])
     expect(breadcrumbTrail(groups, '/roles/')).toEqual([
+      { title: 'Administration' },
       { title: 'Role Management', url: '/roles' },
     ])
   })
@@ -90,15 +91,16 @@ describe('breadcrumbTrail', () => {
 })
 
 describe('AppBreadcrumbs', () => {
-  it('shows only the page, marked current, like any other page', async () => {
+  it('names the group, then the page marked current', async () => {
     location.pathname = '/system-settings'
     const screen = await render(<AppBreadcrumbs />)
 
     const nav = screen.getByRole('navigation', { name: 'breadcrumb' })
+    await expect.element(nav.getByText('Administration')).toBeInTheDocument()
     await expect
       .element(nav.getByText('System Settings'))
       .toHaveAttribute('aria-current', 'page')
-    expect(nav.getByRole('listitem').all()).toHaveLength(1)
+    expect(nav.getByRole('listitem').all()).toHaveLength(2)
   })
 
   it('renders nothing for a path outside the sidebar', async () => {

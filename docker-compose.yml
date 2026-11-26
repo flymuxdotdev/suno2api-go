@@ -67,9 +67,13 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
+        # Redis 8.12 and later refuse to start a cluster node whose bus port
+        # is reachable without TLS unless told to; these listen on 127.0.0.1
+        # only, so it is told to.
         for p in 27001 27002 27003; do
           redis-server --port $$p --protected-mode no --cluster-enabled yes \
-            --cluster-config-file /tmp/nodes-$$p.conf --cluster-announce-ip 127.0.0.1 --daemonize yes
+            --cluster-config-file /tmp/nodes-$$p.conf --cluster-announce-ip 127.0.0.1 \
+            --cluster-bus-port-protected-mode no --daemonize yes
         done
         sleep 1
         redis-cli --cluster create 127.0.0.1:27001 127.0.0.1:27002 127.0.0.1:27003 --cluster-yes

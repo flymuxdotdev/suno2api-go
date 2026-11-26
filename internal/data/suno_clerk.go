@@ -221,18 +221,18 @@ func parseJWTExpiry(jwt string) (time.Time, error) {
 }
 
 type studioBillingResponse struct {
-	IsActive          bool            `json:"is_active"`
-	IsPastDue         bool            `json:"is_past_due"`
-	Credits           int64           `json:"credits"`
-	SubscriptionType  json.RawMessage `json:"subscription_type"`
-	Period            string          `json:"period"`
-	RenewsOn          string          `json:"renews_on"`
-	PeriodEnd         string          `json:"period_end"`
-	MonthlyUsage      int64           `json:"monthly_usage"`
-	MonthlyLimit      int64           `json:"monthly_limit"`
-	TotalCreditsLeft  int64           `json:"total_credits_left"`
-	VisualsCreditsLeft int64          `json:"visuals_credits_left"`
-	DownloadUsage     *struct {
+	IsActive           bool            `json:"is_active"`
+	IsPastDue          bool            `json:"is_past_due"`
+	Credits            int64           `json:"credits"`
+	SubscriptionType   json.RawMessage `json:"subscription_type"`
+	Period             string          `json:"period"`
+	RenewsOn           string          `json:"renews_on"`
+	PeriodEnd          string          `json:"period_end"`
+	MonthlyUsage       int64           `json:"monthly_usage"`
+	MonthlyLimit       int64           `json:"monthly_limit"`
+	TotalCreditsLeft   int64           `json:"total_credits_left"`
+	VisualsCreditsLeft int64           `json:"visuals_credits_left"`
+	DownloadUsage      *struct {
 		CurrentPeriodDownloadsUsed  int64 `json:"current_period_downloads_used"`
 		CurrentPeriodDownloadsLimit int64 `json:"current_period_downloads_limit"`
 		AdditionalDownloadRemaining int64 `json:"additional_download_remaining"`

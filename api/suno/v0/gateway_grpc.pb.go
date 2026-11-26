@@ -147,14 +147,13 @@ type SunoV0GatewayServiceClient interface {
 	// Splits a finished clip into stems, as suno.com's Get Stems does: two takes
 	// of the mode's parts, each stem marked with its `take`.
 	//
-	// Modes:
-	//   - `two`: splits into Vocals and Instrumental (4 stems in all).
-	//   - `twelve`: auto-splits into 12 core instrument groups (`Lead Vocal`,
-	//     `Backing Vocals`, `Drum Kit`, `Bass`, `Guitar`, `Keyboards`,
-	//     `Percussion`, `String Section`, `Synth`, `Sound Effects`,
-	//     `Brass Section`, `Woodwinds`).
-	//   - `extract` (**gateway extension**): extracts a single instrument/track
-	//     named by `stem_name` (one call per track).
+	// Modes: `two` splits into Vocals and Instrumental (4 stems in all);
+	// `twelve` auto-splits into 12 core instrument groups (`Lead Vocal`,
+	// `Backing Vocals`, `Drum Kit`, `Bass`, `Guitar`, `Keyboards`,
+	// `Percussion`, `String Section`, `Synth`, `Sound Effects`,
+	// `Brass Section`, `Woodwinds`); `extract` (**gateway extension**)
+	// extracts a single instrument/track named by `stem_name` (one call per
+	// track).
 	//
 	// Supported `stem_name` values for `mode: "extract"` (240 tracks across 12 groups):
 	// - **Vocals (7)**: `Choir`, `Lead Vocal`, `Soprano Voice`, `Synth Voice`, `Vocal Ad-Libs`, `Vocal Chop`, `Vocal Effects`
@@ -697,14 +696,13 @@ type SunoV0GatewayServiceServer interface {
 	// Splits a finished clip into stems, as suno.com's Get Stems does: two takes
 	// of the mode's parts, each stem marked with its `take`.
 	//
-	// Modes:
-	//   - `two`: splits into Vocals and Instrumental (4 stems in all).
-	//   - `twelve`: auto-splits into 12 core instrument groups (`Lead Vocal`,
-	//     `Backing Vocals`, `Drum Kit`, `Bass`, `Guitar`, `Keyboards`,
-	//     `Percussion`, `String Section`, `Synth`, `Sound Effects`,
-	//     `Brass Section`, `Woodwinds`).
-	//   - `extract` (**gateway extension**): extracts a single instrument/track
-	//     named by `stem_name` (one call per track).
+	// Modes: `two` splits into Vocals and Instrumental (4 stems in all);
+	// `twelve` auto-splits into 12 core instrument groups (`Lead Vocal`,
+	// `Backing Vocals`, `Drum Kit`, `Bass`, `Guitar`, `Keyboards`,
+	// `Percussion`, `String Section`, `Synth`, `Sound Effects`,
+	// `Brass Section`, `Woodwinds`); `extract` (**gateway extension**)
+	// extracts a single instrument/track named by `stem_name` (one call per
+	// track).
 	//
 	// Supported `stem_name` values for `mode: "extract"` (240 tracks across 12 groups):
 	// - **Vocals (7)**: `Choir`, `Lead Vocal`, `Soprano Voice`, `Synth Voice`, `Vocal Ad-Libs`, `Vocal Chop`, `Vocal Effects`

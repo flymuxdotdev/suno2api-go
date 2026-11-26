@@ -47,7 +47,13 @@ export type UsageClip = {
   title: string
   /** Null until the clip is done. */
   durationSec: number | null
-  status: 'complete' | 'streaming' | 'submitted' | 'queued' | 'error' | 'unknown'
+  status:
+    | 'complete'
+    | 'streaming'
+    | 'submitted'
+    | 'queued'
+    | 'error'
+    | 'unknown'
   errorStage?: string | null
   errorMessage?: string | null
 }

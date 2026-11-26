@@ -19,6 +19,7 @@ vi.mock('./api', () => ({
     data: mockUsageFacets(),
     isLoading: false,
   }),
+  useUsageClipMedia: () => ({ data: undefined, isLoading: false }),
 }))
 
 describe('UsageLogs', () => {

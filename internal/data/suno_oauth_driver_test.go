@@ -244,13 +244,13 @@ func TestSunoOAuthDriverFeedAndFetchClipAudioDecrypt(t *testing.T) {
 		case "/api/feed/v3":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"clips": []map[string]any{{
-					"id":              clipID,
-					"status":          "complete",
-					"title":           "Night Drive",
-					"created_at":      "2026-11-21T00:00:00Z",
-					"audio_url":       "https://studio-api-prod.suno.com/api/forbidden",
-					"image_url":       "https://cdn.example/cover.jpg",
-					"image_large_url": "https://cdn.example/cover_large.jpg",
+					"id":                  clipID,
+					"status":              "complete",
+					"title":               "Night Drive",
+					"created_at":          "2026-11-21T00:00:00Z",
+					"audio_url":           "https://studio-api-prod.suno.com/api/forbidden",
+					"image_url":           "https://cdn.example/cover.jpg",
+					"image_large_url":     "https://cdn.example/cover_large.jpg",
 					"major_model_version": "v6",
 					"media_urls": []map[string]any{{
 						"url":          srvURL + "/cdn/clip/" + clipID + ".m4a",

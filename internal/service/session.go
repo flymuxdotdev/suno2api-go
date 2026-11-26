@@ -201,11 +201,11 @@ func (a *Authenticator) Middleware() middleware.Middleware {
 // Input validation at the service boundary.
 
 const (
-	minPassword    = 8
-	maxPassword    = 128
-	maxDisplayName = 64
-	maxRoleName    = 64
-	maxRoleDesc    = 500
+	minPassword     = 8
+	maxPassword     = 128
+	maxDisplayName  = 64
+	maxRoleName     = 64
+	maxRoleDesc     = 500
 	defaultPageSize = 20
 	maxPageSize     = 100
 )

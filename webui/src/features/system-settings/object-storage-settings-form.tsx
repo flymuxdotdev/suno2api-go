@@ -122,9 +122,9 @@ export function ObjectStorageSettingsForm({
 
   const canTest = Boolean(
     endpoint.trim() &&
-      bucket.trim() &&
-      accessKey.trim() &&
-      (secretKey.trim() || settings.secretKeySet)
+    bucket.trim() &&
+    accessKey.trim() &&
+    (secretKey.trim() || settings.secretKeySet)
   )
 
   return (

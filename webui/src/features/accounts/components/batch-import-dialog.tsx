@@ -40,9 +40,7 @@ export function BatchImportDialog({ open, onClose }: BatchImportDialogProps) {
             {t('Batch import')}
           </DialogTitle>
           <DialogDescription>
-            {t(
-              'Paste OAuth session exports, one per line or as a JSON array.'
-            )}
+            {t('Paste OAuth session exports, one per line or as a JSON array.')}
           </DialogDescription>
         </DialogHeader>
         {open && <BatchForm onDone={onClose} />}

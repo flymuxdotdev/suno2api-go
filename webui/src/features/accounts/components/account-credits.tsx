@@ -45,7 +45,10 @@ export function CreditsBlock({
           )}
         >
           <RefreshCw
-            className={cn('size-3.5 shrink-0', refresh.isPending && 'animate-spin')}
+            className={cn(
+              'size-3.5 shrink-0',
+              refresh.isPending && 'animate-spin'
+            )}
           />
           <span>
             {refresh.isPending

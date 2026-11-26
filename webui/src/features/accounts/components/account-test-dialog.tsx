@@ -27,10 +27,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import {
-  streamAccountTestGenerate,
-  type AccountTestStreamEvent,
-} from '../api'
+import { streamAccountTestGenerate, type AccountTestStreamEvent } from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
 
 const DEFAULT_PROMPT = 'calm lo-fi piano beat for studying'
@@ -93,11 +90,8 @@ export function AccountTestDialog({
     setRunning(false)
   }
 
+  // Closing the dialog, or another model, ends the stream in flight.
   useEffect(() => {
-    if (!open) {
-      stopStream()
-      setEvents([])
-    }
     return () => {
       abortRef.current?.abort()
       abortRef.current = null
@@ -107,6 +101,7 @@ export function AccountTestDialog({
   function handleOpenChange(next: boolean) {
     if (!next) {
       stopStream()
+      setEvents([])
       onClose()
     }
   }
@@ -367,7 +362,9 @@ export function AccountTestDialog({
                             key={val || 'auto'}
                             type='button'
                             size='sm'
-                            variant={vocalGender === val ? 'default' : 'outline'}
+                            variant={
+                              vocalGender === val ? 'default' : 'outline'
+                            }
                             className='h-7 text-xs'
                             disabled={running}
                             onClick={() => setVocalGender(val)}
@@ -495,7 +492,11 @@ export function AccountTestDialog({
                         </div>
                       </div>
                       {c.audioUrl && (
-                        <audio controls src={c.audioUrl} className='h-8 w-full' />
+                        <audio
+                          controls
+                          src={c.audioUrl}
+                          className='h-8 w-full'
+                        />
                       )}
                       {c.songUrl && (
                         <a

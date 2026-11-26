@@ -177,20 +177,20 @@ type SunoClipRepo interface {
 
 // SunoSubmitClipPayload is the Asynq payload for TaskSunoSubmitClip.
 type SunoSubmitClipPayload struct {
-	RequestID   string         `json:"request_id"`
-	ClipIDs     []string       `json:"clip_ids"`
-	APIKeyID    uuid.UUID      `json:"api_key_id"`
-	APIKeyName  string         `json:"api_key_name"`
-	GroupID     *uuid.UUID     `json:"group_id,omitempty"`
+	RequestID   string           `json:"request_id"`
+	ClipIDs     []string         `json:"clip_ids"`
+	APIKeyID    uuid.UUID        `json:"api_key_id"`
+	APIKeyName  string           `json:"api_key_name"`
+	GroupID     *uuid.UUID       `json:"group_id,omitempty"`
 	Route       SunoGatewayRoute `json:"route"`
-	Method      string         `json:"method"`
-	Path        string         `json:"path"`
-	RawQuery    string         `json:"raw_query,omitempty"`
-	ContentType string         `json:"content_type"`
-	Body        []byte         `json:"body"`
-	StartedAt   time.Time      `json:"started_at"`
-	Attempt     int            `json:"attempt"`
-	DeadlineAt  time.Time      `json:"deadline_at"`
+	Method      string           `json:"method"`
+	Path        string           `json:"path"`
+	RawQuery    string           `json:"raw_query,omitempty"`
+	ContentType string           `json:"content_type"`
+	Body        []byte           `json:"body"`
+	StartedAt   time.Time        `json:"started_at"`
+	Attempt     int              `json:"attempt"`
+	DeadlineAt  time.Time        `json:"deadline_at"`
 }
 
 // SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.

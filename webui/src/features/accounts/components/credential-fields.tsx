@@ -3,10 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import type { AccountAuthType } from '../data/types'
-import {
-  type CredentialDraft,
-  parseCredentialExport,
-} from '../lib/credentials'
+import { type CredentialDraft, parseCredentialExport } from '../lib/credentials'
 
 /** A labelled form row: bold label, red asterisk when required, hint below. */
 export function Field({

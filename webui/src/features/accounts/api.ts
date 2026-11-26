@@ -355,7 +355,7 @@ export function useProxies() {
   return data ?? []
 }
 
-export type AccountTestGenerateInput = {
+type AccountTestGenerateInput = {
   id: string
   model?: string
   description?: string
