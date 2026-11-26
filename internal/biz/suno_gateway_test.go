@@ -666,6 +666,78 @@ func TestSunoGatewaySoundsAsyncAllocatesTwoClips(t *testing.T) {
 	}
 }
 
+// Suno answers a speech request with two clips and charges for both, so
+// both are allocated, bound and tracked: official Suno names only the first.
+func TestSunoGatewaySpeechAsyncAllocatesTwoClips(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	f.addAccount(t, "acc1", 1, "tok1")
+
+	clipRepo := newMemSunoClipRepo()
+	clipQueue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, clipQueue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusOK,
+			Body:       []byte(`{"id":"up-1","status":"submitted","clip_ids":["up-1","up-2"]}`),
+		}, nil
+	}
+
+	r := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/speech",
+		Body:        []byte(`{"script":"welcome aboard"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "speech",
+			Capability:      SunoCapSpeech,
+			AffinityMode:    AffinityNone,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
+	})
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("speech status=%d body=%s", r.StatusCode, r.Body)
+	}
+	var out struct {
+		ID      string   `json:"id"`
+		ClipIDs []string `json:"clip_ids"`
+	}
+	if err := json.Unmarshal(r.Body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.ID == "" || len(out.ClipIDs) != 2 || out.ClipIDs[0] != out.ID {
+		t.Fatalf("expected two clip_ids with id==clip_ids[0], got %s", r.Body)
+	}
+	if len(clipQueue.submits) != 1 || len(clipQueue.submits[0].ClipIDs) != 2 {
+		t.Fatalf("expected 1 submit task with 2 clip IDs, got %+v", clipQueue.submits)
+	}
+
+	if err := f.uc.SubmitClip(context.Background(), clipQueue.submits[0]); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	for i, id := range out.ClipIDs {
+		clip, err := clipRepo.GetByClipID(context.Background(), id)
+		if err != nil || clip == nil {
+			t.Fatalf("GetByClipID(%s): %v", id, err)
+		}
+		if want := []string{"up-1", "up-2"}[i]; clip.UpstreamClipID != want {
+			t.Errorf("clip %s is bound to %q, want %q", id, clip.UpstreamClipID, want)
+		}
+		if clip.CreditsUsed != 5 {
+			t.Errorf("clip %s credits_used = %d, want 5", id, clip.CreditsUsed)
+		}
+	}
+	if used := f.keyRepo.keys[key.ID]; used.Credits != 10 || used.Songs != 2 {
+		t.Errorf("key usage recorded = %d credits for %d clips, want 10 for 2", used.Credits, used.Songs)
+	}
+	entry, _ := f.logRepo.GetByRequestID(context.Background(), clipQueue.submits[0].RequestID)
+	if entry == nil || entry.Credits != 10 || len(entry.Clips) != 2 {
+		t.Errorf("usage log = %+v, want 10 credits for two clips", entry)
+	}
+}
+
 func TestSunoGatewayStemsTrackClipsForLocalDownload(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)

@@ -111,6 +111,9 @@ type SunoGatewayRoute struct {
 	FreeCredits     bool
 	Model           string
 	EmitsType       string
+	// MaxMode says the request asked for suno.com's Max Mode, which costs
+	// twice the credits of a normal clip.
+	MaxMode bool
 	// VoiceStep names the voice enrolment step this route performs, when
 	// it is one; see the VoiceStep constants.
 	VoiceStep string
@@ -1164,6 +1167,11 @@ func extractV0ResourcesAndClips(route SunoGatewayRoute, body []byte) ([]extracte
 	return resources, clips
 }
 
+// maxModeCreditMultiplier is what a Max Mode clip costs next to a normal one
+// of the same operation: 10 credits against 5, measured on 2026-11-26. Every
+// Max request is answered with two clips, at twice the credits each.
+const maxModeCreditMultiplier = 2
+
 func estimateCredits(route SunoGatewayRoute, body []byte, clipCount int) int {
 	if len(body) > 0 {
 		var m map[string]any
@@ -1182,6 +1190,9 @@ func estimateCredits(route SunoGatewayRoute, body []byte, clipCount int) int {
 		return 0
 	}
 	perClip := EstimateClipCredits(route.Operation, route.Model)
+	if route.MaxMode {
+		perClip *= maxModeCreditMultiplier
+	}
 	if clipCount <= 0 {
 		clipCount = 1
 	}

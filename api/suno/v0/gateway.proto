@@ -32,8 +32,9 @@ option go_package = "github.com/aapeli/suno2api-go/api/suno/v0;v0";
 // This document is the gateway's contract. Not every endpoint is served by the
 // gateway yet.
 service SunoV0GatewayService {
-  // Generates new audio, usually two clips per request. Returns a submission
-  // receipt; poll `GET /v0/audio/{id}` for each clip in `clip_ids`.
+  // Generates new audio, usually two clips per request, Max Mode included.
+  // Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
+  // `clip_ids`.
   //
   // Two modes. **Simple:** send `description` alone and the lyrics and style are
   // written for you. **Custom:** send `lyrics`, usually with `style` and
@@ -304,7 +305,9 @@ service SunoV0GatewayService {
 
   // Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
   // or `prompt` (the AI writes the words); `style` is only valid with `script`.
-  // Speech always uses the default model. Returns a submission receipt.
+  // Speech always uses the default model. Returns a submission receipt for
+  // two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.
+  // Official Suno names only the first take.
   rpc V0CreateSpeech(V0CreateSpeechRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/speech"
@@ -462,13 +465,13 @@ message V0CreateAudioRequest {
   string model = 6;
   // Generate an instrumental with no vocals. A `voice_id` always sings, so it takes precedence over this flag.
   bool instrumental = 7;
-  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits. Needs `lyrics` or `style`; with only a `description` it returns 400.
+  // suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip. It is accepted with a `description` alone as well.
   bool max_mode = 8 [json_name = "max_mode"];
-  // Target length of the generated audio in seconds (15–360). Omit to let the model choose. The result is a target, not a guarantee.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
   optional int32 duration = 9;
-  // Size AI-written lyrics to `duration` so short targets produce short songs (on by default when `duration` is set). Only meaningful with `duration`.
+  // Not supported by this gateway. Official Suno sizes AI-written lyrics to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400. Write lyrics of the length you want.
   optional bool duration_guidance = 10 [json_name = "duration_guidance"];
-  // Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped, so a clip that hits the cap ends abruptly. Set false to keep `duration` a soft target. Only meaningful with `duration`.
+  // Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400.
   optional bool duration_strict = 11 [json_name = "duration_strict"];
   // "male" or "female". Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.
   string vocal_gender = 12 [json_name = "vocal_gender"];
@@ -520,9 +523,9 @@ message V0CoverAudioRequest {
   string title = 5;
   // Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
   string model = 6;
-  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
+  // suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.
   bool max_mode = 7 [json_name = "max_mode"];
-  // Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
   int32 duration = 8;
   // ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always sings, so it keeps the vocals even with no `lyrics`.
   string voice_id = 9 [json_name = "voice_id"];
@@ -552,9 +555,9 @@ message V0ExtendAudioRequest {
   string model = 7;
   // Force a vocal-free continuation. Omitted, the extension matches the source: a source with vocals keeps singing, an instrumental source stays instrumental. A `voice_id` always sings, so it takes precedence.
   bool instrumental = 8;
-  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
+  // suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.
   bool max_mode = 9 [json_name = "max_mode"];
-  // Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
   int32 duration = 10;
   // ID of a voice to sing the continuation, from `GET /v0/voices`. A voice always sings, so it overrides an instrumental source.
   string voice_id = 11 [json_name = "voice_id"];
@@ -626,9 +629,9 @@ message V0MashupAudioRequest {
   string title = 6;
   // Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
   string model = 7;
-  // suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
+  // suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.
   bool max_mode = 8 [json_name = "max_mode"];
-  // Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
   int32 duration = 9;
   // Optional generation-control sliders.
   V0GenerationControls controls = 10;
@@ -701,11 +704,11 @@ message V0CreateSpeechRequest {
   string title = 5;
   // Keep a music bed under the speech. Default is no music at all.
   bool backing_music = 6 [json_name = "backing_music"];
-  // Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+  // Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
   optional int32 duration = 7;
-  // Size AI-written words to `duration` so short targets produce short speech (on by default when `duration` is set). Only meaningful with `duration`.
+  // Not supported by this gateway. Official Suno sizes AI-written words to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400.
   optional bool duration_guidance = 8 [json_name = "duration_guidance"];
-  // Guarantee the clip never runs longer than `duration` (on by default when `duration` is set). Set false to keep `duration` a soft target. Only meaningful with `duration`.
+  // Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400.
   optional bool duration_strict = 9 [json_name = "duration_strict"];
   // "male" or "female". Gender of the voice. Omit to let the model choose. A `voice_id` takes precedence.
   string vocal_gender = 10 [json_name = "vocal_gender"];

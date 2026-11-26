@@ -76,8 +76,9 @@ const (
 // This document is the gateway's contract. Not every endpoint is served by the
 // gateway yet.
 type SunoV0GatewayServiceClient interface {
-	// Generates new audio, usually two clips per request. Returns a submission
-	// receipt; poll `GET /v0/audio/{id}` for each clip in `clip_ids`.
+	// Generates new audio, usually two clips per request, Max Mode included.
+	// Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
+	// `clip_ids`.
 	//
 	// Two modes. **Simple:** send `description` alone and the lyrics and style are
 	// written for you. **Custom:** send `lyrics`, usually with `style` and
@@ -246,7 +247,9 @@ type SunoV0GatewayServiceClient interface {
 	V0CreateSounds(ctx context.Context, in *V0CreateSoundsRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
 	// Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
 	// or `prompt` (the AI writes the words); `style` is only valid with `script`.
-	// Speech always uses the default model. Returns a submission receipt.
+	// Speech always uses the default model. Returns a submission receipt for
+	// two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.
+	// Official Suno names only the first take.
 	V0CreateSpeech(ctx context.Context, in *V0CreateSpeechRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
 	// Lists the voices that can be passed as `voice_id` to `POST /v0/audio`.
 	//
@@ -623,8 +626,9 @@ func (c *sunoV0GatewayServiceClient) V0CreateVoiceVerification(ctx context.Conte
 // This document is the gateway's contract. Not every endpoint is served by the
 // gateway yet.
 type SunoV0GatewayServiceServer interface {
-	// Generates new audio, usually two clips per request. Returns a submission
-	// receipt; poll `GET /v0/audio/{id}` for each clip in `clip_ids`.
+	// Generates new audio, usually two clips per request, Max Mode included.
+	// Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
+	// `clip_ids`.
 	//
 	// Two modes. **Simple:** send `description` alone and the lyrics and style are
 	// written for you. **Custom:** send `lyrics`, usually with `style` and
@@ -793,7 +797,9 @@ type SunoV0GatewayServiceServer interface {
 	V0CreateSounds(context.Context, *V0CreateSoundsRequest) (*V0SubmissionResponse, error)
 	// Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
 	// or `prompt` (the AI writes the words); `style` is only valid with `script`.
-	// Speech always uses the default model. Returns a submission receipt.
+	// Speech always uses the default model. Returns a submission receipt for
+	// two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.
+	// Official Suno names only the first take.
 	V0CreateSpeech(context.Context, *V0CreateSpeechRequest) (*V0SubmissionResponse, error)
 	// Lists the voices that can be passed as `voice_id` to `POST /v0/audio`.
 	//

@@ -44,13 +44,15 @@ type SunoAccountTestEvent struct {
 	Error     string
 }
 
+// expectedClipCount is how many local IDs are allocated for a generation
+// before Suno answers it. Max Mode does not change it: every Max request
+// measured on 2026-11-26 was answered with two, speech included. Joining a
+// song back together is answered with one.
 func expectedClipCount(operation string) int {
-	switch strings.ToLower(strings.TrimSpace(operation)) {
-	case "full_song", "speech":
+	if strings.EqualFold(strings.TrimSpace(operation), "full_song") {
 		return 1
-	default:
-		return 2
 	}
+	return 2
 }
 
 // rewriteClipAffinityPath translates a local gateway clip_id in req.Path to its
@@ -297,6 +299,10 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		if et == "" && resp != nil {
 			_ = uc.accounts.RecordCallResult(ctx, acc.ID, true, uc.now())
 			_, upstreamClips := extractV0ResourcesAndClips(route, resp.Body)
+			// Only the clips a local ID was allocated for are kept.
+			if len(upstreamClips) > len(payload.ClipIDs) {
+				log.Warn("suno upstream returned more clips than were allocated", "request_id", payload.RequestID, "allocated", len(payload.ClipIDs), "returned", len(upstreamClips))
+			}
 			credits := estimateCredits(route, resp.Body, len(upstreamClips))
 			perClipCredits := 0
 			if len(upstreamClips) > 0 && credits > 0 {

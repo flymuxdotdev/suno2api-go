@@ -214,9 +214,11 @@ type SunoClipQueue interface {
 }
 
 // SunoClipMediaFetcher is an optional interface that a SunoDriver may implement
-// when audio download requires driver-specific decryption (e.g. Studio mango/rights).
+// when media download requires driver-specific transport/TLS fingerprinting or
+// decryption (e.g. Studio mango/rights).
 type SunoClipMediaFetcher interface {
 	FetchClipAudio(ctx context.Context, req SunoUpstreamRequest, clipID, audioURL string) (data []byte, contentType string, err error)
+	FetchMedia(ctx context.Context, req SunoUpstreamRequest, mediaURL string) (data []byte, contentType string, err error)
 }
 
 // ClipEventType enumerates state transitions published to ClipObservers.
@@ -716,7 +718,7 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 
 	// 2. Cover art (deterministic keys; skip if already uploaded).
 	if clip.CoverObjectKey == "" && clip.UpstreamCoverURL != "" && uc.store != nil {
-		if data, ct, derr := uc.httpGet(ctx, clip.UpstreamCoverURL); derr == nil && len(data) > 0 {
+		if data, ct, derr := uc.downloadMedia(ctx, clip, clip.UpstreamCoverURL); derr == nil && len(data) > 0 {
 			if ct == "" {
 				ct = "image/jpeg"
 			}
@@ -728,7 +730,7 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 		}
 	}
 	if clip.CoverLargeObjectKey == "" && clip.UpstreamCoverLargeURL != "" && uc.store != nil {
-		if data, ct, derr := uc.httpGet(ctx, clip.UpstreamCoverLargeURL); derr == nil && len(data) > 0 {
+		if data, ct, derr := uc.downloadMedia(ctx, clip, clip.UpstreamCoverLargeURL); derr == nil && len(data) > 0 {
 			if ct == "" {
 				ct = "image/jpeg"
 			}
@@ -872,7 +874,10 @@ func (uc *SunoClipPipelineUsecase) downloadAudio(ctx context.Context, clip *Suno
 				}
 				var proxyURL *url.URL
 				if freshAcc.ProxyID != nil && uc.proxies != nil {
-					proxyURL, _ = uc.proxies.ResolveProxyURL(ctx, freshAcc.ProxyID)
+					proxyURL, err = uc.proxies.ResolveProxyURL(ctx, freshAcc.ProxyID)
+					if err != nil {
+						return nil, "", err
+					}
 				}
 				return fetcher.FetchClipAudio(ctx, SunoUpstreamRequest{
 					ProxyURL:    proxyURL,
@@ -883,6 +888,26 @@ func (uc *SunoClipPipelineUsecase) downloadAudio(ctx context.Context, clip *Suno
 		}
 	}
 	return uc.httpGet(ctx, clip.UpstreamAudioURL)
+}
+
+func (uc *SunoClipPipelineUsecase) downloadMedia(ctx context.Context, clip *SunoClip, rawURL string) ([]byte, string, error) {
+	acc, drv, err := uc.resolvePollAccount(ctx, clip.AccountID)
+	if err == nil && drv != nil {
+		if fetcher, ok := drv.(SunoClipMediaFetcher); ok {
+			var proxyURL *url.URL
+			if acc.ProxyID != nil && uc.proxies != nil {
+				proxyURL, err = uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+				if err != nil {
+					return nil, "", err
+				}
+			}
+			return fetcher.FetchMedia(ctx, SunoUpstreamRequest{
+				ProxyURL: proxyURL,
+				Account:  acc,
+			}, rawURL)
+		}
+	}
+	return uc.httpGet(ctx, rawURL)
 }
 
 func (uc *SunoClipPipelineUsecase) resolvePollAccount(ctx context.Context, accountID uuid.UUID) (*SunoAccount, SunoDriver, error) {

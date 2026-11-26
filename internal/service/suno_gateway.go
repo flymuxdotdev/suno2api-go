@@ -58,6 +58,9 @@ func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0Cr
 	if req.Duration != nil && req.GetDuration() <= 0 {
 		return nil, v0InvalidRequest("duration must be positive")
 	}
+	if err := rejectDurationModifiers(req.DurationGuidance, req.DurationStrict); err != nil {
+		return nil, err
+	}
 	route := &biz.SunoGatewayRoute{
 		Operation:       "generate",
 		Capability:      biz.SunoCapAudio,
@@ -65,6 +68,7 @@ func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0Cr
 		AffinityMode:    biz.AffinityNone,
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
+		MaxMode:         req.GetMaxMode(),
 	}
 	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
 		route.Capability = biz.SunoCapVoiceGenerate
@@ -143,6 +147,9 @@ func (s *SunoGatewayService) V0DownloadAudio(ctx context.Context, req *sunov0.V0
 }
 
 func (s *SunoGatewayService) V0CreateCover(ctx context.Context, req *sunov0.V0CoverAudioRequest) (*sunov0.V0SubmissionResponse, error) {
+	if req.GetDuration() < 0 {
+		return nil, v0InvalidRequest("duration must be positive")
+	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0CoverAudioRequest)
 	bodyMsg.Id = ""
@@ -155,6 +162,7 @@ func (s *SunoGatewayService) V0CreateCover(ctx context.Context, req *sunov0.V0Co
 		Model:           strings.TrimSpace(req.GetModel()),
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
+		MaxMode:         req.GetMaxMode(),
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/covers", bodyMsg, out); err != nil {
@@ -166,6 +174,9 @@ func (s *SunoGatewayService) V0CreateCover(ctx context.Context, req *sunov0.V0Co
 func (s *SunoGatewayService) V0CreateExtension(ctx context.Context, req *sunov0.V0ExtendAudioRequest) (*sunov0.V0SubmissionResponse, error) {
 	if req.ContinueAt == nil || req.GetContinueAt() < 0 {
 		return nil, v0InvalidRequest("continue_at is required and must be >= 0")
+	}
+	if req.GetDuration() < 0 {
+		return nil, v0InvalidRequest("duration must be positive")
 	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0ExtendAudioRequest)
@@ -179,6 +190,7 @@ func (s *SunoGatewayService) V0CreateExtension(ctx context.Context, req *sunov0.
 		Model:           strings.TrimSpace(req.GetModel()),
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
+		MaxMode:         req.GetMaxMode(),
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/extensions", bodyMsg, out); err != nil {
@@ -236,6 +248,9 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 	if strings.TrimSpace(req.GetAdditionalAudioId()) == "" {
 		return nil, v0InvalidRequest("additional_audio_id is required")
 	}
+	if req.GetDuration() < 0 {
+		return nil, v0InvalidRequest("duration must be positive")
+	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0MashupAudioRequest)
 	bodyMsg.Id = ""
@@ -248,6 +263,7 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 		Model:           strings.TrimSpace(req.GetModel()),
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
+		MaxMode:         req.GetMaxMode(),
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/mashups", bodyMsg, out); err != nil {
@@ -483,6 +499,9 @@ func (s *SunoGatewayService) V0CreateSpeech(ctx context.Context, req *sunov0.V0C
 	if req.Duration != nil && req.GetDuration() <= 0 {
 		return nil, v0InvalidRequest("duration must be positive")
 	}
+	if err := rejectDurationModifiers(req.DurationGuidance, req.DurationStrict); err != nil {
+		return nil, err
+	}
 	route := &biz.SunoGatewayRoute{
 		Operation:       "speech",
 		Capability:      biz.SunoCapSpeech,
@@ -672,6 +691,24 @@ func (s *SunoGatewayService) executeRaw(ctx context.Context, route *biz.SunoGate
 
 func v0InvalidRequest(msg string) error {
 	return kerrors.BadRequest("INVALID_REQUEST", msg)
+}
+
+// rejectDurationModifiers refuses the official API's lyric guidance and hard
+// length cap. Studio has no counterpart for either, so a request that sends
+// them, whichever value, is told so instead of being served without them.
+func rejectDurationModifiers(guidance, strict *bool) error {
+	for _, f := range []struct {
+		name string
+		set  *bool
+	}{
+		{"duration_guidance", guidance},
+		{"duration_strict", strict},
+	} {
+		if f.set != nil {
+			return v0InvalidRequest(f.name + " is not supported by this gateway: leave it out")
+		}
+	}
+	return nil
 }
 
 func parseV0ErrorBody(status int, body []byte) (code, msg string) {

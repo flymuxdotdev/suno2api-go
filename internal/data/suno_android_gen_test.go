@@ -86,6 +86,23 @@ func TestAndroidGenParamsMarshalJSON(t *testing.T) {
 			},
 			want: `{"prompt":"hello world","mv":"chirp-hawk","tags":"spoken word","negative_tags":"","title":"","task":"vox","gpt_description_prompt":"","persona_id":"persona-1","metadata":{"user_tier":"plan-1","control_sliders":{"weirdness_constraint":0.5,"style_weight":1.0,"audio_weight":0.25,"aug_creativity":3},"vocal_gender":"f","create_mode":"custom","is_speech":true,"backing_music":true},"make_instrumental":false,"generation_type":"TEXT","token":"hcaptcha-tok","hybrid_rewrite":false,"override_fields":[]}`,
 		},
+		{
+			name: "max mode and target length, where the live probe put them",
+			in: &androidGenParams{
+				Prompt:   "[Verse]\nloud <quiet> & soft\n",
+				MV:       "chirp-hawk",
+				Tags:     "acoustic, soft",
+				Title:    "max probe",
+				Duration: i32(30),
+				IsRemix:  true,
+				Metadata: androidGenMetadata{
+					UserTier:   "plan-uuid-1",
+					IsMaxMode:  bptr(true),
+					CreateMode: "custom",
+				},
+			},
+			want: `{"prompt":"[Verse]\nloud <quiet> & soft\n","mv":"chirp-hawk","tags":"acoustic, soft","negative_tags":"","title":"max probe","task":"","gpt_description_prompt":"","metadata":{"user_tier":"plan-uuid-1","create_mode":"custom","is_max_mode":true,"is_speech":false},"make_instrumental":false,"duration":30,"generation_type":"TEXT","is_remix":true,"hybrid_rewrite":false,"override_fields":[]}`,
+		},
 	}
 
 	for _, tc := range tests {

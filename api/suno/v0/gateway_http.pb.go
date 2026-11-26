@@ -55,8 +55,9 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// `POST /v0/audio/uploads` would. Returns `409` while no file has arrived or
 	// the first call is still running. Poll `GET /v0/audio/{id}`.
 	V0CompleteUploadSession(context.Context, *V0UploadSessionCompleteRequest) (*V0SubmissionResponse, error)
-	// V0CreateAudio Generates new audio, usually two clips per request. Returns a submission
-	// receipt; poll `GET /v0/audio/{id}` for each clip in `clip_ids`.
+	// V0CreateAudio Generates new audio, usually two clips per request, Max Mode included.
+	// Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
+	// `clip_ids`.
 	//
 	// Two modes. **Simple:** send `description` alone and the lyrics and style are
 	// written for you. **Custom:** send `lyrics`, usually with `style` and
@@ -118,7 +119,9 @@ type SunoV0GatewayServiceHTTPServer interface {
 	V0CreateSounds(context.Context, *V0CreateSoundsRequest) (*V0SubmissionResponse, error)
 	// V0CreateSpeech Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
 	// or `prompt` (the AI writes the words); `style` is only valid with `script`.
-	// Speech always uses the default model. Returns a submission receipt.
+	// Speech always uses the default model. Returns a submission receipt for
+	// two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.
+	// Official Suno names only the first take.
 	V0CreateSpeech(context.Context, *V0CreateSpeechRequest) (*V0SubmissionResponse, error)
 	// V0CreateStems Splits a finished clip into stems, as suno.com's Get Stems does: two takes
 	// of the mode's parts, each stem marked with its `take`.
@@ -887,8 +890,9 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// `POST /v0/audio/uploads` would. Returns `409` while no file has arrived or
 	// the first call is still running. Poll `GET /v0/audio/{id}`.
 	V0CompleteUploadSession(ctx context.Context, req *V0UploadSessionCompleteRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
-	// V0CreateAudio Generates new audio, usually two clips per request. Returns a submission
-	// receipt; poll `GET /v0/audio/{id}` for each clip in `clip_ids`.
+	// V0CreateAudio Generates new audio, usually two clips per request, Max Mode included.
+	// Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
+	// `clip_ids`.
 	//
 	// Two modes. **Simple:** send `description` alone and the lyrics and style are
 	// written for you. **Custom:** send `lyrics`, usually with `style` and
@@ -950,7 +954,9 @@ type SunoV0GatewayServiceHTTPClient interface {
 	V0CreateSounds(ctx context.Context, req *V0CreateSoundsRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateSpeech Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
 	// or `prompt` (the AI writes the words); `style` is only valid with `script`.
-	// Speech always uses the default model. Returns a submission receipt.
+	// Speech always uses the default model. Returns a submission receipt for
+	// two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.
+	// Official Suno names only the first take.
 	V0CreateSpeech(ctx context.Context, req *V0CreateSpeechRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateStems Splits a finished clip into stems, as suno.com's Get Stems does: two takes
 	// of the mode's parts, each stem marked with its `take`.
@@ -1168,8 +1174,9 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CompleteUploadSession(ctx context
 	return &out, nil
 }
 
-// V0CreateAudio Generates new audio, usually two clips per request. Returns a submission
-// receipt; poll `GET /v0/audio/{id}` for each clip in `clip_ids`.
+// V0CreateAudio Generates new audio, usually two clips per request, Max Mode included.
+// Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
+// `clip_ids`.
 //
 // Two modes. **Simple:** send `description` alone and the lyrics and style are
 // written for you. **Custom:** send `lyrics`, usually with `style` and
@@ -1374,7 +1381,9 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateSounds(ctx context.Context,
 
 // V0CreateSpeech Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
 // or `prompt` (the AI writes the words); `style` is only valid with `script`.
-// Speech always uses the default model. Returns a submission receipt.
+// Speech always uses the default model. Returns a submission receipt for
+// two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.
+// Official Suno names only the first take.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateSpeech(ctx context.Context, in *V0CreateSpeechRequest, opts ...http.CallOption) (*V0SubmissionResponse, error) {
 	var out V0SubmissionResponse
 	pattern := "/v0/speech"

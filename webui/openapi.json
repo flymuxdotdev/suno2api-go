@@ -2009,7 +2009,7 @@
         "tags": [
           "SunoV0GatewayService"
         ],
-        "description": "Generates new audio, usually two clips per request. Returns a submission\n receipt; poll `GET /v0/audio/{id}` for each clip in `clip_ids`.\n\n Two modes. **Simple:** send `description` alone and the lyrics and style are\n written for you. **Custom:** send `lyrics`, usually with `style` and\n `title`. Mixing the modes returns `400`. With `instrumental: true`, both\n `lyrics` and `description` may be omitted.",
+        "description": "Generates new audio, usually two clips per request, Max Mode included.\n Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in\n `clip_ids`.\n\n Two modes. **Simple:** send `description` alone and the lyrics and style are\n written for you. **Custom:** send `lyrics`, usually with `style` and\n `title`. Mixing the modes returns `400`. With `instrumental: true`, both\n `lyrics` and `description` may be omitted.",
         "operationId": "V0CreateAudio",
         "requestBody": {
           "content": {
@@ -2653,7 +2653,7 @@
         "tags": [
           "SunoV0GatewayService"
         ],
-        "description": "Splits a finished clip into stems, as suno.com's Get Stems does: two takes\n of the mode's parts, each stem marked with its `take`. `two` gives a vocals\n and an instrumental stem (4 stems in all); `twelve` gives 12 parts (24\n stems in all).\n\n The split runs in the background. Poll\n `GET /v0/audio/{id}/stems/{group_id}` with the returned `id` until `status`\n leaves `pending`, typically within a minute or two.",
+        "description": "Splits a finished clip into stems, as suno.com's Get Stems does: two takes\n of the mode's parts, each stem marked with its `take`.\n\n Modes:\n - `two`: splits into Vocals and Instrumental (4 stems in all).\n - `twelve`: auto-splits into 12 core instrument groups (`Lead Vocal`,\n   `Backing Vocals`, `Drum Kit`, `Bass`, `Guitar`, `Keyboards`,\n   `Percussion`, `String Section`, `Synth`, `Sound Effects`,\n   `Brass Section`, `Woodwinds`).\n - `extract` (**gateway extension**): extracts a single instrument/track\n   named by `stem_name` (one call per track).\n\n Supported `stem_name` values for `mode: \"extract\"` (240 tracks across 12 groups):\n - **Vocals (7)**: `Choir`, `Lead Vocal`, `Soprano Voice`, `Synth Voice`, `Vocal Ad-Libs`, `Vocal Chop`, `Vocal Effects`\n - **Backing Vocals (1)**: `Backing Vocals`\n - **Drums (13)**: `808`, `Acoustic Drum Kit`, `Bass Drum`, `Cymbals`, `Drum Fills`, `Drum Kit`, `Electronic Drum Kit`, `Hi-Hat`, `Kick`, `Snare`, `Sticks`, `Taiko`, `Timpani`\n - **Bass (11)**: `Acoustic Bass`, `Bass`, `Bass Guitar`, `Bowed Bass`, `Double Bass`, `Electric Bass`, `Fretless Bass`, `Guitarron`, `Sub Bass`, `Synth Bass`, `Upright Bass`\n - **Guitar (39)**: `12-String Guitar`, `Acoustic Guitar`, `Baglama`, `Bajo Quinto`, `Banjo`, `Baritone Guitar`, `Bouzouki`, `Charango`, `Classical Guitar`, `Clean Guitar`, `Cumbus`, `Distorted Electric Guitar`, `Dobro`, `E-Bow`, `Electric Guitar`, `Guitar`, `Guitar Synth`, `Lap Steel Guitar`, `Lead Acoustic Guitar`, `Lead Electric Guitar`, `Lead Guitar`, `Lute`, `Mandolin`, `Nylon Guitar`, `Oud`, `Pedal Steel Guitar`, `Reverse Guitar`, `Rhythm Acoustic Guitar`, `Rhythm Acoustic Guitar (Arpeggio)`, `Rhythm Electric Guitar`, `Rhythm Electric Guitar (Arpeggio)`, `Rhythm Guitar`, `Ronroco`, `Sarod`, `Shamisen`, `Sitar`, `Solo Guitar`, `Ukulele`, `Wah Guitar`\n - **Keyboard (19)**: `Accordion`, `Celesta`, `Clavinet`, `Digital Piano`, `Dulcitone`, `Electric Piano`, `Grand Piano`, `Harmonium`, `Harpsichord`, `Keyboards`, `Melodica`, `Music Box`, `Organ`, `Piano`, `Prepared Piano`, `Pump Organ`, `Rhodes`, `Toy Piano`, `Wurlitzer`\n - **Percussion (44)**: `Agogo`, `Bells`, `Berimbau`, `Body Percussion`, `Bongos`, `Cabasa`, `Castanets`, `Chimes`, `Clap`, `Congas`, `Cowbell`, `Djembe`, `Electronic Percussion`, `Ethnic Percussion`, `Finger Cymbal`, `Finger Snap`, `Frame Drum`, `Glockenspiel`, `Gong`, `Hand Clap`, `Janggu`, `Latin Percussion`, `Lokole`, `Mallets`, `Maracas`, `Marimba`, `Metal Bars`, `Metals`, `Ohayashi`, `Orchestral Percussion`, `Percussion`, `Pitched Percussion`, `Rain Stick`, `Shaker`, `Steel Drums`, `Tabla`, `Talking Drum`, `Tambourine`, `Timbales`, `Triangle`, `Tubular Bells`, `Vibraphone`, `Wind Chimes`, `Xylophone`\n - **Strings (29)**: `Ajaeng`, `Cello`, `Cimbalom`, `Dulcimer`, `Fiddle`, `Gayageum`, `Haegeum`, `Hammered Dulcimer`, `Harp`, `Koto`, `Legato Strings`, `Low Strings`, `Nyatiti`, `Orchestra`, `Orutu`, `Pizzicato Strings`, `Plucked Strings`, `Qanun`, `Salterio`, `Santur`, `Solo Cello`, `Solo Violin`, `Staccato Strings`, `String Section`, `Synth Strings`, `Viola`, `Violin`, `Yangqin`, `Zither`\n - **Woodwinds (29)**: `Alto Flute`, `Alto Saxophone`, `Bagpipes`, `Bansuri`, `Baritone Saxophone`, `Bassoon`, `Clarinet`, `Daegeum`, `Didgeridoo`, `Duduk`, `English Horn`, `Flute`, `Fue`, `Fula Flute`, `Harmonica`, `Ney`, `Oboe`, `Ocarina`, `Pan Flute`, `Piccolo`, `Piri`, `Recorder`, `Saxophone`, `Shakuhachi`, `Soprano Saxophone`, `Tenor Saxophone`, `Whistle`, `Woodwinds`, `Zurna`\n - **Brass (12)**: `Brass Section`, `Cornet`, `Flugelhorn`, `French Horn`, `Horns`, `Low Brass`, `Muted Trumpet`, `Sousaphone`, `Synth Brass`, `Trombone`, `Trumpet`, `Tuba`\n - **Synth (21)**: `Arpeggiated Synth`, `Arpeggiator`, `Braams`, `Drone`, `Moog`, `Pluck`, `Saw`, `Stabs`, `Synth`, `Synth Ambient`, `Synth Arp`, `Synth Drone`, `Synth Flute`, `Synth Keys`, `Synth Lead`, `Synth Pad`, `Synth Pluck`, `Synth Pulses`, `Synth Sequence`, `Synth Stabs`, `Theremin`\n - **FX (15)**: `Clock`, `Dolceola`, `Impacts`, `Jew's Harp`, `Kazoo`, `Orchestra Hit`, `Ostinato`, `Reverb`, `Reverse`, `Risers`, `Sound Design`, `Sound Effects`, `Sting`, `Sub Hits`, `Transitions`\n\n The split runs in the background. Poll\n `GET /v0/audio/{id}/stems/{group_id}` with the returned `id` until `status`\n leaves `pending`, typically within a minute or two.",
         "operationId": "V0CreateStems",
         "parameters": [
           {
@@ -2855,7 +2855,7 @@
         "tags": [
           "SunoV0GatewayService"
         ],
-        "description": "Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)\n or `prompt` (the AI writes the words); `style` is only valid with `script`.\n Speech always uses the default model. Returns a submission receipt.",
+        "description": "Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)\n or `prompt` (the AI writes the words); `style` is only valid with `script`.\n Speech always uses the default model. Returns a submission receipt for\n two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.\n Official Suno names only the first take.",
         "operationId": "V0CreateSpeech",
         "requestBody": {
           "content": {
@@ -4624,11 +4624,11 @@
           },
           "max_mode": {
             "type": "boolean",
-            "description": "suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits."
+            "description": "suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip."
           },
           "duration": {
             "type": "integer",
-            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose.",
+            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.",
             "format": "int32"
           },
           "voice_id": {
@@ -4682,20 +4682,20 @@
           },
           "max_mode": {
             "type": "boolean",
-            "description": "suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits. Needs `lyrics` or `style`; with only a `description` it returns 400."
+            "description": "suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip. It is accepted with a `description` alone as well."
           },
           "duration": {
             "type": "integer",
-            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose. The result is a target, not a guarantee.",
+            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.",
             "format": "int32"
           },
           "duration_guidance": {
             "type": "boolean",
-            "description": "Size AI-written lyrics to `duration` so short targets produce short songs (on by default when `duration` is set). Only meaningful with `duration`."
+            "description": "Not supported by this gateway. Official Suno sizes AI-written lyrics to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400. Write lyrics of the length you want."
           },
           "duration_strict": {
             "type": "boolean",
-            "description": "Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped, so a clip that hits the cap ends abruptly. Set false to keep `duration` a soft target. Only meaningful with `duration`."
+            "description": "Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400."
           },
           "vocal_gender": {
             "type": "string",
@@ -4789,16 +4789,16 @@
           },
           "duration": {
             "type": "integer",
-            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose.",
+            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.",
             "format": "int32"
           },
           "duration_guidance": {
             "type": "boolean",
-            "description": "Size AI-written words to `duration` so short targets produce short speech (on by default when `duration` is set). Only meaningful with `duration`."
+            "description": "Not supported by this gateway. Official Suno sizes AI-written words to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400."
           },
           "duration_strict": {
             "type": "boolean",
-            "description": "Guarantee the clip never runs longer than `duration` (on by default when `duration` is set). Set false to keep `duration` a soft target. Only meaningful with `duration`."
+            "description": "Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400."
           },
           "vocal_gender": {
             "type": "string",
@@ -4826,15 +4826,15 @@
         "properties": {
           "mode": {
             "type": "string",
-            "description": "\"two\" or \"twelve\". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 parts.",
-            "enum": [
-              "two",
-              "twelve"
-            ]
+            "description": "\"two\", \"twelve\", or \"extract\" (gateway extension when `stem_name` is set). `two`: vocals and instrumental. `twelve`: 12 instrument stems. `extract`: single instrument named by `stem_name`."
           },
           "idempotency_key": {
             "type": "string",
             "description": "Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry starts another split."
+          },
+          "stem_name": {
+            "type": "string",
+            "description": "Gateway extension. Exact instrument or stem name to extract when `mode` is \"extract\" (e.g. \"Lead Vocal\", \"Drum Kit\", \"Electric Guitar\", \"String Section\"). See the `POST /v0/audio/{id}/stems` description for all 240 supported names."
           }
         }
       },
@@ -4999,11 +4999,11 @@
           },
           "max_mode": {
             "type": "boolean",
-            "description": "suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits."
+            "description": "suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip."
           },
           "duration": {
             "type": "integer",
-            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose.",
+            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.",
             "format": "int32"
           },
           "voice_id": {
@@ -5298,11 +5298,11 @@
           },
           "max_mode": {
             "type": "boolean",
-            "description": "suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits."
+            "description": "suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip."
           },
           "duration": {
             "type": "integer",
-            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose.",
+            "description": "Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.",
             "format": "int32"
           },
           "controls": {

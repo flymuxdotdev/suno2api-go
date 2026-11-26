@@ -503,3 +503,27 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 		t.Fatalf("unexpected lyrics-alignment body: %s", resp.Body)
 	}
 }
+
+func TestSunoOAuthDriverFetchMediaUsesAndroidHeaders(t *testing.T) {
+	var gotUA, gotOrigin, gotReferer string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		gotOrigin = r.Header.Get("Origin")
+		gotReferer = r.Header.Get("Referer")
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("fake-jpeg-bytes"))
+	}))
+	defer srv.Close()
+
+	drv := newTestOAuthDriver(srv.URL, nil)
+	data, ct, err := drv.FetchMedia(context.Background(), biz.SunoUpstreamRequest{}, srv.URL+"/cover.jpg")
+	if err != nil {
+		t.Fatalf("FetchMedia: %v", err)
+	}
+	if string(data) != "fake-jpeg-bytes" || ct != "image/jpeg" {
+		t.Fatalf("unexpected FetchMedia result: ct=%q len=%d", ct, len(data))
+	}
+	if gotUA != sunoAndroidUA || gotOrigin != "" || gotReferer != "" {
+		t.Fatalf("expected Android headers on FetchMedia, got ua=%q origin=%q referer=%q", gotUA, gotOrigin, gotReferer)
+	}
+}

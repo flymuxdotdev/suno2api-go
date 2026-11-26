@@ -241,6 +241,41 @@ func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstrea
 	return decryptSunoPlayback(in.AccessToken, clipID, rights.Key, rights.IV, raw)
 }
 
+// FetchMedia implements biz.SunoClipMediaFetcher for plain media assets (such
+// as cover art on Suno's CDN) using the Android OkHttp TLS fingerprint and proxy.
+func (d *sunoOAuthDriver) FetchMedia(ctx context.Context, in biz.SunoUpstreamRequest, mediaURL string) ([]byte, string, error) {
+	ctx = withSunoAnonID(ctx, in.Account)
+	mediaURL = strings.TrimSpace(mediaURL)
+	if mediaURL == "" {
+		return nil, "", fmt.Errorf("suno oauth fetch media: empty media url")
+	}
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, "", err
+	}
+	req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, mediaURL, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	applyAndroidHeaders(req, "", "", sunoAnonIDFromContext(ctx))
+	resp, err := doer.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := readSunoResponseBody(resp, sunoMaxCiphertextBytes+1)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(body) > sunoMaxCiphertextBytes {
+		return nil, "", fmt.Errorf("suno media body exceeds %d bytes", sunoMaxCiphertextBytes)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", fmt.Errorf("suno media download status=%d", resp.StatusCode)
+	}
+	return body, resp.Header.Get("Content-Type"), nil
+}
+
 // --- Studio Generation & Captcha ---
 
 type studioGenerateResponse struct {
@@ -357,6 +392,8 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 		Instrumental  bool               `json:"instrumental"`
 		VocalGender   string             `json:"vocal_gender"`
 		MIDIUploadID  string             `json:"midi_upload_id"`
+		MaxMode       bool               `json:"max_mode"`
+		Duration      *int32             `json:"duration"`
 		Controls      *v0ControlsRequest `json:"controls"`
 	}
 	if len(in.Body) > 0 {
@@ -389,6 +426,7 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
 	genReq.UserUploadedMIDIID = midiID
+	applyGenOptions(genReq, req.MaxMode, req.Duration)
 	if isSimple {
 		genReq.Metadata.CreateMode = "simple"
 		genReq.Task = "agentic_thinking"
@@ -419,6 +457,8 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 		Lyrics        string             `json:"lyrics"`
 		Title         string             `json:"title"`
 		Model         string             `json:"model"`
+		MaxMode       bool               `json:"max_mode"`
+		Duration      *int32             `json:"duration"`
 		Controls      *v0ControlsRequest `json:"controls"`
 	}
 	if len(in.Body) > 0 {
@@ -446,6 +486,7 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 	genReq.Prompt = strings.TrimSpace(req.Lyrics)
 	genReq.Tags = strings.TrimSpace(req.Style)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
+	applyGenOptions(genReq, req.MaxMode, req.Duration)
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
 }
 
@@ -458,6 +499,8 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 		Title         string             `json:"title"`
 		Model         string             `json:"model"`
 		Instrumental  bool               `json:"instrumental"`
+		MaxMode       bool               `json:"max_mode"`
+		Duration      *int32             `json:"duration"`
 		Controls      *v0ControlsRequest `json:"controls"`
 	}
 	if len(in.Body) > 0 {
@@ -479,10 +522,14 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 	genReq.Metadata.CreateMode = "custom"
 	genReq.ContinueClipID = strings.TrimSpace(clipID)
 	genReq.ContinueAt = req.ContinueAt
+	// Studio refuses a continuation that names no task ("Inconsistent task
+	// and generation params"); its own clips carry task "extend".
+	genReq.Task = "extend"
 	genReq.PersonaID = strings.TrimSpace(in.PersonaID)
 	genReq.Prompt = strings.TrimSpace(req.Lyrics)
 	genReq.Tags = strings.TrimSpace(req.Style)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
+	applyGenOptions(genReq, req.MaxMode, req.Duration)
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
 }
 
@@ -689,6 +736,8 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 		Lyrics            string             `json:"lyrics"`
 		Title             string             `json:"title"`
 		Model             string             `json:"model"`
+		MaxMode           bool               `json:"max_mode"`
+		Duration          *int32             `json:"duration"`
 		Controls          *v0ControlsRequest `json:"controls"`
 	}
 	if len(in.Body) > 0 {
@@ -714,6 +763,7 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 	genReq.MashupClipIDs = []string{strings.TrimSpace(clipID), strings.TrimSpace(req.AdditionalAudioID)}
 	genReq.Prompt = strings.TrimSpace(req.Lyrics)
 	genReq.Tags = strings.TrimSpace(req.Style)
+	applyGenOptions(genReq, req.MaxMode, req.Duration)
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
 }
 
@@ -766,6 +816,7 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 		Title         string `json:"title"`
 		BackingMusic  *bool  `json:"backing_music"`
 		VocalGender   string `json:"vocal_gender"`
+		Duration      *int32 `json:"duration"`
 	}
 	if len(in.Body) > 0 {
 		if err := json.Unmarshal(in.Body, &req); err != nil {
@@ -806,6 +857,7 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 		}
 		genReq.PersonaID = personaID
 	}
+	applyGenOptions(genReq, false, req.Duration)
 	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
 }
 
@@ -1153,7 +1205,7 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, doer sunoDoer, up
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Content-Type", form.FormDataContentType())
+		applyAndroidHeaders(req, form.FormDataContentType(), "", sunoAnonIDFromContext(ctx))
 		req.ContentLength = int64(body.Len())
 		resp, err = doer.Do(req)
 		if err != nil {
@@ -1274,6 +1326,17 @@ func (d *sunoOAuthDriver) doStudioJSON(ctx context.Context, doer sunoDoer, metho
 }
 
 // --- Pure Mapping Helpers ---
+
+// applyGenOptions sets the two generation options Suno's Android app has no
+// field for, and so sends only when a client asks: Max mode, which is
+// metadata, and a target length in seconds, which is top-level. max_mode is
+// a plain bool, so false is the same as not asking.
+func applyGenOptions(genReq *androidGenParams, maxMode bool, duration *int32) {
+	if maxMode {
+		genReq.Metadata.IsMaxMode = &maxMode
+	}
+	genReq.Duration = duration
+}
 
 func buildBaseAndroidGenerate(acc *biz.SunoAccount, model, title, negTags string, instrumental bool, captchaToken string) *androidGenParams {
 	accID := uuid.Nil
@@ -1532,15 +1595,31 @@ func v0DriverError(status int, code, msg string) *biz.SunoUpstreamResponse {
 	})
 }
 
+// passthroughStudioError turns a Studio error into a /v0/ error response,
+// keeping what Studio said about it. Studio explains a refusal twice over:
+// detail is a sentence, or for a failed validation a list of the fields
+// that were wrong, and detail_fallback says in plainer terms what the
+// matter was. Both are passed on, so that a client can tell a field it got
+// wrong from a refusal it can do nothing about.
 func passthroughStudioError(status int, raw []byte) *biz.SunoUpstreamResponse {
 	var parsed struct {
-		Detail  string `json:"detail"`
-		Error   string `json:"error"`
-		Message string `json:"message"`
-		Code    string `json:"code"`
+		Detail         json.RawMessage `json:"detail"`
+		DetailFallback string          `json:"detail_fallback"`
+		Error          string          `json:"error"`
+		Message        string          `json:"message"`
+		Code           string          `json:"code"`
 	}
 	_ = json.Unmarshal(raw, &parsed)
-	msg := strings.TrimSpace(parsed.Detail)
+	detail := studioErrorDetail(parsed.Detail)
+	msg := detail
+	if fallback := strings.TrimSpace(parsed.DetailFallback); fallback != "" {
+		switch {
+		case detail == "":
+			msg = fallback
+		case fallback != detail:
+			msg += " (" + fallback + ")"
+		}
+	}
 	if msg == "" {
 		msg = strings.TrimSpace(parsed.Error)
 	}
@@ -1549,6 +1628,9 @@ func passthroughStudioError(status int, raw []byte) *biz.SunoUpstreamResponse {
 	}
 	if msg == "" {
 		msg = http.StatusText(status)
+	}
+	if r := []rune(msg); len(r) > maxStudioErrorRunes {
+		msg = string(r[:maxStudioErrorRunes]) + "…"
 	}
 	code := strings.TrimSpace(parsed.Code)
 	if code == "" {
@@ -1572,4 +1654,55 @@ func passthroughStudioError(status int, raw []byte) *biz.SunoUpstreamResponse {
 		}
 	}
 	return v0DriverError(status, code, msg)
+}
+
+// maxStudioErrorRunes is how much of what Studio said is passed on. The
+// list a field was checked against can be long.
+const maxStudioErrorRunes = 512
+
+// studioErrorDetail reads the detail of a Studio error: a sentence, or the
+// list of fields that failed validation joined into one line, each as
+// "params.task: Input should be …". It is empty when there is none.
+func studioErrorDetail(detail json.RawMessage) string {
+	if len(detail) == 0 {
+		return ""
+	}
+	var sentence string
+	if json.Unmarshal(detail, &sentence) == nil {
+		return strings.TrimSpace(sentence)
+	}
+	var issues []any
+	if json.Unmarshal(detail, &issues) != nil {
+		return ""
+	}
+	parts := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		switch issue := issue.(type) {
+		case string:
+			parts = append(parts, issue)
+		case map[string]any:
+			msg, _ := issue["msg"].(string)
+			if msg == "" {
+				continue
+			}
+			if field := errorField(issue["loc"]); field != "" {
+				msg = field + ": " + msg
+			}
+			parts = append(parts, msg)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+// errorField names the field a validation issue is about, from where the
+// issue says it is: "body", "params" and "task" becomes "body.params.task".
+func errorField(loc any) string {
+	at, _ := loc.([]any)
+	var field []string
+	for _, one := range at {
+		if s, ok := one.(string); ok && s != "" {
+			field = append(field, s)
+		}
+	}
+	return strings.Join(field, ".")
 }

@@ -725,11 +725,11 @@ export type V0CoverAudioRequest = {
      */
     model?: string;
     /**
-     * suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
+     * suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.
      */
     max_mode?: boolean;
     /**
-     * Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+     * Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
      */
     duration?: number;
     /**
@@ -776,19 +776,19 @@ export type V0CreateAudioRequest = {
      */
     instrumental?: boolean;
     /**
-     * suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits. Needs `lyrics` or `style`; with only a `description` it returns 400.
+     * suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip. It is accepted with a `description` alone as well.
      */
     max_mode?: boolean;
     /**
-     * Target length of the generated audio in seconds (15–360). Omit to let the model choose. The result is a target, not a guarantee.
+     * Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
      */
     duration?: number;
     /**
-     * Size AI-written lyrics to `duration` so short targets produce short songs (on by default when `duration` is set). Only meaningful with `duration`.
+     * Not supported by this gateway. Official Suno sizes AI-written lyrics to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400. Write lyrics of the length you want.
      */
     duration_guidance?: boolean;
     /**
-     * Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped, so a clip that hits the cap ends abruptly. Set false to keep `duration` a soft target. Only meaningful with `duration`.
+     * Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400.
      */
     duration_strict?: boolean;
     /**
@@ -871,15 +871,15 @@ export type V0CreateSpeechRequest = {
      */
     backing_music?: boolean;
     /**
-     * Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+     * Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
      */
     duration?: number;
     /**
-     * Size AI-written words to `duration` so short targets produce short speech (on by default when `duration` is set). Only meaningful with `duration`.
+     * Not supported by this gateway. Official Suno sizes AI-written words to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400.
      */
     duration_guidance?: boolean;
     /**
-     * Guarantee the clip never runs longer than `duration` (on by default when `duration` is set). Set false to keep `duration` a soft target. Only meaningful with `duration`.
+     * Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400.
      */
     duration_strict?: boolean;
     /**
@@ -898,13 +898,17 @@ export type V0CreateSpeechRequest = {
 
 export type V0CreateStemsRequest = {
     /**
-     * "two" or "twelve". `two`: two takes of a vocals stem and an instrumental stem. `twelve`: two takes of 12 parts.
+     * "two", "twelve", or "extract" (gateway extension when `stem_name` is set). `two`: vocals and instrumental. `twelve`: 12 instrument stems. `extract`: single instrument named by `stem_name`.
      */
-    mode: 'two' | 'twelve';
+    mode: string;
     /**
      * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry starts another split.
      */
     idempotency_key?: string;
+    /**
+     * Gateway extension. Exact instrument or stem name to extract when `mode` is "extract" (e.g. "Lead Vocal", "Drum Kit", "Electric Guitar", "String Section"). See the `POST /v0/audio/{id}/stems` description for all 240 supported names.
+     */
+    stem_name?: string;
 };
 
 /**
@@ -1053,11 +1057,11 @@ export type V0ExtendAudioRequest = {
      */
     instrumental?: boolean;
     /**
-     * suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
+     * suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.
      */
     max_mode?: boolean;
     /**
-     * Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+     * Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
      */
     duration?: number;
     /**
@@ -1292,11 +1296,11 @@ export type V0MashupAudioRequest = {
      */
     model?: string;
     /**
-     * suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
+     * suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.
      */
     max_mode?: boolean;
     /**
-     * Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+     * Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
      */
     duration?: number;
     /**

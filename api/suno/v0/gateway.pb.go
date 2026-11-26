@@ -285,13 +285,13 @@ type V0CreateAudioRequest struct {
 	Model string `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
 	// Generate an instrumental with no vocals. A `voice_id` always sings, so it takes precedence over this flag.
 	Instrumental bool `protobuf:"varint,7,opt,name=instrumental,proto3" json:"instrumental,omitempty"`
-	// suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits. Needs `lyrics` or `style`; with only a `description` it returns 400.
+	// suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip. It is accepted with a `description` alone as well.
 	MaxMode bool `protobuf:"varint,8,opt,name=max_mode,proto3" json:"max_mode,omitempty"`
-	// Target length of the generated audio in seconds (15–360). Omit to let the model choose. The result is a target, not a guarantee.
+	// Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
 	Duration *int32 `protobuf:"varint,9,opt,name=duration,proto3,oneof" json:"duration,omitempty"`
-	// Size AI-written lyrics to `duration` so short targets produce short songs (on by default when `duration` is set). Only meaningful with `duration`.
+	// Not supported by this gateway. Official Suno sizes AI-written lyrics to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400. Write lyrics of the length you want.
 	DurationGuidance *bool `protobuf:"varint,10,opt,name=duration_guidance,proto3,oneof" json:"duration_guidance,omitempty"`
-	// Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped, so a clip that hits the cap ends abruptly. Set false to keep `duration` a soft target. Only meaningful with `duration`.
+	// Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400.
 	DurationStrict *bool `protobuf:"varint,11,opt,name=duration_strict,proto3,oneof" json:"duration_strict,omitempty"`
 	// "male" or "female". Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.
 	VocalGender string `protobuf:"bytes,12,opt,name=vocal_gender,proto3" json:"vocal_gender,omitempty"`
@@ -603,9 +603,9 @@ type V0CoverAudioRequest struct {
 	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
 	// Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
 	Model string `protobuf:"bytes,6,opt,name=model,proto3" json:"model,omitempty"`
-	// suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
+	// suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.
 	MaxMode bool `protobuf:"varint,7,opt,name=max_mode,proto3" json:"max_mode,omitempty"`
-	// Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+	// Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
 	Duration int32 `protobuf:"varint,8,opt,name=duration,proto3" json:"duration,omitempty"`
 	// ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always sings, so it keeps the vocals even with no `lyrics`.
 	VoiceId string `protobuf:"bytes,9,opt,name=voice_id,proto3" json:"voice_id,omitempty"`
@@ -742,9 +742,9 @@ type V0ExtendAudioRequest struct {
 	Model string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
 	// Force a vocal-free continuation. Omitted, the extension matches the source: a source with vocals keeps singing, an instrumental source stays instrumental. A `voice_id` always sings, so it takes precedence.
 	Instrumental bool `protobuf:"varint,8,opt,name=instrumental,proto3" json:"instrumental,omitempty"`
-	// suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
+	// suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.
 	MaxMode bool `protobuf:"varint,9,opt,name=max_mode,proto3" json:"max_mode,omitempty"`
-	// Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+	// Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
 	Duration int32 `protobuf:"varint,10,opt,name=duration,proto3" json:"duration,omitempty"`
 	// ID of a voice to sing the continuation, from `GET /v0/voices`. A voice always sings, so it overrides an instrumental source.
 	VoiceId string `protobuf:"bytes,11,opt,name=voice_id,proto3" json:"voice_id,omitempty"`
@@ -1109,9 +1109,9 @@ type V0MashupAudioRequest struct {
 	Title string `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
 	// Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
 	Model string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
-	// suno.com's Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.
+	// suno.com's Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.
 	MaxMode bool `protobuf:"varint,8,opt,name=max_mode,proto3" json:"max_mode,omitempty"`
-	// Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+	// Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
 	Duration int32 `protobuf:"varint,9,opt,name=duration,proto3" json:"duration,omitempty"`
 	// Optional generation-control sliders.
 	Controls *V0GenerationControls `protobuf:"bytes,10,opt,name=controls,proto3" json:"controls,omitempty"`
@@ -1611,11 +1611,11 @@ type V0CreateSpeechRequest struct {
 	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
 	// Keep a music bed under the speech. Default is no music at all.
 	BackingMusic bool `protobuf:"varint,6,opt,name=backing_music,proto3" json:"backing_music,omitempty"`
-	// Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+	// Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.
 	Duration *int32 `protobuf:"varint,7,opt,name=duration,proto3,oneof" json:"duration,omitempty"`
-	// Size AI-written words to `duration` so short targets produce short speech (on by default when `duration` is set). Only meaningful with `duration`.
+	// Not supported by this gateway. Official Suno sizes AI-written words to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400.
 	DurationGuidance *bool `protobuf:"varint,8,opt,name=duration_guidance,proto3,oneof" json:"duration_guidance,omitempty"`
-	// Guarantee the clip never runs longer than `duration` (on by default when `duration` is set). Set false to keep `duration` a soft target. Only meaningful with `duration`.
+	// Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400.
 	DurationStrict *bool `protobuf:"varint,9,opt,name=duration_strict,proto3,oneof" json:"duration_strict,omitempty"`
 	// "male" or "female". Gender of the voice. Omit to let the model choose. A `voice_id` takes precedence.
 	VocalGender string `protobuf:"bytes,10,opt,name=vocal_gender,proto3" json:"vocal_gender,omitempty"`

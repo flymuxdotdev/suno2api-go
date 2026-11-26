@@ -102,6 +102,7 @@ type androidGenMetadata struct {
 	ControlSliders *androidControlSliders
 	VocalGender    string
 	CreateMode     string
+	IsMaxMode      *bool
 	IsSpeech       bool
 	BackingMusic   *bool
 }
@@ -113,12 +114,16 @@ func (m androidGenMetadata) marshalOrdered() json.RawMessage {
 		{"control_sliders", sliders, sliders == nil},
 		{"vocal_gender", m.VocalGender, m.VocalGender == ""},
 		{"create_mode", m.CreateMode, false},
+		{"is_max_mode", m.IsMaxMode, m.IsMaxMode == nil},
 		{"is_speech", m.IsSpeech, false},
 		{"backing_music", m.BackingMusic, m.BackingMusic == nil},
 	}))
 }
 
 // androidGenParams models Suno Android 1.98.0's GenParamsSpec for POST /api/generate/v2/.
+//
+// Duration and metadata's is_max_mode are not in the spec: Suno's web client
+// sends them, and the gateway sends them only when a client asks.
 type androidGenParams struct {
 	Prompt               string
 	MV                   string
@@ -137,16 +142,17 @@ type androidGenParams struct {
 	InfillStartS         *float64
 	InfillEndS           *float64
 	MashupClipIDs        []string
+	Duration             *int32
 	GenerationType       string
-	Token             string
-	IsRemix           bool
-	HybridRewrite     bool
-	OverrideFields    []any
-	StemTypeID         *int
-	StemTypeGroupName  string
-	StemTask           string
-	StemName           string
-	UserUploadedMIDIID string
+	Token                string
+	IsRemix              bool
+	HybridRewrite        bool
+	OverrideFields       []any
+	StemTypeID           *int
+	StemTypeGroupName    string
+	StemTask             string
+	StemName             string
+	UserUploadedMIDIID   string
 }
 
 func (p *androidGenParams) MarshalJSON() ([]byte, error) {
@@ -176,6 +182,7 @@ func (p *androidGenParams) MarshalJSON() ([]byte, error) {
 		{"infill_start_s", optKDouble(p.InfillStartS), p.InfillStartS == nil},
 		{"infill_end_s", optKDouble(p.InfillEndS), p.InfillEndS == nil},
 		{"mashup_clip_ids", p.MashupClipIDs, len(p.MashupClipIDs) == 0},
+		{"duration", p.Duration, p.Duration == nil},
 		{"generation_type", genType, false},
 		{"token", p.Token, p.Token == ""},
 		{"is_remix", p.IsRemix, !p.IsRemix},

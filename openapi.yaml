@@ -1266,8 +1266,9 @@ paths:
             tags:
                 - SunoV0GatewayService
             description: |-
-                Generates new audio, usually two clips per request. Returns a submission
-                 receipt; poll `GET /v0/audio/{id}` for each clip in `clip_ids`.
+                Generates new audio, usually two clips per request, Max Mode included.
+                 Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
+                 `clip_ids`.
 
                  Two modes. **Simple:** send `description` alone and the lyrics and style are
                  written for you. **Custom:** send `lyrics`, usually with `style` and
@@ -1870,7 +1871,9 @@ paths:
             description: |-
                 Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
                  or `prompt` (the AI writes the words); `style` is only valid with `script`.
-                 Speech always uses the default model. Returns a submission receipt.
+                 Speech always uses the default model. Returns a submission receipt for
+                 two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.
+                 Official Suno names only the first take.
             operationId: SunoV0GatewayService_V0CreateSpeech
             requestBody:
                 content:
@@ -2989,10 +2992,10 @@ components:
                     description: Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
                 max_mode:
                     type: boolean
-                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.'
+                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.'
                 duration:
                     type: integer
-                    description: Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+                    description: 'Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.'
                     format: int32
                 voice_id:
                     type: string
@@ -3030,17 +3033,17 @@ components:
                     description: Generate an instrumental with no vocals. A `voice_id` always sings, so it takes precedence over this flag.
                 max_mode:
                     type: boolean
-                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits. Needs `lyrics` or `style`; with only a `description` it returns 400.'
+                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip. It is accepted with a `description` alone as well.'
                 duration:
                     type: integer
-                    description: Target length of the generated audio in seconds (15–360). Omit to let the model choose. The result is a target, not a guarantee.
+                    description: 'Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.'
                     format: int32
                 duration_guidance:
                     type: boolean
-                    description: Size AI-written lyrics to `duration` so short targets produce short songs (on by default when `duration` is set). Only meaningful with `duration`.
+                    description: Not supported by this gateway. Official Suno sizes AI-written lyrics to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400. Write lyrics of the length you want.
                 duration_strict:
                     type: boolean
-                    description: 'Guarantee the clip never runs longer than `duration` (on by default when `duration` is set): generation is hard-capped, so a clip that hits the cap ends abruptly. Set false to keep `duration` a soft target. Only meaningful with `duration`.'
+                    description: Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400.
                 vocal_gender:
                     type: string
                     description: '"male" or "female". Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.'
@@ -3110,14 +3113,14 @@ components:
                     description: Keep a music bed under the speech. Default is no music at all.
                 duration:
                     type: integer
-                    description: Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+                    description: 'Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.'
                     format: int32
                 duration_guidance:
                     type: boolean
-                    description: Size AI-written words to `duration` so short targets produce short speech (on by default when `duration` is set). Only meaningful with `duration`.
+                    description: Not supported by this gateway. Official Suno sizes AI-written words to `duration` with it; here it would do nothing, so a request that sends it, whichever value, returns 400.
                 duration_strict:
                     type: boolean
-                    description: Guarantee the clip never runs longer than `duration` (on by default when `duration` is set). Set false to keep `duration` a soft target. Only meaningful with `duration`.
+                    description: Not supported by this gateway. Official Suno hard-caps generation at `duration` with it; here `duration` is only a target, so a request that sends it, whichever value, returns 400.
                 vocal_gender:
                     type: string
                     description: '"male" or "female". Gender of the voice. Omit to let the model choose. A `voice_id` takes precedence.'
@@ -3293,10 +3296,10 @@ components:
                     description: 'Force a vocal-free continuation. Omitted, the extension matches the source: a source with vocals keeps singing, an instrumental source stays instrumental. A `voice_id` always sings, so it takes precedence.'
                 max_mode:
                     type: boolean
-                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.'
+                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.'
                 duration:
                     type: integer
-                    description: Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+                    description: 'Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.'
                     format: int32
                 voice_id:
                     type: string
@@ -3527,10 +3530,10 @@ components:
                     description: Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
                 max_mode:
                     type: boolean
-                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at a multiple of the credits.'
+                    description: 'suno.com''s Max Mode: more compute to keep the song consistent throughout, at twice the credits of a normal clip.'
                 duration:
                     type: integer
-                    description: Target length of the generated audio in seconds (15–360). Omit to let the model choose.
+                    description: 'Target length of the generated audio in seconds (15–360). Omit to let the model choose. The gateway hands it to Suno as a target: the length that comes back is not guaranteed.'
                     format: int32
                 controls:
                     allOf:
