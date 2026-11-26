@@ -318,7 +318,7 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 	}
 
 	// The S3 form carries no Suno credentials; its host is fixed by Suno.
-	if err := d.uploadAudioToS3(ctx, doer, &upload, filename, req.Audio); err != nil {
+	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, filename, req.Audio); err != nil {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadGateway, Code: "upload_failed", Message: err.Error()}
 	}
 	if err := d.voiceCall(ctx, doer, fhttp.MethodPost,

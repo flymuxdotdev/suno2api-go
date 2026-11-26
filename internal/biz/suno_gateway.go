@@ -267,9 +267,18 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}
 
-	// 4. Enforce API key quota before touching any upstream account.
+	// 4. Atomically reserve API key quota before touching any upstream account.
 	reqParams := extractUsageRequestParams(req.Body)
-	if keyQuotaExceeded(key) {
+	var reservedCredits int64
+	if key.BillingMode != SunoKeyBillingCalls {
+		reservedCredits = estimateRequestQuotaCredits(route)
+	}
+	reserved, rerr := uc.keyRepo.ReserveQuota(ctx, key.ID, reservedCredits, started)
+	if rerr != nil {
+		log.Error("suno gateway reserve key quota failed", "request_id", reqID, "err", rerr)
+		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
+	}
+	if !reserved {
 		uc.recordLog(ctx, &SunoUsageLog{
 			ID:            reqID,
 			At:            started,
@@ -288,6 +297,12 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		})
 		return v0ErrorResponse(reqID, http.StatusTooManyRequests, "key_quota_exceeded", "API key quota exceeded")
 	}
+	quotaSettled := false
+	defer func() {
+		if !quotaSettled {
+			uc.releaseReservedQuota(ctx, key.ID, key.BillingMode, reservedCredits)
+		}
+	}()
 
 	// 4b. A voice enrolment step: settle which account it belongs to and
 	// ready the request for the driver.
@@ -418,7 +433,11 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	// initial usage log, enqueue suno:submit_clip (account selection, CAPTCHA
 	// solving, upstream submit, failover), and return immediately (< 50ms).
 	if route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
-		return uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req)
+		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req, reservedCredits)
+		if enqueued {
+			quotaSettled = true
+		}
+		return resp
 	}
 
 	// Translate local gateway clip_id to upstream Suno clip_id for synchronous
@@ -517,7 +536,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					}
 				}
 			}
-			_ = uc.keyRepo.RecordUsage(ctx, key.ID, true, int64(len(clips)), int64(credits), uc.now())
+			quotaSettled = true
+			uc.settleReservedQuota(ctx, key.ID, key.BillingMode, reservedCredits, int64(len(clips)), int64(credits))
 
 			accID := acc.ID
 			uc.recordLog(ctx, &SunoUsageLog{
@@ -564,8 +584,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}
 
-	// All attempts failed (or non-failover client error).
-	_ = uc.keyRepo.RecordUsage(ctx, key.ID, false, 0, 0, uc.now())
+	// All attempts failed (or non-failover client error): release reserved quota via defer.
 	var lastAccID *uuid.UUID
 	var lastAccName string
 	if lastAcc != nil {
@@ -875,11 +894,34 @@ func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog
 	}
 }
 
-func keyQuotaExceeded(k *SunoAPIKey) bool {
-	if k.BillingMode == SunoKeyBillingCalls {
-		return k.CallLimit != nil && k.SuccessfulCalls >= *k.CallLimit
+func estimateRequestQuotaCredits(route SunoGatewayRoute) int64 {
+	if !route.TracksAsyncClip || route.FreeCredits || route.Operation == "lyrics" || route.Operation == "export" {
+		return 0
 	}
-	return k.CreditLimit != nil && k.Credits >= *k.CreditLimit
+	return int64(estimateCredits(route, nil, expectedClipCount(route.Operation)))
+}
+
+func (uc *SunoGatewayUsecase) settleReservedQuota(ctx context.Context, keyID uuid.UUID, billingMode string, reservedCredits, songs, actualCredits int64) {
+	if uc.keyRepo == nil || keyID == uuid.Nil {
+		return
+	}
+	var deltaSuccess int64
+	if billingMode != SunoKeyBillingCalls {
+		deltaSuccess = 1
+	}
+	deltaCredits := actualCredits - reservedCredits
+	_ = uc.keyRepo.AdjustUsage(ctx, keyID, 0, deltaSuccess, songs, deltaCredits, uc.now())
+}
+
+func (uc *SunoGatewayUsecase) releaseReservedQuota(ctx context.Context, keyID uuid.UUID, billingMode string, reservedCredits int64) {
+	if uc.keyRepo == nil || keyID == uuid.Nil {
+		return
+	}
+	var deltaSuccess int64
+	if billingMode == SunoKeyBillingCalls {
+		deltaSuccess = -1
+	}
+	_ = uc.keyRepo.AdjustUsage(ctx, keyID, 0, deltaSuccess, 0, -reservedCredits, uc.now())
 }
 
 func classifyUpstreamFailure(status int, body []byte) (errType, msg string, failover bool) {

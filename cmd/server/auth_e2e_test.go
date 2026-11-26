@@ -142,7 +142,7 @@ func newTestApp(t *testing.T) *testApp {
 	oidc := data.NewOIDCProvider()
 	adminKeys := data.NewAdminAPIKeyRepo(d)
 	authUC := biz.NewAuthUsecase(users, roles, settings, state, adminKeys, mail, box, oidc, opts)
-	userUC := biz.NewUserUsecase(users, roles, state)
+	userUC := biz.NewUserUsecase(users, roles, state, adminKeys)
 	cookies := service.NewCookies(ca, opts)
 	ips, err := service.NewClientIP(cs)
 	if err != nil {

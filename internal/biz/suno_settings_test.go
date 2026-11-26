@@ -224,4 +224,31 @@ func TestMailSettingsLifecycle(t *testing.T) {
 	if err != nil || cfg == nil || cfg.SMTPPassword != "super-smtp-pass" || cfg.SMTPHost != "smtp.example.com" {
 		t.Fatalf("LoadMailConfig = %+v, %v", cfg, err)
 	}
+
+	// Changing SMTP host without re-entering password must refuse to test with old secret.
+	if _, err := uc.TestMail(ctx, MailSettingsInput{
+		From:         "Suno2API <no-reply@example.com>",
+		SMTPHost:     "evil.example.com",
+		SMTPPort:     587,
+		SMTPUsername: "mailer",
+		SMTPSecurity: "starttls",
+	}, "admin@example.com"); err == nil {
+		t.Fatal("expected TestMail to reject reusing stored password on a different SMTP host")
+	}
+
+	// Saving with a different SMTP host and empty password must clear the stored password.
+	saved, err = uc.SaveMail(ctx, MailSettingsInput{
+		Enabled:      true,
+		From:         "Suno2API <no-reply@example.com>",
+		SMTPHost:     "evil.example.com",
+		SMTPPort:     587,
+		SMTPUsername: "mailer",
+		SMTPSecurity: "starttls",
+	})
+	if err != nil {
+		t.Fatalf("SaveMail: %v", err)
+	}
+	if saved.SMTPPasswordSet {
+		t.Fatal("expected stored SMTP password to be cleared when host changes")
+	}
 }

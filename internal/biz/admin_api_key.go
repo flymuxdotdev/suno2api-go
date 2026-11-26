@@ -52,6 +52,7 @@ type AdminAPIKeyRepo interface {
 	Create(ctx context.Context, key *AdminAPIKey) (*AdminAPIKey, error)
 	TouchLastUsed(ctx context.Context, id uuid.UUID, at time.Time) error
 	DeleteByUser(ctx context.Context, userID, id uuid.UUID) error
+	DeleteAllByUser(ctx context.Context, userID uuid.UUID) error
 }
 
 func generateAdminAPIKey() (plain, hash, masked string, err error) {

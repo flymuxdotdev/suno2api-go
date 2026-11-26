@@ -241,6 +241,9 @@ func (uc *AuthUsecase) Logout(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if p.Session == nil {
+		return nil
+	}
 	return uc.state.RevokeSession(ctx, p.Session)
 }
 
@@ -420,7 +423,15 @@ func (uc *AuthUsecase) ResetPassword(ctx context.Context, token, password string
 			return err
 		}
 	}
-	return uc.state.RevokeSessions(ctx, user.ID, "")
+	if err := uc.state.RevokeSessions(ctx, user.ID, ""); err != nil {
+		return err
+	}
+	if uc.keys != nil {
+		if err := uc.keys.DeleteAllByUser(ctx, user.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (uc *AuthUsecase) limit(ctx context.Context, l rateLimit, ident string) error {

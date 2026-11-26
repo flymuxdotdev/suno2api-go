@@ -199,6 +199,96 @@ func (r *sunoAPIKeyRepo) RecordUsage(ctx context.Context, id uuid.UUID, success 
 	return err
 }
 
+func (r *sunoAPIKeyRepo) ReserveQuota(ctx context.Context, id uuid.UUID, credits int64, at time.Time) (bool, error) {
+	if credits < 0 {
+		credits = 0
+	}
+	tx, err := r.data.db.Tx(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	row, err := tx.SunoAPIKey.Query().
+		Where(sunoapikey.IDEQ(id)).
+		ForUpdate().
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return false, biz.ErrSunoAPIKeyNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	if row.Disabled {
+		return false, nil
+	}
+
+	upd := tx.SunoAPIKey.UpdateOneID(id).
+		AddTotalCalls(1).
+		SetLastUsedAt(at)
+	if row.BillingMode == biz.SunoKeyBillingCalls {
+		if row.CallLimit != nil && row.SuccessfulCalls+1 > *row.CallLimit {
+			return false, nil
+		}
+		upd.AddSuccessfulCalls(1)
+	} else {
+		if row.CreditLimit != nil {
+			if (credits > 0 && row.Credits+credits > *row.CreditLimit) || (credits == 0 && row.Credits >= *row.CreditLimit) {
+				return false, nil
+			}
+		}
+		if credits > 0 {
+			upd.AddCredits(credits)
+		}
+	}
+	if err := upd.Exec(ctx); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (r *sunoAPIKeyRepo) AdjustUsage(ctx context.Context, id uuid.UUID, deltaTotalCalls, deltaSuccessCalls, deltaSongs, deltaCredits int64, at time.Time) error {
+	tx, err := r.data.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	row, err := tx.SunoAPIKey.Query().
+		Where(sunoapikey.IDEQ(id)).
+		ForUpdate().
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return biz.ErrSunoAPIKeyNotFound
+	}
+	if err != nil {
+		return err
+	}
+
+	clampNonNeg := func(cur, delta int64) int64 {
+		next := cur + delta
+		if next < 0 {
+			return 0
+		}
+		return next
+	}
+	upd := tx.SunoAPIKey.UpdateOneID(id).
+		SetTotalCalls(clampNonNeg(row.TotalCalls, deltaTotalCalls)).
+		SetSuccessfulCalls(clampNonNeg(row.SuccessfulCalls, deltaSuccessCalls)).
+		SetSongs(clampNonNeg(row.Songs, deltaSongs)).
+		SetCredits(clampNonNeg(row.Credits, deltaCredits))
+	if !at.IsZero() {
+		upd.SetLastUsedAt(at)
+	}
+	if err := upd.Exec(ctx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (r *sunoAPIKeyRepo) Delete(ctx context.Context, ids []uuid.UUID) (int, error) {
 	return r.data.db.SunoAPIKey.Delete().
 		Where(sunoapikey.IDIn(ids...)).

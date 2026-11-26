@@ -527,3 +527,27 @@ func TestSunoOAuthDriverFetchMediaUsesAndroidHeaders(t *testing.T) {
 		t.Fatalf("expected Android headers on FetchMedia, got ua=%q origin=%q referer=%q", gotUA, gotOrigin, gotReferer)
 	}
 }
+
+func TestSunoOAuthDriver_NoRedirectDoerIsolated(t *testing.T) {
+	drv := newSunoOAuthDriver(defaultStudioBaseURL, nil, nil)
+	direct, err := drv.doerFor(nil)
+	if err != nil {
+		t.Fatalf("doerFor(nil): %v", err)
+	}
+	noRedir, err := drv.noRedirectDoerFor(nil)
+	if err != nil {
+		t.Fatalf("noRedirectDoerFor(nil): %v", err)
+	}
+	if direct == noRedir {
+		t.Fatal("direct and no-redirect doers must be distinct instances")
+	}
+	type redirectChecker interface {
+		GetFollowRedirect() bool
+	}
+	if dc, ok := direct.(redirectChecker); ok && !dc.GetFollowRedirect() {
+		t.Fatal("shared direct doer must keep FollowRedirect enabled")
+	}
+	if nc, ok := noRedir.(redirectChecker); ok && nc.GetFollowRedirect() {
+		t.Fatal("no-redirect doer must have FollowRedirect disabled")
+	}
+}

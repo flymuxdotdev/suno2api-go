@@ -491,7 +491,7 @@ func TestUsageLogClipObserverSyncsStatusTitleDurationAndModel(t *testing.T) {
 		},
 	})
 
-	obs := NewUsageLogClipObserver(logs)
+	obs := NewUsageLogClipObserver(logs, nil)
 	dur := 83.96
 	obs.OnClipEvent(ctx, ClipEvent{
 		Type: ClipEventUpstreamCompleted,

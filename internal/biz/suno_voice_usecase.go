@@ -454,10 +454,9 @@ func (uc *SunoVoiceUsecase) prepareCreate(ctx context.Context, req *SunoGatewayR
 		return nil, err
 	}
 
-	// The persona is built from the processed recording. Clients written
-	// against Suno pass its details themselves; the gateway fills in
-	// whatever is left out.
-	if jsonString(body["vox_audio_id"]) == "" {
+	// Always bind the persona to the gateway's processed clip for this source
+	// recording so a caller cannot substitute an arbitrary clip ID.
+	if rec.ProcessedClipID != "" {
 		body["vox_audio_id"] = rec.ProcessedClipID
 	}
 	if jsonNumber(body["vocal_end_s"]) <= 0 {
@@ -471,12 +470,22 @@ func (uc *SunoVoiceUsecase) prepareCreate(ctx context.Context, req *SunoGatewayR
 	req.Body = encoded
 
 	verificationID := jsonString(body["verification_id"])
+	if verificationID == "" {
+		return nil, ErrVoiceVerificationNotFound
+	}
+	verification, verr := uc.enrolments.GetVoiceVerification(ctx, verificationID)
+	if verr != nil {
+		return nil, verr
+	}
+	if verification.VoiceRecordingID != rec.ID || verification.AccountID != rec.AccountID {
+		return nil, ErrVoiceVerificationNotFound
+	}
 	// A voice speaks the language its phrase was fetched in, and a rebuild
 	// asks for its phrase in that language again: the gateway's record of
 	// the phrase decides, and the client's language only stands in when
 	// there is none.
 	language := voiceLanguage(jsonString(body["language"]))
-	if verification, verr := uc.enrolments.GetVoiceVerification(ctx, verificationID); verr == nil && verification.PhraseID != "" {
+	if verification.PhraseID != "" {
 		if phrase, perr := uc.enrolments.GetVoicePhrase(ctx, verification.PhraseID); perr == nil {
 			language = voiceLanguage(phrase.Language)
 		}

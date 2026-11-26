@@ -72,6 +72,13 @@ type SunoAPIKeyRepo interface {
 	SetDisabled(ctx context.Context, ids []uuid.UUID, disabled bool) (int, error)
 	ResetStats(ctx context.Context, ids []uuid.UUID) (int, error)
 	RecordUsage(ctx context.Context, id uuid.UUID, success bool, songs, credits int64, at time.Time) error
+	// ReserveQuota atomically reserves quota for a single request under a row
+	// lock. Returns (false, nil) when the key is disabled or the reservation
+	// would exceed its configured call/credit limit.
+	ReserveQuota(ctx context.Context, id uuid.UUID, credits int64, at time.Time) (bool, error)
+	// AdjustUsage atomically adjusts usage counters (for settling or refunding
+	// a prior reservation or confirmed upstream failure). Counters clamp at 0.
+	AdjustUsage(ctx context.Context, id uuid.UUID, deltaTotalCalls, deltaSuccessCalls, deltaSongs, deltaCredits int64, at time.Time) error
 	Delete(ctx context.Context, ids []uuid.UUID) (int, error)
 }
 

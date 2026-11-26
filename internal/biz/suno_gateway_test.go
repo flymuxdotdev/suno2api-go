@@ -125,7 +125,7 @@ func (r *memSunoUsageLogRepo) UpdateByRequestID(_ context.Context, requestID str
 	return nil
 }
 
-func (r *memSunoUsageLogRepo) SyncClipByRequestID(_ context.Context, requestID string, clip SunoUsageClip, model string) error {
+func (r *memSunoUsageLogRepo) SyncClipByRequestID(_ context.Context, requestID string, clip SunoUsageClip, model string, creditDelta int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, l := range r.logs {
@@ -161,6 +161,12 @@ func (r *memSunoUsageLogRepo) SyncClipByRequestID(_ context.Context, requestID s
 		}
 		if l.Model == "" && model != "" {
 			l.Model = model
+		}
+		if creditDelta != 0 {
+			l.Credits += creditDelta
+			if l.Credits < 0 {
+				l.Credits = 0
+			}
 		}
 		return nil
 	}

@@ -96,3 +96,10 @@ func (r *adminAPIKeyRepo) DeleteByUser(ctx context.Context, userID, id uuid.UUID
 	}
 	return nil
 }
+
+func (r *adminAPIKeyRepo) DeleteAllByUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := r.data.db.AdminAPIKey.Delete().
+		Where(adminapikey.UserIDEQ(userID)).
+		Exec(ctx)
+	return err
+}

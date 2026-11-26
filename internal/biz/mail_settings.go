@@ -220,7 +220,11 @@ func (uc *SettingUsecase) SaveMail(ctx context.Context, in MailSettingsInput) (M
 	if err != nil {
 		return MailSettings{}, err
 	}
+	targetChanged := !strings.EqualFold(clean.SMTPHost, cur.SMTPHost) || clean.SMTPPort != cur.SMTPPort
 	passwordBox := cur.SMTPPasswordBox
+	if targetChanged {
+		passwordBox = ""
+	}
 	if clean.SMTPPassword != "" {
 		passwordBox = uc.box.Seal(clean.SMTPPassword)
 	}
@@ -267,6 +271,9 @@ func (uc *SettingUsecase) TestMail(ctx context.Context, in MailSettingsInput, to
 			return MailTestResult{}, err
 		}
 		if cur.SMTPPasswordBox != "" {
+			if !strings.EqualFold(clean.SMTPHost, cur.SMTPHost) || clean.SMTPPort != cur.SMTPPort {
+				return MailTestResult{}, Invalid("smtpPassword: must be re-entered when changing SMTP host or port")
+			}
 			password, err = uc.box.Open(cur.SMTPPasswordBox)
 			if err != nil {
 				return MailTestResult{}, err

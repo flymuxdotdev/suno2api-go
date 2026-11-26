@@ -157,6 +157,9 @@ func decoderFor(format audioFormat, b []byte) (codec.Decoder, error) {
 	r := bytes.NewReader(b)
 	switch format {
 	case formatWAV:
+		if err := validateWAV(b); err != nil {
+			return nil, err
+		}
 		rd, err := wav.NewReader(r)
 		if err != nil {
 			return nil, err
@@ -176,6 +179,9 @@ func decoderFor(format audioFormat, b []byte) (codec.Decoder, error) {
 	case formatMP4:
 		if !aacCompiled {
 			return nil, errAACNotCompiled
+		}
+		if err := validateMP4(b); err != nil {
+			return nil, err
 		}
 		rd, err := mp4.NewReader(r)
 		if err != nil {
@@ -255,6 +261,9 @@ func newVorbisDecoder(stream *ogg.Stream) (*vorbisDecoder, error) {
 	for !d.dec.HeadersRead() {
 		packet, err := d.header()
 		if err != nil {
+			return nil, err
+		}
+		if err := validateVorbisHeader(packet); err != nil {
 			return nil, err
 		}
 		if err := d.dec.ReadHeader(packet); err != nil {

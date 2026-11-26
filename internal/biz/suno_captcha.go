@@ -237,11 +237,21 @@ func (uc *SettingUsecase) SaveCaptcha(ctx context.Context, in CaptchaSettingsInp
 	if err != nil {
 		return CaptchaSettings{}, err
 	}
-	provider, baseURL, timeout, err := validateCaptchaInput(in, existing.ClientKeyBox != "")
+	inProvider := strings.ToLower(strings.TrimSpace(in.Provider))
+	if inProvider == "" {
+		inProvider = CaptchaProviderYesCaptcha
+	}
+	inBaseURL := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
+	targetChanged := existing.ClientKeyBox != "" && (inProvider != existing.Provider || !strings.EqualFold(inBaseURL, existing.BaseURL))
+	canReuseKey := existing.ClientKeyBox != "" && !targetChanged
+	provider, baseURL, timeout, err := validateCaptchaInput(in, canReuseKey)
 	if err != nil {
 		return CaptchaSettings{}, err
 	}
 	keyBox := existing.ClientKeyBox
+	if targetChanged {
+		keyBox = ""
+	}
 	if k := strings.TrimSpace(in.ClientKey); k != "" {
 		keyBox = uc.box.Seal(k)
 	}
@@ -277,12 +287,21 @@ func (uc *SettingUsecase) TestCaptcha(ctx context.Context, in CaptchaSettingsInp
 	// Validate provider, baseURL, and timeout (treat enabled=true for key requirement).
 	inForCheck := in
 	inForCheck.Enabled = true
-	provider, baseURL, timeout, err := validateCaptchaInput(inForCheck, existing.ClientKeyBox != "")
+	inProvider := strings.ToLower(strings.TrimSpace(in.Provider))
+	if inProvider == "" {
+		inProvider = CaptchaProviderYesCaptcha
+	}
+	inBaseURL := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
+	targetChanged := existing.ClientKeyBox != "" && (inProvider != existing.Provider || !strings.EqualFold(inBaseURL, existing.BaseURL))
+	provider, baseURL, timeout, err := validateCaptchaInput(inForCheck, existing.ClientKeyBox != "" && !targetChanged)
 	if err != nil {
 		return CaptchaTestResult{}, err
 	}
 	clientKey := strings.TrimSpace(in.ClientKey)
 	if clientKey == "" {
+		if targetChanged {
+			return CaptchaTestResult{}, Invalid("clientKey: must be re-entered when changing provider or base URL")
+		}
 		clientKey, err = uc.box.Open(existing.ClientKeyBox)
 		if err != nil {
 			return CaptchaTestResult{}, Invalid("stored clientKey could not be decrypted; please re-enter it")

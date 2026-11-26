@@ -173,7 +173,7 @@ func (r *sunoUsageLogRepo) UpdateByRequestID(ctx context.Context, requestID stri
 	return err
 }
 
-func (r *sunoUsageLogRepo) SyncClipByRequestID(ctx context.Context, requestID string, clip biz.SunoUsageClip, model string) error {
+func (r *sunoUsageLogRepo) SyncClipByRequestID(ctx context.Context, requestID string, clip biz.SunoUsageClip, model string, creditDelta int) error {
 	if strings.TrimSpace(requestID) == "" || strings.TrimSpace(clip.ID) == "" {
 		return nil
 	}
@@ -239,6 +239,13 @@ func (r *sunoUsageLogRepo) SyncClipByRequestID(ctx context.Context, requestID st
 	upd := tx.SunoUsageLog.UpdateOneID(row.ID).SetClips(clips)
 	if strings.TrimSpace(row.Model) == "" && strings.TrimSpace(model) != "" {
 		upd.SetModel(strings.TrimSpace(model))
+	}
+	if creditDelta != 0 {
+		nextCredits := row.Credits + creditDelta
+		if nextCredits < 0 {
+			nextCredits = 0
+		}
+		upd.SetCredits(nextCredits)
 	}
 	if err := upd.Exec(ctx); err != nil {
 		return err

@@ -85,10 +85,11 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 	key *SunoAPIKey,
 	route SunoGatewayRoute,
 	req SunoGatewayRequest,
-) *SunoGatewayResponse {
+	reservedCredits int64,
+) (*SunoGatewayResponse, bool) {
 	rewrittenPath, notReady := uc.rewriteClipAffinityPath(ctx, route, req.Path)
 	if notReady {
-		return v0ErrorResponse(reqID, http.StatusConflict, "clip_not_ready", "Source clip is still being submitted; please retry shortly")
+		return v0ErrorResponse(reqID, http.StatusConflict, "clip_not_ready", "Source clip is still being submitted; please retry shortly"), false
 	}
 
 	// Auto-set is_infill=true when joining an infill candidate with full-song.
@@ -125,7 +126,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 			Model:          route.Model,
 		}); err != nil {
 			log.Error("suno gateway persist pending clip failed", "request_id", reqID, "clip_id", id, "err", err)
-			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue generation")
+			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue generation"), false
 		}
 	}
 
@@ -147,20 +148,23 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 	})
 
 	payload := SunoSubmitClipPayload{
-		RequestID:   reqID,
-		ClipIDs:     clipIDs,
-		APIKeyID:    key.ID,
-		APIKeyName:  key.Name,
-		GroupID:     key.GroupID,
-		Route:       route,
-		Method:      req.Method,
-		Path:        rewrittenPath,
-		RawQuery:    req.RawQuery,
-		ContentType: req.ContentType,
-		Body:        req.Body,
-		StartedAt:   started,
-		Attempt:     1,
-		DeadlineAt:  started.Add(sunoSubmitMaxDuration),
+		RequestID:       reqID,
+		ClipIDs:         clipIDs,
+		APIKeyID:        key.ID,
+		APIKeyName:      key.Name,
+		GroupID:         key.GroupID,
+		Route:           route,
+		Method:          req.Method,
+		Path:            rewrittenPath,
+		RawQuery:        req.RawQuery,
+		ContentType:     req.ContentType,
+		Body:            req.Body,
+		StartedAt:       started,
+		Attempt:         1,
+		DeadlineAt:      started.Add(sunoSubmitMaxDuration),
+		ReservedCredits: reservedCredits,
+		BillingMode:     key.BillingMode,
+		QuotaReserved:   true,
 	}
 	if err := uc.pipeline.EnqueueSubmit(ctx, payload, 0); err != nil {
 		log.Error("suno gateway enqueue submit failed", "request_id", reqID, "err", err)
@@ -175,7 +179,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 			ErrorType:    &errType,
 			ErrorMessage: &errMsg,
 		})
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue generation")
+		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue generation"), false
 	}
 
 	reply := map[string]any{
@@ -193,7 +197,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		Body:        raw,
 		RequestID:   reqID,
 		CreditsUsed: 0,
-	}
+	}, true
 }
 
 // SubmitClip executes TaskSunoSubmitClip in the background Asynq worker:
@@ -343,7 +347,11 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 				_ = uc.resources.UpsertMany(ctx, resources)
 			}
 			if uc.keyRepo != nil {
-				_ = uc.keyRepo.RecordUsage(ctx, payload.APIKeyID, true, int64(len(upstreamClips)), int64(credits), uc.now())
+				if payload.QuotaReserved {
+					uc.settleReservedQuota(ctx, payload.APIKeyID, payload.BillingMode, payload.ReservedCredits, int64(len(upstreamClips)), int64(credits))
+				} else {
+					_ = uc.keyRepo.RecordUsage(ctx, payload.APIKeyID, true, int64(len(upstreamClips)), int64(credits), uc.now())
+				}
 			}
 
 			if uc.logs != nil {
@@ -472,7 +480,11 @@ func (uc *SunoGatewayUsecase) failSubmittedBatch(
 		clips = append(clips, SunoUsageClip{ID: id, Status: ClipUpstreamError})
 	}
 	if uc.keyRepo != nil {
-		_ = uc.keyRepo.RecordUsage(ctx, payload.APIKeyID, false, 0, 0, uc.now())
+		if payload.QuotaReserved {
+			uc.releaseReservedQuota(ctx, payload.APIKeyID, payload.BillingMode, payload.ReservedCredits)
+		} else {
+			_ = uc.keyRepo.RecordUsage(ctx, payload.APIKeyID, false, 0, 0, uc.now())
+		}
 	}
 	if uc.logs != nil {
 		status := UsageStatusFailed

@@ -134,22 +134,56 @@ function getAllCookieStores() {
   });
 }
 
+async function resolveStoreId(tab, incognito) {
+  if (tab.cookieStoreId) {
+    return String(tab.cookieStoreId);
+  }
+  let stores = [];
+  try {
+    stores = await getAllCookieStores();
+  } catch {
+    stores = [];
+  }
+
+  const matchedStore = stores.find(
+    (store) => Array.isArray(store.tabIds) && store.tabIds.includes(tab.id)
+  );
+  if (matchedStore?.id) {
+    return matchedStore.id;
+  }
+
+  if (incognito) {
+    // In Chromium, the regular profile store id is "0" while the incognito
+    // store id is typically "1" (or another non-"0" id). In split incognito
+    // mode, getAllCookieStores() may return empty tabIds or omit the tab id.
+    const incognitoStore = stores.find((store) => store?.id && store.id !== "0");
+    if (incognitoStore?.id) {
+      return incognitoStore.id;
+    }
+    // In "incognito": "split" mode the popup runs inside the incognito
+    // execution context, so omitting storeId makes chrome.cookies.getAll()
+    // read the incognito cookie store directly.
+    if (chrome.extension?.inIncognitoContext) {
+      return "";
+    }
+    throw new Error("Cookie store not found");
+  }
+
+  const regularStore = stores.find((store) => store?.id === "0") || stores[0];
+  return regularStore?.id || "";
+}
+
 async function getCurrentContext() {
   const tab = await getCurrentTab();
   if (!tab || typeof tab.id !== "number") {
     throw new Error("No active tab");
   }
-  const stores = await getAllCookieStores();
-  const matchedStore = stores.find(
-    (store) => Array.isArray(store.tabIds) && store.tabIds.includes(tab.id)
-  );
-  if (!matchedStore?.id) {
-    throw new Error("Cookie store not found");
-  }
+  const incognito = Boolean(tab.incognito || chrome.extension?.inIncognitoContext);
+  const storeId = await resolveStoreId(tab, incognito);
   return {
     tab,
-    storeId: matchedStore.id,
-    incognito: Boolean(tab.incognito || chrome.extension.inIncognitoContext),
+    storeId,
+    incognito,
   };
 }
 
@@ -388,6 +422,7 @@ function renderAll() {
     sessionIdText.textContent = t("statusUnavailable");
     tokenText.textContent = t("statusUnavailable");
     clerkVersionText.textContent = t("statusUnavailable");
+    pushUpstreamBtn.disabled = true;
     copyJsonBtn.disabled = true;
     exportJsonBtn.disabled = true;
     setStatus("msgContextError", "err", { err: lastState.contextError });
@@ -398,7 +433,7 @@ function renderAll() {
   if (context) {
     modePill.textContent = context.incognito ? t("modeIncognito") : t("modeRegular");
     modePill.dataset.incognito = String(Boolean(context.incognito));
-    storeText.textContent = t("storeLabel", { id: context.storeId });
+    storeText.textContent = context.storeId ? t("storeLabel", { id: context.storeId }) : "";
   }
 
   accountEmailEl.textContent = extractEmailFromToken(session.token);

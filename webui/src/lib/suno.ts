@@ -7,10 +7,12 @@ export type SunoOperation =
   | 'full_song'
   | 'infill'
   | 'cover'
-  | 'remaster'
   | 'stems'
+  | 'midi'
   | 'lyrics'
   | 'export'
+  | 'sounds'
+  | 'speech'
   | 'test_generate'
   | 'voice_enroll'
   | 'voice_rebind'
@@ -21,10 +23,12 @@ export const SUNO_OPERATIONS: SunoOperation[] = [
   'full_song',
   'infill',
   'cover',
-  'remaster',
   'stems',
+  'midi',
   'lyrics',
   'export',
+  'sounds',
+  'speech',
   'test_generate',
   'voice_enroll',
   'voice_rebind',
@@ -37,10 +41,12 @@ export const OPERATION_LABELS: Record<SunoOperation, string> = {
   full_song: msg('Full song'),
   infill: msg('Infill'),
   cover: msg('Cover'),
-  remaster: msg('Remaster'),
   stems: msg('Stems'),
+  midi: msg('MIDI'),
   lyrics: msg('Lyrics'),
   export: msg('Export'),
+  sounds: msg('Sounds'),
+  speech: msg('Speech'),
   test_generate: msg('Live test'),
   voice_enroll: msg('Voice enrolment'),
   voice_rebind: msg('Voice rebuild'),

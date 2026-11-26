@@ -18,10 +18,11 @@ type UserUsecase struct {
 	users UserRepo
 	roles RoleRepo
 	state AuthStateRepo
+	keys  AdminAPIKeyRepo
 }
 
-func NewUserUsecase(users UserRepo, roles RoleRepo, state AuthStateRepo) *UserUsecase {
-	return &UserUsecase{users: users, roles: roles, state: state}
+func NewUserUsecase(users UserRepo, roles RoleRepo, state AuthStateRepo, keys AdminAPIKeyRepo) *UserUsecase {
+	return &UserUsecase{users: users, roles: roles, state: state, keys: keys}
 }
 
 func (uc *UserUsecase) List(ctx context.Context, f UserFilter) ([]*User, int, error) {
@@ -141,6 +142,11 @@ func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) 
 		changes.RoleIDs = in.RoleIDs
 	}
 	if in.Password != nil {
+		// Prevent an Admin API Key from resetting its own user's password to
+		// bootstrap an interactive browser session.
+		if self && p.Session == nil {
+			return nil, ErrForbidden
+		}
 		hash := secure.HashPassword(*in.Password)
 		changes.PasswordHash = &hash
 		revoke = true
@@ -158,6 +164,11 @@ func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) 
 	if revoke {
 		if err := uc.state.RevokeSessions(ctx, user.ID, ""); err != nil {
 			return nil, err
+		}
+		if uc.keys != nil {
+			if err := uc.keys.DeleteAllByUser(ctx, user.ID); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return updated, nil

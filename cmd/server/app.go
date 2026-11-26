@@ -67,7 +67,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	// Business usecases.
 	authUC := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, adminAPIKeyRepo, mailQueue, box, oidcProvider, authOptions)
 	accountUC := biz.NewAccountUsecase(userRepo, authStateRepo, adminAPIKeyRepo, authOptions)
-	userUC := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo)
+	userUC := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo, adminAPIKeyRepo)
 	roleUC := biz.NewRoleUsecase(roleRepo, authStateRepo)
 	settingUC := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, captchaProvider, objectStorageTester, mailTester, authOptions)
 	healthUC := biz.NewHealthUsecase(healthRepo)
@@ -89,7 +89,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 
 	sunoDrivers := data.NewSunoDrivers(d, objectStore, captchaSolver)
 	sunoClipPipelineUC := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUC, sunoProxyUC, sunoDrivers)
-	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo))
+	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo, sunoAPIKeyRepo))
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)
 	sunoVoiceUC, err := newSunoVoiceUsecase(voice, d, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAccountUC, sunoProxyUC, objectStore, sunoDrivers, sunoUsageLogRepo)
 	if err != nil {
@@ -193,6 +193,7 @@ func buildUsers(confData *conf.Data, auth *conf.Auth) (*biz.UserUsecase, func(),
 		data.NewUserRepo(d),
 		data.NewRoleRepo(d),
 		data.NewAuthStateRepo(d, auth),
+		data.NewAdminAPIKeyRepo(d),
 	)
 	return userUC, cleanupData, nil
 }

@@ -177,20 +177,23 @@ type SunoClipRepo interface {
 
 // SunoSubmitClipPayload is the Asynq payload for TaskSunoSubmitClip.
 type SunoSubmitClipPayload struct {
-	RequestID   string           `json:"request_id"`
-	ClipIDs     []string         `json:"clip_ids"`
-	APIKeyID    uuid.UUID        `json:"api_key_id"`
-	APIKeyName  string           `json:"api_key_name"`
-	GroupID     *uuid.UUID       `json:"group_id,omitempty"`
-	Route       SunoGatewayRoute `json:"route"`
-	Method      string           `json:"method"`
-	Path        string           `json:"path"`
-	RawQuery    string           `json:"raw_query,omitempty"`
-	ContentType string           `json:"content_type"`
-	Body        []byte           `json:"body"`
-	StartedAt   time.Time        `json:"started_at"`
-	Attempt     int              `json:"attempt"`
-	DeadlineAt  time.Time        `json:"deadline_at"`
+	RequestID       string           `json:"request_id"`
+	ClipIDs         []string         `json:"clip_ids"`
+	APIKeyID        uuid.UUID        `json:"api_key_id"`
+	APIKeyName      string           `json:"api_key_name"`
+	GroupID         *uuid.UUID       `json:"group_id,omitempty"`
+	Route           SunoGatewayRoute `json:"route"`
+	Method          string           `json:"method"`
+	Path            string           `json:"path"`
+	RawQuery        string           `json:"raw_query,omitempty"`
+	ContentType     string           `json:"content_type"`
+	Body            []byte           `json:"body"`
+	StartedAt       time.Time        `json:"started_at"`
+	Attempt         int              `json:"attempt"`
+	DeadlineAt      time.Time        `json:"deadline_at"`
+	ReservedCredits int64            `json:"reserved_credits,omitempty"`
+	BillingMode     string           `json:"billing_mode,omitempty"`
+	QuotaReserved   bool             `json:"quota_reserved,omitempty"`
 }
 
 // SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.
@@ -235,8 +238,9 @@ const (
 
 // ClipEvent carries a clip state transition to registered observers.
 type ClipEvent struct {
-	Type ClipEventType
-	Clip *SunoClip
+	Type          ClipEventType
+	Clip          *SunoClip
+	RefundCredits int
 }
 
 // ClipObserver decouples clip state-machine transitions from side effects
@@ -300,10 +304,17 @@ func (uc *SunoClipPipelineUsecase) AddObserver(o ClipObserver) {
 }
 
 func (uc *SunoClipPipelineUsecase) emit(ctx context.Context, typ ClipEventType, clip *SunoClip) {
-	if clip == nil {
+	uc.emitEvent(ctx, ClipEvent{Type: typ, Clip: clip})
+}
+
+func (uc *SunoClipPipelineUsecase) emitWithRefund(ctx context.Context, typ ClipEventType, clip *SunoClip, refundCredits int) {
+	uc.emitEvent(ctx, ClipEvent{Type: typ, Clip: clip, RefundCredits: refundCredits})
+}
+
+func (uc *SunoClipPipelineUsecase) emitEvent(ctx context.Context, ev ClipEvent) {
+	if ev.Clip == nil {
 		return
 	}
-	ev := ClipEvent{Type: typ, Clip: clip}
 	for _, o := range uc.observers {
 		o.OnClipEvent(ctx, ev)
 	}
@@ -329,16 +340,17 @@ func (o *mediaIngestObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 
 type usageLogClipObserver struct {
 	logs SunoUsageLogRepo
+	keys SunoAPIKeyRepo
 }
 
 // NewUsageLogClipObserver returns a ClipObserver that keeps suno_usage_logs
-// clip metadata (title, duration, final status) and model in sync as async
-// clips progress through polling and media ingestion.
-func NewUsageLogClipObserver(logs SunoUsageLogRepo) ClipObserver {
+// clip metadata (title, duration, final status), model, and refunded credits in
+// sync as async clips progress through polling and media ingestion.
+func NewUsageLogClipObserver(logs SunoUsageLogRepo, keys SunoAPIKeyRepo) ClipObserver {
 	if logs == nil {
 		return nil
 	}
-	return &usageLogClipObserver{logs: logs}
+	return &usageLogClipObserver{logs: logs, keys: keys}
 }
 
 func (o *usageLogClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
@@ -367,8 +379,17 @@ func (o *usageLogClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 		ErrorStage:   ev.Clip.ErrorStage,
 		ErrorMessage: ev.Clip.ErrorMessage,
 	}
-	if err := o.logs.SyncClipByRequestID(ctx, ev.Clip.RequestID, clip, ev.Clip.Model); err != nil {
+	creditDelta := 0
+	if ev.Type == ClipEventUpstreamFailed && ev.RefundCredits > 0 {
+		creditDelta = -ev.RefundCredits
+	}
+	if err := o.logs.SyncClipByRequestID(ctx, ev.Clip.RequestID, clip, ev.Clip.Model, creditDelta); err != nil {
 		log.Warn("sync usage log clip failed", "request_id", ev.Clip.RequestID, "clip_id", ev.Clip.ClipID, "err", err)
+	}
+	if creditDelta < 0 && o.keys != nil && ev.Clip.APIKeyID != uuid.Nil {
+		if err := o.keys.AdjustUsage(ctx, ev.Clip.APIKeyID, 0, 0, -1, int64(creditDelta), time.Now()); err != nil {
+			log.Warn("refund api key credits on upstream failure failed", "request_id", ev.Clip.RequestID, "clip_id", ev.Clip.ClipID, "err", err)
+		}
 	}
 }
 
@@ -513,7 +534,7 @@ func (uc *SunoClipPipelineUsecase) PollClip(ctx context.Context, payload SunoPol
 			return uerr
 		}
 		if applied {
-			uc.emit(ctx, ClipEventUpstreamFailed, updated)
+			uc.emitWithRefund(ctx, ClipEventUpstreamFailed, updated, clip.CreditsUsed)
 		}
 		return nil
 	}
@@ -590,7 +611,7 @@ func (uc *SunoClipPipelineUsecase) PollClip(ctx context.Context, payload SunoPol
 			return uerr
 		}
 		if applied {
-			uc.emit(ctx, ClipEventUpstreamFailed, updated)
+			uc.emitWithRefund(ctx, ClipEventUpstreamFailed, updated, clip.CreditsUsed)
 		}
 		return nil
 

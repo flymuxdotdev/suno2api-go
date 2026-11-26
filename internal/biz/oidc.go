@@ -42,6 +42,7 @@ var (
 	ErrSSOStateInvalid       = kerrors.BadRequest(v1.ErrorReason_SSO_STATE_INVALID.String(), "The sign-in state is invalid or expired")
 	ErrSSODenied             = kerrors.Forbidden(v1.ErrorReason_SSO_DENIED.String(), "Sign-in was cancelled at the provider")
 	ErrSSOFailed             = kerrors.BadRequest(v1.ErrorReason_SSO_FAILED.String(), "Single sign-on failed")
+	ErrSSOAutoLinkForbidden  = kerrors.Forbidden(v1.ErrorReason_SSO_FAILED.String(), "Privileged accounts cannot be linked automatically by email")
 	ErrSSOEmailUnverified    = kerrors.Forbidden(v1.ErrorReason_SSO_EMAIL_UNVERIFIED.String(), "The provider did not verify your email address")
 	ErrSSODomainDenied       = kerrors.Forbidden(v1.ErrorReason_SSO_DOMAIN_NOT_ALLOWED.String(), "Your email domain is not allowed to sign in")
 	ErrSSONoAccount          = kerrors.Forbidden(v1.ErrorReason_SSO_NO_ACCOUNT.String(), "No account exists for this email address")
@@ -328,6 +329,12 @@ func (uc *AuthUsecase) oidcUser(ctx context.Context, s *OIDCSettings, id *OIDCId
 	user, err = uc.users.GetByEmail(ctx, email)
 	switch {
 	case err == nil:
+		// Never auto-link privileged accounts by email alone: a compromised
+		// or reconfigured identity provider could otherwise take over an
+		// administrator or super-admin account.
+		if isPrivilegedForSSOAutoLink(accessOf(user.Roles)) {
+			return nil, ErrSSOAutoLinkForbidden
+		}
 		if err := uc.users.AddIdentity(ctx, user.ID, link); err != nil {
 			return nil, err
 		}
@@ -455,7 +462,17 @@ func (uc *SettingUsecase) SaveOIDC(ctx context.Context, in OIDCSettingsInput) (O
 	s.AllowedEmailDomains = normalizeList(s.AllowedEmailDomains, func(v string) string {
 		return strings.TrimPrefix(strings.ToLower(v), "@")
 	})
-	s.ClientSecretSealed = current.ClientSecretSealed
+	providerChanged := s.Issuer != current.Issuer || s.ClientID != current.ClientID
+	if (providerChanged || (s.Enabled && !current.Enabled)) && !p.Access.IsSuper {
+		return OIDCSettings{}, ErrForbidden
+	}
+	if providerChanged {
+		// Never reuse an existing client secret when pointing SSO at a
+		// different issuer or client ID.
+		s.ClientSecretSealed = ""
+	} else {
+		s.ClientSecretSealed = current.ClientSecretSealed
+	}
 	if in.ClientSecret != "" {
 		s.ClientSecretSealed = uc.box.Seal(in.ClientSecret)
 	}
@@ -541,4 +558,14 @@ func normalizeList(in []string, f func(string) string) []string {
 		}
 	}
 	return out
+}
+
+func isPrivilegedForSSOAutoLink(a *Access) bool {
+	if a == nil {
+		return false
+	}
+	return a.IsSuper ||
+		a.Has(PermSettingUpdate) ||
+		a.Has(PermUserUpdate) ||
+		a.Has(PermRoleUpdate)
 }

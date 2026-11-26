@@ -255,11 +255,15 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 	if err != nil {
 		return ObjectStorageSettings{}, err
 	}
-	clean, err := validateObjectStorageInput(in, existing.SecretKeyBox != "")
+	targetChanged := existing.SecretKeyBox != "" && (!strings.EqualFold(strings.TrimSpace(in.Endpoint), existing.Endpoint) || strings.TrimSpace(in.AccessKey) != existing.AccessKey)
+	clean, err := validateObjectStorageInput(in, existing.SecretKeyBox != "" && !targetChanged)
 	if err != nil {
 		return ObjectStorageSettings{}, err
 	}
 	secretBox := existing.SecretKeyBox
+	if targetChanged {
+		secretBox = ""
+	}
 	if clean.SecretKey != "" {
 		secretBox = uc.box.Seal(clean.SecretKey)
 	}
@@ -304,12 +308,16 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 	}
 	inForCheck := in
 	inForCheck.Enabled = true
-	clean, err := validateObjectStorageInput(inForCheck, existing.SecretKeyBox != "")
+	targetChanged := existing.SecretKeyBox != "" && (!strings.EqualFold(strings.TrimSpace(in.Endpoint), existing.Endpoint) || strings.TrimSpace(in.AccessKey) != existing.AccessKey)
+	clean, err := validateObjectStorageInput(inForCheck, existing.SecretKeyBox != "" && !targetChanged)
 	if err != nil {
 		return ObjectStorageTestResult{}, err
 	}
 	secret := clean.SecretKey
 	if secret == "" {
+		if targetChanged {
+			return ObjectStorageTestResult{}, Invalid("secretKey: must be re-entered when changing endpoint or access key")
+		}
 		secret, err = uc.box.Open(existing.SecretKeyBox)
 		if err != nil {
 			return ObjectStorageTestResult{}, Invalid("stored secretKey could not be decrypted; please re-enter it")

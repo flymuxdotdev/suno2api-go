@@ -83,6 +83,10 @@ type sunoOAuthDriver struct {
 	directOnce sync.Once
 	directDoer sunoDoer
 	directErr  error
+
+	directNoRedirectOnce sync.Once
+	directNoRedirectDoer sunoDoer
+	directNoRedirectErr  error
 }
 
 // NewSunoDrivers returns the registered upstream Suno drivers (oauth primary).
@@ -132,6 +136,19 @@ func (d *sunoOAuthDriver) doerFor(proxyURL *url.URL) (sunoDoer, error) {
 		return d.directDoer, d.directErr
 	}
 	return newSunoTLSClient(proxyURL, d.timeout)
+}
+
+func (d *sunoOAuthDriver) noRedirectDoerFor(proxyURL *url.URL) (sunoDoer, error) {
+	if d.doerFactory != nil {
+		return d.doerFactory(proxyURL)
+	}
+	if proxyURL == nil {
+		d.directNoRedirectOnce.Do(func() {
+			d.directNoRedirectDoer, d.directNoRedirectErr = newSunoTLSClientNoRedirect(nil, d.timeout)
+		})
+		return d.directNoRedirectDoer, d.directNoRedirectErr
+	}
+	return newSunoTLSClientNoRedirect(proxyURL, d.timeout)
 }
 
 func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
@@ -1161,7 +1178,7 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 	}
 
 	// Step 2: POST audio binary to S3 presigned form (no Suno Bearer).
-	if err := d.uploadAudioToS3(ctx, doer, &upload, filename, fileBytes); err != nil {
+	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, filename, fileBytes); err != nil {
 		return v0DriverError(http.StatusBadGateway, "upload_failed", err.Error()), nil
 	}
 
@@ -1204,13 +1221,18 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 	}), nil
 }
 
-func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, doer sunoDoer, upload *studioAudioUpload, filename string, audio []byte) error {
+func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL, upload *studioAudioUpload, filename string, audio []byte) error {
 	parsed, err := url.Parse(upload.URL)
 	if err != nil {
 		return fmt.Errorf("invalid upload URL")
 	}
 	if !d.allowAnyUploadHost && (parsed.Scheme != "https" || !strings.EqualFold(parsed.Hostname(), sunoUploadS3Host)) {
 		return fmt.Errorf("disallowed upload host %q", parsed.Hostname())
+	}
+
+	doer, err := d.noRedirectDoerFor(proxyURL)
+	if err != nil {
+		return err
 	}
 
 	var body bytes.Buffer
@@ -1235,9 +1257,6 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, doer sunoDoer, up
 	if err := form.Close(); err != nil {
 		return err
 	}
-
-	resume := pauseSunoRedirects(doer)
-	defer resume()
 
 	postURL := upload.URL
 	var resp *fhttp.Response
@@ -1595,21 +1614,6 @@ func allowedSunoS3Host(host string) bool {
 	return host == sunoUploadS3Host ||
 		strings.HasSuffix(host, ".s3.amazonaws.com") ||
 		(strings.Contains(host, ".s3.") && strings.HasSuffix(host, ".amazonaws.com"))
-}
-
-type sunoRedirectController interface {
-	SetFollowRedirect(bool)
-	GetFollowRedirect() bool
-}
-
-func pauseSunoRedirects(doer sunoDoer) func() {
-	c, ok := doer.(sunoRedirectController)
-	if !ok {
-		return func() {}
-	}
-	prev := c.GetFollowRedirect()
-	c.SetFollowRedirect(false)
-	return func() { c.SetFollowRedirect(prev) }
 }
 
 func splitV0Path(path string) []string {

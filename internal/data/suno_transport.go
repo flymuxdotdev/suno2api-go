@@ -43,6 +43,17 @@ type sunoDoer interface {
 // newSunoTLSClient builds an Android OkHttp-fingerprinted tls-client. A non-nil
 // proxyURL is validated and wired fail-closed (never falling back to direct on error).
 func newSunoTLSClient(proxyURL *url.URL, timeout time.Duration) (sunoDoer, error) {
+	return newSunoTLSClientWithRedirect(proxyURL, timeout, true)
+}
+
+// newSunoTLSClientNoRedirect builds a tls-client that never follows redirects
+// automatically, used for S3 uploads so the shared redirect-following client is
+// never mutated across concurrent uploads.
+func newSunoTLSClientNoRedirect(proxyURL *url.URL, timeout time.Duration) (sunoDoer, error) {
+	return newSunoTLSClientWithRedirect(proxyURL, timeout, false)
+}
+
+func newSunoTLSClientWithRedirect(proxyURL *url.URL, timeout time.Duration, followRedirects bool) (sunoDoer, error) {
 	secs := int(timeout / time.Second)
 	if secs <= 0 {
 		secs = 20
@@ -50,6 +61,9 @@ func newSunoTLSClient(proxyURL *url.URL, timeout time.Duration) (sunoDoer, error
 	opts := []tls_client.HttpClientOption{
 		tls_client.WithTimeoutSeconds(secs),
 		tls_client.WithClientProfile(sunoClientProfile),
+	}
+	if !followRedirects {
+		opts = append(opts, tls_client.WithNotFollowRedirects())
 	}
 	if proxyURL != nil {
 		raw := strings.TrimSpace(proxyURL.String())

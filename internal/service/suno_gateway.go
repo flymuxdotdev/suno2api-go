@@ -635,14 +635,12 @@ func (s *SunoGatewayService) executeJSON(ctx context.Context, route *biz.SunoGat
 
 func (s *SunoGatewayService) executeRaw(ctx context.Context, route *biz.SunoGatewayRoute, method, path, contentType string, body []byte, respMsg proto.Message) error {
 	var (
-		reqID       string
 		rawQuery    string
 		bearerToken string
 		clientIP    string
 		userAgent   string
 	)
 	if r, ok := khttp.RequestFromServerContext(ctx); ok && r != nil {
-		reqID = strings.TrimSpace(r.Header.Get("X-Request-Id"))
 		rawQuery = r.URL.RawQuery
 		bearerToken = extractBearerToken(r.Header.Get("Authorization"))
 		userAgent = r.UserAgent()
@@ -650,9 +648,9 @@ func (s *SunoGatewayService) executeRaw(ctx context.Context, route *biz.SunoGate
 			clientIP = s.ips.IP(r)
 		}
 	}
-	if reqID == "" || len(reqID) > 64 {
-		reqID = uuid.NewString()
-	}
+	// Always mint request IDs server-side so callers cannot collide asynq
+	// TaskIDs or overwrite another key's usage log via X-Request-Id.
+	reqID := uuid.NewString()
 
 	resp := s.uc.Handle(ctx, biz.SunoGatewayRequest{
 		RequestID:   reqID,

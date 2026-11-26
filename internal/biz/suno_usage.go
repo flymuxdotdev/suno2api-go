@@ -241,8 +241,9 @@ type SunoUsageLogRepo interface {
 	GetByRequestID(ctx context.Context, requestID string) (*SunoUsageLog, error)
 	UpdateByRequestID(ctx context.Context, requestID string, upd SunoUsageLogUpdate) error
 	// SyncClipByRequestID atomically updates a single clip entry (and fills
-	// model when empty) on the log row identified by requestID.
-	SyncClipByRequestID(ctx context.Context, requestID string, clip SunoUsageClip, model string) error
+	// model when empty, adjusting credits by creditDelta clamped at 0) on the
+	// log row identified by requestID.
+	SyncClipByRequestID(ctx context.Context, requestID string, clip SunoUsageClip, model string, creditDelta int) error
 	List(ctx context.Context, filter SunoUsageFilter) ([]*SunoUsageLog, int64, error)
 	ListSince(ctx context.Context, since time.Time) ([]*SunoUsageLog, error)
 	DistinctModels(ctx context.Context) ([]string, error)

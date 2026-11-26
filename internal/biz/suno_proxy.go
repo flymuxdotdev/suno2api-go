@@ -237,11 +237,15 @@ func (uc *SunoProxyUsecase) Update(ctx context.Context, id uuid.UUID, in SunoPro
 	if err != nil {
 		return nil, err
 	}
+	targetChanged := !strings.EqualFold(clean.Protocol, existing.Protocol) ||
+		!strings.EqualFold(clean.Host, existing.Host) ||
+		clean.Port != existing.Port
 	if in.Password != "" {
 		sealed := uc.box.Seal(in.Password)
 		clean.PasswordEncrypted = &sealed
-	} else if clean.Username == "" {
-		// Clearing username clears stored password as well.
+	} else if clean.Username == "" || targetChanged {
+		// Clearing username or pointing the proxy at a different host/port/scheme
+		// clears the stored password so it is never sent to another host.
 		empty := ""
 		clean.PasswordEncrypted = &empty
 	} else if existing.PasswordEncrypted != "" {

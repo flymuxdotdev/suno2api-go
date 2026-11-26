@@ -46,7 +46,15 @@ func (uc *AccountUsecase) ChangePassword(ctx context.Context, current, next stri
 	if err := uc.users.SetPasswordHash(ctx, p.User.ID, secure.HashPassword(next)); err != nil {
 		return err
 	}
-	return uc.state.RevokeSessions(ctx, p.User.ID, p.Session.TokenHash)
+	if err := uc.state.RevokeSessions(ctx, p.User.ID, p.Session.TokenHash); err != nil {
+		return err
+	}
+	if uc.keys != nil {
+		if err := uc.keys.DeleteAllByUser(ctx, p.User.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ListAdminAPIKeys returns the caller's own personal admin API keys.
