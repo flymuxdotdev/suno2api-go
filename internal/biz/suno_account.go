@@ -32,10 +32,8 @@ const (
 
 	sunoOAuthSafetyWin = 15 * time.Second
 
-	// The right to refresh an account's session outlives the refresh's own
-	// 30s budget, and is not waited for longer than a refresh takes.
-	sunoRefreshLockTTL  = 45 * time.Second
-	sunoRefreshLockWait = 5 * time.Second
+	// How often a refresh waiting for the right to it looks again. How long
+	// the right lasts, and how long it is waited for, is the tuning's.
 	sunoRefreshLockStep = 250 * time.Millisecond
 	sunoBillingCacheTTL = 0 // Persist last manual snapshot until refreshed or deleted.
 	sunoCredBoxPurpose  = "suno-account-credentials"
@@ -272,9 +270,10 @@ type SunoAccountStateRepo interface {
 	GetBillingCaches(ctx context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]*SunoAccountCachedBilling, error)
 	SetBillingCache(ctx context.Context, accountID uuid.UUID, b *SunoAccountCachedBilling, ttl time.Duration) error
 	DeleteBillingCache(ctx context.Context, accountID uuid.UUID) error
-	// CountAuthFailure counts a refused token against the account for a
-	// day, and returns how many that makes. ClearAuthFailure forgets them.
-	CountAuthFailure(ctx context.Context, accountID uuid.UUID) (int, error)
+	// CountAuthFailure counts a refused token against the account for the
+	// window given, and returns how many that makes in it. ClearAuthFailure
+	// forgets them.
+	CountAuthFailure(ctx context.Context, accountID uuid.UUID, window time.Duration) (int, error)
 	ClearAuthFailure(ctx context.Context, accountID uuid.UUID) error
 	// MarkOperationUnsupported remembers, for a day, that the account's plan
 	// does not offer the operation; UnsupportedOperations lists them.
@@ -304,9 +303,7 @@ type SunoAccountUsecase struct {
 	proxies           SunoProxyResolver
 	box               *secure.Box
 	oauthRefreshGroup singleflight.Group
-	// refreshLockWait is how long a refresh waits for the replica that
-	// holds the right to it. Tests shorten it.
-	refreshLockWait time.Duration
+	tuning            SunoTuning
 }
 
 // NewSunoAccountUsecase wires the usecase with a dedicated credential sealing box.
@@ -321,12 +318,28 @@ func NewSunoAccountUsecase(repo SunoAccountRepo, state SunoAccountStateRepo, oau
 		oauth:   oauth,
 		proxies: proxies,
 		box:     box,
+		tuning:  DefaultSunoTuning(),
 	}, nil
 }
 
 // NewSunoAccountUsecaseWithBox is a constructor for tests supplying a box directly.
 func NewSunoAccountUsecaseWithBox(repo SunoAccountRepo, state SunoAccountStateRepo, oauth SunoOAuthClient, proxies SunoProxyResolver, box *secure.Box) *SunoAccountUsecase {
-	return &SunoAccountUsecase{repo: repo, state: state, oauth: oauth, proxies: proxies, box: box}
+	return &SunoAccountUsecase{
+		repo:    repo,
+		state:   state,
+		oauth:   oauth,
+		proxies: proxies,
+		box:     box,
+		tuning:  DefaultSunoTuning(),
+	}
+}
+
+// UseTuning sets what an operator may change about refreshing an account's
+// session: how long the right to is held, and how long it is waited for.
+func (uc *SunoAccountUsecase) UseTuning(t SunoTuning) {
+	if tuned, ok := t.applied(); ok {
+		uc.tuning = tuned
+	}
 }
 
 func (uc *SunoAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UUID) (*url.URL, error) {
@@ -707,7 +720,7 @@ func (uc *SunoAccountUsecase) getOAuthAccessToken(ctx context.Context, account *
 	}
 
 	ch := uc.oauthRefreshGroup.DoChan(sfKey, func() (any, error) {
-		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sunoOAuthRefreshBudget)
 		defer cancel()
 
 		// Re-check Redis in case another replica just populated a fresh JWT.
@@ -840,8 +853,8 @@ func (uc *SunoAccountUsecase) getOAuthAccessToken(ctx context.Context, account *
 // place of the right, before it as well as once it is taken: a holder may
 // finish between the cache being read and the right being got. A holder
 // that takes too long, or has failed, is not waited for past
-// refreshLockWait; and a cache that cannot be reached costs no refresh: the
-// right is done without.
+// RefreshLockWait; and a cache that cannot be reached costs no refresh:
+// the right is done without.
 func (uc *SunoAccountUsecase) takeRefreshRight(ctx context.Context, account *SunoAccount, force bool) (lockToken string, shared *oauthRefreshResult, err error) {
 	id := account.ID
 	before, _, _ := uc.state.GetOAuthJWT(ctx, id)
@@ -858,9 +871,9 @@ func (uc *SunoAccountUsecase) takeRefreshRight(ctx context.Context, account *Sun
 		accCopy.TokenExpiresAt = &expCopy
 		return &oauthRefreshResult{token: jwt, account: &accCopy}
 	}
-	deadline := time.Now().Add(uc.refreshLockPatience())
+	deadline := time.Now().Add(uc.tuning.RefreshLockWait)
 	for {
-		lockToken, err := uc.state.AcquireRefreshLock(ctx, id, sunoRefreshLockTTL)
+		lockToken, err := uc.state.AcquireRefreshLock(ctx, id, uc.tuning.RefreshLockTTL)
 		if err != nil {
 			log.Warn("suno oauth refresh lock could not be taken", "account_id", id, "err", err)
 			return "", nil, nil
@@ -895,13 +908,6 @@ func (uc *SunoAccountUsecase) giveRefreshRightBack(id uuid.UUID, lockToken strin
 	if err := uc.state.ReleaseRefreshLock(ctx, id, lockToken); err != nil {
 		log.Warn("suno oauth refresh lock could not be released", "account_id", id, "err", err)
 	}
-}
-
-func (uc *SunoAccountUsecase) refreshLockPatience() time.Duration {
-	if uc.refreshLockWait > 0 {
-		return uc.refreshLockWait
-	}
-	return sunoRefreshLockWait
 }
 
 // AccessToken returns a valid Clerk access JWT for an upstream oauth account,

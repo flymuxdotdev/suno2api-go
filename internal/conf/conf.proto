@@ -10,6 +10,7 @@ message Bootstrap {
   Data data = 2;
   Auth auth = 3;
   Voice voice = 4;
+  Suno suno = 5;
 }
 
 // Voice cloning: rebuilds a customer's voice on another upstream account
@@ -27,6 +28,84 @@ message Voice {
   string base_url = 4;
   // Whole synthesis timeout in seconds (default 60).
   int32 timeout_seconds = 6;
+}
+
+// The Suno account pool and clip pipeline: what an operator may tune
+// without a new build. Every value has a default, so the whole section
+// can be left out. Durations are written in seconds ("900s"); each must
+// be positive, and a cooldown at most 86400s.
+message Suno {
+  // How long an account is held back, by what went wrong with it. A
+  // cooldown is only ever extended, never cut short.
+  message Cooldown {
+    // Suno answered the account with 429. Default 120s.
+    google.protobuf.Duration rate_limited = 1;
+    // It has no credits left, or its bill is overdue. Default 900s.
+    google.protobuf.Duration out_of_credits = 2;
+    // Suno answered it with another 5xx, or the connection failed.
+    // Default 60s.
+    google.protobuf.Duration upstream_error = 3;
+    // Its session could not be refreshed just now. Default 120s.
+    google.protobuf.Duration token_refresh = 4;
+    // Its proxy cannot be used. Default 600s.
+    google.protobuf.Duration proxy_invalid = 5;
+  }
+  // A token Suno keeps refusing ends the account's turn: it is set to
+  // error after threshold refusals within window. A request that
+  // succeeds clears the count.
+  message TokenRefusal {
+    // At least 1. Default 3.
+    int32 threshold = 1;
+    // At least 1s. Default 86400s.
+    google.protobuf.Duration window = 2;
+  }
+  message RefreshLock {
+    // How long one replica holds the right to refresh an account's
+    // session; the others take its JWT from the cache. At least 30s, the
+    // time a refresh may take. Default 45s.
+    google.protobuf.Duration ttl = 1;
+    // How long the others wait for it before refreshing on their own.
+    // Less than ttl. Default 5s.
+    google.protobuf.Duration wait = 2;
+  }
+  message Clip {
+    // How long a submission has to reach Suno. Default 300s.
+    google.protobuf.Duration submit_timeout = 1;
+    // How often a submission that no account could take, or the gateway
+    // could not make, is tried again until then. Default 15s.
+    google.protobuf.Duration submit_retry_interval = 2;
+    // How long a clip is polled for Suno's answer once it is submitted.
+    // Default 600s.
+    google.protobuf.Duration poll_timeout = 3;
+    // How long fetching a finished clip's audio and cover may go on.
+    // Default 900s.
+    google.protobuf.Duration ingest_timeout = 4;
+    // What one attempt at each of the three may take. Each must not
+    // exceed its total above. Defaults 180s, 30s and 180s.
+    google.protobuf.Duration submit_attempt_timeout = 5;
+    google.protobuf.Duration poll_attempt_timeout = 6;
+    google.protobuf.Duration ingest_attempt_timeout = 7;
+    // A clip still being made that nothing has been written to for this
+    // long has lost what was waiting for it, and is given it back. It
+    // must exceed every attempt timeout. Default 300s.
+    google.protobuf.Duration stale_after = 8;
+  }
+  message Maintenance {
+    // How often the account pool is brought up to date with what Suno
+    // says about its accounts. At least 60s. Default 300s.
+    google.protobuf.Duration account_pool_interval = 1;
+    // How often clips still being made are looked at. At least 60s.
+    // Default 60s.
+    google.protobuf.Duration clip_sweep_interval = 2;
+  }
+  // How many accounts one request may be tried on, one after another.
+  // At least 1. Default 3.
+  int32 failover_attempts = 1;
+  Cooldown cooldown = 2;
+  TokenRefusal token_refusal = 3;
+  RefreshLock refresh_lock = 4;
+  Clip clip = 5;
+  Maintenance maintenance = 6;
 }
 
 // Sign-in, sessions and account emails.

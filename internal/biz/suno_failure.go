@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 )
 
 // How a failed attempt is judged, and what the judgement does to the account
@@ -26,8 +25,11 @@ const (
 	penaltyNone failurePenalty = iota
 	// penaltyCooldown: leave the account alone for a while.
 	penaltyCooldown
-	// penaltyAuthStrike: Studio refused a freshly signed token. The refusal
-	// is counted; only the third in a row is an error.
+	// penaltyAuthStrike: Studio refused a freshly signed token. The refusals
+	// are counted, and only the third in a row is an error: one can be a
+	// hiccup. The account is not cooled down in between, which would space
+	// the three out by the cooldown, and every request already moves on to
+	// another account. The count is SunoTuning's to set.
 	penaltyAuthStrike
 	// penaltyMarkError: the account cannot work until its credentials are
 	// fixed.
@@ -49,28 +51,10 @@ type failureVerdict struct {
 	// is tried again later instead of being given up.
 	retryable bool
 	penalty   failurePenalty
-	// cooldown is how long the account is left alone, and reason is what is
-	// written beside it.
-	cooldown time.Duration
-	reason   string
+	// reason is what a cooldown is written beside on the account. How long
+	// that cooldown lasts is the tuning's to say.
+	reason string
 }
-
-const (
-	sunoMaxFailoverAttempts = 3
-
-	sunoCooldownRateLimit    = 2 * time.Minute
-	sunoCooldownCredits      = 15 * time.Minute
-	sunoCooldownUpstream     = 1 * time.Minute
-	sunoCooldownTokenRefresh = 2 * time.Minute
-	sunoCooldownProxy        = 10 * time.Minute
-
-	// Studio refusing three freshly signed tokens in a row means the
-	// session is dead; one can be a hiccup. The account is not cooled down
-	// in between: that would space the three out by the cooldown, and every
-	// request already moves on to another account.
-	sunoAuthStrikeLimit = 3
-	sunoAuthStrikeTTL   = 24 * time.Hour
-)
 
 // What is written beside a cooldown.
 const (
@@ -133,13 +117,13 @@ func classifyUpstreamFailure(status int, body []byte) failureVerdict {
 		// account would be told the same.
 	case status == http.StatusTooManyRequests:
 		v.errType, v.failover, v.penalty = UsageErrRateLimited, true, penaltyCooldown
-		v.cooldown, v.reason = sunoCooldownRateLimit, cooldownRateLimited
+		v.reason = cooldownRateLimited
 	case status == http.StatusPaymentRequired || mentionsCredits(status, lower):
 		v.errType, v.failover, v.penalty = UsageErrOutOfCredits, true, penaltyCooldown
-		v.cooldown, v.reason = sunoCooldownCredits, cooldownOutOfCredits
+		v.reason = cooldownOutOfCredits
 	case status >= 500:
 		v.errType, v.failover, v.penalty = UsageErrUpstreamError, true, penaltyCooldown
-		v.cooldown, v.reason = sunoCooldownUpstream, cooldownUpstream
+		v.reason = cooldownUpstream
 	case status == http.StatusUnprocessableEntity || strings.Contains(lower, "moderation") ||
 		strings.Contains(lower, "flagged") || strings.Contains(lower, "artist"):
 		v.errType = UsageErrContentRejected
@@ -190,11 +174,9 @@ func classifyTokenFailure(err error) failureVerdict {
 	case errors.Is(err, ErrSunoInvalidCredentials):
 		v.penalty, v.reason = penaltyMarkError, "credentials could not be read"
 	case errors.Is(err, ErrSunoProxyInvalid):
-		v.errType, v.penalty = UsageErrNetwork, penaltyCooldown
-		v.cooldown, v.reason = sunoCooldownProxy, cooldownProxyInvalid
+		v.errType, v.penalty, v.reason = UsageErrNetwork, penaltyCooldown, cooldownProxyInvalid
 	case errors.Is(err, ErrSunoTokenRefreshFailed):
-		v.penalty = penaltyCooldown
-		v.cooldown, v.reason = sunoCooldownTokenRefresh, cooldownTokenRefresh
+		v.penalty, v.reason = penaltyCooldown, cooldownTokenRefresh
 	}
 	return v
 }
@@ -205,7 +187,7 @@ func classifyTokenFailure(err error) failureVerdict {
 func classifyTransportFailure(err error) failureVerdict {
 	return failureVerdict{
 		errType: UsageErrNetwork, msg: err.Error(), failover: true,
-		penalty: penaltyCooldown, cooldown: sunoCooldownUpstream, reason: cooldownNetwork,
+		penalty: penaltyCooldown, reason: cooldownNetwork,
 	}
 }
 

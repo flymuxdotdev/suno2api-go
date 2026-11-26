@@ -240,14 +240,14 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 
 	// Refused tokens are counted, and forgotten when the account works.
 	for want := 1; want <= 3; want++ {
-		if n, err := s.CountAuthFailure(ctx, accID); err != nil || n != want {
+		if n, err := s.CountAuthFailure(ctx, accID, time.Hour); err != nil || n != want {
 			t.Fatalf("CountAuthFailure = %d, %v; want %d", n, err, want)
 		}
 	}
 	if err := s.ClearAuthFailure(ctx, accID); err != nil {
 		t.Fatal("ClearAuthFailure:", err)
 	}
-	if n, err := s.CountAuthFailure(ctx, accID); err != nil || n != 1 {
+	if n, err := s.CountAuthFailure(ctx, accID, time.Hour); err != nil || n != 1 {
 		t.Fatalf("CountAuthFailure after clear = %d, %v; want 1", n, err)
 	}
 

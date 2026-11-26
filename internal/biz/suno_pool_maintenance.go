@@ -105,7 +105,7 @@ func (uc *SunoAccountUsecase) maintainAccount(ctx context.Context, a *SunoAccoun
 		if updated.Billing.IsPastDue {
 			reason = cooldownPastDue
 		}
-		if err := uc.repo.SetCooldown(ctx, a.ID, time.Now().UTC().Add(sunoCooldownCredits), reason); err != nil {
+		if err := uc.repo.SetCooldown(ctx, a.ID, time.Now().UTC().Add(uc.tuning.CooldownOutOfCredits), reason); err != nil {
 			log.Warn("suno pool maintenance could not cool an account down", "account_id", a.ID, "err", err)
 			return
 		}

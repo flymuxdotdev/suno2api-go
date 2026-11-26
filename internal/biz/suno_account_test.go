@@ -329,7 +329,7 @@ func (s *memSunoStateRepo) GetBillingCaches(_ context.Context, ids []uuid.UUID) 
 	return out, nil
 }
 
-func (s *memSunoStateRepo) CountAuthFailure(_ context.Context, id uuid.UUID) (int, error) {
+func (s *memSunoStateRepo) CountAuthFailure(_ context.Context, id uuid.UUID, _ time.Duration) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.authFail[id]++

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -174,6 +175,7 @@ type SunoGatewayUsecase struct {
 	pipeline  *SunoClipPipelineUsecase
 	drivers   map[string]SunoDriver
 	voices    *SunoVoiceUsecase
+	tuning    SunoTuning
 	now       func() time.Time
 }
 
@@ -207,6 +209,7 @@ func NewSunoGatewayUsecase(
 		proxies:   proxies,
 		pipeline:  pipeline,
 		drivers:   dm,
+		tuning:    DefaultSunoTuning(),
 		now:       func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -215,6 +218,14 @@ func NewSunoGatewayUsecase(
 // steps through the voice usecase.
 func (uc *SunoGatewayUsecase) UseVoices(voices *SunoVoiceUsecase) {
 	uc.voices = voices
+}
+
+// UseTuning sets what an operator may change about the pool: how long an
+// account is cooled down, how many are tried, when refusals end one.
+func (uc *SunoGatewayUsecase) UseTuning(t SunoTuning) {
+	if tuned, ok := t.applied(); ok {
+		uc.tuning = tuned
+	}
 }
 
 // Handle processes one /v0/ gateway request end-to-end.
@@ -428,8 +439,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			})
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No eligible upstream Suno account available")
 		}
-		if len(candidates) > sunoMaxFailoverAttempts {
-			candidates = candidates[:sunoMaxFailoverAttempts]
+		if len(candidates) > uc.tuning.FailoverAttempts {
+			candidates = candidates[:uc.tuning.FailoverAttempts]
 		}
 	}
 
@@ -819,11 +830,11 @@ func (uc *SunoGatewayUsecase) recordSuccess(ctx context.Context, accID uuid.UUID
 func (uc *SunoGatewayUsecase) applyFailure(ctx context.Context, accID uuid.UUID, operation string, v failureVerdict) {
 	switch v.penalty {
 	case penaltyCooldown:
-		_ = uc.accounts.SetCooldown(ctx, accID, uc.now().Add(v.cooldown), v.reason)
+		_ = uc.accounts.SetCooldown(ctx, accID, uc.now().Add(uc.tuning.cooldownFor(v.reason)), v.reason)
 	case penaltyAuthStrike:
 		if uc.state != nil {
-			if n, err := uc.state.CountAuthFailure(ctx, accID); err == nil && n >= sunoAuthStrikeLimit {
-				uc.markError(ctx, accID, "Studio rejected three freshly signed tokens in a row")
+			if n, err := uc.state.CountAuthFailure(ctx, accID, uc.tuning.TokenRefusalWindow); err == nil && n >= uc.tuning.TokenRefusalThreshold {
+				uc.markError(ctx, accID, fmt.Sprintf("Studio rejected %d freshly signed tokens in a row", n))
 			}
 		}
 	case penaltyMarkError:

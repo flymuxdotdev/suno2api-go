@@ -28,6 +28,7 @@ type Bootstrap struct {
 	Data          *Data                  `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
 	Auth          *Auth                  `protobuf:"bytes,3,opt,name=auth,proto3" json:"auth,omitempty"`
 	Voice         *Voice                 `protobuf:"bytes,4,opt,name=voice,proto3" json:"voice,omitempty"`
+	Suno          *Suno                  `protobuf:"bytes,5,opt,name=suno,proto3" json:"suno,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -86,6 +87,13 @@ func (x *Bootstrap) GetAuth() *Auth {
 func (x *Bootstrap) GetVoice() *Voice {
 	if x != nil {
 		return x.Voice
+	}
+	return nil
+}
+
+func (x *Bootstrap) GetSuno() *Suno {
+	if x != nil {
+		return x.Suno
 	}
 	return nil
 }
@@ -175,6 +183,96 @@ func (x *Voice) GetTimeoutSeconds() int32 {
 	return 0
 }
 
+// The Suno account pool and clip pipeline: what an operator may tune
+// without a new build. Every value has a default, so the whole section
+// can be left out. Durations are written in seconds ("900s"); each must
+// be positive, and a cooldown at most 86400s.
+type Suno struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How many accounts one request may be tried on, one after another.
+	// At least 1. Default 3.
+	FailoverAttempts int32              `protobuf:"varint,1,opt,name=failover_attempts,json=failoverAttempts,proto3" json:"failover_attempts,omitempty"`
+	Cooldown         *Suno_Cooldown     `protobuf:"bytes,2,opt,name=cooldown,proto3" json:"cooldown,omitempty"`
+	TokenRefusal     *Suno_TokenRefusal `protobuf:"bytes,3,opt,name=token_refusal,json=tokenRefusal,proto3" json:"token_refusal,omitempty"`
+	RefreshLock      *Suno_RefreshLock  `protobuf:"bytes,4,opt,name=refresh_lock,json=refreshLock,proto3" json:"refresh_lock,omitempty"`
+	Clip             *Suno_Clip         `protobuf:"bytes,5,opt,name=clip,proto3" json:"clip,omitempty"`
+	Maintenance      *Suno_Maintenance  `protobuf:"bytes,6,opt,name=maintenance,proto3" json:"maintenance,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *Suno) Reset() {
+	*x = Suno{}
+	mi := &file_conf_conf_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Suno) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Suno) ProtoMessage() {}
+
+func (x *Suno) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Suno.ProtoReflect.Descriptor instead.
+func (*Suno) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Suno) GetFailoverAttempts() int32 {
+	if x != nil {
+		return x.FailoverAttempts
+	}
+	return 0
+}
+
+func (x *Suno) GetCooldown() *Suno_Cooldown {
+	if x != nil {
+		return x.Cooldown
+	}
+	return nil
+}
+
+func (x *Suno) GetTokenRefusal() *Suno_TokenRefusal {
+	if x != nil {
+		return x.TokenRefusal
+	}
+	return nil
+}
+
+func (x *Suno) GetRefreshLock() *Suno_RefreshLock {
+	if x != nil {
+		return x.RefreshLock
+	}
+	return nil
+}
+
+func (x *Suno) GetClip() *Suno_Clip {
+	if x != nil {
+		return x.Clip
+	}
+	return nil
+}
+
+func (x *Suno) GetMaintenance() *Suno_Maintenance {
+	if x != nil {
+		return x.Maintenance
+	}
+	return nil
+}
+
 // Sign-in, sessions and account emails.
 type Auth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -198,7 +296,7 @@ type Auth struct {
 
 func (x *Auth) Reset() {
 	*x = Auth{}
-	mi := &file_conf_conf_proto_msgTypes[2]
+	mi := &file_conf_conf_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -210,7 +308,7 @@ func (x *Auth) String() string {
 func (*Auth) ProtoMessage() {}
 
 func (x *Auth) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[2]
+	mi := &file_conf_conf_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -223,7 +321,7 @@ func (x *Auth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Auth.ProtoReflect.Descriptor instead.
 func (*Auth) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{2}
+	return file_conf_conf_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Auth) GetSecretKey() string {
@@ -286,7 +384,7 @@ type Server struct {
 
 func (x *Server) Reset() {
 	*x = Server{}
-	mi := &file_conf_conf_proto_msgTypes[3]
+	mi := &file_conf_conf_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -298,7 +396,7 @@ func (x *Server) String() string {
 func (*Server) ProtoMessage() {}
 
 func (x *Server) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[3]
+	mi := &file_conf_conf_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -311,7 +409,7 @@ func (x *Server) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server.ProtoReflect.Descriptor instead.
 func (*Server) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{3}
+	return file_conf_conf_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Server) GetHttp() *Server_HTTP {
@@ -345,7 +443,7 @@ type Data struct {
 
 func (x *Data) Reset() {
 	*x = Data{}
-	mi := &file_conf_conf_proto_msgTypes[4]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -357,7 +455,7 @@ func (x *Data) String() string {
 func (*Data) ProtoMessage() {}
 
 func (x *Data) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[4]
+	mi := &file_conf_conf_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -370,7 +468,7 @@ func (x *Data) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Data.ProtoReflect.Descriptor instead.
 func (*Data) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{4}
+	return file_conf_conf_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Data) GetDatabase() *Data_Database {
@@ -383,6 +481,372 @@ func (x *Data) GetDatabase() *Data_Database {
 func (x *Data) GetRedis() *Data_Redis {
 	if x != nil {
 		return x.Redis
+	}
+	return nil
+}
+
+// How long an account is held back, by what went wrong with it. A
+// cooldown is only ever extended, never cut short.
+type Suno_Cooldown struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Suno answered the account with 429. Default 120s.
+	RateLimited *durationpb.Duration `protobuf:"bytes,1,opt,name=rate_limited,json=rateLimited,proto3" json:"rate_limited,omitempty"`
+	// It has no credits left, or its bill is overdue. Default 900s.
+	OutOfCredits *durationpb.Duration `protobuf:"bytes,2,opt,name=out_of_credits,json=outOfCredits,proto3" json:"out_of_credits,omitempty"`
+	// Suno answered it with another 5xx, or the connection failed.
+	// Default 60s.
+	UpstreamError *durationpb.Duration `protobuf:"bytes,3,opt,name=upstream_error,json=upstreamError,proto3" json:"upstream_error,omitempty"`
+	// Its session could not be refreshed just now. Default 120s.
+	TokenRefresh *durationpb.Duration `protobuf:"bytes,4,opt,name=token_refresh,json=tokenRefresh,proto3" json:"token_refresh,omitempty"`
+	// Its proxy cannot be used. Default 600s.
+	ProxyInvalid  *durationpb.Duration `protobuf:"bytes,5,opt,name=proxy_invalid,json=proxyInvalid,proto3" json:"proxy_invalid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Suno_Cooldown) Reset() {
+	*x = Suno_Cooldown{}
+	mi := &file_conf_conf_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Suno_Cooldown) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Suno_Cooldown) ProtoMessage() {}
+
+func (x *Suno_Cooldown) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Suno_Cooldown.ProtoReflect.Descriptor instead.
+func (*Suno_Cooldown) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{2, 0}
+}
+
+func (x *Suno_Cooldown) GetRateLimited() *durationpb.Duration {
+	if x != nil {
+		return x.RateLimited
+	}
+	return nil
+}
+
+func (x *Suno_Cooldown) GetOutOfCredits() *durationpb.Duration {
+	if x != nil {
+		return x.OutOfCredits
+	}
+	return nil
+}
+
+func (x *Suno_Cooldown) GetUpstreamError() *durationpb.Duration {
+	if x != nil {
+		return x.UpstreamError
+	}
+	return nil
+}
+
+func (x *Suno_Cooldown) GetTokenRefresh() *durationpb.Duration {
+	if x != nil {
+		return x.TokenRefresh
+	}
+	return nil
+}
+
+func (x *Suno_Cooldown) GetProxyInvalid() *durationpb.Duration {
+	if x != nil {
+		return x.ProxyInvalid
+	}
+	return nil
+}
+
+// A token Suno keeps refusing ends the account's turn: it is set to
+// error after threshold refusals within window. A request that
+// succeeds clears the count.
+type Suno_TokenRefusal struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// At least 1. Default 3.
+	Threshold int32 `protobuf:"varint,1,opt,name=threshold,proto3" json:"threshold,omitempty"`
+	// At least 1s. Default 86400s.
+	Window        *durationpb.Duration `protobuf:"bytes,2,opt,name=window,proto3" json:"window,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Suno_TokenRefusal) Reset() {
+	*x = Suno_TokenRefusal{}
+	mi := &file_conf_conf_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Suno_TokenRefusal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Suno_TokenRefusal) ProtoMessage() {}
+
+func (x *Suno_TokenRefusal) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Suno_TokenRefusal.ProtoReflect.Descriptor instead.
+func (*Suno_TokenRefusal) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{2, 1}
+}
+
+func (x *Suno_TokenRefusal) GetThreshold() int32 {
+	if x != nil {
+		return x.Threshold
+	}
+	return 0
+}
+
+func (x *Suno_TokenRefusal) GetWindow() *durationpb.Duration {
+	if x != nil {
+		return x.Window
+	}
+	return nil
+}
+
+type Suno_RefreshLock struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How long one replica holds the right to refresh an account's
+	// session; the others take its JWT from the cache. At least 30s, the
+	// time a refresh may take. Default 45s.
+	Ttl *durationpb.Duration `protobuf:"bytes,1,opt,name=ttl,proto3" json:"ttl,omitempty"`
+	// How long the others wait for it before refreshing on their own.
+	// Less than ttl. Default 5s.
+	Wait          *durationpb.Duration `protobuf:"bytes,2,opt,name=wait,proto3" json:"wait,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Suno_RefreshLock) Reset() {
+	*x = Suno_RefreshLock{}
+	mi := &file_conf_conf_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Suno_RefreshLock) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Suno_RefreshLock) ProtoMessage() {}
+
+func (x *Suno_RefreshLock) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Suno_RefreshLock.ProtoReflect.Descriptor instead.
+func (*Suno_RefreshLock) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{2, 2}
+}
+
+func (x *Suno_RefreshLock) GetTtl() *durationpb.Duration {
+	if x != nil {
+		return x.Ttl
+	}
+	return nil
+}
+
+func (x *Suno_RefreshLock) GetWait() *durationpb.Duration {
+	if x != nil {
+		return x.Wait
+	}
+	return nil
+}
+
+type Suno_Clip struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How long a submission has to reach Suno. Default 300s.
+	SubmitTimeout *durationpb.Duration `protobuf:"bytes,1,opt,name=submit_timeout,json=submitTimeout,proto3" json:"submit_timeout,omitempty"`
+	// How often a submission that no account could take, or the gateway
+	// could not make, is tried again until then. Default 15s.
+	SubmitRetryInterval *durationpb.Duration `protobuf:"bytes,2,opt,name=submit_retry_interval,json=submitRetryInterval,proto3" json:"submit_retry_interval,omitempty"`
+	// How long a clip is polled for Suno's answer once it is submitted.
+	// Default 600s.
+	PollTimeout *durationpb.Duration `protobuf:"bytes,3,opt,name=poll_timeout,json=pollTimeout,proto3" json:"poll_timeout,omitempty"`
+	// How long fetching a finished clip's audio and cover may go on.
+	// Default 900s.
+	IngestTimeout *durationpb.Duration `protobuf:"bytes,4,opt,name=ingest_timeout,json=ingestTimeout,proto3" json:"ingest_timeout,omitempty"`
+	// What one attempt at each of the three may take. Each must not
+	// exceed its total above. Defaults 180s, 30s and 180s.
+	SubmitAttemptTimeout *durationpb.Duration `protobuf:"bytes,5,opt,name=submit_attempt_timeout,json=submitAttemptTimeout,proto3" json:"submit_attempt_timeout,omitempty"`
+	PollAttemptTimeout   *durationpb.Duration `protobuf:"bytes,6,opt,name=poll_attempt_timeout,json=pollAttemptTimeout,proto3" json:"poll_attempt_timeout,omitempty"`
+	IngestAttemptTimeout *durationpb.Duration `protobuf:"bytes,7,opt,name=ingest_attempt_timeout,json=ingestAttemptTimeout,proto3" json:"ingest_attempt_timeout,omitempty"`
+	// A clip still being made that nothing has been written to for this
+	// long has lost what was waiting for it, and is given it back. It
+	// must exceed every attempt timeout. Default 300s.
+	StaleAfter    *durationpb.Duration `protobuf:"bytes,8,opt,name=stale_after,json=staleAfter,proto3" json:"stale_after,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Suno_Clip) Reset() {
+	*x = Suno_Clip{}
+	mi := &file_conf_conf_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Suno_Clip) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Suno_Clip) ProtoMessage() {}
+
+func (x *Suno_Clip) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Suno_Clip.ProtoReflect.Descriptor instead.
+func (*Suno_Clip) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{2, 3}
+}
+
+func (x *Suno_Clip) GetSubmitTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.SubmitTimeout
+	}
+	return nil
+}
+
+func (x *Suno_Clip) GetSubmitRetryInterval() *durationpb.Duration {
+	if x != nil {
+		return x.SubmitRetryInterval
+	}
+	return nil
+}
+
+func (x *Suno_Clip) GetPollTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.PollTimeout
+	}
+	return nil
+}
+
+func (x *Suno_Clip) GetIngestTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.IngestTimeout
+	}
+	return nil
+}
+
+func (x *Suno_Clip) GetSubmitAttemptTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.SubmitAttemptTimeout
+	}
+	return nil
+}
+
+func (x *Suno_Clip) GetPollAttemptTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.PollAttemptTimeout
+	}
+	return nil
+}
+
+func (x *Suno_Clip) GetIngestAttemptTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.IngestAttemptTimeout
+	}
+	return nil
+}
+
+func (x *Suno_Clip) GetStaleAfter() *durationpb.Duration {
+	if x != nil {
+		return x.StaleAfter
+	}
+	return nil
+}
+
+type Suno_Maintenance struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How often the account pool is brought up to date with what Suno
+	// says about its accounts. At least 60s. Default 300s.
+	AccountPoolInterval *durationpb.Duration `protobuf:"bytes,1,opt,name=account_pool_interval,json=accountPoolInterval,proto3" json:"account_pool_interval,omitempty"`
+	// How often clips still being made are looked at. At least 60s.
+	// Default 60s.
+	ClipSweepInterval *durationpb.Duration `protobuf:"bytes,2,opt,name=clip_sweep_interval,json=clipSweepInterval,proto3" json:"clip_sweep_interval,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *Suno_Maintenance) Reset() {
+	*x = Suno_Maintenance{}
+	mi := &file_conf_conf_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Suno_Maintenance) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Suno_Maintenance) ProtoMessage() {}
+
+func (x *Suno_Maintenance) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Suno_Maintenance.ProtoReflect.Descriptor instead.
+func (*Suno_Maintenance) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{2, 4}
+}
+
+func (x *Suno_Maintenance) GetAccountPoolInterval() *durationpb.Duration {
+	if x != nil {
+		return x.AccountPoolInterval
+	}
+	return nil
+}
+
+func (x *Suno_Maintenance) GetClipSweepInterval() *durationpb.Duration {
+	if x != nil {
+		return x.ClipSweepInterval
 	}
 	return nil
 }
@@ -405,7 +869,7 @@ type Server_HTTP struct {
 
 func (x *Server_HTTP) Reset() {
 	*x = Server_HTTP{}
-	mi := &file_conf_conf_proto_msgTypes[5]
+	mi := &file_conf_conf_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -417,7 +881,7 @@ func (x *Server_HTTP) String() string {
 func (*Server_HTTP) ProtoMessage() {}
 
 func (x *Server_HTTP) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[5]
+	mi := &file_conf_conf_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +894,7 @@ func (x *Server_HTTP) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server_HTTP.ProtoReflect.Descriptor instead.
 func (*Server_HTTP) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{3, 0}
+	return file_conf_conf_proto_rawDescGZIP(), []int{4, 0}
 }
 
 func (x *Server_HTTP) GetNetwork() string {
@@ -483,7 +947,7 @@ type Server_Metrics struct {
 
 func (x *Server_Metrics) Reset() {
 	*x = Server_Metrics{}
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -495,7 +959,7 @@ func (x *Server_Metrics) String() string {
 func (*Server_Metrics) ProtoMessage() {}
 
 func (x *Server_Metrics) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[6]
+	mi := &file_conf_conf_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -508,7 +972,7 @@ func (x *Server_Metrics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server_Metrics.ProtoReflect.Descriptor instead.
 func (*Server_Metrics) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{3, 1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{4, 1}
 }
 
 func (x *Server_Metrics) GetNetwork() string {
@@ -546,7 +1010,7 @@ type Server_Worker struct {
 
 func (x *Server_Worker) Reset() {
 	*x = Server_Worker{}
-	mi := &file_conf_conf_proto_msgTypes[7]
+	mi := &file_conf_conf_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -558,7 +1022,7 @@ func (x *Server_Worker) String() string {
 func (*Server_Worker) ProtoMessage() {}
 
 func (x *Server_Worker) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[7]
+	mi := &file_conf_conf_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -571,7 +1035,7 @@ func (x *Server_Worker) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Server_Worker.ProtoReflect.Descriptor instead.
 func (*Server_Worker) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{3, 2}
+	return file_conf_conf_proto_rawDescGZIP(), []int{4, 2}
 }
 
 func (x *Server_Worker) GetEnabled() bool {
@@ -607,7 +1071,7 @@ type Data_Database struct {
 
 func (x *Data_Database) Reset() {
 	*x = Data_Database{}
-	mi := &file_conf_conf_proto_msgTypes[8]
+	mi := &file_conf_conf_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -619,7 +1083,7 @@ func (x *Data_Database) String() string {
 func (*Data_Database) ProtoMessage() {}
 
 func (x *Data_Database) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[8]
+	mi := &file_conf_conf_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -632,7 +1096,7 @@ func (x *Data_Database) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Data_Database.ProtoReflect.Descriptor instead.
 func (*Data_Database) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{4, 0}
+	return file_conf_conf_proto_rawDescGZIP(), []int{5, 0}
 }
 
 func (x *Data_Database) GetDriver() string {
@@ -696,7 +1160,7 @@ type Data_Redis struct {
 
 func (x *Data_Redis) Reset() {
 	*x = Data_Redis{}
-	mi := &file_conf_conf_proto_msgTypes[9]
+	mi := &file_conf_conf_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -708,7 +1172,7 @@ func (x *Data_Redis) String() string {
 func (*Data_Redis) ProtoMessage() {}
 
 func (x *Data_Redis) ProtoReflect() protoreflect.Message {
-	mi := &file_conf_conf_proto_msgTypes[9]
+	mi := &file_conf_conf_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -721,7 +1185,7 @@ func (x *Data_Redis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Data_Redis.ProtoReflect.Descriptor instead.
 func (*Data_Redis) Descriptor() ([]byte, []int) {
-	return file_conf_conf_proto_rawDescGZIP(), []int{4, 1}
+	return file_conf_conf_proto_rawDescGZIP(), []int{5, 1}
 }
 
 func (x *Data_Redis) GetMode() string {
@@ -827,18 +1291,51 @@ var File_conf_conf_proto protoreflect.FileDescriptor
 const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
 	"\x0fconf/conf.proto\x12\n" +
-	"kratos.api\x1a\x1egoogle/protobuf/duration.proto\"\xac\x01\n" +
+	"kratos.api\x1a\x1egoogle/protobuf/duration.proto\"\xd2\x01\n" +
 	"\tBootstrap\x12*\n" +
 	"\x06server\x18\x01 \x01(\v2\x12.kratos.api.ServerR\x06server\x12$\n" +
 	"\x04data\x18\x02 \x01(\v2\x10.kratos.api.DataR\x04data\x12$\n" +
 	"\x04auth\x18\x03 \x01(\v2\x10.kratos.api.AuthR\x04auth\x12'\n" +
-	"\x05voice\x18\x04 \x01(\v2\x11.kratos.api.VoiceR\x05voice\"\x9a\x01\n" +
+	"\x05voice\x18\x04 \x01(\v2\x11.kratos.api.VoiceR\x05voice\x12$\n" +
+	"\x04suno\x18\x05 \x01(\v2\x10.kratos.api.SunoR\x04suno\"\x9a\x01\n" +
 	"\x05Voice\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x17\n" +
 	"\aapi_key\x18\x03 \x01(\tR\x06apiKey\x12\x19\n" +
 	"\bbase_url\x18\x04 \x01(\tR\abaseUrl\x12'\n" +
-	"\x0ftimeout_seconds\x18\x06 \x01(\x05R\x0etimeoutSeconds\"\xb9\x03\n" +
+	"\x0ftimeout_seconds\x18\x06 \x01(\x05R\x0etimeoutSeconds\"\xe3\f\n" +
+	"\x04Suno\x12+\n" +
+	"\x11failover_attempts\x18\x01 \x01(\x05R\x10failoverAttempts\x125\n" +
+	"\bcooldown\x18\x02 \x01(\v2\x19.kratos.api.Suno.CooldownR\bcooldown\x12B\n" +
+	"\rtoken_refusal\x18\x03 \x01(\v2\x1d.kratos.api.Suno.TokenRefusalR\ftokenRefusal\x12?\n" +
+	"\frefresh_lock\x18\x04 \x01(\v2\x1c.kratos.api.Suno.RefreshLockR\vrefreshLock\x12)\n" +
+	"\x04clip\x18\x05 \x01(\v2\x15.kratos.api.Suno.ClipR\x04clip\x12>\n" +
+	"\vmaintenance\x18\x06 \x01(\v2\x1c.kratos.api.Suno.MaintenanceR\vmaintenance\x1a\xcb\x02\n" +
+	"\bCooldown\x12<\n" +
+	"\frate_limited\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\vrateLimited\x12?\n" +
+	"\x0eout_of_credits\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\foutOfCredits\x12@\n" +
+	"\x0eupstream_error\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\rupstreamError\x12>\n" +
+	"\rtoken_refresh\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\ftokenRefresh\x12>\n" +
+	"\rproxy_invalid\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\fproxyInvalid\x1a_\n" +
+	"\fTokenRefusal\x12\x1c\n" +
+	"\tthreshold\x18\x01 \x01(\x05R\tthreshold\x121\n" +
+	"\x06window\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x06window\x1ai\n" +
+	"\vRefreshLock\x12+\n" +
+	"\x03ttl\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x03ttl\x12-\n" +
+	"\x04wait\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x04wait\x1a\xc2\x04\n" +
+	"\x04Clip\x12@\n" +
+	"\x0esubmit_timeout\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\rsubmitTimeout\x12M\n" +
+	"\x15submit_retry_interval\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x13submitRetryInterval\x12<\n" +
+	"\fpoll_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\vpollTimeout\x12@\n" +
+	"\x0eingest_timeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\ringestTimeout\x12O\n" +
+	"\x16submit_attempt_timeout\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\x14submitAttemptTimeout\x12K\n" +
+	"\x14poll_attempt_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x12pollAttemptTimeout\x12O\n" +
+	"\x16ingest_attempt_timeout\x18\a \x01(\v2\x19.google.protobuf.DurationR\x14ingestAttemptTimeout\x12:\n" +
+	"\vstale_after\x18\b \x01(\v2\x19.google.protobuf.DurationR\n" +
+	"staleAfter\x1a\xa7\x01\n" +
+	"\vMaintenance\x12M\n" +
+	"\x15account_pool_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x13accountPoolInterval\x12I\n" +
+	"\x13clip_sweep_interval\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x11clipSweepInterval\"\xb9\x03\n" +
 	"\x04Auth\x12\x1d\n" +
 	"\n" +
 	"secret_key\x18\x01 \x01(\tR\tsecretKey\x12&\n" +
@@ -907,42 +1404,72 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: kratos.api.Bootstrap
 	(*Voice)(nil),               // 1: kratos.api.Voice
-	(*Auth)(nil),                // 2: kratos.api.Auth
-	(*Server)(nil),              // 3: kratos.api.Server
-	(*Data)(nil),                // 4: kratos.api.Data
-	(*Server_HTTP)(nil),         // 5: kratos.api.Server.HTTP
-	(*Server_Metrics)(nil),      // 6: kratos.api.Server.Metrics
-	(*Server_Worker)(nil),       // 7: kratos.api.Server.Worker
-	(*Data_Database)(nil),       // 8: kratos.api.Data.Database
-	(*Data_Redis)(nil),          // 9: kratos.api.Data.Redis
-	(*durationpb.Duration)(nil), // 10: google.protobuf.Duration
+	(*Suno)(nil),                // 2: kratos.api.Suno
+	(*Auth)(nil),                // 3: kratos.api.Auth
+	(*Server)(nil),              // 4: kratos.api.Server
+	(*Data)(nil),                // 5: kratos.api.Data
+	(*Suno_Cooldown)(nil),       // 6: kratos.api.Suno.Cooldown
+	(*Suno_TokenRefusal)(nil),   // 7: kratos.api.Suno.TokenRefusal
+	(*Suno_RefreshLock)(nil),    // 8: kratos.api.Suno.RefreshLock
+	(*Suno_Clip)(nil),           // 9: kratos.api.Suno.Clip
+	(*Suno_Maintenance)(nil),    // 10: kratos.api.Suno.Maintenance
+	(*Server_HTTP)(nil),         // 11: kratos.api.Server.HTTP
+	(*Server_Metrics)(nil),      // 12: kratos.api.Server.Metrics
+	(*Server_Worker)(nil),       // 13: kratos.api.Server.Worker
+	(*Data_Database)(nil),       // 14: kratos.api.Data.Database
+	(*Data_Redis)(nil),          // 15: kratos.api.Data.Redis
+	(*durationpb.Duration)(nil), // 16: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
-	3,  // 0: kratos.api.Bootstrap.server:type_name -> kratos.api.Server
-	4,  // 1: kratos.api.Bootstrap.data:type_name -> kratos.api.Data
-	2,  // 2: kratos.api.Bootstrap.auth:type_name -> kratos.api.Auth
+	4,  // 0: kratos.api.Bootstrap.server:type_name -> kratos.api.Server
+	5,  // 1: kratos.api.Bootstrap.data:type_name -> kratos.api.Data
+	3,  // 2: kratos.api.Bootstrap.auth:type_name -> kratos.api.Auth
 	1,  // 3: kratos.api.Bootstrap.voice:type_name -> kratos.api.Voice
-	10, // 4: kratos.api.Auth.session_ttl:type_name -> google.protobuf.Duration
-	10, // 5: kratos.api.Auth.email_verify_ttl:type_name -> google.protobuf.Duration
-	10, // 6: kratos.api.Auth.password_reset_ttl:type_name -> google.protobuf.Duration
-	5,  // 7: kratos.api.Server.http:type_name -> kratos.api.Server.HTTP
-	7,  // 8: kratos.api.Server.worker:type_name -> kratos.api.Server.Worker
-	6,  // 9: kratos.api.Server.metrics:type_name -> kratos.api.Server.Metrics
-	8,  // 10: kratos.api.Data.database:type_name -> kratos.api.Data.Database
-	9,  // 11: kratos.api.Data.redis:type_name -> kratos.api.Data.Redis
-	10, // 12: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
-	10, // 13: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
-	10, // 14: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
-	10, // 15: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	2,  // 4: kratos.api.Bootstrap.suno:type_name -> kratos.api.Suno
+	6,  // 5: kratos.api.Suno.cooldown:type_name -> kratos.api.Suno.Cooldown
+	7,  // 6: kratos.api.Suno.token_refusal:type_name -> kratos.api.Suno.TokenRefusal
+	8,  // 7: kratos.api.Suno.refresh_lock:type_name -> kratos.api.Suno.RefreshLock
+	9,  // 8: kratos.api.Suno.clip:type_name -> kratos.api.Suno.Clip
+	10, // 9: kratos.api.Suno.maintenance:type_name -> kratos.api.Suno.Maintenance
+	16, // 10: kratos.api.Auth.session_ttl:type_name -> google.protobuf.Duration
+	16, // 11: kratos.api.Auth.email_verify_ttl:type_name -> google.protobuf.Duration
+	16, // 12: kratos.api.Auth.password_reset_ttl:type_name -> google.protobuf.Duration
+	11, // 13: kratos.api.Server.http:type_name -> kratos.api.Server.HTTP
+	13, // 14: kratos.api.Server.worker:type_name -> kratos.api.Server.Worker
+	12, // 15: kratos.api.Server.metrics:type_name -> kratos.api.Server.Metrics
+	14, // 16: kratos.api.Data.database:type_name -> kratos.api.Data.Database
+	15, // 17: kratos.api.Data.redis:type_name -> kratos.api.Data.Redis
+	16, // 18: kratos.api.Suno.Cooldown.rate_limited:type_name -> google.protobuf.Duration
+	16, // 19: kratos.api.Suno.Cooldown.out_of_credits:type_name -> google.protobuf.Duration
+	16, // 20: kratos.api.Suno.Cooldown.upstream_error:type_name -> google.protobuf.Duration
+	16, // 21: kratos.api.Suno.Cooldown.token_refresh:type_name -> google.protobuf.Duration
+	16, // 22: kratos.api.Suno.Cooldown.proxy_invalid:type_name -> google.protobuf.Duration
+	16, // 23: kratos.api.Suno.TokenRefusal.window:type_name -> google.protobuf.Duration
+	16, // 24: kratos.api.Suno.RefreshLock.ttl:type_name -> google.protobuf.Duration
+	16, // 25: kratos.api.Suno.RefreshLock.wait:type_name -> google.protobuf.Duration
+	16, // 26: kratos.api.Suno.Clip.submit_timeout:type_name -> google.protobuf.Duration
+	16, // 27: kratos.api.Suno.Clip.submit_retry_interval:type_name -> google.protobuf.Duration
+	16, // 28: kratos.api.Suno.Clip.poll_timeout:type_name -> google.protobuf.Duration
+	16, // 29: kratos.api.Suno.Clip.ingest_timeout:type_name -> google.protobuf.Duration
+	16, // 30: kratos.api.Suno.Clip.submit_attempt_timeout:type_name -> google.protobuf.Duration
+	16, // 31: kratos.api.Suno.Clip.poll_attempt_timeout:type_name -> google.protobuf.Duration
+	16, // 32: kratos.api.Suno.Clip.ingest_attempt_timeout:type_name -> google.protobuf.Duration
+	16, // 33: kratos.api.Suno.Clip.stale_after:type_name -> google.protobuf.Duration
+	16, // 34: kratos.api.Suno.Maintenance.account_pool_interval:type_name -> google.protobuf.Duration
+	16, // 35: kratos.api.Suno.Maintenance.clip_sweep_interval:type_name -> google.protobuf.Duration
+	16, // 36: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
+	16, // 37: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
+	16, // 38: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
+	16, // 39: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -956,7 +1483,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

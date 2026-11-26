@@ -30,7 +30,7 @@ func TestSunoClipQueueCarriesTheAttemptInTheTaskIDIntegration(t *testing.T) {
 	d := newIntegrationData(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	queue := NewSunoClipQueue(d)
+	queue := NewSunoClipQueue(d, biz.DefaultSunoTuning())
 
 	var (
 		mu        sync.Mutex
@@ -100,7 +100,7 @@ func TestSunoClipQueueCarriesTheAttemptInTheTaskIDIntegration(t *testing.T) {
 func TestSunoClipQueueGivesUpAnIDOnlyWhenItsTaskIsGoneIntegration(t *testing.T) {
 	d := newIntegrationData(t)
 	ctx := context.Background()
-	queue := NewSunoClipQueue(d)
+	queue := NewSunoClipQueue(d, biz.DefaultSunoTuning())
 	insp := asynq.NewInspectorFromRedisClient(d.rdb)
 	t.Cleanup(func() { _ = insp.Close() })
 	clipID := "22222222-2222-4222-8222-222222222222"
@@ -146,7 +146,7 @@ func TestSunoClipQueueGivesUpAnIDOnlyWhenItsTaskIsGoneIntegration(t *testing.T) 
 func TestSunoClipQueueSchedulesAWaitIntegration(t *testing.T) {
 	d := newIntegrationData(t)
 	ctx := context.Background()
-	queue := NewSunoClipQueue(d)
+	queue := NewSunoClipQueue(d, biz.DefaultSunoTuning())
 	insp := asynq.NewInspectorFromRedisClient(d.rdb)
 	t.Cleanup(func() { _ = insp.Close() })
 

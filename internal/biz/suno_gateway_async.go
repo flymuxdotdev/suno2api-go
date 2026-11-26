@@ -201,7 +201,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		Body:            req.Body,
 		StartedAt:       started,
 		Attempt:         1,
-		DeadlineAt:      started.Add(sunoSubmitMaxDuration),
+		DeadlineAt:      started.Add(uc.tuning.SubmitTimeout),
 		ReservedCredits: reservedCredits,
 		BillingMode:     key.BillingMode,
 		QuotaReserved:   true,
@@ -511,8 +511,8 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 		if len(candidates) == 0 {
 			return nil, UsageErrNoAccount, "No eligible upstream Suno account available", true
 		}
-		if len(candidates) > sunoMaxFailoverAttempts {
-			candidates = candidates[:sunoMaxFailoverAttempts]
+		if len(candidates) > uc.tuning.FailoverAttempts {
+			candidates = candidates[:uc.tuning.FailoverAttempts]
 		}
 	}
 	return candidates, "", "", false
@@ -604,12 +604,12 @@ func retryTimes(ctx context.Context, attempts int, op func() error) error {
 // deadline the error is left to Asynq's retries, and the delivery that
 // follows closes the submission as timed out.
 func (uc *SunoGatewayUsecase) waitForSubmit(ctx context.Context, payload SunoSubmitClipPayload, cause error) error {
-	if payload.DeadlineAt.IsZero() || uc.now().Add(sunoSubmitWaitStep).After(payload.DeadlineAt) {
+	if payload.DeadlineAt.IsZero() || uc.now().Add(uc.tuning.SubmitRetryInterval).After(payload.DeadlineAt) {
 		return cause
 	}
 	next := payload
 	next.Attempt++
-	if err := uc.pipeline.EnqueueSubmit(ctx, next, sunoSubmitWaitStep); err != nil {
+	if err := uc.pipeline.EnqueueSubmit(ctx, next, uc.tuning.SubmitRetryInterval); err != nil {
 		return cause
 	}
 	return nil

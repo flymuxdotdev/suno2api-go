@@ -133,9 +133,8 @@ end
 return n
 `)
 
-func (s *sunoAccountStateRepo) CountAuthFailure(ctx context.Context, accountID uuid.UUID) (int, error) {
-	ttl := int64(sunoAuthFailureTTL.Seconds())
-	n, err := countOnce.Run(ctx, s.rdb(), []string{s.authFailureKey(accountID)}, ttl).Int()
+func (s *sunoAccountStateRepo) CountAuthFailure(ctx context.Context, accountID uuid.UUID, window time.Duration) (int, error) {
+	n, err := countOnce.Run(ctx, s.rdb(), []string{s.authFailureKey(accountID)}, int64(window.Seconds())).Int()
 	return n, err
 }
 
@@ -188,8 +187,6 @@ func (s *sunoAccountStateRepo) ReleaseRefreshLock(ctx context.Context, accountID
 	return releaseRefreshLock.Run(ctx, s.rdb(), []string{s.refreshLockKey(accountID)}, token).Err()
 }
 
-// How long the gateway remembers what it learned about an account.
-const (
-	sunoAuthFailureTTL   = 24 * time.Hour
-	sunoUnsupportedOpTTL = 24 * time.Hour
-)
+// How long the gateway remembers an operation an account's plan does not
+// offer.
+const sunoUnsupportedOpTTL = 24 * time.Hour

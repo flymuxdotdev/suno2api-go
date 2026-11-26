@@ -42,14 +42,9 @@ const (
 	TaskSunoMediaIngest = "suno:media_ingest"
 	TaskSunoSweepClips  = "suno:sweep_clips"
 
-	sunoSubmitMaxDuration      = 5 * time.Minute
-	sunoSubmitWaitStep         = 15 * time.Second
-	sunoPollInitialDelay       = 5 * time.Second
-	sunoPollMaxDuration        = 10 * time.Minute
-	sunoMediaIngestMaxDuration = 15 * time.Minute
-	// A clip in the making that was not written to for this long has
-	// nothing waiting for it: no poll or ingest goes longer between writes.
-	sunoClipStaleAfter     = 5 * time.Minute
+	// How soon a clip is first asked about. How long it is asked for, and
+	// everything else an operator may change, is the tuning's.
+	sunoPollInitialDelay   = 5 * time.Second
 	sunoSweepBatch         = 200
 	sunoPresignTTL         = time.Hour
 	sunoMediaDownloadLimit = 80 << 20 // 80 MiB
@@ -278,6 +273,7 @@ type SunoClipPipelineUsecase struct {
 	drivers   map[string]SunoDriver
 	observers []ClipObserver
 	httpGet   func(ctx context.Context, rawURL string) ([]byte, string, error)
+	tuning    SunoTuning
 	now       func() time.Time
 }
 
@@ -307,9 +303,10 @@ func NewSunoClipPipelineUsecase(
 		proxies:  proxies,
 		drivers:  dm,
 		httpGet:  defaultHTTPDownload,
+		tuning:   DefaultSunoTuning(),
 		now:      func() time.Time { return time.Now().UTC() },
 	}
-	uc.AddObserver(&mediaIngestObserver{queue: queue, now: uc.now})
+	uc.AddObserver(&mediaIngestObserver{uc: uc})
 	return uc
 }
 
@@ -317,6 +314,14 @@ func NewSunoClipPipelineUsecase(
 func (uc *SunoClipPipelineUsecase) AddObserver(o ClipObserver) {
 	if o != nil {
 		uc.observers = append(uc.observers, o)
+	}
+}
+
+// UseTuning sets what an operator may change about the pipeline: how long
+// a submission, a poll and an ingest may go on, and when a clip is stale.
+func (uc *SunoClipPipelineUsecase) UseTuning(t SunoTuning) {
+	if tuned, ok := t.applied(); ok {
+		uc.tuning = tuned
 	}
 }
 
@@ -337,21 +342,24 @@ func (uc *SunoClipPipelineUsecase) emitEvent(ctx context.Context, ev ClipEvent) 
 	}
 }
 
+// mediaIngestObserver queues the ingest of a clip Suno has finished. It
+// reads the pipeline's clock and tuning when that happens: either may be
+// set after the pipeline is built.
 type mediaIngestObserver struct {
-	queue SunoClipQueue
-	now   func() time.Time
+	uc *SunoClipPipelineUsecase
 }
 
 func (o *mediaIngestObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
-	if ev.Type != ClipEventUpstreamCompleted || ev.Clip == nil || o.queue == nil {
+	uc := o.uc
+	if ev.Type != ClipEventUpstreamCompleted || ev.Clip == nil || uc.queue == nil {
 		return
 	}
 	payload := SunoMediaIngestPayload{
 		ClipID:     ev.Clip.ClipID,
 		Attempt:    1,
-		DeadlineAt: o.now().Add(sunoMediaIngestMaxDuration),
+		DeadlineAt: uc.now().Add(uc.tuning.IngestTimeout),
 	}
-	if err := o.queue.EnqueueMediaIngest(ctx, payload, 0); err != nil {
+	if err := uc.queue.EnqueueMediaIngest(ctx, payload, 0); err != nil {
 		log.Warn("enqueue media_ingest failed", "clip_id", ev.Clip.ClipID, "err", err)
 	}
 }
@@ -484,7 +492,7 @@ func (uc *SunoClipPipelineUsecase) firstPoll(ctx context.Context, clipID string)
 	return uc.queue.EnqueuePoll(ctx, SunoPollClipPayload{
 		ClipID:     clipID,
 		Attempt:    1,
-		DeadlineAt: uc.now().Add(sunoPollMaxDuration),
+		DeadlineAt: uc.now().Add(uc.tuning.PollTimeout),
 	}, sunoPollInitialDelay)
 }
 
@@ -755,7 +763,7 @@ func (uc *SunoClipPipelineUsecase) nextPoll(ctx context.Context, clipID string, 
 	}
 	deadline := payload.DeadlineAt
 	if deadline.IsZero() {
-		deadline = uc.now().Add(sunoPollMaxDuration)
+		deadline = uc.now().Add(uc.tuning.PollTimeout)
 	}
 	return uc.queue.EnqueuePoll(ctx, SunoPollClipPayload{
 		ClipID:     clipID,
@@ -946,7 +954,7 @@ type SunoClipSweep struct {
 // up as unknown.
 func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSweep, error) {
 	now := uc.now()
-	stale, err := uc.clips.ListStale(ctx, now.Add(-sunoClipStaleAfter), sunoSweepBatch)
+	stale, err := uc.clips.ListStale(ctx, now.Add(-uc.tuning.StaleAfter), sunoSweepBatch)
 	if err != nil {
 		return SunoClipSweep{}, err
 	}
@@ -955,13 +963,14 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 		if ctx.Err() != nil {
 			return res, ctx.Err()
 		}
-		// A clip has ten minutes after the five its submission had.
-		pollDeadline := clip.CreatedAt.Add(sunoSubmitMaxDuration + sunoPollMaxDuration)
+		// A clip is asked about for as long after the time its submission
+		// had as the tuning gives each.
+		pollDeadline := clip.CreatedAt.Add(uc.tuning.SubmitTimeout + uc.tuning.PollTimeout)
 		switch {
 		case clip.UpstreamClipID == "" && clip.AccountID == uuid.Nil:
-			// Suno's answer was never recorded, and no submission has
-			// its five minutes any more.
-			if now.Before(clip.CreatedAt.Add(sunoSubmitMaxDuration + sunoClipStaleAfter)) {
+			// Suno's answer was never recorded, and the time a submission
+			// has is up.
+			if now.Before(clip.CreatedAt.Add(uc.tuning.SubmitTimeout + uc.tuning.StaleAfter)) {
 				continue
 			}
 			uc.giveUpUnrecorded(ctx, clip)
@@ -971,7 +980,7 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 				continue
 			}
 			payload := SunoMediaIngestPayload{
-				ClipID: clip.ClipID, Attempt: sweepAttempt(now), DeadlineAt: clip.UpdatedAt.Add(sunoMediaIngestMaxDuration),
+				ClipID: clip.ClipID, Attempt: sweepAttempt(now), DeadlineAt: clip.UpdatedAt.Add(uc.tuning.IngestTimeout),
 			}
 			if uerr := uc.queue.EnqueueMediaIngest(ctx, payload, 0); uerr == nil {
 				res.Reingesting++

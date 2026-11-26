@@ -29,18 +29,48 @@ var sunoTasks = map[string]bool{
 	biz.TaskSunoMaintainPool: true,
 }
 
-// Scheduled tasks. Unique keeps one enqueue per period even when several
-// instances run a scheduler; the TTL is a bit under the period.
-var schedule = []struct {
+// scheduledTask is one task the scheduler enqueues on its own. Unique keeps
+// one enqueue per period even when several instances run a scheduler; the
+// TTL is a bit under the period.
+type scheduledTask struct {
 	cron   string
 	task   string
 	unique time.Duration
-}{
+}
+
+// schedule are the tasks run at times of their own, the same wherever.
+var schedule = []scheduledTask{
 	{"17 3 * * *", biz.TaskPruneSessionIndexes, 23 * time.Hour},
 	{"* * * * *", biz.TaskSweepExpiredProxies, 50 * time.Second},
 	{"41 3 * * *", biz.TaskSunoPruneVoiceRecordings, 23 * time.Hour},
-	{"*/5 * * * *", biz.TaskSunoMaintainPool, 4*time.Minute + 50*time.Second},
-	{"* * * * *", biz.TaskSunoSweepClips, 50 * time.Second},
+}
+
+// scheduleUniqueSlack is how much shorter than a period a run is kept
+// unique for, so that the next period's run is not taken for a repeat.
+const scheduleUniqueSlack = 10 * time.Second
+
+// sunoSchedules are the two maintenance jobs, at the periods the tuning
+// gives them: each runs every so often, counted from wherever the
+// scheduler starts.
+func sunoSchedules(t biz.SunoTuning) []scheduledTask {
+	d := biz.DefaultSunoTuning()
+	if t.AccountPoolInterval <= 0 {
+		t.AccountPoolInterval = d.AccountPoolInterval
+	}
+	if t.ClipSweepInterval <= 0 {
+		t.ClipSweepInterval = d.ClipSweepInterval
+	}
+	return []scheduledTask{
+		{"@every " + t.AccountPoolInterval.String(), biz.TaskSunoMaintainPool, t.AccountPoolInterval - scheduleUniqueSlack},
+		{"@every " + t.ClipSweepInterval.String(), biz.TaskSunoSweepClips, t.ClipSweepInterval - scheduleUniqueSlack},
+	}
+}
+
+// allSchedules are the tasks this worker runs on its own.
+func allSchedules(t biz.SunoTuning) []scheduledTask {
+	all := make([]scheduledTask, 0, len(schedule)+2)
+	all = append(all, schedule...)
+	return append(all, sunoSchedules(t)...)
 }
 
 // Worker runs background tasks and the scheduler that enqueues periodic
@@ -52,7 +82,7 @@ type Worker struct {
 }
 
 // NewWorker returns nil when server.worker.enabled is false.
-func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskService) (*Worker, error) {
+func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskService, tuning biz.SunoTuning) (*Worker, error) {
 	if !c.GetWorker().GetEnabled() {
 		return nil, nil
 	}
@@ -90,7 +120,7 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 		mux:       asynq.NewServeMux(),
 	}
 	tasks.Register(w.mux)
-	for _, s := range schedule {
+	for _, s := range allSchedules(tuning) {
 		if _, err := w.scheduler.Register(s.cron, asynq.NewTask(s.task, nil), asynq.Unique(s.unique)); err != nil {
 			return nil, fmt.Errorf("worker: schedule %s: %w", s.task, err)
 		}
