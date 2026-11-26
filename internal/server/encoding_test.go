@@ -225,7 +225,7 @@ func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
 	}
 
 	// W11: unset wrapper fields (StringValue / DoubleValue) emit explicit null,
-	// while unset proto3 optional fields remain omitted.
+	// while an unset proto3 optional field (next_cursor above) is omitted.
 	clipRec := httptest.NewRecorder()
 	if err := encodeResponse(clipRec, httptest.NewRequest(http.MethodGet, "/v0/audio/c1", nil), &sunov0.V0AudioClipResponse{
 		Id:        "c1",
@@ -246,8 +246,12 @@ func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
 			t.Fatalf("expected %s to be explicit null, got exists=%v val=%v body=%s", nullable, exists, val, clipRec.Body)
 		}
 	}
-	if _, hasHandle := clipGot["handle"]; hasHandle {
-		t.Fatalf("expected unset optional handle to be omitted, got %s", clipRec.Body)
+	// What a clip is on suno.com is not the client's to see: who owns it, how
+	// it stands there and whether it is published are not part of the answer.
+	for _, social := range []string{"handle", "comment_count", "like_count", "liked", "play_count", "visibility"} {
+		if _, has := clipGot[social]; has {
+			t.Fatalf("a clip answer should say nothing about %s, got %s", social, clipRec.Body)
+		}
 	}
 	metaGot, _ := clipGot["metadata"].(map[string]any)
 	for _, nullable := range []string{"description", "duration", "lyrics", "style"} {
@@ -408,5 +412,31 @@ func TestV0KratosHTTPServerBypassesSessionAndCSRF(t *testing.T) {
 	srv.ServeHTTP(rec405, req405)
 	if rec405.Code != http.StatusMethodNotAllowed || !strings.Contains(rec405.Body.String(), `"code":"method_not_allowed"`) {
 		t.Fatalf("GET /v0/audio/abc/download: status=%d body=%s", rec405.Code, rec405.Body)
+	}
+
+	// Editing a clip's title or lyrics only changes a suno.com library page, so
+	// it is not served. The path still answers GET, so the method is refused.
+	reqEdit := httptest.NewRequest(http.MethodPatch, "/v0/audio/abc", strings.NewReader(`{"title":"x"}`))
+	reqEdit.Header.Set("Content-Type", "application/json")
+	recEdit := httptest.NewRecorder()
+	srv.ServeHTTP(recEdit, reqEdit)
+	if recEdit.Code != http.StatusMethodNotAllowed || !strings.Contains(recEdit.Body.String(), `"code":"method_not_allowed"`) {
+		t.Fatalf("PATCH /v0/audio/abc: status=%d body=%s; want 405", recEdit.Code, recEdit.Body)
+	}
+	// The rest of what only concerns a suno.com account's library is not a
+	// route at all.
+	for _, personal := range []struct{ method, path string }{
+		{http.MethodGet, "/v0/library"},
+		{http.MethodGet, "/v0/playlists"},
+		{http.MethodGet, "/v0/workspaces"},
+		{http.MethodPatch, "/v0/audio/abc/settings"},
+		{http.MethodPost, "/v0/audio/abc/like"},
+	} {
+		req := httptest.NewRequest(personal.method, personal.path, nil)
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
+			t.Fatalf("%s %s: status=%d body=%s; want 404", personal.method, personal.path, rec.Code, rec.Body)
+		}
 	}
 }

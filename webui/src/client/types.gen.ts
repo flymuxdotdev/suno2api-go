@@ -587,30 +587,6 @@ export type V0AudioClipResponse = {
      * Generation metadata.
      */
     metadata: V0AudioMetadata;
-    /**
-     * Handle of the account that owns the clip. Only present for clips that exist in a Suno library.
-     */
-    handle?: string;
-    /**
-     * Number of comments. Only present for clips that exist in a Suno library.
-     */
-    comment_count?: number;
-    /**
-     * Number of likes. Only present for clips that exist in a Suno library.
-     */
-    like_count?: number;
-    /**
-     * Whether the calling account liked the clip. Only present for clips that exist in a Suno library.
-     */
-    liked?: boolean;
-    /**
-     * Number of plays. Only present for clips that exist in a Suno library.
-     */
-    play_count?: number;
-    /**
-     * Visibility of the clip, "private" or "public". Only present for clips that exist in a Suno library.
-     */
-    visibility?: string;
 };
 
 /**
@@ -679,28 +655,6 @@ export type V0AudioMetadata = {
      * The control sliders the clip was generated with, when any were set.
      */
     controls?: V0GenerationControls;
-};
-
-/**
- * Echoes the fields changed by PATCH /v0/audio/{id}.
- */
-export type V0AudioPatchResponse = {
-    /**
-     * Audio clip ID.
-     */
-    id: string;
-    /**
-     * New title. Present only if it was changed.
-     */
-    title?: string;
-    /**
-     * New caption. Present only if it was changed.
-     */
-    caption?: string;
-    /**
-     * New lyrics. Present only if it was changed.
-     */
-    lyrics?: string;
 };
 
 export type V0CoverAudioRequest = {
@@ -1311,21 +1265,6 @@ export type V0MashupAudioRequest = {
      * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
      */
     idempotency_key?: string;
-};
-
-export type V0PatchAudioRequest = {
-    /**
-     * New title. Omit to leave it unchanged; an empty string clears it.
-     */
-    title?: string;
-    /**
-     * New caption: the song's description on its suno.com page. Omit to leave it unchanged; an empty string clears it.
-     */
-    caption?: string;
-    /**
-     * New lyrics. Omit to leave them unchanged; an empty string clears them.
-     */
-    lyrics?: string;
 };
 
 /**
@@ -3616,27 +3555,6 @@ export type V0GetAudioResponses = {
 };
 
 export type V0GetAudioResponse = V0GetAudioResponses[keyof V0GetAudioResponses];
-
-export type V0PatchAudioData = {
-    body: V0PatchAudioRequest;
-    path: {
-        /**
-         * Audio clip ID.
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/v0/audio/{id}';
-};
-
-export type V0PatchAudioResponses = {
-    /**
-     * OK
-     */
-    200: V0AudioPatchResponse;
-};
-
-export type V0PatchAudioResponse = V0PatchAudioResponses[keyof V0PatchAudioResponses];
 
 export type V0GetAudioAnalysisData = {
     body?: never;

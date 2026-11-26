@@ -190,9 +190,9 @@ func TestAPreferredOwnerOutsideTheKeysGroupIsNotUsed(t *testing.T) {
 	}
 }
 
-// What needs the owner asks for it all the same while it is cooling down:
-// nothing else can do it, and the cooldown may be for a fault that costs
-// this operation nothing.
+// What needs the owner, as transcribing a clip to MIDI does, asks for it all
+// the same while it is cooling down: nothing else can do it, and the
+// cooldown may be for a fault that costs this operation nothing.
 func TestARequiredOwnerIsAskedForAllTheSame(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
@@ -204,12 +204,11 @@ func TestARequiredOwnerIsAskedForAllTheSame(t *testing.T) {
 	asked := askedBy(f)
 
 	resp := f.uc.Handle(ctx, SunoGatewayRequest{
-		Method:      http.MethodPatch,
-		Path:        "/v0/audio/src-1",
-		Body:        []byte(`{"title":"Neon Rain"}`),
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-1/midi",
 		BearerToken: rawKey,
 		Route: &SunoGatewayRoute{
-			Operation:    "generate",
+			Operation:    "midi",
 			Capability:   SunoCapAudio,
 			AffinityMode: AffinityRequired,
 			AffinityType: SunoResourceClip,

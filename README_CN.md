@@ -49,7 +49,7 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 ## 核心特性
 
 - **上游账号池管理** — 集中管理多个 Suno 账号（Web OAuth / Clerk 会话），支持自动会话保活、积分与账单同步、健康度监控，并附带配套 Chrome 扩展（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）一键导出账号 Cookie。
-- **智能调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、限流或积分耗尽自动冷却，以及资源亲和路由（后续编辑/下载自动路由回原账号）。
+- **智能调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、限流或积分耗尽自动冷却，以及资源亲和路由（后续操作自动路由回原账号）。
 - **Suno `/v0/` 兼容数据面** — 提供统一的 `/v0/` REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、分轨（Stems）、MIDI 转录、音频分析、歌词对齐、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆；积分消耗通过 `X-Suno-Credits-Used` 响应头透出。
 - **异步媒体管线与对象存储** — 基于 Asynq 后台队列实现非阻塞生成；生成的音频与封面自动转存至任意 S3 兼容对象存储（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等），通过预签名 URL 分发。
 - **跨账号音色克隆** — 网关独立维护 `voice_id`，当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。

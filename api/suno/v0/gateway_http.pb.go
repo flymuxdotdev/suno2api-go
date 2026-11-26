@@ -42,7 +42,6 @@ const OperationSunoV0GatewayServiceV0GetStems = "/suno.v0.SunoV0GatewayService/V
 const OperationSunoV0GatewayServiceV0GetVoicePhrase = "/suno.v0.SunoV0GatewayService/V0GetVoicePhrase"
 const OperationSunoV0GatewayServiceV0ListVoiceVerifications = "/suno.v0.SunoV0GatewayService/V0ListVoiceVerifications"
 const OperationSunoV0GatewayServiceV0ListVoices = "/suno.v0.SunoV0GatewayService/V0ListVoices"
-const OperationSunoV0GatewayServiceV0PatchAudio = "/suno.v0.SunoV0GatewayService/V0PatchAudio"
 const OperationSunoV0GatewayServiceV0UploadAudio = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
 const OperationSunoV0GatewayServiceV0UploadVoiceRecording = "/suno.v0.SunoV0GatewayService/V0UploadVoiceRecording"
 
@@ -265,11 +264,6 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// reason is in `error`). `collection`, `cursor`, `limit` and `query` are
 	// accepted and ignored.
 	V0ListVoices(context.Context, *V0ListVoicesRequest) (*V0VoicesListResponse, error)
-	// V0PatchAudio Changes the title, lyrics, caption or any combination of them on a clip.
-	// Only the fields sent are changed, and the response echoes them; an empty
-	// string clears a field. The caption is the song's description on its
-	// suno.com page.
-	V0PatchAudio(context.Context, *V0PatchAudioRequest) (*V0AudioPatchResponse, error)
 	// V0UploadAudio Uploads an audio file as `multipart/form-data`: the `file` part with the
 	// binary content, plus an optional `title`. Returns a submission receipt;
 	// poll `GET /v0/audio/{id}`.
@@ -295,7 +289,6 @@ func RegisterSunoV0GatewayServiceHTTPServer(s *http.Server, srv SunoV0GatewaySer
 	r := s.Route("/")
 	r.Handle("POST", "/v0/audio", _SunoV0GatewayService_V0CreateAudio0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/audio/{id}", _SunoV0GatewayService_V0GetAudio0_HTTP_Handler(srv))
-	r.Handle("PATCH", "/v0/audio/{id}", _SunoV0GatewayService_V0PatchAudio0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/{id}/download", _SunoV0GatewayService_V0DownloadAudio0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/{id}/covers", _SunoV0GatewayService_V0CreateCover0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/{id}/extensions", _SunoV0GatewayService_V0CreateExtension0_HTTP_Handler(srv))
@@ -359,28 +352,6 @@ func _SunoV0GatewayService_V0GetAudio0_HTTP_Handler(srv SunoV0GatewayServiceHTTP
 			return err
 		}
 		reply := out.(*V0AudioClipResponse)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _SunoV0GatewayService_V0PatchAudio0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in V0PatchAudioRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0PatchAudio)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.V0PatchAudio(ctx, req.(*V0PatchAudioRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*V0AudioPatchResponse)
 		return ctx.Result(200, reply)
 	}
 }
@@ -1099,11 +1070,6 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// reason is in `error`). `collection`, `cursor`, `limit` and `query` are
 	// accepted and ignored.
 	V0ListVoices(ctx context.Context, req *V0ListVoicesRequest, opts ...http.CallOption) (rsp *V0VoicesListResponse, err error)
-	// V0PatchAudio Changes the title, lyrics, caption or any combination of them on a clip.
-	// Only the fields sent are changed, and the response echoes them; an empty
-	// string clears a field. The caption is the song's description on its
-	// suno.com page.
-	V0PatchAudio(ctx context.Context, req *V0PatchAudioRequest, opts ...http.CallOption) (rsp *V0AudioPatchResponse, err error)
 	// V0UploadAudio Uploads an audio file as `multipart/form-data`: the `file` part with the
 	// binary content, plus an optional `title`. Returns a submission receipt;
 	// poll `GET /v0/audio/{id}`.
@@ -1720,27 +1686,6 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0ListVoices(ctx context.Context, i
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// V0PatchAudio Changes the title, lyrics, caption or any combination of them on a clip.
-// Only the fields sent are changed, and the response echoes them; an empty
-// string clears a field. The caption is the song's description on its
-// suno.com page.
-func (c *SunoV0GatewayServiceHTTPClientImpl) V0PatchAudio(ctx context.Context, in *V0PatchAudioRequest, opts ...http.CallOption) (*V0AudioPatchResponse, error) {
-	var out V0AudioPatchResponse
-	pattern := "/v0/audio/{id}"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationSunoV0GatewayServiceV0PatchAudio),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "PATCH", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

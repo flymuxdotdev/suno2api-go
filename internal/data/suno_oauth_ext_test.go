@@ -70,11 +70,8 @@ func (s *testMemObjectStore) PresignPut(_ context.Context, key string, _ time.Du
 	return "https://s3.example/put/" + key, nil
 }
 
-func TestSunoOAuthDriverControlsSpeechAndPatchMetadata(t *testing.T) {
-	var (
-		gotBodies []map[string]any
-		gotPatch  map[string]any
-	)
+func TestSunoOAuthDriverMapsControlsAndSpeech(t *testing.T) {
+	var gotBodies []map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/c/check":
@@ -87,9 +84,6 @@ func TestSunoOAuthDriverControlsSpeechAndPatchMetadata(t *testing.T) {
 				"id":    "batch-1",
 				"clips": []map[string]any{{"id": "clip-1", "status": "submitted"}},
 			})
-		case "/api/gen/clip-1/set_metadata/":
-			_ = json.NewDecoder(r.Body).Decode(&gotPatch)
-			w.WriteHeader(http.StatusOK)
 		default:
 			http.NotFound(w, r)
 		}
@@ -134,22 +128,6 @@ func TestSunoOAuthDriverControlsSpeechAndPatchMetadata(t *testing.T) {
 		t.Fatalf("unexpected speech metadata: %+v", speechMeta)
 	}
 
-	// 3. PATCH /v0/audio/{id} sends "lyrics" (ClipMetadataSpec) instead of "prompt".
-	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
-		Method:      http.MethodPatch,
-		Path:        "/v0/audio/clip-1",
-		AccessToken: "jwt-1",
-		Body:        []byte(`{"title":"New Title","lyrics":"new line"}`),
-	})
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("patch audio failed: err=%v resp=%+v", err, resp)
-	}
-	if gotPatch["lyrics"] != "new line" || gotPatch["title"] != "New Title" {
-		t.Fatalf("unexpected set_metadata body: %+v", gotPatch)
-	}
-	if _, hasPrompt := gotPatch["prompt"]; hasPrompt {
-		t.Fatalf("set_metadata should use lyrics, not prompt: %+v", gotPatch)
-	}
 }
 
 func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {

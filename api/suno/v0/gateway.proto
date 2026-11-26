@@ -29,8 +29,13 @@ option go_package = "github.com/aapeli/suno2api-go/api/suno/v0;v0";
 // - **IDs**: every `id` a response returns is a gateway ID. Pass it back to this
 //   API unchanged; it is not a suno.com clip ID.
 //
-// This document is the gateway's contract. Not every endpoint is served by the
-// gateway yet.
+// This document is the gateway's contract: what makes content or returns it.
+// What only concerns a suno.com account's personal library is not part of it
+// and is not served (404), because it only changes a page the gateway's
+// clients never see: editing a clip's title, lyrics or caption; publishing
+// it and allowing remixes; liking it; the library, its search and its liked
+// songs; playlists; workspaces. The account's own identity and usage are the
+// gateway's to read, not the client's.
 service SunoV0GatewayService {
   // Generates new audio, usually two clips per request, Max Mode included.
   // Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
@@ -57,17 +62,6 @@ service SunoV0GatewayService {
   // clip rather than failing the creation call.
   rpc V0GetAudio(V0ClipIDRequest) returns (V0AudioClipResponse) {
     option (google.api.http) = {get: "/v0/audio/{id}"};
-  }
-
-  // Changes the title, lyrics, caption or any combination of them on a clip.
-  // Only the fields sent are changed, and the response echoes them; an empty
-  // string clears a field. The caption is the song's description on its
-  // suno.com page.
-  rpc V0PatchAudio(V0PatchAudioRequest) returns (V0AudioPatchResponse) {
-    option (google.api.http) = {
-      patch: "/v0/audio/{id}"
-      body: "*"
-    };
   }
 
   // Returns a URL to download the finished audio as `mp3` (the default) or
@@ -489,17 +483,6 @@ message V0CreateAudioRequest {
   string idempotency_key = 18 [json_name = "idempotency_key"];
 }
 
-message V0PatchAudioRequest {
-  // Audio clip ID.
-  string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // New title. Omit to leave it unchanged; an empty string clears it.
-  optional string title = 2;
-  // New caption: the song's description on its suno.com page. Omit to leave it unchanged; an empty string clears it.
-  optional string caption = 3;
-  // New lyrics. Omit to leave them unchanged; an empty string clears them.
-  optional string lyrics = 4;
-}
-
 message V0DownloadAudioRequest {
   // Audio clip ID.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
@@ -882,18 +865,6 @@ message V0AudioClipResponse {
   google.protobuf.StringValue error = 8 [(google.api.field_behavior) = REQUIRED];
   // Generation metadata.
   V0AudioMetadata metadata = 9 [(google.api.field_behavior) = REQUIRED];
-  // Handle of the account that owns the clip. Only present for clips that exist in a Suno library.
-  optional string handle = 10;
-  // Number of comments. Only present for clips that exist in a Suno library.
-  optional int32 comment_count = 11 [json_name = "comment_count"];
-  // Number of likes. Only present for clips that exist in a Suno library.
-  optional int32 like_count = 12 [json_name = "like_count"];
-  // Whether the calling account liked the clip. Only present for clips that exist in a Suno library.
-  optional bool liked = 13;
-  // Number of plays. Only present for clips that exist in a Suno library.
-  optional int32 play_count = 14 [json_name = "play_count"];
-  // Visibility of the clip, "private" or "public". Only present for clips that exist in a Suno library.
-  optional string visibility = 15;
 }
 
 // Generation metadata of an audio clip.
@@ -914,18 +885,6 @@ message V0AudioMetadata {
   optional string cover_audio_id = 7 [json_name = "cover_audio_id"];
   // The control sliders the clip was generated with, when any were set.
   V0GenerationControls controls = 8;
-}
-
-// Echoes the fields changed by PATCH /v0/audio/{id}.
-message V0AudioPatchResponse {
-  // Audio clip ID.
-  string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // New title. Present only if it was changed.
-  optional string title = 2;
-  // New caption. Present only if it was changed.
-  optional string caption = 3;
-  // New lyrics. Present only if it was changed.
-  optional string lyrics = 4;
 }
 
 // Download state of an audio clip, following Suno's three-state contract.

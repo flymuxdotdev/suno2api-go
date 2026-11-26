@@ -665,7 +665,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 // operation, or not the key's to use is left out with the rest that may not
 // be scheduled, and the request is made elsewhere. Suno makes a cover, an
 // extension, a mashup or a rework from any account's clip (2026-11-26); only
-// what edits a clip, splits it or transcribes it needs its owner, and those
+// splitting a clip into stems or transcribing it needs its owner, and those
 // routes ask for it outright.
 func ownerFirst(pool []*SunoAccount, owner *SunoAccount) []*SunoAccount {
 	if owner == nil {
