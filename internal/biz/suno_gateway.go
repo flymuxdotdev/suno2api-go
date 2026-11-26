@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -36,13 +35,6 @@ const (
 	SunoCapVoiceRead     SunoCapability = "voice_read"
 	SunoCapVoiceEnroll   SunoCapability = "voice_enroll"
 	SunoCapVoiceGenerate SunoCapability = "voice_generate"
-)
-
-const (
-	sunoMaxFailoverAttempts = 3
-	sunoCooldownRateLimit   = 2 * time.Minute
-	sunoCooldownCredits     = 15 * time.Minute
-	sunoCooldownUpstream    = 1 * time.Minute
 )
 
 // SunoResource links an upstream resource ID to the owning account and API key.
@@ -398,7 +390,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			log.Error("suno gateway list accounts failed", "request_id", reqID, "err", lerr)
 			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 		}
-		pool := uc.selectCandidates(all, key.GroupID, route.Capability, uc.now())
+		pool := uc.selectCandidates(ctx, all, key.GroupID, route.Capability, uc.now(), route.Operation)
 		for _, a := range pool {
 			if len(candidates) > 0 && candidates[0].ID == a.ID {
 				continue
@@ -462,7 +454,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		attemptStart := uc.now()
 		drv := uc.drivers[acc.AuthType]
 
-		resp, statusCode, errType, errMsg, failover := uc.executeAttempt(ctx, drv, acc, req)
+		resp, statusCode, verdict := uc.executeAttempt(ctx, drv, acc, req)
+		errType, errMsg, failover := verdict.errType, verdict.msg, verdict.failover
 		durMs := uc.now().Sub(attemptStart).Milliseconds()
 
 		var httpStatusPtr *int
@@ -494,7 +487,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				}
 				resp = completed
 			}
-			_ = uc.accounts.RecordCallResult(ctx, acc.ID, true, uc.now())
+			uc.recordSuccess(ctx, acc.ID)
 			extracted, clips := extractV0ResourcesAndClips(route, resp.Body)
 			if len(extracted) > 0 {
 				items := make([]SunoResource, 0, len(extracted))
@@ -572,9 +565,12 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			}
 		}
 
-		// Record failure on the account & apply cooldown if account-side fault.
-		_ = uc.accounts.RecordCallResult(ctx, acc.ID, false, uc.now())
-		uc.applyFailurePolicy(ctx, acc.ID, errType, errMsg)
+		// Only a fault that moves the request to another account is held
+		// against the one that made it: the asynchronous path does the same.
+		if failover {
+			_ = uc.accounts.RecordCallResult(ctx, acc.ID, false, uc.now())
+			uc.applyFailure(ctx, acc.ID, route.Operation, verdict)
+		}
 		lastResp = resp
 		lastErrType = errType
 		lastErrMsg = errMsg
@@ -679,10 +675,11 @@ func (uc *SunoGatewayUsecase) GetAccountTestClip(ctx context.Context, accountID 
 	}
 
 	started := uc.now()
-	resp, _, errType, errMsg, _ := uc.executeAttempt(ctx, drv, acc, SunoGatewayRequest{
+	resp, _, verdict := uc.executeAttempt(ctx, drv, acc, SunoGatewayRequest{
 		Method: http.MethodGet,
 		Path:   "/v0/audio/" + url.PathEscape(clipID),
 	})
+	errType, errMsg := verdict.errType, verdict.msg
 	latencyMs := uc.now().Sub(started).Milliseconds()
 	if errType != "" || resp == nil {
 		if errMsg == "" {
@@ -729,15 +726,18 @@ func (uc *SunoGatewayUsecase) GetAccountTestClip(ctx context.Context, accountID 
 	return out, nil
 }
 
+// executeAttempt makes one request to Suno as the given account. On failure
+// it returns what it was told, and what that does to the account; the caller
+// decides whether another account may do better.
 func (uc *SunoGatewayUsecase) executeAttempt(
 	ctx context.Context,
 	drv SunoDriver,
 	acc *SunoAccount,
 	req SunoGatewayRequest,
-) (resp *SunoUpstreamResponse, statusCode int, errType string, errMsg string, failover bool) {
+) (resp *SunoUpstreamResponse, statusCode int, verdict failureVerdict) {
 	token, refreshedAcc, err := uc.tokens.AccessToken(ctx, acc.ID)
 	if err != nil {
-		return nil, 0, UsageErrAuthFailed, err.Error(), true
+		return nil, 0, classifyTokenFailure(err)
 	}
 	if refreshedAcc != nil {
 		acc = refreshedAcc
@@ -746,7 +746,7 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	if acc.ProxyID != nil && uc.proxies != nil {
 		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
 		if err != nil {
-			return nil, 0, UsageErrNetwork, err.Error(), true
+			return nil, 0, classifyTokenFailure(err)
 		}
 	}
 
@@ -764,10 +764,10 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 
 	resp, err = drv.Forward(ctx, upReq)
 	if err != nil {
-		return nil, 0, UsageErrNetwork, err.Error(), true
+		return nil, 0, classifyTransportFailure(err)
 	}
 
-	// Single forced refresh retry on 401.
+	// One forced refresh on a 401: the token may only have aged out.
 	if resp.StatusCode == http.StatusUnauthorized {
 		if newToken, newAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID); rerr == nil && newToken != "" {
 			upReq.AccessToken = newToken
@@ -776,34 +776,73 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 			}
 			resp, err = drv.Forward(ctx, upReq)
 			if err != nil {
-				return nil, 0, UsageErrNetwork, err.Error(), true
+				return nil, 0, classifyTransportFailure(err)
 			}
 		}
 	}
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return resp, resp.StatusCode, "", "", false
+		return resp, resp.StatusCode, failureVerdict{}
 	}
-
-	et, em, fo := classifyUpstreamFailure(resp.StatusCode, resp.Body)
-	return resp, resp.StatusCode, et, em, fo
+	return resp, resp.StatusCode, classifyUpstreamFailure(resp.StatusCode, resp.Body)
 }
 
-func (uc *SunoGatewayUsecase) applyFailurePolicy(ctx context.Context, accID uuid.UUID, errType, errMsg string) {
-	now := uc.now()
-	switch errType {
-	case UsageErrRateLimited:
-		_ = uc.accounts.SetCooldown(ctx, accID, now.Add(sunoCooldownRateLimit), "rate_limited")
-	case UsageErrOutOfCredits:
-		_ = uc.accounts.SetCooldown(ctx, accID, now.Add(sunoCooldownCredits), "out_of_credits")
-	case UsageErrUpstreamError, UsageErrNetwork:
-		_ = uc.accounts.SetCooldown(ctx, accID, now.Add(sunoCooldownUpstream), errType)
-	case UsageErrAuthFailed:
-		_ = uc.accounts.SetStatus(ctx, accID, SunoAccountStatusError, trimErr(errMsg))
+// recordSuccess notes that the account worked, which also forgets the
+// tokens Studio refused before: the strikes are consecutive ones.
+func (uc *SunoGatewayUsecase) recordSuccess(ctx context.Context, accID uuid.UUID) {
+	_ = uc.accounts.RecordCallResult(ctx, accID, true, uc.now())
+	if uc.state != nil {
+		_ = uc.state.ClearAuthFailure(ctx, accID)
 	}
 }
 
-func (uc *SunoGatewayUsecase) selectCandidates(all []*SunoAccount, groupID *uuid.UUID, cap SunoCapability, now time.Time) []*SunoAccount {
+// applyFailure does to the account what the verdict says. Nothing is done
+// when the fault was not the account's.
+func (uc *SunoGatewayUsecase) applyFailure(ctx context.Context, accID uuid.UUID, operation string, v failureVerdict) {
+	switch v.penalty {
+	case penaltyCooldown:
+		_ = uc.accounts.SetCooldown(ctx, accID, uc.now().Add(v.cooldown), v.reason)
+	case penaltyAuthStrike:
+		if uc.state != nil {
+			if n, err := uc.state.CountAuthFailure(ctx, accID); err == nil && n >= sunoAuthStrikeLimit {
+				uc.markError(ctx, accID, "Studio rejected three freshly signed tokens in a row")
+			}
+		}
+	case penaltyMarkError:
+		uc.markError(ctx, accID, v.msg)
+	case penaltyOpUnsupported:
+		if uc.state != nil {
+			_ = uc.state.MarkOperationUnsupported(ctx, accID, operation)
+		}
+	}
+}
+
+func (uc *SunoGatewayUsecase) markError(ctx context.Context, accID uuid.UUID, message string) {
+	if applied, err := uc.accounts.MarkError(ctx, accID, trimErr(message)); err != nil {
+		log.Warn("suno account could not be set to error", "account_id", accID, "err", err)
+	} else if applied {
+		log.Warn("suno account set to error", "account_id", accID, "message", trimErr(message))
+	}
+}
+
+// selectCandidates returns the accounts that may take a request now, best
+// first. An account is left out when it is cooling down, when its plan does
+// not offer the operation, or when its last known balance cannot pay for it.
+func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoAccount, groupID *uuid.UUID, cap SunoCapability, now time.Time, operation string) []*SunoAccount {
+	exhausted := uc.exhaustedAccounts(ctx, all)
+	unsupported := make(map[uuid.UUID]bool, len(all))
+	if uc.state != nil {
+		for _, a := range all {
+			if ops, err := uc.state.UnsupportedOperations(ctx, a.ID); err == nil {
+				for _, op := range ops {
+					if op == operation {
+						unsupported[a.ID] = true
+					}
+				}
+			}
+		}
+	}
+
 	eligible := make([]*SunoAccount, 0, len(all))
 	for _, a := range all {
 		if a.Status != SunoAccountStatusActive {
@@ -815,6 +854,9 @@ func (uc *SunoGatewayUsecase) selectCandidates(all []*SunoAccount, groupID *uuid
 			}
 		}
 		if a.CooldownUntil != nil && a.CooldownUntil.After(now) {
+			continue
+		}
+		if exhausted[a.ID] || unsupported[a.ID] {
 			continue
 		}
 		drv := uc.drivers[a.AuthType]
@@ -885,6 +927,31 @@ func weightedOrder(tier []*SunoAccount) []*SunoAccount {
 	return out
 }
 
+// exhaustedAccounts returns the accounts whose last known balance cannot pay
+// for a generation. It goes by what the billing cache said last, so an
+// account with no cache is not judged, and neither is anything when the
+// cache cannot be read.
+func (uc *SunoGatewayUsecase) exhaustedAccounts(ctx context.Context, accounts []*SunoAccount) map[uuid.UUID]bool {
+	out := map[uuid.UUID]bool{}
+	if uc.state == nil {
+		return out
+	}
+	ids := make([]uuid.UUID, 0, len(accounts))
+	for _, a := range accounts {
+		ids = append(ids, a.ID)
+	}
+	caches, err := uc.state.GetBillingCaches(ctx, ids)
+	if err != nil {
+		return out
+	}
+	for id, cached := range caches {
+		if cached.Billing != nil && (cached.Billing.Credits <= 0 || cached.Billing.IsPastDue) {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog) {
 	if uc.logs == nil {
 		return
@@ -922,64 +989,6 @@ func (uc *SunoGatewayUsecase) releaseReservedQuota(ctx context.Context, keyID uu
 		deltaSuccess = -1
 	}
 	_ = uc.keyRepo.AdjustUsage(ctx, keyID, 0, deltaSuccess, 0, -reservedCredits, uc.now())
-}
-
-func classifyUpstreamFailure(status int, body []byte) (errType, msg string, failover bool) {
-	msg = extractUpstreamMessage(status, body)
-	lower := strings.ToLower(msg)
-	switch {
-	case status == http.StatusConflict && upstreamErrorCode(body) == voiceSlotsFullCode:
-		// The account is healthy, it only has no room for another voice:
-		// try the next one without holding this against it.
-		return UsageErrNoAccount, msg, true
-	case status == http.StatusUnauthorized:
-		return UsageErrAuthFailed, msg, true
-	case status == http.StatusPaymentRequired || strings.Contains(lower, "credit") || strings.Contains(lower, "insufficient"):
-		return UsageErrOutOfCredits, msg, true
-	case status == http.StatusTooManyRequests:
-		return UsageErrRateLimited, msg, true
-	case status >= 500:
-		return UsageErrUpstreamError, msg, true
-	case status == http.StatusUnprocessableEntity || strings.Contains(lower, "moderation") || strings.Contains(lower, "flagged") || strings.Contains(lower, "artist"):
-		return UsageErrContentRejected, msg, false
-	default:
-		// 400, 403, 404, 409 etc.: client error, never fail over.
-		return UsageErrBadRequest, msg, false
-	}
-}
-
-// voiceSlotsFullCode is the code a driver answers with when the account
-// cannot hold another voice persona.
-const voiceSlotsFullCode = "voice_slots_full"
-
-// upstreamErrorCode returns the code of a driver's error body.
-func upstreamErrorCode(body []byte) string {
-	var parsed struct {
-		Code string `json:"code"`
-	}
-	if json.Unmarshal(body, &parsed) != nil {
-		return ""
-	}
-	return strings.TrimSpace(parsed.Code)
-}
-
-func extractUpstreamMessage(status int, body []byte) string {
-	var parsed struct {
-		Error   string `json:"error"`
-		Message string `json:"message"`
-		Detail  string `json:"detail"`
-	}
-	if json.Unmarshal(body, &parsed) == nil {
-		for _, s := range []string{parsed.Message, parsed.Detail, parsed.Error} {
-			if s = strings.TrimSpace(s); s != "" {
-				return s
-			}
-		}
-	}
-	if len(body) > 0 {
-		return trimErr(string(body))
-	}
-	return fmt.Sprintf("upstream HTTP %d", status)
 }
 
 func v0ErrorResponse(reqID string, status int, code, message string) *SunoGatewayResponse {

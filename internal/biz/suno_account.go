@@ -36,8 +36,14 @@ const (
 )
 
 var (
-	ErrSunoAccountNotFound     = kerrors.NotFound(sunov1.SunoErrorReason_SUNO_ACCOUNT_NOT_FOUND.String(), "Suno account not found")
-	ErrSunoTokenRefreshFailed  = kerrors.New(502, sunov1.SunoErrorReason_SUNO_TOKEN_REFRESH_FAILED.String(), "Failed to refresh Suno token")
+	ErrSunoAccountNotFound = kerrors.NotFound(sunov1.SunoErrorReason_SUNO_ACCOUNT_NOT_FOUND.String(), "Suno account not found")
+	// ErrSunoTokenRefreshFailed is a refresh that did not work just now and
+	// may work later: Clerk or the network failed.
+	ErrSunoTokenRefreshFailed = kerrors.New(502, sunov1.SunoErrorReason_SUNO_TOKEN_REFRESH_FAILED.String(), "Failed to refresh Suno token")
+	// ErrSunoTokenRevoked is a refresh Clerk refused for good. A Kratos
+	// error is the same as another when code and reason are, so it has a
+	// code of its own to tell it from a refresh that merely failed.
+	ErrSunoTokenRevoked        = kerrors.New(401, sunov1.SunoErrorReason_SUNO_TOKEN_REFRESH_FAILED.String(), "Suno session is no longer valid")
 	ErrSunoUpstreamFailed      = kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), "Suno upstream request failed")
 	ErrSunoInvalidCredentials  = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_INVALID_CREDENTIALS.String(), "Invalid Suno credentials")
 	ErrSunoUnsupportedAuthType = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_UNSUPPORTED_AUTH_TYPE.String(), "Unsupported Suno auth type")
@@ -209,20 +215,42 @@ type SunoOAuthBilling struct {
 }
 
 // SunoAccountRepo persists upstream Suno accounts in Postgres.
+//
+// `disabled` is the administrator's and only theirs: no method below writes
+// it, and the ones automation uses leave a disabled account as it is.
 type SunoAccountRepo interface {
 	List(ctx context.Context) ([]*SunoAccount, error)
 	Get(ctx context.Context, id uuid.UUID) (*SunoAccount, error)
 	Create(ctx context.Context, a *SunoAccount) (*SunoAccount, error)
 	Update(ctx context.Context, id uuid.UUID, in SunoAccountUpdateInput) (*SunoAccount, error)
+	// UpdateTokens writes credentials and status as given. The
+	// administrator's re-import and enable; automation uses MarkError and
+	// RecoverTokens.
 	UpdateTokens(ctx context.Context, id uuid.UUID, upd SunoAccountTokenUpdate) (*SunoAccount, error)
 	UpdateTier(ctx context.Context, id uuid.UUID, tier string) (*SunoAccount, error)
+	// SetStatus writes any status. For the administrator's enable and
+	// disable.
 	SetStatus(ctx context.Context, id uuid.UUID, status, message string) error
+	// MarkError sets an active account to error and says whether it did. A
+	// disabled account is left alone, and one already in error keeps its
+	// first message.
+	MarkError(ctx context.Context, id uuid.UUID, message string) (bool, error)
+	// SetCooldown leaves the account alone until the given time, unless it
+	// is already left alone for longer: a cooldown is extended, never
+	// shortened.
 	SetCooldown(ctx context.Context, id uuid.UUID, until time.Time, reason string) error
 	ClearCooldown(ctx context.Context, id uuid.UUID) error
 	RecordCallResult(ctx context.Context, id uuid.UUID, success bool, at time.Time) error
 	ResetSuccess(ctx context.Context, id uuid.UUID) error
 	ResetFailures(ctx context.Context, id uuid.UUID) error
+	// RecordRefreshFailure counts a failed refresh and, when markError is
+	// set, sets an active account to error.
 	RecordRefreshFailure(ctx context.Context, id uuid.UUID, markError bool, message string) error
+	// RecoverTokens takes back an account that is in error once its session
+	// works again, and writes the given update. It says whether it did, and
+	// gives the account as it is now: one that changed since it was read is
+	// left to whoever changed it.
+	RecoverTokens(ctx context.Context, id uuid.UUID, upd SunoAccountTokenUpdate, readAt time.Time) (applied bool, account *SunoAccount, err error)
 	Reorder(ctx context.Context, ids []uuid.UUID) error
 	Delete(ctx context.Context, id uuid.UUID) error
 }
@@ -233,8 +261,19 @@ type SunoAccountStateRepo interface {
 	SetOAuthJWT(ctx context.Context, accountID uuid.UUID, jwt string, expiresAt time.Time, ttl time.Duration) error
 	DeleteOAuthJWT(ctx context.Context, accountID uuid.UUID) error
 	GetBillingCache(ctx context.Context, accountID uuid.UUID) (*SunoAccountCachedBilling, error)
+	// GetBillingCaches reads many billing caches at once. An account without
+	// one is left out of the map.
+	GetBillingCaches(ctx context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]*SunoAccountCachedBilling, error)
 	SetBillingCache(ctx context.Context, accountID uuid.UUID, b *SunoAccountCachedBilling, ttl time.Duration) error
 	DeleteBillingCache(ctx context.Context, accountID uuid.UUID) error
+	// CountAuthFailure counts a refused token against the account for a
+	// day, and returns how many that makes. ClearAuthFailure forgets them.
+	CountAuthFailure(ctx context.Context, accountID uuid.UUID) (int, error)
+	ClearAuthFailure(ctx context.Context, accountID uuid.UUID) error
+	// MarkOperationUnsupported remembers, for a day, that the account's plan
+	// does not offer the operation; UnsupportedOperations lists them.
+	MarkOperationUnsupported(ctx context.Context, accountID uuid.UUID, operation string) error
+	UnsupportedOperations(ctx context.Context, accountID uuid.UUID) ([]string, error)
 }
 
 // SunoOAuthClient talks to Suno's Clerk auth host (auth.suno.com) and Studio
@@ -682,11 +721,14 @@ func (uc *SunoAccountUsecase) getOAuthAccessToken(ctx context.Context, account *
 			revoked := errors.As(err, &uerr) && uerr.Revoked
 			_ = uc.repo.RecordRefreshFailure(bgCtx, id, revoked, err.Error())
 			log.Warn("suno oauth token refresh failed", "account_id", id, "revoked", revoked, "err", err)
-			return nil, ErrSunoTokenRefreshFailed
-		}
-
-		if ttl := oauthJWTCacheTTL(tok.ExpiresAt); ttl > 0 {
-			_ = uc.state.SetOAuthJWT(bgCtx, id, tok.AccessToken, tok.ExpiresAt, ttl)
+			// Which of the two it was decides what the gateway does with the
+			// account: a revoked session is an error, a failed refresh a
+			// cooldown. A revoked one is returned as both, so that what
+			// moves on from a failed refresh moves on from it too.
+			if revoked {
+				return nil, fmt.Errorf("%w: %w: %w", ErrSunoTokenRevoked, ErrSunoTokenRefreshFailed, err)
+			}
+			return nil, fmt.Errorf("%w: %w", ErrSunoTokenRefreshFailed, err)
 		}
 
 		// Only write Postgres when long-lived session metadata was newly discovered
@@ -694,6 +736,7 @@ func (uc *SunoAccountUsecase) getOAuthAccessToken(ctx context.Context, account *
 		needDBUpdate := (creds.SessionID == "" && tok.SessionID != "") ||
 			freshAcc.Status == SunoAccountStatusError ||
 			freshAcc.RefreshFailureCount > 0
+		superseded := false
 		if needDBUpdate {
 			newSessionID := creds.SessionID
 			if newSessionID == "" {
@@ -711,19 +754,37 @@ func (uc *SunoAccountUsecase) getOAuthAccessToken(ctx context.Context, account *
 			if serr == nil {
 				zero := 0
 				empty := ""
-				upd := SunoAccountTokenUpdate{
+				applied, updated, uerr := uc.repo.RecoverTokens(bgCtx, id, SunoAccountTokenUpdate{
 					CredentialsEncrypted: sealed,
 					StatusMessage:        &empty,
 					RefreshFailureCount:  &zero,
-				}
-				if freshAcc.Status == SunoAccountStatusError {
-					active := SunoAccountStatusActive
-					upd.Status = &active
-				}
-				if updated, uerr := uc.repo.UpdateTokens(bgCtx, id, upd); uerr == nil {
+				}, freshAcc.UpdatedAt)
+				switch {
+				case uerr != nil:
+					log.Warn("suno oauth token write-back failed", "account_id", id, "err", uerr)
+				case !applied:
+					superseded = true
+				default:
 					freshAcc = updated
 				}
 			}
+		}
+		if superseded {
+			// The account changed while it was being refreshed: the
+			// administrator re-imported it or set its status. What was
+			// minted came from the old credentials, so it is not kept, and
+			// what was written over it is left as it is.
+			log.Warn("suno oauth refresh superseded by a change to the account", "account_id", id)
+			if again, gerr := uc.repo.Get(bgCtx, id); gerr == nil && again != nil {
+				freshAcc = again
+			}
+			expCopy := tok.ExpiresAt
+			freshAcc.TokenExpiresAt = &expCopy
+			return oauthRefreshResult{token: tok.AccessToken, account: freshAcc}, nil
+		}
+
+		if ttl := oauthJWTCacheTTL(tok.ExpiresAt); ttl > 0 {
+			_ = uc.state.SetOAuthJWT(bgCtx, id, tok.AccessToken, tok.ExpiresAt, ttl)
 		}
 
 		expCopy := tok.ExpiresAt

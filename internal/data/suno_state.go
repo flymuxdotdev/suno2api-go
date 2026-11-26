@@ -89,3 +89,79 @@ func (s *sunoAccountStateRepo) SetBillingCache(ctx context.Context, accountID uu
 func (s *sunoAccountStateRepo) DeleteBillingCache(ctx context.Context, accountID uuid.UUID) error {
 	return s.rdb().Del(ctx, s.billingCacheKey(accountID)).Err()
 }
+
+func (s *sunoAccountStateRepo) GetBillingCaches(ctx context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]*biz.SunoAccountCachedBilling, error) {
+	out := make(map[uuid.UUID]*biz.SunoAccountCachedBilling, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	// One GET per key in a plain pipeline: the keys sit in different slots
+	// of a cluster, so a multi-key command would not do.
+	cmds, err := s.rdb().Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for _, id := range accountIDs {
+			pipe.Get(ctx, s.billingCacheKey(id))
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return nil, err
+	}
+	for i, cmd := range cmds {
+		raw, cerr := cmd.(*redis.StringCmd).Bytes()
+		if cerr != nil {
+			continue
+		}
+		var cached biz.SunoAccountCachedBilling
+		if json.Unmarshal(raw, &cached) == nil {
+			out[accountIDs[i]] = &cached
+		}
+	}
+	return out, nil
+}
+
+func (s *sunoAccountStateRepo) authFailureKey(id uuid.UUID) string {
+	return redisKey("suno_auth_fail", id.String())
+}
+
+// countOnce runs a counter up and starts its life the first time, so that
+// the window is counted from the first strike and not moved by the next.
+var countOnce = redis.NewScript(`
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then
+	redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return n
+`)
+
+func (s *sunoAccountStateRepo) CountAuthFailure(ctx context.Context, accountID uuid.UUID) (int, error) {
+	ttl := int64(sunoAuthFailureTTL.Seconds())
+	n, err := countOnce.Run(ctx, s.rdb(), []string{s.authFailureKey(accountID)}, ttl).Int()
+	return n, err
+}
+
+func (s *sunoAccountStateRepo) ClearAuthFailure(ctx context.Context, accountID uuid.UUID) error {
+	return s.rdb().Del(ctx, s.authFailureKey(accountID)).Err()
+}
+
+func (s *sunoAccountStateRepo) unsupportedOpsKey(id uuid.UUID) string {
+	return redisKey("suno_unsupported_op", id.String())
+}
+
+func (s *sunoAccountStateRepo) MarkOperationUnsupported(ctx context.Context, accountID uuid.UUID, operation string) error {
+	key := s.unsupportedOpsKey(accountID)
+	pipe := s.rdb().Pipeline()
+	pipe.SAdd(ctx, key, operation)
+	pipe.Expire(ctx, key, sunoUnsupportedOpTTL)
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
+func (s *sunoAccountStateRepo) UnsupportedOperations(ctx context.Context, accountID uuid.UUID) ([]string, error) {
+	return s.rdb().SMembers(ctx, s.unsupportedOpsKey(accountID)).Result()
+}
+
+// How long the gateway remembers what it learned about an account.
+const (
+	sunoAuthFailureTTL   = 24 * time.Hour
+	sunoUnsupportedOpTTL = 24 * time.Hour
+)

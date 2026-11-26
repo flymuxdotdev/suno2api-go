@@ -158,30 +158,7 @@ func (r *sunoAccountRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoA
 }
 
 func (r *sunoAccountRepo) UpdateTokens(ctx context.Context, id uuid.UUID, upd biz.SunoAccountTokenUpdate) (*biz.SunoAccount, error) {
-	b := r.data.db.SunoAccount.UpdateOneID(id).
-		SetCredentialsEncrypted(upd.CredentialsEncrypted)
-
-	if upd.TokenExpiresAt != nil {
-		b.SetTokenExpiresAt(*upd.TokenExpiresAt)
-	}
-	if upd.Tier != nil {
-		b.SetTier(*upd.Tier)
-	}
-	if upd.Status != nil {
-		b.SetStatus(*upd.Status)
-	}
-	if upd.StatusMessage != nil {
-		if *upd.StatusMessage == "" {
-			b.ClearStatusMessage()
-		} else {
-			b.SetStatusMessage(*upd.StatusMessage)
-		}
-	}
-	if upd.RefreshFailureCount != nil {
-		b.SetRefreshFailureCount(*upd.RefreshFailureCount)
-	}
-
-	row, err := b.Save(ctx)
+	row, err := updateTokens(r.data.db.SunoAccount.UpdateOneID(id), upd).Save(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
 			return nil, biz.ErrSunoAccountNotFound
@@ -189,6 +166,75 @@ func (r *sunoAccountRepo) UpdateTokens(ctx context.Context, id uuid.UUID, upd bi
 		return nil, err
 	}
 	return sunoAccountToBiz(row), nil
+}
+
+// updateTokens applies a token update through any update builder.
+func updateTokens[U interface {
+	SetCredentialsEncrypted(string) U
+	SetTokenExpiresAt(time.Time) U
+	SetTier(string) U
+	SetStatus(string) U
+	SetStatusMessage(string) U
+	ClearStatusMessage() U
+	SetRefreshFailureCount(int) U
+}](b U, upd biz.SunoAccountTokenUpdate) U {
+	b = b.SetCredentialsEncrypted(upd.CredentialsEncrypted)
+	if upd.TokenExpiresAt != nil {
+		b = b.SetTokenExpiresAt(*upd.TokenExpiresAt)
+	}
+	if upd.Tier != nil {
+		b = b.SetTier(*upd.Tier)
+	}
+	if upd.Status != nil {
+		b = b.SetStatus(*upd.Status)
+	}
+	if upd.StatusMessage != nil {
+		if *upd.StatusMessage == "" {
+			b = b.ClearStatusMessage()
+		} else {
+			b = b.SetStatusMessage(*upd.StatusMessage)
+		}
+	}
+	if upd.RefreshFailureCount != nil {
+		b = b.SetRefreshFailureCount(*upd.RefreshFailureCount)
+	}
+	return b
+}
+
+// RecoverTokens takes an account in error back once its session works again.
+// The write is made only when the account is still as it was read: one the
+// administrator re-imported or disabled in the meantime keeps what they set.
+func (r *sunoAccountRepo) RecoverTokens(ctx context.Context, id uuid.UUID, upd biz.SunoAccountTokenUpdate, readAt time.Time) (bool, *biz.SunoAccount, error) {
+	b := updateTokens(r.data.db.SunoAccount.Update().
+		Where(
+			sunoaccount.ID(id),
+			sunoaccount.UpdatedAtEQ(readAt),
+			sunoaccount.StatusNEQ(biz.SunoAccountStatusDisabled),
+		), upd)
+	// Only an account in error is taken back; an active one stays active.
+	// The placeholders go through the builder so that they come out in the
+	// database's own syntax.
+	b.Modify(func(u *sql.UpdateBuilder) {
+		u.Set("status", sql.ExprFunc(func(b *sql.Builder) {
+			b.WriteString("CASE WHEN status = ")
+			b.Arg(biz.SunoAccountStatusError)
+			b.WriteString(" THEN ")
+			b.Arg(biz.SunoAccountStatusActive)
+			b.WriteString(" ELSE status END")
+		}))
+	})
+	n, err := b.Save(ctx)
+	if err != nil || n == 0 {
+		return false, nil, err
+	}
+	row, err := r.data.db.SunoAccount.Get(ctx, id)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return false, nil, biz.ErrSunoAccountNotFound
+		}
+		return false, nil, err
+	}
+	return true, sunoAccountToBiz(row), nil
 }
 
 func (r *sunoAccountRepo) UpdateTier(ctx context.Context, id uuid.UUID, tier string) (*biz.SunoAccount, error) {
@@ -220,8 +266,15 @@ func (r *sunoAccountRepo) SetStatus(ctx context.Context, id uuid.UUID, status, m
 	return nil
 }
 
+// SetCooldown leaves the account alone until until. A cooldown already set
+// for longer is kept: a short one arriving late must not cut it short.
 func (r *sunoAccountRepo) SetCooldown(ctx context.Context, id uuid.UUID, until time.Time, reason string) error {
-	b := r.data.db.SunoAccount.UpdateOneID(id).SetCooldownUntil(until)
+	b := r.data.db.SunoAccount.Update().
+		Where(
+			sunoaccount.ID(id),
+			sunoaccount.Or(sunoaccount.CooldownUntilIsNil(), sunoaccount.CooldownUntilLT(until)),
+		).
+		SetCooldownUntil(until)
 	if reason == "" {
 		b.ClearCooldownReason()
 	} else {
@@ -230,11 +283,25 @@ func (r *sunoAccountRepo) SetCooldown(ctx context.Context, id uuid.UUID, until t
 		}
 		b.SetCooldownReason(reason)
 	}
-	err := b.Exec(ctx)
-	if ent.IsNotFound(err) {
-		return biz.ErrSunoAccountNotFound
-	}
+	_, err := b.Save(ctx)
 	return err
+}
+
+// MarkError sets an active account to error. One the administrator disabled
+// stays disabled, whatever was about to be written over it.
+func (r *sunoAccountRepo) MarkError(ctx context.Context, id uuid.UUID, message string) (bool, error) {
+	if len(message) > 512 {
+		message = message[:512]
+	}
+	n, err := r.data.db.SunoAccount.Update().
+		Where(
+			sunoaccount.ID(id),
+			sunoaccount.StatusEQ(biz.SunoAccountStatusActive),
+		).
+		SetStatus(biz.SunoAccountStatusError).
+		SetStatusMessage(message).
+		Save(ctx)
+	return n > 0, err
 }
 
 func (r *sunoAccountRepo) ClearCooldown(ctx context.Context, id uuid.UUID) error {
@@ -284,24 +351,23 @@ func (r *sunoAccountRepo) ResetFailures(ctx context.Context, id uuid.UUID) error
 }
 
 func (r *sunoAccountRepo) RecordRefreshFailure(ctx context.Context, id uuid.UUID, markError bool, message string) error {
-	b := r.data.db.SunoAccount.UpdateOneID(id).
+	b := r.data.db.SunoAccount.Update().
+		Where(sunoaccount.ID(id)).
 		AddRefreshFailureCount(1)
-	if markError {
-		b.SetStatus(biz.SunoAccountStatusError)
-	}
 	if message != "" {
 		if len(message) > 512 {
 			message = message[:512]
 		}
 		b.SetStatusMessage(message)
 	}
-	if err := b.Exec(ctx); err != nil {
-		if ent.IsNotFound(err) {
-			return biz.ErrSunoAccountNotFound
-		}
+	if _, err := b.Save(ctx); err != nil {
 		return err
 	}
-	return nil
+	if !markError {
+		return nil
+	}
+	_, err := r.MarkError(ctx, id, message)
+	return err
 }
 
 func (r *sunoAccountRepo) Reorder(ctx context.Context, ids []uuid.UUID) error {

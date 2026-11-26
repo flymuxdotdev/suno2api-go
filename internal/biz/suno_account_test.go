@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"sync"
@@ -97,6 +98,12 @@ func (r *memSunoAccountRepo) UpdateTokens(_ context.Context, id uuid.UUID, upd S
 	if !ok {
 		return nil, ErrSunoAccountNotFound
 	}
+	a.UpdatedAt = time.Now()
+	r.applyTokenUpdate(a, upd)
+	return cloneSunoAccount(a), nil
+}
+
+func (r *memSunoAccountRepo) applyTokenUpdate(a *SunoAccount, upd SunoAccountTokenUpdate) {
 	a.CredentialsEncrypted = upd.CredentialsEncrypted
 	if upd.TokenExpiresAt != nil {
 		t := *upd.TokenExpiresAt
@@ -114,7 +121,24 @@ func (r *memSunoAccountRepo) UpdateTokens(_ context.Context, id uuid.UUID, upd S
 	if upd.RefreshFailureCount != nil {
 		a.RefreshFailureCount = *upd.RefreshFailureCount
 	}
-	return cloneSunoAccount(a), nil
+}
+
+func (r *memSunoAccountRepo) RecoverTokens(_ context.Context, id uuid.UUID, upd SunoAccountTokenUpdate, readAt time.Time) (bool, *SunoAccount, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, ok := r.accounts[id]
+	if !ok {
+		return false, nil, ErrSunoAccountNotFound
+	}
+	if a.UpdatedAt != readAt || a.Status == SunoAccountStatusDisabled {
+		return false, nil, nil
+	}
+	if a.Status == SunoAccountStatusError {
+		a.Status = SunoAccountStatusActive
+	}
+	r.applyTokenUpdate(a, upd)
+	a.UpdatedAt = time.Now()
+	return true, cloneSunoAccount(a), nil
 }
 
 func (r *memSunoAccountRepo) UpdateTier(_ context.Context, id uuid.UUID, tier string) (*SunoAccount, error) {
@@ -140,12 +164,31 @@ func (r *memSunoAccountRepo) SetStatus(_ context.Context, id uuid.UUID, status, 
 	return nil
 }
 
+func (r *memSunoAccountRepo) MarkError(_ context.Context, id uuid.UUID, message string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, ok := r.accounts[id]
+	if !ok {
+		return false, ErrSunoAccountNotFound
+	}
+	if a.Status != SunoAccountStatusActive {
+		return false, nil
+	}
+	a.Status = SunoAccountStatusError
+	a.StatusMessage = message
+	a.UpdatedAt = time.Now()
+	return true, nil
+}
+
 func (r *memSunoAccountRepo) SetCooldown(_ context.Context, id uuid.UUID, until time.Time, reason string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a, ok := r.accounts[id]
 	if !ok {
 		return ErrSunoAccountNotFound
+	}
+	if a.CooldownUntil != nil && !a.CooldownUntil.Before(until) {
+		return nil
 	}
 	u := until
 	a.CooldownUntil = &u
@@ -213,7 +256,7 @@ func (r *memSunoAccountRepo) RecordRefreshFailure(_ context.Context, id uuid.UUI
 		return ErrSunoAccountNotFound
 	}
 	a.RefreshFailureCount++
-	if markError {
+	if markError && a.Status == SunoAccountStatusActive {
 		a.Status = SunoAccountStatusError
 	}
 	a.StatusMessage = message
@@ -247,15 +290,19 @@ type memOAuthJWT struct {
 }
 
 type memSunoStateRepo struct {
-	mu      sync.Mutex
-	billing map[uuid.UUID]*SunoAccountCachedBilling
-	jwts    map[uuid.UUID]memOAuthJWT
+	mu          sync.Mutex
+	billing     map[uuid.UUID]*SunoAccountCachedBilling
+	jwts        map[uuid.UUID]memOAuthJWT
+	authFail    map[uuid.UUID]int
+	unsupported map[uuid.UUID]map[string]bool
 }
 
 func newMemSunoStateRepo() *memSunoStateRepo {
 	return &memSunoStateRepo{
-		billing: map[uuid.UUID]*SunoAccountCachedBilling{},
-		jwts:    map[uuid.UUID]memOAuthJWT{},
+		billing:     map[uuid.UUID]*SunoAccountCachedBilling{},
+		jwts:        map[uuid.UUID]memOAuthJWT{},
+		authFail:    map[uuid.UUID]int{},
+		unsupported: map[uuid.UUID]map[string]bool{},
 	}
 }
 
@@ -263,6 +310,52 @@ func (s *memSunoStateRepo) GetBillingCache(_ context.Context, id uuid.UUID) (*Su
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.billing[id], nil
+}
+
+func (s *memSunoStateRepo) GetBillingCaches(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]*SunoAccountCachedBilling, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[uuid.UUID]*SunoAccountCachedBilling{}
+	for _, id := range ids {
+		if b := s.billing[id]; b != nil {
+			out[id] = b
+		}
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) CountAuthFailure(_ context.Context, id uuid.UUID) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.authFail[id]++
+	return s.authFail[id], nil
+}
+
+func (s *memSunoStateRepo) ClearAuthFailure(_ context.Context, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.authFail, id)
+	return nil
+}
+
+func (s *memSunoStateRepo) MarkOperationUnsupported(_ context.Context, id uuid.UUID, operation string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unsupported[id] == nil {
+		s.unsupported[id] = map[string]bool{}
+	}
+	s.unsupported[id][operation] = true
+	return nil
+}
+
+func (s *memSunoStateRepo) UnsupportedOperations(_ context.Context, id uuid.UUID) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.unsupported[id]))
+	for op := range s.unsupported[id] {
+		out = append(out, op)
+	}
+	return out, nil
 }
 
 func (s *memSunoStateRepo) SetBillingCache(_ context.Context, id uuid.UUID, b *SunoAccountCachedBilling, _ time.Duration) error {
@@ -505,8 +598,11 @@ func TestSunoAccountRevokedRefreshMarksError(t *testing.T) {
 		Weight:               1,
 	})
 
-	if _, err := uc.RefreshAccountToken(ctx, acc.ID, true); err != ErrSunoTokenRefreshFailed {
-		t.Fatalf("expected ErrSunoTokenRefreshFailed, got %v", err)
+	// A revoked session is told apart from a refresh that merely failed,
+	// and still counts as the refresh failure it is.
+	_, err := uc.RefreshAccountToken(ctx, acc.ID, true)
+	if !errors.Is(err, ErrSunoTokenRevoked) || !errors.Is(err, ErrSunoTokenRefreshFailed) {
+		t.Fatalf("expected ErrSunoTokenRevoked (a refresh failure too), got %v", err)
 	}
 	after, _ := repo.Get(ctx, acc.ID)
 	if after.Status != SunoAccountStatusError || after.RefreshFailureCount != 1 {

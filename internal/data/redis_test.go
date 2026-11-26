@@ -205,6 +205,16 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 	if err != nil || gotBilling == nil || gotBilling.Billing == nil || gotBilling.Billing.Credits != 5000 {
 		t.Fatalf("GetBillingCache = %+v, %v", gotBilling, err)
 	}
+	// Many at once: the keys sit in different slots of a cluster.
+	otherID := uuid.New()
+	if err := s.SetBillingCache(ctx, otherID, &biz.SunoAccountCachedBilling{Tier: biz.SunoTierFree, Billing: &biz.SunoAccountBilling{Credits: 0}}, time.Minute); err != nil {
+		t.Fatal("SetBillingCache:", err)
+	}
+	caches, err := s.GetBillingCaches(ctx, []uuid.UUID{accID, otherID, uuid.New()})
+	if err != nil || len(caches) != 2 || caches[accID] == nil || caches[accID].Billing.Credits != 5000 || caches[otherID].Billing.Credits != 0 {
+		t.Fatalf("GetBillingCaches = %+v, %v; want the two that were set", caches, err)
+	}
+	_ = s.DeleteBillingCache(ctx, otherID)
 	if err := s.DeleteBillingCache(ctx, accID); err != nil {
 		t.Fatal("DeleteBillingCache:", err)
 	}
@@ -226,5 +236,29 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 	}
 	if gotJWT2, _, err := s.GetOAuthJWT(ctx, accID); err != nil || gotJWT2 != "" {
 		t.Fatalf("GetOAuthJWT after delete = %q, %v; want empty", gotJWT2, err)
+	}
+
+	// Refused tokens are counted, and forgotten when the account works.
+	for want := 1; want <= 3; want++ {
+		if n, err := s.CountAuthFailure(ctx, accID); err != nil || n != want {
+			t.Fatalf("CountAuthFailure = %d, %v; want %d", n, err, want)
+		}
+	}
+	if err := s.ClearAuthFailure(ctx, accID); err != nil {
+		t.Fatal("ClearAuthFailure:", err)
+	}
+	if n, err := s.CountAuthFailure(ctx, accID); err != nil || n != 1 {
+		t.Fatalf("CountAuthFailure after clear = %d, %v; want 1", n, err)
+	}
+
+	// Operations an account's plan does not offer.
+	if err := s.MarkOperationUnsupported(ctx, accID, "infill"); err != nil {
+		t.Fatal("MarkOperationUnsupported:", err)
+	}
+	if err := s.MarkOperationUnsupported(ctx, accID, "stems"); err != nil {
+		t.Fatal("MarkOperationUnsupported:", err)
+	}
+	if ops, err := s.UnsupportedOperations(ctx, accID); err != nil || len(ops) != 2 {
+		t.Fatalf("UnsupportedOperations = %v, %v; want infill and stems", ops, err)
 	}
 }

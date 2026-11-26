@@ -278,7 +278,13 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		attemptStart := uc.now()
 		drv := uc.drivers[acc.AuthType]
 
-		resp, statusCode, et, em, failover := uc.executeAttempt(ctx, drv, acc, req)
+		resp, statusCode, verdict := uc.executeAttempt(ctx, drv, acc, req)
+		et, em, failover := verdict.errType, verdict.msg, verdict.failover
+		// A cancelled task is tried again when it is redelivered; it is not
+		// a failure of anything.
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		durMs := uc.now().Sub(attemptStart).Milliseconds()
 
 		var httpStatusPtr *int
@@ -301,7 +307,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		})
 
 		if et == "" && resp != nil {
-			_ = uc.accounts.RecordCallResult(ctx, acc.ID, true, uc.now())
+			uc.recordSuccess(ctx, acc.ID)
 			_, upstreamClips := extractV0ResourcesAndClips(route, resp.Body)
 			// Only the clips a local ID was allocated for are kept.
 			if len(upstreamClips) > len(payload.ClipIDs) {
@@ -380,7 +386,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		if failover {
 			canRetry = true
 			_ = uc.accounts.RecordCallResult(ctx, acc.ID, false, uc.now())
-			uc.applyFailurePolicy(ctx, acc.ID, et, em)
+			uc.applyFailure(ctx, acc.ID, route.Operation, verdict)
 		}
 		if uc.logs != nil {
 			accID := acc.ID
@@ -395,6 +401,11 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			})
 		}
 		if !failover {
+			// A fault of the gateway's own may pass: the work is tried
+			// again later instead of being given up.
+			if verdict.retryable && !payload.DeadlineAt.IsZero() && uc.now().Add(10*time.Second).Before(payload.DeadlineAt) {
+				return fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", et, trimErr(em))
+			}
 			// Client / moderation 4xx: terminal, never retry or switch accounts.
 			uc.failSubmittedBatch(ctx, payload, attempts, acc, et, em, ClipErrStageUpstream)
 			return nil
@@ -443,7 +454,7 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 		if err != nil {
 			return nil, UsageErrUpstreamError, err.Error(), true
 		}
-		pool := uc.selectCandidates(all, groupID, route.Capability, uc.now())
+		pool := uc.selectCandidates(ctx, all, groupID, route.Capability, uc.now(), route.Operation)
 		for _, a := range pool {
 			if len(candidates) > 0 && candidates[0].ID == a.ID {
 				continue
@@ -660,12 +671,13 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 	})
 
 	attemptStart := uc.now()
-	resp, statusCode, errType, errMsg, _ := uc.executeAttempt(obsCtx, drv, acc, SunoGatewayRequest{
+	resp, statusCode, verdict := uc.executeAttempt(obsCtx, drv, acc, SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio",
 		ContentType: "application/json",
 		Body:        rawBody,
 	})
+	errType, errMsg := verdict.errType, verdict.msg
 	durMs := uc.now().Sub(attemptStart).Milliseconds()
 	var httpStatusPtr *int
 	if statusCode > 0 {

@@ -1,0 +1,444 @@
+package biz
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// tokenErrProvider cannot hand out a token.
+type tokenErrProvider struct {
+	fakeTokenProvider
+	err error
+}
+
+func (p *tokenErrProvider) AccessToken(context.Context, uuid.UUID) (string, *SunoAccount, error) {
+	return "", nil, p.err
+}
+
+const okClip = `{"id":"clip-1","status":"submitted"}`
+
+func syncAudio(rawKey string) SunoGatewayRequest {
+	return SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		BearerToken: rawKey,
+		Body:        []byte(`{"lyrics":"la la","style":"pop"}`),
+		Route: &SunoGatewayRoute{
+			Operation:    "generate",
+			Capability:   SunoCapAudio,
+			AffinityMode: AffinityNone,
+			EmitsType:    SunoResourceClip,
+		},
+	}
+}
+
+func accountOf(t *testing.T, f *gatewayFixture, id uuid.UUID) *SunoAccount {
+	t.Helper()
+	a, err := f.accRepo.Get(context.Background(), id)
+	if err != nil {
+		t.Fatalf("account: %v", err)
+	}
+	return a
+}
+
+func okDriver(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+	return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(okClip)}, nil
+}
+
+func refuse(status int, body string) func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+	return func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{StatusCode: status, Body: []byte(body)}, nil
+	}
+}
+
+// A token that could not be had just now is no reason to retire the
+// account: it is left alone for a while and tried again.
+func TestSunoGatewayTokenFailureCoolsTheAccountDown(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		reason string
+		want   time.Duration
+	}{
+		{"Clerk failed just now", fmt.Errorf("%w: clerk 503", ErrSunoTokenRefreshFailed), cooldownTokenRefresh, sunoCooldownTokenRefresh},
+		{"the account's proxy cannot be used", ErrSunoProxyInvalid, cooldownProxyInvalid, sunoCooldownProxy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGatewayFixture()
+			rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+			acc := f.addAccount(t, "acc1", 1, "tok1")
+			f.uc.tokens = &tokenErrProvider{err: tc.err}
+			f.driver.fn = okDriver
+
+			before := f.uc.now()
+			f.uc.Handle(context.Background(), syncAudio(rawKey))
+			got := accountOf(t, f, acc.ID)
+			if got.Status != SunoAccountStatusActive {
+				t.Fatalf("the account was set to %s for a fault that may pass", got.Status)
+			}
+			if got.CooldownUntil == nil || got.CooldownReason != tc.reason {
+				t.Fatalf("cooldown = %v %q; want one with reason %q", got.CooldownUntil, got.CooldownReason, tc.reason)
+			}
+			if left := got.CooldownUntil.Sub(before); left < tc.want || left > tc.want+time.Minute {
+				t.Fatalf("cooldown lasts %s; want about %s", left, tc.want)
+			}
+		})
+	}
+}
+
+func TestSunoGatewayLeavesTheAccountAloneForFaultsNotItsOwn(t *testing.T) {
+	revoked := fmt.Errorf("%w: %w: %w", ErrSunoTokenRevoked, ErrSunoTokenRefreshFailed, errors.New("session revoked"))
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"a revoked session, which the token provider already recorded", revoked},
+		{"a database error", errors.New("pq: connection reset")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGatewayFixture()
+			rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+			acc := f.addAccount(t, "acc1", 1, "tok1")
+			f.uc.tokens = &tokenErrProvider{err: tc.err}
+			f.driver.fn = okDriver
+
+			f.uc.Handle(context.Background(), syncAudio(rawKey))
+			got := accountOf(t, f, acc.ID)
+			if got.Status != SunoAccountStatusActive || got.CooldownUntil != nil {
+				t.Fatalf("account = %s with cooldown %v; it should be as it was", got.Status, got.CooldownUntil)
+			}
+		})
+	}
+}
+
+// Studio refusing a freshly signed token can be a hiccup. The account is
+// retired on the third in a row, and not before.
+func TestSunoGatewayStudio401Strikes(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	f.tokens.refresh[acc.ID] = "fresh-tok"
+	calls := 0
+	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		calls++
+		return &SunoUpstreamResponse{StatusCode: http.StatusUnauthorized, Body: []byte(`{"error":"invalid token","code":"unauthorized"}`)}, nil
+	}
+	ctx := context.Background()
+
+	for strike := 1; strike < sunoAuthStrikeLimit; strike++ {
+		resp := f.uc.Handle(ctx, syncAudio(rawKey))
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("strike %d: status = %d; Studio's refusal should reach the client", strike, resp.StatusCode)
+		}
+		if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusActive {
+			t.Fatalf("strike %d: the account was already set to %s", strike, got.Status)
+		}
+	}
+	if f.tokens.forced != sunoAuthStrikeLimit-1 {
+		t.Fatalf("each 401 should force one refresh: forced = %d", f.tokens.forced)
+	}
+
+	f.uc.Handle(ctx, syncAudio(rawKey))
+	if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusError {
+		t.Fatalf("after %d refusals in a row the account is %s; want error", sunoAuthStrikeLimit, got.Status)
+	}
+
+	// A retired account is not tried again.
+	before := calls
+	resp := f.uc.Handle(ctx, syncAudio(rawKey))
+	if calls != before || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "no_eligible_account") {
+		t.Fatalf("status = %d body = %s calls = %d (were %d); the retired account should be left alone", resp.StatusCode, resp.Body, calls, before)
+	}
+}
+
+func TestSunoGatewayAuthStrikesAreConsecutive(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	f.tokens.refresh[acc.ID] = "fresh-tok"
+	refusing := true
+	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		if refusing {
+			return &SunoUpstreamResponse{StatusCode: http.StatusUnauthorized, Body: []byte(`{"error":"invalid token"}`)}, nil
+		}
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(okClip)}, nil
+	}
+	ctx := context.Background()
+	refuse := func() { f.uc.Handle(ctx, syncAudio(rawKey)) }
+
+	refuse()
+	refuse()
+	refusing = false
+	f.uc.Handle(ctx, syncAudio(rawKey))
+	refusing = true
+	refuse()
+	refuse()
+	if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusActive {
+		t.Fatalf("a success in between should start the count again; the account is %s", got.Status)
+	}
+	refuse()
+	if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusError {
+		t.Fatalf("three in a row should retire the account; it is %s", got.Status)
+	}
+}
+
+func TestSunoAccountCooldownIsOnlyExtended(t *testing.T) {
+	f := newGatewayFixture()
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	ctx := context.Background()
+	base := f.uc.now()
+
+	long := base.Add(sunoCooldownCredits)
+	if err := f.accRepo.SetCooldown(ctx, acc.ID, long, cooldownOutOfCredits); err != nil {
+		t.Fatal(err)
+	}
+	// A shorter one arriving late, as one does when two requests listed the
+	// account before either had answered, must not cut it short.
+	if err := f.accRepo.SetCooldown(ctx, acc.ID, base.Add(time.Minute), cooldownUpstream); err != nil {
+		t.Fatal(err)
+	}
+	if got := accountOf(t, f, acc.ID); !got.CooldownUntil.Equal(long) || got.CooldownReason != cooldownOutOfCredits {
+		t.Fatalf("cooldown = %v %q; want it kept at %v %q", got.CooldownUntil, got.CooldownReason, long, cooldownOutOfCredits)
+	}
+
+	longer := base.Add(sunoCooldownCredits + sunoCooldownProxy)
+	if err := f.accRepo.SetCooldown(ctx, acc.ID, longer, cooldownProxyInvalid); err != nil {
+		t.Fatal(err)
+	}
+	if got := accountOf(t, f, acc.ID); !got.CooldownUntil.Equal(longer) || got.CooldownReason != cooldownProxyInvalid {
+		t.Fatalf("cooldown = %v %q; want it extended to %v %q", got.CooldownUntil, got.CooldownReason, longer, cooldownProxyInvalid)
+	}
+}
+
+// `disabled` is the administrator's. Whatever automation was about to write
+// over it waits: the failure is still counted and described, but only an
+// active account is set to error.
+func TestSunoGatewayAutomationLeavesADisabledAccountAlone(t *testing.T) {
+	f := newGatewayFixture()
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	ctx := context.Background()
+	if err := f.accRepo.SetStatus(ctx, acc.ID, SunoAccountStatusDisabled, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	f.uc.applyFailure(ctx, acc.ID, "generate", failureVerdict{penalty: penaltyMarkError, msg: "credentials could not be read"})
+	if err := f.accRepo.RecordRefreshFailure(ctx, acc.ID, true, "invalid_grant"); err != nil {
+		t.Fatal(err)
+	}
+	got := accountOf(t, f, acc.ID)
+	if got.Status != SunoAccountStatusDisabled {
+		t.Fatalf("account = %s %q; the administrator's disabled should have been kept", got.Status, got.StatusMessage)
+	}
+	if got.RefreshFailureCount != 1 {
+		t.Fatalf("the failure should still have been counted: %d", got.RefreshFailureCount)
+	}
+
+	// An account in error keeps the message that put it there.
+	if err := f.accRepo.SetStatus(ctx, acc.ID, SunoAccountStatusActive, ""); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := f.accRepo.MarkError(ctx, acc.ID, "first reason"); err != nil || !applied {
+		t.Fatalf("MarkError = %v, %v", applied, err)
+	}
+	if applied, err := f.accRepo.MarkError(ctx, acc.ID, "second reason"); err != nil || applied {
+		t.Fatalf("MarkError on an account already in error = %v, %v; want it left alone", applied, err)
+	}
+	if got := accountOf(t, f, acc.ID); got.StatusMessage != "first reason" {
+		t.Fatalf("message = %q; want the first reason kept", got.StatusMessage)
+	}
+}
+
+// The words are Studio's own for an account whose plan does not offer the
+// operation (2026-11-26). The account is healthy, so it is neither cooled
+// nor failed: the operation is simply not sent there again.
+func TestSunoGatewayRemembersAnOperationThePlanLacks(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	acc1 := f.addAccount(t, "acc1", 1, "tok1")
+	acc2 := f.addAccount(t, "acc2", 2, "tok2")
+
+	var tried []uuid.UUID
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		tried = append(tried, req.Account.ID)
+		if req.Account.ID == acc1.ID {
+			return &SunoUpstreamResponse{StatusCode: http.StatusForbidden, Body: []byte(`{"error":"This feature isn't available on your current plan. (User does not have access to this feature.)","code":"forbidden"}`)}, nil
+		}
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(okClip)}, nil
+	}
+	ctx := context.Background()
+
+	if resp := f.uc.Handle(ctx, syncAudio(rawKey)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %s; the next account should have been tried", resp.StatusCode, resp.Body)
+	}
+	if len(tried) != 2 || tried[0] != acc1.ID || tried[1] != acc2.ID {
+		t.Fatalf("tried %v; want the first account, then the second", tried)
+	}
+	if got := accountOf(t, f, acc1.ID); got.Status != SunoAccountStatusActive || got.CooldownUntil != nil {
+		t.Fatalf("the first account = %s with cooldown %v; a plan restriction is not a fault", got.Status, got.CooldownUntil)
+	}
+	if ops, _ := f.stateRepo.UnsupportedOperations(ctx, acc1.ID); len(ops) != 1 || ops[0] != "generate" {
+		t.Fatalf("remembered unsupported operations = %v; want generate", ops)
+	}
+
+	tried = nil
+	f.uc.Handle(ctx, syncAudio(rawKey))
+	if len(tried) != 1 || tried[0] != acc2.ID {
+		t.Fatalf("tried %v; the first account should have been left out", tried)
+	}
+}
+
+func TestSunoGatewayLeavesAnAccountWithoutCreditsOut(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	acc1 := f.addAccount(t, "acc1", 1, "tok1")
+	acc2 := f.addAccount(t, "acc2", 2, "tok2")
+	var tried []uuid.UUID
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		tried = append(tried, req.Account.ID)
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(okClip)}, nil
+	}
+	ctx := context.Background()
+
+	if err := f.stateRepo.SetBillingCache(ctx, acc1.ID, &SunoAccountCachedBilling{Billing: &SunoAccountBilling{Credits: 0}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	f.uc.Handle(ctx, syncAudio(rawKey))
+	if len(tried) != 1 || tried[0] != acc2.ID {
+		t.Fatalf("tried %v; the account without credits should have been left out", tried)
+	}
+
+	if err := f.stateRepo.SetBillingCache(ctx, acc2.ID, &SunoAccountCachedBilling{Billing: &SunoAccountBilling{Credits: 50, IsPastDue: true}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	tried = nil
+	resp := f.uc.Handle(ctx, syncAudio(rawKey))
+	if len(tried) != 0 || resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d tried %v; an account whose bill is overdue should have been left out too", resp.StatusCode, tried)
+	}
+}
+
+// An answer the driver made itself is not Suno's: another account would be
+// told the same, and none of them is at fault.
+func TestSunoGatewayOwnFailureIsNotHeldAgainstTheAccount(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	acc1 := f.addAccount(t, "acc1", 1, "tok1")
+	f.addAccount(t, "acc2", 2, "tok2")
+	calls := 0
+	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		calls++
+		return &SunoUpstreamResponse{StatusCode: http.StatusServiceUnavailable, Body: []byte(`{"error":"Upstream requires CAPTCHA but captcha solver is disabled","code":"captcha_required"}`)}, nil
+	}
+
+	resp := f.uc.Handle(context.Background(), syncAudio(rawKey))
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "captcha_required") {
+		t.Fatalf("status = %d body = %s; the driver's answer should reach the client", resp.StatusCode, resp.Body)
+	}
+	if calls != 1 {
+		t.Fatalf("the driver was asked %d times; no other account should have been tried", calls)
+	}
+	if got := accountOf(t, f, acc1.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive || got.FailureCount != 0 {
+		t.Fatalf("account = %s, cooldown %v, failures %d; nothing should have been held against it", got.Status, got.CooldownUntil, got.FailureCount)
+	}
+}
+
+func TestSunoGatewayClientErrorIsNotHeldAgainstTheAccount(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	f.driver.fn = refuse(http.StatusBadRequest, `{"error":"end_s must be greater than start_s","code":"invalid_request"}`)
+
+	resp := f.uc.Handle(context.Background(), syncAudio(rawKey))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d; the client's error should reach the client", resp.StatusCode)
+	}
+	if got := accountOf(t, f, acc.ID); got.CooldownUntil != nil || got.FailureCount != 0 {
+		t.Fatalf("cooldown %v, failures %d; the client's error is not the account's", got.CooldownUntil, got.FailureCount)
+	}
+}
+
+// asyncFixture wires the pipeline so that generations are submitted in the
+// background, and returns the queue the submit task lands in.
+func asyncFixture(t *testing.T) (*gatewayFixture, string, *SunoAccount, *memSunoClipRepo, *memSunoClipQueue) {
+	t.Helper()
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	clipRepo := newMemSunoClipRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	return f, rawKey, acc, clipRepo, queue
+}
+
+func enqueueAsync(f *gatewayFixture, rawKey string) *SunoGatewayResponse {
+	req := syncAudio(rawKey)
+	req.Route.TracksAsyncClip = true
+	return f.uc.Handle(context.Background(), req)
+}
+
+// A solver or a store that failed just now may work in a minute: the task
+// is tried again instead of the clips being failed, and the account is not
+// held responsible.
+func TestAsyncSubmitWaitsOutTheGatewaysOwnHiccup(t *testing.T) {
+	f, rawKey, acc, clipRepo, queue := asyncFixture(t)
+	calls := 0
+	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		calls++
+		if calls == 1 {
+			return &SunoUpstreamResponse{StatusCode: http.StatusServiceUnavailable, Body: []byte(`{"error":"Failed to solve upstream CAPTCHA","code":"captcha_solve_failed"}`)}, nil
+		}
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"up-1","status":"submitted"}`)}, nil
+	}
+	ctx := context.Background()
+
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.StatusCode, resp.Body)
+	}
+	payload := queue.submits[0]
+	if err := f.uc.SubmitClip(ctx, payload); err == nil {
+		t.Fatal("the task should have been left to be tried again")
+	}
+	clip, err := clipRepo.GetByClipID(ctx, payload.ClipIDs[0])
+	if err != nil || clip.UpstreamStatus != ClipUpstreamSubmitted {
+		t.Fatalf("clip = %+v, %v; it should still be waiting to be submitted", clip, err)
+	}
+	if got := accountOf(t, f, acc.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive {
+		t.Fatalf("account = %s with cooldown %v; the gateway's hiccup is not its fault", got.Status, got.CooldownUntil)
+	}
+
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	if clip, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0]); clip.UpstreamClipID != "up-1" {
+		t.Fatalf("upstream clip = %q; want up-1", clip.UpstreamClipID)
+	}
+}
+
+// A solver that is off will not come back by itself: the clips are failed
+// with the reason, and the account is still not held responsible.
+func TestAsyncSubmitFailsCleanlyWhenCaptchaIsOff(t *testing.T) {
+	f, rawKey, acc, clipRepo, queue := asyncFixture(t)
+	f.driver.fn = refuse(http.StatusServiceUnavailable, `{"error":"Upstream requires CAPTCHA but captcha solver is disabled","code":"captcha_required"}`)
+
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.StatusCode, resp.Body)
+	}
+	payload := queue.submits[0]
+	if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	clip, _ := clipRepo.GetByClipID(context.Background(), payload.ClipIDs[0])
+	if clip.UpstreamStatus != ClipUpstreamError || !strings.Contains(clip.ErrorMessage, "captcha solver is disabled") {
+		t.Fatalf("clip = %+v; want it failed with the driver's reason", clip)
+	}
+	if got := accountOf(t, f, acc.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive {
+		t.Fatalf("account = %s with cooldown %v; nothing should have been held against it", got.Status, got.CooldownUntil)
+	}
+}
