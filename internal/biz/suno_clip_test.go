@@ -17,6 +17,8 @@ import (
 type memSunoClipRepo struct {
 	mu    sync.Mutex
 	clips map[string]*SunoClip
+	// bindErrs is how many binds still fail, as a storage that is down would.
+	bindErrs int
 }
 
 func newMemSunoClipRepo() *memSunoClipRepo {
@@ -139,6 +141,10 @@ func (r *memSunoClipRepo) UpdateMedia(_ context.Context, clipID string, upd Suno
 func (r *memSunoClipRepo) BindUpstream(_ context.Context, clipID string, accountID uuid.UUID, upstreamClipID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.bindErrs > 0 {
+		r.bindErrs--
+		return errors.New("storage is down")
+	}
 	c, ok := r.clips[clipID]
 	if !ok {
 		return ErrSunoClipNotFound
@@ -155,6 +161,11 @@ type memSunoClipQueue struct {
 	submits []SunoSubmitClipPayload
 	polls   []SunoPollClipPayload
 	ingests []SunoMediaIngestPayload
+	// delays holds the delay asked for each poll and ingest, in order.
+	delays []time.Duration
+	// pollErr and ingestErr make the matching enqueue fail, as a queue
+	// that cannot be reached would.
+	pollErr, ingestErr error
 }
 
 func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, _ time.Duration) error {
@@ -164,17 +175,25 @@ func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayl
 	return nil
 }
 
-func (q *memSunoClipQueue) EnqueuePoll(_ context.Context, p SunoPollClipPayload, _ time.Duration) error {
+func (q *memSunoClipQueue) EnqueuePoll(_ context.Context, p SunoPollClipPayload, delay time.Duration) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.pollErr != nil {
+		return q.pollErr
+	}
 	q.polls = append(q.polls, p)
+	q.delays = append(q.delays, delay)
 	return nil
 }
 
-func (q *memSunoClipQueue) EnqueueMediaIngest(_ context.Context, p SunoMediaIngestPayload) error {
+func (q *memSunoClipQueue) EnqueueMediaIngest(_ context.Context, p SunoMediaIngestPayload, delay time.Duration) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.ingestErr != nil {
+		return q.ingestErr
+	}
 	q.ingests = append(q.ingests, p)
+	q.delays = append(q.delays, delay)
 	return nil
 }
 

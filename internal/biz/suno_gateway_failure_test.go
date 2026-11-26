@@ -383,9 +383,9 @@ func enqueueAsync(f *gatewayFixture, rawKey string) *SunoGatewayResponse {
 	return f.uc.Handle(context.Background(), req)
 }
 
-// A solver or a store that failed just now may work in a minute: the task
-// is tried again instead of the clips being failed, and the account is not
-// held responsible.
+// A solver or a store that failed just now may work in a minute: nothing has
+// reached Suno, so the task is put back until its deadline instead of the
+// clips being failed, and the account is not held responsible.
 func TestAsyncSubmitWaitsOutTheGatewaysOwnHiccup(t *testing.T) {
 	f, rawKey, acc, clipRepo, queue := asyncFixture(t)
 	calls := 0
@@ -402,8 +402,11 @@ func TestAsyncSubmitWaitsOutTheGatewaysOwnHiccup(t *testing.T) {
 		t.Fatalf("status = %d body = %s", resp.StatusCode, resp.Body)
 	}
 	payload := queue.submits[0]
-	if err := f.uc.SubmitClip(ctx, payload); err == nil {
-		t.Fatal("the task should have been left to be tried again")
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip: %v; a hiccup is waited out, not handed to the worker's retries", err)
+	}
+	if len(queue.submits) != 2 || queue.submits[1].Attempt != payload.Attempt+1 || !queue.submits[1].DeadlineAt.Equal(payload.DeadlineAt) {
+		t.Fatalf("submits = %+v; want the task put back once, as its next attempt under the same deadline", queue.submits)
 	}
 	clip, err := clipRepo.GetByClipID(ctx, payload.ClipIDs[0])
 	if err != nil || clip.UpstreamStatus != ClipUpstreamSubmitted {
@@ -413,11 +416,82 @@ func TestAsyncSubmitWaitsOutTheGatewaysOwnHiccup(t *testing.T) {
 		t.Fatalf("account = %s with cooldown %v; the gateway's hiccup is not its fault", got.Status, got.CooldownUntil)
 	}
 
-	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+	if err := f.uc.SubmitClip(ctx, queue.submits[1]); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
 	if clip, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0]); clip.UpstreamClipID != "up-1" {
 		t.Fatalf("upstream clip = %q; want up-1", clip.UpstreamClipID)
+	}
+}
+
+// The deadline is where the waiting ends: near it the task is handed back,
+// and the delivery that follows closes the clips as timed out.
+func TestAsyncSubmitStopsWaitingAtItsDeadline(t *testing.T) {
+	f, rawKey, _, clipRepo, queue := asyncFixture(t)
+	f.driver.fn = refuse(http.StatusServiceUnavailable, `{"error":"Failed to solve upstream CAPTCHA","code":"captcha_solve_failed"}`)
+	ctx := context.Background()
+
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.StatusCode, resp.Body)
+	}
+	payload := queue.submits[0]
+	payload.DeadlineAt = time.Now().Add(5 * time.Second)
+	if err := f.uc.SubmitClip(ctx, payload); err == nil {
+		t.Fatal("near its deadline the task should be handed back to the worker's retries")
+	}
+	if len(queue.submits) != 1 {
+		t.Fatalf("submits = %d; nothing should have been put back so close to the deadline", len(queue.submits))
+	}
+
+	payload.DeadlineAt = time.Now().Add(-time.Second)
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	clip, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0])
+	if clip.UpstreamStatus != ClipUpstreamError || clip.ErrorStage != ClipErrStageSubmitTimeout {
+		t.Fatalf("clip = %+v; want it closed as submit_timeout", clip)
+	}
+}
+
+// A generation Suno answered is never asked for again. When the gateway
+// cannot record it, the bookkeeping is tried again, and the clip is then
+// given up as unknown, which claims neither success nor failure.
+func TestAsyncSubmitGivesUpAsUnknownWhenItCannotRecordTheClip(t *testing.T) {
+	f, rawKey, acc, clipRepo, queue := asyncFixture(t)
+	f.driver.fn = refuse(http.StatusOK, `{"id":"up-1","status":"submitted"}`)
+	ctx := context.Background()
+
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.StatusCode, resp.Body)
+	}
+	payload := queue.submits[0]
+
+	// A bind that fails twice still goes through on the third try.
+	clipRepo.bindErrs = sunoBindAttempts - 1
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	if clip, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0]); clip.UpstreamClipID != "up-1" || clip.UpstreamStatus != ClipUpstreamSubmitted {
+		t.Fatalf("clip = %+v; want it bound on the try that got through", clip)
+	}
+
+	// One that never gets through leaves the clip unknown, and Suno is not
+	// asked for the song twice.
+	next := enqueueAsync(f, rawKey)
+	if next.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %s", next.StatusCode, next.Body)
+	}
+	payload = queue.submits[1]
+	clipRepo.bindErrs = sunoBindAttempts
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	clip, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0])
+	if clip.UpstreamStatus != ClipUpstreamUnknown || clip.ErrorStage != ClipErrStageSubmitUnknown || !strings.Contains(clip.ErrorMessage, "storage is down") {
+		t.Fatalf("clip = %+v; want it unknown with what stopped the recording", clip)
+	}
+	if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusActive {
+		t.Fatalf("account = %s; the gateway's storage is not its fault", got.Status)
 	}
 }
 

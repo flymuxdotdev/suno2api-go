@@ -123,23 +123,30 @@ func (s *TaskService) pruneVoiceEnrolment(ctx context.Context, _ *asynq.Task) er
 // FinalizeExhausted is called by the worker ErrorHandler when a retryable
 // Suno clip task exhausts its final attempt so clips never stay stuck.
 func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err error) {
-	if s.clips == nil || t == nil {
+	if t == nil {
 		return
 	}
 	switch t.Type() {
 	case biz.TaskSunoSubmitClip:
+		if s.gateway == nil {
+			return
+		}
 		var p biz.SunoSubmitClipPayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
-			for _, id := range p.ClipIDs {
-				s.clips.MarkSubmitFailed(ctx, id, biz.ClipErrStageSubmitTimeout, err.Error())
-			}
+			s.gateway.AbandonSubmission(ctx, p, err)
 		}
 	case biz.TaskSunoPollClip:
+		if s.clips == nil {
+			return
+		}
 		var p biz.SunoPollClipPayload
 		if json.Unmarshal(t.Payload(), &p) == nil && p.ClipID != "" {
 			s.clips.MarkPollTimedOut(ctx, p.ClipID, err.Error())
 		}
 	case biz.TaskSunoMediaIngest:
+		if s.clips == nil {
+			return
+		}
 		var p biz.SunoMediaIngestPayload
 		if json.Unmarshal(t.Payload(), &p) == nil && p.ClipID != "" {
 			s.clips.MarkMediaIngestFailed(ctx, p.ClipID, err.Error())

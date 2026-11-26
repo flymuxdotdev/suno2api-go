@@ -100,17 +100,23 @@ func (q *sunoClipQueue) EnqueuePoll(ctx context.Context, p biz.SunoPollClipPaylo
 	return err
 }
 
-func (q *sunoClipQueue) EnqueueMediaIngest(ctx context.Context, p biz.SunoMediaIngestPayload) error {
+// EnqueueMediaIngest schedules a try at ingesting a clip's media. The try is
+// part of the task ID: asynq keeps the ID of a task that failed its last
+// retry, so one without it would keep the clip from being ingested again.
+func (q *sunoClipQueue) EnqueueMediaIngest(ctx context.Context, p biz.SunoMediaIngestPayload, delay time.Duration) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
-	taskID := fmt.Sprintf("suno:ingest:%s", p.ClipID)
-	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoMediaIngest, raw),
-		asynq.TaskID(taskID),
+	opts := []asynq.Option{
+		asynq.TaskID(fmt.Sprintf("suno:ingest:%s:%d", p.ClipID, p.Attempt)),
 		asynq.MaxRetry(sunoIngestMaxRetry),
 		asynq.Timeout(sunoIngestAttemptTimeout),
-	)
+	}
+	if delay > 0 {
+		opts = append(opts, asynq.ProcessIn(delay))
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoMediaIngest, raw), opts...)
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
 	}

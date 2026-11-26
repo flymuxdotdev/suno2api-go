@@ -259,8 +259,8 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		candidates, errType, errMsg, retryable = uc.resolveSubmitCandidates(ctx, payload.GroupID, route)
 	}
 	if len(candidates) == 0 {
-		if retryable && !payload.DeadlineAt.IsZero() && uc.now().Add(10*time.Second).Before(payload.DeadlineAt) {
-			return fmt.Errorf("suno submit waiting for eligible account: %s", errMsg)
+		if retryable {
+			return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for eligible account: %s", errMsg))
 		}
 		uc.failSubmittedBatch(ctx, payload, attempts, nil, errType, errMsg, ClipErrStageUpstream)
 		return nil
@@ -327,8 +327,14 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			for i, localID := range payload.ClipIDs {
 				if i < len(upstreamClips) && strings.TrimSpace(upstreamClips[i].ID) != "" {
 					upID := upstreamClips[i].ID
-					if berr := uc.pipeline.BindUpstreamAndPoll(ctx, localID, acc.ID, upID, perClipCredits); berr != nil {
+					// Suno has answered. What is left is the gateway's own
+					// bookkeeping, and it is tried again before the clip is
+					// given up as unknown.
+					if berr := retryTimes(ctx, sunoBindAttempts, func() error {
+						return uc.pipeline.BindUpstreamAndPoll(ctx, localID, acc.ID, upID, perClipCredits)
+					}); berr != nil {
 						log.Warn("suno submit bind upstream clip failed", "clip_id", localID, "upstream_clip_id", upID, "err", berr)
+						uc.pipeline.MarkSubmitUnknown(ctx, localID, berr)
 					}
 					resources = append(resources, SunoResource{
 						ResourceType: SunoResourceClip,
@@ -401,10 +407,11 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			})
 		}
 		if !failover {
-			// A fault of the gateway's own may pass: the work is tried
-			// again later instead of being given up.
-			if verdict.retryable && !payload.DeadlineAt.IsZero() && uc.now().Add(10*time.Second).Before(payload.DeadlineAt) {
-				return fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", et, trimErr(em))
+			// A fault of the gateway's own may pass, and nothing has
+			// reached Suno: the work is tried again instead of being
+			// given up.
+			if verdict.retryable {
+				return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", et, trimErr(em)))
 			}
 			// Client / moderation 4xx: terminal, never retry or switch accounts.
 			uc.failSubmittedBatch(ctx, payload, attempts, acc, et, em, ClipErrStageUpstream)
@@ -526,6 +533,73 @@ const (
 	sunoTestPollInterval    = 3 * time.Second
 	sunoTestStreamMaxWindow = 5 * time.Minute
 )
+
+// sunoBindAttempts is how often the bookkeeping that follows an accepted
+// generation is tried before its clip is given up as unknown.
+const sunoBindAttempts = 3
+
+// retryTimes calls op until it answers or attempts are spent, waiting a
+// little longer before each one.
+func retryTimes(ctx context.Context, attempts int, op func() error) error {
+	var err error
+	for i := 0; i < attempts; i++ {
+		if err = op(); err == nil {
+			return nil
+		}
+		if i == attempts-1 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(i+1) * 500 * time.Millisecond):
+		}
+	}
+	return err
+}
+
+// waitForSubmit puts a submission back that has not reached Suno, because no
+// account could take it or because the gateway's own captcha solver or
+// storage was down, and has it tried again until the deadline. Past the
+// deadline the error is left to Asynq's retries, and the delivery that
+// follows closes the submission as timed out.
+func (uc *SunoGatewayUsecase) waitForSubmit(ctx context.Context, payload SunoSubmitClipPayload, cause error) error {
+	if payload.DeadlineAt.IsZero() || uc.now().Add(sunoSubmitWaitStep).After(payload.DeadlineAt) {
+		return cause
+	}
+	next := payload
+	next.Attempt++
+	if err := uc.pipeline.EnqueueSubmit(ctx, next, sunoSubmitWaitStep); err != nil {
+		return cause
+	}
+	return nil
+}
+
+// AbandonSubmission closes a submission whose task the worker has given up
+// retrying: the clips are marked failed, the key's reservation is given back
+// and the request's log is closed.
+func (uc *SunoGatewayUsecase) AbandonSubmission(ctx context.Context, payload SunoSubmitClipPayload, cause error) {
+	if uc == nil || uc.pipeline == nil || len(payload.ClipIDs) == 0 {
+		return
+	}
+	// The submission went through after all: a clip bound to Suno, or already
+	// closed, is left as it is.
+	if first, err := uc.pipeline.GetClip(ctx, payload.ClipIDs[0]); err == nil &&
+		(first.IsUpstreamTerminal() || strings.TrimSpace(first.UpstreamClipID) != "") {
+		return
+	}
+	var attempts []SunoUsageAttempt
+	if uc.logs != nil {
+		if existing, lerr := uc.logs.GetByRequestID(ctx, payload.RequestID); lerr == nil && existing != nil {
+			attempts = append(attempts, existing.Attempts...)
+		}
+	}
+	msg := "the worker stopped retrying the submission"
+	if cause != nil && strings.TrimSpace(cause.Error()) != "" {
+		msg = cause.Error()
+	}
+	uc.failSubmittedBatch(ctx, payload, attempts, nil, UsageErrUpstreamError, msg, ClipErrStageSubmitTimeout)
+}
 
 // StreamAccountTestGenerate executes a live end-to-end generation test against
 // one specific account, streaming stage progress over SSE and persisting a full

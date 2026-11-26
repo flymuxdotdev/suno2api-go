@@ -565,6 +565,12 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			}
 		}
 
+		// A client that hung up cancelled the call. That is nobody's fault
+		// here: no account is held against it, and none other is tried.
+		if ctx.Err() != nil {
+			break
+		}
+
 		// Only a fault that moves the request to another account is held
 		// against the one that made it: the asynchronous path does the same.
 		if failover {
@@ -956,6 +962,9 @@ func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog
 	if uc.logs == nil {
 		return
 	}
+	// What happened is worth keeping whatever the caller does by now.
+	ctx, cancel := settleCtx(ctx)
+	defer cancel()
 	if err := uc.logs.Create(ctx, entry); err != nil {
 		log.Warn("suno gateway write usage log failed", "request_id", entry.ID, "err", err)
 	}
@@ -968,6 +977,13 @@ func estimateRequestQuotaCredits(route SunoGatewayRoute) int64 {
 	return int64(estimateCredits(route, nil, expectedClipCount(route.Operation)))
 }
 
+// settleCtx gives a settlement a few seconds of its own. A caller is free to
+// hang up as soon as it has its answer, and what it owes must not depend on
+// its staying.
+func settleCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+}
+
 func (uc *SunoGatewayUsecase) settleReservedQuota(ctx context.Context, keyID uuid.UUID, billingMode string, reservedCredits, songs, actualCredits int64) {
 	if uc.keyRepo == nil || keyID == uuid.Nil {
 		return
@@ -977,6 +993,8 @@ func (uc *SunoGatewayUsecase) settleReservedQuota(ctx context.Context, keyID uui
 		deltaSuccess = 1
 	}
 	deltaCredits := actualCredits - reservedCredits
+	ctx, cancel := settleCtx(ctx)
+	defer cancel()
 	_ = uc.keyRepo.AdjustUsage(ctx, keyID, 0, deltaSuccess, songs, deltaCredits, uc.now())
 }
 
@@ -988,6 +1006,8 @@ func (uc *SunoGatewayUsecase) releaseReservedQuota(ctx context.Context, keyID uu
 	if billingMode == SunoKeyBillingCalls {
 		deltaSuccess = -1
 	}
+	ctx, cancel := settleCtx(ctx)
+	defer cancel()
 	_ = uc.keyRepo.AdjustUsage(ctx, keyID, 0, deltaSuccess, 0, -reservedCredits, uc.now())
 }
 
