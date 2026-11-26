@@ -23,13 +23,14 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
 import {
+  CheckSquare,
   ChevronDown,
-  Coins,
   FileDown,
   FileUp,
   Plus,
   RefreshCw,
   Server,
+  Square,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -56,7 +57,7 @@ import {
 import { DataTablePagination } from '@/components/data-table'
 import { AppHeader } from '@/components/layout/app-header'
 import { PageFooter, SectionPage } from '@/components/layout/section-page'
-import { useAccountAction, useAccounts, useReorderAccounts } from './api'
+import { useAccounts, useReorderAccounts } from './api'
 import { AccountCard } from './components/account-card'
 import { AccountEditDialog } from './components/account-edit-dialog'
 import { getAccountColumns } from './components/accounts-columns'
@@ -155,7 +156,6 @@ export function Accounts() {
   const [importing, setImporting] = useState(false)
   const [batchImporting, setBatchImporting] = useState(false)
   const reorder = useReorderAccounts()
-  const runAction = useAccountAction()
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, {
@@ -264,10 +264,8 @@ export function Accounts() {
     store(PRIVACY_KEY, on ? 'on' : 'off')
   }
 
-  const pageActiveIds = pageRows
-    .map((r) => r.original)
-    .filter((a) => a.status !== 'disabled')
-    .map((a) => a.id)
+  const allPageSelected =
+    pageRows.length > 0 && table.getIsAllPageRowsSelected()
 
   return (
     <>
@@ -277,22 +275,14 @@ export function Accounts() {
         actions={
           <>
             <Button
-              variant='outline'
+              variant={allPageSelected ? 'secondary' : 'outline'}
               size='sm'
-              onClick={() =>
-                runAction.mutate({
-                  action: 'refreshBilling',
-                  ids: pageActiveIds,
-                })
-              }
-              disabled={runAction.isPending || pageActiveIds.length === 0}
+              aria-pressed={allPageSelected}
+              onClick={() => table.toggleAllPageRowsSelected(!allPageSelected)}
+              disabled={pageRows.length === 0}
             >
-              {runAction.isPending ? (
-                <RefreshCw className='animate-spin' />
-              ) : (
-                <Coins />
-              )}
-              {t('Refresh page usage')}
+              {allPageSelected ? <CheckSquare /> : <Square />}
+              {t('Select page')}
             </Button>
             <Button
               variant='outline'
