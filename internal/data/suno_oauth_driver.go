@@ -310,6 +310,10 @@ type studioRights struct {
 	IV  string `json:"iv"`
 }
 
+// resolveCaptcha runs Studio's preflight and solves a challenge when it asks
+// for one. The preflight only says whether a challenge is expected: a
+// submission can still be refused for want of a token, which postGenerate
+// deals with.
 func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest) (token string, errResp *biz.SunoUpstreamResponse, err error) {
 	var checkResp struct {
 		Required       bool `json:"required"`
@@ -324,7 +328,11 @@ func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in 
 	if !checkResp.Required {
 		return "", nil, nil
 	}
+	return d.solveCaptcha(ctx, in, checkResp.CaptchaVersion)
+}
 
+// solveCaptcha solves the challenge Studio puts in front of a generation.
+func (d *sunoOAuthDriver) solveCaptcha(ctx context.Context, in biz.SunoUpstreamRequest, captchaVersion int) (token string, errResp *biz.SunoUpstreamResponse, err error) {
 	ch := biz.CaptchaChallenge{
 		Kind:        biz.CaptchaKindHCaptcha,
 		WebsiteURL:  sunoWebsiteURL,
@@ -345,7 +353,7 @@ func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in 
 		if errors.Is(serr, biz.ErrCaptchaDisabled) {
 			return "", v0DriverError(http.StatusServiceUnavailable, "captcha_required", "Upstream requires CAPTCHA but captcha solver is disabled"), nil
 		}
-		log.Warn("suno oauth captcha solve failed", "kind", ch.Kind, "captcha_version", checkResp.CaptchaVersion, "err", serr)
+		log.Warn("suno oauth captcha solve failed", "kind", ch.Kind, "captcha_version", captchaVersion, "err", serr)
 		return "", v0DriverError(http.StatusServiceUnavailable, "captcha_solve_failed", "Failed to solve upstream CAPTCHA"), nil
 	}
 	return sol.Token, nil, nil
@@ -447,7 +455,7 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 		genReq.PersonaID = personaID
 	}
 
-	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
+	return d.submitGenerate(ctx, doer, in, genReq, false)
 }
 
 func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
@@ -487,7 +495,7 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 	genReq.Tags = strings.TrimSpace(req.Style)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
 	applyGenOptions(genReq, req.MaxMode, req.Duration)
-	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
+	return d.submitGenerate(ctx, doer, in, genReq, false)
 }
 
 func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
@@ -530,7 +538,7 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 	genReq.Tags = strings.TrimSpace(req.Style)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
 	applyGenOptions(genReq, req.MaxMode, req.Duration)
-	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
+	return d.submitGenerate(ctx, doer, in, genReq, false)
 }
 
 func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
@@ -666,7 +674,7 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	genReq.InfillStartS = &req.StartS
 	genReq.InfillEndS = &req.EndS
 	genReq.IsRemix = true
-	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
+	return d.submitGenerate(ctx, doer, in, genReq, false)
 }
 
 type studioAlignedWord struct {
@@ -759,12 +767,14 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 	genReq.Metadata.CreateMode = "custom"
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
 	genReq.IsRemix = true
-	genReq.Task = "mashup"
+	// Studio names a mashup "mashup_condition"; "mashup" is not one of its
+	// tasks, and a submission naming it is refused.
+	genReq.Task = "mashup_condition"
 	genReq.MashupClipIDs = []string{strings.TrimSpace(clipID), strings.TrimSpace(req.AdditionalAudioID)}
 	genReq.Prompt = strings.TrimSpace(req.Lyrics)
 	genReq.Tags = strings.TrimSpace(req.Style)
 	applyGenOptions(genReq, req.MaxMode, req.Duration)
-	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
+	return d.submitGenerate(ctx, doer, in, genReq, false)
 }
 
 func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
@@ -804,7 +814,7 @@ func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUps
 	genReq.Metadata.CreateMode = "simple"
 	genReq.Task = "agentic_thinking"
 	genReq.GptDescriptionPrompt = desc
-	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, true)
+	return d.submitGenerate(ctx, doer, in, genReq, true)
 }
 
 func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
@@ -858,13 +868,44 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 		genReq.PersonaID = personaID
 	}
 	applyGenOptions(genReq, false, req.Duration)
-	return d.submitGenerate(ctx, doer, in.AccessToken, genReq, false)
+	return d.submitGenerate(ctx, doer, in, genReq, false)
 }
 
-func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, bearer string, genReq *androidGenParams, includeClipIDs bool) (*biz.SunoUpstreamResponse, error) {
+// postGenerate submits to /api/generate/v2/. The preflight only says whether
+// a challenge is expected: Studio can still refuse a tokenless submission
+// with 422 token_validation_failed (seen 2026-11-26), and then the challenge
+// is solved and the submission made once more. When no token can be had the
+// refusal is passed on as it is.
+func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest, genReq *androidGenParams, out any) (int, []byte, error) {
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, out)
+	if err != nil || status != http.StatusUnprocessableEntity || genReq.Token != "" || !studioErrorIs(raw, "token_validation_failed") {
+		return status, raw, err
+	}
+	log.Warn("suno studio refused a generation for want of a captcha token; solving one and submitting again")
+	token, errResp, serr := d.solveCaptcha(ctx, in, 0)
+	if serr != nil {
+		return status, raw, serr
+	}
+	if errResp != nil {
+		log.Warn("suno oauth captcha could not be solved for a refused generation", "status", errResp.StatusCode)
+		return status, raw, nil
+	}
+	genReq.Token = token
+	return d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, out)
+}
+
+// studioErrorIs says whether a Studio error body names the error type.
+func studioErrorIs(raw []byte, errorType string) bool {
+	var parsed struct {
+		ErrorType string `json:"error_type"`
+	}
+	return json.Unmarshal(raw, &parsed) == nil && strings.TrimSpace(parsed.ErrorType) == errorType
+}
+
+func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest, genReq *androidGenParams, includeClipIDs bool) (*biz.SunoUpstreamResponse, error) {
 	biz.NotifyDriverStage(ctx, "submitting", "Submitting generation request to Suno Studio")
 	var out studioGenerateResponse
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", bearer, genReq, &out)
+	status, raw, err := d.postGenerate(ctx, doer, in, genReq, &out)
 	if err != nil {
 		return nil, err
 	}

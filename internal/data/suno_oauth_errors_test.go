@@ -132,11 +132,10 @@ func TestPassthroughStudioErrorTruncates(t *testing.T) {
 	}
 }
 
-// What Studio answers a mashup reaches the client in Studio's own words, so
-// that the task it objects to can be seen. The driver still sends task
-// "mashup", which is not on Studio's list: this test pins what is sent, not
-// what should be.
-func TestSunoOAuthDriverMashupRefusedByStudio(t *testing.T) {
+// What Studio answers a refused generation reaches the client in Studio's
+// own words, so that the field it objects to can be seen. The body is the
+// one Studio gave a submission whose task was not on its list (2026-11-26).
+func TestSunoOAuthDriverPassesAValidationRefusalThrough(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/c/check":
@@ -152,9 +151,9 @@ func TestSunoOAuthDriverMashupRefusedByStudio(t *testing.T) {
 
 	resp, err := newTestOAuthDriver(srv.URL, nil).Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
-		Path:        "/v0/audio/src-1/mashups",
+		Path:        "/v0/audio",
 		AccessToken: "jwt-1",
-		Body:        []byte(`{"additional_audio_id":"extra-1"}`),
+		Body:        []byte(`{"lyrics":"la la","style":"pop"}`),
 	})
 	if err != nil {
 		t.Fatal(err)

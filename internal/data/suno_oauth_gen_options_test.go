@@ -73,19 +73,19 @@ func TestSunoOAuthDriverMaxModeAndDuration(t *testing.T) {
 			wantMeta: map[string]any{"create_mode": "custom"},
 		},
 		{
-			// What the driver sends today. Studio refuses task "mashup"; the
-			// answer it gives is pinned in TestSunoOAuthDriverMashupRefused.
+			// Studio names a mashup "mashup_condition"; answered with two
+			// clips at 10 credits on 2026-11-26.
 			name: "mashup",
 			req: biz.SunoUpstreamRequest{Method: http.MethodPost, Path: "/v0/audio/src-1/mashups",
 				Body: []byte(`{"additional_audio_id":"extra-1","max_mode":true,"duration":45}`)},
-			want:     map[string]any{"duration": float64(45), "task": "mashup", "is_remix": true, "mashup_clip_ids": []any{"src-1", "extra-1"}, "make_instrumental": true},
+			want:     map[string]any{"duration": float64(45), "task": "mashup_condition", "is_remix": true, "mashup_clip_ids": []any{"src-1", "extra-1"}, "make_instrumental": true},
 			wantMeta: map[string]any{"is_max_mode": true, "create_mode": "custom"},
 		},
 		{
 			name: "mashup, not asked",
 			req: biz.SunoUpstreamRequest{Method: http.MethodPost, Path: "/v0/audio/src-1/mashups",
 				Body: []byte(`{"additional_audio_id":"extra-1","lyrics":"blend words"}`)},
-			want:     map[string]any{"task": "mashup", "is_remix": true, "mashup_clip_ids": []any{"src-1", "extra-1"}, "prompt": "blend words", "make_instrumental": false},
+			want:     map[string]any{"task": "mashup_condition", "is_remix": true, "mashup_clip_ids": []any{"src-1", "extra-1"}, "prompt": "blend words", "make_instrumental": false},
 			wantMeta: map[string]any{"create_mode": "custom"},
 		},
 		{

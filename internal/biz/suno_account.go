@@ -754,11 +754,11 @@ func (uc *SunoAccountUsecase) AccessToken(ctx context.Context, id uuid.UUID) (st
 	if account.AuthType != SunoAuthTypeOAuth {
 		return "", nil, ErrSunoUnsupportedAuthType
 	}
-	return uc.getOAuthAccessToken(ctx, account, false)
+	return uc.tokenWithBilling(ctx, account, false)
 }
 
-// ForceRefreshAccessToken forces a Clerk access JWT refresh and returns the
-// newly minted token.
+// ForceRefreshAccessToken forces a Clerk JWT refresh and returns the newly
+// minted token.
 func (uc *SunoAccountUsecase) ForceRefreshAccessToken(ctx context.Context, id uuid.UUID) (string, *SunoAccount, error) {
 	account, err := uc.repo.Get(ctx, id)
 	if err != nil {
@@ -767,7 +767,19 @@ func (uc *SunoAccountUsecase) ForceRefreshAccessToken(ctx context.Context, id uu
 	if account.AuthType != SunoAuthTypeOAuth {
 		return "", nil, ErrSunoUnsupportedAuthType
 	}
-	return uc.getOAuthAccessToken(ctx, account, true)
+	return uc.tokenWithBilling(ctx, account, true)
+}
+
+// tokenWithBilling returns the JWT and the account as getOAuthAccessToken
+// gives them, with the cached billing attached. A generation sends the
+// account's plan as metadata.user_tier, as the Android app does, and the
+// plan is only known from the billing cache.
+func (uc *SunoAccountUsecase) tokenWithBilling(ctx context.Context, account *SunoAccount, force bool) (string, *SunoAccount, error) {
+	token, withSession, err := uc.getOAuthAccessToken(ctx, account, force)
+	if withSession != nil {
+		uc.attachCachedBilling(ctx, withSession)
+	}
+	return token, withSession, err
 }
 
 func (uc *SunoAccountUsecase) recordBillingError(ctx context.Context, id uuid.UUID, err error) {

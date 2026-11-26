@@ -153,7 +153,7 @@ func (d *sunoOAuthDriver) handleCreateStems(ctx context.Context, in biz.SunoUpst
 	}
 
 	var out studioGenerateResponse
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, &out)
+	status, raw, err := d.postGenerate(ctx, doer, in, genReq, &out)
 	if err != nil {
 		return nil, err
 	}
