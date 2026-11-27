@@ -86,4 +86,29 @@ func TestSunoResourceAndUsageLogReposIntegration(t *testing.T) {
 	if err != nil || len(models) == 0 {
 		t.Fatalf("DistinctModels: %v err=%v", models, err)
 	}
+
+	// Fast SQL pagination path (Query == "" && !FailoverOnly).
+	for i := 0; i < 3; i++ {
+		if err := logs.Create(ctx, &biz.SunoUsageLog{
+			ID:        "req-page-" + uuid.NewString(),
+			At:        now.Add(time.Duration(i+1) * time.Second),
+			KeyID:     keyID,
+			KeyName:   "int-key",
+			Operation: "generate",
+			Model:     "v6",
+			Endpoint:  "POST /v0/audio",
+			Status:    biz.UsageStatusSuccess,
+		}); err != nil {
+			t.Fatalf("Create page log %d: %v", i, err)
+		}
+	}
+	page1, totalAll, err := logs.List(ctx, biz.SunoUsageFilter{
+		Since:  now.Add(-time.Hour),
+		KeyID:  &keyID,
+		Limit:  2,
+		Offset: 1,
+	})
+	if err != nil || totalAll != 4 || len(page1) != 2 {
+		t.Fatalf("List SQL page: len=%d total=%d err=%v; want len=2 total=4", len(page1), totalAll, err)
+	}
 }

@@ -79,6 +79,9 @@ func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0Cr
 		route.AffinityType = biz.SunoResourceMIDIUpload
 		route.AffinityID = mid
 	}
+	if strings.TrimSpace(req.GetMidiUploadId()) != "" && route.Model == "" {
+		route.RequiredModel = biz.StudioModelV6Wild
+	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio", req, out); err != nil {
 		return nil, err
@@ -119,9 +122,12 @@ func (s *SunoGatewayService) V0GetAudio(ctx context.Context, req *sunov0.V0ClipI
 }
 
 func (s *SunoGatewayService) V0DownloadAudio(ctx context.Context, req *sunov0.V0DownloadAudioRequest) (*sunov0.V0AudioDownloadResponse, error) {
-	format := strings.TrimSpace(req.GetFormat())
-	if format != "" && format != "mp3" && format != "wav" {
-		return nil, v0InvalidRequest(`format must be one of "mp3", "wav"`)
+	format := strings.ToLower(strings.TrimSpace(req.GetFormat()))
+	if format == "wav" {
+		return nil, v0InvalidRequest(`wav format is not supported by this gateway; use "mp3"`)
+	}
+	if format != "" && format != "mp3" {
+		return nil, v0InvalidRequest(`format must be "mp3"`)
 	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0DownloadAudioRequest)
@@ -161,6 +167,12 @@ func (s *SunoGatewayService) V0CreateCover(ctx context.Context, req *sunov0.V0Co
 		TracksAsyncClip: true,
 		MaxMode:         req.GetMaxMode(),
 	}
+	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
+		route.Capability = biz.SunoCapVoiceGenerate
+		route.AffinityMode = biz.AffinityRequired
+		route.AffinityType = biz.SunoResourceVoice
+		route.AffinityID = vid
+	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/covers", bodyMsg, out); err != nil {
 		return nil, err
@@ -189,6 +201,12 @@ func (s *SunoGatewayService) V0CreateExtension(ctx context.Context, req *sunov0.
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
 		MaxMode:         req.GetMaxMode(),
+	}
+	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
+		route.Capability = biz.SunoCapVoiceGenerate
+		route.AffinityMode = biz.AffinityRequired
+		route.AffinityType = biz.SunoResourceVoice
+		route.AffinityID = vid
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/extensions", bodyMsg, out); err != nil {
@@ -221,7 +239,7 @@ func (s *SunoGatewayService) V0CreateFullSong(ctx context.Context, req *sunov0.V
 func (s *SunoGatewayService) V0CreateInfill(ctx context.Context, req *sunov0.V0InfillAudioRequest) (*sunov0.V0SubmissionResponse, error) {
 	id := strings.TrimSpace(req.GetId())
 	if req.GetStartS() < 0 || req.GetEndS() <= req.GetStartS() {
-		return nil, biz.Invalid("end_s must be greater than start_s (and start_s >= 0)")
+		return nil, v0InvalidRequest("end_s must be greater than start_s (and start_s >= 0)")
 	}
 	bodyMsg := proto.Clone(req).(*sunov0.V0InfillAudioRequest)
 	bodyMsg.Id = ""
@@ -471,6 +489,7 @@ func (s *SunoGatewayService) V0CreateSounds(ctx context.Context, req *sunov0.V0C
 	route := &biz.SunoGatewayRoute{
 		Operation:       "sounds",
 		Capability:      biz.SunoCapSounds,
+		RequiredModel:   biz.StudioModelV6,
 		AffinityMode:    biz.AffinityNone,
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
@@ -492,6 +511,7 @@ func (s *SunoGatewayService) V0CreateSpeech(ctx context.Context, req *sunov0.V0C
 	route := &biz.SunoGatewayRoute{
 		Operation:       "speech",
 		Capability:      biz.SunoCapSpeech,
+		RequiredModel:   biz.StudioModelV6,
 		AffinityMode:    biz.AffinityNone,
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,

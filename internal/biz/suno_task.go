@@ -117,6 +117,10 @@ type SunoTaskUpdate struct {
 	ErrorMessage *string
 	CreditsUsed  *int
 	Result       *SunoTaskResult
+	// OnlyUnsubmitted restricts the update to unsubmitted tasks
+	// (status=submitted and account_id IS NULL), preventing a delayed
+	// duplicate worker from overwriting an already-submitted task.
+	OnlyUnsubmitted bool
 }
 
 // SunoTaskRepo persists SunoTask records in Postgres with guarded transitions.
@@ -127,9 +131,12 @@ type SunoTaskRepo interface {
 	// still unsubmitted (status=submitted and account_id IS NULL).
 	MarkSubmitted(ctx context.Context, id, accountID uuid.UUID, creditsUsed int) (*SunoTask, bool, error)
 	// UpdateStatus updates a non-terminal task; returns applied=false if the
-	// task is already terminal (complete/error/unknown).
+	// task is already terminal (complete/error/unknown) or violates
+	// OnlyUnsubmitted.
 	UpdateStatus(ctx context.Context, id uuid.UUID, upd SunoTaskUpdate) (*SunoTask, bool, error)
-	// ListStaleSubmitted returns unsubmitted tasks (status=submitted, account_id IS NULL)
-	// last updated before `before`, oldest first, up to limit.
+	// ListStaleSubmitted returns non-terminal tasks needing sweep recovery
+	// last updated before `before`, oldest first, up to limit:
+	// unsubmitted tasks (status=submitted, account_id IS NULL), queued
+	// generation tasks with zero persisted clips, and non-terminal MIDI tasks.
 	ListStaleSubmitted(ctx context.Context, before time.Time, limit int) ([]*SunoTask, error)
 }

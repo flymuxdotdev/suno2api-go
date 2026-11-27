@@ -289,6 +289,9 @@ func (uc *SunoUsageUsecase) GetClipMedia(ctx context.Context, clipID string) (*S
 	if clipID == "" {
 		return nil, kerrors.BadRequest("INVALID_ARGUMENT", "clip_id is required")
 	}
+	if strings.Contains(clipID, "/") || strings.Contains(clipID, "\\") || strings.Contains(clipID, "..") || strings.ContainsRune(clipID, '\x00') {
+		return nil, kerrors.BadRequest("INVALID_ARGUMENT", "invalid clip_id")
+	}
 
 	if uc.clips != nil {
 		clip, err := uc.clips.GetByClipID(ctx, clipID)
@@ -515,7 +518,9 @@ func (uc *SunoUsageUsecase) GetDashboard(ctx context.Context, rangeStr string) (
 		if isFailed {
 			summary.Failed++
 		}
-		activeKeys[entry.KeyID] = struct{}{}
+		if entry.KeyID != uuid.Nil {
+			activeKeys[entry.KeyID] = struct{}{}
+		}
 		summary.Credits += int64(entry.Credits)
 
 		songCount := int64(len(entry.Clips))
@@ -533,9 +538,10 @@ func (uc *SunoUsageUsecase) GetDashboard(ctx context.Context, rangeStr string) (
 		bTS := entry.At.UTC().Truncate(bucketDur)
 		idx := int(bTS.Sub(startBucket) / bucketDur)
 		if idx >= 0 && idx < len(trend) {
-			if isFailed {
+			switch entry.Status {
+			case UsageStatusFailed:
 				trend[idx].Failed++
-			} else {
+			case UsageStatusSuccess:
 				trend[idx].Succeeded++
 			}
 			trend[idx].Credits += int64(entry.Credits)
@@ -567,17 +573,19 @@ func (uc *SunoUsageUsecase) GetDashboard(ctx context.Context, rangeStr string) (
 			}
 		}
 
-		ku := keyMap[entry.KeyID]
-		if ku == nil {
-			ku = &SunoClientKeyUsage{ID: entry.KeyID.String(), Name: entry.KeyName}
-			keyMap[entry.KeyID] = ku
+		if entry.KeyID != uuid.Nil {
+			ku := keyMap[entry.KeyID]
+			if ku == nil {
+				ku = &SunoClientKeyUsage{ID: entry.KeyID.String(), Name: entry.KeyName}
+				keyMap[entry.KeyID] = ku
+			}
+			ku.Tasks++
+			if isFailed {
+				ku.Failed++
+			}
+			ku.Songs += songCount
+			ku.Credits += int64(entry.Credits)
 		}
-		ku.Tasks++
-		if isFailed {
-			ku.Failed++
-		}
-		ku.Songs += songCount
-		ku.Credits += int64(entry.Credits)
 	}
 
 	summary.ActiveKeys = int64(len(activeKeys))
@@ -635,6 +643,7 @@ func (uc *SunoUsageUsecase) GetDashboard(ctx context.Context, rangeStr string) (
 	}
 
 	var pool SunoAccountPoolStats
+	activeIDs := make([]uuid.UUID, 0, len(accounts))
 	for _, a := range accounts {
 		pool.Total++
 		if a.Status != SunoAccountStatusActive {
@@ -646,9 +655,14 @@ func (uc *SunoUsageUsecase) GetDashboard(ctx context.Context, rangeStr string) (
 			continue
 		}
 		pool.Active++
-		if uc.state != nil {
-			if cached, cerr := uc.state.GetBillingCache(ctx, a.ID); cerr == nil && cached != nil && cached.Billing != nil && cached.Billing.Credits > 0 {
-				pool.CreditsLeft += int64(cached.Billing.Credits)
+		activeIDs = append(activeIDs, a.ID)
+	}
+	if uc.state != nil && len(activeIDs) > 0 {
+		if caches, cerr := uc.state.GetBillingCaches(ctx, activeIDs); cerr == nil {
+			for _, id := range activeIDs {
+				if cached := caches[id]; cached != nil && cached.Billing != nil && cached.Billing.Credits > 0 {
+					pool.CreditsLeft += int64(cached.Billing.Credits)
+				}
 			}
 		}
 	}

@@ -70,8 +70,8 @@ func TestAsyncSubmitClipFailoverRecordsAttempts(t *testing.T) {
 		t.Fatalf("expected 1 failover log, got total=%d logs=%+v err=%v", total, failoverLogs, err)
 	}
 	entry := failoverLogs[0]
-	if entry.Status != UsageStatusSuccess || len(entry.Attempts) != 2 {
-		t.Fatalf("expected success with 2 attempts, got status=%s attempts=%+v", entry.Status, entry.Attempts)
+	if entry.Status != UsageStatusRunning || len(entry.Attempts) != 2 {
+		t.Fatalf("expected running with 2 attempts until clips finish, got status=%s attempts=%+v", entry.Status, entry.Attempts)
 	}
 	if entry.Attempts[0].AccountID != acc1.ID.String() || entry.Attempts[0].Outcome != UsageErrRateLimited {
 		t.Fatalf("unexpected attempt 1: %+v", entry.Attempts[0])
@@ -404,5 +404,273 @@ func TestSweepStaleRepairsUnsubmittedTaskWithExistingClipsAndCleansPendingObject
 	}
 	if _, err := store.Stat(ctx, sampleKey); !errors.Is(err, ErrObjectNotFound) {
 		t.Errorf("pending sampleKey %s was not deleted: %v", sampleKey, err)
+	}
+}
+
+func TestSubmitClipPreservesAcceptedGenerationOnCanceledContext(t *testing.T) {
+	f, rawKey, _, clipRepo, taskRepo, queue := asyncFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		// Worker context cancels right as Suno accepts the generation.
+		cancel()
+		return &SunoUpstreamResponse{
+			StatusCode:  http.StatusOK,
+			ContentType: "application/json",
+			Body:        []byte(`{"id":"up-canceled","status":"submitted","clip_ids":["up-canceled"]}`),
+		}, nil
+	}
+
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueueAsync: %d %s", resp.StatusCode, resp.Body)
+	}
+	payload := queue.submits[0]
+
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip must settle accepted generation even when ctx canceled: %v", err)
+	}
+	task, err := taskRepo.Get(context.Background(), payload.TaskID)
+	if err != nil || !task.IsSubmitted() || task.Status != ClipUpstreamQueued {
+		t.Fatalf("task = %+v, err=%v; want submitted/queued", task, err)
+	}
+	if clip, err := clipRepo.GetByClipID(context.Background(), "up-canceled"); err != nil || clip.TaskID == nil || *clip.TaskID != payload.TaskID {
+		t.Fatalf("clip = %+v, err=%v; want persisted clip", clip, err)
+	}
+}
+
+type raceMarkSubmittedTaskRepo struct {
+	SunoTaskRepo
+	applied bool
+}
+
+func (r *raceMarkSubmittedTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUID, creditsUsed int) (*SunoTask, bool, error) {
+	t, _, err := r.SunoTaskRepo.MarkSubmitted(ctx, id, accountID, creditsUsed)
+	return t, r.applied, err
+}
+
+func TestSubmitClipDuplicateMarkSubmittedSkipsWrites(t *testing.T) {
+	f := newGatewayFixture()
+	f.addAccount(t, "acc-1", 0, "tok1")
+	rawKey, key := f.addKey(t, "client-key")
+
+	clipRepo := newMemSunoClipRepo()
+	baseTasks := newMemSunoTaskRepo()
+	taskRepo := &raceMarkSubmittedTaskRepo{SunoTaskRepo: baseTasks, applied: false}
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusOK,
+			Body:       []byte(`{"id":"dup-1","status":"submitted","clip_ids":["dup-1"]}`),
+		}, nil
+	}
+
+	ctx := context.Background()
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueueAsync: %d", resp.StatusCode)
+	}
+	payload := queue.submits[0]
+
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip duplicate: %v", err)
+	}
+	clips, _ := clipRepo.ListByTaskID(ctx, payload.TaskID)
+	if len(clips) != 0 || len(queue.polls) != 0 {
+		t.Fatalf("duplicate delivery must not persist clips or enqueue polls: clips=%d polls=%d", len(clips), len(queue.polls))
+	}
+	k, _ := f.keyRepo.Get(ctx, key.ID)
+	if k.TotalCalls != 0 {
+		t.Fatalf("duplicate delivery must not count key usage: %+v", k)
+	}
+}
+
+func TestSubmitClipDelayedFailureCannotOverwriteSubmittedTask(t *testing.T) {
+	f, rawKey, acc, _, taskRepo, queue := asyncFixture(t)
+	ctx := context.Background()
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueueAsync: %d", resp.StatusCode)
+	}
+	payload := queue.submits[0]
+
+	// Another replica already marked the task submitted/queued.
+	if _, applied, err := taskRepo.MarkSubmitted(ctx, payload.TaskID, acc.ID, 10); err != nil || !applied {
+		t.Fatalf("MarkSubmitted: applied=%v err=%v", applied, err)
+	}
+
+	// Delayed second replica tries to fail it: must be rejected by AccountIDIsNil guard.
+	f.uc.failSubmittedTask(ctx, payload, nil, acc, UsageErrUpstreamError, "delayed failure", ClipErrStageUpstream)
+	task, _ := taskRepo.Get(ctx, payload.TaskID)
+	if task.Status != ClipUpstreamQueued {
+		t.Fatalf("task status = %s; delayed failure must not overwrite queued task", task.Status)
+	}
+	k, _ := f.keyRepo.Get(ctx, payload.APIKeyID)
+	if k.TotalCalls != 0 {
+		t.Fatalf("key calls = %d; rejected failSubmittedTask must not count key usage", k.TotalCalls)
+	}
+	entry, _ := f.logRepo.GetByRequestID(ctx, payload.RequestID)
+	if entry.Status != UsageStatusRunning {
+		t.Fatalf("usage log status = %s; rejected failSubmittedTask must not overwrite log", entry.Status)
+	}
+}
+
+func TestSubmitClipOrphanSubmittedZeroClipsFinalizesAfterGrace(t *testing.T) {
+	f, rawKey, acc, _, taskRepo, queue := asyncFixture(t)
+	base := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	now := base
+	f.uc.now = func() time.Time { return now }
+	taskRepo.now = func() time.Time { return now }
+
+	ctx := context.Background()
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueueAsync: %d", resp.StatusCode)
+	}
+	payload := queue.submits[0]
+	// Simulate crash right after MarkSubmitted (0 clips persisted).
+	if _, applied, err := taskRepo.MarkSubmitted(ctx, payload.TaskID, acc.ID, 10); err != nil || !applied {
+		t.Fatalf("MarkSubmitted: applied=%v err=%v", applied, err)
+	}
+
+	// Within grace window (10s): must leave task alone.
+	now = base.Add(10 * time.Second)
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip within grace: %v", err)
+	}
+	if task, _ := taskRepo.Get(ctx, payload.TaskID); task.Status != ClipUpstreamQueued {
+		t.Fatalf("task = %s; want queued within grace window", task.Status)
+	}
+
+	// Past grace window (45s): finalizes as submit_unknown and closes usage log.
+	now = base.Add(45 * time.Second)
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip after grace: %v", err)
+	}
+	task, _ := taskRepo.Get(ctx, payload.TaskID)
+	if task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown {
+		t.Fatalf("task = %+v; want unknown/submit_unknown", task)
+	}
+	entry, _ := f.logRepo.GetByRequestID(ctx, payload.RequestID)
+	if entry.Status != UsageStatusFailed {
+		t.Fatalf("usage log = %+v; want failed after orphan finalization", entry)
+	}
+}
+
+func TestSubmitClipEmptyUpstreamClipsClosesUsageLog(t *testing.T) {
+	f, rawKey, _, _, taskRepo, queue := asyncFixture(t)
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"status":"submitted"}`)}, nil
+	}
+	ctx := context.Background()
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueueAsync: %d", resp.StatusCode)
+	}
+	payload := queue.submits[0]
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip empty clips: %v", err)
+	}
+	task, _ := taskRepo.Get(ctx, payload.TaskID)
+	if task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown {
+		t.Fatalf("task = %+v; want unknown/submit_unknown", task)
+	}
+	entry, _ := f.logRepo.GetByRequestID(ctx, payload.RequestID)
+	if entry.Status != UsageStatusFailed {
+		t.Fatalf("usage log = %+v; want failed on empty upstream clips", entry)
+	}
+}
+
+func TestSubmitClipAllTransientFailoversRouteThroughWaitForSubmit(t *testing.T) {
+	f := newGatewayFixture()
+	f.addAccount(t, "acc-1", 0, "tok1")
+	f.addAccount(t, "acc-2", 1, "tok2")
+	rawKey, _ := f.addKey(t, "client-key")
+	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{StatusCode: http.StatusServiceUnavailable, Body: []byte(`{"error":"upstream 503"}`)}, nil
+	}
+
+	ctx := context.Background()
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueueAsync: %d", resp.StatusCode)
+	}
+	payload := queue.submits[0]
+
+	// All failover accounts returned 503 -> must re-enqueue via waitForSubmit (return nil, not raw error).
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip expected waitForSubmit to return nil, got %v", err)
+	}
+	if len(queue.submits) != 2 || queue.submits[1].Attempt != payload.Attempt+1 {
+		t.Fatalf("submits = %+v; want next attempt scheduled via waitForSubmit", queue.submits)
+	}
+	task, _ := taskRepo.Get(ctx, payload.TaskID)
+	if task.Status != ClipUpstreamSubmitted {
+		t.Fatalf("task = %+v; want still submitted while waiting", task)
+	}
+}
+
+type stubMIDIDriver struct {
+	*fakeSunoDriver
+	fn func(ctx context.Context, clipID string) (*SunoMIDITranscriptionResult, error)
+}
+
+func (d *stubMIDIDriver) TranscribeMIDI(ctx context.Context, _ SunoUpstreamRequest, clipID string) (*SunoMIDITranscriptionResult, error) {
+	return d.fn(ctx, clipID)
+}
+
+func TestProcessMIDIAndAbandonMIDIGateSideEffectsOnApplied(t *testing.T) {
+	f := newGatewayFixture()
+	midiDrv := &stubMIDIDriver{
+		fakeSunoDriver: f.driver,
+		fn: func(_ context.Context, _ string) (*SunoMIDITranscriptionResult, error) {
+			return &SunoMIDITranscriptionResult{Status: "ok", ObjectKey: "clips/c1/midi.mid"}, nil
+		},
+	}
+	f.uc.drivers[midiDrv.AuthType()] = midiDrv
+	acc := f.addAccount(t, "acc-1", 0, "tok1")
+	_, key := f.addKey(t, "k1")
+
+	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{midiDrv})
+
+	ctx := context.Background()
+	taskID := uuid.New()
+	reqID := "req-midi-race"
+	accID := acc.ID
+	_ = taskRepo.Create(ctx, &SunoTask{
+		ID: taskID, RequestID: reqID, APIKeyID: key.ID, AccountID: &accID, Operation: "midi", Status: ClipUpstreamSubmitted,
+	})
+	_ = f.logRepo.Create(ctx, &SunoUsageLog{
+		ID: reqID, TaskID: taskID.String(), KeyID: key.ID, Operation: "midi", Status: UsageStatusRunning,
+	})
+
+	payload := SunoMIDIPayload{
+		RequestID:  reqID,
+		TaskID:     taskID,
+		ClipID:     "c1",
+		AccountID:  acc.ID,
+		APIKeyID:   key.ID,
+		StartedAt:  time.Now().UTC(),
+		Attempt:    1,
+		DeadlineAt: time.Now().UTC().Add(5 * time.Minute),
+	}
+	if err := f.uc.ProcessMIDI(ctx, payload); err != nil {
+		t.Fatalf("ProcessMIDI: %v", err)
+	}
+	// Duplicate AbandonMIDI after completion must be a no-op (applied=false).
+	f.uc.AbandonMIDI(ctx, payload, errors.New("late abandon"))
+
+	k, _ := f.keyRepo.Get(ctx, key.ID)
+	if k.TotalCalls != 1 || k.SuccessfulCalls != 1 {
+		t.Fatalf("key = %+v; want exactly 1 successful call (no double-count)", k)
+	}
+	entry, _ := f.logRepo.GetByRequestID(ctx, reqID)
+	if entry.Status != UsageStatusSuccess {
+		t.Fatalf("usage log = %+v; late AbandonMIDI must not overwrite completed MIDI log", entry)
 	}
 }

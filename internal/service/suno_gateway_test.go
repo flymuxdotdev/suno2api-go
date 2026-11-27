@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
+	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
 	"github.com/aapeli/suno2api-go/internal/biz"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -48,5 +49,101 @@ func TestSunoGatewayServiceUnauthorizedAndValidation(t *testing.T) {
 	_, err = svc.V0DownloadAudio(context.Background(), &sunov0.V0DownloadAudioRequest{Id: "c1", Format: "flac"})
 	if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
 		t.Fatalf("expected 400 INVALID_REQUEST for format=flac, got %v", err)
+	}
+
+	// WAV download is rejected cleanly instead of serving MP3 bytes as .wav.
+	_, err = svc.V0DownloadAudio(context.Background(), &sunov0.V0DownloadAudioRequest{Id: "c1", Format: "wav"})
+	if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
+		t.Fatalf("expected 400 INVALID_REQUEST for format=wav, got %v", err)
+	}
+
+	// Invalid infill range returns v0 INVALID_REQUEST (not control-plane INVALID_ARGUMENT).
+	_, err = svc.V0CreateInfill(context.Background(), &sunov0.V0InfillAudioRequest{Id: "c1", StartS: 10, EndS: 5})
+	if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
+		t.Fatalf("expected 400 INVALID_REQUEST for invalid infill range, got %v", err)
+	}
+}
+
+type captureGateway struct {
+	last biz.SunoGatewayRequest
+}
+
+func (g *captureGateway) Handle(_ context.Context, req biz.SunoGatewayRequest) *biz.SunoGatewayResponse {
+	g.last = req
+	return &biz.SunoGatewayResponse{
+		StatusCode:  200,
+		ContentType: "application/json",
+		Body:        []byte(`{"task_id":"t-1","status":"submitted"}`),
+	}
+}
+
+func TestSunoGatewayServiceVoiceIDAndRequiredModelRouting(t *testing.T) {
+	cap := &captureGateway{}
+	svc := &SunoGatewayService{uc: cap}
+	ctx := context.Background()
+
+	// 1. V0CreateCover with voice_id routes via voice affinity & voice_generate capability.
+	if _, err := svc.V0CreateCover(ctx, &sunov0.V0CoverAudioRequest{Id: "clip-1", VoiceId: "voice-42"}); err != nil {
+		t.Fatalf("V0CreateCover: %v", err)
+	}
+	if cap.last.Route.Capability != biz.SunoCapVoiceGenerate ||
+		cap.last.Route.AffinityMode != biz.AffinityRequired ||
+		cap.last.Route.AffinityType != biz.SunoResourceVoice ||
+		cap.last.Route.AffinityID != "voice-42" {
+		t.Fatalf("V0CreateCover voice route = %+v", cap.last.Route)
+	}
+
+	// 2. V0CreateExtension with voice_id routes via voice affinity & voice_generate capability.
+	contAt := float64(30)
+	if _, err := svc.V0CreateExtension(ctx, &sunov0.V0ExtendAudioRequest{Id: "clip-1", ContinueAt: &contAt, VoiceId: "voice-99"}); err != nil {
+		t.Fatalf("V0CreateExtension: %v", err)
+	}
+	if cap.last.Route.Capability != biz.SunoCapVoiceGenerate ||
+		cap.last.Route.AffinityMode != biz.AffinityRequired ||
+		cap.last.Route.AffinityType != biz.SunoResourceVoice ||
+		cap.last.Route.AffinityID != "voice-99" {
+		t.Fatalf("V0CreateExtension voice route = %+v", cap.last.Route)
+	}
+
+	// 3. V0CreateSounds sets RequiredModel = StudioModelV6.
+	if _, err := svc.V0CreateSounds(ctx, &sunov0.V0CreateSoundsRequest{Description: "rain on tin roof"}); err != nil {
+		t.Fatalf("V0CreateSounds: %v", err)
+	}
+	if cap.last.Route.RequiredModel != biz.StudioModelV6 {
+		t.Fatalf("V0CreateSounds RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6)
+	}
+
+	// 4. V0CreateSpeech sets RequiredModel = StudioModelV6.
+	if _, err := svc.V0CreateSpeech(ctx, &sunov0.V0CreateSpeechRequest{Script: "hello world"}); err != nil {
+		t.Fatalf("V0CreateSpeech: %v", err)
+	}
+	if cap.last.Route.RequiredModel != biz.StudioModelV6 {
+		t.Fatalf("V0CreateSpeech RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6)
+	}
+
+	// 5. V0CreateAudio with midi_upload_id and empty model sets RequiredModel = StudioModelV6Wild.
+	if _, err := svc.V0CreateAudio(ctx, &sunov0.V0CreateAudioRequest{MidiUploadId: "midi-1"}); err != nil {
+		t.Fatalf("V0CreateAudio midi: %v", err)
+	}
+	if cap.last.Route.RequiredModel != biz.StudioModelV6Wild {
+		t.Fatalf("V0CreateAudio midi RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Wild)
+	}
+}
+
+func TestSunoAPIKeyAndGroupServiceInvalidIDMessages(t *testing.T) {
+	keySvc := NewSunoAPIKeyService(nil)
+	if _, err := keySvc.RunSunoAPIKeyAction(context.Background(), &sunov1.RunSunoAPIKeyActionRequest{Action: "enable", Ids: []string{"bad-uuid"}}); err == nil || kerrors.FromError(err).Message != "invalid api key id" {
+		t.Fatalf("RunSunoAPIKeyAction err = %v; want invalid api key id", err)
+	}
+	if _, err := keySvc.UpdateSunoAPIKey(context.Background(), &sunov1.UpdateSunoAPIKeyRequest{Id: "bad-uuid"}); err == nil || kerrors.FromError(err).Message != "invalid api key id" {
+		t.Fatalf("UpdateSunoAPIKey err = %v; want invalid api key id", err)
+	}
+	if _, err := keySvc.RotateSunoAPIKey(context.Background(), &sunov1.RotateSunoAPIKeyRequest{Id: "bad-uuid"}); err == nil || kerrors.FromError(err).Message != "invalid api key id" {
+		t.Fatalf("RotateSunoAPIKey err = %v; want invalid api key id", err)
+	}
+
+	groupSvc := NewSunoGroupService(nil)
+	if _, err := groupSvc.DeleteSunoGroups(context.Background(), &sunov1.DeleteSunoGroupsRequest{Ids: []string{"bad-uuid"}}); err == nil || kerrors.FromError(err).Message != "invalid group id" {
+		t.Fatalf("DeleteSunoGroups err = %v; want invalid group id", err)
 	}
 }

@@ -53,7 +53,7 @@ func (s *SunoAPIKeyService) CreateSunoAPIKey(ctx context.Context, req *sunov1.Cr
 func (s *SunoAPIKeyService) UpdateSunoAPIKey(ctx context.Context, req *sunov1.UpdateSunoAPIKeyRequest) (*sunov1.SunoAPIKey, error) {
 	id, err := uuid.Parse(req.GetId())
 	if err != nil {
-		return nil, biz.Invalid("invalid key id")
+		return nil, biz.Invalid("invalid api key id")
 	}
 	in, err := convertSunoAPIKeyInput(req.GetKey())
 	if err != nil {
@@ -69,7 +69,7 @@ func (s *SunoAPIKeyService) UpdateSunoAPIKey(ctx context.Context, req *sunov1.Up
 func (s *SunoAPIKeyService) RotateSunoAPIKey(ctx context.Context, req *sunov1.RotateSunoAPIKeyRequest) (*sunov1.IssuedSunoAPIKey, error) {
 	id, err := uuid.Parse(req.GetId())
 	if err != nil {
-		return nil, biz.Invalid("invalid key id")
+		return nil, biz.Invalid("invalid api key id")
 	}
 	issued, err := s.uc.Rotate(ctx, id)
 	if err != nil {
@@ -83,7 +83,7 @@ func (s *SunoAPIKeyService) RotateSunoAPIKey(ctx context.Context, req *sunov1.Ro
 }
 
 func (s *SunoAPIKeyService) RunSunoAPIKeyAction(ctx context.Context, req *sunov1.RunSunoAPIKeyActionRequest) (*sunov1.RunSunoAPIKeyActionReply, error) {
-	ids, err := parseUUIDList(req.GetIds())
+	ids, err := parseUUIDListNamed(req.GetIds(), "invalid api key id")
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +92,18 @@ func (s *SunoAPIKeyService) RunSunoAPIKeyAction(ctx context.Context, req *sunov1
 		return nil, err
 	}
 	return &sunov1.RunSunoAPIKeyActionReply{Affected: int32(affected)}, nil
+}
+
+func parseUUIDListNamed(raw []string, errMsg string) ([]uuid.UUID, error) {
+	out := make([]uuid.UUID, 0, len(raw))
+	for _, s := range raw {
+		id, err := uuid.Parse(s)
+		if err != nil {
+			return nil, biz.Invalid(errMsg)
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 func convertSunoAPIKeyInput(in *sunov1.SunoAPIKeyInput) (biz.SunoAPIKeyInput, error) {

@@ -142,7 +142,7 @@ func (r *memSunoClipRepo) UpdateMedia(_ context.Context, clipID string, upd Suno
 	if !ok {
 		return nil, false, ErrSunoClipNotFound
 	}
-	if c.MediaStatus == ClipMediaReady {
+	if c.MediaStatus == ClipMediaReady || (!upd.AllowFromFailed && c.MediaStatus == ClipMediaFailed) {
 		return cloneClip(c), false, nil
 	}
 	if upd.MediaStatus != nil {
@@ -288,6 +288,9 @@ func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd Suno
 	if t.IsTerminal() {
 		return cloneTask(t), false, nil
 	}
+	if upd.OnlyUnsubmitted && (t.Status != ClipUpstreamSubmitted || t.AccountID != nil) {
+		return cloneTask(t), false, nil
+	}
 	if upd.Status != "" {
 		t.Status = upd.Status
 	}
@@ -319,7 +322,13 @@ func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before time.Time
 	defer r.mu.Unlock()
 	var out []*SunoTask
 	for _, t := range r.tasks {
-		if t.Status != ClipUpstreamSubmitted || t.AccountID != nil || !t.UpdatedAt.Before(before) {
+		if !t.UpdatedAt.Before(before) || t.IsTerminal() {
+			continue
+		}
+		isUnsubmitted := t.Status == ClipUpstreamSubmitted && t.AccountID == nil
+		isStaleMIDI := t.Operation == "midi"
+		isStaleQueued := t.Status == ClipUpstreamQueued
+		if !isUnsubmitted && !isStaleMIDI && !isStaleQueued {
 			continue
 		}
 		out = append(out, cloneTask(t))
@@ -463,14 +472,14 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 	store := newMemObjectStore()
 	obs := &recordingObserver{}
 
-	pipeline := NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
-	pipeline.AddObserver(obs)
-	pipeline.httpGet = func(_ context.Context, rawURL string) ([]byte, string, error) {
-		if strings.Contains(rawURL, "audio") {
+	fetcher := &fakeMediaFetcher{
+		base: f.driver,
+		audio: func(_ SunoUpstreamRequest) ([]byte, string, error) {
 			return []byte("mp3-bytes"), "audio/mpeg", nil
-		}
-		return []byte("jpg-bytes"), "image/jpeg", nil
+		},
 	}
+	pipeline := NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{fetcher})
+	pipeline.AddObserver(obs)
 	f.uc.pipeline = pipeline
 
 	// 1. POST /v0/audio creates a suno_tasks record and returns task_id (< 50ms).
@@ -669,9 +678,6 @@ func TestSunoClipFailureReconciliationDimensions(t *testing.T) {
 		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaPending,
 		UpstreamAudioURL: "https://cdn.suno.ai/fail.mp3", CreditsUsed: 5,
 	})
-	pipeline.httpGet = func(_ context.Context, _ string) ([]byte, string, error) {
-		return nil, "", errors.New("network reset")
-	}
 	if err := pipeline.IngestMedia(ctx, SunoMediaIngestPayload{
 		ClipID: "c-media-fail", DeadlineAt: time.Now().Add(-time.Second),
 	}); err != nil {

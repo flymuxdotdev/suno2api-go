@@ -7,7 +7,9 @@ import (
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
+	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
 	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
 
 	"entgo.io/ent/dialect/sql"
@@ -94,15 +96,21 @@ func (r *sunoTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUI
 }
 
 func (r *sunoTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd biz.SunoTaskUpdate) (*biz.SunoTask, bool, error) {
-	q := r.data.db.SunoTask.Update().
-		Where(
-			sunotask.IDEQ(id),
-			sunotask.StatusNotIn(
-				biz.ClipUpstreamComplete,
-				biz.ClipUpstreamError,
-				biz.ClipUpstreamUnknown,
-			),
+	preds := []predicate.SunoTask{
+		sunotask.IDEQ(id),
+		sunotask.StatusNotIn(
+			biz.ClipUpstreamComplete,
+			biz.ClipUpstreamError,
+			biz.ClipUpstreamUnknown,
+		),
+	}
+	if upd.OnlyUnsubmitted {
+		preds = append(preds,
+			sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
+			sunotask.AccountIDIsNil(),
 		)
+	}
+	q := r.data.db.SunoTask.Update().Where(preds...)
 	if upd.Status != "" {
 		q.SetStatus(upd.Status)
 	}
@@ -141,11 +149,34 @@ func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before time.Time,
 	if limit <= 0 {
 		return nil, nil
 	}
+	noClips := predicate.SunoTask(func(s *sql.Selector) {
+		clipsTable := sql.Table(sunoclip.Table)
+		sub := sql.Select("1").
+			From(clipsTable).
+			Where(sql.ColumnsEQ(clipsTable.C(sunoclip.FieldTaskID), s.C(sunotask.FieldID)))
+		s.Where(sql.Not(sql.Exists(sub)))
+	})
 	rows, err := r.data.db.SunoTask.Query().
 		Where(
-			sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
-			sunotask.AccountIDIsNil(),
 			sunotask.UpdatedAtLT(before),
+			sunotask.Or(
+				sunotask.And(
+					sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
+					sunotask.AccountIDIsNil(),
+				),
+				sunotask.And(
+					sunotask.OperationEQ("midi"),
+					sunotask.StatusNotIn(
+						biz.ClipUpstreamComplete,
+						biz.ClipUpstreamError,
+						biz.ClipUpstreamUnknown,
+					),
+				),
+				sunotask.And(
+					sunotask.StatusEQ(biz.ClipUpstreamQueued),
+					noClips,
+				),
+			),
 		).
 		Order(sunotask.ByUpdatedAt(sql.OrderAsc())).
 		Limit(limit).

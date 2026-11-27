@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -242,10 +243,11 @@ func (d *fakeSunoDriver) Forward(ctx context.Context, req SunoUpstreamRequest) (
 }
 
 type fakeTokenProvider struct {
-	mu      sync.Mutex
-	tokens  map[uuid.UUID]string
-	refresh map[uuid.UUID]string
-	forced  int
+	mu       sync.Mutex
+	tokens   map[uuid.UUID]string
+	refresh  map[uuid.UUID]string
+	forceErr error
+	forced   int
 }
 
 func (p *fakeTokenProvider) AccessToken(_ context.Context, id uuid.UUID) (string, *SunoAccount, error) {
@@ -258,6 +260,9 @@ func (p *fakeTokenProvider) ForceRefreshAccessToken(_ context.Context, id uuid.U
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.forced++
+	if p.forceErr != nil {
+		return "", nil, p.forceErr
+	}
 	if tok, ok := p.refresh[id]; ok {
 		p.tokens[id] = tok
 		return tok, nil, nil
@@ -1138,5 +1143,201 @@ func TestSunoGatewayUploadTracksLocalClip(t *testing.T) {
 	}
 	if len(clipQueue.polls) != 1 || clipQueue.polls[0].ClipID != "uploaded-clip-1" {
 		t.Fatalf("expected poll enqueued for uploaded clip, got %+v", clipQueue.polls)
+	}
+}
+
+type memSunoGroupRepo struct {
+	groups map[uuid.UUID]*SunoGroup
+}
+
+func newMemSunoGroupRepo() *memSunoGroupRepo {
+	return &memSunoGroupRepo{groups: map[uuid.UUID]*SunoGroup{}}
+}
+
+func (r *memSunoGroupRepo) List(_ context.Context) ([]*SunoGroup, error) { return nil, nil }
+func (r *memSunoGroupRepo) Get(_ context.Context, id uuid.UUID) (*SunoGroup, error) {
+	if g, ok := r.groups[id]; ok {
+		return g, nil
+	}
+	return nil, ErrSunoGroupNotFound
+}
+func (r *memSunoGroupRepo) Create(_ context.Context, in SunoGroupInput) (*SunoGroup, error) {
+	g := &SunoGroup{ID: uuid.New(), Name: in.Name, Models: in.Models}
+	r.groups[g.ID] = g
+	return g, nil
+}
+func (r *memSunoGroupRepo) Update(_ context.Context, id uuid.UUID, in SunoGroupInput) (*SunoGroup, error) {
+	g := &SunoGroup{ID: id, Name: in.Name, Models: in.Models}
+	r.groups[id] = g
+	return g, nil
+}
+func (r *memSunoGroupRepo) Delete(_ context.Context, _ []uuid.UUID) (int, error) { return 0, nil }
+
+type spyStateRepo struct {
+	*memSunoStateRepo
+	unsupportedLookups []uuid.UUID
+	billingBatchIDs    [][]uuid.UUID
+}
+
+func (s *spyStateRepo) GetBillingCaches(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]*SunoAccountCachedBilling, error) {
+	cp := append([]uuid.UUID(nil), ids...)
+	s.billingBatchIDs = append(s.billingBatchIDs, cp)
+	return s.memSunoStateRepo.GetBillingCaches(ctx, ids)
+}
+
+func (s *spyStateRepo) UnsupportedOperations(ctx context.Context, id uuid.UUID) ([]string, error) {
+	s.unsupportedLookups = append(s.unsupportedLookups, id)
+	return s.memSunoStateRepo.UnsupportedOperations(ctx, id)
+}
+
+func TestSelectCandidatesPreFiltersBeforeRedisAndHonoursGroupModels(t *testing.T) {
+	f := newGatewayFixture()
+	spy := &spyStateRepo{memSunoStateRepo: f.stateRepo}
+	f.uc.state = spy
+	ctx := context.Background()
+
+	groupID := uuid.New()
+	otherGroupID := uuid.New()
+	now := time.Now().UTC()
+	future := now.Add(10 * time.Minute)
+
+	eligible := f.addAccount(t, "eligible", 1, "t1")
+	eligible.GroupID = &groupID
+	f.accRepo.accounts[eligible.ID].GroupID = &groupID
+
+	disabled := f.addAccount(t, "disabled", 1, "t2")
+	f.accRepo.accounts[disabled.ID].GroupID = &groupID
+	f.accRepo.accounts[disabled.ID].Status = SunoAccountStatusDisabled
+
+	cooling := f.addAccount(t, "cooling", 1, "t3")
+	f.accRepo.accounts[cooling.ID].GroupID = &groupID
+	f.accRepo.accounts[cooling.ID].CooldownUntil = &future
+
+	otherGroup := f.addAccount(t, "other-group", 1, "t4")
+	f.accRepo.accounts[otherGroup.ID].GroupID = &otherGroupID
+
+	modelLacking := f.addAccount(t, "free-plan", 1, "t5")
+	f.accRepo.accounts[modelLacking.ID].GroupID = &groupID
+	_ = f.stateRepo.SetBillingCache(ctx, modelLacking.ID, &SunoAccountCachedBilling{
+		Billing: &SunoAccountBilling{Credits: 50},
+		Models:  []SunoAccountModel{{MV: StudioModelV6Mini}},
+	}, time.Minute)
+
+	all, _ := f.accRepo.List(ctx)
+	got := f.uc.selectCandidates(ctx, all, &groupID, SunoGatewayRoute{
+		Operation:     "generate",
+		Capability:    SunoCapAudio,
+		Model:         "v6",
+		RequiredModel: StudioModelV6,
+	}, now)
+	if len(got) != 1 || got[0].ID != eligible.ID {
+		t.Fatalf("candidates = %+v; want only eligible", got)
+	}
+	// UnsupportedOperations must ONLY have been queried for eligible (NOT disabled, cooling, otherGroup, or modelLacking).
+	if len(spy.unsupportedLookups) != 1 || spy.unsupportedLookups[0] != eligible.ID {
+		t.Fatalf("UnsupportedOperations queried for %v; want only [%s]", spy.unsupportedLookups, eligible.ID)
+	}
+
+	// Optional group.Models allowlist check via UseGroups.
+	groupRepo := newMemSunoGroupRepo()
+	grp, err := groupRepo.Create(ctx, SunoGroupInput{Name: "mini-only", Models: []string{"v6-mini"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.accRepo.accounts[eligible.ID].GroupID = &grp.ID
+	f.uc.UseGroups(groupRepo)
+	all, _ = f.accRepo.List(ctx)
+
+	if denied := f.uc.selectCandidates(ctx, all, &grp.ID, SunoGatewayRoute{
+		Operation: "generate", Capability: SunoCapAudio, Model: "v6", RequiredModel: StudioModelV6,
+	}, now); len(denied) != 0 {
+		t.Fatalf("expected group.Models=[v6-mini] to reject v6, got %+v", denied)
+	}
+	if allowed := f.uc.selectCandidates(ctx, all, &grp.ID, SunoGatewayRoute{
+		Operation: "generate", Capability: SunoCapAudio, Model: "v6-mini", RequiredModel: StudioModelV6Mini,
+	}, now); len(allowed) != 1 || allowed[0].ID != eligible.ID {
+		t.Fatalf("expected group.Models=[v6-mini] to allow v6-mini, got %+v", allowed)
+	}
+}
+
+type failingGetClipRepo struct {
+	SunoClipRepo
+	getErr error
+}
+
+func (r *failingGetClipRepo) GetByClipID(ctx context.Context, clipID string) (*SunoClip, error) {
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
+	return r.SunoClipRepo.GetByClipID(ctx, clipID)
+}
+
+type failingPresignStore struct {
+	*memObjectStore
+	presignErr error
+}
+
+func (s *failingPresignStore) PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error) {
+	if s.presignErr != nil {
+		return "", s.presignErr
+	}
+	return s.memObjectStore.PresignGet(ctx, key, ttl, filename)
+}
+
+func TestTryLocalClipReadErrorsAndDownloadFormats(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1")
+	baseClips := newMemSunoClipRepo()
+	clips := &failingGetClipRepo{SunoClipRepo: baseClips}
+	store := &failingPresignStore{memObjectStore: newMemObjectStore()}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, newMemSunoTaskRepo(), nil, store, f.accRepo, f.tokens, nil, nil)
+	ctx := context.Background()
+
+	_ = baseClips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-ready", UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+		AudioObjectKey: "clips/c-ready/audio.m4a", Title: "My Song",
+	})
+
+	// 1. DB error on GetClip returns 500 (NOT masked as 404).
+	clips.getErr = errors.New("pq: connection refused")
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodGet, Path: "/v0/audio/c-ready", BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "c-ready", LocalClipRead: true},
+	})
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("DB error on GetClip status = %d body=%s; want 500", resp.StatusCode, resp.Body)
+	}
+	clips.getErr = nil
+
+	// 2. PresignGet error on download returns 503 (NOT masked as 404).
+	store.presignErr = errors.New("minio unreachable")
+	resp = f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-ready/download",
+		Body: []byte(`{"confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "c-ready", LocalClipRead: true, LocalDownload: true},
+	})
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("PresignGet error status = %d body=%s; want 503", resp.StatusCode, resp.Body)
+	}
+	store.presignErr = nil
+
+	// 3. Requesting format="wav" on non-wav stored clip returns 400 invalid_request.
+	resp = f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-ready/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "c-ready", LocalClipRead: true, LocalDownload: true},
+	})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(resp.Body), "invalid_request") {
+		t.Fatalf("wav download status = %d body=%s; want 400 invalid_request", resp.StatusCode, resp.Body)
+	}
+
+	// 4. Default download derives .m4a from AudioObjectKey.
+	resp = f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-ready/download",
+		Body: []byte(`{"confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "c-ready", LocalClipRead: true, LocalDownload: true},
+	})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), "My Song.m4a") {
+		t.Fatalf("m4a download status = %d body=%s; want 200 with .m4a filename", resp.StatusCode, resp.Body)
 	}
 }

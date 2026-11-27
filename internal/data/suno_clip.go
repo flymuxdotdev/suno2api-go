@@ -7,6 +7,7 @@ import (
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
+	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/google/uuid"
 
@@ -152,11 +153,15 @@ func (r *sunoClipRepo) UpdateUpstream(ctx context.Context, clipID string, upd bi
 }
 
 func (r *sunoClipRepo) UpdateMedia(ctx context.Context, clipID string, upd biz.SunoClipMediaUpdate) (*biz.SunoClip, bool, error) {
-	q := r.data.db.SunoClip.Update().
-		Where(
-			sunoclip.ClipIDEQ(clipID),
-			sunoclip.MediaStatusNEQ(biz.ClipMediaReady),
-		)
+	preds := []predicate.SunoClip{
+		sunoclip.ClipIDEQ(clipID),
+	}
+	if upd.AllowFromFailed {
+		preds = append(preds, sunoclip.MediaStatusNEQ(biz.ClipMediaReady))
+	} else {
+		preds = append(preds, sunoclip.MediaStatusNotIn(biz.ClipMediaReady, biz.ClipMediaFailed))
+	}
+	q := r.data.db.SunoClip.Update().Where(preds...)
 
 	if upd.MediaStatus != nil {
 		q.SetMediaStatus(*upd.MediaStatus)

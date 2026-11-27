@@ -183,6 +183,14 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 	if t == nil {
 		return
 	}
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+
+	errMsg := ""
+	if err != nil {
+		errMsg = err.Error()
+	}
+
 	switch t.Type() {
 	case biz.TaskSunoSubmitClip:
 		if s.gateway == nil {
@@ -190,7 +198,7 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		}
 		var p biz.SunoSubmitClipPayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
-			s.gateway.AbandonSubmission(ctx, p, err)
+			s.gateway.AbandonSubmission(fctx, p, err)
 		}
 	case biz.TaskSunoPollClip:
 		if s.clips == nil {
@@ -198,7 +206,12 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		}
 		var p biz.SunoPollClipPayload
 		if json.Unmarshal(t.Payload(), &p) == nil && p.ClipID != "" {
-			s.clips.MarkPollTimedOut(ctx, p.ClipID, err.Error())
+			if !p.DeadlineAt.IsZero() && time.Now().Before(p.DeadlineAt) {
+				log.Warn("suno poll retries exhausted before deadline; deferring recovery to sweep",
+					"clip_id", p.ClipID, "deadline_at", p.DeadlineAt, "err", err)
+				return
+			}
+			s.clips.MarkPollTimedOut(fctx, p.ClipID, errMsg)
 		}
 	case biz.TaskSunoMediaIngest:
 		if s.clips == nil {
@@ -206,7 +219,12 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		}
 		var p biz.SunoMediaIngestPayload
 		if json.Unmarshal(t.Payload(), &p) == nil && p.ClipID != "" {
-			s.clips.MarkMediaIngestFailed(ctx, p.ClipID, err.Error())
+			if !p.DeadlineAt.IsZero() && time.Now().Before(p.DeadlineAt) {
+				log.Warn("suno media ingest retries exhausted before deadline; deferring recovery to sweep",
+					"clip_id", p.ClipID, "deadline_at", p.DeadlineAt, "err", err)
+				return
+			}
+			s.clips.MarkMediaIngestFailed(fctx, p.ClipID, errMsg)
 		}
 	case biz.TaskSunoMIDI:
 		if s.gateway == nil {
@@ -214,7 +232,7 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		}
 		var p biz.SunoMIDIPayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
-			s.gateway.AbandonMIDI(ctx, p, err)
+			s.gateway.AbandonMIDI(fctx, p, err)
 		}
 	case biz.TaskSunoVoiceRecording:
 		if s.voices == nil {
@@ -222,7 +240,7 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		}
 		var p biz.SunoVoiceRecordingPayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
-			s.voices.AbandonVoiceRecording(ctx, p, err)
+			s.voices.AbandonVoiceRecording(fctx, p, err)
 		}
 	}
 }

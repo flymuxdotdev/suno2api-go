@@ -489,8 +489,11 @@ func TestAsyncSubmitGivesUpAsUnknownWhenItCannotRecordTheClip(t *testing.T) {
 		t.Fatalf("SubmitClip: %v", err)
 	}
 	task, _ := taskRepo.Get(ctx, payload.TaskID)
-	if task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown || !strings.Contains(task.ErrorMessage, "storage is down") {
-		t.Fatalf("task = %+v; want it unknown with what stopped the recording", task)
+	if task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown || strings.Contains(task.ErrorMessage, "storage is down") || task.ErrorMessage == "" {
+		t.Fatalf("task = %+v; want it unknown with sanitized client message", task)
+	}
+	if entry, _ := f.logRepo.GetByRequestID(ctx, payload.RequestID); entry == nil || entry.Status != UsageStatusFailed || !strings.Contains(entry.ErrorMessage, "storage is down") {
+		t.Fatalf("usage log = %+v; want failed with raw admin error detail", entry)
 	}
 	if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusActive {
 		t.Fatalf("account = %s; the gateway's storage is not its fault", got.Status)
@@ -516,5 +519,25 @@ func TestAsyncSubmitFailsCleanlyWhenCaptchaIsOff(t *testing.T) {
 	}
 	if got := accountOf(t, f, acc.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive {
 		t.Fatalf("account = %s with cooldown %v; nothing should have been held against it", got.Status, got.CooldownUntil)
+	}
+}
+
+func TestExecuteAttempt401RefreshFailureNotChargedAsAuthStrike(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1")
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	// ForceRefreshAccessToken fails with a transient refresh error (not a rejected fresh token).
+	f.tokens.forceErr = ErrSunoTokenRefreshFailed
+	f.driver.fn = refuse(http.StatusUnauthorized, `{"error":"unauthorized"}`)
+
+	f.uc.Handle(context.Background(), syncAudio(rawKey))
+
+	// Must NOT have incremented auth strike counter (which would misattribute a
+	// transient refresh error as a 401 auth strike).
+	if strikes := f.stateRepo.authFail[acc.ID]; strikes != 0 {
+		t.Fatalf("authFail = %d; transient ForceRefreshAccessToken error must not count as auth strike", strikes)
+	}
+	if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusActive || got.CooldownUntil == nil {
+		t.Fatalf("account = status:%s cooldown:%v; want active + cooldown from classifyTokenFailure(ErrSunoTokenRefreshFailed)", got.Status, got.CooldownUntil)
 	}
 }

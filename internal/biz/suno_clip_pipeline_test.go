@@ -302,11 +302,6 @@ func TestIngestNeverSettlesForABareDownloadOfEncryptedAudio(t *testing.T) {
 	}}
 	p := newPipelineFixture(t, drv)
 	owner := p.addAccount(t, "owner", 1, "")
-	bare := 0
-	p.pipeline.httpGet = func(_ context.Context, _ string) ([]byte, string, error) {
-		bare++
-		return []byte("ciphertext"), "application/octet-stream", nil
-	}
 	p.clip(t, &SunoClip{
 		ClipID: "c-1", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaPending,
 		UpstreamAudioURL: "https://cdn.suno.ai/a.mp3", CreditsUsed: 5,
@@ -317,8 +312,8 @@ func TestIngestNeverSettlesForABareDownloadOfEncryptedAudio(t *testing.T) {
 	if err := p.pipeline.IngestMedia(ctx, SunoMediaIngestPayload{ClipID: "c-1", Attempt: 1, DeadlineAt: deadline}); err != nil {
 		t.Fatalf("IngestMedia: %v; a try that may get through is waited for here", err)
 	}
-	if bare != 0 || drv.audioCalls != 1 {
-		t.Fatalf("bare downloads = %d, driver = %d; only the driver may fetch encrypted audio", bare, drv.audioCalls)
+	if drv.audioCalls != 1 {
+		t.Fatalf("driver = %d; only the driver may fetch encrypted audio", drv.audioCalls)
 	}
 	if c := p.stored(t, "c-1"); c.MediaStatus != ClipMediaProcessing || c.AudioObjectKey != "" {
 		t.Fatalf("clip = %s with audio %q; nothing should have been stored", c.MediaStatus, c.AudioObjectKey)
@@ -332,8 +327,8 @@ func TestIngestNeverSettlesForABareDownloadOfEncryptedAudio(t *testing.T) {
 	if delay := p.queue.delays[len(p.queue.delays)-1]; delay != ComputeIngestBackoff(2) {
 		t.Fatalf("delay = %v; want the usual step before a second try", delay)
 	}
-	if c := p.stored(t, "c-1"); !strings.Contains(c.ErrorMessage, "no token") {
-		t.Fatalf("waiting for %q; want what it is waiting for kept with it", c.ErrorMessage)
+	if c := p.stored(t, "c-1"); strings.Contains(c.ErrorMessage, "no token") || c.ErrorMessage == "" {
+		t.Fatalf("waiting for %q; want sanitized client-safe message without internal token details", c.ErrorMessage)
 	}
 
 	// The deadline passes with the token still missing.
@@ -343,9 +338,9 @@ func TestIngestNeverSettlesForABareDownloadOfEncryptedAudio(t *testing.T) {
 	}
 	c := p.stored(t, "c-1")
 	if c.UpstreamStatus != ClipUpstreamComplete || c.MediaStatus != ClipMediaFailed ||
-		c.ErrorStage != ClipErrStageMediaIngest || !strings.Contains(c.ErrorMessage, "no token") ||
+		c.ErrorStage != ClipErrStageMediaIngest || strings.Contains(c.ErrorMessage, "no token") ||
 		!strings.Contains(c.ErrorMessage, "exceeded max retry duration") {
-		t.Fatalf("clip = %s/%s %q; want the media given up, the generation not", c.UpstreamStatus, c.MediaStatus, c.ErrorMessage)
+		t.Fatalf("clip = %s/%s %q; want the media given up with sanitized message, the generation not", c.UpstreamStatus, c.MediaStatus, c.ErrorMessage)
 	}
 	if c.CreditsUsed != 5 {
 		t.Fatalf("credits = %d; the song was made and paid for", c.CreditsUsed)
@@ -438,15 +433,15 @@ func TestAbandonedSubmissionIsClosed(t *testing.T) {
 
 	f.uc.AbandonSubmission(ctx, payload, errors.New("storage is down"))
 	task, err := taskRepo.Get(ctx, payload.TaskID)
-	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitTimeout || task.ErrorMessage != "storage is down" {
-		t.Fatalf("task %s = %+v, %v; want it closed with submit_timeout", payload.TaskID, task, err)
+	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitTimeout || strings.Contains(task.ErrorMessage, "storage is down") || task.ErrorMessage == "" {
+		t.Fatalf("task %s = %+v, %v; want it closed with submit_timeout and sanitized client message", payload.TaskID, task, err)
 	}
 	if k, _ = f.keyRepo.Get(ctx, key.ID); k.TotalCalls != 1 || k.SuccessfulCalls != 0 {
 		t.Fatalf("key = %+v; want one failed call counted", k)
 	}
 	entry, err := f.logRepo.GetByRequestID(ctx, payload.RequestID)
-	if err != nil || entry.Status != UsageStatusFailed || entry.Credits != 0 {
-		t.Fatalf("log = %+v, %v; want it closed as failed", entry, err)
+	if err != nil || entry.Status != UsageStatusFailed || entry.Credits != 0 || !strings.Contains(entry.ErrorMessage, "storage is down") {
+		t.Fatalf("log = %+v, %v; want it closed as failed with raw admin error", entry, err)
 	}
 
 	// Told again, it counts nothing twice.
@@ -564,8 +559,9 @@ func TestSweepGivesBackWhatLostTasksLeftWaiting(t *testing.T) {
 	if len(p.queue.polls) != 1 || p.queue.polls[0].ClipID != "polling" || !p.queue.polls[0].DeadlineAt.Equal(made.Add(p.pipeline.tuning.SubmitTimeout+p.pipeline.tuning.PollTimeout)) {
 		t.Fatalf("polls = %+v; want the lost poll put back under the clip's own deadline", p.queue.polls)
 	}
-	if len(p.queue.ingests) != 1 || p.queue.ingests[0].ClipID != "ingesting" || !p.queue.ingests[0].DeadlineAt.Equal(made.Add(p.pipeline.tuning.IngestTimeout)) {
-		t.Fatalf("ingests = %+v; want the lost try put back under the clip's own deadline", p.queue.ingests)
+	wantIngestDeadline := made.Add(p.pipeline.tuning.SubmitTimeout + p.pipeline.tuning.PollTimeout + p.pipeline.tuning.IngestTimeout)
+	if len(p.queue.ingests) != 1 || p.queue.ingests[0].ClipID != "ingesting" || !p.queue.ingests[0].DeadlineAt.Equal(wantIngestDeadline) {
+		t.Fatalf("ingests = %+v; want the lost try put back under the clip's anchored deadline %v", p.queue.ingests, wantIngestDeadline)
 	}
 	if c := p.stored(t, "polling"); c.UpstreamStatus != ClipUpstreamQueued || !strings.Contains(c.ErrorMessage, "asked about again") {
 		t.Fatalf("clip = %+v; want it unchanged but for why it is waiting", c)
@@ -621,11 +617,238 @@ func TestARequestEndsOnceEveryClipHasEnded(t *testing.T) {
 	if got, _ := logs.GetByRequestID(ctx, "req-1"); got.Status != UsageStatusRunning {
 		t.Fatalf("status = %s; the second clip is not done until its media is in", got.Status)
 	}
-	// It is: the request is over, and failed for the first clip.
+	// It is: the request is over, and succeeded (partial success matches
+	// taskSyncClipObserver: completeCount > 0 => success).
 	obs.OnClipEvent(ctx, ClipEvent{Type: ClipEventMediaReady, Clip: &SunoClip{
 		ClipID: "clip-2", RequestID: "req-1", UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
 	}})
-	if got, _ := logs.GetByRequestID(ctx, "req-1"); got.Status != UsageStatusFailed {
-		t.Fatalf("status = %s; want the request closed as failed", got.Status)
+	if got, _ := logs.GetByRequestID(ctx, "req-1"); got.Status != UsageStatusSuccess {
+		t.Fatalf("status = %s; want the request closed as success when at least one clip completed", got.Status)
+	}
+
+	// When EVERY clip fails, the request closes as failed.
+	_ = logs.Create(ctx, &SunoUsageLog{
+		ID: "req-2", Operation: "generate", Status: UsageStatusRunning,
+		Clips: []SunoUsageClip{{ID: "clip-a", Status: ClipUpstreamSubmitted}, {ID: "clip-b", Status: ClipUpstreamSubmitted}},
+	})
+	obs.OnClipEvent(ctx, ClipEvent{Type: ClipEventUpstreamFailed, Clip: &SunoClip{
+		ClipID: "clip-a", RequestID: "req-2", UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending,
+	}})
+	if got, _ := logs.GetByRequestID(ctx, "req-2"); got.Status != UsageStatusRunning {
+		t.Fatalf("status = %s; second clip still running", got.Status)
+	}
+	obs.OnClipEvent(ctx, ClipEvent{Type: ClipEventUpstreamFailed, Clip: &SunoClip{
+		ClipID: "clip-b", RequestID: "req-2", UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending,
+	}})
+	if got, _ := logs.GetByRequestID(ctx, "req-2"); got.Status != UsageStatusFailed {
+		t.Fatalf("status = %s; want the request closed as failed when every clip failed", got.Status)
+	}
+}
+
+func TestTaskSyncClipObserverAggregatesByUpstreamStatus(t *testing.T) {
+	p := newPipelineFixture(t, nil)
+	owner := p.addAccount(t, "owner", 1, "tok")
+	ctx := context.Background()
+
+	taskID := uuid.New()
+	_ = p.tasks.Create(ctx, &SunoTask{
+		ID: taskID, RequestID: "req-sync", APIKeyID: uuid.New(), AccountID: &owner.ID,
+		Operation: "generate", Status: ClipUpstreamQueued,
+	})
+	p.clip(t, &SunoClip{
+		ClipID: "c-media-fail", TaskID: &taskID, AccountID: owner.ID, APIKeyID: uuid.New(),
+		Operation: "generate", UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaPending,
+		CreditsUsed: 5,
+	})
+
+	// Media ingest fails: suno_tasks must NOT be locked into terminal error.
+	p.pipeline.MarkMediaIngestFailed(ctx, "c-media-fail", "minio dial tcp 10.0.0.1:9000: connection refused")
+	clip := p.stored(t, "c-media-fail")
+	if clip.MediaStatus != ClipMediaFailed || strings.Contains(clip.ErrorMessage, "10.0.0.1") {
+		t.Fatalf("clip = %+v; want failed with sanitized client error", clip)
+	}
+	task, _ := p.tasks.Get(ctx, taskID)
+	if task.Status == ClipUpstreamError {
+		t.Fatalf("task status = %s; media_status=failed must not lock task into terminal error", task.Status)
+	}
+
+	// Stale UpdateMedia without AllowFromFailed must NOT clobber failed.
+	processing := ClipMediaProcessing
+	if _, applied, err := p.clips.UpdateMedia(ctx, "c-media-fail", SunoClipMediaUpdate{MediaStatus: &processing}); err != nil || applied {
+		t.Fatalf("UpdateMedia on failed without AllowFromFailed = applied=%v err=%v; want false", applied, err)
+	}
+
+	// Explicit re-ingest (AllowFromFailed / Reingest: true) succeeds and task becomes complete.
+	ready := ClipMediaReady
+	key := "clips/c-media-fail/audio.m4a"
+	updated, applied, err := p.clips.UpdateMedia(ctx, "c-media-fail", SunoClipMediaUpdate{
+		MediaStatus:     &ready,
+		AudioObjectKey:  &key,
+		AllowFromFailed: true,
+	})
+	if err != nil || !applied {
+		t.Fatalf("explicit re-ingest UpdateMedia = applied=%v err=%v", applied, err)
+	}
+	p.pipeline.emit(ctx, ClipEventMediaReady, updated)
+
+	task, _ = p.tasks.Get(ctx, taskID)
+	if task.Status != ClipUpstreamComplete || task.CreditsUsed != 5 {
+		t.Fatalf("task = %+v; want complete with 5 credits", task)
+	}
+	resp := p.pipeline.BuildClientTaskResponse(ctx, task, []*SunoClip{updated})
+	if resp.Status != ClipUpstreamComplete || resp.Clips[0].AudioURL == nil || !strings.Contains(*resp.Clips[0].AudioURL, ".m4a") {
+		t.Fatalf("BuildClientTaskResponse = %+v; want complete with .m4a filename derived from AudioObjectKey", resp)
+	}
+}
+
+func TestSweepStaleQueuedZeroClipMIDITasksAndAnchoredFinalAttempt(t *testing.T) {
+	p := newPipelineFixture(t, nil)
+	logs := &memSunoUsageLogRepo{}
+	p.pipeline.AddObserver(NewUsageLogClipObserver(logs))
+	owner := p.addAccount(t, "owner", 1, "tok")
+	ctx := context.Background()
+
+	// 1. Stale queued generation task with 0 clips (crash after MarkSubmitted).
+	orphanTaskID := uuid.New()
+	_ = p.tasks.Create(ctx, &SunoTask{
+		ID: orphanTaskID, RequestID: "req-orphan-q", APIKeyID: uuid.New(), AccountID: &owner.ID,
+		Operation: "generate", Status: ClipUpstreamQueued,
+	})
+	_ = logs.Create(ctx, &SunoUsageLog{ID: "req-orphan-q", Status: UsageStatusRunning})
+
+	// 2. Stale non-terminal MIDI task (non-nil AccountID).
+	midiTaskID := uuid.New()
+	_ = p.tasks.Create(ctx, &SunoTask{
+		ID: midiTaskID, RequestID: "req-stale-midi", APIKeyID: uuid.New(), AccountID: &owner.ID,
+		Operation: "midi", Status: ClipUpstreamQueued,
+	})
+	_ = logs.Create(ctx, &SunoUsageLog{ID: "req-stale-midi", Status: UsageStatusRunning})
+
+	// 3. Healthy queued generation task WITH a clip -> must NOT be given up!
+	healthyTaskID := uuid.New()
+	_ = p.tasks.Create(ctx, &SunoTask{
+		ID: healthyTaskID, RequestID: "req-healthy-q", APIKeyID: uuid.New(), AccountID: &owner.ID,
+		Operation: "generate", Status: ClipUpstreamQueued,
+	})
+	p.clip(t, &SunoClip{
+		ClipID: "c-healthy", TaskID: &healthyTaskID, AccountID: owner.ID,
+		UpstreamStatus: ClipUpstreamStreaming, MediaStatus: ClipMediaPending,
+	})
+
+	// 4. Clip well past anchored ingest deadline -> SweepStale sets FinalAttempt=true
+	// so it gets one last check and converges instead of sliding forever.
+	p.clip(t, &SunoClip{
+		ClipID: "c-past-ingest", AccountID: owner.ID,
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaProcessing,
+		UpstreamAudioURL: "https://cdn.suno.ai/x.mp3",
+	})
+
+	made := p.clock
+	p.clock = made.Add(60 * time.Minute)
+	res, err := p.pipeline.SweepStale(ctx)
+	if err != nil {
+		t.Fatalf("SweepStale: %v", err)
+	}
+	if res.GivenUp != 2 {
+		t.Fatalf("res.GivenUp = %d; want 2 (orphan queued + stale midi)", res.GivenUp)
+	}
+	if t1, _ := p.tasks.Get(ctx, orphanTaskID); t1.Status != ClipUpstreamUnknown || t1.ErrorStage != ClipErrStageSubmitUnknown {
+		t.Fatalf("orphan queued task = %+v; want unknown/submit_unknown", t1)
+	}
+	if t2, _ := p.tasks.Get(ctx, midiTaskID); t2.Status != ClipUpstreamUnknown || t2.ErrorStage != ClipErrStagePollTimeout {
+		t.Fatalf("stale midi task = %+v; want unknown/poll_timeout", t2)
+	}
+	if t3, _ := p.tasks.Get(ctx, healthyTaskID); t3.Status != ClipUpstreamQueued {
+		t.Fatalf("healthy queued task with clips = %+v; must not be given up", t3)
+	}
+	if l1, _ := logs.GetByRequestID(ctx, "req-orphan-q"); l1.Status != UsageStatusFailed {
+		t.Fatalf("orphan usage log = %+v; want closed as failed", l1)
+	}
+	if l2, _ := logs.GetByRequestID(ctx, "req-stale-midi"); l2.Status != UsageStatusFailed {
+		t.Fatalf("stale midi usage log = %+v; want closed as failed", l2)
+	}
+
+	// Verify c-past-ingest got FinalAttempt=true and anchored (non-sliding) deadline.
+	wantIngestDeadline := made.Add(p.pipeline.tuning.SubmitTimeout + p.pipeline.tuning.PollTimeout + p.pipeline.tuning.IngestTimeout)
+	if len(p.queue.ingests) != 1 || !p.queue.ingests[0].FinalAttempt || !p.queue.ingests[0].DeadlineAt.Equal(wantIngestDeadline) {
+		t.Fatalf("ingests = %+v; want FinalAttempt=true and anchored deadline %v", p.queue.ingests, wantIngestDeadline)
+	}
+	// Running that FinalAttempt when driver cannot fetch converges clip to media_status=failed in 1 try.
+	if err := p.pipeline.IngestMedia(ctx, p.queue.ingests[0]); err != nil {
+		t.Fatalf("IngestMedia FinalAttempt: %v", err)
+	}
+	if c := p.stored(t, "c-past-ingest"); c.MediaStatus != ClipMediaFailed {
+		t.Fatalf("c-past-ingest = %+v; want converged to failed after FinalAttempt", c)
+	}
+}
+
+func TestPipelineHygieneFixes(t *testing.T) {
+	// 1. EstimateClipCredits includes infill.
+	if got := EstimateClipCredits("infill", "v6"); got != 5 {
+		t.Fatalf("EstimateClipCredits(infill) = %d; want 5", got)
+	}
+
+	// 2. PollClip preserves 0-credit trailing stem clip instead of overwriting with 10.
+	p := newPipelineFixture(t, nil)
+	owner := p.addAccount(t, "owner", 1, "tok")
+	ctx := context.Background()
+	p.clip(t, &SunoClip{
+		ClipID: "stem-trailing", AccountID: owner.ID, Operation: "stems",
+		UpstreamStatus: ClipUpstreamQueued, MediaStatus: ClipMediaPending, CreditsUsed: 0,
+	})
+	p.driver.fn = refuse(http.StatusOK, `{"id":"stem-trailing","status":"complete","audio_url":"https://cdn.suno.ai/s.mp3"}`)
+	if err := p.pipeline.PollClip(ctx, SunoPollClipPayload{ClipID: "stem-trailing", Attempt: 1, DeadlineAt: p.clock.Add(time.Minute)}); err != nil {
+		t.Fatalf("PollClip stem: %v", err)
+	}
+	if c := p.stored(t, "stem-trailing"); c.CreditsUsed != 0 {
+		t.Fatalf("trailing stem CreditsUsed = %d; want 0 preserved", c.CreditsUsed)
+	}
+
+	// 3. IngestMedia with uc.store == nil returns retryable error instead of marking ready.
+	pNoStore := newPipelineFixture(t, nil)
+	pNoStore.pipeline.store = nil
+	pNoStore.clip(t, &SunoClip{
+		ClipID: "c-nostore", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaPending,
+		UpstreamAudioURL: "https://cdn.suno.ai/a.mp3",
+	})
+	if err := pNoStore.pipeline.IngestMedia(ctx, SunoMediaIngestPayload{ClipID: "c-nostore", Attempt: 1}); err == nil {
+		t.Fatal("IngestMedia with nil store must return error, not mark ready")
+	}
+	if c := pNoStore.stored(t, "c-nostore"); c.MediaStatus == ClipMediaReady {
+		t.Fatalf("c-nostore marked ready with empty AudioObjectKey: %+v", c)
+	}
+
+	// 4. downloadMedia returns retryable error when owning account is disabled (no raw net/http fallback).
+	_ = p.accRepo.SetStatus(ctx, owner.ID, SunoAccountStatusDisabled, "disabled")
+	if _, _, err := p.pipeline.downloadMedia(ctx, &SunoClip{ClipID: "c-1", AccountID: owner.ID}, "http://127.0.0.1:1/cover.jpg"); err == nil {
+		t.Fatal("downloadMedia must fail when owning account is disabled instead of falling back to raw net/http")
+	}
+
+	// 5. fetchUpstreamClip does not nil out req.Account when ForceRefreshAccessToken returns nil account.
+	_ = p.accRepo.SetStatus(ctx, owner.ID, SunoAccountStatusActive, "")
+	p.tokens.refresh[owner.ID] = "fresh-tok"
+	calls := 0
+	p.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		calls++
+		if req.Account == nil {
+			t.Fatal("req.Account became nil after ForceRefreshAccessToken")
+		}
+		if calls == 1 {
+			return &SunoUpstreamResponse{StatusCode: http.StatusUnauthorized}, nil
+		}
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"c-1","status":"queued"}`)}, nil
+	}
+	if resp, err := p.pipeline.fetchUpstreamClip(ctx, p.driver, owner, "c-1"); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("fetchUpstreamClip = %+v, %v", resp, err)
+	}
+
+	// 6. BuildLocalDownloadResponse derives extension from AudioObjectKey and rejects wav.
+	clipM4A := &SunoClip{ClipID: "c-m4a", Title: "Song", AudioObjectKey: "clips/c-m4a/audio.m4a"}
+	dl, ok, err := p.pipeline.BuildLocalDownloadResponse(ctx, clipM4A, "")
+	if err != nil || !ok || dl.Format != "m4a" || dl.URL == nil || !strings.Contains(*dl.URL, "Song.m4a") {
+		t.Fatalf("BuildLocalDownloadResponse m4a = %+v, ok=%v, err=%v", dl, ok, err)
+	}
+	if _, _, err := p.pipeline.BuildLocalDownloadResponse(ctx, clipM4A, "wav"); !errors.Is(err, ErrSunoUnsupportedFormat) {
+		t.Fatalf("BuildLocalDownloadResponse wav err = %v; want ErrSunoUnsupportedFormat", err)
 	}
 }

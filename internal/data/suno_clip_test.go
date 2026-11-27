@@ -8,6 +8,7 @@ import (
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
 
 	"github.com/google/uuid"
 )
@@ -100,6 +101,13 @@ func TestSunoClipRepoGuardsIntegration(t *testing.T) {
 	if updated, applied, err := repo.UpdateMedia(ctx, ready.ClipID, biz.SunoClipMediaUpdate{MediaStatus: &processing}); err != nil || applied || updated.MediaStatus != biz.ClipMediaReady {
 		t.Fatalf("UpdateMedia on ready media = %v, %v; it must stay ready", applied, err)
 	}
+	mediaFailed := add(t, "media-failed-guard", biz.ClipUpstreamComplete, biz.ClipMediaFailed)
+	if updated, applied, err := repo.UpdateMedia(ctx, mediaFailed.ClipID, biz.SunoClipMediaUpdate{MediaStatus: &processing}); err != nil || applied || updated.MediaStatus != biz.ClipMediaFailed {
+		t.Fatalf("UpdateMedia on failed media without AllowFromFailed = %v, %v; it must stay failed", applied, err)
+	}
+	if updated, applied, err := repo.UpdateMedia(ctx, mediaFailed.ClipID, biz.SunoClipMediaUpdate{MediaStatus: &processing, AllowFromFailed: true}); err != nil || !applied || updated.MediaStatus != biz.ClipMediaProcessing {
+		t.Fatalf("UpdateMedia on failed media with AllowFromFailed = %v, %v; want applied", applied, err)
+	}
 
 	// A task accepts upstream submission once and links its real clips by task_id.
 	tasks := NewSunoTaskRepo(d)
@@ -111,6 +119,11 @@ func TestSunoClipRepoGuardsIntegration(t *testing.T) {
 	}
 	if updated, applied, err := tasks.MarkSubmitted(ctx, taskID, accID, 10); err != nil || !applied || updated.Status != biz.ClipUpstreamQueued || updated.AccountID == nil || *updated.AccountID != accID {
 		t.Fatalf("MarkSubmitted = %+v, %v, %v", updated, applied, err)
+	}
+	if _, applied, err := tasks.UpdateStatus(ctx, taskID, biz.SunoTaskUpdate{
+		Status: biz.ClipUpstreamError, OnlyUnsubmitted: true,
+	}); err != nil || applied {
+		t.Fatalf("UpdateStatus(OnlyUnsubmitted) on queued task = applied=%v err=%v; want false", applied, err)
 	}
 	if _, applied, err := tasks.MarkSubmitted(ctx, taskID, uuid.New(), 20); err != nil || applied {
 		t.Fatalf("MarkSubmitted twice = %v, %v; want idempotent no-op", applied, err)
@@ -230,5 +243,54 @@ func TestUsageLogEndsOnceEveryClipHasEndedIntegration(t *testing.T) {
 	got, err := logs.GetByRequestID(ctx, "req-1")
 	if err != nil || got.Status != biz.UsageStatusFailed {
 		t.Fatalf("log = %s, %v; want the request closed as failed", got.Status, err)
+	}
+}
+
+func TestSunoTaskRepoListStaleSubmittedIncludesQueuedZeroClipAndMIDIIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	tasks := NewSunoTaskRepo(d)
+	clips := NewSunoClipRepo(d)
+	now := time.Now().UTC()
+	old := now.Add(-20 * time.Minute)
+	keyID, accID := uuid.New(), uuid.New()
+
+	makeTask := func(id uuid.UUID, reqID, op, status string, acc *uuid.UUID) {
+		t.Helper()
+		if err := tasks.Create(ctx, &biz.SunoTask{
+			ID: id, RequestID: reqID, APIKeyID: keyID, AccountID: acc, Operation: op, Status: status,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.db.SunoTask.Update().Where(sunotask.IDEQ(id)).SetUpdatedAt(old).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	unsubID := uuid.New()
+	makeTask(unsubID, "req-unsub", "generate", biz.ClipUpstreamSubmitted, nil)
+	queuedEmptyID := uuid.New()
+	makeTask(queuedEmptyID, "req-q-empty", "generate", biz.ClipUpstreamQueued, &accID)
+	queuedWithClipID := uuid.New()
+	makeTask(queuedWithClipID, "req-q-clip", "generate", biz.ClipUpstreamQueued, &accID)
+	if err := clips.UpsertSubmitted(ctx, &biz.SunoClip{
+		ClipID: "clip-attached", TaskID: &queuedWithClipID, AccountID: accID, APIKeyID: keyID,
+		UpstreamStatus: biz.ClipUpstreamQueued, MediaStatus: biz.ClipMediaPending,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	midiID := uuid.New()
+	makeTask(midiID, "req-midi-stale", "midi", biz.ClipUpstreamQueued, &accID)
+
+	stale, err := tasks.ListStaleSubmitted(ctx, now.Add(-10*time.Minute), 100)
+	if err != nil {
+		t.Fatalf("ListStaleSubmitted: %v", err)
+	}
+	gotIDs := make(map[uuid.UUID]bool, len(stale))
+	for _, st := range stale {
+		gotIDs[st.ID] = true
+	}
+	if !gotIDs[unsubID] || !gotIDs[queuedEmptyID] || !gotIDs[midiID] || gotIDs[queuedWithClipID] {
+		t.Fatalf("stale task IDs = %v; want unsub+queuedEmpty+midi and NOT queuedWithClip", gotIDs)
 	}
 }

@@ -181,6 +181,7 @@ type SunoGatewayUsecase struct {
 	pipeline  *SunoClipPipelineUsecase
 	drivers   map[string]SunoDriver
 	voices    *SunoVoiceUsecase
+	groups    SunoGroupRepo
 	tuning    SunoTuning
 	now       func() time.Time
 }
@@ -224,6 +225,12 @@ func NewSunoGatewayUsecase(
 // steps through the voice usecase.
 func (uc *SunoGatewayUsecase) UseVoices(voices *SunoVoiceUsecase) {
 	uc.voices = voices
+}
+
+// UseGroups lets the gateway enforce per-group model allowlists (group.Models)
+// when selecting candidate accounts.
+func (uc *SunoGatewayUsecase) UseGroups(groups SunoGroupRepo) {
+	uc.groups = groups
 }
 
 // UseTuning sets what an operator may change about the pool: how long an
@@ -817,7 +824,11 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 
 	// One forced refresh on a 401: the token may only have aged out.
 	if resp.StatusCode == http.StatusUnauthorized {
-		if newToken, newAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID); rerr == nil && newToken != "" {
+		newToken, newAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID)
+		if rerr != nil {
+			return nil, 0, classifyTokenFailure(rerr)
+		}
+		if newToken != "" {
 			upReq.AccessToken = newToken
 			if newAcc != nil {
 				upReq.Account = newAcc
@@ -879,21 +890,18 @@ func (uc *SunoGatewayUsecase) markError(ctx context.Context, accID uuid.UUID, me
 // last known balance cannot pay for it.
 func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoAccount, groupID *uuid.UUID, route SunoGatewayRoute, now time.Time) []*SunoAccount {
 	cap, operation := route.Capability, route.Operation
-	exhausted := uc.billingExcluded(ctx, all, route.RequiredModel)
-	unsupported := make(map[uuid.UUID]bool, len(all))
-	if uc.state != nil {
-		for _, a := range all {
-			if ops, err := uc.state.UnsupportedOperations(ctx, a.ID); err == nil {
-				for _, op := range ops {
-					if op == operation {
-						unsupported[a.ID] = true
-					}
-				}
+	if uc.groups != nil && groupID != nil && route.RequiredModel != "" {
+		if g, err := uc.groups.Get(ctx, *groupID); err == nil && g != nil && len(g.Models) > 0 {
+			if !groupAllowsModel(g.Models, route.Model, route.RequiredModel) {
+				return nil
 			}
 		}
 	}
 
-	eligible := make([]*SunoAccount, 0, len(all))
+	// Pre-filter purely in memory before making any Redis calls so inactive,
+	// cooling, wrong-group, or driver-incompatible accounts do not incur N+1
+	// Redis lookups.
+	pre := make([]*SunoAccount, 0, len(all))
 	for _, a := range all {
 		if a.Status != SunoAccountStatusActive {
 			continue
@@ -906,12 +914,26 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 		if a.CooldownUntil != nil && a.CooldownUntil.After(now) {
 			continue
 		}
-		if exhausted[a.ID] || unsupported[a.ID] {
-			continue
-		}
 		drv := uc.drivers[a.AuthType]
 		if drv == nil || !drv.Supports(cap) {
 			continue
+		}
+		pre = append(pre, a)
+	}
+	if len(pre) == 0 {
+		return nil
+	}
+
+	exhausted := uc.billingExcluded(ctx, pre, route.RequiredModel)
+	eligible := make([]*SunoAccount, 0, len(pre))
+	for _, a := range pre {
+		if exhausted[a.ID] {
+			continue
+		}
+		if uc.state != nil {
+			if ops, err := uc.state.UnsupportedOperations(ctx, a.ID); err == nil && slices.Contains(ops, operation) {
+				continue
+			}
 		}
 		eligible = append(eligible, a)
 	}
@@ -1020,11 +1042,28 @@ func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog
 	}
 }
 
+// groupAllowsModel checks whether a group's non-empty model allowlist permits
+// the requested v0 or Studio model name.
+func groupAllowsModel(allowed []string, v0Model, requiredStudioModel string) bool {
+	reqStudio := strings.ToLower(strings.TrimSpace(requiredStudioModel))
+	reqV0 := strings.ToLower(strings.TrimSpace(v0Model))
+	for _, m := range allowed {
+		entry := strings.ToLower(strings.TrimSpace(m))
+		if entry == "" {
+			continue
+		}
+		if (reqV0 != "" && entry == reqV0) || entry == reqStudio || strings.EqualFold(StudioModelFor(entry), reqStudio) {
+			return true
+		}
+	}
+	return false
+}
+
 // settleCtx gives a settlement a few seconds of its own. A caller is free to
 // hang up as soon as it has its answer, and what it owes must not depend on
 // its staying.
 func settleCtx(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 }
 
 // recordKeyUsage counts a call on its key: a statistic, never a limit.
@@ -1093,15 +1132,23 @@ func (uc *SunoGatewayUsecase) handleLocalTaskRead(ctx context.Context, reqID, ra
 
 func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string, route SunoGatewayRoute, body []byte) *SunoGatewayResponse {
 	clip, err := uc.pipeline.GetClip(ctx, route.AffinityID)
-	if err != nil || clip == nil {
+	if errors.Is(err, ErrSunoClipNotFound) || (err == nil && clip == nil) {
 		return nil
+	}
+	if err != nil {
+		log.Error("suno gateway local clip lookup failed", "request_id", reqID, "clip_id", route.AffinityID, "err", err)
+		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 	}
 	if route.LocalDownload {
 		var req V0DownloadAudioRequest
 		_ = json.Unmarshal(body, &req)
-		format := req.Format
+		format := strings.ToLower(strings.TrimSpace(req.Format))
+		storedFmt := audioExtFromObjectKey(clip.AudioObjectKey)
+		if format == "wav" && storedFmt != "wav" {
+			return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", `wav format is not supported by this gateway; use "mp3"`)
+		}
 		if format == "" {
-			format = "mp3"
+			format = storedFmt
 		}
 		if req.Confirm == nil || !*req.Confirm {
 			msg := "Call again with confirm: true to mint a download URL."
@@ -1137,8 +1184,15 @@ func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string
 			}
 		}
 		dl, ok, derr := uc.pipeline.BuildLocalDownloadResponse(ctx, clip, format)
-		if derr != nil || !ok {
-			return nil
+		if errors.Is(derr, ErrSunoUnsupportedFormat) {
+			return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", `wav format is not supported by this gateway; use "mp3"`)
+		}
+		if derr != nil {
+			log.Error("suno gateway presign clip download failed", "request_id", reqID, "clip_id", clip.ClipID, "err", derr)
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to generate download URL")
+		}
+		if !ok {
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Media storage is unavailable")
 		}
 		raw, _ := json.Marshal(dl)
 		return &SunoGatewayResponse{

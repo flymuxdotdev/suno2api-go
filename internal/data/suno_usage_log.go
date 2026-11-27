@@ -283,12 +283,38 @@ func (r *sunoUsageLogRepo) List(ctx context.Context, filter biz.SunoUsageFilter)
 		q = q.Where(sunousagelog.AccountIDEQ(*filter.AccountID))
 	}
 
+	needle := strings.ToLower(strings.TrimSpace(filter.Query))
+	if needle == "" && !filter.FailoverOnly {
+		total, err := q.Clone().Count(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		if total == 0 || filter.Offset >= total {
+			return []*biz.SunoUsageLog{}, int64(total), nil
+		}
+		page := q.Order(ent.Desc(sunousagelog.FieldCreatedAt))
+		if filter.Offset > 0 {
+			page = page.Offset(filter.Offset)
+		}
+		if filter.Limit > 0 {
+			page = page.Limit(filter.Limit)
+		}
+		rows, err := page.All(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		out := make([]*biz.SunoUsageLog, len(rows))
+		for i, row := range rows {
+			out[i] = sunoUsageLogToBiz(row)
+		}
+		return out, int64(total), nil
+	}
+
 	rows, err := q.Order(ent.Desc(sunousagelog.FieldCreatedAt)).All(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	needle := strings.ToLower(strings.TrimSpace(filter.Query))
 	filtered := make([]*biz.SunoUsageLog, 0, len(rows))
 	for _, row := range rows {
 		item := sunoUsageLogToBiz(row)

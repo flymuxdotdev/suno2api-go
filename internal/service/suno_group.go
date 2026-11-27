@@ -67,7 +67,7 @@ func (s *SunoGroupService) UpdateSunoGroup(ctx context.Context, req *sunov1.Upda
 }
 
 func (s *SunoGroupService) DeleteSunoGroups(ctx context.Context, req *sunov1.DeleteSunoGroupsRequest) (*sunov1.DeleteSunoGroupsReply, error) {
-	ids, err := parseUUIDList(req.GetIds())
+	ids, err := parseUUIDListNamed(req.GetIds(), "invalid group id")
 	if err != nil {
 		return nil, err
 	}
