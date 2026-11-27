@@ -229,7 +229,9 @@ func oggDecoder(b []byte) (codec.Decoder, error) {
 			return nil, err
 		}
 		h := or.Header()
-		return opuscodec.NewDecoder(or, h.SampleRate, h.Channels)
+		// Per RFC 7845, OpusHead.SampleRate is purely informational (often 0
+		// or the original source rate); Opus always decodes at 48 kHz.
+		return opuscodec.NewDecoder(or, 48000, h.Channels)
 	case "vorbis":
 		return newVorbisDecoder(streams[0])
 	default:
@@ -263,7 +265,7 @@ func newVorbisDecoder(stream *ogg.Stream) (*vorbisDecoder, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := validateVorbisHeader(packet); err != nil {
+		if err := validateVorbisHeader(packet, d.dec.Channels()); err != nil {
 			return nil, err
 		}
 		if err := d.dec.ReadHeader(packet); err != nil {

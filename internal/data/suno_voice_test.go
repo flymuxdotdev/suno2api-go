@@ -266,9 +266,19 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		if limited, err := enrolments.OrphanVoiceRecordings(ctx, before, 1); err != nil || len(limited) != 1 {
 			t.Errorf("orphans with a limit of 1 = %+v, %v", limited, err)
 		}
-		must(t, enrolments.DeleteVoiceRecording(ctx, "rec-old"))
+		deleted, err := enrolments.DeleteVoiceRecording(ctx, "rec-old")
+		must(t, err)
+		if !deleted {
+			t.Fatal("DeleteVoiceRecording(rec-old) = false, want true")
+		}
 		if _, err := enrolments.GetVoiceRecording(ctx, "rec-old"); !errors.Is(err, biz.ErrVoiceRecordingNotFound) {
 			t.Errorf("the recording is still there: %v", err)
+		}
+		// A recording already attached to a voice must NOT be deleted.
+		deletedAttached, err := enrolments.DeleteVoiceRecording(ctx, "rec-1")
+		must(t, err)
+		if deletedAttached {
+			t.Fatal("DeleteVoiceRecording deleted a recording already attached to a voice")
 		}
 	})
 }

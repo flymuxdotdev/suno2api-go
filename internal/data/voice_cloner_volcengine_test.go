@@ -95,8 +95,15 @@ func newVolcengineStub(t *testing.T, answer func(path string, body map[string]an
 	s.srv = httptest.NewServer(http.HandlerFunc(s.handle))
 	t.Cleanup(s.srv.Close)
 	s.url = func() string { return s.srv.URL }
-	cloner := NewVolcengineVoiceCloner("test-key", s.srv.URL, 5*time.Second).(*volcengineVoiceCloner)
-	cloner.pollEvery = time.Millisecond
+	cloner := &volcengineVoiceCloner{
+		apiKey:        "test-key",
+		baseURL:       strings.TrimRight(s.srv.URL, "/"),
+		apiHTTP:       &http.Client{Timeout: 5 * time.Second, CheckRedirect: volcengineNoRedirect},
+		dlHTTP:        &http.Client{Timeout: 5 * time.Second, CheckRedirect: volcengineNoRedirect},
+		allowInsecure: true,
+		pollEvery:     time.Millisecond,
+		maxPolls:      volcengineMaxPollAttempts,
+	}
 	return cloner, s
 }
 
@@ -213,7 +220,7 @@ func TestVolcengineVoiceClonerOnlySampleRefusalIsPermanent(t *testing.T) {
 		refused bool
 	}{
 		{"voiceprint check not passed", 400, map[string]any{"code": 45001104}, 45001104, true},
-		{"audio could not be decoded", 400, map[string]any{"code": 45001105}, 45001105, true},
+		{"audio fetch failure is transient", 400, map[string]any{"code": 45001105}, 45001105, false},
 		{"poor audio", 400, map[string]any{"code": 45001114}, 45001114, true},
 		{"no vocals", 400, map[string]any{"code": 45001122}, 45001122, true},
 		{"audio refused by moderation", 400, map[string]any{"code": 45001127}, 45001127, true},
@@ -297,4 +304,118 @@ func TestVolcengineVoiceClonerPing(t *testing.T) {
 	if err := NewVolcengineVoiceCloner("", "", 0).Ping(context.Background()); err == nil {
 		t.Error("ping without a key succeeded")
 	}
+}
+
+func TestVolcengineVoiceClonerSecurityAndPollCap(t *testing.T) {
+	t.Run("production rejects non-HTTPS baseURL", func(t *testing.T) {
+		cloner := NewVolcengineVoiceCloner("test-key", "http://127.0.0.1:8080", time.Second)
+		if err := cloner.Ping(context.Background()); err == nil || !strings.Contains(err.Error(), "https") {
+			t.Fatalf("expected https error for http baseURL, got: %v", err)
+		}
+	})
+
+	t.Run("production rejects loopback/private IPs via DialContext", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+		cloner := NewVolcengineVoiceCloner("test-key", srv.URL, 2*time.Second)
+		err := cloner.Ping(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "blocked non-public IP") {
+			t.Fatalf("expected SSRF block for loopback TLS server, got: %v", err)
+		}
+	})
+
+	t.Run("production rejects non-HTTPS demo_audio URL", func(t *testing.T) {
+		cloner := NewVolcengineVoiceCloner("test-key", "https://openspeech.bytedance.com", time.Second).(*volcengineVoiceCloner)
+		if _, err := cloner.download(context.Background(), "http://example.com/demo.wav"); err == nil || !strings.Contains(err.Error(), "https") {
+			t.Fatalf("expected https error for http demo_audio URL, got: %v", err)
+		}
+	})
+
+	t.Run("API client does not follow redirects or leak X-Api-Key", func(t *testing.T) {
+		var leakedKey string
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			leakedKey = r.Header.Get("X-Api-Key")
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer target.Close()
+
+		redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL+"/steal", http.StatusFound)
+		}))
+		defer redirector.Close()
+
+		cloner := &volcengineVoiceCloner{
+			apiKey:        "secret-key",
+			baseURL:       redirector.URL,
+			apiHTTP:       &http.Client{Timeout: 2 * time.Second, CheckRedirect: volcengineNoRedirect},
+			dlHTTP:        &http.Client{Timeout: 2 * time.Second, CheckRedirect: volcengineNoRedirect},
+			allowInsecure: true,
+			pollEvery:     time.Millisecond,
+		}
+		if err := cloner.Ping(context.Background()); err == nil {
+			t.Fatal("expected redirect response to fail Ping")
+		}
+		if leakedKey != "" {
+			t.Fatalf("X-Api-Key leaked to redirect target: %q", leakedKey)
+		}
+	})
+
+	t.Run("download client does not follow redirects", func(t *testing.T) {
+		var followed bool
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			followed = true
+			_, _ = w.Write(testWAV(3))
+		}))
+		defer target.Close()
+
+		redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL+"/demo.wav", http.StatusFound)
+		}))
+		defer redirector.Close()
+
+		cloner := &volcengineVoiceCloner{
+			apiKey:        "test-key",
+			baseURL:       redirector.URL,
+			apiHTTP:       &http.Client{Timeout: 2 * time.Second, CheckRedirect: volcengineNoRedirect},
+			dlHTTP:        &http.Client{Timeout: 2 * time.Second, CheckRedirect: volcengineNoRedirect},
+			allowInsecure: true,
+		}
+		if _, err := cloner.download(context.Background(), redirector.URL+"/demo.wav"); err == nil {
+			t.Fatal("expected redirect on demo download to fail")
+		}
+		if followed {
+			t.Fatal("demo download followed redirect")
+		}
+	})
+
+	t.Run("training poll loop is capped", func(t *testing.T) {
+		cloner, stub := newVolcengineStub(t, func(string, map[string]any, int) (int, any) {
+			return http.StatusOK, map[string]any{"status": 1}
+		})
+		cloner.maxPolls = 3
+		_, err := cloner.Speak(context.Background(), biz.VoiceSpeechInput{Sample: testWAV(12), Language: "zh", Text: "请朗读这句话"})
+		if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("expected training timeout error, got: %v", err)
+		}
+		if gets := stub.callsTo(volcengineGetVoicePath); len(gets) != 3 {
+			t.Fatalf("get_voice called %d times, want 3", len(gets))
+		}
+	})
+
+	t.Run("demo audio capped to VoiceVocalMaxSeconds", func(t *testing.T) {
+		cloner, stub := newVolcengineStub(t, nil)
+		stub.answer = func(string, map[string]any, int) (int, any) { return http.StatusOK, stub.registered() }
+		stub.demo = testWAV(35) // 35s > 30s cap
+
+		wav, err := cloner.Speak(context.Background(), biz.VoiceSpeechInput{Sample: testWAV(12), Language: "zh", Text: "请朗读这句话"})
+		if err != nil {
+			t.Fatalf("speak: %v", err)
+		}
+		dur, ok := wavDuration(wav)
+		if !ok || dur > biz.VoiceVocalMaxSeconds+0.05 {
+			t.Fatalf("demo WAV duration = %.2fs (ok=%v), want <= %.0fs", dur, ok, biz.VoiceVocalMaxSeconds)
+		}
+	})
 }

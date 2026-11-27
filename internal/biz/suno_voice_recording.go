@@ -49,7 +49,7 @@ func (uc *SunoVoiceUsecase) EnqueueRecording(
 		if sourceID == "" {
 			return VoiceStepErrorResponse(reqID, ErrVoiceRecordingIDRequired), false
 		}
-		if _, _, err := uc.recordingAccount(ctx, sourceID); err != nil {
+		if _, _, err := uc.recordingAccount(ctx, sourceID, key.GroupID); err != nil {
 			return VoiceStepErrorResponse(reqID, err), false
 		}
 		wav, duration, err := uc.audio.ToWAV(ctx, req.Body, params.Ext, VoiceVocalMaxSeconds)
@@ -236,7 +236,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceRecording(ctx context.Context, p SunoVoi
 	}
 
 	if p.Verification {
-		_, acc, rerr := uc.recordingAccount(ctx, p.SourceRecordingID)
+		_, acc, rerr := uc.recordingAccount(ctx, p.SourceRecordingID, p.GroupID)
 		if rerr != nil {
 			uc.finishVoiceRecordingFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageUpstream, UsageErrNoAccount, rerr.Error())
 			return nil
@@ -347,6 +347,7 @@ func (uc *SunoVoiceUsecase) uploadVoiceOnAccount(ctx context.Context, acc *SunoA
 			VocalEndS:         p.VocalEndS,
 			Verification:      p.Verification,
 			WaitForProcessing: voiceProcessWait,
+			RefreshToken:      uc.tokenRefresher(acc.ID),
 		})
 		return uerr
 	})
@@ -354,7 +355,7 @@ func (uc *SunoVoiceUsecase) uploadVoiceOnAccount(ctx context.Context, acc *SunoA
 		return nil, err
 	}
 	if clip == nil || clip.Failed() {
-		return nil, errors.New("Suno could not process the voice recording")
+		return nil, ErrVoiceRecordingFailed
 	}
 	if !clip.Ready() || strings.TrimSpace(clip.VoiceRecordingID) == "" {
 		return nil, ErrVoiceRecordingNotReady
@@ -376,43 +377,44 @@ func (uc *SunoVoiceUsecase) finishVoiceRecordingSuccess(
 	}
 
 	if !p.Verification {
+		if strings.TrimSpace(p.SampleObjectKey) == "" {
+			uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamUnknown, ClipErrStageSubmitUnknown, UsageErrUpstreamError, "Suno accepted the voice recording, but its pending sample key is missing")
+			return nil
+		}
+		var sampleWAV []byte
+		serr := retryTimes(ctx, sunoBindAttempts, func() error {
+			b, rerr := uc.readPendingObject(ctx, p.SampleObjectKey)
+			if rerr != nil {
+				return rerr
+			}
+			if len(b) == 0 {
+				return ErrVoiceSampleMissing
+			}
+			sampleWAV = b
+			return nil
+		})
+		if serr != nil || len(sampleWAV) == 0 {
+			uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamUnknown, ClipErrStageSubmitUnknown, UsageErrUpstreamError, fmt.Sprintf("Suno accepted the voice recording, but the gateway could not read its pending sample: %v", serr))
+			return nil
+		}
+		sampleKey := VoiceSampleObjectKey(recID)
+		if perr := retryTimes(ctx, sunoBindAttempts, func() error {
+			_, err := uc.store.Put(ctx, sampleKey, bytes.NewReader(sampleWAV), int64(len(sampleWAV)), "audio/wav")
+			return err
+		}); perr != nil {
+			uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamUnknown, ClipErrStageSubmitUnknown, UsageErrUpstreamError, fmt.Sprintf("Suno accepted the voice recording, but the gateway could not archive its sample: %v", perr))
+			return nil
+		}
+
 		rec := &SunoVoiceRecording{
 			ID:              recID,
 			AccountID:       acc.ID,
 			APIKeyID:        p.APIKeyID,
 			Kind:            VoiceRecordingSource,
 			ProcessedClipID: strings.TrimSpace(clip.ID),
+			SampleObjectKey: sampleKey,
 			VocalStartS:     vocalStart,
 			VocalEndS:       vocalEnd,
-		}
-		if p.SampleObjectKey != "" {
-			var sampleWAV []byte
-			serr := retryTimes(ctx, sunoBindAttempts, func() error {
-				b, rerr := uc.readPendingObject(ctx, p.SampleObjectKey)
-				if errors.Is(rerr, ErrObjectNotFound) {
-					return nil
-				}
-				if rerr != nil {
-					return rerr
-				}
-				sampleWAV = b
-				return nil
-			})
-			if serr != nil {
-				uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamUnknown, ClipErrStageSubmitUnknown, UsageErrUpstreamError, fmt.Sprintf("Suno accepted the voice recording, but the gateway could not read its pending sample: %v", serr))
-				return nil
-			}
-			if len(sampleWAV) > 0 {
-				sampleKey := VoiceSampleObjectKey(recID)
-				if perr := retryTimes(ctx, sunoBindAttempts, func() error {
-					_, err := uc.store.Put(ctx, sampleKey, bytes.NewReader(sampleWAV), int64(len(sampleWAV)), "audio/wav")
-					return err
-				}); perr != nil {
-					uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamUnknown, ClipErrStageSubmitUnknown, UsageErrUpstreamError, fmt.Sprintf("Suno accepted the voice recording, but the gateway could not archive its sample: %v", perr))
-					return nil
-				}
-				rec.SampleObjectKey = sampleKey
-			}
 		}
 		if err := retryTimes(ctx, sunoBindAttempts, func() error {
 			err := uc.enrolments.CreateVoiceRecording(ctx, rec)
@@ -424,6 +426,11 @@ func (uc *SunoVoiceUsecase) finishVoiceRecordingSuccess(
 			}
 			return err
 		}); err != nil {
+			if uc.store != nil {
+				dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_ = uc.store.Delete(dctx, sampleKey)
+				dcancel()
+			}
 			uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamUnknown, ClipErrStageSubmitUnknown, UsageErrUpstreamError, fmt.Sprintf("Suno accepted the voice recording, but the gateway could not persist it: %v", err))
 			return nil
 		}
@@ -440,15 +447,20 @@ func (uc *SunoVoiceUsecase) finishVoiceRecordingSuccess(
 			VocalEndS:        vocalEnd,
 		},
 	}
+	var applied bool
 	if err := retryTimes(ctx, sunoBindAttempts, func() error {
-		_, _, err := uc.tasks.UpdateStatus(ctx, p.TaskID, SunoTaskUpdate{
+		var uerr error
+		_, applied, uerr = uc.tasks.UpdateStatus(ctx, p.TaskID, SunoTaskUpdate{
 			Status:    ClipUpstreamComplete,
 			AccountID: &accID,
 			Result:    result,
 		})
-		return err
+		return uerr
 	}); err != nil {
 		uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamUnknown, ClipErrStageSubmitUnknown, UsageErrUpstreamError, fmt.Sprintf("Suno accepted the voice recording, but the gateway could not update the task: %v", err))
+		return nil
+	}
+	if !applied {
 		return nil
 	}
 
@@ -495,12 +507,15 @@ func (uc *SunoVoiceUsecase) finishVoiceRecordingFailure(
 	if msg == "" {
 		msg = "voice recording failed"
 	}
-	_, _, _ = uc.tasks.UpdateStatus(ctx, p.TaskID, SunoTaskUpdate{
+	_, applied, _ := uc.tasks.UpdateStatus(ctx, p.TaskID, SunoTaskUpdate{
 		Status:       taskStatus,
 		ErrorStage:   &errStage,
 		ErrorMessage: &msg,
 		Result:       &SunoTaskResult{},
 	})
+	if !applied {
+		return
+	}
 	if uc.logs != nil && p.RequestID != "" {
 		status := UsageStatusFailed
 		durMs := uc.now().Sub(p.StartedAt).Milliseconds()
@@ -582,6 +597,9 @@ func voiceRecordingSwitchAccount(err error) bool {
 }
 
 func voiceRecordingRetryable(err error) bool {
+	if errors.Is(err, ErrVoiceRecordingFailed) || errors.Is(err, ErrVoiceDriverUnsupported) {
+		return false
+	}
 	if errors.Is(err, ErrVoiceNoAccount) || errors.Is(err, ErrVoiceRecordingNotReady) {
 		return true
 	}

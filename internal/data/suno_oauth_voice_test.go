@@ -40,8 +40,10 @@ type voiceStudio struct {
 	stemAnswers       []studioAnswer // errors voice-vox-stem answers with
 	stemStatuses      []string       // the status it reports otherwise
 	clipStatuses      []string       // what reading a processed clip reports
+	clipPollAnswers   []studioAnswer // scripted HTTP answers when polling a processed clip
 	matchStatus       string         // what submitting a match reports
 	matchPollStatuses []string       // what reading a match reports
+	matchPollAnswers  []studioAnswer // scripted HTTP answers when polling a match
 	failures          map[string]studioAnswer
 
 	// Counters, for the tests that pace the driver.
@@ -245,6 +247,9 @@ func (s *voiceStudio) answer(path string) any {
 		return out
 	case "/api/processed_clip/clip-1":
 		s.clipReads++
+		if a := nth(s.clipPollAnswers, s.clipReads, studioAnswer{}); a.status != 0 {
+			return studioError(a)
+		}
 		return map[string]string{"id": "clip-1", "status": nth(s.clipStatuses, s.clipReads, "complete"), "voice_recording_id": "rec-1"}
 	case "/api/voice-verification/":
 		return map[string]string{
@@ -255,6 +260,9 @@ func (s *voiceStudio) answer(path string) any {
 		}
 	case "/api/voice-verification/ver-1":
 		s.matchReads++
+		if a := nth(s.matchPollAnswers, s.matchReads, studioAnswer{}); a.status != 0 {
+			return studioError(a)
+		}
 		return map[string]string{
 			"id": "ver-1", "status": nth(s.matchPollStatuses, s.matchReads, "approved"), "voice_recording_id": "rec-1",
 			"verification_recording_id": "rec-2", "verification_prompt_text": "请朗读这句话",

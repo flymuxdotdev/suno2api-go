@@ -24,14 +24,15 @@ import (
 // the match nothing may wait for a retry; everything around that may.
 
 const (
-	// How long one replica may hold a voice while rebuilding it. It has to
-	// cover one run of the task, whose own timeout is shorter.
-	voiceBindLease = 6 * time.Minute
-	// Rebuilds are queued in cycles of this length: every request made
-	// during a cycle shares one queued rebuild, and the next cycle can
-	// queue a new one. A rebuild gives up at the end of the cycle after
-	// the one it was queued in.
+	// How long one replica may hold a voice while rebuilding it. Must exceed
+	// the Asynq attempt timeout (sunoVoiceBindAttemptTime = 6m) so the lease
+	// never expires while an attempt is still running.
+	voiceBindLease = 7 * time.Minute
+	// Rebuilds give up after this horizon from when they were queued.
 	voiceBindCycle = 15 * time.Minute
+	// Burst deduplication bucket for EnqueueVoiceBind task IDs; kept short so
+	// an archived or completed task never blacks out a 15-minute cycle.
+	voiceBindDedupeWindow = 30 * time.Second
 	// How many accounts one rebuild tries, and how many phrases it reads
 	// on each before moving on.
 	voiceBindMaxAccounts    = 3
@@ -113,11 +114,12 @@ func (uc *SunoVoiceUsecase) MarkBindFailed(ctx context.Context, voice *SunoVoice
 }
 
 // voiceBindPermanent reports errors another rebuild would hit unchanged.
+// Object storage ErrObjectNotFound is intentionally NOT permanent: bucket/prefix
+// misconfiguration or transient S3 issues must not permanently brick voices.
 func voiceBindPermanent(err error) bool {
 	return errors.Is(err, ErrVoiceClonerRejected) ||
 		errors.Is(err, ErrVoiceSampleMissing) ||
-		errors.Is(err, ErrVoiceSampleTooShort) ||
-		errors.Is(err, ErrObjectNotFound)
+		errors.Is(err, ErrVoiceSampleTooShort)
 }
 
 // voiceBindSwitchAccount reports errors that are about the account, so the
@@ -194,14 +196,16 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 			return client.GetVoicePersona(ctx, in, known.NativePersonaID)
 		})
 		if perr == nil && persona != nil && persona.ID != "" && !persona.IsTrashed {
-			return uc.voices.PublishVoiceInstance(ctx, voice.ID, acc.ID, persona.ID, known.SourceRecordingID, uc.now())
+			pctx, pcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer pcancel()
+			return uc.voices.PublishVoiceInstance(pctx, voice.ID, acc.ID, persona.ID, known.SourceRecordingID, uc.now())
 		}
 		if perr != nil && SunoUpstreamStatus(perr) != http.StatusNotFound {
 			return nil, perr
 		}
 	}
 
-	source, err := uc.uploadForRebuild(ctx, call, client, sample, vocalEnd, false)
+	source, err := uc.uploadForRebuild(ctx, acc, call, client, sample, vocalEnd, false)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +232,7 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 			return nil, err
 		}
 
-		verification, err := uc.uploadForRebuild(ctx, call, client, speech, 0, true)
+		verification, err := uc.uploadForRebuild(ctx, acc, call, client, speech, 0, true)
 		if err != nil {
 			return nil, err
 		}
@@ -242,6 +246,7 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 				VerificationRecordingID: verification.VoiceRecordingID,
 				PhraseID:                phrase.PhraseID,
 				WaitForResult:           voiceVerifyWait,
+				RefreshToken:            uc.tokenRefresher(acc.ID),
 			})
 		})
 		switch {
@@ -269,7 +274,10 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 			if err != nil {
 				return nil, err
 			}
-			return uc.voices.PublishVoiceInstance(ctx, voice.ID, acc.ID, persona.ID, source.VoiceRecordingID, uc.now())
+			// Detach from worker deadline cancellation because Suno has already created the persona.
+			pctx, pcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer pcancel()
+			return uc.voices.PublishVoiceInstance(pctx, voice.ID, acc.ID, persona.ID, source.VoiceRecordingID, uc.now())
 		case match.Rejected():
 			continue
 		default:
@@ -280,7 +288,7 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 }
 
 // uploadForRebuild uploads a PCM WAV to the account as a voice recording.
-func (uc *SunoVoiceUsecase) uploadForRebuild(ctx context.Context, call func(func(SunoUpstreamRequest) error) error, client SunoVoiceClient, wav []byte, vocalEnd float64, verification bool) (*SunoProcessedVoice, error) {
+func (uc *SunoVoiceUsecase) uploadForRebuild(ctx context.Context, acc *SunoAccount, call func(func(SunoUpstreamRequest) error) error, client SunoVoiceClient, wav []byte, vocalEnd float64, verification bool) (*SunoProcessedVoice, error) {
 	prefix := "persona-preview"
 	if verification {
 		prefix = "verification"
@@ -294,6 +302,7 @@ func (uc *SunoVoiceUsecase) uploadForRebuild(ctx context.Context, call func(func
 			VocalEndS:         vocalEnd,
 			Verification:      verification,
 			WaitForProcessing: voiceProcessWait,
+			RefreshToken:      uc.tokenRefresher(acc.ID),
 		})
 	})
 }
@@ -313,7 +322,9 @@ func voiceCall1[T any](call func(func(SunoUpstreamRequest) error) error, fn func
 // range Suno was told to use.
 func (uc *SunoVoiceUsecase) loadSample(ctx context.Context, voice *SunoVoice) ([]byte, float64, error) {
 	if uc.store == nil {
-		return nil, 0, ErrVoiceSampleMissing
+		// Misconfigured or temporarily unwired object storage is retryable and
+		// must never permanently mark voices as VoiceStateError.
+		return nil, 0, errors.New("object storage is not configured")
 	}
 	rec, err := uc.enrolments.GetVoiceRecording(ctx, voice.SourceRecordingID)
 	if err != nil {
@@ -451,13 +462,17 @@ func (uc *SunoVoiceUsecase) PruneVoiceEnrolment(ctx context.Context, cutoff time
 		return 0, 0, err
 	}
 	for _, rec := range stale {
+		// Delete the DB row conditionally (WHERE id = $1 AND voice_id IS NULL)
+		// BEFORE removing the S3 sample so a concurrent EnrolVoice cannot lose
+		// its sample to a TOCTOU race.
+		deleted, derr := uc.enrolments.DeleteVoiceRecording(ctx, rec.ID)
+		if derr != nil || !deleted {
+			continue
+		}
 		if rec.SampleObjectKey != "" && uc.store != nil {
 			if err := uc.store.Delete(ctx, rec.SampleObjectKey); err != nil {
-				continue
+				log.Warn("suno voice prune sample delete failed", "recording_id", rec.ID, "key", rec.SampleObjectKey, "err", err)
 			}
-		}
-		if err := uc.enrolments.DeleteVoiceRecording(ctx, rec.ID); err != nil {
-			continue
 		}
 		recordings++
 	}

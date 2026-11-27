@@ -150,6 +150,10 @@ func validateMP4Boxes(buf []byte, fileSize uint64, depth int) error {
 					return err
 				}
 			}
+		case "esds":
+			if err := validateMP4Esds(payload); err != nil {
+				return err
+			}
 		case "stsz":
 			if err := validateMP4Stsz(payload, fileSize); err != nil {
 				return err
@@ -375,11 +379,97 @@ func validateMP4Stbl(stblPayload []byte, fileSize uint64) error {
 	return nil
 }
 
+// validateMP4Esds validates MPEG-4 descriptors inside an esds FullBox before
+// go-mediatoolkit's mp4.parseESDS runs. ISO/IEC 14496-1 caps descriptor length
+// varints at 4 bytes; an uncapped varint in go-mediatoolkit can overflow int
+// into a negative size where i+size == 0 (infinite loop) or i+size < 0 (panic).
+func validateMP4Esds(body []byte) error {
+	if len(body) < 4 {
+		return errors.New("truncated MP4 esds box")
+	}
+	return validateMP4Descriptors(body[4:], 0)
+}
+
+func validateMP4Descriptors(p []byte, depth int) error {
+	if depth > 8 {
+		return errors.New("MP4 esds descriptor nesting too deep")
+	}
+	for len(p) >= 2 {
+		tag := p[0]
+		i := 1
+		size := 0
+		varintBytes := 0
+		for {
+			if i >= len(p) {
+				return errors.New("truncated MP4 esds descriptor length")
+			}
+			varintBytes++
+			if varintBytes > 4 {
+				return errors.New("MP4 esds descriptor length exceeds 4 bytes")
+			}
+			b := p[i]
+			i++
+			size = (size << 7) | int(b&0x7f)
+			if b&0x80 == 0 {
+				break
+			}
+		}
+		if size < 0 || i+size <= 0 || i+size > len(p) {
+			return fmt.Errorf("MP4 esds descriptor tag 0x%02x declares invalid size %d", tag, size)
+		}
+		descBody := p[i : i+size]
+		switch tag {
+		case 0x03: // ES_Descriptor
+			if len(descBody) < 3 {
+				return errors.New("truncated MP4 ES_Descriptor")
+			}
+			flags := descBody[2]
+			q := descBody[3:]
+			if flags&0x80 != 0 {
+				if len(q) < 2 {
+					return errors.New("truncated MP4 ES_Descriptor dependsOn")
+				}
+				q = q[2:]
+			}
+			if flags&0x40 != 0 {
+				if len(q) < 1 {
+					return errors.New("truncated MP4 ES_Descriptor URL length")
+				}
+				urlLen := int(q[0])
+				if len(q) < 1+urlLen {
+					return errors.New("truncated MP4 ES_Descriptor URL")
+				}
+				q = q[1+urlLen:]
+			}
+			if flags&0x20 != 0 {
+				if len(q) < 2 {
+					return errors.New("truncated MP4 ES_Descriptor OCR")
+				}
+				q = q[2:]
+			}
+			if err := validateMP4Descriptors(q, depth+1); err != nil {
+				return err
+			}
+		case 0x04: // DecoderConfigDescriptor
+			if len(descBody) < 13 {
+				return errors.New("truncated MP4 DecoderConfigDescriptor")
+			}
+			if err := validateMP4Descriptors(descBody[13:], depth+1); err != nil {
+				return err
+			}
+		}
+		p = p[i+size:]
+	}
+	return nil
+}
+
 // validateVorbisHeader checks Vorbis I identification, comment, and setup
 // headers before passing them to jfreymuth/vorbis, which otherwise allocates
 // slices directly from untrusted counts (comment count, codebook entries,
-// codebook lookup tables) without bounds checks.
-func validateVorbisHeader(packet []byte) error {
+// codebook lookup tables) or infinite-loops / underflows on malformed trees
+// and residue ranges. channels is the channel count from the identification
+// header (0 before it has been read).
+func validateVorbisHeader(packet []byte, channels int) error {
 	if len(packet) < 7 || string(packet[1:7]) != "vorbis" {
 		return errors.New("malformed Vorbis header packet")
 	}
@@ -389,7 +479,7 @@ func validateVorbisHeader(packet []byte) error {
 	case 3:
 		return validateVorbisCommentHeader(packet[7:])
 	case 5:
-		return validateVorbisSetupHeader(packet[7:])
+		return validateVorbisSetupHeader(packet[7:], channels)
 	default:
 		return fmt.Errorf("unexpected Vorbis header type %d", packet[0])
 	}
@@ -399,13 +489,17 @@ func validateVorbisIdentHeader(h []byte) error {
 	if len(h) < 23 {
 		return errors.New("truncated Vorbis identification header")
 	}
-	if h[4] == 0 {
-		return errors.New("Vorbis identification header has zero channels")
+	channels := int(h[4])
+	if channels == 0 || channels > maxChannels {
+		return fmt.Errorf("Vorbis identification header has invalid channel count %d", channels)
 	}
 	exp0 := h[21] & 0x0F
 	exp1 := h[21] >> 4
 	if exp0 < 6 || exp1 > 13 || exp0 > exp1 {
 		return fmt.Errorf("invalid Vorbis blocksize exponents %d/%d", exp0, exp1)
+	}
+	if h[22]&1 == 0 {
+		return errors.New("Vorbis identification header missing framing bit")
 	}
 	return nil
 }
@@ -442,7 +536,12 @@ func validateVorbisCommentHeader(h []byte) error {
 	return nil
 }
 
-func validateVorbisSetupHeader(h []byte) error {
+type vorbisCodebookMeta struct {
+	dims       uint32
+	lookupType uint32
+}
+
+func validateVorbisSetupHeader(h []byte, channels int) error {
 	r := vorbisBitReader{buf: h}
 	codebookCount, ok := r.readBits(8)
 	if !ok {
@@ -450,7 +549,10 @@ func validateVorbisSetupHeader(h []byte) error {
 	}
 	codebookCount++
 
+	codebooks := make([]vorbisCodebookMeta, codebookCount)
 	var totalValues uint64
+	const fullKraft = uint64(1) << 32
+
 	for i := uint32(0); i < codebookCount; i++ {
 		sync, ok := r.readBits(24)
 		if !ok || sync != 0x564342 {
@@ -465,15 +567,31 @@ func validateVorbisSetupHeader(h []byte) error {
 			return errors.New("truncated Vorbis codebook entries")
 		}
 		// jfreymuth/vorbis calls newHuffmanBuilder(numEntries*2 - 2), which
-		// underflows uint32 when entries == 0 and allocates proportionally to
-		// entries otherwise.
-		if entries == 0 || entries > maxVorbisCodebookEntries {
+		// underflows uint32 when entries == 0, allocates length 0 when entries == 1
+		// (panicking on Put), and allocates proportionally to entries otherwise.
+		if entries < 2 || entries > maxVorbisCodebookEntries {
 			return fmt.Errorf("Vorbis codebook entry count %d out of range", entries)
 		}
 		ordered, ok := r.readBits(1)
 		if !ok {
 			return errors.New("truncated Vorbis codebook ordering flag")
 		}
+
+		var usedSymbols uint32
+		var kraft uint64
+		addCodeword := func(length uint32) error {
+			if length < 1 || length > 32 {
+				return fmt.Errorf("invalid Vorbis codebook codeword length %d", length)
+			}
+			weight := uint64(1) << (32 - length)
+			if kraft > fullKraft-weight {
+				return errors.New("over-populated Vorbis Huffman codebook")
+			}
+			kraft += weight
+			usedSymbols++
+			return nil
+		}
+
 		if ordered == 0 {
 			sparse, ok := r.readBits(1)
 			if !ok {
@@ -489,14 +607,20 @@ func validateVorbisSetupHeader(h []byte) error {
 						continue
 					}
 				}
-				if _, ok := r.readBits(5); !ok {
+				rawLen, ok := r.readBits(5)
+				if !ok {
 					return errors.New("truncated Vorbis codebook codeword length")
+				}
+				if err := addCodeword(rawLen + 1); err != nil {
+					return err
 				}
 			}
 		} else {
-			if _, ok := r.readBits(5); !ok {
+			curLen, ok := r.readBits(5)
+			if !ok {
 				return errors.New("truncated Vorbis ordered codebook start length")
 			}
+			curLen++
 			cur := uint32(0)
 			for cur < entries {
 				bits := vorbisILog(entries - cur)
@@ -504,14 +628,43 @@ func validateVorbisSetupHeader(h []byte) error {
 				if !ok || num == 0 || num > entries-cur {
 					return errors.New("invalid Vorbis ordered codebook run")
 				}
+				if curLen > 32 {
+					return fmt.Errorf("invalid Vorbis ordered codebook codeword length %d", curLen)
+				}
+				weight := uint64(1) << (32 - curLen)
+				if uint64(num) > (fullKraft-kraft)/weight {
+					return errors.New("over-populated Vorbis ordered Huffman codebook")
+				}
+				kraft += uint64(num) * weight
+				usedSymbols += num
 				cur += num
+				curLen++
 			}
+		}
+
+		// jfreymuth/vorbis's huffmanCode.Lookup loops `for i&1 == 0 { i = h[i+r.Read1()] }`:
+		// any zero-symbol sparse codebook or under-populated Huffman tree leaves 0 in
+		// reachable slots, causing an infinite loop when decoding audio packets.
+		if usedSymbols == 0 {
+			return errors.New("Vorbis codebook has zero active symbols")
+		}
+		if usedSymbols == 1 {
+			if kraft != fullKraft/2 {
+				return errors.New("invalid single-symbol Vorbis Huffman codebook")
+			}
+			// Even a valid 1-symbol tree leaves h[1]==0 in jfreymuth/vorbis,
+			// which infinite-loops on a 1 bit.
+			return errors.New("unsupported single-symbol Vorbis Huffman codebook")
+		}
+		if kraft != fullKraft {
+			return errors.New("under-populated Vorbis Huffman codebook")
 		}
 
 		lookupType, ok := r.readBits(4)
 		if !ok || lookupType > 2 {
 			return errors.New("invalid Vorbis codebook lookup type")
 		}
+		codebooks[i] = vorbisCodebookMeta{dims: dims, lookupType: lookupType}
 		if lookupType == 0 {
 			continue
 		}
@@ -543,9 +696,342 @@ func validateVorbisSetupHeader(h []byte) error {
 		} else {
 			lookupValues = values
 		}
+		if lookupValues == 0 {
+			return errors.New("Vorbis codebook lookup table is empty")
+		}
 		if !r.skipBits(lookupValues * uint64(valueBits)) {
 			return errors.New("truncated Vorbis codebook multiplicands")
 		}
+	}
+
+	// Time domain transforms (all placeholder values must be 0).
+	timeCount, ok := r.readBits(6)
+	if !ok {
+		return errors.New("truncated Vorbis time domain transform count")
+	}
+	timeCount++
+	for i := uint32(0); i < timeCount; i++ {
+		v, ok := r.readBits(16)
+		if !ok || v != 0 {
+			return errors.New("invalid Vorbis time domain transform")
+		}
+	}
+
+	// Floors.
+	floorCount, ok := r.readBits(6)
+	if !ok {
+		return errors.New("truncated Vorbis floor count")
+	}
+	floorCount++
+	for i := uint32(0); i < floorCount; i++ {
+		floorType, ok := r.readBits(16)
+		if !ok {
+			return errors.New("truncated Vorbis floor type")
+		}
+		switch floorType {
+		case 0:
+			order, ok := r.readBits(8)
+			if !ok || order == 0 {
+				return errors.New("invalid Vorbis floor0 order")
+			}
+			rate, ok := r.readBits(16)
+			if !ok || rate == 0 {
+				return errors.New("invalid Vorbis floor0 rate")
+			}
+			barkMapSize, ok := r.readBits(16)
+			if !ok || barkMapSize == 0 {
+				return errors.New("invalid Vorbis floor0 bark map size")
+			}
+			ampBits, ok := r.readBits(6)
+			if !ok || ampBits == 0 || ampBits > 32 {
+				return errors.New("invalid Vorbis floor0 amplitude bits")
+			}
+			if !r.skipBits(8) { // amplitudeOffset
+				return errors.New("truncated Vorbis floor0 amplitude offset")
+			}
+			numBooks, ok := r.readBits(4)
+			if !ok {
+				return errors.New("truncated Vorbis floor0 book count")
+			}
+			numBooks++
+			for b := uint32(0); b < numBooks; b++ {
+				book, ok := r.readBits(8)
+				if !ok || book >= codebookCount {
+					return errors.New("invalid Vorbis floor0 codebook index")
+				}
+				if codebooks[book].dims == 0 || codebooks[book].lookupType == 0 {
+					return errors.New("Vorbis floor0 references non-vector codebook")
+				}
+			}
+		case 1:
+			partitions, ok := r.readBits(5)
+			if !ok {
+				return errors.New("truncated Vorbis floor1 partitions")
+			}
+			partClasses := make([]uint32, partitions)
+			var maxClass uint32
+			for p := uint32(0); p < partitions; p++ {
+				c, ok := r.readBits(4)
+				if !ok {
+					return errors.New("truncated Vorbis floor1 partition class")
+				}
+				partClasses[p] = c
+				if c > maxClass {
+					maxClass = c
+				}
+			}
+			classDims := make([]uint32, maxClass+1)
+			for c := uint32(0); c <= maxClass; c++ {
+				dim, ok := r.readBits(3)
+				if !ok {
+					return errors.New("truncated Vorbis floor1 class dimension")
+				}
+				classDims[c] = dim + 1
+				subclass, ok := r.readBits(2)
+				if !ok {
+					return errors.New("truncated Vorbis floor1 subclass")
+				}
+				if subclass != 0 {
+					masterbook, ok := r.readBits(8)
+					if !ok || masterbook >= codebookCount {
+						return errors.New("invalid Vorbis floor1 masterbook index")
+					}
+				}
+				nSub := uint32(1) << subclass
+				for s := uint32(0); s < nSub; s++ {
+					rawBook, ok := r.readBits(8)
+					if !ok {
+						return errors.New("truncated Vorbis floor1 subclass book")
+					}
+					if rawBook != 0 {
+						book := rawBook - 1
+						if book >= codebookCount {
+							return errors.New("invalid Vorbis floor1 subclass book index")
+						}
+					}
+				}
+			}
+			if !r.skipBits(2) { // multiplier
+				return errors.New("truncated Vorbis floor1 multiplier")
+			}
+			rangeBits, ok := r.readBits(4)
+			if !ok {
+				return errors.New("truncated Vorbis floor1 rangebits")
+			}
+			xList := make([]uint32, 0, 65)
+			xList = append(xList, 0, uint32(1)<<rangeBits)
+			seenX := map[uint32]struct{}{0: {}, uint32(1) << rangeBits: {}}
+			for _, c := range partClasses {
+				for k := uint32(0); k < classDims[c]; k++ {
+					x, ok := r.readBits(uint(rangeBits))
+					if !ok {
+						return errors.New("truncated Vorbis floor1 x_list")
+					}
+					if len(xList) >= 65 {
+						return errors.New("Vorbis floor1 x_list exceeds 65 points")
+					}
+					if _, dup := seenX[x]; dup {
+						return errors.New("duplicate value in Vorbis floor1 x_list")
+					}
+					seenX[x] = struct{}{}
+					xList = append(xList, x)
+				}
+			}
+		default:
+			return fmt.Errorf("invalid Vorbis floor type %d", floorType)
+		}
+	}
+
+	// Residues.
+	residueCount, ok := r.readBits(6)
+	if !ok {
+		return errors.New("truncated Vorbis residue count")
+	}
+	residueCount++
+	for i := uint32(0); i < residueCount; i++ {
+		resType, ok := r.readBits(16)
+		if !ok || resType > 2 {
+			return errors.New("invalid Vorbis residue type")
+		}
+		begin, ok := r.readBits(24)
+		if !ok {
+			return errors.New("truncated Vorbis residue begin")
+		}
+		end, ok := r.readBits(24)
+		if !ok {
+			return errors.New("truncated Vorbis residue end")
+		}
+		// jfreymuth/vorbis computes nToRead := end - begin as uint32; begin > end
+		// underflows into ~4B and triggers a 16 GiB allocation.
+		if begin > end {
+			return fmt.Errorf("invalid Vorbis residue range [%d, %d)", begin, end)
+		}
+		partSizeMinus1, ok := r.readBits(24)
+		if !ok {
+			return errors.New("truncated Vorbis residue partition size")
+		}
+		partitionSize := partSizeMinus1 + 1
+		if partitionSize == 0 {
+			return errors.New("invalid Vorbis residue partition size")
+		}
+		classifications, ok := r.readBits(6)
+		if !ok {
+			return errors.New("truncated Vorbis residue classifications")
+		}
+		classifications++
+		classbook, ok := r.readBits(8)
+		if !ok || classbook >= codebookCount {
+			return errors.New("invalid Vorbis residue classbook index")
+		}
+		// classWordsPerCodeword == classbook.dimensions; dims == 0 infinite-loops
+		// residue.Decode because partitionCount never advances.
+		if codebooks[classbook].dims == 0 {
+			return errors.New("Vorbis residue classbook has zero dimensions")
+		}
+		cascade := make([]uint32, classifications)
+		for c := uint32(0); c < classifications; c++ {
+			lowBits, ok := r.readBits(3)
+			if !ok {
+				return errors.New("truncated Vorbis residue cascade low bits")
+			}
+			hasHigh, ok := r.readBits(1)
+			if !ok {
+				return errors.New("truncated Vorbis residue cascade flag")
+			}
+			var highBits uint32
+			if hasHigh == 1 {
+				highBits, ok = r.readBits(5)
+				if !ok {
+					return errors.New("truncated Vorbis residue cascade high bits")
+				}
+			}
+			cascade[c] = highBits*8 + lowBits
+		}
+		for c := uint32(0); c < classifications; c++ {
+			for pass := uint(0); pass < 8; pass++ {
+				if cascade[c]&(1<<pass) == 0 {
+					continue
+				}
+				book, ok := r.readBits(8)
+				if !ok || book >= codebookCount {
+					return errors.New("invalid Vorbis residue codebook index")
+				}
+				// residue.Decode calls DecodeVector and divides/loops by dims.
+				if codebooks[book].dims == 0 || codebooks[book].lookupType == 0 {
+					return errors.New("Vorbis residue references non-vector codebook")
+				}
+				if resType == 0 && partitionSize%codebooks[book].dims != 0 {
+					return errors.New("Vorbis residue0 partition size not divisible by codebook dimensions")
+				}
+			}
+		}
+	}
+
+	// Mappings (requires channel count from identification header).
+	if channels < 1 || channels > maxChannels {
+		return fmt.Errorf("invalid Vorbis channel count %d for setup header", channels)
+	}
+	mappingCount, ok := r.readBits(6)
+	if !ok {
+		return errors.New("truncated Vorbis mapping count")
+	}
+	mappingCount++
+	chBits := vorbisILog(uint32(channels - 1))
+	for i := uint32(0); i < mappingCount; i++ {
+		mappingType, ok := r.readBits(16)
+		if !ok || mappingType != 0 {
+			return errors.New("invalid Vorbis mapping type")
+		}
+		submaps := uint32(1)
+		hasSubmaps, ok := r.readBits(1)
+		if !ok {
+			return errors.New("truncated Vorbis mapping submap flag")
+		}
+		if hasSubmaps == 1 {
+			n, ok := r.readBits(4)
+			if !ok {
+				return errors.New("truncated Vorbis mapping submap count")
+			}
+			submaps = n + 1
+		}
+		hasCoupling, ok := r.readBits(1)
+		if !ok {
+			return errors.New("truncated Vorbis mapping coupling flag")
+		}
+		if hasCoupling == 1 {
+			steps, ok := r.readBits(8)
+			if !ok {
+				return errors.New("truncated Vorbis mapping coupling steps")
+			}
+			steps++
+			for s := uint32(0); s < steps; s++ {
+				mag, ok := r.readBits(chBits)
+				if !ok {
+					return errors.New("truncated Vorbis mapping magnitude")
+				}
+				ang, ok := r.readBits(chBits)
+				if !ok {
+					return errors.New("truncated Vorbis mapping angle")
+				}
+				if mag >= uint32(channels) || ang >= uint32(channels) || mag == ang {
+					return errors.New("invalid Vorbis mapping coupling channel")
+				}
+			}
+		}
+		reserved, ok := r.readBits(2)
+		if !ok || reserved != 0 {
+			return errors.New("invalid Vorbis mapping reserved bits")
+		}
+		if submaps > 1 {
+			for ch := 0; ch < channels; ch++ {
+				mux, ok := r.readBits(4)
+				if !ok || mux >= submaps {
+					return errors.New("invalid Vorbis mapping channel mux")
+				}
+			}
+		}
+		for s := uint32(0); s < submaps; s++ {
+			if !r.skipBits(8) { // unused time configuration
+				return errors.New("truncated Vorbis mapping submap time")
+			}
+			fl, ok := r.readBits(8)
+			if !ok || fl >= floorCount {
+				return errors.New("invalid Vorbis mapping floor index")
+			}
+			res, ok := r.readBits(8)
+			if !ok || res >= residueCount {
+				return errors.New("invalid Vorbis mapping residue index")
+			}
+		}
+	}
+
+	// Modes.
+	modeCount, ok := r.readBits(6)
+	if !ok {
+		return errors.New("truncated Vorbis mode count")
+	}
+	modeCount++
+	for i := uint32(0); i < modeCount; i++ {
+		if _, ok := r.readBits(1); !ok { // blockflag
+			return errors.New("truncated Vorbis mode blockflag")
+		}
+		winType, ok := r.readBits(16)
+		if !ok || winType != 0 {
+			return errors.New("invalid Vorbis mode window type")
+		}
+		transType, ok := r.readBits(16)
+		if !ok || transType != 0 {
+			return errors.New("invalid Vorbis mode transform type")
+		}
+		mapping, ok := r.readBits(8)
+		if !ok || mapping >= mappingCount {
+			return errors.New("invalid Vorbis mode mapping index")
+		}
+	}
+
+	framing, ok := r.readBits(1)
+	if !ok || framing != 1 {
+		return errors.New("Vorbis setup header missing framing bit")
 	}
 	return nil
 }

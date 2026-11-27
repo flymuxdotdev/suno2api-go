@@ -43,6 +43,9 @@ func newAIFFDecoder(b []byte) (*aiffDecoder, error) {
 		var err error
 		switch id {
 		case "COMM":
+			if comm {
+				return nil, errors.New("the AIFF file has duplicate COMM chunks")
+			}
 			err = d.readComm(chunk, has(b, 8, "AIFC"))
 			comm = true
 		case "SSND":
@@ -51,8 +54,12 @@ func newAIFFDecoder(b []byte) (*aiffDecoder, error) {
 			}
 			// The data starts offset bytes in, past whatever the block
 			// size describes.
-			offset := int(binary.BigEndian.Uint32(chunk[:4]))
-			if offset > len(chunk)-8 {
+			rawOffset := binary.BigEndian.Uint32(chunk[:4])
+			if uint64(rawOffset) > uint64(len(chunk)-8) {
+				return nil, errors.New("the AIFF file's SSND chunk is too short")
+			}
+			offset := int(rawOffset)
+			if offset < 0 || offset > len(chunk)-8 {
 				return nil, errors.New("the AIFF file's SSND chunk is too short")
 			}
 			d.data = chunk[8+offset:]
@@ -73,6 +80,8 @@ func newAIFFDecoder(b []byte) (*aiffDecoder, error) {
 // in what order and with what rate. An AIFF-C file names its encoding;
 // plain AIFF has the one.
 func (d *aiffDecoder) readComm(chunk []byte, aifc bool) error {
+	d.order = binary.BigEndian
+	d.floating = false
 	if len(chunk) < 18 {
 		return errors.New("the AIFF file's COMM chunk is too short")
 	}

@@ -291,24 +291,25 @@ func webmBlock(data []byte, track uint64, packets *[][]byte) {
 		for i := range sizes {
 			sizes[i] = (len(frames) - 1) / count
 		}
-	case 3: // EBML: the first size, then how much each differs from the one before.
-		size, n, err := readVint(frames, at, true)
-		if err != nil {
+	case 3: // EBML: the first size (unsigned VINT), then signed excess-K VINT deltas.
+		size, n, err := readVint(frames, at, false)
+		if err != nil || size > uint64(len(frames)) {
 			return
 		}
 		at += n
-		sizes[0] = int(size - 1<<(7*n))
+		sizes[0] = int(size)
 		for i := 1; i < count-1; i++ {
 			step, n, err := readVint(frames, at, false)
 			if err != nil {
 				return
 			}
 			at += n
-			if i%2 == 1 {
-				sizes[i] = sizes[i-1] + int(step)
-			} else {
-				sizes[i] = sizes[i-1] - int(step)
+			delta := int64(step) - (int64(1)<<(7*n-1) - 1)
+			nextSize := int64(sizes[i-1]) + delta
+			if nextSize < 0 || nextSize > int64(len(frames)) {
+				return
 			}
+			sizes[i] = int(nextSize)
 		}
 	}
 	start := at
@@ -351,12 +352,14 @@ func nextElement(b []byte, at int) (element, error) {
 	}
 	el := element{id: id, start: at + n + m, next: len(b), data: b[min(at+n+m, len(b)):]}
 	switch {
-	case size == 1<<(7*m)-1:
+	case size == uint64(1)<<(7*m)-1:
 		el.open = true
 	default:
 		// A body that would run past the bytes is what there is of it.
-		if end := el.start + int(size); end <= len(b) {
-			el.next, el.data = end, b[el.start:end]
+		if size <= uint64(len(b)-el.start) {
+			if end := el.start + int(size); end >= el.start && end <= len(b) {
+				el.next, el.data = end, b[el.start:end]
+			}
 		}
 	}
 	return el, nil

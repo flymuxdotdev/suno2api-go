@@ -87,3 +87,73 @@ func TestObjectStoreRoundTrip(t *testing.T) {
 		t.Fatalf("Open after Delete = %v, want ErrObjectNotFound", err)
 	}
 }
+
+func TestS3BackendKeyValidation(t *testing.T) {
+	b := &s3Backend{prefix: "clips/media"}
+	for _, valid := range []struct {
+		in   string
+		want string
+	}{
+		{"a/b.mp3", "clips/media/a/b.mp3"},
+		{"voices/recordings/rec-1/sample.wav", "clips/media/voices/recordings/rec-1/sample.wav"},
+	} {
+		got, err := b.key(valid.in)
+		if err != nil || got != valid.want {
+			t.Errorf("b.key(%q) = (%q, %v), want (%q, nil)", valid.in, got, err, valid.want)
+		}
+	}
+	for _, bad := range []string{
+		"",
+		"/",
+		"/etc/passwd",
+		"../secret.wav",
+		"a/../../secret.wav",
+		"a/../b",
+		".",
+		"a\\b.wav",
+		"a\x00b.wav",
+	} {
+		if got, err := b.key(bad); err == nil {
+			t.Errorf("b.key(%q) = %q, nil; want error", bad, got)
+		}
+	}
+
+	// Empty prefix still rejects traversal and accepts normal relative keys.
+	noPrefix := &s3Backend{}
+	if got, err := noPrefix.key("a/b.wav"); err != nil || got != "a/b.wav" {
+		t.Errorf("noPrefix.key = (%q, %v), want (a/b.wav, nil)", got, err)
+	}
+	if _, err := noPrefix.key("../escape"); err == nil {
+		t.Error("noPrefix.key accepted traversal")
+	}
+}
+
+func TestNewMinioFromConfigRejectsUnsafeEndpoint(t *testing.T) {
+	baseCfg := biz.ObjectStorageConfig{
+		Region:       "us-east-1",
+		Bucket:       "suno-media",
+		AccessKey:    "ak",
+		SecretKey:    "sk",
+		BucketLookup: "path",
+	}
+	for _, bad := range []string{
+		"http://user:pass@127.0.0.1:9000",
+		"https://s3.example.com/subpath",
+		"https://s3.example.com?foo=bar",
+		"https://s3.example.com#frag",
+		"ftp://s3.example.com",
+	} {
+		if _, err := newMinioFromConfig(bad, baseCfg); err == nil {
+			t.Errorf("newMinioFromConfig(%q) succeeded, want error", bad)
+		}
+	}
+	for _, okURL := range []string{
+		"https://s3.example.com",
+		"https://s3.example.com/",
+		"http://127.0.0.1:9000/",
+	} {
+		if _, err := newMinioFromConfig(okURL, baseCfg); err != nil {
+			t.Errorf("newMinioFromConfig(%q) failed: %v", okURL, err)
+		}
+	}
+}

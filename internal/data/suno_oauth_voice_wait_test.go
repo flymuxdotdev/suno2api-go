@@ -148,3 +148,76 @@ func TestOAuthDriverVoiceReportsWhatSunoRejected(t *testing.T) {
 		t.Errorf("verification = %v; Suno's rejection is the client's to see", body)
 	}
 }
+
+// Mid-poll JWT expiration (401) refreshes the bearer without repeating S3
+// upload or verification submission, and transient 429/5xx poll errors are
+// retried until the deadline.
+func TestOAuthDriverVoicePollRefreshesJWTAndRetriesTransientErrors(t *testing.T) {
+	drv, suno := newVoiceStudio(t)
+	suno.script(func(s *voiceStudio) {
+		s.stemStatuses = []string{"streaming"}
+		s.clipPollAnswers = []studioAnswer{
+			jsonAnswer(http.StatusUnauthorized, map[string]string{"detail": "jwt expired"}),
+			{}, // retried with refreshed token -> streaming
+			jsonAnswer(http.StatusTooManyRequests, map[string]string{"detail": "slow down"}),
+			jsonAnswer(http.StatusBadGateway, map[string]string{"detail": "bad gateway"}),
+			{}, // final poll -> complete
+		}
+		s.clipStatuses = []string{"streaming", "streaming", "streaming", "streaming", "complete"}
+		s.matchStatus = "pending"
+		s.matchPollAnswers = []studioAnswer{
+			jsonAnswer(http.StatusUnauthorized, map[string]string{"detail": "jwt expired"}),
+			jsonAnswer(http.StatusServiceUnavailable, map[string]string{"detail": "try again"}),
+			{}, // final poll -> approved
+		}
+		s.matchPollStatuses = []string{"pending", "pending", "approved"}
+	})
+
+	var forcedRefreshes int
+	currentTok := "jwt-initial"
+	refresher := func(_ context.Context, force bool) (string, error) {
+		if force {
+			forcedRefreshes++
+			currentTok = "jwt-refreshed-" + string(rune('0'+forcedRefreshes))
+		}
+		return currentTok, nil
+	}
+
+	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "", nil)
+	in.AccessToken = currentTok
+	clip, err := drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{
+		Audio:             testWAV(12),
+		VocalEndS:         12,
+		WaitForProcessing: 5 * time.Second,
+		RefreshToken:      refresher,
+	})
+	if err != nil {
+		t.Fatalf("UploadVoiceRecording: %v", err)
+	}
+	if !clip.Ready() || clip.VoiceRecordingID != "rec-1" {
+		t.Fatalf("clip = %+v; want ready rec-1", clip)
+	}
+	if uploads, _, clipReads, _ := suno.counters(); uploads != 1 || clipReads != 5 {
+		t.Fatalf("uploads=%d clipReads=%d; want 1 upload and 5 clip polls", uploads, clipReads)
+	}
+
+	match, err := drv.SubmitVoiceVerification(context.Background(), in, biz.SunoVoiceVerificationRequest{
+		VoiceRecordingID:        "rec-1",
+		VerificationRecordingID: "rec-2",
+		PhraseID:                "phrase-1",
+		WaitForResult:           5 * time.Second,
+		RefreshToken:            refresher,
+	})
+	if err != nil {
+		t.Fatalf("SubmitVoiceVerification: %v", err)
+	}
+	if !match.Approved() {
+		t.Fatalf("match = %+v; want approved", match)
+	}
+	if forcedRefreshes != 2 {
+		t.Errorf("forcedRefreshes = %d, want 2 (one per 401)", forcedRefreshes)
+	}
+	if auths := suno.authOf("/api/processed_clip/clip-1"); len(auths) < 2 || auths[1] != "Bearer jwt-refreshed-1" {
+		t.Errorf("clip poll auth headers = %v; want refreshed bearer on retry", auths)
+	}
+}

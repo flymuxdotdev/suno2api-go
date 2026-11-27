@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+
 	"github.com/google/uuid"
 )
 
@@ -275,11 +277,15 @@ func (r *memVoiceEnrolmentRepo) OrphanVoiceRecordings(_ context.Context, before 
 	return out, nil
 }
 
-func (r *memVoiceEnrolmentRepo) DeleteVoiceRecording(_ context.Context, id string) error {
+func (r *memVoiceEnrolmentRepo) DeleteVoiceRecording(_ context.Context, id string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	rec, ok := r.recordings[id]
+	if !ok || rec.VoiceID != nil {
+		return false, nil
+	}
 	delete(r.recordings, id)
-	return nil
+	return true, nil
 }
 
 func (r *memVoiceEnrolmentRepo) CreateVoicePhrase(_ context.Context, p *SunoVoicePhraseRecord) error {
@@ -556,6 +562,7 @@ type fakeVoiceDriver struct {
 	phrase       *SunoVoicePhrase
 	match        func(token string, attempt int) *SunoVoiceVerificationResult
 	stemFailures map[string]error // token -> error for the first stem request
+	uploadStatus string           // status returned by UploadVoiceRecording (defaults to "complete")
 
 	mu            sync.Mutex
 	calls         []string
@@ -765,9 +772,13 @@ func (d *fakeVoiceDriver) UploadVoiceRecording(_ context.Context, in SunoUpstrea
 	if stemErr != nil {
 		return nil, stemErr
 	}
+	status := d.uploadStatus
+	if status == "" {
+		status = "complete"
+	}
 	return &SunoProcessedVoice{
 		ID:               fmt.Sprintf("clip-%d", n),
-		Status:           "complete",
+		Status:           status,
 		VoiceRecordingID: fmt.Sprintf("rec-%d", n),
 		VocalStartS:      req.VocalStartS,
 		VocalEndS:        req.VocalEndS,
@@ -1757,8 +1768,19 @@ func TestResolveVoiceReasons(t *testing.T) {
 		voice := f.seedVoice(t, key, a1, "en")
 		_ = f.accRepo.SetCooldown(ctx, a1.ID, time.Now().Add(time.Minute), "rate_limited")
 		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String())
-		if err != nil || !resolution.Waiting || resolution.Reason != "account_cooling_down" {
+		if err != nil || !resolution.Waiting || resolution.Reason != "account_cooling_down" || resolution.Instance != nil {
 			t.Fatalf("cooling: %+v, %v", resolution, err)
+		}
+		// Transient cooldown must NOT destroy the healthy ready instance or queue a rebuild.
+		if inst := f.voices.instance(voice.ID, a1.ID); inst == nil || inst.Status != VoiceInstanceReady {
+			t.Fatalf("instance after cooldown = %+v; want ready instance preserved", inst)
+		}
+		if len(f.queue.binds) != 0 {
+			t.Fatalf("queued rebuilds = %+v; transient cooldown must not queue rebuild", f.queue.binds)
+		}
+		candidates, _, _, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{})
+		if len(candidates) != 0 || !retryable {
+			t.Fatalf("SubmitCandidates on cooldown: candidates=%d retryable=%v; want retryable", len(candidates), retryable)
 		}
 	})
 
@@ -1769,14 +1791,15 @@ func TestResolveVoiceReasons(t *testing.T) {
 		voice := f.seedVoice(t, key, a1, "en")
 		other := uuid.New()
 		resolution, err := f.voiceUC.ResolveVoice(ctx, &other, voice.ID.String())
-		if err != nil || !resolution.Waiting || resolution.Reason != "group_mismatch" {
+		if err != nil || resolution.Waiting || resolution.Reason != "group_mismatch" || resolution.Instance != nil {
 			t.Fatalf("group: %+v, %v", resolution, err)
 		}
-		// The rebuild is queued for the key's group, and may return to the
-		// same account if the account is in it.
-		bind := f.queue.binds[0]
-		if bind.GroupID == nil || *bind.GroupID != other || len(bind.Exclude) != 0 {
-			t.Fatalf("queued rebuild = %+v", bind)
+		// Group mismatch must NOT destroy the healthy ready instance or queue a rebuild.
+		if inst := f.voices.instance(voice.ID, a1.ID); inst == nil || inst.Status != VoiceInstanceReady {
+			t.Fatalf("instance after group mismatch = %+v; want ready instance preserved", inst)
+		}
+		if len(f.queue.binds) != 0 {
+			t.Fatalf("queued rebuilds = %+v; group mismatch must not queue rebuild", f.queue.binds)
 		}
 	})
 
@@ -2018,7 +2041,29 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 		}
 	})
 
-	t.Run("sample missing", func(t *testing.T) {
+	t.Run("sample key empty in DB is permanent", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		f.addAccount(t, "acc2", 2, "tok2")
+		voice := f.seedVoice(t, key, a1, "en")
+		f.lose(t, voice, a1.ID)
+		f.enrolments.mu.Lock()
+		f.enrolments.recordings["rec-seed"].SampleObjectKey = ""
+		f.enrolments.mu.Unlock()
+
+		if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID}); err != nil {
+			t.Fatalf("rebuild: %v", err)
+		}
+		if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.State != VoiceStateError {
+			t.Fatalf("voice = %+v; want it in error when DB sample key is empty", stored)
+		}
+		if f.driver.callCount() != 0 {
+			t.Errorf("Suno was called without a sample: %v", f.driver.calls)
+		}
+	})
+
+	t.Run("S3 ErrObjectNotFound is retryable and does not brick voice", func(t *testing.T) {
 		f := newVoiceFixture(t)
 		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
@@ -2027,14 +2072,30 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 		f.lose(t, voice, a1.ID)
 		_ = f.store.Delete(ctx, VoiceSampleObjectKey("rec-seed"))
 
-		if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID}); err != nil {
-			t.Fatalf("rebuild: %v", err)
+		err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID})
+		if !errors.Is(err, ErrObjectNotFound) {
+			t.Fatalf("rebuild err = %v; want retryable ErrObjectNotFound", err)
 		}
-		if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.State != VoiceStateError {
-			t.Fatalf("voice = %+v; want it in error", stored)
+		if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.State != VoiceStateReady {
+			t.Fatalf("voice = %+v; S3 ErrObjectNotFound must not permanently mark VoiceStateError", stored)
 		}
-		if f.driver.callCount() != 0 {
-			t.Errorf("Suno was called without a sample: %v", f.driver.calls)
+	})
+
+	t.Run("nil ObjectStore is retryable and does not brick voice", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		f.addAccount(t, "acc2", 2, "tok2")
+		voice := f.seedVoice(t, key, a1, "en")
+		f.lose(t, voice, a1.ID)
+		f.voiceUC.store = nil
+
+		err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID})
+		if err == nil || errors.Is(err, ErrVoiceSampleMissing) {
+			t.Fatalf("rebuild err = %v; want retryable non-ErrVoiceSampleMissing error", err)
+		}
+		if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.State != VoiceStateReady {
+			t.Fatalf("voice = %+v; nil store must not permanently mark VoiceStateError", stored)
 		}
 	})
 
@@ -2435,4 +2496,318 @@ func TestProcessVoiceRecordingLocalPersistFailureDoesNotReupload(t *testing.T) {
 	if _, err := f.store.Stat(ctx, payload.SampleObjectKey); !errors.Is(err, ErrObjectNotFound) {
 		t.Errorf("pending sample blob was not deleted: %v", err)
 	}
+	// Archived sample must also be deleted when CreateVoiceRecording fails.
+	if _, err := f.store.Stat(ctx, VoiceSampleObjectKey("rec-1")); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("archived sample blob was leaked after CreateVoiceRecording failure: %v", err)
+	}
+}
+
+func TestVoiceAuditRegressions(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("VoiceStepErrorResponse maps ErrVoiceVerificationNotFound to 404", func(t *testing.T) {
+		resp := VoiceStepErrorResponse("req-1", ErrVoiceVerificationNotFound)
+		body := decodeVoiceBody(t, resp)
+		if resp.StatusCode != http.StatusNotFound || body["code"] != "not_found" {
+			t.Fatalf("got %d %s; want 404 not_found", resp.StatusCode, resp.Body)
+		}
+	})
+
+	t.Run("prepareCreate forces is_public false and enforces key GroupID", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		grpA := uuid.New()
+		grpB := uuid.New()
+		a1 := f.addAccount(t, "acc-grpA", 1, "tok1")
+		_, _ = f.accRepo.Update(ctx, a1.ID, SunoAccountUpdateInput{Name: a1.Name, Priority: a1.Priority, Weight: a1.Weight, GroupID: &grpA})
+		_, keyA := f.addKey(t, "keyA")
+		keyA.GroupID = &grpA
+		_, keyB := f.addKey(t, "keyB")
+		keyB.GroupID = &grpB
+
+		_ = f.enrolments.CreateVoiceRecording(ctx, &SunoVoiceRecording{
+			ID: "rec-grpA", AccountID: a1.ID, APIKeyID: keyA.ID, Kind: VoiceRecordingSource,
+			ProcessedClipID: "clip-grpA", SampleObjectKey: "voices/recordings/rec-grpA/sample.wav", VocalEndS: 12,
+		})
+		_ = f.enrolments.CreateVoiceVerification(ctx, &SunoVoiceVerification{
+			ID: "ver-grpA", AccountID: a1.ID, APIKeyID: keyA.ID, VoiceRecordingID: "rec-grpA", Status: VoiceVerificationApproved,
+		})
+
+		// Key from group B is rejected on phrase/verify/create for group A's recording.
+		if _, err := f.voiceUC.PrepareVoiceStep(ctx, keyB, &SunoGatewayRoute{VoiceStep: VoiceStepPhrase, VoiceSourceRecordingID: "rec-grpA"}, &SunoGatewayRequest{}); !errors.Is(err, ErrVoiceAccountUnavailable) {
+			t.Fatalf("cross-group preparePhrase err = %v; want ErrVoiceAccountUnavailable", err)
+		}
+
+		// Key from group A succeeds and is_public is forced to false.
+		req := &SunoGatewayRequest{Body: []byte(`{"voice_recording_id":"rec-grpA","verification_id":"ver-grpA","name":"My Voice","is_public":true}`)}
+		st, err := f.voiceUC.PrepareVoiceStep(ctx, keyA, &SunoGatewayRoute{VoiceStep: VoiceStepCreate}, req)
+		if err != nil || st == nil || st.account.ID != a1.ID {
+			t.Fatalf("prepareCreate = %+v, %v", st, err)
+		}
+		var outBody map[string]any
+		if err := json.Unmarshal(req.Body, &outBody); err != nil {
+			t.Fatal(err)
+		}
+		if outBody["is_public"] != false {
+			t.Fatalf("prepareCreate body is_public = %v; want false", outBody["is_public"])
+		}
+	})
+
+	t.Run("accountUsable and SubmitCandidates check accountLacksModel without destroying instance", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc-free", 1, "tok1")
+		voice := f.seedVoice(t, key, a1, "en")
+		_ = f.stateRepo.SetBillingCache(ctx, a1.ID, &SunoAccountCachedBilling{
+			Billing: &SunoAccountBilling{Credits: 50},
+			Models:  []SunoAccountModel{{MV: StudioModelV6Mini}},
+		}, time.Minute)
+
+		// Requesting v6 on a v6-mini-only account is rejected without destroying the ready instance.
+		cands, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{
+			Route: &SunoGatewayRoute{RequiredModel: StudioModelV6},
+		})
+		if len(cands) != 0 || retryable || !strings.Contains(errMsg, "model_unsupported") {
+			t.Fatalf("SubmitCandidates(v6) = cands=%d retryable=%v err=%q; want model_unsupported", len(cands), retryable, errMsg)
+		}
+		if inst := f.voices.instance(voice.ID, a1.ID); inst == nil || inst.Status != VoiceInstanceReady {
+			t.Fatalf("instance after model mismatch = %+v; want ready instance preserved", inst)
+		}
+
+		// Requesting v6-mini succeeds on the same intact instance.
+		cands, _, _, _ = f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{
+			Body: []byte(`{"model":"v6-mini","lyrics":"hi"}`),
+		})
+		if len(cands) != 1 || cands[0].ID != a1.ID {
+			t.Fatalf("SubmitCandidates(v6-mini) = %+v; want acc-free", cands)
+		}
+	})
+
+	t.Run("PruneVoiceEnrolment TOCTOU protects sample if recording attached concurrently", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		recKey := VoiceSampleObjectKey("rec-race")
+		_, _ = f.store.Put(ctx, recKey, bytes.NewReader([]byte("wav")), 3, "audio/wav")
+		_ = f.enrolments.CreateVoiceRecording(ctx, &SunoVoiceRecording{
+			ID: "rec-race", AccountID: a1.ID, APIKeyID: key.ID, Kind: VoiceRecordingSource,
+			SampleObjectKey: recKey, CreatedAt: time.Now().Add(-48 * time.Hour),
+		})
+		// Simulate concurrent EnrolVoice attaching voice_id between OrphanVoiceRecordings and DeleteVoiceRecording.
+		origEnrol := f.enrolments
+		f.voiceUC.enrolments = &toctouEnrolmentRepo{
+			SunoVoiceEnrolmentRepo: origEnrol,
+			onOrphans: func() {
+				vid := uuid.New()
+				origEnrol.mu.Lock()
+				origEnrol.recordings["rec-race"].VoiceID = &vid
+				origEnrol.mu.Unlock()
+			},
+		}
+		pruned, _, err := f.voiceUC.PruneVoiceEnrolment(ctx, time.Now().Add(-VoiceOrphanAge))
+		if err != nil || pruned != 0 {
+			t.Fatalf("pruned = %d, err = %v; want 0", pruned, err)
+		}
+		if _, err := f.store.Stat(ctx, recKey); err != nil {
+			t.Fatalf("S3 sample was deleted despite concurrent EnrolVoice: %v", err)
+		}
+	})
+
+	t.Run("voiceBindLease exceeds 6m attemptTimeout and ResolveVoice avoids 15m blackout", func(t *testing.T) {
+		if voiceBindLease <= 6*time.Minute {
+			t.Fatalf("voiceBindLease = %v; must exceed 6m attemptTimeout", voiceBindLease)
+		}
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		voice := f.seedVoice(t, key, a1, "en")
+		_ = f.accRepo.SetStatus(ctx, a1.ID, SunoAccountStatusDisabled, "revoked")
+
+		t0 := time.Date(2026, 11, 27, 12, 0, 5, 0, time.UTC)
+		f.voiceUC.now = func() time.Time { return t0 }
+		if _, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String()); err != nil {
+			t.Fatal(err)
+		}
+		// Advance 35s (well inside 15m) -> must get a fresh DeadlineAt so an archived task does not black out 15m.
+		f.voiceUC.now = func() time.Time { return t0.Add(35 * time.Second) }
+		if _, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String()); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.queue.binds) != 2 || f.queue.binds[0].DeadlineAt.Equal(f.queue.binds[1].DeadlineAt) {
+			t.Fatalf("binds = %+v; want distinct DeadlineAt after dedupe window", f.queue.binds)
+		}
+	})
+
+	t.Run("completeCreate and PublishVoiceInstance survive canceled context", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		_ = f.enrolments.CreateVoiceRecording(ctx, &SunoVoiceRecording{
+			ID: "rec-ctx", AccountID: a1.ID, APIKeyID: key.ID, Kind: VoiceRecordingSource,
+			SampleObjectKey: "voices/recordings/rec-ctx/sample.wav",
+		})
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		resp, err := f.voiceUC.completeCreate(canceled, key.ID, a1.ID, &VoiceStepState{
+			recordingID: "rec-ctx", language: "en",
+		}, &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"p-1","name":"V"}`)})
+		if err != nil || resp == nil {
+			t.Fatalf("completeCreate under canceled ctx: %v", err)
+		}
+	})
+
+	t.Run("ProcessVoiceRecording rejects missing SampleObjectKey and does not retry clip.Failed()", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		f.addAccount(t, "acc1", 1, "tok1")
+		f.addAccount(t, "acc2", 2, "tok2")
+
+		// 1. clip.Failed() is permanent (must not failover or requeue).
+		f.driver.uploadStatus = "failed"
+		taskID := uuid.New()
+		uploadKey := VoicePendingUploadKey(taskID, "wav")
+		_, _ = f.store.Put(ctx, uploadKey, bytes.NewReader([]byte("wav")), 3, "audio/wav")
+		_ = f.tasks.Create(ctx, &SunoTask{ID: taskID, APIKeyID: key.ID, Operation: VoiceOperationRecording, Status: ClipUpstreamSubmitted})
+		err := f.voiceUC.ProcessVoiceRecording(ctx, SunoVoiceRecordingPayload{
+			TaskID: taskID, APIKeyID: key.ID, UploadObjectKey: uploadKey, SampleObjectKey: "voices/pending/s.wav",
+			Extension: "wav", StartedAt: time.Now(), DeadlineAt: time.Now().Add(time.Minute),
+		})
+		if err != nil {
+			t.Fatalf("ProcessVoiceRecording: %v", err)
+		}
+		if len(f.driver.uploads) != 1 {
+			t.Fatalf("clip.Failed() triggered %d upload attempts; want 1 (non-retryable)", len(f.driver.uploads))
+		}
+		if len(f.queue.recordings) != 0 {
+			t.Fatalf("clip.Failed() requeued %d tasks; want 0", len(f.queue.recordings))
+		}
+		storedTask, _ := f.tasks.Get(ctx, taskID)
+		if storedTask.Status != ClipUpstreamError {
+			t.Fatalf("task status = %q; want error", storedTask.Status)
+		}
+
+		// 2. Missing SampleObjectKey fails instead of silently persisting "".
+		f.driver.uploadStatus = "complete"
+		taskID2 := uuid.New()
+		uploadKey2 := VoicePendingUploadKey(taskID2, "wav")
+		_, _ = f.store.Put(ctx, uploadKey2, bytes.NewReader([]byte("wav")), 3, "audio/wav")
+		_ = f.tasks.Create(ctx, &SunoTask{ID: taskID2, APIKeyID: key.ID, Operation: VoiceOperationRecording, Status: ClipUpstreamSubmitted})
+		err = f.voiceUC.ProcessVoiceRecording(ctx, SunoVoiceRecordingPayload{
+			TaskID: taskID2, APIKeyID: key.ID, UploadObjectKey: uploadKey2, SampleObjectKey: "",
+			Extension: "wav", StartedAt: time.Now(), DeadlineAt: time.Now().Add(time.Minute),
+		})
+		if err != nil {
+			t.Fatalf("ProcessVoiceRecording(missing sample key): %v", err)
+		}
+		storedTask2, _ := f.tasks.Get(ctx, taskID2)
+		if storedTask2.Status != ClipUpstreamUnknown {
+			t.Fatalf("task2 status = %q; want unknown when SampleObjectKey missing", storedTask2.Status)
+		}
+		if _, gerr := f.enrolments.GetVoiceRecording(ctx, "rec-2"); !errors.Is(gerr, ErrVoiceRecordingNotFound) {
+			t.Fatalf("recording with empty SampleObjectKey must not be saved, got err=%v", gerr)
+		}
+	})
+
+	t.Run("ObjectStorage trailing slash normalization, bucket validation, and error sanitization", func(t *testing.T) {
+		repo := newMemSettingRepo()
+		box, err := secure.NewBox(strings.Repeat("q", 32), "test-settings")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tester := &fakeStorageTester{exists: true}
+		uc := NewSettingUsecase(repo, nil, box, nil, nil, tester, nil, AuthOptions{})
+		sctx := superCtx()
+
+		if _, err := uc.SaveObjectStorage(sctx, ObjectStorageSettingsInput{
+			Enabled: true, Endpoint: "https://s3.example.com", Bucket: "my-bucket",
+			AccessKey: "ak", SecretKey: "sk-secret", BucketLookup: "path",
+		}); err != nil {
+			t.Fatalf("initial SaveObjectStorage: %v", err)
+		}
+		// Trailing slash on Endpoint must NOT trigger targetChanged or clear secret.
+		res, err := uc.TestObjectStorage(sctx, ObjectStorageSettingsInput{
+			Endpoint: "https://s3.example.com/", Bucket: "my-bucket",
+			AccessKey: "ak", BucketLookup: "path",
+		})
+		if err != nil || !res.OK || tester.lastSecret != "sk-secret" {
+			t.Fatalf("TestObjectStorage with trailing slash = %+v secret=%q err=%v", res, tester.lastSecret, err)
+		}
+
+		// Invalid bucket name and endpoint with path/userinfo/query are rejected.
+		for _, bad := range []ObjectStorageSettingsInput{
+			{Enabled: true, Endpoint: "https://s3.example.com", Bucket: "INVALID_BUCKET", AccessKey: "ak", SecretKey: "sk"},
+			{Enabled: true, Endpoint: "https://s3.example.com", Bucket: "192.168.1.1", AccessKey: "ak", SecretKey: "sk"},
+			{Enabled: true, Endpoint: "https://user:pass@s3.example.com", Bucket: "valid-bucket", AccessKey: "ak", SecretKey: "sk"},
+			{Enabled: true, Endpoint: "https://s3.example.com/subpath", Bucket: "valid-bucket", AccessKey: "ak", SecretKey: "sk"},
+			{Enabled: true, Endpoint: "https://s3.example.com?q=1", Bucket: "valid-bucket", AccessKey: "ak", SecretKey: "sk"},
+		} {
+			if _, err := uc.SaveObjectStorage(sctx, bad); err == nil {
+				t.Errorf("SaveObjectStorage accepted invalid input %+v", bad)
+			}
+		}
+
+		// Raw driver error is never leaked to admin response.
+		errTester := &errStorageTester{err: errors.New("dial tcp 10.0.0.5:9000: raw internal minio xml secret")}
+		ucErr := NewSettingUsecase(repo, nil, box, nil, nil, errTester, nil, AuthOptions{})
+		res, err = ucErr.TestObjectStorage(sctx, ObjectStorageSettingsInput{
+			Endpoint: "https://s3.example.com", Bucket: "my-bucket", AccessKey: "ak",
+		})
+		if err != nil || res.OK {
+			t.Fatalf("expected failed test result, got %+v err=%v", res, err)
+		}
+		if strings.Contains(res.Error, "10.0.0.5") || strings.Contains(res.Error, "minio") {
+			t.Fatalf("raw storage error leaked in TestObjectStorage: %q", res.Error)
+		}
+		errTester.err = fmt.Errorf("%w: raw internal signature detail", ErrObjectStorageAuthFailed)
+		res, err = ucErr.TestObjectStorage(sctx, ObjectStorageSettingsInput{
+			Endpoint: "https://s3.example.com", Bucket: "my-bucket", AccessKey: "ak",
+		})
+		if err != nil || res.Error != ErrObjectStorageAuthFailed.Error() {
+			t.Fatalf("categorized auth error = %q, want %q", res.Error, ErrObjectStorageAuthFailed.Error())
+		}
+	})
+
+	t.Run("finishVoiceRecordingSuccess respects applied=false from tasks.UpdateStatus", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		taskID := uuid.New()
+		reqID := "req-applied-false"
+		_ = f.tasks.Create(ctx, &SunoTask{ID: taskID, RequestID: reqID, APIKeyID: key.ID, Operation: VoiceOperationRecording, Status: ClipUpstreamError})
+		_ = f.logRepo.Create(ctx, &SunoUsageLog{ID: reqID, KeyID: key.ID, Status: UsageStatusFailed})
+		sampleKey := VoicePendingSampleKey(taskID)
+		_, _ = f.store.Put(ctx, sampleKey, bytes.NewReader([]byte("wav")), 3, "audio/wav")
+
+		err := f.voiceUC.finishVoiceRecordingSuccess(ctx, SunoVoiceRecordingPayload{
+			TaskID: taskID, RequestID: reqID, APIKeyID: key.ID,
+			SampleObjectKey: sampleKey, StartedAt: time.Now(),
+		}, nil, a1, &SunoProcessedVoice{ID: "clip-x", Status: "complete", VoiceRecordingID: "rec-x"})
+		if err != nil {
+			t.Fatalf("finishVoiceRecordingSuccess: %v", err)
+		}
+		// Because task was already terminal (applied=false), usage log must NOT be overwritten to success.
+		if logEntry, _ := f.logRepo.GetByRequestID(ctx, reqID); logEntry.Status != UsageStatusFailed {
+			t.Fatalf("usage log status = %q; want failed preserved when applied=false", logEntry.Status)
+		}
+	})
+}
+
+type errStorageTester struct {
+	err error
+}
+
+func (e *errStorageTester) Test(context.Context, ObjectStorageConfig) (bool, error) {
+	return false, e.err
+}
+
+type toctouEnrolmentRepo struct {
+	SunoVoiceEnrolmentRepo
+	onOrphans func()
+}
+
+func (r *toctouEnrolmentRepo) OrphanVoiceRecordings(ctx context.Context, before time.Time, limit int) ([]*SunoVoiceRecording, error) {
+	out, err := r.SunoVoiceEnrolmentRepo.OrphanVoiceRecordings(ctx, before, limit)
+	if r.onOrphans != nil {
+		r.onOrphans()
+	}
+	return out, err
 }

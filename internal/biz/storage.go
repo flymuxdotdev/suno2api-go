@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+
+	"github.com/go-kratos/kratos/v3/log"
 )
 
 const settingObjectStorage = "object_storage"
@@ -16,6 +19,16 @@ const settingObjectStorage = "object_storage"
 // ErrObjectNotFound is returned by ObjectStore when a key does not exist.
 // It is internal: usecases map it to their own API error.
 var ErrObjectNotFound = errors.New("object not found")
+
+// Categorized connectivity errors returned by ObjectStorageTester so the admin
+// UI receives actionable categories without leaking raw storage driver details.
+var (
+	ErrObjectStorageInvalidConfig = errors.New("invalid object storage configuration")
+	ErrObjectStorageAuthFailed    = errors.New("authentication failed; check access key and secret key")
+	ErrObjectStorageAccessDenied  = errors.New("access denied; check bucket permissions")
+	ErrObjectStorageUnreachable   = errors.New("could not connect to object storage endpoint")
+	ErrObjectStorageTimeout       = errors.New("object storage request timed out")
+)
 
 // ObjectInfo describes a stored object.
 type ObjectInfo struct {
@@ -197,6 +210,9 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 			return Invalid(field + " must be a valid http(s) URL")
 		}
+		if u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return Invalid(field + " must not contain path, credentials, query or fragment")
+		}
 		return nil
 	}
 	if err := checkURL("endpoint", out.Endpoint); err != nil {
@@ -204,6 +220,12 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 	}
 	if err := checkURL("publicEndpoint", out.PublicEndpoint); err != nil {
 		return ObjectStorageSettingsInput{}, err
+	}
+	if out.Bucket != "" && !validS3BucketName(out.Bucket) {
+		return ObjectStorageSettingsInput{}, Invalid("bucket must be a valid S3 bucket name (3-63 lowercase letters, digits, dots or hyphens)")
+	}
+	if out.KeyPrefix != "" && (strings.ContainsAny(out.KeyPrefix, "\\\x00") || hasDotDotSegment(out.KeyPrefix)) {
+		return ObjectStorageSettingsInput{}, Invalid("keyPrefix must not contain '..', backslashes or NUL bytes")
 	}
 	if out.Enabled {
 		if out.Endpoint == "" {
@@ -220,6 +242,64 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		}
 	}
 	return out, nil
+}
+
+// validS3BucketName validates standard S3 bucket naming rules: 3-63 chars of
+// [a-z0-9.-], starting and ending with [a-z0-9], no adjacent dots, and not an
+// IP address.
+func validS3BucketName(name string) bool {
+	if len(name) < 3 || len(name) > 63 {
+		return false
+	}
+	if net.ParseIP(name) != nil {
+		return false
+	}
+	isAlnum := func(c byte) bool {
+		return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+	}
+	if !isAlnum(name[0]) || !isAlnum(name[len(name)-1]) {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !isAlnum(c) && c != '-' && c != '.' {
+			return false
+		}
+		if c == '.' && i > 0 && name[i-1] == '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func hasDotDotSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeObjectStorageEndpoint(raw string) string {
+	return strings.TrimRight(strings.TrimSpace(raw), "/")
+}
+
+func classifyObjectStorageTestError(err error) string {
+	switch {
+	case errors.Is(err, ErrObjectStorageInvalidConfig):
+		return ErrObjectStorageInvalidConfig.Error()
+	case errors.Is(err, ErrObjectStorageAuthFailed):
+		return ErrObjectStorageAuthFailed.Error()
+	case errors.Is(err, ErrObjectStorageAccessDenied):
+		return ErrObjectStorageAccessDenied.Error()
+	case errors.Is(err, ErrObjectStorageTimeout), errors.Is(err, context.DeadlineExceeded):
+		return ErrObjectStorageTimeout.Error()
+	case errors.Is(err, ErrObjectStorageUnreachable):
+		return ErrObjectStorageUnreachable.Error()
+	default:
+		return "object storage connectivity check failed"
+	}
 }
 
 // ObjectStorage returns the non-secret object storage settings.
@@ -255,7 +335,7 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 	if err != nil {
 		return ObjectStorageSettings{}, err
 	}
-	targetChanged := existing.SecretKeyBox != "" && (!strings.EqualFold(strings.TrimSpace(in.Endpoint), existing.Endpoint) || strings.TrimSpace(in.AccessKey) != existing.AccessKey)
+	targetChanged := existing.SecretKeyBox != "" && (!strings.EqualFold(normalizeObjectStorageEndpoint(in.Endpoint), normalizeObjectStorageEndpoint(existing.Endpoint)) || strings.TrimSpace(in.AccessKey) != existing.AccessKey)
 	clean, err := validateObjectStorageInput(in, existing.SecretKeyBox != "" && !targetChanged)
 	if err != nil {
 		return ObjectStorageSettings{}, err
@@ -308,7 +388,7 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 	}
 	inForCheck := in
 	inForCheck.Enabled = true
-	targetChanged := existing.SecretKeyBox != "" && (!strings.EqualFold(strings.TrimSpace(in.Endpoint), existing.Endpoint) || strings.TrimSpace(in.AccessKey) != existing.AccessKey)
+	targetChanged := existing.SecretKeyBox != "" && (!strings.EqualFold(normalizeObjectStorageEndpoint(in.Endpoint), normalizeObjectStorageEndpoint(existing.Endpoint)) || strings.TrimSpace(in.AccessKey) != existing.AccessKey)
 	clean, err := validateObjectStorageInput(inForCheck, existing.SecretKeyBox != "" && !targetChanged)
 	if err != nil {
 		return ObjectStorageTestResult{}, err
@@ -341,10 +421,11 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 	exists, terr := uc.storageTester.Test(ctx, cfg)
 	latency := time.Since(start).Milliseconds()
 	if terr != nil {
+		log.Warn("object storage connectivity test failed", "endpoint", cfg.Endpoint, "bucket", cfg.Bucket, "err", terr)
 		return ObjectStorageTestResult{
 			OK:        false,
 			LatencyMs: latency,
-			Error:     terr.Error(),
+			Error:     classifyObjectStorageTestError(terr),
 		}, nil
 	}
 	return ObjectStorageTestResult{

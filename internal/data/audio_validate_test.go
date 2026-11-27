@@ -344,7 +344,7 @@ func TestValidateVorbisHeader_RejectsOOMPackets(t *testing.T) {
 	binary.LittleEndian.PutUint32(comment[7:11], 0)           // vendorLen = 0
 	binary.LittleEndian.PutUint32(comment[11:15], 0x80000000) // numComments = 2^31
 
-	if err := validateVorbisHeader(comment); err == nil {
+	if err := validateVorbisHeader(comment, 0); err == nil {
 		t.Fatal("expected error for Vorbis comment header with huge numComments, got nil")
 	}
 
@@ -364,7 +364,256 @@ func TestValidateVorbisHeader_RejectsOOMPackets(t *testing.T) {
 	setupZero[14] = 0
 	setupZero[15] = 0
 
-	if err := validateVorbisHeader(setupZero); err == nil {
+	if err := validateVorbisHeader(setupZero, 1); err == nil {
 		t.Fatal("expected error for Vorbis setup header with 0 codebook entries, got nil")
 	}
+}
+
+type vorbisBitWriter struct {
+	buf    []byte
+	bitPos uint
+}
+
+func (w *vorbisBitWriter) writeBits(val uint32, n uint) {
+	for i := uint(0); i < n; i++ {
+		byteIdx := w.bitPos >> 3
+		bitIdx := w.bitPos & 7
+		for int(byteIdx) >= len(w.buf) {
+			w.buf = append(w.buf, 0)
+		}
+		if (val>>i)&1 != 0 {
+			w.buf[byteIdx] |= 1 << bitIdx
+		}
+		w.bitPos++
+	}
+}
+
+func (w *vorbisBitWriter) packet(headerType byte) []byte {
+	out := make([]byte, 7+len(w.buf))
+	out[0] = headerType
+	copy(out[1:7], "vorbis")
+	copy(out[7:], w.buf)
+	return out
+}
+
+// writeMinimalVorbisCodebook writes a valid 2-entry complete Huffman codebook
+// (lengths [1, 1]) with the given dims and lookupType (0 or 2).
+func writeMinimalVorbisCodebook(w *vorbisBitWriter, dims uint32, lookupType uint32) {
+	w.writeBits(0x564342, 24) // sync
+	w.writeBits(dims, 16)
+	w.writeBits(2, 24) // entries = 2
+	w.writeBits(0, 1)  // unordered
+	w.writeBits(0, 1)  // non-sparse
+	w.writeBits(0, 5)  // entry 0: length 1
+	w.writeBits(0, 5)  // entry 1: length 1
+	w.writeBits(lookupType, 4)
+	if lookupType == 2 {
+		w.writeBits(0, 32) // min
+		w.writeBits(0, 32) // delta
+		w.writeBits(0, 4)  // valueBits = 1
+		w.writeBits(0, 1)  // sequenceP = 0
+		for i := uint32(0); i < 2*dims; i++ {
+			w.writeBits(0, 1)
+		}
+	}
+}
+
+func TestValidateVorbisHeader_Hardening(t *testing.T) {
+	t.Run("ident rejects >8 channels", func(t *testing.T) {
+		ident := make([]byte, 7+23)
+		ident[0] = 1
+		copy(ident[1:7], "vorbis")
+		ident[7+4] = 9 // 9 channels > maxChannels(8)
+		ident[7+21] = 0x88
+		ident[7+22] = 1
+		if err := validateVorbisHeader(ident, 0); err == nil {
+			t.Fatal("expected error for Vorbis ident with 9 channels")
+		}
+		ident[7+4] = 255
+		if err := validateVorbisHeader(ident, 0); err == nil {
+			t.Fatal("expected error for Vorbis ident with 255 channels")
+		}
+	})
+
+	t.Run("setup rejects entries == 1", func(t *testing.T) {
+		var w vorbisBitWriter
+		w.writeBits(0, 8)         // 1 codebook
+		w.writeBits(0x564342, 24) // sync
+		w.writeBits(2, 16)        // dims
+		w.writeBits(1, 24)        // entries = 1 (< 2)
+		if err := validateVorbisHeader(w.packet(5), 1); err == nil {
+			t.Fatal("expected error for codebook with entries=1")
+		}
+	})
+
+	t.Run("setup rejects zero-symbol sparse codebook", func(t *testing.T) {
+		var w vorbisBitWriter
+		w.writeBits(0, 8)
+		w.writeBits(0x564342, 24)
+		w.writeBits(1, 16)
+		w.writeBits(2, 24)
+		w.writeBits(0, 1) // unordered
+		w.writeBits(1, 1) // sparse
+		w.writeBits(0, 1) // entry 0 unused
+		w.writeBits(0, 1) // entry 1 unused
+		w.writeBits(0, 4) // lookupType 0
+		if err := validateVorbisHeader(w.packet(5), 1); err == nil {
+			t.Fatal("expected error for zero-symbol sparse codebook")
+		}
+	})
+
+	t.Run("setup rejects under-populated Huffman tree", func(t *testing.T) {
+		var w vorbisBitWriter
+		w.writeBits(0, 8)
+		w.writeBits(0x564342, 24)
+		w.writeBits(1, 16)
+		w.writeBits(2, 24)
+		w.writeBits(0, 1) // unordered
+		w.writeBits(0, 1) // non-sparse
+		w.writeBits(1, 5) // length 2 (weight 1/4)
+		w.writeBits(1, 5) // length 2 (weight 1/4) -> total 1/2 < 1
+		w.writeBits(0, 4)
+		if err := validateVorbisHeader(w.packet(5), 1); err == nil {
+			t.Fatal("expected error for under-populated Huffman codebook")
+		}
+	})
+
+	t.Run("setup rejects over-populated Huffman tree", func(t *testing.T) {
+		var w vorbisBitWriter
+		w.writeBits(0, 8)
+		w.writeBits(0x564342, 24)
+		w.writeBits(1, 16)
+		w.writeBits(3, 24)
+		w.writeBits(0, 1) // unordered
+		w.writeBits(0, 1) // non-sparse
+		w.writeBits(0, 5) // length 1 (1/2)
+		w.writeBits(0, 5) // length 1 (1/2)
+		w.writeBits(0, 5) // length 1 (1/2) -> total 3/2 > 1
+		if err := validateVorbisHeader(w.packet(5), 1); err == nil {
+			t.Fatal("expected error for over-populated Huffman codebook")
+		}
+	})
+
+	buildSetupWithResidue := func(classDims uint32, resBegin, resEnd uint32) []byte {
+		var w vorbisBitWriter
+		w.writeBits(1, 8) // 2 codebooks: book 0 = classbook, book 1 = vector book
+		writeMinimalVorbisCodebook(&w, classDims, 0)
+		writeMinimalVorbisCodebook(&w, 2, 2)
+		// Time domain transforms: 1 placeholder (0)
+		w.writeBits(0, 6)
+		w.writeBits(0, 16)
+		// Floors: 1 floor1 with 0 partitions
+		w.writeBits(0, 6)  // 1 floor
+		w.writeBits(1, 16) // floor1
+		w.writeBits(0, 5)  // 0 partitions
+		w.writeBits(0, 3)  // class 0 dim=1
+		w.writeBits(0, 2)  // subclass=0
+		w.writeBits(0, 8)  // subclassBooks[0] = unused (0)
+		w.writeBits(0, 2)  // multiplier=1
+		w.writeBits(4, 4)  // rangebits=4
+		// Residues: 1 residue
+		w.writeBits(0, 6)        // 1 residue
+		w.writeBits(0, 16)       // residueType 0
+		w.writeBits(resBegin, 24)
+		w.writeBits(resEnd, 24)
+		w.writeBits(1, 24) // partitionSize = 2
+		w.writeBits(0, 6)  // classifications = 1
+		w.writeBits(0, 8)  // classbook = 0
+		w.writeBits(1, 3)  // cascade[0] lowBits = 1 (pass 0)
+		w.writeBits(0, 1)  // no highBits
+		w.writeBits(1, 8)  // books[0][0] = 1
+		// Mappings: 1 mapping
+		w.writeBits(0, 6)  // 1 mapping
+		w.writeBits(0, 16) // type 0
+		w.writeBits(0, 1)  // no submaps (1 submap)
+		w.writeBits(0, 1)  // no coupling
+		w.writeBits(0, 2)  // reserved
+		w.writeBits(0, 8)  // time
+		w.writeBits(0, 8)  // floor 0
+		w.writeBits(0, 8)  // residue 0
+		// Modes: 1 mode
+		w.writeBits(0, 6)  // 1 mode
+		w.writeBits(0, 1)  // blockflag 0
+		w.writeBits(0, 16) // windowType 0
+		w.writeBits(0, 16) // transformType 0
+		w.writeBits(0, 8)  // mapping 0
+		// Framing bit
+		w.writeBits(1, 1)
+		return w.packet(5)
+	}
+
+	t.Run("valid minimal setup passes", func(t *testing.T) {
+		pkt := buildSetupWithResidue(1, 0, 16)
+		if err := validateVorbisHeader(pkt, 1); err != nil {
+			t.Fatalf("expected valid minimal setup header to pass, got: %v", err)
+		}
+	})
+
+	t.Run("setup rejects residue begin > end underflow", func(t *testing.T) {
+		pkt := buildSetupWithResidue(1, 100, 10)
+		if err := validateVorbisHeader(pkt, 1); err == nil {
+			t.Fatal("expected error for residue with begin > end")
+		}
+	})
+
+	t.Run("setup rejects zero-dim classbook", func(t *testing.T) {
+		pkt := buildSetupWithResidue(0, 0, 16)
+		if err := validateVorbisHeader(pkt, 1); err == nil {
+			t.Fatal("expected error for residue referencing dims==0 classbook")
+		}
+	})
+}
+
+func TestValidateMP4_RejectsEsdsVarintOverflow(t *testing.T) {
+	wrapEsds := func(esdsPayload []byte) []byte {
+		esdsBox := makeMP4Box("esds", esdsPayload)
+		mp4aPayload := make([]byte, 28, 28+len(esdsBox))
+		binary.BigEndian.PutUint16(mp4aPayload[16:18], 1)
+		binary.BigEndian.PutUint16(mp4aPayload[18:20], 16)
+		binary.BigEndian.PutUint32(mp4aPayload[24:28], 44100<<16)
+		mp4aPayload = append(mp4aPayload, esdsBox...)
+		mp4aBox := makeMP4Box("mp4a", mp4aPayload)
+		stsdPayload := make([]byte, 8, 8+len(mp4aBox))
+		binary.BigEndian.PutUint32(stsdPayload[4:8], 1)
+		stsdPayload = append(stsdPayload, mp4aBox...)
+		return makeMP4FromStbl(makeMP4Box("stsd", stsdPayload))
+	}
+
+	t.Run("overlong varint causing int overflow infinite loop", func(t *testing.T) {
+		// 10-byte varint with continuation bits set, crafted to overflow 64-bit int
+		// to a negative number such that i+size == 0 in go-mediatoolkit's findDescriptor.
+		esdsPayload := []byte{
+			0x00, 0x00, 0x00, 0x00, // FullBox version+flags
+			0x01,                                                       // non-matching tag
+			0x81, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x75, // 10-byte varint (>4 bytes)
+		}
+		if err := validateMP4(wrapEsds(esdsPayload)); err == nil {
+			t.Fatal("expected validateMP4 to reject >4-byte esds descriptor varint")
+		}
+	})
+
+	t.Run("5-byte varint exceeds ISO 14496-1 4-byte cap", func(t *testing.T) {
+		esdsPayload := []byte{
+			0x00, 0x00, 0x00, 0x00,
+			0x03,
+			0x80, 0x80, 0x80, 0x80, 0x03, // 5-byte varint
+			0x00, 0x00, 0x00,
+		}
+		if err := validateMP4(wrapEsds(esdsPayload)); err == nil {
+			t.Fatal("expected validateMP4 to reject 5-byte esds descriptor varint")
+		}
+	})
+
+	t.Run("nested DecoderConfigDescriptor overlong varint", func(t *testing.T) {
+		badInner := []byte{0x05, 0x80, 0x80, 0x80, 0x80, 0x02, 0x12, 0x08}
+		decCfgBody := make([]byte, 13+len(badInner))
+		copy(decCfgBody[13:], badInner)
+		decCfg := append([]byte{0x04, byte(len(decCfgBody))}, decCfgBody...)
+		esBody := append([]byte{0x00, 0x00, 0x00}, decCfg...)
+		es := append([]byte{0x03, byte(len(esBody))}, esBody...)
+		esdsPayload := append([]byte{0x00, 0x00, 0x00, 0x00}, es...)
+		if err := validateMP4(wrapEsds(esdsPayload)); err == nil {
+			t.Fatal("expected validateMP4 to reject overlong varint inside nested esds descriptor")
+		}
+	})
 }

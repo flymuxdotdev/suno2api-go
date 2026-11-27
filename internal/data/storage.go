@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
+	"net/http"
 	"net/url"
 	"path"
 	"strings"
@@ -51,11 +53,42 @@ func NewObjectStorageTester() biz.ObjectStorageTester {
 func (t *objectStorageTester) Test(ctx context.Context, cfg biz.ObjectStorageConfig) (bool, error) {
 	b, err := buildS3Backend(ctx, cfg, false)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %v", biz.ErrObjectStorageInvalidConfig, err)
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return b.client.BucketExists(checkCtx, cfg.Bucket)
+	exists, err := b.client.BucketExists(checkCtx, cfg.Bucket)
+	if err != nil {
+		return false, mapStorageTestErr(err)
+	}
+	return exists, nil
+}
+
+func mapStorageTestErr(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %v", biz.ErrObjectStorageTimeout, err)
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		if netErr.Timeout() {
+			return fmt.Errorf("%w: %v", biz.ErrObjectStorageTimeout, err)
+		}
+		return fmt.Errorf("%w: %v", biz.ErrObjectStorageUnreachable, err)
+	}
+	resp := minio.ToErrorResponse(err)
+	switch {
+	case resp.Code == "InvalidAccessKeyId" || resp.Code == "SignatureDoesNotMatch" || resp.Code == "InvalidToken" || resp.Code == "ExpiredToken" || resp.StatusCode == http.StatusUnauthorized:
+		return fmt.Errorf("%w: %v", biz.ErrObjectStorageAuthFailed, err)
+	case resp.Code == "AccessDenied" || resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("%w: %v", biz.ErrObjectStorageAccessDenied, err)
+	case resp.Code == "InvalidBucketName":
+		return fmt.Errorf("%w: %v", biz.ErrObjectStorageInvalidConfig, err)
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return fmt.Errorf("%w: %v", biz.ErrObjectStorageUnreachable, err)
+	}
+	return err
 }
 
 // ErrObjectStorageNotConfigured is returned when object storage has not been
@@ -99,9 +132,13 @@ func buildS3Backend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBuck
 }
 
 func newMinioFromConfig(endpoint string, cfg biz.ObjectStorageConfig) (*minio.Client, error) {
-	u, err := url.Parse(strings.TrimSpace(endpoint))
+	trimmed := strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	u, err := url.Parse(trimmed)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return nil, fmt.Errorf("data: invalid object storage endpoint %q, want http(s)://host[:port]", endpoint)
+	}
+	if u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, fmt.Errorf("data: object storage endpoint %q must not contain path, credentials, query or fragment", endpoint)
 	}
 	lookup := minio.BucketLookupAuto
 	switch cfg.BucketLookup {
@@ -175,8 +212,28 @@ func (s *objectStore) active(ctx context.Context) (*s3Backend, error) {
 	return b, nil
 }
 
-func (b *s3Backend) key(key string) string {
-	return path.Join(b.prefix, key)
+func (b *s3Backend) key(key string) (string, error) {
+	if key == "" || strings.HasPrefix(key, "/") || strings.ContainsAny(key, "\\\x00") {
+		return "", fmt.Errorf("data: invalid object key %q", key)
+	}
+	for _, seg := range strings.Split(key, "/") {
+		if seg == ".." {
+			return "", fmt.Errorf("data: invalid object key %q", key)
+		}
+	}
+	cleanKey := path.Clean(key)
+	if cleanKey == "" || cleanKey == "." || cleanKey == ".." || strings.HasPrefix(cleanKey, "../") || strings.HasPrefix(cleanKey, "/") {
+		return "", fmt.Errorf("data: invalid object key %q", key)
+	}
+	prefix := strings.Trim(strings.TrimSpace(b.prefix), "/")
+	if prefix == "" {
+		return cleanKey, nil
+	}
+	joined := path.Join(prefix, cleanKey)
+	if !strings.HasPrefix(joined, prefix+"/") {
+		return "", fmt.Errorf("data: object key %q escapes configured prefix", key)
+	}
+	return joined, nil
 }
 
 func (s *objectStore) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) (*biz.ObjectInfo, error) {
@@ -184,7 +241,11 @@ func (s *objectStore) Put(ctx context.Context, key string, r io.Reader, size int
 	if err != nil {
 		return nil, err
 	}
-	info, err := b.client.PutObject(ctx, b.bucket, b.key(key), r, size, minio.PutObjectOptions{ContentType: contentType})
+	fullKey, err := b.key(key)
+	if err != nil {
+		return nil, err
+	}
+	info, err := b.client.PutObject(ctx, b.bucket, fullKey, r, size, minio.PutObjectOptions{ContentType: contentType})
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +257,11 @@ func (s *objectStore) Open(ctx context.Context, key string) (io.ReadCloser, erro
 	if err != nil {
 		return nil, err
 	}
-	obj, err := b.client.GetObject(ctx, b.bucket, b.key(key), minio.GetObjectOptions{})
+	fullKey, err := b.key(key)
+	if err != nil {
+		return nil, err
+	}
+	obj, err := b.client.GetObject(ctx, b.bucket, fullKey, minio.GetObjectOptions{})
 	if err != nil {
 		return nil, mapObjectErr(err)
 	}
@@ -214,7 +279,11 @@ func (s *objectStore) Stat(ctx context.Context, key string) (*biz.ObjectInfo, er
 	if err != nil {
 		return nil, err
 	}
-	info, err := b.client.StatObject(ctx, b.bucket, b.key(key), minio.StatObjectOptions{})
+	fullKey, err := b.key(key)
+	if err != nil {
+		return nil, err
+	}
+	info, err := b.client.StatObject(ctx, b.bucket, fullKey, minio.StatObjectOptions{})
 	if err != nil {
 		return nil, mapObjectErr(err)
 	}
@@ -226,7 +295,11 @@ func (s *objectStore) Delete(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	return b.client.RemoveObject(ctx, b.bucket, b.key(key), minio.RemoveObjectOptions{})
+	fullKey, err := b.key(key)
+	if err != nil {
+		return err
+	}
+	return b.client.RemoveObject(ctx, b.bucket, fullKey, minio.RemoveObjectOptions{})
 }
 
 func (s *objectStore) PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error) {
@@ -237,6 +310,10 @@ func (s *objectStore) PresignGet(ctx context.Context, key string, ttl time.Durat
 	if err != nil {
 		return "", err
 	}
+	fullKey, err := b.key(key)
+	if err != nil {
+		return "", err
+	}
 	params := url.Values{}
 	if filename != "" {
 		// FormatMediaType writes non-ASCII names as RFC 2231 filename*=.
@@ -244,7 +321,7 @@ func (s *objectStore) PresignGet(ctx context.Context, key string, ttl time.Durat
 			params.Set("response-content-disposition", d)
 		}
 	}
-	u, err := b.presigner.PresignedGetObject(ctx, b.bucket, b.key(key), ttl, params)
+	u, err := b.presigner.PresignedGetObject(ctx, b.bucket, fullKey, ttl, params)
 	if err != nil {
 		return "", err
 	}
@@ -259,7 +336,11 @@ func (s *objectStore) PresignPut(ctx context.Context, key string, ttl time.Durat
 	if err != nil {
 		return "", err
 	}
-	u, err := b.presigner.PresignedPutObject(ctx, b.bucket, b.key(key), ttl)
+	fullKey, err := b.key(key)
+	if err != nil {
+		return "", err
+	}
+	u, err := b.presigner.PresignedPutObject(ctx, b.bucket, fullKey, ttl)
 	if err != nil {
 		return "", err
 	}

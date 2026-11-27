@@ -143,14 +143,18 @@ type VoiceStepState struct {
 // PrepareVoiceStep works out which upstream account a synchronous voice
 // enrolment step (phrase, verify, create) belongs to and readies the request
 // for the driver. Recording uploads go through EnqueueRecording instead.
-func (uc *SunoVoiceUsecase) PrepareVoiceStep(ctx context.Context, _ *SunoAPIKey, route *SunoGatewayRoute, req *SunoGatewayRequest) (*VoiceStepState, error) {
+func (uc *SunoVoiceUsecase) PrepareVoiceStep(ctx context.Context, key *SunoAPIKey, route *SunoGatewayRoute, req *SunoGatewayRequest) (*VoiceStepState, error) {
+	var groupID *uuid.UUID
+	if key != nil {
+		groupID = key.GroupID
+	}
 	switch route.VoiceStep {
 	case VoiceStepPhrase:
-		return uc.preparePhrase(ctx, route)
+		return uc.preparePhrase(ctx, groupID, route)
 	case VoiceStepVerify:
-		return uc.prepareVerify(ctx, req)
+		return uc.prepareVerify(ctx, groupID, req)
 	case VoiceStepCreate:
-		return uc.prepareCreate(ctx, req)
+		return uc.prepareCreate(ctx, groupID, req)
 	}
 	return nil, nil
 }
@@ -174,8 +178,8 @@ func (uc *SunoVoiceUsecase) hasRoomForVoice(ctx context.Context, acc *SunoAccoun
 }
 
 // recordingAccount settles the account of a step that names a source
-// recording: the one holding it, whatever state that account is in.
-func (uc *SunoVoiceUsecase) recordingAccount(ctx context.Context, recordingID string) (*SunoVoiceRecording, *SunoAccount, error) {
+// recording: the one holding it, enforcing group isolation when key is scoped.
+func (uc *SunoVoiceUsecase) recordingAccount(ctx context.Context, recordingID string, groupID *uuid.UUID) (*SunoVoiceRecording, *SunoAccount, error) {
 	rec, err := uc.enrolments.GetVoiceRecording(ctx, recordingID)
 	if err != nil {
 		return nil, nil, err
@@ -190,13 +194,16 @@ func (uc *SunoVoiceUsecase) recordingAccount(ctx context.Context, recordingID st
 	if acc == nil || acc.Status != SunoAccountStatusActive || uc.voiceClient(acc) == nil {
 		return nil, nil, ErrVoiceAccountUnavailable
 	}
+	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
+		return nil, nil, ErrVoiceAccountUnavailable
+	}
 	return rec, acc, nil
 }
 
 // preparePhrase sends the phrase to the account holding the required source
 // recording: Suno only honours a phrase on the account that issued it, and
 // explicit routing avoids cross-user collisions when callers share an API key.
-func (uc *SunoVoiceUsecase) preparePhrase(ctx context.Context, route *SunoGatewayRoute) (*VoiceStepState, error) {
+func (uc *SunoVoiceUsecase) preparePhrase(ctx context.Context, groupID *uuid.UUID, route *SunoGatewayRoute) (*VoiceStepState, error) {
 	language := voiceLanguage(route.VoiceLanguage)
 	if language == "" && strings.TrimSpace(route.VoiceLanguage) != "" {
 		return nil, ErrVoiceInvalidLanguage
@@ -205,7 +212,7 @@ func (uc *SunoVoiceUsecase) preparePhrase(ctx context.Context, route *SunoGatewa
 	if recordingID == "" {
 		return nil, ErrVoiceRecordingIDRequired
 	}
-	_, acc, err := uc.recordingAccount(ctx, recordingID)
+	_, acc, err := uc.recordingAccount(ctx, recordingID, groupID)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +229,7 @@ func (uc *SunoVoiceUsecase) preparePhrase(ctx context.Context, route *SunoGatewa
 // prepareVerify routes the speaker match to the source recording's account
 // and refuses a phrase another account issued: Suno would only answer that
 // the phrase expired.
-func (uc *SunoVoiceUsecase) prepareVerify(ctx context.Context, req *SunoGatewayRequest) (*VoiceStepState, error) {
+func (uc *SunoVoiceUsecase) prepareVerify(ctx context.Context, groupID *uuid.UUID, req *SunoGatewayRequest) (*VoiceStepState, error) {
 	var body struct {
 		VoiceRecordingID        string `json:"voice_recording_id"`
 		VerificationRecordingID string `json:"verification_recording_id"`
@@ -235,7 +242,7 @@ func (uc *SunoVoiceUsecase) prepareVerify(ctx context.Context, req *SunoGatewayR
 	if recordingID == "" {
 		return nil, ErrVoiceRecordingNotFound
 	}
-	recording, acc, err := uc.recordingAccount(ctx, recordingID)
+	recording, acc, err := uc.recordingAccount(ctx, recordingID, groupID)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +265,7 @@ func (uc *SunoVoiceUsecase) prepareVerify(ctx context.Context, req *SunoGatewayR
 
 // prepareCreate routes the persona to the source recording's account and
 // completes the request from the gateway's record of that recording.
-func (uc *SunoVoiceUsecase) prepareCreate(ctx context.Context, req *SunoGatewayRequest) (*VoiceStepState, error) {
+func (uc *SunoVoiceUsecase) prepareCreate(ctx context.Context, groupID *uuid.UUID, req *SunoGatewayRequest) (*VoiceStepState, error) {
 	var body map[string]any
 	if err := json.Unmarshal(req.Body, &body); err != nil {
 		return nil, ErrVoiceRecordingNotFound
@@ -267,11 +274,13 @@ func (uc *SunoVoiceUsecase) prepareCreate(ctx context.Context, req *SunoGatewayR
 	if recordingID == "" {
 		return nil, ErrVoiceRecordingNotFound
 	}
-	rec, acc, err := uc.recordingAccount(ctx, recordingID)
+	rec, acc, err := uc.recordingAccount(ctx, recordingID, groupID)
 	if err != nil {
 		return nil, err
 	}
 
+	// Gateway-managed voices are never published publicly on suno.com.
+	body["is_public"] = false
 	// Always bind the persona to the gateway's processed clip for this source
 	// recording so a caller cannot substitute an arbitrary clip ID.
 	if rec.ProcessedClipID != "" {
@@ -337,6 +346,8 @@ func VoiceStepErrorResponse(reqID string, err error) *SunoGatewayResponse {
 		status, code, msg = http.StatusBadRequest, "invalid_request", err.Error()
 	case errors.Is(err, ErrVoiceRecordingNotFound):
 		status, code, msg = http.StatusNotFound, "not_found", "Voice recording not found on this gateway"
+	case errors.Is(err, ErrVoiceVerificationNotFound):
+		status, code, msg = http.StatusNotFound, "not_found", "Voice verification not found on this gateway"
 	case errors.Is(err, ErrVoicePhraseMismatch):
 		status, code = http.StatusConflict, "phrase_account_mismatch"
 		msg = "The verification phrase was issued for another upstream account than the source recording. " +
@@ -465,7 +476,10 @@ func (uc *SunoVoiceUsecase) completeCreate(ctx context.Context, apiKeyID, accoun
 	}
 	// With this the enrolment is over: its recording and verification
 	// belong to the voice, and its phrase no longer pins the key's next one.
-	if err := uc.voices.EnrolVoice(ctx, voice, instance, st.verificationID); err != nil {
+	// Detach from client cancellation because Suno has already created the persona.
+	ectx, ecancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer ecancel()
+	if err := uc.voices.EnrolVoice(ectx, voice, instance, st.verificationID); err != nil {
 		return nil, err
 	}
 
@@ -585,8 +599,11 @@ type VoiceResolution struct {
 }
 
 // ResolveVoice finds the account and persona a generation with voice_id
-// uses. When the voice's account can no longer be used it starts a rebuild.
-func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID, voiceID string) (*VoiceResolution, error) {
+// uses. When the voice's account has permanently failed (disabled, error,
+// deleted) or exhausted credits, it marks the instance unavailable and starts
+// a rebuild. Transient cooldowns, group mismatches, and model mismatches leave
+// the healthy ready instance intact.
+func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID, voiceID string, requiredModel ...string) (*VoiceResolution, error) {
 	id, err := uuid.Parse(strings.TrimSpace(voiceID))
 	if err != nil {
 		return nil, ErrSunoVoiceNotFound
@@ -607,13 +624,23 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 	if instance != nil {
 		acc, aerr := uc.accounts.Get(ctx, instance.AccountID)
 		if aerr == nil {
-			ok, why := uc.accountUsable(ctx, acc, groupID)
+			ok, why := uc.accountUsable(ctx, acc, groupID, requiredModel...)
 			if ok {
 				return &VoiceResolution{Instance: instance, Account: acc}, nil
 			}
 			reason = why
 		} else if !errors.Is(aerr, ErrSunoAccountNotFound) {
 			return nil, aerr
+		} else {
+			reason = "account_unavailable"
+		}
+		// Never destroy a healthy ready instance for transient cooldowns or
+		// caller-specific constraints (group or model mismatch).
+		switch reason {
+		case "account_cooling_down":
+			return &VoiceResolution{Waiting: true, Reason: reason}, nil
+		case "group_mismatch", "model_unsupported":
+			return &VoiceResolution{Waiting: false, Reason: reason}, nil
 		}
 		_ = uc.voices.MarkVoiceInstanceUnavailable(ctx, instance.ID, reason, uc.now())
 	}
@@ -621,19 +648,28 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 	if !uc.Rebuildable() {
 		return &VoiceResolution{Waiting: false, Reason: reason}, nil
 	}
+	// If another replica already holds an active rebuild lease, wait without
+	// enqueuing a duplicate task.
+	if voice.BindLeaseUntil != nil && voice.BindLeaseUntil.After(uc.now()) {
+		return &VoiceResolution{Waiting: true, Reason: reason}, nil
+	}
 	exclude := []uuid.UUID{}
-	if instance != nil && reason != "group_mismatch" {
+	if instance != nil {
 		exclude = append(exclude, instance.AccountID)
 	}
-	// Rebuilds are queued per cycle, so every request made during a cycle
-	// shares one rebuild, and the deadline leaves a whole cycle from any
-	// point in it.
-	cycle := uc.now().Truncate(voiceBindCycle)
+	// Deduplicate burst requests over a short window (and offset by instance
+	// generation) so an archived or completed task ID cannot black out the
+	// entire 15-minute rebuild cycle.
+	bucket := uc.now().Truncate(voiceBindDedupeWindow)
+	deadline := bucket.Add(voiceBindCycle)
+	if instance != nil && instance.Generation > 0 {
+		deadline = deadline.Add(time.Duration(instance.Generation%int(voiceBindDedupeWindow/time.Second)) * time.Second)
+	}
 	if qerr := uc.queue.EnqueueVoiceBind(ctx, SunoVoiceBindPayload{
 		VoiceID:    voice.ID,
 		GroupID:    groupID,
 		Exclude:    exclude,
-		DeadlineAt: cycle.Add(2 * voiceBindCycle),
+		DeadlineAt: deadline,
 	}, 0); qerr != nil {
 		return nil, qerr
 	}
@@ -645,7 +681,20 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 // account it reports why the submission has to wait or fail, in the shape
 // the submit task's candidate resolution uses.
 func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.UUID, voiceID string, req *SunoGatewayRequest) (candidates []*SunoAccount, errType, errMsg string, retryable bool) {
-	resolution, err := uc.ResolveVoice(ctx, groupID, voiceID)
+	var requiredModel string
+	if req != nil {
+		if req.Route != nil && req.Route.RequiredModel != "" {
+			requiredModel = req.Route.RequiredModel
+		} else if len(req.Body) > 0 {
+			var body struct {
+				Model string `json:"model"`
+			}
+			if json.Unmarshal(req.Body, &body) == nil && strings.TrimSpace(body.Model) != "" {
+				requiredModel = StudioModelFor(body.Model)
+			}
+		}
+	}
+	resolution, err := uc.ResolveVoice(ctx, groupID, voiceID, requiredModel)
 	switch {
 	case err != nil:
 		var failed *VoiceFailedError
@@ -659,6 +708,9 @@ func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.
 		}
 	case resolution.Instance == nil:
 		if resolution.Waiting {
+			if resolution.Reason == "account_cooling_down" {
+				return nil, UsageErrNoAccount, "the voice account is cooling down", true
+			}
 			return nil, UsageErrNoAccount, "the voice is being rebuilt on another account", true
 		}
 		return nil, UsageErrNoAccount, "voice_unavailable: " + resolution.Reason, false
@@ -668,8 +720,8 @@ func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.
 }
 
 // accountUsable reports whether an account can run a generation for the
-// given key group now. The reason it returns is stored on the instance.
-func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount, groupID *uuid.UUID) (bool, string) {
+// given key group (and optional required Studio model) now.
+func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount, groupID *uuid.UUID, requiredModel ...string) (bool, string) {
 	if acc == nil || acc.Status != SunoAccountStatusActive {
 		return false, "account_unavailable"
 	}
@@ -680,13 +732,32 @@ func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount,
 		return false, "account_cooling_down"
 	}
 	if uc.state != nil {
-		if cached, err := uc.state.GetBillingCache(ctx, acc.ID); err == nil && cached != nil && cached.Billing != nil {
-			if cached.Billing.Credits <= 0 || cached.Billing.IsPastDue {
+		if cached, err := uc.state.GetBillingCache(ctx, acc.ID); err == nil && cached != nil {
+			if cached.Billing != nil && (cached.Billing.Credits <= 0 || cached.Billing.IsPastDue) {
 				return false, "account_exhausted"
+			}
+			if len(requiredModel) > 0 && requiredModel[0] != "" && accountLacksModel(cached, requiredModel[0]) {
+				return false, "model_unsupported"
 			}
 		}
 	}
 	return true, "active"
+}
+
+// tokenRefresher returns a callback that keeps an account's short-lived Clerk
+// JWT fresh during long-running voice upload/verification polling loops.
+func (uc *SunoVoiceUsecase) tokenRefresher(accID uuid.UUID) func(ctx context.Context, force bool) (string, error) {
+	return func(ctx context.Context, force bool) (string, error) {
+		if uc.tokens == nil {
+			return "", ErrSunoTokenRefreshFailed
+		}
+		if force {
+			tok, _, err := uc.tokens.ForceRefreshAccessToken(ctx, accID)
+			return tok, err
+		}
+		tok, _, err := uc.tokens.AccessToken(ctx, accID)
+		return tok, err
+	}
 }
 
 // --- Upstream access ---

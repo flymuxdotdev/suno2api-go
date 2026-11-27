@@ -100,6 +100,7 @@ var (
 	ErrVoiceRecordingIDRequired  = errors.New("voice_recording_id is required")
 	ErrVoiceInvalidLanguage      = errors.New("the voice language must be a short code such as \"zh\"")
 	ErrVoiceRecordingNotReady    = errors.New("voice recording is still being processed")
+	ErrVoiceRecordingFailed      = errors.New("Suno could not process the voice recording")
 	ErrVoiceRecordingUnavailable = errors.New("voice recording is not available on this gateway")
 	// ErrVoiceSampleMissing means nothing is kept to rebuild the voice from.
 	ErrVoiceSampleMissing = errors.New("no sample is kept for the voice")
@@ -247,7 +248,10 @@ type SunoVoiceEnrolmentRepo interface {
 	// OrphanVoiceRecordings returns source recordings older than before
 	// that never became a voice, oldest first.
 	OrphanVoiceRecordings(ctx context.Context, before time.Time, limit int) ([]*SunoVoiceRecording, error)
-	DeleteVoiceRecording(ctx context.Context, id string) error
+	// DeleteVoiceRecording removes a recording only if it has not been
+	// attached to a voice (voice_id IS NULL) and reports whether a row was
+	// deleted.
+	DeleteVoiceRecording(ctx context.Context, id string) (bool, error)
 
 	CreateVoicePhrase(ctx context.Context, p *SunoVoicePhraseRecord) error
 	GetVoicePhrase(ctx context.Context, id string) (*SunoVoicePhraseRecord, error)
@@ -431,6 +435,9 @@ type SunoVoiceRecordingUpload struct {
 	// processed differently from a source recording.
 	Verification      bool
 	WaitForProcessing time.Duration
+	// RefreshToken, when set, supplies a fresh access token during long-running
+	// upload/poll loops whose duration can exceed Clerk's ~60s JWT lifetime.
+	RefreshToken func(ctx context.Context, force bool) (string, error)
 }
 
 // SunoProcessedVoice is Suno's processed recording.
@@ -460,6 +467,9 @@ type SunoVoiceVerificationRequest struct {
 	VerificationRecordingID string
 	PhraseID                string
 	WaitForResult           time.Duration
+	// RefreshToken, when set, supplies a fresh access token during verification
+	// polling whose duration can exceed Clerk's ~60s JWT lifetime.
+	RefreshToken func(ctx context.Context, force bool) (string, error)
 }
 
 // SunoVoiceVerificationResult is Suno's answer to a speaker match.

@@ -185,6 +185,39 @@ func (d *sunoOAuthDriver) voiceCall(ctx context.Context, doer sunoDoer, method, 
 	return nil
 }
 
+// voiceCallWithRefresh performs a Studio call using refresh (when provided) to
+// proactively keep the bearer fresh across long-running voice operations whose
+// duration exceeds Clerk's ~60s JWT lifetime, and forces one refresh on 401.
+func (d *sunoOAuthDriver) voiceCallWithRefresh(
+	ctx context.Context,
+	doer sunoDoer,
+	method, path string,
+	bearer *string,
+	refresh func(ctx context.Context, force bool) (string, error),
+	body, out any,
+) error {
+	if refresh != nil {
+		if tok, err := refresh(ctx, false); err == nil && tok != "" {
+			*bearer = tok
+		}
+	}
+	err := d.voiceCall(ctx, doer, method, path, *bearer, body, out)
+	if err != nil && biz.SunoUpstreamStatus(err) == http.StatusUnauthorized && refresh != nil {
+		tok, rerr := refresh(ctx, true)
+		if rerr != nil {
+			return rerr
+		}
+		*bearer = tok
+		return d.voiceCall(ctx, doer, method, path, *bearer, body, out)
+	}
+	return err
+}
+
+func isTransientVoicePollErr(err error) bool {
+	st := biz.SunoUpstreamStatus(err)
+	return st == http.StatusTooManyRequests || st >= 500
+}
+
 // stemDelay is how long to wait after an upload before asking for its
 // vocals.
 func (d *sunoOAuthDriver) stemDelay() time.Duration {
@@ -298,8 +331,9 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 		filename = fmt.Sprintf("verification-%d.%s", time.Now().UnixMilli(), ext)
 	}
 
+	bearer := in.AccessToken
 	var upload studioAudioUpload
-	if err := d.voiceCall(ctx, doer, fhttp.MethodPost, "/api/uploads/audio/", in.AccessToken, map[string]string{
+	if err := d.voiceCallWithRefresh(ctx, doer, fhttp.MethodPost, "/api/uploads/audio/", &bearer, req.RefreshToken, map[string]string{
 		"extension":   ext,
 		"upload_type": voiceRecordingUploadType,
 	}, &upload); err != nil {
@@ -313,8 +347,8 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, filename, req.Audio); err != nil {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadGateway, Code: "upload_failed", Message: err.Error()}
 	}
-	if err := d.voiceCall(ctx, doer, fhttp.MethodPost,
-		"/api/uploads/audio/"+url.PathEscape(upload.ID)+"/upload-finish/", in.AccessToken,
+	if err := d.voiceCallWithRefresh(ctx, doer, fhttp.MethodPost,
+		"/api/uploads/audio/"+url.PathEscape(upload.ID)+"/upload-finish/", &bearer, req.RefreshToken,
 		map[string]string{
 			"upload_type":     voiceRecordingUploadType,
 			"upload_filename": filename,
@@ -322,16 +356,16 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 		return nil, err
 	}
 
-	clip, err := d.startVoiceStem(ctx, doer, in.AccessToken, upload.ID, req)
+	clip, err := d.startVoiceStem(ctx, doer, &bearer, req.RefreshToken, upload.ID, req)
 	if err != nil {
 		return nil, err
 	}
-	return d.waitVoiceProcessed(ctx, doer, in.AccessToken, clip, req.WaitForProcessing)
+	return d.waitVoiceProcessed(ctx, doer, &bearer, req.RefreshToken, clip, req.WaitForProcessing)
 }
 
 // startVoiceStem asks Suno to extract the vocals of a finished upload,
 // retrying while Suno is still catching up with the upload.
-func (d *sunoOAuthDriver) startVoiceStem(ctx context.Context, doer sunoDoer, bearer, uploadID string, req biz.SunoVoiceRecordingUpload) (*biz.SunoProcessedVoice, error) {
+func (d *sunoOAuthDriver) startVoiceStem(ctx context.Context, doer sunoDoer, bearer *string, refresh func(context.Context, bool) (string, error), uploadID string, req biz.SunoVoiceRecordingUpload) (*biz.SunoProcessedVoice, error) {
 	if err := sleepContext(ctx, d.stemDelay()); err != nil {
 		return nil, err
 	}
@@ -346,7 +380,7 @@ func (d *sunoOAuthDriver) startVoiceStem(ctx context.Context, doer sunoDoer, bea
 	deadline := time.Now().Add(voiceStemStartWait)
 	for {
 		var out studioProcessedVoice
-		err := d.voiceCall(ctx, doer, fhttp.MethodPost, "/api/processed_clip/voice-vox-stem", bearer, body, &out)
+		err := d.voiceCallWithRefresh(ctx, doer, fhttp.MethodPost, "/api/processed_clip/voice-vox-stem", bearer, refresh, body, &out)
 		if err == nil {
 			return out.toBiz(), nil
 		}
@@ -377,7 +411,7 @@ func isUploadNotFound(err error) bool {
 
 // waitVoiceProcessed polls a processed recording until Suno is done with
 // it or max wait passes; it then returns the last state without an error.
-func (d *sunoOAuthDriver) waitVoiceProcessed(ctx context.Context, doer sunoDoer, bearer string, clip *biz.SunoProcessedVoice, max time.Duration) (*biz.SunoProcessedVoice, error) {
+func (d *sunoOAuthDriver) waitVoiceProcessed(ctx context.Context, doer sunoDoer, bearer *string, refresh func(context.Context, bool) (string, error), clip *biz.SunoProcessedVoice, max time.Duration) (*biz.SunoProcessedVoice, error) {
 	if clip == nil || clip.ID == "" {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadGateway, Code: "upstream_error", Message: "voice processing response is incomplete"}
 	}
@@ -394,7 +428,10 @@ func (d *sunoOAuthDriver) waitVoiceProcessed(ctx context.Context, doer sunoDoer,
 			return clip, nil
 		}
 		var out studioProcessedVoice
-		if err := d.voiceCall(ctx, doer, fhttp.MethodGet, path, bearer, nil, &out); err != nil {
+		if err := d.voiceCallWithRefresh(ctx, doer, fhttp.MethodGet, path, bearer, refresh, nil, &out); err != nil {
+			if isTransientVoicePollErr(err) && time.Now().Before(deadline) {
+				continue
+			}
 			return nil, err
 		}
 		clip = out.toBiz()
@@ -409,8 +446,9 @@ func (d *sunoOAuthDriver) SubmitVoiceVerification(ctx context.Context, in biz.Su
 	if err != nil {
 		return nil, err
 	}
+	bearer := in.AccessToken
 	var out studioVerification
-	if err := d.voiceCall(ctx, doer, fhttp.MethodPost, "/api/voice-verification/", in.AccessToken, map[string]string{
+	if err := d.voiceCallWithRefresh(ctx, doer, fhttp.MethodPost, "/api/voice-verification/", &bearer, req.RefreshToken, map[string]string{
 		"voice_recording_id":        strings.TrimSpace(req.VoiceRecordingID),
 		"verification_recording_id": strings.TrimSpace(req.VerificationRecordingID),
 		"phrase_id":                 strings.TrimSpace(req.PhraseID),
@@ -434,7 +472,10 @@ func (d *sunoOAuthDriver) SubmitVoiceVerification(ctx context.Context, in biz.Su
 			return result, nil
 		}
 		var got studioVerification
-		if err := d.voiceCall(ctx, doer, fhttp.MethodGet, path, in.AccessToken, nil, &got); err != nil {
+		if err := d.voiceCallWithRefresh(ctx, doer, fhttp.MethodGet, path, &bearer, req.RefreshToken, nil, &got); err != nil {
+			if isTransientVoicePollErr(err) && time.Now().Before(deadline) {
+				continue
+			}
 			return nil, err
 		}
 		result = got.toBiz()
@@ -616,7 +657,7 @@ func (d *sunoOAuthDriver) handleVoiceCreate(ctx context.Context, in biz.SunoUpst
 		Name:             req.Name,
 		Description:      req.Description,
 		ImageS3ID:        req.ImageS3ID,
-		IsPublic:         req.IsPublic,
+		IsPublic:         false,
 		PersonaType:      req.PersonaType,
 		VoxAudioID:       req.VoxAudioID,
 		VocalStartS:      req.VocalStartS,

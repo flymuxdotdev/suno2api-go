@@ -37,7 +37,14 @@ const (
 	maxChannels                  = 8
 
 	// decodeChunk is how many samples are asked of a decoder at a time.
-	decodeChunk = 1 << 13
+	// 8400 is a multiple of lcm(1..8)=840 so every valid channel count (1..8)
+	// stays frame-aligned even on the very first read before channels is known.
+	decodeChunk = 8400
+
+	// resampleChunkFrames is kept strictly below go-mediatoolkit/resample's
+	// parallelThreshold (256) so sincConverter.Process never spawns unrecovered
+	// worker goroutines.
+	resampleChunkFrames = 200
 )
 
 // errDecoderFault says a decoder faulted on a recording, which no decoder
@@ -125,6 +132,9 @@ func decodeMonoRange(ctx context.Context, input []byte, ext string, startSeconds
 	// The decoders of a stream say what it is once they have read its
 	// first frame, so that is read before anything is judged.
 	audio, rerr := dec.Read(buf)
+	if rerr != nil && !errors.Is(rerr, io.EOF) {
+		return nil, 0, "", fmt.Errorf("the %s file could not be decoded: %w", format, rerr)
+	}
 	rate, channels := dec.SampleRate(), dec.Channels()
 	if channels < 1 || channels > maxChannels || rate < minSampleRate || rate > maxSampleRate {
 		return nil, 0, "", unsupportedAudio(fmt.Sprintf("%d Hz audio with %d channels, which is no recording of a voice", rate, channels))
@@ -152,12 +162,13 @@ func decodeMonoRange(ctx context.Context, input []byte, ext string, startSeconds
 		seenFrames += chunkFrames
 	}
 
+	alignedChunk := (len(buf) / channels) * channels
 	consume(audio.Data)
 	for seenFrames < endFrame && rerr == nil {
 		if err := ctx.Err(); err != nil {
 			return nil, 0, "", err
 		}
-		want := len(buf)
+		want := alignedChunk
 		if rem := (endFrame - seenFrames) * channels; rem < want {
 			want = rem
 		}
@@ -177,14 +188,71 @@ func decodeMonoRange(ctx context.Context, input []byte, ext string, startSeconds
 		}
 		return nil, 0, "", errors.New("the recording has no audio")
 	}
+	sanitizeSamples(mono)
 	if rate == wavSampleRate {
 		return mono, startSeconds, format.ext(), nil
 	}
-	resampled, err := resample.Simple(mono, resample.SincMediumQuality, wavChannels, resample.Ratio{InputRate: rate, OutputRate: wavSampleRate})
+	resampled, err := resampleMonoSingleGoroutine(ctx, mono, rate, wavSampleRate)
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("resampling %d Hz audio: %w", rate, err)
 	}
+	sanitizeSamples(resampled)
 	return resampled, startSeconds, format.ext(), nil
+}
+
+// sanitizeSamples zeros non-finite samples (NaN / ±Inf) and clamps out-of-range
+// values so neither the sinc resampler nor PCM encoding sees malformed floats.
+func sanitizeSamples(samples []float64) {
+	for i, s := range samples {
+		if math.IsNaN(s) || math.IsInf(s, 0) {
+			samples[i] = 0
+		} else if s < -1 {
+			samples[i] = -1
+		} else if s > 1 {
+			samples[i] = 1
+		}
+	}
+}
+
+// resampleMonoSingleGoroutine resamples mono samples using a streaming
+// resample.Converter with output chunks strictly smaller than resample's
+// 256-frame parallel threshold, ensuring zero unrecovered worker goroutines
+// are spawned.
+func resampleMonoSingleGoroutine(ctx context.Context, mono []float64, inRate, outRate int) ([]float64, error) {
+	ratio := resample.Ratio{InputRate: inRate, OutputRate: outRate}
+	conv, err := resample.New(resample.SincMediumQuality, wavChannels)
+	if err != nil {
+		return nil, err
+	}
+	defer conv.Close()
+
+	estOut := int(math.Ceil(float64(len(mono))*ratio.Float64())) + 32
+	out := make([]float64, 0, max(estOut, resampleChunkFrames))
+	scratch := make([]float64, resampleChunkFrames)
+
+	inPos := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		d := &resample.Data{
+			DataIn:     mono[inPos:],
+			DataOut:    scratch,
+			EndOfInput: true,
+			Ratio:      ratio,
+		}
+		if err := conv.Process(d); err != nil {
+			return nil, err
+		}
+		inPos += d.InputFramesUsed
+		if d.OutputFramesGen > 0 {
+			out = append(out, scratch[:d.OutputFramesGen]...)
+		}
+		if d.InputFramesUsed == 0 && d.OutputFramesGen == 0 {
+			break
+		}
+	}
+	return out, nil
 }
 
 // mixDown appends interleaved samples to dst mixed down to mono, each

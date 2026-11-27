@@ -69,9 +69,14 @@ func (r *sunoVoiceEnrolmentRepo) OrphanVoiceRecordings(ctx context.Context, befo
 	return out, nil
 }
 
-func (r *sunoVoiceEnrolmentRepo) DeleteVoiceRecording(ctx context.Context, id string) error {
-	_, err := r.data.db.SunoVoiceRecording.Delete().Where(sunovoicerecording.IDEQ(id)).Exec(ctx)
-	return err
+func (r *sunoVoiceEnrolmentRepo) DeleteVoiceRecording(ctx context.Context, id string) (bool, error) {
+	n, err := r.data.db.SunoVoiceRecording.Delete().
+		Where(
+			sunovoicerecording.IDEQ(id),
+			sunovoicerecording.VoiceIDIsNil(),
+		).
+		Exec(ctx)
+	return n == 1, err
 }
 
 // CreateVoicePhrase records a phrase Suno issued. A phrase replaces an

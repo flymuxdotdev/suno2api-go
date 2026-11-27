@@ -237,3 +237,14 @@ func TestOAuthDriverVoiceSourceRecordingPassthrough(t *testing.T) {
 		t.Errorf("S3 upload = %+v; want verbatim raw MP3 with .mp3 filename", uploads)
 	}
 }
+
+func TestOAuthDriverVoiceCreateForcesIsPublicFalse(t *testing.T) {
+	drv, suno := newVoiceStudio(t)
+	status, body := forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices", "",
+		[]byte(`{"voice_recording_id":"rec-1","verification_id":"ver-1","vox_audio_id":"clip-1","name":"Private","is_public":true}`)))
+	wantOK(t, status, body)
+	sent := suno.sent("/api/persona/create/")
+	if sent["is_public"] != false {
+		t.Fatalf("POST /api/persona/create/ sent is_public=%v; want false", sent["is_public"])
+	}
+}
