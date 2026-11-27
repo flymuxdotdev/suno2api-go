@@ -477,9 +477,24 @@ func (uc *SunoVoiceUsecase) finishVoiceRecordingSuccess(
 			DurationMs:  &durMs,
 		})
 	}
+	uc.countOnKey(ctx, p.APIKeyID, true)
 
 	uc.deletePendingRecordingObjects(ctx, p)
 	return nil
+}
+
+// countOnKey counts a recording on its key once its task has ended, as a
+// generation is counted by the worker that ends it: counted when it was
+// queued, a recording Suno then failed was a successful call all the same.
+func (uc *SunoVoiceUsecase) countOnKey(ctx context.Context, keyID uuid.UUID, success bool) {
+	if uc.keys == nil || keyID == uuid.Nil {
+		return
+	}
+	ctx, cancel := settleCtx(ctx)
+	defer cancel()
+	if err := uc.keys.RecordUsage(ctx, keyID, success, 0, uc.now()); err != nil {
+		log.Warn("suno voice recording could not be counted on its key", "api_key_id", keyID, "err", err)
+	}
 }
 
 // AbandonVoiceRecording marks a voice recording task unknown when asynq
@@ -516,6 +531,7 @@ func (uc *SunoVoiceUsecase) finishVoiceRecordingFailure(
 	if !applied {
 		return
 	}
+	uc.countOnKey(ctx, p.APIKeyID, false)
 	if uc.logs != nil && p.RequestID != "" {
 		status := UsageStatusFailed
 		durMs := uc.now().Sub(p.StartedAt).Milliseconds()

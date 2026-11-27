@@ -907,12 +907,17 @@ func (uc *SunoClipPipelineUsecase) PollClip(ctx context.Context, payload SunoPol
 		upd.ErrorStage = &stage
 		upd.ErrorMessage = &msg
 		upd.CreditsUsed = &zero
-		updated, applied, uerr := uc.clips.UpdateUpstream(ctx, clip.ClipID, upd)
+		// A terminal write and the events after it are settled apart from
+		// this delivery's budget: the fetch may have used it up, and an
+		// event lost here is only made good by the sweep.
+		sctx, cancel := settleCtx(ctx)
+		defer cancel()
+		updated, applied, uerr := uc.clips.UpdateUpstream(sctx, clip.ClipID, upd)
 		if uerr != nil {
 			return uerr
 		}
 		if applied {
-			uc.emitWithRefund(ctx, ClipEventUpstreamFailed, updated, clip.CreditsUsed)
+			uc.emitWithRefund(sctx, ClipEventUpstreamFailed, updated, clip.CreditsUsed)
 		}
 		return nil
 
@@ -922,12 +927,14 @@ func (uc *SunoClipPipelineUsecase) PollClip(ctx context.Context, payload SunoPol
 			cost = EstimateClipCredits(clip.Operation, clip.Model)
 		}
 		upd.CreditsUsed = &cost
-		updated, applied, uerr := uc.clips.UpdateUpstream(ctx, clip.ClipID, upd)
+		sctx, cancel := settleCtx(ctx)
+		defer cancel()
+		updated, applied, uerr := uc.clips.UpdateUpstream(sctx, clip.ClipID, upd)
 		if uerr != nil {
 			return uerr
 		}
 		if applied {
-			uc.emit(ctx, ClipEventUpstreamCompleted, updated)
+			uc.emit(sctx, ClipEventUpstreamCompleted, updated)
 		}
 		return nil
 
@@ -1012,6 +1019,8 @@ func (uc *SunoClipPipelineUsecase) withinDeadline(deadline time.Time, delay time
 func (uc *SunoClipPipelineUsecase) MarkPollTimedOut(ctx context.Context, clipID, reason string) {
 	stage := ClipErrStagePollTimeout
 	msg := sanitizeClientError(reason, "polling exceeded max retry duration")
+	ctx, cancel := settleCtx(ctx)
+	defer cancel()
 	updated, applied, err := uc.clips.UpdateUpstream(ctx, clipID, SunoClipUpstreamUpdate{
 		UpstreamStatus: ClipUpstreamUnknown,
 		ErrorStage:     &stage,
@@ -1193,6 +1202,9 @@ type SunoClipSweep struct {
 	// GivenUp are submissions that were never recorded. Whether Suno made
 	// them is unknown.
 	GivenUp int
+	// Settled are tasks whose clips had all ended while the task (and its
+	// usage log) had not heard of it.
+	Settled int
 }
 
 // SweepStale goes over the clips that are still being made and that nothing
@@ -1222,7 +1234,25 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 		}
 	}
 
-	// 2. Re-enqueue polling or media ingest for clips that nothing is waiting for.
+	// 2. Close tasks whose clips have all ended but which missed the event
+	// that says so (a worker stopped between the clip's write and the
+	// observers, or an observer's write failed).
+	if uc.tasks != nil {
+		unsettled, uerr := uc.tasks.ListUnsettled(ctx, now.Add(-uc.tuning.StaleAfter), sunoSweepBatch)
+		if uerr != nil {
+			return res, uerr
+		}
+		for _, task := range unsettled {
+			if ctx.Err() != nil {
+				return res, ctx.Err()
+			}
+			if uc.settleTask(ctx, task) {
+				res.Settled++
+			}
+		}
+	}
+
+	// 3. Re-enqueue polling or media ingest for clips that nothing is waiting for.
 	stale, err := uc.clips.ListStale(ctx, now.Add(-uc.tuning.StaleAfter), sunoSweepBatch)
 	if err != nil {
 		return res, err
@@ -1365,6 +1395,40 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	}
 	log.Error("suno task submission was never recorded", "task_id", task.ID,
 		"request_id", task.RequestID, "api_key_id", task.APIKeyID, "error_stage", stage)
+	return true
+}
+
+// settleTask replays the end of each of a task's clips to the observers that
+// keep the task and its usage log, both of which recompute from the clips and
+// are safe to run again. Media ingest is left to its own sweep, and nothing
+// is refunded twice: the replayed events carry no refund.
+func (uc *SunoClipPipelineUsecase) settleTask(ctx context.Context, task *SunoTask) bool {
+	clips, err := uc.clips.ListByTaskID(ctx, task.ID)
+	if err != nil {
+		log.Warn("suno sweep could not list task clips", "task_id", task.ID, "err", err)
+		return false
+	}
+	for _, c := range clips {
+		var typ ClipEventType
+		switch c.UpstreamStatus {
+		case ClipUpstreamComplete:
+			typ = ClipEventUpstreamCompleted
+		case ClipUpstreamError:
+			typ = ClipEventUpstreamFailed
+		case ClipUpstreamUnknown:
+			typ = ClipEventPollTimedOut
+		default:
+			return false
+		}
+		ev := ClipEvent{Type: typ, Clip: c}
+		for _, o := range uc.observers {
+			switch o.(type) {
+			case *taskSyncClipObserver, *usageLogClipObserver:
+				o.OnClipEvent(ctx, ev)
+			}
+		}
+	}
+	log.Warn("suno sweep settled a task that missed its clips' end", "task_id", task.ID, "request_id", task.RequestID)
 	return true
 }
 

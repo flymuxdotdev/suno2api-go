@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -45,12 +46,12 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 }
 
 func (s *TaskService) sendEmail(ctx context.Context, t *asynq.Task) error {
-	var e biz.Email
-	if err := json.Unmarshal(t.Payload(), &e); err != nil {
+	err := s.mail.SendQueued(ctx, t.Payload())
+	if errors.Is(err, biz.ErrMailPayloadUnreadable) {
 		// A payload that cannot be read never will be: do not retry.
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
-	return s.mail.Send(ctx, &e)
+	return err
 }
 
 func (s *TaskService) pruneSessionIndexes(ctx context.Context, _ *asynq.Task) error {
@@ -134,9 +135,9 @@ func (s *TaskService) sweepSunoClips(ctx context.Context, _ *asynq.Task) error {
 	if err != nil {
 		return err
 	}
-	if res.Repolled+res.Reingesting+res.GivenUp > 0 {
+	if res.Repolled+res.Reingesting+res.GivenUp+res.Settled > 0 {
 		log.Warn("gave back to clips what lost tasks left waiting",
-			"repolled", res.Repolled, "reingesting", res.Reingesting, "given_up", res.GivenUp)
+			"repolled", res.Repolled, "reingesting", res.Reingesting, "given_up", res.GivenUp, "settled", res.Settled)
 	}
 	return nil
 }

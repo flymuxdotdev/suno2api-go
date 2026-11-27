@@ -224,6 +224,19 @@ func mailCredentialsInvalidated(cur storedMailSettings, next MailSettingsInput) 
 	return false
 }
 
+// mailRouteChanged says whether a change decides where mail goes or who it
+// claims to come from. Password reset links travel by mail, so whoever routes
+// mail can reset any account's password, a super administrator's included:
+// only a super administrator may change the route (as with OIDC's provider).
+func mailRouteChanged(cur storedMailSettings, next MailSettingsInput) bool {
+	return !strings.EqualFold(next.SMTPHost, cur.SMTPHost) ||
+		next.SMTPPort != cur.SMTPPort ||
+		next.SMTPSecurity != cur.SMTPSecurity ||
+		next.SMTPInsecureSkipVerify != cur.SMTPInsecureSkipVerify ||
+		next.SMTPUsername != cur.SMTPUsername ||
+		!strings.EqualFold(next.From, cur.From)
+}
+
 func categorizeMailTestError(err error) string {
 	if err == nil {
 		return ""
@@ -236,9 +249,9 @@ func categorizeMailTestError(err error) string {
 		return "SMTP connection timed out"
 	}
 	var (
-		certErr   x509.CertificateInvalidError
-		hostErr   x509.HostnameError
-		unkAuth   x509.UnknownAuthorityError
+		certErr x509.CertificateInvalidError
+		hostErr x509.HostnameError
+		unkAuth x509.UnknownAuthorityError
 	)
 	if errors.As(err, &certErr) || errors.As(err, &hostErr) || errors.As(err, &unkAuth) {
 		return "SMTP TLS certificate verification failed"
@@ -259,7 +272,8 @@ func categorizeMailTestError(err error) string {
 }
 
 func (uc *SettingUsecase) SaveMail(ctx context.Context, in MailSettingsInput) (MailSettings, error) {
-	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+	p, err := Require(ctx, PermSettingUpdate)
+	if err != nil {
 		return MailSettings{}, err
 	}
 	cur, err := loadStoredMail(ctx, uc.settings)
@@ -269,6 +283,9 @@ func (uc *SettingUsecase) SaveMail(ctx context.Context, in MailSettingsInput) (M
 	clean, err := validateMailInput(in, false)
 	if err != nil {
 		return MailSettings{}, err
+	}
+	if mailRouteChanged(cur, clean) && !p.Access.IsSuper {
+		return MailSettings{}, ErrForbidden
 	}
 	passwordBox := cur.SMTPPasswordBox
 	if mailCredentialsInvalidated(cur, clean) {
@@ -298,6 +315,11 @@ func (uc *SettingUsecase) TestMail(ctx context.Context, in MailSettingsInput, to
 	p, err := Require(ctx, PermSettingUpdate)
 	if err != nil {
 		return MailTestResult{}, err
+	}
+	// The test dials whatever host it is given and reports how that went,
+	// which is a port scanner for anyone short of a super administrator.
+	if !p.Access.IsSuper {
+		return MailTestResult{}, ErrForbidden
 	}
 	clean, err := validateMailInput(in, true)
 	if err != nil {

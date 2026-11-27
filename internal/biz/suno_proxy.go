@@ -360,7 +360,10 @@ func (uc *SunoProxyUsecase) ResolveProxyURL(ctx context.Context, proxyID *uuid.U
 	if p.PasswordEncrypted != "" {
 		password, err = uc.box.Open(p.PasswordEncrypted)
 		if err != nil {
-			return nil, ErrSunoProxyInvalid
+			// This replica's auth.secret_key cannot open what another
+			// sealed: a fault of the replica, never of the proxy or of the
+			// accounts bound to it.
+			return nil, ErrSunoCredentialUnsealFailed.WithCause(err)
 		}
 	}
 	u, err := NormalizeProxyURL(p.Protocol, p.Host, p.Port, p.Username, password)

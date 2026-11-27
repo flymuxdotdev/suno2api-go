@@ -191,7 +191,7 @@ func decoderFor(format audioFormat, b []byte) (codec.Decoder, error) {
 		if h.Extra.Config.ObjectType == 0 {
 			return nil, unsupportedAudio("an M4A or MP4 file whose audio is not AAC")
 		}
-		return aaccodec.NewDecoder(rd.Packets(), h.Extra.Config)
+		return aaccodec.NewDecoder(newAACEndGuard(rd.Packets()), h.Extra.Config)
 
 	case formatADTS:
 		if !aacCompiled {
@@ -201,7 +201,7 @@ func decoderFor(format audioFormat, b []byte) (codec.Decoder, error) {
 		if err != nil {
 			return nil, err
 		}
-		return aaccodec.NewDecoder(rd, rd.ASC())
+		return aaccodec.NewDecoder(newAACEndGuard(rd), rd.ASC())
 
 	case formatOgg:
 		return oggDecoder(b)

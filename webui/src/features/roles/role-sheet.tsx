@@ -35,6 +35,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
+import { useInvalidateUsers } from '@/features/users/api'
 import { groupPermissions } from './permission-labels'
 import { PermissionPicker } from './permission-picker'
 
@@ -96,6 +97,7 @@ export function RoleSheet({ open, onOpenChange, mode, role }: RoleSheetProps) {
     [permissionsQuery.data]
   )
 
+  const invalidateUsers = useInvalidateUsers()
   const form = useForm<RoleForm>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -107,7 +109,11 @@ export function RoleSheet({ open, onOpenChange, mode, role }: RoleSheetProps) {
   })
 
   const onSuccess = async (message: string) => {
-    await queryClient.invalidateQueries({ queryKey: listRolesQueryKey() })
+    // Users' role badges and the caller's own permissions follow the role.
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: listRolesQueryKey() }),
+      invalidateUsers(),
+    ])
     toast.success(message)
     onOpenChange(false)
   }

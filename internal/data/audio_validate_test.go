@@ -512,8 +512,8 @@ func TestValidateVorbisHeader_Hardening(t *testing.T) {
 		w.writeBits(0, 2)  // multiplier=1
 		w.writeBits(4, 4)  // rangebits=4
 		// Residues: 1 residue
-		w.writeBits(0, 6)        // 1 residue
-		w.writeBits(0, 16)       // residueType 0
+		w.writeBits(0, 6)  // 1 residue
+		w.writeBits(0, 16) // residueType 0
 		w.writeBits(resBegin, 24)
 		w.writeBits(resEnd, 24)
 		w.writeBits(1, 24) // partitionSize = 2

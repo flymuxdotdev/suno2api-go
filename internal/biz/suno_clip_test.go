@@ -178,6 +178,8 @@ type memSunoTaskRepo struct {
 	mu    sync.Mutex
 	tasks map[uuid.UUID]*SunoTask
 	now   func() time.Time
+	// clips, when set, lets ListUnsettled see the task's clips.
+	clips SunoClipRepo
 }
 
 func newMemSunoTaskRepo() *memSunoTaskRepo {
@@ -315,6 +317,37 @@ func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd Suno
 	}
 	t.UpdatedAt = r.stamp()
 	return cloneTask(t), true, nil
+}
+
+func (r *memSunoTaskRepo) ListUnsettled(_ context.Context, before time.Time, limit int) ([]*SunoTask, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*SunoTask
+	for _, t := range r.tasks {
+		if !t.UpdatedAt.Before(before) || t.IsTerminal() || t.AccountID == nil || t.Operation == "midi" {
+			continue
+		}
+		if r.clips == nil {
+			continue
+		}
+		clips, _ := r.clips.ListByTaskID(context.Background(), t.ID)
+		open := len(clips) == 0
+		for _, c := range clips {
+			switch c.UpstreamStatus {
+			case ClipUpstreamComplete, ClipUpstreamError, ClipUpstreamUnknown:
+			default:
+				open = true
+			}
+		}
+		if !open {
+			out = append(out, cloneTask(t))
+		}
+	}
+	slices.SortFunc(out, func(a, b *SunoTask) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }
 
 func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before time.Time, limit int) ([]*SunoTask, error) {

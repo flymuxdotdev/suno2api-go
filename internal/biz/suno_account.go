@@ -47,9 +47,9 @@ var (
 	// ErrSunoTokenRevoked is a refresh Clerk refused for good. A Kratos
 	// error is the same as another when code and reason are, so it has a
 	// code of its own to tell it from a refresh that merely failed.
-	ErrSunoTokenRevoked        = kerrors.New(401, sunov1.SunoErrorReason_SUNO_TOKEN_REFRESH_FAILED.String(), "Suno session is no longer valid")
-	ErrSunoUpstreamFailed      = kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), "Suno upstream request failed")
-	ErrSunoInvalidCredentials  = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_INVALID_CREDENTIALS.String(), "Invalid Suno credentials")
+	ErrSunoTokenRevoked       = kerrors.New(401, sunov1.SunoErrorReason_SUNO_TOKEN_REFRESH_FAILED.String(), "Suno session is no longer valid")
+	ErrSunoUpstreamFailed     = kerrors.New(502, sunov1.SunoErrorReason_SUNO_UPSTREAM_FAILED.String(), "Suno upstream request failed")
+	ErrSunoInvalidCredentials = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_INVALID_CREDENTIALS.String(), "Invalid Suno credentials")
 	// ErrSunoCredentialUnsealFailed means this replica's auth.secret_key could
 	// not decrypt stored credentials. It uses HTTP 500 so kerrors.Is keeps it
 	// distinct from ErrSunoInvalidCredentials (400), preventing a single
@@ -560,11 +560,6 @@ func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, c
 		StatusMessage:        &empty,
 		RefreshFailureCount:  &zero,
 	}
-	if existing.Status == SunoAccountStatusError {
-		active := SunoAccountStatusActive
-		upd.Status = &active
-	}
-
 	var cached *SunoAccountCachedBilling
 	if b, berr := uc.oauth.GetBilling(ctx, proxyURL, tok.AccessToken, id); berr == nil && b != nil {
 		t := normalizeTier(b.Tier)
@@ -585,6 +580,18 @@ func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, c
 	}
 	if lockToken != "" {
 		defer uc.giveRefreshRightBack(id, lockToken)
+	}
+
+	// Read the status again under the lock: a refresh of the old
+	// credentials may have put the account in error while this waited for
+	// it, and the new credentials are what take it out.
+	current, err := uc.repo.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if current.Status == SunoAccountStatusError {
+		active := SunoAccountStatusActive
+		upd.Status = &active
 	}
 
 	updated, err := uc.repo.UpdateTokens(ctx, id, upd)

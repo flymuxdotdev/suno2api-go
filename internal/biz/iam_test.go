@@ -146,7 +146,7 @@ func (r *fakeRoleRepo) Get(_ context.Context, id uuid.UUID) (*Role, error) {
 	}
 	return nil, ErrRoleNotFound
 }
-func (r *fakeRoleRepo) GetByCode(context.Context, string) (*Role, error)     { return nil, ErrRoleNotFound }
+func (r *fakeRoleRepo) GetByCode(context.Context, string) (*Role, error)      { return nil, ErrRoleNotFound }
 func (r *fakeRoleRepo) GetMany(context.Context, []uuid.UUID) ([]*Role, error) { return nil, nil }
 func (r *fakeRoleRepo) Create(_ context.Context, role *Role) (*Role, error)   { return role, nil }
 func (r *fakeRoleRepo) Update(_ context.Context, id uuid.UUID, _ RoleChanges) (*Role, error) {
@@ -171,6 +171,8 @@ type fakeAuthStateRepo struct {
 	revokedKeepHashes []string
 	hitKeys           []string
 	onCachedAccess    func()
+	revokedLinks      []uuid.UUID
+	refuseHits        bool
 }
 
 func (s *fakeAuthStateRepo) CreateSession(_ context.Context, _ uuid.UUID, _, _ string) (string, error) {
@@ -199,9 +201,15 @@ func (s *fakeAuthStateRepo) IssueEmailToken(context.Context, EmailTokenKind, uui
 func (s *fakeAuthStateRepo) ConsumeEmailToken(context.Context, EmailTokenKind, string) (uuid.UUID, error) {
 	return uuid.Nil, nil
 }
+func (s *fakeAuthStateRepo) RevokeEmailTokens(_ context.Context, kind EmailTokenKind, id uuid.UUID, _ time.Duration) error {
+	if kind == PasswordResetToken {
+		s.revokedLinks = append(s.revokedLinks, id)
+	}
+	return nil
+}
 func (s *fakeAuthStateRepo) Hit(_ context.Context, scope, ident string, _ int, _ time.Duration) (bool, error) {
 	s.hitKeys = append(s.hitKeys, scope+":"+ident)
-	return true, nil
+	return !s.refuseHits, nil
 }
 func (s *fakeAuthStateRepo) ResetHits(context.Context, string, string) error { return nil }
 func (s *fakeAuthStateRepo) CachedAccess(context.Context, uuid.UUID) (*Access, string, error) {
@@ -252,7 +260,7 @@ func TestUserUpdateEnsureCoversUsesFreshDBNotStaleCache(t *testing.T) {
 		cachedAccess:  &Access{Permissions: []string{}}, // stale cache!
 		accessVersion: "1:0",
 	}
-	uc := NewUserUsecase(users, &fakeRoleRepo{}, state, nil)
+	uc := NewUserUsecase(users, &fakeRoleRepo{}, state, nil, AuthOptions{})
 	ctx := WithPrincipal(context.Background(), &Principal{
 		User:   &User{ID: actorID},
 		Access: &Access{Permissions: []string{PermUserUpdate}}, // lacks PermSettingUpdate
@@ -364,5 +372,36 @@ func TestRegisterExistingEmailRunsDummyArgonWork(t *testing.T) {
 	// Dummy Argon2id (m=19MiB, t=2, p=1) always takes at least a few milliseconds.
 	if elapsed < time.Millisecond {
 		t.Fatalf("Register existing email returned in %v; expected dummy Argon2id work", elapsed)
+	}
+}
+
+// A password set by any means ends the reset links issued before it; one's
+// own is changed only with the current one, and guessing it is limited.
+func TestPasswordChangesEndResetLinksAndNeedTheCurrentOne(t *testing.T) {
+	uid := uuid.New()
+	hash := secure.HashPassword("old-password-1")
+	users := &fakeUserRepo{byID: map[uuid.UUID]*User{uid: {ID: uid, PasswordHash: hash, Status: UserActive}}}
+	state := &fakeAuthStateRepo{}
+	self := WithPrincipal(context.Background(), &Principal{
+		User:    &User{ID: uid, PasswordHash: hash},
+		Session: &Session{TokenHash: "h", UserID: uid},
+		Access:  &Access{IsSuper: true},
+	})
+
+	if _, err := NewAccountUsecase(users, state, nil, AuthOptions{}).ChangePassword(self, "old-password-1", "new-password-2", Client{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(state.revokedLinks) != 1 || state.revokedLinks[0] != uid {
+		t.Fatalf("reset links revoked for %v; want the user's", state.revokedLinks)
+	}
+
+	newPass := "another-password-3"
+	if _, err := NewUserUsecase(users, &fakeRoleRepo{}, state, nil, AuthOptions{}).Update(self, uid, UserUpdate{Password: &newPass}); !stderrors.Is(err, ErrForbidden) {
+		t.Fatalf("setting one's own password without the current one = %v; want ErrForbidden", err)
+	}
+
+	limited := &fakeAuthStateRepo{refuseHits: true}
+	if _, err := NewAccountUsecase(users, limited, nil, AuthOptions{}).ChangePassword(self, "old-password-1", "x-password-4", Client{}); !stderrors.Is(err, ErrRateLimited) {
+		t.Fatalf("ChangePassword over the limit = %v; want ErrRateLimited", err)
 	}
 }

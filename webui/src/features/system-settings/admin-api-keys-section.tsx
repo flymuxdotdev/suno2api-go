@@ -220,7 +220,7 @@ export function AdminApiKeysSection() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder={t('e.g. Chrome Extension')}
-                  maxLength={100}
+                  maxLength={64}
                   autoFocus
                   required
                 />

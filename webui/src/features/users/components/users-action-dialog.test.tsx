@@ -20,6 +20,7 @@ vi.mock('@/client/sdk.gen', async (importOriginal) => ({
 
 vi.mock('@/lib/session', () => ({
   useCan: () => (permission: string) => granted.codes.has(permission),
+  useMe: () => ({ data: { user: { id: 'me' }, isSuper: false } }),
 }))
 
 const editor = makeRole()

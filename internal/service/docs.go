@@ -24,21 +24,25 @@ const (
 		"form-action 'none'"
 )
 
+// swaggerUIHTML loads swagger-ui-dist from unpkg pinned by version and by
+// Subresource Integrity (hashes of swagger-ui-dist 5.18.2 as published on
+// npm): a CDN or package that served other bytes would run script on the
+// console's origin. A new swaggerDistVersion needs new hashes.
 const swaggerUIHTML = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Suno2API — Swagger UI</title>
-  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@` + swaggerDistVersion + `/swagger-ui.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@` + swaggerDistVersion + `/swagger-ui.css" integrity="sha384-rcbEi6xgdPk0iWkAQzT2F3FeBJXdG+ydrawGlfHAFIZG7wU6aKbQaRewysYpmrlW" crossorigin="anonymous" referrerpolicy="no-referrer" />
   <style>
     body { margin: 0; background: #fafafa; }
   </style>
 </head>
 <body>
   <div id="swagger-ui"></div>
-  <script src="https://unpkg.com/swagger-ui-dist@` + swaggerDistVersion + `/swagger-ui-bundle.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script src="https://unpkg.com/swagger-ui-dist@` + swaggerDistVersion + `/swagger-ui-standalone-preset.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://unpkg.com/swagger-ui-dist@` + swaggerDistVersion + `/swagger-ui-bundle.js" integrity="sha384-NXtFPpN61oWCuN4D42K6Zd5Rt2+uxeIT36R7kpXBuY9tLnZorzrJ4ykpqwJfgjpZ" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://unpkg.com/swagger-ui-dist@` + swaggerDistVersion + `/swagger-ui-standalone-preset.js" integrity="sha384-qr68CD0cvHa88PmVu7e1a58Ego4qvKtcvcLdS2a8Mo5zILI01gyIV9jVwJk7X2NU" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="/swagger/init.js"></script>
 </body>
 </html>`

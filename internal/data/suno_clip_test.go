@@ -294,3 +294,48 @@ func TestSunoTaskRepoListStaleSubmittedIncludesQueuedZeroClipAndMIDIIntegration(
 		t.Fatalf("stale task IDs = %v; want unsub+queuedEmpty+midi and NOT queuedWithClip", gotIDs)
 	}
 }
+
+func TestSunoTaskRepoListUnsettledIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	tasks := NewSunoTaskRepo(d)
+	clips := NewSunoClipRepo(d)
+	now := time.Now().UTC()
+	keyID, accID := uuid.New(), uuid.New()
+	mk := func(clipStatuses ...string) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		if err := tasks.Create(ctx, &biz.SunoTask{
+			ID: id, RequestID: "req-" + id.String(), APIKeyID: keyID, AccountID: &accID,
+			Operation: "generate", Status: biz.ClipUpstreamQueued,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for i, st := range clipStatuses {
+			if err := clips.UpsertSubmitted(ctx, &biz.SunoClip{
+				ClipID: id.String() + "-" + string(rune('a'+i)), TaskID: &id, AccountID: accID, APIKeyID: keyID,
+				UpstreamStatus: st, MediaStatus: biz.ClipMediaPending,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := d.db.SunoTask.Update().Where(sunotask.IDEQ(id)).SetUpdatedAt(now.Add(-time.Hour)).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	ended := mk(biz.ClipUpstreamComplete, biz.ClipUpstreamError)
+	open := mk(biz.ClipUpstreamComplete, biz.ClipUpstreamStreaming)
+	empty := mk()
+	got, err := tasks.ListUnsettled(ctx, now.Add(-time.Minute), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[uuid.UUID]bool{}
+	for _, task := range got {
+		ids[task.ID] = true
+	}
+	if !ids[ended] || ids[open] || ids[empty] {
+		t.Fatalf("unsettled = %v; want only the task whose clips have all ended", ids)
+	}
+}

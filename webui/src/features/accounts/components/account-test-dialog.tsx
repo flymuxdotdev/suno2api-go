@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { getMeQueryKey } from '@/client/@tanstack/react-query.gen'
 import {
   AlertCircle,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { apiErrorMessage, getApiError, isUnauthorized } from '@/lib/api-error'
 import { isHttpUrl } from '@/lib/url'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -146,8 +148,16 @@ export function AccountTestDialog({
         ac.signal
       )
     } catch (err) {
-      if (!ac.signal.aborted) {
-        const msg = err instanceof Error ? err.message : String(err)
+      if (isUnauthorized(err)) {
+        // Refetching `me` fails the same way, and the query cache then
+        // sends the user to sign-in (src/main.tsx).
+        void qc.invalidateQueries({ queryKey: getMeQueryKey() })
+      } else if (!ac.signal.aborted) {
+        const msg = getApiError(err)
+          ? apiErrorMessage(err)
+          : err instanceof Error
+            ? err.message
+            : String(err)
         toast.error(msg)
         setEvents((prev) => [
           ...prev,

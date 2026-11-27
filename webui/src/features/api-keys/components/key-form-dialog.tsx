@@ -59,9 +59,9 @@ function Field({
 }
 
 /**
- * Creates or edits a client key, as kiro2api's: a name and note, the
- * account group it may use, and what its limit counts (Suno credits, or
- * successful calls) with the limit itself.
+ * Creates or edits a client key: a name and note and the account group it
+ * may use. The gateway charges no client, so a key has no limit; its
+ * counters are statistics only.
  */
 export function KeyFormDialog({
   target,

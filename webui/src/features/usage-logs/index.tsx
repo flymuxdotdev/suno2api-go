@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useNumbers, useRelativeTime } from '@/lib/format'
 import { OPERATION_LABELS, SUNO_OPERATIONS } from '@/lib/suno'
 import { cn } from '@/lib/utils'
+import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -65,7 +66,9 @@ export function UsageLogs() {
   const [page, setPage] = useState({ index: 0, size: 20 })
   const [open, setOpen] = useState<UsageLog | null>(null)
 
-  const logs = useUsageLogs(filters, page)
+  // The search box runs a scan on the server: query once typing pauses.
+  const q = useDebouncedValue(filters.q)
+  const logs = useUsageLogs({ ...filters, q }, page)
   const facets = useUsageFacets()
   const visible = logs.data?.logs ?? []
   const total = logs.data?.total ?? 0

@@ -58,17 +58,34 @@ describe('apiErrorMessage', () => {
     expect(apiErrorMessage(error)).toBe('邮箱或密码错误。')
   })
 
-  it('translates validation errors', async () => {
+  it('translates validation errors and keeps the server detail', async () => {
     const error = apiError(400, {
       code: 'validation_error',
       message: 'email: not a valid email address',
     })
     expect(apiErrorMessage(error)).toBe(
-      'Please check the entered values and try again.'
+      'Please check the entered values and try again. Details: email: not a valid email address'
     )
 
     await i18n.changeLanguage('zh')
-    expect(apiErrorMessage(error)).toBe('请检查输入内容后重试。')
+    expect(apiErrorMessage(error)).toBe(
+      '请检查输入内容后重试。详情：email: not a valid email address'
+    )
+
+    expect(
+      apiErrorMessage(apiError(400, { code: 'validation_error', message: '' }))
+    ).toBe('请检查输入内容后重试。')
+  })
+
+  it('translates the generic status codes', () => {
+    expect(
+      apiErrorMessage(
+        apiError(500, {
+          code: 'internal_error',
+          message: 'Internal server error',
+        })
+      )
+    ).toBe('Something went wrong on the server. Please try again.')
   })
 
   it('lists missing permissions for forbidden errors', () => {

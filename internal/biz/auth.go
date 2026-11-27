@@ -27,7 +27,21 @@ var (
 	limitMailIP     = rateLimit{"mail_ip", 20, time.Hour}
 	limitMailVerify = rateLimit{"mail_verify", 3, time.Hour}
 	limitMailReset  = rateLimit{"mail_reset", 3, time.Hour}
+	// Guessing the current password from a stolen session; each try also
+	// costs an Argon2 hash.
+	limitChangePassword = rateLimit{"change_password", 5, 15 * time.Minute}
 )
+
+// revokeResetLinks ends every password reset link issued to the user so far:
+// once a password has been set, by whatever means, an older link (one sent
+// to a mailbox that has since leaked, say) must not set it again.
+func revokeResetLinks(ctx context.Context, state AuthStateRepo, userID uuid.UUID, opts AuthOptions) error {
+	ttl := opts.PasswordResetTTL
+	if ttl <= 0 {
+		ttl = time.Hour
+	}
+	return state.RevokeEmailTokens(ctx, PasswordResetToken, userID, ttl)
+}
 
 type rateLimit struct {
 	scope  string
@@ -419,6 +433,9 @@ func (uc *AuthUsecase) ResetPassword(ctx context.Context, token, password string
 		return err
 	}
 	if err := uc.users.SetPasswordHash(ctx, user.ID, secure.HashPassword(password)); err != nil {
+		return err
+	}
+	if err := revokeResetLinks(ctx, uc.state, user.ID, uc.opts); err != nil {
 		return err
 	}
 	// Following the link proved the address works.

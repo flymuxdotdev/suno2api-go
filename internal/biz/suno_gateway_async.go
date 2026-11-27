@@ -246,7 +246,18 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		errType, errMsg string
 		retryable       bool
 	)
+	// The key's group may have been told to refuse the model since the
+	// request was queued: that is final, and not a wait for an account.
+	if gerr := uc.checkGroupModel(ctx, payload.GroupID, route); gerr != nil {
+		if errors.Is(gerr, errModelNotAllowed) {
+			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest,
+				"The API key's group does not allow model "+route.RequiredModel, ClipErrStageUpstream)
+			return nil
+		}
+		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not read the key's group: %w", gerr))
+	}
 	if uc.voices != nil && route.AffinityType == SunoResourceVoice {
+		req.Route = &route
 		candidates, errType, errMsg, retryable = uc.voices.SubmitCandidates(ctx, payload.GroupID, route.AffinityID, &req)
 	} else {
 		candidates, errType, errMsg, retryable = uc.resolveSubmitCandidates(ctx, payload.GroupID, route)
@@ -522,7 +533,7 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 	// from is held back until the pool has said who may be scheduled.
 	var owner *SunoAccount
 	if route.AffinityMode != AffinityNone && route.AffinityType != "" {
-		res, err := uc.resources.Get(ctx, route.AffinityType, route.AffinityID)
+		res, err := uc.resourceOwner(ctx, route.AffinityType, route.AffinityID)
 		if err != nil {
 			return nil, UsageErrUpstreamError, err.Error(), true
 		}
@@ -531,19 +542,24 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 			if aerr != nil && !errors.Is(aerr, ErrSunoAccountNotFound) {
 				return nil, UsageErrUpstreamError, aerr.Error(), true
 			}
-			if acc != nil && acc.Status == SunoAccountStatusActive {
-				drv := uc.drivers[acc.AuthType]
-				if drv != nil && drv.Supports(route.Capability) {
-					if route.AffinityMode == AffinityRequired {
-						candidates = []*SunoAccount{acc}
-					} else {
-						owner = acc
-					}
-				} else if route.AffinityMode == AffinityRequired {
-					return nil, UsageErrNoAccount, "No upstream driver supports this operation", false
+			switch {
+			case route.AffinityMode != AffinityRequired:
+				if acc != nil && acc.Status == SunoAccountStatusActive {
+					owner = acc
 				}
-			} else if route.AffinityMode == AffinityRequired {
-				return nil, UsageErrNoAccount, "Owning upstream account is unavailable", false
+			case acc == nil:
+				return nil, UsageErrNoAccount, "Owning upstream account no longer exists", false
+			default:
+				// Only the owner can do it: an owner that cannot be used
+				// now is waited for, never replaced.
+				usable, permanent := uc.ownerState(acc, groupID, route)
+				if permanent != "" {
+					return nil, UsageErrNoAccount, permanent, false
+				}
+				if !usable {
+					return nil, UsageErrNoAccount, "the owning upstream account cannot be used right now", true
+				}
+				candidates = []*SunoAccount{acc}
 			}
 		} else if route.AffinityMode == AffinityRequired {
 			return nil, UsageErrBadRequest, "Resource not found", false
@@ -807,8 +823,10 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 		return err
 	}
 	if acc.Status != SunoAccountStatusActive {
-		if uc.requeueMIDI(ctx, payload, uc.tuning.SubmitRetryInterval) {
+		if again, qerr := uc.requeueMIDI(ctx, payload, uc.tuning.SubmitRetryInterval); again {
 			return nil
+		} else if qerr != nil {
+			return qerr
 		}
 		uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrNoAccount, "Owning upstream account remained unavailable")
 		return nil
@@ -823,8 +841,10 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 
 	token, refreshedAcc, terr := uc.tokens.AccessToken(ctx, acc.ID)
 	if terr != nil {
-		if uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)) {
+		if again, qerr := uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)); again {
 			return nil
+		} else if qerr != nil {
+			return qerr
 		}
 		uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrNetwork, terr.Error())
 		return nil
@@ -836,8 +856,10 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 	if uc.proxies != nil {
 		p, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
 		if perr != nil {
-			if uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)) {
+			if again, qerr := uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)); again {
 				return nil
+			} else if qerr != nil {
+				return qerr
 			}
 			uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrNetwork, perr.Error())
 			return nil
@@ -898,8 +920,10 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 			if st == http.StatusUnauthorized {
 				_, _, _ = uc.tokens.ForceRefreshAccessToken(ctx, acc.ID)
 			}
-			if uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)) {
+			if again, qerr := uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)); again {
 				return nil
+			} else if qerr != nil {
+				return qerr
 			}
 			uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrUpstreamError, merr.Error())
 			return nil
@@ -922,8 +946,10 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 		if task.Status == ClipUpstreamSubmitted {
 			_, _, _ = uc.pipeline.UpdateTaskStatus(ctx, payload.TaskID, SunoTaskUpdate{Status: ClipUpstreamQueued})
 		}
-		if uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)) {
+		if again, qerr := uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)); again {
 			return nil
+		} else if qerr != nil {
+			return qerr
 		}
 		uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrUpstreamError, "MIDI transcription timed out")
 		return nil
@@ -943,13 +969,20 @@ func (uc *SunoGatewayUsecase) AbandonMIDI(ctx context.Context, payload SunoMIDIP
 	uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrUpstreamError, msg)
 }
 
-func (uc *SunoGatewayUsecase) requeueMIDI(ctx context.Context, payload SunoMIDIPayload, delay time.Duration) bool {
+// requeueMIDI puts in the next attempt. again is false when the deadline
+// leaves no room for one, which is the caller's to give up on; an attempt
+// that could not be queued is an error, for this delivery to be retried,
+// never a timeout.
+func (uc *SunoGatewayUsecase) requeueMIDI(ctx context.Context, payload SunoMIDIPayload, delay time.Duration) (again bool, err error) {
 	if uc.pipeline == nil || payload.DeadlineAt.IsZero() || uc.now().Add(delay).After(payload.DeadlineAt) {
-		return false
+		return false, nil
 	}
 	next := payload
 	next.Attempt++
-	return uc.pipeline.EnqueueMIDI(ctx, next, delay) == nil
+	if err := uc.pipeline.EnqueueMIDI(ctx, next, delay); err != nil {
+		return false, fmt.Errorf("suno midi: queue the next attempt: %w", err)
+	}
+	return true, nil
 }
 
 func (uc *SunoGatewayUsecase) failMIDITask(ctx context.Context, payload SunoMIDIPayload, taskStatus, errStage, errType, errMsg string) {

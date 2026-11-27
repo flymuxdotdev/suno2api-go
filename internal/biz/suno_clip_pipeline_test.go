@@ -79,6 +79,7 @@ func newPipelineFixture(t *testing.T, drv SunoDriver) *pipelineFixture {
 	p.pipeline.now = func() time.Time { return p.clock }
 	p.clips.now = func() time.Time { return p.clock }
 	p.tasks.now = func() time.Time { return p.clock }
+	p.tasks.clips = p.clips
 	return p
 }
 
@@ -589,6 +590,37 @@ func TestSweepGivesBackWhatLostTasksLeftWaiting(t *testing.T) {
 	task, _ := p.tasks.Get(ctx, unrecordedTaskID)
 	if task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitTimeout || !strings.Contains(task.ErrorMessage, "whether Suno made the clips is unknown") {
 		t.Fatalf("task = %s/%s %q; want it unknown, saying so", task.Status, task.ErrorStage, task.ErrorMessage)
+	}
+}
+
+// A task whose clips have all ended is closed by the sweep even when the
+// event that should have closed it was lost.
+func TestSweepSettlesATaskThatMissedItsClipsEnd(t *testing.T) {
+	p := newPipelineFixture(t, nil)
+	owner := p.addAccount(t, "owner", 1, "tok-owner")
+	ctx := context.Background()
+	taskID := uuid.New()
+	if err := p.tasks.Create(ctx, &SunoTask{
+		ID: taskID, APIKeyID: uuid.New(), RequestID: "req-lost",
+		Operation: "generate", Status: ClipUpstreamSubmitted,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.tasks.MarkSubmitted(ctx, taskID, owner.ID, 10); err != nil {
+		t.Fatal(err)
+	}
+	p.clip(t, &SunoClip{ClipID: "a", TaskID: &taskID, AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady, CreditsUsed: 5})
+	p.clip(t, &SunoClip{ClipID: "b", TaskID: &taskID, AccountID: owner.ID, UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending})
+	p.clock = p.clock.Add(time.Hour)
+	res, err := p.pipeline.SweepStale(ctx)
+	if err != nil || res.Settled != 1 {
+		t.Fatalf("sweep = %+v, %v; want the task settled", res, err)
+	}
+	if task, _ := p.tasks.Get(ctx, taskID); task.Status != ClipUpstreamComplete {
+		t.Fatalf("task = %s; want complete", task.Status)
+	}
+	if res, _ = p.pipeline.SweepStale(ctx); res.Settled != 0 {
+		t.Fatalf("a settled task was settled again: %+v", res)
 	}
 }
 

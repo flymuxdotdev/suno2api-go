@@ -24,6 +24,8 @@ type poolFixture struct {
 	pastDue map[string]bool
 	// asked counts the refreshes made per account.
 	asked map[string]int
+	// refused names the accounts whose tokens Studio turns away.
+	refused map[string]bool
 }
 
 func newPoolFixture(t *testing.T) *poolFixture {
@@ -33,6 +35,7 @@ func newPoolFixture(t *testing.T) *poolFixture {
 		credits: map[string]int32{},
 		pastDue: map[string]bool{},
 		asked:   map[string]int{},
+		refused: map[string]bool{},
 	}
 	oauth := &fakeSunoOAuthClient{
 		refreshFn: func(_ context.Context, _ *url.URL, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
@@ -47,6 +50,9 @@ func newPoolFixture(t *testing.T) *poolFixture {
 		},
 		billingFn: func(_ context.Context, _ *url.URL, accessToken string, _ uuid.UUID) (*SunoOAuthBilling, error) {
 			name := strings.TrimPrefix(accessToken, "jwt_for_")
+			if f.refused[name] {
+				return nil, &SunoUpstreamError{StatusCode: 401, Code: "unauthorized", Message: "token refused"}
+			}
 			return &SunoOAuthBilling{
 				Tier: SunoTierPro,
 				Billing: SunoAccountBilling{
@@ -151,6 +157,29 @@ func TestMaintainPoolMakesThePoolSayWhatSunoSays(t *testing.T) {
 		if err != nil || cached == nil || cached.Billing == nil || cached.Billing.Credits != c.want {
 			t.Fatalf("%s's billing cache = %+v, %v; want %d credits", c.name, cached, err, c.want)
 		}
+	}
+}
+
+// An account Studio refused tokens for stays in error though Clerk signs new
+// ones: it is taken back only once Studio takes its token.
+func TestMaintainPoolKeepsAnAccountStudioStillRefuses(t *testing.T) {
+	f := newPoolFixture(t)
+	ctx := context.Background()
+	banned := f.add(t, "banned", SunoAccountStatusError)
+	f.refused["banned"] = true
+	res, err := f.uc.MaintainPool(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Recovered != 0 {
+		t.Fatalf("maintenance = %+v; want nothing taken back", res)
+	}
+	if a := f.account(t, banned.ID); a.Status != SunoAccountStatusError {
+		t.Fatalf("account = %s; Studio still refuses it", a.Status)
+	}
+	f.refused["banned"] = false
+	if res, _ = f.uc.MaintainPool(ctx); res.Recovered != 1 {
+		t.Fatalf("maintenance = %+v; want the account back once Studio takes it", res)
 	}
 }
 

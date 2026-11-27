@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/hibiken/asynq"
 )
@@ -31,15 +32,17 @@ const (
 
 type mailQueue struct {
 	client *asynq.Client
+	box    *secure.Box
 }
 
 // NewMailQueue creates a biz.MailQueue on the shared Redis client (any mode).
-func NewMailQueue(data *Data) biz.MailQueue {
-	return &mailQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
+// Messages are sealed with box (biz.NewMailBox) while they wait.
+func NewMailQueue(data *Data, box *secure.Box) biz.MailQueue {
+	return &mailQueue{client: asynq.NewClientFromRedisClient(data.rdb), box: box}
 }
 
 func (q *mailQueue) EnqueueEmail(ctx context.Context, e *biz.Email) error {
-	payload, err := json.Marshal(e)
+	payload, err := biz.SealEmail(q.box, e)
 	if err != nil {
 		return err
 	}

@@ -29,6 +29,7 @@ import type {
   ProxyInput,
   ProxyProtocol,
 } from '../data/types'
+import { expiryFromDateInput, expiryToDateInput } from '../lib/expiry'
 import { parseProxyLines } from '../lib/parse'
 
 const NONE = '__none__'
@@ -147,7 +148,7 @@ function StandardForm({
     editing ? (editing.maxAccounts?.toString() ?? '') : '3'
   )
   const [expiresAt, setExpiresAt] = useState(
-    editing?.expiresAt?.slice(0, 10) ?? ''
+    expiryToDateInput(editing?.expiresAt)
   )
   const [fallback, setFallback] = useState<ProxyFallback>(
     editing?.fallback ?? 'none'
@@ -177,9 +178,7 @@ function StandardForm({
     username: username.trim(),
     password,
     maxAccounts: maxNum,
-    expiresAt: expiresAt
-      ? new Date(`${expiresAt}T00:00:00`).toISOString()
-      : null,
+    expiresAt: expiryFromDateInput(expiresAt),
     fallback,
     backupProxyId: fallback === 'backup' ? backupId : null,
     note: note.trim(),

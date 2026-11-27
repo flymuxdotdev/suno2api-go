@@ -72,9 +72,10 @@ const COMPARE: Record<Sort, (a: ApiKey, b: ApiKey) => number> = {
 type Confirm = { kind: 'rotate' | 'resetStats' | 'delete'; keys: ApiKey[] }
 
 /**
- * Client API keys, as kiro2api's page: one key per downstream user or
- * project, each counted, limited and disabled on its own so a leak only
- * means replacing that key.
+ * Client API keys: one key per downstream user or project, each counted
+ * and disabled on its own so a leak only means replacing that key. The
+ * gateway charges no client; a key's counters are statistics that limit
+ * nothing.
  */
 export function ApiKeys() {
   const { t } = useTranslation()

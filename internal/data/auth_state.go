@@ -70,6 +70,9 @@ func (s *authState) userSessionsKey(id uuid.UUID) string {
 func (s *authState) emailTokenKey(kind biz.EmailTokenKind, hash string) string {
 	return redisKey(string(kind), hash)
 }
+func (s *authState) emailTokenRevokedKey(kind biz.EmailTokenKind, userID uuid.UUID) string {
+	return redisKey(string(kind)+"_revoked", userID.String())
+}
 func (s *authState) oidcLoginKey(hash string) string { return redisKey("oidc_login", hash) }
 func (s *authState) rateKey(scope, ident string) string {
 	return redisKey("ratelimit", scope, ident)
@@ -248,9 +251,13 @@ func (s *authState) TakeOIDCLogin(ctx context.Context, state string) (*biz.OIDCL
 	return &l, nil
 }
 
+// An email token's value is its user and when it was issued, so that a
+// revocation (RevokeEmailTokens) can end every token issued before it
+// without keeping an index of them.
 func (s *authState) IssueEmailToken(ctx context.Context, kind biz.EmailTokenKind, userID uuid.UUID, ttl time.Duration) (string, error) {
 	token := secure.NewToken()
-	return token, s.rdb().Set(ctx, s.emailTokenKey(kind, secure.HashToken(token)), userID.String(), ttl).Err()
+	value := userID.String() + "|" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	return token, s.rdb().Set(ctx, s.emailTokenKey(kind, secure.HashToken(token)), value, ttl).Err()
 }
 
 func (s *authState) ConsumeEmailToken(ctx context.Context, kind biz.EmailTokenKind, token string) (uuid.UUID, error) {
@@ -261,11 +268,27 @@ func (s *authState) ConsumeEmailToken(ctx context.Context, kind biz.EmailTokenKi
 	if err != nil {
 		return uuid.Nil, err
 	}
-	id, err := uuid.Parse(raw)
+	idPart, issuedPart, _ := strings.Cut(raw, "|")
+	id, err := uuid.Parse(idPart)
 	if err != nil {
 		return uuid.Nil, nil
 	}
+	issued, _ := strconv.ParseInt(issuedPart, 10, 64)
+	revokedRaw, err := s.rdb().Get(ctx, s.emailTokenRevokedKey(kind, id)).Result()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return uuid.Nil, err
+	}
+	if revokedRaw != "" {
+		if revoked, perr := strconv.ParseInt(revokedRaw, 10, 64); perr != nil || issued <= revoked {
+			return uuid.Nil, nil
+		}
+	}
 	return id, nil
+}
+
+// RevokeEmailTokens is kept for ttl, the life of the tokens it ends.
+func (s *authState) RevokeEmailTokens(ctx context.Context, kind biz.EmailTokenKind, userID uuid.UUID, ttl time.Duration) error {
+	return s.rdb().Set(ctx, s.emailTokenRevokedKey(kind, userID), strconv.FormatInt(time.Now().UnixNano(), 10), ttl).Err()
 }
 
 func (s *authState) Hit(ctx context.Context, scope, ident string, limit int, window time.Duration) (bool, error) {
@@ -366,14 +389,14 @@ func (s *authState) CacheAccess(ctx context.Context, userID uuid.UUID, version s
 	).Err()
 }
 
+// InvalidateAccess gives the user a version never used before. A counter
+// would not do: once its key expired it would count from zero again and land
+// on a version whose cached entry, written after the last bump, is still
+// alive, granting what was just revoked. The key outlives every entry cached
+// under the version before it (accessCacheTTL), so a lapse only takes the
+// user back to version "0", whose entries are all younger than the lapse.
 func (s *authState) InvalidateAccess(ctx context.Context, userID uuid.UUID) error {
-	verKey := s.userAccessVerKey(userID)
-	_, err := s.rdb().TxPipelined(ctx, func(p redis.Pipeliner) error {
-		p.Incr(ctx, verKey)
-		p.Expire(ctx, verKey, accessCacheTTL*2)
-		return nil
-	})
-	return err
+	return s.rdb().Set(ctx, s.userAccessVerKey(userID), uuid.NewString(), accessCacheTTL*2).Err()
 }
 
 // InvalidateAllAccess bumps the version; old entries expire on their own.

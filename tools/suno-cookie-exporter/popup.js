@@ -657,17 +657,15 @@ function normalizeServerUrl(raw) {
   return String(raw || "").trim().replace(/\/+$/, "");
 }
 
+// Plain http is allowed only for these hosts, the ones manifest.json's
+// optional_host_permissions name for http.
 function isLoopbackHost(hostname) {
   const h = String(hostname || "").toLowerCase();
-  return (
-    h === "localhost" ||
-    h === "127.0.0.1" ||
-    h === "::1" ||
-    h === "[::1]" ||
-    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)
-  );
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
 }
 
+// The server is its origin: a path, query or hash typed after it is dropped,
+// so requests always go to `${origin}/api/...`.
 function validateServerUrl(raw) {
   const normalized = normalizeServerUrl(raw);
   let parsed;
@@ -677,11 +675,11 @@ function validateServerUrl(raw) {
     return { ok: false, reason: "invalid" };
   }
   if (parsed.protocol === "https:") {
-    return { ok: true, url: normalized, origin: parsed.origin };
+    return { ok: true, url: parsed.origin, origin: parsed.origin };
   }
   if (parsed.protocol === "http:") {
     if (isLoopbackHost(parsed.hostname)) {
-      return { ok: true, url: normalized, origin: parsed.origin };
+      return { ok: true, url: parsed.origin, origin: parsed.origin };
     }
     return { ok: false, reason: "https_required" };
   }

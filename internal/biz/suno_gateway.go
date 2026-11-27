@@ -67,6 +67,24 @@ type SunoUpstreamRequest struct {
 	// PersonaID is the account's own voice persona ID a generation is to
 	// sing with. The gateway resolves its voice_id to it before the call.
 	PersonaID string
+	// FreshToken, when set, gives the account's access token as it is now.
+	// A driver that spent a while before submitting (solving a captcha
+	// takes up to two minutes; AccessToken is only good for 15 seconds
+	// more) asks for it again rather than send a token that has expired.
+	FreshToken func(ctx context.Context) (string, error)
+}
+
+// freshTokenFor reads the account's token again when a driver asks: the
+// provider answers from its cache while the token has 15 seconds left and
+// refreshes it otherwise.
+func freshTokenFor(tokens SunoTokenProvider, id uuid.UUID) func(ctx context.Context) (string, error) {
+	if tokens == nil {
+		return nil
+	}
+	return func(ctx context.Context) (string, error) {
+		tok, _, err := tokens.AccessToken(ctx, id)
+		return tok, err
+	}
 }
 
 // SunoUpstreamResponse is the normalized /v0/ HTTP response returned by a driver.
@@ -313,8 +331,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		if route.VoiceStep == VoiceStepRecording {
 			resp, enqueued := uc.voices.EnqueueRecording(ctx, reqID, started, key, route, req)
 			if enqueued {
+				// Counted by the worker once Suno has answered.
 				usageCounted = true
-				uc.recordKeyUsage(ctx, key.ID, true, 0)
 			}
 			return resp
 		}
@@ -325,8 +343,38 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		voiceState = state
 	}
 
+	// 4c. The key's group may limit the models it generates with. It is
+	// the client's choice to change, so the refusal is final and says so.
+	if err := uc.checkGroupModel(ctx, key.GroupID, route); err != nil {
+		if !errors.Is(err, errModelNotAllowed) {
+			log.Error("suno gateway group lookup failed", "request_id", reqID, "err", err)
+			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
+		}
+		msg := "The API key's group does not allow model " + route.RequiredModel
+		uc.recordLog(ctx, &SunoUsageLog{
+			ID:            reqID,
+			At:            started,
+			KeyID:         key.ID,
+			KeyName:       key.Name,
+			Operation:     route.Operation,
+			Model:         route.Model,
+			Endpoint:      req.Method + " " + req.Path,
+			Status:        UsageStatusFailed,
+			ErrorType:     UsageErrBadRequest,
+			ErrorMessage:  msg,
+			RequestParams: reqParams,
+			DurationMs:    uc.now().Sub(started).Milliseconds(),
+			ClientIP:      req.ClientIP,
+			UserAgent:     req.UserAgent,
+		})
+		return v0ErrorResponse(reqID, http.StatusForbidden, "model_not_allowed", msg)
+	}
+
 	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).
 	var candidates []*SunoAccount
+	// A queued generation whose voice's account is cooling down is left to
+	// the worker, which waits for it; nothing is scheduled here.
+	voiceDeferred := false
 	// The owner of what the request works from, for a route that only
 	// prefers it. It is held back until the pool has said who may be
 	// scheduled at all.
@@ -342,7 +390,12 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		if uc.voices == nil || !uc.voices.Enabled() {
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
-		resolution, verr := uc.voices.ResolveVoice(ctx, key.GroupID, route.AffinityID)
+		resolution, verr := uc.voices.ResolveVoice(ctx, key.GroupID, route.AffinityID, route.RequiredModel)
+		if verr == nil && resolution.Instance == nil && resolution.Reason == voiceReasonCoolingDown &&
+			route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
+			voiceDeferred = true
+			break
+		}
 		if verr != nil || resolution.Instance == nil {
 			status, code, msg := http.StatusConflict, "voice_unavailable", "Voice is not available on this gateway"
 			switch {
@@ -355,6 +408,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 				}
 				msg = failed.Error()
+			case resolution.Reason == voiceReasonCoolingDown:
+				status, code, msg = http.StatusServiceUnavailable, "account_unavailable", "The voice's upstream account is cooling down; retry shortly"
 			case resolution.Waiting:
 				msg = "The voice is being rebuilt on another account; retry shortly"
 			}
@@ -380,7 +435,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		req.NativePersonaID = route.NativePersonaID
 		candidates = []*SunoAccount{resolution.Account}
 	case route.AffinityMode != AffinityNone && route.AffinityType != "":
-		res, rerr := uc.resources.Get(ctx, route.AffinityType, route.AffinityID)
+		res, rerr := uc.resourceOwner(ctx, route.AffinityType, route.AffinityID)
 		if rerr != nil {
 			log.Error("suno gateway resource lookup failed", "request_id", reqID, "err", rerr)
 			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
@@ -391,26 +446,35 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				log.Error("suno gateway account lookup failed", "request_id", reqID, "err", aerr)
 				return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 			}
-			if acc != nil && acc.Status == SunoAccountStatusActive {
-				drv := uc.drivers[acc.AuthType]
-				if drv != nil && drv.Supports(route.Capability) {
-					if route.AffinityMode == AffinityRequired {
-						candidates = []*SunoAccount{acc}
-					} else {
-						owner = acc
-					}
-				} else if route.AffinityMode == AffinityRequired {
-					return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No upstream driver supports this operation")
+			switch {
+			case route.AffinityMode != AffinityRequired:
+				// Preferred: the owner goes first only if the pool would
+				// schedule it at all (ownerFirst).
+				if acc != nil && acc.Status == SunoAccountStatusActive {
+					owner = acc
 				}
-			} else if route.AffinityMode == AffinityRequired {
+			case acc == nil:
 				return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "account_unavailable", "Owning upstream account is unavailable")
+			default:
+				// Only the owner can do it: it is held to what the pool
+				// asks of any account, and waited for, never replaced.
+				usable, permanent := uc.ownerState(acc, key.GroupID, route)
+				switch {
+				case permanent != "":
+					return v0ErrorResponse(reqID, http.StatusForbidden, "account_unavailable", permanent)
+				case !usable && !uc.queuesRoute(route):
+					return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "account_unavailable", "The owning upstream account cannot be used right now; retry shortly")
+				}
+				// A queued request waits for an unusable owner in the
+				// worker; the owner stands as the candidate meanwhile.
+				candidates = []*SunoAccount{acc}
 			}
 		} else if route.AffinityMode == AffinityRequired {
 			return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Resource not found")
 		}
 	}
 
-	if len(candidates) == 0 || route.AffinityMode == AffinityPreferred {
+	if !voiceDeferred && (len(candidates) == 0 || route.AffinityMode == AffinityPreferred) {
 		all, lerr := uc.accounts.List(ctx)
 		if lerr != nil {
 			log.Error("suno gateway list accounts failed", "request_id", reqID, "err", lerr)
@@ -815,6 +879,7 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		AccessToken: token,
 		Account:     acc,
 		PersonaID:   req.NativePersonaID,
+		FreshToken:  freshTokenFor(uc.tokens, acc.ID),
 	}
 
 	resp, err = drv.Forward(ctx, upReq)
@@ -890,13 +955,6 @@ func (uc *SunoGatewayUsecase) markError(ctx context.Context, accID uuid.UUID, me
 // last known balance cannot pay for it.
 func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoAccount, groupID *uuid.UUID, route SunoGatewayRoute, now time.Time) []*SunoAccount {
 	cap, operation := route.Capability, route.Operation
-	if uc.groups != nil && groupID != nil && route.RequiredModel != "" {
-		if g, err := uc.groups.Get(ctx, *groupID); err == nil && g != nil && len(g.Models) > 0 {
-			if !groupAllowsModel(g.Models, route.Model, route.RequiredModel) {
-				return nil
-			}
-		}
-	}
 
 	// Pre-filter purely in memory before making any Redis calls so inactive,
 	// cooling, wrong-group, or driver-incompatible accounts do not incur N+1
@@ -941,9 +999,21 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 		return eligible
 	}
 
-	// Group by priority (lower number = higher priority), weighted shuffle within each tier.
+	dispatch, order := uc.groupDispatch(ctx, groupID)
+	if dispatch == SunoGroupDispatchBalanced {
+		// Work is shared by weight alone, whatever the priorities.
+		slices.SortFunc(eligible, func(a, b *SunoAccount) int { return a.Position - b.Position })
+		return weightedOrder(eligible)
+	}
+
+	// Group by priority (lower number = higher priority), weighted shuffle
+	// within each tier. A group set to "lower first" takes the tiers in the
+	// other order.
 	slices.SortFunc(eligible, func(a, b *SunoAccount) int {
 		if a.Priority != b.Priority {
+			if order == SunoGroupPriorityLow {
+				return b.Priority - a.Priority
+			}
 			return a.Priority - b.Priority
 		}
 		return a.Position - b.Position
@@ -960,6 +1030,55 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 		i = j
 	}
 	return ordered
+}
+
+// resourceOwner finds which account owns an upstream resource. A clip the
+// gateway made is also found by its own record: the affinity row is written
+// once, after the clip, and a failure between the two must not leave the
+// clip without an owner.
+func (uc *SunoGatewayUsecase) resourceOwner(ctx context.Context, resType, resID string) (*SunoResource, error) {
+	res, err := uc.resources.Get(ctx, resType, resID)
+	if err != nil || res != nil || resType != SunoResourceClip || uc.pipeline == nil {
+		return res, err
+	}
+	clip, cerr := uc.pipeline.GetClip(ctx, resID)
+	if cerr != nil {
+		if errors.Is(cerr, ErrSunoClipNotFound) {
+			return nil, nil
+		}
+		return nil, cerr
+	}
+	if clip == nil || clip.AccountID == uuid.Nil {
+		return nil, nil
+	}
+	return &SunoResource{ResourceType: SunoResourceClip, ResourceID: resID, AccountID: clip.AccountID, APIKeyID: clip.APIKeyID}, nil
+}
+
+// queuesRoute says whether a route is answered with a task and made by a
+// worker, which can wait for an account where a request cannot.
+func (uc *SunoGatewayUsecase) queuesRoute(route SunoGatewayRoute) bool {
+	return (route.TracksAsyncClip || route.TracksAsyncMIDI) && uc.pipeline != nil && uc.pipeline.CanSubmitAsync()
+}
+
+// groupDispatch reads the dispatch policy of the key's group. A key with no
+// group, a group set to inherit, or one that cannot be read is dispatched by
+// priority, higher first: the gateway's own policy.
+func (uc *SunoGatewayUsecase) groupDispatch(ctx context.Context, groupID *uuid.UUID) (dispatch, order string) {
+	dispatch, order = SunoGroupDispatchPriority, SunoGroupPriorityHigh
+	if uc.groups == nil || groupID == nil {
+		return dispatch, order
+	}
+	g, err := uc.groups.Get(ctx, *groupID)
+	if err != nil || g == nil {
+		return dispatch, order
+	}
+	if g.Dispatch == SunoGroupDispatchBalanced {
+		dispatch = SunoGroupDispatchBalanced
+	}
+	if g.PriorityOrder == SunoGroupPriorityLow {
+		order = SunoGroupPriorityLow
+	}
+	return dispatch, order
 }
 
 // weightedOrder returns a permutation of accounts sampled without replacement
@@ -1043,7 +1162,10 @@ func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog
 }
 
 // groupAllowsModel checks whether a group's non-empty model allowlist permits
-// the requested v0 or Studio model name.
+// the requested v0 or Studio model name. An entry is matched as written, and
+// a v0 name the gateway knows also by the Studio model it stands for; an
+// entry it does not know is never read as v6 (StudioModelFor's fallback),
+// which would let a list of custom names admit v6.
 func groupAllowsModel(allowed []string, v0Model, requiredStudioModel string) bool {
 	reqStudio := strings.ToLower(strings.TrimSpace(requiredStudioModel))
 	reqV0 := strings.ToLower(strings.TrimSpace(v0Model))
@@ -1052,11 +1174,63 @@ func groupAllowsModel(allowed []string, v0Model, requiredStudioModel string) boo
 		if entry == "" {
 			continue
 		}
-		if (reqV0 != "" && entry == reqV0) || entry == reqStudio || strings.EqualFold(StudioModelFor(entry), reqStudio) {
+		if (reqV0 != "" && entry == reqV0) || entry == reqStudio {
+			return true
+		}
+		if knownV0Model(entry) && StudioModelFor(entry) == reqStudio {
 			return true
 		}
 	}
 	return false
+}
+
+func knownV0Model(m string) bool {
+	switch m {
+	case "v6", "v6-mini", "v6-wild":
+		return true
+	}
+	return false
+}
+
+// errModelNotAllowed is the key's group refusing the model a request needs:
+// the client's to change, so it is neither retried nor failed over.
+var errModelNotAllowed = errors.New("the API key's group does not allow this model")
+
+// checkGroupModel says whether the key's group lets a route use the model it
+// needs. A group that cannot be read refuses nothing silently: its error is
+// returned, for the caller to treat as a fault of the gateway's own.
+func (uc *SunoGatewayUsecase) checkGroupModel(ctx context.Context, groupID *uuid.UUID, route SunoGatewayRoute) error {
+	if uc.groups == nil || groupID == nil || route.RequiredModel == "" {
+		return nil
+	}
+	g, err := uc.groups.Get(ctx, *groupID)
+	if err != nil {
+		if errors.Is(err, ErrSunoGroupNotFound) {
+			return nil
+		}
+		return err
+	}
+	if g == nil || len(g.Models) == 0 || groupAllowsModel(g.Models, route.Model, route.RequiredModel) {
+		return nil
+	}
+	return errModelNotAllowed
+}
+
+// ownerState says whether the account that owns what a route must work from
+// can take the request. permanent names why it never will for this key
+// (another group's account, or no driver for the operation); otherwise a
+// false usable is an account out of service (error, disabled), which is
+// waited for, never replaced. A cooldown does not stop the owner being
+// asked: nothing else can do the work, and what the account cools down for
+// may cost this operation nothing.
+func (uc *SunoGatewayUsecase) ownerState(acc *SunoAccount, groupID *uuid.UUID, route SunoGatewayRoute) (usable bool, permanent string) {
+	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
+		return false, "The resource belongs to an upstream account outside this API key's group"
+	}
+	if drv := uc.drivers[acc.AuthType]; drv == nil || !drv.Supports(route.Capability) {
+		return false, "No upstream driver supports this operation"
+	}
+	return acc.Status == SunoAccountStatusActive, ""
 }
 
 // settleCtx gives a settlement a few seconds of its own. A caller is free to

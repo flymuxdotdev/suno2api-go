@@ -97,6 +97,16 @@ func (uc *SunoAccountUsecase) maintainAccount(ctx context.Context, id uuid.UUID,
 		return true
 	}
 	if now, gerr := uc.repo.Get(ctx, a.ID); gerr == nil && was == SunoAccountStatusError && now.Status == SunoAccountStatusActive {
+		// Clerk signing a token says the session lives, not that Studio
+		// takes it: an account put in error for Studio refusing its
+		// tokens would otherwise come back every round, only to be
+		// refused three times by clients' requests again.
+		if uc.studioRefuses(ctx, now) {
+			if _, merr := uc.repo.MarkError(ctx, a.ID, "Studio still refuses the account's tokens"); merr != nil {
+				log.Warn("suno pool maintenance could not put an account back in error", "account_id", a.ID, "err", merr)
+			}
+			return true
+		}
 		res.Recovered++
 		if uc.state != nil {
 			_ = uc.state.ClearAuthFailure(ctx, a.ID)
@@ -135,4 +145,24 @@ func (uc *SunoAccountUsecase) maintainAccount(ctx context.Context, id uuid.UUID,
 		}
 	}
 	return true
+}
+
+// studioRefuses says whether Studio turns the account's current token away
+// (401 or 403 on the billing endpoint). Anything else, a fault on the way
+// included, is not held against the account.
+func (uc *SunoAccountUsecase) studioRefuses(ctx context.Context, acc *SunoAccount) bool {
+	if uc.oauth == nil {
+		return false
+	}
+	token, _, err := uc.AccessToken(ctx, acc.ID)
+	if err != nil {
+		return false
+	}
+	proxyURL, err := uc.resolveProxy(ctx, acc.ProxyID)
+	if err != nil {
+		return false
+	}
+	_, err = uc.oauth.GetBilling(ctx, proxyURL, token, acc.ID)
+	var uerr *SunoUpstreamError
+	return errors.As(err, &uerr) && (uerr.StatusCode == 401 || uerr.StatusCode == 403)
 }

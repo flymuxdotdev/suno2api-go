@@ -101,3 +101,13 @@ func TestDocsServiceAuthPermissionsAndHeaders(t *testing.T) {
 		t.Fatalf("/swagger/init.js = %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+// Every script and stylesheet the page loads from a CDN is pinned by its
+// hash, not only by its version.
+func TestSwaggerUILoadsOnlyPinnedAssets(t *testing.T) {
+	for _, tag := range strings.Split(swaggerUIHTML, "<")[1:] {
+		if strings.Contains(tag, "https://") && !strings.Contains(tag, `integrity="sha384-`) {
+			t.Errorf("an external asset is not pinned by Subresource Integrity: <%s", tag)
+		}
+	}
+}

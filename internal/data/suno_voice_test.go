@@ -93,9 +93,23 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("a recording pruned before the enrolment ends it", func(t *testing.T) {
+		voice := &biz.SunoVoice{ID: uuid.New(), APIKeyID: keyID, SourceRecordingID: "rec-pruned", Name: "Gone", Language: "en"}
+		instance := &biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc1, NativePersonaID: "persona-x", SourceRecordingID: "rec-pruned"}
+		if err := repo.EnrolVoice(ctx, voice, instance, ""); !errors.Is(err, biz.ErrVoiceRecordingNotFound) {
+			t.Fatalf("EnrolVoice without its recording = %v; want ErrVoiceRecordingNotFound", err)
+		}
+		if _, err := repo.GetVoice(ctx, voice.ID); !errors.Is(err, biz.ErrSunoVoiceNotFound) {
+			t.Errorf("a voice with no sample was stored: %v", err)
+		}
+	})
+
 	t.Run("a voice has one ready instance", func(t *testing.T) {
 		now := time.Now().UTC()
 		voiceID := uuid.New()
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+			ID: "rec-3", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-3", VocalEndS: 12,
+		}))
 		must(t, repo.EnrolVoice(ctx,
 			&biz.SunoVoice{ID: voiceID, APIKeyID: keyID, SourceRecordingID: "rec-3", Name: "Third", Language: "en"},
 			&biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc1, NativePersonaID: "persona-3", SourceRecordingID: "rec-3"}, ""))
@@ -133,6 +147,9 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		}
 		// A persona on record for another voice is not taken over.
 		otherVoice := uuid.New()
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+			ID: "rec-6", AccountID: acc2, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-6", VocalEndS: 12,
+		}))
 		must(t, repo.EnrolVoice(ctx,
 			&biz.SunoVoice{ID: otherVoice, APIKeyID: keyID, SourceRecordingID: "rec-6", Name: "Fourth", Language: "en"},
 			&biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc2, NativePersonaID: "persona-6", SourceRecordingID: "rec-6"}, ""))

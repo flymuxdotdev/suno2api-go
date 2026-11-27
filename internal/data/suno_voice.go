@@ -63,11 +63,22 @@ func (r *sunoVoiceRepo) EnrolVoice(ctx context.Context, v *biz.SunoVoice, inst *
 
 	// The enrolment is over. Its recording no longer waits for a voice, so
 	// it is kept for as long as the voice is, and not pruned.
-	if _, err := tx.SunoVoiceRecording.Update().
-		Where(sunovoicerecording.IDEQ(v.SourceRecordingID)).
+	// The recording must still be there and waiting: the prune of
+	// abandoned enrolments deletes a recording that has no voice, and one
+	// that went before this would leave a voice with no sample to rebuild
+	// from, put in error at its first rebuild.
+	n, err := tx.SunoVoiceRecording.Update().
+		Where(
+			sunovoicerecording.IDEQ(v.SourceRecordingID),
+			sunovoicerecording.VoiceIDIsNil(),
+		).
 		SetVoiceID(v.ID).
-		Save(ctx); err != nil {
+		Save(ctx)
+	if err != nil {
 		return err
+	}
+	if n != 1 {
+		return biz.ErrVoiceRecordingNotFound
 	}
 	if verificationID == "" {
 		return tx.Commit()

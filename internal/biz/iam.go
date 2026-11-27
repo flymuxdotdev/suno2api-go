@@ -407,6 +407,9 @@ type AuthStateRepo interface {
 	// Single-use email tokens; Consume deletes as it reads.
 	IssueEmailToken(ctx context.Context, kind EmailTokenKind, userID uuid.UUID, ttl time.Duration) (token string, err error)
 	ConsumeEmailToken(ctx context.Context, kind EmailTokenKind, token string) (uuid.UUID, error)
+	// RevokeEmailTokens ends every token of the kind issued to the user
+	// so far: a password set by any means leaves no older reset link alive.
+	RevokeEmailTokens(ctx context.Context, kind EmailTokenKind, userID uuid.UUID, ttl time.Duration) error
 	// Hit counts one attempt in a fixed window; false once over limit.
 	Hit(ctx context.Context, scope, ident string, limit int, window time.Duration) (bool, error)
 	ResetHits(ctx context.Context, scope, ident string) error

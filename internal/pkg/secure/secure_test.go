@@ -22,7 +22,7 @@ func TestPassword(t *testing.T) {
 	if VerifyPassword("$argon2id$garbage", "x") {
 		t.Fatal("a malformed hash was accepted")
 	}
-	if HashPassword("same") == HashPassword("same") {
+	if first, second := HashPassword("same"), HashPassword("same"); first == second {
 		t.Fatal("hashes are not salted")
 	}
 	if NeedsRehash(hash) {
@@ -55,7 +55,7 @@ func TestTokens(t *testing.T) {
 	if a == b || len(a) != 43 {
 		t.Fatalf("tokens %q, %q: want distinct 256-bit URL-safe strings", a, b)
 	}
-	if HashToken(a) == a || HashToken(a) != HashToken(a) || len(HashToken(a)) != 64 {
+	if h1, h2 := HashToken(a), HashToken(a); h1 == a || h1 != h2 || len(h1) != 64 {
 		t.Fatal("HashToken is not a stable SHA-256 hex digest")
 	}
 }

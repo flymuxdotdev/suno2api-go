@@ -1,9 +1,8 @@
 import type { SunoAccount } from '../data/types'
 
 /**
- * Downloads the accounts as JSON. The mock has no tokens to include; the
- * real export will carry each account's credentials, so it needs its own
- * permission once the backend serves it.
+ * Downloads the account list (names, plan, status, group, scheduling and
+ * proxy) as JSON. It carries no credentials, so it cannot be imported back.
  */
 export function downloadAccounts(accounts: SunoAccount[], now = new Date()) {
   const rows = accounts.map((a) => ({
@@ -26,6 +25,7 @@ export function downloadAccounts(accounts: SunoAccount[], now = new Date()) {
   link.href = url
   link.download = `suno-accounts-${now.toISOString().slice(0, 10)}.json`
   link.click()
-  URL.revokeObjectURL(url)
+  // Revoking at once can cancel the download in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 0)
   return rows.length
 }

@@ -330,7 +330,7 @@ export function Accounts() {
                       }}
                     >
                       <FileDown />
-                      {t('Export accounts')}
+                      {t('Export account list')}
                     </DropdownMenuItem>
                   </DropdownMenuGroup>
                 </DropdownMenuContent>
@@ -346,7 +346,7 @@ export function Accounts() {
                 }}
               >
                 <FileDown />
-                {t('Export accounts')}
+                {t('Export account list')}
               </Button>
             )}
             {canCreate && (

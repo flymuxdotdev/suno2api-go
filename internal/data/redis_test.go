@@ -4,11 +4,13 @@ import (
 	"context"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
@@ -141,6 +143,23 @@ func exerciseAuthState(t *testing.T, s biz.AuthStateRepo) {
 	if err := s.CacheAccess(ctx, user, ver2, &biz.Access{Permissions: []string{biz.PermUserRead}}); err != nil {
 		t.Fatal(err)
 	}
+	// The version key lapsing must not bring back a version whose entry is
+	// still cached: the next invalidation has to miss it.
+	if st, ok := s.(*authState); ok {
+		if err := st.rdb().Del(ctx, st.userAccessVerKey(user)).Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.InvalidateAccess(ctx, user); err != nil {
+			t.Fatal(err)
+		}
+		if a, _, err := s.CachedAccess(ctx, user); a != nil || err != nil {
+			t.Fatalf("CachedAccess after a lapsed version = %v, %v", a, err)
+		}
+		_, ver2, _ = s.CachedAccess(ctx, user)
+		if err := s.CacheAccess(ctx, user, ver2, &biz.Access{Permissions: []string{biz.PermUserRead}}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := s.InvalidateAllAccess(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -188,8 +207,12 @@ func exercisePruneAndQueue(t *testing.T, rdb redis.UniversalClient) {
 		}
 	}
 
-	q := NewMailQueue(d)
-	if err := q.EnqueueEmail(ctx, &biz.Email{To: []string{"x@example.com"}, Subject: "s", Text: "t"}); err != nil {
+	box, err := secure.NewBox("0123456789abcdef0123456789abcdef", "mail-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := NewMailQueue(d, box)
+	if err := q.EnqueueEmail(ctx, &biz.Email{To: []string{"x@example.com"}, Subject: "s", Text: "reset: TOKEN-123"}); err != nil {
 		t.Fatal("EnqueueEmail:", err)
 	}
 	inspector := asynq.NewInspectorFromRedisClient(rdb)
@@ -201,6 +224,12 @@ func exercisePruneAndQueue(t *testing.T, rdb redis.UniversalClient) {
 	for _, task := range tasks {
 		if task.Type == biz.TaskSendEmail && task.MaxRetry == mailMaxRetry {
 			found = true
+			if strings.Contains(string(task.Payload), "TOKEN-123") {
+				t.Fatal("the queued email is readable in Redis")
+			}
+			if e, err := biz.OpenEmail(box, task.Payload); err != nil || e.Text != "reset: TOKEN-123" {
+				t.Fatalf("OpenEmail = %+v, %v", e, err)
+			}
 			_ = inspector.DeleteTask("default", task.ID)
 		}
 	}

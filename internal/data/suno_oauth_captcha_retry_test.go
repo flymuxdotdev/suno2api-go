@@ -34,6 +34,7 @@ type captchaRetryStudio struct {
 	insist            bool
 	refuseWith        string
 	posts             []any
+	auths             []string
 }
 
 func (s *captchaRetryStudio) answer(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +45,7 @@ func (s *captchaRetryStudio) answer(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		s.posts = append(s.posts, body["token"])
+		s.auths = append(s.auths, r.Header.Get("Authorization"))
 		switch {
 		case s.refuseWith != "":
 			w.WriteHeader(http.StatusUnprocessableEntity)
@@ -91,7 +93,8 @@ func TestSunoOAuthDriverSolvesCaptchaWhenStudioInsists(t *testing.T) {
 			preflightRequired: true,
 			refuseWith:        "token_validation_failed",
 			solver:            "enabled",
-			wantStatus:        http.StatusUnprocessableEntity,
+			wantStatus:        http.StatusServiceUnavailable,
+			wantCode:          "captcha_solve_failed",
 			wantPosts:         []any{"solved-hcaptcha-tok"},
 			wantSolves:        1,
 		},
@@ -181,6 +184,38 @@ func TestSunoOAuthDriverSolvesCaptchaWhenStudioInsists(t *testing.T) {
 			}
 			if counter != nil && counter.solves != tc.wantSolves {
 				t.Errorf("solved %d challenges, want %d", counter.solves, tc.wantSolves)
+			}
+		})
+	}
+}
+
+// Solving a challenge takes long enough for the token the request came with
+// to expire, so the submission after it reads the account's token again.
+func TestSunoOAuthDriverRereadsTheTokenAfterACaptcha(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		studio *captchaRetryStudio
+	}{
+		{"the preflight asked for a challenge", &captchaRetryStudio{preflightRequired: true}},
+		{"Studio insisted after a tokenless submission", &captchaRetryStudio{insist: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(tc.studio.answer))
+			defer srv.Close()
+			solver := newEnabledCaptchaSolver(t, &fakeCaptchaProvider{token: "solved-hcaptcha-tok"})
+			resp, err := newTestOAuthDriver(srv.URL, solver).Forward(context.Background(), biz.SunoUpstreamRequest{
+				Method:      http.MethodPost,
+				Path:        "/v0/audio",
+				AccessToken: "jwt-old",
+				FreshToken:  func(context.Context) (string, error) { return "jwt-new", nil },
+				Body:        []byte(`{"lyrics":"la la","style":"pop"}`),
+			})
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("Forward = %v, %v", resp, err)
+			}
+			last := tc.studio.auths[len(tc.studio.auths)-1]
+			if last != "Bearer jwt-new" {
+				t.Fatalf("the submission after the challenge carried %q; auths=%v", last, tc.studio.auths)
 			}
 		})
 	}

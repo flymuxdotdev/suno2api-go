@@ -225,7 +225,9 @@ func (b *s3Backend) key(key string) (string, error) {
 	if cleanKey == "" || cleanKey == "." || cleanKey == ".." || strings.HasPrefix(cleanKey, "../") || strings.HasPrefix(cleanKey, "/") {
 		return "", fmt.Errorf("data: invalid object key %q", key)
 	}
-	prefix := strings.Trim(strings.TrimSpace(b.prefix), "/")
+	// The prefix is cleaned as path.Join cleans it, or one written as
+	// "./suno" or "a//b" would never be what the joined key starts with.
+	prefix := strings.Trim(path.Clean("/"+strings.TrimSpace(b.prefix)), "/")
 	if prefix == "" {
 		return cleanKey, nil
 	}

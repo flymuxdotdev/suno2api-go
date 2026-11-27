@@ -143,15 +143,15 @@ func TestSaveOIDC_RequiresSuperForSensitiveFieldsAndTestOIDC(t *testing.T) {
 
 	// Non-super cannot change any sensitive OIDC field.
 	sensitiveCases := map[string]OIDCSettingsInput{
-		"issuer": {OIDCSettings: func() OIDCSettings { s := initial; s.Issuer = "https://evil.example.com"; return s }()},
-		"client_id": {OIDCSettings: func() OIDCSettings { s := initial; s.ClientID = "new-client"; return s }()},
-		"client_secret": {OIDCSettings: initial, ClientSecret: "new-secret"},
-		"enabled": {OIDCSettings: func() OIDCSettings { s := initial; s.Enabled = true; return s }()},
-		"allowed_email_domains": {OIDCSettings: func() OIDCSettings { s := initial; s.AllowedEmailDomains = nil; return s }()},
-		"auto_create_users": {OIDCSettings: func() OIDCSettings { s := initial; s.AutoCreateUsers = true; return s }()},
-		"default_role_id": {OIDCSettings: func() OIDCSettings { s := initial; s.DefaultRoleID = &roleID; return s }()},
+		"issuer":                  {OIDCSettings: func() OIDCSettings { s := initial; s.Issuer = "https://evil.example.com"; return s }()},
+		"client_id":               {OIDCSettings: func() OIDCSettings { s := initial; s.ClientID = "new-client"; return s }()},
+		"client_secret":           {OIDCSettings: initial, ClientSecret: "new-secret"},
+		"enabled":                 {OIDCSettings: func() OIDCSettings { s := initial; s.Enabled = true; return s }()},
+		"allowed_email_domains":   {OIDCSettings: func() OIDCSettings { s := initial; s.AllowedEmailDomains = nil; return s }()},
+		"auto_create_users":       {OIDCSettings: func() OIDCSettings { s := initial; s.AutoCreateUsers = true; return s }()},
+		"default_role_id":         {OIDCSettings: func() OIDCSettings { s := initial; s.DefaultRoleID = &roleID; return s }()},
 		"password_login_disabled": {OIDCSettings: func() OIDCSettings { s := initial; s.PasswordLoginDisabled = true; return s }()},
-		"scopes": {OIDCSettings: func() OIDCSettings { s := initial; s.Scopes = []string{"profile"}; return s }()},
+		"scopes":                  {OIDCSettings: func() OIDCSettings { s := initial; s.Scopes = []string{"profile"}; return s }()},
 	}
 	for name, in := range sensitiveCases {
 		t.Run("non-super blocked on "+name, func(t *testing.T) {

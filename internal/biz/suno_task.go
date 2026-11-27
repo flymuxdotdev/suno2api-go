@@ -139,4 +139,9 @@ type SunoTaskRepo interface {
 	// unsubmitted tasks (status=submitted, account_id IS NULL), queued
 	// generation tasks with zero persisted clips, and non-terminal MIDI tasks.
 	ListStaleSubmitted(ctx context.Context, before time.Time, limit int) ([]*SunoTask, error)
+	// ListUnsettled returns submitted, non-terminal tasks last updated
+	// before `before` whose clips have all reached a terminal upstream
+	// status: the event that should have closed them was lost. Oldest
+	// first, up to limit.
+	ListUnsettled(ctx context.Context, before time.Time, limit int) ([]*SunoTask, error)
 }

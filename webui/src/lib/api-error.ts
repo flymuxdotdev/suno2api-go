@@ -22,6 +22,18 @@ const MESSAGES: Record<string, string> = {
   forbidden: msg("You don't have permission to do that."),
   not_found: msg('The requested item was not found.'),
   validation_error: msg('Please check the entered values and try again.'),
+  bad_request: msg('The request was invalid. Please check it and try again.'),
+  method_not_allowed: msg('This action is not supported.'),
+  conflict: msg(
+    'The item was changed by someone else. Reload it and try again.'
+  ),
+  payload_too_large: msg('The upload is too large.'),
+  client_closed_request: msg('The request was cancelled.'),
+  service_unavailable: msg(
+    'The service is temporarily unavailable. Please try again later.'
+  ),
+  timeout: msg('The server took too long to respond. Please try again.'),
+  internal_error: msg('Something went wrong on the server. Please try again.'),
   rate_limited: msg('Too many attempts. Please wait a moment and try again.'),
   csrf_failed: msg('The request was rejected. Please reload the page.'),
   invalid_credentials: msg('Incorrect email or password.'),
@@ -149,6 +161,14 @@ export function apiErrorMessage(error: unknown): string {
   if (!key) return apiError.message || i18n.t('Something went wrong!')
 
   const text = i18n.t(key)
+  // A validation error's message names the field and the rule
+  // ("name: 1 to 64 characters"); show it after the translated prefix.
+  if (apiError.code === 'validation_error' && apiError.message) {
+    return i18n.t('{{message}} Details: {{detail}}', {
+      message: text,
+      detail: apiError.message,
+    })
+  }
   const missing = missingPermissions(apiError.details)
   return missing.length
     ? i18n.t('{{message}} Missing: {{permissions}}', {

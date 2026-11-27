@@ -128,6 +128,19 @@ func TestAuthState(t *testing.T) {
 		t.Fatal("a token worked twice")
 	}
 
+	// A revocation ends the tokens issued before it, and only those.
+	before, _ := s.IssueEmailToken(ctx, biz.PasswordResetToken, user, time.Minute)
+	if err := s.RevokeEmailTokens(ctx, biz.PasswordResetToken, user, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.IssueEmailToken(ctx, biz.PasswordResetToken, user, time.Minute)
+	if id, _ := s.ConsumeEmailToken(ctx, biz.PasswordResetToken, before); id != uuid.Nil {
+		t.Fatal("a reset link issued before the revocation still worked")
+	}
+	if id, _ := s.ConsumeEmailToken(ctx, biz.PasswordResetToken, after); id != user {
+		t.Fatal("a reset link issued after the revocation was refused")
+	}
+
 	// Fixed-window rate limit, and reset.
 	for i := range 3 {
 		if ok, _ := s.Hit(ctx, "t", "x", 3, time.Minute); !ok {

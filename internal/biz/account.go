@@ -42,10 +42,21 @@ func (uc *AccountUsecase) ChangePassword(ctx context.Context, current, next stri
 	if p.Session == nil {
 		return "", ErrForbidden
 	}
+	ok, err := uc.state.Hit(ctx, limitChangePassword.scope, p.User.ID.String(), limitChangePassword.limit, limitChangePassword.window)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", ErrRateLimited
+	}
 	if !secure.VerifyPassword(p.User.PasswordHash, current) {
 		return "", ErrInvalidPassword
 	}
 	if err := uc.users.SetPasswordHash(ctx, p.User.ID, secure.HashPassword(next)); err != nil {
+		return "", err
+	}
+	_ = uc.state.ResetHits(ctx, limitChangePassword.scope, p.User.ID.String())
+	if err := revokeResetLinks(ctx, uc.state, p.User.ID, uc.opts); err != nil {
 		return "", err
 	}
 	newToken, err := uc.state.CreateSession(ctx, p.User.ID, client.IP, client.UserAgent)

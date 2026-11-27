@@ -62,7 +62,11 @@ func (r *sunoTaskRepo) Create(ctx context.Context, t *biz.SunoTask) error {
 }
 
 func (r *sunoTaskRepo) Get(ctx context.Context, id uuid.UUID) (*biz.SunoTask, error) {
-	row, err := r.data.db.SunoTask.Query().
+	return getSunoTask(ctx, r.data.db, id)
+}
+
+func getSunoTask(ctx context.Context, c *ent.Client, id uuid.UUID) (*biz.SunoTask, error) {
+	row, err := c.SunoTask.Query().
 		Where(sunotask.IDEQ(id)).
 		Only(ctx)
 	if ent.IsNotFound(err) {
@@ -75,74 +79,92 @@ func (r *sunoTaskRepo) Get(ctx context.Context, id uuid.UUID) (*biz.SunoTask, er
 }
 
 func (r *sunoTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUID, creditsUsed int) (*biz.SunoTask, bool, error) {
-	n, err := r.data.db.SunoTask.Update().
-		Where(
-			sunotask.IDEQ(id),
-			sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
-			sunotask.AccountIDIsNil(),
-		).
-		SetAccountID(accountID).
-		SetStatus(biz.ClipUpstreamQueued).
-		SetCreditsUsed(creditsUsed).
-		Save(ctx)
+	// The update and the read that reports it share a transaction: a read
+	// that fails rolls the update back, so the caller's retry finds it still
+	// to do instead of taking its own write for a duplicate delivery and
+	// dropping a generation Suno accepted.
+	var task *biz.SunoTask
+	var applied bool
+	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
+		c := tx.Client()
+		n, err := c.SunoTask.Update().
+			Where(
+				sunotask.IDEQ(id),
+				sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
+				sunotask.AccountIDIsNil(),
+			).
+			SetAccountID(accountID).
+			SetStatus(biz.ClipUpstreamQueued).
+			SetCreditsUsed(creditsUsed).
+			Save(ctx)
+		if err != nil {
+			return err
+		}
+		applied = n > 0
+		task, err = getSunoTask(ctx, c, id)
+		return err
+	})
 	if err != nil {
 		return nil, false, err
 	}
-	task, err := r.Get(ctx, id)
-	if err != nil {
-		return nil, false, err
-	}
-	return task, n > 0, nil
+	return task, applied, nil
 }
 
 func (r *sunoTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd biz.SunoTaskUpdate) (*biz.SunoTask, bool, error) {
-	preds := []predicate.SunoTask{
-		sunotask.IDEQ(id),
-		sunotask.StatusNotIn(
-			biz.ClipUpstreamComplete,
-			biz.ClipUpstreamError,
-			biz.ClipUpstreamUnknown,
-		),
-	}
-	if upd.OnlyUnsubmitted {
-		preds = append(preds,
-			sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
-			sunotask.AccountIDIsNil(),
-		)
-	}
-	q := r.data.db.SunoTask.Update().Where(preds...)
-	if upd.Status != "" {
-		q.SetStatus(upd.Status)
-	}
-	if upd.AccountID != nil {
-		q.SetAccountID(*upd.AccountID)
-	}
-	if upd.Model != nil {
-		q.SetModel(*upd.Model)
-	}
-	if upd.ErrorStage != nil {
-		q.SetErrorStage(*upd.ErrorStage)
-	}
-	if upd.ErrorMessage != nil {
-		q.SetErrorMessage(*upd.ErrorMessage)
-	}
-	if upd.CreditsUsed != nil {
-		q.SetCreditsUsed(*upd.CreditsUsed)
-	}
-	if upd.Result != nil {
-		if res := toSchemaTaskResult(upd.Result); res != nil {
-			q.SetResult(res)
+	var task *biz.SunoTask
+	var applied bool
+	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
+		c := tx.Client()
+		preds := []predicate.SunoTask{
+			sunotask.IDEQ(id),
+			sunotask.StatusNotIn(
+				biz.ClipUpstreamComplete,
+				biz.ClipUpstreamError,
+				biz.ClipUpstreamUnknown,
+			),
 		}
-	}
-	n, err := q.Save(ctx)
+		if upd.OnlyUnsubmitted {
+			preds = append(preds,
+				sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
+				sunotask.AccountIDIsNil(),
+			)
+		}
+		q := c.SunoTask.Update().Where(preds...)
+		if upd.Status != "" {
+			q.SetStatus(upd.Status)
+		}
+		if upd.AccountID != nil {
+			q.SetAccountID(*upd.AccountID)
+		}
+		if upd.Model != nil {
+			q.SetModel(*upd.Model)
+		}
+		if upd.ErrorStage != nil {
+			q.SetErrorStage(*upd.ErrorStage)
+		}
+		if upd.ErrorMessage != nil {
+			q.SetErrorMessage(*upd.ErrorMessage)
+		}
+		if upd.CreditsUsed != nil {
+			q.SetCreditsUsed(*upd.CreditsUsed)
+		}
+		if upd.Result != nil {
+			if res := toSchemaTaskResult(upd.Result); res != nil {
+				q.SetResult(res)
+			}
+		}
+		n, err := q.Save(ctx)
+		if err != nil {
+			return err
+		}
+		applied = n > 0
+		task, err = getSunoTask(ctx, c, id)
+		return err
+	})
 	if err != nil {
 		return nil, false, err
 	}
-	task, err := r.Get(ctx, id)
-	if err != nil {
-		return nil, false, err
-	}
-	return task, n > 0, nil
+	return task, applied, nil
 }
 
 func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before time.Time, limit int) ([]*biz.SunoTask, error) {
@@ -151,7 +173,7 @@ func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before time.Time,
 	}
 	noClips := predicate.SunoTask(func(s *sql.Selector) {
 		clipsTable := sql.Table(sunoclip.Table)
-		sub := sql.Select("1").
+		sub := sql.Select("*").
 			From(clipsTable).
 			Where(sql.ColumnsEQ(clipsTable.C(sunoclip.FieldTaskID), s.C(sunotask.FieldID)))
 		s.Where(sql.Not(sql.Exists(sub)))
@@ -316,4 +338,44 @@ func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
 		out.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
 	}
 	return out
+}
+
+func (r *sunoTaskRepo) ListUnsettled(ctx context.Context, before time.Time, limit int) ([]*biz.SunoTask, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	hasClips := predicate.SunoTask(func(s *sql.Selector) {
+		t := sql.Table(sunoclip.Table)
+		s.Where(sql.Exists(sql.Select("*").From(t).
+			Where(sql.ColumnsEQ(t.C(sunoclip.FieldTaskID), s.C(sunotask.FieldID)))))
+	})
+	noOpenClips := predicate.SunoTask(func(s *sql.Selector) {
+		t := sql.Table(sunoclip.Table)
+		s.Where(sql.Not(sql.Exists(sql.Select("*").From(t).
+			Where(sql.And(
+				sql.ColumnsEQ(t.C(sunoclip.FieldTaskID), s.C(sunotask.FieldID)),
+				sql.NotIn(t.C(sunoclip.FieldUpstreamStatus),
+					biz.ClipUpstreamComplete, biz.ClipUpstreamError, biz.ClipUpstreamUnknown),
+			)))))
+	})
+	rows, err := r.data.db.SunoTask.Query().
+		Where(
+			sunotask.UpdatedAtLT(before),
+			sunotask.AccountIDNotNil(),
+			sunotask.OperationNEQ("midi"),
+			sunotask.StatusNotIn(biz.ClipUpstreamComplete, biz.ClipUpstreamError, biz.ClipUpstreamUnknown),
+			hasClips,
+			noOpenClips,
+		).
+		Order(sunotask.ByUpdatedAt(sql.OrderAsc())).
+		Limit(limit).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*biz.SunoTask, len(rows))
+	for i, row := range rows {
+		out[i] = sunoTaskToBiz(row)
+	}
+	return out, nil
 }

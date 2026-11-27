@@ -485,10 +485,16 @@ func (uc *SunoUsageUsecase) GetDashboard(ctx context.Context, rangeStr string) (
 		return nil, err
 	}
 	now := uc.now()
-	normRange, dur, bucketDur, bucketCount := parseDashboardRange(rangeStr)
-	since := now.Add(-dur)
+	normRange, _, bucketDur, bucketCount := parseDashboardRange(rangeStr)
 
-	logs, err := uc.logs.ListSince(ctx, since)
+	// Build time buckets aligned to hour or UTC day. The summary covers the
+	// same window as the trend, from the first bucket on, so that the two
+	// add up: a window of exactly the range's length began part-way into a
+	// bucket the trend does not show.
+	endBucket := now.Truncate(bucketDur)
+	startBucket := endBucket.Add(-time.Duration(bucketCount-1) * bucketDur)
+
+	logs, err := uc.logs.ListSince(ctx, startBucket)
 	if err != nil {
 		return nil, err
 	}
@@ -497,9 +503,6 @@ func (uc *SunoUsageUsecase) GetDashboard(ctx context.Context, rangeStr string) (
 		return nil, err
 	}
 
-	// Build time buckets aligned to hour or UTC day.
-	endBucket := now.Truncate(bucketDur)
-	startBucket := endBucket.Add(-time.Duration(bucketCount-1) * bucketDur)
 	trend := make([]SunoTrendPoint, bucketCount)
 	for i := range trend {
 		trend[i].TS = startBucket.Add(time.Duration(i) * bucketDur)

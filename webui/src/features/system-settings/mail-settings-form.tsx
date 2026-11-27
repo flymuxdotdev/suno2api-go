@@ -93,11 +93,15 @@ type MailSettingsFormProps = {
 
 export function MailSettingsForm({
   settings,
-  readOnly,
+  readOnly: noPermission,
 }: MailSettingsFormProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { data: me } = useMe()
+  // Mail carries password reset links, so only a super administrator
+  // decides where it goes (the server refuses anyone else).
+  const superOnly = !noPermission && !me?.isSuper
+  const readOnly = noPermission || superOnly
   const form = useForm<MailValues>({ values: toValues(settings) })
   const [testTo, setTestTo] = useState('')
   const [tested, setTested] = useState<MailTestResult | null>(null)
@@ -132,6 +136,14 @@ export function MailSettingsForm({
       readOnly={readOnly}
       saving={save.isPending}
     >
+      {superOnly && (
+        <p className='text-sm text-muted-foreground' data-settings-span='full'>
+          {t(
+            'Only a super administrator can change mail settings: password reset links are sent by mail.'
+          )}
+        </p>
+      )}
+
       <SwitchField
         control={form.control}
         name='enabled'

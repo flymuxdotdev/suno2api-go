@@ -122,10 +122,6 @@ func (uc *SunoVoiceUsecase) Rebuildable() bool {
 // VoiceStepState is what CompleteVoiceStep has to know about a request that
 // PrepareVoiceStep has prepared.
 type VoiceStepState struct {
-	// wav is the converted recording; only kept for a source recording.
-	wav          []byte
-	duration     float64
-	verification bool
 	// recordingID is the source voice_recording_id the step works with.
 	recordingID string
 	// verificationID is the verification a persona is created with.
@@ -587,6 +583,10 @@ func (uc *SunoVoiceUsecase) fetchVerification(ctx context.Context, accountID uui
 
 // --- Generation ---
 
+// voiceReasonCoolingDown is why a voice cannot be used while its account
+// cools down: nothing is rebuilt, the generation waits.
+const voiceReasonCoolingDown = "account_cooling_down"
+
 // VoiceResolution is the outcome of resolving a voice_id for a generation.
 type VoiceResolution struct {
 	Instance *SunoVoiceInstance
@@ -637,7 +637,7 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 		// Never destroy a healthy ready instance for transient cooldowns or
 		// caller-specific constraints (group or model mismatch).
 		switch reason {
-		case "account_cooling_down":
+		case voiceReasonCoolingDown:
 			return &VoiceResolution{Waiting: true, Reason: reason}, nil
 		case "group_mismatch", "model_unsupported":
 			return &VoiceResolution{Waiting: false, Reason: reason}, nil
@@ -708,7 +708,7 @@ func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.
 		}
 	case resolution.Instance == nil:
 		if resolution.Waiting {
-			if resolution.Reason == "account_cooling_down" {
+			if resolution.Reason == voiceReasonCoolingDown {
 				return nil, UsageErrNoAccount, "the voice account is cooling down", true
 			}
 			return nil, UsageErrNoAccount, "the voice is being rebuilt on another account", true
@@ -729,7 +729,7 @@ func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount,
 		return false, "group_mismatch"
 	}
 	if acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) {
-		return false, "account_cooling_down"
+		return false, voiceReasonCoolingDown
 	}
 	if uc.state != nil {
 		if cached, err := uc.state.GetBillingCache(ctx, acc.ID); err == nil && cached != nil {

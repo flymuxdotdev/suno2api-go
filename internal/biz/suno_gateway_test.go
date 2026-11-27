@@ -1162,12 +1162,12 @@ func (r *memSunoGroupRepo) Get(_ context.Context, id uuid.UUID) (*SunoGroup, err
 	return nil, ErrSunoGroupNotFound
 }
 func (r *memSunoGroupRepo) Create(_ context.Context, in SunoGroupInput) (*SunoGroup, error) {
-	g := &SunoGroup{ID: uuid.New(), Name: in.Name, Models: in.Models}
+	g := &SunoGroup{ID: uuid.New(), Name: in.Name, Models: in.Models, Dispatch: in.Dispatch, PriorityOrder: in.PriorityOrder}
 	r.groups[g.ID] = g
 	return g, nil
 }
 func (r *memSunoGroupRepo) Update(_ context.Context, id uuid.UUID, in SunoGroupInput) (*SunoGroup, error) {
-	g := &SunoGroup{ID: id, Name: in.Name, Models: in.Models}
+	g := &SunoGroup{ID: id, Name: in.Name, Models: in.Models, Dispatch: in.Dispatch, PriorityOrder: in.PriorityOrder}
 	r.groups[id] = g
 	return g, nil
 }
@@ -1248,10 +1248,17 @@ func TestSelectCandidatesPreFiltersBeforeRedisAndHonoursGroupModels(t *testing.T
 	f.uc.UseGroups(groupRepo)
 	all, _ = f.accRepo.List(ctx)
 
-	if denied := f.uc.selectCandidates(ctx, all, &grp.ID, SunoGatewayRoute{
+	// The allowlist is the entry's to apply (checkGroupModel), not the
+	// scheduler's: a refusal is the client's to fix, not a want of accounts.
+	if err := f.uc.checkGroupModel(ctx, &grp.ID, SunoGatewayRoute{
 		Operation: "generate", Capability: SunoCapAudio, Model: "v6", RequiredModel: StudioModelV6,
-	}, now); len(denied) != 0 {
-		t.Fatalf("expected group.Models=[v6-mini] to reject v6, got %+v", denied)
+	}); !errors.Is(err, errModelNotAllowed) {
+		t.Fatalf("expected group.Models=[v6-mini] to reject v6, got %v", err)
+	}
+	if err := f.uc.checkGroupModel(ctx, &grp.ID, SunoGatewayRoute{
+		Operation: "generate", Capability: SunoCapAudio, Model: "v6-mini", RequiredModel: StudioModelV6Mini,
+	}); err != nil {
+		t.Fatalf("expected group.Models=[v6-mini] to allow v6-mini, got %v", err)
 	}
 	if allowed := f.uc.selectCandidates(ctx, all, &grp.ID, SunoGatewayRoute{
 		Operation: "generate", Capability: SunoCapAudio, Model: "v6-mini", RequiredModel: StudioModelV6Mini,

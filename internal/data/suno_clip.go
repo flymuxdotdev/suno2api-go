@@ -56,7 +56,11 @@ func (r *sunoClipRepo) UpsertSubmitted(ctx context.Context, c *biz.SunoClip) err
 }
 
 func (r *sunoClipRepo) GetByClipID(ctx context.Context, clipID string) (*biz.SunoClip, error) {
-	row, err := r.data.db.SunoClip.Query().
+	return getSunoClip(ctx, r.data.db, clipID)
+}
+
+func getSunoClip(ctx context.Context, c *ent.Client, clipID string) (*biz.SunoClip, error) {
+	row, err := c.SunoClip.Query().
 		Where(sunoclip.ClipIDEQ(clipID)).
 		Only(ctx)
 	if ent.IsNotFound(err) {
@@ -84,113 +88,133 @@ func (r *sunoClipRepo) ListByTaskID(ctx context.Context, taskID uuid.UUID) ([]*b
 }
 
 func (r *sunoClipRepo) UpdateUpstream(ctx context.Context, clipID string, upd biz.SunoClipUpstreamUpdate) (*biz.SunoClip, bool, error) {
-	q := r.data.db.SunoClip.Update().
-		Where(
-			sunoclip.ClipIDEQ(clipID),
-			sunoclip.UpstreamStatusNotIn(
-				biz.ClipUpstreamComplete,
-				biz.ClipUpstreamError,
-				biz.ClipUpstreamUnknown,
-			),
-		).
-		SetUpstreamStatus(upd.UpstreamStatus)
+	// The update and the read that reports it share a transaction: a read
+	// that fails rolls the update back, so a retry finds it still to do
+	// instead of mistaking its own write for someone else's.
+	var clip *biz.SunoClip
+	var applied bool
+	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
+		c := tx.Client()
+		q := c.SunoClip.Update().
+			Where(
+				sunoclip.ClipIDEQ(clipID),
+				sunoclip.UpstreamStatusNotIn(
+					biz.ClipUpstreamComplete,
+					biz.ClipUpstreamError,
+					biz.ClipUpstreamUnknown,
+				),
+			).
+			SetUpstreamStatus(upd.UpstreamStatus)
 
-	if upd.ErrorStage != nil {
-		q.SetErrorStage(*upd.ErrorStage)
-	}
-	if upd.ErrorMessage != nil {
-		q.SetErrorMessage(*upd.ErrorMessage)
-	}
-	if upd.Title != nil {
-		q.SetTitle(*upd.Title)
-	}
-	if upd.Model != nil {
-		q.SetModel(*upd.Model)
-	}
-	if upd.Style != nil {
-		q.SetStyle(*upd.Style)
-	}
-	if upd.Lyrics != nil {
-		q.SetLyrics(*upd.Lyrics)
-	}
-	if upd.Description != nil {
-		q.SetDescription(*upd.Description)
-	}
-	if upd.ClipType != nil {
-		q.SetClipType(*upd.ClipType)
-	}
-	if upd.Duration != nil {
-		q.SetDuration(*upd.Duration)
-	}
-	if upd.SongURL != nil {
-		q.SetSongURL(*upd.SongURL)
-	}
-	if upd.UpstreamCreatedAt != nil {
-		q.SetUpstreamCreatedAt(*upd.UpstreamCreatedAt)
-	}
-	if upd.UpstreamAudioURL != nil {
-		q.SetUpstreamAudioURL(*upd.UpstreamAudioURL)
-	}
-	if upd.UpstreamCoverURL != nil {
-		q.SetUpstreamCoverURL(*upd.UpstreamCoverURL)
-	}
-	if upd.UpstreamCoverLargeURL != nil {
-		q.SetUpstreamCoverLargeURL(*upd.UpstreamCoverLargeURL)
-	}
-	if upd.CreditsUsed != nil {
-		q.SetCreditsUsed(*upd.CreditsUsed)
-	}
+		if upd.ErrorStage != nil {
+			q.SetErrorStage(*upd.ErrorStage)
+		}
+		if upd.ErrorMessage != nil {
+			q.SetErrorMessage(*upd.ErrorMessage)
+		}
+		if upd.Title != nil {
+			q.SetTitle(*upd.Title)
+		}
+		if upd.Model != nil {
+			q.SetModel(*upd.Model)
+		}
+		if upd.Style != nil {
+			q.SetStyle(*upd.Style)
+		}
+		if upd.Lyrics != nil {
+			q.SetLyrics(*upd.Lyrics)
+		}
+		if upd.Description != nil {
+			q.SetDescription(*upd.Description)
+		}
+		if upd.ClipType != nil {
+			q.SetClipType(*upd.ClipType)
+		}
+		if upd.Duration != nil {
+			q.SetDuration(*upd.Duration)
+		}
+		if upd.SongURL != nil {
+			q.SetSongURL(*upd.SongURL)
+		}
+		if upd.UpstreamCreatedAt != nil {
+			q.SetUpstreamCreatedAt(*upd.UpstreamCreatedAt)
+		}
+		if upd.UpstreamAudioURL != nil {
+			q.SetUpstreamAudioURL(*upd.UpstreamAudioURL)
+		}
+		if upd.UpstreamCoverURL != nil {
+			q.SetUpstreamCoverURL(*upd.UpstreamCoverURL)
+		}
+		if upd.UpstreamCoverLargeURL != nil {
+			q.SetUpstreamCoverLargeURL(*upd.UpstreamCoverLargeURL)
+		}
+		if upd.CreditsUsed != nil {
+			q.SetCreditsUsed(*upd.CreditsUsed)
+		}
 
-	n, err := q.Save(ctx)
+		n, err := q.Save(ctx)
+		if err != nil {
+			return err
+		}
+		applied = n > 0
+		clip, err = getSunoClip(ctx, c, clipID)
+		return err
+	})
 	if err != nil {
 		return nil, false, err
 	}
-	clip, err := r.GetByClipID(ctx, clipID)
-	if err != nil {
-		return nil, false, err
-	}
-	return clip, n > 0, nil
+	return clip, applied, nil
 }
 
 func (r *sunoClipRepo) UpdateMedia(ctx context.Context, clipID string, upd biz.SunoClipMediaUpdate) (*biz.SunoClip, bool, error) {
-	preds := []predicate.SunoClip{
-		sunoclip.ClipIDEQ(clipID),
-	}
-	if upd.AllowFromFailed {
-		preds = append(preds, sunoclip.MediaStatusNEQ(biz.ClipMediaReady))
-	} else {
-		preds = append(preds, sunoclip.MediaStatusNotIn(biz.ClipMediaReady, biz.ClipMediaFailed))
-	}
-	q := r.data.db.SunoClip.Update().Where(preds...)
+	// The update and the read that reports it share a transaction: a read
+	// that fails rolls the update back, so a retry finds it still to do
+	// instead of mistaking its own write for someone else's.
+	var clip *biz.SunoClip
+	var applied bool
+	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
+		c := tx.Client()
+		preds := []predicate.SunoClip{
+			sunoclip.ClipIDEQ(clipID),
+		}
+		if upd.AllowFromFailed {
+			preds = append(preds, sunoclip.MediaStatusNEQ(biz.ClipMediaReady))
+		} else {
+			preds = append(preds, sunoclip.MediaStatusNotIn(biz.ClipMediaReady, biz.ClipMediaFailed))
+		}
+		q := c.SunoClip.Update().Where(preds...)
 
-	if upd.MediaStatus != nil {
-		q.SetMediaStatus(*upd.MediaStatus)
-	}
-	if upd.ErrorStage != nil {
-		q.SetErrorStage(*upd.ErrorStage)
-	}
-	if upd.ErrorMessage != nil {
-		q.SetErrorMessage(*upd.ErrorMessage)
-	}
-	if upd.AudioObjectKey != nil {
-		q.SetAudioObjectKey(*upd.AudioObjectKey)
-	}
-	if upd.CoverObjectKey != nil {
-		q.SetCoverObjectKey(*upd.CoverObjectKey)
-	}
-	if upd.CoverLargeObjectKey != nil {
-		q.SetCoverLargeObjectKey(*upd.CoverLargeObjectKey)
-	}
+		if upd.MediaStatus != nil {
+			q.SetMediaStatus(*upd.MediaStatus)
+		}
+		if upd.ErrorStage != nil {
+			q.SetErrorStage(*upd.ErrorStage)
+		}
+		if upd.ErrorMessage != nil {
+			q.SetErrorMessage(*upd.ErrorMessage)
+		}
+		if upd.AudioObjectKey != nil {
+			q.SetAudioObjectKey(*upd.AudioObjectKey)
+		}
+		if upd.CoverObjectKey != nil {
+			q.SetCoverObjectKey(*upd.CoverObjectKey)
+		}
+		if upd.CoverLargeObjectKey != nil {
+			q.SetCoverLargeObjectKey(*upd.CoverLargeObjectKey)
+		}
 
-	n, err := q.Save(ctx)
+		n, err := q.Save(ctx)
+		if err != nil {
+			return err
+		}
+		applied = n > 0
+		clip, err = getSunoClip(ctx, c, clipID)
+		return err
+	})
 	if err != nil {
 		return nil, false, err
 	}
-	clip, err := r.GetByClipID(ctx, clipID)
-	if err != nil {
-		return nil, false, err
-	}
-	return clip, n > 0, nil
+	return clip, applied, nil
 }
 
 func (r *sunoClipRepo) ListStale(ctx context.Context, before time.Time, limit int) ([]*biz.SunoClip, error) {

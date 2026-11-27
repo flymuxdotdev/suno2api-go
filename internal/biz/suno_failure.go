@@ -195,7 +195,9 @@ func classifyTokenFailure(err error) failureVerdict {
 		// failover-poison or mark shared DB accounts as error.
 		log.Error("suno credentials failed to unseal on this replica; refusing to penalize shared account", "err", err)
 		v.failover = false
-		v.retryable = false
+		// A queued submission waits: the next try may run on a replica
+		// that has the right key.
+		v.retryable = true
 		v.penalty = penaltyNone
 	case errors.Is(err, ErrSunoTokenRevoked):
 		// The token provider already set the account to error.

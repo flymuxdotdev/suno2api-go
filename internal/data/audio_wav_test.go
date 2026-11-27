@@ -11,11 +11,12 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	aaccodec "github.com/daniel-sullivan/go-mediatoolkit/codec/aac"
 )
 
 // The fixtures live in testdata/audio with generate.sh, which made them
@@ -452,12 +453,6 @@ func compareLevels(t *testing.T, got, want []float64) {
 			t.Errorf("window %d is %+.0f%% off ffmpeg's level (%.4f against %.4f)", i+guard+1, 100*d, got[i], want[i])
 		}
 	}
-}
-
-func median(values []float64) float64 {
-	sorted := append([]float64(nil), values...)
-	slices.Sort(sorted)
-	return sorted[len(sorted)/2]
 }
 
 func windowLevels(samples []float64) []float64 {
@@ -899,5 +894,60 @@ func TestOggOpusDecodesAt48kHzRegardlessOfInformationalRate(t *testing.T) {
 	}
 	if dec.SampleRate() != 48000 {
 		t.Fatalf("Opus decoder SampleRate = %d, want 48000", dec.SampleRate())
+	}
+}
+
+// A packet with no reachable ID_END once kept go-mediatoolkit's AAC decoder
+// in its element loop forever (a fuzzed M4A, kept as a fixture: generate.sh
+// does not make it). It must be refused, and promptly.
+func TestAudioConverterRefusesAACWithoutEnd(t *testing.T) {
+	if !aacCompiled {
+		t.Skip("needs the aacfdk build tag")
+	}
+	b, err := os.ReadFile(filepath.Join(testDir, "hostile-aac-no-end.m4a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := NewAudioConverter().ToWAV(context.Background(), b, ".m4a", 30)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || errors.Is(err, errDecoderFault) {
+			t.Fatalf("want a refusal, got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the decoder did not return")
+	}
+}
+
+func TestAACEndGuardPadsAndRestores(t *testing.T) {
+	packets := [][]byte{{1, 2, 3, 4, 5}, {9}, {7, 7}}
+	i := 0
+	g := newAACEndGuard(aaccodec.PacketReaderFunc(func() ([]byte, error) {
+		if i == len(packets) {
+			return nil, io.EOF
+		}
+		i++
+		return packets[i-1], nil
+	}))
+	for _, want := range packets {
+		got, err := g.ReadPacket()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(want)+aacEndGuardBytes || !bytes.Equal(got[:len(want)], want) {
+			t.Fatalf("packet %v: got prefix %v len %d", want, got[:len(want)], len(got))
+		}
+		for j, c := range got[len(want):] {
+			if c != 0xFF {
+				t.Fatalf("packet %v: padding byte %d is %#x", want, j, c)
+			}
+		}
+	}
+	if _, err := g.ReadPacket(); err != io.EOF {
+		t.Fatalf("want EOF, got %v", err)
 	}
 }

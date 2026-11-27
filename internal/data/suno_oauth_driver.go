@@ -855,9 +855,19 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 // fails (or Studio rejects the solved token), a 503 captcha error is returned
 // so the gateway classifies it accurately instead of as a 422 client error.
 func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest, genReq *androidGenParams, out any) (int, []byte, error) {
+	if genReq.Token != "" {
+		// The preflight's challenge was solved, which may have outlasted
+		// the token the request came with.
+		in.AccessToken = freshAccessToken(ctx, in)
+	}
 	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, out)
-	if err != nil || status != http.StatusUnprocessableEntity || genReq.Token != "" || !studioErrorIs(raw, "token_validation_failed") {
+	if err != nil || status != http.StatusUnprocessableEntity || !studioErrorIs(raw, "token_validation_failed") {
 		return status, raw, err
+	}
+	if genReq.Token != "" {
+		// Studio refused a solved challenge: the solver's fault, not the
+		// prompt's, and not something a 422 should say.
+		return captchaRejected()
 	}
 	log.Warn("suno studio refused a generation for want of a captcha token; solving one and submitting again")
 	token, errResp, serr := d.solveCaptcha(ctx, in, 0)
@@ -869,12 +879,31 @@ func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in bi
 		return errResp.StatusCode, errResp.Body, nil
 	}
 	genReq.Token = token
+	in.AccessToken = freshAccessToken(ctx, in)
 	status, raw, err = d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, out)
 	if err == nil && status == http.StatusUnprocessableEntity && studioErrorIs(raw, "token_validation_failed") {
-		failResp := v0DriverError(http.StatusServiceUnavailable, "captcha_solve_failed", "Upstream rejected solved CAPTCHA token")
-		return failResp.StatusCode, failResp.Body, nil
+		return captchaRejected()
 	}
 	return status, raw, err
+}
+
+func captchaRejected() (int, []byte, error) {
+	failResp := v0DriverError(http.StatusServiceUnavailable, "captcha_solve_failed", "Upstream rejected solved CAPTCHA token")
+	return failResp.StatusCode, failResp.Body, nil
+}
+
+// freshAccessToken reads the account's token again after a wait, keeping the
+// one the request came with when that cannot be done.
+func freshAccessToken(ctx context.Context, in biz.SunoUpstreamRequest) string {
+	if in.FreshToken == nil {
+		return in.AccessToken
+	}
+	tok, err := in.FreshToken(ctx)
+	if err != nil || tok == "" {
+		log.Warn("suno oauth could not refresh the access token after solving a captcha", "err", err)
+		return in.AccessToken
+	}
+	return tok
 }
 
 // studioErrorIs says whether a Studio error body names the error type.
@@ -1037,7 +1066,7 @@ func (d *sunoOAuthDriver) handleLyricsAlignment(ctx context.Context, in biz.Suno
 	if words == nil {
 		words = []map[string]any{}
 	}
-	outStatus := "complete"
+	var outStatus string
 	switch strings.ToLower(strings.TrimSpace(aligned.State)) {
 	case "", "complete", "completed":
 		outStatus = "complete"
@@ -1158,10 +1187,22 @@ func (e *s3UploadStatusError) Error() string {
 	return fmt.Sprintf("s3 upload status=%d body=%s", e.StatusCode, e.Body)
 }
 
+// s3UploadRefusedFile says whether S3 refused the file itself: a 400
+// (EntityTooLarge, EntityTooSmall, a malformed form) or a 413 is about what
+// was sent, and another account would be refused the same. A 403 can as well
+// be the signature or policy Suno handed out, so it stays the upstream's, as
+// do a 5xx and a transport fault, and those are failed over.
+func s3UploadRefusedFile(status int) bool {
+	return status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge
+}
+
 func handleS3UploadError(err error) (*biz.SunoUpstreamResponse, error) {
 	var s3Err *s3UploadStatusError
 	if errors.As(err, &s3Err) {
 		log.Warn("suno s3 upload failed", "status", s3Err.StatusCode, "body", s3Err.Body)
+		if s3UploadRefusedFile(s3Err.StatusCode) {
+			return v0DriverError(http.StatusBadRequest, "upload_rejected", fmt.Sprintf("Upstream storage refused the file (HTTP %d); check its size and type", s3Err.StatusCode)), nil
+		}
 		return v0DriverError(http.StatusBadGateway, "upload_failed", fmt.Sprintf("Upstream media upload failed (HTTP %d)", s3Err.StatusCode)), nil
 	}
 	if errors.Is(err, errInvalidS3Upload) {

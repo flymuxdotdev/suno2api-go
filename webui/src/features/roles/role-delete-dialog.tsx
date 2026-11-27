@@ -7,6 +7,7 @@ import type { Role } from '@/client/types.gen'
 import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { useInvalidateUsers } from '@/features/users/api'
 
 type RoleDeleteDialogProps = {
   open: boolean
@@ -21,13 +22,17 @@ export function RoleDeleteDialog({
 }: RoleDeleteDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const invalidateUsers = useInvalidateUsers()
 
   // No onError: the global handler toasts the translated error
   // (role_in_use, role_builtin, ...).
   const deleteRole = useMutation({
     ...deleteRoleMutation(),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: listRolesQueryKey() })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: listRolesQueryKey() }),
+        invalidateUsers(),
+      ])
       toast.success(t('Role deleted'))
       onOpenChange(false)
     },

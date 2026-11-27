@@ -157,3 +157,21 @@ func TestNewMinioFromConfigRejectsUnsafeEndpoint(t *testing.T) {
 		}
 	}
 }
+
+// A prefix is read the way path.Join reads it: "./suno", "suno//media" and
+// "." used to refuse every key as escaping the prefix.
+func TestS3BackendKeyCleansThePrefix(t *testing.T) {
+	for prefix, want := range map[string]string{
+		"./suno":       "suno/clips/abc/audio.mp3",
+		"suno//media":  "suno/media/clips/abc/audio.mp3",
+		"a/./b":        "a/b/clips/abc/audio.mp3",
+		".":            "clips/abc/audio.mp3",
+		"/suno/":       "suno/clips/abc/audio.mp3",
+		" suno/media ": "suno/media/clips/abc/audio.mp3",
+	} {
+		got, err := (&s3Backend{prefix: prefix}).key("clips/abc/audio.mp3")
+		if err != nil || got != want {
+			t.Errorf("prefix %q: key = %q, %v; want %q", prefix, got, err, want)
+		}
+	}
+}

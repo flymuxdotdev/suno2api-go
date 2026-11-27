@@ -11,6 +11,7 @@ import i18n from '@/i18n/config'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { apiErrorMessage, hasErrorCode, isUnauthorized } from '@/lib/api-error'
+import { useMe } from '@/lib/session'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -111,6 +112,9 @@ export function UsersActionDialog({
 }: UserActionDialogProps) {
   const { t } = useTranslation()
   const isEdit = !!currentRow
+  const { data: me } = useMe()
+  // One's own password is changed from the profile, with the current one.
+  const isSelf = isEdit && currentRow?.id === me?.user.id
   const { canReadRoles, roles } = useAssignableRoles()
   const invalidateUsers = useInvalidateUsers()
 
@@ -243,26 +247,28 @@ export function UsersActionDialog({
                   </FormItem>
                 )}
               />
-              <FormField
-                control={form.control}
-                name='password'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>
-                      {isEdit ? t('New Password') : t('Password')}
-                    </FormLabel>
-                    <FormControl>
-                      <PasswordInput autoComplete='new-password' {...field} />
-                    </FormControl>
-                    {isEdit && (
-                      <FormDescription>
-                        {t('Leave empty to keep the current password.')}
-                      </FormDescription>
-                    )}
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              {!isSelf && (
+                <FormField
+                  control={form.control}
+                  name='password'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {isEdit ? t('New Password') : t('Password')}
+                      </FormLabel>
+                      <FormControl>
+                        <PasswordInput autoComplete='new-password' {...field} />
+                      </FormControl>
+                      {isEdit && (
+                        <FormDescription>
+                          {t('Leave empty to keep the current password.')}
+                        </FormDescription>
+                      )}
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
               <FormField
                 control={form.control}
                 name='status'

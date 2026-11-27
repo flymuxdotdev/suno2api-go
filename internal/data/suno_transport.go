@@ -196,13 +196,6 @@ func newSunoTLSClient(proxyURL *url.URL, timeout time.Duration) (sunoDoer, error
 	return newSunoTLSClientWithRedirect(proxyURL, timeout, true)
 }
 
-// newSunoTLSClientNoRedirect builds a tls-client that never follows redirects
-// automatically, used for S3 uploads and media fetches so redirect hops are
-// validated explicitly.
-func newSunoTLSClientNoRedirect(proxyURL *url.URL, timeout time.Duration) (sunoDoer, error) {
-	return newSunoTLSClientWithRedirect(proxyURL, timeout, false)
-}
-
 func newSunoTLSHTTPClient(proxyURL *url.URL, timeout time.Duration, followRedirects bool) (tls_client.HttpClient, error) {
 	proxyStr, err := normalizeSunoProxyString(proxyURL)
 	if err != nil {

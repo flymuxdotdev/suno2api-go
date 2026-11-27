@@ -19,10 +19,11 @@ type UserUsecase struct {
 	roles RoleRepo
 	state AuthStateRepo
 	keys  AdminAPIKeyRepo
+	opts  AuthOptions
 }
 
-func NewUserUsecase(users UserRepo, roles RoleRepo, state AuthStateRepo, keys AdminAPIKeyRepo) *UserUsecase {
-	return &UserUsecase{users: users, roles: roles, state: state, keys: keys}
+func NewUserUsecase(users UserRepo, roles RoleRepo, state AuthStateRepo, keys AdminAPIKeyRepo, opts AuthOptions) *UserUsecase {
+	return &UserUsecase{users: users, roles: roles, state: state, keys: keys, opts: opts}
 }
 
 func (uc *UserUsecase) List(ctx context.Context, f UserFilter) ([]*User, int, error) {
@@ -142,9 +143,10 @@ func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) 
 		changes.RoleIDs = in.RoleIDs
 	}
 	if in.Password != nil {
-		// Prevent an Admin API Key from resetting its own user's password to
-		// bootstrap an interactive browser session.
-		if self && p.Session == nil {
+		// One's own password is changed by ChangePassword, which asks for
+		// the current one: a stolen session (or an admin API key) must not
+		// be able to lock the user out of their own account.
+		if self {
 			return nil, ErrForbidden
 		}
 		hash := secure.HashPassword(*in.Password)
@@ -158,6 +160,11 @@ func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) 
 	}
 	if rolesChanged {
 		if err := uc.state.InvalidateAccess(ctx, user.ID); err != nil {
+			return nil, err
+		}
+	}
+	if changes.PasswordHash != nil {
+		if err := revokeResetLinks(ctx, uc.state, user.ID, uc.opts); err != nil {
 			return nil, err
 		}
 	}

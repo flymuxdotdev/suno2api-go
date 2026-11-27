@@ -64,6 +64,13 @@ func TestSunoUsageDashboardPipelinedBillingTrendAndKeyExclusions(t *testing.T) {
 		Operation: "test_generate", Model: "v6", Status: UsageStatusSuccess, Credits: 10,
 	})
 
+	// 5. Within 24 hours but before the first hour the trend shows: left
+	// out of the summary as it is of the trend, so that the two add up.
+	_ = logs.Create(ctx, &SunoUsageLog{
+		ID: "r-edge", At: now.Add(-24*time.Hour + 10*time.Minute), KeyID: clientKeyID, KeyName: "prod-key",
+		Operation: "generate", Model: "v6", Status: UsageStatusSuccess, Credits: 10,
+	})
+
 	uc := NewSunoUsageUsecase(logs, accRepo, state, keyRepo, nil, nil)
 	uc.now = func() time.Time { return now }
 
@@ -92,6 +99,9 @@ func TestSunoUsageDashboardPipelinedBillingTrendAndKeyExclusions(t *testing.T) {
 	// r1 + r-admin succeeded (2), r3 failed (1), r2 running (0 in Succeeded and 0 in Failed).
 	if totalSucceeded != 2 || totalFailed != 1 {
 		t.Fatalf("trend totals: succeeded=%d failed=%d; want succeeded=2 failed=1 (running not counted as succeeded)", totalSucceeded, totalFailed)
+	}
+	if stats.Summary.Tasks != 4 {
+		t.Fatalf("Summary.Tasks = %d; want 4, the trend's window", stats.Summary.Tasks)
 	}
 }
 

@@ -25,6 +25,12 @@ const (
 
 	httpReadHeaderTimeout = 10 * time.Second
 	httpIdleTimeout       = 60 * time.Second
+	// A request body must have arrived within these of the request's start:
+	// without a deadline, a client sending a byte every few seconds holds a
+	// connection and its goroutine for as long as it likes. /v0/ takes up to
+	// 32 MiB of upload, the control plane 1 MiB.
+	httpBodyReadTimeout   = 30 * time.Second
+	httpV0BodyReadTimeout = 5 * time.Minute
 	httpMaxHeaderBytes    = 64 << 10
 
 	apiCSP = "default-src 'none'; frame-ancestors 'none'"
@@ -58,6 +64,21 @@ func securityHeaders(cookieSecure bool) http.FilterFunc {
 	}
 }
 
+// bodyReadDeadline gives the request a deadline for reading its body. The
+// server's ReadTimeout would do it for every route alike; the data plane's
+// uploads need longer than the control plane's JSON. net/http resets the
+// deadline when it reads the connection's next request.
+func bodyReadDeadline(next stdhttp.Handler) stdhttp.Handler {
+	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		limit := httpBodyReadTimeout
+		if isV0Path(r.URL.Path) {
+			limit = httpV0BodyReadTimeout
+		}
+		_ = stdhttp.NewResponseController(w).SetReadDeadline(time.Now().Add(limit))
+		next.ServeHTTP(w, r)
+	})
+}
+
 func applyHTTPServerLimits(srv *http.Server) {
 	srv.ReadHeaderTimeout = httpReadHeaderTimeout
 	srv.IdleTimeout = httpIdleTimeout
@@ -87,7 +108,7 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 				return nil
 			}),
 		),
-		http.Filter(securityHeaders(svc.Authenticator.CookieSecure()), csrfGuard),
+		http.Filter(bodyReadDeadline, securityHeaders(svc.Authenticator.CookieSecure()), csrfGuard),
 		http.RequestDecoder(requestDecoder(v0Auth)),
 		http.ResponseEncoder(encodeResponse),
 		http.ErrorEncoder(encodeError),

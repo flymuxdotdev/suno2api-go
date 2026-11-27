@@ -1,19 +1,20 @@
 import type { SunoOperation } from '@/lib/suno'
 
 /**
- * One call to the gateway, shaped like the record the backend will keep
- * (kiro2api's traces with their attempts, carrying Suno's operation, songs
- * and credits rather than tokens). `mock.ts` produces them until the
- * backend serves the log.
+ * One call to the gateway as the backend's usage log keeps it: the
+ * attempts it made, Suno's operation, the songs and the upstream credits
+ * the pool spent (recorded for the operator, never charged to a client).
+ * `mock.ts` builds them for tests.
  */
 
 /** A long generation stays running until its last clip completes. */
 export type UsageStatus = 'success' | 'failed' | 'running'
 
 /**
- * Why a call or one attempt failed. The first five are the account's
- * fault and move the call to another account; the client's own errors
- * (bad request, rejected content) and the key's quota never do.
+ * Why a call or one attempt failed. Upstream faults (rate limits, captcha,
+ * credits, auth, Suno errors, the network) move the call to another
+ * account; the client's own errors (bad request, rejected content) never
+ * do. Keys have no quota: the gateway charges no client.
  */
 export type UsageErrorType =
   | 'rate_limited'

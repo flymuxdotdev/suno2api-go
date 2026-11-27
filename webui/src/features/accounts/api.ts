@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AxiosError, AxiosHeaders } from 'axios'
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import {
   batchImportSunoAccounts,
   importSunoAccount,
@@ -27,6 +33,8 @@ import type {
 import { ACTION_LABELS, type AccountAction } from './lib/state'
 
 const KEY = ['accounts']
+// Groups and proxies show how many accounts each one has.
+const RELATED_KEYS = [['groups'], ['proxies']]
 const REFRESH_MS = 30_000
 const HEALTH_BUCKETS = 20
 
@@ -105,6 +113,15 @@ function toAccount(dto: SunoAccountDto): SunoAccount {
   }
 }
 
+/** Refetch the accounts and the lists that count them. */
+function invalidateAccounts(queryClient: QueryClient) {
+  return Promise.all(
+    [KEY, ...RELATED_KEYS].map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey })
+    )
+  )
+}
+
 function toCredentialsInput(
   credentials: AccountCredentials
 ): AccountCredentialsInput {
@@ -146,14 +163,14 @@ export function useAccountAction() {
       return data
     },
     onSuccess: async (res, { action }) => {
-      await queryClient.invalidateQueries({ queryKey: KEY })
+      await invalidateAccounts(queryClient)
       if (res.failed > 0 && res.succeeded === 0) {
         toast.error(res.errors[0] || t('Something went wrong!'))
         return
       }
       if (res.failed > 0) {
         toast.warning(
-          `${t(ACTION_LABELS[action])} · ${t('{{count}} accounts', { count: res.succeeded })} (${res.failed} failed)`
+          `${t(ACTION_LABELS[action])} · ${t('{{count}} accounts', { count: res.succeeded })} (${t('{{count}} failed', { count: res.failed })})`
         )
         return
       }
@@ -188,7 +205,7 @@ export function useUpdateAccount() {
       return toAccount(data)
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: KEY })
+      await invalidateAccounts(queryClient)
       toast.success(t('Account saved'))
     },
     onError: (err) => {
@@ -263,7 +280,7 @@ export function useImportAccount() {
       return toAccount(data)
     },
     onSuccess: async (account) => {
-      await queryClient.invalidateQueries({ queryKey: KEY })
+      await invalidateAccounts(queryClient)
       toast.success(t('Imported {{name}}', { name: account.name }))
     },
     onError: (err) => {
@@ -295,14 +312,14 @@ export function useBatchImport() {
       return data
     },
     onSuccess: async (res) => {
-      await queryClient.invalidateQueries({ queryKey: KEY })
+      await invalidateAccounts(queryClient)
       if (res.failed > 0 && res.imported === 0) {
         toast.error(res.errors[0] || t('Something went wrong!'))
         return
       }
       if (res.failed > 0) {
         toast.warning(
-          `${t('Imported {{count}} accounts', { count: res.imported })} (${res.failed} failed)`
+          `${t('Imported {{count}} accounts', { count: res.imported })} (${t('{{count}} failed', { count: res.failed })})`
         )
         return
       }
@@ -442,14 +459,23 @@ export async function streamAccountTestGenerate(
   )
 
   if (!res.ok) {
-    let msg = `HTTP ${res.status}`
+    // Thrown as the generated client would, so apiErrorMessage and
+    // isUnauthorized read the backend's {code, message} body.
+    let data: unknown = null
     try {
-      const body = (await res.json()) as { message?: string; error?: string }
-      msg = body.message || body.error || msg
+      data = await res.json()
     } catch {
-      // keep HTTP status fallback
+      // not JSON: the error carries the HTTP status only
     }
-    throw new Error(msg)
+    const error = new AxiosError(`HTTP ${res.status}`)
+    error.response = {
+      status: res.status,
+      statusText: res.statusText,
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data,
+    }
+    throw error
   }
 
   const reader = res.body?.getReader()

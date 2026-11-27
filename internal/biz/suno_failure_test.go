@@ -151,8 +151,12 @@ func TestClassifyTokenFailure(t *testing.T) {
 		t.Fatalf("ErrSunoCredentialUnsealFailed must be distinct from ErrSunoInvalidCredentials")
 	}
 	v := classifyTokenFailure(unsealErr)
-	if v.failover || v.retryable || v.penalty != penaltyNone {
-		t.Errorf("credential unseal failure: %+v; want failover=false, retryable=false, penaltyNone", v)
+	if v.failover || !v.retryable || v.penalty != penaltyNone {
+		t.Errorf("credential unseal failure: %+v; want failover=false, retryable=true (another replica may have the key), penaltyNone", v)
+	}
+	// A proxy password this replica cannot open is the same fault.
+	if v := classifyTokenFailure(ErrSunoCredentialUnsealFailed.WithCause(errors.New("cipher"))); v.penalty != penaltyNone || v.failover {
+		t.Errorf("proxy password unseal failure: %+v; want no penalty and no failover", v)
 	}
 
 	// Refresh lock timeout fails over and retries without penalizing the account.

@@ -2,8 +2,11 @@ import { useState } from 'react'
 import { z } from 'zod'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation } from '@tanstack/react-query'
-import { changePasswordMutation } from '@/client/@tanstack/react-query.gen'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  changePasswordMutation,
+  listAdminApiKeysQueryKey,
+} from '@/client/@tanstack/react-query.gen'
 import i18n from '@/i18n/config'
 import { KeyRound, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -83,6 +86,7 @@ function ChangePasswordDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const form = useForm<PasswordFormValues>({
     resolver: zodResolver(passwordFormSchema),
     defaultValues: EMPTY,
@@ -98,8 +102,14 @@ function ChangePasswordDialog({
     ...changePasswordMutation(),
     onSuccess: () => {
       close()
+      // The server also revokes every personal admin API key.
+      void queryClient.invalidateQueries({
+        queryKey: listAdminApiKeysQueryKey(),
+      })
       toast.success(
-        t('Password changed. Your other sessions have been signed out.')
+        t(
+          'Password changed. Your other sessions have been signed out and your admin API keys revoked.'
+        )
       )
     },
     onError: (error) => {

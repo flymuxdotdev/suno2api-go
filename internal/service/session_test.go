@@ -130,6 +130,9 @@ func (s *svcStubAuthState) IssueEmailToken(context.Context, biz.EmailTokenKind, 
 func (s *svcStubAuthState) ConsumeEmailToken(context.Context, biz.EmailTokenKind, string) (uuid.UUID, error) {
 	return uuid.Nil, nil
 }
+func (s *svcStubAuthState) RevokeEmailTokens(context.Context, biz.EmailTokenKind, uuid.UUID, time.Duration) error {
+	return nil
+}
 func (s *svcStubAuthState) Hit(context.Context, string, string, int, time.Duration) (bool, error) {
 	return true, nil
 }

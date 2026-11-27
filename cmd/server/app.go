@@ -35,6 +35,11 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 		cleanupData()
 		return nil, nil, err
 	}
+	mailBox, err := biz.NewMailBox(auth)
+	if err != nil {
+		cleanupData()
+		return nil, nil, err
+	}
 	authOptions := biz.NewAuthOptions(auth)
 	cookies := service.NewCookies(auth, authOptions)
 	ipResolver, err := service.NewClientIP(confServer)
@@ -50,7 +55,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	authStateRepo := data.NewAuthStateRepo(d, auth)
 	adminAPIKeyRepo := data.NewAdminAPIKeyRepo(d)
 	healthRepo := data.NewHealthRepo(d)
-	mailQueue := data.NewMailQueue(d)
+	mailQueue := data.NewMailQueue(d, mailBox)
 	oidcProvider := data.NewOIDCProvider()
 	captchaProvider := data.NewCaptchaProvider()
 	objectStorageTester := data.NewObjectStorageTester()
@@ -74,7 +79,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	// Business usecases.
 	authUC := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, adminAPIKeyRepo, mailQueue, box, oidcProvider, authOptions)
 	accountUC := biz.NewAccountUsecase(userRepo, authStateRepo, adminAPIKeyRepo, authOptions)
-	userUC := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo, adminAPIKeyRepo)
+	userUC := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo, adminAPIKeyRepo, authOptions)
 	roleUC := biz.NewRoleUsecase(roleRepo, authStateRepo)
 	settingUC := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, captchaProvider, objectStorageTester, mailTester, authOptions)
 	healthUC := biz.NewHealthUsecase(healthRepo)
@@ -137,7 +142,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 
 	// Background worker.
 	mailer := data.NewMailer(settingRepo, box)
-	mailUC := biz.NewMailUsecase(mailer)
+	mailUC := biz.NewMailUsecase(mailer, mailBox)
 	maintenanceUC := biz.NewMaintenanceUsecase(authStateRepo)
 	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoAccountUC, sunoClipPipelineUC, sunoGatewayUC, sunoVoiceUC)
 	worker, err := server.NewWorker(confServer, data.RedisClient(d), taskSvc, tuning)
@@ -208,6 +213,7 @@ func buildUsers(confData *conf.Data, auth *conf.Auth) (*biz.UserUsecase, func(),
 		data.NewRoleRepo(d),
 		data.NewAuthStateRepo(d, auth),
 		data.NewAdminAPIKeyRepo(d),
+		biz.NewAuthOptions(auth),
 	)
 	return userUC, cleanupData, nil
 }
