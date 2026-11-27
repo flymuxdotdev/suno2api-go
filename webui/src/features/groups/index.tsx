@@ -124,7 +124,7 @@ export function Groups() {
           </>
         }
       >
-        <div className='space-y-3'>
+        <div className={cn('space-y-3', chosen.length > 0 && 'pb-16')}>
           <div className='flex flex-wrap items-center gap-2'>
             <SearchInput
               value={q}

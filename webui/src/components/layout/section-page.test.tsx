@@ -1,6 +1,12 @@
+import '@/styles/index.css'
 import { describe, expect, it } from 'vitest'
 import { render } from 'vitest-browser-react'
-import { PageActions, PageFooter, SectionPage } from './section-page'
+import {
+  PageActions,
+  PageFloating,
+  PageFooter,
+  SectionPage,
+} from './section-page'
 
 describe('SectionPage', () => {
   it('shows the title and actions, and moves PageFooter into the footer bar', async () => {
@@ -65,5 +71,76 @@ describe('SectionPage', () => {
     expect(screen.getByText('Inline').element().parentElement).toBe(
       screen.getByTestId('host').element()
     )
+  })
+
+  it('pins PageFloating to the bottom of the body above PageFooter in fixed pages without shrinking content', async () => {
+    const view = (showBar: boolean) => (
+      <div className='flex h-[600px] flex-col'>
+        <SectionPage fixed title='Keys'>
+          <div className='flex min-h-0 flex-1 flex-col gap-3'>
+            <div data-testid='list' className='min-h-40 flex-1 overflow-auto'>
+              <p>Row 1</p>
+            </div>
+            {showBar && (
+              <PageFloating>
+                <div data-testid='bar' className='h-10'>
+                  2 selected
+                </div>
+              </PageFloating>
+            )}
+          </div>
+          <PageFooter>
+            <div data-testid='footer' className='h-8'>
+              Page 1 of 1
+            </div>
+          </PageFooter>
+        </SectionPage>
+      </div>
+    )
+
+    const screen = await render(view(false))
+    const listHeightBefore = screen
+      .getByTestId('list')
+      .element()
+      .getBoundingClientRect().height
+
+    await screen.rerender(view(true))
+
+    const bar = screen.getByTestId('bar').element()
+    const list = screen.getByTestId('list').element()
+    const footer = screen.getByTestId('footer').element().parentElement!
+
+    // Floating bar is portaled out of the list wrapper into the SectionPage slot
+    // and does not shrink the list container when it appears.
+    expect(list.parentElement!.contains(bar)).toBe(false)
+    expect(list.getBoundingClientRect().height).toBe(listHeightBefore)
+
+    // Floating bar sits pinned 24px (bottom-6) above the footer bar, regardless of how few rows exist.
+    const barRect = bar.getBoundingClientRect()
+    const footerRect = footer.getBoundingClientRect()
+    expect(Math.round(footerRect.top - barRect.bottom)).toBe(24)
+  })
+
+  it('pins PageFloating to the bottom of a short non-fixed page too', async () => {
+    const screen = await render(
+      <div className='flex min-h-[600px] flex-col'>
+        <SectionPage title='Groups'>
+          <div className='space-y-3'>
+            <p>Only one row</p>
+            <PageFloating>
+              <div data-testid='bar' className='h-10'>
+                1 selected
+              </div>
+            </PageFloating>
+          </div>
+        </SectionPage>
+      </div>
+    )
+
+    const bar = screen.getByTestId('bar').element()
+    const main = bar.closest('main')!
+    const barRect = bar.getBoundingClientRect()
+    const mainRect = main.getBoundingClientRect()
+    expect(Math.round(mainRect.bottom - barRect.bottom)).toBe(24)
   })
 })

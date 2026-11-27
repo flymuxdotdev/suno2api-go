@@ -308,7 +308,12 @@ export function ApiKeys() {
           </div>
 
           <div className='min-h-40 flex-1 overflow-hidden rounded-lg border'>
-            <Table containerClassName='h-full overflow-auto'>
+            <Table
+              containerClassName={cn(
+                'h-full overflow-auto',
+                selected.length > 0 && 'pb-16'
+              )}
+            >
               <TableHeader className='sticky top-0 z-10'>
                 {table.getHeaderGroups().map((hg) => (
                   <TableRow key={hg.id}>

@@ -271,6 +271,7 @@ export function Accounts() {
     <>
       <AppHeader />
       <SectionPage
+        fixed
         title={t('Accounts')}
         actions={
           <>
@@ -329,7 +330,7 @@ export function Accounts() {
           </>
         }
       >
-        <div className='space-y-3'>
+        <div className='flex min-h-0 flex-1 flex-col gap-3'>
           <AccountsToolbar
             filters={filters}
             onChange={(patch) => setFilters((f) => ({ ...f, ...patch }))}
@@ -379,13 +380,15 @@ export function Accounts() {
           </div>
 
           {isPending ? (
-            <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4'>
-              {Array.from({ length: 6 }, (_, i) => (
-                <Skeleton key={i} className='h-80 rounded-xl' />
-              ))}
+            <div className='min-h-0 flex-1 overflow-y-auto'>
+              <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4'>
+                {Array.from({ length: 6 }, (_, i) => (
+                  <Skeleton key={i} className='h-80 rounded-xl' />
+                ))}
+              </div>
             </div>
           ) : rows.length === 0 ? (
-            <div className='flex flex-col items-center gap-3 rounded-xl border border-dashed py-16 text-center'>
+            <div className='flex min-h-40 flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed py-16 text-center'>
               <span className='flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary'>
                 <Server className='size-6' />
               </span>
@@ -412,35 +415,47 @@ export function Accounts() {
               )}
             </div>
           ) : view === 'card' ? (
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={onDragEnd}
-            >
-              <SortableContext
-                items={pageRows.map((row) => row.id)}
-                strategy={rectSortingStrategy}
+            <div className='-mx-1 min-h-0 flex-1 overflow-y-auto px-1 py-1'>
+              <DndContext
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={onDragEnd}
               >
-                <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] items-stretch gap-4'>
-                  {pageRows.map((row) => (
-                    <AccountCard
-                      key={row.id}
-                      account={row.original}
-                      now={now}
-                      privacy={privacy}
-                      draggable={draggable}
-                      selected={row.getIsSelected()}
-                      onSelectedChange={row.toggleSelected}
-                      onEdit={() => setEditing(row.original)}
-                    />
-                  ))}
-                </div>
-              </SortableContext>
-            </DndContext>
+                <SortableContext
+                  items={pageRows.map((row) => row.id)}
+                  strategy={rectSortingStrategy}
+                >
+                  <div
+                    className={cn(
+                      'grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] items-stretch gap-4',
+                      selectedIds.length > 0 && 'pb-16'
+                    )}
+                  >
+                    {pageRows.map((row) => (
+                      <AccountCard
+                        key={row.id}
+                        account={row.original}
+                        now={now}
+                        privacy={privacy}
+                        draggable={draggable}
+                        selected={row.getIsSelected()}
+                        onSelectedChange={row.toggleSelected}
+                        onEdit={() => setEditing(row.original)}
+                      />
+                    ))}
+                  </div>
+                </SortableContext>
+              </DndContext>
+            </div>
           ) : (
-            <div className='overflow-hidden rounded-lg border'>
-              <Table>
-                <TableHeader>
+            <div className='min-h-40 flex-1 overflow-hidden rounded-lg border'>
+              <Table
+                containerClassName={cn(
+                  'h-full overflow-auto',
+                  selectedIds.length > 0 && 'pb-16'
+                )}
+              >
+                <TableHeader className='sticky top-0 z-10'>
                   {table.getHeaderGroups().map((group) => (
                     <TableRow key={group.id}>
                       {group.headers.map((header) => (
@@ -489,23 +504,20 @@ export function Accounts() {
           )}
 
           <BulkBar ids={selectedIds} onClear={() => setRowSelection({})} />
-          <ImportAccountDialog
-            open={importing}
-            onClose={() => setImporting(false)}
-          />
-          <BatchImportDialog
-            open={batchImporting}
-            onClose={() => setBatchImporting(false)}
-          />
-          <AccountEditDialog
-            account={editing}
-            onClose={() => setEditing(null)}
-          />
         </div>
         <PageFooter>
           <DataTablePagination table={table} rowCount={rows.length} />
         </PageFooter>
       </SectionPage>
+      <ImportAccountDialog
+        open={importing}
+        onClose={() => setImporting(false)}
+      />
+      <BatchImportDialog
+        open={batchImporting}
+        onClose={() => setBatchImporting(false)}
+      />
+      <AccountEditDialog account={editing} onClose={() => setEditing(null)} />
     </>
   )
 }

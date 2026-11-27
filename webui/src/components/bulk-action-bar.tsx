@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { PageFloating } from '@/components/layout/section-page'
 
 type BulkActionBarProps = {
   /** How many rows are selected; the bar hides at 0. */
@@ -11,7 +12,7 @@ type BulkActionBarProps = {
   children: ReactNode
 }
 
-/** Floats at the foot of a list while rows are selected. */
+/** Floats at the foot of the page while rows are selected. */
 export function BulkActionBar({
   count,
   onClear,
@@ -20,7 +21,7 @@ export function BulkActionBar({
   const { t } = useTranslation()
   if (count === 0) return null
   return (
-    <div className='pointer-events-none sticky bottom-2 z-20 flex justify-center'>
+    <PageFloating>
       <div className='pointer-events-auto flex flex-wrap items-center gap-1 rounded-xl border bg-popover px-2 py-1.5 shadow-lg'>
         <span className='px-2 text-sm'>
           {t('{{count}} selected', { count })}
@@ -37,6 +38,6 @@ export function BulkActionBar({
         <span className='mx-1 h-5 w-px bg-border' />
         {children}
       </div>
-    </div>
+    </PageFloating>
   )
 }
