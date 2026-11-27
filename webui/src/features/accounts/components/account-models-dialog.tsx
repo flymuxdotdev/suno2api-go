@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Boxes, Loader2, Play, Radio, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useRelativeTime } from '@/lib/format'
+import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -32,6 +33,8 @@ export function AccountModelsDialog({
   onClose,
 }: AccountModelsDialogProps) {
   const { t } = useTranslation()
+  const can = useCan()
+  const canUpdate = can('account:update')
   const relative = useRelativeTime()
   const refresh = useRefreshBilling()
   const fetchedAt = account.billing?.fetchedAt
@@ -44,6 +47,7 @@ export function AccountModelsDialog({
       return
     }
     if (
+      canUpdate &&
       !autoFetchedRef.current &&
       account.models.length === 0 &&
       !refresh.isPending
@@ -51,7 +55,7 @@ export function AccountModelsDialog({
       autoFetchedRef.current = true
       refresh.mutate(account.id)
     }
-  }, [open, account.id, account.models.length, refresh])
+  }, [open, canUpdate, account.id, account.models.length, refresh])
 
   return (
     <>
@@ -65,19 +69,21 @@ export function AccountModelsDialog({
                   {t('{{name}} models', { name: account.name })}
                 </span>
               </DialogTitle>
-              <Button
-                variant='ghost'
-                size='icon'
-                className='size-8 shrink-0'
-                disabled={refresh.isPending}
-                onClick={() => refresh.mutate(account.id)}
-                aria-label={t('Read the models again')}
-                title={t('Read the models again')}
-              >
-                <RefreshCw
-                  className={cn(refresh.isPending && 'animate-spin')}
-                />
-              </Button>
+              {canUpdate && (
+                <Button
+                  variant='ghost'
+                  size='icon'
+                  className='size-8 shrink-0'
+                  disabled={refresh.isPending}
+                  onClick={() => refresh.mutate(account.id)}
+                  aria-label={t('Read the models again')}
+                  title={t('Read the models again')}
+                >
+                  <RefreshCw
+                    className={cn(refresh.isPending && 'animate-spin')}
+                  />
+                </Button>
+              )}
             </div>
             <DialogDescription className='flex flex-wrap items-center gap-x-2 gap-y-1'>
               <span>
@@ -112,15 +118,17 @@ export function AccountModelsDialog({
                       {account.billingError}
                     </p>
                   )}
-                  <Button
-                    type='button'
-                    variant='outline'
-                    size='sm'
-                    onClick={() => refresh.mutate(account.id)}
-                  >
-                    <RefreshCw />
-                    {t('Refresh now')}
-                  </Button>
+                  {canUpdate && (
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      onClick={() => refresh.mutate(account.id)}
+                    >
+                      <RefreshCw />
+                      {t('Refresh now')}
+                    </Button>
+                  )}
                 </div>
               )
             ) : (
@@ -129,7 +137,7 @@ export function AccountModelsDialog({
                   <ModelCard
                     key={model.mv}
                     model={model}
-                    onTest={() => setTestModel(model)}
+                    onTest={canUpdate ? () => setTestModel(model) : undefined}
                   />
                 ))}
               </ul>
@@ -138,12 +146,14 @@ export function AccountModelsDialog({
         </DialogContent>
       </Dialog>
 
-      <AccountTestDialog
-        account={account}
-        model={testModel}
-        open={testModel !== null}
-        onClose={() => setTestModel(null)}
-      />
+      {canUpdate && (
+        <AccountTestDialog
+          account={account}
+          model={testModel}
+          open={testModel !== null}
+          onClose={() => setTestModel(null)}
+        />
+      )}
     </>
   )
 }
@@ -153,7 +163,7 @@ function ModelCard({
   onTest,
 }: {
   model: AccountModel
-  onTest: () => void
+  onTest?: () => void
 }) {
   const { t } = useTranslation()
 
@@ -174,16 +184,18 @@ function ModelCard({
             <span className='opacity-60'> · {model.mv}</span>
           </div>
         </div>
-        <Button
-          type='button'
-          variant='outline'
-          size='sm'
-          className='shrink-0'
-          onClick={onTest}
-        >
-          <Play />
-          {t('Real test')}
-        </Button>
+        {onTest && (
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            className='shrink-0'
+            onClick={onTest}
+          >
+            <Play />
+            {t('Real test')}
+          </Button>
+        )}
       </div>
       <p className='mt-2 text-sm text-muted-foreground'>{model.description}</p>
     </li>

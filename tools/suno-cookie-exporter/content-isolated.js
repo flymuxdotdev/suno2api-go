@@ -3,9 +3,11 @@
   globalThis.__suno2apiCaptureListener = true;
 
   const MSG_TYPE = "suno2api-capture";
+  const SUNO_ORIGIN_RE = /^https:\/\/([a-z0-9-]+\.)?suno\.com$/i;
 
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
+    if (!SUNO_ORIGIN_RE.test(String(event.origin || ""))) return;
     const data = event.data;
     if (!data || data.type !== MSG_TYPE) return;
     const payload = {

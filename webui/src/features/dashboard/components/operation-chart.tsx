@@ -21,7 +21,7 @@ export function OperationChart({ stats }: { stats: DashboardStats }) {
   const data = [...stats.operations]
     .sort((a, b) => b.tasks - a.tasks)
     .map((o) => ({
-      name: t(OPERATION_LABELS[o.operation]),
+      name: t(OPERATION_LABELS[o.operation] ?? o.operation),
       succeeded: o.tasks - o.failed,
       failed: o.failed,
     }))

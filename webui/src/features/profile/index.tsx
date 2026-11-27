@@ -5,6 +5,7 @@ import { AppHeader } from '@/components/layout/app-header'
 import { Main } from '@/components/layout/main'
 import { TitledCard } from '@/components/titled-card'
 import { PasswordCard } from '../security/change-password'
+import { AdminApiKeysSection } from '../system-settings/admin-api-keys-section'
 import { ProfileForm } from './profile-form'
 import { ProfileHeader } from './profile-header'
 
@@ -32,6 +33,7 @@ export function Profile() {
               </TitledCard>
               <PasswordCard />
             </div>
+            <AdminApiKeysSection />
           </>
         )}
       </Main>

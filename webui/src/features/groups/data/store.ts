@@ -6,15 +6,8 @@ import type { Group } from './types'
  * use it. Remove with the switch to the API.
  */
 
-/** Model aliases a group can allow (the Suno catalogue). */
-export const SUNO_MODELS = [
-  'suno-v5.5-turbo',
-  'suno-v5',
-  'suno-v4.5-plus',
-  'suno-v4.5-all',
-  'suno-v4.5',
-  'suno-v4',
-]
+/** Model aliases a group can allow (the Suno /v0/ catalogue). */
+export const SUNO_MODELS = ['v6', 'v6-mini', 'v6-wild']
 
 const DAY = 86_400_000
 const now = Date.now()
@@ -35,7 +28,7 @@ const groups: Group[] = [
     description: 'Premier accounts, newest models',
     dispatch: 'balanced',
     priorityOrder: 'inherit',
-    models: ['suno-v5.5-turbo', 'suno-v5'],
+    models: ['v6', 'v6-wild'],
     createdAt: new Date(now - 60 * DAY).toISOString(),
   },
   {

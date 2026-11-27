@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { isHttpUrl } from '@/lib/url'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -165,7 +166,7 @@ export function AccountTestDialog({
         abortRef.current = null
       }
       setRunning(false)
-      void qc.invalidateQueries({ queryKey: ['suno-usage-logs'] })
+      void qc.invalidateQueries({ queryKey: ['usage-logs'] })
     }
   }
 
@@ -498,7 +499,7 @@ export function AccountTestDialog({
                           className='h-8 w-full'
                         />
                       )}
-                      {c.songUrl && (
+                      {c.songUrl && isHttpUrl(c.songUrl) && (
                         <a
                           href={c.songUrl}
                           target='_blank'

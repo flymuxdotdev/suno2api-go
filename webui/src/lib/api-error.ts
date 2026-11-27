@@ -21,6 +21,7 @@ const MESSAGES: Record<string, string> = {
   unauthorized: msg('You are not signed in, or your session has expired.'),
   forbidden: msg("You don't have permission to do that."),
   not_found: msg('The requested item was not found.'),
+  validation_error: msg('Please check the entered values and try again.'),
   rate_limited: msg('Too many attempts. Please wait a moment and try again.'),
   csrf_failed: msg('The request was rejected. Please reload the page.'),
   invalid_credentials: msg('Incorrect email or password.'),
@@ -73,7 +74,7 @@ const MESSAGES: Record<string, string> = {
     'Suno returned an error while checking this account. Please try again.'
   ),
   suno_invalid_credentials: msg(
-    'The Suno credentials were rejected. Check the client ID and refresh token.'
+    'The Suno credentials were rejected. Check the refresh token and session ID.'
   ),
   suno_unsupported_auth_type: msg(
     'This authentication type is not supported yet.'

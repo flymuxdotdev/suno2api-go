@@ -35,6 +35,8 @@ type ColumnOptions = KeyRowHandlers & {
   number: (n: number) => string
   compact: (n: number) => string
   relative: (iso: string) => string
+  canUpdate: boolean
+  canDelete: boolean
 }
 
 /** The keys table, as kiro2api's client keys list. */
@@ -43,32 +45,106 @@ export function getKeyColumns({
   number,
   compact,
   relative,
+  canUpdate,
+  canDelete,
   onEdit,
   onToggle,
   onConfirm,
 }: ColumnOptions): ColumnDef<ApiKey>[] {
+  const selectColumn: ColumnDef<ApiKey>[] =
+    canUpdate || canDelete
+      ? [
+          {
+            id: 'select',
+            header: ({ table }) => (
+              <Checkbox
+                checked={
+                  table.getIsAllPageRowsSelected() ||
+                  (table.getIsSomePageRowsSelected() && 'indeterminate')
+                }
+                onCheckedChange={(v) =>
+                  table.toggleAllPageRowsSelected(v === true)
+                }
+                aria-label={t('Select page')}
+              />
+            ),
+            cell: ({ row }) => (
+              <Checkbox
+                checked={row.getIsSelected()}
+                onCheckedChange={(v) => row.toggleSelected(v === true)}
+                aria-label={t('Select {{name}}', { name: row.original.name })}
+              />
+            ),
+            meta: { className: 'w-10' },
+          },
+        ]
+      : []
+
+  const actionsColumn: ColumnDef<ApiKey>[] =
+    canUpdate || canDelete
+      ? [
+          {
+            id: 'actions',
+            header: () => <span className='sr-only'>{t('Actions')}</span>,
+            cell: ({ row: { original: k } }) => (
+              <div className='flex justify-end'>
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      size='icon'
+                      variant='ghost'
+                      className='size-7'
+                      aria-label={t('Actions for {{name}}', { name: k.name })}
+                    >
+                      <MoreHorizontal className='size-4' />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align='end' className='w-52'>
+                    {canUpdate && (
+                      <>
+                        <DropdownMenuItem onSelect={() => onEdit(k)}>
+                          <Pencil />
+                          {t('Edit')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => onToggle(k)}>
+                          {k.disabled ? <Power /> : <PowerOff />}
+                          {k.disabled ? t('Enable') : t('Disable')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => onConfirm('rotate', k)}
+                        >
+                          <RefreshCw />
+                          {t('Regenerate key')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => onConfirm('resetStats', k)}
+                        >
+                          <RotateCcw />
+                          {t('Reset stats')}
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    {canUpdate && canDelete && <DropdownMenuSeparator />}
+                    {canDelete && (
+                      <DropdownMenuItem
+                        variant='destructive'
+                        onSelect={() => onConfirm('delete', k)}
+                      >
+                        <Trash2 />
+                        {t('Delete')}
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            ),
+            meta: { className: 'w-12' },
+          },
+        ]
+      : []
+
   return [
-    {
-      id: 'select',
-      header: ({ table }) => (
-        <Checkbox
-          checked={
-            table.getIsAllPageRowsSelected() ||
-            (table.getIsSomePageRowsSelected() && 'indeterminate')
-          }
-          onCheckedChange={(v) => table.toggleAllPageRowsSelected(v === true)}
-          aria-label={t('Select page')}
-        />
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(v) => row.toggleSelected(v === true)}
-          aria-label={t('Select {{name}}', { name: row.original.name })}
-        />
-      ),
-      meta: { className: 'w-10' },
-    },
+    ...selectColumn,
     {
       id: 'name',
       header: t('Name'),
@@ -153,52 +229,6 @@ export function getKeyColumns({
         </span>
       ),
     },
-    {
-      id: 'actions',
-      header: () => <span className='sr-only'>{t('Actions')}</span>,
-      cell: ({ row: { original: k } }) => (
-        <div className='flex justify-end'>
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger asChild>
-              <Button
-                size='icon'
-                variant='ghost'
-                className='size-7'
-                aria-label={t('Actions for {{name}}', { name: k.name })}
-              >
-                <MoreHorizontal className='size-4' />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align='end' className='w-52'>
-              <DropdownMenuItem onSelect={() => onEdit(k)}>
-                <Pencil />
-                {t('Edit')}
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onToggle(k)}>
-                {k.disabled ? <Power /> : <PowerOff />}
-                {k.disabled ? t('Enable') : t('Disable')}
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onConfirm('rotate', k)}>
-                <RefreshCw />
-                {t('Regenerate key')}
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onConfirm('resetStats', k)}>
-                <RotateCcw />
-                {t('Reset stats')}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant='destructive'
-                onSelect={() => onConfirm('delete', k)}
-              >
-                <Trash2 />
-                {t('Delete')}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      ),
-      meta: { className: 'w-12' },
-    },
+    ...actionsColumn,
   ]
 }

@@ -1,21 +1,22 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import type { TFunction } from 'i18next'
-import { Pencil, RefreshCw } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import { avatarColor, avatarInitial } from '@/lib/avatar'
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { useRefreshBilling } from '../api'
 import type { SunoAccount } from '../data/types'
 import { maskName } from '../lib/state'
 import { AccountMenu, SuggestedAction } from './account-actions'
-import { AuthTypeBadge, StateBadge, TierBadge, UsageBar } from './account-bits'
+import { AuthTypeBadge, StateBadge, TierBadge } from './account-bits'
+import { CreditsCell } from './account-credits'
 import { AccountSwitch } from './account-switch'
 
 type ColumnOptions = {
   t: TFunction
   now: number
   privacy: boolean
+  canSelect: boolean
+  canUpdate: boolean
   number: (n: number) => string
   relative: (iso: string) => string
   onEdit: (account: SunoAccount) => void
@@ -26,32 +27,42 @@ export function getAccountColumns({
   t,
   now,
   privacy,
+  canSelect,
+  canUpdate,
   number,
   relative,
   onEdit,
 }: ColumnOptions): ColumnDef<SunoAccount>[] {
+  const selectColumn: ColumnDef<SunoAccount>[] = canSelect
+    ? [
+        {
+          id: 'select',
+          header: ({ table }) => (
+            <Checkbox
+              checked={
+                table.getIsAllPageRowsSelected() ||
+                (table.getIsSomePageRowsSelected() && 'indeterminate')
+              }
+              onCheckedChange={(v) =>
+                table.toggleAllPageRowsSelected(v === true)
+              }
+              aria-label={t('Select page')}
+            />
+          ),
+          cell: ({ row }) => (
+            <Checkbox
+              checked={row.getIsSelected()}
+              onCheckedChange={(v) => row.toggleSelected(v === true)}
+              aria-label={t('Select {{name}}', { name: row.original.name })}
+            />
+          ),
+          meta: { className: 'w-10' },
+        },
+      ]
+    : []
+
   return [
-    {
-      id: 'select',
-      header: ({ table }) => (
-        <Checkbox
-          checked={
-            table.getIsAllPageRowsSelected() ||
-            (table.getIsSomePageRowsSelected() && 'indeterminate')
-          }
-          onCheckedChange={(v) => table.toggleAllPageRowsSelected(v === true)}
-          aria-label={t('Select page')}
-        />
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(v) => row.toggleSelected(v === true)}
-          aria-label={t('Select {{name}}', { name: row.original.name })}
-        />
-      ),
-      meta: { className: 'w-10' },
-    },
+    ...selectColumn,
     {
       id: 'account',
       header: t('Account'),
@@ -129,7 +140,9 @@ export function getAccountColumns({
       id: 'group',
       header: t('Group'),
       cell: ({ row: { original: a } }) => (
-        <span className='text-sm'>{a.group?.name ?? '—'}</span>
+        <span className='text-sm'>
+          {a.group ? (privacy ? t('Group hidden') : a.group.name) : '—'}
+        </span>
       ),
     },
     {
@@ -205,84 +218,22 @@ export function getAccountColumns({
         <div className='flex items-center justify-end gap-1.5'>
           <SuggestedAction account={a} now={now} compact />
           <AccountSwitch account={a} />
-          <Button
-            size='icon'
-            variant='outline'
-            className='size-7 rounded-full'
-            onClick={() => onEdit(a)}
-            disabled={privacy}
-            aria-label={t('Edit account')}
-          >
-            <Pencil className='size-3.5' />
-          </Button>
+          {canUpdate && (
+            <Button
+              size='icon'
+              variant='outline'
+              className='size-7 rounded-full'
+              onClick={() => onEdit(a)}
+              disabled={privacy}
+              aria-label={t('Edit account')}
+            >
+              <Pencil className='size-3.5' />
+            </Button>
+          )}
           <AccountMenu account={a} />
         </div>
       ),
       meta: { className: 'w-44' },
     },
   ]
-}
-
-function CreditsCell({
-  account,
-  t,
-  number,
-}: {
-  account: SunoAccount
-  t: TFunction
-  number: (n: number) => string
-}) {
-  const refresh = useRefreshBilling()
-  const disabled = account.status === 'disabled'
-
-  if (!account.billing) {
-    return (
-      <Button
-        type='button'
-        variant='outline'
-        size='sm'
-        className='h-7 gap-1 px-2 text-xs'
-        disabled={refresh.isPending || disabled}
-        onClick={() => refresh.mutate(account.id)}
-        title={account.billingError ?? t('Refresh usage')}
-      >
-        <RefreshCw
-          className={cn('size-3', refresh.isPending && 'animate-spin')}
-        />
-        {refresh.isPending ? t('Loading usage…') : t('Refresh usage')}
-      </Button>
-    )
-  }
-
-  return (
-    <div className='flex items-center gap-1.5'>
-      <div className='w-28 space-y-1'>
-        <div className='flex justify-between text-xs tabular-nums'>
-          <span className='font-medium'>{number(account.billing.credits)}</span>
-          <span className='text-muted-foreground'>
-            {number(account.billing.monthlyUsage)}/
-            {number(account.billing.monthlyLimit)}
-          </span>
-        </div>
-        <UsageBar
-          used={account.billing.monthlyUsage}
-          limit={account.billing.monthlyLimit}
-        />
-      </div>
-      <Button
-        type='button'
-        variant='ghost'
-        size='icon'
-        className='size-6 shrink-0 text-muted-foreground hover:text-foreground'
-        disabled={refresh.isPending || disabled}
-        onClick={() => refresh.mutate(account.id)}
-        title={disabled ? t('Disabled') : t('Refresh usage')}
-        aria-label={t('Refresh usage')}
-      >
-        <RefreshCw
-          className={cn('size-3', refresh.isPending && 'animate-spin')}
-        />
-      </Button>
-    </div>
-  )
 }

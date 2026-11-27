@@ -3,10 +3,31 @@
   window.__suno2apiCaptureHooked = true;
 
   const MSG_TYPE = "suno2api-capture";
+  const ALLOWED_API_HOST_RE = /^([a-z0-9-]+\.)?suno\.(com|ai)$/i;
   const CLERK_CLIENT_URL = /\/v1\/client(\?|$)/;
   const CLERK_SESSION_URL = /\/v1\/client\/sessions\/([^/?#]+)/;
   const CLERK_VERSION_PARAM = /[?&]_clerk_js_version=([^&#]+)/;
   const SESSION_ID_RE = /^(sess|session)_/;
+
+  function parseAllowedApiUrl(rawUrl) {
+    if (!rawUrl) return null;
+    try {
+      const parsed = new URL(rawUrl, window.location.href);
+      if (parsed.protocol !== "https:") return null;
+      if (!ALLOWED_API_HOST_RE.test(parsed.hostname)) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function safeDecodeURIComponent(value) {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
 
   function headerValue(headers, name) {
     if (!headers) return "";
@@ -65,10 +86,12 @@
     window.postMessage(payload, window.location.origin);
   }
 
-  // Request-side capture: Authorization on any Suno API call, plus the Clerk
-  // version / session id that appear in FAPI URLs.
+  // Request-side capture: Authorization on Suno/Clerk API calls only, plus
+  // the Clerk version / session id that appear in FAPI URLs.
   function captureFromRequest(input, init) {
-    const url = requestUrl(input, init);
+    const parsed = parseAllowedApiUrl(requestUrl(input, init));
+    if (!parsed) return;
+    const url = parsed.href;
     let token = "";
     if (typeof Request !== "undefined" && input instanceof Request) {
       token = headerValue(input.headers, "authorization");
@@ -79,11 +102,11 @@
 
     let sessionId = "";
     let clerkVersion = "";
-    if (url.includes("/v1/client")) {
+    if (parsed.pathname.includes("/v1/client")) {
       const pathMatch = url.match(CLERK_SESSION_URL);
       if (pathMatch && SESSION_ID_RE.test(pathMatch[1])) sessionId = pathMatch[1];
       const versionMatch = url.match(CLERK_VERSION_PARAM);
-      if (versionMatch) clerkVersion = decodeURIComponent(versionMatch[1]);
+      if (versionMatch) clerkVersion = safeDecodeURIComponent(versionMatch[1]);
     }
     publishCapture({ sessionId, token, clerkVersion });
   }
@@ -108,12 +131,24 @@
 
   const originalFetch = window.fetch;
   window.fetch = function (input, init) {
-    let result;
+    let parsedUrl = null;
     try {
-      captureFromRequest(input, init);
-      result = originalFetch.apply(this, arguments);
-      const url = requestUrl(input, init);
-      if (String(url || "").includes("/v1/client")) {
+      parsedUrl = parseAllowedApiUrl(requestUrl(input, init));
+      if (parsedUrl) {
+        captureFromRequest(input, init);
+      }
+    } catch {
+      // Never interfere with the page request.
+    }
+    const result = originalFetch.apply(this, arguments);
+    try {
+      if (
+        parsedUrl &&
+        parsedUrl.pathname.includes("/v1/client") &&
+        result &&
+        typeof result.then === "function"
+      ) {
+        const href = parsedUrl.href;
         result.then(
           (response) => {
             if (response && typeof response.clone === "function") {
@@ -121,19 +156,18 @@
                 response
                   .clone()
                   .json()
-                  .then((body) => readClerkJson(url, body))
+                  .then((body) => readClerkJson(href, body))
                   .catch(() => {});
               } catch {
                 // clone can throw on an already-consumed body; ignore.
               }
             }
-            return response;
           },
           () => {}
         );
       }
     } catch {
-      result = originalFetch.apply(this, arguments);
+      // Never interfere with the page request.
     }
     return result;
   };
@@ -157,30 +191,33 @@
 
   XMLHttpRequest.prototype.send = function () {
     try {
-      const url = this.__suno2apiUrl;
-      if (this.__suno2apiToken || url.includes("/v1/client")) {
-        captureFromRequest(url, {
-          headers: this.__suno2apiToken
-            ? { authorization: this.__suno2apiToken }
-            : undefined,
-        });
-      }
-      if (url.includes("/v1/client")) {
-        this.addEventListener("load", () => {
-          try {
-            let body = null;
-            if (this.responseType === "json") {
-              // responseText throws for responseType "json"; response is
-              // already the parsed object.
-              body = this.response;
-            } else if (this.responseType === "" || this.responseType === "text") {
-              body = JSON.parse(this.responseText);
+      const parsed = parseAllowedApiUrl(this.__suno2apiUrl);
+      if (parsed) {
+        const href = parsed.href;
+        if (this.__suno2apiToken || parsed.pathname.includes("/v1/client")) {
+          captureFromRequest(href, {
+            headers: this.__suno2apiToken
+              ? { authorization: this.__suno2apiToken }
+              : undefined,
+          });
+        }
+        if (parsed.pathname.includes("/v1/client")) {
+          this.addEventListener("load", () => {
+            try {
+              let body = null;
+              if (this.responseType === "json") {
+                // responseText throws for responseType "json"; response is
+                // already the parsed object.
+                body = this.response;
+              } else if (this.responseType === "" || this.responseType === "text") {
+                body = JSON.parse(this.responseText);
+              }
+              readClerkJson(href, body);
+            } catch {
+              // Response body may be non-JSON; nothing to capture then.
             }
-            readClerkJson(url, body);
-          } catch {
-            // Response body may be non-JSON; nothing to capture then.
-          }
-        });
+          });
+        }
       }
     } catch {
       // Same as fetch: never interfere with the page request.

@@ -5,6 +5,7 @@ import { AlertCircle, KeyRound, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { apiErrorMessage } from '@/lib/api-error'
+import { isHttpUrl } from '@/lib/url'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -29,7 +30,7 @@ export function SsoButton({ label, redirect, primary }: SsoButtonProps) {
         body: { redirect },
         throwOnError: true,
       })
-      if (!data.authorizationUrl) {
+      if (!data.authorizationUrl || !isHttpUrl(data.authorizationUrl)) {
         toast.error(t('Single sign-on failed. Please try again.'))
         setPending(false)
         return

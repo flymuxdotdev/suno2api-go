@@ -216,7 +216,7 @@ async function collectRefreshToken(storeId) {
     if (seen.has(key)) continue;
     seen.add(key);
     if (!anyValue) anyValue = value;
-    const isAuthHost = item.hostOnly || item.domain === "auth.suno.com";
+    const isAuthHost = item.domain === "auth.suno.com";
     if (isAuthHost && !authHostValue) authHostValue = value;
   }
   return authHostValue || anyValue;
@@ -518,8 +518,41 @@ function downloadJson(filename, data) {
     type: "application/json",
   });
   const url = URL.createObjectURL(blob);
-  chrome.downloads.download({ url, filename, saveAs: true });
-  setTimeout(() => URL.revokeObjectURL(url), 3000);
+  let targetId = null;
+  let revoked = false;
+  const cleanup = () => {
+    if (revoked) return;
+    revoked = true;
+    if (chrome.downloads?.onChanged?.removeListener) {
+      chrome.downloads.onChanged.removeListener(onChanged);
+    }
+    URL.revokeObjectURL(url);
+  };
+  const onChanged = (delta) => {
+    if (targetId === null || delta.id !== targetId) return;
+    const state = delta.state?.current;
+    if (state === "complete" || state === "interrupted") {
+      cleanup();
+    }
+  };
+  if (chrome.downloads?.onChanged?.addListener) {
+    chrome.downloads.onChanged.addListener(onChanged);
+  }
+  chrome.downloads.download({ url, filename, saveAs: true }, (downloadId) => {
+    if (chrome.runtime.lastError || typeof downloadId !== "number") {
+      cleanup();
+      return;
+    }
+    targetId = downloadId;
+    if (chrome.downloads?.search) {
+      chrome.downloads.search({ id: downloadId }, (items) => {
+        const state = items?.[0]?.state;
+        if (state === "complete" || state === "interrupted") {
+          cleanup();
+        }
+      });
+    }
+  });
 }
 
 async function scan(isManualRefresh = false) {
@@ -624,27 +657,76 @@ function normalizeServerUrl(raw) {
   return String(raw || "").trim().replace(/\/+$/, "");
 }
 
+function isLoopbackHost(hostname) {
+  const h = String(hostname || "").toLowerCase();
+  return (
+    h === "localhost" ||
+    h === "127.0.0.1" ||
+    h === "::1" ||
+    h === "[::1]" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)
+  );
+}
+
+function validateServerUrl(raw) {
+  const normalized = normalizeServerUrl(raw);
+  let parsed;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return { ok: false, reason: "invalid" };
+  }
+  if (parsed.protocol === "https:") {
+    return { ok: true, url: normalized, origin: parsed.origin };
+  }
+  if (parsed.protocol === "http:") {
+    if (isLoopbackHost(parsed.hostname)) {
+      return { ok: true, url: normalized, origin: parsed.origin };
+    }
+    return { ok: false, reason: "https_required" };
+  }
+  return { ok: false, reason: "invalid" };
+}
+
 function originPatternFor(serverUrl) {
   const u = new URL(serverUrl);
   return { origin: u.origin, pattern: `${u.origin}/*` };
 }
 
 function ensureOriginPermission(serverUrl) {
-  const { origin, pattern } = originPatternFor(serverUrl);
+  let origin = "";
+  let pattern = "";
+  try {
+    ({ origin, pattern } = originPatternFor(serverUrl));
+  } catch {
+    return Promise.resolve({ ok: false, origin: "" });
+  }
   return new Promise((resolve) => {
     if (!chrome.permissions) {
       resolve({ ok: true, origin });
       return;
     }
-    chrome.permissions.contains({ origins: [pattern] }, (has) => {
-      if (has) {
-        resolve({ ok: true, origin });
-        return;
-      }
-      chrome.permissions.request({ origins: [pattern] }, (granted) => {
-        resolve({ ok: Boolean(granted), origin });
+    try {
+      chrome.permissions.contains({ origins: [pattern] }, (has) => {
+        if (chrome.runtime.lastError) {
+          resolve({ ok: false, origin });
+          return;
+        }
+        if (has) {
+          resolve({ ok: true, origin });
+          return;
+        }
+        chrome.permissions.request({ origins: [pattern] }, (granted) => {
+          if (chrome.runtime.lastError) {
+            resolve({ ok: false, origin });
+            return;
+          }
+          resolve({ ok: Boolean(granted), origin });
+        });
       });
-    });
+    } catch {
+      resolve({ ok: false, origin });
+    }
   });
 }
 
@@ -675,15 +757,33 @@ pushUpstreamBtn.addEventListener("click", async () => {
   }
 
   const { serverUrl, adminApiKey } = lastState.upstream;
+  const check = validateServerUrl(serverUrl);
+  if (!check.ok) {
+    setStatus(
+      check.reason === "https_required"
+        ? "msgUpstreamHttpsRequired"
+        : "msgUpstreamInvalid",
+      "err"
+    );
+    renderAll();
+    return;
+  }
   pushUpstreamBtn.disabled = true;
   setStatus("msgPushing", "neutral");
   try {
-    const perm = await ensureOriginPermission(serverUrl);
+    const perm = await ensureOriginPermission(check.url);
     if (!perm.ok) {
-      setStatus("msgHostPermDenied", "warn", { origin: perm.origin });
+      setStatus("msgHostPermDenied", "warn", { origin: perm.origin || check.origin });
       return;
     }
-    const resp = await fetch(`${serverUrl}/api/admin/suno/accounts/import`, {
+    const credentials = {
+      authType: "oauth",
+      oauthRefreshToken: lastState.refreshToken,
+    };
+    if (lastState.session?.sessionId) {
+      credentials.oauthSessionId = lastState.session.sessionId;
+    }
+    const resp = await fetch(`${check.url}/api/admin/suno/accounts/import`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${adminApiKey}`,
@@ -691,10 +791,7 @@ pushUpstreamBtn.addEventListener("click", async () => {
         "X-Requested-With": "XMLHttpRequest",
       },
       body: JSON.stringify({
-        credentials: {
-          authType: "oauth",
-          oauthRefreshToken: lastState.refreshToken,
-        },
+        credentials,
         weight: 1,
       }),
     });
@@ -728,21 +825,28 @@ backBtn.addEventListener("click", () => {
 });
 
 testUpstreamBtn.addEventListener("click", async () => {
-  const serverUrl = normalizeServerUrl(serverUrlInput.value);
+  const check = validateServerUrl(serverUrlInput.value);
   const adminApiKey = adminKeyInput.value.trim();
-  if (!/^https?:\/\/.+/.test(serverUrl) || !adminApiKey) {
-    setSettingsStatus("msgUpstreamInvalid", "err");
+  if (!check.ok || !adminApiKey) {
+    setSettingsStatus(
+      !check.ok && check.reason === "https_required"
+        ? "msgUpstreamHttpsRequired"
+        : "msgUpstreamInvalid",
+      "err"
+    );
     return;
   }
   testUpstreamBtn.disabled = true;
   setSettingsStatus("msgTesting", "neutral");
   try {
-    const perm = await ensureOriginPermission(serverUrl);
+    const perm = await ensureOriginPermission(check.url);
     if (!perm.ok) {
-      setSettingsStatus("msgHostPermDenied", "warn", { origin: perm.origin });
+      setSettingsStatus("msgHostPermDenied", "warn", {
+        origin: perm.origin || check.origin,
+      });
       return;
     }
-    const resp = await fetch(`${serverUrl}/api/auth/me`, {
+    const resp = await fetch(`${check.url}/api/auth/me`, {
       method: "GET",
       headers: {
         Authorization: `Bearer ${adminApiKey}`,
@@ -771,23 +875,41 @@ testUpstreamBtn.addEventListener("click", async () => {
 });
 
 saveUpstreamBtn.addEventListener("click", async () => {
-  const serverUrl = normalizeServerUrl(serverUrlInput.value);
+  const check = validateServerUrl(serverUrlInput.value);
   const adminApiKey = adminKeyInput.value.trim();
-  if (!/^https?:\/\/.+/.test(serverUrl) || !adminApiKey) {
-    setSettingsStatus("msgUpstreamInvalid", "err");
+  if (!check.ok || !adminApiKey) {
+    setSettingsStatus(
+      !check.ok && check.reason === "https_required"
+        ? "msgUpstreamHttpsRequired"
+        : "msgUpstreamInvalid",
+      "err"
+    );
     return;
   }
-  serverUrlInput.value = serverUrl;
-  lastState.upstream = { serverUrl, adminApiKey };
-  await ensureOriginPermission(serverUrl);
-  if (chrome.storage?.local) {
-    chrome.storage.local.set({ [UPSTREAM_CONFIG_KEY]: lastState.upstream }, () => {
+  saveUpstreamBtn.disabled = true;
+  try {
+    const perm = await ensureOriginPermission(check.url);
+    if (!perm.ok) {
+      setSettingsStatus("msgHostPermDenied", "warn", {
+        origin: perm.origin || check.origin,
+      });
+      return;
+    }
+    serverUrlInput.value = check.url;
+    lastState.upstream = { serverUrl: check.url, adminApiKey };
+    if (chrome.storage?.local) {
+      chrome.storage.local.set({ [UPSTREAM_CONFIG_KEY]: lastState.upstream }, () => {
+        setSettingsStatus("msgUpstreamSaved", "ok");
+        setStatus("msgUpstreamSaved", "ok");
+        renderAll();
+      });
+    } else {
       setSettingsStatus("msgUpstreamSaved", "ok");
-      setStatus("msgUpstreamSaved", "ok");
-      renderAll();
-    });
-  } else {
-    setSettingsStatus("msgUpstreamSaved", "ok");
+    }
+  } catch (error) {
+    setSettingsStatus("msgTestFailed", "err", { err: String(error?.message || error) });
+  } finally {
+    saveUpstreamBtn.disabled = false;
   }
 });
 

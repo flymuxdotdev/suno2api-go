@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { SearchInput } from '@/components/search-input'
-import type { AccountAuthType, AccountTier } from '../data/types'
+import type { AccountTier } from '../data/types'
 
 export type AccountSort =
   | 'manual'
@@ -28,7 +28,6 @@ export type AccountFilters = {
   q: string
   group: string
   tier: AccountTier | 'all'
-  authType: AccountAuthType | 'all'
   sort: AccountSort
 }
 
@@ -115,20 +114,6 @@ export function AccountsToolbar({
               {t(tier.label)}
             </SelectItem>
           ))}
-        </SelectContent>
-      </Select>
-      <Select
-        value={filters.authType}
-        onValueChange={(authType) =>
-          onChange({ authType: authType as AccountFilters['authType'] })
-        }
-      >
-        <SelectTrigger size='sm' className='h-8 w-28' aria-label={t('Type')}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value='all'>{t('All types')}</SelectItem>
-          <SelectItem value='oauth'>OAuth</SelectItem>
         </SelectContent>
       </Select>
       <Select

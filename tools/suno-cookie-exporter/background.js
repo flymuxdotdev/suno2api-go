@@ -12,6 +12,15 @@ const OBSERVED_URLS = ["https://*.suno.com/*", "https://*.suno.ai/*"];
 const CLERK_SESSION_PATH = /\/v1\/client\/sessions\/([^/?#]+)/;
 const CLERK_VERSION_PARAM = /[?&]_clerk_js_version=([^&#]+)/;
 const SESSION_ID_RE = /^(sess|session)_/;
+const SUNO_TAB_URL_RE = /^https:\/\/([a-z0-9-]+\.)?suno\.com(\/|$)/i;
+
+function safeDecodeURIComponent(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
 
 function headerValue(headers, name) {
   if (!Array.isArray(headers)) return "";
@@ -62,8 +71,10 @@ function persistSession(fields) {
   chrome.storage.session.set(patch);
 }
 
-chrome.runtime.onMessage.addListener((message) => {
+chrome.runtime.onMessage.addListener((message, sender) => {
   if (!message || message.type !== "suno2api-capture") return;
+  const tabUrl = String(sender?.tab?.url || "");
+  if (!SUNO_TAB_URL_RE.test(tabUrl)) return;
   persistSession({
     sessionId: message.session_id,
     token: message.access_token,
@@ -81,7 +92,7 @@ chrome.webRequest.onBeforeSendHeaders.addListener(
       const pathMatch = url.match(CLERK_SESSION_PATH);
       if (pathMatch && SESSION_ID_RE.test(pathMatch[1])) sessionId = pathMatch[1];
       const versionMatch = url.match(CLERK_VERSION_PARAM);
-      if (versionMatch) clerkVersion = decodeURIComponent(versionMatch[1]);
+      if (versionMatch) clerkVersion = safeDecodeURIComponent(versionMatch[1]);
     }
 
     // Studio API calls carry the live access JWT in Authorization; the page

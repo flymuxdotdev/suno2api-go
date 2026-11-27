@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { msg } from '@/i18n/msg'
-import { RefreshCw } from 'lucide-react'
+import { LayoutDashboard, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -25,8 +26,12 @@ const RANGES: { value: DashboardRange; label: string }[] = [
 /** The console home: gateway traffic, Suno models, the account pool and keys. */
 export function Dashboard() {
   const { t } = useTranslation()
+  const can = useCan()
+  const canReadUsage = can('usage:read')
   const [range, setRange] = useState<DashboardRange>('24h')
-  const { data, isFetching, refetch } = useDashboardStats(range)
+  const { data, isError, isFetching, refetch } = useDashboardStats(range, {
+    enabled: canReadUsage,
+  })
 
   return (
     <>
@@ -34,34 +39,61 @@ export function Dashboard() {
       <SectionPage
         title={t('Dashboard')}
         actions={
-          <>
-            <Tabs
-              value={range}
-              onValueChange={(v) => setRange(v as DashboardRange)}
-            >
-              <TabsList>
-                {RANGES.map((r) => (
-                  <TabsTrigger key={r.value} value={r.value}>
-                    {t(r.label)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-            <Button
-              variant='outline'
-              size='icon'
-              className='size-8'
-              aria-label={t('Refresh')}
-              onClick={() => void refetch()}
-            >
-              <RefreshCw
-                className={cn('size-4', isFetching && 'animate-spin')}
-              />
-            </Button>
-          </>
+          canReadUsage ? (
+            <>
+              <Tabs
+                value={range}
+                onValueChange={(v) => setRange(v as DashboardRange)}
+              >
+                <TabsList>
+                  {RANGES.map((r) => (
+                    <TabsTrigger key={r.value} value={r.value}>
+                      {t(r.label)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+              <Button
+                variant='outline'
+                size='icon'
+                className='size-8'
+                aria-label={t('Refresh')}
+                onClick={() => void refetch()}
+              >
+                <RefreshCw
+                  className={cn('size-4', isFetching && 'animate-spin')}
+                />
+              </Button>
+            </>
+          ) : undefined
         }
       >
-        {data ? (
+        {!canReadUsage ? (
+          <div className='flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-6 py-16 text-center'>
+            <LayoutDashboard className='size-8 text-muted-foreground/60' />
+            <p className='text-sm font-medium'>{t('Welcome to Suno2API')}</p>
+            <p className='max-w-md text-sm text-muted-foreground'>
+              {t(
+                'Your account does not have permission to view dashboard statistics. Use the sidebar to open the pages you have access to.'
+              )}
+            </p>
+          </div>
+        ) : isError && !data ? (
+          <div className='flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center'>
+            <p className='text-sm text-muted-foreground'>
+              {t('Could not load dashboard statistics.')}
+            </p>
+            <Button
+              variant='outline'
+              size='sm'
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              <RefreshCw className={cn(isFetching && 'animate-spin')} />
+              {t('Retry')}
+            </Button>
+          </div>
+        ) : data ? (
           <div className='space-y-4'>
             <KpiCards stats={data} />
             <TrendChart stats={data} />

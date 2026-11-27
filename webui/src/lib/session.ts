@@ -78,7 +78,23 @@ export function displayNameOf(user: { displayName: string; email: string }) {
  * `?redirect=` cannot send the user to another site.
  */
 export function safeRedirect(target: string | undefined): string {
-  return target && target.startsWith('/') && !target.startsWith('//')
-    ? target
-    : '/'
+  if (!target || !target.startsWith('/') || target.startsWith('//')) {
+    return '/'
+  }
+  for (let i = 0; i < target.length; i++) {
+    const code = target.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f || code === 0x5c) {
+      return '/'
+    }
+  }
+  try {
+    if (
+      new URL(target, 'https://app.invalid').origin !== 'https://app.invalid'
+    ) {
+      return '/'
+    }
+  } catch {
+    return '/'
+  }
+  return target
 }

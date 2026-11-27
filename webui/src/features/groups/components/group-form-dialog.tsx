@@ -125,7 +125,15 @@ function GroupForm({
   const [order, setOrder] = useState<GroupPriorityOrder>(
     editing?.priorityOrder ?? 'inherit'
   )
-  const [models, setModels] = useState<string[]>(editing?.models ?? [])
+  const [models, setModels] = useState<string[]>(() =>
+    Array.from(new Set(editing?.models ?? []))
+  )
+  const modelChoices = [
+    ...SUNO_MODELS,
+    ...Array.from(
+      new Set((editing?.models ?? []).filter((m) => !SUNO_MODELS.includes(m)))
+    ),
+  ]
 
   const trimmed = name.trim()
   const taken = names.some(
@@ -138,7 +146,10 @@ function GroupForm({
     description: description.trim(),
     dispatch,
     priorityOrder: dispatch === 'balanced' ? 'inherit' : order,
-    models: SUNO_MODELS.filter((m) => models.includes(m)),
+    models: [
+      ...SUNO_MODELS.filter((m) => models.includes(m)),
+      ...models.filter((m) => !SUNO_MODELS.includes(m)),
+    ],
   })
 
   const dispatchHint: Record<GroupDispatch, string> = {
@@ -229,7 +240,7 @@ function GroupForm({
           hint={t('Models the group’s keys may use. None ticked: every model.')}
         >
           <div className='grid grid-cols-2 gap-2 rounded-lg border p-3'>
-            {SUNO_MODELS.map((m) => (
+            {modelChoices.map((m) => (
               <label
                 key={m}
                 className='flex cursor-pointer items-center gap-2 font-mono text-xs'
@@ -238,7 +249,11 @@ function GroupForm({
                   checked={models.includes(m)}
                   onCheckedChange={(on) =>
                     setModels((list) =>
-                      on ? [...list, m] : list.filter((x) => x !== m)
+                      on
+                        ? list.includes(m)
+                          ? list
+                          : [...list, m]
+                        : list.filter((x) => x !== m)
                     )
                   }
                 />

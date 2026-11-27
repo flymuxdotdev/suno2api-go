@@ -29,6 +29,8 @@ import type { Proxy } from '../data/types'
 type ColumnOptions = {
   t: TFunction
   relative: (iso: string) => string
+  canUpdate: boolean
+  canDelete: boolean
   testing: (id: string) => boolean
   onTest: (proxy: Proxy) => void
   onEdit: (proxy: Proxy) => void
@@ -41,8 +43,10 @@ const DAY = 86_400_000
 
 /** "US" → 🇺🇸 */
 function flag(country: string) {
+  const code = country.trim().toUpperCase()
+  if (!/^[A-Z]{2}$/.test(code)) return ''
   return String.fromCodePoint(
-    ...[...country.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)
+    ...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)
   )
 }
 
@@ -50,6 +54,8 @@ function flag(country: string) {
 export function getProxyColumns({
   t,
   relative,
+  canUpdate,
+  canDelete,
   testing,
   onTest,
   onEdit,
@@ -57,28 +63,37 @@ export function getProxyColumns({
   onDelete,
   onShowAccounts,
 }: ColumnOptions): ColumnDef<Proxy>[] {
+  const selectColumn: ColumnDef<Proxy>[] =
+    canUpdate || canDelete
+      ? [
+          {
+            id: 'select',
+            header: ({ table }) => (
+              <Checkbox
+                checked={
+                  table.getIsAllPageRowsSelected() ||
+                  (table.getIsSomePageRowsSelected() && 'indeterminate')
+                }
+                onCheckedChange={(v) =>
+                  table.toggleAllPageRowsSelected(v === true)
+                }
+                aria-label={t('Select page')}
+              />
+            ),
+            cell: ({ row }) => (
+              <Checkbox
+                checked={row.getIsSelected()}
+                onCheckedChange={(v) => row.toggleSelected(v === true)}
+                aria-label={t('Select {{name}}', { name: row.original.name })}
+              />
+            ),
+            meta: { className: 'w-10' },
+          },
+        ]
+      : []
+
   return [
-    {
-      id: 'select',
-      header: ({ table }) => (
-        <Checkbox
-          checked={
-            table.getIsAllPageRowsSelected() ||
-            (table.getIsSomePageRowsSelected() && 'indeterminate')
-          }
-          onCheckedChange={(v) => table.toggleAllPageRowsSelected(v === true)}
-          aria-label={t('Select page')}
-        />
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(v) => row.toggleSelected(v === true)}
-          aria-label={t('Select {{name}}', { name: row.original.name })}
-        />
-      ),
-      meta: { className: 'w-10' },
-    },
+    ...selectColumn,
     {
       id: 'name',
       header: t('Name'),
@@ -117,7 +132,9 @@ export function getProxyColumns({
             <div className='font-mono'>{p.check.exitIp}</div>
             {p.check.country && (
               <div className='text-muted-foreground'>
-                {flag(p.check.country)} {p.check.city ?? p.check.country}
+                {[flag(p.check.country), p.check.city ?? p.check.country]
+                  .filter(Boolean)
+                  .join(' ')}
               </div>
             )}
           </div>
@@ -315,29 +332,37 @@ export function getProxyColumns({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align='end' className='w-48'>
-                <DropdownMenuItem
-                  disabled={testing(p.id)}
-                  onSelect={() => onTest(p)}
-                >
-                  <Activity />
-                  {t('Test')}
-                </DropdownMenuItem>
+                {canUpdate && (
+                  <DropdownMenuItem
+                    disabled={testing(p.id)}
+                    onSelect={() => onTest(p)}
+                  >
+                    <Activity />
+                    {t('Test')}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={() => onCopy(p)}>
                   <Copy />
                   {t('Copy proxy URL')}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onEdit(p)}>
-                  <Pencil />
-                  {t('Edit')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant='destructive'
-                  onSelect={() => onDelete(p)}
-                >
-                  <Trash2 />
-                  {t('Delete')}
-                </DropdownMenuItem>
+                {canUpdate && (
+                  <DropdownMenuItem onSelect={() => onEdit(p)}>
+                    <Pencil />
+                    {t('Edit')}
+                  </DropdownMenuItem>
+                )}
+                {canDelete && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant='destructive'
+                      onSelect={() => onDelete(p)}
+                    >
+                      <Trash2 />
+                      {t('Delete')}
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

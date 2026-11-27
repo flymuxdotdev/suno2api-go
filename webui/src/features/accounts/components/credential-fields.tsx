@@ -70,7 +70,7 @@ export function CredentialFields({
           if (parsed)
             set({
               refreshToken: parsed.refreshToken,
-              sessionId: '',
+              sessionId: parsed.sessionId,
             })
           else set({ refreshToken: e.target.value, sessionId: '' })
         }}

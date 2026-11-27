@@ -4,6 +4,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Pencil, RotateCcw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNumbers, useRelativeTime } from '@/lib/format'
+import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -56,6 +57,9 @@ export function AccountCard({
   onEdit,
 }: AccountCardProps) {
   const { t } = useTranslation()
+  const can = useCan()
+  const canUpdate = can('account:update')
+  const canSelect = canUpdate || can('account:delete')
   const run = useAccountAction()
   const relative = useRelativeTime()
   const fmt = useNumbers()
@@ -94,17 +98,19 @@ export function AccountCard({
       <div className='space-y-1.5 px-4 pt-3 pb-2'>
         <div className='flex min-w-0 items-start justify-between gap-3'>
           <div className='flex min-w-0 flex-1 items-start gap-2'>
-            <label
-              className='-ms-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-accent'
-              title={selected ? t('Deselect account') : t('Select account')}
-            >
-              <Checkbox
-                className='size-3.5 rounded-full border-primary/50 [&_svg]:size-2.5'
-                checked={selected}
-                onCheckedChange={(v) => onSelectedChange(v === true)}
-                aria-label={t('Select {{name}}', { name })}
-              />
-            </label>
+            {canSelect && (
+              <label
+                className='-ms-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-accent'
+                title={selected ? t('Deselect account') : t('Select account')}
+              >
+                <Checkbox
+                  className='size-3.5 rounded-full border-primary/50 [&_svg]:size-2.5'
+                  checked={selected}
+                  onCheckedChange={(v) => onSelectedChange(v === true)}
+                  aria-label={t('Select {{name}}', { name })}
+                />
+              </label>
+            )}
             <div className='min-w-0 flex-1'>
               <div
                 className='truncate text-sm leading-6 font-semibold'
@@ -131,7 +137,11 @@ export function AccountCard({
             <Badge
               variant='secondary'
               className='max-w-32 px-1.5 py-0'
-              title={t('Group: {{name}}', { name: account.group.name })}
+              title={
+                privacy
+                  ? t('Group hidden')
+                  : t('Group: {{name}}', { name: account.group.name })
+              }
             >
               <span className='truncate'>
                 {privacy ? t('Group hidden') : account.group.name}
@@ -177,20 +187,26 @@ export function AccountCard({
             <span className='truncate text-[11px] text-muted-foreground'>
               {t('Successes')}
             </span>
-            <button
-              type='button'
-              onClick={() => go('resetSuccess')}
-              disabled={run.isPending}
-              className='inline-flex min-h-5 max-w-full items-center gap-1 rounded text-xs font-medium tabular-nums transition-colors hover:text-primary'
-              title={t('{{count}} successes · click to reset', {
-                count: account.successCount,
-              })}
-            >
-              <span className='truncate'>
+            {canUpdate ? (
+              <button
+                type='button'
+                onClick={() => go('resetSuccess')}
+                disabled={run.isPending}
+                className='inline-flex min-h-5 max-w-full items-center gap-1 rounded text-xs font-medium tabular-nums transition-colors hover:text-primary'
+                title={t('{{count}} successes · click to reset', {
+                  count: account.successCount,
+                })}
+              >
+                <span className='truncate'>
+                  {fmt.number(account.successCount)}
+                </span>
+                <RotateCcw className='size-3 shrink-0 text-muted-foreground' />
+              </button>
+            ) : (
+              <span className='inline-flex min-h-5 items-center text-xs font-medium tabular-nums'>
                 {fmt.number(account.successCount)}
               </span>
-              <RotateCcw className='size-3 shrink-0 text-muted-foreground' />
-            </button>
+            )}
           </div>
         </div>
 
@@ -269,17 +285,19 @@ export function AccountCard({
         )}
         <span className='min-w-0 flex-1' />
         <SuggestedAction account={account} now={now} />
-        <Button
-          size='icon'
-          variant='outline'
-          className='size-8 shrink-0 rounded-full'
-          onClick={onEdit}
-          disabled={privacy}
-          title={privacy ? t('Turn privacy off to edit') : t('Edit')}
-          aria-label={t('Edit account')}
-        >
-          <Pencil />
-        </Button>
+        {canUpdate && (
+          <Button
+            size='icon'
+            variant='outline'
+            className='size-8 shrink-0 rounded-full'
+            onClick={onEdit}
+            disabled={privacy}
+            title={privacy ? t('Turn privacy off to edit') : t('Edit')}
+            aria-label={t('Edit account')}
+          >
+            <Pencil />
+          </Button>
+        )}
         <AccountMenu account={account} />
       </div>
       <CreditDetailsDialog

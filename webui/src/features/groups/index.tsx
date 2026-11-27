@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useFormatDateTime } from '@/lib/format'
+import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -44,6 +45,11 @@ import type { GroupWithCounts } from './data/types'
  */
 export function Groups() {
   const { t } = useTranslation()
+  const can = useCan()
+  const canCreate = can('group:create')
+  const canUpdate = can('group:update')
+  const canDelete = can('group:delete')
+  const hasRowActions = canUpdate || canDelete
   const { data, isPending, isFetching, refetch } = useGroups()
   const remove = useDeleteGroups()
   const formatDateTime = useFormatDateTime()
@@ -94,6 +100,8 @@ export function Groups() {
     0
   )
 
+  const colCount = 7 + (canDelete ? 1 : 0) + (hasRowActions ? 1 : 0)
+
   return (
     <>
       <AppHeader />
@@ -101,13 +109,6 @@ export function Groups() {
         title={t('Group Management')}
         actions={
           <>
-            <Badge
-              variant='outline'
-              className='border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-              title={t('The backend has no groups yet; these are made up.')}
-            >
-              {t('Sample data')}
-            </Badge>
             <Button
               variant='outline'
               size='sm'
@@ -117,14 +118,18 @@ export function Groups() {
               <RefreshCw className={cn(isFetching && 'animate-spin')} />
               {t('Refresh')}
             </Button>
-            <Button size='sm' onClick={() => setForm('create')}>
-              <Plus />
-              {t('New group')}
-            </Button>
+            {canCreate && (
+              <Button size='sm' onClick={() => setForm('create')}>
+                <Plus />
+                {t('New group')}
+              </Button>
+            )}
           </>
         }
       >
-        <div className={cn('space-y-3', chosen.length > 0 && 'pb-16')}>
+        <div
+          className={cn('space-y-3', canDelete && chosen.length > 0 && 'pb-16')}
+        >
           <div className='flex flex-wrap items-center gap-2'>
             <SearchInput
               value={q}
@@ -138,17 +143,19 @@ export function Groups() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className='w-10 bg-table-header'>
-                    <Checkbox
-                      checked={allChosen}
-                      onCheckedChange={(on) =>
-                        setSelected(
-                          on ? new Set(rows.map((g) => g.id)) : new Set()
-                        )
-                      }
-                      aria-label={t('Select all')}
-                    />
-                  </TableHead>
+                  {canDelete && (
+                    <TableHead className='w-10 bg-table-header'>
+                      <Checkbox
+                        checked={allChosen}
+                        onCheckedChange={(on) =>
+                          setSelected(
+                            on ? new Set(rows.map((g) => g.id)) : new Set()
+                          )
+                        }
+                        aria-label={t('Select all')}
+                      />
+                    </TableHead>
+                  )}
                   <TableHead className='bg-table-header'>
                     {t('Group name')}
                   </TableHead>
@@ -168,16 +175,18 @@ export function Groups() {
                   <TableHead className='bg-table-header'>
                     {t('Created')}
                   </TableHead>
-                  <TableHead className='w-12 bg-table-header'>
-                    <span className='sr-only'>{t('Actions')}</span>
-                  </TableHead>
+                  {hasRowActions && (
+                    <TableHead className='w-12 bg-table-header'>
+                      <span className='sr-only'>{t('Actions')}</span>
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={9}
+                      colSpan={colCount}
                       className='h-40 text-center text-muted-foreground'
                     >
                       {isPending ? (
@@ -196,15 +205,17 @@ export function Groups() {
                   rows.map((g) => (
                     <TableRow
                       key={g.id}
-                      data-state={selected.has(g.id) && 'selected'}
+                      data-state={canDelete && selected.has(g.id) && 'selected'}
                     >
-                      <TableCell>
-                        <Checkbox
-                          checked={selected.has(g.id)}
-                          onCheckedChange={(on) => toggle(g.id, on === true)}
-                          aria-label={t('Select {{name}}', { name: g.name })}
-                        />
-                      </TableCell>
+                      {canDelete && (
+                        <TableCell>
+                          <Checkbox
+                            checked={selected.has(g.id)}
+                            onCheckedChange={(on) => toggle(g.id, on === true)}
+                            aria-label={t('Select {{name}}', { name: g.name })}
+                          />
+                        </TableCell>
+                      )}
                       <TableCell className='font-medium'>{g.name}</TableCell>
                       <TableCell className='max-w-64 truncate text-muted-foreground'>
                         {g.description || '—'}
@@ -242,56 +253,66 @@ export function Groups() {
                       <TableCell className='text-sm whitespace-nowrap text-muted-foreground'>
                         {formatDateTime(g.createdAt)}
                       </TableCell>
-                      <TableCell className='text-end'>
-                        <DropdownMenu modal={false}>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              className='size-7'
-                              aria-label={t('Actions for {{name}}', {
-                                name: g.name,
-                              })}
-                            >
-                              <MoreHorizontal className='size-4' />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align='end' className='w-40'>
-                            <DropdownMenuItem onSelect={() => setForm(g)}>
-                              <Pencil />
-                              {t('Edit')}
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              variant='destructive'
-                              onSelect={() => setToDelete([g])}
-                            >
-                              <Trash2 />
-                              {t('Delete')}
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
+                      {hasRowActions && (
+                        <TableCell className='text-end'>
+                          <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                size='icon'
+                                variant='ghost'
+                                className='size-7'
+                                aria-label={t('Actions for {{name}}', {
+                                  name: g.name,
+                                })}
+                              >
+                                <MoreHorizontal className='size-4' />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align='end' className='w-40'>
+                              {canUpdate && (
+                                <DropdownMenuItem onSelect={() => setForm(g)}>
+                                  <Pencil />
+                                  {t('Edit')}
+                                </DropdownMenuItem>
+                              )}
+                              {canUpdate && canDelete && (
+                                <DropdownMenuSeparator />
+                              )}
+                              {canDelete && (
+                                <DropdownMenuItem
+                                  variant='destructive'
+                                  onSelect={() => setToDelete([g])}
+                                >
+                                  <Trash2 />
+                                  {t('Delete')}
+                                </DropdownMenuItem>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      )}
                     </TableRow>
                   ))
                 )}
               </TableBody>
             </Table>
           </div>
-          <BulkActionBar
-            count={chosen.length}
-            onClear={() => setSelected(new Set())}
-          >
-            <Button
-              variant='ghost'
-              size='sm'
-              className='text-destructive hover:text-destructive'
-              onClick={() => setToDelete(chosen)}
+          {canDelete && (
+            <BulkActionBar
+              count={chosen.length}
+              onClear={() => setSelected(new Set())}
             >
-              <Trash2 />
-              {t('Delete')}
-            </Button>
-          </BulkActionBar>
+              <Button
+                variant='ghost'
+                size='sm'
+                className='text-destructive hover:text-destructive'
+                onClick={() => setToDelete(chosen)}
+              >
+                <Trash2 />
+                {t('Delete')}
+              </Button>
+            </BulkActionBar>
+          )}
         </div>
       </SectionPage>
 

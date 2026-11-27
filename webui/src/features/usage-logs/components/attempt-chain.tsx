@@ -45,7 +45,7 @@ export function AttemptChain({ log }: { log: UsageLog }) {
               {t('Attempt {{n}}', { n: a.n })} ·{' '}
               {a.outcome === 'success'
                 ? t('Succeeded')
-                : t(ERROR_LABELS[a.outcome])}
+                : t(ERROR_LABELS[a.outcome] ?? a.outcome)}
               {a.httpStatus !== null && ` · HTTP ${a.httpStatus}`}
             </TooltipContent>
           </Tooltip>

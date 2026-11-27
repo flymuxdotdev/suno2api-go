@@ -1,6 +1,7 @@
 import { withQueryClient } from '@/test-utils/query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
+import { userEvent } from 'vitest/browser'
 import { SignIn } from '.'
 
 const search = vi.hoisted(() => ({
@@ -77,5 +78,21 @@ describe('SignIn', () => {
     await expect
       .element(screen.getByRole('alert'))
       .toHaveTextContent(/no account for your email address/)
+  })
+
+  it('rejects non-http OIDC authorizationUrl instead of navigating', async () => {
+    sdk.getAuthConfig.mockResolvedValue(config({}))
+    sdk.startOidc.mockResolvedValue({
+      data: { authorizationUrl: 'javascript:alert(1)' },
+    })
+    const screen = await render(withQueryClient(<SignIn />))
+
+    const sso = screen.getByRole('button', { name: 'Sign in with Casdoor' })
+    await userEvent.click(sso)
+
+    await expect
+      .element(screen.getByText('Single sign-on failed. Please try again.'))
+      .toBeInTheDocument()
+    await expect.element(sso).not.toBeDisabled()
   })
 })

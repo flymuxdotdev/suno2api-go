@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNumbers, useRelativeTime } from '@/lib/format'
+import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -77,6 +78,11 @@ type Confirm = { kind: 'rotate' | 'resetStats' | 'delete'; keys: ApiKey[] }
  */
 export function ApiKeys() {
   const { t } = useTranslation()
+  const can = useCan()
+  const canCreate = can('api_key:create')
+  const canUpdate = can('api_key:update')
+  const canDelete = can('api_key:delete')
+  const canBulk = canUpdate || canDelete
   const { data, isPending, isFetching, refetch } = useApiKeys()
   const groups = useGroupOptions()
   const action = useKeyAction()
@@ -126,6 +132,8 @@ export function ApiKeys() {
         number,
         compact,
         relative,
+        canUpdate,
+        canDelete,
         onEdit: setForm,
         onToggle: (k) =>
           action.mutate({
@@ -136,7 +144,7 @@ export function ApiKeys() {
       }),
     // `action.mutate` is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, number, compact, relative]
+    [t, number, compact, relative, canUpdate, canDelete]
   )
 
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -190,10 +198,9 @@ export function ApiKeys() {
       },
       resetStats: {
         title: t('Reset stats?'),
-        desc: t(
-          'Calls, songs and credits for {{name}} go back to 0, and so does the usage its limit counts.',
-          { name: single?.name }
-        ),
+        desc: t('Call and song counters for {{name}} will go back to 0.', {
+          name: single?.name,
+        }),
       },
       delete: {
         title: t('Delete keys?'),
@@ -224,10 +231,12 @@ export function ApiKeys() {
               <RefreshCw className={cn(isFetching && 'animate-spin')} />
               {t('Refresh')}
             </Button>
-            <Button size='sm' onClick={() => setForm('create')}>
-              <Plus />
-              {t('New API key')}
-            </Button>
+            {canCreate && (
+              <Button size='sm' onClick={() => setForm('create')}>
+                <Plus />
+                {t('New API key')}
+              </Button>
+            )}
           </>
         }
       >
@@ -378,49 +387,57 @@ export function ApiKeys() {
             </Table>
           </div>
 
-          <BulkActionBar
-            count={selected.length}
-            onClear={() => setRowSelection({})}
-          >
-            <Button
-              variant='ghost'
-              size='sm'
-              disabled={action.isPending}
-              onClick={() =>
-                action.mutate({
-                  action: 'enable',
-                  ids: selected.map((k) => k.id),
-                })
-              }
+          {canBulk && (
+            <BulkActionBar
+              count={selected.length}
+              onClear={() => setRowSelection({})}
             >
-              <Power />
-              {t('Enable')}
-            </Button>
-            <Button
-              variant='ghost'
-              size='sm'
-              disabled={action.isPending}
-              onClick={() =>
-                action.mutate({
-                  action: 'disable',
-                  ids: selected.map((k) => k.id),
-                })
-              }
-            >
-              <PowerOff />
-              {t('Disable')}
-            </Button>
-            <Button
-              variant='ghost'
-              size='sm'
-              className='text-destructive hover:text-destructive'
-              disabled={action.isPending}
-              onClick={() => setConfirm({ kind: 'delete', keys: selected })}
-            >
-              <Trash2 />
-              {t('Delete')}
-            </Button>
-          </BulkActionBar>
+              {canUpdate && (
+                <>
+                  <Button
+                    variant='ghost'
+                    size='sm'
+                    disabled={action.isPending}
+                    onClick={() =>
+                      action.mutate({
+                        action: 'enable',
+                        ids: selected.map((k) => k.id),
+                      })
+                    }
+                  >
+                    <Power />
+                    {t('Enable')}
+                  </Button>
+                  <Button
+                    variant='ghost'
+                    size='sm'
+                    disabled={action.isPending}
+                    onClick={() =>
+                      action.mutate({
+                        action: 'disable',
+                        ids: selected.map((k) => k.id),
+                      })
+                    }
+                  >
+                    <PowerOff />
+                    {t('Disable')}
+                  </Button>
+                </>
+              )}
+              {canDelete && (
+                <Button
+                  variant='ghost'
+                  size='sm'
+                  className='text-destructive hover:text-destructive'
+                  disabled={action.isPending}
+                  onClick={() => setConfirm({ kind: 'delete', keys: selected })}
+                >
+                  <Trash2 />
+                  {t('Delete')}
+                </Button>
+              )}
+            </BulkActionBar>
+          )}
         </div>
         <PageFooter>
           <DataTablePagination table={table} rowCount={rows.length} />

@@ -64,12 +64,12 @@ function Detail({ log }: { log: UsageLog }) {
     <>
       <SheetHeader className='border-b px-5 py-4'>
         <SheetTitle className='flex flex-wrap items-center gap-2'>
-          {t(OPERATION_LABELS[log.operation])}
+          {t(OPERATION_LABELS[log.operation] ?? log.operation)}
           <span className='font-mono text-sm font-normal text-muted-foreground'>
             {log.model}
           </span>
           <Badge variant='outline' className={STATUS_TONES[log.status]}>
-            {t(STATUS_LABELS[log.status])}
+            {t(STATUS_LABELS[log.status] ?? log.status)}
           </Badge>
         </SheetTitle>
         <SheetDescription>{formatDateTime(log.at)}</SheetDescription>
@@ -81,7 +81,9 @@ function Detail({ log }: { log: UsageLog }) {
             <AlertCircle className='mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400' />
             <div className='min-w-0 space-y-0.5'>
               <p className='font-medium text-red-700 dark:text-red-300'>
-                {log.errorType ? t(ERROR_LABELS[log.errorType]) : t('Failed')}
+                {log.errorType
+                  ? t(ERROR_LABELS[log.errorType] ?? log.errorType)
+                  : t('Failed')}
               </p>
               {log.errorMessage && (
                 <p className='font-mono text-xs break-words text-muted-foreground'>
@@ -168,7 +170,7 @@ function Detail({ log }: { log: UsageLog }) {
                     <Badge variant='outline' className={outcomeTone(a.outcome)}>
                       {a.outcome === 'success'
                         ? t('Succeeded')
-                        : t(ERROR_LABELS[a.outcome])}
+                        : t(ERROR_LABELS[a.outcome] ?? a.outcome)}
                     </Badge>
                     <span className='font-medium'>{a.accountName}</span>
                     <span className='ms-auto text-xs text-muted-foreground tabular-nums'>

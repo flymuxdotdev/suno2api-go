@@ -11,6 +11,7 @@ import { Check, Copy, KeyRound, Loader2, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { apiErrorMessage } from '@/lib/api-error'
+import { copyText } from '@/lib/clipboard'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -102,16 +103,13 @@ export function AdminApiKeysSection() {
     })
   }
 
-  async function copyText(text: string, field: 'url' | 'key') {
-    try {
-      await navigator.clipboard.writeText(text)
+  async function handleCopy(text: string, field: 'url' | 'key') {
+    if (await copyText(text)) {
       setCopiedField(field)
       setTimeout(
         () => setCopiedField((cur) => (cur === field ? null : cur)),
         2000
       )
-    } catch {
-      toast.error(t('Could not copy to clipboard'))
     }
   }
 
@@ -298,7 +296,7 @@ export function AdminApiKeysSection() {
                     type='button'
                     variant='outline'
                     size='icon'
-                    onClick={() => void copyText(serverUrl, 'url')}
+                    onClick={() => void handleCopy(serverUrl, 'url')}
                     aria-label={t('Copy')}
                   >
                     {copiedField === 'url' ? (
@@ -324,7 +322,7 @@ export function AdminApiKeysSection() {
                     type='button'
                     variant='outline'
                     size='icon'
-                    onClick={() => void copyText(revealed.plaintext, 'key')}
+                    onClick={() => void handleCopy(revealed.plaintext, 'key')}
                     aria-label={t('Copy')}
                   >
                     {copiedField === 'key' ? (

@@ -6,15 +6,28 @@ import { UsageLogs } from '.'
 import { mockUsageFacets, mockUsageLogs } from './data/mock'
 import type { UsageFilters } from './data/types'
 
+const useUsageLogsSpy = vi.hoisted(() => vi.fn())
+
 // The header needs the app shell (sidebar); the page is what is tested.
 vi.mock('@/components/layout/app-header', () => ({ AppHeader: () => null }))
 vi.mock('./api', () => ({
-  useUsageLogs: (filters: UsageFilters) => ({
-    data: mockUsageLogs(filters),
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
+  useUsageLogs: (
+    filters: UsageFilters,
+    page: { index: number; size: number }
+  ) => {
+    useUsageLogsSpy(filters, page)
+    const all = mockUsageLogs(filters)
+    return {
+      data: {
+        logs: all.slice(page.index * page.size, (page.index + 1) * page.size),
+        total: all.length,
+      },
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      refetch: vi.fn(),
+    }
+  },
   useUsageFacets: () => ({
     data: mockUsageFacets(),
     isLoading: false,
@@ -24,7 +37,13 @@ vi.mock('./api', () => ({
 
 describe('UsageLogs', () => {
   it('opens a call with its attempt trail', async () => {
+    useUsageLogsSpy.mockClear()
     const screen = await render(withQueryClient(<UsageLogs />))
+    expect(useUsageLogsSpy).toHaveBeenCalledWith(expect.any(Object), {
+      index: 0,
+      size: 20,
+    })
+
     await userEvent.click(screen.getByRole('button', { name: 'Failover only' }))
 
     const row = screen.getByRole('row', { name: /Open call/ }).first()

@@ -7,9 +7,14 @@ import type { DashboardRange, DashboardStats } from './data/types'
 const REFRESH_MS = 30_000
 
 /** Dashboard stats for a time range from the backend. */
-export function useDashboardStats(range: DashboardRange) {
+export function useDashboardStats(
+  range: DashboardRange,
+  options?: { enabled?: boolean }
+) {
+  const enabled = options?.enabled ?? true
   return useQuery({
     queryKey: ['dashboard', range],
+    enabled,
     queryFn: async (): Promise<DashboardStats> => {
       const { data } = await getSunoDashboardStats({
         query: { range },
@@ -75,7 +80,8 @@ export function useDashboardStats(range: DashboardRange) {
         },
       }
     },
-    refetchInterval: REFRESH_MS,
+    refetchInterval: (query) =>
+      enabled && !query.state.error ? REFRESH_MS : false,
     staleTime: REFRESH_MS / 2,
   })
 }

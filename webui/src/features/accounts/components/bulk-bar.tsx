@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Coins, KeyRound, Power, PowerOff, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useCan } from '@/lib/session'
 import { Button } from '@/components/ui/button'
 import { BulkActionBar } from '@/components/bulk-action-bar'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -15,8 +16,13 @@ type BulkBarProps = {
 /** Floats at the foot of the page while accounts are selected. */
 export function BulkBar({ ids, onClear }: BulkBarProps) {
   const { t } = useTranslation()
+  const can = useCan()
+  const canUpdate = can('account:update')
+  const canDelete = can('account:delete')
   const run = useAccountAction()
   const [confirmDelete, setConfirmDelete] = useState(false)
+
+  if (!canUpdate && !canDelete) return null
 
   const go = (action: AccountAction) =>
     run.mutate(
@@ -27,52 +33,58 @@ export function BulkBar({ ids, onClear }: BulkBarProps) {
   return (
     <>
       <BulkActionBar count={ids.length} onClear={onClear}>
-        <Button
-          variant='ghost'
-          size='sm'
-          disabled={run.isPending}
-          onClick={() => go('enable')}
-        >
-          <Power />
-          {t('Enable')}
-        </Button>
-        <Button
-          variant='ghost'
-          size='sm'
-          disabled={run.isPending}
-          onClick={() => go('disable')}
-        >
-          <PowerOff />
-          {t('Disable')}
-        </Button>
-        <Button
-          variant='ghost'
-          size='sm'
-          disabled={run.isPending}
-          onClick={() => go('refreshBilling')}
-        >
-          <Coins />
-          {t('Refresh credits')}
-        </Button>
-        <Button
-          variant='ghost'
-          size='sm'
-          disabled={run.isPending}
-          onClick={() => go('refreshToken')}
-        >
-          <KeyRound />
-          {t('Refresh token')}
-        </Button>
-        <Button
-          variant='ghost'
-          size='sm'
-          className='text-destructive hover:text-destructive'
-          disabled={run.isPending}
-          onClick={() => setConfirmDelete(true)}
-        >
-          <Trash2 />
-          {t('Delete')}
-        </Button>
+        {canUpdate && (
+          <>
+            <Button
+              variant='ghost'
+              size='sm'
+              disabled={run.isPending}
+              onClick={() => go('enable')}
+            >
+              <Power />
+              {t('Enable')}
+            </Button>
+            <Button
+              variant='ghost'
+              size='sm'
+              disabled={run.isPending}
+              onClick={() => go('disable')}
+            >
+              <PowerOff />
+              {t('Disable')}
+            </Button>
+            <Button
+              variant='ghost'
+              size='sm'
+              disabled={run.isPending}
+              onClick={() => go('refreshBilling')}
+            >
+              <Coins />
+              {t('Refresh credits')}
+            </Button>
+            <Button
+              variant='ghost'
+              size='sm'
+              disabled={run.isPending}
+              onClick={() => go('refreshToken')}
+            >
+              <KeyRound />
+              {t('Refresh token')}
+            </Button>
+          </>
+        )}
+        {canDelete && (
+          <Button
+            variant='ghost'
+            size='sm'
+            className='text-destructive hover:text-destructive'
+            disabled={run.isPending}
+            onClick={() => setConfirmDelete(true)}
+          >
+            <Trash2 />
+            {t('Delete')}
+          </Button>
+        )}
       </BulkActionBar>
       <ConfirmDialog
         open={confirmDelete}

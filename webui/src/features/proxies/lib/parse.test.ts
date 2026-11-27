@@ -36,4 +36,16 @@ describe('parseProxyLines', () => {
     expect(result.invalid).toBe(3)
     expect(result.duplicates).toBe(2)
   })
+
+  it('does not crash on unescaped percent characters in credentials', () => {
+    const { proxies, invalid, duplicates } = parseProxyLines(
+      'socks5://u%1:p%ZZ@1.2.3.4:1080',
+      []
+    )
+    expect(invalid).toBe(0)
+    expect(duplicates).toBe(0)
+    expect(proxies).toHaveLength(1)
+    expect(proxies[0].username).toBe('u%1')
+    expect(proxies[0].password).toBe('p%ZZ')
+  })
 })

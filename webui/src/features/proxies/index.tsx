@@ -18,10 +18,10 @@ import {
   X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
+import { copyText } from '@/lib/clipboard'
 import { useRelativeTime } from '@/lib/format'
+import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -65,6 +65,11 @@ type StatusFilter = 'all' | 'active' | 'failing' | 'disabled' | 'expired'
  */
 export function Proxies() {
   const { t } = useTranslation()
+  const can = useCan()
+  const canCreate = can('proxy:create')
+  const canUpdate = can('proxy:update')
+  const canDelete = can('proxy:delete')
+  const canBulk = canUpdate || canDelete
   const { data, isPending, isFetching, refetch } = useProxies()
   const test = useTestProxies()
   const remove = useDeleteProxies()
@@ -126,6 +131,8 @@ export function Proxies() {
       getProxyColumns({
         t,
         relative,
+        canUpdate,
+        canDelete,
         testing: (id) => testingIds.has(id),
         onTest: (p) => runTest([p.id]),
         onEdit: setForm,
@@ -133,17 +140,14 @@ export function Proxies() {
           const url = p.username
             ? `${p.protocol}://${p.username}@${p.host}:${p.port}`
             : proxyAddress(p)
-          navigator.clipboard.writeText(url).then(
-            () => toast.success(t('Proxy URL copied')),
-            () => toast.error(t('Could not copy'))
-          )
+          void copyText(url, t('Proxy URL copied'))
         },
         onDelete: (p) => setToDelete([p]),
         onShowAccounts: setAccountsOf,
       }),
     // runTest only reads state setters and a stable mutate.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, relative, testingIds]
+    [t, relative, canUpdate, canDelete, testingIds]
   )
 
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -171,13 +175,6 @@ export function Proxies() {
         title={t('Proxies')}
         actions={
           <>
-            <Badge
-              variant='outline'
-              className='border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-              title={t('The backend has no proxies yet; these are made up.')}
-            >
-              {t('Sample data')}
-            </Badge>
             <Button
               variant='outline'
               size='sm'
@@ -187,20 +184,24 @@ export function Proxies() {
               <RefreshCw className={cn(isFetching && 'animate-spin')} />
               {t('Refresh')}
             </Button>
-            <Button
-              variant='outline'
-              size='sm'
-              disabled={test.isPending || testable.length === 0}
-              onClick={() => runTest(testable.map((p) => p.id))}
-              title={t('Check every enabled proxy')}
-            >
-              <Activity className={cn(test.isPending && 'animate-pulse')} />
-              {t('Test all')}
-            </Button>
-            <Button size='sm' onClick={() => setForm('create')}>
-              <Plus />
-              {t('Add proxy')}
-            </Button>
+            {canUpdate && (
+              <Button
+                variant='outline'
+                size='sm'
+                disabled={test.isPending || testable.length === 0}
+                onClick={() => runTest(testable.map((p) => p.id))}
+                title={t('Check every enabled proxy')}
+              >
+                <Activity className={cn(test.isPending && 'animate-pulse')} />
+                {t('Test all')}
+              </Button>
+            )}
+            {canCreate && (
+              <Button size='sm' onClick={() => setForm('create')}>
+                <Plus />
+                {t('Add proxy')}
+              </Button>
+            )}
           </>
         }
       >
@@ -342,58 +343,66 @@ export function Proxies() {
             </Table>
           </div>
 
-          <BulkActionBar
-            count={selected.length}
-            onClear={() => setRowSelection({})}
-          >
-            <Button
-              variant='ghost'
-              size='sm'
-              disabled={test.isPending}
-              onClick={() => runTest(selected.map((p) => p.id))}
+          {canBulk && (
+            <BulkActionBar
+              count={selected.length}
+              onClear={() => setRowSelection({})}
             >
-              <Activity />
-              {t('Test')}
-            </Button>
-            <Button
-              variant='ghost'
-              size='sm'
-              disabled={setStatus.isPending}
-              onClick={() =>
-                setStatus.mutate({
-                  ids: selected.map((p) => p.id),
-                  status: 'active',
-                })
-              }
-            >
-              <Power />
-              {t('Enable')}
-            </Button>
-            <Button
-              variant='ghost'
-              size='sm'
-              disabled={setStatus.isPending}
-              onClick={() =>
-                setStatus.mutate({
-                  ids: selected.map((p) => p.id),
-                  status: 'disabled',
-                })
-              }
-            >
-              <PowerOff />
-              {t('Disable')}
-            </Button>
-            <Button
-              variant='ghost'
-              size='sm'
-              className='text-destructive hover:text-destructive'
-              disabled={remove.isPending}
-              onClick={() => setToDelete(selected)}
-            >
-              <Trash2 />
-              {t('Delete')}
-            </Button>
-          </BulkActionBar>
+              {canUpdate && (
+                <>
+                  <Button
+                    variant='ghost'
+                    size='sm'
+                    disabled={test.isPending}
+                    onClick={() => runTest(selected.map((p) => p.id))}
+                  >
+                    <Activity />
+                    {t('Test')}
+                  </Button>
+                  <Button
+                    variant='ghost'
+                    size='sm'
+                    disabled={setStatus.isPending}
+                    onClick={() =>
+                      setStatus.mutate({
+                        ids: selected.map((p) => p.id),
+                        status: 'active',
+                      })
+                    }
+                  >
+                    <Power />
+                    {t('Enable')}
+                  </Button>
+                  <Button
+                    variant='ghost'
+                    size='sm'
+                    disabled={setStatus.isPending}
+                    onClick={() =>
+                      setStatus.mutate({
+                        ids: selected.map((p) => p.id),
+                        status: 'disabled',
+                      })
+                    }
+                  >
+                    <PowerOff />
+                    {t('Disable')}
+                  </Button>
+                </>
+              )}
+              {canDelete && (
+                <Button
+                  variant='ghost'
+                  size='sm'
+                  className='text-destructive hover:text-destructive'
+                  disabled={remove.isPending}
+                  onClick={() => setToDelete(selected)}
+                >
+                  <Trash2 />
+                  {t('Delete')}
+                </Button>
+              )}
+            </BulkActionBar>
+          )}
         </div>
         <PageFooter>
           <DataTablePagination table={table} rowCount={rows.length} />

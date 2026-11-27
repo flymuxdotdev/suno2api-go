@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { msg } from '@/i18n/msg'
 import { ArrowLeftRight, Clock, RefreshCw, ScrollText, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -65,13 +65,10 @@ export function UsageLogs() {
   const [page, setPage] = useState({ index: 0, size: 20 })
   const [open, setOpen] = useState<UsageLog | null>(null)
 
-  const logs = useUsageLogs(filters)
+  const logs = useUsageLogs(filters, page)
   const facets = useUsageFacets()
-  const rows = useMemo(() => logs.data ?? [], [logs.data])
-  const visible = rows.slice(
-    page.index * page.size,
-    (page.index + 1) * page.size
-  )
+  const visible = logs.data?.logs ?? []
+  const total = logs.data?.total ?? 0
 
   const set = <K extends keyof UsageFilters>(
     key: K,
@@ -133,7 +130,7 @@ export function UsageLogs() {
               all={t('All operations')}
               options={SUNO_OPERATIONS.map((o) => ({
                 value: o,
-                label: t(OPERATION_LABELS[o]),
+                label: t(OPERATION_LABELS[o] ?? o),
               }))}
             />
             <FilterSelect
@@ -268,7 +265,7 @@ export function UsageLogs() {
           <Pagination
             pageIndex={page.index}
             pageSize={page.size}
-            rowCount={rows.length}
+            rowCount={total}
             onPageChange={(index) => setPage((p) => ({ ...p, index }))}
             onPageSizeChange={(size) => setPage({ index: 0, size })}
           />
@@ -314,7 +311,9 @@ function LogRow({ log, onOpen }: { log: UsageLog; onOpen: () => void }) {
       </TableCell>
       <TableCell>
         <div className='flex flex-col'>
-          <span className='text-sm'>{t(OPERATION_LABELS[log.operation])}</span>
+          <span className='text-sm'>
+            {t(OPERATION_LABELS[log.operation] ?? log.operation)}
+          </span>
           <span className='font-mono text-[11px] text-muted-foreground'>
             {log.model}
           </span>
@@ -323,14 +322,14 @@ function LogRow({ log, onOpen }: { log: UsageLog; onOpen: () => void }) {
       <TableCell>
         <div className='flex flex-col items-start gap-0.5'>
           <Badge variant='outline' className={STATUS_TONES[log.status]}>
-            {t(STATUS_LABELS[log.status])}
+            {t(STATUS_LABELS[log.status] ?? log.status)}
           </Badge>
           {log.errorType && (
             <span
               className='text-[11px] text-muted-foreground'
               title={log.errorMessage ?? undefined}
             >
-              {t(ERROR_LABELS[log.errorType])}
+              {t(ERROR_LABELS[log.errorType] ?? log.errorType)}
             </span>
           )}
         </div>

@@ -21,8 +21,14 @@ export function useCompleteSignIn() {
       toast.success(
         t('Welcome back, {{name}}', { name: displayNameOf(me.user) })
       )
+      const dest = safeRedirect(redirectTo)
+      // `/swagger` is served by the backend outside the SPA router.
+      if (dest === '/swagger' || /^\/swagger[/?#]/.test(dest)) {
+        window.location.replace(dest)
+        return
+      }
       // `redirect` is a full in-app href (path + search), so use history.
-      router.history.replace(safeRedirect(redirectTo))
+      router.history.replace(dest)
     },
     [queryClient, router, t]
   )

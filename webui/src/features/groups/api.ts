@@ -9,6 +9,7 @@ import type { SunoGroup as SunoGroupDto } from '@/client/types.gen'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { apiErrorMessage } from '@/lib/api-error'
+import { useCan } from '@/lib/session'
 import type { GroupInput, GroupWithCounts } from './data/types'
 
 const KEY = ['groups']
@@ -42,9 +43,11 @@ export function useGroups() {
 
 /** The groups as choices for the accounts and API key forms. */
 export function useGroupOptions() {
+  const can = useCan()
   const { data } = useQuery({
     queryKey: KEY,
     queryFn: fetchGroups,
+    enabled: can('group:read'),
     select: (groups) => groups.map((g) => ({ id: g.id, name: g.name })),
   })
   return data ?? []

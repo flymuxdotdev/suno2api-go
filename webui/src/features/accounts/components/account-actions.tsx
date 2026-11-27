@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useCan } from '@/lib/session'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -54,9 +55,10 @@ export function SuggestedAction({
   compact?: boolean
 }) {
   const { t } = useTranslation()
+  const can = useCan()
   const run = useAccountAction()
   const action = SUGGESTED_ACTION[accountState(account, now)]
-  if (!action) return null
+  if (!action || !can('account:update')) return null
   const Icon = ICONS[action]
   return (
     <Button
@@ -78,6 +80,9 @@ export function SuggestedAction({
  */
 export function AccountMenu({ account }: { account: SunoAccount }) {
   const { t } = useTranslation()
+  const can = useCan()
+  const canUpdate = can('account:update')
+  const canDelete = can('account:delete')
   const run = useAccountAction()
   const [open, setOpen] = useState<'models' | 'reimport' | 'delete' | null>(
     null
@@ -100,41 +105,51 @@ export function AccountMenu({ account }: { account: SunoAccount }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align='end' className='w-44'>
-          <DropdownMenuItem
-            disabled={noFailures || run.isPending}
-            onSelect={() =>
-              run.mutate({ action: 'resetFailures', ids: [account.id] })
-            }
-          >
-            <RotateCcw />
-            {t('Reset failure count')}
-          </DropdownMenuItem>
+          {canUpdate && (
+            <DropdownMenuItem
+              disabled={noFailures || run.isPending}
+              onSelect={() =>
+                run.mutate({ action: 'resetFailures', ids: [account.id] })
+              }
+            >
+              <RotateCcw />
+              {t('Reset failure count')}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => setOpen('models')}>
             <Boxes />
             {t('Available models')}
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            disabled={account.status === 'disabled' || run.isPending}
-            onSelect={() =>
-              run.mutate({ action: 'refreshToken', ids: [account.id] })
-            }
-          >
-            <KeyRound />
-            {t('Refresh token')}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setOpen('reimport')}>
-            <RefreshCw />
-            {t('Re-import token')}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            variant='destructive'
-            onSelect={() => setOpen('delete')}
-          >
-            <Trash2 />
-            {t('Delete account')}
-          </DropdownMenuItem>
+          {canUpdate && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                disabled={account.status === 'disabled' || run.isPending}
+                onSelect={() =>
+                  run.mutate({ action: 'refreshToken', ids: [account.id] })
+                }
+              >
+                <KeyRound />
+                {t('Refresh token')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setOpen('reimport')}>
+                <RefreshCw />
+                {t('Re-import token')}
+              </DropdownMenuItem>
+            </>
+          )}
+          {canDelete && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant='destructive'
+                onSelect={() => setOpen('delete')}
+              >
+                <Trash2 />
+                {t('Delete account')}
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <AccountModelsDialog
@@ -142,29 +157,33 @@ export function AccountMenu({ account }: { account: SunoAccount }) {
         open={open === 'models'}
         onClose={close}
       />
-      <ReimportTokenDialog
-        account={account}
-        open={open === 'reimport'}
-        onClose={close}
-      />
-      <ConfirmDialog
-        open={open === 'delete'}
-        onOpenChange={(o) => !o && close()}
-        destructive
-        title={t('Delete account')}
-        desc={t(
-          '{{name}} will be removed from the pool. Its usage history is kept.',
-          { name: account.name }
-        )}
-        confirmText={t('Delete')}
-        isLoading={run.isPending}
-        handleConfirm={() =>
-          run.mutate(
-            { action: 'delete', ids: [account.id] },
-            { onSuccess: close }
-          )
-        }
-      />
+      {canUpdate && (
+        <ReimportTokenDialog
+          account={account}
+          open={open === 'reimport'}
+          onClose={close}
+        />
+      )}
+      {canDelete && (
+        <ConfirmDialog
+          open={open === 'delete'}
+          onOpenChange={(o) => !o && close()}
+          destructive
+          title={t('Delete account')}
+          desc={t(
+            '{{name}} will be removed from the pool. Its usage history is kept.',
+            { name: account.name }
+          )}
+          confirmText={t('Delete')}
+          isLoading={run.isPending}
+          handleConfirm={() =>
+            run.mutate(
+              { action: 'delete', ids: [account.id] },
+              { onSuccess: close }
+            )
+          }
+        />
+      )}
     </>
   )
 }

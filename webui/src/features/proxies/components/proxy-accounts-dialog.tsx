@@ -1,4 +1,4 @@
-import { KeyRound, Music, Plug } from 'lucide-react'
+import { KeyRound, Music } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import {
@@ -86,12 +86,8 @@ export function ProxyAccountsDialog({
                           Suno
                         </span>
                         <span className='inline-flex items-center gap-1'>
-                          {a.authType === 'mcp' ? (
-                            <Plug className='size-3.5' />
-                          ) : (
-                            <KeyRound className='size-3.5' />
-                          )}
-                          {a.authType === 'mcp' ? 'MCP' : 'OAuth'}
+                          <KeyRound className='size-3.5' />
+                          OAuth
                         </span>
                       </span>
                     </TableCell>

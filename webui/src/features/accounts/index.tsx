@@ -35,6 +35,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { useNumbers, useRelativeTime } from '@/lib/format'
+import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -104,7 +105,6 @@ const DEFAULT_FILTERS: AccountFilters = {
   q: '',
   group: 'all',
   tier: 'all',
-  authType: 'all',
   sort: 'manual',
 }
 
@@ -138,6 +138,11 @@ function compare(sort: AccountFilters['sort']) {
  */
 export function Accounts() {
   const { t } = useTranslation()
+  const can = useCan()
+  const canCreate = can('account:create')
+  const canUpdate = can('account:update')
+  const canDelete = can('account:delete')
+  const canBulk = canUpdate || canDelete
   const { data, isPending, isFetching, refetch } = useAccounts()
   const now = useNow()
   const relative = useRelativeTime()
@@ -190,8 +195,6 @@ export function Accounts() {
         if (stateFilter !== 'all' && accountState(a, now) !== stateFilter)
           return false
         if (filters.tier !== 'all' && a.tier !== filters.tier) return false
-        if (filters.authType !== 'all' && a.authType !== filters.authType)
-          return false
         if (filters.group === 'none' && a.group) return false
         if (
           filters.group !== 'all' &&
@@ -218,11 +221,13 @@ export function Accounts() {
         t,
         now,
         privacy,
+        canSelect: canBulk,
+        canUpdate,
         number,
         relative,
         onEdit: setEditing,
       }),
-    [t, now, privacy, number, relative]
+    [t, now, privacy, canBulk, canUpdate, number, relative]
   )
 
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -244,7 +249,7 @@ export function Accounts() {
   )
   const pageRows = table.getRowModel().rows
   // Cards can be dragged only in the manual order (kiro2api does the same).
-  const draggable = filters.sort === 'manual'
+  const draggable = filters.sort === 'manual' && canUpdate
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return
@@ -275,16 +280,20 @@ export function Accounts() {
         title={t('Accounts')}
         actions={
           <>
-            <Button
-              variant={allPageSelected ? 'secondary' : 'outline'}
-              size='sm'
-              aria-pressed={allPageSelected}
-              onClick={() => table.toggleAllPageRowsSelected(!allPageSelected)}
-              disabled={pageRows.length === 0}
-            >
-              {allPageSelected ? <CheckSquare /> : <Square />}
-              {t('Select page')}
-            </Button>
+            {canBulk && (
+              <Button
+                variant={allPageSelected ? 'secondary' : 'outline'}
+                size='sm'
+                aria-pressed={allPageSelected}
+                onClick={() =>
+                  table.toggleAllPageRowsSelected(!allPageSelected)
+                }
+                disabled={pageRows.length === 0}
+              >
+                {allPageSelected ? <CheckSquare /> : <Square />}
+                {t('Select page')}
+              </Button>
+            )}
             <Button
               variant='outline'
               size='sm'
@@ -294,39 +303,58 @@ export function Accounts() {
               <RefreshCw className={cn(isFetching && 'animate-spin')} />
               {t('Refresh')}
             </Button>
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button variant='outline' size='sm'>
-                  {t('Import / export')}
-                  <ChevronDown />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align='end' className='w-48'>
-                <DropdownMenuLabel className='text-xs text-muted-foreground'>
-                  {t('Import / export')}
-                </DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onSelect={() => setBatchImporting(true)}>
-                    <FileUp />
-                    {t('Batch import')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={accounts.length === 0}
-                    onSelect={() => {
-                      const count = downloadAccounts(accounts)
-                      toast.success(t('Exported {{count}} accounts', { count }))
-                    }}
-                  >
-                    <FileDown />
-                    {t('Export accounts')}
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button size='sm' onClick={() => setImporting(true)}>
-              <Plus />
-              {t('Add account')}
-            </Button>
+            {canCreate ? (
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='outline' size='sm'>
+                    {t('Import / export')}
+                    <ChevronDown />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-48'>
+                  <DropdownMenuLabel className='text-xs text-muted-foreground'>
+                    {t('Import / export')}
+                  </DropdownMenuLabel>
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem onSelect={() => setBatchImporting(true)}>
+                      <FileUp />
+                      {t('Batch import')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={accounts.length === 0}
+                      onSelect={() => {
+                        const count = downloadAccounts(accounts)
+                        toast.success(
+                          t('Exported {{count}} accounts', { count })
+                        )
+                      }}
+                    >
+                      <FileDown />
+                      {t('Export accounts')}
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <Button
+                variant='outline'
+                size='sm'
+                disabled={accounts.length === 0}
+                onClick={() => {
+                  const count = downloadAccounts(accounts)
+                  toast.success(t('Exported {{count}} accounts', { count }))
+                }}
+              >
+                <FileDown />
+                {t('Export accounts')}
+              </Button>
+            )}
+            {canCreate && (
+              <Button size='sm' onClick={() => setImporting(true)}>
+                <Plus />
+                {t('Add account')}
+              </Button>
+            )}
           </>
         }
       >
@@ -343,8 +371,7 @@ export function Accounts() {
               stateFilter !== 'all' ||
               filters.q !== '' ||
               filters.group !== 'all' ||
-              filters.tier !== 'all' ||
-              filters.authType !== 'all'
+              filters.tier !== 'all'
             }
             onReset={() => {
               setStateFilter('all')
@@ -357,27 +384,29 @@ export function Accounts() {
             value={stateFilter}
             onChange={setStateFilter}
           />
-          <div className='flex items-center gap-2 text-xs text-muted-foreground'>
-            <button
-              type='button'
-              className='hover:text-foreground'
-              onClick={() => table.toggleAllPageRowsSelected(true)}
-            >
-              {t('Select page')}
-            </button>
-            <span>·</span>
-            <button
-              type='button'
-              className='hover:text-foreground'
-              onClick={() =>
-                setRowSelection(
-                  Object.fromEntries(rows.map((a) => [a.id, true]))
-                )
-              }
-            >
-              {t('Select all {{count}} matching', { count: rows.length })}
-            </button>
-          </div>
+          {canBulk && (
+            <div className='flex items-center gap-2 text-xs text-muted-foreground'>
+              <button
+                type='button'
+                className='hover:text-foreground'
+                onClick={() => table.toggleAllPageRowsSelected(true)}
+              >
+                {t('Select page')}
+              </button>
+              <span>·</span>
+              <button
+                type='button'
+                className='hover:text-foreground'
+                onClick={() =>
+                  setRowSelection(
+                    Object.fromEntries(rows.map((a) => [a.id, true]))
+                  )
+                }
+              >
+                {t('Select all {{count}} matching', { count: rows.length })}
+              </button>
+            </div>
+          )}
 
           {isPending ? (
             <div className='min-h-0 flex-1 overflow-y-auto'>
@@ -509,15 +538,21 @@ export function Accounts() {
           <DataTablePagination table={table} rowCount={rows.length} />
         </PageFooter>
       </SectionPage>
-      <ImportAccountDialog
-        open={importing}
-        onClose={() => setImporting(false)}
-      />
-      <BatchImportDialog
-        open={batchImporting}
-        onClose={() => setBatchImporting(false)}
-      />
-      <AccountEditDialog account={editing} onClose={() => setEditing(null)} />
+      {canCreate && (
+        <>
+          <ImportAccountDialog
+            open={importing}
+            onClose={() => setImporting(false)}
+          />
+          <BatchImportDialog
+            open={batchImporting}
+            onClose={() => setBatchImporting(false)}
+          />
+        </>
+      )}
+      {canUpdate && (
+        <AccountEditDialog account={editing} onClose={() => setEditing(null)} />
+      )}
     </>
   )
 }

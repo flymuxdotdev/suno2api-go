@@ -17,6 +17,7 @@ import type {
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { apiErrorMessage } from '@/lib/api-error'
+import { useCan } from '@/lib/session'
 import type {
   AccountBilling,
   AccountCredentials,
@@ -339,12 +340,14 @@ export function useRefreshBilling() {
 
 /** The managed proxies an account can use (the proxies page owns them). */
 export function useProxies() {
+  const can = useCan()
   const { data } = useQuery({
     queryKey: ['proxies'],
     queryFn: async () => {
       const { data } = await listSunoProxies({ throwOnError: true })
       return data.proxies ?? []
     },
+    enabled: can('proxy:read'),
     select: (proxies) =>
       proxies.map((p) => ({
         id: p.id,

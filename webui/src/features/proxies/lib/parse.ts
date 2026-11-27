@@ -9,6 +9,14 @@ type ParsedProxies = {
   duplicates: number
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
 /**
  * Reads the quick-add list: one proxy URL per line,
  * protocol://[user:pass@]host:port. Each becomes a proxy named after its
@@ -47,7 +55,7 @@ export function parseProxyLines(
       invalid++
       continue
     }
-    const username = decodeURIComponent(url.username)
+    const username = safeDecode(url.username)
     const key = `${protocol}://${username}@${url.hostname}:${port}`
     if (seen.has(key)) {
       duplicates++
@@ -60,7 +68,7 @@ export function parseProxyLines(
       host: url.hostname,
       port,
       username,
-      password: decodeURIComponent(url.password),
+      password: safeDecode(url.password),
       maxAccounts: null,
       expiresAt: null,
       fallback: 'none',

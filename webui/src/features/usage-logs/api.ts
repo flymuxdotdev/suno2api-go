@@ -72,11 +72,19 @@ function toUsageLog(dto: SunoUsageLogDto): UsageLog {
   }
 }
 
+type UsageLogsPage = {
+  logs: UsageLog[]
+  total: number
+}
+
 /** Gateway request logs matching the filters from the backend. */
-export function useUsageLogs(filters: UsageFilters) {
+export function useUsageLogs(
+  filters: UsageFilters,
+  page: { index: number; size: number }
+) {
   return useQuery({
-    queryKey: [...KEY, filters],
-    queryFn: async () => {
+    queryKey: [...KEY, filters, page.index, page.size],
+    queryFn: async (): Promise<UsageLogsPage> => {
       const { data } = await listSunoUsageLogs({
         query: {
           range: filters.range,
@@ -89,11 +97,17 @@ export function useUsageLogs(filters: UsageFilters) {
           accountId:
             filters.accountId !== 'all' ? filters.accountId : undefined,
           failoverOnly: filters.failoverOnly || undefined,
-          limit: 200,
+          limit: page.size,
+          offset: page.index * page.size,
         },
         throwOnError: true,
       })
-      return (data.logs ?? []).map(toUsageLog)
+      const logs = (data.logs ?? []).map(toUsageLog)
+      const parsedTotal = Number(data.total || 0)
+      return {
+        logs,
+        total: Number.isFinite(parsedTotal) ? parsedTotal : logs.length,
+      }
     },
     placeholderData: keepPreviousData,
   })
