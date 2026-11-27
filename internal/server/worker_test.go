@@ -1,0 +1,86 @@
+package server
+
+import (
+	"testing"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
+
+	"github.com/hibiken/asynq"
+	"github.com/redis/go-redis/v9"
+)
+
+// The two maintenance jobs run at the periods the tuning gives them. A
+// run is kept unique for a little less than its period, so that the next
+// period's run is not taken for a repeat of it.
+func TestSunoSchedulesFollowTheTuning(t *testing.T) {
+	cases := []struct {
+		name string
+		t    biz.SunoTuning
+		want []scheduledTask
+	}{
+		{"the defaults", biz.DefaultSunoTuning(), []scheduledTask{
+			{"@every 5m0s", biz.TaskSunoMaintainPool, 4*time.Minute + 50*time.Second},
+			{"@every 1m0s", biz.TaskSunoSweepClips, 50 * time.Second},
+		}},
+		{"what an operator sets", biz.SunoTuning{AccountPoolInterval: 90 * time.Second, ClipSweepInterval: 2 * time.Minute}, []scheduledTask{
+			{"@every 1m30s", biz.TaskSunoMaintainPool, 80 * time.Second},
+			{"@every 2m0s", biz.TaskSunoSweepClips, 110 * time.Second},
+		}},
+		// Nothing set is the default, not a job that never runs.
+		{"nothing set", biz.SunoTuning{}, []scheduledTask{
+			{"@every 5m0s", biz.TaskSunoMaintainPool, 4*time.Minute + 50*time.Second},
+			{"@every 1m0s", biz.TaskSunoSweepClips, 50 * time.Second},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := sunoSchedules(tc.t)
+			if len(got) != len(tc.want) {
+				t.Fatalf("schedules = %+v; want %+v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("schedule = %+v; want %+v", got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+// Every scheduled task is told apart, and the two kinds, at fixed times
+// and at periods, are all the worker registers.
+func TestAllSchedulesHasEveryJobOnce(t *testing.T) {
+	all := allSchedules(biz.DefaultSunoTuning())
+	seen := map[string]bool{}
+	for _, s := range all {
+		if seen[s.task] {
+			t.Fatalf("%s is scheduled twice", s.task)
+		}
+		seen[s.task] = true
+		if s.cron == "" || s.unique <= 0 {
+			t.Fatalf("schedule %+v is not whole", s)
+		}
+	}
+	for _, task := range []string{
+		biz.TaskPruneSessionIndexes, biz.TaskSweepExpiredProxies, biz.TaskSunoPruneVoiceRecordings,
+		biz.TaskSunoMaintainPool, biz.TaskSunoSweepClips,
+	} {
+		if !seen[task] {
+			t.Fatalf("%s is not scheduled", task)
+		}
+	}
+}
+
+// Asynq's scheduler takes every period as it is written. Registering
+// needs no Redis: the client here is never connected to.
+func TestTheSchedulerTakesEverySchedule(t *testing.T) {
+	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+	defer rdb.Close()
+	sched := asynq.NewSchedulerFromRedisClient(rdb, &asynq.SchedulerOpts{})
+	for _, s := range allSchedules(biz.SunoTuning{AccountPoolInterval: 90 * time.Second, ClipSweepInterval: 37 * time.Second}) {
+		if _, err := sched.Register(s.cron, asynq.NewTask(s.task, nil), asynq.Unique(s.unique)); err != nil {
+			t.Fatalf("%s, %q: %v", s.task, s.cron, err)
+		}
+	}
+}

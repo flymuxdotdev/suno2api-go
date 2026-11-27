@@ -22,7 +22,6 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	SunoV0GatewayService_V0CreateAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateAudio"
 	SunoV0GatewayService_V0GetAudio_FullMethodName                = "/suno.v0.SunoV0GatewayService/V0GetAudio"
-	SunoV0GatewayService_V0PatchAudio_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0PatchAudio"
 	SunoV0GatewayService_V0DownloadAudio_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0DownloadAudio"
 	SunoV0GatewayService_V0CreateCover_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateCover"
 	SunoV0GatewayService_V0CreateExtension_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateExtension"
@@ -73,8 +72,13 @@ const (
 //   - **IDs**: every `id` a response returns is a gateway ID. Pass it back to this
 //     API unchanged; it is not a suno.com clip ID.
 //
-// This document is the gateway's contract. Not every endpoint is served by the
-// gateway yet.
+// This document is the gateway's contract: what makes content or returns it.
+// What only concerns a suno.com account's personal library is not part of it
+// and is not served (404), because it only changes a page the gateway's
+// clients never see: editing a clip's title, lyrics or caption; publishing
+// it and allowing remixes; liking it; the library, its search and its liked
+// songs; playlists; workspaces. The account's own identity and usage are the
+// gateway's to read, not the client's.
 type SunoV0GatewayServiceClient interface {
 	// Generates new audio, usually two clips per request, Max Mode included.
 	// Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
@@ -94,11 +98,6 @@ type SunoV0GatewayServiceClient interface {
 	// `POST /v0/audio/{id}/download`. A generation Suno rejects ends as an `error`
 	// clip rather than failing the creation call.
 	V0GetAudio(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0AudioClipResponse, error)
-	// Changes the title, lyrics, caption or any combination of them on a clip.
-	// Only the fields sent are changed, and the response echoes them; an empty
-	// string clears a field. The caption is the song's description on its
-	// suno.com page.
-	V0PatchAudio(ctx context.Context, in *V0PatchAudioRequest, opts ...grpc.CallOption) (*V0AudioPatchResponse, error)
 	// Returns a URL to download the finished audio as `mp3` (the default) or
 	// `wav`, following Suno's three-state contract.
 	//
@@ -342,16 +341,6 @@ func (c *sunoV0GatewayServiceClient) V0GetAudio(ctx context.Context, in *V0ClipI
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0AudioClipResponse)
 	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0GetAudio_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoV0GatewayServiceClient) V0PatchAudio(ctx context.Context, in *V0PatchAudioRequest, opts ...grpc.CallOption) (*V0AudioPatchResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0AudioPatchResponse)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0PatchAudio_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -622,8 +611,13 @@ func (c *sunoV0GatewayServiceClient) V0CreateVoiceVerification(ctx context.Conte
 //   - **IDs**: every `id` a response returns is a gateway ID. Pass it back to this
 //     API unchanged; it is not a suno.com clip ID.
 //
-// This document is the gateway's contract. Not every endpoint is served by the
-// gateway yet.
+// This document is the gateway's contract: what makes content or returns it.
+// What only concerns a suno.com account's personal library is not part of it
+// and is not served (404), because it only changes a page the gateway's
+// clients never see: editing a clip's title, lyrics or caption; publishing
+// it and allowing remixes; liking it; the library, its search and its liked
+// songs; playlists; workspaces. The account's own identity and usage are the
+// gateway's to read, not the client's.
 type SunoV0GatewayServiceServer interface {
 	// Generates new audio, usually two clips per request, Max Mode included.
 	// Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
@@ -643,11 +637,6 @@ type SunoV0GatewayServiceServer interface {
 	// `POST /v0/audio/{id}/download`. A generation Suno rejects ends as an `error`
 	// clip rather than failing the creation call.
 	V0GetAudio(context.Context, *V0ClipIDRequest) (*V0AudioClipResponse, error)
-	// Changes the title, lyrics, caption or any combination of them on a clip.
-	// Only the fields sent are changed, and the response echoes them; an empty
-	// string clears a field. The caption is the song's description on its
-	// suno.com page.
-	V0PatchAudio(context.Context, *V0PatchAudioRequest) (*V0AudioPatchResponse, error)
 	// Returns a URL to download the finished audio as `mp3` (the default) or
 	// `wav`, following Suno's three-state contract.
 	//
@@ -883,9 +872,6 @@ func (UnimplementedSunoV0GatewayServiceServer) V0CreateAudio(context.Context, *V
 func (UnimplementedSunoV0GatewayServiceServer) V0GetAudio(context.Context, *V0ClipIDRequest) (*V0AudioClipResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0GetAudio not implemented")
 }
-func (UnimplementedSunoV0GatewayServiceServer) V0PatchAudio(context.Context, *V0PatchAudioRequest) (*V0AudioPatchResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method V0PatchAudio not implemented")
-}
 func (UnimplementedSunoV0GatewayServiceServer) V0DownloadAudio(context.Context, *V0DownloadAudioRequest) (*V0AudioDownloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0DownloadAudio not implemented")
 }
@@ -1011,24 +997,6 @@ func _SunoV0GatewayService_V0GetAudio_Handler(srv interface{}, ctx context.Conte
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(SunoV0GatewayServiceServer).V0GetAudio(ctx, req.(*V0ClipIDRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _SunoV0GatewayService_V0PatchAudio_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(V0PatchAudioRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoV0GatewayServiceServer).V0PatchAudio(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoV0GatewayService_V0PatchAudio_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0PatchAudio(ctx, req.(*V0PatchAudioRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1479,10 +1447,6 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "V0GetAudio",
 			Handler:    _SunoV0GatewayService_V0GetAudio_Handler,
-		},
-		{
-			MethodName: "V0PatchAudio",
-			Handler:    _SunoV0GatewayService_V0PatchAudio_Handler,
 		},
 		{
 			MethodName: "V0DownloadAudio",

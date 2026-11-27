@@ -67,8 +67,8 @@ func TestSunoGatewayTokenFailureCoolsTheAccountDown(t *testing.T) {
 		reason string
 		want   time.Duration
 	}{
-		{"Clerk failed just now", fmt.Errorf("%w: clerk 503", ErrSunoTokenRefreshFailed), cooldownTokenRefresh, sunoCooldownTokenRefresh},
-		{"the account's proxy cannot be used", ErrSunoProxyInvalid, cooldownProxyInvalid, sunoCooldownProxy},
+		{"Clerk failed just now", fmt.Errorf("%w: clerk 503", ErrSunoTokenRefreshFailed), cooldownTokenRefresh, DefaultSunoTuning().CooldownTokenRefresh},
+		{"the account's proxy cannot be used", ErrSunoProxyInvalid, cooldownProxyInvalid, DefaultSunoTuning().CooldownProxyInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGatewayFixture()
@@ -125,6 +125,7 @@ func TestSunoGatewayStudio401Strikes(t *testing.T) {
 	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	f.tokens.refresh[acc.ID] = "fresh-tok"
+	threshold := f.uc.tuning.TokenRefusalThreshold
 	calls := 0
 	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		calls++
@@ -132,7 +133,7 @@ func TestSunoGatewayStudio401Strikes(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	for strike := 1; strike < sunoAuthStrikeLimit; strike++ {
+	for strike := 1; strike < threshold; strike++ {
 		resp := f.uc.Handle(ctx, syncAudio(rawKey))
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("strike %d: status = %d; Studio's refusal should reach the client", strike, resp.StatusCode)
@@ -141,13 +142,13 @@ func TestSunoGatewayStudio401Strikes(t *testing.T) {
 			t.Fatalf("strike %d: the account was already set to %s", strike, got.Status)
 		}
 	}
-	if f.tokens.forced != sunoAuthStrikeLimit-1 {
+	if f.tokens.forced != threshold-1 {
 		t.Fatalf("each 401 should force one refresh: forced = %d", f.tokens.forced)
 	}
 
 	f.uc.Handle(ctx, syncAudio(rawKey))
 	if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusError {
-		t.Fatalf("after %d refusals in a row the account is %s; want error", sunoAuthStrikeLimit, got.Status)
+		t.Fatalf("after %d refusals in a row the account is %s; want error", threshold, got.Status)
 	}
 
 	// A retired account is not tried again.
@@ -195,7 +196,7 @@ func TestSunoAccountCooldownIsOnlyExtended(t *testing.T) {
 	ctx := context.Background()
 	base := f.uc.now()
 
-	long := base.Add(sunoCooldownCredits)
+	long := base.Add(15 * time.Minute)
 	if err := f.accRepo.SetCooldown(ctx, acc.ID, long, cooldownOutOfCredits); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +209,7 @@ func TestSunoAccountCooldownIsOnlyExtended(t *testing.T) {
 		t.Fatalf("cooldown = %v %q; want it kept at %v %q", got.CooldownUntil, got.CooldownReason, long, cooldownOutOfCredits)
 	}
 
-	longer := base.Add(sunoCooldownCredits + sunoCooldownProxy)
+	longer := base.Add(25 * time.Minute)
 	if err := f.accRepo.SetCooldown(ctx, acc.ID, longer, cooldownProxyInvalid); err != nil {
 		t.Fatal(err)
 	}

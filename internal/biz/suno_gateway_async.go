@@ -201,7 +201,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		Body:            req.Body,
 		StartedAt:       started,
 		Attempt:         1,
-		DeadlineAt:      started.Add(sunoSubmitMaxDuration),
+		DeadlineAt:      started.Add(uc.tuning.SubmitTimeout),
 		ReservedCredits: reservedCredits,
 		BillingMode:     key.BillingMode,
 		QuotaReserved:   true,
@@ -471,6 +471,9 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 	groupID *uuid.UUID,
 	route SunoGatewayRoute,
 ) (candidates []*SunoAccount, errType string, errMsg string, retryable bool) {
+	// For a route that only prefers it, the owner of what the request works
+	// from is held back until the pool has said who may be scheduled.
+	var owner *SunoAccount
 	if route.AffinityMode != AffinityNone && route.AffinityType != "" {
 		res, err := uc.resources.Get(ctx, route.AffinityType, route.AffinityID)
 		if err != nil {
@@ -484,7 +487,11 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 			if acc != nil && acc.Status == SunoAccountStatusActive {
 				drv := uc.drivers[acc.AuthType]
 				if drv != nil && drv.Supports(route.Capability) {
-					candidates = []*SunoAccount{acc}
+					if route.AffinityMode == AffinityRequired {
+						candidates = []*SunoAccount{acc}
+					} else {
+						owner = acc
+					}
 				} else if route.AffinityMode == AffinityRequired {
 					return nil, UsageErrNoAccount, "No upstream driver supports this operation", false
 				}
@@ -502,17 +509,16 @@ func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
 			return nil, UsageErrUpstreamError, err.Error(), true
 		}
 		pool := uc.selectCandidates(ctx, all, groupID, route.Capability, uc.now(), route.Operation)
-		for _, a := range pool {
-			if len(candidates) > 0 && candidates[0].ID == a.ID {
-				continue
-			}
-			candidates = append(candidates, a)
+		if len(candidates) == 0 {
+			candidates = ownerFirst(pool, owner)
+		} else {
+			candidates = append(candidates, pool...)
 		}
 		if len(candidates) == 0 {
 			return nil, UsageErrNoAccount, "No eligible upstream Suno account available", true
 		}
-		if len(candidates) > sunoMaxFailoverAttempts {
-			candidates = candidates[:sunoMaxFailoverAttempts]
+		if len(candidates) > uc.tuning.FailoverAttempts {
+			candidates = candidates[:uc.tuning.FailoverAttempts]
 		}
 	}
 	return candidates, "", "", false
@@ -604,12 +610,12 @@ func retryTimes(ctx context.Context, attempts int, op func() error) error {
 // deadline the error is left to Asynq's retries, and the delivery that
 // follows closes the submission as timed out.
 func (uc *SunoGatewayUsecase) waitForSubmit(ctx context.Context, payload SunoSubmitClipPayload, cause error) error {
-	if payload.DeadlineAt.IsZero() || uc.now().Add(sunoSubmitWaitStep).After(payload.DeadlineAt) {
+	if payload.DeadlineAt.IsZero() || uc.now().Add(uc.tuning.SubmitRetryInterval).After(payload.DeadlineAt) {
 		return cause
 	}
 	next := payload
 	next.Attempt++
-	if err := uc.pipeline.EnqueueSubmit(ctx, next, sunoSubmitWaitStep); err != nil {
+	if err := uc.pipeline.EnqueueSubmit(ctx, next, uc.tuning.SubmitRetryInterval); err != nil {
 		return cause
 	}
 	return nil

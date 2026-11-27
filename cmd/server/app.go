@@ -17,7 +17,13 @@ import (
 
 // buildApp explicitly assembles all layers (data -> biz -> service -> server)
 // and returns the Kratos application along with a LIFO cleanup function.
-func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voice *conf.Voice, logger *slog.Logger) (*kratos.App, func(), error) {
+func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voice *conf.Voice, suno *conf.Suno, logger *slog.Logger) (*kratos.App, func(), error) {
+	// Read first, so that a setting that cannot be used stops the server
+	// before it has connected anywhere.
+	tuning, err := biz.SunoTuningFromConfig(suno)
+	if err != nil {
+		return nil, nil, err
+	}
 	d, cleanupData, err := data.NewData(confData)
 	if err != nil {
 		return nil, nil, err
@@ -60,7 +66,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	sunoResourceRepo := data.NewSunoResourceRepo(d)
 	sunoUsageLogRepo := data.NewSunoUsageLogRepo(d)
 	sunoClipRepo := data.NewSunoClipRepo(d)
-	sunoClipQueue := data.NewSunoClipQueue(d)
+	sunoClipQueue := data.NewSunoClipQueue(d, tuning)
 
 	objectStore := data.NewObjectStore(settingRepo, box)
 
@@ -83,6 +89,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 		cleanupData()
 		return nil, nil, err
 	}
+	sunoAccountUC.UseTuning(tuning)
 	sunoGroupUC := biz.NewSunoGroupUsecase(sunoGroupRepo)
 	sunoAPIKeyUC := biz.NewSunoAPIKeyUsecase(sunoAPIKeyRepo)
 	sunoUsageUC := biz.NewSunoUsageUsecase(sunoUsageLogRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAPIKeyRepo, sunoClipRepo, objectStore)
@@ -90,7 +97,9 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	sunoDrivers := data.NewSunoDrivers(d, objectStore, captchaSolver)
 	sunoClipPipelineUC := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUC, sunoProxyUC, sunoDrivers)
 	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo, sunoAPIKeyRepo))
+	sunoClipPipelineUC.UseTuning(tuning)
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)
+	sunoGatewayUC.UseTuning(tuning)
 	sunoVoiceUC, err := newSunoVoiceUsecase(voice, d, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAccountUC, sunoProxyUC, objectStore, sunoDrivers, sunoUsageLogRepo)
 	if err != nil {
 		cleanupData()
@@ -128,7 +137,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	mailUC := biz.NewMailUsecase(mailer)
 	maintenanceUC := biz.NewMaintenanceUsecase(authStateRepo)
 	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoAccountUC, sunoClipPipelineUC, sunoGatewayUC, sunoVoiceUC)
-	worker, err := server.NewWorker(confServer, data.RedisClient(d), taskSvc)
+	worker, err := server.NewWorker(confServer, data.RedisClient(d), taskSvc, tuning)
 	if err != nil {
 		cleanupMetrics()
 		cleanupData()

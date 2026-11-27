@@ -18,12 +18,11 @@ const (
 	mailMaxRetry       = 10
 	mailAttemptTimeout = time.Minute
 
+	// Asynq's own retries, spent on what a delivery cannot get past: a
+	// storage fault. What may pass is waited out by the task itself.
 	sunoSubmitMaxRetry       = 3
-	sunoSubmitAttemptTimeout = 3 * time.Minute
 	sunoPollMaxRetry         = 3
-	sunoPollAttemptTimeout   = 30 * time.Second
 	sunoIngestMaxRetry       = 5
-	sunoIngestAttemptTimeout = 3 * time.Minute
 	sunoVoiceBindMaxRetry    = 4
 	sunoVoiceBindAttemptTime = 6 * time.Minute
 )
@@ -51,11 +50,22 @@ func (q *mailQueue) EnqueueEmail(ctx context.Context, e *biz.Email) error {
 
 type sunoClipQueue struct {
 	client *asynq.Client
+	// What one attempt at each kind of task may take.
+	attemptTimeout struct {
+		submit time.Duration
+		poll   time.Duration
+		ingest time.Duration
+	}
 }
 
 // NewSunoClipQueue creates a biz.SunoClipQueue on the shared Redis client.
-func NewSunoClipQueue(data *Data) biz.SunoClipQueue {
-	return &sunoClipQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
+// One attempt at a task may take what the tuning says.
+func NewSunoClipQueue(data *Data, tuning biz.SunoTuning) biz.SunoClipQueue {
+	q := &sunoClipQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
+	q.attemptTimeout.submit = tuning.SubmitAttemptTimeout
+	q.attemptTimeout.poll = tuning.PollAttemptTimeout
+	q.attemptTimeout.ingest = tuning.IngestAttemptTimeout
+	return q
 }
 
 func (q *sunoClipQueue) EnqueueSubmit(ctx context.Context, p biz.SunoSubmitClipPayload, delay time.Duration) error {
@@ -67,7 +77,7 @@ func (q *sunoClipQueue) EnqueueSubmit(ctx context.Context, p biz.SunoSubmitClipP
 	opts := []asynq.Option{
 		asynq.TaskID(taskID),
 		asynq.MaxRetry(sunoSubmitMaxRetry),
-		asynq.Timeout(sunoSubmitAttemptTimeout),
+		asynq.Timeout(q.attemptTimeout.submit),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))
@@ -88,7 +98,7 @@ func (q *sunoClipQueue) EnqueuePoll(ctx context.Context, p biz.SunoPollClipPaylo
 	opts := []asynq.Option{
 		asynq.TaskID(taskID),
 		asynq.MaxRetry(sunoPollMaxRetry),
-		asynq.Timeout(sunoPollAttemptTimeout),
+		asynq.Timeout(q.attemptTimeout.poll),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))
@@ -111,7 +121,7 @@ func (q *sunoClipQueue) EnqueueMediaIngest(ctx context.Context, p biz.SunoMediaI
 	opts := []asynq.Option{
 		asynq.TaskID(fmt.Sprintf("suno:ingest:%s:%d", p.ClipID, p.Attempt)),
 		asynq.MaxRetry(sunoIngestMaxRetry),
-		asynq.Timeout(sunoIngestAttemptTimeout),
+		asynq.Timeout(q.attemptTimeout.ingest),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))

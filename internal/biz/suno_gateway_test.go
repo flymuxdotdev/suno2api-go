@@ -354,13 +354,25 @@ func TestSunoGatewayAuthAndRouteWhitelist(t *testing.T) {
 		t.Fatalf("status=%d want 401", resp.StatusCode)
 	}
 
-	// Blocked internal & personal routes -> 404.
+	// Blocked internal & personal routes -> 404. What only concerns a
+	// suno.com account's own library is not the gateway's to serve.
 	for _, blocked := range []struct{ method, path string }{
 		{http.MethodGet, "/v0/me"},
 		{http.MethodGet, "/v0/account/usage"},
 		{http.MethodGet, "/v0/library"},
+		{http.MethodGet, "/v0/library/search"},
+		{http.MethodGet, "/v0/library/liked"},
 		{http.MethodGet, "/v0/playlists"},
+		{http.MethodPost, "/v0/playlists"},
+		{http.MethodGet, "/v0/playlists/pl-1/clips"},
+		{http.MethodPost, "/v0/playlists/pl-1/clips"},
+		{http.MethodDelete, "/v0/playlists/pl-1/clips"},
+		{http.MethodGet, "/v0/workspaces"},
+		{http.MethodPost, "/v0/workspaces"},
+		{http.MethodPatch, "/v0/audio/abc"}, // editing a clip's title or lyrics
+		{http.MethodPatch, "/v0/audio/abc/settings"},
 		{http.MethodPost, "/v0/audio/abc/like"},
+		{http.MethodDelete, "/v0/audio/abc/like"},
 		{http.MethodPost, "/v0/audio/abc/listens"},
 		{http.MethodGet, "/v0/audio/abc/download"}, // GET download is 404; POST is valid
 	} {

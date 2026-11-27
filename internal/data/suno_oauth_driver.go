@@ -188,8 +188,6 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 		switch in.Method {
 		case http.MethodGet:
 			return d.handleGetAudio(ctx, in, clipID)
-		case http.MethodPatch:
-			return d.handlePatchAudio(ctx, in, clipID)
 		}
 
 	// /v0/audio/{id}/stems/{group_id}
@@ -951,7 +949,7 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in 
 	return v0JSONResponse(http.StatusOK, payload), nil
 }
 
-// --- Feed / Patch / Lyrics Alignment / Stems ---
+// --- Feed / Lyrics Alignment / Stems ---
 
 func parseStudioClipMeta(raw json.RawMessage) (prompt, tags string, duration float64) {
 	if len(raw) == 0 {
@@ -1019,51 +1017,6 @@ func (d *sunoOAuthDriver) handleGetAudio(ctx context.Context, in biz.SunoUpstrea
 		return v0DriverError(http.StatusNotFound, "not_found", "Audio clip not found"), nil
 	}
 	return v0JSONResponse(http.StatusOK, studioClipToV0Map(feed.Clips[0])), nil
-}
-
-func (d *sunoOAuthDriver) handlePatchAudio(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
-	var req struct {
-		Title   *string `json:"title"`
-		Caption *string `json:"caption"`
-		Lyrics  *string `json:"lyrics"`
-	}
-	if len(in.Body) > 0 {
-		if err := json.Unmarshal(in.Body, &req); err != nil {
-			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
-		}
-	}
-	doer, err := d.doerFor(in.ProxyURL)
-	if err != nil {
-		return nil, err
-	}
-	studioBody := map[string]any{}
-	if req.Title != nil {
-		studioBody["title"] = *req.Title
-	}
-	if req.Caption != nil {
-		studioBody["caption"] = *req.Caption
-	}
-	if req.Lyrics != nil {
-		studioBody["lyrics"] = *req.Lyrics
-	}
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/gen/"+url.PathEscape(clipID)+"/set_metadata/", in.AccessToken, studioBody, nil)
-	if err != nil {
-		return nil, err
-	}
-	if status < 200 || status >= 300 {
-		return passthroughStudioError(status, raw), nil
-	}
-	out := map[string]any{"id": clipID}
-	if req.Title != nil {
-		out["title"] = *req.Title
-	}
-	if req.Caption != nil {
-		out["caption"] = *req.Caption
-	}
-	if req.Lyrics != nil {
-		out["lyrics"] = *req.Lyrics
-	}
-	return v0JSONResponse(http.StatusOK, out), nil
 }
 
 func (d *sunoOAuthDriver) handleLyricsAlignment(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {

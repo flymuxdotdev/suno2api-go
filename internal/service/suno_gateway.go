@@ -104,24 +104,6 @@ func (s *SunoGatewayService) V0GetAudio(ctx context.Context, req *sunov0.V0ClipI
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0PatchAudio(ctx context.Context, req *sunov0.V0PatchAudioRequest) (*sunov0.V0AudioPatchResponse, error) {
-	id := strings.TrimSpace(req.GetId())
-	bodyMsg := proto.Clone(req).(*sunov0.V0PatchAudioRequest)
-	bodyMsg.Id = ""
-	route := &biz.SunoGatewayRoute{
-		Operation:    "generate",
-		Capability:   biz.SunoCapAudio,
-		AffinityMode: biz.AffinityRequired,
-		AffinityType: biz.SunoResourceClip,
-		AffinityID:   id,
-	}
-	out := &sunov0.V0AudioPatchResponse{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodPatch, "/v0/audio/"+id, bodyMsg, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (s *SunoGatewayService) V0DownloadAudio(ctx context.Context, req *sunov0.V0DownloadAudioRequest) (*sunov0.V0AudioDownloadResponse, error) {
 	format := strings.TrimSpace(req.GetFormat())
 	if format != "" && format != "mp3" && format != "wav" {

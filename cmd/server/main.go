@@ -61,6 +61,31 @@ func newApp(logger *slog.Logger, hs *http.Server, metrics *server.Metrics, worke
 	)
 }
 
+// loadConfig reads the config files under path, with every SUNO2API_*
+// variable over them, into a Bootstrap. What it returns releases the
+// config's resources.
+func loadConfig(path string) (*conf.Bootstrap, func(), error) {
+	c := config.New(
+		config.WithSource(
+			file.NewSource(path),
+			env.NewSource("SUNO2API_"),
+		),
+		// ${VAR:default} placeholders resolve to strings; convert them back
+		// to numbers and booleans so ports and flags can come from env.
+		config.WithResolveActualTypes(true),
+	)
+	if err := c.Load(); err != nil {
+		c.Close()
+		return nil, nil, err
+	}
+	var bc conf.Bootstrap
+	if err := c.Scan(&bc); err != nil {
+		c.Close()
+		return nil, nil, err
+	}
+	return &bc, func() { c.Close() }, nil
+}
+
 func main() {
 	flag.Parse()
 	logger := log.NewLogger(
@@ -75,25 +100,11 @@ func main() {
 		slog.String("service.version", Version),
 	)
 	log.SetDefault(logger)
-	c := config.New(
-		config.WithSource(
-			file.NewSource(flagconf),
-			env.NewSource("SUNO2API_"),
-		),
-		// ${VAR:default} placeholders resolve to strings; convert them back
-		// to numbers and booleans so ports and flags can come from env.
-		config.WithResolveActualTypes(true),
-	)
-	defer c.Close()
-
-	if err := c.Load(); err != nil {
+	bc, closeConfig, err := loadConfig(flagconf)
+	if err != nil {
 		panic(err)
 	}
-
-	var bc conf.Bootstrap
-	if err := c.Scan(&bc); err != nil {
-		panic(err)
-	}
+	defer closeConfig()
 
 	switch cmd := flag.Arg(0); cmd {
 	case "":
@@ -115,7 +126,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	app, cleanup, err := buildApp(bc.Server, bc.Data, bc.Auth, bc.Voice, logger)
+	app, cleanup, err := buildApp(bc.Server, bc.Data, bc.Auth, bc.Voice, bc.Suno, logger)
 	if err != nil {
 		panic(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -174,6 +175,7 @@ type SunoGatewayUsecase struct {
 	pipeline  *SunoClipPipelineUsecase
 	drivers   map[string]SunoDriver
 	voices    *SunoVoiceUsecase
+	tuning    SunoTuning
 	now       func() time.Time
 }
 
@@ -207,6 +209,7 @@ func NewSunoGatewayUsecase(
 		proxies:   proxies,
 		pipeline:  pipeline,
 		drivers:   dm,
+		tuning:    DefaultSunoTuning(),
 		now:       func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -215,6 +218,14 @@ func NewSunoGatewayUsecase(
 // steps through the voice usecase.
 func (uc *SunoGatewayUsecase) UseVoices(voices *SunoVoiceUsecase) {
 	uc.voices = voices
+}
+
+// UseTuning sets what an operator may change about the pool: how long an
+// account is cooled down, how many are tried, when refusals end one.
+func (uc *SunoGatewayUsecase) UseTuning(t SunoTuning) {
+	if tuned, ok := t.applied(); ok {
+		uc.tuning = tuned
+	}
 }
 
 // Handle processes one /v0/ gateway request end-to-end.
@@ -321,6 +332,10 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 
 	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).
 	var candidates []*SunoAccount
+	// The owner of what the request works from, for a route that only
+	// prefers it. It is held back until the pool has said who may be
+	// scheduled at all.
+	var owner *SunoAccount
 	switch {
 	case voiceState != nil && voiceState.account != nil:
 		// A voice enrolment step whose account the voice usecase settled:
@@ -384,7 +399,11 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			if acc != nil && acc.Status == SunoAccountStatusActive {
 				drv := uc.drivers[acc.AuthType]
 				if drv != nil && drv.Supports(route.Capability) {
-					candidates = []*SunoAccount{acc}
+					if route.AffinityMode == AffinityRequired {
+						candidates = []*SunoAccount{acc}
+					} else {
+						owner = acc
+					}
 				} else if route.AffinityMode == AffinityRequired {
 					return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No upstream driver supports this operation")
 				}
@@ -403,11 +422,10 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 		}
 		pool := uc.selectCandidates(ctx, all, key.GroupID, route.Capability, uc.now(), route.Operation)
-		for _, a := range pool {
-			if len(candidates) > 0 && candidates[0].ID == a.ID {
-				continue
-			}
-			candidates = append(candidates, a)
+		if len(candidates) == 0 {
+			candidates = ownerFirst(pool, owner)
+		} else {
+			candidates = append(candidates, pool...)
 		}
 		if len(candidates) == 0 {
 			uc.recordLog(ctx, &SunoUsageLog{
@@ -428,8 +446,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			})
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No eligible upstream Suno account available")
 		}
-		if len(candidates) > sunoMaxFailoverAttempts {
-			candidates = candidates[:sunoMaxFailoverAttempts]
+		if len(candidates) > uc.tuning.FailoverAttempts {
+			candidates = candidates[:uc.tuning.FailoverAttempts]
 		}
 	}
 
@@ -641,6 +659,31 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	return v0ErrorResponse(reqID, http.StatusBadGateway, "upstream_error", "Upstream Suno request failed")
 }
 
+// ownerFirst puts the account that owns what a request works from at the
+// head of a pool, when the pool has it at all. The owner is preferred, never
+// forced: one that is cooling down, out of credits, on a plan without the
+// operation, or not the key's to use is left out with the rest that may not
+// be scheduled, and the request is made elsewhere. Suno makes a cover, an
+// extension, a mashup or a rework from any account's clip (2026-11-26); only
+// splitting a clip into stems or transcribing it needs its owner, and those
+// routes ask for it outright.
+func ownerFirst(pool []*SunoAccount, owner *SunoAccount) []*SunoAccount {
+	if owner == nil {
+		return pool
+	}
+	for i, a := range pool {
+		if a.ID != owner.ID {
+			continue
+		}
+		ordered := make([]*SunoAccount, 0, len(pool))
+		ordered = append(ordered, a)
+		ordered = append(ordered, pool[:i]...)
+		ordered = append(ordered, pool[i+1:]...)
+		return ordered
+	}
+	return pool
+}
+
 // SunoAccountTestGenerateInput carries operator-entered parameters for a live
 // connectivity/generation test against a specific upstream Suno account.
 type SunoAccountTestGenerateInput struct {
@@ -819,11 +862,11 @@ func (uc *SunoGatewayUsecase) recordSuccess(ctx context.Context, accID uuid.UUID
 func (uc *SunoGatewayUsecase) applyFailure(ctx context.Context, accID uuid.UUID, operation string, v failureVerdict) {
 	switch v.penalty {
 	case penaltyCooldown:
-		_ = uc.accounts.SetCooldown(ctx, accID, uc.now().Add(v.cooldown), v.reason)
+		_ = uc.accounts.SetCooldown(ctx, accID, uc.now().Add(uc.tuning.cooldownFor(v.reason)), v.reason)
 	case penaltyAuthStrike:
 		if uc.state != nil {
-			if n, err := uc.state.CountAuthFailure(ctx, accID); err == nil && n >= sunoAuthStrikeLimit {
-				uc.markError(ctx, accID, "Studio rejected three freshly signed tokens in a row")
+			if n, err := uc.state.CountAuthFailure(ctx, accID, uc.tuning.TokenRefusalWindow); err == nil && n >= uc.tuning.TokenRefusalThreshold {
+				uc.markError(ctx, accID, fmt.Sprintf("Studio rejected %d freshly signed tokens in a row", n))
 			}
 		}
 	case penaltyMarkError:

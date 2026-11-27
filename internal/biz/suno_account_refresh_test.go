@@ -205,7 +205,7 @@ func TestRefreshStopsWaitingForAHolderThatNeverFinishes(t *testing.T) {
 		},
 	}
 	uc, _, state := newTestSunoAccountUsecaseWithOAuth(t, oauth)
-	uc.refreshLockWait = 300 * time.Millisecond
+	uc.tuning.RefreshLockWait = 300 * time.Millisecond
 	ctx := superCtx()
 	acc := importOAuthAccount(t, uc, state, &clerkCalls, "clerk_refresh")
 

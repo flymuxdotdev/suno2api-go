@@ -116,7 +116,7 @@ func TestPollAsksOnlyTheAccountThatMadeTheClip(t *testing.T) {
 	if err := p.accRepo.SetStatus(ctx, owner.ID, SunoAccountStatusError, "session revoked"); err != nil {
 		t.Fatal(err)
 	}
-	deadline := p.clock.Add(sunoPollMaxDuration)
+	deadline := p.clock.Add(p.pipeline.tuning.PollTimeout)
 
 	if err := p.pipeline.PollClip(ctx, SunoPollClipPayload{ClipID: "c-1", Attempt: 4, DeadlineAt: deadline}); err != nil {
 		t.Fatalf("PollClip: %v", err)
@@ -194,7 +194,7 @@ func TestPollWaitsOutAnswersThatMayPass(t *testing.T) {
 				UpstreamStatus: ClipUpstreamQueued, MediaStatus: ClipMediaPending, CreditsUsed: 5,
 			})
 			p.driver.fn = tc.answer
-			deadline := p.clock.Add(sunoPollMaxDuration)
+			deadline := p.clock.Add(p.pipeline.tuning.PollTimeout)
 
 			if err := p.pipeline.PollClip(ctx, SunoPollClipPayload{ClipID: "c-1", Attempt: 2, DeadlineAt: deadline}); err != nil {
 				t.Fatalf("PollClip: %v; an answer that may pass is waited out here", err)
@@ -231,7 +231,7 @@ func TestPollTreatsTheOwnersNotFoundAsAFailure(t *testing.T) {
 	})
 	p.driver.fn = refuse(http.StatusNotFound, `{"error":"not found","code":"not_found"}`)
 
-	if err := p.pipeline.PollClip(ctx, SunoPollClipPayload{ClipID: "c-1", Attempt: 2, DeadlineAt: p.clock.Add(sunoPollMaxDuration)}); err != nil {
+	if err := p.pipeline.PollClip(ctx, SunoPollClipPayload{ClipID: "c-1", Attempt: 2, DeadlineAt: p.clock.Add(p.pipeline.tuning.PollTimeout)}); err != nil {
 		t.Fatalf("PollClip: %v", err)
 	}
 	c := p.stored(t, "c-1")
@@ -261,7 +261,7 @@ func TestPollHandsBackWhatItCannotSchedule(t *testing.T) {
 	p.driver.fn = refuse(http.StatusServiceUnavailable, `{}`)
 	p.queue.pollErr = errors.New("queue is down")
 
-	err := p.pipeline.PollClip(context.Background(), SunoPollClipPayload{ClipID: "c-1", Attempt: 2, DeadlineAt: p.clock.Add(sunoPollMaxDuration)})
+	err := p.pipeline.PollClip(context.Background(), SunoPollClipPayload{ClipID: "c-1", Attempt: 2, DeadlineAt: p.clock.Add(p.pipeline.tuning.PollTimeout)})
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("PollClip = %v; want what Suno answered handed back", err)
 	}
@@ -281,7 +281,7 @@ func TestAPollWithoutADeadlineIsGivenOne(t *testing.T) {
 	if err := p.pipeline.PollClip(context.Background(), SunoPollClipPayload{ClipID: "c-1", Attempt: 1}); err != nil {
 		t.Fatalf("PollClip: %v", err)
 	}
-	if len(p.queue.polls) != 1 || !p.queue.polls[0].DeadlineAt.Equal(p.clock.Add(sunoPollMaxDuration)) {
+	if len(p.queue.polls) != 1 || !p.queue.polls[0].DeadlineAt.Equal(p.clock.Add(p.pipeline.tuning.PollTimeout)) {
 		t.Fatalf("polls = %+v; want the next check under the usual deadline", p.queue.polls)
 	}
 }
@@ -308,7 +308,7 @@ func TestIngestNeverSettlesForABareDownloadOfEncryptedAudio(t *testing.T) {
 		ClipID: "c-1", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaPending,
 		UpstreamAudioURL: "https://cdn.suno.ai/a.mp3", CreditsUsed: 5,
 	})
-	deadline := p.clock.Add(sunoMediaIngestMaxDuration)
+	deadline := p.clock.Add(p.pipeline.tuning.IngestTimeout)
 	ctx := context.Background()
 
 	if err := p.pipeline.IngestMedia(ctx, SunoMediaIngestPayload{ClipID: "c-1", Attempt: 1, DeadlineAt: deadline}); err != nil {
@@ -357,7 +357,7 @@ func TestIngestFailsACompleteClipThatHasNoAudio(t *testing.T) {
 	p.clip(t, &SunoClip{ClipID: "c-1", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaPending, CreditsUsed: 5})
 
 	if err := p.pipeline.IngestMedia(context.Background(), SunoMediaIngestPayload{
-		ClipID: "c-1", Attempt: 1, DeadlineAt: p.clock.Add(sunoMediaIngestMaxDuration),
+		ClipID: "c-1", Attempt: 1, DeadlineAt: p.clock.Add(p.pipeline.tuning.IngestTimeout),
 	}); err != nil {
 		t.Fatalf("IngestMedia: %v", err)
 	}
@@ -387,7 +387,7 @@ func TestIngestSucceedsOnALaterTry(t *testing.T) {
 		ClipID: "c-1", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaPending,
 		UpstreamAudioURL: "https://cdn.suno.ai/a.mp3", UpstreamCoverURL: "https://cdn.suno.ai/c.jpg", CreditsUsed: 5,
 	})
-	deadline := p.clock.Add(sunoMediaIngestMaxDuration)
+	deadline := p.clock.Add(p.pipeline.tuning.IngestTimeout)
 	ctx := context.Background()
 
 	if err := p.pipeline.IngestMedia(ctx, SunoMediaIngestPayload{ClipID: "c-1", Attempt: 1, DeadlineAt: deadline}); err != nil {
@@ -557,10 +557,10 @@ func TestSweepGivesBackWhatLostTasksLeftWaiting(t *testing.T) {
 	if res.Repolled != 1 || res.Reingesting != 1 || res.GivenUp != 0 {
 		t.Fatalf("sweep = %+v; want one clip asked about again and one's media tried again", res)
 	}
-	if len(p.queue.polls) != 1 || p.queue.polls[0].ClipID != "polling" || !p.queue.polls[0].DeadlineAt.Equal(made.Add(sunoSubmitMaxDuration+sunoPollMaxDuration)) {
+	if len(p.queue.polls) != 1 || p.queue.polls[0].ClipID != "polling" || !p.queue.polls[0].DeadlineAt.Equal(made.Add(p.pipeline.tuning.SubmitTimeout+p.pipeline.tuning.PollTimeout)) {
 		t.Fatalf("polls = %+v; want the lost poll put back under the clip's own deadline", p.queue.polls)
 	}
-	if len(p.queue.ingests) != 1 || p.queue.ingests[0].ClipID != "ingesting" || !p.queue.ingests[0].DeadlineAt.Equal(made.Add(sunoMediaIngestMaxDuration)) {
+	if len(p.queue.ingests) != 1 || p.queue.ingests[0].ClipID != "ingesting" || !p.queue.ingests[0].DeadlineAt.Equal(made.Add(p.pipeline.tuning.IngestTimeout)) {
 		t.Fatalf("ingests = %+v; want the lost try put back under the clip's own deadline", p.queue.ingests)
 	}
 	if c := p.stored(t, "polling"); c.UpstreamStatus != ClipUpstreamQueued || !strings.Contains(c.ErrorMessage, "asked about again") {

@@ -15,8 +15,8 @@ server:
     trusted_proxies: ["${HTTP_TRUSTED_PROXIES:}"]
     # Authenticated Swagger UI at /swagger (requires a signed-in session).
     enable_docs: ${HTTP_ENABLE_DOCS:true}
-  # Background worker: sends queued email (with retries) and runs daily
-  # maintenance. Needs Redis; keep it on in at least one instance.
+  # Background worker: sends queued email (with retries) and runs the
+  # maintenance jobs. Needs Redis; keep it on in at least one instance.
   worker:
     enabled: ${WORKER_ENABLED:true}
     concurrency: ${WORKER_CONCURRENCY:10}
@@ -79,3 +79,59 @@ voice:
   api_key: ${VOICE_API_KEY:}
   base_url: ${VOICE_BASE_URL:https://openspeech.bytedance.com}
   timeout_seconds: ${VOICE_TIMEOUT_SECONDS:60}
+# Suno account pool and clip pipeline. Every value has the default written
+# here, so the section can be left out or cut down. Durations are in
+# seconds, as everywhere in this file: "900s", not "15m". A value that
+# breaks a rule stated here stops the server at startup and names the key.
+suno:
+  # Accounts tried one after another for one request. At least 1.
+  failover_attempts: ${SUNO_FAILOVER_ATTEMPTS:3}
+  # How long an account is held back, by what went wrong with it. A
+  # cooldown is only ever extended. Each: above 0, at most 86400s.
+  cooldown:
+    # Suno answered the account with 429.
+    rate_limited: ${SUNO_COOLDOWN_RATE_LIMITED:120s}
+    # It has no credits left, or its bill is overdue.
+    out_of_credits: ${SUNO_COOLDOWN_OUT_OF_CREDITS:900s}
+    # Suno answered it with another 5xx, or the connection failed.
+    upstream_error: ${SUNO_COOLDOWN_UPSTREAM_ERROR:60s}
+    # Its session could not be refreshed just now.
+    token_refresh: ${SUNO_COOLDOWN_TOKEN_REFRESH:120s}
+    # Its proxy cannot be used.
+    proxy_invalid: ${SUNO_COOLDOWN_PROXY_INVALID:600s}
+  # A token Suno keeps refusing ends the account's turn: it is set to
+  # error after threshold refusals within window. A request that succeeds
+  # clears the count. threshold at least 1; window at least 1s.
+  token_refusal:
+    threshold: ${SUNO_TOKEN_REFUSAL_THRESHOLD:3}
+    window: ${SUNO_TOKEN_REFUSAL_WINDOW:86400s}
+  # One replica refreshes an account's session at a time; the others take
+  # its JWT from the cache. ttl is at least 30s, the time a refresh may
+  # take; wait is less than ttl.
+  refresh_lock:
+    ttl: ${SUNO_REFRESH_LOCK_TTL:45s}
+    wait: ${SUNO_REFRESH_LOCK_WAIT:5s}
+  clip:
+    # How long a submission has to reach Suno, and how often one that no
+    # account could take is tried again until then.
+    submit_timeout: ${SUNO_CLIP_SUBMIT_TIMEOUT:300s}
+    submit_retry_interval: ${SUNO_CLIP_SUBMIT_RETRY_INTERVAL:15s}
+    # How long a clip is polled for Suno's answer once it is submitted.
+    poll_timeout: ${SUNO_CLIP_POLL_TIMEOUT:600s}
+    # How long fetching a finished clip's audio and cover may go on.
+    ingest_timeout: ${SUNO_CLIP_INGEST_TIMEOUT:900s}
+    # What one attempt at each of the three may take. None may exceed its
+    # total above.
+    submit_attempt_timeout: ${SUNO_CLIP_SUBMIT_ATTEMPT_TIMEOUT:180s}
+    poll_attempt_timeout: ${SUNO_CLIP_POLL_ATTEMPT_TIMEOUT:30s}
+    ingest_attempt_timeout: ${SUNO_CLIP_INGEST_ATTEMPT_TIMEOUT:180s}
+    # A clip still being made that nothing has been written to for this
+    # long has lost what was waiting for it, and is given it back. It must
+    # exceed every attempt timeout above.
+    stale_after: ${SUNO_CLIP_STALE_AFTER:300s}
+  maintenance:
+    # How often the account pool is brought up to date with what Suno says
+    # about its accounts. At least 60s.
+    account_pool_interval: ${SUNO_MAINTENANCE_ACCOUNT_POOL_INTERVAL:300s}
+    # How often clips still being made are looked at. At least 60s.
+    clip_sweep_interval: ${SUNO_MAINTENANCE_CLIP_SWEEP_INTERVAL:60s}

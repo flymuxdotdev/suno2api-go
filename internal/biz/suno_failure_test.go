@@ -62,11 +62,11 @@ func TestClassifyUpstreamFailure(t *testing.T) {
 		ok(v, UsageErrBadRequest, false, penaltyNone)
 	})
 
-	t.Run("429 cools for two minutes", func(t *testing.T) {
+	t.Run("429 cools the account down", func(t *testing.T) {
 		v := classifyUpstreamFailure(http.StatusTooManyRequests, []byte(`{"error":"slow down","code":"rate_limited"}`))
 		ok(v, UsageErrRateLimited, true, penaltyCooldown)
-		if v.cooldown != sunoCooldownRateLimit || v.reason != cooldownRateLimited {
-			t.Errorf("cooldown = %s %q; want %s %q", v.cooldown, v.reason, sunoCooldownRateLimit, cooldownRateLimited)
+		if v.reason != cooldownRateLimited {
+			t.Errorf("cooldown reason = %q; want %q", v.reason, cooldownRateLimited)
 		}
 	})
 
@@ -83,8 +83,8 @@ func TestClassifyUpstreamFailure(t *testing.T) {
 		} {
 			v := classifyUpstreamFailure(tc.status, []byte(tc.body))
 			ok(v, UsageErrOutOfCredits, true, penaltyCooldown)
-			if v.cooldown != sunoCooldownCredits || v.reason != cooldownOutOfCredits {
-				t.Errorf("%s: cooldown = %s %q; want %s %q", tc.name, v.cooldown, v.reason, sunoCooldownCredits, cooldownOutOfCredits)
+			if v.reason != cooldownOutOfCredits {
+				t.Errorf("%s: cooldown reason = %q; want %q", tc.name, v.reason, cooldownOutOfCredits)
 			}
 		}
 	})
@@ -114,11 +114,11 @@ func TestClassifyUpstreamFailure(t *testing.T) {
 		}
 	})
 
-	t.Run("other 5xx cools for a minute", func(t *testing.T) {
+	t.Run("other 5xx cools the account down", func(t *testing.T) {
 		v := classifyUpstreamFailure(http.StatusBadGateway, []byte(`{"detail":"Something about your request isn't quite right."}`))
 		ok(v, UsageErrUpstreamError, true, penaltyCooldown)
-		if v.cooldown != sunoCooldownUpstream || v.reason != cooldownUpstream {
-			t.Errorf("cooldown = %s %q; want %s %q", v.cooldown, v.reason, sunoCooldownUpstream, cooldownUpstream)
+		if v.reason != cooldownUpstream {
+			t.Errorf("cooldown reason = %q; want %q", v.reason, cooldownUpstream)
 		}
 	})
 
@@ -151,13 +151,13 @@ func TestClassifyTokenFailure(t *testing.T) {
 		t.Fatalf("a failed refresh was taken for a revoked session")
 	}
 	v = classifyTokenFailure(failed)
-	if !v.failover || v.penalty != penaltyCooldown || v.cooldown != sunoCooldownTokenRefresh || v.reason != cooldownTokenRefresh {
-		t.Errorf("a failed refresh: %+v; want a %s cooldown %q", v, sunoCooldownTokenRefresh, cooldownTokenRefresh)
+	if !v.failover || v.penalty != penaltyCooldown || v.reason != cooldownTokenRefresh {
+		t.Errorf("a failed refresh: %+v; want a cooldown %q", v, cooldownTokenRefresh)
 	}
 
 	v = classifyTokenFailure(ErrSunoProxyInvalid)
-	if v.errType != UsageErrNetwork || !v.failover || v.penalty != penaltyCooldown || v.cooldown != sunoCooldownProxy || v.reason != cooldownProxyInvalid {
-		t.Errorf("a broken proxy: %+v; want network and a %s cooldown %q", v, sunoCooldownProxy, cooldownProxyInvalid)
+	if v.errType != UsageErrNetwork || !v.failover || v.penalty != penaltyCooldown || v.reason != cooldownProxyInvalid {
+		t.Errorf("a broken proxy: %+v; want network and a cooldown %q", v, cooldownProxyInvalid)
 	}
 
 	v = classifyTokenFailure(ErrSunoInvalidCredentials)
@@ -171,7 +171,7 @@ func TestClassifyTokenFailure(t *testing.T) {
 	}
 
 	v = classifyTransportFailure(errors.New("unexpected EOF"))
-	if v.errType != UsageErrNetwork || !v.failover || v.penalty != penaltyCooldown || v.cooldown != sunoCooldownUpstream {
-		t.Errorf("a transport error: %+v; want network and a %s cooldown", v, sunoCooldownUpstream)
+	if v.errType != UsageErrNetwork || !v.failover || v.penalty != penaltyCooldown || v.reason != cooldownNetwork {
+		t.Errorf("a transport error: %+v; want network and a cooldown %q", v, cooldownNetwork)
 	}
 }
