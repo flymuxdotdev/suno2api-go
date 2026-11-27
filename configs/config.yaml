@@ -110,7 +110,7 @@ suno:
   # take; wait is less than ttl.
   refresh_lock:
     ttl: ${SUNO_REFRESH_LOCK_TTL:45s}
-    wait: ${SUNO_REFRESH_LOCK_WAIT:5s}
+    wait: ${SUNO_REFRESH_LOCK_WAIT:15s}
   clip:
     # How long a submission has to reach Suno, and how often one that no
     # account could take is tried again until then.

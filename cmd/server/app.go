@@ -101,6 +101,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	sunoClipPipelineUC.UseTuning(tuning)
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)
 	sunoGatewayUC.UseTuning(tuning)
+	sunoGatewayUC.UseGroups(sunoGroupRepo)
 	sunoVoiceUC, err := newSunoVoiceUsecase(voice, d, tuning, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAccountUC, sunoProxyUC, objectStore, sunoDrivers, sunoUsageLogRepo, sunoTaskRepo)
 	if err != nil {
 		cleanupData()
