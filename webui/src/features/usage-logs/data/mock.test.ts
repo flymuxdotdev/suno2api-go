@@ -41,10 +41,10 @@ describe('mockUsageLogs', () => {
     ])
   })
 
-  it('charges nothing for failed calls and bills no account for key quota', () => {
+  it('records no upstream credits for failed calls and no attempt without an account', () => {
     const failed = mockUsageLogs({ ...ALL, status: 'failed' })
     expect(failed.every((l) => l.credits === 0)).toBe(true)
-    for (const l of failed.filter((l) => l.errorType === 'key_quota'))
+    for (const l of failed.filter((l) => l.errorType === 'no_account'))
       expect(l.attempts).toHaveLength(0)
   })
 })

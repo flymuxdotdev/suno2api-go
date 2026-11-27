@@ -577,7 +577,7 @@ export const runSunoApiKeyActionMutation = (options?: Partial<Options<RunSunoApi
 };
 
 /**
- * UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+ * UpdateSunoAPIKey edits a client API key's metadata and group.
  */
 export const updateSunoApiKeyMutation = (options?: Partial<Options<UpdateSunoApiKeyData>>): UseMutationOptions<UpdateSunoApiKeyResponse, AxiosError<DefaultError>, Options<UpdateSunoApiKeyData>> => {
     const mutationOptions: UseMutationOptions<UpdateSunoApiKeyResponse, AxiosError<DefaultError>, Options<UpdateSunoApiKeyData>> = {

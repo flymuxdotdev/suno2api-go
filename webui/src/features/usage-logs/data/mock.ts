@@ -180,7 +180,6 @@ const FINAL_FAILURES: [UsageErrorType, number][] = [
   ['content_rejected', 22],
   ['bad_request', 16],
   ['generation_failed', 14],
-  ['key_quota', 10],
   ['rate_limited', 9],
   ['captcha', 8],
   ['out_of_credits', 8],
@@ -216,10 +215,6 @@ const ERROR: Record<UsageErrorType, { http: number | null; message: string }> =
     generation_failed: {
       http: 200,
       message: 'Suno reported the clips as failed (error_type: generation)',
-    },
-    key_quota: {
-      http: null,
-      message: 'The API key has used up its credit limit',
     },
     no_account: {
       http: null,
@@ -325,7 +320,7 @@ function build(now: number): UsageLog[] {
 
     // The attempts: account faults move the call on; the last one decides.
     const attempts: UsageAttempt[] = []
-    if (failure !== 'key_quota' && failure !== 'no_account') {
+    if (failure !== 'no_account') {
       const tries = failover ? 2 + (rnd() < 0.3 ? 1 : 0) : 1
       for (let n = 1; n <= tries; n++) {
         const last = n === tries
@@ -390,7 +385,7 @@ function build(now: number): UsageLog[] {
       credits: failure || running ? 0 : shape.credits,
       durationMs: running
         ? Math.round(now - at)
-        : failure === 'key_quota' || failure === 'no_account'
+        : failure === 'no_account'
           ? Math.round(2 + rnd() * 6)
           : Math.round(
               failure && failure !== 'generation_failed'

@@ -21,12 +21,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { useGroupOptions } from '@/features/groups/api'
 import { useCreateKey, useUpdateKey } from '../api'
-import type {
-  ApiKey,
-  ApiKeyInput,
-  IssuedKey,
-  KeyBillingMode,
-} from '../data/types'
+import type { ApiKey, ApiKeyInput, IssuedKey } from '../data/types'
 
 const ALL = '__all__'
 
@@ -121,28 +116,12 @@ function KeyForm({
   const [name, setName] = useState(editing?.name ?? '')
   const [description, setDescription] = useState(editing?.description ?? '')
   const [groupId, setGroupId] = useState(editing?.group?.id ?? ALL)
-  const [mode, setMode] = useState<KeyBillingMode>(
-    editing?.billingMode ?? 'credits'
-  )
-  const initialLimit =
-    editing?.billingMode === 'calls' ? editing.callLimit : editing?.creditLimit
-  const [limit, setLimit] = useState(
-    initialLimit === null || initialLimit === undefined
-      ? ''
-      : String(initialLimit)
-  )
-
-  const limitNum = limit.trim() === '' ? null : Number(limit)
-  const limitValid =
-    limitNum === null || (Number.isInteger(limitNum) && limitNum >= 0)
-  const valid = name.trim() !== '' && limitValid
+  const valid = name.trim() !== ''
 
   const input = (): ApiKeyInput => ({
     name: name.trim(),
     description: description.trim(),
     groupId: groupId === ALL ? null : groupId,
-    billingMode: mode,
-    limit: limitNum,
   })
 
   return (
@@ -205,47 +184,6 @@ function KeyForm({
             </SelectContent>
           </Select>
         </Field>
-        <div className='grid gap-4 sm:grid-cols-2'>
-          <Field label={t('Billing')}>
-            <Select
-              value={mode}
-              onValueChange={(v) => setMode(v as KeyBillingMode)}
-            >
-              <SelectTrigger className='w-full' aria-label={t('Billing')}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value='credits'>{t('By credits')}</SelectItem>
-                <SelectItem value='calls'>
-                  {t('By successful calls')}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field
-            id='key-limit'
-            label={mode === 'credits' ? t('Credit limit') : t('Call limit')}
-          >
-            <Input
-              id='key-limit'
-              type='number'
-              min={0}
-              value={limit}
-              onChange={(e) => setLimit(e.target.value)}
-              placeholder={t('Empty for no limit')}
-              aria-invalid={!limitValid}
-            />
-          </Field>
-        </div>
-        <p className='-mt-2 text-xs text-muted-foreground'>
-          {mode === 'credits'
-            ? t(
-                'Counts the Suno credits the key’s tasks spend. 0 blocks the key; past the limit, calls get 429.'
-              )
-            : t(
-                'Counts finished tasks; failures, lyrics and queries do not count. 0 blocks the key; past the limit, calls get 429.'
-              )}
-        </p>
       </div>
       <DialogFooter className='border-t px-6 py-4'>
         <Button type='button' variant='outline' onClick={onDone}>

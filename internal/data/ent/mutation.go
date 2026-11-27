@@ -1704,19 +1704,12 @@ type SunoAPIKeyMutation struct {
 	masked_key          *string
 	disabled            *bool
 	group_id            *uuid.UUID
-	billing_mode        *string
-	credit_limit        *int64
-	addcredit_limit     *int64
-	call_limit          *int64
-	addcall_limit       *int64
 	total_calls         *int64
 	addtotal_calls      *int64
 	successful_calls    *int64
 	addsuccessful_calls *int64
 	songs               *int64
 	addsongs            *int64
-	credits             *int64
-	addcredits          *int64
 	last_used_at        *time.Time
 	clearedFields       map[string]struct{}
 	done                bool
@@ -2129,182 +2122,6 @@ func (m *SunoAPIKeyMutation) ResetGroupID() {
 	delete(m.clearedFields, sunoapikey.FieldGroupID)
 }
 
-// SetBillingMode sets the "billing_mode" field.
-func (m *SunoAPIKeyMutation) SetBillingMode(s string) {
-	m.billing_mode = &s
-}
-
-// BillingMode returns the value of the "billing_mode" field in the mutation.
-func (m *SunoAPIKeyMutation) BillingMode() (r string, exists bool) {
-	v := m.billing_mode
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldBillingMode returns the old "billing_mode" field's value of the SunoAPIKey entity.
-// If the SunoAPIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SunoAPIKeyMutation) OldBillingMode(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBillingMode is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBillingMode requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBillingMode: %w", err)
-	}
-	return oldValue.BillingMode, nil
-}
-
-// ResetBillingMode resets all changes to the "billing_mode" field.
-func (m *SunoAPIKeyMutation) ResetBillingMode() {
-	m.billing_mode = nil
-}
-
-// SetCreditLimit sets the "credit_limit" field.
-func (m *SunoAPIKeyMutation) SetCreditLimit(i int64) {
-	m.credit_limit = &i
-	m.addcredit_limit = nil
-}
-
-// CreditLimit returns the value of the "credit_limit" field in the mutation.
-func (m *SunoAPIKeyMutation) CreditLimit() (r int64, exists bool) {
-	v := m.credit_limit
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreditLimit returns the old "credit_limit" field's value of the SunoAPIKey entity.
-// If the SunoAPIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SunoAPIKeyMutation) OldCreditLimit(ctx context.Context) (v *int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreditLimit is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreditLimit requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreditLimit: %w", err)
-	}
-	return oldValue.CreditLimit, nil
-}
-
-// AddCreditLimit adds i to the "credit_limit" field.
-func (m *SunoAPIKeyMutation) AddCreditLimit(i int64) {
-	if m.addcredit_limit != nil {
-		*m.addcredit_limit += i
-	} else {
-		m.addcredit_limit = &i
-	}
-}
-
-// AddedCreditLimit returns the value that was added to the "credit_limit" field in this mutation.
-func (m *SunoAPIKeyMutation) AddedCreditLimit() (r int64, exists bool) {
-	v := m.addcredit_limit
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ClearCreditLimit clears the value of the "credit_limit" field.
-func (m *SunoAPIKeyMutation) ClearCreditLimit() {
-	m.credit_limit = nil
-	m.addcredit_limit = nil
-	m.clearedFields[sunoapikey.FieldCreditLimit] = struct{}{}
-}
-
-// CreditLimitCleared returns if the "credit_limit" field was cleared in this mutation.
-func (m *SunoAPIKeyMutation) CreditLimitCleared() bool {
-	_, ok := m.clearedFields[sunoapikey.FieldCreditLimit]
-	return ok
-}
-
-// ResetCreditLimit resets all changes to the "credit_limit" field.
-func (m *SunoAPIKeyMutation) ResetCreditLimit() {
-	m.credit_limit = nil
-	m.addcredit_limit = nil
-	delete(m.clearedFields, sunoapikey.FieldCreditLimit)
-}
-
-// SetCallLimit sets the "call_limit" field.
-func (m *SunoAPIKeyMutation) SetCallLimit(i int64) {
-	m.call_limit = &i
-	m.addcall_limit = nil
-}
-
-// CallLimit returns the value of the "call_limit" field in the mutation.
-func (m *SunoAPIKeyMutation) CallLimit() (r int64, exists bool) {
-	v := m.call_limit
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCallLimit returns the old "call_limit" field's value of the SunoAPIKey entity.
-// If the SunoAPIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SunoAPIKeyMutation) OldCallLimit(ctx context.Context) (v *int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCallLimit is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCallLimit requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCallLimit: %w", err)
-	}
-	return oldValue.CallLimit, nil
-}
-
-// AddCallLimit adds i to the "call_limit" field.
-func (m *SunoAPIKeyMutation) AddCallLimit(i int64) {
-	if m.addcall_limit != nil {
-		*m.addcall_limit += i
-	} else {
-		m.addcall_limit = &i
-	}
-}
-
-// AddedCallLimit returns the value that was added to the "call_limit" field in this mutation.
-func (m *SunoAPIKeyMutation) AddedCallLimit() (r int64, exists bool) {
-	v := m.addcall_limit
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ClearCallLimit clears the value of the "call_limit" field.
-func (m *SunoAPIKeyMutation) ClearCallLimit() {
-	m.call_limit = nil
-	m.addcall_limit = nil
-	m.clearedFields[sunoapikey.FieldCallLimit] = struct{}{}
-}
-
-// CallLimitCleared returns if the "call_limit" field was cleared in this mutation.
-func (m *SunoAPIKeyMutation) CallLimitCleared() bool {
-	_, ok := m.clearedFields[sunoapikey.FieldCallLimit]
-	return ok
-}
-
-// ResetCallLimit resets all changes to the "call_limit" field.
-func (m *SunoAPIKeyMutation) ResetCallLimit() {
-	m.call_limit = nil
-	m.addcall_limit = nil
-	delete(m.clearedFields, sunoapikey.FieldCallLimit)
-}
-
 // SetTotalCalls sets the "total_calls" field.
 func (m *SunoAPIKeyMutation) SetTotalCalls(i int64) {
 	m.total_calls = &i
@@ -2473,62 +2290,6 @@ func (m *SunoAPIKeyMutation) ResetSongs() {
 	m.addsongs = nil
 }
 
-// SetCredits sets the "credits" field.
-func (m *SunoAPIKeyMutation) SetCredits(i int64) {
-	m.credits = &i
-	m.addcredits = nil
-}
-
-// Credits returns the value of the "credits" field in the mutation.
-func (m *SunoAPIKeyMutation) Credits() (r int64, exists bool) {
-	v := m.credits
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCredits returns the old "credits" field's value of the SunoAPIKey entity.
-// If the SunoAPIKey object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SunoAPIKeyMutation) OldCredits(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCredits is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCredits requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCredits: %w", err)
-	}
-	return oldValue.Credits, nil
-}
-
-// AddCredits adds i to the "credits" field.
-func (m *SunoAPIKeyMutation) AddCredits(i int64) {
-	if m.addcredits != nil {
-		*m.addcredits += i
-	} else {
-		m.addcredits = &i
-	}
-}
-
-// AddedCredits returns the value that was added to the "credits" field in this mutation.
-func (m *SunoAPIKeyMutation) AddedCredits() (r int64, exists bool) {
-	v := m.addcredits
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetCredits resets all changes to the "credits" field.
-func (m *SunoAPIKeyMutation) ResetCredits() {
-	m.credits = nil
-	m.addcredits = nil
-}
-
 // SetLastUsedAt sets the "last_used_at" field.
 func (m *SunoAPIKeyMutation) SetLastUsedAt(t time.Time) {
 	m.last_used_at = &t
@@ -2612,7 +2373,7 @@ func (m *SunoAPIKeyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoAPIKeyMutation) Fields() []string {
-	fields := make([]string, 0, 16)
+	fields := make([]string, 0, 12)
 	if m.created_at != nil {
 		fields = append(fields, sunoapikey.FieldCreatedAt)
 	}
@@ -2637,15 +2398,6 @@ func (m *SunoAPIKeyMutation) Fields() []string {
 	if m.group_id != nil {
 		fields = append(fields, sunoapikey.FieldGroupID)
 	}
-	if m.billing_mode != nil {
-		fields = append(fields, sunoapikey.FieldBillingMode)
-	}
-	if m.credit_limit != nil {
-		fields = append(fields, sunoapikey.FieldCreditLimit)
-	}
-	if m.call_limit != nil {
-		fields = append(fields, sunoapikey.FieldCallLimit)
-	}
 	if m.total_calls != nil {
 		fields = append(fields, sunoapikey.FieldTotalCalls)
 	}
@@ -2654,9 +2406,6 @@ func (m *SunoAPIKeyMutation) Fields() []string {
 	}
 	if m.songs != nil {
 		fields = append(fields, sunoapikey.FieldSongs)
-	}
-	if m.credits != nil {
-		fields = append(fields, sunoapikey.FieldCredits)
 	}
 	if m.last_used_at != nil {
 		fields = append(fields, sunoapikey.FieldLastUsedAt)
@@ -2685,20 +2434,12 @@ func (m *SunoAPIKeyMutation) Field(name string) (ent.Value, bool) {
 		return m.Disabled()
 	case sunoapikey.FieldGroupID:
 		return m.GroupID()
-	case sunoapikey.FieldBillingMode:
-		return m.BillingMode()
-	case sunoapikey.FieldCreditLimit:
-		return m.CreditLimit()
-	case sunoapikey.FieldCallLimit:
-		return m.CallLimit()
 	case sunoapikey.FieldTotalCalls:
 		return m.TotalCalls()
 	case sunoapikey.FieldSuccessfulCalls:
 		return m.SuccessfulCalls()
 	case sunoapikey.FieldSongs:
 		return m.Songs()
-	case sunoapikey.FieldCredits:
-		return m.Credits()
 	case sunoapikey.FieldLastUsedAt:
 		return m.LastUsedAt()
 	}
@@ -2726,20 +2467,12 @@ func (m *SunoAPIKeyMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldDisabled(ctx)
 	case sunoapikey.FieldGroupID:
 		return m.OldGroupID(ctx)
-	case sunoapikey.FieldBillingMode:
-		return m.OldBillingMode(ctx)
-	case sunoapikey.FieldCreditLimit:
-		return m.OldCreditLimit(ctx)
-	case sunoapikey.FieldCallLimit:
-		return m.OldCallLimit(ctx)
 	case sunoapikey.FieldTotalCalls:
 		return m.OldTotalCalls(ctx)
 	case sunoapikey.FieldSuccessfulCalls:
 		return m.OldSuccessfulCalls(ctx)
 	case sunoapikey.FieldSongs:
 		return m.OldSongs(ctx)
-	case sunoapikey.FieldCredits:
-		return m.OldCredits(ctx)
 	case sunoapikey.FieldLastUsedAt:
 		return m.OldLastUsedAt(ctx)
 	}
@@ -2807,27 +2540,6 @@ func (m *SunoAPIKeyMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetGroupID(v)
 		return nil
-	case sunoapikey.FieldBillingMode:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetBillingMode(v)
-		return nil
-	case sunoapikey.FieldCreditLimit:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreditLimit(v)
-		return nil
-	case sunoapikey.FieldCallLimit:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCallLimit(v)
-		return nil
 	case sunoapikey.FieldTotalCalls:
 		v, ok := value.(int64)
 		if !ok {
@@ -2849,13 +2561,6 @@ func (m *SunoAPIKeyMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetSongs(v)
 		return nil
-	case sunoapikey.FieldCredits:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCredits(v)
-		return nil
 	case sunoapikey.FieldLastUsedAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -2871,12 +2576,6 @@ func (m *SunoAPIKeyMutation) SetField(name string, value ent.Value) error {
 // this mutation.
 func (m *SunoAPIKeyMutation) AddedFields() []string {
 	var fields []string
-	if m.addcredit_limit != nil {
-		fields = append(fields, sunoapikey.FieldCreditLimit)
-	}
-	if m.addcall_limit != nil {
-		fields = append(fields, sunoapikey.FieldCallLimit)
-	}
 	if m.addtotal_calls != nil {
 		fields = append(fields, sunoapikey.FieldTotalCalls)
 	}
@@ -2886,9 +2585,6 @@ func (m *SunoAPIKeyMutation) AddedFields() []string {
 	if m.addsongs != nil {
 		fields = append(fields, sunoapikey.FieldSongs)
 	}
-	if m.addcredits != nil {
-		fields = append(fields, sunoapikey.FieldCredits)
-	}
 	return fields
 }
 
@@ -2897,18 +2593,12 @@ func (m *SunoAPIKeyMutation) AddedFields() []string {
 // was not set, or was not defined in the schema.
 func (m *SunoAPIKeyMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
-	case sunoapikey.FieldCreditLimit:
-		return m.AddedCreditLimit()
-	case sunoapikey.FieldCallLimit:
-		return m.AddedCallLimit()
 	case sunoapikey.FieldTotalCalls:
 		return m.AddedTotalCalls()
 	case sunoapikey.FieldSuccessfulCalls:
 		return m.AddedSuccessfulCalls()
 	case sunoapikey.FieldSongs:
 		return m.AddedSongs()
-	case sunoapikey.FieldCredits:
-		return m.AddedCredits()
 	}
 	return nil, false
 }
@@ -2918,20 +2608,6 @@ func (m *SunoAPIKeyMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *SunoAPIKeyMutation) AddField(name string, value ent.Value) error {
 	switch name {
-	case sunoapikey.FieldCreditLimit:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddCreditLimit(v)
-		return nil
-	case sunoapikey.FieldCallLimit:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddCallLimit(v)
-		return nil
 	case sunoapikey.FieldTotalCalls:
 		v, ok := value.(int64)
 		if !ok {
@@ -2953,13 +2629,6 @@ func (m *SunoAPIKeyMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddSongs(v)
 		return nil
-	case sunoapikey.FieldCredits:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddCredits(v)
-		return nil
 	}
 	return fmt.Errorf("unknown SunoAPIKey numeric field %s", name)
 }
@@ -2970,12 +2639,6 @@ func (m *SunoAPIKeyMutation) ClearedFields() []string {
 	var fields []string
 	if m.FieldCleared(sunoapikey.FieldGroupID) {
 		fields = append(fields, sunoapikey.FieldGroupID)
-	}
-	if m.FieldCleared(sunoapikey.FieldCreditLimit) {
-		fields = append(fields, sunoapikey.FieldCreditLimit)
-	}
-	if m.FieldCleared(sunoapikey.FieldCallLimit) {
-		fields = append(fields, sunoapikey.FieldCallLimit)
 	}
 	if m.FieldCleared(sunoapikey.FieldLastUsedAt) {
 		fields = append(fields, sunoapikey.FieldLastUsedAt)
@@ -2996,12 +2659,6 @@ func (m *SunoAPIKeyMutation) ClearField(name string) error {
 	switch name {
 	case sunoapikey.FieldGroupID:
 		m.ClearGroupID()
-		return nil
-	case sunoapikey.FieldCreditLimit:
-		m.ClearCreditLimit()
-		return nil
-	case sunoapikey.FieldCallLimit:
-		m.ClearCallLimit()
 		return nil
 	case sunoapikey.FieldLastUsedAt:
 		m.ClearLastUsedAt()
@@ -3038,15 +2695,6 @@ func (m *SunoAPIKeyMutation) ResetField(name string) error {
 	case sunoapikey.FieldGroupID:
 		m.ResetGroupID()
 		return nil
-	case sunoapikey.FieldBillingMode:
-		m.ResetBillingMode()
-		return nil
-	case sunoapikey.FieldCreditLimit:
-		m.ResetCreditLimit()
-		return nil
-	case sunoapikey.FieldCallLimit:
-		m.ResetCallLimit()
-		return nil
 	case sunoapikey.FieldTotalCalls:
 		m.ResetTotalCalls()
 		return nil
@@ -3055,9 +2703,6 @@ func (m *SunoAPIKeyMutation) ResetField(name string) error {
 		return nil
 	case sunoapikey.FieldSongs:
 		m.ResetSongs()
-		return nil
-	case sunoapikey.FieldCredits:
-		m.ResetCredits()
 		return nil
 	case sunoapikey.FieldLastUsedAt:
 		m.ResetLastUsedAt()

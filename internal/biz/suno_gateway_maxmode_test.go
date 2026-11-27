@@ -11,7 +11,7 @@ import (
 // What Max Mode changes is the credits: twice as many for each clip.
 func TestSunoGatewayMaxModeCostsTwicePerClip(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "k1")
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	clipRepo := newMemSunoClipRepo()
@@ -72,8 +72,8 @@ func TestSunoGatewayMaxModeCostsTwicePerClip(t *testing.T) {
 			t.Errorf("clip %s credits_used = %d, want 10: a Max clip costs twice a normal one", id, clip.CreditsUsed)
 		}
 	}
-	if used := f.keyRepo.keys[key.ID]; used.Credits != 20 || used.Songs != 2 {
-		t.Errorf("key usage recorded = %d credits for %d clips, want 20 for 2", used.Credits, used.Songs)
+	if used := f.keyRepo.keys[key.ID]; used.Songs != 2 {
+		t.Errorf("key songs recorded = %d, want 2", used.Songs)
 	}
 	entry, _ := f.logRepo.GetByRequestID(context.Background(), clipQueue.submits[0].RequestID)
 	if entry == nil || entry.Credits != 20 || len(entry.Clips) != 2 {

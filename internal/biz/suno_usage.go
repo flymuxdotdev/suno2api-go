@@ -26,7 +26,6 @@ const (
 	UsageErrBadRequest       = "bad_request"
 	UsageErrContentRejected  = "content_rejected"
 	UsageErrGenerationFailed = "generation_failed"
-	UsageErrKeyQuota         = "key_quota"
 	UsageErrNoAccount        = "no_account"
 )
 

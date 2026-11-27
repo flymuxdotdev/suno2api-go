@@ -72,7 +72,7 @@ func TestSunoGatewayTokenFailureCoolsTheAccountDown(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGatewayFixture()
-			rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+			rawKey, _ := f.addKey(t, "k1")
 			acc := f.addAccount(t, "acc1", 1, "tok1")
 			f.uc.tokens = &tokenErrProvider{err: tc.err}
 			f.driver.fn = okDriver
@@ -104,7 +104,7 @@ func TestSunoGatewayLeavesTheAccountAloneForFaultsNotItsOwn(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGatewayFixture()
-			rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+			rawKey, _ := f.addKey(t, "k1")
 			acc := f.addAccount(t, "acc1", 1, "tok1")
 			f.uc.tokens = &tokenErrProvider{err: tc.err}
 			f.driver.fn = okDriver
@@ -122,7 +122,7 @@ func TestSunoGatewayLeavesTheAccountAloneForFaultsNotItsOwn(t *testing.T) {
 // retired on the third in a row, and not before.
 func TestSunoGatewayStudio401Strikes(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	f.tokens.refresh[acc.ID] = "fresh-tok"
 	threshold := f.uc.tuning.TokenRefusalThreshold
@@ -161,7 +161,7 @@ func TestSunoGatewayStudio401Strikes(t *testing.T) {
 
 func TestSunoGatewayAuthStrikesAreConsecutive(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	f.tokens.refresh[acc.ID] = "fresh-tok"
 	refusing := true
@@ -261,7 +261,7 @@ func TestSunoGatewayAutomationLeavesADisabledAccountAlone(t *testing.T) {
 // nor failed: the operation is simply not sent there again.
 func TestSunoGatewayRemembersAnOperationThePlanLacks(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	acc1 := f.addAccount(t, "acc1", 1, "tok1")
 	acc2 := f.addAccount(t, "acc2", 2, "tok2")
 
@@ -297,7 +297,7 @@ func TestSunoGatewayRemembersAnOperationThePlanLacks(t *testing.T) {
 
 func TestSunoGatewayLeavesAnAccountWithoutCreditsOut(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	acc1 := f.addAccount(t, "acc1", 1, "tok1")
 	acc2 := f.addAccount(t, "acc2", 2, "tok2")
 	var tried []uuid.UUID
@@ -329,7 +329,7 @@ func TestSunoGatewayLeavesAnAccountWithoutCreditsOut(t *testing.T) {
 // told the same, and none of them is at fault.
 func TestSunoGatewayOwnFailureIsNotHeldAgainstTheAccount(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	acc1 := f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
 	calls := 0
@@ -352,7 +352,7 @@ func TestSunoGatewayOwnFailureIsNotHeldAgainstTheAccount(t *testing.T) {
 
 func TestSunoGatewayClientErrorIsNotHeldAgainstTheAccount(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	f.driver.fn = refuse(http.StatusBadRequest, `{"error":"end_s must be greater than start_s","code":"invalid_request"}`)
 
@@ -370,7 +370,7 @@ func TestSunoGatewayClientErrorIsNotHeldAgainstTheAccount(t *testing.T) {
 func asyncFixture(t *testing.T) (*gatewayFixture, string, *SunoAccount, *memSunoClipRepo, *memSunoTaskRepo, *memSunoClipQueue) {
 	t.Helper()
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	clipRepo := newMemSunoClipRepo()
 	taskRepo := newMemSunoTaskRepo()

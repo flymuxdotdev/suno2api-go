@@ -106,15 +106,6 @@ func convertSunoAPIKeyInput(in *sunov1.SunoAPIKeyInput) (biz.SunoAPIKeyInput, er
 		Name:        in.GetName(),
 		Description: in.GetDescription(),
 		GroupID:     groupID,
-		BillingMode: in.GetBillingMode(),
-	}
-	if in.GetHasLimit() {
-		v := in.GetLimit()
-		if out.BillingMode == biz.SunoKeyBillingCalls {
-			out.CallLimit = &v
-		} else {
-			out.CreditLimit = &v
-		}
 	}
 	return out, nil
 }
@@ -126,11 +117,9 @@ func sunoAPIKeyToProto(k *biz.SunoAPIKey) *sunov1.SunoAPIKey {
 		Description:     k.Description,
 		MaskedKey:       k.MaskedKey,
 		Disabled:        k.Disabled,
-		BillingMode:     k.BillingMode,
 		TotalCalls:      k.TotalCalls,
 		SuccessfulCalls: k.SuccessfulCalls,
 		Songs:           k.Songs,
-		Credits:         k.Credits,
 		CreatedAt:       timestamppb.New(k.CreatedAt),
 	}
 	if k.GroupID != nil && k.GroupName != "" {
@@ -138,14 +127,6 @@ func sunoAPIKeyToProto(k *biz.SunoAPIKey) *sunov1.SunoAPIKey {
 			Id:   k.GroupID.String(),
 			Name: k.GroupName,
 		}
-	}
-	if k.CreditLimit != nil {
-		out.HasCreditLimit = true
-		out.CreditLimit = *k.CreditLimit
-	}
-	if k.CallLimit != nil {
-		out.HasCallLimit = true
-		out.CallLimit = *k.CallLimit
 	}
 	if k.LastUsedAt != nil {
 		out.LastUsedAt = timestamppb.New(*k.LastUsedAt)

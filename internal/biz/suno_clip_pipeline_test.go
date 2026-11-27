@@ -414,17 +414,17 @@ func TestIngestSucceedsOnALaterTry(t *testing.T) {
 }
 
 // A submission the worker stopped retrying is closed like one that failed:
-// the clips say why, the key's reservation is given back, and the request's
-// log does not stay running.
+// the clips say why, the key counts a failed call, and the request's log
+// does not stay running.
 func TestAbandonedSubmissionIsClosed(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCredits, nil)
+	rawKey, key := f.addKey(t, "k1")
 	f.addAccount(t, "acc1", 1, "tok1")
 	clipRepo := newMemSunoClipRepo()
 	taskRepo := newMemSunoTaskRepo()
 	queue := &memSunoClipQueue{}
 	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
-	f.uc.pipeline.AddObserver(NewUsageLogClipObserver(f.logRepo, f.keyRepo))
+	f.uc.pipeline.AddObserver(NewUsageLogClipObserver(f.logRepo))
 	ctx := context.Background()
 
 	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
@@ -432,8 +432,8 @@ func TestAbandonedSubmissionIsClosed(t *testing.T) {
 	}
 	payload := queue.submits[0]
 	k, _ := f.keyRepo.Get(ctx, key.ID)
-	if k.Credits != 10 {
-		t.Fatalf("credits = %d; want ten held for the two clips", k.Credits)
+	if k.TotalCalls != 0 {
+		t.Fatalf("calls = %d; a queued call is counted by its worker", k.TotalCalls)
 	}
 
 	f.uc.AbandonSubmission(ctx, payload, errors.New("storage is down"))
@@ -441,17 +441,17 @@ func TestAbandonedSubmissionIsClosed(t *testing.T) {
 	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitTimeout || task.ErrorMessage != "storage is down" {
 		t.Fatalf("task %s = %+v, %v; want it closed with submit_timeout", payload.TaskID, task, err)
 	}
-	if k, _ = f.keyRepo.Get(ctx, key.ID); k.Credits != 0 {
-		t.Fatalf("credits = %d; the reservation should have been given back", k.Credits)
+	if k, _ = f.keyRepo.Get(ctx, key.ID); k.TotalCalls != 1 || k.SuccessfulCalls != 0 {
+		t.Fatalf("key = %+v; want one failed call counted", k)
 	}
 	entry, err := f.logRepo.GetByRequestID(ctx, payload.RequestID)
 	if err != nil || entry.Status != UsageStatusFailed || entry.Credits != 0 {
 		t.Fatalf("log = %+v, %v; want it closed as failed", entry, err)
 	}
 
-	// Told again, it gives nothing back twice.
+	// Told again, it counts nothing twice.
 	f.uc.AbandonSubmission(ctx, payload, errors.New("told again"))
-	if k, _ = f.keyRepo.Get(ctx, key.ID); k.Credits != 0 || k.TotalCalls != 1 {
+	if k, _ = f.keyRepo.Get(ctx, key.ID); k.TotalCalls != 1 {
 		t.Fatalf("key = %+v; a closed submission should have been left alone", k)
 	}
 }
@@ -478,22 +478,23 @@ func TestAbandoningLeavesASubmissionThatWentThroughAlone(t *testing.T) {
 	}
 }
 
-// settleSpy notes the context each settlement is given.
+// settleSpy notes the context each count on the key is given.
 type settleSpy struct {
 	SunoAPIKeyRepo
 	ctxErrs []error
 }
 
-func (s *settleSpy) AdjustUsage(ctx context.Context, id uuid.UUID, deltaTotalCalls, deltaSuccessCalls, deltaSongs, deltaCredits int64, at time.Time) error {
+func (s *settleSpy) RecordUsage(ctx context.Context, id uuid.UUID, success bool, songs int64, at time.Time) error {
 	s.ctxErrs = append(s.ctxErrs, ctx.Err())
-	return s.SunoAPIKeyRepo.AdjustUsage(ctx, id, deltaTotalCalls, deltaSuccessCalls, deltaSongs, deltaCredits, at)
+	return s.SunoAPIKeyRepo.RecordUsage(ctx, id, success, songs, at)
 }
 
-// A caller that hangs up cancels its request. What it owes and what happened
-// are written all the same, and no account is held against its going away.
-func TestQuotaIsSettledAfterTheClientHangsUp(t *testing.T) {
+// A caller that hangs up cancels its request. The call is counted and what
+// happened is written all the same, and no account is held against its
+// going away.
+func TestCallIsCountedAfterTheClientHangsUp(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCredits, nil)
+	rawKey, key := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	spy := &settleSpy{SunoAPIKeyRepo: f.keyRepo}
 	f.uc.keyRepo = spy
@@ -510,15 +511,15 @@ func TestQuotaIsSettledAfterTheClientHangsUp(t *testing.T) {
 		t.Fatalf("status = %d; the call that was cut short fails", resp.StatusCode)
 	}
 	if len(spy.ctxErrs) == 0 {
-		t.Fatal("the reservation was never settled")
+		t.Fatal("the call was never counted")
 	}
 	for _, err := range spy.ctxErrs {
 		if err != nil {
-			t.Fatalf("a settlement was given the caller's context: %v", err)
+			t.Fatalf("the count was given the caller's context: %v", err)
 		}
 	}
-	if k, _ := f.keyRepo.Get(context.Background(), key.ID); k.Credits != 0 {
-		t.Fatalf("credits = %d; the reservation should have been given back", k.Credits)
+	if k, _ := f.keyRepo.Get(context.Background(), key.ID); k.TotalCalls != 1 || k.SuccessfulCalls != 0 {
+		t.Fatalf("key = %+v; the cut-short call should be counted as failed", k)
 	}
 	if entry, err := f.logRepo.GetByRequestID(context.Background(), resp.RequestID); err != nil || entry.Status != UsageStatusFailed {
 		t.Fatalf("log = %+v, %v; what happened should be on record", entry, err)
@@ -604,7 +605,7 @@ func TestARequestEndsOnceEveryClipHasEnded(t *testing.T) {
 		ID: "req-1", Operation: "generate", Status: UsageStatusRunning,
 		Clips: []SunoUsageClip{{ID: "clip-1", Status: ClipUpstreamSubmitted}, {ID: "clip-2", Status: ClipUpstreamSubmitted}},
 	})
-	obs := NewUsageLogClipObserver(logs, nil)
+	obs := NewUsageLogClipObserver(logs)
 
 	// The first clip fails: the request waits for the second.
 	obs.OnClipEvent(ctx, ClipEvent{Type: ClipEventUpstreamFailed, Clip: &SunoClip{

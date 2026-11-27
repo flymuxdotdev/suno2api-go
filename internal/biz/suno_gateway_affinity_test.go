@@ -91,7 +91,7 @@ func TestAPreferredOwnerIsTakenOnlyWhenItMayBeScheduled(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGatewayFixture()
-			rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+			rawKey, key := f.addKey(t, "k1")
 			// The owner has the highest priority: left to the pool alone,
 			// it would be the first asked.
 			owner, other := srcClip(t, f, key, 1)
@@ -112,7 +112,7 @@ func TestAPreferredOwnerIsTakenOnlyWhenItMayBeScheduled(t *testing.T) {
 // priorities say: that is what preferring it means.
 func TestAPreferredOwnerGoesFirstWhenItMayBeScheduled(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "k1")
 	// Left to the pool, the owner would come last.
 	owner, _ := srcClip(t, f, key, 9)
 	asked := askedBy(f)
@@ -129,7 +129,7 @@ func TestAPreferredOwnerGoesFirstWhenItMayBeScheduled(t *testing.T) {
 // to an owner that may not be scheduled.
 func TestAPreferredOwnerIsNotForcedWhenNothingElseCanTakeTheRequest(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "k1")
 	owner := f.addAccount(t, "owner", 1, "tok-owner")
 	ctx := context.Background()
 	if err := f.resRepo.UpsertMany(ctx, []SunoResource{{
@@ -155,7 +155,7 @@ func TestAPreferredOwnerIsNotForcedWhenNothingElseCanTakeTheRequest(t *testing.T
 // from that account's clip.
 func TestAPreferredOwnerOutsideTheKeysGroupIsNotUsed(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "k1")
 	group := uuid.New()
 	f.keyRepo.mu.Lock()
 	f.keyRepo.keys[key.ID].GroupID = &group
@@ -195,7 +195,7 @@ func TestAPreferredOwnerOutsideTheKeysGroupIsNotUsed(t *testing.T) {
 // cooldown may be for a fault that costs this operation nothing.
 func TestARequiredOwnerIsAskedForAllTheSame(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "k1")
 	owner, _ := srcClip(t, f, key, 1)
 	ctx := context.Background()
 	if err := f.accRepo.SetCooldown(ctx, owner.ID, time.Now().Add(time.Minute), cooldownOutOfCredits); err != nil {
@@ -224,7 +224,7 @@ func TestARequiredOwnerIsAskedForAllTheSame(t *testing.T) {
 // way.
 func TestAnAsyncCoverOfACoolingOwnersClipIsMadeElsewhere(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "k1")
 	owner, other := srcClip(t, f, key, 1)
 	clipRepo := newMemSunoClipRepo()
 	taskRepo := newMemSunoTaskRepo()

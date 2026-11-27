@@ -27,7 +27,6 @@ export const ERROR_LABELS: Record<UsageErrorType, string> = {
   bad_request: msg('Bad request'),
   content_rejected: msg('Content rejected'),
   generation_failed: msg('Generation failed'),
-  key_quota: msg('Key quota used up'),
   no_account: msg('No account available'),
 }
 

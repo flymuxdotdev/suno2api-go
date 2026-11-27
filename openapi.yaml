@@ -608,7 +608,7 @@ paths:
         patch:
             tags:
                 - SunoAPIKeyService
-            description: UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+            description: UpdateSunoAPIKey edits a client API key's metadata and group.
             operationId: SunoAPIKeyService_UpdateSunoAPIKey
             parameters:
                 - name: id
@@ -4185,24 +4185,11 @@ components:
                     type: boolean
                 group:
                     $ref: '#/components/schemas/suno.v1.AccountGroupRef'
-                billingMode:
-                    type: string
-                    description: '"credits" or "calls".'
-                hasCreditLimit:
-                    type: boolean
-                creditLimit:
-                    type: string
-                hasCallLimit:
-                    type: boolean
-                callLimit:
-                    type: string
                 totalCalls:
                     type: string
                 successfulCalls:
                     type: string
                 songs:
-                    type: string
-                credits:
                     type: string
                 createdAt:
                     type: string
@@ -4211,10 +4198,12 @@ components:
                     type: string
                     description: Null when never used.
                     format: date-time
+            description: |-
+                SunoAPIKey is a client API key. The gateway charges nobody: the counters
+                 are statistics and limit nothing.
         suno.v1.SunoAPIKeyInput:
             required:
                 - name
-                - billingMode
             type: object
             properties:
                 name:
@@ -4222,13 +4211,6 @@ components:
                 description:
                     type: string
                 groupId:
-                    type: string
-                billingMode:
-                    type: string
-                    description: '"credits" or "calls".'
-                hasLimit:
-                    type: boolean
-                limit:
                     type: string
         suno.v1.SunoAccount:
             type: object

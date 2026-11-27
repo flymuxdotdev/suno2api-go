@@ -985,7 +985,7 @@ func (f *voiceFixture) enrol(t *testing.T, rawKey string, language string) (*Sun
 // upstream account.
 func TestVoiceEnrolmentAsyncFlowKeepsOneAccount(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
@@ -1144,7 +1144,7 @@ func TestVoiceEnrolmentAsyncFlowKeepsOneAccount(t *testing.T) {
 // requests so concurrent callers sharing an API key never collide.
 func TestVoiceEnrolmentRequiresExplicitRecordingID(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	_ = f.enrolments.CreateVoiceRecording(context.Background(), &SunoVoiceRecording{
 		ID: "rec-1", AccountID: a1.ID, APIKeyID: key.ID, Kind: VoiceRecordingSource,
@@ -1162,7 +1162,7 @@ func TestVoiceEnrolmentRequiresExplicitRecordingID(t *testing.T) {
 // verification recording, whatever else the key has done.
 func TestVoiceEnrolmentNamedRecordingWins(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 
@@ -1190,7 +1190,7 @@ func TestVoiceEnrolmentNamedRecordingWins(t *testing.T) {
 // be verified: Suno would only call it expired. The gateway says why.
 func TestVoiceVerifyRefusesForeignPhrase(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	_ = f.enrolments.CreateVoiceRecording(context.Background(), &SunoVoiceRecording{ID: "rec-a2", AccountID: a2.ID, APIKeyID: key.ID, Kind: VoiceRecordingSource})
@@ -1214,7 +1214,7 @@ func TestVoiceVerifyRefusesForeignPhrase(t *testing.T) {
 // 404, not a Suno call.
 func TestVoiceEnrolmentUnknownRecording(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "keyA")
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	resp := f.call(t, rawKey, voicePhraseRoute("", "rec-nope"), http.MethodGet, "/v0/voices/phrase", nil)
@@ -1240,7 +1240,7 @@ func TestVoiceEnrolmentUnknownRecording(t *testing.T) {
 // until the deadline and then fails cleanly.
 func TestVoiceEnrolmentFullSlotsTryNextAccount(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	f.driver.fullSlots["tok1"] = true
@@ -1297,7 +1297,7 @@ func TestVoiceEnrolmentFullSlotsTryNextAccount(t *testing.T) {
 // may go wherever there is room.
 func TestVoiceEnrolmentStartsFreshAfterAVoice(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	f.enrol(t, rawKey, "en")
@@ -1383,7 +1383,7 @@ func wantVoiceError(t *testing.T, resp *SunoGatewayResponse, status int, code st
 // quietly starts the enrolment on another account.
 func TestVoiceEnrolmentRecordingAccountFails(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
@@ -1425,7 +1425,7 @@ func TestVoiceEnrolmentRecordingAccountFails(t *testing.T) {
 // instead of being led through steps that cannot succeed.
 func TestVoiceEnrolmentSurvivesFullSlotsAfterRecording(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "keyA")
 	f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
 	rec1 := f.uploadSource(t, rawKey)
@@ -1462,7 +1462,7 @@ func TestVoiceTakesTheLanguageOfItsPhrase(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newVoiceFixture(t)
-			rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+			rawKey, _ := f.addKey(t, "keyA")
 			f.addAccount(t, "acc1", 1, "tok1")
 			ctx := context.Background()
 			rec1 := f.uploadSource(t, rawKey)
@@ -1489,7 +1489,7 @@ func TestVoiceTakesTheLanguageOfItsPhrase(t *testing.T) {
 // say when asked, so the gateway only refuses what cannot be a code.
 func TestVoiceLanguageIsACode(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
 	_ = f.enrolments.CreateVoiceRecording(ctx, &SunoVoiceRecording{
@@ -1524,7 +1524,7 @@ func TestVoiceLanguageIsACode(t *testing.T) {
 // cleanly as unknown/submit_timeout and deletes its temporary ObjectStore blobs.
 func TestVoiceRecordingAsyncTimeoutAndAbandon(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "keyA")
 	f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
 
@@ -1574,7 +1574,7 @@ func TestVoiceRecordingAsyncTimeoutAndAbandon(t *testing.T) {
 
 func TestVoiceRecordingRejectsUnusableSamples(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "keyA")
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	f.audio.duration = 9
@@ -1602,7 +1602,7 @@ func TestVoiceRecordingRejectsUnusableSamples(t *testing.T) {
 // gateway says so instead of half-working.
 func TestVoiceRoutesRefusedWhenDisabled(t *testing.T) {
 	g := newGatewayFixture()
-	rawKey, _ := g.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, _ := g.addKey(t, "keyA")
 	g.addAccount(t, "acc1", 1, "tok1")
 
 	refuse := func(route *SunoGatewayRoute, method, path string, body []byte) {
@@ -1620,7 +1620,7 @@ func TestVoiceRoutesRefusedWhenDisabled(t *testing.T) {
 	// has no usable account fails for that reason, not with a bare 503.
 	f := newVoiceFixture(t)
 	f.voiceUC.cloner = nil
-	rawKey2, key := f.addKey(t, "keyB", SunoKeyBillingCalls, nil)
+	rawKey2, key := f.addKey(t, "keyB")
 	a1 := f.addAccount(t, "acc3", 3, "tok3")
 	voice := f.seedVoice(t, key, a1, "en")
 	_ = f.stateRepo.SetBillingCache(context.Background(), a1.ID, &SunoAccountCachedBilling{Billing: &SunoAccountBilling{Credits: 0}}, time.Minute)
@@ -1667,7 +1667,7 @@ func (f *voiceFixture) lose(t *testing.T, voice *SunoVoice, accountID uuid.UUID)
 
 func TestResolveVoice(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
 
@@ -1691,7 +1691,7 @@ func TestResolveVoice(t *testing.T) {
 // queued for a rebuild and the generation is told to wait.
 func TestVoiceGenerationFollowsTheVoice(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
@@ -1752,7 +1752,7 @@ func TestResolveVoiceReasons(t *testing.T) {
 
 	t.Run("cooling down", func(t *testing.T) {
 		f := newVoiceFixture(t)
-		_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		voice := f.seedVoice(t, key, a1, "en")
 		_ = f.accRepo.SetCooldown(ctx, a1.ID, time.Now().Add(time.Minute), "rate_limited")
@@ -1764,7 +1764,7 @@ func TestResolveVoiceReasons(t *testing.T) {
 
 	t.Run("another group", func(t *testing.T) {
 		f := newVoiceFixture(t)
-		_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		voice := f.seedVoice(t, key, a1, "en")
 		other := uuid.New()
@@ -1782,7 +1782,7 @@ func TestResolveVoiceReasons(t *testing.T) {
 
 	t.Run("no cloner", func(t *testing.T) {
 		f := newVoiceFixture(t)
-		_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		voice := f.seedVoice(t, key, a1, "en")
 		f.voiceUC.cloner = nil
@@ -1802,7 +1802,7 @@ func TestResolveVoiceReasons(t *testing.T) {
 
 	t.Run("voice in error", func(t *testing.T) {
 		f := newVoiceFixture(t)
-		_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		voice := f.seedVoice(t, key, a1, "en")
 		_ = f.voices.SetVoiceError(ctx, voice.ID, "voiceprint check failed")
@@ -1825,7 +1825,7 @@ func TestResolveVoiceReasons(t *testing.T) {
 
 func TestRebuildVoice(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
@@ -1919,7 +1919,7 @@ func TestRebuildVoice(t *testing.T) {
 // gives way to the next one.
 func TestRebuildVoiceReadsThePhraseAgain(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	a3 := f.addAccount(t, "acc3", 3, "tok3")
@@ -1962,7 +1962,7 @@ func TestRebuildVoiceReadsThePhraseAgain(t *testing.T) {
 
 func TestRebuildVoiceSkipsFullAccounts(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	a3 := f.addAccount(t, "acc3", 3, "tok3")
@@ -1995,7 +1995,7 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 
 	t.Run("sample refused", func(t *testing.T) {
 		f := newVoiceFixture(t)
-		_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		f.addAccount(t, "acc2", 2, "tok2")
 		voice := f.seedVoice(t, key, a1, "en")
@@ -2020,7 +2020,7 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 
 	t.Run("sample missing", func(t *testing.T) {
 		f := newVoiceFixture(t)
-		_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		f.addAccount(t, "acc2", 2, "tok2")
 		voice := f.seedVoice(t, key, a1, "en")
@@ -2048,7 +2048,7 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newVoiceFixture(t)
-			_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+			_, key := f.addKey(t, "keyA")
 			a1 := f.addAccount(t, "acc1", 1, "tok1")
 			f.addAccount(t, "acc2", 2, "tok2")
 			ctx := context.Background()
@@ -2068,7 +2068,7 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 
 	t.Run("driver without voices", func(t *testing.T) {
 		f := newVoiceFixture(t)
-		_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		voice := f.seedVoice(t, key, a1, "en")
 		f.driver.caps[SunoCapVoiceEnroll] = false
@@ -2081,7 +2081,7 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 
 func TestRebuildVoiceTransientFailureIsRetried(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
@@ -2115,7 +2115,7 @@ func TestRebuildVoiceTransientFailureIsRetried(t *testing.T) {
 // Only one replica rebuilds a voice at a time: the lease in Postgres decides.
 func TestRebuildVoiceLeaseHeldElsewhere(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
 	voice := f.seedVoice(t, key, a1, "en")
@@ -2135,7 +2135,7 @@ func TestRebuildVoiceLeaseHeldElsewhere(t *testing.T) {
 // enrolling again.
 func TestRebuildVoiceReusesPersonaOnAccount(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
@@ -2179,7 +2179,7 @@ func TestRebuildVoiceReusesPersonaOnAccount(t *testing.T) {
 // voice queues a fresh one.
 func TestRebuildVoiceAfterDeadline(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
 	voice := f.seedVoice(t, key, a1, "en")
@@ -2220,7 +2220,7 @@ func TestMarkBindFailed(t *testing.T) {
 
 func TestPruneVoiceEnrolment(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
 	old := time.Now().Add(-2 * VoiceOrphanAge)
@@ -2256,7 +2256,7 @@ func TestPruneVoiceEnrolment(t *testing.T) {
 // 0..30 (not 60..90).
 func TestVoiceSourcePassthroughAndOffsetRebuild(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
 
@@ -2322,7 +2322,7 @@ func TestVoiceSourcePassthroughAndOffsetRebuild(t *testing.T) {
 
 func TestVoiceSingleReads(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
 	ready := f.seedVoice(t, key, a1, "en")
@@ -2394,7 +2394,7 @@ func (r *failCreateRecordingEnrolmentRepo) CreateVoiceRecording(context.Context,
 
 func TestProcessVoiceRecordingLocalPersistFailureDoesNotReupload(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "keyA")
 	f.addAccount(t, "acc1", 1, "tok1")
 	f.voiceUC.enrolments = &failCreateRecordingEnrolmentRepo{
 		SunoVoiceEnrolmentRepo: f.enrolments,

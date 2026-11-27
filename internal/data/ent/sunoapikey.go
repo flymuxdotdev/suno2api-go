@@ -34,20 +34,12 @@ type SunoAPIKey struct {
 	Disabled bool `json:"disabled,omitempty"`
 	// GroupID holds the value of the "group_id" field.
 	GroupID *uuid.UUID `json:"group_id,omitempty"`
-	// BillingMode holds the value of the "billing_mode" field.
-	BillingMode string `json:"billing_mode,omitempty"`
-	// CreditLimit holds the value of the "credit_limit" field.
-	CreditLimit *int64 `json:"credit_limit,omitempty"`
-	// CallLimit holds the value of the "call_limit" field.
-	CallLimit *int64 `json:"call_limit,omitempty"`
 	// TotalCalls holds the value of the "total_calls" field.
 	TotalCalls int64 `json:"total_calls,omitempty"`
 	// SuccessfulCalls holds the value of the "successful_calls" field.
 	SuccessfulCalls int64 `json:"successful_calls,omitempty"`
 	// Songs holds the value of the "songs" field.
 	Songs int64 `json:"songs,omitempty"`
-	// Credits holds the value of the "credits" field.
-	Credits int64 `json:"credits,omitempty"`
 	// LastUsedAt holds the value of the "last_used_at" field.
 	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
 	selectValues sql.SelectValues
@@ -62,9 +54,9 @@ func (*SunoAPIKey) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case sunoapikey.FieldDisabled:
 			values[i] = new(sql.NullBool)
-		case sunoapikey.FieldCreditLimit, sunoapikey.FieldCallLimit, sunoapikey.FieldTotalCalls, sunoapikey.FieldSuccessfulCalls, sunoapikey.FieldSongs, sunoapikey.FieldCredits:
+		case sunoapikey.FieldTotalCalls, sunoapikey.FieldSuccessfulCalls, sunoapikey.FieldSongs:
 			values[i] = new(sql.NullInt64)
-		case sunoapikey.FieldName, sunoapikey.FieldDescription, sunoapikey.FieldKeyHash, sunoapikey.FieldMaskedKey, sunoapikey.FieldBillingMode:
+		case sunoapikey.FieldName, sunoapikey.FieldDescription, sunoapikey.FieldKeyHash, sunoapikey.FieldMaskedKey:
 			values[i] = new(sql.NullString)
 		case sunoapikey.FieldCreatedAt, sunoapikey.FieldUpdatedAt, sunoapikey.FieldLastUsedAt:
 			values[i] = new(sql.NullTime)
@@ -140,26 +132,6 @@ func (_m *SunoAPIKey) assignValues(columns []string, values []any) error {
 				_m.GroupID = new(uuid.UUID)
 				*_m.GroupID = *value.S.(*uuid.UUID)
 			}
-		case sunoapikey.FieldBillingMode:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field billing_mode", values[i])
-			} else if value.Valid {
-				_m.BillingMode = value.String
-			}
-		case sunoapikey.FieldCreditLimit:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field credit_limit", values[i])
-			} else if value.Valid {
-				_m.CreditLimit = new(int64)
-				*_m.CreditLimit = value.Int64
-			}
-		case sunoapikey.FieldCallLimit:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field call_limit", values[i])
-			} else if value.Valid {
-				_m.CallLimit = new(int64)
-				*_m.CallLimit = value.Int64
-			}
 		case sunoapikey.FieldTotalCalls:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field total_calls", values[i])
@@ -177,12 +149,6 @@ func (_m *SunoAPIKey) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field songs", values[i])
 			} else if value.Valid {
 				_m.Songs = value.Int64
-			}
-		case sunoapikey.FieldCredits:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field credits", values[i])
-			} else if value.Valid {
-				_m.Credits = value.Int64
 			}
 		case sunoapikey.FieldLastUsedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -252,19 +218,6 @@ func (_m *SunoAPIKey) String() string {
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")
-	builder.WriteString("billing_mode=")
-	builder.WriteString(_m.BillingMode)
-	builder.WriteString(", ")
-	if v := _m.CreditLimit; v != nil {
-		builder.WriteString("credit_limit=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
-	if v := _m.CallLimit; v != nil {
-		builder.WriteString("call_limit=")
-		builder.WriteString(fmt.Sprintf("%v", *v))
-	}
-	builder.WriteString(", ")
 	builder.WriteString("total_calls=")
 	builder.WriteString(fmt.Sprintf("%v", _m.TotalCalls))
 	builder.WriteString(", ")
@@ -273,9 +226,6 @@ func (_m *SunoAPIKey) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("songs=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Songs))
-	builder.WriteString(", ")
-	builder.WriteString("credits=")
-	builder.WriteString(fmt.Sprintf("%v", _m.Credits))
 	builder.WriteString(", ")
 	if v := _m.LastUsedAt; v != nil {
 		builder.WriteString("last_used_at=")

@@ -126,74 +126,6 @@ func (_u *SunoAPIKeyUpdate) ClearGroupID() *SunoAPIKeyUpdate {
 	return _u
 }
 
-// SetBillingMode sets the "billing_mode" field.
-func (_u *SunoAPIKeyUpdate) SetBillingMode(v string) *SunoAPIKeyUpdate {
-	_u.mutation.SetBillingMode(v)
-	return _u
-}
-
-// SetNillableBillingMode sets the "billing_mode" field if the given value is not nil.
-func (_u *SunoAPIKeyUpdate) SetNillableBillingMode(v *string) *SunoAPIKeyUpdate {
-	if v != nil {
-		_u.SetBillingMode(*v)
-	}
-	return _u
-}
-
-// SetCreditLimit sets the "credit_limit" field.
-func (_u *SunoAPIKeyUpdate) SetCreditLimit(v int64) *SunoAPIKeyUpdate {
-	_u.mutation.ResetCreditLimit()
-	_u.mutation.SetCreditLimit(v)
-	return _u
-}
-
-// SetNillableCreditLimit sets the "credit_limit" field if the given value is not nil.
-func (_u *SunoAPIKeyUpdate) SetNillableCreditLimit(v *int64) *SunoAPIKeyUpdate {
-	if v != nil {
-		_u.SetCreditLimit(*v)
-	}
-	return _u
-}
-
-// AddCreditLimit adds value to the "credit_limit" field.
-func (_u *SunoAPIKeyUpdate) AddCreditLimit(v int64) *SunoAPIKeyUpdate {
-	_u.mutation.AddCreditLimit(v)
-	return _u
-}
-
-// ClearCreditLimit clears the value of the "credit_limit" field.
-func (_u *SunoAPIKeyUpdate) ClearCreditLimit() *SunoAPIKeyUpdate {
-	_u.mutation.ClearCreditLimit()
-	return _u
-}
-
-// SetCallLimit sets the "call_limit" field.
-func (_u *SunoAPIKeyUpdate) SetCallLimit(v int64) *SunoAPIKeyUpdate {
-	_u.mutation.ResetCallLimit()
-	_u.mutation.SetCallLimit(v)
-	return _u
-}
-
-// SetNillableCallLimit sets the "call_limit" field if the given value is not nil.
-func (_u *SunoAPIKeyUpdate) SetNillableCallLimit(v *int64) *SunoAPIKeyUpdate {
-	if v != nil {
-		_u.SetCallLimit(*v)
-	}
-	return _u
-}
-
-// AddCallLimit adds value to the "call_limit" field.
-func (_u *SunoAPIKeyUpdate) AddCallLimit(v int64) *SunoAPIKeyUpdate {
-	_u.mutation.AddCallLimit(v)
-	return _u
-}
-
-// ClearCallLimit clears the value of the "call_limit" field.
-func (_u *SunoAPIKeyUpdate) ClearCallLimit() *SunoAPIKeyUpdate {
-	_u.mutation.ClearCallLimit()
-	return _u
-}
-
 // SetTotalCalls sets the "total_calls" field.
 func (_u *SunoAPIKeyUpdate) SetTotalCalls(v int64) *SunoAPIKeyUpdate {
 	_u.mutation.ResetTotalCalls()
@@ -254,27 +186,6 @@ func (_u *SunoAPIKeyUpdate) SetNillableSongs(v *int64) *SunoAPIKeyUpdate {
 // AddSongs adds value to the "songs" field.
 func (_u *SunoAPIKeyUpdate) AddSongs(v int64) *SunoAPIKeyUpdate {
 	_u.mutation.AddSongs(v)
-	return _u
-}
-
-// SetCredits sets the "credits" field.
-func (_u *SunoAPIKeyUpdate) SetCredits(v int64) *SunoAPIKeyUpdate {
-	_u.mutation.ResetCredits()
-	_u.mutation.SetCredits(v)
-	return _u
-}
-
-// SetNillableCredits sets the "credits" field if the given value is not nil.
-func (_u *SunoAPIKeyUpdate) SetNillableCredits(v *int64) *SunoAPIKeyUpdate {
-	if v != nil {
-		_u.SetCredits(*v)
-	}
-	return _u
-}
-
-// AddCredits adds value to the "credits" field.
-func (_u *SunoAPIKeyUpdate) AddCredits(v int64) *SunoAPIKeyUpdate {
-	_u.mutation.AddCredits(v)
 	return _u
 }
 
@@ -378,27 +289,6 @@ func (_u *SunoAPIKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	if _u.mutation.GroupIDCleared() {
 		_spec.ClearField(sunoapikey.FieldGroupID, field.TypeUUID)
 	}
-	if value, ok := _u.mutation.BillingMode(); ok {
-		_spec.SetField(sunoapikey.FieldBillingMode, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.CreditLimit(); ok {
-		_spec.SetField(sunoapikey.FieldCreditLimit, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedCreditLimit(); ok {
-		_spec.AddField(sunoapikey.FieldCreditLimit, field.TypeInt64, value)
-	}
-	if _u.mutation.CreditLimitCleared() {
-		_spec.ClearField(sunoapikey.FieldCreditLimit, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.CallLimit(); ok {
-		_spec.SetField(sunoapikey.FieldCallLimit, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedCallLimit(); ok {
-		_spec.AddField(sunoapikey.FieldCallLimit, field.TypeInt64, value)
-	}
-	if _u.mutation.CallLimitCleared() {
-		_spec.ClearField(sunoapikey.FieldCallLimit, field.TypeInt64)
-	}
 	if value, ok := _u.mutation.TotalCalls(); ok {
 		_spec.SetField(sunoapikey.FieldTotalCalls, field.TypeInt64, value)
 	}
@@ -416,12 +306,6 @@ func (_u *SunoAPIKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if value, ok := _u.mutation.AddedSongs(); ok {
 		_spec.AddField(sunoapikey.FieldSongs, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.Credits(); ok {
-		_spec.SetField(sunoapikey.FieldCredits, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedCredits(); ok {
-		_spec.AddField(sunoapikey.FieldCredits, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.LastUsedAt(); ok {
 		_spec.SetField(sunoapikey.FieldLastUsedAt, field.TypeTime, value)
@@ -547,74 +431,6 @@ func (_u *SunoAPIKeyUpdateOne) ClearGroupID() *SunoAPIKeyUpdateOne {
 	return _u
 }
 
-// SetBillingMode sets the "billing_mode" field.
-func (_u *SunoAPIKeyUpdateOne) SetBillingMode(v string) *SunoAPIKeyUpdateOne {
-	_u.mutation.SetBillingMode(v)
-	return _u
-}
-
-// SetNillableBillingMode sets the "billing_mode" field if the given value is not nil.
-func (_u *SunoAPIKeyUpdateOne) SetNillableBillingMode(v *string) *SunoAPIKeyUpdateOne {
-	if v != nil {
-		_u.SetBillingMode(*v)
-	}
-	return _u
-}
-
-// SetCreditLimit sets the "credit_limit" field.
-func (_u *SunoAPIKeyUpdateOne) SetCreditLimit(v int64) *SunoAPIKeyUpdateOne {
-	_u.mutation.ResetCreditLimit()
-	_u.mutation.SetCreditLimit(v)
-	return _u
-}
-
-// SetNillableCreditLimit sets the "credit_limit" field if the given value is not nil.
-func (_u *SunoAPIKeyUpdateOne) SetNillableCreditLimit(v *int64) *SunoAPIKeyUpdateOne {
-	if v != nil {
-		_u.SetCreditLimit(*v)
-	}
-	return _u
-}
-
-// AddCreditLimit adds value to the "credit_limit" field.
-func (_u *SunoAPIKeyUpdateOne) AddCreditLimit(v int64) *SunoAPIKeyUpdateOne {
-	_u.mutation.AddCreditLimit(v)
-	return _u
-}
-
-// ClearCreditLimit clears the value of the "credit_limit" field.
-func (_u *SunoAPIKeyUpdateOne) ClearCreditLimit() *SunoAPIKeyUpdateOne {
-	_u.mutation.ClearCreditLimit()
-	return _u
-}
-
-// SetCallLimit sets the "call_limit" field.
-func (_u *SunoAPIKeyUpdateOne) SetCallLimit(v int64) *SunoAPIKeyUpdateOne {
-	_u.mutation.ResetCallLimit()
-	_u.mutation.SetCallLimit(v)
-	return _u
-}
-
-// SetNillableCallLimit sets the "call_limit" field if the given value is not nil.
-func (_u *SunoAPIKeyUpdateOne) SetNillableCallLimit(v *int64) *SunoAPIKeyUpdateOne {
-	if v != nil {
-		_u.SetCallLimit(*v)
-	}
-	return _u
-}
-
-// AddCallLimit adds value to the "call_limit" field.
-func (_u *SunoAPIKeyUpdateOne) AddCallLimit(v int64) *SunoAPIKeyUpdateOne {
-	_u.mutation.AddCallLimit(v)
-	return _u
-}
-
-// ClearCallLimit clears the value of the "call_limit" field.
-func (_u *SunoAPIKeyUpdateOne) ClearCallLimit() *SunoAPIKeyUpdateOne {
-	_u.mutation.ClearCallLimit()
-	return _u
-}
-
 // SetTotalCalls sets the "total_calls" field.
 func (_u *SunoAPIKeyUpdateOne) SetTotalCalls(v int64) *SunoAPIKeyUpdateOne {
 	_u.mutation.ResetTotalCalls()
@@ -675,27 +491,6 @@ func (_u *SunoAPIKeyUpdateOne) SetNillableSongs(v *int64) *SunoAPIKeyUpdateOne {
 // AddSongs adds value to the "songs" field.
 func (_u *SunoAPIKeyUpdateOne) AddSongs(v int64) *SunoAPIKeyUpdateOne {
 	_u.mutation.AddSongs(v)
-	return _u
-}
-
-// SetCredits sets the "credits" field.
-func (_u *SunoAPIKeyUpdateOne) SetCredits(v int64) *SunoAPIKeyUpdateOne {
-	_u.mutation.ResetCredits()
-	_u.mutation.SetCredits(v)
-	return _u
-}
-
-// SetNillableCredits sets the "credits" field if the given value is not nil.
-func (_u *SunoAPIKeyUpdateOne) SetNillableCredits(v *int64) *SunoAPIKeyUpdateOne {
-	if v != nil {
-		_u.SetCredits(*v)
-	}
-	return _u
-}
-
-// AddCredits adds value to the "credits" field.
-func (_u *SunoAPIKeyUpdateOne) AddCredits(v int64) *SunoAPIKeyUpdateOne {
-	_u.mutation.AddCredits(v)
 	return _u
 }
 
@@ -829,27 +624,6 @@ func (_u *SunoAPIKeyUpdateOne) sqlSave(ctx context.Context) (_node *SunoAPIKey, 
 	if _u.mutation.GroupIDCleared() {
 		_spec.ClearField(sunoapikey.FieldGroupID, field.TypeUUID)
 	}
-	if value, ok := _u.mutation.BillingMode(); ok {
-		_spec.SetField(sunoapikey.FieldBillingMode, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.CreditLimit(); ok {
-		_spec.SetField(sunoapikey.FieldCreditLimit, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedCreditLimit(); ok {
-		_spec.AddField(sunoapikey.FieldCreditLimit, field.TypeInt64, value)
-	}
-	if _u.mutation.CreditLimitCleared() {
-		_spec.ClearField(sunoapikey.FieldCreditLimit, field.TypeInt64)
-	}
-	if value, ok := _u.mutation.CallLimit(); ok {
-		_spec.SetField(sunoapikey.FieldCallLimit, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedCallLimit(); ok {
-		_spec.AddField(sunoapikey.FieldCallLimit, field.TypeInt64, value)
-	}
-	if _u.mutation.CallLimitCleared() {
-		_spec.ClearField(sunoapikey.FieldCallLimit, field.TypeInt64)
-	}
 	if value, ok := _u.mutation.TotalCalls(); ok {
 		_spec.SetField(sunoapikey.FieldTotalCalls, field.TypeInt64, value)
 	}
@@ -867,12 +641,6 @@ func (_u *SunoAPIKeyUpdateOne) sqlSave(ctx context.Context) (_node *SunoAPIKey, 
 	}
 	if value, ok := _u.mutation.AddedSongs(); ok {
 		_spec.AddField(sunoapikey.FieldSongs, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.Credits(); ok {
-		_spec.SetField(sunoapikey.FieldCredits, field.TypeInt64, value)
-	}
-	if value, ok := _u.mutation.AddedCredits(); ok {
-		_spec.AddField(sunoapikey.FieldCredits, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.LastUsedAt(); ok {
 		_spec.SetField(sunoapikey.FieldLastUsedAt, field.TypeTime, value)

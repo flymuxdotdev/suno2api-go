@@ -53,7 +53,7 @@ Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a si
 - **Suno `/v0/` Compatible Data Plane** — Unified `/v0/` REST API covering music generation, covers, extensions, full-song, infill, mashups, stems, MIDI transcription, audio analysis, lyrics alignment, sounds, speech, audio/MIDI uploads, and voice cloning.
 - **Async Clip Pipeline & Object Storage** — Non-blocking generation powered by Asynq background workers; generated audio and cover art are ingested into any S3-compatible object store (RustFS, MinIO, AWS S3, Cloudflare R2, OSS, COS) and served via presigned URLs.
 - **Account-Independent Voice Cloning** — Gateway-managed voice IDs outlive individual upstream accounts and can automatically rebuild onto another healthy account when the original account becomes unavailable.
-- **Client API Keys & Quotas** — Issue, group, rotate, enable, and disable client API keys with credit or call quotas, plus per-request usage statistics and attempt-level tracing logs.
+- **Client API Keys** — Issue, group, rotate, enable, and disable client API keys, with per-key call statistics, per-request usage logs and attempt-level tracing. The gateway charges no client: keys have no quotas.
 - **Multi-Replica Ready** — Horizontally scalable stateless API instances backed by PostgreSQL and Redis (Standalone, Sentinel, or Cluster), with distributed refresh locks and deduplicated periodic tasks.
 - **Admin Console & IAM** — Embedded React 19 management console with role-based permissions (RBAC), OpenID Connect (OIDC) SSO, Prometheus metrics (`/metrics`), and authenticated Swagger UI (`/swagger`).
 
@@ -88,7 +88,7 @@ curl http://localhost:8000/v0/audio/<clip_id> \
   -H "Authorization: Bearer <your-api-key>"
 ```
 
-- **Billing Is Yours**: The `/v0/` API reports no credits (no header, no extra JSON fields), so payloads stay strictly compatible with the Suno `/v0/` schema. Bill from the outcome of each task: the operation and the clips that completed. API key quotas are still enforced by the gateway.
+- **Billing Is Yours**: The `/v0/` API reports no credits (no header, no extra JSON fields), so payloads stay strictly compatible with the Suno `/v0/` schema. Bill from the outcome of each task: the operation and the clips that completed. The usage logs and dashboard still show the upstream credits each generation cost.
 - **API Documentation**: Full OpenAPI documentation is generated in [`openapi.yaml`](openapi.yaml) and served interactively at `/swagger` (requires an authenticated admin session).
 
 ---

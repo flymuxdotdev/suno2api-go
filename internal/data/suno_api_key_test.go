@@ -25,14 +25,11 @@ func TestSunoAPIKeyRepoAndGroupIntegration(t *testing.T) {
 		t.Fatalf("Create group: %v", err)
 	}
 
-	limit := int64(1000)
 	hash := secure.HashToken("sk-suno-test-secret")
 	created, err := keys.Create(ctx, biz.SunoAPIKeyInput{
 		Name:        "partner-key",
 		Description: "prod",
 		GroupID:     &g.ID,
-		BillingMode: biz.SunoKeyBillingCredits,
-		CreditLimit: &limit,
 	}, hash, "sk-suno-…cret")
 	if err != nil {
 		t.Fatalf("Create key: %v", err)

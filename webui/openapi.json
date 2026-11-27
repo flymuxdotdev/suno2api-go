@@ -952,7 +952,7 @@
         "tags": [
           "SunoAPIKeyService"
         ],
-        "description": "UpdateSunoAPIKey edits a client API key's metadata, group and quota.",
+        "description": "UpdateSunoAPIKey edits a client API key's metadata and group.",
         "operationId": "UpdateSunoAPIKey",
         "parameters": [
           {
@@ -6291,26 +6291,6 @@
           "group": {
             "$ref": "#/components/schemas/AccountGroupRef"
           },
-          "billingMode": {
-            "type": "string",
-            "description": "\"credits\" or \"calls\".",
-            "enum": [
-              "credits",
-              "calls"
-            ]
-          },
-          "hasCreditLimit": {
-            "type": "boolean"
-          },
-          "creditLimit": {
-            "type": "string"
-          },
-          "hasCallLimit": {
-            "type": "boolean"
-          },
-          "callLimit": {
-            "type": "string"
-          },
           "totalCalls": {
             "type": "string"
           },
@@ -6318,9 +6298,6 @@
             "type": "string"
           },
           "songs": {
-            "type": "string"
-          },
-          "credits": {
             "type": "string"
           },
           "createdAt": {
@@ -6336,6 +6313,7 @@
             "format": "date-time"
           }
         },
+        "description": "SunoAPIKey is a client API key. The gateway charges nobody: the counters\n are statistics and limit nothing.",
         "required": [
           "id",
           "name",
@@ -6343,23 +6321,16 @@
           "maskedKey",
           "disabled",
           "group",
-          "billingMode",
-          "hasCreditLimit",
-          "creditLimit",
-          "hasCallLimit",
-          "callLimit",
           "totalCalls",
           "successfulCalls",
           "songs",
-          "credits",
           "createdAt",
           "lastUsedAt"
         ]
       },
       "SunoAPIKeyInput": {
         "required": [
-          "name",
-          "billingMode"
+          "name"
         ],
         "type": "object",
         "properties": {
@@ -6370,20 +6341,6 @@
             "type": "string"
           },
           "groupId": {
-            "type": "string"
-          },
-          "billingMode": {
-            "type": "string",
-            "description": "\"credits\" or \"calls\".",
-            "enum": [
-              "credits",
-              "calls"
-            ]
-          },
-          "hasLimit": {
-            "type": "boolean"
-          },
-          "limit": {
             "type": "string"
           }
         }

@@ -55,7 +55,6 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 	key *SunoAPIKey,
 	route SunoGatewayRoute,
 	req SunoGatewayRequest,
-	reservedCredits int64,
 ) (*SunoGatewayResponse, bool) {
 	// Auto-set is_infill=true when joining an infill candidate with full-song.
 	if route.Operation == "full_song" && uc.pipeline != nil && uc.pipeline.clips != nil && strings.TrimSpace(route.AffinityID) != "" {
@@ -103,23 +102,20 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 	})
 
 	payload := SunoSubmitClipPayload{
-		RequestID:       reqID,
-		TaskID:          taskID,
-		APIKeyID:        key.ID,
-		APIKeyName:      key.Name,
-		GroupID:         key.GroupID,
-		Route:           route,
-		Method:          req.Method,
-		Path:            req.Path,
-		RawQuery:        req.RawQuery,
-		ContentType:     req.ContentType,
-		Body:            req.Body,
-		StartedAt:       started,
-		Attempt:         1,
-		DeadlineAt:      started.Add(uc.tuning.SubmitTimeout),
-		ReservedCredits: reservedCredits,
-		BillingMode:     key.BillingMode,
-		QuotaReserved:   true,
+		RequestID:   reqID,
+		TaskID:      taskID,
+		APIKeyID:    key.ID,
+		APIKeyName:  key.Name,
+		GroupID:     key.GroupID,
+		Route:       route,
+		Method:      req.Method,
+		Path:        req.Path,
+		RawQuery:    req.RawQuery,
+		ContentType: req.ContentType,
+		Body:        req.Body,
+		StartedAt:   started,
+		Attempt:     1,
+		DeadlineAt:  started.Add(uc.tuning.SubmitTimeout),
 	}
 	if err := uc.pipeline.EnqueueSubmit(ctx, payload, 0); err != nil {
 		log.Error("suno gateway enqueue submit failed", "request_id", reqID, "task_id", taskID, "err", err)
@@ -371,13 +367,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			if len(resources) > 0 && uc.resources != nil {
 				_ = uc.resources.UpsertMany(ctx, resources)
 			}
-			if uc.keyRepo != nil {
-				if payload.QuotaReserved {
-					uc.settleReservedQuota(ctx, payload.APIKeyID, payload.BillingMode, payload.ReservedCredits, int64(trackedCount), int64(trackedCredits))
-				} else {
-					_ = uc.keyRepo.RecordUsage(ctx, payload.APIKeyID, true, int64(trackedCount), int64(trackedCredits), uc.now())
-				}
-			}
+			uc.recordKeyUsage(ctx, payload.APIKeyID, true, int64(trackedCount))
 
 			if uc.logs != nil {
 				status := UsageStatusSuccess
@@ -400,7 +390,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			if markErr != nil {
 				// Return the error so Asynq redelivers; the entry guard finds
 				// the persisted clips and repairs MarkTaskSubmitted without
-				// re-calling Suno or double-settling quota.
+				// re-calling Suno or counting the call twice.
 				return markErr
 			}
 			return nil
@@ -523,13 +513,7 @@ func (uc *SunoGatewayUsecase) failSubmittedTask(
 	} else {
 		uc.pipeline.MarkTaskFailed(ctx, payload.TaskID, errStage, msg)
 	}
-	if uc.keyRepo != nil {
-		if payload.QuotaReserved {
-			uc.releaseReservedQuota(ctx, payload.APIKeyID, payload.BillingMode, payload.ReservedCredits)
-		} else {
-			_ = uc.keyRepo.RecordUsage(ctx, payload.APIKeyID, false, 0, 0, uc.now())
-		}
-	}
+	uc.recordKeyUsage(ctx, payload.APIKeyID, false, 0)
 	if uc.logs != nil {
 		status := UsageStatusFailed
 		zero := 0
@@ -609,7 +593,6 @@ func (uc *SunoGatewayUsecase) enqueueAsyncMIDI(
 	acc *SunoAccount,
 	route SunoGatewayRoute,
 	req SunoGatewayRequest,
-	reservedCredits int64,
 ) (*SunoGatewayResponse, bool) {
 	taskID := uuid.New()
 	accID := acc.ID
@@ -642,18 +625,15 @@ func (uc *SunoGatewayUsecase) enqueueAsyncMIDI(
 	})
 
 	payload := SunoMIDIPayload{
-		RequestID:       reqID,
-		TaskID:          taskID,
-		ClipID:          strings.TrimSpace(route.AffinityID),
-		AccountID:       acc.ID,
-		APIKeyID:        key.ID,
-		APIKeyName:      key.Name,
-		StartedAt:       started,
-		Attempt:         1,
-		DeadlineAt:      started.Add(uc.tuning.SubmitTimeout),
-		ReservedCredits: reservedCredits,
-		BillingMode:     key.BillingMode,
-		QuotaReserved:   true,
+		RequestID:  reqID,
+		TaskID:     taskID,
+		ClipID:     strings.TrimSpace(route.AffinityID),
+		AccountID:  acc.ID,
+		APIKeyID:   key.ID,
+		APIKeyName: key.Name,
+		StartedAt:  started,
+		Attempt:    1,
+		DeadlineAt: started.Add(uc.tuning.SubmitTimeout),
 	}
 	if err := uc.pipeline.EnqueueMIDI(ctx, payload, 0); err != nil {
 		log.Error("suno gateway enqueue midi failed", "request_id", reqID, "task_id", taskID, "err", err)
@@ -799,13 +779,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 			return uerr
 		}
 		uc.recordSuccess(ctx, acc.ID)
-		if uc.keyRepo != nil {
-			if payload.QuotaReserved {
-				uc.settleReservedQuota(ctx, payload.APIKeyID, payload.BillingMode, payload.ReservedCredits, 0, int64(credits))
-			} else {
-				_ = uc.keyRepo.RecordUsage(ctx, payload.APIKeyID, true, 0, int64(credits), uc.now())
-			}
-		}
+		uc.recordKeyUsage(ctx, payload.APIKeyID, true, 0)
 		if uc.logs != nil && payload.RequestID != "" {
 			status := UsageStatusSuccess
 			durMs := uc.now().Sub(payload.StartedAt).Milliseconds()
@@ -834,7 +808,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 }
 
 // AbandonMIDI closes a MIDI task when Asynq exhausts all retries on an
-// unexpected error so the task never stays stuck and reserved quota is returned.
+// unexpected error so the task never stays stuck.
 func (uc *SunoGatewayUsecase) AbandonMIDI(ctx context.Context, payload SunoMIDIPayload, cause error) {
 	if uc == nil || uc.pipeline == nil || payload.TaskID == uuid.Nil {
 		return
@@ -867,13 +841,7 @@ func (uc *SunoGatewayUsecase) failMIDITask(ctx context.Context, payload SunoMIDI
 		ErrorMessage: &msg,
 		CreditsUsed:  &zero,
 	})
-	if uc.keyRepo != nil {
-		if payload.QuotaReserved {
-			uc.releaseReservedQuota(ctx, payload.APIKeyID, payload.BillingMode, payload.ReservedCredits)
-		} else {
-			_ = uc.keyRepo.RecordUsage(ctx, payload.APIKeyID, false, 0, 0, uc.now())
-		}
-	}
+	uc.recordKeyUsage(ctx, payload.APIKeyID, false, 0)
 	if uc.logs != nil && payload.RequestID != "" {
 		status := UsageStatusFailed
 		durMs := uc.now().Sub(payload.StartedAt).Milliseconds()
@@ -947,8 +915,8 @@ func (uc *SunoGatewayUsecase) waitForSubmit(ctx context.Context, payload SunoSub
 }
 
 // AbandonSubmission closes a submission whose task the worker has given up
-// retrying: the task is marked failed/unknown, the key's reservation is given
-// back and the request's log is closed.
+// retrying: the task is marked failed/unknown, the key counts a failed call
+// and the request's log is closed.
 func (uc *SunoGatewayUsecase) AbandonSubmission(ctx context.Context, payload SunoSubmitClipPayload, cause error) {
 	if uc == nil || uc.pipeline == nil || payload.TaskID == uuid.Nil {
 		return

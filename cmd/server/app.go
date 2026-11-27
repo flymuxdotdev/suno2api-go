@@ -97,7 +97,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 
 	sunoDrivers := data.NewSunoDrivers(d, objectStore, captchaSolver)
 	sunoClipPipelineUC := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoTaskRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUC, sunoProxyUC, sunoDrivers)
-	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo, sunoAPIKeyRepo))
+	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo))
 	sunoClipPipelineUC.UseTuning(tuning)
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)
 	sunoGatewayUC.UseTuning(tuning)

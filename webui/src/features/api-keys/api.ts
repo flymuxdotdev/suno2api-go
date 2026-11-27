@@ -26,13 +26,9 @@ function toApiKey(dto: SunoApiKeyDto): ApiKey {
     maskedKey: dto.maskedKey,
     disabled: dto.disabled,
     group: dto.group ? { id: dto.group.id, name: dto.group.name } : null,
-    billingMode: dto.billingMode,
-    creditLimit: dto.hasCreditLimit ? Number(dto.creditLimit) : null,
-    callLimit: dto.hasCallLimit ? Number(dto.callLimit) : null,
     totalCalls: Number(dto.totalCalls || 0),
     successfulCalls: Number(dto.successfulCalls || 0),
     songs: Number(dto.songs || 0),
-    credits: Number(dto.credits || 0),
     createdAt: dto.createdAt,
     lastUsedAt: dto.lastUsedAt ?? null,
   }
@@ -43,9 +39,6 @@ function toApiKeyInput(input: ApiKeyInput): SunoApiKeyInputDto {
     name: input.name,
     description: input.description,
     groupId: input.groupId ?? '',
-    billingMode: input.billingMode,
-    hasLimit: input.limit !== null,
-    limit: input.limit !== null ? String(input.limit) : '0',
   }
 }
 

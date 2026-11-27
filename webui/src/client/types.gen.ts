@@ -1831,6 +1831,10 @@ export type SetSunoProxiesStatusRequest = {
     status: 'active' | 'disabled';
 };
 
+/**
+ * SunoAPIKey is a client API key. The gateway charges nobody: the counters
+ * are statistics and limit nothing.
+ */
 export type SunoApiKey = {
     id: string;
     name: string;
@@ -1838,18 +1842,9 @@ export type SunoApiKey = {
     maskedKey: string;
     disabled: boolean;
     group: AccountGroupRef;
-    /**
-     * "credits" or "calls".
-     */
-    billingMode: 'credits' | 'calls';
-    hasCreditLimit: boolean;
-    creditLimit: string;
-    hasCallLimit: boolean;
-    callLimit: string;
     totalCalls: string;
     successfulCalls: string;
     songs: string;
-    credits: string;
     createdAt: string;
     /**
      * Null when never used.
@@ -1861,12 +1856,6 @@ export type SunoApiKeyInput = {
     name: string;
     description?: string;
     groupId?: string;
-    /**
-     * "credits" or "calls".
-     */
-    billingMode: 'credits' | 'calls';
-    hasLimit?: boolean;
-    limit?: string;
 };
 
 export type SunoAccount = {

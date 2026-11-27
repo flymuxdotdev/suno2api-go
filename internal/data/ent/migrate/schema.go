@@ -88,13 +88,9 @@ var (
 		{Name: "masked_key", Type: field.TypeString},
 		{Name: "disabled", Type: field.TypeBool, Default: false},
 		{Name: "group_id", Type: field.TypeUUID, Nullable: true},
-		{Name: "billing_mode", Type: field.TypeString, Default: "credits"},
-		{Name: "credit_limit", Type: field.TypeInt64, Nullable: true},
-		{Name: "call_limit", Type: field.TypeInt64, Nullable: true},
 		{Name: "total_calls", Type: field.TypeInt64, Default: 0},
 		{Name: "successful_calls", Type: field.TypeInt64, Default: 0},
 		{Name: "songs", Type: field.TypeInt64, Default: 0},
-		{Name: "credits", Type: field.TypeInt64, Default: 0},
 		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
 	}
 	// SunoAPIKeysTable holds the schema information for the "suno_api_keys" table.
@@ -812,12 +808,6 @@ func init() {
 	RolesTable.Annotation = &entsql.Annotation{}
 	RolesTable.Annotation.Checks = map[string]string{
 		"role_code_format": "code ~ '^[a-z][a-z0-9_]{1,63}$'",
-	}
-	SunoAPIKeysTable.Annotation = &entsql.Annotation{}
-	SunoAPIKeysTable.Annotation.Checks = map[string]string{
-		"suno_api_key_billing_mode": "billing_mode IN ('credits', 'calls')",
-		"suno_api_key_call_limit":   "call_limit IS NULL OR call_limit >= 0",
-		"suno_api_key_credit_limit": "credit_limit IS NULL OR credit_limit >= 0",
 	}
 	SunoAccountsTable.Annotation = &entsql.Annotation{}
 	SunoAccountsTable.Annotation.Checks = map[string]string{

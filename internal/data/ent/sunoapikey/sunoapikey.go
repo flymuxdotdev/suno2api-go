@@ -30,20 +30,12 @@ const (
 	FieldDisabled = "disabled"
 	// FieldGroupID holds the string denoting the group_id field in the database.
 	FieldGroupID = "group_id"
-	// FieldBillingMode holds the string denoting the billing_mode field in the database.
-	FieldBillingMode = "billing_mode"
-	// FieldCreditLimit holds the string denoting the credit_limit field in the database.
-	FieldCreditLimit = "credit_limit"
-	// FieldCallLimit holds the string denoting the call_limit field in the database.
-	FieldCallLimit = "call_limit"
 	// FieldTotalCalls holds the string denoting the total_calls field in the database.
 	FieldTotalCalls = "total_calls"
 	// FieldSuccessfulCalls holds the string denoting the successful_calls field in the database.
 	FieldSuccessfulCalls = "successful_calls"
 	// FieldSongs holds the string denoting the songs field in the database.
 	FieldSongs = "songs"
-	// FieldCredits holds the string denoting the credits field in the database.
-	FieldCredits = "credits"
 	// FieldLastUsedAt holds the string denoting the last_used_at field in the database.
 	FieldLastUsedAt = "last_used_at"
 	// Table holds the table name of the sunoapikey in the database.
@@ -61,13 +53,9 @@ var Columns = []string{
 	FieldMaskedKey,
 	FieldDisabled,
 	FieldGroupID,
-	FieldBillingMode,
-	FieldCreditLimit,
-	FieldCallLimit,
 	FieldTotalCalls,
 	FieldSuccessfulCalls,
 	FieldSongs,
-	FieldCredits,
 	FieldLastUsedAt,
 }
 
@@ -92,16 +80,12 @@ var (
 	DefaultDescription string
 	// DefaultDisabled holds the default value on creation for the "disabled" field.
 	DefaultDisabled bool
-	// DefaultBillingMode holds the default value on creation for the "billing_mode" field.
-	DefaultBillingMode string
 	// DefaultTotalCalls holds the default value on creation for the "total_calls" field.
 	DefaultTotalCalls int64
 	// DefaultSuccessfulCalls holds the default value on creation for the "successful_calls" field.
 	DefaultSuccessfulCalls int64
 	// DefaultSongs holds the default value on creation for the "songs" field.
 	DefaultSongs int64
-	// DefaultCredits holds the default value on creation for the "credits" field.
-	DefaultCredits int64
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -154,21 +138,6 @@ func ByGroupID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldGroupID, opts...).ToFunc()
 }
 
-// ByBillingMode orders the results by the billing_mode field.
-func ByBillingMode(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldBillingMode, opts...).ToFunc()
-}
-
-// ByCreditLimit orders the results by the credit_limit field.
-func ByCreditLimit(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldCreditLimit, opts...).ToFunc()
-}
-
-// ByCallLimit orders the results by the call_limit field.
-func ByCallLimit(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldCallLimit, opts...).ToFunc()
-}
-
 // ByTotalCalls orders the results by the total_calls field.
 func ByTotalCalls(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTotalCalls, opts...).ToFunc()
@@ -182,11 +151,6 @@ func BySuccessfulCalls(opts ...sql.OrderTermOption) OrderOption {
 // BySongs orders the results by the songs field.
 func BySongs(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSongs, opts...).ToFunc()
-}
-
-// ByCredits orders the results by the credits field.
-func ByCredits(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldCredits, opts...).ToFunc()
 }
 
 // ByLastUsedAt orders the results by the last_used_at field.

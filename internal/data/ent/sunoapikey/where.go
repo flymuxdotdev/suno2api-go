@@ -95,21 +95,6 @@ func GroupID(v uuid.UUID) predicate.SunoAPIKey {
 	return predicate.SunoAPIKey(sql.FieldEQ(FieldGroupID, v))
 }
 
-// BillingMode applies equality check predicate on the "billing_mode" field. It's identical to BillingModeEQ.
-func BillingMode(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldEQ(FieldBillingMode, v))
-}
-
-// CreditLimit applies equality check predicate on the "credit_limit" field. It's identical to CreditLimitEQ.
-func CreditLimit(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldEQ(FieldCreditLimit, v))
-}
-
-// CallLimit applies equality check predicate on the "call_limit" field. It's identical to CallLimitEQ.
-func CallLimit(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldEQ(FieldCallLimit, v))
-}
-
 // TotalCalls applies equality check predicate on the "total_calls" field. It's identical to TotalCallsEQ.
 func TotalCalls(v int64) predicate.SunoAPIKey {
 	return predicate.SunoAPIKey(sql.FieldEQ(FieldTotalCalls, v))
@@ -123,11 +108,6 @@ func SuccessfulCalls(v int64) predicate.SunoAPIKey {
 // Songs applies equality check predicate on the "songs" field. It's identical to SongsEQ.
 func Songs(v int64) predicate.SunoAPIKey {
 	return predicate.SunoAPIKey(sql.FieldEQ(FieldSongs, v))
-}
-
-// Credits applies equality check predicate on the "credits" field. It's identical to CreditsEQ.
-func Credits(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldEQ(FieldCredits, v))
 }
 
 // LastUsedAt applies equality check predicate on the "last_used_at" field. It's identical to LastUsedAtEQ.
@@ -535,171 +515,6 @@ func GroupIDNotNil() predicate.SunoAPIKey {
 	return predicate.SunoAPIKey(sql.FieldNotNull(FieldGroupID))
 }
 
-// BillingModeEQ applies the EQ predicate on the "billing_mode" field.
-func BillingModeEQ(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldEQ(FieldBillingMode, v))
-}
-
-// BillingModeNEQ applies the NEQ predicate on the "billing_mode" field.
-func BillingModeNEQ(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNEQ(FieldBillingMode, v))
-}
-
-// BillingModeIn applies the In predicate on the "billing_mode" field.
-func BillingModeIn(vs ...string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldIn(FieldBillingMode, vs...))
-}
-
-// BillingModeNotIn applies the NotIn predicate on the "billing_mode" field.
-func BillingModeNotIn(vs ...string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNotIn(FieldBillingMode, vs...))
-}
-
-// BillingModeGT applies the GT predicate on the "billing_mode" field.
-func BillingModeGT(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldGT(FieldBillingMode, v))
-}
-
-// BillingModeGTE applies the GTE predicate on the "billing_mode" field.
-func BillingModeGTE(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldGTE(FieldBillingMode, v))
-}
-
-// BillingModeLT applies the LT predicate on the "billing_mode" field.
-func BillingModeLT(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldLT(FieldBillingMode, v))
-}
-
-// BillingModeLTE applies the LTE predicate on the "billing_mode" field.
-func BillingModeLTE(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldLTE(FieldBillingMode, v))
-}
-
-// BillingModeContains applies the Contains predicate on the "billing_mode" field.
-func BillingModeContains(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldContains(FieldBillingMode, v))
-}
-
-// BillingModeHasPrefix applies the HasPrefix predicate on the "billing_mode" field.
-func BillingModeHasPrefix(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldHasPrefix(FieldBillingMode, v))
-}
-
-// BillingModeHasSuffix applies the HasSuffix predicate on the "billing_mode" field.
-func BillingModeHasSuffix(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldHasSuffix(FieldBillingMode, v))
-}
-
-// BillingModeEqualFold applies the EqualFold predicate on the "billing_mode" field.
-func BillingModeEqualFold(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldEqualFold(FieldBillingMode, v))
-}
-
-// BillingModeContainsFold applies the ContainsFold predicate on the "billing_mode" field.
-func BillingModeContainsFold(v string) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldContainsFold(FieldBillingMode, v))
-}
-
-// CreditLimitEQ applies the EQ predicate on the "credit_limit" field.
-func CreditLimitEQ(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldEQ(FieldCreditLimit, v))
-}
-
-// CreditLimitNEQ applies the NEQ predicate on the "credit_limit" field.
-func CreditLimitNEQ(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNEQ(FieldCreditLimit, v))
-}
-
-// CreditLimitIn applies the In predicate on the "credit_limit" field.
-func CreditLimitIn(vs ...int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldIn(FieldCreditLimit, vs...))
-}
-
-// CreditLimitNotIn applies the NotIn predicate on the "credit_limit" field.
-func CreditLimitNotIn(vs ...int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNotIn(FieldCreditLimit, vs...))
-}
-
-// CreditLimitGT applies the GT predicate on the "credit_limit" field.
-func CreditLimitGT(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldGT(FieldCreditLimit, v))
-}
-
-// CreditLimitGTE applies the GTE predicate on the "credit_limit" field.
-func CreditLimitGTE(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldGTE(FieldCreditLimit, v))
-}
-
-// CreditLimitLT applies the LT predicate on the "credit_limit" field.
-func CreditLimitLT(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldLT(FieldCreditLimit, v))
-}
-
-// CreditLimitLTE applies the LTE predicate on the "credit_limit" field.
-func CreditLimitLTE(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldLTE(FieldCreditLimit, v))
-}
-
-// CreditLimitIsNil applies the IsNil predicate on the "credit_limit" field.
-func CreditLimitIsNil() predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldIsNull(FieldCreditLimit))
-}
-
-// CreditLimitNotNil applies the NotNil predicate on the "credit_limit" field.
-func CreditLimitNotNil() predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNotNull(FieldCreditLimit))
-}
-
-// CallLimitEQ applies the EQ predicate on the "call_limit" field.
-func CallLimitEQ(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldEQ(FieldCallLimit, v))
-}
-
-// CallLimitNEQ applies the NEQ predicate on the "call_limit" field.
-func CallLimitNEQ(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNEQ(FieldCallLimit, v))
-}
-
-// CallLimitIn applies the In predicate on the "call_limit" field.
-func CallLimitIn(vs ...int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldIn(FieldCallLimit, vs...))
-}
-
-// CallLimitNotIn applies the NotIn predicate on the "call_limit" field.
-func CallLimitNotIn(vs ...int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNotIn(FieldCallLimit, vs...))
-}
-
-// CallLimitGT applies the GT predicate on the "call_limit" field.
-func CallLimitGT(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldGT(FieldCallLimit, v))
-}
-
-// CallLimitGTE applies the GTE predicate on the "call_limit" field.
-func CallLimitGTE(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldGTE(FieldCallLimit, v))
-}
-
-// CallLimitLT applies the LT predicate on the "call_limit" field.
-func CallLimitLT(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldLT(FieldCallLimit, v))
-}
-
-// CallLimitLTE applies the LTE predicate on the "call_limit" field.
-func CallLimitLTE(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldLTE(FieldCallLimit, v))
-}
-
-// CallLimitIsNil applies the IsNil predicate on the "call_limit" field.
-func CallLimitIsNil() predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldIsNull(FieldCallLimit))
-}
-
-// CallLimitNotNil applies the NotNil predicate on the "call_limit" field.
-func CallLimitNotNil() predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNotNull(FieldCallLimit))
-}
-
 // TotalCallsEQ applies the EQ predicate on the "total_calls" field.
 func TotalCallsEQ(v int64) predicate.SunoAPIKey {
 	return predicate.SunoAPIKey(sql.FieldEQ(FieldTotalCalls, v))
@@ -818,46 +633,6 @@ func SongsLT(v int64) predicate.SunoAPIKey {
 // SongsLTE applies the LTE predicate on the "songs" field.
 func SongsLTE(v int64) predicate.SunoAPIKey {
 	return predicate.SunoAPIKey(sql.FieldLTE(FieldSongs, v))
-}
-
-// CreditsEQ applies the EQ predicate on the "credits" field.
-func CreditsEQ(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldEQ(FieldCredits, v))
-}
-
-// CreditsNEQ applies the NEQ predicate on the "credits" field.
-func CreditsNEQ(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNEQ(FieldCredits, v))
-}
-
-// CreditsIn applies the In predicate on the "credits" field.
-func CreditsIn(vs ...int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldIn(FieldCredits, vs...))
-}
-
-// CreditsNotIn applies the NotIn predicate on the "credits" field.
-func CreditsNotIn(vs ...int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldNotIn(FieldCredits, vs...))
-}
-
-// CreditsGT applies the GT predicate on the "credits" field.
-func CreditsGT(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldGT(FieldCredits, v))
-}
-
-// CreditsGTE applies the GTE predicate on the "credits" field.
-func CreditsGTE(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldGTE(FieldCredits, v))
-}
-
-// CreditsLT applies the LT predicate on the "credits" field.
-func CreditsLT(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldLT(FieldCredits, v))
-}
-
-// CreditsLTE applies the LTE predicate on the "credits" field.
-func CreditsLTE(v int64) predicate.SunoAPIKey {
-	return predicate.SunoAPIKey(sql.FieldLTE(FieldCredits, v))
 }
 
 // LastUsedAtEQ applies the EQ predicate on the "last_used_at" field.

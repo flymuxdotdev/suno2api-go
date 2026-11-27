@@ -25,7 +25,6 @@ export type UsageErrorType =
   | 'bad_request'
   | 'content_rejected'
   | 'generation_failed'
-  | 'key_quota'
   | 'no_account'
 
 /** One try against one upstream account. */

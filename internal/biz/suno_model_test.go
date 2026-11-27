@@ -42,7 +42,7 @@ func modelAudio(rawKey, model string) SunoGatewayRequest {
 
 func TestSunoGatewaySchedulesOnlyAccountsWithTheModel(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	free := f.addAccount(t, "free", 1, "tok1")
 	paid := f.addAccount(t, "paid", 2, "tok2")
 	cold := f.addAccount(t, "cold", 3, "tok3")
@@ -107,7 +107,7 @@ func sameIDs(got, want []uuid.UUID) bool {
 // to one, so a free account still serves it.
 func TestSunoGatewayModelIsOnlyAskedOfGenerations(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	free := f.addAccount(t, "free", 1, "tok1")
 	if err := f.stateRepo.SetBillingCache(context.Background(), free.ID, freeBilling(), 0); err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestSunoGatewayModelIsOnlyAskedOfGenerations(t *testing.T) {
 // one is tried and the first is not cooled down.
 func TestSunoGatewayUnresolvedSamplesFailOverWithoutPenalty(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	acc1 := f.addAccount(t, "acc1", 1, "tok1")
 	acc2 := f.addAccount(t, "acc2", 2, "tok2")
 	var tried []uuid.UUID

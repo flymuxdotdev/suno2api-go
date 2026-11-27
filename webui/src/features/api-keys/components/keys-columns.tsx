@@ -21,7 +21,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { ApiKey } from '../data/types'
-import { Usage } from './key-usage'
 
 /** What a row's buttons ask the page to do. */
 type KeyRowHandlers = {
@@ -123,7 +122,7 @@ export function getKeyColumns({
       cell: ({ row: { original: k } }) => (
         <span
           className='tabular-nums'
-          title={t('{{total}} requests, {{ok}} finished tasks', {
+          title={t('{{total}} requests, {{ok}} accepted', {
             total: number(k.totalCalls),
             ok: number(k.successfulCalls),
           })}
@@ -143,27 +142,6 @@ export function getKeyColumns({
       cell: ({ row: { original: k } }) => (
         <span className='tabular-nums'>{compact(k.songs)}</span>
       ),
-      meta: { className: 'text-end' },
-    },
-    {
-      id: 'usage',
-      header: t('Used / limit'),
-      cell: ({ row: { original: k } }) =>
-        k.billingMode === 'calls' ? (
-          <Usage
-            used={k.successfulCalls}
-            limit={k.callLimit}
-            unit={t('calls')}
-            number={number}
-          />
-        ) : (
-          <Usage
-            used={k.credits}
-            limit={k.creditLimit}
-            unit={t('credits')}
-            number={number}
-          />
-        ),
       meta: { className: 'text-end' },
     },
     {

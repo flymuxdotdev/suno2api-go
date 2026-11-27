@@ -288,40 +288,14 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Audio clip not found")
 	}
 
-	// 4. Atomically reserve API key quota before touching any upstream account.
+	// 4. The call is counted on the key once it ends. The gateway charges
+	// nobody, so nothing is reserved or refused here; a queued generation
+	// is counted by the worker that submits it.
 	reqParams := extractUsageRequestParams(req.Body)
-	var reservedCredits int64
-	if key.BillingMode != SunoKeyBillingCalls {
-		reservedCredits = estimateRequestQuotaCredits(route)
-	}
-	reserved, rerr := uc.keyRepo.ReserveQuota(ctx, key.ID, reservedCredits, started)
-	if rerr != nil {
-		log.Error("suno gateway reserve key quota failed", "request_id", reqID, "err", rerr)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
-	}
-	if !reserved {
-		uc.recordLog(ctx, &SunoUsageLog{
-			ID:            reqID,
-			At:            started,
-			KeyID:         key.ID,
-			KeyName:       key.Name,
-			Operation:     route.Operation,
-			Model:         route.Model,
-			Endpoint:      req.Method + " " + req.Path,
-			Status:        UsageStatusFailed,
-			ErrorType:     UsageErrKeyQuota,
-			ErrorMessage:  "API key quota exceeded",
-			RequestParams: reqParams,
-			DurationMs:    uc.now().Sub(started).Milliseconds(),
-			ClientIP:      req.ClientIP,
-			UserAgent:     req.UserAgent,
-		})
-		return v0ErrorResponse(reqID, http.StatusTooManyRequests, "key_quota_exceeded", "API key quota exceeded")
-	}
-	quotaSettled := false
+	usageCounted := false
 	defer func() {
-		if !quotaSettled {
-			uc.releaseReservedQuota(ctx, key.ID, key.BillingMode, reservedCredits)
+		if !usageCounted {
+			uc.recordKeyUsage(ctx, key.ID, false, 0)
 		}
 	}()
 
@@ -332,8 +306,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		if route.VoiceStep == VoiceStepRecording {
 			resp, enqueued := uc.voices.EnqueueRecording(ctx, reqID, started, key, route, req)
 			if enqueued {
-				quotaSettled = true
-				uc.settleReservedQuota(ctx, key.ID, key.BillingMode, reservedCredits, 0, 0)
+				usageCounted = true
+				uc.recordKeyUsage(ctx, key.ID, true, 0)
 			}
 			return resp
 		}
@@ -468,16 +442,16 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	// 5b. Async task fast-paths: allocate a task_id, persist suno_tasks +
 	// initial usage log, enqueue the background worker, and return immediately (< 50ms).
 	if route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
-		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req, reservedCredits)
+		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req)
 		if enqueued {
-			quotaSettled = true
+			usageCounted = true
 		}
 		return resp
 	}
 	if route.TracksAsyncMIDI && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
-		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, candidates[0], route, req, reservedCredits)
+		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, candidates[0], route, req)
 		if enqueued {
-			quotaSettled = true
+			usageCounted = true
 		}
 		return resp
 	}
@@ -575,8 +549,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					}
 				}
 			}
-			quotaSettled = true
-			uc.settleReservedQuota(ctx, key.ID, key.BillingMode, reservedCredits, int64(len(clips)), int64(credits))
+			usageCounted = true
+			uc.recordKeyUsage(ctx, key.ID, true, int64(len(clips)))
 
 			accID := acc.ID
 			uc.recordLog(ctx, &SunoUsageLog{
@@ -631,7 +605,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}
 
-	// All attempts failed (or non-failover client error): release reserved quota via defer.
+	// All attempts failed (or non-failover client error): the deferred count records a failed call.
 	var lastAccID *uuid.UUID
 	var lastAccName string
 	if lastAcc != nil {
@@ -1046,17 +1020,6 @@ func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog
 	}
 }
 
-func estimateRequestQuotaCredits(route SunoGatewayRoute) int64 {
-	if (!route.TracksAsyncClip && !route.TracksAsyncMIDI) || route.FreeCredits || route.Operation == "lyrics" || route.Operation == "export" {
-		return 0
-	}
-	clips := 2
-	if strings.EqualFold(strings.TrimSpace(route.Operation), "full_song") {
-		clips = 1
-	}
-	return int64(estimateCredits(route, nil, clips))
-}
-
 // settleCtx gives a settlement a few seconds of its own. A caller is free to
 // hang up as soon as it has its answer, and what it owes must not depend on
 // its staying.
@@ -1064,31 +1027,16 @@ func settleCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 }
 
-func (uc *SunoGatewayUsecase) settleReservedQuota(ctx context.Context, keyID uuid.UUID, billingMode string, reservedCredits, songs, actualCredits int64) {
+// recordKeyUsage counts a call on its key: a statistic, never a limit.
+func (uc *SunoGatewayUsecase) recordKeyUsage(ctx context.Context, keyID uuid.UUID, success bool, songs int64) {
 	if uc.keyRepo == nil || keyID == uuid.Nil {
 		return
 	}
-	var deltaSuccess int64
-	if billingMode != SunoKeyBillingCalls {
-		deltaSuccess = 1
-	}
-	deltaCredits := actualCredits - reservedCredits
 	ctx, cancel := settleCtx(ctx)
 	defer cancel()
-	_ = uc.keyRepo.AdjustUsage(ctx, keyID, 0, deltaSuccess, songs, deltaCredits, uc.now())
-}
-
-func (uc *SunoGatewayUsecase) releaseReservedQuota(ctx context.Context, keyID uuid.UUID, billingMode string, reservedCredits int64) {
-	if uc.keyRepo == nil || keyID == uuid.Nil {
-		return
+	if err := uc.keyRepo.RecordUsage(ctx, keyID, success, songs, uc.now()); err != nil {
+		log.Warn("suno gateway could not count a call on its key", "api_key_id", keyID, "err", err)
 	}
-	var deltaSuccess int64
-	if billingMode == SunoKeyBillingCalls {
-		deltaSuccess = -1
-	}
-	ctx, cancel := settleCtx(ctx)
-	defer cancel()
-	_ = uc.keyRepo.AdjustUsage(ctx, keyID, 0, deltaSuccess, 0, -reservedCredits, uc.now())
 }
 
 func v0ErrorResponse(reqID string, status int, code, message string) *SunoGatewayResponse {

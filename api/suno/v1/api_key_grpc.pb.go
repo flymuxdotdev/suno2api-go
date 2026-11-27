@@ -38,7 +38,7 @@ type SunoAPIKeyServiceClient interface {
 	ListSunoAPIKeys(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListSunoAPIKeysReply, error)
 	// CreateSunoAPIKey issues a new client API key; plaintext key is shown once.
 	CreateSunoAPIKey(ctx context.Context, in *CreateSunoAPIKeyRequest, opts ...grpc.CallOption) (*IssuedSunoAPIKey, error)
-	// UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+	// UpdateSunoAPIKey edits a client API key's metadata and group.
 	UpdateSunoAPIKey(ctx context.Context, in *UpdateSunoAPIKeyRequest, opts ...grpc.CallOption) (*SunoAPIKey, error)
 	// RotateSunoAPIKey replaces the key secret; old secret stops working immediately.
 	RotateSunoAPIKey(ctx context.Context, in *RotateSunoAPIKeyRequest, opts ...grpc.CallOption) (*IssuedSunoAPIKey, error)
@@ -115,7 +115,7 @@ type SunoAPIKeyServiceServer interface {
 	ListSunoAPIKeys(context.Context, *emptypb.Empty) (*ListSunoAPIKeysReply, error)
 	// CreateSunoAPIKey issues a new client API key; plaintext key is shown once.
 	CreateSunoAPIKey(context.Context, *CreateSunoAPIKeyRequest) (*IssuedSunoAPIKey, error)
-	// UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+	// UpdateSunoAPIKey edits a client API key's metadata and group.
 	UpdateSunoAPIKey(context.Context, *UpdateSunoAPIKeyRequest) (*SunoAPIKey, error)
 	// RotateSunoAPIKey replaces the key secret; old secret stops working immediately.
 	RotateSunoAPIKey(context.Context, *RotateSunoAPIKeyRequest) (*IssuedSunoAPIKey, error)

@@ -53,7 +53,7 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 - **Suno `/v0/` 兼容数据面** — 提供统一的 `/v0/` REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、分轨（Stems）、MIDI 转录、音频分析、歌词对齐、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆。
 - **异步媒体管线与对象存储** — 基于 Asynq 后台队列实现非阻塞生成；生成的音频与封面自动转存至任意 S3 兼容对象存储（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等），通过预签名 URL 分发。
 - **跨账号音色克隆** — 网关独立维护 `voice_id`，当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。
-- **客户端 API Key 与配额管理** — 支持签发、分组、轮换、启停客户端 API Key，支持积分/调用次数配额限制，以及逐请求的用量统计与重试链路追踪日志。
+- **客户端 API Key 管理** — 支持签发、分组、轮换、启停客户端 API Key，提供每个 Key 的调用统计、逐请求的用量日志与重试链路追踪。网关不向客户计费，Key 没有配额。
 - **多副本高可用架构** — 无状态 API 节点搭配 PostgreSQL 与 Redis（支持 Standalone、Sentinel、Cluster 三种模式），内置分布式刷新锁与定时任务去重。
 - **管理控制台与权限体系** — 内置 React 19 管理后台，支持基于角色的权限控制（RBAC）、OpenID Connect (OIDC) 单点登录、Prometheus 指标监控（`/metrics`）与鉴权 Swagger 文档（`/swagger`）。
 
@@ -88,7 +88,7 @@ curl http://localhost:8000/v0/audio/<clip_id> \
   -H "Authorization: Bearer <your-api-key>"
 ```
 
-- **计费由调用方负责**：`/v0/` 接口不上报积分（没有响应头，也不加额外的 JSON 字段），JSON 响应体与 Suno `/v0/` 官方协议严格兼容。请按每个任务的结果计费：是什么操作、完成了几条 clip。API Key 的配额仍由网关执行。
+- **计费由调用方负责**：`/v0/` 接口不上报积分（没有响应头，也不加额外的 JSON 字段），JSON 响应体与 Suno `/v0/` 官方协议严格兼容。请按每个任务的结果计费：是什么操作、完成了几条 clip。用量日志和看板仍会显示每次生成消耗的上游积分。
 - **接口文档**：完整 OpenAPI 文档位于 [`openapi.yaml`](openapi.yaml)，服务运行后可通过 `/swagger` 在线查看（需登录管理后台）。
 
 ---

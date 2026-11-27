@@ -49,12 +49,12 @@ import { KeyRevealDialog } from './components/key-reveal-dialog'
 import { getKeyColumns } from './components/keys-columns'
 import type { ApiKey, IssuedKey } from './data/types'
 
-type Sort = 'lastUsed' | 'calls' | 'credits' | 'name' | 'created'
+type Sort = 'lastUsed' | 'calls' | 'songs' | 'name' | 'created'
 
 const SORTS: { value: Sort; label: string }[] = [
   { value: 'lastUsed', label: msg('Last used') },
   { value: 'calls', label: msg('Most calls') },
-  { value: 'credits', label: msg('Most credits') },
+  { value: 'songs', label: msg('Most songs') },
   { value: 'name', label: msg('Name') },
   { value: 'created', label: msg('Newest') },
 ]
@@ -63,7 +63,7 @@ const time = (iso: string | null) => (iso ? Date.parse(iso) : 0)
 const COMPARE: Record<Sort, (a: ApiKey, b: ApiKey) => number> = {
   lastUsed: (a, b) => time(b.lastUsedAt) - time(a.lastUsedAt),
   calls: (a, b) => b.totalCalls - a.totalCalls,
-  credits: (a, b) => b.credits - a.credits,
+  songs: (a, b) => b.songs - a.songs,
   name: (a, b) => a.name.localeCompare(b.name),
   created: (a, b) => time(b.createdAt) - time(a.createdAt),
 }

@@ -177,23 +177,20 @@ type SunoClipRepo interface {
 
 // SunoSubmitClipPayload is the Asynq payload for TaskSunoSubmitClip.
 type SunoSubmitClipPayload struct {
-	RequestID       string           `json:"request_id"`
-	TaskID          uuid.UUID        `json:"task_id"`
-	APIKeyID        uuid.UUID        `json:"api_key_id"`
-	APIKeyName      string           `json:"api_key_name"`
-	GroupID         *uuid.UUID       `json:"group_id,omitempty"`
-	Route           SunoGatewayRoute `json:"route"`
-	Method          string           `json:"method"`
-	Path            string           `json:"path"`
-	RawQuery        string           `json:"raw_query,omitempty"`
-	ContentType     string           `json:"content_type"`
-	Body            []byte           `json:"body"`
-	StartedAt       time.Time        `json:"started_at"`
-	Attempt         int              `json:"attempt"`
-	DeadlineAt      time.Time        `json:"deadline_at"`
-	ReservedCredits int64            `json:"reserved_credits,omitempty"`
-	BillingMode     string           `json:"billing_mode,omitempty"`
-	QuotaReserved   bool             `json:"quota_reserved,omitempty"`
+	RequestID   string           `json:"request_id"`
+	TaskID      uuid.UUID        `json:"task_id"`
+	APIKeyID    uuid.UUID        `json:"api_key_id"`
+	APIKeyName  string           `json:"api_key_name"`
+	GroupID     *uuid.UUID       `json:"group_id,omitempty"`
+	Route       SunoGatewayRoute `json:"route"`
+	Method      string           `json:"method"`
+	Path        string           `json:"path"`
+	RawQuery    string           `json:"raw_query,omitempty"`
+	ContentType string           `json:"content_type"`
+	Body        []byte           `json:"body"`
+	StartedAt   time.Time        `json:"started_at"`
+	Attempt     int              `json:"attempt"`
+	DeadlineAt  time.Time        `json:"deadline_at"`
 }
 
 // SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.
@@ -212,18 +209,15 @@ type SunoMediaIngestPayload struct {
 
 // SunoMIDIPayload is the Asynq payload for TaskSunoMIDI.
 type SunoMIDIPayload struct {
-	RequestID       string    `json:"request_id"`
-	TaskID          uuid.UUID `json:"task_id"`
-	ClipID          string    `json:"clip_id"`
-	AccountID       uuid.UUID `json:"account_id"`
-	APIKeyID        uuid.UUID `json:"api_key_id"`
-	APIKeyName      string    `json:"api_key_name"`
-	StartedAt       time.Time `json:"started_at"`
-	Attempt         int       `json:"attempt"`
-	DeadlineAt      time.Time `json:"deadline_at"`
-	ReservedCredits int64     `json:"reserved_credits,omitempty"`
-	BillingMode     string    `json:"billing_mode,omitempty"`
-	QuotaReserved   bool      `json:"quota_reserved,omitempty"`
+	RequestID  string    `json:"request_id"`
+	TaskID     uuid.UUID `json:"task_id"`
+	ClipID     string    `json:"clip_id"`
+	AccountID  uuid.UUID `json:"account_id"`
+	APIKeyID   uuid.UUID `json:"api_key_id"`
+	APIKeyName string    `json:"api_key_name"`
+	StartedAt  time.Time `json:"started_at"`
+	Attempt    int       `json:"attempt"`
+	DeadlineAt time.Time `json:"deadline_at"`
 }
 
 // SunoClipQueue enqueues asynchronous clip submission, polling, MIDI transcription, and media ingestion tasks.
@@ -413,17 +407,17 @@ func UsageStatusOnceEveryClipEnded(status string, clipStatuses []string) (string
 
 type usageLogClipObserver struct {
 	logs SunoUsageLogRepo
-	keys SunoAPIKeyRepo
 }
 
 // NewUsageLogClipObserver returns a ClipObserver that keeps suno_usage_logs
-// clip metadata (title, duration, final status), model, and refunded credits in
-// sync as async clips progress through polling and media ingestion.
-func NewUsageLogClipObserver(logs SunoUsageLogRepo, keys SunoAPIKeyRepo) ClipObserver {
+// clip metadata (title, duration, final status), model, and the upstream
+// credits Suno gives back on a failure in sync as async clips progress
+// through polling and media ingestion.
+func NewUsageLogClipObserver(logs SunoUsageLogRepo) ClipObserver {
 	if logs == nil {
 		return nil
 	}
-	return &usageLogClipObserver{logs: logs, keys: keys}
+	return &usageLogClipObserver{logs: logs}
 }
 
 func (o *usageLogClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
@@ -459,11 +453,6 @@ func (o *usageLogClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 	}
 	if err := o.logs.SyncClipByRequestID(ctx, ev.Clip.RequestID, clip, ev.Clip.Model, creditDelta); err != nil {
 		log.Warn("sync usage log clip failed", "request_id", ev.Clip.RequestID, "clip_id", ev.Clip.ClipID, "err", err)
-	}
-	if creditDelta < 0 && o.keys != nil && ev.Clip.APIKeyID != uuid.Nil {
-		if err := o.keys.AdjustUsage(ctx, ev.Clip.APIKeyID, 0, 0, -1, int64(creditDelta), time.Now()); err != nil {
-			log.Warn("refund api key credits on upstream failure failed", "request_id", ev.Clip.RequestID, "clip_id", ev.Clip.ClipID, "err", err)
-		}
 	}
 }
 
@@ -1074,8 +1063,7 @@ type SunoClipSweep struct {
 	// Reingesting have their media tried again.
 	Reingesting int
 	// GivenUp are submissions that were never recorded. Whether Suno made
-	// them is unknown, and what their keys reserved for them is left for
-	// someone to settle.
+	// them is unknown.
 	GivenUp int
 }
 
@@ -1163,8 +1151,7 @@ func (uc *SunoClipPipelineUsecase) noteAskedAgain(ctx context.Context, clip *Sun
 }
 
 // giveUpUnrecordedTask closes a task whose submission left no trace. Nothing is
-// said about Suno, and nothing is given back: what the key reserved is only
-// known to the task that was lost, so it is left on record to be settled.
+// said about Suno: whether it made the clips is unknown.
 // If clips already exist under the task (e.g. MarkSubmitted failed after clip
 // persistence), the task is repaired instead of marked unknown.
 func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, task *SunoTask) bool {
@@ -1215,8 +1202,7 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 		}
 	}
 	log.Error("suno task submission was never recorded", "task_id", task.ID,
-		"request_id", task.RequestID, "api_key_id", task.APIKeyID,
-		"err", "what the key reserved for it was not given back")
+		"request_id", task.RequestID, "api_key_id", task.APIKeyID)
 	return true
 }
 

@@ -16,7 +16,7 @@ func TestAsyncSubmitClipFailoverRecordsAttempts(t *testing.T) {
 	f := newGatewayFixture()
 	acc1 := f.addAccount(t, "acc-1", 0, "tok1")
 	acc2 := f.addAccount(t, "acc-2", 1, "tok2")
-	rawKey, _ := f.addKey(t, "client-key", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "client-key")
 
 	clipRepo := newMemSunoClipRepo()
 	taskRepo := newMemSunoTaskRepo()
@@ -184,7 +184,7 @@ func (r *failMarkSubmittedTaskRepo) MarkSubmitted(ctx context.Context, id, accou
 func TestSubmitClipIdempotencyRepairsMarkSubmittedWithoutReCallingDriver(t *testing.T) {
 	f := newGatewayFixture()
 	acc := f.addAccount(t, "acc-1", 0, "tok1")
-	rawKey, _ := f.addKey(t, "client-key", SunoKeyBillingCredits, nil)
+	rawKey, _ := f.addKey(t, "client-key")
 
 	clipRepo := newMemSunoClipRepo()
 	baseTasks := newMemSunoTaskRepo()
@@ -264,8 +264,7 @@ func (r *failOneClipRepo) UpsertSubmitted(ctx context.Context, clip *SunoClip) e
 func TestSubmitClipPartialClipPersistenceSettlesOnlyPersistedCredits(t *testing.T) {
 	f := newGatewayFixture()
 	f.addAccount(t, "acc-1", 0, "tok1")
-	quota := int64(100)
-	rawKey, key := f.addKey(t, "client-key", SunoKeyBillingCredits, &quota)
+	rawKey, key := f.addKey(t, "client-key")
 
 	baseClips := newMemSunoClipRepo()
 	clipRepo := &failOneClipRepo{SunoClipRepo: baseClips, failID: "up-2"}
@@ -313,8 +312,8 @@ func TestSubmitClipPartialClipPersistenceSettlesOnlyPersistedCredits(t *testing.
 		t.Fatalf("task.CreditsUsed = %d, err=%v; want 5", task.CreditsUsed, err)
 	}
 	updatedKey, err := f.keyRepo.Get(ctx, key.ID)
-	if err != nil || updatedKey.Credits != 5 {
-		t.Fatalf("key.Credits = %d, err=%v; want 5 (unused 5 refunded)", updatedKey.Credits, err)
+	if err != nil || updatedKey.Songs != 1 || updatedKey.SuccessfulCalls != 1 {
+		t.Fatalf("key = %+v, err=%v; want one call and the one song recorded", updatedKey, err)
 	}
 	entry, err := f.logRepo.GetByRequestID(ctx, payload.RequestID)
 	if err != nil || entry.Credits != 5 {

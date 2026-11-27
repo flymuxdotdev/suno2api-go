@@ -379,7 +379,7 @@ export const runSunoApiKeyAction = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+ * UpdateSunoAPIKey edits a client API key's metadata and group.
  */
 export const updateSunoApiKey = <ThrowOnError extends boolean = false>(options: Options<UpdateSunoApiKeyData, ThrowOnError>): RequestResult<UpdateSunoApiKeyResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateSunoApiKeyResponses, unknown, ThrowOnError>({
     responseType: 'json',

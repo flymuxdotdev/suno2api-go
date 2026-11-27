@@ -309,15 +309,10 @@ func newGatewayFixture() *gatewayFixture {
 	}
 }
 
-func (f *gatewayFixture) addKey(t *testing.T, name string, mode string, limit *int64) (string, *SunoAPIKey) {
+func (f *gatewayFixture) addKey(t *testing.T, name string) (string, *SunoAPIKey) {
 	t.Helper()
 	raw := "sk-suno-" + secure.NewToken()
-	in := SunoAPIKeyInput{Name: name, BillingMode: mode}
-	if mode == SunoKeyBillingCalls {
-		in.CallLimit = limit
-	} else {
-		in.CreditLimit = limit
-	}
+	in := SunoAPIKeyInput{Name: name}
 	k, err := f.keyRepo.Create(context.Background(), in, secure.HashToken(raw), "sk-suno-…test")
 	if err != nil {
 		t.Fatalf("create key: %v", err)
@@ -343,7 +338,7 @@ func (f *gatewayFixture) addAccount(t *testing.T, name string, priority int, tok
 
 func TestSunoGatewayAuthAndRouteWhitelist(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 
 	// Missing / invalid key -> 401.
 	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
@@ -387,41 +382,9 @@ func TestSunoGatewayAuthAndRouteWhitelist(t *testing.T) {
 	}
 }
 
-func TestSunoGatewayQuotaEnforcement(t *testing.T) {
-	f := newGatewayFixture()
-	zero := int64(0)
-	rawKey, _ := f.addKey(t, "limited", SunoKeyBillingCalls, &zero)
-	f.addAccount(t, "acc1", 1, "tok1")
-
-	called := false
-	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
-		called = true
-		return &SunoUpstreamResponse{StatusCode: 200, Body: []byte(`{}`)}, nil
-	}
-
-	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/audio",
-		Body:        []byte(`{"prompt":"rock"}`),
-		BearerToken: rawKey,
-		Route: &SunoGatewayRoute{
-			Operation:       "generate",
-			Capability:      SunoCapAudio,
-			EmitsType:       SunoResourceClip,
-			TracksAsyncClip: true,
-		},
-	})
-	if resp.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("status=%d want 429, body=%s", resp.StatusCode, resp.Body)
-	}
-	if called {
-		t.Fatal("upstream should not be called when API key quota is exceeded")
-	}
-}
-
 func TestSunoGatewayFailoverAndClientErrorNoFailover(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 
@@ -491,8 +454,8 @@ func TestSunoGatewayFailoverAndClientErrorNoFailover(t *testing.T) {
 
 func TestSunoGatewayResourceAffinityAndCrossKeyIsolation(t *testing.T) {
 	f := newGatewayFixture()
-	keyA, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
-	keyB, _ := f.addKey(t, "keyB", SunoKeyBillingCalls, nil)
+	keyA, _ := f.addKey(t, "keyA")
+	keyB, _ := f.addKey(t, "keyB")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	_ = f.addAccount(t, "acc2", 2, "tok2")
 
@@ -587,7 +550,7 @@ func TestSunoGatewayResourceAffinityAndCrossKeyIsolation(t *testing.T) {
 
 func TestSunoGatewayCapabilityRoutingBlocksUnsupportedCap(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	// POST /v0/voices requires SunoCapVoiceEnroll; driver does not advertise it -> 503 no_eligible_account.
@@ -610,7 +573,7 @@ func TestSunoGatewayCapabilityRoutingBlocksUnsupportedCap(t *testing.T) {
 
 func TestSunoGateway401ForcedRefreshRetry(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	a1 := f.addAccount(t, "acc1", 1, "stale-tok")
 	f.tokens.refresh[a1.ID] = "fresh-tok"
 
@@ -638,7 +601,7 @@ func TestSunoGateway401ForcedRefreshRetry(t *testing.T) {
 
 func TestSunoGatewaySoundsPersistsAllClipIDs(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, k := f.addKey(t, "k1")
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	// POST /v0/sounds persists ALL clip_ids in suno_resources.
@@ -671,7 +634,7 @@ func TestSunoGatewaySoundsPersistsAllClipIDs(t *testing.T) {
 
 func TestSunoGatewaySoundsAsyncReturnsTaskID(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	clipRepo := newMemSunoClipRepo()
@@ -714,7 +677,7 @@ func TestSunoGatewaySoundsAsyncReturnsTaskID(t *testing.T) {
 // both real clips are recorded and tracked under the task.
 func TestSunoGatewaySpeechAsyncTracksBothRealClips(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "k1")
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	clipRepo := newMemSunoClipRepo()
@@ -774,8 +737,8 @@ func TestSunoGatewaySpeechAsyncTracksBothRealClips(t *testing.T) {
 			t.Errorf("clip %s credits_used = %d, want 5", id, clip.CreditsUsed)
 		}
 	}
-	if used := f.keyRepo.keys[key.ID]; used.Credits != 10 || used.Songs != 2 {
-		t.Errorf("key usage recorded = %d credits for %d clips, want 10 for 2", used.Credits, used.Songs)
+	if used := f.keyRepo.keys[key.ID]; used.Songs != 2 {
+		t.Errorf("key songs recorded = %d, want 2", used.Songs)
 	}
 	entry, _ := f.logRepo.GetByRequestID(context.Background(), clipQueue.submits[0].RequestID)
 	if entry == nil || entry.Credits != 10 || len(entry.Clips) != 2 {
@@ -785,7 +748,7 @@ func TestSunoGatewaySpeechAsyncTracksBothRealClips(t *testing.T) {
 
 func TestSunoGatewayStemsTrackClipsForLocalDownload(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, k := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	_ = f.resRepo.UpsertMany(context.Background(), []SunoResource{{
 		ResourceType: SunoResourceClip,
@@ -873,7 +836,7 @@ func (d *fakeMIDIDriver) TranscribeMIDI(ctx context.Context, req SunoUpstreamReq
 
 func TestSunoGatewayAsyncStemsTaskFlow(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, k := f.addKey(t, "k-stems-async", SunoKeyBillingCredits, nil)
+	rawKey, k := f.addKey(t, "k-stems-async")
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
 	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
@@ -937,8 +900,8 @@ func TestSunoGatewayAsyncStemsTaskFlow(t *testing.T) {
 	if err := json.Unmarshal(resp.Body, &sub); err != nil || sub.TaskID == "" || sub.Status != ClipUpstreamSubmitted {
 		t.Fatalf("unexpected submission receipt: %s", resp.Body)
 	}
-	if len(clipQueue.submits) != 1 || clipQueue.submits[0].ReservedCredits != 10 {
-		t.Fatalf("expected 1 queued submit with 10 reserved credits, got %+v", clipQueue.submits)
+	if len(clipQueue.submits) != 1 {
+		t.Fatalf("expected 1 queued submit, got %+v", clipQueue.submits)
 	}
 
 	// 2. Worker executes SubmitClip -> persists task.Result.Stems + 4 stem clips with exact credit sum=10.
@@ -991,15 +954,15 @@ func TestSunoGatewayAsyncStemsTaskFlow(t *testing.T) {
 	if out.Stems.Stems[0].Name != "vocals" || out.Stems.Stems[0].Take != 1 || out.Stems.Stems[0].AudioURL == nil || !strings.Contains(*out.Stems.Stems[0].AudioURL, "clips/st-1/audio.mp3") {
 		t.Fatalf("unexpected first stem: %+v", out.Stems.Stems[0])
 	}
-	// Verify twelve mode reserves 50 credits.
-	if got := estimateRequestQuotaCredits(SunoGatewayRoute{Operation: "stems", TracksAsyncClip: true, StemMode: "twelve"}); got != 50 {
-		t.Fatalf("twelve stems quota credits = %d, want 50", got)
+	// Twelve stems are recorded as 50 upstream credits.
+	if got := estimateCredits(SunoGatewayRoute{Operation: "stems", TracksAsyncClip: true, StemMode: "twelve"}, nil, 0); got != 50 {
+		t.Fatalf("twelve stems upstream credits = %d, want 50", got)
 	}
 }
 
 func TestSunoGatewayAsyncMIDITaskFlow(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, k := f.addKey(t, "k-midi-async", SunoKeyBillingCredits, nil)
+	rawKey, k := f.addKey(t, "k-midi-async")
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
 	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
@@ -1036,7 +999,7 @@ func TestSunoGatewayAsyncMIDITaskFlow(t *testing.T) {
 		t.Fatalf("missing clip midi status=%d queued=%d want 404/0", missing.StatusCode, len(clipQueue.midis))
 	}
 
-	// 2. Valid clip -> returns task_id immediately and reserves 10 credits.
+	// 2. Valid clip -> returns task_id immediately.
 	resp := f.uc.Handle(ctx, SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio/clip-midi-1/midi",
@@ -1050,7 +1013,7 @@ func TestSunoGatewayAsyncMIDITaskFlow(t *testing.T) {
 			TracksAsyncMIDI: true,
 		},
 	})
-	if resp.StatusCode != http.StatusOK || len(clipQueue.midis) != 1 || clipQueue.midis[0].ReservedCredits != 10 {
+	if resp.StatusCode != http.StatusOK || len(clipQueue.midis) != 1 {
 		t.Fatalf("enqueue midi status=%d queued=%+v body=%s", resp.StatusCode, clipQueue.midis, resp.Body)
 	}
 	var sub struct {
@@ -1108,7 +1071,7 @@ func TestSunoGatewayAsyncMIDITaskFlow(t *testing.T) {
 		t.Fatalf("unexpected midi task response: %+v", out)
 	}
 
-	// 6. Failed MIDI transcription refunds reserved credits.
+	// 6. A failed MIDI transcription is counted as a failed call.
 	resp2 := f.uc.Handle(ctx, SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio/clip-midi-1/midi",
@@ -1132,14 +1095,15 @@ func TestSunoGatewayAsyncMIDITaskFlow(t *testing.T) {
 		t.Fatalf("ProcessMIDI(failed): %v", err)
 	}
 	storedKey, _ := f.keyRepo.Get(ctx, k.ID)
-	if storedKey.Credits != 10 {
-		t.Fatalf("key credits = %d, want 10 (failed second MIDI refunded)", storedKey.Credits)
+	// The refused unknown clip, then two transcriptions of which one failed.
+	if storedKey.TotalCalls != 3 || storedKey.SuccessfulCalls != 1 {
+		t.Fatalf("key = %+v; want three calls, one of them successful", storedKey)
 	}
 }
 
 func TestSunoGatewayUploadTracksLocalClip(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k-upload", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k-upload")
 	f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
 

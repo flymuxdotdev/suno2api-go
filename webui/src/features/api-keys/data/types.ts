@@ -1,12 +1,8 @@
 /**
- * A client API key as the keys page shows it, shaped like the response the
- * backend will serve (kiro2api's client keys, with Suno's usage: tasks,
- * songs and credits rather than tokens). The plaintext key is only ever
- * returned once, on create or rotate.
+ * A client API key as the keys page shows it. The gateway charges nobody:
+ * its counters are statistics and limit nothing. The plaintext key is only
+ * ever returned once, on create or rotate.
  */
-
-/** What the key's limit counts: Suno credits spent, or successful calls. */
-export type KeyBillingMode = 'credits' | 'calls'
 
 export type ApiKey = {
   id: string
@@ -17,17 +13,11 @@ export type ApiKey = {
   disabled: boolean
   /** Null: the key may use every account. */
   group: { id: string; name: string } | null
-  billingMode: KeyBillingMode
-  /** Null: no limit. 0 blocks the key. */
-  creditLimit: number | null
-  callLimit: number | null
-  /** Every request let through, failed ones included. */
+  /** Every request, failed ones included. */
   totalCalls: number
-  /** Finished, billed tasks. */
+  /** Requests Suno accepted. */
   successfulCalls: number
   songs: number
-  /** Suno credits the key's tasks spent. */
-  credits: number
   createdAt: string
   lastUsedAt: string | null
 }
@@ -37,9 +27,6 @@ export type ApiKeyInput = {
   name: string
   description: string
   groupId: string | null
-  billingMode: KeyBillingMode
-  /** The limit for the chosen mode; null for none. */
-  limit: number | null
 }
 
 /** Returned by create and rotate: the only time the key is shown. */

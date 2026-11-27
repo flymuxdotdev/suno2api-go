@@ -33,7 +33,7 @@ type SunoAPIKeyServiceHTTPServer interface {
 	RotateSunoAPIKey(context.Context, *RotateSunoAPIKeyRequest) (*IssuedSunoAPIKey, error)
 	// RunSunoAPIKeyAction RunSunoAPIKeyAction applies a bulk action (enable, disable, resetStats, delete).
 	RunSunoAPIKeyAction(context.Context, *RunSunoAPIKeyActionRequest) (*RunSunoAPIKeyActionReply, error)
-	// UpdateSunoAPIKey UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+	// UpdateSunoAPIKey UpdateSunoAPIKey edits a client API key's metadata and group.
 	UpdateSunoAPIKey(context.Context, *UpdateSunoAPIKeyRequest) (*SunoAPIKey, error)
 }
 
@@ -156,7 +156,7 @@ type SunoAPIKeyServiceHTTPClient interface {
 	RotateSunoAPIKey(ctx context.Context, req *RotateSunoAPIKeyRequest, opts ...http.CallOption) (rsp *IssuedSunoAPIKey, err error)
 	// RunSunoAPIKeyAction RunSunoAPIKeyAction applies a bulk action (enable, disable, resetStats, delete).
 	RunSunoAPIKeyAction(ctx context.Context, req *RunSunoAPIKeyActionRequest, opts ...http.CallOption) (rsp *RunSunoAPIKeyActionReply, err error)
-	// UpdateSunoAPIKey UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+	// UpdateSunoAPIKey UpdateSunoAPIKey edits a client API key's metadata and group.
 	UpdateSunoAPIKey(ctx context.Context, req *UpdateSunoAPIKeyRequest, opts ...http.CallOption) (rsp *SunoAPIKey, err error)
 }
 
@@ -239,7 +239,7 @@ func (c *SunoAPIKeyServiceHTTPClientImpl) RunSunoAPIKeyAction(ctx context.Contex
 	return &out, nil
 }
 
-// UpdateSunoAPIKey UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+// UpdateSunoAPIKey UpdateSunoAPIKey edits a client API key's metadata and group.
 func (c *SunoAPIKeyServiceHTTPClientImpl) UpdateSunoAPIKey(ctx context.Context, in *UpdateSunoAPIKeyRequest, opts ...http.CallOption) (*SunoAPIKey, error) {
 	var out SunoAPIKey
 	pattern := "/api/admin/suno/api-keys/{id}"

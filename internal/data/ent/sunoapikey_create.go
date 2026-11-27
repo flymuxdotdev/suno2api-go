@@ -112,48 +112,6 @@ func (_c *SunoAPIKeyCreate) SetNillableGroupID(v *uuid.UUID) *SunoAPIKeyCreate {
 	return _c
 }
 
-// SetBillingMode sets the "billing_mode" field.
-func (_c *SunoAPIKeyCreate) SetBillingMode(v string) *SunoAPIKeyCreate {
-	_c.mutation.SetBillingMode(v)
-	return _c
-}
-
-// SetNillableBillingMode sets the "billing_mode" field if the given value is not nil.
-func (_c *SunoAPIKeyCreate) SetNillableBillingMode(v *string) *SunoAPIKeyCreate {
-	if v != nil {
-		_c.SetBillingMode(*v)
-	}
-	return _c
-}
-
-// SetCreditLimit sets the "credit_limit" field.
-func (_c *SunoAPIKeyCreate) SetCreditLimit(v int64) *SunoAPIKeyCreate {
-	_c.mutation.SetCreditLimit(v)
-	return _c
-}
-
-// SetNillableCreditLimit sets the "credit_limit" field if the given value is not nil.
-func (_c *SunoAPIKeyCreate) SetNillableCreditLimit(v *int64) *SunoAPIKeyCreate {
-	if v != nil {
-		_c.SetCreditLimit(*v)
-	}
-	return _c
-}
-
-// SetCallLimit sets the "call_limit" field.
-func (_c *SunoAPIKeyCreate) SetCallLimit(v int64) *SunoAPIKeyCreate {
-	_c.mutation.SetCallLimit(v)
-	return _c
-}
-
-// SetNillableCallLimit sets the "call_limit" field if the given value is not nil.
-func (_c *SunoAPIKeyCreate) SetNillableCallLimit(v *int64) *SunoAPIKeyCreate {
-	if v != nil {
-		_c.SetCallLimit(*v)
-	}
-	return _c
-}
-
 // SetTotalCalls sets the "total_calls" field.
 func (_c *SunoAPIKeyCreate) SetTotalCalls(v int64) *SunoAPIKeyCreate {
 	_c.mutation.SetTotalCalls(v)
@@ -192,20 +150,6 @@ func (_c *SunoAPIKeyCreate) SetSongs(v int64) *SunoAPIKeyCreate {
 func (_c *SunoAPIKeyCreate) SetNillableSongs(v *int64) *SunoAPIKeyCreate {
 	if v != nil {
 		_c.SetSongs(*v)
-	}
-	return _c
-}
-
-// SetCredits sets the "credits" field.
-func (_c *SunoAPIKeyCreate) SetCredits(v int64) *SunoAPIKeyCreate {
-	_c.mutation.SetCredits(v)
-	return _c
-}
-
-// SetNillableCredits sets the "credits" field if the given value is not nil.
-func (_c *SunoAPIKeyCreate) SetNillableCredits(v *int64) *SunoAPIKeyCreate {
-	if v != nil {
-		_c.SetCredits(*v)
 	}
 	return _c
 }
@@ -289,10 +233,6 @@ func (_c *SunoAPIKeyCreate) defaults() {
 		v := sunoapikey.DefaultDisabled
 		_c.mutation.SetDisabled(v)
 	}
-	if _, ok := _c.mutation.BillingMode(); !ok {
-		v := sunoapikey.DefaultBillingMode
-		_c.mutation.SetBillingMode(v)
-	}
 	if _, ok := _c.mutation.TotalCalls(); !ok {
 		v := sunoapikey.DefaultTotalCalls
 		_c.mutation.SetTotalCalls(v)
@@ -304,10 +244,6 @@ func (_c *SunoAPIKeyCreate) defaults() {
 	if _, ok := _c.mutation.Songs(); !ok {
 		v := sunoapikey.DefaultSongs
 		_c.mutation.SetSongs(v)
-	}
-	if _, ok := _c.mutation.Credits(); !ok {
-		v := sunoapikey.DefaultCredits
-		_c.mutation.SetCredits(v)
 	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := sunoapikey.DefaultID()
@@ -338,9 +274,6 @@ func (_c *SunoAPIKeyCreate) check() error {
 	if _, ok := _c.mutation.Disabled(); !ok {
 		return &ValidationError{Name: "disabled", err: errors.New(`ent: missing required field "SunoAPIKey.disabled"`)}
 	}
-	if _, ok := _c.mutation.BillingMode(); !ok {
-		return &ValidationError{Name: "billing_mode", err: errors.New(`ent: missing required field "SunoAPIKey.billing_mode"`)}
-	}
 	if _, ok := _c.mutation.TotalCalls(); !ok {
 		return &ValidationError{Name: "total_calls", err: errors.New(`ent: missing required field "SunoAPIKey.total_calls"`)}
 	}
@@ -349,9 +282,6 @@ func (_c *SunoAPIKeyCreate) check() error {
 	}
 	if _, ok := _c.mutation.Songs(); !ok {
 		return &ValidationError{Name: "songs", err: errors.New(`ent: missing required field "SunoAPIKey.songs"`)}
-	}
-	if _, ok := _c.mutation.Credits(); !ok {
-		return &ValidationError{Name: "credits", err: errors.New(`ent: missing required field "SunoAPIKey.credits"`)}
 	}
 	return nil
 }
@@ -421,18 +351,6 @@ func (_c *SunoAPIKeyCreate) createSpec() (*SunoAPIKey, *sqlgraph.CreateSpec) {
 		_spec.SetField(sunoapikey.FieldGroupID, field.TypeUUID, value)
 		_node.GroupID = &value
 	}
-	if value, ok := _c.mutation.BillingMode(); ok {
-		_spec.SetField(sunoapikey.FieldBillingMode, field.TypeString, value)
-		_node.BillingMode = value
-	}
-	if value, ok := _c.mutation.CreditLimit(); ok {
-		_spec.SetField(sunoapikey.FieldCreditLimit, field.TypeInt64, value)
-		_node.CreditLimit = &value
-	}
-	if value, ok := _c.mutation.CallLimit(); ok {
-		_spec.SetField(sunoapikey.FieldCallLimit, field.TypeInt64, value)
-		_node.CallLimit = &value
-	}
 	if value, ok := _c.mutation.TotalCalls(); ok {
 		_spec.SetField(sunoapikey.FieldTotalCalls, field.TypeInt64, value)
 		_node.TotalCalls = value
@@ -444,10 +362,6 @@ func (_c *SunoAPIKeyCreate) createSpec() (*SunoAPIKey, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Songs(); ok {
 		_spec.SetField(sunoapikey.FieldSongs, field.TypeInt64, value)
 		_node.Songs = value
-	}
-	if value, ok := _c.mutation.Credits(); ok {
-		_spec.SetField(sunoapikey.FieldCredits, field.TypeInt64, value)
-		_node.Credits = value
 	}
 	if value, ok := _c.mutation.LastUsedAt(); ok {
 		_spec.SetField(sunoapikey.FieldLastUsedAt, field.TypeTime, value)
@@ -595,66 +509,6 @@ func (u *SunoAPIKeyUpsert) ClearGroupID() *SunoAPIKeyUpsert {
 	return u
 }
 
-// SetBillingMode sets the "billing_mode" field.
-func (u *SunoAPIKeyUpsert) SetBillingMode(v string) *SunoAPIKeyUpsert {
-	u.Set(sunoapikey.FieldBillingMode, v)
-	return u
-}
-
-// UpdateBillingMode sets the "billing_mode" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsert) UpdateBillingMode() *SunoAPIKeyUpsert {
-	u.SetExcluded(sunoapikey.FieldBillingMode)
-	return u
-}
-
-// SetCreditLimit sets the "credit_limit" field.
-func (u *SunoAPIKeyUpsert) SetCreditLimit(v int64) *SunoAPIKeyUpsert {
-	u.Set(sunoapikey.FieldCreditLimit, v)
-	return u
-}
-
-// UpdateCreditLimit sets the "credit_limit" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsert) UpdateCreditLimit() *SunoAPIKeyUpsert {
-	u.SetExcluded(sunoapikey.FieldCreditLimit)
-	return u
-}
-
-// AddCreditLimit adds v to the "credit_limit" field.
-func (u *SunoAPIKeyUpsert) AddCreditLimit(v int64) *SunoAPIKeyUpsert {
-	u.Add(sunoapikey.FieldCreditLimit, v)
-	return u
-}
-
-// ClearCreditLimit clears the value of the "credit_limit" field.
-func (u *SunoAPIKeyUpsert) ClearCreditLimit() *SunoAPIKeyUpsert {
-	u.SetNull(sunoapikey.FieldCreditLimit)
-	return u
-}
-
-// SetCallLimit sets the "call_limit" field.
-func (u *SunoAPIKeyUpsert) SetCallLimit(v int64) *SunoAPIKeyUpsert {
-	u.Set(sunoapikey.FieldCallLimit, v)
-	return u
-}
-
-// UpdateCallLimit sets the "call_limit" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsert) UpdateCallLimit() *SunoAPIKeyUpsert {
-	u.SetExcluded(sunoapikey.FieldCallLimit)
-	return u
-}
-
-// AddCallLimit adds v to the "call_limit" field.
-func (u *SunoAPIKeyUpsert) AddCallLimit(v int64) *SunoAPIKeyUpsert {
-	u.Add(sunoapikey.FieldCallLimit, v)
-	return u
-}
-
-// ClearCallLimit clears the value of the "call_limit" field.
-func (u *SunoAPIKeyUpsert) ClearCallLimit() *SunoAPIKeyUpsert {
-	u.SetNull(sunoapikey.FieldCallLimit)
-	return u
-}
-
 // SetTotalCalls sets the "total_calls" field.
 func (u *SunoAPIKeyUpsert) SetTotalCalls(v int64) *SunoAPIKeyUpsert {
 	u.Set(sunoapikey.FieldTotalCalls, v)
@@ -706,24 +560,6 @@ func (u *SunoAPIKeyUpsert) UpdateSongs() *SunoAPIKeyUpsert {
 // AddSongs adds v to the "songs" field.
 func (u *SunoAPIKeyUpsert) AddSongs(v int64) *SunoAPIKeyUpsert {
 	u.Add(sunoapikey.FieldSongs, v)
-	return u
-}
-
-// SetCredits sets the "credits" field.
-func (u *SunoAPIKeyUpsert) SetCredits(v int64) *SunoAPIKeyUpsert {
-	u.Set(sunoapikey.FieldCredits, v)
-	return u
-}
-
-// UpdateCredits sets the "credits" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsert) UpdateCredits() *SunoAPIKeyUpsert {
-	u.SetExcluded(sunoapikey.FieldCredits)
-	return u
-}
-
-// AddCredits adds v to the "credits" field.
-func (u *SunoAPIKeyUpsert) AddCredits(v int64) *SunoAPIKeyUpsert {
-	u.Add(sunoapikey.FieldCredits, v)
 	return u
 }
 
@@ -901,76 +737,6 @@ func (u *SunoAPIKeyUpsertOne) ClearGroupID() *SunoAPIKeyUpsertOne {
 	})
 }
 
-// SetBillingMode sets the "billing_mode" field.
-func (u *SunoAPIKeyUpsertOne) SetBillingMode(v string) *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.SetBillingMode(v)
-	})
-}
-
-// UpdateBillingMode sets the "billing_mode" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsertOne) UpdateBillingMode() *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.UpdateBillingMode()
-	})
-}
-
-// SetCreditLimit sets the "credit_limit" field.
-func (u *SunoAPIKeyUpsertOne) SetCreditLimit(v int64) *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.SetCreditLimit(v)
-	})
-}
-
-// AddCreditLimit adds v to the "credit_limit" field.
-func (u *SunoAPIKeyUpsertOne) AddCreditLimit(v int64) *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.AddCreditLimit(v)
-	})
-}
-
-// UpdateCreditLimit sets the "credit_limit" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsertOne) UpdateCreditLimit() *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.UpdateCreditLimit()
-	})
-}
-
-// ClearCreditLimit clears the value of the "credit_limit" field.
-func (u *SunoAPIKeyUpsertOne) ClearCreditLimit() *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.ClearCreditLimit()
-	})
-}
-
-// SetCallLimit sets the "call_limit" field.
-func (u *SunoAPIKeyUpsertOne) SetCallLimit(v int64) *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.SetCallLimit(v)
-	})
-}
-
-// AddCallLimit adds v to the "call_limit" field.
-func (u *SunoAPIKeyUpsertOne) AddCallLimit(v int64) *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.AddCallLimit(v)
-	})
-}
-
-// UpdateCallLimit sets the "call_limit" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsertOne) UpdateCallLimit() *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.UpdateCallLimit()
-	})
-}
-
-// ClearCallLimit clears the value of the "call_limit" field.
-func (u *SunoAPIKeyUpsertOne) ClearCallLimit() *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.ClearCallLimit()
-	})
-}
-
 // SetTotalCalls sets the "total_calls" field.
 func (u *SunoAPIKeyUpsertOne) SetTotalCalls(v int64) *SunoAPIKeyUpsertOne {
 	return u.Update(func(s *SunoAPIKeyUpsert) {
@@ -1031,27 +797,6 @@ func (u *SunoAPIKeyUpsertOne) AddSongs(v int64) *SunoAPIKeyUpsertOne {
 func (u *SunoAPIKeyUpsertOne) UpdateSongs() *SunoAPIKeyUpsertOne {
 	return u.Update(func(s *SunoAPIKeyUpsert) {
 		s.UpdateSongs()
-	})
-}
-
-// SetCredits sets the "credits" field.
-func (u *SunoAPIKeyUpsertOne) SetCredits(v int64) *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.SetCredits(v)
-	})
-}
-
-// AddCredits adds v to the "credits" field.
-func (u *SunoAPIKeyUpsertOne) AddCredits(v int64) *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.AddCredits(v)
-	})
-}
-
-// UpdateCredits sets the "credits" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsertOne) UpdateCredits() *SunoAPIKeyUpsertOne {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.UpdateCredits()
 	})
 }
 
@@ -1399,76 +1144,6 @@ func (u *SunoAPIKeyUpsertBulk) ClearGroupID() *SunoAPIKeyUpsertBulk {
 	})
 }
 
-// SetBillingMode sets the "billing_mode" field.
-func (u *SunoAPIKeyUpsertBulk) SetBillingMode(v string) *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.SetBillingMode(v)
-	})
-}
-
-// UpdateBillingMode sets the "billing_mode" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsertBulk) UpdateBillingMode() *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.UpdateBillingMode()
-	})
-}
-
-// SetCreditLimit sets the "credit_limit" field.
-func (u *SunoAPIKeyUpsertBulk) SetCreditLimit(v int64) *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.SetCreditLimit(v)
-	})
-}
-
-// AddCreditLimit adds v to the "credit_limit" field.
-func (u *SunoAPIKeyUpsertBulk) AddCreditLimit(v int64) *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.AddCreditLimit(v)
-	})
-}
-
-// UpdateCreditLimit sets the "credit_limit" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsertBulk) UpdateCreditLimit() *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.UpdateCreditLimit()
-	})
-}
-
-// ClearCreditLimit clears the value of the "credit_limit" field.
-func (u *SunoAPIKeyUpsertBulk) ClearCreditLimit() *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.ClearCreditLimit()
-	})
-}
-
-// SetCallLimit sets the "call_limit" field.
-func (u *SunoAPIKeyUpsertBulk) SetCallLimit(v int64) *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.SetCallLimit(v)
-	})
-}
-
-// AddCallLimit adds v to the "call_limit" field.
-func (u *SunoAPIKeyUpsertBulk) AddCallLimit(v int64) *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.AddCallLimit(v)
-	})
-}
-
-// UpdateCallLimit sets the "call_limit" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsertBulk) UpdateCallLimit() *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.UpdateCallLimit()
-	})
-}
-
-// ClearCallLimit clears the value of the "call_limit" field.
-func (u *SunoAPIKeyUpsertBulk) ClearCallLimit() *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.ClearCallLimit()
-	})
-}
-
 // SetTotalCalls sets the "total_calls" field.
 func (u *SunoAPIKeyUpsertBulk) SetTotalCalls(v int64) *SunoAPIKeyUpsertBulk {
 	return u.Update(func(s *SunoAPIKeyUpsert) {
@@ -1529,27 +1204,6 @@ func (u *SunoAPIKeyUpsertBulk) AddSongs(v int64) *SunoAPIKeyUpsertBulk {
 func (u *SunoAPIKeyUpsertBulk) UpdateSongs() *SunoAPIKeyUpsertBulk {
 	return u.Update(func(s *SunoAPIKeyUpsert) {
 		s.UpdateSongs()
-	})
-}
-
-// SetCredits sets the "credits" field.
-func (u *SunoAPIKeyUpsertBulk) SetCredits(v int64) *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.SetCredits(v)
-	})
-}
-
-// AddCredits adds v to the "credits" field.
-func (u *SunoAPIKeyUpsertBulk) AddCredits(v int64) *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.AddCredits(v)
-	})
-}
-
-// UpdateCredits sets the "credits" field to the value that was provided on create.
-func (u *SunoAPIKeyUpsertBulk) UpdateCredits() *SunoAPIKeyUpsertBulk {
-	return u.Update(func(s *SunoAPIKeyUpsert) {
-		s.UpdateCredits()
 	})
 }
 

@@ -453,8 +453,8 @@ func (o *recordingObserver) OnClipEvent(_ context.Context, ev ClipEvent) {
 
 func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 	f := newGatewayFixture()
-	rawKeyA, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
-	rawKeyB, _ := f.addKey(t, "keyB", SunoKeyBillingCalls, nil)
+	rawKeyA, _ := f.addKey(t, "keyA")
+	rawKeyB, _ := f.addKey(t, "keyB")
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	clipRepo := newMemSunoClipRepo()
@@ -685,7 +685,7 @@ func TestSunoClipFailureReconciliationDimensions(t *testing.T) {
 
 func TestSunoGatewayThreeTierAffinity(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, k := f.addKey(t, "k1")
 	a1 := f.addAccount(t, "acc1-dead", 10, "tok1")
 	a2 := f.addAccount(t, "acc2-live", 1, "tok2")
 	_ = f.accRepo.SetStatus(context.Background(), a1.ID, SunoAccountStatusDisabled, "disabled")
@@ -742,7 +742,7 @@ func TestSunoGatewayThreeTierAffinity(t *testing.T) {
 
 func TestGetTaskAggregatesPartialSuccessAndErrors(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, k := f.addKey(t, "k1")
 	clipRepo := newMemSunoClipRepo()
 	taskRepo := newMemSunoTaskRepo()
 	store := newMemObjectStore()
@@ -828,7 +828,7 @@ func TestUsageLogClipObserverSyncsStatusTitleDurationAndModel(t *testing.T) {
 		},
 	})
 
-	obs := NewUsageLogClipObserver(logs, nil)
+	obs := NewUsageLogClipObserver(logs)
 	dur := 83.96
 	obs.OnClipEvent(ctx, ClipEvent{
 		Type: ClipEventUpstreamCompleted,
@@ -891,7 +891,7 @@ func TestLocalDownloadThreeStateContract(t *testing.T) {
 	store := newMemObjectStore()
 	clipRepo := newMemSunoClipRepo()
 	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, nil, store, f.accRepo, nil, nil, []SunoDriver{f.driver})
-	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, k := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 10, "tok1")
 
 	ctx := context.Background()

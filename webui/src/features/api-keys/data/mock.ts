@@ -47,8 +47,6 @@ function build(now: number): ApiKey[] {
   return SEEDS.map(([name, description, groupIdx], i) => {
     const calls = Math.round(80 + rnd() * 9000 * (1 / (i + 1)) ** 0.6)
     const successful = Math.round(calls * (0.9 + rnd() * 0.08))
-    const byCalls = i % 4 === 2
-    const credits = successful * 10
     return {
       id: `key_${String(i + 1).padStart(2, '0')}`,
       name,
@@ -56,19 +54,9 @@ function build(now: number): ApiKey[] {
       maskedKey: mask(secret(rnd)),
       disabled: name === 'Legacy client' || name === 'Load test',
       group: groupIdx === null ? null : groupRef(`g_${groupIdx + 1}`),
-      billingMode: byCalls ? 'calls' : 'credits',
-      creditLimit: byCalls
-        ? null
-        : i % 3 === 0
-          ? null
-          : Math.ceil((credits * (1.05 + rnd())) / 1000) * 1000,
-      callLimit: byCalls
-        ? Math.ceil((successful * (1.1 + rnd())) / 100) * 100
-        : null,
       totalCalls: calls,
       successfulCalls: successful,
       songs: Math.round(successful * 1.9),
-      credits,
       createdAt: new Date(now - (20 + i * 9) * DAY).toISOString(),
       lastUsedAt:
         name === 'Legacy client'

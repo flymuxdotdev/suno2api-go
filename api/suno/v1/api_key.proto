@@ -26,7 +26,7 @@ service SunoAPIKeyService {
     };
   }
 
-  // UpdateSunoAPIKey edits a client API key's metadata, group and quota.
+  // UpdateSunoAPIKey edits a client API key's metadata and group.
   rpc UpdateSunoAPIKey(UpdateSunoAPIKeyRequest) returns (SunoAPIKey) {
     option (google.api.http) = {
       patch: "/api/admin/suno/api-keys/{id}"
@@ -51,6 +51,8 @@ service SunoAPIKeyService {
   }
 }
 
+// SunoAPIKey is a client API key. The gateway charges nobody: the counters
+// are statistics and limit nothing.
 message SunoAPIKey {
   string id = 1;
   string name = 2;
@@ -58,19 +60,12 @@ message SunoAPIKey {
   string masked_key = 4;
   bool disabled = 5;
   AccountGroupRef group = 6;
-  // "credits" or "calls".
-  string billing_mode = 7;
-  bool has_credit_limit = 8;
-  int64 credit_limit = 9;
-  bool has_call_limit = 10;
-  int64 call_limit = 11;
-  int64 total_calls = 12;
-  int64 successful_calls = 13;
-  int64 songs = 14;
-  int64 credits = 15;
-  google.protobuf.Timestamp created_at = 16;
+  int64 total_calls = 7;
+  int64 successful_calls = 8;
+  int64 songs = 9;
+  google.protobuf.Timestamp created_at = 10;
   // Null when never used.
-  google.protobuf.Timestamp last_used_at = 17;
+  google.protobuf.Timestamp last_used_at = 11;
 }
 
 message IssuedSunoAPIKey {
@@ -87,10 +82,6 @@ message SunoAPIKeyInput {
   string name = 1 [(google.api.field_behavior) = REQUIRED];
   string description = 2;
   string group_id = 3;
-  // "credits" or "calls".
-  string billing_mode = 4 [(google.api.field_behavior) = REQUIRED];
-  bool has_limit = 5;
-  int64 limit = 6;
 }
 
 message CreateSunoAPIKeyRequest {

@@ -207,7 +207,7 @@ func TestCooldownFor(t *testing.T) {
 // back for as long as it says.
 func TestSunoGatewayDoesWhatTheTuningSays(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
 	f.addAccount(t, "acc3", 3, "tok3")
@@ -237,7 +237,7 @@ func TestSunoGatewayDoesWhatTheTuningSays(t *testing.T) {
 // Refusals end an account at the number the tuning says.
 func TestSunoGatewayRetiresAnAccountAfterTheRefusalsTheTuningSays(t *testing.T) {
 	f := newGatewayFixture()
-	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
+	rawKey, _ := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	f.tokens.refresh[acc.ID] = "fresh-tok"
 	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {

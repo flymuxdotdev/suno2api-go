@@ -24,27 +24,22 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// SunoAPIKey is a client API key. The gateway charges nobody: the counters
+// are statistics and limit nothing.
 type SunoAPIKey struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name        string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	MaskedKey   string                 `protobuf:"bytes,4,opt,name=masked_key,json=maskedKey,proto3" json:"masked_key,omitempty"`
-	Disabled    bool                   `protobuf:"varint,5,opt,name=disabled,proto3" json:"disabled,omitempty"`
-	Group       *AccountGroupRef       `protobuf:"bytes,6,opt,name=group,proto3" json:"group,omitempty"`
-	// "credits" or "calls".
-	BillingMode     string                 `protobuf:"bytes,7,opt,name=billing_mode,json=billingMode,proto3" json:"billing_mode,omitempty"`
-	HasCreditLimit  bool                   `protobuf:"varint,8,opt,name=has_credit_limit,json=hasCreditLimit,proto3" json:"has_credit_limit,omitempty"`
-	CreditLimit     int64                  `protobuf:"varint,9,opt,name=credit_limit,json=creditLimit,proto3" json:"credit_limit,omitempty"`
-	HasCallLimit    bool                   `protobuf:"varint,10,opt,name=has_call_limit,json=hasCallLimit,proto3" json:"has_call_limit,omitempty"`
-	CallLimit       int64                  `protobuf:"varint,11,opt,name=call_limit,json=callLimit,proto3" json:"call_limit,omitempty"`
-	TotalCalls      int64                  `protobuf:"varint,12,opt,name=total_calls,json=totalCalls,proto3" json:"total_calls,omitempty"`
-	SuccessfulCalls int64                  `protobuf:"varint,13,opt,name=successful_calls,json=successfulCalls,proto3" json:"successful_calls,omitempty"`
-	Songs           int64                  `protobuf:"varint,14,opt,name=songs,proto3" json:"songs,omitempty"`
-	Credits         int64                  `protobuf:"varint,15,opt,name=credits,proto3" json:"credits,omitempty"`
-	CreatedAt       *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name            string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description     string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	MaskedKey       string                 `protobuf:"bytes,4,opt,name=masked_key,json=maskedKey,proto3" json:"masked_key,omitempty"`
+	Disabled        bool                   `protobuf:"varint,5,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	Group           *AccountGroupRef       `protobuf:"bytes,6,opt,name=group,proto3" json:"group,omitempty"`
+	TotalCalls      int64                  `protobuf:"varint,7,opt,name=total_calls,json=totalCalls,proto3" json:"total_calls,omitempty"`
+	SuccessfulCalls int64                  `protobuf:"varint,8,opt,name=successful_calls,json=successfulCalls,proto3" json:"successful_calls,omitempty"`
+	Songs           int64                  `protobuf:"varint,9,opt,name=songs,proto3" json:"songs,omitempty"`
+	CreatedAt       *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// Null when never used.
-	LastUsedAt    *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
+	LastUsedAt    *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_used_at,json=lastUsedAt,proto3" json:"last_used_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -121,41 +116,6 @@ func (x *SunoAPIKey) GetGroup() *AccountGroupRef {
 	return nil
 }
 
-func (x *SunoAPIKey) GetBillingMode() string {
-	if x != nil {
-		return x.BillingMode
-	}
-	return ""
-}
-
-func (x *SunoAPIKey) GetHasCreditLimit() bool {
-	if x != nil {
-		return x.HasCreditLimit
-	}
-	return false
-}
-
-func (x *SunoAPIKey) GetCreditLimit() int64 {
-	if x != nil {
-		return x.CreditLimit
-	}
-	return 0
-}
-
-func (x *SunoAPIKey) GetHasCallLimit() bool {
-	if x != nil {
-		return x.HasCallLimit
-	}
-	return false
-}
-
-func (x *SunoAPIKey) GetCallLimit() int64 {
-	if x != nil {
-		return x.CallLimit
-	}
-	return 0
-}
-
 func (x *SunoAPIKey) GetTotalCalls() int64 {
 	if x != nil {
 		return x.TotalCalls
@@ -173,13 +133,6 @@ func (x *SunoAPIKey) GetSuccessfulCalls() int64 {
 func (x *SunoAPIKey) GetSongs() int64 {
 	if x != nil {
 		return x.Songs
-	}
-	return 0
-}
-
-func (x *SunoAPIKey) GetCredits() int64 {
-	if x != nil {
-		return x.Credits
 	}
 	return 0
 }
@@ -303,14 +256,10 @@ func (x *ListSunoAPIKeysReply) GetKeys() []*SunoAPIKey {
 }
 
 type SunoAPIKeyInput struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	GroupId     string                 `protobuf:"bytes,3,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
-	// "credits" or "calls".
-	BillingMode   string `protobuf:"bytes,4,opt,name=billing_mode,json=billingMode,proto3" json:"billing_mode,omitempty"`
-	HasLimit      bool   `protobuf:"varint,5,opt,name=has_limit,json=hasLimit,proto3" json:"has_limit,omitempty"`
-	Limit         int64  `protobuf:"varint,6,opt,name=limit,proto3" json:"limit,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	GroupId       string                 `protobuf:"bytes,3,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -364,27 +313,6 @@ func (x *SunoAPIKeyInput) GetGroupId() string {
 		return x.GroupId
 	}
 	return ""
-}
-
-func (x *SunoAPIKeyInput) GetBillingMode() string {
-	if x != nil {
-		return x.BillingMode
-	}
-	return ""
-}
-
-func (x *SunoAPIKeyInput) GetHasLimit() bool {
-	if x != nil {
-		return x.HasLimit
-	}
-	return false
-}
-
-func (x *SunoAPIKeyInput) GetLimit() int64 {
-	if x != nil {
-		return x.Limit
-	}
-	return 0
 }
 
 type CreateSunoAPIKeyRequest struct {
@@ -628,7 +556,7 @@ var File_suno_v1_api_key_proto protoreflect.FileDescriptor
 
 const file_suno_v1_api_key_proto_rawDesc = "" +
 	"\n" +
-	"\x15suno/v1/api_key.proto\x12\asuno.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15suno/v1/account.proto\"\xe7\x04\n" +
+	"\x15suno/v1/api_key.proto\x12\asuno.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15suno/v1/account.proto\"\x98\x03\n" +
 	"\n" +
 	"SunoAPIKey\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -637,36 +565,26 @@ const file_suno_v1_api_key_proto_rawDesc = "" +
 	"\n" +
 	"masked_key\x18\x04 \x01(\tR\tmaskedKey\x12\x1a\n" +
 	"\bdisabled\x18\x05 \x01(\bR\bdisabled\x12.\n" +
-	"\x05group\x18\x06 \x01(\v2\x18.suno.v1.AccountGroupRefR\x05group\x12!\n" +
-	"\fbilling_mode\x18\a \x01(\tR\vbillingMode\x12(\n" +
-	"\x10has_credit_limit\x18\b \x01(\bR\x0ehasCreditLimit\x12!\n" +
-	"\fcredit_limit\x18\t \x01(\x03R\vcreditLimit\x12$\n" +
-	"\x0ehas_call_limit\x18\n" +
-	" \x01(\bR\fhasCallLimit\x12\x1d\n" +
-	"\n" +
-	"call_limit\x18\v \x01(\x03R\tcallLimit\x12\x1f\n" +
-	"\vtotal_calls\x18\f \x01(\x03R\n" +
+	"\x05group\x18\x06 \x01(\v2\x18.suno.v1.AccountGroupRefR\x05group\x12\x1f\n" +
+	"\vtotal_calls\x18\a \x01(\x03R\n" +
 	"totalCalls\x12)\n" +
-	"\x10successful_calls\x18\r \x01(\x03R\x0fsuccessfulCalls\x12\x14\n" +
-	"\x05songs\x18\x0e \x01(\x03R\x05songs\x12\x18\n" +
-	"\acredits\x18\x0f \x01(\x03R\acredits\x129\n" +
+	"\x10successful_calls\x18\b \x01(\x03R\x0fsuccessfulCalls\x12\x14\n" +
+	"\x05songs\x18\t \x01(\x03R\x05songs\x129\n" +
 	"\n" +
-	"created_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12<\n" +
-	"\flast_used_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"created_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12<\n" +
+	"\flast_used_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"lastUsedAt\"H\n" +
 	"\x10IssuedSunoAPIKey\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x10\n" +
 	"\x03key\x18\x03 \x01(\tR\x03key\"?\n" +
 	"\x14ListSunoAPIKeysReply\x12'\n" +
-	"\x04keys\x18\x01 \x03(\v2\x13.suno.v1.SunoAPIKeyR\x04keys\"\xc2\x01\n" +
+	"\x04keys\x18\x01 \x03(\v2\x13.suno.v1.SunoAPIKeyR\x04keys\"g\n" +
 	"\x0fSunoAPIKeyInput\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x19\n" +
-	"\bgroup_id\x18\x03 \x01(\tR\agroupId\x12&\n" +
-	"\fbilling_mode\x18\x04 \x01(\tB\x03\xe0A\x02R\vbillingMode\x12\x1b\n" +
-	"\thas_limit\x18\x05 \x01(\bR\bhasLimit\x12\x14\n" +
-	"\x05limit\x18\x06 \x01(\x03R\x05limit\"J\n" +
+	"\bgroup_id\x18\x03 \x01(\tR\agroupId\"J\n" +
 	"\x17CreateSunoAPIKeyRequest\x12/\n" +
 	"\x03key\x18\x01 \x01(\v2\x18.suno.v1.SunoAPIKeyInputB\x03\xe0A\x02R\x03key\"_\n" +
 	"\x17UpdateSunoAPIKeyRequest\x12\x13\n" +

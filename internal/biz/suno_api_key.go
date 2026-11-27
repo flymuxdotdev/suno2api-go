@@ -12,18 +12,14 @@ import (
 	"github.com/google/uuid"
 )
 
-const (
-	SunoKeyBillingCredits = "credits"
-	SunoKeyBillingCalls   = "calls"
-
-	sunoAPIKeyPrefix = "sk-suno-"
-)
+const sunoAPIKeyPrefix = "sk-suno-"
 
 var (
 	ErrSunoAPIKeyNotFound = kerrors.NotFound(sunov1.SunoErrorReason_SUNO_API_KEY_NOT_FOUND.String(), "Client API key not found")
 )
 
-// SunoAPIKey is a client API key issued to call the /v0/ gateway.
+// SunoAPIKey is a client API key issued to call the /v0/ gateway. The
+// gateway charges nobody: its counters are statistics and limit nothing.
 type SunoAPIKey struct {
 	ID              uuid.UUID
 	Name            string
@@ -32,13 +28,9 @@ type SunoAPIKey struct {
 	Disabled        bool
 	GroupID         *uuid.UUID
 	GroupName       string
-	BillingMode     string
-	CreditLimit     *int64
-	CallLimit       *int64
 	TotalCalls      int64
 	SuccessfulCalls int64
 	Songs           int64
-	Credits         int64
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	LastUsedAt      *time.Time
@@ -49,9 +41,6 @@ type SunoAPIKeyInput struct {
 	Name        string
 	Description string
 	GroupID     *uuid.UUID
-	BillingMode string
-	CreditLimit *int64
-	CallLimit   *int64
 }
 
 // IssuedSunoAPIKey is returned once when a key is created or rotated.
@@ -71,14 +60,9 @@ type SunoAPIKeyRepo interface {
 	Rotate(ctx context.Context, id uuid.UUID, keyHash, maskedKey string) (*SunoAPIKey, error)
 	SetDisabled(ctx context.Context, ids []uuid.UUID, disabled bool) (int, error)
 	ResetStats(ctx context.Context, ids []uuid.UUID) (int, error)
-	RecordUsage(ctx context.Context, id uuid.UUID, success bool, songs, credits int64, at time.Time) error
-	// ReserveQuota atomically reserves quota for a single request under a row
-	// lock. Returns (false, nil) when the key is disabled or the reservation
-	// would exceed its configured call/credit limit.
-	ReserveQuota(ctx context.Context, id uuid.UUID, credits int64, at time.Time) (bool, error)
-	// AdjustUsage atomically adjusts usage counters (for settling or refunding
-	// a prior reservation or confirmed upstream failure). Counters clamp at 0.
-	AdjustUsage(ctx context.Context, id uuid.UUID, deltaTotalCalls, deltaSuccessCalls, deltaSongs, deltaCredits int64, at time.Time) error
+	// RecordUsage counts one call, whether it succeeded and the songs it
+	// made, and stamps the key's last use.
+	RecordUsage(ctx context.Context, id uuid.UUID, success bool, songs int64, at time.Time) error
 	Delete(ctx context.Context, ids []uuid.UUID) (int, error)
 }
 
@@ -199,38 +183,10 @@ func sanitizeSunoAPIKeyInput(in SunoAPIKeyInput) (SunoAPIKeyInput, error) {
 	if len(name) > 100 {
 		return SunoAPIKeyInput{}, Invalid("name is too long")
 	}
-	mode := strings.TrimSpace(in.BillingMode)
-	if mode == "" {
-		mode = SunoKeyBillingCredits
-	}
-	if mode != SunoKeyBillingCredits && mode != SunoKeyBillingCalls {
-		return SunoAPIKeyInput{}, Invalid("billing_mode must be credits or calls")
-	}
-	var creditLimit, callLimit *int64
-	if mode == SunoKeyBillingCredits {
-		if in.CreditLimit != nil {
-			if *in.CreditLimit < 0 {
-				return SunoAPIKeyInput{}, Invalid("limit must be non-negative")
-			}
-			v := *in.CreditLimit
-			creditLimit = &v
-		}
-	} else {
-		if in.CallLimit != nil {
-			if *in.CallLimit < 0 {
-				return SunoAPIKeyInput{}, Invalid("limit must be non-negative")
-			}
-			v := *in.CallLimit
-			callLimit = &v
-		}
-	}
 	return SunoAPIKeyInput{
 		Name:        name,
 		Description: strings.TrimSpace(in.Description),
 		GroupID:     in.GroupID,
-		BillingMode: mode,
-		CreditLimit: creditLimit,
-		CallLimit:   callLimit,
 	}, nil
 }
 

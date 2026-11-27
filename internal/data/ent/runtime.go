@@ -115,26 +115,18 @@ func init() {
 	sunoapikeyDescDisabled := sunoapikeyFields[4].Descriptor()
 	// sunoapikey.DefaultDisabled holds the default value on creation for the disabled field.
 	sunoapikey.DefaultDisabled = sunoapikeyDescDisabled.Default.(bool)
-	// sunoapikeyDescBillingMode is the schema descriptor for billing_mode field.
-	sunoapikeyDescBillingMode := sunoapikeyFields[6].Descriptor()
-	// sunoapikey.DefaultBillingMode holds the default value on creation for the billing_mode field.
-	sunoapikey.DefaultBillingMode = sunoapikeyDescBillingMode.Default.(string)
 	// sunoapikeyDescTotalCalls is the schema descriptor for total_calls field.
-	sunoapikeyDescTotalCalls := sunoapikeyFields[9].Descriptor()
+	sunoapikeyDescTotalCalls := sunoapikeyFields[6].Descriptor()
 	// sunoapikey.DefaultTotalCalls holds the default value on creation for the total_calls field.
 	sunoapikey.DefaultTotalCalls = sunoapikeyDescTotalCalls.Default.(int64)
 	// sunoapikeyDescSuccessfulCalls is the schema descriptor for successful_calls field.
-	sunoapikeyDescSuccessfulCalls := sunoapikeyFields[10].Descriptor()
+	sunoapikeyDescSuccessfulCalls := sunoapikeyFields[7].Descriptor()
 	// sunoapikey.DefaultSuccessfulCalls holds the default value on creation for the successful_calls field.
 	sunoapikey.DefaultSuccessfulCalls = sunoapikeyDescSuccessfulCalls.Default.(int64)
 	// sunoapikeyDescSongs is the schema descriptor for songs field.
-	sunoapikeyDescSongs := sunoapikeyFields[11].Descriptor()
+	sunoapikeyDescSongs := sunoapikeyFields[8].Descriptor()
 	// sunoapikey.DefaultSongs holds the default value on creation for the songs field.
 	sunoapikey.DefaultSongs = sunoapikeyDescSongs.Default.(int64)
-	// sunoapikeyDescCredits is the schema descriptor for credits field.
-	sunoapikeyDescCredits := sunoapikeyFields[12].Descriptor()
-	// sunoapikey.DefaultCredits holds the default value on creation for the credits field.
-	sunoapikey.DefaultCredits = sunoapikeyDescCredits.Default.(int64)
 	// sunoapikeyDescID is the schema descriptor for id field.
 	sunoapikeyDescID := sunoapikeyMixinFields0[0].Descriptor()
 	// sunoapikey.DefaultID holds the default value on creation for the id field.
