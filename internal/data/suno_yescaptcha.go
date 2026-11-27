@@ -35,7 +35,12 @@ type yesCaptchaProvider struct {
 // supporting YesCaptcha (Turnstile & hCaptcha).
 func NewCaptchaProvider() biz.CaptchaProvider {
 	return &yesCaptchaProvider{
-		httpClient:   &http.Client{Timeout: yesCaptchaPerCallHTTPTimeout},
+		httpClient: &http.Client{
+			Timeout: yesCaptchaPerCallHTTPTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		pollInterval: yesCaptchaDefaultPollInterval,
 	}
 }
@@ -123,8 +128,9 @@ func (p *yesCaptchaProvider) Solve(ctx context.Context, cfg biz.CaptchaConfig, c
 		return biz.CaptchaSolution{}, err
 	}
 	if err := classifyYesCaptcha("createTask", status, created.yesCaptchaEnvelope); err != nil {
-		if ch.ProxyURL != "" && isProxyTaskError(err) {
+		if ch.SendProxy && ch.ProxyURL != "" && isProxyTaskError(err) {
 			retry := ch
+			retry.SendProxy = false
 			retry.ProxyURL = ""
 			return p.Solve(ctx, cfg, retry)
 		}
@@ -141,24 +147,51 @@ func (p *yesCaptchaProvider) Solve(ctx context.Context, cfg biz.CaptchaConfig, c
 		"clientKey": cfg.ClientKey,
 		"taskId":    created.TaskID,
 	}
+	var lastTransientErr error
 	for {
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			if lastTransientErr != nil {
+				return biz.CaptchaSolution{}, fmt.Errorf("yescaptcha solve timed out after %s (taskId=%s; last err: %w)", time.Since(start).Round(time.Second), taskID, lastTransientErr)
+			}
+			return biz.CaptchaSolution{}, fmt.Errorf("yescaptcha solve timed out after %s (taskId=%s)", time.Since(start).Round(time.Second), taskID)
+		}
+		wait := poll
+		if rem < wait {
+			wait = rem
+		}
 		select {
 		case <-ctx.Done():
 			return biz.CaptchaSolution{}, fmt.Errorf("yescaptcha solve cancelled after %s (taskId=%s): %w", time.Since(start).Round(time.Second), taskID, ctx.Err())
-		case <-time.After(poll):
+		case <-time.After(wait):
 		}
 		if time.Now().After(deadline) {
+			if lastTransientErr != nil {
+				return biz.CaptchaSolution{}, fmt.Errorf("yescaptcha solve timed out after %s (taskId=%s; last err: %w)", time.Since(start).Round(time.Second), taskID, lastTransientErr)
+			}
 			return biz.CaptchaSolution{}, fmt.Errorf("yescaptcha solve timed out after %s (taskId=%s)", time.Since(start).Round(time.Second), taskID)
 		}
 
 		var res yesCaptchaResultResp
 		st, err := p.post(ctx, base+"/getTaskResult", pollBody, &res)
 		if err != nil {
+			if ctx.Err() != nil {
+				return biz.CaptchaSolution{}, fmt.Errorf("yescaptcha solve cancelled after %s (taskId=%s): %w", time.Since(start).Round(time.Second), taskID, ctx.Err())
+			}
+			if isTransientYesCaptchaPollErr(st) && time.Now().Before(deadline) {
+				lastTransientErr = err
+				continue
+			}
 			return biz.CaptchaSolution{}, err
 		}
 		if err := classifyYesCaptcha("getTaskResult", st, res.yesCaptchaEnvelope); err != nil {
+			if isTransientYesCaptchaPollErr(st) && time.Now().Before(deadline) {
+				lastTransientErr = err
+				continue
+			}
 			return biz.CaptchaSolution{}, err
 		}
+		lastTransientErr = nil
 		switch strings.ToLower(strings.TrimSpace(res.Status)) {
 		case "ready":
 			var sol yesCaptchaSolutionBody
@@ -194,7 +227,7 @@ func buildYesCaptchaTask(ch biz.CaptchaChallenge) (map[string]any, error) {
 	case biz.CaptchaKindTurnstile:
 		task["type"] = yesCaptchaTurnstileTask
 	case biz.CaptchaKindHCaptcha:
-		if ch.ProxyURL != "" {
+		if ch.SendProxy && ch.ProxyURL != "" {
 			if err := applyProxyToTask(task, ch.ProxyURL); err == nil {
 				task["type"] = yesCaptchaHCaptchaTaskWithProxy
 			} else {
@@ -229,11 +262,12 @@ func applyProxyToTask(task map[string]any, rawProxy string) error {
 	}
 	scheme := strings.ToLower(u.Scheme)
 	switch scheme {
-	case "http", "https":
+	case "http":
 		task["proxyType"] = "http"
 	case "socks5", "socks5h":
 		task["proxyType"] = "socks5"
 	default:
+		// Never map https:// proxies to proxyType "http".
 		return fmt.Errorf("unsupported proxy scheme")
 	}
 	task["proxyAddress"] = u.Hostname()
@@ -286,18 +320,16 @@ func classifyYesCaptcha(op string, httpStatus int, env yesCaptchaEnvelope) error
 	if errorIDIsZero(env.ErrorID) && httpStatus >= 200 && httpStatus < 300 {
 		return nil
 	}
-	code := strings.TrimSpace(env.ErrorCode)
-	desc := strings.TrimSpace(env.ErrorDescription)
-	switch {
-	case code != "" && desc != "":
-		return fmt.Errorf("yescaptcha %s (%s): %s", op, code, desc)
-	case code != "":
-		return fmt.Errorf("yescaptcha %s (%s)", op, code)
-	case desc != "":
-		return fmt.Errorf("yescaptcha %s: %s", op, desc)
-	default:
-		return fmt.Errorf("yescaptcha %s failed (http %d)", op, httpStatus)
+	return &biz.CaptchaProviderError{
+		Op:         op,
+		HTTPStatus: httpStatus,
+		Code:       strings.TrimSpace(env.ErrorCode),
+		Message:    strings.TrimSpace(env.ErrorDescription),
 	}
+}
+
+func isTransientYesCaptchaPollErr(httpStatus int) bool {
+	return httpStatus == 0 || httpStatus == http.StatusTooManyRequests || httpStatus >= 500
 }
 
 func errorIDIsZero(raw json.RawMessage) bool {

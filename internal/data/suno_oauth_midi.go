@@ -418,7 +418,7 @@ func (d *sunoOAuthDriver) handleCompleteMIDIUpload(ctx context.Context, in biz.S
 	}
 
 	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, "upload."+ext, fileBytes); err != nil {
-		return v0DriverError(http.StatusBadGateway, "upload_failed", err.Error()), nil
+		return handleS3UploadError(err)
 	}
 
 	var resp struct {

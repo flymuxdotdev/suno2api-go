@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/go-kratos/kratos/v3/log"
 )
 
 // How a failed attempt is judged, and what the judgement does to the account
@@ -85,6 +87,10 @@ const voiceSlotsFullCode = "voice_slots_full"
 // could not be told apart. Nothing of the answer is recorded or charged.
 const SunoCodePreviewUnresolved = "preview_unresolved"
 
+// SunoCodeWAFChallenge is the code a driver answers with when Cloudflare WAF
+// challenges a Studio request instead of forwarding it to Suno.
+const SunoCodeWAFChallenge = "waf_challenge"
+
 // planLacksFeature and sourceIsPreview are Studio's own words for two
 // refusals that are about what an account or a clip is, not about its
 // health. Both were answered on 2026-11-26.
@@ -117,6 +123,11 @@ func classifyUpstreamFailure(status int, body []byte) failureVerdict {
 		// Suno made the clips; the gateway could not sort them. Another
 		// account may be answered plainly, and this one did nothing wrong.
 		v.errType, v.failover = UsageErrUpstreamError, true
+	case code == SunoCodeWAFChallenge:
+		// Cloudflare WAF challenged this account/proxy IP: fail over to
+		// another account, mark retryable, and cool this one down briefly.
+		v.errType, v.failover, v.retryable, v.penalty = UsageErrUpstreamError, true, true, penaltyCooldown
+		v.reason = cooldownUpstream
 	case status == http.StatusUnauthorized:
 		v.errType, v.failover, v.penalty = UsageErrAuthFailed, true, penaltyAuthStrike
 	case status == http.StatusForbidden && strings.Contains(lower, planLacksFeature):
@@ -145,7 +156,7 @@ func classifyUpstreamFailure(status int, body []byte) failureVerdict {
 // 429 that happens to mention credits is still a 404 or a 429.
 func mentionsCredits(status int, lower string) bool {
 	if status != http.StatusBadRequest && status != http.StatusForbidden &&
-		status != http.StatusConflict && status < 500 {
+		status != http.StatusConflict && status != http.StatusUnprocessableEntity && status < 500 {
 		return false
 	}
 	for _, phrase := range creditPhrases {
@@ -178,12 +189,24 @@ func classifyGatewayError(code, msg string) failureVerdict {
 func classifyTokenFailure(err error) failureVerdict {
 	v := failureVerdict{errType: UsageErrAuthFailed, msg: err.Error(), failover: true}
 	switch {
+	case errors.Is(err, ErrSunoCredentialUnsealFailed):
+		// Decryption failed with this replica's auth.secret_key. This is a
+		// local replica misconfiguration, never an account fault: do not
+		// failover-poison or mark shared DB accounts as error.
+		log.Error("suno credentials failed to unseal on this replica; refusing to penalize shared account", "err", err)
+		v.failover = false
+		v.retryable = false
+		v.penalty = penaltyNone
 	case errors.Is(err, ErrSunoTokenRevoked):
 		// The token provider already set the account to error.
 	case errors.Is(err, ErrSunoInvalidCredentials):
 		v.penalty, v.reason = penaltyMarkError, "credentials could not be read"
 	case errors.Is(err, ErrSunoProxyInvalid):
 		v.errType, v.penalty, v.reason = UsageErrNetwork, penaltyCooldown, cooldownProxyInvalid
+	case errors.Is(err, ErrSunoRefreshLockTimeout):
+		// Another replica still holds the refresh lock: try another account
+		// and allow retry without penalizing this one.
+		v.retryable = true
 	case errors.Is(err, ErrSunoTokenRefreshFailed):
 		v.penalty, v.reason = penaltyCooldown, cooldownTokenRefresh
 	}

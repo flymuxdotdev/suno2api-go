@@ -10,6 +10,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"net/netip"
 	"net/textproto"
 	"net/url"
 	"path/filepath"
@@ -65,8 +66,10 @@ type sunoOAuthDriver struct {
 	timeout       time.Duration
 	captcha       *biz.CaptchaSolver
 	doerFactory   func(proxyURL *url.URL) (sunoDoer, error)
-	// allowAnyUploadHost is only set in unit tests targeting httptest servers.
+	// allowAnyUploadHost and allowAnyMediaHost are only set in unit tests
+	// targeting httptest servers.
 	allowAnyUploadHost bool
+	allowAnyMediaHost  bool
 	// Pacing of the voice enrolment calls. Zero means the defaults, which
 	// follow Suno's web app; tests shorten them.
 	voiceStemDelay time.Duration
@@ -76,13 +79,7 @@ type sunoOAuthDriver struct {
 	memMu sync.Mutex
 	memKV map[string][]byte
 
-	directOnce sync.Once
-	directDoer sunoDoer
-	directErr  error
-
-	directNoRedirectOnce sync.Once
-	directNoRedirectDoer sunoDoer
-	directNoRedirectErr  error
+	clients *sunoTLSClientPool
 }
 
 // NewSunoDrivers returns the registered upstream Suno drivers (oauth primary).
@@ -99,6 +96,7 @@ func newSunoOAuthDriver(studioBaseURL string, captcha *biz.CaptchaSolver, factor
 		timeout:       sunoStudioTimeout,
 		captcha:       captcha,
 		doerFactory:   factory,
+		clients:       newSunoTLSClientPool(defaultSunoTLSClientCap),
 	}
 }
 
@@ -125,26 +123,14 @@ func (d *sunoOAuthDriver) doerFor(proxyURL *url.URL) (sunoDoer, error) {
 	if d.doerFactory != nil {
 		return d.doerFactory(proxyURL)
 	}
-	if proxyURL == nil {
-		d.directOnce.Do(func() {
-			d.directDoer, d.directErr = newSunoTLSClient(nil, d.timeout)
-		})
-		return d.directDoer, d.directErr
-	}
-	return newSunoTLSClient(proxyURL, d.timeout)
+	return d.clients.get(proxyURL, d.timeout, true)
 }
 
 func (d *sunoOAuthDriver) noRedirectDoerFor(proxyURL *url.URL) (sunoDoer, error) {
 	if d.doerFactory != nil {
 		return d.doerFactory(proxyURL)
 	}
-	if proxyURL == nil {
-		d.directNoRedirectOnce.Do(func() {
-			d.directNoRedirectDoer, d.directNoRedirectErr = newSunoTLSClientNoRedirect(nil, d.timeout)
-		})
-		return d.directNoRedirectDoer, d.directNoRedirectErr
-	}
-	return newSunoTLSClientNoRedirect(proxyURL, d.timeout)
+	return d.clients.get(proxyURL, d.timeout, false)
 }
 
 func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
@@ -221,20 +207,28 @@ func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstrea
 	if audioURL == "" {
 		return nil, "", fmt.Errorf("suno oauth fetch audio: empty audio url")
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	mediaDoer, err := d.noRedirectDoerFor(in.ProxyURL)
 	if err != nil {
 		return nil, "", err
 	}
 
-	raw, err := d.getCiphertext(ctx, doer, audioURL)
+	raw, err := d.getCiphertext(ctx, mediaDoer, audioURL)
 	if err != nil {
 		return nil, "", err
 	}
 	// If upstream served a plaintext audio file directly, no mango/rights needed.
-	if ct, ok := detectAudioContentType(raw); ok {
-		return raw, ct, nil
+	// Skip plaintext sniffing when the URL/encoding indicates encrypted .m4a
+	// (m4a-opus) so random AES-CTR prefixes can never bypass decryption.
+	if !isEncryptedSunoAudioURL(audioURL) {
+		if ct, ok := detectAudioContentType(raw); ok {
+			return raw, ct, nil
+		}
 	}
 
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, "", err
+	}
 	rights, err := d.fetchRights(ctx, doer, in.AccessToken, clipID)
 	if err != nil {
 		return nil, "", err
@@ -250,31 +244,11 @@ func (d *sunoOAuthDriver) FetchMedia(ctx context.Context, in biz.SunoUpstreamReq
 	if mediaURL == "" {
 		return nil, "", fmt.Errorf("suno oauth fetch media: empty media url")
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	mediaDoer, err := d.noRedirectDoerFor(in.ProxyURL)
 	if err != nil {
 		return nil, "", err
 	}
-	req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, mediaURL, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	applyAndroidHeaders(req, "", "", sunoAnonIDFromContext(ctx))
-	resp, err := doer.Do(req)
-	if err != nil {
-		return nil, "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := readSunoResponseBody(resp, sunoMaxCiphertextBytes+1)
-	if err != nil {
-		return nil, "", err
-	}
-	if len(body) > sunoMaxCiphertextBytes {
-		return nil, "", fmt.Errorf("suno media body exceeds %d bytes", sunoMaxCiphertextBytes)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", fmt.Errorf("suno media download status=%d", resp.StatusCode)
-	}
-	return body, resp.Header.Get("Content-Type"), nil
+	return d.getValidatedMedia(ctx, mediaDoer, mediaURL, sunoMaxCiphertextBytes, "media")
 }
 
 // --- Studio Generation & Captcha ---
@@ -336,16 +310,15 @@ func (d *sunoOAuthDriver) resolveCaptcha(ctx context.Context, doer sunoDoer, in 
 }
 
 // solveCaptcha solves the challenge Studio puts in front of a generation.
-func (d *sunoOAuthDriver) solveCaptcha(ctx context.Context, in biz.SunoUpstreamRequest, captchaVersion int) (token string, errResp *biz.SunoUpstreamResponse, err error) {
+// Outbound proxy credentials are intentionally never forwarded to third-party
+// captcha providers; solving runs proxyless by default.
+func (d *sunoOAuthDriver) solveCaptcha(ctx context.Context, _ biz.SunoUpstreamRequest, captchaVersion int) (token string, errResp *biz.SunoUpstreamResponse, err error) {
 	ch := biz.CaptchaChallenge{
 		Kind:        biz.CaptchaKindHCaptcha,
 		WebsiteURL:  sunoWebsiteURL,
 		WebsiteKey:  sunoHCaptchaSiteKey,
 		IsInvisible: true,
 		UserAgent:   sunoAndroidUA,
-	}
-	if in.ProxyURL != nil {
-		ch.ProxyURL = in.ProxyURL.String()
 	}
 
 	if d.captcha == nil {
@@ -878,8 +851,9 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 // postGenerate submits to /api/generate/v2/. The preflight only says whether
 // a challenge is expected: Studio can still refuse a tokenless submission
 // with 422 token_validation_failed (seen 2026-11-26), and then the challenge
-// is solved and the submission made once more. When no token can be had the
-// refusal is passed on as it is.
+// is solved and the submission made once more. When solving is unavailable or
+// fails (or Studio rejects the solved token), a 503 captcha error is returned
+// so the gateway classifies it accurately instead of as a 422 client error.
 func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest, genReq *androidGenParams, out any) (int, []byte, error) {
 	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, out)
 	if err != nil || status != http.StatusUnprocessableEntity || genReq.Token != "" || !studioErrorIs(raw, "token_validation_failed") {
@@ -888,14 +862,19 @@ func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in bi
 	log.Warn("suno studio refused a generation for want of a captcha token; solving one and submitting again")
 	token, errResp, serr := d.solveCaptcha(ctx, in, 0)
 	if serr != nil {
-		return status, raw, serr
+		return 0, nil, serr
 	}
 	if errResp != nil {
 		log.Warn("suno oauth captcha could not be solved for a refused generation", "status", errResp.StatusCode)
-		return status, raw, nil
+		return errResp.StatusCode, errResp.Body, nil
 	}
 	genReq.Token = token
-	return d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, out)
+	status, raw, err = d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, out)
+	if err == nil && status == http.StatusUnprocessableEntity && studioErrorIs(raw, "token_validation_failed") {
+		failResp := v0DriverError(http.StatusServiceUnavailable, "captcha_solve_failed", "Upstream rejected solved CAPTCHA token")
+		return failResp.StatusCode, failResp.Body, nil
+	}
+	return status, raw, err
 }
 
 // studioErrorIs says whether a Studio error body names the error type.
@@ -1126,7 +1105,7 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 
 	// Step 2: POST audio binary to S3 presigned form (no Suno Bearer).
 	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, filename, fileBytes); err != nil {
-		return v0DriverError(http.StatusBadGateway, "upload_failed", err.Error()), nil
+		return handleS3UploadError(err)
 	}
 
 	// Step 3: Notify Studio that S3 upload finished.
@@ -1168,13 +1147,40 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 	}), nil
 }
 
+var errInvalidS3Upload = errors.New("invalid s3 upload target")
+
+type s3UploadStatusError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *s3UploadStatusError) Error() string {
+	return fmt.Sprintf("s3 upload status=%d body=%s", e.StatusCode, e.Body)
+}
+
+func handleS3UploadError(err error) (*biz.SunoUpstreamResponse, error) {
+	var s3Err *s3UploadStatusError
+	if errors.As(err, &s3Err) {
+		log.Warn("suno s3 upload failed", "status", s3Err.StatusCode, "body", s3Err.Body)
+		return v0DriverError(http.StatusBadGateway, "upload_failed", fmt.Sprintf("Upstream media upload failed (HTTP %d)", s3Err.StatusCode)), nil
+	}
+	if errors.Is(err, errInvalidS3Upload) {
+		log.Warn("suno s3 upload rejected target", "err", err)
+		return v0DriverError(http.StatusBadGateway, "upload_failed", "Upstream media upload target is invalid"), nil
+	}
+	// Return transport/proxy errors cleanly as Go errors so the gateway
+	// classifies them as transport failures and fails over without leaking
+	// internal proxy or socket details in a /v0/ 502 body.
+	return nil, err
+}
+
 func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL, upload *studioAudioUpload, filename string, audio []byte) error {
 	parsed, err := url.Parse(upload.URL)
 	if err != nil {
-		return fmt.Errorf("invalid upload URL")
+		return fmt.Errorf("%w: invalid upload URL", errInvalidS3Upload)
 	}
-	if !d.allowAnyUploadHost && (parsed.Scheme != "https" || !strings.EqualFold(parsed.Hostname(), sunoUploadS3Host)) {
-		return fmt.Errorf("disallowed upload host %q", parsed.Hostname())
+	if !d.allowAnyUploadHost && (parsed.Scheme != "https" || !allowedSunoS3Host(parsed.Hostname())) {
+		return fmt.Errorf("%w: disallowed upload host %q", errInvalidS3Upload, parsed.Hostname())
 	}
 
 	doer, err := d.noRedirectDoerFor(proxyURL)
@@ -1192,7 +1198,7 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL
 		fileType = "application/octet-stream"
 	}
 	hdr := make(textproto.MIMEHeader)
-	hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, s3QuoteEscaper.Replace(filename)))
+	hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, sanitizeS3Filename(filename)))
 	hdr.Set("Content-Type", fileType)
 	part, err := form.CreatePart(hdr)
 	if err != nil {
@@ -1224,14 +1230,14 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL
 			resp = nil
 			next, lerr := url.Parse(loc)
 			if lerr != nil || loc == "" {
-				return fmt.Errorf("s3 upload redirected without Location")
+				return fmt.Errorf("%w: s3 upload redirected without Location", errInvalidS3Upload)
 			}
 			if !next.IsAbs() {
 				base, _ := url.Parse(postURL)
 				next = base.ResolveReference(next)
 			}
 			if !d.allowAnyUploadHost && (next.Scheme != "https" || !allowedSunoS3Host(next.Hostname())) {
-				return fmt.Errorf("s3 upload redirect to disallowed host %q", next.Hostname())
+				return fmt.Errorf("%w: s3 upload redirect to disallowed host %q", errInvalidS3Upload, next.Hostname())
 			}
 			postURL = next.String()
 			continue
@@ -1239,12 +1245,15 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL
 		break
 	}
 	if resp == nil {
-		return fmt.Errorf("s3 upload returned no response")
+		return fmt.Errorf("%w: s3 upload returned no response", errInvalidS3Upload)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, sunoMaxUploadErrorBytes))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("s3 upload status=%d body=%s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		return &s3UploadStatusError{
+			StatusCode: resp.StatusCode,
+			Body:       strings.TrimSpace(string(respBody)),
+		}
 	}
 	return nil
 }
@@ -1271,31 +1280,176 @@ func (d *sunoOAuthDriver) fetchRights(ctx context.Context, doer sunoDoer, bearer
 	return out, nil
 }
 
+const maxSunoMediaRedirects = 3
+
 func (d *sunoOAuthDriver) getCiphertext(ctx context.Context, doer sunoDoer, rawURL string) ([]byte, error) {
-	req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, rawURL, nil)
+	body, _, err := d.getValidatedMedia(ctx, doer, rawURL, sunoMaxCiphertextBytes, "audio")
 	if err != nil {
 		return nil, err
-	}
-	applyAndroidHeaders(req, "", "", sunoAnonIDFromContext(ctx))
-	resp, err := doer.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := readSunoResponseBody(resp, sunoMaxCiphertextBytes+1)
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > sunoMaxCiphertextBytes {
-		return nil, fmt.Errorf("suno audio body exceeds %d bytes", sunoMaxCiphertextBytes)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("suno audio download status=%d", resp.StatusCode)
 	}
 	if len(body) == 0 {
 		return nil, fmt.Errorf("suno audio download returned empty body")
 	}
 	return body, nil
+}
+
+func (d *sunoOAuthDriver) getValidatedMedia(ctx context.Context, doer sunoDoer, rawURL string, maxBytes int64, kind string) ([]byte, string, error) {
+	curURL, err := d.validateSunoMediaURL(rawURL)
+	if err != nil {
+		return nil, "", fmt.Errorf("suno %s url rejected: %w", kind, err)
+	}
+
+	var resp *fhttp.Response
+	for hop := 0; hop <= maxSunoMediaRedirects; hop++ {
+		req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, curURL.String(), nil)
+		if err != nil {
+			return nil, "", err
+		}
+		applyAndroidHeaders(req, "", "", sunoAnonIDFromContext(ctx))
+		resp, err = doer.Do(req)
+		if err != nil {
+			return nil, "", err
+		}
+		if isRedirectStatus(resp.StatusCode) {
+			loc := strings.TrimSpace(resp.Header.Get("Location"))
+			_ = resp.Body.Close()
+			resp = nil
+			if hop == maxSunoMediaRedirects {
+				return nil, "", fmt.Errorf("suno %s download exceeded max redirects", kind)
+			}
+			if loc == "" {
+				return nil, "", fmt.Errorf("suno %s download redirected without Location", kind)
+			}
+			next, lerr := url.Parse(loc)
+			if lerr != nil {
+				return nil, "", fmt.Errorf("suno %s download invalid redirect location", kind)
+			}
+			if !next.IsAbs() {
+				next = curURL.ResolveReference(next)
+			}
+			validated, verr := d.validateSunoMediaURL(next.String())
+			if verr != nil {
+				return nil, "", fmt.Errorf("suno %s redirect rejected: %w", kind, verr)
+			}
+			curURL = validated
+			continue
+		}
+		break
+	}
+	if resp == nil {
+		return nil, "", fmt.Errorf("suno %s download returned no response", kind)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := readSunoResponseBody(resp, maxBytes)
+	if err != nil {
+		return nil, "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", fmt.Errorf("suno %s download status=%d", kind, resp.StatusCode)
+	}
+	return body, resp.Header.Get("Content-Type"), nil
+}
+
+func isRedirectStatus(status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	default:
+		return false
+	}
+}
+
+func (d *sunoOAuthDriver) validateSunoMediaURL(rawURL string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Hostname() == "" {
+		return nil, fmt.Errorf("invalid media url")
+	}
+	if u.User != nil {
+		return nil, fmt.Errorf("media url must not contain userinfo")
+	}
+	if d.allowAnyMediaHost {
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return nil, fmt.Errorf("unsupported media url scheme %q", u.Scheme)
+		}
+		return u, nil
+	}
+	if u.Scheme != "https" {
+		return nil, fmt.Errorf("media url must use https")
+	}
+	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(u.Hostname()), "."))
+	if addr, perr := netip.ParseAddr(host); perr == nil {
+		if isPrivateOrSpecialIP(addr) {
+			return nil, fmt.Errorf("disallowed private or special ip %q", host)
+		}
+		return nil, fmt.Errorf("disallowed ip literal host %q", host)
+	}
+	if !allowedSunoMediaHost(host) {
+		return nil, fmt.Errorf("disallowed media host %q", host)
+	}
+	return u, nil
+}
+
+func isPrivateOrSpecialIP(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() ||
+		addr.IsInterfaceLocalMulticast() {
+		return true
+	}
+	// RFC 6598 Carrier-Grade NAT (100.64.0.0/10).
+	cgnat := netip.MustParsePrefix("100.64.0.0/10")
+	return cgnat.Contains(addr)
+}
+
+func allowedSunoMediaHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return false
+	}
+	if host == "suno.ai" || strings.HasSuffix(host, ".suno.ai") {
+		return true
+	}
+	if host == "suno.com" || strings.HasSuffix(host, ".suno.com") {
+		return true
+	}
+	if strings.HasSuffix(host, ".cloudfront.net") {
+		sub := strings.TrimSuffix(host, ".cloudfront.net")
+		return isDNSLabel(sub)
+	}
+	return allowedSunoMediaS3Host(host)
+}
+
+func allowedSunoMediaS3Host(host string) bool {
+	// Allow Suno-owned S3 buckets (e.g. suno-uploads.s3.amazonaws.com,
+	// suno-data-uploads.s3.us-east-2.amazonaws.com).
+	const suffix = ".amazonaws.com"
+	if !strings.HasSuffix(host, suffix) || !strings.HasPrefix(host, "suno-") {
+		return false
+	}
+	rest := strings.TrimSuffix(host, suffix)
+	parts := strings.Split(rest, ".")
+	switch len(parts) {
+	case 2:
+		return parts[1] == "s3" && isDNSLabel(parts[0])
+	case 3:
+		return parts[1] == "s3" && isDNSLabel(parts[0]) && isDNSLabel(parts[2])
+	default:
+		return false
+	}
+}
+
+func isEncryptedSunoAudioURL(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		lower := strings.ToLower(rawURL)
+		return strings.Contains(lower, "m4a-opus") || strings.HasSuffix(lower, ".m4a")
+	}
+	pathLower := strings.ToLower(u.Path)
+	if strings.HasSuffix(pathLower, ".m4a") {
+		return true
+	}
+	return strings.Contains(strings.ToLower(rawURL), "m4a-opus")
 }
 
 func (d *sunoOAuthDriver) doStudioJSON(ctx context.Context, doer sunoDoer, method, path, bearer string, body any, out any) (int, []byte, error) {
@@ -1323,6 +1477,10 @@ func (d *sunoOAuthDriver) doStudioJSON(ctx context.Context, doer sunoDoer, metho
 	respBody, err := readSunoResponseBody(resp, maxSunoGatewayResponseSize)
 	if err != nil {
 		return 0, nil, err
+	}
+	if resp.StatusCode >= 400 && isCloudflareChallenge(resp.Header, respBody) {
+		waf := v0DriverError(http.StatusServiceUnavailable, biz.SunoCodeWAFChallenge, wafChallengeMessage)
+		return waf.StatusCode, waf.Body, nil
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 && out != nil && len(respBody) > 0 {
 		if err := json.Unmarshal(respBody, out); err != nil {
@@ -1537,13 +1695,73 @@ func writeS3UploadFields(form *multipart.Writer, fields map[string]string) error
 	return nil
 }
 
-var s3QuoteEscaper = strings.NewReplacer("\\", "\\\\", `"`, `\"`)
+var s3QuoteEscaper = strings.NewReplacer("\\", "\\\\", `"`, `\"`, "\r", "", "\n", "")
+
+func sanitizeS3Filename(filename string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, filename)
+	return s3QuoteEscaper.Replace(cleaned)
+}
+
+func isDNSLabel(s string) bool {
+	if len(s) == 0 || len(s) > 63 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlnum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if !isAlnum && c != '-' {
+			return false
+		}
+		if (i == 0 || i == len(s)-1) && c == '-' {
+			return false
+		}
+	}
+	return true
+}
 
 func allowedSunoS3Host(host string) bool {
-	host = strings.ToLower(strings.TrimSpace(host))
-	return host == sunoUploadS3Host ||
-		strings.HasSuffix(host, ".s3.amazonaws.com") ||
-		(strings.Contains(host, ".s3.") && strings.HasSuffix(host, ".amazonaws.com"))
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == sunoUploadS3Host {
+		return true
+	}
+	const prefix = "suno-uploads.s3."
+	const suffix = ".amazonaws.com"
+	if !strings.HasPrefix(host, prefix) || !strings.HasSuffix(host, suffix) {
+		return false
+	}
+	region := host[len(prefix) : len(host)-len(suffix)]
+	return isDNSLabel(region)
+}
+
+const wafChallengeMessage = "Upstream request was challenged by Cloudflare WAF"
+
+func isCloudflareChallenge(headers fhttp.Header, body []byte) bool {
+	if headers != nil && strings.EqualFold(strings.TrimSpace(headers.Get("cf-mitigated")), "challenge") {
+		return true
+	}
+	return isCloudflareChallengeHTML(body)
+}
+
+func isCloudflareChallengeHTML(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] == '{' || trimmed[0] == '[' {
+		return false
+	}
+	lower := strings.ToLower(string(trimmed))
+	if strings.Contains(lower, "/cdn-cgi/challenge-platform") ||
+		strings.Contains(lower, "challenge-platform") ||
+		strings.Contains(lower, "cf_chl_opt") ||
+		strings.Contains(lower, "__cf_chl_") ||
+		strings.Contains(lower, "<title>just a moment...</title>") ||
+		strings.Contains(lower, "attention required! | cloudflare") {
+		return true
+	}
+	return strings.Contains(lower, "cloudflare") && strings.Contains(lower, "enable javascript and cookies")
 }
 
 func splitV0Path(path string) []string {
@@ -1577,6 +1795,9 @@ func v0DriverError(status int, code, msg string) *biz.SunoUpstreamResponse {
 // matter was. Both are passed on, so that a client can tell a field it got
 // wrong from a refusal it can do nothing about.
 func passthroughStudioError(status int, raw []byte) *biz.SunoUpstreamResponse {
+	if status >= 400 && isCloudflareChallengeHTML(raw) {
+		return v0DriverError(http.StatusServiceUnavailable, biz.SunoCodeWAFChallenge, wafChallengeMessage)
+	}
 	var parsed struct {
 		Detail         json.RawMessage `json:"detail"`
 		DetailFallback string          `json:"detail_fallback"`

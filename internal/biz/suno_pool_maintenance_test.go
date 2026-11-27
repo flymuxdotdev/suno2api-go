@@ -45,7 +45,7 @@ func newPoolFixture(t *testing.T) *poolFixture {
 				ExpiresAt: time.Now().Add(2 * time.Minute).UTC(), ClerkVersion: "5.117.0",
 			}, nil
 		},
-		billingFn: func(_ context.Context, _ *url.URL, accessToken string) (*SunoOAuthBilling, error) {
+		billingFn: func(_ context.Context, _ *url.URL, accessToken string, _ uuid.UUID) (*SunoOAuthBilling, error) {
 			name := strings.TrimPrefix(accessToken, "jwt_for_")
 			return &SunoOAuthBilling{
 				Tier: SunoTierPro,
@@ -213,5 +213,55 @@ func TestMaintainPoolLeavesAnAccountAloneWhenTheSessionCannotBeHad(t *testing.T)
 	}
 	if a := f.account(t, stuck.ID); a.Status != SunoAccountStatusError {
 		t.Fatalf("account = %s; only a session that works takes it back", a.Status)
+	}
+}
+
+func TestMaintainPoolReReadsFreshStatusClearsAuthFailAndPreservesConcurrentCooldown(t *testing.T) {
+	f := newPoolFixture(t)
+	ctx := context.Background()
+
+	// 1. Account recovered out of error clears suno_auth_fail in Redis.
+	healed := f.add(t, "healed-auth", SunoAccountStatusError)
+	_, _ = f.state.CountAuthFailure(ctx, healed.ID, time.Hour)
+	_, _ = f.state.CountAuthFailure(ctx, healed.ID, time.Hour)
+
+	// 2. Account that was out_of_credits when listed, but concurrently gets
+	// rate_limited before billing finishes: rate_limited cooldown must NOT be wiped.
+	raced := f.add(t, "raced-cooldown", SunoAccountStatusActive)
+	until := time.Now().UTC().Add(10 * time.Minute)
+	_ = f.repo.SetCooldown(ctx, raced.ID, until, cooldownOutOfCredits)
+
+	// 3. Account disabled right before maintainAccount runs must be skipped.
+	disabledMidRun := f.add(t, "disabled-mid-run", SunoAccountStatusActive)
+
+	origBilling := f.uc.oauth.(*fakeSunoOAuthClient).billingFn
+	f.uc.oauth.(*fakeSunoOAuthClient).billingFn = func(ctx context.Context, proxyURL *url.URL, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error) {
+		if accountID == raced.ID {
+			// Concurrent request sets a fresh longer rate_limited cooldown.
+			_ = f.repo.SetCooldown(ctx, raced.ID, until.Add(5*time.Minute), cooldownRateLimited)
+		}
+		return origBilling(ctx, proxyURL, accessToken, accountID)
+	}
+
+	// Simulate disabledMidRun being disabled after List() by disabling it right
+	// before MaintainPool calls maintainAccount directly.
+	_ = f.repo.SetStatus(ctx, disabledMidRun.ID, SunoAccountStatusDisabled, "admin disabled")
+	var singleRes SunoPoolMaintenance
+	if checked := f.uc.maintainAccount(ctx, disabledMidRun.ID, &singleRes); checked || singleRes.Checked != 0 {
+		t.Fatalf("maintainAccount on freshly disabled account returned checked=%v res=%+v; want skipped", checked, singleRes)
+	}
+
+	res, err := f.uc.MaintainPool(ctx)
+	if err != nil {
+		t.Fatalf("MaintainPool: %v", err)
+	}
+	if res.Recovered != 1 || res.Cleared != 0 {
+		t.Fatalf("MaintainPool = %+v; want Recovered=1, Cleared=0 (rate_limited must not be cleared)", res)
+	}
+	if f.state.authFail[healed.ID] != 0 {
+		t.Fatalf("expected suno_auth_fail cleared on recovery, got %d", f.state.authFail[healed.ID])
+	}
+	if a := f.account(t, raced.ID); a.CooldownUntil == nil || a.CooldownReason != cooldownRateLimited {
+		t.Fatalf("raced account cooldown = %v %q; want rate_limited preserved", a.CooldownUntil, a.CooldownReason)
 	}
 }

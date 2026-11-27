@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+
+	"github.com/go-kratos/kratos/v3/log"
 )
 
 const (
@@ -31,6 +33,29 @@ const (
 // ErrCaptchaDisabled is returned when a solve is attempted while captcha is off.
 var ErrCaptchaDisabled = errors.New("captcha solver is disabled")
 
+// CaptchaProviderError represents a structured error returned by a captcha
+// provider API so callers can distinguish API rejections from internal network
+// failures without leaking internal host/transport details to clients.
+type CaptchaProviderError struct {
+	Op         string
+	HTTPStatus int
+	Code       string
+	Message    string
+}
+
+func (e *CaptchaProviderError) Error() string {
+	switch {
+	case e.Code != "" && e.Message != "":
+		return fmt.Sprintf("yescaptcha %s (%s): %s", e.Op, e.Code, e.Message)
+	case e.Code != "":
+		return fmt.Sprintf("yescaptcha %s (%s)", e.Op, e.Code)
+	case e.Message != "":
+		return fmt.Sprintf("yescaptcha %s: %s", e.Op, e.Message)
+	default:
+		return fmt.Sprintf("yescaptcha %s failed (http %d)", e.Op, e.HTTPStatus)
+	}
+}
+
 // CaptchaChallenge describes an upstream captcha challenge to solve.
 type CaptchaChallenge struct {
 	Kind        CaptchaKind
@@ -39,7 +64,11 @@ type CaptchaChallenge struct {
 	IsInvisible bool
 	UserAgent   string
 	Rqdata      string
-	ProxyURL    string
+	// ProxyURL is only forwarded to the captcha provider when SendProxy is
+	// explicitly true. By default tasks run proxyless so outbound proxy
+	// credentials are never disclosed to third-party solvers.
+	ProxyURL  string
+	SendProxy bool
 }
 
 // CaptchaSolution holds a solved captcha token. Token must never be logged.
@@ -192,8 +221,8 @@ func validateCaptchaInput(in CaptchaSettingsInput, hasStoredKey bool) (provider,
 	baseURL = strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
 	if baseURL != "" {
 		u, uerr := url.Parse(baseURL)
-		if uerr != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-			return "", "", 0, Invalid("baseUrl must be a valid http(s) URL")
+		if uerr != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") || u.User != nil {
+			return "", "", 0, Invalid("baseUrl must be a valid https URL")
 		}
 	}
 	timeout = in.TimeoutSeconds
@@ -315,11 +344,12 @@ func (uc *SettingUsecase) TestCaptcha(ctx context.Context, in CaptchaSettingsInp
 	bal, berr := uc.captcha.Balance(ctx, cfg)
 	latency := time.Since(start).Milliseconds()
 	if berr != nil {
+		log.Warn("captcha provider test failed", "provider", provider, "err", berr)
 		return CaptchaTestResult{
 			OK:        false,
 			Provider:  provider,
 			LatencyMs: latency,
-			Error:     berr.Error(),
+			Error:     sanitizeCaptchaTestError(berr),
 		}, nil
 	}
 	return CaptchaTestResult{
@@ -328,4 +358,31 @@ func (uc *SettingUsecase) TestCaptcha(ctx context.Context, in CaptchaSettingsInp
 		Balance:   bal,
 		LatencyMs: latency,
 	}, nil
+}
+
+// sanitizeCaptchaTestError converts a raw provider/transport error into a safe
+// operator-facing summary without echoing internal network addresses, DNS
+// resolvers, or raw upstream response payloads.
+func sanitizeCaptchaTestError(err error) string {
+	if err == nil {
+		return ""
+	}
+	var perr *CaptchaProviderError
+	if errors.As(err, &perr) {
+		switch {
+		case perr.Code != "":
+			return fmt.Sprintf("captcha provider rejected request (%s)", perr.Code)
+		case perr.HTTPStatus > 0:
+			return fmt.Sprintf("captcha provider returned HTTP %d", perr.HTTPStatus)
+		default:
+			return "captcha provider request failed"
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "captcha provider request timed out"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "captcha provider request canceled"
+	}
+	return "failed to reach captcha provider"
 }

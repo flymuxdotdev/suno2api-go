@@ -78,6 +78,7 @@ func TestClassifyUpstreamFailure(t *testing.T) {
 		}{
 			{"402", http.StatusPaymentRequired, `{"detail":"Payment required"}`},
 			{"403 in so many words", http.StatusForbidden, `{"detail":"You have run out of credits"}`},
+			{"422 in so many words", http.StatusUnprocessableEntity, `{"detail":"Insufficient credits"}`},
 			{"500 in so many words", http.StatusInternalServerError, `{"detail":"Insufficient credits"}`},
 			{"400 in so many words", http.StatusBadRequest, `{"detail":"not enough credits for this"}`},
 		} {
@@ -132,16 +133,42 @@ func TestClassifyUpstreamFailure(t *testing.T) {
 	t.Run("a voice that has no room moves on", func(t *testing.T) {
 		ok(classifyUpstreamFailure(http.StatusConflict, []byte(`{"error":"voice slots full","code":"voice_slots_full"}`)), UsageErrNoAccount, true, penaltyNone)
 	})
+
+	t.Run("Cloudflare WAF challenge fails over, retries, and cools down", func(t *testing.T) {
+		v := classifyUpstreamFailure(http.StatusServiceUnavailable, []byte(`{"error":"Upstream request was challenged by Cloudflare WAF","code":"waf_challenge"}`))
+		ok(v, UsageErrUpstreamError, true, penaltyCooldown)
+		if !v.retryable || v.reason != cooldownUpstream {
+			t.Errorf("waf challenge verdict = %+v; want retryable=true and reason=%q", v, cooldownUpstream)
+		}
+	})
 }
 
 func TestClassifyTokenFailure(t *testing.T) {
+	// Credential unseal failure (replica secret_key mismatch) must never
+	// fail over or mark shared DB accounts as error.
+	unsealErr := fmt.Errorf("%w: cipher: message authentication failed", ErrSunoCredentialUnsealFailed)
+	if errors.Is(unsealErr, ErrSunoInvalidCredentials) {
+		t.Fatalf("ErrSunoCredentialUnsealFailed must be distinct from ErrSunoInvalidCredentials")
+	}
+	v := classifyTokenFailure(unsealErr)
+	if v.failover || v.retryable || v.penalty != penaltyNone {
+		t.Errorf("credential unseal failure: %+v; want failover=false, retryable=false, penaltyNone", v)
+	}
+
+	// Refresh lock timeout fails over and retries without penalizing the account.
+	lockTimeoutErr := fmt.Errorf("%w: %w", ErrSunoRefreshLockTimeout, ErrSunoTokenRefreshFailed)
+	v = classifyTokenFailure(lockTimeoutErr)
+	if !v.failover || !v.retryable || v.penalty != penaltyNone {
+		t.Errorf("refresh lock timeout: %+v; want failover=true, retryable=true, penaltyNone", v)
+	}
+
 	revoked := fmt.Errorf("%w: %w: %w", ErrSunoTokenRevoked, ErrSunoTokenRefreshFailed, errors.New("session revoked"))
 	// A Kratos error equals another with its code and reason: the two must
 	// be told apart, or a hiccup would end an account.
 	if !errors.Is(revoked, ErrSunoTokenRevoked) || !errors.Is(revoked, ErrSunoTokenRefreshFailed) {
 		t.Fatalf("a revoked session should be both revoked and a refresh failure")
 	}
-	v := classifyTokenFailure(revoked)
+	v = classifyTokenFailure(revoked)
 	if !v.failover || v.penalty != penaltyNone {
 		t.Errorf("a revoked session: %+v; want failover and no penalty, the token provider set the error", v)
 	}

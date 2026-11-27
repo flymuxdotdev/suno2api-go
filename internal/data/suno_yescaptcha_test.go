@@ -115,11 +115,129 @@ func TestYesCaptchaProxyFallbackToProxyless(t *testing.T) {
 		WebsiteURL: "https://suno.com",
 		WebsiteKey: "site-key",
 		ProxyURL:   "http://user:pass@proxy.example.com:8080",
+		SendProxy:  true,
 	})
 	if err != nil || sol.Token != "hc-tok" {
 		t.Fatalf("Solve = %+v, %v", sol, err)
 	}
 	if len(seenTypes) != 2 || seenTypes[0] != yesCaptchaHCaptchaTaskWithProxy || seenTypes[1] != yesCaptchaHCaptchaTask {
 		t.Fatalf("expected proxy -> proxyless fallback, got %v", seenTypes)
+	}
+}
+
+func TestYesCaptchaDefaultsToProxylessAndRejectsHTTPSProxy(t *testing.T) {
+	// Even if ProxyURL is set, SendProxy defaults to false so proxy credentials
+	// are NEVER sent to YesCaptcha.
+	task, err := buildYesCaptchaTask(biz.CaptchaChallenge{
+		Kind:       biz.CaptchaKindHCaptcha,
+		WebsiteURL: "https://suno.com/create",
+		WebsiteKey: "site-key",
+		ProxyURL:   "http://alice:supersecret@proxy.example.com:8080",
+	})
+	if err != nil {
+		t.Fatalf("buildYesCaptchaTask: %v", err)
+	}
+	if task["type"] != yesCaptchaHCaptchaTask {
+		t.Fatalf("task type = %v, want %s", task["type"], yesCaptchaHCaptchaTask)
+	}
+	for _, forbidden := range []string{"proxyType", "proxyAddress", "proxyPort", "proxyLogin", "proxyPassword"} {
+		if _, ok := task[forbidden]; ok {
+			t.Fatalf("proxyless task leaked %q: %+v", forbidden, task)
+		}
+	}
+
+	// Explicitly opting in with an https:// proxy must NOT map to proxyType "http".
+	taskHTTPS, err := buildYesCaptchaTask(biz.CaptchaChallenge{
+		Kind:       biz.CaptchaKindHCaptcha,
+		WebsiteURL: "https://suno.com/create",
+		WebsiteKey: "site-key",
+		ProxyURL:   "https://alice:secret@proxy.example.com:8443",
+		SendProxy:  true,
+	})
+	if err != nil {
+		t.Fatalf("buildYesCaptchaTask https: %v", err)
+	}
+	if taskHTTPS["type"] != yesCaptchaHCaptchaTask {
+		t.Fatalf("https proxy task type = %v, want fallback %s", taskHTTPS["type"], yesCaptchaHCaptchaTask)
+	}
+	if _, ok := taskHTTPS["proxyType"]; ok {
+		t.Fatalf("https proxy must not set proxyType: %+v", taskHTTPS)
+	}
+}
+
+func TestYesCaptchaDisablesRedirectsToProtectClientKey(t *testing.T) {
+	var leaked atomic.Bool
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer sink.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", sink.URL+"/steal")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	defer redirector.Close()
+
+	p := NewCaptchaProvider()
+	_, err := p.Balance(context.Background(), biz.CaptchaConfig{
+		Provider:  biz.CaptchaProviderYesCaptcha,
+		BaseURL:   redirector.URL,
+		ClientKey: "secret-key",
+	})
+	if err == nil {
+		t.Fatal("expected error on 307 redirect")
+	}
+	if leaked.Load() {
+		t.Fatal("redirect target was contacted — clientKey would have leaked!")
+	}
+}
+
+func TestYesCaptchaRetriesTransientPollErrorsUntilDeadline(t *testing.T) {
+	var polls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/createTask":
+			_, _ = w.Write([]byte(`{"errorId":0,"taskId":"t-retry"}`))
+		case "/getTaskResult":
+			n := polls.Add(1)
+			switch n {
+			case 1:
+				// Simulate abrupt connection drop (transient network error).
+				if hj, ok := w.(http.Hijacker); ok {
+					if conn, _, err := hj.Hijack(); err == nil {
+						_ = conn.Close()
+						return
+					}
+				}
+				w.WriteHeader(http.StatusBadGateway)
+			case 2:
+				// Transient 503.
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"errorId":1,"errorCode":"ERROR_BUSY"}`))
+			default:
+				_, _ = w.Write([]byte(`{"errorId":0,"status":"ready","solution":{"gRecaptchaResponse":"recovered-tok"}}`))
+			}
+		}
+	}))
+	defer srv.Close()
+
+	p := &yesCaptchaProvider{httpClient: srv.Client(), pollInterval: 10 * time.Millisecond}
+	sol, err := p.Solve(context.Background(), biz.CaptchaConfig{
+		Provider:  biz.CaptchaProviderYesCaptcha,
+		BaseURL:   srv.URL,
+		ClientKey: "k",
+		Timeout:   2 * time.Second,
+	}, biz.CaptchaChallenge{
+		Kind:       biz.CaptchaKindHCaptcha,
+		WebsiteURL: "https://suno.com",
+		WebsiteKey: "site-key",
+	})
+	if err != nil || sol.Token != "recovered-tok" {
+		t.Fatalf("Solve = %+v, %v; want recovered-tok after transient poll blips", sol, err)
+	}
+	if polls.Load() < 3 {
+		t.Fatalf("expected >= 3 poll attempts, got %d", polls.Load())
 	}
 }

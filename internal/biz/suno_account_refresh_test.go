@@ -57,14 +57,15 @@ func TestRefreshGivesWayToAnAccountChangedMeanwhile(t *testing.T) {
 	}
 	// The administrator re-imports the account while the refresh is under way.
 	during = func() {
+		during = nil
 		if _, uerr := repo.UpdateTokens(ctx, acc.ID, SunoAccountTokenUpdate{CredentialsEncrypted: sealedByAdmin}); uerr != nil {
 			t.Errorf("the administrator's re-import: %v", uerr)
 		}
 	}
 
 	token, got, err := uc.AccessToken(ctx, acc.ID)
-	if err != nil || token != "jwt_for_clerk_old" {
-		t.Fatalf("AccessToken = %q, %v; the caller still gets the token that was minted", token, err)
+	if err != nil || token != "jwt_for_clerk_new" {
+		t.Fatalf("AccessToken = %q, %v; want fresh token from admin's new credentials, never the old one", token, err)
 	}
 	if got.CredentialsEncrypted != sealedByAdmin {
 		t.Fatalf("credentials were written over the administrator's")
@@ -72,13 +73,12 @@ func TestRefreshGivesWayToAnAccountChangedMeanwhile(t *testing.T) {
 	if got.Status != SunoAccountStatusError {
 		t.Fatalf("status = %s; the refresh should not have taken the account back", got.Status)
 	}
-	// The stale JWT is not kept for the next caller.
-	if cached, _, cerr := state.GetOAuthJWT(ctx, acc.ID); cerr != nil || cached != "" {
-		t.Fatalf("cached JWT = %q, %v; one minted from the old credentials should not be kept", cached, cerr)
+	// The fresh JWT minted from the new credentials is cached, never the stale old one.
+	if cached, _, cerr := state.GetOAuthJWT(ctx, acc.ID); cerr != nil || cached != "jwt_for_clerk_new" {
+		t.Fatalf("cached JWT = %q, %v; want jwt_for_clerk_new", cached, cerr)
 	}
 
-	// The next caller refreshes with the administrator's credentials.
-	during = nil
+	// The next caller gets the cached JWT from the administrator's credentials.
 	again, _, aerr := uc.AccessToken(ctx, acc.ID)
 	if aerr != nil || again != "jwt_for_clerk_new" {
 		t.Fatalf("AccessToken again = %q, %v; want it minted from the new credentials", again, aerr)
@@ -194,8 +194,9 @@ func TestRefreshTakesTheHoldersResultFromTheCache(t *testing.T) {
 	}
 }
 
-// A holder that fails leaves nothing in the cache. It is not waited for
-// for good: the refresh is made without the right, which stays the holder's.
+// A holder that fails or takes longer than RefreshLockWait is NOT bypassed:
+// returning a retryable timeout error prevents concurrent Clerk refreshes
+// while leaving the other replica's lock intact.
 func TestRefreshStopsWaitingForAHolderThatNeverFinishes(t *testing.T) {
 	var clerkCalls atomic.Int32
 	oauth := &fakeSunoOAuthClient{
@@ -210,11 +211,12 @@ func TestRefreshStopsWaitingForAHolderThatNeverFinishes(t *testing.T) {
 	acc := importOAuthAccount(t, uc, state, &clerkCalls, "clerk_refresh")
 
 	anotherReplica(state, acc.ID)
-	if token, _, err := uc.AccessToken(ctx, acc.ID); err != nil || token != "jwt_minted_here" {
-		t.Fatalf("AccessToken = %q, %v; the refresh should have been made without the right", token, err)
+	_, _, err := uc.AccessToken(ctx, acc.ID)
+	if !errors.Is(err, ErrSunoRefreshLockTimeout) || !errors.Is(err, ErrSunoTokenRefreshFailed) {
+		t.Fatalf("AccessToken err = %v; want ErrSunoRefreshLockTimeout wrapping ErrSunoTokenRefreshFailed", err)
 	}
-	if clerkCalls.Load() != 1 || state.lockHeldBy(acc.ID) != "held-by-another-replica" {
-		t.Fatalf("Clerk asked %d times, right held by %q; the other replica's right should have been left to it", clerkCalls.Load(), state.lockHeldBy(acc.ID))
+	if clerkCalls.Load() != 0 || state.lockHeldBy(acc.ID) != "held-by-another-replica" {
+		t.Fatalf("Clerk asked %d times, right held by %q; must not bypass lock or steal it", clerkCalls.Load(), state.lockHeldBy(acc.ID))
 	}
 }
 
@@ -300,4 +302,95 @@ func importOAuthAccount(t *testing.T, uc *SunoAccountUsecase, state *memSunoStat
 	}
 	clerkCalls.Store(0)
 	return acc
+}
+
+// ReimportToken acquires the per-account refresh lock before replacing
+// credentials and Redis JWT, so an in-flight refresh finishes first and cannot
+// overwrite the new JWT with a stale one.
+func TestReimportTokenWaitsForInFlightRefreshLock(t *testing.T) {
+	oauth := &fakeSunoOAuthClient{
+		refreshFn: func(_ context.Context, _ *url.URL, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+			return &SunoOAuthTokenSet{
+				AccessToken:  "jwt_for_" + refreshToken,
+				SessionID:    sessionID,
+				ExpiresAt:    time.Now().Add(2 * time.Minute).UTC(),
+				ClerkVersion: "5.117.0",
+			}, nil
+		},
+	}
+	uc, _, state := newTestSunoAccountUsecaseWithOAuth(t, oauth)
+	ctx := superCtx()
+
+	acc, err := uc.ImportAccount(ctx, SunoAccountImportInput{
+		Credentials: SunoCredentialsInput{AuthType: SunoAuthTypeOAuth, OAuthRefreshToken: "old_tok"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate another replica mid-refresh holding the lock.
+	anotherReplica(state, acc.ID)
+	done := make(chan error, 1)
+	go func() {
+		_, rerr := uc.ReimportToken(ctx, acc.ID, SunoCredentialsInput{
+			AuthType:          SunoAuthTypeOAuth,
+			OAuthRefreshToken: "new_tok",
+		})
+		done <- rerr
+	}()
+
+	// While lock is held, the other replica writes its old JWT and releases.
+	time.Sleep(2 * sunoRefreshLockStep)
+	_ = state.SetOAuthJWT(ctx, acc.ID, "jwt_for_old_tok", time.Now().Add(2*time.Minute).UTC(), time.Minute)
+	_ = state.ReleaseRefreshLock(ctx, acc.ID, "held-by-another-replica")
+
+	select {
+	case rerr := <-done:
+		if rerr != nil {
+			t.Fatalf("ReimportToken: %v", rerr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ReimportToken timed out waiting for lock")
+	}
+
+	// Redis must contain the NEW JWT, never poisoned by the old one.
+	if cached, _, _ := state.GetOAuthJWT(ctx, acc.ID); cached != "jwt_for_new_tok" {
+		t.Fatalf("cached JWT = %q; want jwt_for_new_tok", cached)
+	}
+	if held := state.lockHeldBy(acc.ID); held != "" {
+		t.Fatalf("lock still held by %q after ReimportToken", held)
+	}
+}
+
+// When RefreshSession discovers a rotated session ID, getOAuthAccessToken
+// persists the updated SessionID back to Postgres.
+func TestRefreshPersistsRediscoveredSessionID(t *testing.T) {
+	oauth := &fakeSunoOAuthClient{
+		refreshFn: func(_ context.Context, _ *url.URL, _, _, _ string) (*SunoOAuthTokenSet, error) {
+			return &SunoOAuthTokenSet{
+				AccessToken:  "jwt_rotated",
+				SessionID:    "sess_rotated_2",
+				ExpiresAt:    time.Now().Add(2 * time.Minute).UTC(),
+				ClerkVersion: "5.117.0",
+			}, nil
+		},
+	}
+	uc, repo, _ := newTestSunoAccountUsecaseWithOAuth(t, oauth)
+	ctx := superCtx()
+
+	sealed, _ := uc.sealCredentials(SunoAccountCredentials{RefreshToken: "tok", SessionID: "sess_old_1", ClerkVersion: "5.117.0"})
+	acc, _ := repo.Create(ctx, &SunoAccount{
+		Name: "rotated-session", AuthType: SunoAuthTypeOAuth, Status: SunoAccountStatusActive,
+		Tier: SunoTierPro, CredentialsEncrypted: sealed, Weight: 1,
+	})
+
+	tok, _, err := uc.AccessToken(ctx, acc.ID)
+	if err != nil || tok != "jwt_rotated" {
+		t.Fatalf("AccessToken = %q, %v", tok, err)
+	}
+	stored, _ := repo.Get(ctx, acc.ID)
+	creds, err := uc.unsealCredentials(stored.CredentialsEncrypted)
+	if err != nil || creds.SessionID != "sess_rotated_2" {
+		t.Fatalf("stored session_id = %q (err=%v); want sess_rotated_2", creds.SessionID, err)
+	}
 }

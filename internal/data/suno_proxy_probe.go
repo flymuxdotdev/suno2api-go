@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,12 +16,15 @@ import (
 const (
 	defaultIPProbeURL   = "https://ipwho.is/"
 	defaultSunoProbeURL = "https://studio-api-prod.suno.com/api/v2/external/oauth/.well-known/oauth-authorization-server"
+	ipProbeMaxBytes     = 64 << 10
+	sunoProbeMaxBytes   = 256 << 10
 )
 
 type sunoProxyProber struct {
 	ipProbeURL   string
 	sunoProbeURL string
 	timeout      time.Duration
+	doerFactory  func(proxyURL *url.URL) (sunoClosableDoer, error)
 }
 
 // NewSunoProxyProber creates a biz.SunoProxyProber that tests exit IP and Suno
@@ -38,10 +40,19 @@ func NewSunoProxyProber() biz.SunoProxyProber {
 
 func (p *sunoProxyProber) Probe(ctx context.Context, proxyURL *url.URL) *biz.SunoProxyCheck {
 	now := time.Now().UTC()
-	client, err := newSunoTLSClient(proxyURL, p.timeout)
+	var (
+		client sunoClosableDoer
+		err    error
+	)
+	if p.doerFactory != nil {
+		client, err = p.doerFactory(proxyURL)
+	} else {
+		client, err = newSunoTLSHTTPClient(proxyURL, p.timeout, true)
+	}
 	if err != nil {
 		return &biz.SunoProxyCheck{OK: false, Error: trimProbeErr(err.Error()), CheckedAt: now}
 	}
+	defer client.CloseIdleConnections()
 
 	// 1. Measure latency and resolve exit IP + region.
 	start := time.Now()
@@ -55,7 +66,7 @@ func (p *sunoProxyProber) Probe(ctx context.Context, proxyURL *url.URL) *biz.Sun
 		return &biz.SunoProxyCheck{OK: false, Error: trimProbeErr(err.Error()), CheckedAt: now}
 	}
 	latency := int(time.Since(start).Milliseconds())
-	ipBody, _ := io.ReadAll(io.LimitReader(ipResp.Body, 64<<10))
+	ipBody, _ := readSunoResponseBody(ipResp, ipProbeMaxBytes)
 	ipResp.Body.Close()
 
 	if ipResp.StatusCode < 200 || ipResp.StatusCode >= 400 {
@@ -80,7 +91,7 @@ func (p *sunoProxyProber) Probe(ctx context.Context, proxyURL *url.URL) *biz.Sun
 	if err == nil {
 		applyAndroidHeaders(sunoReq, "", "", "")
 		if sunoResp, serr := client.Do(sunoReq); serr == nil {
-			sunoBody, _ := io.ReadAll(io.LimitReader(sunoResp.Body, 16<<10))
+			sunoBody, _ := readSunoResponseBody(sunoResp, sunoProbeMaxBytes)
 			sunoResp.Body.Close()
 			sunoStatus = classifySunoProbe(sunoResp.StatusCode, sunoResp.Header, string(sunoBody))
 		}

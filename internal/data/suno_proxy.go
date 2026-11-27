@@ -210,7 +210,11 @@ func (r *sunoProxyRepo) Delete(ctx context.Context, ids []uuid.UUID) (*biz.SunoP
 		if err != nil {
 			return nil, err
 		}
-		if bound {
+		referencedAsBackup, err := tx.SunoProxy.Query().Where(sunoproxy.BackupProxyIDEQ(id)).Exist(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if bound || referencedAsBackup {
 			res.Skipped++
 			continue
 		}
@@ -309,6 +313,40 @@ func (r *sunoProxyRepo) SweepExpired(ctx context.Context, now time.Time) (int, e
 				continue
 			}
 			if backup.ExpiresAt != nil && !backup.ExpiresAt.After(now) {
+				continue
+			}
+			if backup.MaxAccounts != nil {
+				currentCount, err := tx.SunoAccount.Query().
+					Where(sunoaccount.ProxyIDEQ(backup.ID)).
+					Count(ctx)
+				if err != nil {
+					return 0, err
+				}
+				available := *backup.MaxAccounts - currentCount
+				if available <= 0 {
+					continue
+				}
+				toMove, err := tx.SunoAccount.Query().
+					Where(sunoaccount.ProxyIDEQ(p.ID)).
+					Order(
+						sunoaccount.ByPosition(sql.OrderAsc()),
+						sunoaccount.ByCreatedAt(sql.OrderAsc()),
+						sunoaccount.ByID(sql.OrderAsc()),
+					).
+					Limit(available).
+					IDs(ctx)
+				if err != nil {
+					return 0, err
+				}
+				if len(toMove) == 0 {
+					continue
+				}
+				if err := tx.SunoAccount.Update().
+					Where(sunoaccount.IDIn(toMove...)).
+					SetProxyID(backup.ID).
+					Exec(ctx); err != nil {
+					return 0, err
+				}
 				continue
 			}
 			if err := tx.SunoAccount.Update().

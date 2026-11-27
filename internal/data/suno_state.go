@@ -159,6 +159,10 @@ func (s *sunoAccountStateRepo) UnsupportedOperations(ctx context.Context, accoun
 	return s.rdb().SMembers(ctx, s.unsupportedOpsKey(accountID)).Result()
 }
 
+func (s *sunoAccountStateRepo) ClearUnsupportedOperations(ctx context.Context, accountID uuid.UUID) error {
+	return s.rdb().Del(ctx, s.unsupportedOpsKey(accountID)).Err()
+}
+
 func (s *sunoAccountStateRepo) refreshLockKey(id uuid.UUID) string {
 	return redisKey("suno_refresh_lock", id.String())
 }

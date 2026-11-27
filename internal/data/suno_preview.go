@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	fhttp "github.com/bogdanfinn/fhttp"
@@ -29,7 +30,7 @@ const (
 
 // previewByType reads Suno's own marks: metadata.type and preview_seconds.
 func previewByType(c studioClipInfo) previewVerdict {
-	if len(bytes.TrimSpace(c.PreviewSeconds)) > 0 && !bytes.Equal(bytes.TrimSpace(c.PreviewSeconds), []byte("null")) {
+	if hasPositivePreviewSeconds(c.PreviewSeconds) {
 		return previewYes
 	}
 	var meta struct {
@@ -46,6 +47,24 @@ func previewByType(c studioClipInfo) previewVerdict {
 	default:
 		return previewNo
 	}
+}
+
+func hasPositivePreviewSeconds(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return false
+	}
+	var f float64
+	if json.Unmarshal(trimmed, &f) == nil {
+		return f > 0
+	}
+	var s string
+	if json.Unmarshal(trimmed, &s) == nil {
+		if parsed, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil {
+			return parsed > 0
+		}
+	}
+	return false
 }
 
 // previewByModel calls a clip a sample when it was made with another model
@@ -99,8 +118,13 @@ func dropPreviewClips(clips []studioClipInfo, batchSize int, studioModel string)
 				break
 			}
 		}
-		if judged && len(out) == keep {
-			return out, len(clips) - len(out), true
+		if judged {
+			if len(out) == keep {
+				return out, len(clips) - len(out), true
+			}
+			if batchSize == len(clips) && len(out) == len(clips) {
+				return out, 0, true
+			}
 		}
 	}
 	return nil, 0, false

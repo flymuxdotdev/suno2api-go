@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/go-kratos/kratos/v3/log"
+	"github.com/google/uuid"
 )
 
 // TaskSunoMaintainPool brings the account pool up to date with what Suno
@@ -56,8 +57,9 @@ func (uc *SunoAccountUsecase) MaintainPool(ctx context.Context) (SunoPoolMainten
 		if a.Status == SunoAccountStatusDisabled {
 			continue
 		}
-		res.Checked++
-		uc.maintainAccount(ctx, a, &res)
+		if !uc.maintainAccount(ctx, a.ID, &res) {
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			return res, ctx.Err()
@@ -67,14 +69,20 @@ func (uc *SunoAccountUsecase) MaintainPool(ctx context.Context) (SunoPoolMainten
 	return res, nil
 }
 
-func (uc *SunoAccountUsecase) maintainAccount(ctx context.Context, a *SunoAccount, res *SunoPoolMaintenance) {
+func (uc *SunoAccountUsecase) maintainAccount(ctx context.Context, id uuid.UUID, res *SunoPoolMaintenance) bool {
 	ctx, cancel := context.WithTimeout(ctx, sunoPoolMaintenancePerAccount)
 	defer cancel()
+
+	// Re-read fresh so an account disabled or deleted after List() is skipped.
+	a, err := uc.repo.Get(ctx, id)
+	if err != nil || a == nil || a.Status == SunoAccountStatusDisabled {
+		return false
+	}
+	res.Checked++
 
 	was := a.Status
 	// An account in error is asked for a new session whatever is cached:
 	// whether one can be had is what says if it can come back.
-	var err error
 	if was == SunoAccountStatusError {
 		_, _, err = uc.ForceRefreshAccessToken(ctx, a.ID)
 	} else {
@@ -86,10 +94,13 @@ func (uc *SunoAccountUsecase) maintainAccount(ctx context.Context, a *SunoAccoun
 		}
 		// Whatever else went wrong is on record with the refresh, and the
 		// account is left as it is until the next go over the pool.
-		return
+		return true
 	}
 	if now, gerr := uc.repo.Get(ctx, a.ID); gerr == nil && was == SunoAccountStatusError && now.Status == SunoAccountStatusActive {
 		res.Recovered++
+		if uc.state != nil {
+			_ = uc.state.ClearAuthFailure(ctx, a.ID)
+		}
 		a = now
 	}
 
@@ -97,7 +108,7 @@ func (uc *SunoAccountUsecase) maintainAccount(ctx context.Context, a *SunoAccoun
 	// tried again next time.
 	updated, berr := uc.refreshBilling(ctx, a.ID)
 	if berr != nil || updated == nil || updated.Billing == nil {
-		return
+		return true
 	}
 	switch {
 	case updated.Billing.Credits <= 0 || updated.Billing.IsPastDue:
@@ -107,16 +118,21 @@ func (uc *SunoAccountUsecase) maintainAccount(ctx context.Context, a *SunoAccoun
 		}
 		if err := uc.repo.SetCooldown(ctx, a.ID, time.Now().UTC().Add(uc.tuning.CooldownOutOfCredits), reason); err != nil {
 			log.Warn("suno pool maintenance could not cool an account down", "account_id", a.ID, "err", err)
-			return
+			return true
 		}
 		res.Cooled++
-	case a.CooldownUntil != nil && (a.CooldownReason == cooldownOutOfCredits || a.CooldownReason == cooldownPastDue):
-		// Only a pause that was for want of credits is lifted, and only
-		// by credits: one set for another reason runs its course.
-		if err := uc.repo.ClearCooldown(ctx, a.ID); err != nil {
+	default:
+		// Only a pause that was for want of credits or past-due is lifted,
+		// checked atomically in storage so fresh rate_limited / proxy_invalid /
+		// upstream_error cooldowns set concurrently are never wiped.
+		cleared, err := uc.repo.ClearCooldownIfReason(ctx, a.ID, cooldownOutOfCredits, cooldownPastDue)
+		if err != nil {
 			log.Warn("suno pool maintenance could not lift an account's cooldown", "account_id", a.ID, "err", err)
-			return
+			return true
 		}
-		res.Cleared++
+		if cleared {
+			res.Cleared++
+		}
 	}
+	return true
 }

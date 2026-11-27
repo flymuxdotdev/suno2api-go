@@ -202,13 +202,14 @@ func updateTokens[U interface {
 }
 
 // RecoverTokens takes an account in error back once its session works again.
-// The write is made only when the account is still as it was read: one the
-// administrator re-imported or disabled in the meantime keeps what they set.
-func (r *sunoAccountRepo) RecoverTokens(ctx context.Context, id uuid.UUID, upd biz.SunoAccountTokenUpdate, readAt time.Time) (bool, *biz.SunoAccount, error) {
+// The write is guarded on the account still holding expectedSealed credentials
+// and not being disabled, so concurrent call-result or cooldown writes do not
+// cause false supersession while admin re-imports or disables win.
+func (r *sunoAccountRepo) RecoverTokens(ctx context.Context, id uuid.UUID, upd biz.SunoAccountTokenUpdate, expectedSealed string) (bool, *biz.SunoAccount, error) {
 	b := updateTokens(r.data.db.SunoAccount.Update().
 		Where(
 			sunoaccount.ID(id),
-			sunoaccount.UpdatedAtEQ(readAt),
+			sunoaccount.CredentialsEncryptedEQ(expectedSealed),
 			sunoaccount.StatusNEQ(biz.SunoAccountStatusDisabled),
 		), upd)
 	// Only an account in error is taken back; an active one stays active.
@@ -315,6 +316,22 @@ func (r *sunoAccountRepo) ClearCooldown(ctx context.Context, id uuid.UUID) error
 	return err
 }
 
+func (r *sunoAccountRepo) ClearCooldownIfReason(ctx context.Context, id uuid.UUID, reasons ...string) (bool, error) {
+	if len(reasons) == 0 {
+		return false, nil
+	}
+	n, err := r.data.db.SunoAccount.Update().
+		Where(
+			sunoaccount.ID(id),
+			sunoaccount.CooldownUntilNotNil(),
+			sunoaccount.CooldownReasonIn(reasons...),
+		).
+		ClearCooldownUntil().
+		ClearCooldownReason().
+		Save(ctx)
+	return n > 0, err
+}
+
 func (r *sunoAccountRepo) RecordCallResult(ctx context.Context, id uuid.UUID, success bool, at time.Time) error {
 	b := r.data.db.SunoAccount.UpdateOneID(id).SetLastUsedAt(at)
 	if success {
@@ -351,14 +368,26 @@ func (r *sunoAccountRepo) ResetFailures(ctx context.Context, id uuid.UUID) error
 }
 
 func (r *sunoAccountRepo) RecordRefreshFailure(ctx context.Context, id uuid.UUID, markError bool, message string) error {
+	if len(message) > 512 {
+		message = message[:512]
+	}
 	b := r.data.db.SunoAccount.Update().
-		Where(sunoaccount.ID(id)).
+		Where(
+			sunoaccount.ID(id),
+			sunoaccount.StatusNEQ(biz.SunoAccountStatusDisabled),
+		).
 		AddRefreshFailureCount(1)
 	if message != "" {
-		if len(message) > 512 {
-			message = message[:512]
-		}
-		b.SetStatusMessage(message)
+		// Preserve the original status_message when the account is already in error.
+		b.Modify(func(u *sql.UpdateBuilder) {
+			u.Set("status_message", sql.ExprFunc(func(sb *sql.Builder) {
+				sb.WriteString("CASE WHEN status = ")
+				sb.Arg(biz.SunoAccountStatusError)
+				sb.WriteString(" THEN status_message ELSE ")
+				sb.Arg(message)
+				sb.WriteString(" END")
+			}))
+		})
 	}
 	if _, err := b.Save(ctx); err != nil {
 		return err

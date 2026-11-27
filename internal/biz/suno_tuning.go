@@ -39,7 +39,7 @@ type SunoTuning struct {
 	TokenRefusalWindow    time.Duration
 	// RefreshLockTTL is how long one replica holds the right to refresh
 	// an account's session. RefreshLockWait is how long the others wait
-	// for it before refreshing on their own.
+	// for it before returning a retryable timeout error.
 	RefreshLockTTL  time.Duration
 	RefreshLockWait time.Duration
 	// A clip's deadlines, each from where it starts.
@@ -75,7 +75,7 @@ func DefaultSunoTuning() SunoTuning {
 		TokenRefusalThreshold: 3,
 		TokenRefusalWindow:    24 * time.Hour,
 		RefreshLockTTL:        45 * time.Second,
-		RefreshLockWait:       5 * time.Second,
+		RefreshLockWait:       15 * time.Second,
 		SubmitTimeout:         5 * time.Minute,
 		PollTimeout:           10 * time.Minute,
 		IngestTimeout:         15 * time.Minute,

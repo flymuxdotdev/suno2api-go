@@ -23,7 +23,7 @@ func (f *fakeOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.URL,
 	return f.refresh(ctx, proxyURL, refreshToken, sessionID, clerkVersion)
 }
 
-func (f *fakeOAuthClient) GetBilling(context.Context, *url.URL, string) (*biz.SunoOAuthBilling, error) {
+func (f *fakeOAuthClient) GetBilling(context.Context, *url.URL, string, uuid.UUID) (*biz.SunoOAuthBilling, error) {
 	return &biz.SunoOAuthBilling{Tier: biz.SunoTierPro}, nil
 }
 

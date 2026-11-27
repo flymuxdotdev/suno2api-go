@@ -92,6 +92,12 @@ func TestSunoProxyRepoIntegration(t *testing.T) {
 		t.Fatalf("Delete bound proxy = %+v, err=%v", delRes, err)
 	}
 
+	// Deleting a proxy referenced as backup_proxy_id by another proxy skips it too.
+	delBackupRes, err := proxies.Delete(ctx, []uuid.UUID{backupID})
+	if err != nil || delBackupRes.Deleted != 0 || delBackupRes.Skipped != 1 {
+		t.Fatalf("Delete referenced backup proxy = %+v, err=%v", delBackupRes, err)
+	}
+
 	// ListAccounts returns acc1.
 	bound, err := proxies.ListAccounts(ctx, primaryID)
 	if err != nil || len(bound) != 1 || bound[0].ID != acc1.ID {
@@ -111,4 +117,64 @@ func TestSunoProxyRepoIntegration(t *testing.T) {
 	if accAfter.ProxyID == nil || *accAfter.ProxyID != backupID || accAfter.ProxyName != "backup-1" {
 		t.Fatalf("account after expiry sweep: proxyID=%v name=%q", accAfter.ProxyID, accAfter.ProxyName)
 	}
+
+	// SweepExpired respects backup.MaxAccounts: create capped backup (max=1) and
+	// an expired primary with 2 bound accounts; only 1 account moves to capped backup.
+	if _, err := proxies.CreateMany(ctx, []biz.SunoProxyInput{{
+		Name:        "backup-capped",
+		Protocol:    biz.SunoProxyProtocolHTTP,
+		Host:        "capped.example.com",
+		Port:        8080,
+		MaxAccounts: &maxOne,
+		Fallback:    biz.SunoProxyFallbackNone,
+	}}); err != nil {
+		t.Fatalf("CreateMany backup-capped: %v", err)
+	}
+	var cappedID uuid.UUID
+	for _, p := range mustListProxies(t, proxies) {
+		if p.Name == "backup-capped" {
+			cappedID = p.ID
+		}
+	}
+	if _, err := proxies.CreateMany(ctx, []biz.SunoProxyInput{{
+		Name:          "primary-overflow",
+		Protocol:      biz.SunoProxyProtocolHTTP,
+		Host:          "overflow.example.com",
+		Port:          8080,
+		ExpiresAt:     &past,
+		Fallback:      biz.SunoProxyFallbackBackup,
+		BackupProxyID: &cappedID,
+	}}); err != nil {
+		t.Fatalf("CreateMany primary-overflow: %v", err)
+	}
+	var overflowID uuid.UUID
+	for _, p := range mustListProxies(t, proxies) {
+		if p.Name == "primary-overflow" {
+			overflowID = p.ID
+		}
+	}
+	for _, name := range []string{"ov-1", "ov-2"} {
+		if _, err := accounts.Create(ctx, &biz.SunoAccount{
+			Name: name, AuthType: biz.SunoAuthTypeOAuth, Status: biz.SunoAccountStatusActive,
+			Tier: biz.SunoTierPro, CredentialsEncrypted: "sealed", Weight: 1, ProxyID: &overflowID,
+		}); err != nil {
+			t.Fatalf("Create %s: %v", name, err)
+		}
+	}
+	if _, err := proxies.SweepExpired(ctx, time.Now().UTC()); err != nil {
+		t.Fatalf("SweepExpired overflow: %v", err)
+	}
+	cappedBound, err := proxies.ListAccounts(ctx, cappedID)
+	if err != nil || len(cappedBound) != 1 {
+		t.Fatalf("capped backup accounts = %d (err=%v); want 1 respecting MaxAccounts=1", len(cappedBound), err)
+	}
+}
+
+func mustListProxies(t *testing.T, proxies biz.SunoProxyRepo) []*biz.SunoProxy {
+	t.Helper()
+	list, err := proxies.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
 }

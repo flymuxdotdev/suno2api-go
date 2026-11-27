@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
@@ -32,10 +32,7 @@ type sunoOAuthClient struct {
 	studioBaseURL string
 	timeout       time.Duration
 	doerFactory   func(proxyURL *url.URL) (sunoDoer, error)
-
-	directOnce sync.Once
-	directDoer sunoDoer
-	directErr  error
+	clients       *sunoTLSClientPool
 }
 
 // NewSunoOAuthClient creates an Android OkHttp-fingerprinted Clerk + Studio client.
@@ -49,6 +46,7 @@ func newSunoOAuthClient(clerkBaseURL, studioBaseURL string, factory func(proxyUR
 		studioBaseURL: strings.TrimRight(studioBaseURL, "/"),
 		timeout:       defaultClerkTimeout,
 		doerFactory:   factory,
+		clients:       newSunoTLSClientPool(defaultSunoTLSClientCap),
 	}
 }
 
@@ -56,13 +54,7 @@ func (c *sunoOAuthClient) doerFor(proxyURL *url.URL) (sunoDoer, error) {
 	if c.doerFactory != nil {
 		return c.doerFactory(proxyURL)
 	}
-	if proxyURL == nil {
-		c.directOnce.Do(func() {
-			c.directDoer, c.directErr = newSunoTLSClient(nil, c.timeout)
-		})
-		return c.directDoer, c.directErr
-	}
-	return newSunoTLSClient(proxyURL, c.timeout)
+	return c.clients.get(proxyURL, c.timeout, true)
 }
 
 type clerkClientResponse struct {
@@ -95,33 +87,85 @@ func (c *sunoOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.URL,
 		clerkVersion = defaultClerkVersion
 	}
 
+	doer, err := c.doerFor(proxyURL)
+	if err != nil {
+		return nil, err
+	}
+
 	cookie := "__client=" + refreshToken
 	var email, username string
 
-	// Step 1: discover active session_id (and optional user identity) when not persisted.
-	if sessionID == "" {
+	discoverSession := func() (string, error) {
 		clientURL := fmt.Sprintf("%s/v1/client?__clerk_api_version=%s&_clerk_js_version=%s",
 			c.clerkBaseURL, url.QueryEscape(clerkAPIVersion), url.QueryEscape(clerkVersion))
 		var resp clerkClientResponse
-		if err := c.doClerkJSON(ctx, proxyURL, fhttp.MethodGet, clientURL, cookie, &resp); err != nil {
-			return nil, err
+		if err := c.doClerkJSON(ctx, doer, fhttp.MethodGet, clientURL, cookie, &resp); err != nil {
+			return "", err
 		}
-		sessionID, email, username = extractClerkSession(&resp)
-		if sessionID == "" {
-			return nil, &biz.SunoUpstreamError{
+		sid, em, un := extractClerkSession(&resp)
+		if sid == "" {
+			return "", &biz.SunoUpstreamError{
 				StatusCode: 200,
 				Code:       "no_active_session",
 				Message:    "no active Clerk session found; refresh token may be invalid",
 				Revoked:    true,
 			}
 		}
+		email, username = em, un
+		return sid, nil
+	}
+
+	mintToken := func(sid string) (clerkTokenResponse, error) {
+		tokenURL := fmt.Sprintf("%s/v1/client/sessions/%s/tokens?__clerk_api_version=%s&_clerk_js_version=%s",
+			c.clerkBaseURL, url.PathEscape(sid), url.QueryEscape(clerkAPIVersion), url.QueryEscape(clerkVersion))
+		var tokenResp clerkTokenResponse
+		if err := c.doClerkJSON(ctx, doer, fhttp.MethodPost, tokenURL, cookie, &tokenResp); err != nil {
+			return clerkTokenResponse{}, err
+		}
+		return tokenResp, nil
+	}
+
+	discovered := false
+	// Step 1: discover active session_id (and optional user identity) when not persisted.
+	if sessionID == "" {
+		sid, err := discoverSession()
+		if err != nil {
+			return nil, err
+		}
+		sessionID = sid
+		discovered = true
 	}
 
 	// Step 2: mint a fresh short-lived access JWT.
-	tokenURL := fmt.Sprintf("%s/v1/client/sessions/%s/tokens?__clerk_api_version=%s&_clerk_js_version=%s",
-		c.clerkBaseURL, url.PathEscape(sessionID), url.QueryEscape(clerkAPIVersion), url.QueryEscape(clerkVersion))
-	var tokenResp clerkTokenResponse
-	if err := c.doClerkJSON(ctx, proxyURL, fhttp.MethodPost, tokenURL, cookie, &tokenResp); err != nil {
+	tokenResp, err := mintToken(sessionID)
+	if err != nil && !discovered {
+		var uerr *biz.SunoUpstreamError
+		if errors.As(err, &uerr) && (uerr.StatusCode == fhttp.StatusUnauthorized || uerr.StatusCode == fhttp.StatusNotFound) {
+			// Persisted session_id may have rotated or expired while __client
+			// still has an active session; fall back once to Step 1 before
+			// declaring the account revoked.
+			newSID, derr := discoverSession()
+			if derr != nil {
+				var duerr *biz.SunoUpstreamError
+				if errors.As(derr, &duerr) && duerr.Revoked {
+					// Confirmed revoked; preserve original 401 when available.
+					if uerr.Revoked {
+						return nil, err
+					}
+					return nil, derr
+				}
+				// Step 1 failed transiently (e.g. 5xx/network); do not falsely
+				// declare revoked.
+				return nil, derr
+			}
+			if newSID == sessionID {
+				return nil, err
+			}
+			sessionID = newSID
+			tokenResp, err = mintToken(sessionID)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(tokenResp.JWT) == "" {
@@ -258,14 +302,18 @@ type studioBillingModel struct {
 	Capabilities   []string `json:"capabilities"`
 }
 
-func (c *sunoOAuthClient) GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string) (*biz.SunoOAuthBilling, error) {
+func (c *sunoOAuthClient) GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string, accountID uuid.UUID) (*biz.SunoOAuthBilling, error) {
+	doer, err := c.doerFor(proxyURL)
+	if err != nil {
+		return nil, err
+	}
 	req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, c.studioBaseURL+"/api/billing/info/", nil)
 	if err != nil {
 		return nil, err
 	}
-	applyStudioHeaders(req, "", accessToken)
+	applyStudioHeaders(req, "", accessToken, accountID)
 
-	raw, err := c.execute(proxyURL, req)
+	raw, err := c.execute(doer, req)
 	if err != nil {
 		return nil, err
 	}
@@ -383,14 +431,14 @@ func normalizeSubscriptionType(raw json.RawMessage) string {
 	return ""
 }
 
-func (c *sunoOAuthClient) doClerkJSON(ctx context.Context, proxyURL *url.URL, method, rawURL, cookie string, out any) error {
+func (c *sunoOAuthClient) doClerkJSON(ctx context.Context, doer sunoDoer, method, rawURL, cookie string, out any) error {
 	req, err := fhttp.NewRequestWithContext(ctx, method, rawURL, nil)
 	if err != nil {
 		return err
 	}
 	applyClerkHeaders(req, cookie, false)
 
-	raw, err := c.execute(proxyURL, req)
+	raw, err := c.execute(doer, req)
 	if err != nil {
 		return err
 	}
@@ -403,11 +451,7 @@ func (c *sunoOAuthClient) doClerkJSON(ctx context.Context, proxyURL *url.URL, me
 	return nil
 }
 
-func (c *sunoOAuthClient) execute(proxyURL *url.URL, req *fhttp.Request) ([]byte, error) {
-	doer, err := c.doerFor(proxyURL)
-	if err != nil {
-		return nil, err
-	}
+func (c *sunoOAuthClient) execute(doer sunoDoer, req *fhttp.Request) ([]byte, error) {
 	resp, err := doer.Do(req)
 	if err != nil {
 		return nil, err
@@ -423,9 +467,7 @@ func (c *sunoOAuthClient) execute(proxyURL *url.URL, req *fhttp.Request) ([]byte
 	}
 
 	bodyText := strings.TrimSpace(string(body))
-	lower := strings.ToLower(bodyText)
-	revoked := resp.StatusCode == fhttp.StatusUnauthorized ||
-		(resp.StatusCode == fhttp.StatusBadRequest && strings.Contains(lower, "invalid"))
+	revoked := isClerkRevokedResponse(resp.StatusCode, body)
 	if len(bodyText) > 200 {
 		bodyText = bodyText[:200]
 	}
@@ -434,6 +476,30 @@ func (c *sunoOAuthClient) execute(proxyURL *url.URL, req *fhttp.Request) ([]byte
 		Message:    bodyText,
 		Revoked:    revoked,
 	}
+}
+
+func isClerkRevokedResponse(status int, body []byte) bool {
+	if status == fhttp.StatusUnauthorized {
+		return true
+	}
+	if status != fhttp.StatusBadRequest && status != fhttp.StatusForbidden {
+		return false
+	}
+	var parsed struct {
+		Errors []struct {
+			Code string `json:"code"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return false
+	}
+	for _, e := range parsed.Errors {
+		switch strings.ToLower(strings.TrimSpace(e.Code)) {
+		case "client_not_found", "session_revoked", "session_ended", "signed_out", "cookie_invalid", "authentication_invalid":
+			return true
+		}
+	}
+	return false
 }
 
 func applyClerkHeaders(req *fhttp.Request, cookie string, hasBody bool) {
@@ -454,8 +520,8 @@ func applyClerkHeaders(req *fhttp.Request, cookie string, hasBody bool) {
 	req.Header = h
 }
 
-func applyStudioHeaders(req *fhttp.Request, contentType, bearer string) {
-	applyAndroidHeaders(req, contentType, bearer, sunoAndroidAnonID(uuid.Nil))
+func applyStudioHeaders(req *fhttp.Request, contentType, bearer string, accountID uuid.UUID) {
+	applyAndroidHeaders(req, contentType, bearer, sunoAndroidAnonID(accountID))
 }
 
 func parseSunoTime(raw string) *time.Time {

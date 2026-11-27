@@ -16,6 +16,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
+	"github.com/google/uuid"
 )
 
 func makeTestJWT(t *testing.T, payload map[string]any) string {
@@ -145,6 +146,8 @@ func TestParseJWTExpiryValidation(t *testing.T) {
 }
 
 func TestSunoOAuthClientGetBilling(t *testing.T) {
+	accID := uuid.MustParse("11111111-2222-3333-4444-555555555555")
+	var gotAnonID string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/billing/info/" {
 			http.NotFound(w, r)
@@ -154,6 +157,7 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		gotAnonID = r.Header.Get("Anonymous-Id")
 		if r.Header.Get("User-Agent") != sunoAndroidUA {
 			t.Errorf("expected User-Agent %q, got %q", sunoAndroidUA, r.Header.Get("User-Agent"))
 		}
@@ -194,9 +198,12 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 	defer srv.Close()
 
 	c := newSunoOAuthClient(srv.URL, srv.URL, newTestClerkDoer())
-	b, err := c.GetBilling(context.Background(), nil, "test-jwt")
+	b, err := c.GetBilling(context.Background(), nil, "test-jwt", accID)
 	if err != nil {
 		t.Fatalf("GetBilling: %v", err)
+	}
+	if wantAnon := sunoAndroidAnonID(accID); gotAnonID != wantAnon {
+		t.Fatalf("Anonymous-Id = %q, want deterministic %q", gotAnonID, wantAnon)
 	}
 	if b.Tier != "premier" || b.Billing.PlanID != "plan-id-premier" || b.Billing.Credits != 9800 || b.Billing.MonthlyUsage != 200 || b.Billing.MonthlyLimit != 10000 {
 		t.Fatalf("unexpected billing: %+v", b)
@@ -220,5 +227,66 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 	}
 	if len(b.Models) != 1 || b.Models[0].MV != "chirp-crow" || !b.Models[0].IsDefault {
 		t.Fatalf("unexpected models: %+v", b.Models)
+	}
+}
+
+func TestSunoOAuthClientRefreshSessionFallbackAndGeneric400NotRevoked(t *testing.T) {
+	exp := time.Now().Add(5 * time.Minute).Truncate(time.Second)
+	jwt := makeTestJWT(t, map[string]any{"exp": exp.Unix(), "sub": "user_1"})
+
+	var doerCalls int
+	countingFactory := func(_ *url.URL) (sunoDoer, error) {
+		doerCalls++
+		return &fhttp.Client{}, nil
+	}
+
+	// 1. Step 2 returns 404 for stale session_id -> falls back once to Step 1
+	// (/v1/client), discovers sess_fresh, mints JWT, and reuses ONE doer across steps.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/client":
+			_, _ = w.Write([]byte(`{"response":{"last_active_session_id":"sess_fresh","sessions":[{"id":"sess_fresh"}]}}`))
+		case "/v1/client/sessions/sess_stale/tokens":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"errors":[{"code":"resource_not_found","message":"session not found"}]}`))
+		case "/v1/client/sessions/sess_fresh/tokens":
+			_, _ = fmt.Fprintf(w, `{"jwt":%q}`, jwt)
+		case "/v1/client/sessions/sess_bad_param/tokens":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"errors":[{"code":"form_param_format_invalid","message":"invalid clerk version"}]}`))
+		case "/v1/client/sessions/sess_revoked_400/tokens":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"errors":[{"code":"client_not_found","message":"client not found"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := newSunoOAuthClient(srv.URL, srv.URL, countingFactory)
+	tok, err := c.RefreshSession(context.Background(), nil, "tok", "sess_stale", "")
+	if err != nil {
+		t.Fatalf("RefreshSession fallback: %v", err)
+	}
+	if tok.SessionID != "sess_fresh" || tok.AccessToken != jwt {
+		t.Fatalf("unexpected fallback token: %+v", tok)
+	}
+	if doerCalls != 1 {
+		t.Fatalf("expected RefreshSession to reuse 1 doer across steps, got %d", doerCalls)
+	}
+
+	// 2. Generic 400 containing "invalid" must NOT mark the session revoked.
+	_, err = c.RefreshSession(context.Background(), nil, "tok", "sess_bad_param", "")
+	var uerr *biz.SunoUpstreamError
+	if !errors.As(err, &uerr) || uerr.Revoked {
+		t.Fatalf("generic 400 containing 'invalid' must not be revoked, got %v", err)
+	}
+
+	// 3. Explicit Clerk revocation code on 400 IS marked revoked.
+	_, err = c.RefreshSession(context.Background(), nil, "tok", "sess_revoked_400", "")
+	uerr = nil
+	if !errors.As(err, &uerr) || !uerr.Revoked {
+		t.Fatalf("explicit client_not_found 400 should be revoked, got %v", err)
 	}
 }

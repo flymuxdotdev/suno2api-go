@@ -315,12 +315,21 @@ func (d *sunoOAuthDriver) handleCompleteUploadSession(ctx context.Context, in bi
 		return v0DriverError(http.StatusNotFound, "not_found", "Upload session not found or expired"), nil
 	}
 
+	cleanup := func() {
+		_ = d.store.Delete(ctx, rec.ObjectKey)
+		d.deleteDriverKey(ctx, key)
+	}
+
 	info, err := d.store.Stat(ctx, rec.ObjectKey)
 	if errors.Is(err, biz.ErrObjectNotFound) || (err == nil && info.Size == 0) {
 		return v0DriverError(http.StatusConflict, "upload_not_ready", "Uploaded file has not arrived yet"), nil
 	}
 	if err != nil {
 		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to inspect uploaded file"), nil
+	}
+	if info.Size > sunoMaxCiphertextBytes {
+		cleanup()
+		return v0DriverError(http.StatusRequestEntityTooLarge, "payload_too_large", "Uploaded file exceeds maximum allowed size"), nil
 	}
 
 	rc, err := d.store.Open(ctx, rec.ObjectKey)
@@ -339,6 +348,7 @@ func (d *sunoOAuthDriver) handleCompleteUploadSession(ctx context.Context, in bi
 		return v0DriverError(http.StatusConflict, "upload_not_ready", "Uploaded file is empty"), nil
 	}
 	if len(fileBytes) > sunoMaxCiphertextBytes {
+		cleanup()
 		return v0DriverError(http.StatusRequestEntityTooLarge, "payload_too_large", "Uploaded file exceeds maximum allowed size"), nil
 	}
 
@@ -351,8 +361,7 @@ func (d *sunoOAuthDriver) handleCompleteUploadSession(ctx context.Context, in bi
 		return nil, uerr
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		_ = d.store.Delete(ctx, rec.ObjectKey)
-		d.deleteDriverKey(ctx, key)
+		cleanup()
 	}
 	return resp, nil
 }

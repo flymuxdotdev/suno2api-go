@@ -123,14 +123,14 @@ func (r *memSunoAccountRepo) applyTokenUpdate(a *SunoAccount, upd SunoAccountTok
 	}
 }
 
-func (r *memSunoAccountRepo) RecoverTokens(_ context.Context, id uuid.UUID, upd SunoAccountTokenUpdate, readAt time.Time) (bool, *SunoAccount, error) {
+func (r *memSunoAccountRepo) RecoverTokens(_ context.Context, id uuid.UUID, upd SunoAccountTokenUpdate, expectedSealed string) (bool, *SunoAccount, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a, ok := r.accounts[id]
 	if !ok {
 		return false, nil, ErrSunoAccountNotFound
 	}
-	if a.UpdatedAt != readAt || a.Status == SunoAccountStatusDisabled {
+	if a.CredentialsEncrypted != expectedSealed || a.Status == SunoAccountStatusDisabled {
 		return false, nil, nil
 	}
 	if a.Status == SunoAccountStatusError {
@@ -208,6 +208,26 @@ func (r *memSunoAccountRepo) ClearCooldown(_ context.Context, id uuid.UUID) erro
 	return nil
 }
 
+func (r *memSunoAccountRepo) ClearCooldownIfReason(_ context.Context, id uuid.UUID, reasons ...string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, ok := r.accounts[id]
+	if !ok {
+		return false, ErrSunoAccountNotFound
+	}
+	if a.CooldownUntil == nil {
+		return false, nil
+	}
+	for _, reason := range reasons {
+		if a.CooldownReason == reason {
+			a.CooldownUntil = nil
+			a.CooldownReason = ""
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (r *memSunoAccountRepo) RecordCallResult(_ context.Context, id uuid.UUID, success bool, at time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -255,11 +275,18 @@ func (r *memSunoAccountRepo) RecordRefreshFailure(_ context.Context, id uuid.UUI
 	if !ok {
 		return ErrSunoAccountNotFound
 	}
+	// Note: production data/suno_account.go guards the whole update with
+	// StatusNEQ(disabled); this in-memory test double keeps incrementing
+	// RefreshFailureCount for suno_gateway_failure_test.go while leaving
+	// disabled status and existing error status_message untouched.
 	a.RefreshFailureCount++
+	if a.Status == SunoAccountStatusActive && message != "" {
+		a.StatusMessage = message
+	}
 	if markError && a.Status == SunoAccountStatusActive {
 		a.Status = SunoAccountStatusError
+		a.StatusMessage = message
 	}
-	a.StatusMessage = message
 	return nil
 }
 
@@ -363,6 +390,13 @@ func (s *memSunoStateRepo) UnsupportedOperations(_ context.Context, id uuid.UUID
 	return out, nil
 }
 
+func (s *memSunoStateRepo) ClearUnsupportedOperations(_ context.Context, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.unsupported, id)
+	return nil
+}
+
 func (s *memSunoStateRepo) SetBillingCache(_ context.Context, id uuid.UUID, b *SunoAccountCachedBilling, _ time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -426,7 +460,7 @@ func (s *memSunoStateRepo) DeleteOAuthJWT(_ context.Context, id uuid.UUID) error
 
 type fakeSunoOAuthClient struct {
 	refreshFn func(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error)
-	billingFn func(ctx context.Context, proxyURL *url.URL, accessToken string) (*SunoOAuthBilling, error)
+	billingFn func(ctx context.Context, proxyURL *url.URL, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error)
 }
 
 func (f *fakeSunoOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error) {
@@ -445,9 +479,9 @@ func (f *fakeSunoOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.
 	}, nil
 }
 
-func (f *fakeSunoOAuthClient) GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string) (*SunoOAuthBilling, error) {
+func (f *fakeSunoOAuthClient) GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error) {
 	if f.billingFn != nil {
-		return f.billingFn(ctx, proxyURL, accessToken)
+		return f.billingFn(ctx, proxyURL, accessToken, accountID)
 	}
 	return &SunoOAuthBilling{
 		Tier: "premier",
@@ -683,7 +717,7 @@ func TestSunoAccountRefreshBillingRetainsSnapshotOnError(t *testing.T) {
 				ClerkVersion: "5.117.0",
 			}, nil
 		},
-		billingFn: func(_ context.Context, _ *url.URL, _ string) (*SunoOAuthBilling, error) {
+		billingFn: func(_ context.Context, _ *url.URL, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
 			if failNext {
 				return nil, &SunoUpstreamError{StatusCode: 503, Message: "upstream unavailable"}
 			}
@@ -732,5 +766,143 @@ func TestSunoAccountRefreshBillingRetainsSnapshotOnError(t *testing.T) {
 	}
 	if listed[0].BillingError == "" {
 		t.Fatal("expected BillingError to be recorded on refresh failure")
+	}
+}
+
+func TestSunoAccountUnsealKeyMismatchDistinctFromInvalidCredentials(t *testing.T) {
+	uc, repo, _ := newTestSunoAccountUsecaseWithOAuth(t, &fakeSunoOAuthClient{})
+	ctx := superCtx()
+
+	// Seal credentials with a DIFFERENT secret key (simulating another replica).
+	otherBox, err := secure.NewBox(strings.Repeat("z", 32), sunoCredBoxPurpose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignSealed := otherBox.Seal(`{"refresh_token":"tok_foreign","session_id":"sess_1"}`)
+	accForeign, _ := repo.Create(ctx, &SunoAccount{
+		Name: "foreign-key", AuthType: SunoAuthTypeOAuth, Status: SunoAccountStatusActive,
+		Tier: SunoTierPro, CredentialsEncrypted: foreignSealed, Weight: 1,
+	})
+
+	_, _, err = uc.AccessToken(ctx, accForeign.ID)
+	if !errors.Is(err, ErrSunoCredentialUnsealFailed) || errors.Is(err, ErrSunoInvalidCredentials) {
+		t.Fatalf("AccessToken with wrong secret_key = %v; want ErrSunoCredentialUnsealFailed (not ErrSunoInvalidCredentials)", err)
+	}
+	after, _ := repo.Get(ctx, accForeign.ID)
+	if after.Status != SunoAccountStatusActive {
+		t.Fatalf("shared DB account status = %s; unseal mismatch must not mark it error", after.Status)
+	}
+
+	// Malformed JSON sealed with the SAME key still returns ErrSunoInvalidCredentials.
+	badJSONSealed := uc.box.Seal("not-json")
+	accBad, _ := repo.Create(ctx, &SunoAccount{
+		Name: "bad-json", AuthType: SunoAuthTypeOAuth, Status: SunoAccountStatusActive,
+		Tier: SunoTierPro, CredentialsEncrypted: badJSONSealed, Weight: 1,
+	})
+	_, _, err = uc.AccessToken(ctx, accBad.ID)
+	if !errors.Is(err, ErrSunoInvalidCredentials) || errors.Is(err, ErrSunoCredentialUnsealFailed) {
+		t.Fatalf("AccessToken with bad JSON = %v; want ErrSunoInvalidCredentials", err)
+	}
+}
+
+func TestSunoAccountResolveProxyFailsClosedWhenResolverNil(t *testing.T) {
+	uc, repo, _ := newTestSunoAccountUsecaseWithOAuth(t, &fakeSunoOAuthClient{})
+	ctx := superCtx()
+	proxyID := uuid.New()
+	sealed, _ := uc.sealCredentials(SunoAccountCredentials{RefreshToken: "tok_1", SessionID: "sess_1"})
+	acc, _ := repo.Create(ctx, &SunoAccount{
+		Name: "proxied-no-resolver", AuthType: SunoAuthTypeOAuth, Status: SunoAccountStatusActive,
+		Tier: SunoTierPro, CredentialsEncrypted: sealed, Weight: 1, ProxyID: &proxyID,
+	})
+
+	_, _, err := uc.AccessToken(ctx, acc.ID)
+	if !errors.Is(err, ErrSunoProxyInvalid) {
+		t.Fatalf("AccessToken with proxyID!=nil and proxies==nil: got %v, want ErrSunoProxyInvalid", err)
+	}
+}
+
+func TestSunoAccountRecoveryActionsClearStateAndTierChangeClearsUnsupportedOps(t *testing.T) {
+	tier := SunoTierFree
+	oauth := &fakeSunoOAuthClient{
+		billingFn: func(_ context.Context, _ *url.URL, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
+			return &SunoOAuthBilling{
+				Tier:    tier,
+				Billing: SunoAccountBilling{Credits: 500, FetchedAt: time.Now().UTC()},
+			}, nil
+		},
+	}
+	uc, repo, state := newTestSunoAccountUsecaseWithOAuth(t, oauth)
+	ctx := superCtx()
+
+	seedDirtyState := func(id uuid.UUID) {
+		until := time.Now().UTC().Add(10 * time.Minute)
+		_ = repo.SetCooldown(ctx, id, until, cooldownRateLimited)
+		_, _ = state.CountAuthFailure(ctx, id, time.Hour)
+		_ = state.MarkOperationUnsupported(ctx, id, "infill")
+	}
+	assertCleanState := func(t *testing.T, label string, id uuid.UUID) {
+		t.Helper()
+		a, _ := repo.Get(ctx, id)
+		if a.CooldownUntil != nil {
+			t.Fatalf("%s: expected cooldown cleared, got %v", label, a.CooldownUntil)
+		}
+		if n := state.authFail[id]; n != 0 {
+			t.Fatalf("%s: expected auth_fail cleared, got %d", label, n)
+		}
+		ops, _ := state.UnsupportedOperations(ctx, id)
+		if len(ops) != 0 {
+			t.Fatalf("%s: expected unsupported_op cleared, got %v", label, ops)
+		}
+	}
+
+	acc, err := uc.ImportAccount(ctx, SunoAccountImportInput{
+		Credentials: SunoCredentialsInput{AuthType: SunoAuthTypeOAuth, OAuthRefreshToken: "tok_1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. RunAction("enable") clears cooldown, auth_fail, unsupported_op.
+	seedDirtyState(acc.ID)
+	if _, err := uc.RunAction(ctx, "enable", []uuid.UUID{acc.ID}); err != nil {
+		t.Fatal(err)
+	}
+	assertCleanState(t, "enable", acc.ID)
+
+	// 2. RunAction("resetFailures") clears cooldown, auth_fail, unsupported_op.
+	seedDirtyState(acc.ID)
+	if _, err := uc.RunAction(ctx, "resetFailures", []uuid.UUID{acc.ID}); err != nil {
+		t.Fatal(err)
+	}
+	assertCleanState(t, "resetFailures", acc.ID)
+
+	// 3. ReimportToken clears cooldown, auth_fail, unsupported_op.
+	seedDirtyState(acc.ID)
+	reimported, err := uc.ReimportToken(ctx, acc.ID, SunoCredentialsInput{
+		AuthType:          SunoAuthTypeOAuth,
+		OAuthRefreshToken: "tok_2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reimported.CooldownUntil != nil {
+		t.Fatalf("ReimportToken returned stale CooldownUntil=%v", reimported.CooldownUntil)
+	}
+	assertCleanState(t, "reimport", acc.ID)
+
+	// 4. refreshBilling clears unsupported_op when tier changes (free -> pro), keeps it when unchanged.
+	_ = state.MarkOperationUnsupported(ctx, acc.ID, "stems")
+	if _, err := uc.RefreshBilling(ctx, acc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ops, _ := state.UnsupportedOperations(ctx, acc.ID); len(ops) != 1 {
+		t.Fatalf("unchanged tier should keep unsupported_op, got %v", ops)
+	}
+	tier = SunoTierPro
+	if _, err := uc.RefreshBilling(ctx, acc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ops, _ := state.UnsupportedOperations(ctx, acc.ID); len(ops) != 0 {
+		t.Fatalf("tier change free->pro should clear unsupported_op, got %v", ops)
 	}
 }

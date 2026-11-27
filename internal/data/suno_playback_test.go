@@ -70,3 +70,35 @@ func TestDecryptSunoPlayback(t *testing.T) {
 		t.Fatal("expected error for non-audio plaintext")
 	}
 }
+
+func TestDetectAudioContentTypeStrictMPEGAndRIFF(t *testing.T) {
+	// 1. Random ciphertext starting with 0xFF 0xE0..0xFF must NOT false-positive as MP3.
+	for _, bogus := range [][]byte{
+		append([]byte{0xFF, 0xE0, 0x00, 0x00}, make([]byte, 512)...), // reserved version/layer/bitrate
+		append([]byte{0xFF, 0xFB, 0x90, 0x00}, make([]byte, 512)...), // valid first frame header, NO second frame sync at offset 417
+		append([]byte{0xFF, 0xFB, 0xF0, 0x00}, make([]byte, 512)...), // bad bitrate index 1111
+		append([]byte{0xFF, 0xFB, 0x9C, 0x00}, make([]byte, 512)...), // reserved sample rate 11
+	} {
+		if ct, ok := detectAudioContentType(bogus); ok {
+			t.Errorf("expected bogus bytes %x to be rejected, got %q", bogus[:4], ct)
+		}
+	}
+
+	// 2. Valid MPEG-1 Layer III (128kbps, 44100Hz, no padding -> frameLen = 417) with second frame sync at offset 417.
+	mp3 := make([]byte, 417*2)
+	// Frame 1: 0xFF 0xFB 0x90 0x00 (MPEG1=11, LayerIII=01, noCRC=1, bitrate=1001=128k, sr=00=44.1k, pad=0)
+	copy(mp3[0:4], []byte{0xFF, 0xFB, 0x90, 0x00})
+	// Frame 2 at offset 417: matching MPEG1 Layer III header.
+	copy(mp3[417:421], []byte{0xFF, 0xFB, 0x90, 0x00})
+	if ct, ok := detectAudioContentType(mp3); !ok || ct != "audio/mpeg" {
+		t.Fatalf("valid 2-frame MP3 = %q, %v; want audio/mpeg", ct, ok)
+	}
+
+	// 3. RIFF requires WAVE at bytes 8..12 (reject WEBP / AVI).
+	if ct, ok := detectAudioContentType([]byte("RIFF\x24\x00\x00\x00WEBPxxxx")); ok {
+		t.Fatalf("RIFF/WEBP should not match audio/wav, got %q", ct)
+	}
+	if ct, ok := detectAudioContentType([]byte("RIFF\x24\x00\x00\x00WAVEfmt ")); !ok || ct != "audio/wav" {
+		t.Fatalf("RIFF/WAVE = %q, %v; want audio/wav", ct, ok)
+	}
+}

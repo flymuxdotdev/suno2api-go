@@ -74,6 +74,7 @@ func TestSunoOAuthDriverSolvesCaptchaWhenStudioInsists(t *testing.T) {
 		refuseWith        string
 		solver            string // "enabled", "failing" or none
 		wantStatus        int
+		wantCode          string
 		wantPosts         []any
 		wantSolves        int
 	}{
@@ -105,15 +106,27 @@ func TestSunoOAuthDriverSolvesCaptchaWhenStudioInsists(t *testing.T) {
 		{
 			name:       "no solver is configured",
 			insist:     true,
-			wantStatus: http.StatusUnprocessableEntity,
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "captcha_required",
 			wantPosts:  []any{nil},
 		},
 		{
 			name:       "the solver fails",
 			insist:     true,
 			solver:     "failing",
-			wantStatus: http.StatusUnprocessableEntity,
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "captcha_solve_failed",
 			wantPosts:  []any{nil},
+			wantSolves: 1,
+		},
+		{
+			name:       "retry with solved token still returns token_validation_failed",
+			insist:     true,
+			refuseWith: "token_validation_failed",
+			solver:     "enabled",
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "captcha_solve_failed",
+			wantPosts:  []any{nil, "solved-hcaptcha-tok"},
 			wantSolves: 1,
 		},
 	}
@@ -153,6 +166,15 @@ func TestSunoOAuthDriverSolvesCaptchaWhenStudioInsists(t *testing.T) {
 			}
 			if resp.StatusCode != tc.wantStatus {
 				t.Errorf("status = %d body=%s, want %d", resp.StatusCode, resp.Body, tc.wantStatus)
+			}
+			if tc.wantCode != "" {
+				var parsed struct {
+					Code string `json:"code"`
+				}
+				_ = json.Unmarshal(resp.Body, &parsed)
+				if parsed.Code != tc.wantCode {
+					t.Errorf("code = %q, want %q (body=%s)", parsed.Code, tc.wantCode, resp.Body)
+				}
 			}
 			if !reflect.DeepEqual(studio.posts, tc.wantPosts) {
 				t.Errorf("submissions carried tokens %v, want %v", studio.posts, tc.wantPosts)

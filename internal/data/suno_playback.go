@@ -71,20 +71,111 @@ func detectAudioContentType(buf []byte) (string, bool) {
 	if string(buf[4:8]) == "ftyp" {
 		return "audio/mp4", true
 	}
-	switch string(buf[:4]) {
-	case "OggS":
+	if string(buf[:4]) == "OggS" {
 		return "audio/ogg", true
-	case "RIFF":
+	}
+	if string(buf[:4]) == "RIFF" && string(buf[8:12]) == "WAVE" {
 		return "audio/wav", true
 	}
 	if string(buf[:3]) == "ID3" {
 		return "audio/mpeg", true
 	}
-	// Raw MP3 frame sync (MPEG-1/2 Layer III).
-	if buf[0] == 0xFF && (buf[1]&0xE0) == 0xE0 {
+	// Raw MPEG audio frame stream: validate full header fields and verify a
+	// matching second MPEG frame sync at the computed frame length offset.
+	if isValidMPEGFrameStream(buf) {
 		return "audio/mpeg", true
 	}
 	return "", false
+}
+
+var (
+	mpeg1SampleRates  = [3]int{44100, 48000, 32000}
+	mpeg2SampleRates  = [3]int{22050, 24000, 16000}
+	mpeg25SampleRates = [3]int{11025, 12000, 8000}
+
+	mpeg1Layer1Bitrates = [15]int{0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448}
+	mpeg1Layer2Bitrates = [15]int{0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384}
+	mpeg1Layer3Bitrates = [15]int{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320}
+	mpeg2Layer1Bitrates = [15]int{0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256}
+	mpeg2Layer23Bitrate = [15]int{0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160}
+)
+
+func parseMPEGFrameHeader(hdr []byte) (frameLen int, version, layer byte, ok bool) {
+	if len(hdr) < 4 {
+		return 0, 0, 0, false
+	}
+	if hdr[0] != 0xFF || (hdr[1]&0xE0) != 0xE0 {
+		return 0, 0, 0, false
+	}
+	version = (hdr[1] >> 3) & 0x03
+	layer = (hdr[1] >> 1) & 0x03
+	bitrateIdx := (hdr[2] >> 4) & 0x0F
+	srIdx := (hdr[2] >> 2) & 0x03
+	padding := int((hdr[2] >> 1) & 0x01)
+
+	// Reject reserved version (01), reserved layer (00), free/bad bitrate (0000/1111), reserved sample rate (11).
+	if version == 0x01 || layer == 0x00 || bitrateIdx == 0x00 || bitrateIdx == 0x0F || srIdx == 0x03 {
+		return 0, 0, 0, false
+	}
+
+	var sampleRate int
+	switch version {
+	case 0x03: // MPEG 1
+		sampleRate = mpeg1SampleRates[srIdx]
+	case 0x02: // MPEG 2
+		sampleRate = mpeg2SampleRates[srIdx]
+	case 0x00: // MPEG 2.5
+		sampleRate = mpeg25SampleRates[srIdx]
+	}
+
+	var bitrateKbps int
+	if version == 0x03 {
+		switch layer {
+		case 0x03: // Layer I
+			bitrateKbps = mpeg1Layer1Bitrates[bitrateIdx]
+		case 0x02: // Layer II
+			bitrateKbps = mpeg1Layer2Bitrates[bitrateIdx]
+		case 0x01: // Layer III
+			bitrateKbps = mpeg1Layer3Bitrates[bitrateIdx]
+		}
+	} else {
+		switch layer {
+		case 0x03: // Layer I
+			bitrateKbps = mpeg2Layer1Bitrates[bitrateIdx]
+		case 0x02, 0x01: // Layer II / III
+			bitrateKbps = mpeg2Layer23Bitrate[bitrateIdx]
+		}
+	}
+	if bitrateKbps <= 0 || sampleRate <= 0 {
+		return 0, 0, 0, false
+	}
+	bitrate := bitrateKbps * 1000
+
+	switch layer {
+	case 0x03: // Layer I
+		frameLen = (12*bitrate/sampleRate + padding) * 4
+	case 0x02: // Layer II
+		frameLen = 144*bitrate/sampleRate + padding
+	case 0x01: // Layer III
+		if version == 0x03 {
+			frameLen = 144*bitrate/sampleRate + padding
+		} else {
+			frameLen = 72*bitrate/sampleRate + padding
+		}
+	}
+	if frameLen < 4 {
+		return 0, 0, 0, false
+	}
+	return frameLen, version, layer, true
+}
+
+func isValidMPEGFrameStream(buf []byte) bool {
+	frameLen, ver1, layer1, ok := parseMPEGFrameHeader(buf)
+	if !ok || frameLen+4 > len(buf) {
+		return false
+	}
+	_, ver2, layer2, ok2 := parseMPEGFrameHeader(buf[frameLen : frameLen+4])
+	return ok2 && ver1 == ver2 && layer1 == layer2
 }
 
 func unwrapSunoGCM(b64 string, wrapKey, aad []byte) ([]byte, error) {

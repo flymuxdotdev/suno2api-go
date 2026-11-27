@@ -168,3 +168,44 @@ func TestSunoOAuthDriverPassesAValidationRefusalThrough(t *testing.T) {
 		t.Errorf("answer = %d %s; want 422 invalid_request naming params.task", resp.StatusCode, resp.Body)
 	}
 }
+
+func TestSunoOAuthDriverDetectsCloudflareWAFChallenge(t *testing.T) {
+	// 1. cf-mitigated: challenge header on 403 -> 503 waf_challenge.
+	srvHeader := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/c/check":
+			_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+		case "/api/generate/v2/":
+			w.Header().Set("cf-mitigated", "challenge")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`<html><body>blocked</body></html>`))
+		}
+	}))
+	defer srvHeader.Close()
+
+	resp, err := newTestOAuthDriver(srvHeader.URL, nil).Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		AccessToken: "jwt-1",
+		Body:        []byte(`{"lyrics":"hi","style":"pop"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(resp.Body, &out)
+	if resp.StatusCode != http.StatusServiceUnavailable || out.Code != biz.SunoCodeWAFChallenge {
+		t.Fatalf("cf-mitigated 403 = %d %s; want 503 %s", resp.StatusCode, resp.Body, biz.SunoCodeWAFChallenge)
+	}
+
+	// 2. Cloudflare HTML challenge markers without header -> 503 waf_challenge via passthroughStudioError.
+	html := `<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script></body></html>`
+	resp2 := passthroughStudioError(http.StatusForbidden, []byte(html))
+	out.Code = ""
+	_ = json.Unmarshal(resp2.Body, &out)
+	if resp2.StatusCode != http.StatusServiceUnavailable || out.Code != biz.SunoCodeWAFChallenge {
+		t.Fatalf("cf html challenge = %d %s; want 503 %s", resp2.StatusCode, resp2.Body, biz.SunoCodeWAFChallenge)
+	}
+}

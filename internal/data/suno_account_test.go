@@ -138,8 +138,8 @@ func TestSunoAccountRepoGuardsIntegration(t *testing.T) {
 		if err := repo.RecordRefreshFailure(ctx, disabled.ID, true, "invalid_grant"); err != nil {
 			t.Fatalf("RecordRefreshFailure: %v", err)
 		}
-		if got := get(t, disabled.ID); got.Status != biz.SunoAccountStatusDisabled || got.RefreshFailureCount != 1 {
-			t.Fatalf("account = %s with %d failures; the administrator's disabled should have been kept", got.Status, got.RefreshFailureCount)
+		if got := get(t, disabled.ID); got.Status != biz.SunoAccountStatusDisabled || got.RefreshFailureCount != 0 || got.StatusMessage != "" {
+			t.Fatalf("account = %s with %d failures %q; a disabled account must not be modified", got.Status, got.RefreshFailureCount, got.StatusMessage)
 		}
 
 		active := create(t, "active", biz.SunoAccountStatusActive)
@@ -149,18 +149,26 @@ func TestSunoAccountRepoGuardsIntegration(t *testing.T) {
 		if applied, err := repo.MarkError(ctx, active.ID, "second reason"); err != nil || applied {
 			t.Fatalf("MarkError on an account already in error = %v, %v; want it left alone", applied, err)
 		}
-		if got := get(t, active.ID); got.Status != biz.SunoAccountStatusError || got.StatusMessage != "first reason" {
-			t.Fatalf("account = %s %q; want error with the first reason kept", got.Status, got.StatusMessage)
+		if err := repo.RecordRefreshFailure(ctx, active.ID, false, "transient glitch"); err != nil {
+			t.Fatalf("RecordRefreshFailure on error account: %v", err)
+		}
+		if got := get(t, active.ID); got.Status != biz.SunoAccountStatusError || got.StatusMessage != "first reason" || got.RefreshFailureCount != 1 {
+			t.Fatalf("account = %s %q count=%d; want error with first reason preserved", got.Status, got.StatusMessage, got.RefreshFailureCount)
 		}
 	})
 
 	t.Run("a working session takes an account back", func(t *testing.T) {
 		a := create(t, "recover", biz.SunoAccountStatusError)
 		read := get(t, a.ID)
+		// Concurrent RecordCallResult / SetCooldown mutates updated_at without
+		// changing credentials; RecoverTokens must still apply cleanly.
+		if err := repo.RecordCallResult(ctx, a.ID, false, time.Now().UTC()); err != nil {
+			t.Fatalf("RecordCallResult: %v", err)
+		}
 		zero, empty := 0, ""
 		applied, updated, err := repo.RecoverTokens(ctx, a.ID, biz.SunoAccountTokenUpdate{
 			CredentialsEncrypted: "sealed-again", StatusMessage: &empty, RefreshFailureCount: &zero,
-		}, read.UpdatedAt)
+		}, read.CredentialsEncrypted)
 		if err != nil || !applied || updated == nil {
 			t.Fatalf("RecoverTokens = %v, %+v, %v; want it applied", applied, updated, err)
 		}
@@ -179,7 +187,7 @@ func TestSunoAccountRepoGuardsIntegration(t *testing.T) {
 		zero, empty := 0, ""
 		applied, _, err := repo.RecoverTokens(ctx, a.ID, biz.SunoAccountTokenUpdate{
 			CredentialsEncrypted: "sealed-stale", StatusMessage: &empty, RefreshFailureCount: &zero,
-		}, read.UpdatedAt)
+		}, read.CredentialsEncrypted)
 		if err != nil || applied {
 			t.Fatalf("RecoverTokens = %v, %v; want it to give way", applied, err)
 		}
@@ -194,7 +202,7 @@ func TestSunoAccountRepoGuardsIntegration(t *testing.T) {
 		zero, empty := 0, ""
 		applied, _, err := repo.RecoverTokens(ctx, a.ID, biz.SunoAccountTokenUpdate{
 			CredentialsEncrypted: "sealed-again", StatusMessage: &empty, RefreshFailureCount: &zero,
-		}, read.UpdatedAt)
+		}, read.CredentialsEncrypted)
 		if err != nil || applied {
 			t.Fatalf("RecoverTokens = %v, %v; a disabled account should be left to the administrator", applied, err)
 		}
@@ -209,7 +217,7 @@ func TestSunoAccountRepoGuardsIntegration(t *testing.T) {
 		zero, empty := 0, ""
 		applied, updated, err := repo.RecoverTokens(ctx, a.ID, biz.SunoAccountTokenUpdate{
 			CredentialsEncrypted: "sealed-again", StatusMessage: &empty, RefreshFailureCount: &zero,
-		}, read.UpdatedAt)
+		}, read.CredentialsEncrypted)
 		if err != nil || !applied || updated.Status != biz.SunoAccountStatusActive {
 			t.Fatalf("RecoverTokens = %v, %+v, %v; the account should have been written and left active", applied, updated, err)
 		}

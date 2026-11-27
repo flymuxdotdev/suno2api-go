@@ -1,12 +1,15 @@
 package data
 
 import (
-	"bytes"
+	"bufio"
 	"compress/gzip"
+	"container/list"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	fhttp "github.com/bogdanfinn/fhttp"
@@ -21,7 +24,10 @@ import (
 var sunoClientProfile = profiles.Okhttp4Android13
 
 // sunoAndroidUA matches OkHttp 4.12.0 used by Suno Android 1.98.0.
-const sunoAndroidUA = "okhttp/4.12.0"
+const (
+	sunoAndroidUA           = "okhttp/4.12.0"
+	defaultSunoTLSClientCap = 128
+)
 
 var sunoAnonIDNamespace = uuid.MustParse("c3b2a9d1-7f44-4e89-9a61-5e1d8c2f4b03")
 
@@ -40,6 +46,150 @@ type sunoDoer interface {
 	Do(req *fhttp.Request) (*fhttp.Response, error)
 }
 
+// sunoClosableDoer is a sunoDoer that can release idle connections when evicted
+// from the pool or finished with a one-off probe.
+type sunoClosableDoer interface {
+	sunoDoer
+	CloseIdleConnections()
+}
+
+type sunoTLSClientKey struct {
+	proxyURL        string
+	followRedirects bool
+	timeoutSecs     int
+}
+
+type sunoTLSClientEntry struct {
+	key    sunoTLSClientKey
+	client sunoClosableDoer
+}
+
+// sunoTLSClientPool caches bounded Android-fingerprinted tls_client.HttpClient
+// instances keyed by (normalizedProxyURL, followRedirects, timeoutSecs) so
+// proxied requests reuse connection pools instead of leaking sockets/goroutines.
+type sunoTLSClientPool struct {
+	mu      sync.Mutex
+	maxSize int
+	order   *list.List // front = MRU, back = LRU
+	entries map[sunoTLSClientKey]*list.Element
+	buildFn func(normalizedProxy string, timeoutSecs int, followRedirects bool) (sunoClosableDoer, error)
+}
+
+func newSunoTLSClientPool(maxSize int) *sunoTLSClientPool {
+	if maxSize <= 0 {
+		maxSize = defaultSunoTLSClientCap
+	}
+	return &sunoTLSClientPool{
+		maxSize: maxSize,
+		order:   list.New(),
+		entries: make(map[sunoTLSClientKey]*list.Element),
+		buildFn: func(normalizedProxy string, timeoutSecs int, followRedirects bool) (sunoClosableDoer, error) {
+			return buildSunoTLSClient(normalizedProxy, timeoutSecs, followRedirects)
+		},
+	}
+}
+
+func (p *sunoTLSClientPool) get(proxyURL *url.URL, timeout time.Duration, followRedirects bool) (sunoDoer, error) {
+	proxyStr, err := normalizeSunoProxyString(proxyURL)
+	if err != nil {
+		return nil, err
+	}
+	secs := normalizeSunoTimeoutSecs(timeout)
+	key := sunoTLSClientKey{
+		proxyURL:        proxyStr,
+		followRedirects: followRedirects,
+		timeoutSecs:     secs,
+	}
+
+	p.mu.Lock()
+	if elem, ok := p.entries[key]; ok {
+		p.order.MoveToFront(elem)
+		client := elem.Value.(*sunoTLSClientEntry).client
+		p.mu.Unlock()
+		return client, nil
+	}
+	p.mu.Unlock()
+
+	created, err := p.buildFn(proxyStr, secs, followRedirects)
+	if err != nil {
+		return nil, err
+	}
+
+	var toClose []sunoClosableDoer
+	p.mu.Lock()
+	if elem, ok := p.entries[key]; ok {
+		p.order.MoveToFront(elem)
+		existing := elem.Value.(*sunoTLSClientEntry).client
+		p.mu.Unlock()
+		created.CloseIdleConnections()
+		return existing, nil
+	}
+	elem := p.order.PushFront(&sunoTLSClientEntry{key: key, client: created})
+	p.entries[key] = elem
+	for p.order.Len() > p.maxSize {
+		oldest := p.order.Back()
+		if oldest == nil {
+			break
+		}
+		p.order.Remove(oldest)
+		entry := oldest.Value.(*sunoTLSClientEntry)
+		delete(p.entries, entry.key)
+		toClose = append(toClose, entry.client)
+	}
+	p.mu.Unlock()
+
+	for _, c := range toClose {
+		c.CloseIdleConnections()
+	}
+	return created, nil
+}
+
+func normalizeSunoTimeoutSecs(timeout time.Duration) int {
+	secs := int(timeout / time.Second)
+	if secs <= 0 {
+		return 20
+	}
+	return secs
+}
+
+func normalizeSunoProxyString(proxyURL *url.URL) (string, error) {
+	if proxyURL == nil {
+		return "", nil
+	}
+	raw := strings.TrimSpace(proxyURL.String())
+	if raw == "" || proxyURL.Host == "" {
+		return "", fmt.Errorf("invalid proxy url")
+	}
+	switch proxyURL.Scheme {
+	case "http", "https", "socks5h":
+		return raw, nil
+	case "socks5":
+		cp := *proxyURL
+		cp.Scheme = "socks5h"
+		return cp.String(), nil
+	default:
+		return "", fmt.Errorf("unsupported proxy scheme %q", proxyURL.Scheme)
+	}
+}
+
+func buildSunoTLSClient(normalizedProxy string, timeoutSecs int, followRedirects bool) (tls_client.HttpClient, error) {
+	opts := []tls_client.HttpClientOption{
+		tls_client.WithTimeoutSeconds(timeoutSecs),
+		tls_client.WithClientProfile(sunoClientProfile),
+	}
+	if !followRedirects {
+		opts = append(opts, tls_client.WithNotFollowRedirects())
+	}
+	if normalizedProxy != "" {
+		opts = append(opts, tls_client.WithProxyUrl(normalizedProxy))
+	}
+	client, err := tls_client.NewHttpClient(tls_client.NewNoopLogger(), opts...)
+	if err != nil {
+		return nil, fmt.Errorf("new tls client: %w", err)
+	}
+	return client, nil
+}
+
 // newSunoTLSClient builds an Android OkHttp-fingerprinted tls-client. A non-nil
 // proxyURL is validated and wired fail-closed (never falling back to direct on error).
 func newSunoTLSClient(proxyURL *url.URL, timeout time.Duration) (sunoDoer, error) {
@@ -47,46 +197,22 @@ func newSunoTLSClient(proxyURL *url.URL, timeout time.Duration) (sunoDoer, error
 }
 
 // newSunoTLSClientNoRedirect builds a tls-client that never follows redirects
-// automatically, used for S3 uploads so the shared redirect-following client is
-// never mutated across concurrent uploads.
+// automatically, used for S3 uploads and media fetches so redirect hops are
+// validated explicitly.
 func newSunoTLSClientNoRedirect(proxyURL *url.URL, timeout time.Duration) (sunoDoer, error) {
 	return newSunoTLSClientWithRedirect(proxyURL, timeout, false)
 }
 
-func newSunoTLSClientWithRedirect(proxyURL *url.URL, timeout time.Duration, followRedirects bool) (sunoDoer, error) {
-	secs := int(timeout / time.Second)
-	if secs <= 0 {
-		secs = 20
-	}
-	opts := []tls_client.HttpClientOption{
-		tls_client.WithTimeoutSeconds(secs),
-		tls_client.WithClientProfile(sunoClientProfile),
-	}
-	if !followRedirects {
-		opts = append(opts, tls_client.WithNotFollowRedirects())
-	}
-	if proxyURL != nil {
-		raw := strings.TrimSpace(proxyURL.String())
-		if raw == "" || proxyURL.Host == "" {
-			return nil, fmt.Errorf("invalid proxy url")
-		}
-		switch proxyURL.Scheme {
-		case "http", "https", "socks5h":
-		case "socks5":
-			cp := *proxyURL
-			cp.Scheme = "socks5h"
-			raw = cp.String()
-		default:
-			return nil, fmt.Errorf("unsupported proxy scheme %q", proxyURL.Scheme)
-		}
-		opts = append(opts, tls_client.WithProxyUrl(raw))
-	}
-
-	client, err := tls_client.NewHttpClient(tls_client.NewNoopLogger(), opts...)
+func newSunoTLSHTTPClient(proxyURL *url.URL, timeout time.Duration, followRedirects bool) (tls_client.HttpClient, error) {
+	proxyStr, err := normalizeSunoProxyString(proxyURL)
 	if err != nil {
-		return nil, fmt.Errorf("new tls client: %w", err)
+		return nil, err
 	}
-	return client, nil
+	return buildSunoTLSClient(proxyStr, normalizeSunoTimeoutSecs(timeout), followRedirects)
+}
+
+func newSunoTLSClientWithRedirect(proxyURL *url.URL, timeout time.Duration, followRedirects bool) (sunoDoer, error) {
+	return newSunoTLSHTTPClient(proxyURL, timeout, followRedirects)
 }
 
 // applyAndroidHeaders populates Suno Android OkHttp 4.12.0 headers with explicit
@@ -117,22 +243,38 @@ func applyAndroidHeaders(req *fhttp.Request, contentType, bearer, anonID string)
 	req.Header = h
 }
 
-// readSunoResponseBody reads up to limit bytes from resp.Body and transparently
-// gunzips when Content-Encoding is gzip (required because OkHttp sets
-// accept-encoding: gzip explicitly).
+// readSunoResponseBody reads up to limit bytes from resp.Body, stream-gunzipping
+// directly from resp.Body when Content-Encoding is gzip. Corrupt gzip payloads
+// and bodies exceeding limit return an error instead of falling back to raw bytes.
 func readSunoResponseBody(resp *fhttp.Response, limit int64) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if limit <= 0 {
+		return nil, fmt.Errorf("invalid response body limit %d", limit)
+	}
+	if strings.EqualFold(strings.TrimSpace(resp.Header.Get("Content-Encoding")), "gzip") {
+		br := bufio.NewReader(resp.Body)
+		if _, err := br.Peek(1); errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+		zr, err := gzip.NewReader(br)
+		if err != nil {
+			return nil, fmt.Errorf("open gzip response: %w", err)
+		}
+		defer func() { _ = zr.Close() }()
+		plain, err := io.ReadAll(io.LimitReader(zr, limit+1))
+		if err != nil {
+			return nil, fmt.Errorf("read gzip response: %w", err)
+		}
+		if int64(len(plain)) > limit {
+			return nil, fmt.Errorf("response body exceeds %d bytes", limit)
+		}
+		return plain, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") && len(raw) > 0 {
-		zr, zerr := gzip.NewReader(bytes.NewReader(raw))
-		if zerr == nil {
-			defer func() { _ = zr.Close() }()
-			if plain, rerr := io.ReadAll(io.LimitReader(zr, limit*4)); rerr == nil {
-				return plain, nil
-			}
-		}
+	if int64(len(raw)) > limit {
+		return nil, fmt.Errorf("response body exceeds %d bytes", limit)
 	}
 	return raw, nil
 }

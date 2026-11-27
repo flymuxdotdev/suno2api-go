@@ -107,6 +107,30 @@ func TestDropPreviewClips(t *testing.T) {
 			want:   []string{"g1", "g2"},
 			wantOK: true,
 		},
+		{
+			name: "zero, false, or empty preview_seconds are not treated as previews",
+			clips: []map[string]any{
+				previewClip("p1"),
+				previewClip("p2"),
+				{"id": "g1", "preview_seconds": 0, "metadata": map[string]any{"type": "gen"}},
+				{"id": "g2", "preview_seconds": false, "metadata": map[string]any{"type": "gen"}},
+			},
+			batch:  2,
+			want:   []string{"g1", "g2"},
+			wantOK: true,
+		},
+		{
+			name: "all clips explicitly non-preview with matching batch_size keeps all",
+			clips: []map[string]any{
+				{"id": "g1", "preview_seconds": "", "metadata": map[string]any{"type": "gen"}},
+				genClip("g2"),
+				genClip("g3"),
+				genClip("g4"),
+			},
+			batch:  4,
+			want:   []string{"g1", "g2", "g3", "g4"},
+			wantOK: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

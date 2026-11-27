@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/url"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -90,4 +92,98 @@ func TestReadSunoResponseBodyGunzips(t *testing.T) {
 	if string(got) != `{"ok":true}` {
 		t.Fatalf("got %q, want %q", string(got), `{"ok":true}`)
 	}
+}
+
+func TestReadSunoResponseBodyRejectsGzipBombAndCorruptGzip(t *testing.T) {
+	// 1. Gzip bomb: small compressed payload expanding past limit must error.
+	var bomb bytes.Buffer
+	zw := gzip.NewWriter(&bomb)
+	_, _ = zw.Write(bytes.Repeat([]byte("A"), 1024))
+	_ = zw.Close()
+
+	resp := &fhttp.Response{
+		Header: fhttp.Header{"Content-Encoding": {"gzip"}},
+		Body:   io.NopCloser(bytes.NewReader(bomb.Bytes())),
+	}
+	if _, err := readSunoResponseBody(resp, 512); err == nil {
+		t.Fatal("expected error for gzip response exceeding limit")
+	}
+
+	// 2. Corrupt gzip bytes must return an error, never fall back to raw compressed bytes.
+	corrupt := &fhttp.Response{
+		Header: fhttp.Header{"Content-Encoding": {"gzip"}},
+		Body:   io.NopCloser(bytes.NewReader([]byte("not-valid-gzip-data"))),
+	}
+	if got, err := readSunoResponseBody(corrupt, 1024); err == nil {
+		t.Fatalf("expected error on corrupt gzip, got %q", string(got))
+	}
+
+	// 3. Empty body with Content-Encoding: gzip succeeds cleanly.
+	empty := &fhttp.Response{
+		Header: fhttp.Header{"Content-Encoding": {"gzip"}},
+		Body:   io.NopCloser(bytes.NewReader(nil)),
+	}
+	if got, err := readSunoResponseBody(empty, 1024); err != nil || len(got) != 0 {
+		t.Fatalf("empty gzip response = %q, %v; want empty nil error", string(got), err)
+	}
+}
+
+type fakeClosableDoer struct {
+	id     int
+	closed atomic.Int32
+}
+
+func (f *fakeClosableDoer) Do(*fhttp.Request) (*fhttp.Response, error) { return nil, nil }
+func (f *fakeClosableDoer) CloseIdleConnections()                      { f.closed.Add(1) }
+
+func TestSunoTLSClientPoolCachesAndEvictsWithCloseIdle(t *testing.T) {
+	var nextID atomic.Int32
+	pool := newSunoTLSClientPool(2)
+	pool.buildFn = func(normalizedProxy string, timeoutSecs int, followRedirects bool) (sunoClosableDoer, error) {
+		return &fakeClosableDoer{id: int(nextID.Add(1))}, nil
+	}
+
+	p1a, _ := url.Parse("socks5://user:pass@127.0.0.1:1080")
+	p1b, _ := url.Parse("socks5h://user:pass@127.0.0.1:1080")
+	p2, _ := url.Parse("http://127.0.0.1:8080")
+	p3, _ := url.Parse("http://127.0.0.1:8081")
+
+	c1a, err := pool.get(p1a, 10*time.Second, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c1b, err := pool.get(p1b, 10*time.Second, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c1a != c1b {
+		t.Fatal("socks5 and socks5h for the same proxy must share one pooled client")
+	}
+
+	// Different followRedirects produces a distinct client and fills capacity (2).
+	c1NoRedir, err := pool.get(p1a, 10*time.Second, false)
+	if err != nil || c1NoRedir == c1a {
+		t.Fatalf("expected distinct client for followRedirects=false, got err=%v", err)
+	}
+
+	// Touch c1a so c1NoRedir becomes LRU, then insert p2 -> c1NoRedir evicted & closed.
+	_, _ = pool.get(p1a, 10*time.Second, true)
+	if _, err := pool.get(p2, 10*time.Second, true); err != nil {
+		t.Fatal(err)
+	}
+	if c1NoRedir.(*fakeClosableDoer).closed.Load() != 1 {
+		t.Fatalf("evicted LRU client CloseIdleConnections = %d, want 1", c1NoRedir.(*fakeClosableDoer).closed.Load())
+	}
+
+	// Concurrent gets on same & different keys are race-free.
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = pool.get(p3, 10*time.Second, true)
+			_, _ = pool.get(p2, 10*time.Second, true)
+		}()
+	}
+	wg.Wait()
 }

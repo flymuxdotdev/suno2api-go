@@ -82,6 +82,7 @@ func newTestOAuthDriver(baseURL string, captcha *biz.CaptchaSolver) *sunoOAuthDr
 		return &fhttp.Client{}, nil
 	})
 	d.allowAnyUploadHost = true
+	d.allowAnyMediaHost = true
 	return d
 }
 
@@ -549,5 +550,181 @@ func TestSunoOAuthDriver_NoRedirectDoerIsolated(t *testing.T) {
 	}
 	if nc, ok := noRedir.(redirectChecker); ok && nc.GetFollowRedirect() {
 		t.Fatal("no-redirect doer must have FollowRedirect disabled")
+	}
+}
+
+func TestSunoOAuthDriverDoesNotLeakProxyToCaptcha(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/c/check":
+			_ = json.NewEncoder(w).Encode(map[string]any{"required": true, "captcha_version": 1})
+		case "/api/generate/v2/":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "b1", "clips": []map[string]any{{"id": "c1", "status": "submitted"}}})
+		}
+	}))
+	defer srv.Close()
+
+	prov := &fakeCaptchaProvider{token: "tok"}
+	drv := newTestOAuthDriver(srv.URL, newEnabledCaptchaSolver(t, prov))
+	proxyURL, _ := url.Parse("http://proxyuser:proxypass@10.0.0.1:8080")
+	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		AccessToken: "jwt-1",
+		ProxyURL:    proxyURL,
+		Body:        []byte(`{"description":"chill"}`),
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("Forward = %+v, %v", resp, err)
+	}
+	if prov.gotChallenge.ProxyURL != "" || prov.gotChallenge.SendProxy {
+		t.Fatalf("captcha challenge leaked proxy: %+v", prov.gotChallenge)
+	}
+}
+
+func TestSunoOAuthDriverMediaSSRFAndRedirectValidation(t *testing.T) {
+	// Production driver (allowAnyMediaHost == false) rejects non-https, private IPs, and non-Suno hosts.
+	prod := newSunoOAuthDriver(defaultStudioBaseURL, nil, func(*url.URL) (sunoDoer, error) {
+		return &fhttp.Client{
+			CheckRedirect: func(*fhttp.Request, []*fhttp.Request) error {
+				return fhttp.ErrUseLastResponse
+			},
+		}, nil
+	})
+	for _, bad := range []string{
+		"http://cdn1.suno.ai/song.mp3",
+		"https://127.0.0.1/secret",
+		"https://169.254.169.254/latest/meta-data/",
+		"https://10.0.0.1/internal",
+		"https://[::1]/secret",
+		"https://evil.example.com/a.mp3",
+		"https://user:pass@cdn1.suno.ai/a.mp3",
+		"https://evil-bucket.s3.amazonaws.com/a.mp3",
+	} {
+		if _, err := prod.validateSunoMediaURL(bad); err == nil {
+			t.Errorf("expected validateSunoMediaURL(%q) to reject", bad)
+		}
+	}
+	for _, good := range []string{
+		"https://cdn1.suno.ai/image_123.jpeg",
+		"https://cdn2.suno.com/clip/abc.m4a",
+		"https://d1234abcd.cloudfront.net/clip/abc.m4a",
+		"https://suno-uploads.s3.amazonaws.com/foo.mp3",
+		"https://suno-data-uploads.s3.us-east-2.amazonaws.com/foo.mp3",
+	} {
+		if _, err := prod.validateSunoMediaURL(good); err != nil {
+			t.Errorf("expected validateSunoMediaURL(%q) to allow, got %v", good, err)
+		}
+	}
+
+	// Redirect loop > maxSunoMediaRedirects is rejected using no-redirect doer.
+	var hops int
+	loopSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hops++
+		w.Header().Set("Location", "/next")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer loopSrv.Close()
+
+	drv := newSunoOAuthDriver(loopSrv.URL, nil, func(*url.URL) (sunoDoer, error) {
+		return &fhttp.Client{
+			CheckRedirect: func(*fhttp.Request, []*fhttp.Request) error {
+				return fhttp.ErrUseLastResponse
+			},
+		}, nil
+	})
+	drv.allowAnyMediaHost = true
+	if _, _, err := drv.FetchMedia(context.Background(), biz.SunoUpstreamRequest{}, loopSrv.URL+"/start"); err == nil || !strings.Contains(err.Error(), "max redirects") {
+		t.Fatalf("expected max redirects error, got %v", err)
+	}
+}
+
+func TestSunoOAuthDriverEncryptedM4ASkipsPlaintextSniffing(t *testing.T) {
+	jwt := "eyJhbGciOiJSUzI1NiJ9.test.jwt"
+	clipID := "11111111-bbbb-cccc-dddd-eeeeeeeeeeee"
+	// Build a plaintext m4a whose AES-CTR ciphertext is forced to start with "ID3"
+	// by choosing ciphertext prefix = "ID3..." and decrypting it into valid ftyp m4a.
+	// Wait: easier — encrypt valid m4a and verify rights endpoint IS called even
+	// if we also check isEncryptedSunoAudioURL directly.
+	if !isEncryptedSunoAudioURL("https://cdn.suno.com/clip/123.m4a?sig=1") {
+		t.Fatal("expected .m4a URL to be treated as encrypted")
+	}
+	if !isEncryptedSunoAudioURL("https://cdn.suno.com/audio?encoding=m4a-opus") {
+		t.Fatal("expected m4a-opus URL to be treated as encrypted")
+	}
+	if isEncryptedSunoAudioURL("https://cdn1.suno.ai/song.mp3") {
+		t.Fatal("plain .mp3 URL should not be treated as encrypted")
+	}
+
+	// Serve bytes starting with "ID3" at a .m4a URL: FetchClipAudio MUST NOT
+	// short-circuit as plaintext audio/mpeg; it MUST call /api/mango/rights!
+	var rightsCalled bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cdn/clip/" + clipID + ".m4a":
+			_, _ = w.Write([]byte("ID3\x03\x00\x00\x00\x00\x00\x00ciphertext-looks-like-id3"))
+		case "/api/mango/rights":
+			rightsCalled = true
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	drv := newTestOAuthDriver(srv.URL, nil)
+	_, _, err := drv.FetchClipAudio(context.Background(), biz.SunoUpstreamRequest{AccessToken: jwt}, clipID, srv.URL+"/cdn/clip/"+clipID+".m4a")
+	if err == nil || !rightsCalled {
+		t.Fatalf("expected encrypted .m4a starting with ID3 to call /api/mango/rights, rightsCalled=%v err=%v", rightsCalled, err)
+	}
+}
+
+func TestSunoS3HygieneAndErrorSanitization(t *testing.T) {
+	// 1. Filename control-char stripping & quote escaping.
+	if got := sanitizeS3Filename("a\"b\\c\r\nX-Injected: 1\x00.mp3"); got != `a\"b\\cX-Injected: 1.mp3` {
+		t.Fatalf("sanitizeS3Filename = %q", got)
+	}
+
+	// 2. Strict S3 upload host allowlist.
+	for _, host := range []string{"suno-uploads.s3.amazonaws.com", "suno-uploads.s3.us-east-2.amazonaws.com"} {
+		if !allowedSunoS3Host(host) {
+			t.Errorf("expected allowedSunoS3Host(%q) = true", host)
+		}
+	}
+	for _, host := range []string{
+		"evil.s3.amazonaws.com",
+		"other.s3.us-east-1.amazonaws.com",
+		"suno-uploads.s3.us-east-1.evil.amazonaws.com",
+		"suno-uploads.s3..amazonaws.com",
+	} {
+		if allowedSunoS3Host(host) {
+			t.Errorf("expected allowedSunoS3Host(%q) = false", host)
+		}
+	}
+
+	// 3. Raw S3 XML errors are sanitized (never leaked in /v0/ 502 response), and
+	// transport errors are returned as Go errors for failover.
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/uploads/audio/":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":     "up-err-1",
+				"url":    srvURL + "/s3-fail",
+				"fields": map[string]string{"key": "uploads/up-err-1.mp3"},
+			})
+		case "/s3-fail":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`<Error><Code>AccessDenied</Code><RequestId>SECRET_REQ_ID</RequestId></Error>`))
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	drv := newTestOAuthDriver(srv.URL, nil)
+	resp, err := drv.uploadAudioBytes(context.Background(), biz.SunoUpstreamRequest{AccessToken: "jwt-1"}, []byte("ID3\x03\x00\x00\x00\x00\x00\x00mp3"), "demo.mp3")
+	if err != nil {
+		t.Fatalf("expected 502 response for S3 403, got err=%v", err)
+	}
+	if resp.StatusCode != http.StatusBadGateway || strings.Contains(string(resp.Body), "AccessDenied") || strings.Contains(string(resp.Body), "SECRET_REQ_ID") {
+		t.Fatalf("S3 XML leaked in 502 response: status=%d body=%s", resp.StatusCode, resp.Body)
 	}
 }

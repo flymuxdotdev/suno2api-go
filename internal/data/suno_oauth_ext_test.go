@@ -401,4 +401,60 @@ func TestSunoOAuthDriverUploadSessionFlow(t *testing.T) {
 	if _, serr := store.Stat(context.Background(), "uploads/sessions/"+sess.ID); serr == nil {
 		t.Fatal("expected temporary object to be deleted after successful completion")
 	}
+
+	// 4. Oversized upload session object is deleted and session key cleaned up (413).
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/upload-sessions",
+		AccessToken: "jwt-1",
+		Body:        []byte(`{"title":"huge.mp3"}`),
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("create huge upload session failed: err=%v resp=%+v", err, resp)
+	}
+	var hugeSess struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(resp.Body, &hugeSess)
+	hugeKey := "uploads/sessions/" + hugeSess.ID
+	store.mu.Lock()
+	store.data[hugeKey] = []byte("x")
+	store.mu.Unlock()
+	// Wrap store to report oversize in Stat without allocating 80 MiB in RAM.
+	drv.store = &oversizeStatStore{testMemObjectStore: store, oversizeKey: hugeKey}
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/upload-sessions/" + hugeSess.ID + "/complete",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for oversized upload session, got err=%v resp=%+v", err, resp)
+	}
+	if _, exists := store.data[hugeKey]; exists {
+		t.Fatal("oversized upload session object was not deleted")
+	}
+	// Session key in Redis/memKV must also be deleted -> subsequent complete returns 404.
+	if resp2, _ := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/upload-sessions/" + hugeSess.ID + "/complete",
+		AccessToken: "jwt-1",
+	}); resp2.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 after oversized cleanup, got %d", resp2.StatusCode)
+	}
+}
+
+type oversizeStatStore struct {
+	*testMemObjectStore
+	oversizeKey string
+}
+
+func (s *oversizeStatStore) Stat(ctx context.Context, key string) (*biz.ObjectInfo, error) {
+	info, err := s.testMemObjectStore.Stat(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if key == s.oversizeKey {
+		info.Size = sunoMaxCiphertextBytes + 1
+	}
+	return info, nil
 }
