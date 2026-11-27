@@ -2,16 +2,24 @@ package data
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 )
 
 const (
 	// maxMP4BoxDepth bounds recursive MP4 container traversal against deeply
 	// nested malformed inputs.
 	maxMP4BoxDepth = 16
+
+	// maxMP4Samples bounds the number of samples and sample-table entries in an
+	// MP4 track so go-mediatoolkit's mp4.NewReader cannot allocate huge per-sample
+	// slices ([]uint32, []sampleLocation, [][]byte) from a small file. At 48 kHz
+	// AAC-LC (1024 samples/frame), 1<<18 frames is ~93 minutes of audio.
+	maxMP4Samples = 1 << 18
 
 	// maxVorbisCodebookEntries bounds a single Vorbis codebook's entry count so
 	// jfreymuth/vorbis cannot allocate huge Huffman tables or value arrays.
@@ -110,8 +118,15 @@ func validateMP4Boxes(buf []byte, fileSize uint64, depth int) error {
 		payload := buf[pos+hdrSize : pos+boxSize]
 
 		switch boxType {
-		case "moov", "trak", "mdia", "minf", "stbl", "udta", "edts", "dinf", "ilst":
+		case "moov", "trak", "mdia", "minf", "udta", "edts", "dinf", "ilst":
 			if err := validateMP4Boxes(payload, fileSize, depth+1); err != nil {
+				return err
+			}
+		case "stbl":
+			if err := validateMP4Boxes(payload, fileSize, depth+1); err != nil {
+				return err
+			}
+			if err := validateMP4Stbl(payload, fileSize); err != nil {
 				return err
 			}
 		case "meta":
@@ -140,19 +155,19 @@ func validateMP4Boxes(buf []byte, fileSize uint64, depth int) error {
 				return err
 			}
 		case "stsc":
-			if err := validateMP4TableCount(boxType, payload, 8, 12); err != nil {
+			if err := validateMP4TableCount(boxType, payload, 8, 12, maxMP4Samples); err != nil {
 				return err
 			}
 		case "stco":
-			if err := validateMP4TableCount(boxType, payload, 8, 4); err != nil {
+			if err := validateMP4TableCount(boxType, payload, 8, 4, maxMP4Samples); err != nil {
 				return err
 			}
 		case "co64":
-			if err := validateMP4TableCount(boxType, payload, 8, 8); err != nil {
+			if err := validateMP4TableCount(boxType, payload, 8, 8, maxMP4Samples); err != nil {
 				return err
 			}
 		case "stts":
-			if err := validateMP4TableCount(boxType, payload, 8, 8); err != nil {
+			if err := validateMP4TableCount(boxType, payload, 8, 8, maxMP4Samples); err != nil {
 				return err
 			}
 		}
@@ -168,6 +183,9 @@ func validateMP4Stsz(body []byte, fileSize uint64) error {
 	}
 	sampleSize := uint64(binary.BigEndian.Uint32(body[4:8]))
 	sampleCount := uint64(binary.BigEndian.Uint32(body[8:12]))
+	if sampleCount > maxMP4Samples {
+		return fmt.Errorf("MP4 stsz declares %d samples exceeding limit %d", sampleCount, maxMP4Samples)
+	}
 	if sampleSize != 0 {
 		// Constant sample size: every sample occupies sampleSize bytes in mdat,
 		// so sampleCount * sampleSize cannot exceed the file size.
@@ -179,22 +197,180 @@ func validateMP4Stsz(body []byte, fileSize uint64) error {
 	if sampleCount > uint64(len(body)-12)/4 {
 		return fmt.Errorf("MP4 stsz declares %d samples beyond box length", sampleCount)
 	}
+	var totalBytes uint64
 	for i := uint64(0); i < sampleCount; i++ {
 		sz := uint64(binary.BigEndian.Uint32(body[12+i*4 : 16+i*4]))
-		if sz > fileSize {
-			return fmt.Errorf("MP4 stsz sample %d declares size %d exceeding file size", i, sz)
+		if sz > fileSize || totalBytes > fileSize-sz {
+			return fmt.Errorf("MP4 stsz total sample size exceeds file size at sample %d", i)
 		}
+		totalBytes += sz
 	}
 	return nil
 }
 
-func validateMP4TableCount(boxType string, body []byte, hdrBytes, entryBytes uint64) error {
+func validateMP4TableCount(boxType string, body []byte, hdrBytes, entryBytes, maxEntries uint64) error {
 	if uint64(len(body)) < hdrBytes {
 		return fmt.Errorf("truncated MP4 %s box", boxType)
 	}
 	count := uint64(binary.BigEndian.Uint32(body[4:8]))
+	if count > maxEntries {
+		return fmt.Errorf("MP4 %s declares %d entries exceeding limit %d", boxType, count, maxEntries)
+	}
 	if count > (uint64(len(body))-hdrBytes)/entryBytes {
 		return fmt.Errorf("MP4 %s declares %d entries beyond box length", boxType, count)
+	}
+	return nil
+}
+
+type mp4ByteSpan struct {
+	start uint64
+	end   uint64
+}
+
+// validateMP4Stbl cross-checks stsz, stsc, and stco/co64 inside an stbl box so
+// go-mediatoolkit's resolveSampleOffsets and sliceAccessUnits cannot alias
+// overlapping byte ranges, read out of bounds, or spin on malformed stsc runs.
+func validateMP4Stbl(stblPayload []byte, fileSize uint64) error {
+	var stsz, stsc, stco, co64 []byte
+	pos := uint64(0)
+	limit := uint64(len(stblPayload))
+	for pos < limit {
+		rawSize := uint64(binary.BigEndian.Uint32(stblPayload[pos : pos+4]))
+		boxType := string(stblPayload[pos+4 : pos+8])
+		hdrSize := uint64(8)
+		var boxSize uint64
+		switch rawSize {
+		case 0:
+			boxSize = limit - pos
+		case 1:
+			boxSize = binary.BigEndian.Uint64(stblPayload[pos+8 : pos+16])
+			hdrSize = 16
+		default:
+			boxSize = rawSize
+		}
+		payload := stblPayload[pos+hdrSize : pos+boxSize]
+		switch boxType {
+		case "stsz":
+			if stsz == nil {
+				stsz = payload
+			}
+		case "stsc":
+			if stsc == nil {
+				stsc = payload
+			}
+		case "stco":
+			if stco == nil {
+				stco = payload
+			}
+		case "co64":
+			if co64 == nil {
+				co64 = payload
+			}
+		}
+		pos += boxSize
+	}
+
+	if stsz == nil {
+		return nil
+	}
+	constSampleSize := uint64(binary.BigEndian.Uint32(stsz[4:8]))
+	sampleCount := uint64(binary.BigEndian.Uint32(stsz[8:12]))
+	if sampleCount == 0 {
+		return nil
+	}
+
+	// Match go-mediatoolkit's precedence: stco is used when present, else co64.
+	var chunkTable []byte
+	isCo64 := false
+	if stco != nil {
+		chunkTable = stco
+	} else if co64 != nil {
+		chunkTable = co64
+		isCo64 = true
+	}
+	if stsc == nil || chunkTable == nil {
+		return nil
+	}
+
+	numChunks := uint64(binary.BigEndian.Uint32(chunkTable[4:8]))
+	if numChunks == 0 {
+		return errors.New("MP4 stbl has samples without chunk offsets")
+	}
+	stscCount := uint64(binary.BigEndian.Uint32(stsc[4:8]))
+	if stscCount == 0 {
+		return errors.New("MP4 stbl has samples without stsc entries")
+	}
+
+	sampleSizeAt := func(idx uint64) uint64 {
+		if constSampleSize != 0 {
+			return constSampleSize
+		}
+		return uint64(binary.BigEndian.Uint32(stsz[12+idx*4 : 16+idx*4]))
+	}
+	chunkOffsetAt := func(chunk1Based uint64) uint64 {
+		i := chunk1Based - 1
+		if isCo64 {
+			return binary.BigEndian.Uint64(chunkTable[8+i*8 : 16+i*8])
+		}
+		return uint64(binary.BigEndian.Uint32(chunkTable[8+i*4 : 12+i*4]))
+	}
+
+	spans := make([]mp4ByteSpan, 0, min(numChunks, sampleCount))
+	var sampleIdx uint64
+	var prevFirstChunk uint64
+
+	for run := uint64(0); run < stscCount; run++ {
+		o := 8 + run*12
+		firstChunk := uint64(binary.BigEndian.Uint32(stsc[o : o+4]))
+		samplesPerChunk := uint64(binary.BigEndian.Uint32(stsc[o+4 : o+8]))
+		if firstChunk < 1 || firstChunk > numChunks || firstChunk <= prevFirstChunk {
+			return fmt.Errorf("MP4 stsc run %d has invalid first_chunk %d", run, firstChunk)
+		}
+		prevFirstChunk = firstChunk
+
+		lastChunk := numChunks
+		if run+1 < stscCount {
+			nextFirst := uint64(binary.BigEndian.Uint32(stsc[o+12 : o+16]))
+			if nextFirst <= firstChunk || nextFirst-1 > numChunks {
+				return fmt.Errorf("MP4 stsc run %d has invalid next first_chunk %d", run+1, nextFirst)
+			}
+			lastChunk = nextFirst - 1
+		}
+
+		for chunk := firstChunk; chunk <= lastChunk; chunk++ {
+			if samplesPerChunk > sampleCount-sampleIdx {
+				return errors.New("MP4 stsc maps more samples than stsz declares")
+			}
+			chunkStart := chunkOffsetAt(chunk)
+			var chunkBytes uint64
+			for s := uint64(0); s < samplesPerChunk; s++ {
+				sz := sampleSizeAt(sampleIdx)
+				sampleIdx++
+				if sz > fileSize || chunkBytes > fileSize-sz {
+					return fmt.Errorf("MP4 chunk %d sample sizes exceed file size", chunk)
+				}
+				chunkBytes += sz
+			}
+			if chunkStart > fileSize || chunkBytes > fileSize-chunkStart {
+				return fmt.Errorf("MP4 chunk %d range [%d, +%d) exceeds file size %d", chunk, chunkStart, chunkBytes, fileSize)
+			}
+			if chunkBytes > 0 {
+				spans = append(spans, mp4ByteSpan{start: chunkStart, end: chunkStart + chunkBytes})
+			}
+		}
+	}
+
+	if sampleIdx != sampleCount {
+		return fmt.Errorf("MP4 stsc maps %d samples, stsz declares %d", sampleIdx, sampleCount)
+	}
+
+	slices.SortFunc(spans, func(a, b mp4ByteSpan) int {
+		return cmp.Compare(a.start, b.start)
+	})
+	for i := 1; i < len(spans); i++ {
+		if spans[i].start < spans[i-1].end {
+			return fmt.Errorf("MP4 sample chunks overlap at byte offset %d", spans[i].start)
+		}
 	}
 	return nil
 }
