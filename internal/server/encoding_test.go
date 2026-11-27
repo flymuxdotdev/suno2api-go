@@ -384,8 +384,8 @@ func TestV0KratosHTTPServerBypassesSessionAndCSRF(t *testing.T) {
 	if rec.Header().Get("X-Request-Id") == "" {
 		t.Fatal("expected X-Request-Id header")
 	}
-	if rec.Header().Get("X-Suno-Credits-Used") != "0" {
-		t.Fatalf("expected X-Suno-Credits-Used=0, got %q", rec.Header().Get("X-Suno-Credits-Used"))
+	if v, ok := rec.Header()["X-Suno-Credits-Used"]; ok {
+		t.Fatalf("the gateway reports no credits, got X-Suno-Credits-Used=%q", v)
 	}
 	if !strings.Contains(rec.Body.String(), `"code":"unauthorized"`) || !strings.Contains(rec.Body.String(), `"error":`) {
 		t.Fatalf("unexpected v0 error body: %s", rec.Body)

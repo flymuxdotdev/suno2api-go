@@ -187,7 +187,6 @@ func (uc *SunoVoiceUsecase) EnqueueRecording(
 		ContentType: "application/json",
 		Body:        raw,
 		RequestID:   reqID,
-		CreditsUsed: 0,
 	}, true
 }
 

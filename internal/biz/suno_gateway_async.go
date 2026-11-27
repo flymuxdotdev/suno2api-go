@@ -146,7 +146,6 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		ContentType: "application/json",
 		Body:        raw,
 		RequestID:   reqID,
-		CreditsUsed: 0,
 	}, true
 }
 
@@ -680,7 +679,6 @@ func (uc *SunoGatewayUsecase) enqueueAsyncMIDI(
 		ContentType: "application/json",
 		Body:        raw,
 		RequestID:   reqID,
-		CreditsUsed: 0,
 	}, true
 }
 

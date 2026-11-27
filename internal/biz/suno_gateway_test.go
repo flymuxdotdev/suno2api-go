@@ -978,8 +978,8 @@ func TestSunoGatewayAsyncStemsTaskFlow(t *testing.T) {
 			LocalTaskRead: true,
 		},
 	})
-	if taskResp.StatusCode != http.StatusOK || taskResp.CreditsUsed != 10 {
-		t.Fatalf("GET /v0/tasks/%s status=%d credits=%d body=%s", sub.TaskID, taskResp.StatusCode, taskResp.CreditsUsed, taskResp.Body)
+	if taskResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v0/tasks/%s status=%d body=%s", sub.TaskID, taskResp.StatusCode, taskResp.Body)
 	}
 	var out V0TaskResponse
 	if err := json.Unmarshal(taskResp.Body, &out); err != nil {
@@ -1095,8 +1095,8 @@ func TestSunoGatewayAsyncMIDITaskFlow(t *testing.T) {
 			LocalTaskRead: true,
 		},
 	})
-	if taskResp.StatusCode != http.StatusOK || taskResp.CreditsUsed != 10 {
-		t.Fatalf("GET /v0/tasks/%s status=%d credits=%d body=%s", sub.TaskID, taskResp.StatusCode, taskResp.CreditsUsed, taskResp.Body)
+	if taskResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v0/tasks/%s status=%d body=%s", sub.TaskID, taskResp.StatusCode, taskResp.Body)
 	}
 	var out V0TaskResponse
 	if err := json.Unmarshal(taskResp.Body, &out); err != nil {

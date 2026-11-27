@@ -588,10 +588,10 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 		t.Fatalf("expected exactly 1 S3 put per asset, got %+v", store.puts)
 	}
 
-	// 5. GET /v0/tasks/{id} and GET /v0/audio/{id} now return "complete" + signed audio_url + cover_image_url + CreditsUsed=5.
+	// 5. GET /v0/tasks/{id} and GET /v0/audio/{id} now return "complete" + signed audio_url + cover_image_url.
 	doneTask := getTask(rawKeyB)
-	if doneTask.StatusCode != 200 || doneTask.CreditsUsed != 5 || !strings.Contains(string(doneTask.Body), `"status":"complete"`) || !strings.Contains(string(doneTask.Body), `"audio_url":"https://s3.local/clips/clip-99/audio.mp3`) {
-		t.Fatalf("expected complete task with signed audio_url and credits=5, got %d credits=%d body=%s", doneTask.StatusCode, doneTask.CreditsUsed, doneTask.Body)
+	if doneTask.StatusCode != 200 || !strings.Contains(string(doneTask.Body), `"status":"complete"`) || !strings.Contains(string(doneTask.Body), `"audio_url":"https://s3.local/clips/clip-99/audio.mp3`) {
+		t.Fatalf("expected complete task with signed audio_url, got %d body=%s", doneTask.StatusCode, doneTask.Body)
 	}
 	doneResp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
@@ -608,10 +608,10 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 	})
 	var clipOut V0AudioClipResponse
 	_ = json.Unmarshal(doneResp.Body, &clipOut)
-	if clipOut.Status != ClipUpstreamComplete || doneResp.CreditsUsed != 5 ||
+	if clipOut.Status != ClipUpstreamComplete ||
 		clipOut.AudioURL == nil || !strings.Contains(*clipOut.AudioURL, "https://s3.local/clips/clip-99/audio.mp3") ||
 		clipOut.CoverImageURL == nil || !strings.Contains(*clipOut.CoverImageURL, "https://s3.local/clips/clip-99/cover.jpg") {
-		t.Fatalf("unexpected complete local clip: %+v credits=%d", clipOut, doneResp.CreditsUsed)
+		t.Fatalf("unexpected complete local clip: %+v", clipOut)
 	}
 
 	// 6. POST /v0/audio/{id}/download returns local S3 presigned URL without hitting upstream.
@@ -783,8 +783,8 @@ func TestGetTaskAggregatesPartialSuccessAndErrors(t *testing.T) {
 		UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending, ErrorMessage: "moderation rejected", CreditsUsed: 0,
 	})
 	rPartial := getTask(partialID.String())
-	if rPartial.StatusCode != http.StatusOK || rPartial.CreditsUsed != 5 {
-		t.Fatalf("partial task: status=%d credits=%d body=%s", rPartial.StatusCode, rPartial.CreditsUsed, rPartial.Body)
+	if rPartial.StatusCode != http.StatusOK {
+		t.Fatalf("partial task: status=%d body=%s", rPartial.StatusCode, rPartial.Body)
 	}
 	var partialOut V0TaskResponse
 	if err := json.Unmarshal(rPartial.Body, &partialOut); err != nil {
@@ -802,8 +802,8 @@ func TestGetTaskAggregatesPartialSuccessAndErrors(t *testing.T) {
 		UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending, ErrorMessage: "lyrics flagged", CreditsUsed: 0,
 	})
 	rFail := getTask(failID.String())
-	if rFail.StatusCode != http.StatusOK || rFail.CreditsUsed != 0 {
-		t.Fatalf("failed task: status=%d credits=%d body=%s", rFail.StatusCode, rFail.CreditsUsed, rFail.Body)
+	if rFail.StatusCode != http.StatusOK {
+		t.Fatalf("failed task: status=%d body=%s", rFail.StatusCode, rFail.Body)
 	}
 	var failOut V0TaskResponse
 	if err := json.Unmarshal(rFail.Body, &failOut); err != nil {

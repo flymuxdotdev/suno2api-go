@@ -63,8 +63,8 @@ const (
 //     "<snake_case_code>"}`. Codes Suno returns are passed through unchanged (for
 //     example `invalid_request`, `not_found`, `forbidden`); the gateway adds a
 //     few of its own, such as `no_eligible_account`.
-//   - **Credits**: every response carries an `X-Suno-Credits-Used` header with the
-//     number of credits the call consumed. Credits never appear in JSON bodies.
+//   - **Credits**: the gateway reports none, in headers or bodies. Bill from a
+//     task's outcome: the operation and the clips that completed.
 //   - **Generation is asynchronous**: creation endpoints return a `task_id`
 //     receipt at once. Poll `GET /v0/tasks/{id}` until `status` is `complete`
 //     or `error` (reason in `error`); once Suno accepts the task, `clips` holds
@@ -604,8 +604,8 @@ func (c *sunoV0GatewayServiceClient) V0GetVoice(ctx context.Context, in *V0Voice
 //     "<snake_case_code>"}`. Codes Suno returns are passed through unchanged (for
 //     example `invalid_request`, `not_found`, `forbidden`); the gateway adds a
 //     few of its own, such as `no_eligible_account`.
-//   - **Credits**: every response carries an `X-Suno-Credits-Used` header with the
-//     number of credits the call consumed. Credits never appear in JSON bodies.
+//   - **Credits**: the gateway reports none, in headers or bodies. Bill from a
+//     task's outcome: the operation and the clips that completed.
 //   - **Generation is asynchronous**: creation endpoints return a `task_id`
 //     receipt at once. Poll `GET /v0/tasks/{id}` until `status` is `complete`
 //     or `error` (reason in `error`); once Suno accepts the task, `clips` holds

@@ -1305,9 +1305,9 @@ func (uc *SunoClipPipelineUsecase) BuildClientClipResponse(ctx context.Context, 
 	return resp
 }
 
-// BuildClientTaskResponse constructs the /v0/ GET /v0/tasks/{id} response and
-// total credits used by aggregating its task row and child clips.
-func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, task *SunoTask, clips []*SunoClip) (*V0TaskResponse, int) {
+// BuildClientTaskResponse constructs the /v0/ GET /v0/tasks/{id} response
+// from its task row and child clips.
+func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, task *SunoTask, clips []*SunoClip) *V0TaskResponse {
 	resp := &V0TaskResponse{
 		ID:        task.ID.String(),
 		Status:    task.ClientVisibleStatus(),
@@ -1355,11 +1355,7 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 			em := task.ErrorMessage
 			resp.Error = &em
 		}
-		credits := 0
-		if task.Status == ClipUpstreamComplete {
-			credits = task.CreditsUsed
-		}
-		return resp, credits
+		return resp
 	}
 
 	var (
@@ -1367,7 +1363,6 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 		errorCount     int
 		streamingCount int
 		queuedCount    int
-		creditsUsed    int
 		firstErr       string
 	)
 	clipByID := make(map[string]*V0AudioClipResponse, len(clips))
@@ -1375,9 +1370,6 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 		clipResp := uc.BuildClientClipResponse(ctx, c)
 		resp.Clips = append(resp.Clips, clipResp)
 		clipByID[c.ClipID] = clipResp
-		if c.UpstreamStatus == ClipUpstreamComplete {
-			creditsUsed += c.CreditsUsed
-		}
 		switch clipResp.Status {
 		case ClipUpstreamComplete:
 			completeCount++
@@ -1470,7 +1462,7 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 	default:
 		resp.Status = ClipUpstreamSubmitted
 	}
-	return resp, creditsUsed
+	return resp
 }
 
 // BuildLocalDownloadResponse mints a local ObjectStore presigned URL for a

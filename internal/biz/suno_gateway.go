@@ -156,7 +156,6 @@ type SunoGatewayResponse struct {
 	ContentType string
 	Body        []byte
 	RequestID   string
-	CreditsUsed int
 }
 
 // AffinityMode controls how strictly a route sticks to the owning upstream account.
@@ -608,7 +607,6 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				ContentType: ct,
 				Body:        resp.Body,
 				RequestID:   reqID,
-				CreditsUsed: credits,
 			}
 		}
 
@@ -1132,7 +1130,7 @@ func (uc *SunoGatewayUsecase) handleLocalTaskRead(ctx context.Context, reqID, ra
 		log.Error("suno gateway get task failed", "request_id", reqID, "task_id", taskID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 	}
-	out, credits := uc.pipeline.BuildClientTaskResponse(ctx, task, clips)
+	out := uc.pipeline.BuildClientTaskResponse(ctx, task, clips)
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
@@ -1142,7 +1140,6 @@ func (uc *SunoGatewayUsecase) handleLocalTaskRead(ctx context.Context, reqID, ra
 		ContentType: "application/json",
 		Body:        raw,
 		RequestID:   reqID,
-		CreditsUsed: credits,
 	}
 }
 
@@ -1171,7 +1168,6 @@ func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string
 				ContentType: "application/json",
 				Body:        raw,
 				RequestID:   reqID,
-				CreditsUsed: 0,
 			}
 		}
 		if clip.AudioObjectKey == "" {
@@ -1190,7 +1186,6 @@ func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string
 				ContentType: "application/json",
 				Body:        raw,
 				RequestID:   reqID,
-				CreditsUsed: 0,
 			}
 		}
 		dl, ok, derr := uc.pipeline.BuildLocalDownloadResponse(ctx, clip, format)
@@ -1203,22 +1198,16 @@ func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string
 			ContentType: "application/json",
 			Body:        raw,
 			RequestID:   reqID,
-			CreditsUsed: 0,
 		}
 	}
 
 	out := uc.pipeline.BuildClientClipResponse(ctx, clip)
 	raw, _ := json.Marshal(out)
-	credits := 0
-	if clip.UpstreamStatus == ClipUpstreamComplete {
-		credits = clip.CreditsUsed
-	}
 	return &SunoGatewayResponse{
 		StatusCode:  http.StatusOK,
 		ContentType: "application/json",
 		Body:        raw,
 		RequestID:   reqID,
-		CreditsUsed: credits,
 	}
 }
 

@@ -50,7 +50,7 @@ Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a si
 
 - **Upstream Account Pool** — Centrally manage multiple Suno accounts (web OAuth / Clerk sessions) with automatic session warm-up, billing/credit sync, health tracking, and a companion Chrome extension ([`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)) for exporting account cookies.
 - **Smart Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), automatic cooldown on quota exhaustion or rate limits, and resource affinity routing so follow-up operations stay on the owning account.
-- **Suno `/v0/` Compatible Data Plane** — Unified `/v0/` REST API covering music generation, covers, extensions, full-song, infill, mashups, stems, MIDI transcription, audio analysis, lyrics alignment, sounds, speech, audio/MIDI uploads, and voice cloning, with credit reporting via the `X-Suno-Credits-Used` response header.
+- **Suno `/v0/` Compatible Data Plane** — Unified `/v0/` REST API covering music generation, covers, extensions, full-song, infill, mashups, stems, MIDI transcription, audio analysis, lyrics alignment, sounds, speech, audio/MIDI uploads, and voice cloning.
 - **Async Clip Pipeline & Object Storage** — Non-blocking generation powered by Asynq background workers; generated audio and cover art are ingested into any S3-compatible object store (RustFS, MinIO, AWS S3, Cloudflare R2, OSS, COS) and served via presigned URLs.
 - **Account-Independent Voice Cloning** — Gateway-managed voice IDs outlive individual upstream accounts and can automatically rebuild onto another healthy account when the original account becomes unavailable.
 - **Client API Keys & Quotas** — Issue, group, rotate, enable, and disable client API keys with credit or call quotas, plus per-request usage statistics and attempt-level tracing logs.
@@ -88,7 +88,7 @@ curl http://localhost:8000/v0/audio/<clip_id> \
   -H "Authorization: Bearer <your-api-key>"
 ```
 
-- **Credit Reporting**: Credit consumption is returned strictly in the `X-Suno-Credits-Used` HTTP response header so JSON payloads remain strictly compatible with the Suno `/v0/` schema.
+- **Billing Is Yours**: The `/v0/` API reports no credits (no header, no extra JSON fields), so payloads stay strictly compatible with the Suno `/v0/` schema. Bill from the outcome of each task: the operation and the clips that completed. API key quotas are still enforced by the gateway.
 - **API Documentation**: Full OpenAPI documentation is generated in [`openapi.yaml`](openapi.yaml) and served interactively at `/swagger` (requires an authenticated admin session).
 
 ---

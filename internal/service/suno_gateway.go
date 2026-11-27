@@ -8,7 +8,6 @@ import (
 	"mime/multipart"
 	stdhttp "net/http"
 	"path"
-	"strconv"
 	"strings"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
@@ -670,7 +669,6 @@ func (s *SunoGatewayService) executeRaw(ctx context.Context, route *biz.SunoGate
 		if resp.RequestID != "" {
 			hdr.Set("X-Request-Id", resp.RequestID)
 		}
-		hdr.Set("X-Suno-Credits-Used", strconv.Itoa(resp.CreditsUsed))
 		hdr.Set("Cache-Control", "no-store")
 	}
 
