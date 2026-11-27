@@ -1,6 +1,9 @@
 package server
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -79,8 +82,51 @@ func TestTheSchedulerTakesEverySchedule(t *testing.T) {
 	defer rdb.Close()
 	sched := asynq.NewSchedulerFromRedisClient(rdb, &asynq.SchedulerOpts{})
 	for _, s := range allSchedules(biz.SunoTuning{AccountPoolInterval: 90 * time.Second, ClipSweepInterval: 37 * time.Second}) {
-		if _, err := sched.Register(s.cron, asynq.NewTask(s.task, nil), asynq.Unique(s.unique)); err != nil {
+		if _, err := sched.Register(s.cron, asynq.NewTask(s.task, nil), asynq.Unique(s.unique), asynq.MaxRetry(0)); err != nil {
 			t.Fatalf("%s, %q: %v", s.task, s.cron, err)
 		}
+	}
+}
+
+func TestSunoTasksIncludesMIDIAndVoiceRecording(t *testing.T) {
+	for _, task := range []string{biz.TaskSunoMIDI, biz.TaskSunoVoiceRecording} {
+		if !sunoTasks[task] {
+			t.Errorf("sunoTasks missing %s", task)
+		}
+	}
+}
+
+func TestWorkerErrorHandlerDetachesCancelledContextAndHandlesSkipRetry(t *testing.T) {
+	// SkipRetry triggers FinalizeExhausted with a live (non-cancelled) timeout context
+	// even when the incoming task context is already cancelled.
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	var (
+		called      bool
+		ctxErr      error
+		hasDeadline bool
+	)
+	handler := newWorkerErrorHandler(func(ctx context.Context, _ *asynq.Task, _ error) {
+		called = true
+		ctxErr = ctx.Err()
+		_, hasDeadline = ctx.Deadline()
+	})
+	handler.HandleError(cancelledCtx, asynq.NewTask(biz.TaskSunoMIDI, nil), fmt.Errorf("fatal: %w", asynq.SkipRetry))
+	if !called {
+		t.Fatal("FinalizeExhausted was not called on asynq.SkipRetry")
+	}
+	if ctxErr != nil {
+		t.Fatalf("FinalizeExhausted received cancelled context: %v", ctxErr)
+	}
+	if !hasDeadline {
+		t.Fatal("FinalizeExhausted context lacks a timeout deadline")
+	}
+
+	// Non-SkipRetry with zero retry metadata (retried=0, maxRetry=0) does not finalize.
+	called = false
+	handler.HandleError(context.Background(), asynq.NewTask(biz.TaskSunoMIDI, nil), errors.New("transient"))
+	if called {
+		t.Fatal("FinalizeExhausted called unexpectedly on non-exhausted transient error")
 	}
 }

@@ -81,6 +81,7 @@ func NewMetrics(c *conf.Server) (*Metrics, func(), error) {
 			opts = append(opts, http.Network(mc.GetNetwork()))
 		}
 		m.Server = http.NewServer(opts...)
+		applyHTTPServerLimits(m.Server)
 		m.Server.Handle(path, promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 		m.Server.HandleFunc("/", stdhttp.NotFound)
 	}

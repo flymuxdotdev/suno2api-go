@@ -69,7 +69,9 @@ func newRedis(ctx context.Context, c *conf.Data_Redis) (redis.UniversalClient, e
 	default:
 		return nil, fmt.Errorf("data: redis.mode must be standalone, sentinel or cluster, not %q", mode)
 	}
-	if err := rdb.Ping(ctx).Err(); err != nil {
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := rdb.Ping(pingCtx).Err(); err != nil {
 		rdb.Close()
 		return nil, fmt.Errorf("data: connect to redis (%s): %w", modeName(c.GetMode()), err)
 	}

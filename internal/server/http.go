@@ -4,6 +4,7 @@ import (
 	"context"
 	stdhttp "net/http"
 	"strings"
+	"time"
 
 	iamv1 "github.com/aapeli/suno2api-go/api/iam/v1"
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
@@ -19,16 +20,58 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const sunoV0OperationPrefix = "/suno.v0.SunoV0GatewayService/"
+const (
+	sunoV0OperationPrefix = "/suno.v0.SunoV0GatewayService/"
+
+	httpReadHeaderTimeout = 10 * time.Second
+	httpIdleTimeout       = 60 * time.Second
+	httpMaxHeaderBytes    = 64 << 10
+
+	apiCSP = "default-src 'none'; frame-ancestors 'none'"
+	spaCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data: https:; media-src 'self' https: blob:; " +
+		"connect-src 'self' https:; font-src 'self' data:; " +
+		"frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+)
 
 func isControlPlaneOperation(_ context.Context, operation string) bool {
 	return !strings.HasPrefix(operation, sunoV0OperationPrefix)
+}
+
+func securityHeaders(cookieSecure bool) http.FilterFunc {
+	return func(next stdhttp.Handler) stdhttp.Handler {
+		return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+			hdr := w.Header()
+			hdr.Set("X-Content-Type-Options", "nosniff")
+			hdr.Set("X-Frame-Options", "DENY")
+			hdr.Set("Referrer-Policy", "no-referrer")
+			if isV0Path(r.URL.Path) || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+				hdr.Set("Content-Security-Policy", apiCSP)
+			} else {
+				hdr.Set("Content-Security-Policy", spaCSP)
+			}
+			if cookieSecure {
+				hdr.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func applyHTTPServerLimits(srv *http.Server) {
+	srv.ReadHeaderTimeout = httpReadHeaderTimeout
+	srv.IdleTimeout = httpIdleTimeout
+	srv.MaxHeaderBytes = httpMaxHeaderBytes
 }
 
 // NewHTTPServer new an HTTP server. The control-plane JSON API lives under
 // /api/, the Suno-compatible data-plane API lives under /v0/, and every other
 // path serves the embedded web UI when the binary carries it.
 func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server {
+	var v0Auth func(context.Context, string) (bool, error)
+	if svc != nil && svc.Authenticator != nil {
+		v0Auth = svc.Authenticator.AuthenticateV0Bearer
+	}
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
@@ -44,8 +87,8 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 				return nil
 			}),
 		),
-		http.Filter(csrfGuard),
-		http.RequestDecoder(decodeRequest),
+		http.Filter(securityHeaders(svc.Authenticator.CookieSecure()), csrfGuard),
+		http.RequestDecoder(requestDecoder(v0Auth)),
 		http.ResponseEncoder(encodeResponse),
 		http.ErrorEncoder(encodeError),
 		http.NotFoundHandler(notFound(webui.Handler())),
@@ -61,6 +104,7 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 		opts = append(opts, http.Timeout(c.Http.Timeout.AsDuration()))
 	}
 	srv := http.NewServer(opts...)
+	applyHTTPServerLimits(srv)
 	iamv1.RegisterAuthServiceHTTPServer(srv, svc.Auth)
 	iamv1.RegisterAccountServiceHTTPServer(srv, svc.Account)
 	iamv1.RegisterUserServiceHTTPServer(srv, svc.User)

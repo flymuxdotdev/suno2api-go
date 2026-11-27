@@ -13,8 +13,8 @@ server:
     # limits key on it). IPs or CIDRs, comma-separated, e.g. 10.0.0.0/8.
     # Only list proxies you run: anyone listed can claim any client address.
     trusted_proxies: ["${HTTP_TRUSTED_PROXIES:}"]
-    # Authenticated Swagger UI at /swagger (requires a signed-in session).
-    enable_docs: ${HTTP_ENABLE_DOCS:true}
+    # Authenticated Swagger UI at /swagger (requires a signed-in admin with setting:read).
+    enable_docs: ${HTTP_ENABLE_DOCS:false}
   # Background worker: sends queued email (with retries) and runs the
   # maintenance jobs. Needs Redis; keep it on in at least one instance.
   worker:
@@ -51,8 +51,8 @@ data:
     db: ${REDIS_DB:0}
     tls: ${REDIS_TLS:false}
     dial_timeout: ${REDIS_DIAL_TIMEOUT:5s}
-    read_timeout: ${REDIS_READ_TIMEOUT:0.5s}
-    write_timeout: ${REDIS_WRITE_TIMEOUT:0.5s}
+    read_timeout: ${REDIS_READ_TIMEOUT:3s}
+    write_timeout: ${REDIS_WRITE_TIMEOUT:3s}
 auth:
   # Required, no default: 32+ random bytes (`openssl rand -base64 48`).
   # Encrypts secrets stored in the database (the SSO client secret); the

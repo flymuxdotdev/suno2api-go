@@ -59,3 +59,20 @@ func TestNewRejectsGarbage(t *testing.T) {
 		}
 	}
 }
+
+func TestRateLimitKey(t *testing.T) {
+	cases := map[string]string{
+		"203.0.113.7":              "203.0.113.7",
+		"::ffff:203.0.113.7":       "203.0.113.7",
+		"2001:db8:abcd:12::1":      "2001:db8:abcd:12::/64",
+		"2001:db8:abcd:12:ffff::9": "2001:db8:abcd:12::/64",
+		"::1":                      "::/64",
+		"":                         "",
+		"not-an-ip":                "not-an-ip",
+	}
+	for in, want := range cases {
+		if got := RateLimitKey(in); got != want {
+			t.Errorf("RateLimitKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

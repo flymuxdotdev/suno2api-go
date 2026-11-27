@@ -117,13 +117,34 @@ func exerciseAuthState(t *testing.T, s biz.AuthStateRepo) {
 	if id, err := s.ConsumeEmailToken(ctx, biz.EmailVerifyToken, tok); id != user || err != nil {
 		t.Fatalf("ConsumeEmailToken = %v, %v", id, err)
 	}
-	if err := s.CacheAccess(ctx, user, &biz.Access{Permissions: []string{biz.PermUserRead}}); err != nil {
+	_, ver, err := s.CachedAccess(ctx, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CacheAccess(ctx, user, ver, &biz.Access{Permissions: []string{biz.PermUserRead}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InvalidateAccess(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	// Stale version write after per-user invalidation must not poison cache.
+	if err := s.CacheAccess(ctx, user, ver, &biz.Access{Permissions: []string{biz.PermUserRead}}); err != nil {
+		t.Fatal(err)
+	}
+	if a, _, err := s.CachedAccess(ctx, user); a != nil || err != nil {
+		t.Fatalf("CachedAccess after per-user invalidation = %v, %v", a, err)
+	}
+	_, ver2, err := s.CachedAccess(ctx, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CacheAccess(ctx, user, ver2, &biz.Access{Permissions: []string{biz.PermUserRead}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.InvalidateAllAccess(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if a, err := s.CachedAccess(ctx, user); a != nil || err != nil {
+	if a, _, err := s.CachedAccess(ctx, user); a != nil || err != nil {
 		t.Fatalf("CachedAccess after invalidation = %v, %v", a, err)
 	}
 }

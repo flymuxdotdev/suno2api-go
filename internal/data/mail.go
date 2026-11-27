@@ -15,6 +15,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -109,8 +110,14 @@ type consoleMailer struct {
 	from *mail.Address
 }
 
+var mailTokenPattern = regexp.MustCompile(`(?i)([?&]token=)[^&\s]+`)
+
+func redactMailTokens(text string) string {
+	return mailTokenPattern.ReplaceAllString(text, "${1}[REDACTED]")
+}
+
 func (m consoleMailer) Send(_ context.Context, e *biz.Email) error {
-	log.Warn("mail not sent (console backend)", "from", m.from.String(), "to", strings.Join(e.To, ", "), "subject", e.Subject, "text", e.Text)
+	log.Warn("mail not sent (console backend)", "from", m.from.String(), "to", strings.Join(e.To, ", "), "subject", e.Subject, "text", redactMailTokens(e.Text))
 	return nil
 }
 

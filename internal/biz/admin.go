@@ -108,7 +108,7 @@ func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) 
 	}
 	self := user.ID == p.User.ID
 	if !self {
-		if err := uc.ensureCovers(ctx, p, user.ID); err != nil {
+		if err := p.Access.EnsureCovers(accessOf(user.Roles)); err != nil {
 			return nil, err
 		}
 	}
@@ -172,14 +172,6 @@ func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) 
 		}
 	}
 	return updated, nil
-}
-
-func (uc *UserUsecase) ensureCovers(ctx context.Context, p *Principal, target uuid.UUID) error {
-	access, err := loadAccess(ctx, uc.users, uc.state, target)
-	if err != nil {
-		return err
-	}
-	return p.Access.EnsureCovers(access)
 }
 
 func ensureCanAssign(actor *Access, roles []*Role) error {
@@ -274,6 +266,9 @@ func (uc *RoleUsecase) Update(ctx context.Context, id uuid.UUID, in RoleUpdate) 
 	if role.IsSuper {
 		return nil, ErrRoleImmutable
 	}
+	if err := p.Access.EnsureCanGrant(role.Permissions); err != nil {
+		return nil, err
+	}
 	changes := RoleChanges{Name: in.Name, Description: in.Description}
 	changed := false
 	if in.Permissions != nil {
@@ -281,14 +276,7 @@ func (uc *RoleUsecase) Update(ctx context.Context, id uuid.UUID, in RoleUpdate) 
 		if err != nil {
 			return nil, err
 		}
-		// Only additions need the actor to hold the permission.
-		var added []string
-		for _, c := range codes {
-			if !slices.Contains(role.Permissions, c) {
-				added = append(added, c)
-			}
-		}
-		if err := p.Access.EnsureCanGrant(added); err != nil {
+		if err := p.Access.EnsureCanGrant(codes); err != nil {
 			return nil, err
 		}
 		changed = !slices.Equal(codes, role.Permissions)
@@ -311,7 +299,8 @@ func (uc *RoleUsecase) Update(ctx context.Context, id uuid.UUID, in RoleUpdate) 
 }
 
 func (uc *RoleUsecase) Delete(ctx context.Context, id uuid.UUID) error {
-	if _, err := Require(ctx, PermRoleDelete); err != nil {
+	p, err := Require(ctx, PermRoleDelete)
+	if err != nil {
 		return err
 	}
 	role, err := uc.roles.Get(ctx, id)
@@ -320,6 +309,9 @@ func (uc *RoleUsecase) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	if role.IsBuiltin {
 		return ErrRoleBuiltin
+	}
+	if err := p.Access.EnsureCanGrant(role.Permissions); err != nil {
+		return err
 	}
 	counts, err := uc.roles.UserCounts(ctx, []uuid.UUID{id})
 	if err != nil {

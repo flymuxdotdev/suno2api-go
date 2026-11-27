@@ -14,8 +14,8 @@ import (
 
 // Permission codes are declared here and nowhere else. A new code: add it
 // below with a description, guard the usecase with Require, and give it a
-// label in webui/src/features/roles/permission-labels.ts. Removing a code
-// drops it from every role on the next start.
+// label in webui/src/features/roles/permission-labels.ts. Unrecognized codes
+// stored on existing roles are preserved on startup to stay rolling-upgrade safe.
 const (
 	PermUserRead      = "user:read"
 	PermUserCreate    = "user:create"
@@ -411,9 +411,11 @@ type AuthStateRepo interface {
 	Hit(ctx context.Context, scope, ident string, limit int, window time.Duration) (bool, error)
 	ResetHits(ctx context.Context, scope, ident string) error
 
-	// Access cache. InvalidateAllAccess is for role definition changes.
-	CachedAccess(ctx context.Context, userID uuid.UUID) (*Access, error)
-	CacheAccess(ctx context.Context, userID uuid.UUID, a *Access) error
+	// Access cache. CachedAccess returns the version observed before lookup;
+	// callers pass it back to CacheAccess so stale DB reads never poison a
+	// bumped version. InvalidateAllAccess is for role definition changes.
+	CachedAccess(ctx context.Context, userID uuid.UUID) (*Access, string, error)
+	CacheAccess(ctx context.Context, userID uuid.UUID, version string, a *Access) error
 	InvalidateAccess(ctx context.Context, userID uuid.UUID) error
 	InvalidateAllAccess(ctx context.Context) error
 

@@ -115,3 +115,55 @@ func TestAValueThatCannotBeUsedNamesItsKey(t *testing.T) {
 		t.Fatalf("error = %v; want one that names suno.cooldown.rate_limited", err)
 	}
 }
+
+// String config fields (secrets, passwords, API keys) must never be coerced to
+// numbers/booleans or have surrounding quotes stripped when supplied via env.
+func TestLoadConfigPreservesStringSecretsAndDefaults(t *testing.T) {
+	t.Setenv("SUNO2API_AUTH_SECRET_KEY", "12345678901234567890123456789012")
+	t.Setenv("SUNO2API_REDIS_PASSWORD", "true")
+	t.Setenv("SUNO2API_VOICE_API_KEY", `"quoted$1secret"`)
+	t.Setenv("SUNO2API_WORKER_CONCURRENCY", "25")
+	t.Setenv("SUNO2API_REDIS_TLS", "true")
+
+	bc, closeConfig, err := loadConfig("../../configs")
+	if err != nil {
+		t.Fatalf("loadConfig failed: %v", err)
+	}
+	defer closeConfig()
+
+	if got := bc.GetAuth().GetSecretKey(); got != "12345678901234567890123456789012" {
+		t.Fatalf("auth.secret_key = %q, want exact numeric string", got)
+	}
+	if got := bc.GetData().GetRedis().GetPassword(); got != "true" {
+		t.Fatalf("data.redis.password = %q, want %q", got, "true")
+	}
+	if got := bc.GetVoice().GetApiKey(); got != `"quoted$1secret"` {
+		t.Fatalf("voice.api_key = %q, want exact quoted string with $1", got)
+	}
+	if got := bc.GetServer().GetWorker().GetConcurrency(); got != 25 {
+		t.Fatalf("server.worker.concurrency = %d, want 25", got)
+	}
+	if !bc.GetData().GetRedis().GetTls() {
+		t.Fatal("data.redis.tls = false, want true")
+	}
+	if bc.GetServer().GetHttp().GetEnableDocs() {
+		t.Fatal("server.http.enable_docs defaults to true, want false")
+	}
+	if got := bc.GetData().GetRedis().GetReadTimeout().AsDuration(); got != 3*time.Second {
+		t.Fatalf("data.redis.read_timeout = %v, want 3s", got)
+	}
+	if got := bc.GetData().GetRedis().GetWriteTimeout().AsDuration(); got != 3*time.Second {
+		t.Fatalf("data.redis.write_timeout = %v, want 3s", got)
+	}
+
+	// Verify HTTP_ENABLE_DOCS can be turned on via env override.
+	t.Setenv("SUNO2API_HTTP_ENABLE_DOCS", "true")
+	bc2, closeConfig2, err := loadConfig("../../configs")
+	if err != nil {
+		t.Fatalf("loadConfig with HTTP_ENABLE_DOCS=true failed: %v", err)
+	}
+	defer closeConfig2()
+	if !bc2.GetServer().GetHttp().GetEnableDocs() {
+		t.Fatal("SUNO2API_HTTP_ENABLE_DOCS=true did not enable docs")
+	}
+}

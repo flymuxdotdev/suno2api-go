@@ -112,7 +112,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	// HTTP services & server.
 	services := &server.Services{
 		Auth:          service.NewAuthService(authUC, cookies, ipResolver),
-		Account:       service.NewAccountService(accountUC),
+		Account:       service.NewAccountService(accountUC, cookies, ipResolver),
 		User:          service.NewUserService(userUC),
 		Role:          service.NewRoleService(roleUC),
 		Setting:       service.NewSettingService(settingUC),
@@ -124,7 +124,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 		SunoUsage:     service.NewSunoUsageService(sunoUsageUC),
 		SunoGateway:   service.NewSunoGatewayService(sunoGatewayUC, ipResolver),
 		Docs:          service.NewDocsService(authUC, cookies),
-		Authenticator: service.NewAuthenticator(authUC, cookies),
+		Authenticator: service.NewAuthenticator(authUC, cookies).WithV0Keys(sunoAPIKeyUC),
 	}
 
 	metrics, cleanupMetrics, err := server.NewMetrics(confServer)

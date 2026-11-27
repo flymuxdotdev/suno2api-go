@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
 	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
@@ -60,25 +62,33 @@ func TestCSRFGuard(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	cases := []struct {
-		method, path, header string
-		want                 int
+		method, path, header, auth string
+		want                       int
 	}{
-		{http.MethodPost, "/api/v1/todos/create", "", http.StatusForbidden},
-		{http.MethodDelete, "/api/v1/todos/1", "", http.StatusForbidden},
-		{http.MethodPost, "/api/v1/todos/create", "XMLHttpRequest", http.StatusNoContent},
-		{http.MethodGet, "/api/v1/todos/list", "", http.StatusNoContent},
+		{http.MethodPost, "/api/v1/todos/create", "", "", http.StatusForbidden},
+		{http.MethodDelete, "/api/v1/todos/1", "", "", http.StatusForbidden},
+		{http.MethodPost, "/api/v1/todos/create", "XMLHttpRequest", "", http.StatusNoContent},
+		// Non-admin Bearer token must NOT bypass CSRF guard.
+		{http.MethodPost, "/api/v1/todos/create", "", "Bearer arbitrary-token", http.StatusForbidden},
+		{http.MethodPost, "/api/v1/todos/create", "", "Basic dXNlcjpwYXNz", http.StatusForbidden},
+		// Personal admin API key Bearer token (sk-admin-...) bypasses CSRF.
+		{http.MethodPost, "/api/v1/todos/create", "", "Bearer " + biz.AdminAPIKeyPrefix + "abc123", http.StatusNoContent},
+		{http.MethodGet, "/api/v1/todos/list", "", "", http.StatusNoContent},
 		// Only the API is guarded; gRPC and the SPA are not cookie-authenticated forms.
-		{http.MethodPost, "/somewhere", "", http.StatusNoContent},
+		{http.MethodPost, "/somewhere", "", "", http.StatusNoContent},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		if tc.header != "" {
 			req.Header.Set("X-Requested-With", tc.header)
 		}
+		if tc.auth != "" {
+			req.Header.Set("Authorization", tc.auth)
+		}
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		if rec.Code != tc.want {
-			t.Errorf("%s %s (X-Requested-With=%q) = %d, want %d", tc.method, tc.path, tc.header, rec.Code, tc.want)
+			t.Errorf("%s %s (X-Requested-With=%q Auth=%q) = %d, want %d", tc.method, tc.path, tc.header, tc.auth, rec.Code, tc.want)
 		}
 		if tc.want == http.StatusForbidden && decodeErrorBody(t, rec).Code != "csrf_failed" {
 			t.Errorf("%s %s: want code csrf_failed", tc.method, tc.path)
@@ -476,5 +486,119 @@ func TestV0VoiceStaticRouteMatchesBeforeIDParam(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v0/voices/verifications/ver-456", nil))
 	if rec.Code != http.StatusOK || stub.called != "get_verification" || stub.gotID != "ver-456" {
 		t.Fatalf("GET /v0/voices/verifications/ver-456: code=%d called=%q id=%q body=%s", rec.Code, stub.called, stub.gotID, rec.Body)
+	}
+}
+
+func TestControlPlaneBodySizeLimit413(t *testing.T) {
+	oversized := bytes.Repeat([]byte("a"), maxControlPlaneBodyBytes+10)
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/suno/groups", bytes.NewReader(oversized))
+	var dst sunov1.CreateSunoGroupRequest
+	err := decodeRequest(req, &dst)
+	se := kerrors.FromError(err)
+	if err == nil || se.Code != http.StatusRequestEntityTooLarge || se.Reason != "PAYLOAD_TOO_LARGE" {
+		t.Fatalf("oversized /api/ body: err=%v (code=%d reason=%s), want 413 PAYLOAD_TOO_LARGE", err, se.Code, se.Reason)
+	}
+}
+
+func TestDecodeV0MultipartVoiceRecordingRejectsNaNAndInf(t *testing.T) {
+	for _, field := range []string{"vocal_start_s", "vocal_end_s"} {
+		for _, val := range []string{"NaN", "nan", "Inf", "+Inf", "-Inf", "Infinity"} {
+			var dst sunov0.V0UploadVoiceRecordingRequest
+			err := decodeRequest(voiceRecordingRequest(t, map[string]string{field: val}), &dst)
+			se := kerrors.FromError(err)
+			if err == nil || se.Code != http.StatusBadRequest || se.Reason != "INVALID_REQUEST" {
+				t.Errorf("%s=%q: err=%v, want 400 INVALID_REQUEST", field, val, err)
+			}
+		}
+	}
+}
+
+type trackingReader struct {
+	readCalled bool
+	inner      io.Reader
+}
+
+func (tr *trackingReader) Read(p []byte) (int, error) {
+	tr.readCalled = true
+	return tr.inner.Read(p)
+}
+
+func TestV0PreDecodeBearerGuardRejectsBeforeReadingBody(t *testing.T) {
+	dec := requestDecoder(func(_ context.Context, hdr string) (bool, error) {
+		return hdr == "Bearer sk-suno-valid", nil
+	})
+
+	// Missing or invalid Bearer must fail with 401 WITHOUT reading a single byte of the body.
+	for _, hdr := range []string{"", "Basic abc", "Bearer sk-suno-invalid"} {
+		tr := &trackingReader{inner: strings.NewReader(`{"description":"big body"}`)}
+		req := httptest.NewRequest(http.MethodPost, "/v0/audio", tr)
+		if hdr != "" {
+			req.Header.Set("Authorization", hdr)
+		}
+		var dst sunov0.V0CreateAudioRequest
+		err := dec(req, &dst)
+		se := kerrors.FromError(err)
+		if err == nil || se.Code != http.StatusUnauthorized {
+			t.Fatalf("Authorization=%q: err=%v, want 401", hdr, err)
+		}
+		if tr.readCalled {
+			t.Fatalf("Authorization=%q: request body was read before auth rejection", hdr)
+		}
+	}
+
+	// Valid Bearer proceeds to decode body.
+	tr := &trackingReader{inner: strings.NewReader(`{"description":"ok"}`)}
+	req := httptest.NewRequest(http.MethodPost, "/v0/audio", tr)
+	req.Header.Set("Authorization", "Bearer sk-suno-valid")
+	var dst sunov0.V0CreateAudioRequest
+	if err := dec(req, &dst); err != nil {
+		t.Fatalf("valid Bearer decode failed: %v", err)
+	}
+	if !tr.readCalled || dst.GetDescription() != "ok" {
+		t.Fatalf("expected body decoded, readCalled=%v desc=%q", tr.readCalled, dst.GetDescription())
+	}
+}
+
+func TestSecurityHeadersCacheControlAndHTTPServerLimits(t *testing.T) {
+	// encodeResponse sets Cache-Control: no-store on /api/ responses.
+	rec := httptest.NewRecorder()
+	if err := encodeResponse(rec, httptest.NewRequest(http.MethodGet, "/api/admin/suno/groups", nil), &sunov1.ListSunoGroupsReply{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("/api/ Cache-Control = %q, want no-store", got)
+	}
+
+	// securityHeaders filter sets security headers and conditional HSTS.
+	for _, secure := range []bool{false, true} {
+		h := securityHeaders(secure)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/auth/me", nil))
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" ||
+			rec.Header().Get("X-Frame-Options") != "DENY" ||
+			rec.Header().Get("Referrer-Policy") != "no-referrer" ||
+			rec.Header().Get("Content-Security-Policy") == "" {
+			t.Fatalf("missing security headers (secure=%v): %v", secure, rec.Header())
+		}
+		hasHSTS := rec.Header().Get("Strict-Transport-Security") != ""
+		if hasHSTS != secure {
+			t.Fatalf("secure=%v: Strict-Transport-Security present=%v, want %v", secure, hasHSTS, secure)
+		}
+	}
+
+	// NewHTTPServer applies hardened server timeouts and header size limits.
+	metrics, cleanup, err := NewMetrics(&conf.Server{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	srv := NewHTTPServer(&conf.Server{Http: &conf.Server_HTTP{}}, &Services{
+		Authenticator: service.NewAuthenticator(nil, service.NewCookies(&conf.Auth{CookieSecure: true}, biz.AuthOptions{})),
+	}, metrics)
+	if srv.ReadHeaderTimeout != 10*time.Second || srv.IdleTimeout != 60*time.Second || srv.MaxHeaderBytes != 64<<10 {
+		t.Fatalf("unexpected HTTP server limits: ReadHeaderTimeout=%v IdleTimeout=%v MaxHeaderBytes=%d",
+			srv.ReadHeaderTimeout, srv.IdleTimeout, srv.MaxHeaderBytes)
 	}
 }

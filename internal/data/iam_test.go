@@ -71,10 +71,10 @@ func TestBuiltinRolesAndUserRules(t *testing.T) {
 
 }
 
-func TestRetiredPermissionsArePruned(t *testing.T) {
+func TestUnrecognizedPermissionsArePreserved(t *testing.T) {
 	d := newIntegrationData(t)
 	ctx := context.Background()
-	r, err := d.db.Role.Create().SetCode("ops").SetName("Ops").SetPermissions([]string{biz.PermUserRead, "legacy:retired"}).Save(ctx)
+	r, err := d.db.Role.Create().SetCode("ops").SetName("Ops").SetPermissions([]string{biz.PermUserRead, "future:perm"}).Save(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,8 +82,8 @@ func TestRetiredPermissionsArePruned(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := NewRoleRepo(d).Get(ctx, r.ID)
-	if len(got.Permissions) != 1 || got.Permissions[0] != biz.PermUserRead {
-		t.Fatalf("permissions = %v, want only user:read", got.Permissions)
+	if len(got.Permissions) != 2 || got.Permissions[0] != biz.PermUserRead || got.Permissions[1] != "future:perm" {
+		t.Fatalf("permissions = %v, want unrecognized future permission preserved", got.Permissions)
 	}
 }
 
@@ -142,13 +142,22 @@ func TestAuthState(t *testing.T) {
 		t.Fatal("ResetHits did not reset")
 	}
 
-	// Access cache: per user and global invalidation.
-	_ = s.CacheAccess(ctx, user, &biz.Access{Permissions: []string{biz.PermUserRead}})
-	if a, _ := s.CachedAccess(ctx, user); a == nil || !a.Has(biz.PermUserRead) {
+	// Access cache: per user and global invalidation, plus stale version write guard.
+	_, ver, err := s.CachedAccess(ctx, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.CacheAccess(ctx, user, ver, &biz.Access{Permissions: []string{biz.PermUserRead}})
+	if a, _, _ := s.CachedAccess(ctx, user); a == nil || !a.Has(biz.PermUserRead) {
 		t.Fatal("cached access lost")
 	}
 	_ = s.InvalidateAllAccess(ctx)
-	if a, _ := s.CachedAccess(ctx, user); a != nil {
+	if a, _, _ := s.CachedAccess(ctx, user); a != nil {
 		t.Fatal("access survived a global invalidation")
+	}
+	// Writing with the stale pre-invalidation version must not poison the bumped version.
+	_ = s.CacheAccess(ctx, user, ver, &biz.Access{Permissions: []string{biz.PermUserRead}})
+	if a, _, _ := s.CachedAccess(ctx, user); a != nil {
+		t.Fatal("stale version poisoned the access cache after global invalidation")
 	}
 }

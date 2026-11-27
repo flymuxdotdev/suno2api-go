@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
@@ -139,7 +140,10 @@ func newTestApp(t *testing.T) *testApp {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oidc := data.NewOIDCProvider()
+	oidc := data.NewOIDCProvider(
+		data.WithOIDCHTTPClient(&http.Client{Timeout: 10 * time.Second}),
+		data.WithOIDCAllowLoopbackHTTP(),
+	)
 	adminKeys := data.NewAdminAPIKeyRepo(d)
 	authUC := biz.NewAuthUsecase(users, roles, settings, state, adminKeys, mail, box, oidc, opts)
 	userUC := biz.NewUserUsecase(users, roles, state, adminKeys)
@@ -155,7 +159,7 @@ func newTestApp(t *testing.T) *testApp {
 	t.Cleanup(mcleanup)
 	srv := server.NewHTTPServer(cs, &server.Services{
 		Auth:          service.NewAuthService(authUC, cookies, ips),
-		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, adminKeys, opts)),
+		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, adminKeys, opts), cookies, ips),
 		User:          service.NewUserService(userUC),
 		Role:          service.NewRoleService(biz.NewRoleUsecase(roles, state)),
 		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings, roles, box, oidc, nil, nil, nil, opts)),
@@ -419,12 +423,20 @@ func TestE2EChangePassword(t *testing.T) {
 	here, elsewhere := app.browser(), app.browser()
 	here.mustLogin(adminEmail, adminPassword)
 	elsewhere.mustLogin(adminEmail, adminPassword)
+	oldCookie := here.cookie("suno2api_session").Value
 
 	expect(t, here.post("/api/account/password", map[string]string{"currentPassword": "wrong-password", "newPassword": "brand-new-password"}), 400, "invalid_password")
 	expect(t, here.post("/api/account/password", map[string]string{"currentPassword": adminPassword, "newPassword": "brand-new-password"}), 200, "")
-	// Other sessions end; this one stays.
+	// Other sessions end; this browser stays signed in with a rotated token and the old token is revoked.
 	expect(t, elsewhere.get("/api/auth/me"), 401, "unauthorized")
 	expect(t, here.get("/api/auth/me"), 200, "")
+	if newCookie := here.cookie("suno2api_session").Value; newCookie == "" || newCookie == oldCookie {
+		t.Fatalf("session cookie was not rotated on password change")
+	}
+	stale := app.browser()
+	u, _ := url.Parse(app.url)
+	stale.http.Jar.SetCookies(u, []*http.Cookie{{Name: "suno2api_session", Value: oldCookie, Path: "/"}})
+	expect(t, stale.get("/api/auth/me"), 401, "unauthorized")
 }
 
 // Local two-factor sign-in is gone: a password completes the login in one

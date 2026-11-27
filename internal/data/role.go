@@ -10,7 +10,6 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/user"
 
 	"entgo.io/ent/dialect/sql"
-	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
 )
 
@@ -179,8 +178,9 @@ var builtinRoles = []struct {
 	{biz.RoleUser, "用户", "自助注册的账号默认获得此角色", false},
 }
 
-// ensureIAM creates missing built-in roles and drops permission codes that
-// are no longer declared in biz from every role. Safe to run concurrently.
+// ensureIAM creates missing built-in roles. Unrecognized permission codes on
+// existing roles are preserved so older replicas do not strip future-version
+// permissions during rolling upgrades. Safe to run concurrently.
 func ensureIAM(ctx context.Context, db *ent.Client) error {
 	for _, b := range builtinRoles {
 		err := db.Role.Create().
@@ -196,20 +196,6 @@ func ensureIAM(ctx context.Context, db *ent.Client) error {
 		if err != nil && !ent.IsNotFound(err) && !isNoRows(err) {
 			return err
 		}
-	}
-	roles, err := db.Role.Query().All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, r := range roles {
-		kept := slices.DeleteFunc(slices.Clone(r.Permissions), func(c string) bool { return !biz.IsPermissionCode(c) })
-		if len(kept) == len(r.Permissions) {
-			continue
-		}
-		if err := db.Role.UpdateOneID(r.ID).SetPermissions(kept).Exec(ctx); err != nil {
-			return err
-		}
-		log.Info("pruned retired permission codes", "role", r.Code, "kept", kept)
 	}
 	return nil
 }

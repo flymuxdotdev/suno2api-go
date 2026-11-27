@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"mime/multipart"
 	stdhttp "net/http"
 	"reflect"
@@ -11,16 +13,21 @@ import (
 	"strings"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
+	"github.com/aapeli/suno2api-go/internal/biz"
 
 	"github.com/go-kratos/kratos/v3/encoding/protojson"
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/go-kratos/kratos/v3/transport/http"
+	"github.com/google/uuid"
 	stdprotojson "google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
-const maxV0RequestBodyBytes = 32 << 20 // 32 MiB for audio uploads
+const (
+	maxControlPlaneBodyBytes = 1 << 20  // 1 MiB for /api/ JSON requests
+	maxV0RequestBodyBytes    = 32 << 20 // 32 MiB for /v0/ audio uploads
+)
 
 var (
 	v0MarshalOpts = stdprotojson.MarshalOptions{
@@ -44,6 +51,24 @@ func isV0Path(path string) bool {
 // lists as [], while unset proto3 optional fields remain omitted), matching
 // Suno's official /v0/ contract.
 
+// requestDecoder wraps decodeRequest with a pre-decode /v0/ Bearer guard so
+// unauthenticated or invalid /v0/ callers are rejected before buffering up to
+// 32 MiB of multipart or JSON body.
+func requestDecoder(v0Auth func(ctx context.Context, authHeader string) (bool, error)) http.DecodeRequestFunc {
+	return func(r *stdhttp.Request, v any) error {
+		if isV0Path(r.URL.Path) && v0Auth != nil {
+			ok, err := v0Auth(r.Context(), r.Header.Get("Authorization"))
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return kerrors.Unauthorized("UNAUTHORIZED", "Missing or invalid API key")
+			}
+		}
+		return decodeRequest(r, v)
+	}
+}
+
 func decodeRequest(r *stdhttp.Request, v any) error {
 	msg, ok := protoTarget(v)
 	if !ok {
@@ -52,9 +77,13 @@ func decodeRequest(r *stdhttp.Request, v any) error {
 	if isV0Path(r.URL.Path) {
 		return decodeV0Request(r, msg)
 	}
-	data, err := io.ReadAll(r.Body)
+	limited := io.LimitReader(r.Body, maxControlPlaneBodyBytes+1)
+	data, err := io.ReadAll(limited)
 	if err != nil {
-		return kerrors.BadRequest("BAD_REQUEST", err.Error())
+		return kerrors.BadRequest("BAD_REQUEST", "Failed to read request body")
+	}
+	if len(data) > maxControlPlaneBodyBytes {
+		return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
 	}
 	if len(data) == 0 {
 		return nil
@@ -178,8 +207,8 @@ func decodeV0MultipartVoiceRecording(r *stdhttp.Request, dst *sunov0.V0UploadVoi
 			continue
 		}
 		value, perr := strconv.ParseFloat(raw, 64)
-		if perr != nil {
-			return kerrors.BadRequest("INVALID_REQUEST", field.name+" must be a number")
+		if perr != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+			return kerrors.BadRequest("INVALID_REQUEST", field.name+" must be a finite number")
 		}
 		*field.value = &value
 	}
@@ -233,6 +262,7 @@ func encodeResponse(w stdhttp.ResponseWriter, r *stdhttp.Request, v any) error {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	_, err = w.Write(data)
 	return err
 }
@@ -254,6 +284,7 @@ var statusCodes = map[int]string{
 	404: "not_found",
 	405: "method_not_allowed",
 	409: "conflict",
+	413: "payload_too_large",
 	422: "validation_error",
 	429: "rate_limited",
 	499: "client_closed_request",
@@ -305,6 +336,9 @@ func encodeV0Error(w stdhttp.ResponseWriter, r *stdhttp.Request, se *kerrors.Err
 	if err != nil {
 		w.WriteHeader(stdhttp.StatusInternalServerError)
 		return
+	}
+	if w.Header().Get("X-Request-Id") == "" {
+		w.Header().Set("X-Request-Id", uuid.NewString())
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -366,7 +400,11 @@ func csrfGuard(next stdhttp.Handler) stdhttp.Handler {
 
 func hasBearerAuth(r *stdhttp.Request) bool {
 	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	return len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ")
+	if len(auth) <= 7 || !strings.EqualFold(auth[:7], "Bearer ") {
+		return false
+	}
+	tok := strings.TrimSpace(auth[7:])
+	return strings.HasPrefix(tok, biz.AdminAPIKeyPrefix)
 }
 
 func safeMethod(method string) bool {

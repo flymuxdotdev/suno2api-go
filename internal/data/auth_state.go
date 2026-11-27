@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
@@ -15,8 +17,20 @@ import (
 )
 
 const (
-	accessCacheTTL = 10 * time.Minute
+	accessCacheTTL     = 10 * time.Minute
+	maxSessionLifetime = 30 * 24 * time.Hour
 )
+
+// cacheAccessScript atomically writes a user's access cache entry only if the
+// per-user invalidation version has not advanced since CachedAccess read it.
+// Both KEYS share the {userID} hash tag so the script is cluster-safe.
+var cacheAccessScript = redis.NewScript(`
+local cur = redis.call('GET', KEYS[1])
+if not cur then cur = '0' end
+if cur ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[2], ARGV[2], 'EX', tonumber(ARGV[3]))
+return 1
+`)
 
 // authState keeps short-lived sign-in state in Redis. Every token is
 // stored only as its SHA-256, so a Redis dump cannot be replayed as cookies
@@ -27,13 +41,18 @@ const (
 // between the two leaves at worst a stale index entry, which RevokeSessions
 // tolerates and which expires with the index.
 type authState struct {
-	data       *Data
-	sessionTTL time.Duration
+	data          *Data
+	sessionTTL    time.Duration
+	maxSessionTTL time.Duration
 }
 
 // NewAuthStateRepo creates a biz.AuthStateRepo backed by Redis.
 func NewAuthStateRepo(data *Data, c *conf.Auth) biz.AuthStateRepo {
-	s := &authState{data: data, sessionTTL: 7 * 24 * time.Hour}
+	s := &authState{
+		data:          data,
+		sessionTTL:    7 * 24 * time.Hour,
+		maxSessionTTL: maxSessionLifetime,
+	}
 	if c.GetSessionTtl() != nil {
 		s.sessionTTL = c.GetSessionTtl().AsDuration()
 	}
@@ -56,8 +75,11 @@ func (s *authState) rateKey(scope, ident string) string {
 	return redisKey("ratelimit", scope, ident)
 }
 func (s *authState) accessVersionKey() string { return redisKey("access_version") }
+func (s *authState) userAccessVerKey(id uuid.UUID) string {
+	return redisKey("access", "{"+id.String()+"}", "ver")
+}
 func (s *authState) accessKey(version string, id uuid.UUID) string {
-	return redisKey("access", version, id.String())
+	return redisKey("access", "{"+id.String()+"}", version)
 }
 
 func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, userAgent string) (string, error) {
@@ -66,12 +88,13 @@ func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, use
 	if len(userAgent) > 256 {
 		userAgent = userAgent[:256]
 	}
+	ttl := min(s.sessionTTL, s.maxSessionTTL)
 	key, index := s.sessionKey(hash), s.userSessionsKey(userID)
 	_, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
 		p.HSet(ctx, key, "user_id", userID.String(), "created_at", time.Now().Unix(), "ip", ip, "user_agent", userAgent)
-		p.Expire(ctx, key, s.sessionTTL)
+		p.Expire(ctx, key, ttl)
 		p.SAdd(ctx, index, hash)
-		p.Expire(ctx, index, s.sessionTTL)
+		p.Expire(ctx, index, ttl)
 		return nil
 	})
 	return token, err
@@ -80,32 +103,54 @@ func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, use
 func (s *authState) GetSession(ctx context.Context, token string) (*biz.Session, error) {
 	hash := secure.HashToken(token)
 	key := s.sessionKey(hash)
-	var userField *redis.StringCmd
+	var fields *redis.SliceCmd
 	var ttl *redis.DurationCmd
 	if _, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
-		userField = p.HGet(ctx, key, "user_id")
+		fields = p.HMGet(ctx, key, "user_id", "created_at")
 		ttl = p.TTL(ctx, key)
 		return nil
 	}); err != nil && !errors.Is(err, redis.Nil) {
 		return nil, err
 	}
-	raw, err := userField.Result()
-	if errors.Is(err, redis.Nil) {
+	vals, err := fields.Result()
+	if errors.Is(err, redis.Nil) || len(vals) < 2 || vals[0] == nil {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	userID, err := uuid.Parse(raw)
+	rawUser, ok := vals[0].(string)
+	if !ok || rawUser == "" {
+		return nil, nil
+	}
+	userID, err := uuid.Parse(rawUser)
 	if err != nil {
 		return nil, nil
 	}
 	session := &biz.Session{TokenHash: hash, UserID: userID}
-	// Slide in the second half of the TTL, so active users stay signed in
-	// without rewriting the cookie on every request.
-	if left := ttl.Val(); left >= 0 && left < s.sessionTTL/2 {
+
+	// Enforce absolute session lifetime based on created_at so sliding renewal
+	// can never extend a session indefinitely.
+	rawCreated, _ := vals[1].(string)
+	createdAt, err := strconv.ParseInt(rawCreated, 10, 64)
+	if err != nil || createdAt <= 0 {
+		_ = s.RevokeSession(ctx, session)
+		return nil, nil
+	}
+	decision := evaluateSessionExpiry(createdAt, ttl.Val(), s.sessionTTL, s.maxSessionTTL, time.Now())
+	if decision.expired {
+		_ = s.RevokeSession(ctx, session)
+		return nil, nil
+	}
+	if decision.clampTTL > 0 {
+		if err := s.rdb().Expire(ctx, key, decision.clampTTL).Err(); err != nil {
+			return nil, err
+		}
+		return session, nil
+	}
+	if decision.renewTTL > 0 {
 		if _, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
-			p.Expire(ctx, key, s.sessionTTL)
+			p.Expire(ctx, key, decision.renewTTL)
 			p.Expire(ctx, s.userSessionsKey(userID), s.sessionTTL)
 			return nil
 		}); err != nil {
@@ -114,6 +159,35 @@ func (s *authState) GetSession(ctx context.Context, token string) (*biz.Session,
 		session.Renewed = true
 	}
 	return session, nil
+}
+
+type sessionExpiryDecision struct {
+	expired  bool
+	clampTTL time.Duration
+	renewTTL time.Duration
+}
+
+// evaluateSessionExpiry computes whether a session has exceeded its absolute
+// lifetime, needs its Redis TTL clamped to remaining absolute lifetime, or
+// should slide in the second half of sessionTTL (capped by remaining lifetime).
+func evaluateSessionExpiry(createdAt int64, left, sessionTTL, maxSessionTTL time.Duration, now time.Time) sessionExpiryDecision {
+	if createdAt <= 0 {
+		return sessionExpiryDecision{expired: true}
+	}
+	remaining := time.Unix(createdAt, 0).Add(maxSessionTTL).Sub(now)
+	if remaining <= 0 {
+		return sessionExpiryDecision{expired: true}
+	}
+	if left > remaining {
+		return sessionExpiryDecision{clampTTL: remaining}
+	}
+	if left >= 0 && left < sessionTTL/2 {
+		nextTTL := min(sessionTTL, remaining)
+		if nextTTL > left {
+			return sessionExpiryDecision{renewTTL: nextTTL}
+		}
+	}
+	return sessionExpiryDecision{}
 }
 
 func (s *authState) RevokeSession(ctx context.Context, session *biz.Session) error {
@@ -224,46 +298,82 @@ func (s *authState) accessVersion(ctx context.Context) (string, error) {
 	return v, err
 }
 
-func (s *authState) CachedAccess(ctx context.Context, userID uuid.UUID) (*biz.Access, error) {
-	version, err := s.accessVersion(ctx)
-	if err != nil {
-		return nil, err
+func (s *authState) userAccessVersion(ctx context.Context, userID uuid.UUID) (string, error) {
+	v, err := s.rdb().Get(ctx, s.userAccessVerKey(userID)).Result()
+	if errors.Is(err, redis.Nil) {
+		return "0", nil
 	}
+	return v, err
+}
+
+func (s *authState) CachedAccess(ctx context.Context, userID uuid.UUID) (*biz.Access, string, error) {
+	globalVer, err := s.accessVersion(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	userVer, err := s.userAccessVersion(ctx, userID)
+	if err != nil {
+		return nil, "", err
+	}
+	version := globalVer + ":" + userVer
 	raw, err := s.rdb().Get(ctx, s.accessKey(version, userID)).Bytes()
 	if errors.Is(err, redis.Nil) {
-		return nil, nil
+		return nil, version, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, version, err
 	}
 	var c cachedAccess
 	if err := json.Unmarshal(raw, &c); err != nil {
-		return nil, nil
+		return nil, version, nil
 	}
 	if c.Permissions == nil {
 		c.Permissions = []string{}
 	}
-	return &biz.Access{IsSuper: c.IsSuper, Permissions: c.Permissions}, nil
+	return &biz.Access{IsSuper: c.IsSuper, Permissions: c.Permissions}, version, nil
 }
 
-func (s *authState) CacheAccess(ctx context.Context, userID uuid.UUID, a *biz.Access) error {
-	version, err := s.accessVersion(ctx)
+func (s *authState) CacheAccess(ctx context.Context, userID uuid.UUID, version string, a *biz.Access) error {
+	globalVer, userVer, ok := strings.Cut(version, ":")
+	if !ok || globalVer == "" || userVer == "" {
+		var err error
+		globalVer, err = s.accessVersion(ctx)
+		if err != nil {
+			return err
+		}
+		userVer, err = s.userAccessVersion(ctx, userID)
+		if err != nil {
+			return err
+		}
+		version = globalVer + ":" + userVer
+	}
+	// Do not populate a bumped global version with a stale DB read.
+	curGlobalVer, err := s.accessVersion(ctx)
 	if err != nil {
 		return err
+	}
+	if curGlobalVer != globalVer {
+		return nil
 	}
 	raw, err := json.Marshal(cachedAccess{IsSuper: a.IsSuper, Permissions: a.Permissions})
 	if err != nil {
 		return err
 	}
-	return s.rdb().Set(ctx, s.accessKey(version, userID), raw, accessCacheTTL).Err()
+	ttlSecs := int(accessCacheTTL / time.Second)
+	return cacheAccessScript.Run(ctx, s.rdb(),
+		[]string{s.userAccessVerKey(userID), s.accessKey(version, userID)},
+		userVer, raw, ttlSecs,
+	).Err()
 }
 
 func (s *authState) InvalidateAccess(ctx context.Context, userID uuid.UUID) error {
-	version, err := s.accessVersion(ctx)
-	if err != nil {
-		return err
-	}
-	return s.rdb().Del(ctx, s.accessKey(version, userID)).Err()
+	verKey := s.userAccessVerKey(userID)
+	_, err := s.rdb().TxPipelined(ctx, func(p redis.Pipeliner) error {
+		p.Incr(ctx, verKey)
+		p.Expire(ctx, verKey, accessCacheTTL*2)
+		return nil
+	})
+	return err
 }
 
 // InvalidateAllAccess bumps the version; old entries expire on their own.

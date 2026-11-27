@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -21,12 +22,14 @@ const defaultWorkerConcurrency = 10
 // sunoTasks are retried on the short, capped backoff below: their work is
 // waiting on them.
 var sunoTasks = map[string]bool{
-	biz.TaskSunoSubmitClip:   true,
-	biz.TaskSunoPollClip:     true,
-	biz.TaskSunoMediaIngest:  true,
-	biz.TaskSunoVoiceBind:    true,
-	biz.TaskSunoSweepClips:   true,
-	biz.TaskSunoMaintainPool: true,
+	biz.TaskSunoSubmitClip:     true,
+	biz.TaskSunoPollClip:       true,
+	biz.TaskSunoMediaIngest:    true,
+	biz.TaskSunoMIDI:           true,
+	biz.TaskSunoVoiceRecording: true,
+	biz.TaskSunoVoiceBind:      true,
+	biz.TaskSunoSweepClips:     true,
+	biz.TaskSunoMaintainPool:   true,
 }
 
 // scheduledTask is one task the scheduler enqueues on its own. Unique keeps
@@ -107,25 +110,31 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 				}
 				return asynq.DefaultRetryDelayFunc(n, err, t)
 			},
-			ErrorHandler: asynq.ErrorHandlerFunc(func(ctx context.Context, t *asynq.Task, err error) {
-				retried, _ := asynq.GetRetryCount(ctx)
-				maxRetry, _ := asynq.GetMaxRetry(ctx)
-				log.Warn("background task failed", "type", t.Type(), "retried", retried, "max_retry", maxRetry, "err", err)
-				if maxRetry > 0 && retried >= maxRetry {
-					tasks.FinalizeExhausted(ctx, t, err)
-				}
-			}),
+			ErrorHandler: newWorkerErrorHandler(tasks.FinalizeExhausted),
 		}),
-		scheduler: asynq.NewSchedulerFromRedisClient(rdb, &asynq.SchedulerOpts{Logger: logger, Location: time.Local}),
+		scheduler: asynq.NewSchedulerFromRedisClient(rdb, &asynq.SchedulerOpts{Logger: logger, Location: time.UTC}),
 		mux:       asynq.NewServeMux(),
 	}
 	tasks.Register(w.mux)
 	for _, s := range allSchedules(tuning) {
-		if _, err := w.scheduler.Register(s.cron, asynq.NewTask(s.task, nil), asynq.Unique(s.unique)); err != nil {
+		if _, err := w.scheduler.Register(s.cron, asynq.NewTask(s.task, nil), asynq.Unique(s.unique), asynq.MaxRetry(0)); err != nil {
 			return nil, fmt.Errorf("worker: schedule %s: %w", s.task, err)
 		}
 	}
 	return w, nil
+}
+
+func newWorkerErrorHandler(finalize func(context.Context, *asynq.Task, error)) asynq.ErrorHandlerFunc {
+	return func(ctx context.Context, t *asynq.Task, err error) {
+		retried, _ := asynq.GetRetryCount(ctx)
+		maxRetry, _ := asynq.GetMaxRetry(ctx)
+		log.Warn("background task failed", "type", t.Type(), "retried", retried, "max_retry", maxRetry, "err", err)
+		if (maxRetry > 0 && retried >= maxRetry) || errors.Is(err, asynq.SkipRetry) {
+			fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			finalize(fctx, t, err)
+		}
+	}
 }
 
 // Start implements transport.Server.

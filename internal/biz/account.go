@@ -31,30 +31,39 @@ func (uc *AccountUsecase) UpdateProfile(ctx context.Context, displayName string)
 	return uc.users.SetDisplayName(ctx, p.User.ID, displayName)
 }
 
-// ChangePassword signs out every other session. Requires an interactive session.
-func (uc *AccountUsecase) ChangePassword(ctx context.Context, current, next string) error {
+// ChangePassword updates the password, rotates the caller's session token,
+// revokes every previous session and personal admin API key, and returns the
+// new session token. Requires an interactive session.
+func (uc *AccountUsecase) ChangePassword(ctx context.Context, current, next string, client Client) (string, error) {
 	p, err := PrincipalFrom(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if p.Session == nil {
-		return ErrForbidden
+		return "", ErrForbidden
 	}
 	if !secure.VerifyPassword(p.User.PasswordHash, current) {
-		return ErrInvalidPassword
+		return "", ErrInvalidPassword
 	}
 	if err := uc.users.SetPasswordHash(ctx, p.User.ID, secure.HashPassword(next)); err != nil {
-		return err
+		return "", err
 	}
-	if err := uc.state.RevokeSessions(ctx, p.User.ID, p.Session.TokenHash); err != nil {
-		return err
+	newToken, err := uc.state.CreateSession(ctx, p.User.ID, client.IP, client.UserAgent)
+	if err != nil {
+		return "", err
+	}
+	if err := uc.state.RevokeSessions(ctx, p.User.ID, secure.HashToken(newToken)); err != nil {
+		return "", err
+	}
+	if err := uc.state.RevokeSession(ctx, p.Session); err != nil {
+		return "", err
 	}
 	if uc.keys != nil {
 		if err := uc.keys.DeleteAllByUser(ctx, p.User.ID); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return newToken, nil
 }
 
 // ListAdminAPIKeys returns the caller's own personal admin API keys.

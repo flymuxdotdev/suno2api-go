@@ -3,9 +3,14 @@ package biz
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+
+	kerrors "github.com/go-kratos/kratos/v3/errors"
+	"github.com/google/uuid"
 )
 
 func TestSafeRedirect(t *testing.T) {
@@ -57,53 +62,113 @@ func TestIsPrivilegedForSSOAutoLink(t *testing.T) {
 	if !isPrivilegedForSSOAutoLink(&Access{IsSuper: true}) {
 		t.Fatal("super admin must not be auto-linked")
 	}
-	for _, perm := range []string{PermSettingUpdate, PermUserUpdate, PermRoleUpdate} {
+	for _, perm := range []string{PermSettingRead, PermSettingUpdate, PermUserRead, PermUserUpdate, PermRoleUpdate, PermUsageRead} {
 		if !isPrivilegedForSSOAutoLink(&Access{Permissions: []string{perm}}) {
 			t.Fatalf("account with %s must not be auto-linked", perm)
 		}
 	}
-	if isPrivilegedForSSOAutoLink(&Access{Permissions: []string{PermSettingRead}}) {
-		t.Fatal("read-only account should remain eligible for email auto-link")
+	if isPrivilegedForSSOAutoLink(&Access{Permissions: nil}) {
+		t.Fatal("account with zero permissions should remain eligible for email auto-link")
+	}
+	if isPrivilegedForSSOAutoLink(&Access{Permissions: []string{}}) {
+		t.Fatal("account with empty permissions should remain eligible for email auto-link")
 	}
 }
 
-func TestSaveOIDC_RequiresSuperForProviderChangeAndClearsSecret(t *testing.T) {
+type stubOIDCProvider struct {
+	discoverErr error
+	discovery   *OIDCDiscovery
+}
+
+func (s *stubOIDCProvider) Discover(_ context.Context, _ string) (*OIDCDiscovery, error) {
+	if s.discoverErr != nil {
+		return nil, s.discoverErr
+	}
+	if s.discovery != nil {
+		return s.discovery, nil
+	}
+	return &OIDCDiscovery{
+		Issuer:                "https://sso.example.com",
+		AuthorizationEndpoint: "https://sso.example.com/auth",
+		TokenEndpoint:         "https://sso.example.com/token",
+	}, nil
+}
+
+func (s *stubOIDCProvider) AuthCodeURL(context.Context, OIDCClient, string, string, string) (string, error) {
+	return "", nil
+}
+
+func (s *stubOIDCProvider) Exchange(context.Context, OIDCClient, string, string) (*OIDCIdentity, error) {
+	return nil, nil
+}
+
+func TestSaveOIDC_RequiresSuperForSensitiveFieldsAndTestOIDC(t *testing.T) {
 	box, err := secure.NewBox("0123456789abcdef0123456789abcdef", "oidc-test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	repo := newMemSettingRepo()
+	roleID := uuid.New()
 	initial := OIDCSettings{
-		Enabled:            false,
-		Issuer:             "https://old.example.com",
-		ClientID:           "old-client",
-		ClientSecretSealed: box.Seal("old-secret"),
+		Enabled:             false,
+		ButtonLabel:         "Corp SSO",
+		Issuer:              "https://old.example.com",
+		ClientID:            "old-client",
+		ClientSecretSealed:  box.Seal("old-secret"),
+		AllowedEmailDomains: []string{"example.com"},
+		AutoCreateUsers:     false,
 	}
 	if err := repo.Save(context.Background(), settingOIDC, initial); err != nil {
 		t.Fatal(err)
 	}
-	uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, nil, AuthOptions{})
+	oidcProv := &stubOIDCProvider{}
+	uc := NewSettingUsecase(repo, nil, box, oidcProv, nil, nil, nil, AuthOptions{})
 
-	// Non-super with setting:update cannot change issuer or client ID.
 	nonSuperCtx := WithPrincipal(context.Background(), &Principal{
 		User:   &User{Email: "admin@example.com"},
 		Access: &Access{Permissions: []string{PermSettingUpdate}},
 	})
-	_, err = uc.SaveOIDC(nonSuperCtx, OIDCSettingsInput{
-		OIDCSettings: OIDCSettings{
-			Issuer:   "https://evil.example.com",
-			ClientID: "old-client",
-		},
-	})
-	if !errors.Is(err, ErrForbidden) {
-		t.Fatalf("expected ErrForbidden for non-super issuer change, got %v", err)
-	}
-
-	// Super admin changing issuer without re-entering secret clears old sealed secret.
 	superCtx := WithPrincipal(context.Background(), &Principal{
 		User:   &User{Email: "super@example.com"},
 		Access: &Access{IsSuper: true},
 	})
+
+	// TestOIDC requires IsSuper.
+	if _, err := uc.TestOIDC(nonSuperCtx, "https://sso.example.com"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("non-super TestOIDC = %v, want ErrForbidden", err)
+	}
+	if _, err := uc.TestOIDC(superCtx, "https://sso.example.com"); err != nil {
+		t.Fatalf("super TestOIDC = %v", err)
+	}
+
+	// Non-super cannot change any sensitive OIDC field.
+	sensitiveCases := map[string]OIDCSettingsInput{
+		"issuer": {OIDCSettings: func() OIDCSettings { s := initial; s.Issuer = "https://evil.example.com"; return s }()},
+		"client_id": {OIDCSettings: func() OIDCSettings { s := initial; s.ClientID = "new-client"; return s }()},
+		"client_secret": {OIDCSettings: initial, ClientSecret: "new-secret"},
+		"enabled": {OIDCSettings: func() OIDCSettings { s := initial; s.Enabled = true; return s }()},
+		"allowed_email_domains": {OIDCSettings: func() OIDCSettings { s := initial; s.AllowedEmailDomains = nil; return s }()},
+		"auto_create_users": {OIDCSettings: func() OIDCSettings { s := initial; s.AutoCreateUsers = true; return s }()},
+		"default_role_id": {OIDCSettings: func() OIDCSettings { s := initial; s.DefaultRoleID = &roleID; return s }()},
+		"password_login_disabled": {OIDCSettings: func() OIDCSettings { s := initial; s.PasswordLoginDisabled = true; return s }()},
+		"scopes": {OIDCSettings: func() OIDCSettings { s := initial; s.Scopes = []string{"profile"}; return s }()},
+	}
+	for name, in := range sensitiveCases {
+		t.Run("non-super blocked on "+name, func(t *testing.T) {
+			if _, err := uc.SaveOIDC(nonSuperCtx, in); !errors.Is(err, ErrForbidden) {
+				t.Fatalf("SaveOIDC(%s) = %v, want ErrForbidden", name, err)
+			}
+		})
+	}
+
+	// Non-super may still change non-sensitive ButtonLabel.
+	labelOnly := initial
+	labelOnly.ButtonLabel = "Company Login"
+	if saved, err := uc.SaveOIDC(nonSuperCtx, OIDCSettingsInput{OIDCSettings: labelOnly}); err != nil || saved.ButtonLabel != "Company Login" {
+		t.Fatalf("non-super ButtonLabel update = %+v, %v", saved, err)
+	}
+
+	// Super admin changing issuer without re-entering secret clears old sealed secret.
 	saved, err := uc.SaveOIDC(superCtx, OIDCSettingsInput{
 		OIDCSettings: OIDCSettings{
 			Issuer:   "https://new.example.com",
@@ -115,5 +180,75 @@ func TestSaveOIDC_RequiresSuperForProviderChangeAndClearsSecret(t *testing.T) {
 	}
 	if saved.ClientSecretSealed != "" {
 		t.Fatal("expected ClientSecretSealed to be cleared when issuer changes without new secret")
+	}
+
+	// ErrOIDCDiscoveryFailed must never reflect raw upstream HTTP body.
+	oidcProv.discoverErr = errors.New("oidc: 500 Internal Server Error: <html>INTERNAL_SECRET_BODY_12345</html>")
+	_, err = uc.TestOIDC(superCtx, "https://sso.example.com")
+	if err == nil {
+		t.Fatal("expected discovery error")
+	}
+	se := kerrors.FromError(err)
+	if strings.Contains(se.Error(), "INTERNAL_SECRET_BODY_12345") || strings.Contains(se.Metadata["detail"], "INTERNAL_SECRET_BODY_12345") {
+		t.Fatalf("raw upstream response leaked in discovery error: %+v", se)
+	}
+}
+
+func TestOIDCUserRefusesUnverifiedLocalAndAnyPermission(t *testing.T) {
+	now := time.Now()
+	unverifiedUser := &User{
+		ID:     uuid.New(),
+		Email:  "victim@example.com",
+		Status: UserActive,
+		Roles:  []*Role{{Code: RoleUser}},
+	}
+	privilegedUser := &User{
+		ID:              uuid.New(),
+		Email:           "viewer@example.com",
+		Status:          UserActive,
+		EmailVerifiedAt: &now,
+		Roles:           []*Role{{Code: "viewer", Permissions: []string{PermUsageRead}}},
+	}
+	plainVerifiedUser := &User{
+		ID:              uuid.New(),
+		Email:           "plain@example.com",
+		Status:          UserActive,
+		EmailVerifiedAt: &now,
+		Roles:           []*Role{{Code: RoleUser}},
+	}
+
+	users := &fakeUserRepo{
+		byEmail: map[string]*User{
+			unverifiedUser.Email:    unverifiedUser,
+			privilegedUser.Email:    privilegedUser,
+			plainVerifiedUser.Email: plainVerifiedUser,
+		},
+	}
+	uc := NewAuthUsecase(users, nil, nil, nil, nil, nil, nil, nil, AuthOptions{})
+	s := &OIDCSettings{Issuer: "https://idp.example.com"}
+
+	// Unverified local account must not be auto-linked.
+	if _, err := uc.oidcUser(context.Background(), s, &OIDCIdentity{
+		Subject: "sub-1", Email: unverifiedUser.Email, EmailVerified: true,
+	}); !errors.Is(err, ErrSSOUnverifiedAutoLink) {
+		t.Fatalf("unverified local account: err = %v, want ErrSSOUnverifiedAutoLink", err)
+	}
+	if users.addedIdentity || users.markedVerified {
+		t.Fatal("unverified local account was mutated on refused auto-link")
+	}
+
+	// Account with ANY permission (even read-only) must not be auto-linked.
+	if _, err := uc.oidcUser(context.Background(), s, &OIDCIdentity{
+		Subject: "sub-2", Email: privilegedUser.Email, EmailVerified: true,
+	}); !errors.Is(err, ErrSSOAutoLinkForbidden) {
+		t.Fatalf("privileged account: err = %v, want ErrSSOAutoLinkForbidden", err)
+	}
+
+	// Verified plain user with zero permissions is auto-linked.
+	got, err := uc.oidcUser(context.Background(), s, &OIDCIdentity{
+		Subject: "sub-3", Email: plainVerifiedUser.Email, EmailVerified: true,
+	})
+	if err != nil || got.ID != plainVerifiedUser.ID || !users.addedIdentity {
+		t.Fatalf("plain verified user auto-link = %v, %v, added=%v", got, err, users.addedIdentity)
 	}
 }

@@ -5,6 +5,7 @@ import (
 
 	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
 	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -14,11 +15,13 @@ import (
 type AccountService struct {
 	v1.UnimplementedAccountServiceServer
 
-	uc *biz.AccountUsecase
+	uc      *biz.AccountUsecase
+	cookies *Cookies
+	ips     *clientip.Resolver
 }
 
-func NewAccountService(uc *biz.AccountUsecase) *AccountService {
-	return &AccountService{uc: uc}
+func NewAccountService(uc *biz.AccountUsecase, cookies *Cookies, ips *clientip.Resolver) *AccountService {
+	return &AccountService{uc: uc, cookies: cookies, ips: ips}
 }
 
 func (s *AccountService) UpdateProfile(ctx context.Context, req *v1.UpdateProfileRequest) (*v1.User, error) {
@@ -40,7 +43,14 @@ func (s *AccountService) ChangePassword(ctx context.Context, req *v1.ChangePassw
 	if err := validNewPassword("newPassword", req.GetNewPassword()); err != nil {
 		return nil, err
 	}
-	return &emptypb.Empty{}, s.uc.ChangePassword(ctx, req.GetCurrentPassword(), req.GetNewPassword())
+	newToken, err := s.uc.ChangePassword(ctx, req.GetCurrentPassword(), req.GetNewPassword(), clientOf(ctx, s.ips))
+	if err != nil {
+		return nil, err
+	}
+	if s.cookies != nil && newToken != "" {
+		s.cookies.setSession(ctx, newToken)
+	}
+	return &emptypb.Empty{}, nil
 }
 
 func (s *AccountService) ListAdminApiKeys(ctx context.Context, _ *emptypb.Empty) (*v1.AdminApiKeyList, error) {

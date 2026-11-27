@@ -32,6 +32,22 @@ func TestPassword(t *testing.T) {
 	if !NeedsRehash(weaker) {
 		t.Fatal("a hash with old parameters does not want a rehash")
 	}
+	// Malformed/degenerate parameters must be rejected without panicking.
+	for _, bad := range []string{
+		"$argon2id$v=19$m=19456,t=0,p=1$c2FsdHNhbHRzYWx0c2FsdA$" + strings.Repeat("A", 43),
+		"$argon2id$v=19$m=19456,t=2,p=0$c2FsdHNhbHRzYWx0c2FsdA$" + strings.Repeat("A", 43),
+		"$argon2id$v=19$m=7,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA$" + strings.Repeat("A", 43),
+		"$argon2id$v=19$m=15,t=2,p=2$c2FsdHNhbHRzYWx0c2FsdA$" + strings.Repeat("A", 43),
+		"$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA$AAAA", // 3-byte key (<16)
+		"$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0c2FsdA$",     // 0-byte key
+	} {
+		if VerifyPassword(bad, "anything") {
+			t.Errorf("degenerate hash %q was accepted", bad)
+		}
+		if !NeedsRehash(bad) {
+			t.Errorf("degenerate hash %q did not report NeedsRehash", bad)
+		}
+	}
 }
 
 func TestTokens(t *testing.T) {

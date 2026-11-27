@@ -2,9 +2,14 @@ package biz
 
 import (
 	"context"
+	stderrors "errors"
 	"testing"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/go-kratos/kratos/v3/errors"
+	"github.com/google/uuid"
 )
 
 func TestAccessRules(t *testing.T) {
@@ -65,5 +70,299 @@ func TestValidCodes(t *testing.T) {
 	}
 	if _, err := validCodes([]string{PermUserRead, "nope:read"}); errors.FromError(err).Metadata["unknown"] != "nope:read" {
 		t.Fatalf("unknown code: %v", err)
+	}
+}
+
+// --- Fake repos for unit tests ---
+
+type fakeUserRepo struct {
+	byID           map[uuid.UUID]*User
+	byEmail        map[string]*User
+	addedIdentity  bool
+	markedVerified bool
+	updatedHash    string
+}
+
+func (r *fakeUserRepo) Get(_ context.Context, id uuid.UUID) (*User, error) {
+	if u, ok := r.byID[id]; ok {
+		return u, nil
+	}
+	return nil, ErrUserNotFound
+}
+
+func (r *fakeUserRepo) GetByEmail(_ context.Context, email string) (*User, error) {
+	if u, ok := r.byEmail[email]; ok {
+		return u, nil
+	}
+	return nil, ErrUserNotFound
+}
+
+func (r *fakeUserRepo) List(context.Context, UserFilter) ([]*User, int, error) { return nil, 0, nil }
+func (r *fakeUserRepo) Create(_ context.Context, u *User, _ []uuid.UUID) (*User, error) {
+	return u, nil
+}
+func (r *fakeUserRepo) Update(_ context.Context, id uuid.UUID, _ UserChanges) (*User, error) {
+	return r.byID[id], nil
+}
+func (r *fakeUserRepo) SetPasswordHash(_ context.Context, _ uuid.UUID, hash string) error {
+	r.updatedHash = hash
+	return nil
+}
+func (r *fakeUserRepo) SetDisplayName(_ context.Context, id uuid.UUID, _ string) (*User, error) {
+	return r.byID[id], nil
+}
+func (r *fakeUserRepo) MarkEmailVerified(context.Context, uuid.UUID) error {
+	r.markedVerified = true
+	return nil
+}
+func (r *fakeUserRepo) TouchLastLogin(context.Context, uuid.UUID) error { return nil }
+func (r *fakeUserRepo) Roles(_ context.Context, id uuid.UUID) ([]*Role, error) {
+	if u, ok := r.byID[id]; ok {
+		return u.Roles, nil
+	}
+	return nil, ErrUserNotFound
+}
+func (r *fakeUserRepo) GetByIdentity(context.Context, string, string) (*User, error) {
+	return nil, ErrUserNotFound
+}
+func (r *fakeUserRepo) AddIdentity(context.Context, uuid.UUID, UserIdentity) error {
+	r.addedIdentity = true
+	return nil
+}
+func (r *fakeUserRepo) CreateWithIdentity(_ context.Context, u *User, _ []uuid.UUID, _ UserIdentity) (*User, error) {
+	return u, nil
+}
+
+type fakeRoleRepo struct {
+	byID    map[uuid.UUID]*Role
+	updated bool
+	deleted bool
+}
+
+func (r *fakeRoleRepo) List(context.Context) ([]*Role, error) { return nil, nil }
+func (r *fakeRoleRepo) Get(_ context.Context, id uuid.UUID) (*Role, error) {
+	if role, ok := r.byID[id]; ok {
+		return role, nil
+	}
+	return nil, ErrRoleNotFound
+}
+func (r *fakeRoleRepo) GetByCode(context.Context, string) (*Role, error)     { return nil, ErrRoleNotFound }
+func (r *fakeRoleRepo) GetMany(context.Context, []uuid.UUID) ([]*Role, error) { return nil, nil }
+func (r *fakeRoleRepo) Create(_ context.Context, role *Role) (*Role, error)   { return role, nil }
+func (r *fakeRoleRepo) Update(_ context.Context, id uuid.UUID, _ RoleChanges) (*Role, error) {
+	r.updated = true
+	return r.byID[id], nil
+}
+func (r *fakeRoleRepo) Delete(context.Context, uuid.UUID) error {
+	r.deleted = true
+	return nil
+}
+func (r *fakeRoleRepo) UserCounts(context.Context, []uuid.UUID) (map[uuid.UUID]int, error) {
+	return map[uuid.UUID]int{}, nil
+}
+
+type fakeAuthStateRepo struct {
+	cachedAccess      *Access
+	accessVersion     string
+	writtenVersion    string
+	writtenAccess     *Access
+	createdSessions   []string
+	revokedSession    []string
+	revokedKeepHashes []string
+	hitKeys           []string
+	onCachedAccess    func()
+}
+
+func (s *fakeAuthStateRepo) CreateSession(_ context.Context, _ uuid.UUID, _, _ string) (string, error) {
+	tok := secure.NewToken()
+	s.createdSessions = append(s.createdSessions, tok)
+	return tok, nil
+}
+func (s *fakeAuthStateRepo) GetSession(context.Context, string) (*Session, error) { return nil, nil }
+func (s *fakeAuthStateRepo) RevokeSession(_ context.Context, sess *Session) error {
+	s.revokedSession = append(s.revokedSession, sess.TokenHash)
+	return nil
+}
+func (s *fakeAuthStateRepo) RevokeSessions(_ context.Context, _ uuid.UUID, keep string) error {
+	s.revokedKeepHashes = append(s.revokedKeepHashes, keep)
+	return nil
+}
+func (s *fakeAuthStateRepo) SaveOIDCLogin(context.Context, string, *OIDCLogin, time.Duration) error {
+	return nil
+}
+func (s *fakeAuthStateRepo) TakeOIDCLogin(context.Context, string) (*OIDCLogin, error) {
+	return nil, nil
+}
+func (s *fakeAuthStateRepo) IssueEmailToken(context.Context, EmailTokenKind, uuid.UUID, time.Duration) (string, error) {
+	return "tok", nil
+}
+func (s *fakeAuthStateRepo) ConsumeEmailToken(context.Context, EmailTokenKind, string) (uuid.UUID, error) {
+	return uuid.Nil, nil
+}
+func (s *fakeAuthStateRepo) Hit(_ context.Context, scope, ident string, _ int, _ time.Duration) (bool, error) {
+	s.hitKeys = append(s.hitKeys, scope+":"+ident)
+	return true, nil
+}
+func (s *fakeAuthStateRepo) ResetHits(context.Context, string, string) error { return nil }
+func (s *fakeAuthStateRepo) CachedAccess(context.Context, uuid.UUID) (*Access, string, error) {
+	if s.onCachedAccess != nil {
+		s.onCachedAccess()
+	}
+	return s.cachedAccess, s.accessVersion, nil
+}
+func (s *fakeAuthStateRepo) CacheAccess(_ context.Context, _ uuid.UUID, version string, a *Access) error {
+	s.writtenVersion = version
+	s.writtenAccess = a
+	return nil
+}
+func (s *fakeAuthStateRepo) InvalidateAccess(context.Context, uuid.UUID) error { return nil }
+func (s *fakeAuthStateRepo) InvalidateAllAccess(context.Context) error         { return nil }
+func (s *fakeAuthStateRepo) PruneSessionIndexes(context.Context) (int, error)  { return 0, nil }
+
+func TestLoadAccessPropagatesVersion(t *testing.T) {
+	uid := uuid.New()
+	users := &fakeUserRepo{byID: map[uuid.UUID]*User{
+		uid: {ID: uid, Roles: []*Role{{Permissions: []string{PermUserRead}}}},
+	}}
+	state := &fakeAuthStateRepo{accessVersion: "7:3"}
+	got, err := loadAccess(context.Background(), users, state, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Has(PermUserRead) {
+		t.Fatalf("got access = %+v", got)
+	}
+	if state.writtenVersion != "7:3" {
+		t.Fatalf("CacheAccess received version %q, want %q", state.writtenVersion, "7:3")
+	}
+}
+
+func TestUserUpdateEnsureCoversUsesFreshDBNotStaleCache(t *testing.T) {
+	targetID := uuid.New()
+	actorID := uuid.New()
+	// Target user has PermSettingUpdate in DB, while Redis cache still holds stale empty permissions.
+	users := &fakeUserRepo{byID: map[uuid.UUID]*User{
+		targetID: {
+			ID:     targetID,
+			Status: UserActive,
+			Roles:  []*Role{{Permissions: []string{PermSettingUpdate}}},
+		},
+	}}
+	state := &fakeAuthStateRepo{
+		cachedAccess:  &Access{Permissions: []string{}}, // stale cache!
+		accessVersion: "1:0",
+	}
+	uc := NewUserUsecase(users, &fakeRoleRepo{}, state, nil)
+	ctx := WithPrincipal(context.Background(), &Principal{
+		User:   &User{ID: actorID},
+		Access: &Access{Permissions: []string{PermUserUpdate}}, // lacks PermSettingUpdate
+	})
+	newName := "Hijacked"
+	if _, err := uc.Update(ctx, targetID, UserUpdate{DisplayName: &newName}); !stderrors.Is(err, ErrInsufficientManage) {
+		t.Fatalf("Update with stale cache = %v, want ErrInsufficientManage", err)
+	}
+}
+
+func TestRoleUsecaseBlocksTamperingWithHigherPrivilegedRole(t *testing.T) {
+	roleID := uuid.New()
+	roles := &fakeRoleRepo{byID: map[uuid.UUID]*Role{
+		roleID: {
+			ID:          roleID,
+			Code:        "ops_admin",
+			Name:        "Ops Admin",
+			Permissions: []string{PermUserRead, PermSettingUpdate},
+		},
+	}}
+	uc := NewRoleUsecase(roles, &fakeAuthStateRepo{})
+	actorCtx := WithPrincipal(context.Background(), &Principal{
+		User:   &User{ID: uuid.New()},
+		Access: &Access{Permissions: []string{PermRoleUpdate, PermRoleDelete, PermUserRead}}, // lacks PermSettingUpdate
+	})
+
+	// Attempting to strip PermSettingUpdate from ops_admin must fail.
+	stripped := []string{PermUserRead}
+	if _, err := uc.Update(actorCtx, roleID, RoleUpdate{Permissions: &stripped}); !stderrors.Is(err, ErrInsufficientGrant) {
+		t.Fatalf("Update stripping higher perm = %v, want ErrInsufficientGrant", err)
+	}
+	// Attempting to rename ops_admin must also fail.
+	newName := "Renamed"
+	if _, err := uc.Update(actorCtx, roleID, RoleUpdate{Name: &newName}); !stderrors.Is(err, ErrInsufficientGrant) {
+		t.Fatalf("Update renaming higher role = %v, want ErrInsufficientGrant", err)
+	}
+	// Attempting to delete ops_admin must fail.
+	if err := uc.Delete(actorCtx, roleID); !stderrors.Is(err, ErrInsufficientGrant) {
+		t.Fatalf("Delete higher role = %v, want ErrInsufficientGrant", err)
+	}
+	if roles.updated || roles.deleted {
+		t.Fatal("higher-privileged role was mutated")
+	}
+}
+
+func TestAccountChangePasswordRotatesSession(t *testing.T) {
+	uid := uuid.New()
+	oldHash := secure.HashPassword("old-password-1")
+	users := &fakeUserRepo{byID: map[uuid.UUID]*User{
+		uid: {ID: uid, PasswordHash: oldHash},
+	}}
+	state := &fakeAuthStateRepo{}
+	uc := NewAccountUsecase(users, state, nil, AuthOptions{})
+	oldSessHash := secure.HashToken("old-session-token")
+	ctx := WithPrincipal(context.Background(), &Principal{
+		User:    &User{ID: uid, PasswordHash: oldHash},
+		Session: &Session{TokenHash: oldSessHash, UserID: uid},
+		Access:  &Access{},
+	})
+
+	newTok, err := uc.ChangePassword(ctx, "old-password-1", "new-password-2", Client{IP: "203.0.113.5", UserAgent: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newTok == "" || len(state.createdSessions) != 1 || state.createdSessions[0] != newTok {
+		t.Fatalf("expected one new rotated session, got %q / %v", newTok, state.createdSessions)
+	}
+	if len(state.revokedKeepHashes) != 1 || state.revokedKeepHashes[0] != secure.HashToken(newTok) {
+		t.Fatalf("RevokeSessions keep hash = %v, want new session hash", state.revokedKeepHashes)
+	}
+	if len(state.revokedSession) != 1 || state.revokedSession[0] != oldSessHash {
+		t.Fatalf("old session not explicitly revoked: %v", state.revokedSession)
+	}
+	if !secure.VerifyPassword(users.updatedHash, "new-password-2") {
+		t.Fatal("password hash was not updated")
+	}
+}
+
+func TestAuthUsecaseBucketsIPv6RateLimitKeys(t *testing.T) {
+	state := &fakeAuthStateRepo{}
+	users := &fakeUserRepo{byEmail: map[string]*User{}}
+	settings := newMemSettingRepo()
+	uc := NewAuthUsecase(users, &fakeRoleRepo{}, settings, state, nil, nil, nil, nil, AuthOptions{})
+
+	_, _ = uc.Login(context.Background(), "nobody@example.com", "wrong-pass", "", Client{IP: "2001:db8:abcd:12::1234"})
+	if len(state.hitKeys) == 0 || state.hitKeys[0] != "login_ip:2001:db8:abcd:12::/64" {
+		t.Fatalf("rate limit hit keys = %v, want IPv6 /64 bucket", state.hitKeys)
+	}
+}
+
+func TestRegisterExistingEmailRunsDummyArgonWork(t *testing.T) {
+	now := time.Now()
+	state := &fakeAuthStateRepo{}
+	users := &fakeUserRepo{byEmail: map[string]*User{
+		"taken@example.com": {ID: uuid.New(), Email: "taken@example.com", Status: UserActive, EmailVerifiedAt: &now},
+	}}
+	settings := newMemSettingRepo()
+	uc := NewAuthUsecase(users, &fakeRoleRepo{}, settings, state, nil, nil, nil, nil, AuthOptions{})
+
+	start := time.Now()
+	res, err := uc.Register(context.Background(), "taken@example.com", "some-password-1", "Taken", "", Client{IP: "203.0.113.10"})
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("Register existing email returned error: %v", err)
+	}
+	if res.SessionToken != "" {
+		t.Fatal("Register existing email should not issue a session")
+	}
+	// Dummy Argon2id (m=19MiB, t=2, p=1) always takes at least a few milliseconds.
+	if elapsed < time.Millisecond {
+		t.Fatalf("Register existing email returned in %v; expected dummy Argon2id work", elapsed)
 	}
 }

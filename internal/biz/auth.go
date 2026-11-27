@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/go-kratos/kratos/v3/log"
@@ -160,7 +161,7 @@ func (uc *AuthUsecase) AuthSettings(ctx context.Context) (AuthSettings, error) {
 // session cookie, which a fresh login replaces.
 func (uc *AuthUsecase) Login(ctx context.Context, email, password, previousToken string, client Client) (*LoginResult, error) {
 	email = normalizeEmail(email)
-	if err := uc.limit(ctx, limitLoginIP, client.IP); err != nil {
+	if err := uc.limit(ctx, limitLoginIP, clientip.RateLimitKey(client.IP)); err != nil {
 		return nil, err
 	}
 	if err := uc.limit(ctx, limitLoginEmail, email); err != nil {
@@ -275,7 +276,7 @@ func (uc *AuthUsecase) Register(ctx context.Context, email, password, displayNam
 	} else if sso.PasswordOnlyForSuper() {
 		return nil, ErrRegistrationClosed
 	}
-	if err := uc.limit(ctx, limitRegisterIP, client.IP); err != nil {
+	if err := uc.limit(ctx, limitRegisterIP, clientip.RateLimitKey(client.IP)); err != nil {
 		return nil, err
 	}
 
@@ -287,6 +288,9 @@ func (uc *AuthUsecase) Register(ctx context.Context, email, password, displayNam
 		if !settings.EmailVerificationRequired {
 			return nil, ErrEmailTaken
 		}
+		// Run dummy Argon2id work matching HashPassword so response timing
+		// cannot distinguish an existing account from a fresh sign-up.
+		_ = secure.VerifyPassword("", password)
 		// Same answer as a fresh sign-up, so the form cannot probe for
 		// accounts. An unverified owner gets the link again.
 		if !existing.EmailVerified() && existing.Active() {
@@ -350,7 +354,7 @@ func (uc *AuthUsecase) VerifyEmail(ctx context.Context, token string) error {
 // ResendVerification answers the same whether or not the account exists.
 func (uc *AuthUsecase) ResendVerification(ctx context.Context, email string, client Client) error {
 	email = normalizeEmail(email)
-	if err := uc.limit(ctx, limitMailIP, client.IP); err != nil {
+	if err := uc.limit(ctx, limitMailIP, clientip.RateLimitKey(client.IP)); err != nil {
 		return err
 	}
 	if ok, err := uc.state.Hit(ctx, limitMailVerify.scope, email, limitMailVerify.limit, limitMailVerify.window); err != nil || !ok {
@@ -372,7 +376,7 @@ func (uc *AuthUsecase) ResendVerification(ctx context.Context, email string, cli
 // ForgotPassword answers the same whether or not the account exists.
 func (uc *AuthUsecase) ForgotPassword(ctx context.Context, email string, client Client) error {
 	email = normalizeEmail(email)
-	if err := uc.limit(ctx, limitMailIP, client.IP); err != nil {
+	if err := uc.limit(ctx, limitMailIP, clientip.RateLimitKey(client.IP)); err != nil {
 		return err
 	}
 	if ok, err := uc.state.Hit(ctx, limitMailReset.scope, email, limitMailReset.limit, limitMailReset.window); err != nil || !ok {
@@ -480,15 +484,16 @@ func loadAuthSettings(ctx context.Context, repo SettingRepo) (AuthSettings, erro
 
 // loadAccess reads the cached access, computing it from the roles on a miss.
 func loadAccess(ctx context.Context, users UserRepo, state AuthStateRepo, userID uuid.UUID) (*Access, error) {
-	if a, err := state.CachedAccess(ctx, userID); err != nil || a != nil {
+	a, version, err := state.CachedAccess(ctx, userID)
+	if err != nil || a != nil {
 		return a, err
 	}
 	roles, err := users.Roles(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	a := accessOf(roles)
-	return a, state.CacheAccess(ctx, userID, a)
+	a = accessOf(roles)
+	return a, state.CacheAccess(ctx, userID, version, a)
 }
 
 func verifyEmail(to, link string, ttl time.Duration) *Email {

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aapeli/suno2api-go/internal/conf"
 
@@ -70,5 +71,9 @@ func TestMetricsRecordAndServe(t *testing.T) {
 	// The scrape port serves nothing else.
 	if code, _ := scrape("/api/auth/config"); code != http.StatusNotFound {
 		t.Fatalf("/api/auth/config on the metrics port = %d, want 404", code)
+	}
+	if m.Server.ReadHeaderTimeout != 10*time.Second || m.Server.IdleTimeout != 60*time.Second || m.Server.MaxHeaderBytes != 64<<10 {
+		t.Fatalf("unexpected metrics server limits: ReadHeaderTimeout=%v IdleTimeout=%v MaxHeaderBytes=%d",
+			m.Server.ReadHeaderTimeout, m.Server.IdleTimeout, m.Server.MaxHeaderBytes)
 	}
 }

@@ -110,3 +110,19 @@ func forwardedFor(values []string) []string {
 	}
 	return hops
 }
+
+// RateLimitKey normalizes an IP address for rate-limit bucketing. IPv4
+// addresses are keyed as-is; IPv6 addresses are bucketed to their /64 prefix
+// so a client cannot rotate host bits within one allocation to bypass limits.
+func RateLimitKey(ip string) string {
+	ip = strings.TrimSpace(ip)
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if addr.Is6() {
+		return netip.PrefixFrom(addr, 64).Masked().String()
+	}
+	return addr.String()
+}

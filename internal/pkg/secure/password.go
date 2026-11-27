@@ -80,12 +80,18 @@ func parse(hash string) (*argonParams, error) {
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &p.memory, &p.time, &p.threads); err != nil {
 		return nil, fmt.Errorf("secure: argon2 parameters: %w", err)
 	}
+	if p.time < 1 || p.threads < 1 || p.memory < 8*uint32(p.threads) {
+		return nil, errors.New("secure: invalid argon2 parameters")
+	}
 	var err error
 	if p.salt, err = b64.DecodeString(parts[4]); err != nil {
 		return nil, err
 	}
 	if p.key, err = b64.DecodeString(parts[5]); err != nil {
 		return nil, err
+	}
+	if len(p.key) < 16 {
+		return nil, errors.New("secure: argon2 key too short")
 	}
 	return &p, nil
 }

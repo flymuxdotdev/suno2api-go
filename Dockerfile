@@ -13,7 +13,7 @@ FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
-ARG GOPROXY=https://goproxy.cn,direct
+ARG GOPROXY=https://proxy.golang.org,direct
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN GOPROXY=$GOPROXY go mod download
@@ -26,21 +26,26 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags embedwebui,aa
 FROM debian:stable-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-		ca-certificates  \
+		ca-certificates \
         netbase \
         && rm -rf /var/lib/apt/lists/ \
-        && apt-get autoremove -y && apt-get autoclean -y
+        && apt-get autoremove -y && apt-get autoclean -y \
+        && groupadd --system --gid 10001 suno2api \
+        && useradd --system --uid 10001 --gid suno2api --no-create-home --shell /usr/sbin/nologin suno2api
 
-COPY --from=builder /out/server /app/server
+COPY --from=builder --chown=suno2api:suno2api /out/server /app/server
 # The default configuration; override values with SUNO2API_* environment
 # variables (see configs/config.yaml), or mount another /data/conf.
-COPY configs/config.yaml /data/conf/config.yaml
+COPY --chown=suno2api:suno2api configs/config.yaml /data/conf/config.yaml
 
 WORKDIR /app
+USER suno2api:suno2api
 
 EXPOSE 8000
 # Prometheus scrape endpoint (server.metrics); keep it off the public network.
 EXPOSE 9464
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/app/server", "healthcheck"]
 
 # `server -conf /data/conf migrate` applies migrations as a separate step.
 CMD ["./server", "-conf", "/data/conf"]

@@ -96,3 +96,15 @@ func mustAddress(t *testing.T, s string) *mail.Address {
 	}
 	return a
 }
+
+func TestRedactMailTokens(t *testing.T) {
+	text := "Reset: https://app.example.com/reset-password?token=secret-reset-123&next=/\n" +
+		"Verify: https://app.example.com/verify-email?foo=bar&token=secret_verify-456\n"
+	got := redactMailTokens(text)
+	if strings.Contains(got, "secret-reset-123") || strings.Contains(got, "secret_verify-456") {
+		t.Fatalf("tokens leaked in redacted mail text: %q", got)
+	}
+	if !strings.Contains(got, "token=[REDACTED]&next=/") || !strings.Contains(got, "foo=bar&token=[REDACTED]") {
+		t.Fatalf("unexpected redaction output: %q", got)
+	}
+}

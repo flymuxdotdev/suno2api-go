@@ -2,11 +2,16 @@ package biz
 
 import (
 	"context"
+	"crypto/x509"
+	"errors"
+	"net"
 	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+
+	"github.com/go-kratos/kratos/v3/log"
 )
 
 const (
@@ -208,6 +213,51 @@ func (uc *SettingUsecase) Mail(ctx context.Context) (MailSettings, error) {
 	return s.toView(), nil
 }
 
+func mailCredentialsInvalidated(cur storedMailSettings, next MailSettingsInput) bool {
+	if !strings.EqualFold(next.SMTPHost, cur.SMTPHost) ||
+		next.SMTPPort != cur.SMTPPort ||
+		next.SMTPSecurity != cur.SMTPSecurity ||
+		(!cur.SMTPInsecureSkipVerify && next.SMTPInsecureSkipVerify) ||
+		next.SMTPUsername != cur.SMTPUsername {
+		return true
+	}
+	return false
+}
+
+func categorizeMailTestError(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "SMTP connection timed out"
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "SMTP connection timed out"
+	}
+	var (
+		certErr   x509.CertificateInvalidError
+		hostErr   x509.HostnameError
+		unkAuth   x509.UnknownAuthorityError
+	)
+	if errors.As(err, &certErr) || errors.As(err, &hostErr) || errors.As(err, &unkAuth) {
+		return "SMTP TLS certificate verification failed"
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "mail: auth") || strings.Contains(msg, "authentication") || strings.Contains(msg, "535"):
+		return "SMTP authentication failed"
+	case strings.Contains(msg, "starttls") || strings.Contains(msg, "tls"):
+		return "SMTP TLS negotiation failed"
+	case strings.Contains(msg, "mail: connect"):
+		return "failed to connect to SMTP server"
+	case strings.Contains(msg, "mail: mail from") || strings.Contains(msg, "mail: rcpt to"):
+		return "SMTP server rejected sender or recipient address"
+	default:
+		return "SMTP test failed; check server logs for details"
+	}
+}
+
 func (uc *SettingUsecase) SaveMail(ctx context.Context, in MailSettingsInput) (MailSettings, error) {
 	if _, err := Require(ctx, PermSettingUpdate); err != nil {
 		return MailSettings{}, err
@@ -220,9 +270,8 @@ func (uc *SettingUsecase) SaveMail(ctx context.Context, in MailSettingsInput) (M
 	if err != nil {
 		return MailSettings{}, err
 	}
-	targetChanged := !strings.EqualFold(clean.SMTPHost, cur.SMTPHost) || clean.SMTPPort != cur.SMTPPort
 	passwordBox := cur.SMTPPasswordBox
-	if targetChanged {
+	if mailCredentialsInvalidated(cur, clean) {
 		passwordBox = ""
 	}
 	if clean.SMTPPassword != "" {
@@ -271,8 +320,8 @@ func (uc *SettingUsecase) TestMail(ctx context.Context, in MailSettingsInput, to
 			return MailTestResult{}, err
 		}
 		if cur.SMTPPasswordBox != "" {
-			if !strings.EqualFold(clean.SMTPHost, cur.SMTPHost) || clean.SMTPPort != cur.SMTPPort {
-				return MailTestResult{}, Invalid("smtpPassword: must be re-entered when changing SMTP host or port")
+			if mailCredentialsInvalidated(cur, clean) {
+				return MailTestResult{}, Invalid("smtpPassword: must be re-entered when changing SMTP host, port, security, TLS verification, or username")
 			}
 			password, err = uc.box.Open(cur.SMTPPasswordBox)
 			if err != nil {
@@ -302,11 +351,12 @@ func (uc *SettingUsecase) TestMail(ctx context.Context, in MailSettingsInput, to
 	testErr := uc.mailTester.Test(ctx, cfg, recipient)
 	latency := time.Since(start).Milliseconds()
 	if testErr != nil {
+		log.Warn("mail: smtp test failed", "host", clean.SMTPHost, "port", clean.SMTPPort, "err", testErr)
 		return MailTestResult{
 			OK:        false,
 			To:        recipient,
 			LatencyMs: latency,
-			Error:     testErr.Error(),
+			Error:     categorizeMailTestError(testErr),
 		}, nil
 	}
 	return MailTestResult{

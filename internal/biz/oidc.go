@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
 	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -43,6 +44,7 @@ var (
 	ErrSSODenied             = kerrors.Forbidden(v1.ErrorReason_SSO_DENIED.String(), "Sign-in was cancelled at the provider")
 	ErrSSOFailed             = kerrors.BadRequest(v1.ErrorReason_SSO_FAILED.String(), "Single sign-on failed")
 	ErrSSOAutoLinkForbidden  = kerrors.Forbidden(v1.ErrorReason_SSO_FAILED.String(), "Privileged accounts cannot be linked automatically by email")
+	ErrSSOUnverifiedAutoLink = kerrors.Forbidden(v1.ErrorReason_SSO_FAILED.String(), "Unverified local accounts cannot be linked automatically by email")
 	ErrSSOEmailUnverified    = kerrors.Forbidden(v1.ErrorReason_SSO_EMAIL_UNVERIFIED.String(), "The provider did not verify your email address")
 	ErrSSODomainDenied       = kerrors.Forbidden(v1.ErrorReason_SSO_DOMAIN_NOT_ALLOWED.String(), "Your email domain is not allowed to sign in")
 	ErrSSONoAccount          = kerrors.Forbidden(v1.ErrorReason_SSO_NO_ACCOUNT.String(), "No account exists for this email address")
@@ -208,7 +210,7 @@ func (uc *AuthUsecase) StartOIDC(ctx context.Context, redirect string, client Cl
 	if !s.Active() {
 		return "", "", ErrSSODisabled
 	}
-	if ok, err := uc.state.Hit(ctx, limitOIDCStartIP.scope, client.IP, limitOIDCStartIP.limit, limitOIDCStartIP.window); err != nil {
+	if ok, err := uc.state.Hit(ctx, limitOIDCStartIP.scope, clientip.RateLimitKey(client.IP), limitOIDCStartIP.limit, limitOIDCStartIP.window); err != nil {
 		return "", "", err
 	} else if !ok {
 		return "", "", ErrSSORateLimited
@@ -329,20 +331,16 @@ func (uc *AuthUsecase) oidcUser(ctx context.Context, s *OIDCSettings, id *OIDCId
 	user, err = uc.users.GetByEmail(ctx, email)
 	switch {
 	case err == nil:
-		// Never auto-link privileged accounts by email alone: a compromised
-		// or reconfigured identity provider could otherwise take over an
-		// administrator or super-admin account.
+		// Never auto-link accounts that hold any permission, nor unverified
+		// local accounts (which an attacker could have pre-registered).
 		if isPrivilegedForSSOAutoLink(accessOf(user.Roles)) {
 			return nil, ErrSSOAutoLinkForbidden
 		}
+		if !user.EmailVerified() {
+			return nil, ErrSSOUnverifiedAutoLink
+		}
 		if err := uc.users.AddIdentity(ctx, user.ID, link); err != nil {
 			return nil, err
-		}
-		if !user.EmailVerified() {
-			// The provider vouched for the address.
-			if err := uc.users.MarkEmailVerified(ctx, user.ID); err != nil {
-				return nil, err
-			}
 		}
 		return user, nil
 	case !errors.Is(err, ErrUserNotFound):
@@ -463,7 +461,7 @@ func (uc *SettingUsecase) SaveOIDC(ctx context.Context, in OIDCSettingsInput) (O
 		return strings.TrimPrefix(strings.ToLower(v), "@")
 	})
 	providerChanged := s.Issuer != current.Issuer || s.ClientID != current.ClientID
-	if (providerChanged || (s.Enabled && !current.Enabled)) && !p.Access.IsSuper {
+	if sensitiveOIDCChanged(current, s, in.ClientSecret) && !p.Access.IsSuper {
 		return OIDCSettings{}, ErrForbidden
 	}
 	if providerChanged {
@@ -506,10 +504,36 @@ func (uc *SettingUsecase) SaveOIDC(ctx context.Context, in OIDCSettingsInput) (O
 	return s, uc.settings.Save(ctx, settingOIDC, s)
 }
 
+func sensitiveOIDCChanged(cur, next OIDCSettings, newSecret string) bool {
+	if next.Enabled != cur.Enabled ||
+		next.Issuer != cur.Issuer ||
+		next.ClientID != cur.ClientID ||
+		newSecret != "" ||
+		next.AutoCreateUsers != cur.AutoCreateUsers ||
+		!equalUUIDPtr(next.DefaultRoleID, cur.DefaultRoleID) ||
+		!slices.Equal(next.AllowedEmailDomains, cur.AllowedEmailDomains) ||
+		next.PasswordLoginDisabled != cur.PasswordLoginDisabled ||
+		!slices.Equal(next.Scopes, cur.Scopes) {
+		return true
+	}
+	return false
+}
+
+func equalUUIDPtr(a, b *uuid.UUID) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 // TestOIDC fetches the discovery document for an issuer.
 func (uc *SettingUsecase) TestOIDC(ctx context.Context, issuer string) (*OIDCDiscovery, error) {
-	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+	p, err := Require(ctx, PermSettingUpdate)
+	if err != nil {
 		return nil, err
+	}
+	if !p.Access.IsSuper {
+		return nil, ErrForbidden
 	}
 	issuer = strings.TrimSpace(issuer)
 	if err := validIssuer(issuer); err != nil {
@@ -521,10 +545,24 @@ func (uc *SettingUsecase) TestOIDC(ctx context.Context, issuer string) (*OIDCDis
 func (uc *SettingUsecase) discover(ctx context.Context, issuer string) (*OIDCDiscovery, error) {
 	d, err := uc.oidc.Discover(ctx, issuer)
 	if err != nil {
-		log.Info("oidc: discovery failed", "issuer", issuer, "err", err)
-		return nil, ErrOIDCDiscoveryFailed.WithMetadata(map[string]string{"detail": err.Error()})
+		log.Warn("oidc: discovery failed", "issuer", issuer, "err", err)
+		return nil, ErrOIDCDiscoveryFailed.WithMetadata(map[string]string{"detail": categorizeOIDCDiscoveryError(err)})
 	}
 	return d, nil
+}
+
+func categorizeOIDCDiscoveryError(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "discovery request timed out"
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		if netErr.Timeout() {
+			return "discovery request timed out"
+		}
+		return "failed to connect to identity provider"
+	}
+	return "failed to fetch or validate discovery document"
 }
 
 // validIssuer: an https URL, or http on a loopback host for local testing.
@@ -564,8 +602,5 @@ func isPrivilegedForSSOAutoLink(a *Access) bool {
 	if a == nil {
 		return false
 	}
-	return a.IsSuper ||
-		a.Has(PermSettingUpdate) ||
-		a.Has(PermUserUpdate) ||
-		a.Has(PermRoleUpdate)
+	return a.IsSuper || len(a.Permissions) > 0
 }

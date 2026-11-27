@@ -105,16 +105,12 @@ func readCookie(ctx context.Context, name string) string {
 	return ck.Value
 }
 
-func readAdminBearer(ctx context.Context) string {
+func rawAuthHeader(ctx context.Context) string {
 	req, ok := khttp.RequestFromServerContext(ctx)
 	if !ok {
 		return ""
 	}
-	tok := extractBearerToken(req.Header.Get("Authorization"))
-	if strings.HasPrefix(tok, biz.AdminAPIKeyPrefix) {
-		return tok
-	}
-	return ""
+	return strings.TrimSpace(req.Header.Get("Authorization"))
 }
 
 // NewClientIP builds the resolver for the client's address from
@@ -129,7 +125,11 @@ func clientOf(ctx context.Context, ips *clientip.Resolver) biz.Client {
 	if !ok {
 		return biz.Client{}
 	}
-	return biz.Client{IP: ips.IP(req), UserAgent: req.UserAgent()}
+	var ip string
+	if ips != nil {
+		ip = ips.IP(req)
+	}
+	return biz.Client{IP: ip, UserAgent: req.UserAgent()}
 }
 
 // Operations reachable without a session.
@@ -145,15 +145,45 @@ var publicOperations = map[string]bool{
 	"/iam.v1.AuthService/FinishOidc":         true,
 }
 
-// Authenticator resolves the session cookie on every request. Every
-// operation outside publicOperations needs a valid session (401 otherwise).
+// Authenticator resolves the session cookie or personal admin Bearer key on
+// every control-plane request, and validates /v0/ Bearer keys before decoding
+// large data-plane request bodies.
 type Authenticator struct {
 	auth    *biz.AuthUsecase
 	cookies *Cookies
+	v0Keys  *biz.SunoAPIKeyUsecase
 }
 
 func NewAuthenticator(auth *biz.AuthUsecase, cookies *Cookies) *Authenticator {
 	return &Authenticator{auth: auth, cookies: cookies}
+}
+
+// WithV0Keys attaches the /v0/ client API key validator for pre-decode auth checks.
+func (a *Authenticator) WithV0Keys(keys *biz.SunoAPIKeyUsecase) *Authenticator {
+	a.v0Keys = keys
+	return a
+}
+
+// CookieSecure reports whether auth.cookie_secure is enabled (HTTPS deployment).
+func (a *Authenticator) CookieSecure() bool {
+	return a != nil && a.cookies != nil && a.cookies.secure
+}
+
+// AuthenticateV0Bearer checks the Authorization header for a /v0/ request
+// before large JSON or multipart bodies are buffered.
+func (a *Authenticator) AuthenticateV0Bearer(ctx context.Context, authHeader string) (bool, error) {
+	tok := extractBearerToken(authHeader)
+	if tok == "" {
+		return false, nil
+	}
+	if a == nil || a.v0Keys == nil {
+		return true, nil
+	}
+	k, err := a.v0Keys.AuthenticateKey(ctx, tok)
+	if err != nil {
+		return false, err
+	}
+	return k != nil, nil
 }
 
 // Middleware is the HTTP server middleware.
@@ -165,7 +195,13 @@ func (a *Authenticator) Middleware() middleware.Middleware {
 				return nil, biz.ErrUnauthorized
 			}
 			op := tr.Operation()
-			if bearer := readAdminBearer(ctx); bearer != "" {
+			// If any Authorization header is present on /api/, authenticate
+			// strictly via sk-admin- Bearer and never fall back to the session cookie.
+			if authHdr := rawAuthHeader(ctx); authHdr != "" {
+				bearer := extractBearerToken(authHdr)
+				if !strings.HasPrefix(bearer, biz.AdminAPIKeyPrefix) {
+					return nil, biz.ErrUnauthorized
+				}
 				principal, err := a.auth.AuthenticateAdminAPIKey(ctx, bearer)
 				if err != nil {
 					log.Error("authenticate admin api key", "err", err)
