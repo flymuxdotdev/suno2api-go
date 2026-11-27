@@ -1,0 +1,135 @@
+package biz
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// ErrSunoTaskNotFound is returned when a task ID has no local record.
+var ErrSunoTaskNotFound = errors.New("suno task not found")
+
+// SunoTaskVoiceRecordingResult is the completed output of a voice_recording task.
+type SunoTaskVoiceRecordingResult struct {
+	ID               string  `json:"id"`
+	Status           string  `json:"status"`
+	SourceClipID     string  `json:"source_clip_id,omitempty"`
+	VoiceRecordingID string  `json:"voice_recording_id"`
+	VocalStartS      float64 `json:"vocal_start_s"`
+	VocalEndS        float64 `json:"vocal_end_s"`
+}
+
+// SunoTaskStemEntry records one stem clip produced by a stems task.
+type SunoTaskStemEntry struct {
+	AudioID string `json:"audio_id"`
+	Name    string `json:"name"`
+	Take    int    `json:"take"`
+}
+
+// SunoTaskStemsResult records the stem group metadata of a stems task.
+type SunoTaskStemsResult struct {
+	SourceAudioID string              `json:"source_audio_id"`
+	Mode          string              `json:"mode"`
+	StemName      string              `json:"stem_name,omitempty"`
+	Entries       []SunoTaskStemEntry `json:"entries,omitempty"`
+}
+
+// SunoMIDIInstrument describes one track in a transcribed MIDI file.
+type SunoMIDIInstrument struct {
+	Name      string `json:"name"`
+	Program   int    `json:"program"`
+	IsDrum    bool   `json:"is_drum"`
+	NoteCount int    `json:"note_count"`
+}
+
+// SunoTaskMIDIResult records the stored MIDI artifact of a midi task.
+type SunoTaskMIDIResult struct {
+	ClipID      string               `json:"clip_id"`
+	ObjectKey   string               `json:"object_key"`
+	Instruments []SunoMIDIInstrument `json:"instruments,omitempty"`
+}
+
+// SunoTaskResult stores structured output payloads for async tasks
+// (voice_recording, stems, midi).
+type SunoTaskResult struct {
+	VoiceRecording    *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
+	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
+	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
+	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`
+}
+
+// SunoTask tracks an asynchronous generation or voice recording submission from
+// receipt through upstream acceptance and terminal completion.
+type SunoTask struct {
+	ID           uuid.UUID
+	RequestID    string
+	APIKeyID     uuid.UUID
+	AccountID    *uuid.UUID
+	Operation    string
+	Model        string
+	Status       string
+	ErrorStage   string
+	ErrorMessage string
+	CreditsUsed  int
+	Result       *SunoTaskResult
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// IsTerminal reports whether the task has reached a final status.
+func (t *SunoTask) IsTerminal() bool {
+	if t == nil {
+		return false
+	}
+	return t.Status == ClipUpstreamComplete ||
+		t.Status == ClipUpstreamError ||
+		t.Status == ClipUpstreamUnknown
+}
+
+// IsSubmitted reports whether Suno has already accepted the task.
+func (t *SunoTask) IsSubmitted() bool {
+	return t != nil && t.AccountID != nil && *t.AccountID != uuid.Nil
+}
+
+// ClientVisibleStatus maps internal task status to the /v0/ client status.
+func (t *SunoTask) ClientVisibleStatus() string {
+	if t == nil {
+		return ClipUpstreamSubmitted
+	}
+	switch t.Status {
+	case ClipUpstreamUnknown:
+		return ClipUpstreamError
+	case ClipUpstreamSubmitted, ClipUpstreamQueued, ClipUpstreamStreaming, ClipUpstreamComplete, ClipUpstreamError:
+		return t.Status
+	default:
+		return ClipUpstreamSubmitted
+	}
+}
+
+// SunoTaskUpdate updates fields on a non-terminal SunoTask.
+type SunoTaskUpdate struct {
+	Status       string
+	AccountID    *uuid.UUID
+	Model        *string
+	ErrorStage   *string
+	ErrorMessage *string
+	CreditsUsed  *int
+	Result       *SunoTaskResult
+}
+
+// SunoTaskRepo persists SunoTask records in Postgres with guarded transitions.
+type SunoTaskRepo interface {
+	Create(ctx context.Context, task *SunoTask) error
+	Get(ctx context.Context, id uuid.UUID) (*SunoTask, error)
+	// MarkSubmitted atomically records upstream acceptance while the task is
+	// still unsubmitted (status=submitted and account_id IS NULL).
+	MarkSubmitted(ctx context.Context, id, accountID uuid.UUID, creditsUsed int) (*SunoTask, bool, error)
+	// UpdateStatus updates a non-terminal task; returns applied=false if the
+	// task is already terminal (complete/error/unknown).
+	UpdateStatus(ctx context.Context, id uuid.UUID, upd SunoTaskUpdate) (*SunoTask, bool, error)
+	// ListStaleSubmitted returns unsubmitted tasks (status=submitted, account_id IS NULL)
+	// last updated before `before`, oldest first, up to limit.
+	ListStaleSubmitted(ctx context.Context, before time.Time, limit int) ([]*SunoTask, error)
+}

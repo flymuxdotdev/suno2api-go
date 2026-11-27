@@ -23,6 +23,7 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 	repo, other := NewSunoVoiceRepo(d), NewSunoVoiceRepo(d)
 	enrolments := NewSunoVoiceEnrolmentRepo(d)
 	keyID, acc1, acc2 := uuid.New(), uuid.New(), uuid.New()
+	var firstVoiceID uuid.UUID
 
 	t.Run("enrolling a voice closes its enrolment in one transaction", func(t *testing.T) {
 		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
@@ -34,6 +35,7 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		}))
 
 		voice := &biz.SunoVoice{ID: uuid.New(), APIKeyID: keyID, SourceRecordingID: "rec-1", Name: "My voice", Language: "en"}
+		firstVoiceID = voice.ID
 		instance := &biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc1, NativePersonaID: "persona-1", SourceRecordingID: "rec-1"}
 		must(t, repo.EnrolVoice(ctx, voice, instance, "ver-1"))
 
@@ -60,15 +62,9 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		if _, err := enrolments.GetVoicePhrase(ctx, "phrase-1"); !errors.Is(err, biz.ErrVoicePhraseNotFound) {
 			t.Errorf("the phrase is still there: %v", err)
 		}
-		// The recording no longer waits for a voice.
-		if open, err := enrolments.LatestOpenSourceVoiceRecording(ctx, keyID); open != nil || err != nil && !errors.Is(err, biz.ErrVoiceRecordingNotFound) {
-			t.Errorf("open recording = %+v, %v; want none", open, err)
-		}
 	})
 
 	t.Run("a failed enrolment leaves nothing behind", func(t *testing.T) {
-		first, err := repo.ListVoices(ctx)
-		must(t, err)
 		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
 			ID: "rec-2", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-2", VocalEndS: 12,
 		}))
@@ -76,7 +72,7 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		must(t, enrolments.CreateVoiceVerification(ctx, &biz.SunoVoiceVerification{
 			ID: "ver-2", AccountID: acc1, APIKeyID: keyID, VoiceRecordingID: "rec-2", PhraseID: "phrase-2",
 		}))
-		taken, err := repo.ReadyVoiceInstance(ctx, first[0].ID)
+		taken, err := repo.ReadyVoiceInstance(ctx, firstVoiceID)
 		must(t, err)
 
 		// The voice is stored and then its instance is not: the instance's
@@ -151,9 +147,7 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 	})
 
 	t.Run("the rebuild lease is held by one replica at a time", func(t *testing.T) {
-		voices, err := repo.ListVoices(ctx)
-		must(t, err)
-		voiceID := voices[len(voices)-1].ID
+		voiceID := firstVoiceID
 		// Postgres keeps a timestamp to the microsecond, and Linux gives
 		// time.Now() more; the lease is compared with what was stored.
 		now := time.Now().UTC().Truncate(time.Microsecond)
@@ -211,9 +205,8 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 	})
 
 	t.Run("a voice that cannot be rebuilt is an error, and frees its lease", func(t *testing.T) {
-		voices, err := repo.ListVoices(ctx)
+		voice, err := repo.GetVoice(ctx, firstVoiceID)
 		must(t, err)
-		voice := voices[len(voices)-1]
 		now := time.Now().UTC()
 		ok, err := repo.AcquireBindLease(ctx, voice.ID, now.Add(time.Hour), now.Add(2*time.Hour))
 		must(t, err)
@@ -230,25 +223,21 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 
 	t.Run("a phrase issued again replaces the one on record", func(t *testing.T) {
 		must(t, enrolments.CreateVoicePhrase(ctx, &biz.SunoVoicePhraseRecord{ID: "phrase-9", AccountID: acc1, APIKeyID: keyID, Language: "en"}))
-		latest, err := enrolments.LatestVoicePhrase(ctx, keyID)
+		got, err := enrolments.GetVoicePhrase(ctx, "phrase-9")
 		must(t, err)
-		if latest == nil || latest.ID != "phrase-9" || latest.AccountID != acc1 {
-			t.Fatalf("latest phrase = %+v", latest)
+		if got == nil || got.ID != "phrase-9" || got.AccountID != acc1 {
+			t.Fatalf("phrase = %+v", got)
 		}
-		issued := latest.CreatedAt
+		issued := got.CreatedAt
 		time.Sleep(2 * time.Millisecond)
 		must(t, enrolments.CreateVoicePhrase(ctx, &biz.SunoVoicePhraseRecord{ID: "phrase-9", AccountID: acc2, APIKeyID: keyID, Language: "ja", PhraseText: "読み上げて"}))
-		latest, err = enrolments.LatestVoicePhrase(ctx, keyID)
+		got, err = enrolments.GetVoicePhrase(ctx, "phrase-9")
 		must(t, err)
-		if latest == nil || latest.AccountID != acc2 || latest.Language != "ja" || latest.PhraseText != "読み上げて" {
-			t.Errorf("latest phrase = %+v; want the one issued again, by the other account", latest)
+		if got == nil || got.AccountID != acc2 || got.Language != "ja" || got.PhraseText != "読み上げて" {
+			t.Errorf("phrase = %+v; want the one issued again, by the other account", got)
 		}
-		if !latest.CreatedAt.After(issued) {
+		if !got.CreatedAt.After(issued) {
 			t.Errorf("the phrase issued again kept the old issue time %v", issued)
-		}
-		// The phrases of another key are not this key's.
-		if other, err := enrolments.LatestVoicePhrase(ctx, uuid.New()); err != nil || other != nil {
-			t.Errorf("another key's phrase = %+v, %v; want none", other, err)
 		}
 	})
 

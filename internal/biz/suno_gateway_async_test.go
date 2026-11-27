@@ -1,8 +1,10 @@
 package biz
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -17,8 +19,9 @@ func TestAsyncSubmitClipFailoverRecordsAttempts(t *testing.T) {
 	rawKey, _ := f.addKey(t, "client-key", SunoKeyBillingCalls, nil)
 
 	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
 	queue := &memSunoClipQueue{}
-	pipeline := NewSunoClipPipelineUsecase(clipRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	pipeline := NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
 	f.uc.pipeline = pipeline
 
 	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
@@ -77,14 +80,13 @@ func TestAsyncSubmitClipFailoverRecordsAttempts(t *testing.T) {
 		t.Fatalf("unexpected attempt 2: %+v", entry.Attempts[1])
 	}
 
-	// Verify both local clip IDs bound to upstream IDs and queued for polling.
-	if len(queue.polls) != 2 {
-		t.Fatalf("expected 2 poll tasks, got %d", len(queue.polls))
+	// Verify both real Suno clip IDs were recorded under the task and queued for polling.
+	if len(queue.polls) != 2 || queue.polls[0].ClipID != "up-1" || queue.polls[1].ClipID != "up-2" {
+		t.Fatalf("expected 2 poll tasks for up-1 and up-2, got %+v", queue.polls)
 	}
-	c0, _ := clipRepo.GetByClipID(context.Background(), queue.submits[0].ClipIDs[0])
-	c1, _ := clipRepo.GetByClipID(context.Background(), queue.submits[0].ClipIDs[1])
-	if c0.UpstreamClipID != "up-1" || c1.UpstreamClipID != "up-2" {
-		t.Fatalf("unexpected upstream bindings: c0=%s c1=%s", c0.UpstreamClipID, c1.UpstreamClipID)
+	byTask, err := clipRepo.ListByTaskID(context.Background(), queue.submits[0].TaskID)
+	if err != nil || len(byTask) != 2 || byTask[0].ClipID != "up-1" || byTask[1].ClipID != "up-2" {
+		t.Fatalf("unexpected task clips: %+v err=%v", byTask, err)
 	}
 }
 
@@ -164,5 +166,244 @@ func TestStreamAccountTestGenerateRecordsAuditLog(t *testing.T) {
 	}
 	if len(entry.Attempts) != 1 || len(entry.Clips) != 2 || entry.Clips[0].ID != "test-clip-1" || entry.Clips[1].ID != "test-clip-2" {
 		t.Fatalf("unexpected audit log attempts/clips: attempts=%+v clips=%+v", entry.Attempts, entry.Clips)
+	}
+}
+
+type failMarkSubmittedTaskRepo struct {
+	SunoTaskRepo
+	fail bool
+}
+
+func (r *failMarkSubmittedTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUID, creditsUsed int) (*SunoTask, bool, error) {
+	if r.fail {
+		return nil, false, errors.New("simulated MarkSubmitted failure")
+	}
+	return r.SunoTaskRepo.MarkSubmitted(ctx, id, accountID, creditsUsed)
+}
+
+func TestSubmitClipIdempotencyRepairsMarkSubmittedWithoutReCallingDriver(t *testing.T) {
+	f := newGatewayFixture()
+	acc := f.addAccount(t, "acc-1", 0, "tok1")
+	rawKey, _ := f.addKey(t, "client-key", SunoKeyBillingCredits, nil)
+
+	clipRepo := newMemSunoClipRepo()
+	baseTasks := newMemSunoTaskRepo()
+	taskRepo := &failMarkSubmittedTaskRepo{SunoTaskRepo: baseTasks, fail: true}
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	driverCalls := 0
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		driverCalls++
+		return &SunoUpstreamResponse{
+			StatusCode:  http.StatusOK,
+			ContentType: "application/json",
+			Body:        []byte(`{"id":"up-1","status":"submitted","clip_ids":["up-1","up-2"]}`),
+		}, nil
+	}
+
+	ctx := context.Background()
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		Body:        []byte(`{"description":"synthwave"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			AffinityMode:    AffinityNone,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
+	})
+	if resp.StatusCode != http.StatusOK || len(queue.submits) != 1 {
+		t.Fatalf("handle resp=%+v submits=%d", resp, len(queue.submits))
+	}
+	payload := queue.submits[0]
+
+	// First delivery: MarkSubmitted fails, clips still persist, SubmitClip
+	// returns error so Asynq redelivers.
+	if err := f.uc.SubmitClip(ctx, payload); err == nil {
+		t.Fatal("expected SubmitClip to return MarkSubmitted error for retry")
+	}
+	if driverCalls != 1 {
+		t.Fatalf("driverCalls = %d; want 1", driverCalls)
+	}
+	taskBefore, err := baseTasks.Get(ctx, payload.TaskID)
+	if err != nil || taskBefore.IsSubmitted() {
+		t.Fatalf("expected task unsubmitted after MarkSubmitted failure, got %+v err=%v", taskBefore, err)
+	}
+
+	// Second delivery: MarkSubmitted now succeeds. Entry guard sees persisted
+	// clips and repairs task state WITHOUT calling Suno again.
+	taskRepo.fail = false
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip redelivery: %v", err)
+	}
+	if driverCalls != 1 {
+		t.Fatalf("driverCalls after redelivery = %d; want 1 (must not re-submit to Suno)", driverCalls)
+	}
+	taskAfter, err := baseTasks.Get(ctx, payload.TaskID)
+	if err != nil || !taskAfter.IsSubmitted() || *taskAfter.AccountID != acc.ID || taskAfter.Status != ClipUpstreamQueued || taskAfter.CreditsUsed != 10 {
+		t.Fatalf("repaired task = %+v, err=%v", taskAfter, err)
+	}
+}
+
+type failOneClipRepo struct {
+	SunoClipRepo
+	failID string
+}
+
+func (r *failOneClipRepo) UpsertSubmitted(ctx context.Context, clip *SunoClip) error {
+	if clip != nil && clip.ClipID == r.failID {
+		return errors.New("simulated clip persistence error")
+	}
+	return r.SunoClipRepo.UpsertSubmitted(ctx, clip)
+}
+
+func TestSubmitClipPartialClipPersistenceSettlesOnlyPersistedCredits(t *testing.T) {
+	f := newGatewayFixture()
+	f.addAccount(t, "acc-1", 0, "tok1")
+	quota := int64(100)
+	rawKey, key := f.addKey(t, "client-key", SunoKeyBillingCredits, &quota)
+
+	baseClips := newMemSunoClipRepo()
+	clipRepo := &failOneClipRepo{SunoClipRepo: baseClips, failID: "up-2"}
+	taskRepo := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{
+			StatusCode:  http.StatusOK,
+			ContentType: "application/json",
+			Body:        []byte(`{"id":"up-1","status":"submitted","clip_ids":["up-1","up-2"]}`),
+		}, nil
+	}
+
+	ctx := context.Background()
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		Body:        []byte(`{"description":"ambient"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			AffinityMode:    AffinityNone,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
+	})
+	if resp.StatusCode != http.StatusOK || len(queue.submits) != 1 {
+		t.Fatalf("handle resp=%+v submits=%d", resp, len(queue.submits))
+	}
+	payload := queue.submits[0]
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+
+	// Only up-1 (5 credits) was persisted; up-2 (5 credits) failed.
+	clips, _ := baseClips.ListByTaskID(ctx, payload.TaskID)
+	if len(clips) != 1 || clips[0].ClipID != "up-1" {
+		t.Fatalf("persisted clips = %+v; want only up-1", clips)
+	}
+	task, err := taskRepo.Get(ctx, payload.TaskID)
+	if err != nil || task.CreditsUsed != 5 {
+		t.Fatalf("task.CreditsUsed = %d, err=%v; want 5", task.CreditsUsed, err)
+	}
+	updatedKey, err := f.keyRepo.Get(ctx, key.ID)
+	if err != nil || updatedKey.Credits != 5 {
+		t.Fatalf("key.Credits = %d, err=%v; want 5 (unused 5 refunded)", updatedKey.Credits, err)
+	}
+	entry, err := f.logRepo.GetByRequestID(ctx, payload.RequestID)
+	if err != nil || entry.Credits != 5 {
+		t.Fatalf("usage log credits = %d, err=%v; want 5", entry.Credits, err)
+	}
+}
+
+func TestSweepStaleRepairsUnsubmittedTaskWithExistingClipsAndCleansPendingObjects(t *testing.T) {
+	ctx := context.Background()
+	baseTime := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	now := baseTime
+
+	clipRepo := newMemSunoClipRepo()
+	clipRepo.now = func() time.Time { return now }
+	taskRepo := newMemSunoTaskRepo()
+	taskRepo.now = func() time.Time { return now }
+	store := newMemObjectStore()
+	queue := &memSunoClipQueue{}
+	pipeline := NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, store, newMemSunoAccountRepo(), &fakeTokenProvider{}, nil, nil)
+	pipeline.now = func() time.Time { return now }
+
+	accID := uuid.New()
+	keyID := uuid.New()
+
+	// 1. Stale unsubmitted task that ALREADY has a persisted clip -> repaired, not given up.
+	repairTaskID := uuid.New()
+	if err := taskRepo.Create(ctx, &SunoTask{
+		ID:        repairTaskID,
+		RequestID: "req-repair",
+		APIKeyID:  keyID,
+		Operation: "generate",
+		Status:    ClipUpstreamSubmitted,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := clipRepo.UpsertSubmitted(ctx, &SunoClip{
+		ClipID:         "clip-existing",
+		TaskID:         &repairTaskID,
+		AccountID:      accID,
+		APIKeyID:       keyID,
+		RequestID:      "req-repair",
+		Operation:      "generate",
+		UpstreamStatus: ClipUpstreamSubmitted,
+		MediaStatus:    ClipMediaPending,
+		CreditsUsed:    5,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Stale voice_recording task with pending audio blobs -> given up + pending objects deleted.
+	voiceTaskID := uuid.New()
+	uploadKey := VoicePendingUploadKey(voiceTaskID, "mp3")
+	sampleKey := VoicePendingSampleKey(voiceTaskID)
+	_, _ = store.Put(ctx, uploadKey, bytes.NewReader([]byte("upload")), 6, "application/octet-stream")
+	_, _ = store.Put(ctx, sampleKey, bytes.NewReader([]byte("sample")), 6, "audio/wav")
+	if err := taskRepo.Create(ctx, &SunoTask{
+		ID:        voiceTaskID,
+		RequestID: "req-voice-stale",
+		APIKeyID:  keyID,
+		Operation: VoiceOperationRecording,
+		Status:    ClipUpstreamSubmitted,
+		Result:    &SunoTaskResult{PendingObjectKeys: []string{uploadKey, sampleKey}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Advance past SubmitTimeout + StaleAfter (5m + 5m = 10m).
+	now = baseTime.Add(11 * time.Minute)
+	res, err := pipeline.SweepStale(ctx)
+	if err != nil {
+		t.Fatalf("SweepStale: %v", err)
+	}
+	if res.GivenUp != 1 {
+		t.Fatalf("res.GivenUp = %d; want 1 (voice task only)", res.GivenUp)
+	}
+
+	repaired, _ := taskRepo.Get(ctx, repairTaskID)
+	if !repaired.IsSubmitted() || *repaired.AccountID != accID || repaired.Status != ClipUpstreamQueued || repaired.CreditsUsed != 5 {
+		t.Fatalf("repaired task = %+v; want submitted/queued with accID and 5 credits", repaired)
+	}
+
+	abandoned, _ := taskRepo.Get(ctx, voiceTaskID)
+	if abandoned.Status != ClipUpstreamUnknown || abandoned.ErrorStage != ClipErrStageSubmitTimeout {
+		t.Fatalf("abandoned voice task = %+v; want unknown/submit_timeout", abandoned)
+	}
+	if _, err := store.Stat(ctx, uploadKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("pending uploadKey %s was not deleted: %v", uploadKey, err)
+	}
+	if _, err := store.Stat(ctx, sampleKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("pending sampleKey %s was not deleted: %v", sampleKey, err)
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceverification"
-	"github.com/google/uuid"
 )
 
 type sunoVoiceEnrolmentRepo struct {
@@ -38,24 +37,6 @@ func (r *sunoVoiceEnrolmentRepo) CreateVoiceRecording(ctx context.Context, rec *
 
 func (r *sunoVoiceEnrolmentRepo) GetVoiceRecording(ctx context.Context, id string) (*biz.SunoVoiceRecording, error) {
 	row, err := r.data.db.SunoVoiceRecording.Query().Where(sunovoicerecording.IDEQ(id)).Only(ctx)
-	if ent.IsNotFound(err) {
-		return nil, biz.ErrVoiceRecordingNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	return voiceRecordingToBiz(row), nil
-}
-
-func (r *sunoVoiceEnrolmentRepo) LatestOpenSourceVoiceRecording(ctx context.Context, apiKeyID uuid.UUID) (*biz.SunoVoiceRecording, error) {
-	row, err := r.data.db.SunoVoiceRecording.Query().
-		Where(
-			sunovoicerecording.APIKeyIDEQ(apiKeyID),
-			sunovoicerecording.KindEQ(biz.VoiceRecordingSource),
-			sunovoicerecording.VoiceIDIsNil(),
-		).
-		Order(ent.Desc(sunovoicerecording.FieldCreatedAt)).
-		First(ctx)
 	if ent.IsNotFound(err) {
 		return nil, biz.ErrVoiceRecordingNotFound
 	}
@@ -121,20 +102,6 @@ func (r *sunoVoiceEnrolmentRepo) GetVoicePhrase(ctx context.Context, id string) 
 	return voicePhraseToBiz(row), nil
 }
 
-func (r *sunoVoiceEnrolmentRepo) LatestVoicePhrase(ctx context.Context, apiKeyID uuid.UUID) (*biz.SunoVoicePhraseRecord, error) {
-	row, err := r.data.db.SunoVoicePhrase.Query().
-		Where(sunovoicephrase.APIKeyIDEQ(apiKeyID)).
-		Order(ent.Desc(sunovoicephrase.FieldCreatedAt)).
-		First(ctx)
-	if ent.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return voicePhraseToBiz(row), nil
-}
-
 func (r *sunoVoiceEnrolmentRepo) ConsumeVoicePhrase(ctx context.Context, id string) error {
 	_, err := r.data.db.SunoVoicePhrase.Delete().Where(sunovoicephrase.IDEQ(id)).Exec(ctx)
 	return err
@@ -182,25 +149,6 @@ func (r *sunoVoiceEnrolmentRepo) GetVoiceVerification(ctx context.Context, id st
 		return nil, err
 	}
 	return voiceVerificationToBiz(row), nil
-}
-
-func (r *sunoVoiceEnrolmentRepo) ListVoiceVerifications(ctx context.Context, apiKeyID uuid.UUID, limit int) ([]*biz.SunoVoiceVerification, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	rows, err := r.data.db.SunoVoiceVerification.Query().
-		Where(sunovoiceverification.APIKeyIDEQ(apiKeyID)).
-		Order(ent.Desc(sunovoiceverification.FieldCreatedAt)).
-		Limit(limit).
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*biz.SunoVoiceVerification, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, voiceVerificationToBiz(row))
-	}
-	return out, nil
 }
 
 func (r *sunoVoiceEnrolmentRepo) RefreshVoiceVerification(ctx context.Context, id, status, rejectionReason string) error {

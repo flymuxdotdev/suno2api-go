@@ -24,6 +24,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
@@ -57,6 +58,8 @@ type Client struct {
 	SunoProxy *SunoProxyClient
 	// SunoResource is the client for interacting with the SunoResource builders.
 	SunoResource *SunoResourceClient
+	// SunoTask is the client for interacting with the SunoTask builders.
+	SunoTask *SunoTaskClient
 	// SunoUsageLog is the client for interacting with the SunoUsageLog builders.
 	SunoUsageLog *SunoUsageLogClient
 	// SunoVoice is the client for interacting with the SunoVoice builders.
@@ -96,6 +99,7 @@ func (c *Client) init() {
 	c.SunoGroup = NewSunoGroupClient(c.config)
 	c.SunoProxy = NewSunoProxyClient(c.config)
 	c.SunoResource = NewSunoResourceClient(c.config)
+	c.SunoTask = NewSunoTaskClient(c.config)
 	c.SunoUsageLog = NewSunoUsageLogClient(c.config)
 	c.SunoVoice = NewSunoVoiceClient(c.config)
 	c.SunoVoiceInstance = NewSunoVoiceInstanceClient(c.config)
@@ -206,6 +210,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		SunoGroup:             NewSunoGroupClient(cfg),
 		SunoProxy:             NewSunoProxyClient(cfg),
 		SunoResource:          NewSunoResourceClient(cfg),
+		SunoTask:              NewSunoTaskClient(cfg),
 		SunoUsageLog:          NewSunoUsageLogClient(cfg),
 		SunoVoice:             NewSunoVoiceClient(cfg),
 		SunoVoiceInstance:     NewSunoVoiceInstanceClient(cfg),
@@ -243,6 +248,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		SunoGroup:             NewSunoGroupClient(cfg),
 		SunoProxy:             NewSunoProxyClient(cfg),
 		SunoResource:          NewSunoResourceClient(cfg),
+		SunoTask:              NewSunoTaskClient(cfg),
 		SunoUsageLog:          NewSunoUsageLogClient(cfg),
 		SunoVoice:             NewSunoVoiceClient(cfg),
 		SunoVoiceInstance:     NewSunoVoiceInstanceClient(cfg),
@@ -283,9 +289,10 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AdminAPIKey, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup,
-		c.SunoProxy, c.SunoResource, c.SunoUsageLog, c.SunoVoice, c.SunoVoiceInstance,
-		c.SunoVoicePhrase, c.SunoVoiceRecording, c.SunoVoiceVerification,
-		c.SystemSetting, c.TotpRecoveryCode, c.User, c.UserIdentity,
+		c.SunoProxy, c.SunoResource, c.SunoTask, c.SunoUsageLog, c.SunoVoice,
+		c.SunoVoiceInstance, c.SunoVoicePhrase, c.SunoVoiceRecording,
+		c.SunoVoiceVerification, c.SystemSetting, c.TotpRecoveryCode, c.User,
+		c.UserIdentity,
 	} {
 		n.Use(hooks...)
 	}
@@ -296,9 +303,10 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AdminAPIKey, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoGroup,
-		c.SunoProxy, c.SunoResource, c.SunoUsageLog, c.SunoVoice, c.SunoVoiceInstance,
-		c.SunoVoicePhrase, c.SunoVoiceRecording, c.SunoVoiceVerification,
-		c.SystemSetting, c.TotpRecoveryCode, c.User, c.UserIdentity,
+		c.SunoProxy, c.SunoResource, c.SunoTask, c.SunoUsageLog, c.SunoVoice,
+		c.SunoVoiceInstance, c.SunoVoicePhrase, c.SunoVoiceRecording,
+		c.SunoVoiceVerification, c.SystemSetting, c.TotpRecoveryCode, c.User,
+		c.UserIdentity,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -323,6 +331,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.SunoProxy.mutate(ctx, m)
 	case *SunoResourceMutation:
 		return c.SunoResource.mutate(ctx, m)
+	case *SunoTaskMutation:
+		return c.SunoTask.mutate(ctx, m)
 	case *SunoUsageLogMutation:
 		return c.SunoUsageLog.mutate(ctx, m)
 	case *SunoVoiceMutation:
@@ -1441,6 +1451,139 @@ func (c *SunoResourceClient) mutate(ctx context.Context, m *SunoResourceMutation
 		return (&SunoResourceDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown SunoResource mutation op: %q", m.Op())
+	}
+}
+
+// SunoTaskClient is a client for the SunoTask schema.
+type SunoTaskClient struct {
+	config
+}
+
+// NewSunoTaskClient returns a client for the SunoTask from the given config.
+func NewSunoTaskClient(c config) *SunoTaskClient {
+	return &SunoTaskClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `sunotask.Hooks(f(g(h())))`.
+func (c *SunoTaskClient) Use(hooks ...Hook) {
+	c.hooks.SunoTask = append(c.hooks.SunoTask, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `sunotask.Intercept(f(g(h())))`.
+func (c *SunoTaskClient) Intercept(interceptors ...Interceptor) {
+	c.inters.SunoTask = append(c.inters.SunoTask, interceptors...)
+}
+
+// Create returns a builder for creating a SunoTask entity.
+func (c *SunoTaskClient) Create() *SunoTaskCreate {
+	mutation := newSunoTaskMutation(c.config, OpCreate)
+	return &SunoTaskCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of SunoTask entities.
+func (c *SunoTaskClient) CreateBulk(builders ...*SunoTaskCreate) *SunoTaskCreateBulk {
+	return &SunoTaskCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *SunoTaskClient) MapCreateBulk(slice any, setFunc func(*SunoTaskCreate, int)) *SunoTaskCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &SunoTaskCreateBulk{err: fmt.Errorf("calling to SunoTaskClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*SunoTaskCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &SunoTaskCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for SunoTask.
+func (c *SunoTaskClient) Update() *SunoTaskUpdate {
+	mutation := newSunoTaskMutation(c.config, OpUpdate)
+	return &SunoTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *SunoTaskClient) UpdateOne(_m *SunoTask) *SunoTaskUpdateOne {
+	mutation := newSunoTaskMutation(c.config, OpUpdateOne, withSunoTask(_m))
+	return &SunoTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *SunoTaskClient) UpdateOneID(id uuid.UUID) *SunoTaskUpdateOne {
+	mutation := newSunoTaskMutation(c.config, OpUpdateOne, withSunoTaskID(id))
+	return &SunoTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for SunoTask.
+func (c *SunoTaskClient) Delete() *SunoTaskDelete {
+	mutation := newSunoTaskMutation(c.config, OpDelete)
+	return &SunoTaskDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *SunoTaskClient) DeleteOne(_m *SunoTask) *SunoTaskDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *SunoTaskClient) DeleteOneID(id uuid.UUID) *SunoTaskDeleteOne {
+	builder := c.Delete().Where(sunotask.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &SunoTaskDeleteOne{builder}
+}
+
+// Query returns a query builder for SunoTask.
+func (c *SunoTaskClient) Query() *SunoTaskQuery {
+	return &SunoTaskQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeSunoTask},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a SunoTask entity by its id.
+func (c *SunoTaskClient) Get(ctx context.Context, id uuid.UUID) (*SunoTask, error) {
+	return c.Query().Where(sunotask.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *SunoTaskClient) GetX(ctx context.Context, id uuid.UUID) *SunoTask {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *SunoTaskClient) Hooks() []Hook {
+	return c.hooks.SunoTask
+}
+
+// Interceptors returns the client interceptors.
+func (c *SunoTaskClient) Interceptors() []Interceptor {
+	return c.inters.SunoTask
+}
+
+func (c *SunoTaskClient) mutate(ctx context.Context, m *SunoTaskMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&SunoTaskCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&SunoTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&SunoTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&SunoTaskDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown SunoTask mutation op: %q", m.Op())
 	}
 }
 
@@ -2874,14 +3017,14 @@ func (c *UserIdentityClient) mutate(ctx context.Context, m *UserIdentityMutation
 type (
 	hooks struct {
 		AdminAPIKey, Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy,
-		SunoResource, SunoUsageLog, SunoVoice, SunoVoiceInstance, SunoVoicePhrase,
-		SunoVoiceRecording, SunoVoiceVerification, SystemSetting, TotpRecoveryCode,
-		User, UserIdentity []ent.Hook
+		SunoResource, SunoTask, SunoUsageLog, SunoVoice, SunoVoiceInstance,
+		SunoVoicePhrase, SunoVoiceRecording, SunoVoiceVerification, SystemSetting,
+		TotpRecoveryCode, User, UserIdentity []ent.Hook
 	}
 	inters struct {
 		AdminAPIKey, Role, SunoAPIKey, SunoAccount, SunoClip, SunoGroup, SunoProxy,
-		SunoResource, SunoUsageLog, SunoVoice, SunoVoiceInstance, SunoVoicePhrase,
-		SunoVoiceRecording, SunoVoiceVerification, SystemSetting, TotpRecoveryCode,
-		User, UserIdentity []ent.Interceptor
+		SunoResource, SunoTask, SunoUsageLog, SunoVoice, SunoVoiceInstance,
+		SunoVoicePhrase, SunoVoiceRecording, SunoVoiceVerification, SystemSetting,
+		TotpRecoveryCode, User, UserIdentity []ent.Interceptor
 	}
 )

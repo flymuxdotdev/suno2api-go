@@ -153,8 +153,8 @@ func TestSunoOAuthDriverGenerateAndCaptchaHCaptcha(t *testing.T) {
 	if meta, _ := gotGen["metadata"].(map[string]any); meta["user_tier"] != "plan-premier-123" {
 		t.Fatalf("metadata.user_tier=%v want plan-premier-123", meta["user_tier"])
 	}
-	if gotGen["mv"] != sunoMiniMV {
-		t.Fatalf("mv=%v want %s", gotGen["mv"], sunoMiniMV)
+	if gotGen["mv"] != biz.StudioModelV6Mini {
+		t.Fatalf("mv=%v want %s", gotGen["mv"], biz.StudioModelV6Mini)
 	}
 
 	var out map[string]any

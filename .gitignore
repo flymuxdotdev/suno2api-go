@@ -35,6 +35,7 @@ bin/
 # Develop tools
 .vscode/
 .idea/
+.zcode/
 *.swp
 
 # Built SPA, embedded with -tags embedwebui

@@ -313,14 +313,6 @@ func voiceRequest(method, path, query string, body []byte) biz.SunoUpstreamReque
 	}
 }
 
-// recordingRequest is POST /v0/voices/recordings with seconds of WAV.
-func recordingRequest(query string, seconds int) biz.SunoUpstreamRequest {
-	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", query, nil)
-	in.ContentType = "audio/wav"
-	in.Body = testWAV(seconds)
-	return in
-}
-
 // forward sends a /v0/ request through the driver and returns the status
 // and the JSON object it answered with.
 func forward(t *testing.T, drv *sunoOAuthDriver, in biz.SunoUpstreamRequest) (int, map[string]any) {

@@ -30,6 +30,9 @@ type SunoProxy func(*sql.Selector)
 // SunoResource is the predicate function for sunoresource builders.
 type SunoResource func(*sql.Selector)
 
+// SunoTask is the predicate function for sunotask builders.
+type SunoTask func(*sql.Selector)
+
 // SunoUsageLog is the predicate function for sunousagelog builders.
 type SunoUsageLog func(*sql.Selector)
 

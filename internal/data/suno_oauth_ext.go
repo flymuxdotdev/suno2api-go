@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,19 +21,10 @@ import (
 )
 
 const (
-	sunoStemGroupTTL     = 24 * time.Hour
 	sunoUploadSessionTTL = time.Hour
 	sunoStemModelMV      = "chirp-v3-5-b"
 	sunoStemTypeID       = 91
 )
-
-type sunoStemGroupRecord struct {
-	ID            string   `json:"id"`
-	SourceAudioID string   `json:"source_audio_id"`
-	Mode          string   `json:"mode"`
-	CreatedAt     string   `json:"created_at"`
-	StemClipIDs   []string `json:"stem_clip_ids"`
-}
 
 type sunoUploadSessionRecord struct {
 	ID        string `json:"id"`
@@ -166,21 +156,6 @@ func (d *sunoOAuthDriver) handleCreateStems(ctx context.Context, in biz.SunoUpst
 		groupID = uuid.NewString()
 	}
 	nowStr := time.Now().UTC().Format(time.RFC3339)
-	stemIDs := make([]string, 0, len(out.Clips))
-	for _, c := range out.Clips {
-		if id := strings.TrimSpace(c.ID); id != "" {
-			stemIDs = append(stemIDs, id)
-		}
-	}
-	rec := sunoStemGroupRecord{
-		ID:            groupID,
-		SourceAudioID: clipID,
-		Mode:          mode,
-		CreatedAt:     nowStr,
-		StemClipIDs:   stemIDs,
-	}
-	_ = d.saveDriverJSON(ctx, redisKey("suno", "stems", groupID), rec, sunoStemGroupTTL)
-
 	stems := buildV0StemsFromStudioClips(out.Clips)
 	return v0JSONResponse(http.StatusOK, map[string]any{
 		"id":              groupID,
@@ -190,110 +165,6 @@ func (d *sunoOAuthDriver) handleCreateStems(ctx context.Context, in biz.SunoUpst
 		"created_at":      nowStr,
 		"stems":           stems,
 	}), nil
-}
-
-func (d *sunoOAuthDriver) handleGetStems(ctx context.Context, in biz.SunoUpstreamRequest, clipID, groupID string) (*biz.SunoUpstreamResponse, error) {
-	doer, err := d.doerFor(in.ProxyURL)
-	if err != nil {
-		return nil, err
-	}
-
-	var rec sunoStemGroupRecord
-	ok, err := d.loadDriverJSON(ctx, redisKey("suno", "stems", groupID), &rec)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		// Fallback when Redis group state expired: query Suno's clip stems pages directly.
-		clips, ferr := d.fetchClipStemsPages(ctx, doer, in.AccessToken, clipID)
-		if ferr != nil {
-			return nil, ferr
-		}
-		if len(clips) == 0 {
-			return v0DriverError(http.StatusNotFound, "not_found", "Stem group not found"), nil
-		}
-		stems := buildV0StemsFromStudioClips(clips)
-		return v0JSONResponse(http.StatusOK, map[string]any{
-			"id":              groupID,
-			"source_audio_id": clipID,
-			"mode":            "twelve",
-			"status":          aggregateStemGroupStatus(stems),
-			"created_at":      clips[0].CreatedAt,
-			"stems":           stems,
-		}), nil
-	}
-	if rec.SourceAudioID != "" && rec.SourceAudioID != clipID {
-		return v0DriverError(http.StatusNotFound, "not_found", "Stem group not found"), nil
-	}
-
-	var clips []studioClipInfo
-	if len(rec.StemClipIDs) > 0 {
-		feedBody := map[string]any{
-			"filters": map[string]any{
-				"ids": map[string]any{
-					"presence": "True",
-					"clipIds":  rec.StemClipIDs,
-				},
-			},
-			"limit": len(rec.StemClipIDs),
-		}
-		var feed struct {
-			Clips []studioClipInfo `json:"clips"`
-		}
-		status, raw, ferr := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/feed/v3", in.AccessToken, feedBody, &feed)
-		if ferr != nil {
-			return nil, ferr
-		}
-		if status < 200 || status >= 300 {
-			return passthroughStudioError(status, raw), nil
-		}
-		byID := make(map[string]studioClipInfo, len(feed.Clips))
-		for _, c := range feed.Clips {
-			byID[strings.TrimSpace(c.ID)] = c
-		}
-		for _, id := range rec.StemClipIDs {
-			if c, found := byID[id]; found {
-				clips = append(clips, c)
-			} else {
-				clips = append(clips, studioClipInfo{ID: id, Status: "submitted"})
-			}
-		}
-	}
-
-	stems := buildV0StemsFromStudioClips(clips)
-	return v0JSONResponse(http.StatusOK, map[string]any{
-		"id":              rec.ID,
-		"source_audio_id": rec.SourceAudioID,
-		"mode":            rec.Mode,
-		"status":          aggregateStemGroupStatus(stems),
-		"created_at":      rec.CreatedAt,
-		"stems":           stems,
-	}), nil
-}
-
-func (d *sunoOAuthDriver) fetchClipStemsPages(ctx context.Context, doer sunoDoer, bearer, clipID string) ([]studioClipInfo, error) {
-	var pagesResp struct {
-		Pages int `json:"pages"`
-	}
-	pagesPath := "/api/clip/" + url.PathEscape(clipID) + "/stems/pages"
-	status, _, err := d.doStudioJSON(ctx, doer, fhttp.MethodGet, pagesPath, bearer, nil, &pagesResp)
-	if err != nil || status < 200 || status >= 300 || pagesResp.Pages <= 0 {
-		return nil, err
-	}
-	maxPages := min(pagesResp.Pages, 16)
-	var all []studioClipInfo
-	for page := 0; page < maxPages; page++ {
-		var pageResp struct {
-			Stems []studioClipInfo `json:"stems"`
-		}
-		pagePath := "/api/clip/" + url.PathEscape(clipID) + "/stems?page=" + strconv.Itoa(page)
-		st, _, perr := d.doStudioJSON(ctx, doer, fhttp.MethodGet, pagePath, bearer, nil, &pageResp)
-		if perr != nil || st < 200 || st >= 300 {
-			break
-		}
-		all = append(all, pageResp.Stems...)
-	}
-	return all, nil
 }
 
 func buildV0StemsFromStudioClips(clips []studioClipInfo) []map[string]any {

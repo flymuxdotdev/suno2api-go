@@ -20,6 +20,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
@@ -98,6 +99,7 @@ func checkColumn(t, c string) error {
 			sunogroup.Table:             sunogroup.ValidColumn,
 			sunoproxy.Table:             sunoproxy.ValidColumn,
 			sunoresource.Table:          sunoresource.ValidColumn,
+			sunotask.Table:              sunotask.ValidColumn,
 			sunousagelog.Table:          sunousagelog.ValidColumn,
 			sunovoice.Table:             sunovoice.ValidColumn,
 			sunovoiceinstance.Table:     sunovoiceinstance.ValidColumn,

@@ -14,6 +14,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
@@ -216,10 +217,6 @@ func init() {
 	sunoclip.DefaultUpdatedAt = sunoclipDescUpdatedAt.Default.(func() time.Time)
 	// sunoclip.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	sunoclip.UpdateDefaultUpdatedAt = sunoclipDescUpdatedAt.UpdateDefault.(func() time.Time)
-	// sunoclipDescUpstreamClipID is the schema descriptor for upstream_clip_id field.
-	sunoclipDescUpstreamClipID := sunoclipFields[1].Descriptor()
-	// sunoclip.DefaultUpstreamClipID holds the default value on creation for the upstream_clip_id field.
-	sunoclip.DefaultUpstreamClipID = sunoclipDescUpstreamClipID.Default.(string)
 	// sunoclipDescRequestID is the schema descriptor for request_id field.
 	sunoclipDescRequestID := sunoclipFields[4].Descriptor()
 	// sunoclip.DefaultRequestID holds the default value on creation for the request_id field.
@@ -399,6 +396,51 @@ func init() {
 	sunoresourceDescID := sunoresourceMixinFields0[0].Descriptor()
 	// sunoresource.DefaultID holds the default value on creation for the id field.
 	sunoresource.DefaultID = sunoresourceDescID.Default.(func() uuid.UUID)
+	sunotaskMixin := schema.SunoTask{}.Mixin()
+	sunotaskMixinFields0 := sunotaskMixin[0].Fields()
+	_ = sunotaskMixinFields0
+	sunotaskMixinFields1 := sunotaskMixin[1].Fields()
+	_ = sunotaskMixinFields1
+	sunotaskFields := schema.SunoTask{}.Fields()
+	_ = sunotaskFields
+	// sunotaskDescCreatedAt is the schema descriptor for created_at field.
+	sunotaskDescCreatedAt := sunotaskMixinFields1[0].Descriptor()
+	// sunotask.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunotask.DefaultCreatedAt = sunotaskDescCreatedAt.Default.(func() time.Time)
+	// sunotaskDescUpdatedAt is the schema descriptor for updated_at field.
+	sunotaskDescUpdatedAt := sunotaskMixinFields1[1].Descriptor()
+	// sunotask.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunotask.DefaultUpdatedAt = sunotaskDescUpdatedAt.Default.(func() time.Time)
+	// sunotask.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunotask.UpdateDefaultUpdatedAt = sunotaskDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunotaskDescOperation is the schema descriptor for operation field.
+	sunotaskDescOperation := sunotaskFields[3].Descriptor()
+	// sunotask.DefaultOperation holds the default value on creation for the operation field.
+	sunotask.DefaultOperation = sunotaskDescOperation.Default.(string)
+	// sunotaskDescModel is the schema descriptor for model field.
+	sunotaskDescModel := sunotaskFields[4].Descriptor()
+	// sunotask.DefaultModel holds the default value on creation for the model field.
+	sunotask.DefaultModel = sunotaskDescModel.Default.(string)
+	// sunotaskDescStatus is the schema descriptor for status field.
+	sunotaskDescStatus := sunotaskFields[5].Descriptor()
+	// sunotask.DefaultStatus holds the default value on creation for the status field.
+	sunotask.DefaultStatus = sunotaskDescStatus.Default.(string)
+	// sunotaskDescErrorStage is the schema descriptor for error_stage field.
+	sunotaskDescErrorStage := sunotaskFields[6].Descriptor()
+	// sunotask.DefaultErrorStage holds the default value on creation for the error_stage field.
+	sunotask.DefaultErrorStage = sunotaskDescErrorStage.Default.(string)
+	// sunotaskDescErrorMessage is the schema descriptor for error_message field.
+	sunotaskDescErrorMessage := sunotaskFields[7].Descriptor()
+	// sunotask.DefaultErrorMessage holds the default value on creation for the error_message field.
+	sunotask.DefaultErrorMessage = sunotaskDescErrorMessage.Default.(string)
+	// sunotaskDescCreditsUsed is the schema descriptor for credits_used field.
+	sunotaskDescCreditsUsed := sunotaskFields[8].Descriptor()
+	// sunotask.DefaultCreditsUsed holds the default value on creation for the credits_used field.
+	sunotask.DefaultCreditsUsed = sunotaskDescCreditsUsed.Default.(int)
+	// sunotaskDescID is the schema descriptor for id field.
+	sunotaskDescID := sunotaskMixinFields0[0].Descriptor()
+	// sunotask.DefaultID holds the default value on creation for the id field.
+	sunotask.DefaultID = sunotaskDescID.Default.(func() uuid.UUID)
 	sunousagelogMixin := schema.SunoUsageLog{}.Mixin()
 	sunousagelogMixinFields0 := sunousagelogMixin[0].Fields()
 	_ = sunousagelogMixinFields0

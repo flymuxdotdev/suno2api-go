@@ -105,6 +105,18 @@ func (f SunoResourceFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoResourceMutation", m)
 }
 
+// The SunoTaskFunc type is an adapter to allow the use of ordinary
+// function as SunoTask mutator.
+type SunoTaskFunc func(context.Context, *ent.SunoTaskMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoTaskFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoTaskMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoTaskMutation", m)
+}
+
 // The SunoUsageLogFunc type is an adapter to allow the use of ordinary
 // function as SunoUsageLog mutator.
 type SunoUsageLogFunc func(context.Context, *ent.SunoUsageLogMutation) (ent.Value, error)

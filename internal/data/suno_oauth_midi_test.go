@@ -61,44 +61,26 @@ func TestSunoOAuthDriverCreateMIDI(t *testing.T) {
 	drv.store = store
 
 	// 1. Running -> processing.
-	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/audio/clip-midi-1/midi",
+	res, err := drv.TranscribeMIDI(context.Background(), biz.SunoUpstreamRequest{
 		AccessToken: "jwt-1",
-	})
-	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), `"status":"processing"`) {
-		t.Fatalf("expected processing midi response, got err=%v resp=%+v", err, resp)
+	}, "clip-midi-1")
+	if err != nil || res == nil || res.Status != "processing" {
+		t.Fatalf("expected processing midi response, got err=%v res=%+v", err, res)
 	}
 
-	// 2. Complete -> merges instruments, writes valid SMF .mid to ObjectStore, returns presigned URL.
+	// 2. Complete -> merges instruments, writes valid SMF .mid to ObjectStore, returns object_key.
 	state = "complete"
-	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/audio/clip-midi-1/midi",
+	res, err = drv.TranscribeMIDI(context.Background(), biz.SunoUpstreamRequest{
 		AccessToken: "jwt-1",
-	})
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("complete midi failed: err=%v resp=%+v", err, resp)
+	}, "clip-midi-1")
+	if err != nil || res == nil {
+		t.Fatalf("complete midi failed: err=%v res=%+v", err, res)
 	}
-	var out struct {
-		Status      string `json:"status"`
-		URL         string `json:"url"`
-		ExpiresAt   string `json:"expires_at"`
-		Instruments []struct {
-			Name      string `json:"name"`
-			Program   int    `json:"program"`
-			IsDrum    bool   `json:"is_drum"`
-			NoteCount int    `json:"note_count"`
-		} `json:"instruments"`
+	if res.Status != "ok" || res.ObjectKey != "clips/clip-midi-1/transcription.mid" {
+		t.Fatalf("unexpected midi response: %+v", res)
 	}
-	if err := json.Unmarshal(resp.Body, &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.Status != "ok" || !strings.Contains(out.URL, "clips/clip-midi-1/transcription.mid") || out.ExpiresAt == "" {
-		t.Fatalf("unexpected midi response: %+v", out)
-	}
-	if len(out.Instruments) != 2 || out.Instruments[0].Name != "Fretless Bass" || out.Instruments[0].NoteCount != 2 || !out.Instruments[1].IsDrum || out.Instruments[1].NoteCount != 1 {
-		t.Fatalf("unexpected merged instruments: %+v", out.Instruments)
+	if len(res.Instruments) != 2 || res.Instruments[0].Name != "Fretless Bass" || res.Instruments[0].NoteCount != 2 || !res.Instruments[1].IsDrum || res.Instruments[1].NoteCount != 1 {
+		t.Fatalf("unexpected merged instruments: %+v", res.Instruments)
 	}
 
 	// Verify stored bytes start with MThd and contain 3 MTrk chunks (tempo + 2 instruments).
@@ -113,8 +95,10 @@ func TestSunoOAuthDriverCreateMIDI(t *testing.T) {
 
 func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 	var gotExt string
+	var s3Uploaded bool
 	var finishCalled bool
 	var gotGenBody map[string]any
+	var srvURL string
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -124,20 +108,20 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 			gotExt = body["extension"]
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id":  "midi-up-1",
-				"url": "https://suno-uploads.s3.amazonaws.com/",
+				"url": srvURL + "/s3/upload",
 				"fields": map[string]string{
 					"key":            "midi/midi-up-1.midi",
 					"AWSAccessKeyId": "AKIA_TEST",
 				},
 			})
+		case r.Method == http.MethodPost && r.URL.Path == "/s3/upload":
+			s3Uploaded = true
+			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/uploads/midi/midi-up-1/upload-finish/":
 			finishCalled = true
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"upload_id": "midi-up-1",
 			})
-		case r.Method == http.MethodPost && r.URL.Path == "/api/uploads/midi/missing/upload-finish/":
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(`{"detail":"not found"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/c/check":
 			_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/generate/v2/":
@@ -152,8 +136,12 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	srvURL = srv.URL
 
+	store := newTestMemObjectStore()
 	drv := newTestOAuthDriver(srv.URL, nil)
+	drv.store = store
+	drv.allowAnyUploadHost = true
 
 	// 1. Unsupported extension -> 400.
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
@@ -166,7 +154,7 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 		t.Fatalf("expected 400 for .mp3, got err=%v resp=%+v", err, resp)
 	}
 
-	// 2. Initiate .midi upload.
+	// 2. Initiate .midi upload -> returns gateway ObjectStore PUT URL (never Suno S3).
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/midi/uploads",
@@ -176,36 +164,51 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("create midi upload failed: err=%v resp=%+v", err, resp)
 	}
-	if gotExt != "midi" {
-		t.Fatalf("expected extension=midi, got %q", gotExt)
+	if strings.Contains(string(resp.Body), "suno-uploads.s3.amazonaws.com") || strings.Contains(string(resp.Body), "upload_fields") {
+		t.Fatalf("midi upload response leaked upstream S3 details: %s", resp.Body)
 	}
 	var initOut struct {
-		MIDIUploadID string            `json:"midi_upload_id"`
-		MaxBytes     int               `json:"max_bytes"`
-		UploadURL    string            `json:"upload_url"`
-		UploadFields map[string]string `json:"upload_fields"`
+		MIDIUploadID string `json:"midi_upload_id"`
+		MaxBytes     int    `json:"max_bytes"`
+		UploadURL    string `json:"upload_url"`
+		ExpiresAt    string `json:"expires_at"`
 	}
 	if err := json.Unmarshal(resp.Body, &initOut); err != nil {
 		t.Fatal(err)
 	}
-	if initOut.MIDIUploadID != "midi-up-1" || initOut.MaxBytes != sunoMIDIMaxBytes || initOut.UploadURL == "" || initOut.UploadFields["key"] != "midi/midi-up-1.midi" {
+	if initOut.MIDIUploadID == "" || initOut.MaxBytes != sunoMIDIMaxBytes || !strings.Contains(initOut.UploadURL, "uploads/midi/") || initOut.ExpiresAt == "" {
 		t.Fatalf("unexpected create midi upload response: %+v", initOut)
 	}
 
-	// 3. Complete upload.
+	// 3. Complete before uploading file -> 409 upload_not_ready.
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
-		Path:        "/v0/midi/uploads/midi-up-1/complete",
+		Path:        "/v0/midi/uploads/" + initOut.MIDIUploadID + "/complete",
 		AccessToken: "jwt-1",
 	})
-	if err != nil || resp.StatusCode != http.StatusOK || !finishCalled {
-		t.Fatalf("complete midi upload failed: err=%v finish=%v resp=%+v", err, finishCalled, resp)
+	if err != nil || resp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 before PUT, got err=%v resp=%+v", err, resp)
+	}
+
+	// 4. Simulate client PUT into gateway ObjectStore, then complete -> relays to Suno and cleans up temp object.
+	objKey := "uploads/midi/" + initOut.MIDIUploadID + ".midi"
+	store.data[objKey] = []byte("MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0MTrk\x00\x00\x00\x04\x00\xff\x2f\x00")
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/midi/uploads/" + initOut.MIDIUploadID + "/complete",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK || !s3Uploaded || !finishCalled || gotExt != "midi" {
+		t.Fatalf("complete midi upload failed: err=%v s3=%v finish=%v ext=%q resp=%+v", err, s3Uploaded, finishCalled, gotExt, resp)
 	}
 	if !strings.Contains(string(resp.Body), `"midi_upload_id":"midi-up-1"`) {
 		t.Fatalf("unexpected complete response: %s", resp.Body)
 	}
+	if _, stillThere := store.data[objKey]; stillThere {
+		t.Fatalf("temporary MIDI upload object %s was not deleted", objKey)
+	}
 
-	// 4. Complete missing upload -> 404 passthrough.
+	// 5. Complete missing session -> 404.
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/midi/uploads/missing/complete",
@@ -215,7 +218,7 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 		t.Fatalf("expected 404 for missing upload, got err=%v resp=%+v", err, resp)
 	}
 
-	// 5. Generate with midi_upload_id alone (no description, no model) -> simple mode + v6-wild + user_uploaded_midi_id.
+	// 6. Generate with midi_upload_id alone (no description, no model) -> simple mode + v6-wild + user_uploaded_midi_id.
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio",
@@ -228,8 +231,8 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 	if gotGenBody["user_uploaded_midi_id"] != "midi-up-1" {
 		t.Fatalf("expected user_uploaded_midi_id=midi-up-1, got %v", gotGenBody["user_uploaded_midi_id"])
 	}
-	if gotGenBody["mv"] != sunoWildMV {
-		t.Fatalf("expected mv=%s, got %v", sunoWildMV, gotGenBody["mv"])
+	if gotGenBody["mv"] != biz.StudioModelV6Wild {
+		t.Fatalf("expected mv=%s, got %v", biz.StudioModelV6Wild, gotGenBody["mv"])
 	}
 	if gotGenBody["task"] != "agentic_thinking" {
 		t.Fatalf("expected task=agentic_thinking, got %v", gotGenBody["task"])
@@ -237,5 +240,143 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 	meta, _ := gotGenBody["metadata"].(map[string]any)
 	if meta["create_mode"] != "simple" {
 		t.Fatalf("expected metadata.create_mode=simple, got %v", meta["create_mode"])
+	}
+}
+
+func TestSunoOAuthDriverMIDIUploadCleanupOnPermanentErrors(t *testing.T) {
+	ctx := context.Background()
+
+	var (
+		initStatus   int
+		finishStatus int
+		srvURL       string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/uploads/midi/":
+			if initStatus != http.StatusOK {
+				w.WriteHeader(initStatus)
+				_, _ = w.Write([]byte(`{"detail":"upstream error"}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":     "midi-up-x",
+				"url":    srvURL + "/s3-upload",
+				"fields": map[string]string{"key": "uploads/midi-up-x.mid"},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/s3-upload":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/uploads/midi/midi-up-x/upload-finish/":
+			w.WriteHeader(finishStatus)
+			_, _ = w.Write([]byte(`{"detail":"invalid midi"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	store := newTestMemObjectStore()
+	drv := newTestOAuthDriver(srv.URL, nil)
+	drv.store = store
+	drv.allowAnyUploadHost = true
+
+	stageSession := func(t *testing.T, body []byte) (sessionID, objKey string) {
+		t.Helper()
+		resp, err := drv.Forward(ctx, biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/midi/uploads",
+			Body:        []byte(`{"filename":"song.mid"}`),
+			AccessToken: "jwt-1",
+		})
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("init midi upload failed: err=%v resp=%+v", err, resp)
+		}
+		var out struct {
+			MIDIUploadID string `json:"midi_upload_id"`
+		}
+		if err := json.Unmarshal(resp.Body, &out); err != nil || out.MIDIUploadID == "" {
+			t.Fatalf("unexpected init body: %s", resp.Body)
+		}
+		objKey = "uploads/midi/" + out.MIDIUploadID + ".mid"
+		if _, err := store.Put(ctx, objKey, bytes.NewReader(body), int64(len(body)), "audio/midi"); err != nil {
+			t.Fatalf("store.Put: %v", err)
+		}
+		return out.MIDIUploadID, objKey
+	}
+
+	// 1. 413 payload_too_large deletes object and Redis session.
+	sid1, key1 := stageSession(t, make([]byte, sunoMIDIMaxBytes+1))
+	resp, err := drv.Forward(ctx, biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/midi/uploads/" + sid1 + "/complete",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversize complete: err=%v resp=%+v; want 413", err, resp)
+	}
+	if _, exists := store.data[key1]; exists {
+		t.Errorf("oversize MIDI object %s was not deleted", key1)
+	}
+	if resp2, _ := drv.Forward(ctx, biz.SunoUpstreamRequest{
+		Method: http.MethodPost, Path: "/v0/midi/uploads/" + sid1 + "/complete", AccessToken: "jwt-1",
+	}); resp2.StatusCode != http.StatusNotFound {
+		t.Errorf("expected Redis session deleted after 413, got status %d", resp2.StatusCode)
+	}
+
+	// 2. Permanent upstream 400 on /api/uploads/midi/ deletes object and Redis session.
+	initStatus = http.StatusBadRequest
+	sid2, key2 := stageSession(t, []byte("MThd-bad"))
+	resp, err = drv.Forward(ctx, biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/midi/uploads/" + sid2 + "/complete",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("400 init complete: err=%v resp=%+v; want 400", err, resp)
+	}
+	if _, exists := store.data[key2]; exists {
+		t.Errorf("MIDI object %s was not deleted after upstream 400", key2)
+	}
+	if resp2, _ := drv.Forward(ctx, biz.SunoUpstreamRequest{
+		Method: http.MethodPost, Path: "/v0/midi/uploads/" + sid2 + "/complete", AccessToken: "jwt-1",
+	}); resp2.StatusCode != http.StatusNotFound {
+		t.Errorf("expected Redis session deleted after upstream 400, got status %d", resp2.StatusCode)
+	}
+
+	// 3. Permanent upstream 422 on upload-finish deletes object and Redis session.
+	initStatus = http.StatusOK
+	finishStatus = http.StatusUnprocessableEntity
+	sid3, key3 := stageSession(t, []byte("MThd-corrupt"))
+	resp, err = drv.Forward(ctx, biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/midi/uploads/" + sid3 + "/complete",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("422 finish complete: err=%v resp=%+v; want 422", err, resp)
+	}
+	if _, exists := store.data[key3]; exists {
+		t.Errorf("MIDI object %s was not deleted after upstream 422", key3)
+	}
+	if resp2, _ := drv.Forward(ctx, biz.SunoUpstreamRequest{
+		Method: http.MethodPost, Path: "/v0/midi/uploads/" + sid3 + "/complete", AccessToken: "jwt-1",
+	}); resp2.StatusCode != http.StatusNotFound {
+		t.Errorf("expected Redis session deleted after upstream 422, got status %d", resp2.StatusCode)
+	}
+
+	// 4. Transient upstream 503 preserves object and Redis session for failover/retry.
+	initStatus = http.StatusServiceUnavailable
+	sid4, key4 := stageSession(t, []byte("MThd-good"))
+	resp, err = drv.Forward(ctx, biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/midi/uploads/" + sid4 + "/complete",
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("503 complete: err=%v resp=%+v; want 503", err, resp)
+	}
+	if _, exists := store.data[key4]; !exists {
+		t.Errorf("MIDI object %s should be preserved on transient 503", key4)
 	}
 }

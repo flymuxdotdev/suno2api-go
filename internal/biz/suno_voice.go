@@ -23,18 +23,19 @@ import (
 
 // Steps of the voice enrolment flow, as named by SunoGatewayRoute.VoiceStep.
 const (
-	VoiceStepRecording         = "recording"
-	VoiceStepPhrase            = "phrase"
-	VoiceStepVerify            = "verify"
-	VoiceStepCreate            = "create"
-	VoiceStepListVoices        = "list_voices"
-	VoiceStepListVerifications = "list_verifications"
+	VoiceStepRecording       = "recording"
+	VoiceStepPhrase          = "phrase"
+	VoiceStepVerify          = "verify"
+	VoiceStepCreate          = "create"
+	VoiceStepGetVoice        = "get_voice"
+	VoiceStepGetVerification = "get_verification"
 )
 
-// Usage log operation names of the voice routes.
+// Usage log / task operation names of the voice routes.
 const (
-	VoiceOperationEnroll = "voice_enroll"
-	VoiceOperationRebind = "voice_rebind"
+	VoiceOperationEnroll    = "voice_enroll"
+	VoiceOperationRebind    = "voice_rebind"
+	VoiceOperationRecording = "voice_recording"
 )
 
 // Kinds of voice recording (suno_voice_recordings.kind).
@@ -82,10 +83,6 @@ const (
 	// A source recording or phrase that took no part in a voice by then
 	// was abandoned, and is deleted.
 	VoiceOrphanAge = 24 * time.Hour
-
-	voiceEnrolmentListLimit = 50
-	// How many undecided verifications one list request asks Suno about.
-	voiceVerificationRefreshLimit = 10
 )
 
 var (
@@ -100,6 +97,7 @@ var (
 	ErrVoiceSampleTooLarge       = errors.New("the voice sample exceeds 10 MB")
 	ErrVoiceSampleUnreadable     = errors.New("the voice sample is not audio the gateway can decode")
 	ErrVoiceNotSourceRecording   = errors.New("voice_recording_id is not a source recording")
+	ErrVoiceRecordingIDRequired  = errors.New("voice_recording_id is required")
 	ErrVoiceInvalidLanguage      = errors.New("the voice language must be a short code such as \"zh\"")
 	ErrVoiceRecordingNotReady    = errors.New("voice recording is still being processed")
 	ErrVoiceRecordingUnavailable = errors.New("voice recording is not available on this gateway")
@@ -223,7 +221,6 @@ type SunoVoiceRepo interface {
 	// consumed.
 	EnrolVoice(ctx context.Context, v *SunoVoice, inst *SunoVoiceInstance, verificationID string) error
 	GetVoice(ctx context.Context, id uuid.UUID) (*SunoVoice, error)
-	ListVoices(ctx context.Context) ([]*SunoVoice, error)
 	// SetVoiceError marks a voice unusable until a rebuild succeeds.
 	SetVoiceError(ctx context.Context, id uuid.UUID, message string) error
 	// AcquireBindLease takes the voice's rebuild lease until, so that only
@@ -247,9 +244,6 @@ type SunoVoiceRepo interface {
 type SunoVoiceEnrolmentRepo interface {
 	CreateVoiceRecording(ctx context.Context, r *SunoVoiceRecording) error
 	GetVoiceRecording(ctx context.Context, id string) (*SunoVoiceRecording, error)
-	// LatestOpenSourceVoiceRecording returns the key's newest source
-	// recording that has not become a voice.
-	LatestOpenSourceVoiceRecording(ctx context.Context, apiKeyID uuid.UUID) (*SunoVoiceRecording, error)
 	// OrphanVoiceRecordings returns source recordings older than before
 	// that never became a voice, oldest first.
 	OrphanVoiceRecordings(ctx context.Context, before time.Time, limit int) ([]*SunoVoiceRecording, error)
@@ -257,9 +251,6 @@ type SunoVoiceEnrolmentRepo interface {
 
 	CreateVoicePhrase(ctx context.Context, p *SunoVoicePhraseRecord) error
 	GetVoicePhrase(ctx context.Context, id string) (*SunoVoicePhraseRecord, error)
-	// LatestVoicePhrase returns the key's most recently issued phrase, or
-	// nil when it has none.
-	LatestVoicePhrase(ctx context.Context, apiKeyID uuid.UUID) (*SunoVoicePhraseRecord, error)
 	// ConsumeVoicePhrase forgets a phrase: the one a voice was created
 	// with, or one issued by an account that can no longer take the voice.
 	ConsumeVoicePhrase(ctx context.Context, id string) error
@@ -269,7 +260,6 @@ type SunoVoiceEnrolmentRepo interface {
 
 	CreateVoiceVerification(ctx context.Context, v *SunoVoiceVerification) error
 	GetVoiceVerification(ctx context.Context, id string) (*SunoVoiceVerification, error)
-	ListVoiceVerifications(ctx context.Context, apiKeyID uuid.UUID, limit int) ([]*SunoVoiceVerification, error)
 	// RefreshVoiceVerification stores the status Suno reports now.
 	RefreshVoiceVerification(ctx context.Context, id, status, rejectionReason string) error
 }
@@ -301,12 +291,51 @@ type SunoVoiceRecordingParams struct {
 
 // Background tasks.
 const (
+	// TaskSunoVoiceRecording uploads a customer voice recording to Suno and
+	// waits for vocal extraction in the background.
+	TaskSunoVoiceRecording = "suno:voice_recording"
 	// TaskSunoVoiceBind rebuilds a voice on another upstream account.
 	TaskSunoVoiceBind = "suno:voice_bind"
 	// TaskSunoPruneVoiceRecordings deletes the samples of recordings that
 	// never became a voice.
 	TaskSunoPruneVoiceRecordings = "suno:prune_voice_recordings"
 )
+
+// SunoVoiceRecordingPayload is the Asynq payload for TaskSunoVoiceRecording.
+// Audio bytes live in ObjectStore (never Redis) under UploadObjectKey / SampleObjectKey.
+type SunoVoiceRecordingPayload struct {
+	TaskID            uuid.UUID  `json:"task_id"`
+	RequestID         string     `json:"request_id"`
+	APIKeyID          uuid.UUID  `json:"api_key_id"`
+	APIKeyName        string     `json:"api_key_name"`
+	GroupID           *uuid.UUID `json:"group_id,omitempty"`
+	Verification      bool       `json:"verification"`
+	SourceRecordingID string     `json:"source_recording_id,omitempty"`
+	UploadObjectKey   string     `json:"upload_object_key"`
+	SampleObjectKey   string     `json:"sample_object_key,omitempty"`
+	Extension         string     `json:"extension"`
+	VocalStartS       float64    `json:"vocal_start_s"`
+	VocalEndS         float64    `json:"vocal_end_s"`
+	StartedAt         time.Time  `json:"started_at"`
+	Attempt           int        `json:"attempt"`
+	DeadlineAt        time.Time  `json:"deadline_at"`
+}
+
+// VoicePendingUploadKey returns the temporary ObjectStore key holding the
+// recording bytes waiting to be uploaded to Suno.
+func VoicePendingUploadKey(taskID uuid.UUID, ext string) string {
+	ext = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
+	if ext == "" {
+		ext = "wav"
+	}
+	return "voices/pending/" + taskID.String() + "/upload." + ext
+}
+
+// VoicePendingSampleKey returns the temporary ObjectStore key holding the
+// 44.1 kHz WAV sample slice of a source recording before Suno assigns its ID.
+func VoicePendingSampleKey(taskID uuid.UUID) string {
+	return "voices/pending/" + taskID.String() + "/sample.wav"
+}
 
 // SunoVoiceBindPayload asks for one rebuild of a voice.
 type SunoVoiceBindPayload struct {
@@ -320,6 +349,8 @@ type SunoVoiceBindPayload struct {
 
 // SunoVoiceQueue queues voice tasks.
 type SunoVoiceQueue interface {
+	// EnqueueVoiceRecording queues asynchronous upload & vocal extraction.
+	EnqueueVoiceRecording(ctx context.Context, p SunoVoiceRecordingPayload, delay time.Duration) error
 	// EnqueueVoiceBind queues a rebuild; a queued or running rebuild of the
 	// same voice makes it a no-op.
 	EnqueueVoiceBind(ctx context.Context, p SunoVoiceBindPayload, delay time.Duration) error

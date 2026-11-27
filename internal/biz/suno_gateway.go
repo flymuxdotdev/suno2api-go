@@ -98,12 +98,23 @@ type SunoGatewayRoute struct {
 	AffinityMode    AffinityMode
 	AffinityType    string
 	AffinityID      string
+	LocalTaskRead   bool
 	LocalClipRead   bool
 	LocalDownload   bool
 	TracksAsyncClip bool
+	TracksAsyncMIDI bool
 	FreeCredits     bool
 	Model           string
-	EmitsType       string
+	// RequiredModel is the Studio model a generation is made with
+	// (StudioModelFor its Model). Only accounts whose plan has it are
+	// scheduled. Empty for a route that makes nothing with a model.
+	RequiredModel string
+	EmitsType     string
+	// StemMode records the validated stem split mode ("two", "twelve", "extract")
+	// for credit estimation and task result metadata.
+	StemMode string
+	// StemName records the requested single instrument for mode="extract".
+	StemName string
 	// MaxMode says the request asked for suno.com's Max Mode, which costs
 	// twice the credits of a normal clip.
 	MaxMode bool
@@ -120,10 +131,6 @@ type SunoGatewayRoute struct {
 	// NativePersonaID is filled in for a generation with a voice_id: the
 	// account's own persona ID that implements the voice.
 	NativePersonaID string
-	// ClipIDFields names the JSON fields of the body that hold a clip ID,
-	// as the path holds AffinityID. A gateway clip ID found there is sent
-	// to Suno as the clip's upstream ID.
-	ClipIDFields []string
 }
 
 // SunoGatewayRequest represents an incoming /v0/ HTTP request from a client.
@@ -252,26 +259,34 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	}
 	route := *req.Route
 
-	// 2b. The voice routes all go through the voice usecase: its lists never
-	// reach an upstream account, and it is the only way to work with voices.
+	// 2b. The voice routes all go through the voice usecase: its single-item
+	// reads never reach an upstream account (except refreshing a pending
+	// verification), and it is the only way to work with voices.
 	if route.VoiceStep != "" {
 		if uc.voices == nil || !uc.voices.Enabled() {
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
 		switch route.VoiceStep {
-		case VoiceStepListVoices:
-			return uc.voices.ListVoices(ctx, reqID)
-		case VoiceStepListVerifications:
-			return uc.voices.ListVerifications(ctx, reqID, key.ID)
+		case VoiceStepGetVoice:
+			return uc.voices.GetVoice(ctx, reqID, route.AffinityID)
+		case VoiceStepGetVerification:
+			return uc.voices.GetVerification(ctx, reqID, route.AffinityID)
 		}
 	}
 
-	// 3. Local-read fast path for tracked clips (GET /v0/audio/{id} and
-	// POST /v0/audio/{id}/download) so reads never block on upstream or S3 download.
-	if uc.pipeline != nil && route.LocalClipRead {
-		if resp := uc.tryLocalClipRead(ctx, reqID, route, req.Body); resp != nil {
-			return resp
+	// 3. Local-read fast paths: GET /v0/tasks/{id}, GET /v0/audio/{id}, and
+	// POST /v0/audio/{id}/download read strictly from local DB + ObjectStore
+	// without ever touching upstream accounts or exposing upstream CDN URLs.
+	if route.LocalTaskRead {
+		return uc.handleLocalTaskRead(ctx, reqID, route.AffinityID)
+	}
+	if route.LocalClipRead {
+		if uc.pipeline != nil {
+			if resp := uc.tryLocalClipRead(ctx, reqID, route, req.Body); resp != nil {
+				return resp
+			}
 		}
+		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Audio clip not found")
 	}
 
 	// 4. Atomically reserve API key quota before touching any upstream account.
@@ -311,23 +326,23 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}()
 
-	// 4b. A voice enrolment step: settle which account it belongs to and
-	// ready the request for the driver.
+	// 4b. A voice enrolment step: recording uploads run asynchronously via
+	// task_id; phrase/verify/create settle their owning account and forward.
 	var voiceState *VoiceStepState
 	if uc.voices != nil && route.VoiceStep != "" {
+		if route.VoiceStep == VoiceStepRecording {
+			resp, enqueued := uc.voices.EnqueueRecording(ctx, reqID, started, key, route, req)
+			if enqueued {
+				quotaSettled = true
+				uc.settleReservedQuota(ctx, key.ID, key.BillingMode, reservedCredits, 0, 0)
+			}
+			return resp
+		}
 		state, verr := uc.voices.PrepareVoiceStep(ctx, key, &route, &req)
 		if verr != nil {
 			return VoiceStepErrorResponse(reqID, verr)
 		}
 		voiceState = state
-	}
-
-	// 4c. A clip the request names in its body is the gateway's, as the one
-	// in its path is: Suno is told its upstream ID.
-	if body, notReady := uc.rewriteClipIDFields(ctx, route, req.Body); notReady {
-		return v0ErrorResponse(reqID, http.StatusConflict, "clip_not_ready", "Source clip is still being submitted; please retry shortly")
-	} else {
-		req.Body = body
 	}
 
 	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).
@@ -421,7 +436,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			log.Error("suno gateway list accounts failed", "request_id", reqID, "err", lerr)
 			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 		}
-		pool := uc.selectCandidates(ctx, all, key.GroupID, route.Capability, uc.now(), route.Operation)
+		pool := uc.selectCandidates(ctx, all, key.GroupID, route, uc.now())
 		if len(candidates) == 0 {
 			candidates = ownerFirst(pool, owner)
 		} else {
@@ -451,9 +466,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}
 
-	// 5b. Async generation fast-path: allocate local clip_id(s), persist
-	// initial usage log, enqueue suno:submit_clip (account selection, CAPTCHA
-	// solving, upstream submit, failover), and return immediately (< 50ms).
+	// 5b. Async task fast-paths: allocate a task_id, persist suno_tasks +
+	// initial usage log, enqueue the background worker, and return immediately (< 50ms).
 	if route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
 		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req, reservedCredits)
 		if enqueued {
@@ -461,13 +475,12 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 		return resp
 	}
-
-	// Translate local gateway clip_id to upstream Suno clip_id for synchronous
-	// clip-affinity operations (e.g. stems, midi).
-	if rewrittenPath, notReady := uc.rewriteClipAffinityPath(ctx, route, req.Path); notReady {
-		return v0ErrorResponse(reqID, http.StatusConflict, "clip_not_ready", "Source clip is still being submitted; please retry shortly")
-	} else {
-		req.Path = rewrittenPath
+	if route.TracksAsyncMIDI && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
+		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, candidates[0], route, req, reservedCredits)
+		if enqueued {
+			quotaSettled = true
+		}
+		return resp
 	}
 
 	// 6. Execute upstream calls with error classification & failover.
@@ -534,26 +547,30 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				}
 			}
 			credits := estimateCredits(route, resp.Body, len(clips))
-			if uc.pipeline != nil && (route.TracksAsyncClip || route.EmitsType == SunoResourceStemGroup) && len(clips) > 0 {
-				perClipCredits := 0
-				if len(clips) > 0 && credits > 0 {
-					perClipCredits = credits / len(clips)
-					if perClipCredits == 0 {
-						perClipCredits = credits
-					}
+			trackUploadedClip := route.Operation == "export" && route.EmitsType == SunoResourceClip
+			if uc.pipeline != nil && (route.TracksAsyncClip || route.EmitsType == SunoResourceStemGroup || trackUploadedClip) && len(clips) > 0 {
+				op := route.Operation
+				if trackUploadedClip {
+					op = "upload"
 				}
-				for _, c := range clips {
+				baseCredits := credits / len(clips)
+				remCredits := credits % len(clips)
+				for idx, c := range clips {
+					clipCredits := baseCredits
+					if idx < remCredits {
+						clipCredits++
+					}
 					if terr := uc.pipeline.TrackSubmitted(ctx, &SunoClip{
 						ClipID:         c.ID,
 						AccountID:      acc.ID,
 						APIKeyID:       key.ID,
 						RequestID:      reqID,
-						Operation:      route.Operation,
+						Operation:      op,
 						UpstreamStatus: ClipUpstreamSubmitted,
 						MediaStatus:    ClipMediaPending,
 						Title:          c.Title,
 						Model:          route.Model,
-						CreditsUsed:    perClipCredits,
+						CreditsUsed:    clipCredits,
 					}); terr != nil {
 						log.Warn("suno gateway track submitted clip failed", "clip_id", c.ID, "err", terr)
 					}
@@ -760,10 +777,8 @@ func (uc *SunoGatewayUsecase) GetAccountTestClip(ctx context.Context, accountID 
 		CreatedAt: parsed.CreatedAt,
 		LatencyMs: latencyMs,
 	}
-	if parsed.SongURL != nil {
-		out.SongURL = *parsed.SongURL
-	}
 	if polled, perr := parsePolledClip(resp.Body); perr == nil && polled != nil {
+		out.SongURL = polled.SongURL
 		out.UpstreamAudioURL = polled.AudioURL
 	}
 	if parsed.CoverImageURL != nil {
@@ -888,9 +903,11 @@ func (uc *SunoGatewayUsecase) markError(ctx context.Context, accID uuid.UUID, me
 
 // selectCandidates returns the accounts that may take a request now, best
 // first. An account is left out when it is cooling down, when its plan does
-// not offer the operation, or when its last known balance cannot pay for it.
-func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoAccount, groupID *uuid.UUID, cap SunoCapability, now time.Time, operation string) []*SunoAccount {
-	exhausted := uc.exhaustedAccounts(ctx, all)
+// not offer the operation or the model the route is made with, or when its
+// last known balance cannot pay for it.
+func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoAccount, groupID *uuid.UUID, route SunoGatewayRoute, now time.Time) []*SunoAccount {
+	cap, operation := route.Capability, route.Operation
+	exhausted := uc.billingExcluded(ctx, all, route.RequiredModel)
 	unsupported := make(map[uuid.UUID]bool, len(all))
 	if uc.state != nil {
 		for _, a := range all {
@@ -988,11 +1005,11 @@ func weightedOrder(tier []*SunoAccount) []*SunoAccount {
 	return out
 }
 
-// exhaustedAccounts returns the accounts whose last known balance cannot pay
-// for a generation. It goes by what the billing cache said last, so an
-// account with no cache is not judged, and neither is anything when the
-// cache cannot be read.
-func (uc *SunoGatewayUsecase) exhaustedAccounts(ctx context.Context, accounts []*SunoAccount) map[uuid.UUID]bool {
+// billingExcluded returns the accounts their cached billing rules out: no
+// credits left, past due, or no use of the Studio model a route needs. It
+// goes by what the billing cache said last, so an account with no cache is
+// not judged, and neither is anything when the cache cannot be read.
+func (uc *SunoGatewayUsecase) billingExcluded(ctx context.Context, accounts []*SunoAccount, studioModel string) map[uuid.UUID]bool {
 	out := map[uuid.UUID]bool{}
 	if uc.state == nil {
 		return out
@@ -1006,7 +1023,13 @@ func (uc *SunoGatewayUsecase) exhaustedAccounts(ctx context.Context, accounts []
 		return out
 	}
 	for id, cached := range caches {
+		if cached == nil {
+			continue
+		}
 		if cached.Billing != nil && (cached.Billing.Credits <= 0 || cached.Billing.IsPastDue) {
+			out[id] = true
+		}
+		if accountLacksModel(cached, studioModel) {
 			out[id] = true
 		}
 	}
@@ -1026,10 +1049,14 @@ func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog
 }
 
 func estimateRequestQuotaCredits(route SunoGatewayRoute) int64 {
-	if !route.TracksAsyncClip || route.FreeCredits || route.Operation == "lyrics" || route.Operation == "export" {
+	if (!route.TracksAsyncClip && !route.TracksAsyncMIDI) || route.FreeCredits || route.Operation == "lyrics" || route.Operation == "export" {
 		return 0
 	}
-	return int64(estimateCredits(route, nil, expectedClipCount(route.Operation)))
+	clips := 2
+	if strings.EqualFold(strings.TrimSpace(route.Operation), "full_song") {
+		clips = 1
+	}
+	return int64(estimateCredits(route, nil, clips))
 }
 
 // settleCtx gives a settlement a few seconds of its own. A caller is free to
@@ -1087,7 +1114,37 @@ func trimErr(s string) string {
 	return s
 }
 
-// --- Local clip fast-path & resource extraction ---
+// --- Local task/clip fast-path & resource extraction ---
+
+func (uc *SunoGatewayUsecase) handleLocalTaskRead(ctx context.Context, reqID, rawID string) *SunoGatewayResponse {
+	if uc.pipeline == nil {
+		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Task not found")
+	}
+	taskID, err := uuid.Parse(strings.TrimSpace(rawID))
+	if err != nil {
+		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Task not found")
+	}
+	task, clips, err := uc.pipeline.GetTaskWithClips(ctx, taskID)
+	if errors.Is(err, ErrSunoTaskNotFound) {
+		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Task not found")
+	}
+	if err != nil {
+		log.Error("suno gateway get task failed", "request_id", reqID, "task_id", taskID, "err", err)
+		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
+	}
+	out, credits := uc.pipeline.BuildClientTaskResponse(ctx, task, clips)
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
+	}
+	return &SunoGatewayResponse{
+		StatusCode:  http.StatusOK,
+		ContentType: "application/json",
+		Body:        raw,
+		RequestID:   reqID,
+		CreditsUsed: credits,
+	}
+}
 
 func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string, route SunoGatewayRoute, body []byte) *SunoGatewayResponse {
 	clip, err := uc.pipeline.GetClip(ctx, route.AffinityID)
@@ -1312,8 +1369,17 @@ func estimateCredits(route SunoGatewayRoute, body []byte, clipCount int) int {
 	if route.Operation == "lyrics" || route.Operation == "export" || route.FreeCredits {
 		return 0
 	}
-	if !route.TracksAsyncClip {
+	if !route.TracksAsyncClip && !route.TracksAsyncMIDI {
 		return 0
+	}
+	switch strings.ToLower(strings.TrimSpace(route.Operation)) {
+	case "stems":
+		if strings.EqualFold(strings.TrimSpace(route.StemMode), "twelve") {
+			return 50
+		}
+		return 10
+	case "midi":
+		return 10
 	}
 	perClip := EstimateClipCredits(route.Operation, route.Model)
 	if route.MaxMode {

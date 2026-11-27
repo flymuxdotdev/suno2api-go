@@ -58,16 +58,16 @@ func (_c *SunoClipCreate) SetClipID(v string) *SunoClipCreate {
 	return _c
 }
 
-// SetUpstreamClipID sets the "upstream_clip_id" field.
-func (_c *SunoClipCreate) SetUpstreamClipID(v string) *SunoClipCreate {
-	_c.mutation.SetUpstreamClipID(v)
+// SetTaskID sets the "task_id" field.
+func (_c *SunoClipCreate) SetTaskID(v uuid.UUID) *SunoClipCreate {
+	_c.mutation.SetTaskID(v)
 	return _c
 }
 
-// SetNillableUpstreamClipID sets the "upstream_clip_id" field if the given value is not nil.
-func (_c *SunoClipCreate) SetNillableUpstreamClipID(v *string) *SunoClipCreate {
+// SetNillableTaskID sets the "task_id" field if the given value is not nil.
+func (_c *SunoClipCreate) SetNillableTaskID(v *uuid.UUID) *SunoClipCreate {
 	if v != nil {
-		_c.SetUpstreamClipID(*v)
+		_c.SetTaskID(*v)
 	}
 	return _c
 }
@@ -449,10 +449,6 @@ func (_c *SunoClipCreate) defaults() {
 		v := sunoclip.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
-	if _, ok := _c.mutation.UpstreamClipID(); !ok {
-		v := sunoclip.DefaultUpstreamClipID
-		_c.mutation.SetUpstreamClipID(v)
-	}
 	if _, ok := _c.mutation.RequestID(); !ok {
 		v := sunoclip.DefaultRequestID
 		_c.mutation.SetRequestID(v)
@@ -553,9 +549,6 @@ func (_c *SunoClipCreate) check() error {
 	}
 	if _, ok := _c.mutation.ClipID(); !ok {
 		return &ValidationError{Name: "clip_id", err: errors.New(`ent: missing required field "SunoClip.clip_id"`)}
-	}
-	if _, ok := _c.mutation.UpstreamClipID(); !ok {
-		return &ValidationError{Name: "upstream_clip_id", err: errors.New(`ent: missing required field "SunoClip.upstream_clip_id"`)}
 	}
 	if _, ok := _c.mutation.AccountID(); !ok {
 		return &ValidationError{Name: "account_id", err: errors.New(`ent: missing required field "SunoClip.account_id"`)}
@@ -674,9 +667,9 @@ func (_c *SunoClipCreate) createSpec() (*SunoClip, *sqlgraph.CreateSpec) {
 		_spec.SetField(sunoclip.FieldClipID, field.TypeString, value)
 		_node.ClipID = value
 	}
-	if value, ok := _c.mutation.UpstreamClipID(); ok {
-		_spec.SetField(sunoclip.FieldUpstreamClipID, field.TypeString, value)
-		_node.UpstreamClipID = value
+	if value, ok := _c.mutation.TaskID(); ok {
+		_spec.SetField(sunoclip.FieldTaskID, field.TypeUUID, value)
+		_node.TaskID = &value
 	}
 	if value, ok := _c.mutation.AccountID(); ok {
 		_spec.SetField(sunoclip.FieldAccountID, field.TypeUUID, value)
@@ -850,15 +843,21 @@ func (u *SunoClipUpsert) UpdateClipID() *SunoClipUpsert {
 	return u
 }
 
-// SetUpstreamClipID sets the "upstream_clip_id" field.
-func (u *SunoClipUpsert) SetUpstreamClipID(v string) *SunoClipUpsert {
-	u.Set(sunoclip.FieldUpstreamClipID, v)
+// SetTaskID sets the "task_id" field.
+func (u *SunoClipUpsert) SetTaskID(v uuid.UUID) *SunoClipUpsert {
+	u.Set(sunoclip.FieldTaskID, v)
 	return u
 }
 
-// UpdateUpstreamClipID sets the "upstream_clip_id" field to the value that was provided on create.
-func (u *SunoClipUpsert) UpdateUpstreamClipID() *SunoClipUpsert {
-	u.SetExcluded(sunoclip.FieldUpstreamClipID)
+// UpdateTaskID sets the "task_id" field to the value that was provided on create.
+func (u *SunoClipUpsert) UpdateTaskID() *SunoClipUpsert {
+	u.SetExcluded(sunoclip.FieldTaskID)
+	return u
+}
+
+// ClearTaskID clears the value of the "task_id" field.
+func (u *SunoClipUpsert) ClearTaskID() *SunoClipUpsert {
+	u.SetNull(sunoclip.FieldTaskID)
 	return u
 }
 
@@ -1247,17 +1246,24 @@ func (u *SunoClipUpsertOne) UpdateClipID() *SunoClipUpsertOne {
 	})
 }
 
-// SetUpstreamClipID sets the "upstream_clip_id" field.
-func (u *SunoClipUpsertOne) SetUpstreamClipID(v string) *SunoClipUpsertOne {
+// SetTaskID sets the "task_id" field.
+func (u *SunoClipUpsertOne) SetTaskID(v uuid.UUID) *SunoClipUpsertOne {
 	return u.Update(func(s *SunoClipUpsert) {
-		s.SetUpstreamClipID(v)
+		s.SetTaskID(v)
 	})
 }
 
-// UpdateUpstreamClipID sets the "upstream_clip_id" field to the value that was provided on create.
-func (u *SunoClipUpsertOne) UpdateUpstreamClipID() *SunoClipUpsertOne {
+// UpdateTaskID sets the "task_id" field to the value that was provided on create.
+func (u *SunoClipUpsertOne) UpdateTaskID() *SunoClipUpsertOne {
 	return u.Update(func(s *SunoClipUpsert) {
-		s.UpdateUpstreamClipID()
+		s.UpdateTaskID()
+	})
+}
+
+// ClearTaskID clears the value of the "task_id" field.
+func (u *SunoClipUpsertOne) ClearTaskID() *SunoClipUpsertOne {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.ClearTaskID()
 	})
 }
 
@@ -1864,17 +1870,24 @@ func (u *SunoClipUpsertBulk) UpdateClipID() *SunoClipUpsertBulk {
 	})
 }
 
-// SetUpstreamClipID sets the "upstream_clip_id" field.
-func (u *SunoClipUpsertBulk) SetUpstreamClipID(v string) *SunoClipUpsertBulk {
+// SetTaskID sets the "task_id" field.
+func (u *SunoClipUpsertBulk) SetTaskID(v uuid.UUID) *SunoClipUpsertBulk {
 	return u.Update(func(s *SunoClipUpsert) {
-		s.SetUpstreamClipID(v)
+		s.SetTaskID(v)
 	})
 }
 
-// UpdateUpstreamClipID sets the "upstream_clip_id" field to the value that was provided on create.
-func (u *SunoClipUpsertBulk) UpdateUpstreamClipID() *SunoClipUpsertBulk {
+// UpdateTaskID sets the "task_id" field to the value that was provided on create.
+func (u *SunoClipUpsertBulk) UpdateTaskID() *SunoClipUpsertBulk {
 	return u.Update(func(s *SunoClipUpsert) {
-		s.UpdateUpstreamClipID()
+		s.UpdateTaskID()
+	})
+}
+
+// ClearTaskID clears the value of the "task_id" field.
+func (u *SunoClipUpsertBulk) ClearTaskID() *SunoClipUpsertBulk {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.ClearTaskID()
 	})
 }
 

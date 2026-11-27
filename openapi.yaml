@@ -1267,8 +1267,8 @@ paths:
                 - SunoV0GatewayService
             description: |-
                 Generates new audio, usually two clips per request, Max Mode included.
-                 Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
-                 `clip_ids`.
+                 Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` for the generated
+                 clips and their real Suno clip IDs.
 
                  Two modes. **Simple:** send `description` alone and the lyrics and style are
                  written for you. **Custom:** send `lyrics`, usually with `style` and
@@ -1344,7 +1344,7 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+                                $ref: '#/components/schemas/suno.v0.V0UploadClipResponse'
     /v0/audio/uploads:
         post:
             tags:
@@ -1369,18 +1369,17 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+                                $ref: '#/components/schemas/suno.v0.V0UploadClipResponse'
     /v0/audio/{id}:
         get:
             tags:
                 - SunoV0GatewayService
             description: |-
-                Retrieves the current state of an audio clip. Poll it after any creation
-                 call.
+                Retrieves the current state of a single audio clip by its clip ID.
 
                  `status` moves through `submitted`, `queued` and `streaming` to `complete`,
                  or ends in `error` with the reason in `error`. On this gateway, `complete`
-                 means the finished audio is ready to download through
+                 means the finished audio is ready in `audio_url` and through
                  `POST /v0/audio/{id}/download`. A generation Suno rejects ends as an `error`
                  clip rather than failing the creation call.
             operationId: SunoV0GatewayService_V0GetAudio
@@ -1474,10 +1473,10 @@ paths:
                 Returns a URL to download the finished audio as `mp3` (the default) or
                  `wav`, following Suno's three-state contract.
 
-                 Without `confirm: true` the answer is `requires_credit`, with the cost in
-                 `credits_remaining` and a `message` to show the user. With `confirm: true`
-                 it is `processing` while the file is prepared (call again in a few
-                 seconds), then `ok` with a signed `url` that works until `expires_at`.
+                 Without `confirm: true` the answer is `requires_credit` with a `message`
+                 explaining how to confirm. With `confirm: true` it is `processing` while
+                 the file is prepared (call again in a few seconds), then `ok` with a signed
+                 `url` that works until `expires_at`.
 
                  The gateway serves the audio from its own storage, so a download never
                  spends a Suno download credit.
@@ -1508,11 +1507,11 @@ paths:
                 - SunoV0GatewayService
             description: |-
                 Continues the source clip from `continue_at` seconds. The source must be
-                 `complete`. Returns a submission receipt.
+                 `complete`. Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`.
 
                  The new clip contains **only the continuation**, not the source followed by
                  it. Join it back with `POST /v0/audio/{id}/full-song` to get the whole
-                 song. If `clip_ids` lists several clips, each is a separate continuation.
+                 song. Each item in `clips` is a separate continuation.
             operationId: SunoV0GatewayService_V0CreateExtension
             parameters:
                 - name: id
@@ -1575,9 +1574,9 @@ paths:
                  section of an existing clip between `start_s` and `end_s` seconds with
                  newly generated audio, optionally singing new `lyrics` for that section.
 
-                 Returns up to two replacement candidates in `clip_ids`. Poll them with
-                 `GET /v0/audio/{id}`, then join the chosen one back with
-                 `POST /v0/audio/{candidate_id}/full-song`.
+                 Returns a `task_id` receipt producing up to two replacement candidates in
+                 `clips`. Poll `GET /v0/tasks/{id}`, then join the chosen candidate back
+                 with `POST /v0/audio/{candidate_id}/full-song`.
             operationId: SunoV0GatewayService_V0CreateInfill
             parameters:
                 - name: id
@@ -1660,12 +1659,11 @@ paths:
             tags:
                 - SunoV0GatewayService
             description: |-
-                Transcribes a finished clip into a multi-track MIDI file.
+                Transcribes a finished clip into a multi-track MIDI file asynchronously.
 
-                 The first call starts the transcription and answers `processing`. Call
-                 again with the same `id` until `status` is `ok`, usually within a minute.
-                 On `ok`, `url` downloads the `.mid` file and `instruments` lists its
-                 tracks.
+                 Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` until `status` is
+                 `complete`. Once complete, `midi.url` downloads the `.mid` file from local
+                 object storage and `midi.instruments` lists its tracks.
             operationId: SunoV0GatewayService_V0CreateMIDI
             parameters:
                 - name: id
@@ -1680,7 +1678,7 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/suno.v0.V0MIDITranscriptionResponse'
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
     /v0/audio/{id}/stems:
         post:
             tags:
@@ -1711,9 +1709,9 @@ paths:
                  - **Synth (21)**: `Arpeggiated Synth`, `Arpeggiator`, `Braams`, `Drone`, `Moog`, `Pluck`, `Saw`, `Stabs`, `Synth`, `Synth Ambient`, `Synth Arp`, `Synth Drone`, `Synth Flute`, `Synth Keys`, `Synth Lead`, `Synth Pad`, `Synth Pluck`, `Synth Pulses`, `Synth Sequence`, `Synth Stabs`, `Theremin`
                  - **FX (15)**: `Clock`, `Dolceola`, `Impacts`, `Jew's Harp`, `Kazoo`, `Orchestra Hit`, `Ostinato`, `Reverb`, `Reverse`, `Risers`, `Sound Design`, `Sound Effects`, `Sting`, `Sub Hits`, `Transitions`
 
-                 The split runs in the background. Poll
-                 `GET /v0/audio/{id}/stems/{group_id}` with the returned `id` until `status`
-                 leaves `pending`, typically within a minute or two.
+                 The split runs asynchronously in the background. Returns a `task_id`
+                 receipt; poll `GET /v0/tasks/{id}` until `status` is `complete` to read
+                 `stems` and `clips` with locally signed `audio_url` links.
             operationId: SunoV0GatewayService_V0CreateStems
             parameters:
                 - name: id
@@ -1734,35 +1732,7 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/suno.v0.V0StemGroupResponse'
-    /v0/audio/{id}/stems/{group_id}:
-        get:
-            tags:
-                - SunoV0GatewayService
-            description: |-
-                Returns a stem group made by `POST /v0/audio/{id}/stems`. Each stem's
-                 `audio_id` is an ordinary clip.
-            operationId: SunoV0GatewayService_V0GetStems
-            parameters:
-                - name: id
-                  in: path
-                  description: Source audio clip ID.
-                  required: true
-                  schema:
-                    type: string
-                - name: group_id
-                  in: path
-                  description: Stem group ID returned by POST /v0/audio/{id}/stems.
-                  required: true
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/suno.v0.V0StemGroupResponse'
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
     /v0/midi/uploads:
         post:
             tags:
@@ -1771,10 +1741,9 @@ paths:
                 Starts uploading a MIDI file (.mid or .midi, at most `max_bytes`) that a
                  song can play from.
 
-                 POST the file to `upload_url` as `multipart/form-data`, every
-                 `upload_fields` entry first and the file last as `file`, then call
-                 `POST /v0/midi/uploads/{id}/complete`. `upload_url` and its fields are
-                 credentials for this one upload.
+                 Send the raw MIDI bytes to `upload_url` in one HTTP `PUT`, then call
+                 `POST /v0/midi/uploads/{id}/complete`. `upload_url` is a one-time gateway
+                 storage URL valid until `expires_at`.
             operationId: SunoV0GatewayService_V0CreateMIDIUpload
             requestBody:
                 content:
@@ -1795,8 +1764,8 @@ paths:
                 - SunoV0GatewayService
             description: |-
                 Finishes a MIDI upload once its file is sent. The file must be a MIDI score
-                 with notes; anything else is a `400`, and a file not sent yet is a `404`.
-                 Calling it again for a finished upload returns the same answer.
+                 with notes; anything else is a `400`, and a file not sent yet is a `409`.
+                 Returns the `midi_upload_id` to pass to `POST /v0/audio`.
             operationId: SunoV0GatewayService_V0CompleteMIDIUpload
             parameters:
                 - name: id
@@ -1818,8 +1787,8 @@ paths:
                 - SunoV0GatewayService
             description: |-
                 Generates two short sound effects, one-shots or loops, from a description.
-                 Both are ordinary clips named in `clip_ids`; poll `GET /v0/audio/{id}` for
-                 each. The model is chosen for you and the length is up to the model.
+                 Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` for the generated
+                 clips. The model is chosen for you and the length is up to the model.
             operationId: SunoV0GatewayService_V0CreateSounds
             requestBody:
                 content:
@@ -1841,9 +1810,8 @@ paths:
             description: |-
                 Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
                  or `prompt` (the AI writes the words); `style` is only valid with `script`.
-                 Speech always uses the default model. Returns a submission receipt for
-                 two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.
-                 Official Suno names only the first take.
+                 Speech always uses the default model. Returns a `task_id` receipt for two
+                 takes; poll `GET /v0/tasks/{id}` for the generated clips.
             operationId: SunoV0GatewayService_V0CreateSpeech
             requestBody:
                 content:
@@ -1858,38 +1826,24 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
-    /v0/voices:
+    /v0/tasks/{id}:
         get:
             tags:
                 - SunoV0GatewayService
             description: |-
-                Lists the voices that can be passed as `voice_id` to `POST /v0/audio`.
+                Retrieves an asynchronous generation task and all clips produced by it.
 
-                 The gateway returns every voice it holds, newest first, each with its
-                 `status`: `ready`, or `error` once rebuilding it failed for good (the
-                 reason is in `error`). `collection`, `cursor`, `limit` and `query` are
-                 accepted and ignored.
-            operationId: SunoV0GatewayService_V0ListVoices
+                 `status` moves through `submitted`, `queued` and `streaming` to `complete`,
+                 or ends in `error` with the reason in `error`. `clips` is empty while the
+                 task is waiting to be accepted by Suno, then holds each clip with its real
+                 Suno clip ID, metadata, and locally signed `audio_url` / `cover_image_url`
+                 once ingested into object storage.
+            operationId: SunoV0GatewayService_V0GetTask
             parameters:
-                - name: collection
-                  in: query
-                  description: '"own" or "loved". The account''s own voices (the default), or the voices it loved.'
-                  schema:
-                    type: string
-                - name: cursor
-                  in: query
-                  description: Pagination cursor (`next_cursor` from the previous page).
-                  schema:
-                    type: string
-                - name: limit
-                  in: query
-                  description: Maximum number of voices to return per page.
-                  schema:
-                    type: integer
-                    format: int32
-                - name: query
-                  in: query
-                  description: Search text matching a voice name (within `collection`) or an exact voice ID.
+                - name: id
+                  in: path
+                  description: Async generation task ID.
+                  required: true
                   schema:
                     type: string
             responses:
@@ -1898,7 +1852,8 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/suno.v0.V0VoicesListResponse'
+                                $ref: '#/components/schemas/suno.v0.V0TaskResponse'
+    /v0/voices:
         post:
             tags:
                 - SunoV0GatewayService
@@ -1906,22 +1861,24 @@ paths:
                 **Gateway extension.** Creates a voice from a source recording that the
                  customer verified by reading a phrase aloud.
 
-                 A voice is enrolled in these steps. The source recording (1) has to
-                 come before the verification (4); the phrase (2) may be fetched before
-                 or after the source recording.
+                 A voice is enrolled in these steps. Upload the source recording (1) first
+                 to obtain its `voice_recording_id`, then pass that ID explicitly to every
+                 subsequent step so concurrent enrolments sharing an API key never collide:
 
-                  1. `POST /v0/voices/recordings` with the source audio.
-                  2. `GET /v0/voices/phrase` for the text to read.
+                  1. `POST /v0/voices/recordings` with the source audio; poll `GET /v0/tasks/{id}`
+                     until `status` is `complete` to obtain `voice_recording.voice_recording_id`.
+                  2. `GET /v0/voices/phrase?voice_recording_id=<id>` for the text to read.
                   3. `POST /v0/voices/recordings` with a recording of that phrase, its
-                     `recording_type` set to `verification`.
+                     `recording_type` set to `verification` and `voice_recording_id` set to
+                     the source recording ID; poll `GET /v0/tasks/{id}` for the verification
+                     recording ID.
                   4. `POST /v0/voices/verifications`, followed through
-                     `GET /v0/voices/verifications` until the verification is `approved`.
+                     `GET /v0/voices/verifications/{id}` until the verification is `approved`.
                   5. This call, naming the source recording and the approved verification.
 
-                 All of it has to happen on one upstream account. The gateway keeps it
-                 there itself, whichever of the phrase and the source recording the
-                 client asks for first. The customer reads the phrase personally: the
-                 gateway offers no way to create a voice without that verification.
+                 All steps run on the upstream account that holds the source recording.
+                 The customer reads the phrase personally: the gateway offers no way to
+                 create a voice without that verification.
 
                  Official Suno answers this route with `403` for API clients (voices are
                  created on suno.com), so the shapes are modelled on the Suno Android
@@ -1951,11 +1908,8 @@ paths:
                  verify a voice recording. It expires within about a minute, so read and
                  submit it at once; an expired phrase gets `422`.
 
-                 A phrase only counts on the upstream account that issued it, and the
-                 gateway settles that account as `POST /v0/voices` describes: with a
-                 source recording already uploaded it is that recording's account;
-                 otherwise whichever account issues the phrase becomes the enrolment's.
-                 Pass the source recording's `voice_recording_id` to name the account.
+                 `voice_recording_id` is required: the phrase is issued on the upstream
+                 account that holds that source recording.
             operationId: SunoV0GatewayService_V0GetVoicePhrase
             parameters:
                 - name: language
@@ -1970,8 +1924,7 @@ paths:
                   in: query
                   description: |-
                     The source recording the phrase will verify, as `voice_recording_id`.
-                     The phrase is then issued by that recording's account. Omit when no
-                     source recording has been uploaded yet.
+                     Required: the phrase is issued by that recording's upstream account.
                   schema:
                     type: string
             responses:
@@ -1987,16 +1940,17 @@ paths:
                 - SunoV0GatewayService
             description: |-
                 **Gateway extension.** Uploads one of an enrolment's two audio files and
-                 has Suno extract its vocals: the customer's voice sample
+                 queues vocal extraction asynchronously: the customer's voice sample
                  (`recording_type` `source`, the default), or the recording of the
-                 verification phrase (`recording_type` `verification`). Sent as
+                 verification phrase (`recording_type` `verification`, which requires
+                 `voice_recording_id` naming the source recording). Sent as
                  `multipart/form-data`.
 
-                 The gateway converts the file to WAV and keeps only the first 30
-                 seconds of a source recording. A source recording's sample is kept, so
-                 the voice can later be rebuilt on another account; a verification
-                 recording is not kept. See `POST /v0/voices` for the flow and for the
-                 provenance of these shapes.
+                 Returns a `task_id` immediately after validating the audio; poll
+                 `GET /v0/tasks/{id}` until `status` is `complete` and read
+                 `voice_recording.voice_recording_id`. A source recording's WAV sample is
+                 kept so the voice can later be rebuilt on another account; a verification
+                 recording is not kept.
             operationId: SunoV0GatewayService_V0UploadVoiceRecording
             requestBody:
                 content:
@@ -2010,30 +1964,15 @@ paths:
                     content:
                         application/json:
                             schema:
-                                $ref: '#/components/schemas/suno.v0.V0VoiceRecordingResponse'
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
     /v0/voices/verifications:
-        get:
-            tags:
-                - SunoV0GatewayService
-            description: |-
-                **Gateway extension.** Lists the client's voice verifications, newest
-                 first, with the status Suno reports now. Suno has no list endpoint, so
-                 the gateway lists what it recorded; the list wrapper is inferred.
-            operationId: SunoV0GatewayService_V0ListVoiceVerifications
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/suno.v0.V0VoiceVerificationListResponse'
         post:
             tags:
                 - SunoV0GatewayService
             description: |-
                 **Gateway extension.** Submits the speaker match between the source
                  recording and the recording of the verification phrase. The answer is
-                 usually `pending`: follow it through `GET /v0/voices/verifications`
+                 usually `pending`: follow it through `GET /v0/voices/verifications/{id}`
                  until it is `approved` or `rejected`.
 
                  `phrase_account_mismatch` (`409`) means the phrase was issued for
@@ -2053,6 +1992,54 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0VoiceVerification'
+    /v0/voices/verifications/{id}:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                **Gateway extension.** Retrieves a single voice verification by ID,
+                 refreshing its status from Suno while it is still `pending`.
+            operationId: SunoV0GatewayService_V0GetVoiceVerification
+            parameters:
+                - name: id
+                  in: path
+                  description: Voice verification ID.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0VoiceVerification'
+    /v0/voices/{id}:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                Retrieves a single voice by its gateway `voice_id`, including its
+                 `status`: `ready`, or `error` once rebuilding it failed for good (the
+                 reason is in `error`).
+
+                 Declared after static `/v0/voices/*` routes (`GET /v0/voices/phrase`) so
+                 gorilla/mux matches static paths before the `{id}` parameter.
+            operationId: SunoV0GatewayService_V0GetVoice
+            parameters:
+                - name: id
+                  in: path
+                  description: Gateway voice ID.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0VoiceItem'
 components:
     schemas:
         google.protobuf.ListValue:
@@ -2800,7 +2787,7 @@ components:
                 - title
                 - status
                 - created_at
-                - song_url
+                - audio_url
                 - cover_image_url
                 - cover_image_large_url
                 - error
@@ -2809,7 +2796,7 @@ components:
             properties:
                 id:
                     type: string
-                    description: Clip ID.
+                    description: Clip ID (real Suno clip ID).
                 title:
                     type: string
                     description: Title.
@@ -2819,15 +2806,15 @@ components:
                 created_at:
                     type: string
                     description: Creation time in RFC 3339 format.
-                song_url:
+                audio_url:
                     type: string
-                    description: Suno page of the song (https://suno.com/song/{id}). Null until the clip reaches "streaming".
+                    description: Signed MP3 audio URL from local object storage. Null until audio is ingested.
                 cover_image_url:
                     type: string
-                    description: Cover art URL. Null until the clip reaches "streaming".
+                    description: Cover art URL. Null until ingested into object storage.
                 cover_image_large_url:
                     type: string
-                    description: High-resolution cover art URL. Null until the clip reaches "streaming".
+                    description: High-resolution cover art URL. Null until ingested into object storage.
                 error:
                     type: string
                     description: Why generation failed. Null unless `status` is "error".
@@ -2848,10 +2835,6 @@ components:
                 format:
                     type: string
                     description: '"mp3" or "wav". Format of the file.'
-                credits_remaining:
-                    type: integer
-                    description: Download credits left on the account. Only present with "requires_credit".
-                    format: int32
                 message:
                     type: string
                     description: Human-readable explanation of the state, to show the user.
@@ -3413,24 +3396,22 @@ components:
                 - midi_upload_id
                 - max_bytes
                 - upload_url
-                - upload_fields
+                - expires_at
             type: object
             properties:
                 midi_upload_id:
                     type: string
-                    description: ID to pass to POST /v0/midi/uploads/{id}/complete, then as `midi_upload_id` to POST /v0/audio.
+                    description: Upload session ID to pass to POST /v0/midi/uploads/{id}/complete.
                 max_bytes:
                     type: integer
                     description: Largest MIDI file accepted, in bytes.
                     format: int32
                 upload_url:
                     type: string
-                    description: URL to POST the file to.
-                upload_fields:
-                    type: object
-                    additionalProperties:
-                        type: string
-                    description: Signed form fields to send before the file.
+                    description: One-time gateway storage URL for a single HTTP PUT of the raw MIDI bytes.
+                expires_at:
+                    type: string
+                    description: When `upload_url` stops working, in RFC 3339 format.
             description: Where to send a MIDI file.
         suno.v0.V0MashupAudioRequest:
             required:
@@ -3493,11 +3474,14 @@ components:
                     format: int32
                 status:
                     type: string
-                    description: Stem status, "pending" or "complete".
+                    description: 'Stem status: "pending", "complete", or "error".'
                 duration:
                     type: number
                     description: Duration in seconds.
                     format: double
+                audio_url:
+                    type: string
+                    description: Signed MP3 audio URL from local object storage. Null until audio is ingested.
             description: One stem of a stem group.
         suno.v0.V0StemGroupResponse:
             required:
@@ -3511,13 +3495,13 @@ components:
             properties:
                 id:
                     type: string
-                    description: Stem group ID, to poll with GET /v0/audio/{id}/stems/{group_id}.
+                    description: Task ID of the stem split.
                 source_audio_id:
                     type: string
                     description: ID of the clip that was split.
                 mode:
                     type: string
-                    description: '"two" or "twelve". Mode the split ran in.'
+                    description: '"two", "twelve", or "extract". Mode the split ran in.'
                 status:
                     type: string
                     description: 'Group status: "pending" until every stem has finished, then "complete", "error", or "partial" when only some stems succeeded.'
@@ -3532,28 +3516,66 @@ components:
             description: A stem group made by POST /v0/audio/{id}/stems.
         suno.v0.V0SubmissionResponse:
             required:
-                - id
+                - task_id
                 - status
                 - created_at
             type: object
             properties:
-                id:
+                task_id:
                     type: string
-                    description: ID of the primary clip created.
+                    description: Async task ID to poll via GET /v0/tasks/{id}.
                 status:
                     type: string
-                    description: Submission status. Starts as "submitted"; replaying an existing resource reports its current status.
+                    description: Initial task status ("submitted").
                 created_at:
                     type: string
                     description: Creation time in RFC 3339 format.
-                clip_ids:
+            description: |-
+                Receipt returned by every asynchronous generation endpoint. Poll
+                 GET /v0/tasks/{id} with `task_id`.
+        suno.v0.V0TaskResponse:
+            required:
+                - id
+                - status
+                - operation
+                - created_at
+                - error
+                - clips
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Task ID.
+                status:
+                    type: string
+                    description: 'Aggregated lifecycle status: "submitted", "queued", "streaming", "complete", or "error".'
+                operation:
+                    type: string
+                    description: Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "sounds", "speech", "stems", "midi", "voice_recording").
+                created_at:
+                    type: string
+                    description: Creation time in RFC 3339 format.
+                error:
+                    type: string
+                    description: Why the task failed. Null unless `status` is "error".
+                clips:
                     type: array
                     items:
-                        type: string
-                    description: IDs of every clip created. Omitted when the operation creates a single clip.
-            description: |-
-                Receipt of an asynchronous operation. Poll the resource until it reaches a
-                 terminal state.
+                        $ref: '#/components/schemas/suno.v0.V0AudioClipResponse'
+                    description: Clips produced by this task (real Suno clip IDs). Empty for non-clip tasks or until upstream accepts the submission.
+                voice_recording:
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0VoiceRecordingResponse'
+                    description: Voice recording produced by a `voice_recording` task. Present once complete.
+                stems:
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0StemGroupResponse'
+                    description: Stem group produced by a `stems` task. Present once upstream accepts the split.
+                midi:
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0MIDITranscriptionResponse'
+                    description: MIDI transcription produced by a `midi` task. Present once complete.
+            description: An asynchronous task and the clips, stems, MIDI transcription, or voice recording it produced.
         suno.v0.V0UploadAudioRequest:
             required:
                 - file
@@ -3569,6 +3591,23 @@ components:
                 filename:
                     type: string
                     description: Original file name, taken from the multipart form part.
+        suno.v0.V0UploadClipResponse:
+            required:
+                - id
+                - status
+                - created_at
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Real Suno clip ID of the uploaded audio.
+                status:
+                    type: string
+                    description: Initial processing status ("submitted").
+                created_at:
+                    type: string
+                    description: Creation time in RFC 3339 format.
+            description: Receipt returned by synchronous audio upload endpoints with the real clip ID.
         suno.v0.V0UploadSessionCompleteRequest:
             required:
                 - id
@@ -3660,8 +3699,6 @@ components:
                 - name
                 - description
                 - source
-                - is_public
-                - is_owned
                 - status
                 - language
                 - error
@@ -3679,12 +3716,6 @@ components:
                 source:
                     type: string
                     description: 'How the voice was made. Observed values: "recording", "generated_clip".'
-                is_public:
-                    type: boolean
-                    description: Whether the voice is shared publicly.
-                is_owned:
-                    type: boolean
-                    description: Whether the voice belongs to the calling account.
                 image_url:
                     type: string
                     description: Portrait of the voice. Only present when one was set.
@@ -3741,9 +3772,6 @@ components:
                     type: number
                     description: End of the span of the audio used, in seconds.
                     format: double
-                vocal_audio_url:
-                    type: string
-                    description: URL of the extracted vocal audio.
             description: A voice recording made from uploaded audio. Modelled on the Suno Android app.
         suno.v0.V0VoiceVerification:
             type: object
@@ -3773,29 +3801,6 @@ components:
                     type: string
                     description: Last update time in RFC 3339 format.
             description: A verification of a voice recording. Modelled on the Suno Android app.
-        suno.v0.V0VoiceVerificationListResponse:
-            type: object
-            properties:
-                verifications:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/suno.v0.V0VoiceVerification'
-                    description: Verifications of the calling account.
-            description: One page of voice verifications. The wrapper is inferred.
-        suno.v0.V0VoicesListResponse:
-            required:
-                - voices
-            type: object
-            properties:
-                voices:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/suno.v0.V0VoiceItem'
-                    description: Voices in the page.
-                next_cursor:
-                    type: string
-                    description: Cursor to pass as `cursor` for the next page. Omitted on the last page.
-            description: One page of voices.
         suno.v1.AccountBilling:
             type: object
             properties:
@@ -4934,11 +4939,13 @@ tags:
            few of its own, such as `no_eligible_account`.
          - **Credits**: every response carries an `X-Suno-Credits-Used` header with the
            number of credits the call consumed. Credits never appear in JSON bodies.
-         - **Generation is asynchronous**: creation endpoints return a submission
-           receipt at once. Poll `GET /v0/audio/{id}` until `status` is `complete`
-           (audio ready) or `error` (reason in `error`).
-         - **IDs**: every `id` a response returns is a gateway ID. Pass it back to this
-           API unchanged; it is not a suno.com clip ID.
+         - **Generation is asynchronous**: creation endpoints return a `task_id`
+           receipt at once. Poll `GET /v0/tasks/{id}` until `status` is `complete`
+           or `error` (reason in `error`); once Suno accepts the task, `clips` holds
+           the real Suno clip IDs and media URLs.
+         - **Clip IDs**: `clips[].id` and upload clip IDs are real Suno clip IDs and
+           can be passed directly to `GET /v0/audio/{id}`, `POST /v0/audio/{id}/download`,
+           and derivative routes (`covers`, `extensions`, `stems`, `midi`, etc.).
 
          This document is the gateway's contract: what makes content or returns it.
          What only concerns a suno.com account's personal library is not part of it

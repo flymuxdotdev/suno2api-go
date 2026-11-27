@@ -1,0 +1,101 @@
+package schema
+
+import (
+	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
+	"entgo.io/ent/schema"
+	"entgo.io/ent/schema/field"
+	"entgo.io/ent/schema/index"
+	"github.com/google/uuid"
+)
+
+// SunoTaskVoiceRecordingResult is persisted in SunoTask.result when a voice
+// recording upload finishes processing.
+type SunoTaskVoiceRecordingResult struct {
+	ID               string  `json:"id"`
+	Status           string  `json:"status"`
+	SourceClipID     string  `json:"source_clip_id,omitempty"`
+	VoiceRecordingID string  `json:"voice_recording_id"`
+	VocalStartS      float64 `json:"vocal_start_s"`
+	VocalEndS        float64 `json:"vocal_end_s"`
+}
+
+// SunoTaskStemEntry records one stem clip produced by a stems task.
+type SunoTaskStemEntry struct {
+	AudioID string `json:"audio_id"`
+	Name    string `json:"name"`
+	Take    int    `json:"take"`
+}
+
+// SunoTaskStemsResult records the stem group metadata of a stems task.
+type SunoTaskStemsResult struct {
+	SourceAudioID string              `json:"source_audio_id"`
+	Mode          string              `json:"mode"`
+	StemName      string              `json:"stem_name,omitempty"`
+	Entries       []SunoTaskStemEntry `json:"entries,omitempty"`
+}
+
+// SunoTaskMIDIInstrument describes one track in a transcribed MIDI file.
+type SunoTaskMIDIInstrument struct {
+	Name      string `json:"name"`
+	Program   int    `json:"program"`
+	IsDrum    bool   `json:"is_drum"`
+	NoteCount int    `json:"note_count"`
+}
+
+// SunoTaskMIDIResult records the stored MIDI artifact of a midi task.
+type SunoTaskMIDIResult struct {
+	ClipID      string                   `json:"clip_id"`
+	ObjectKey   string                   `json:"object_key"`
+	Instruments []SunoTaskMIDIInstrument `json:"instruments,omitempty"`
+}
+
+// SunoTaskResult stores typed output payloads for async tasks (voice_recording,
+// stems, midi) in the JSONB result column of SunoTask.
+type SunoTaskResult struct {
+	VoiceRecording    *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
+	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
+	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
+	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`
+}
+
+// SunoTask tracks an asynchronous Suno generation or voice recording submission
+// from initial receipt (status=submitted) through upstream acceptance and
+// terminal settlement.
+type SunoTask struct {
+	ent.Schema
+}
+
+func (SunoTask) Mixin() []ent.Mixin {
+	return []ent.Mixin{IDMixin{}, TimeMixin{}}
+}
+
+func (SunoTask) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("request_id").Unique(),
+		field.UUID("api_key_id", uuid.Nil),
+		field.UUID("account_id", uuid.Nil).Optional().Nillable(),
+		field.String("operation").Default("generate"),
+		field.String("model").Default(""),
+		field.String("status").Default("submitted"),
+		field.String("error_stage").Default(""),
+		field.String("error_message").Default(""),
+		field.Int("credits_used").Default(0),
+		field.JSON("result", &SunoTaskResult{}).Optional(),
+	}
+}
+
+func (SunoTask) Indexes() []ent.Index {
+	return []ent.Index{
+		index.Fields("api_key_id", "created_at"),
+		index.Fields("status", "updated_at"),
+	}
+}
+
+func (SunoTask) Annotations() []schema.Annotation {
+	return []schema.Annotation{
+		entsql.Annotation{Checks: map[string]string{
+			"suno_task_status": "status IN ('submitted', 'queued', 'streaming', 'complete', 'error', 'unknown')",
+		}},
+	}
+}

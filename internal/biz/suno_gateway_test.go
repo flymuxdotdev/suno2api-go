@@ -529,8 +529,9 @@ func TestSunoGatewayResourceAffinityAndCrossKeyIsolation(t *testing.T) {
 	}
 
 	// Key A reads clip-owned -> routes strictly to a1.
+	// LocalClipRead never falls through to upstream when a clip is absent from suno_clips.
 	servedBy = uuid.Nil
-	readA := f.uc.Handle(context.Background(), SunoGatewayRequest{
+	miss := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/audio/clip-owned",
 		BearerToken: keyA,
@@ -543,23 +544,40 @@ func TestSunoGatewayResourceAffinityAndCrossKeyIsolation(t *testing.T) {
 			LocalClipRead: true,
 		},
 	})
+	if miss.StatusCode != http.StatusNotFound || servedBy != uuid.Nil {
+		t.Fatalf("local clip miss status=%d servedBy=%s want 404/nil", miss.StatusCode, servedBy)
+	}
+
+	// Derivative read by Key A routes to owning account a1 via suno_resources.
+	servedBy = uuid.Nil
+	readA := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodGet,
+		Path:        "/v0/audio/clip-owned/analysis",
+		BearerToken: keyA,
+		Route: &SunoGatewayRoute{
+			Operation:    "lyrics",
+			Capability:   SunoCapAudio,
+			AffinityMode: AffinityPreferred,
+			AffinityType: SunoResourceClip,
+			AffinityID:   "clip-owned",
+		},
+	})
 	if readA.StatusCode != 200 || servedBy != a1.ID {
 		t.Fatalf("readA status=%d servedBy=%s want 200/%s", readA.StatusCode, servedBy, a1.ID)
 	}
 
-	// Key B reads clip-owned -> shared across valid gateway keys, still routes to owning account a1.
+	// Key B reads clip-owned/analysis -> shared across valid gateway keys, still routes to owning account a1.
 	servedBy = uuid.Nil
 	readB := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
-		Path:        "/v0/audio/clip-owned",
+		Path:        "/v0/audio/clip-owned/analysis",
 		BearerToken: keyB,
 		Route: &SunoGatewayRoute{
-			Operation:     "generate",
-			Capability:    SunoCapAudio,
-			AffinityMode:  AffinityPreferred,
-			AffinityType:  SunoResourceClip,
-			AffinityID:    "clip-owned",
-			LocalClipRead: true,
+			Operation:    "lyrics",
+			Capability:   SunoCapAudio,
+			AffinityMode: AffinityPreferred,
+			AffinityType: SunoResourceClip,
+			AffinityID:   "clip-owned",
 		},
 	})
 	if readB.StatusCode != http.StatusOK || servedBy != a1.ID {
@@ -651,14 +669,15 @@ func TestSunoGatewaySoundsPersistsAllClipIDs(t *testing.T) {
 	}
 }
 
-func TestSunoGatewaySoundsAsyncAllocatesTwoClips(t *testing.T) {
+func TestSunoGatewaySoundsAsyncReturnsTaskID(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
 	clipQueue := &memSunoClipQueue{}
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, clipQueue, nil, nil, f.tokens, nil, nil)
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, clipQueue, nil, nil, f.tokens, nil, nil)
 
 	r := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
@@ -677,30 +696,31 @@ func TestSunoGatewaySoundsAsyncAllocatesTwoClips(t *testing.T) {
 		t.Fatalf("sounds async status=%d body=%s", r.StatusCode, r.Body)
 	}
 	var out struct {
-		ID      string   `json:"id"`
-		ClipIDs []string `json:"clip_ids"`
+		TaskID string `json:"task_id"`
+		Status string `json:"status"`
 	}
 	if err := json.Unmarshal(r.Body, &out); err != nil {
 		t.Fatalf("unmarshal response: %v", err)
 	}
-	if len(out.ClipIDs) != 2 || out.ID != out.ClipIDs[0] {
-		t.Fatalf("expected 2 clip_ids with id==clip_ids[0], got id=%q clip_ids=%v", out.ID, out.ClipIDs)
+	if out.TaskID == "" || out.Status != ClipUpstreamSubmitted {
+		t.Fatalf("expected task_id receipt, got %s", r.Body)
 	}
-	if len(clipQueue.submits) != 1 || len(clipQueue.submits[0].ClipIDs) != 2 {
-		t.Fatalf("expected 1 submit task with 2 clip IDs, got %+v", clipQueue.submits)
+	if len(clipQueue.submits) != 1 || clipQueue.submits[0].TaskID.String() != out.TaskID {
+		t.Fatalf("expected 1 submit task for %s, got %+v", out.TaskID, clipQueue.submits)
 	}
 }
 
 // Suno answers a speech request with two clips and charges for both, so
-// both are allocated, bound and tracked: official Suno names only the first.
-func TestSunoGatewaySpeechAsyncAllocatesTwoClips(t *testing.T) {
+// both real clips are recorded and tracked under the task.
+func TestSunoGatewaySpeechAsyncTracksBothRealClips(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
 	clipQueue := &memSunoClipQueue{}
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, clipQueue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, clipQueue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
 
 	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		return &SunoUpstreamResponse{
@@ -726,29 +746,29 @@ func TestSunoGatewaySpeechAsyncAllocatesTwoClips(t *testing.T) {
 		t.Fatalf("speech status=%d body=%s", r.StatusCode, r.Body)
 	}
 	var out struct {
-		ID      string   `json:"id"`
-		ClipIDs []string `json:"clip_ids"`
+		TaskID string `json:"task_id"`
+		Status string `json:"status"`
 	}
 	if err := json.Unmarshal(r.Body, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.ID == "" || len(out.ClipIDs) != 2 || out.ClipIDs[0] != out.ID {
-		t.Fatalf("expected two clip_ids with id==clip_ids[0], got %s", r.Body)
+	if out.TaskID == "" || out.Status != ClipUpstreamSubmitted {
+		t.Fatalf("expected task_id receipt, got %s", r.Body)
 	}
-	if len(clipQueue.submits) != 1 || len(clipQueue.submits[0].ClipIDs) != 2 {
-		t.Fatalf("expected 1 submit task with 2 clip IDs, got %+v", clipQueue.submits)
+	if len(clipQueue.submits) != 1 || clipQueue.submits[0].TaskID.String() != out.TaskID {
+		t.Fatalf("expected 1 submit task for %s, got %+v", out.TaskID, clipQueue.submits)
 	}
 
 	if err := f.uc.SubmitClip(context.Background(), clipQueue.submits[0]); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	for i, id := range out.ClipIDs {
+	for _, id := range []string{"up-1", "up-2"} {
 		clip, err := clipRepo.GetByClipID(context.Background(), id)
 		if err != nil || clip == nil {
 			t.Fatalf("GetByClipID(%s): %v", id, err)
 		}
-		if want := []string{"up-1", "up-2"}[i]; clip.UpstreamClipID != want {
-			t.Errorf("clip %s is bound to %q, want %q", id, clip.UpstreamClipID, want)
+		if clip.TaskID == nil || clip.TaskID.String() != out.TaskID {
+			t.Errorf("clip %s task_id = %v, want %s", id, clip.TaskID, out.TaskID)
 		}
 		if clip.CreditsUsed != 5 {
 			t.Errorf("clip %s credits_used = %d, want 5", id, clip.CreditsUsed)
@@ -777,7 +797,7 @@ func TestSunoGatewayStemsTrackClipsForLocalDownload(t *testing.T) {
 	clipRepo := newMemSunoClipRepo()
 	clipQueue := &memSunoClipQueue{}
 	store := newMemObjectStore()
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, clipQueue, store, nil, f.tokens, nil, nil)
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, clipQueue, store, nil, f.tokens, nil, nil)
 
 	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		return &SunoUpstreamResponse{
@@ -836,5 +856,323 @@ func TestSunoGatewayStemsTrackClipsForLocalDownload(t *testing.T) {
 	})
 	if dlResp.StatusCode != http.StatusOK || !strings.Contains(string(dlResp.Body), `"status":"processing"`) {
 		t.Fatalf("expected local download processing state for stem clip, got status=%d body=%s", dlResp.StatusCode, dlResp.Body)
+	}
+}
+
+type fakeMIDIDriver struct {
+	*fakeSunoDriver
+	midiFn func(ctx context.Context, req SunoUpstreamRequest, clipID string) (*SunoMIDITranscriptionResult, error)
+}
+
+func (d *fakeMIDIDriver) TranscribeMIDI(ctx context.Context, req SunoUpstreamRequest, clipID string) (*SunoMIDITranscriptionResult, error) {
+	if d.midiFn != nil {
+		return d.midiFn(ctx, req, clipID)
+	}
+	return &SunoMIDITranscriptionResult{Status: "processing"}, nil
+}
+
+func TestSunoGatewayAsyncStemsTaskFlow(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, k := f.addKey(t, "k-stems-async", SunoKeyBillingCredits, nil)
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	ctx := context.Background()
+	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "src-clip-1",
+		AccountID:    acc.ID,
+		APIKeyID:     k.ID,
+	}})
+
+	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
+	clipQueue := &memSunoClipQueue{}
+	store := newMemObjectStore()
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, clipQueue, store, f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	upstreamCalled := 0
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		upstreamCalled++
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusOK,
+			Body: []byte(`{
+				"id":"grp-1",
+				"source_audio_id":"src-clip-1",
+				"mode":"two",
+				"status":"pending",
+				"created_at":"2026-11-27T00:00:00Z",
+				"stems":[
+					{"name":"vocals","audio_id":"st-1","take":1,"status":"pending"},
+					{"name":"instrumental","audio_id":"st-2","take":1,"status":"pending"},
+					{"name":"vocals","audio_id":"st-3","take":2,"status":"pending"},
+					{"name":"instrumental","audio_id":"st-4","take":2,"status":"pending"}
+				]
+			}`),
+		}, nil
+	}
+
+	// 1. POST /v0/audio/{id}/stems returns task_id immediately without contacting upstream.
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-clip-1/stems",
+		Body:        []byte(`{"mode":"two"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "stems",
+			Capability:      SunoCapAudio,
+			AffinityMode:    AffinityRequired,
+			AffinityType:    SunoResourceClip,
+			AffinityID:      "src-clip-1",
+			EmitsType:       SunoResourceStemGroup,
+			TracksAsyncClip: true,
+			StemMode:        "two",
+		},
+	})
+	if resp.StatusCode != http.StatusOK || upstreamCalled != 0 {
+		t.Fatalf("enqueue stems status=%d upstreamCalled=%d body=%s", resp.StatusCode, upstreamCalled, resp.Body)
+	}
+	var sub struct {
+		TaskID string `json:"task_id"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(resp.Body, &sub); err != nil || sub.TaskID == "" || sub.Status != ClipUpstreamSubmitted {
+		t.Fatalf("unexpected submission receipt: %s", resp.Body)
+	}
+	if len(clipQueue.submits) != 1 || clipQueue.submits[0].ReservedCredits != 10 {
+		t.Fatalf("expected 1 queued submit with 10 reserved credits, got %+v", clipQueue.submits)
+	}
+
+	// 2. Worker executes SubmitClip -> persists task.Result.Stems + 4 stem clips with exact credit sum=10.
+	if err := f.uc.SubmitClip(ctx, clipQueue.submits[0]); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	if len(clipQueue.polls) != 4 {
+		t.Fatalf("expected 4 poll tasks, got %d", len(clipQueue.polls))
+	}
+	totalClipCredits := 0
+	for _, id := range []string{"st-1", "st-2", "st-3", "st-4"} {
+		c, err := clipRepo.GetByClipID(ctx, id)
+		if err != nil {
+			t.Fatalf("missing stem clip %s: %v", id, err)
+		}
+		totalClipCredits += c.CreditsUsed
+		// Simulate upstream completion + local ObjectStore media ingestion.
+		dur := 95.5
+		_, _, _ = clipRepo.UpdateUpstream(ctx, id, SunoClipUpstreamUpdate{UpstreamStatus: ClipUpstreamComplete, Duration: &dur})
+		ready := ClipMediaReady
+		objKey := "clips/" + id + "/audio.mp3"
+		_, _, _ = clipRepo.UpdateMedia(ctx, id, SunoClipMediaUpdate{MediaStatus: &ready, AudioObjectKey: &objKey})
+	}
+	if totalClipCredits != 10 {
+		t.Fatalf("stem clip credits sum = %d, want 10", totalClipCredits)
+	}
+
+	// 3. GET /v0/tasks/{id} returns complete status, clips, and stems with local signed audio_url.
+	taskResp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method:      http.MethodGet,
+		Path:        "/v0/tasks/" + sub.TaskID,
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:     "generate",
+			Capability:    SunoCapAudio,
+			AffinityID:    sub.TaskID,
+			LocalTaskRead: true,
+		},
+	})
+	if taskResp.StatusCode != http.StatusOK || taskResp.CreditsUsed != 10 {
+		t.Fatalf("GET /v0/tasks/%s status=%d credits=%d body=%s", sub.TaskID, taskResp.StatusCode, taskResp.CreditsUsed, taskResp.Body)
+	}
+	var out V0TaskResponse
+	if err := json.Unmarshal(taskResp.Body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Status != ClipUpstreamComplete || len(out.Clips) != 4 || out.Stems == nil || out.Stems.Status != "complete" || len(out.Stems.Stems) != 4 {
+		t.Fatalf("unexpected stems task response: %+v", out)
+	}
+	if out.Stems.Stems[0].Name != "vocals" || out.Stems.Stems[0].Take != 1 || out.Stems.Stems[0].AudioURL == nil || !strings.Contains(*out.Stems.Stems[0].AudioURL, "clips/st-1/audio.mp3") {
+		t.Fatalf("unexpected first stem: %+v", out.Stems.Stems[0])
+	}
+	// Verify twelve mode reserves 50 credits.
+	if got := estimateRequestQuotaCredits(SunoGatewayRoute{Operation: "stems", TracksAsyncClip: true, StemMode: "twelve"}); got != 50 {
+		t.Fatalf("twelve stems quota credits = %d, want 50", got)
+	}
+}
+
+func TestSunoGatewayAsyncMIDITaskFlow(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, k := f.addKey(t, "k-midi-async", SunoKeyBillingCredits, nil)
+	acc := f.addAccount(t, "acc1", 1, "tok1")
+	ctx := context.Background()
+	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "clip-midi-1",
+		AccountID:    acc.ID,
+		APIKeyID:     k.ID,
+	}})
+
+	midiDrv := &fakeMIDIDriver{fakeSunoDriver: f.driver}
+	f.uc.drivers[SunoAuthTypeOAuth] = midiDrv
+
+	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
+	clipQueue := &memSunoClipQueue{}
+	store := newMemObjectStore()
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, clipQueue, store, f.accRepo, f.tokens, nil, []SunoDriver{midiDrv})
+
+	// 1. Unknown clip -> 404 before enqueueing.
+	missing := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/no-such-clip/midi",
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "midi",
+			Capability:      SunoCapAudio,
+			AffinityMode:    AffinityRequired,
+			AffinityType:    SunoResourceClip,
+			AffinityID:      "no-such-clip",
+			TracksAsyncMIDI: true,
+		},
+	})
+	if missing.StatusCode != http.StatusNotFound || len(clipQueue.midis) != 0 {
+		t.Fatalf("missing clip midi status=%d queued=%d want 404/0", missing.StatusCode, len(clipQueue.midis))
+	}
+
+	// 2. Valid clip -> returns task_id immediately and reserves 10 credits.
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/clip-midi-1/midi",
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "midi",
+			Capability:      SunoCapAudio,
+			AffinityMode:    AffinityRequired,
+			AffinityType:    SunoResourceClip,
+			AffinityID:      "clip-midi-1",
+			TracksAsyncMIDI: true,
+		},
+	})
+	if resp.StatusCode != http.StatusOK || len(clipQueue.midis) != 1 || clipQueue.midis[0].ReservedCredits != 10 {
+		t.Fatalf("enqueue midi status=%d queued=%+v body=%s", resp.StatusCode, clipQueue.midis, resp.Body)
+	}
+	var sub struct {
+		TaskID string `json:"task_id"`
+	}
+	_ = json.Unmarshal(resp.Body, &sub)
+
+	// 3. First worker attempt sees "processing" -> moves task to queued and requeues attempt 2.
+	midiDrv.midiFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoMIDITranscriptionResult, error) {
+		return &SunoMIDITranscriptionResult{Status: "processing"}, nil
+	}
+	if err := f.uc.ProcessMIDI(ctx, clipQueue.midis[0]); err != nil {
+		t.Fatalf("ProcessMIDI(processing): %v", err)
+	}
+	if len(clipQueue.midis) != 2 || clipQueue.midis[1].Attempt != 2 {
+		t.Fatalf("expected requeued attempt 2, got %+v", clipQueue.midis)
+	}
+
+	// 4. Second worker attempt sees "ok" -> completes task and persists MIDI result.
+	midiDrv.midiFn = func(_ context.Context, _ SunoUpstreamRequest, clipID string) (*SunoMIDITranscriptionResult, error) {
+		return &SunoMIDITranscriptionResult{
+			Status:    "ok",
+			ObjectKey: "clips/" + clipID + "/transcription.mid",
+			Instruments: []SunoMIDIInstrument{
+				{Name: "Piano", Program: 0, IsDrum: false, NoteCount: 24},
+			},
+		}, nil
+	}
+	if err := f.uc.ProcessMIDI(ctx, clipQueue.midis[1]); err != nil {
+		t.Fatalf("ProcessMIDI(ok): %v", err)
+	}
+
+	// 5. GET /v0/tasks/{id} dynamically mints presigned local URL and reports 10 credits.
+	taskResp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method:      http.MethodGet,
+		Path:        "/v0/tasks/" + sub.TaskID,
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:     "generate",
+			Capability:    SunoCapAudio,
+			AffinityID:    sub.TaskID,
+			LocalTaskRead: true,
+		},
+	})
+	if taskResp.StatusCode != http.StatusOK || taskResp.CreditsUsed != 10 {
+		t.Fatalf("GET /v0/tasks/%s status=%d credits=%d body=%s", sub.TaskID, taskResp.StatusCode, taskResp.CreditsUsed, taskResp.Body)
+	}
+	var out V0TaskResponse
+	if err := json.Unmarshal(taskResp.Body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Status != ClipUpstreamComplete || out.MIDI == nil || out.MIDI.Status != "ok" ||
+		out.MIDI.URL == nil || !strings.Contains(*out.MIDI.URL, "clips/clip-midi-1/transcription.mid") ||
+		len(out.MIDI.Instruments) != 1 || out.MIDI.Instruments[0].Name != "Piano" {
+		t.Fatalf("unexpected midi task response: %+v", out)
+	}
+
+	// 6. Failed MIDI transcription refunds reserved credits.
+	resp2 := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/clip-midi-1/midi",
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "midi",
+			Capability:      SunoCapAudio,
+			AffinityMode:    AffinityRequired,
+			AffinityType:    SunoResourceClip,
+			AffinityID:      "clip-midi-1",
+			TracksAsyncMIDI: true,
+		},
+	})
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("second midi enqueue: %d %s", resp2.StatusCode, resp2.Body)
+	}
+	midiDrv.midiFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoMIDITranscriptionResult, error) {
+		return &SunoMIDITranscriptionResult{Status: "failed", Message: "unsupported audio"}, nil
+	}
+	if err := f.uc.ProcessMIDI(ctx, clipQueue.midis[len(clipQueue.midis)-1]); err != nil {
+		t.Fatalf("ProcessMIDI(failed): %v", err)
+	}
+	storedKey, _ := f.keyRepo.Get(ctx, k.ID)
+	if storedKey.Credits != 10 {
+		t.Fatalf("key credits = %d, want 10 (failed second MIDI refunded)", storedKey.Credits)
+	}
+}
+
+func TestSunoGatewayUploadTracksLocalClip(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k-upload", SunoKeyBillingCalls, nil)
+	f.addAccount(t, "acc1", 1, "tok1")
+	ctx := context.Background()
+
+	clipRepo := newMemSunoClipRepo()
+	clipQueue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, newMemSunoTaskRepo(), clipQueue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusOK,
+			Body:       []byte(`{"id":"uploaded-clip-1","status":"complete","created_at":"2026-11-27T00:00:00Z"}`),
+		}, nil
+	}
+
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/uploads",
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:    "export",
+			Capability:   SunoCapUpload,
+			AffinityMode: AffinityNone,
+			EmitsType:    SunoResourceClip,
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("upload failed: %d %s", resp.StatusCode, resp.Body)
+	}
+	clip, err := clipRepo.GetByClipID(ctx, "uploaded-clip-1")
+	if err != nil || clip.Operation != "upload" {
+		t.Fatalf("uploaded clip not tracked in suno_clips: %+v, %v", clip, err)
+	}
+	if len(clipQueue.polls) != 1 || clipQueue.polls[0].ClipID != "uploaded-clip-1" {
+		t.Fatalf("expected poll enqueued for uploaded clip, got %+v", clipQueue.polls)
 	}
 }

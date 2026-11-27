@@ -15,8 +15,9 @@ func TestSunoGatewayMaxModeCostsTwicePerClip(t *testing.T) {
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
 	clipQueue := &memSunoClipQueue{}
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, clipQueue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, clipQueue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
 
 	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		return &SunoUpstreamResponse{
@@ -43,29 +44,29 @@ func TestSunoGatewayMaxModeCostsTwicePerClip(t *testing.T) {
 		t.Fatalf("status=%d body=%s", r.StatusCode, r.Body)
 	}
 	var out struct {
-		ID      string   `json:"id"`
-		ClipIDs []string `json:"clip_ids"`
+		TaskID string `json:"task_id"`
+		Status string `json:"status"`
 	}
 	if err := json.Unmarshal(r.Body, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.ID == "" || len(out.ClipIDs) != 2 || out.ClipIDs[0] != out.ID {
-		t.Fatalf("expected two clip ids with id==clip_ids[0], got %s", r.Body)
+	if out.TaskID == "" || out.Status != ClipUpstreamSubmitted {
+		t.Fatalf("expected task_id receipt, got %s", r.Body)
 	}
-	if len(clipQueue.submits) != 1 || len(clipQueue.submits[0].ClipIDs) != 2 {
-		t.Fatalf("expected one submit task for two clips, got %+v", clipQueue.submits)
+	if len(clipQueue.submits) != 1 || clipQueue.submits[0].TaskID.String() != out.TaskID {
+		t.Fatalf("expected one submit task for %s, got %+v", out.TaskID, clipQueue.submits)
 	}
 
 	if err := f.uc.SubmitClip(context.Background(), clipQueue.submits[0]); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	for i, id := range out.ClipIDs {
+	for _, id := range []string{"up-1", "up-2"} {
 		clip, err := clipRepo.GetByClipID(context.Background(), id)
 		if err != nil || clip == nil {
 			t.Fatalf("GetByClipID(%s): %v", id, err)
 		}
-		if want := []string{"up-1", "up-2"}[i]; clip.UpstreamClipID != want || clip.UpstreamStatus != ClipUpstreamSubmitted {
-			t.Errorf("clip %s is bound to %q, want %q", id, clip.UpstreamClipID, want)
+		if clip.TaskID == nil || clip.TaskID.String() != out.TaskID || clip.UpstreamStatus != ClipUpstreamSubmitted {
+			t.Errorf("clip %s = %+v; want linked to task %s", id, clip, out.TaskID)
 		}
 		if clip.CreditsUsed != 10 {
 			t.Errorf("clip %s credits_used = %d, want 10: a Max clip costs twice a normal one", id, clip.CreditsUsed)

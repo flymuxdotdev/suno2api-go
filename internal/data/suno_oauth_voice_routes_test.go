@@ -2,15 +2,21 @@ package data
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
 )
 
-// The four enrolment routes compose the Studio calls of the voice flow and
-// answer in Suno's own /v0/ shape.
+// The enrolment routes compose the Studio calls of the voice flow and answer
+// in Suno's own /v0/ shape; recordings are uploaded directly via
+// UploadVoiceRecording by the async worker.
 func TestOAuthDriverVoiceEnrolmentRoutes(t *testing.T) {
 	drv, suno := newVoiceStudio(t)
+	ctx := context.Background()
 
 	status, phrase := forward(t, drv, voiceRequest(http.MethodGet, "/v0/voices/phrase", "language=zh", nil))
 	wantOK(t, status, phrase)
@@ -22,10 +28,20 @@ func TestOAuthDriverVoiceEnrolmentRoutes(t *testing.T) {
 		t.Errorf("calls = %v; want the persona list and the phrase in Chinese", suno.allCalls())
 	}
 
-	status, source := forward(t, drv, recordingRequest("vocal_start_s=0&vocal_end_s=12", 12))
-	wantOK(t, status, source)
-	if source["id"] != "clip-1" || source["voice_recording_id"] != "rec-1" || source["status"] != "complete" || source["vocal_end_s"] != 12.0 {
-		t.Errorf("source recording = %v", source)
+	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "", nil)
+	source, err := drv.UploadVoiceRecording(ctx, in, biz.SunoVoiceRecordingUpload{
+		Audio:             testWAV(12),
+		Extension:         "wav",
+		Filename:          "persona-preview-1.wav",
+		VocalStartS:       0,
+		VocalEndS:         12,
+		WaitForProcessing: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("upload source: %v", err)
+	}
+	if source.ID != "clip-1" || source.VoiceRecordingID != "rec-1" || !source.Ready() || source.VocalEndS != 12.0 {
+		t.Errorf("source recording = %+v", source)
 	}
 	if stem := suno.sent("/api/processed_clip/voice-vox-stem"); stem["upload_id"] != "up-1" ||
 		stem["vocal_start_s"] != 0.0 || stem["vocal_end_s"] != 12.0 {
@@ -38,10 +54,18 @@ func TestOAuthDriverVoiceEnrolmentRoutes(t *testing.T) {
 		t.Errorf("upload-finish request = %v", finish)
 	}
 
-	status, verification := forward(t, drv, recordingRequest("recording_type=verification", 5))
-	wantOK(t, status, verification)
-	if verification["voice_recording_id"] != "rec-2" {
-		t.Errorf("verification recording = %v", verification)
+	verification, err := drv.UploadVoiceRecording(ctx, in, biz.SunoVoiceRecordingUpload{
+		Audio:             testWAV(5),
+		Extension:         "wav",
+		Filename:          "verification-1.wav",
+		Verification:      true,
+		WaitForProcessing: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("upload verification: %v", err)
+	}
+	if verification.VoiceRecordingID != "rec-2" {
+		t.Errorf("verification recording = %+v", verification)
 	}
 	if stem := suno.sent("/api/processed_clip/voice-vox-stem"); stem["upload_id"] != "up-2" ||
 		stem["recording_type"] != "verification" || stem["vocal_start_s"] != nil {
@@ -53,8 +77,8 @@ func TestOAuthDriverVoiceEnrolmentRoutes(t *testing.T) {
 		!strings.HasPrefix(uploads[1].filename, "verification-") || uploads[0].field != "form-field" {
 		t.Errorf("uploads = %+v", uploads)
 	}
-	if got := suno.count("GET /api/persona/get-personas/"); got != 2 {
-		t.Errorf("persona list asked %d times; want one for the phrase and one for the source recording", got)
+	if got := suno.count("GET /api/persona/get-personas/"); got != 1 {
+		t.Errorf("persona list asked %d times; want once for the phrase", got)
 	}
 
 	status, match := forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices/verifications", "",
@@ -103,23 +127,17 @@ func TestOAuthDriverVoiceEnrolmentRoutes(t *testing.T) {
 	}
 }
 
-// An account that cannot hold another voice is not worth a phrase or a
-// source recording. The code lets the gateway try another account.
+// An account that cannot hold another voice is not worth a phrase.
+// The code lets the gateway report slot exhaustion cleanly.
 func TestOAuthDriverVoiceFullAccount(t *testing.T) {
 	drv, suno := newVoiceStudio(t)
 	suno.script(func(s *voiceStudio) { s.personas = 3 })
 
 	status, body := forward(t, drv, voiceRequest(http.MethodGet, "/v0/voices/phrase", "", nil))
 	wantStatus(t, status, body, http.StatusConflict, voiceSlotsFullCode)
-	status, body = forward(t, drv, recordingRequest("", 12))
-	wantStatus(t, status, body, http.StatusConflict, voiceSlotsFullCode)
-	if suno.count("GET /api/voice-verification/phrase/") != 0 || suno.count("POST /api/uploads/audio/") != 0 {
-		t.Errorf("calls = %v; a full account must be asked for neither a phrase nor an upload", suno.allCalls())
+	if suno.count("GET /api/voice-verification/phrase/") != 0 {
+		t.Errorf("calls = %v; a full account must not be asked for a phrase", suno.allCalls())
 	}
-
-	// The recording of the phrase takes no slot.
-	status, body = forward(t, drv, recordingRequest("recording_type=verification", 5))
-	wantOK(t, status, body)
 }
 
 // What Suno refuses reaches the client as Suno said it, so a client written
@@ -153,15 +171,11 @@ func TestOAuthDriverVoiceRefusesIncompleteRequests(t *testing.T) {
 		[]byte(`{"voice_recording_id":"rec-1","name":"My voice","vox_audio_id":"clip-1"}`)))
 	wantStatus(t, status, body, http.StatusBadRequest, "invalid_request")
 
-	// A recording that is empty, or not a WAV when no vocal range is given.
-	empty := recordingRequest("", 12)
-	empty.Body = nil
-	status, body = forward(t, drv, empty)
-	wantStatus(t, status, body, http.StatusBadRequest, "invalid_request")
-	notWAV := recordingRequest("", 12)
-	notWAV.Body = []byte("this is not a WAV, and long enough to pass the size check")
-	status, body = forward(t, drv, notWAV)
-	wantStatus(t, status, body, http.StatusBadRequest, "invalid_request")
+	// An empty upload is refused before contacting Studio.
+	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "", nil)
+	if _, err := drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{Extension: "wav"}); biz.SunoUpstreamStatus(err) != http.StatusBadRequest {
+		t.Errorf("empty upload err = %v; want 400", err)
+	}
 
 	if calls := suno.allCalls(); len(calls) != 0 {
 		t.Errorf("Suno was called: %v", calls)
@@ -195,11 +209,22 @@ func TestOAuthDriverGenerateWithPersona(t *testing.T) {
 func TestOAuthDriverVoiceSourceRecordingPassthrough(t *testing.T) {
 	drv, suno := newVoiceStudio(t)
 	rawMP3 := []byte("ID3\x03\x00\x00\x00\x00\x00\x00raw-mp3-payload-bytes")
-	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "extension=mp3&vocal_start_s=60&vocal_end_s=90", rawMP3)
-	in.ContentType = "application/octet-stream"
+	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "", nil)
 
-	status, body := forward(t, drv, in)
-	wantOK(t, status, body)
+	clip, err := drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{
+		Audio:             rawMP3,
+		Extension:         "mp3",
+		Filename:          "persona-preview-1.mp3",
+		VocalStartS:       60,
+		VocalEndS:         90,
+		WaitForProcessing: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("upload mp3: %v", err)
+	}
+	if !clip.Ready() {
+		t.Errorf("clip = %+v; want ready", clip)
+	}
 
 	if upload := suno.sent("/api/uploads/audio/"); upload["extension"] != "mp3" || upload["upload_type"] != "voice_recording" {
 		t.Errorf("upload request = %v; want extension=mp3", upload)

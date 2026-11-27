@@ -23,17 +23,25 @@ func TestOAuthDriverVoiceStemIsRetriedWhileSunoCatchesUp(t *testing.T) {
 		}
 	})
 
-	status, body := forward(t, drv, recordingRequest("", 12))
-	wantOK(t, status, body)
-	if body["status"] != "complete" || body["voice_recording_id"] != "rec-3" {
-		t.Errorf("recording = %v; want the third stem request's result", body)
+	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "", nil)
+	clip, err := drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{
+		Audio:             testWAV(12),
+		Extension:         "wav",
+		VocalEndS:         12,
+		WaitForProcessing: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	if !clip.Ready() || clip.VoiceRecordingID != "rec-3" {
+		t.Errorf("recording = %+v; want the third stem request's result", clip)
 	}
 	if _, stems, _, _ := suno.counters(); stems != 3 {
 		t.Errorf("stem requested %d times, want 3", stems)
 	}
 	stem := "POST /api/processed_clip/voice-vox-stem"
 	if calls := suno.allCalls(); !reflect.DeepEqual(calls, []string{
-		"GET /api/persona/get-personas/", "POST /api/uploads/audio/", "POST /s3/upload",
+		"POST /api/uploads/audio/", "POST /s3/upload",
 		"POST /api/uploads/audio/up-1/upload-finish/", stem, stem, stem,
 	}) {
 		t.Errorf("calls = %v; the upload must not be repeated while its stem is retried", calls)
@@ -43,8 +51,11 @@ func TestOAuthDriverVoiceStemIsRetriedWhileSunoCatchesUp(t *testing.T) {
 	suno.script(func(s *voiceStudio) {
 		s.stemAnswers = []studioAnswer{jsonAnswer(http.StatusBadRequest, map[string]string{"detail": "Audio is too short"})}
 	})
-	status, body = forward(t, drv, recordingRequest("", 12))
-	wantStatus(t, status, body, http.StatusBadRequest, "invalid_request")
+	if _, err := drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{
+		Audio: testWAV(12), Extension: "wav", VocalEndS: 12,
+	}); biz.SunoUpstreamStatus(err) != http.StatusBadRequest {
+		t.Errorf("err = %v; want 400", err)
+	}
 	if _, stems, _, _ := suno.counters(); stems != 4 {
 		t.Errorf("stem requested %d times in all, want 4", stems)
 	}
@@ -116,13 +127,21 @@ func TestOAuthDriverVoiceReportsWhatSunoRejected(t *testing.T) {
 	drv, suno := newVoiceStudio(t)
 	suno.script(func(s *voiceStudio) { s.stemStatuses = []string{"error"} })
 
-	status, body := forward(t, drv, recordingRequest("", 12))
-	wantStatus(t, status, body, http.StatusUnprocessableEntity, "voice_recording_failed")
+	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "", nil)
+	clip, err := drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{
+		Audio: testWAV(12), Extension: "wav", VocalEndS: 12,
+	})
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	if !clip.Failed() {
+		t.Errorf("clip = %+v; want failed", clip)
+	}
 
 	suno.script(func(s *voiceStudio) {
 		s.matchStatus = "rejected"
 	})
-	status, body = forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices/verifications", "",
+	status, body := forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices/verifications", "",
 		[]byte(`{"voice_recording_id":"rec-1","verification_recording_id":"rec-2","phrase_id":"phrase-1"}`)))
 	wantOK(t, status, body)
 	if body["status"] != "rejected" {

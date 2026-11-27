@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -264,22 +263,6 @@ func (r *memVoiceEnrolmentRepo) GetVoiceRecording(_ context.Context, id string) 
 	return nil, ErrVoiceRecordingNotFound
 }
 
-func (r *memVoiceEnrolmentRepo) LatestOpenSourceVoiceRecording(_ context.Context, apiKeyID uuid.UUID) (*SunoVoiceRecording, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var newest *SunoVoiceRecording
-	for _, rec := range r.recordings {
-		if rec.APIKeyID == apiKeyID && rec.Kind == VoiceRecordingSource && rec.VoiceID == nil &&
-			(newest == nil || rec.CreatedAt.After(newest.CreatedAt)) {
-			newest = rec
-		}
-	}
-	if newest == nil {
-		return nil, ErrVoiceRecordingNotFound
-	}
-	return newest, nil
-}
-
 func (r *memVoiceEnrolmentRepo) OrphanVoiceRecordings(_ context.Context, before time.Time, limit int) ([]*SunoVoiceRecording, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -320,18 +303,6 @@ func (r *memVoiceEnrolmentRepo) GetVoicePhrase(_ context.Context, id string) (*S
 		return p, nil
 	}
 	return nil, ErrVoicePhraseNotFound
-}
-
-func (r *memVoiceEnrolmentRepo) LatestVoicePhrase(_ context.Context, apiKeyID uuid.UUID) (*SunoVoicePhraseRecord, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var newest *SunoVoicePhraseRecord
-	for _, p := range r.phrases {
-		if p.APIKeyID == apiKeyID && (newest == nil || p.CreatedAt.After(newest.CreatedAt)) {
-			newest = p
-		}
-	}
-	return newest, nil
 }
 
 func (r *memVoiceEnrolmentRepo) ConsumeVoicePhrase(_ context.Context, id string) error {
@@ -397,8 +368,9 @@ func (r *memVoiceEnrolmentRepo) RefreshVoiceVerification(_ context.Context, id, 
 }
 
 type memVoiceQueue struct {
-	mu    sync.Mutex
-	binds []SunoVoiceBindPayload
+	mu         sync.Mutex
+	binds      []SunoVoiceBindPayload
+	recordings []SunoVoiceRecordingPayload
 }
 
 func (q *memVoiceQueue) EnqueueVoiceBind(_ context.Context, p SunoVoiceBindPayload, _ time.Duration) error {
@@ -406,6 +378,24 @@ func (q *memVoiceQueue) EnqueueVoiceBind(_ context.Context, p SunoVoiceBindPaylo
 	defer q.mu.Unlock()
 	q.binds = append(q.binds, p)
 	return nil
+}
+
+func (q *memVoiceQueue) EnqueueVoiceRecording(_ context.Context, p SunoVoiceRecordingPayload, _ time.Duration) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.recordings = append(q.recordings, p)
+	return nil
+}
+
+func (q *memVoiceQueue) popRecording() (SunoVoiceRecordingPayload, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.recordings) == 0 {
+		return SunoVoiceRecordingPayload{}, false
+	}
+	p := q.recordings[0]
+	q.recordings = q.recordings[1:]
+	return p, true
 }
 
 type fakeVoiceCloner struct {
@@ -633,8 +623,6 @@ func (d *fakeVoiceDriver) Forward(ctx context.Context, req SunoUpstreamRequest) 
 	}
 	q, _ := url.ParseQuery(req.RawQuery)
 	switch {
-	case req.Method == http.MethodPost && segs[len(segs)-1] == "recordings":
-		return d.forwardRecording(ctx, req, q)
 	case req.Method == http.MethodGet && segs[len(segs)-1] == "phrase":
 		if full := d.slotsFull(req); full != nil {
 			return full, nil
@@ -676,46 +664,6 @@ func (d *fakeVoiceDriver) slotsFull(in SunoUpstreamRequest) *SunoUpstreamRespons
 		return fakeVoiceJSON(http.StatusConflict, map[string]string{"error": "The upstream account's voice slots are full", "code": voiceSlotsFullCode})
 	}
 	return nil
-}
-
-func (d *fakeVoiceDriver) forwardRecording(_ context.Context, in SunoUpstreamRequest, q url.Values) (*SunoUpstreamResponse, error) {
-	verification := q.Get("recording_type") == "verification"
-	if !verification {
-		if full := d.slotsFull(in); full != nil {
-			return full, nil
-		}
-	}
-	start, _ := strconv.ParseFloat(q.Get("vocal_start_s"), 64)
-	end, _ := strconv.ParseFloat(q.Get("vocal_end_s"), 64)
-	ext := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(q.Get("extension"))), ".")
-	if ext == "" {
-		ext = "wav"
-	}
-	prefix := "persona-preview"
-	if verification {
-		prefix = "verification"
-	}
-	clip, err := d.UploadVoiceRecording(context.Background(), in, SunoVoiceRecordingUpload{
-		Audio: in.Body, Extension: ext, Filename: prefix + "-" + strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + ext,
-		VocalStartS: start, VocalEndS: end, Verification: verification,
-	})
-	if err != nil {
-		return fakeVoiceError(err), nil
-	}
-	if clip.Failed() {
-		return fakeVoiceJSON(http.StatusUnprocessableEntity, map[string]string{"code": "voice_recording_failed", "error": "Suno could not process the recording"}), nil
-	}
-	status := "processing"
-	if clip.Ready() {
-		status = "complete"
-	} else if clip.Failed() {
-		status = "error"
-	}
-	return fakeVoiceJSON(http.StatusOK, map[string]any{
-		"id": clip.ID, "status": status, "source_clip_id": clip.SourceClipID,
-		"voice_recording_id": clip.VoiceRecordingID, "vocal_start_s": clip.VocalStartS,
-		"vocal_end_s": clip.VocalEndS, "vocal_audio_url": clip.VocalAudioURL,
-	}), nil
 }
 
 func (d *fakeVoiceDriver) forwardVerification(_ context.Context, in SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
@@ -855,6 +803,8 @@ type voiceFixture struct {
 	*gatewayFixture
 	voices     *memVoiceRepo
 	enrolments *memVoiceEnrolmentRepo
+	tasks      *memSunoTaskRepo
+	clipQueue  *memSunoClipQueue
 	queue      *memVoiceQueue
 	cloner     *fakeVoiceCloner
 	audio      *fakeAudioConverter
@@ -871,21 +821,61 @@ func newVoiceFixture(t *testing.T) *voiceFixture {
 	voices := newMemVoiceRepo()
 	enrol := newMemVoiceEnrolmentRepo()
 	voices.enrol = enrol
+	tasks := newMemSunoTaskRepo()
+	clipQueue := &memSunoClipQueue{}
 	queue := &memVoiceQueue{}
 	cloner := &fakeVoiceCloner{wav: []byte("synthesized phrase wav")}
 	audio := &fakeAudioConverter{wav: []byte("converted sample wav"), duration: 12}
 	store := &voiceObjectStore{objects: map[string][]byte{}}
-	uc := NewSunoGatewayUsecase(g.keyUC, g.keyRepo, g.accRepo, g.stateRepo, g.resRepo, g.logRepo, g.tokens, nil, nil, []SunoDriver{driver})
-	voiceUC := NewSunoVoiceUsecase(voices, enrol, g.keyRepo, g.accRepo, g.stateRepo, g.tokens, nil, store, []SunoDriver{driver}, cloner, audio, queue, g.logRepo)
+	pipeline := NewSunoClipPipelineUsecase(newMemSunoClipRepo(), tasks, clipQueue, store, g.accRepo, g.tokens, nil, []SunoDriver{driver})
+	uc := NewSunoGatewayUsecase(g.keyUC, g.keyRepo, g.accRepo, g.stateRepo, g.resRepo, g.logRepo, g.tokens, nil, pipeline, []SunoDriver{driver})
+	voiceUC := NewSunoVoiceUsecase(voices, enrol, tasks, g.keyRepo, g.accRepo, g.stateRepo, g.tokens, nil, store, []SunoDriver{driver}, cloner, audio, queue, g.logRepo)
 	uc.UseVoices(voiceUC)
 	return &voiceFixture{
 		gatewayFixture: &gatewayFixture{
 			keyRepo: g.keyRepo, keyUC: g.keyUC, accRepo: g.accRepo, stateRepo: g.stateRepo,
 			resRepo: g.resRepo, logRepo: g.logRepo, tokens: g.tokens, uc: uc,
 		},
-		voices: voices, enrolments: enrol, queue: queue, cloner: cloner, audio: audio, store: store,
+		voices: voices, enrolments: enrol, tasks: tasks, clipQueue: clipQueue, queue: queue, cloner: cloner, audio: audio, store: store,
 		driver: driver, voiceUC: voiceUC,
 	}
+}
+
+func (f *voiceFixture) getTask(t *testing.T, rawKey, taskID string) *SunoGatewayResponse {
+	t.Helper()
+	return f.call(t, rawKey, &SunoGatewayRoute{
+		Operation:     "generate",
+		Capability:    SunoCapAudio,
+		AffinityID:    taskID,
+		LocalTaskRead: true,
+	}, http.MethodGet, "/v0/tasks/"+taskID, nil)
+}
+
+// runVoiceRecording submits POST /v0/voices/recordings, runs one worker pass
+// of ProcessVoiceRecording, and reads GET /v0/tasks/{task_id}.
+func (f *voiceFixture) runVoiceRecording(t *testing.T, rawKey string, params SunoVoiceRecordingParams, audio []byte) (string, map[string]any) {
+	t.Helper()
+	resp := f.call(t, rawKey, voiceRecordingRoute(params), http.MethodPost, "/v0/voices/recordings", audio)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /v0/voices/recordings: %d %s", resp.StatusCode, resp.Body)
+	}
+	sub := decodeVoiceBody(t, resp)
+	taskID, _ := sub["task_id"].(string)
+	if taskID == "" || sub["status"] != ClipUpstreamSubmitted {
+		t.Fatalf("submission receipt = %v; want task_id and status=submitted", sub)
+	}
+	payload, ok := f.queue.popRecording()
+	if !ok {
+		t.Fatalf("no voice recording task enqueued for task_id=%s", taskID)
+	}
+	if err := f.voiceUC.ProcessVoiceRecording(context.Background(), payload); err != nil {
+		t.Fatalf("ProcessVoiceRecording(%s): %v", taskID, err)
+	}
+	taskResp := f.getTask(t, rawKey, taskID)
+	if taskResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v0/tasks/%s: %d %s", taskID, taskResp.StatusCode, taskResp.Body)
+	}
+	return taskID, decodeVoiceBody(t, taskResp)
 }
 
 func (f *voiceFixture) call(t *testing.T, rawKey string, route *SunoGatewayRoute, method, path string, body []byte) *SunoGatewayResponse {
@@ -946,32 +936,35 @@ func (f *voiceFixture) usageOperations() []string {
 	return out
 }
 
-// enrol walks the whole flow with the phrase fetched first, and returns the
-// voice it created and the key's raw token.
+// enrol walks the whole flow (source recording -> phrase -> verification
+// recording -> verify -> create) and returns the voice it created.
 func (f *voiceFixture) enrol(t *testing.T, rawKey string, language string) (*SunoVoice, string) {
 	t.Helper()
-	steps := []struct {
-		route  *SunoGatewayRoute
-		method string
-		path   string
-		body   []byte
-	}{
-		{voicePhraseRoute(language, ""), http.MethodGet, "/v0/voices/phrase", nil},
-		{voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes")},
-		{voiceRecordingRoute(SunoVoiceRecordingParams{Verification: true, Ext: ".m4a"}), http.MethodPost, "/v0/voices/recordings", []byte("m4a bytes")},
+	_, srcTask := f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Ext: ".mp3"}, []byte("mp3 bytes"))
+	srcRec, _ := srcTask["voice_recording"].(map[string]any)
+	srcID, _ := srcRec["voice_recording_id"].(string)
+	if srcID == "" {
+		t.Fatalf("source recording task missing voice_recording_id: %v", srcTask)
 	}
-	for _, step := range steps {
-		if resp := f.call(t, rawKey, step.route, step.method, step.path, step.body); resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s %s: %d %s", step.method, step.path, resp.StatusCode, resp.Body)
-		}
+	resp := f.call(t, rawKey, voicePhraseRoute(language, srcID), http.MethodGet, "/v0/voices/phrase", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v0/voices/phrase: %d %s", resp.StatusCode, resp.Body)
 	}
-	resp := f.call(t, rawKey, voiceRoute(VoiceStepVerify, SunoCapVoiceEnroll), http.MethodPost, "/v0/voices/verifications",
-		[]byte(`{"voice_recording_id":"rec-1","verification_recording_id":"rec-2","phrase_id":"phrase-1"}`))
+	phraseID, _ := decodeVoiceBody(t, resp)["phrase_id"].(string)
+	_, verTask := f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Verification: true, SourceRecordingID: srcID, Ext: ".m4a"}, []byte("m4a bytes"))
+	verRec, _ := verTask["voice_recording"].(map[string]any)
+	verRecID, _ := verRec["voice_recording_id"].(string)
+	if verRecID == "" {
+		t.Fatalf("verification recording task missing voice_recording_id: %v", verTask)
+	}
+	resp = f.call(t, rawKey, voiceRoute(VoiceStepVerify, SunoCapVoiceEnroll), http.MethodPost, "/v0/voices/verifications",
+		[]byte(fmt.Sprintf(`{"voice_recording_id":%q,"verification_recording_id":%q,"phrase_id":%q}`, srcID, verRecID, phraseID)))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("verify: %d %s", resp.StatusCode, resp.Body)
 	}
+	verID, _ := decodeVoiceBody(t, resp)["id"].(string)
 	resp = f.call(t, rawKey, voiceRoute(VoiceStepCreate, SunoCapVoiceEnroll), http.MethodPost, "/v0/voices",
-		[]byte(`{"voice_recording_id":"rec-1","verification_id":"ver-1","name":"My voice","language":"`+language+`"}`))
+		[]byte(fmt.Sprintf(`{"voice_recording_id":%q,"verification_id":%q,"name":"My voice","language":%q}`, srcID, verID, language)))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create: %d %s", resp.StatusCode, resp.Body)
 	}
@@ -986,65 +979,100 @@ func (f *voiceFixture) enrol(t *testing.T, rawKey string, language string) (*Sun
 
 // --- enrolment ---
 
-// The phrase may be fetched before anything is uploaded. The account that
-// issues it is then the enrolment's: every later step goes there.
-func TestVoiceEnrolmentPhraseFirstKeepsOneAccount(t *testing.T) {
+// Voice enrolment starts by uploading the source recording asynchronously
+// (returning task_id). Once GET /v0/tasks/{id} returns voice_recording_id,
+// every follow-up step explicitly names it and stays pinned to the same
+// upstream account.
+func TestVoiceEnrolmentAsyncFlowKeepsOneAccount(t *testing.T) {
 	f := newVoiceFixture(t)
 	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
+	ctx := context.Background()
 
-	resp := f.call(t, rawKey, voicePhraseRoute("en", ""), http.MethodGet, "/v0/voices/phrase", nil)
-	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusOK || body["phrase_id"] != "phrase-1" {
-		t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
+	// 1. Source recording returns task_id synchronously without contacting Suno.
+	resp := f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
+	sub := decodeVoiceBody(t, resp)
+	if resp.StatusCode != http.StatusOK || sub["status"] != ClipUpstreamSubmitted || sub["task_id"] == "" {
+		t.Fatalf("source recording receipt: %d %s", resp.StatusCode, resp.Body)
 	}
-	// Nothing is uploaded yet, so the pool picked the account, and the
-	// gateway remembers it issued the phrase.
-	if tokens := f.driver.tokensFor("personas"); len(tokens) != 1 || tokens[0] != "tok1" {
-		t.Fatalf("phrase was asked for with tokens %v, want the first account's", tokens)
-	}
-	phrase, err := f.enrolments.GetVoicePhrase(context.Background(), "phrase-1")
-	if err != nil || phrase.AccountID != a1.ID || phrase.Language != "en" || phrase.PhraseText != "read this phrase aloud" {
-		t.Fatalf("phrase record = %+v, %v; want the text and account a1 in English", phrase, err)
-	}
-
-	// The source recording follows the phrase.
-	resp = f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
-	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusOK || body["voice_recording_id"] != "rec-1" {
-		t.Fatalf("source recording: %d %s", resp.StatusCode, resp.Body)
+	if f.driver.callCount() != 0 {
+		t.Fatalf("POST /v0/voices/recordings must not contact Suno synchronously, got %v", f.driver.calls)
 	}
 	if f.audio.calls != 1 || f.audio.exts[0] != ".mp3" || f.audio.maxSeconds[0] != VoiceVocalMaxSeconds {
 		t.Fatalf("converter calls = %+v; want one conversion of the .mp3, capped at 30 s", f.audio)
 	}
+	taskID := sub["task_id"].(string)
+
+	// Worker processes the queued recording and cleans up temporary blobs.
+	payload, ok := f.queue.popRecording()
+	if !ok {
+		t.Fatal("expected enqueued voice recording task")
+	}
+	if err := f.voiceUC.ProcessVoiceRecording(ctx, payload); err != nil {
+		t.Fatalf("ProcessVoiceRecording(source): %v", err)
+	}
+	if _, err := f.store.Stat(ctx, payload.UploadObjectKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("pending upload blob was not deleted: %v", err)
+	}
+	if _, err := f.store.Stat(ctx, payload.SampleObjectKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("pending sample blob was not deleted: %v", err)
+	}
+
+	// Polling GET /v0/tasks/{id} returns voice_recording without vocal_audio_url.
+	taskResp := f.getTask(t, rawKey, taskID)
+	taskBody := decodeVoiceBody(t, taskResp)
+	if taskResp.StatusCode != http.StatusOK || taskBody["status"] != ClipUpstreamComplete {
+		t.Fatalf("GET /v0/tasks/%s: %d %s", taskID, taskResp.StatusCode, taskResp.Body)
+	}
+	vr, _ := taskBody["voice_recording"].(map[string]any)
+	if vr == nil || vr["id"] != "clip-1" || vr["voice_recording_id"] != "rec-1" || vr["status"] != ClipUpstreamComplete {
+		t.Fatalf("task.voice_recording = %v", vr)
+	}
+	if _, leaked := vr["vocal_audio_url"]; leaked {
+		t.Fatalf("task.voice_recording unexpectedly contains vocal_audio_url: %v", vr)
+	}
+
 	upload := f.driver.uploads[0]
 	if string(upload.Audio) != "mp3 bytes" || upload.Extension != "mp3" || upload.Verification || upload.VocalStartS != 0 || upload.VocalEndS != 12 ||
 		!strings.HasPrefix(upload.Filename, "persona-preview-") || !strings.HasSuffix(upload.Filename, ".mp3") {
 		t.Fatalf("source upload = %+v; want the original mp3 bytes forwarded verbatim, vocals 0..12 s", upload)
 	}
-	rec, err := f.enrolments.GetVoiceRecording(context.Background(), "rec-1")
+	rec, err := f.enrolments.GetVoiceRecording(ctx, "rec-1")
 	if err != nil || rec.Kind != VoiceRecordingSource || rec.AccountID != a1.ID || rec.APIKeyID != key.ID ||
 		rec.ProcessedClipID != "clip-1" || rec.SampleObjectKey != VoiceSampleObjectKey("rec-1") {
 		t.Fatalf("recording record = %+v, %v", rec, err)
 	}
-	if sample, err := f.store.Open(context.Background(), VoiceSampleObjectKey("rec-1")); err != nil {
+	if sample, err := f.store.Open(ctx, VoiceSampleObjectKey("rec-1")); err != nil {
 		t.Fatalf("the sample was not kept: %v", err)
 	} else if b, _ := io.ReadAll(sample); string(b) != "converted sample wav" {
 		t.Fatalf("kept sample = %q", b)
 	}
 
-	// The recording of the phrase joins the enrolment and is not kept.
-	resp = f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Verification: true, Ext: ".m4a"}), http.MethodPost, "/v0/voices/recordings", []byte("m4a bytes"))
-	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusOK || body["voice_recording_id"] != "rec-2" {
-		t.Fatalf("verification recording: %d %s", resp.StatusCode, resp.Body)
+	// 2. Fetch phrase pinned to rec-1.
+	resp = f.call(t, rawKey, voicePhraseRoute("en", "rec-1"), http.MethodGet, "/v0/voices/phrase", nil)
+	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusOK || body["phrase_id"] != "phrase-1" {
+		t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
+	}
+	phrase, err := f.enrolments.GetVoicePhrase(ctx, "phrase-1")
+	if err != nil || phrase.AccountID != a1.ID || phrase.Language != "en" || phrase.PhraseText != "read this phrase aloud" {
+		t.Fatalf("phrase record = %+v, %v; want the text and account a1 in English", phrase, err)
+	}
+
+	// 3. Verification recording explicitly names rec-1 and runs async on a1.
+	_, verTask := f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Verification: true, SourceRecordingID: "rec-1", Ext: ".m4a"}, []byte("m4a bytes"))
+	verRec, _ := verTask["voice_recording"].(map[string]any)
+	if verRec == nil || verRec["voice_recording_id"] != "rec-2" {
+		t.Fatalf("verification recording task = %v", verTask)
 	}
 	if upload := f.driver.uploads[1]; !upload.Verification || !strings.HasPrefix(upload.Filename, "verification-") {
 		t.Fatalf("verification upload = %+v", upload)
 	}
-	if _, err := f.enrolments.GetVoiceRecording(context.Background(), "rec-2"); !errors.Is(err, ErrVoiceRecordingNotFound) {
+	if _, err := f.enrolments.GetVoiceRecording(ctx, "rec-2"); !errors.Is(err, ErrVoiceRecordingNotFound) {
 		t.Fatalf("a verification recording must not be kept, got err=%v", err)
 	}
 
-	// The match names both recordings and the phrase.
+	// 4. The match names both recordings and the phrase.
 	resp = f.call(t, rawKey, voiceRoute(VoiceStepVerify, SunoCapVoiceEnroll), http.MethodPost, "/v0/voices/verifications",
 		[]byte(`{"voice_recording_id":"rec-1","verification_recording_id":"rec-2","phrase_id":"phrase-1"}`))
 	if resp.StatusCode != http.StatusOK {
@@ -1053,22 +1081,27 @@ func TestVoiceEnrolmentPhraseFirstKeepsOneAccount(t *testing.T) {
 	if match := f.driver.verifications[0]; match.VoiceRecordingID != "rec-1" || match.VerificationRecordingID != "rec-2" || match.PhraseID != "phrase-1" {
 		t.Fatalf("submitted match = %+v", match)
 	}
-	verification, err := f.enrolments.GetVoiceVerification(context.Background(), "ver-1")
+	verification, err := f.enrolments.GetVoiceVerification(ctx, "ver-1")
 	if err != nil || verification.AccountID != a1.ID || verification.Status != VoiceVerificationApproved ||
 		verification.PhraseID != "phrase-1" || verification.PhraseText != "read this phrase aloud" {
 		t.Fatalf("verification record = %+v, %v", verification, err)
 	}
 
-	// The voice gets the gateway's own ID, which outlives the account.
+	// 5. The voice gets the gateway's own ID, which outlives the account.
 	resp = f.call(t, rawKey, voiceRoute(VoiceStepCreate, SunoCapVoiceEnroll), http.MethodPost, "/v0/voices",
 		[]byte(`{"voice_recording_id":"rec-1","verification_id":"ver-1","name":"My voice","language":"en"}`))
 	body := decodeVoiceBody(t, resp)
 	if resp.StatusCode != http.StatusOK || body["id"] == "persona-1" || body["id"] == "" {
 		t.Fatalf("create: %d %s", resp.StatusCode, resp.Body)
 	}
-	for key_, want := range map[string]any{"status": "ready", "language": "en", "is_owned": true, "is_public": false, "source": "recording"} {
+	for key_, want := range map[string]any{"status": "ready", "language": "en", "source": "recording"} {
 		if body[key_] != want {
 			t.Errorf("created voice %s = %v, want %v", key_, body[key_], want)
+		}
+	}
+	for _, forbidden := range []string{"is_owned", "is_public"} {
+		if _, exists := body[forbidden]; exists {
+			t.Errorf("created voice unexpectedly contains %s: %v", forbidden, body)
 		}
 	}
 	created := f.driver.creates[0]
@@ -1077,7 +1110,7 @@ func TestVoiceEnrolmentPhraseFirstKeepsOneAccount(t *testing.T) {
 		t.Errorf("persona request = %+v; want the recording's details filled in", created)
 	}
 	voiceID := uuid.MustParse(body["id"].(string))
-	voice, err := f.voices.GetVoice(context.Background(), voiceID)
+	voice, err := f.voices.GetVoice(ctx, voiceID)
 	if err != nil || voice.Name != "My voice" || voice.Language != "en" || voice.SourceRecordingID != "rec-1" || voice.APIKeyID != key.ID {
 		t.Fatalf("voice record = %+v, %v", voice, err)
 	}
@@ -1085,13 +1118,13 @@ func TestVoiceEnrolmentPhraseFirstKeepsOneAccount(t *testing.T) {
 	if instance == nil || instance.NativePersonaID != "persona-1" || instance.Generation != 1 || instance.SourceRecordingID != "rec-1" {
 		t.Fatalf("instance = %+v; want the persona ready on a1", instance)
 	}
-	if rec, _ := f.enrolments.GetVoiceRecording(context.Background(), "rec-1"); rec.VoiceID == nil || *rec.VoiceID != voiceID {
+	if rec, _ := f.enrolments.GetVoiceRecording(ctx, "rec-1"); rec.VoiceID == nil || *rec.VoiceID != voiceID {
 		t.Errorf("the source recording does not know its voice")
 	}
-	if v, _ := f.enrolments.GetVoiceVerification(context.Background(), "ver-1"); v.VoiceID == nil || *v.VoiceID != voiceID {
+	if v, _ := f.enrolments.GetVoiceVerification(ctx, "ver-1"); v.VoiceID == nil || *v.VoiceID != voiceID {
 		t.Errorf("the verification does not know its voice")
 	}
-	if _, err := f.enrolments.GetVoicePhrase(context.Background(), "phrase-1"); !errors.Is(err, ErrVoicePhraseNotFound) {
+	if _, err := f.enrolments.GetVoicePhrase(ctx, "phrase-1"); !errors.Is(err, ErrVoicePhraseNotFound) {
 		t.Errorf("the phrase must be forgotten once the voice exists: %v", err)
 	}
 	// Every step reached Suno on the one account.
@@ -1107,32 +1140,21 @@ func TestVoiceEnrolmentPhraseFirstKeepsOneAccount(t *testing.T) {
 	}
 }
 
-// The source recording may come first; the phrase then follows it.
-func TestVoiceEnrolmentSourceFirstKeepsOneAccount(t *testing.T) {
+// Explicit voice_recording_id is required on phrase and verification recording
+// requests so concurrent callers sharing an API key never collide.
+func TestVoiceEnrolmentRequiresExplicitRecordingID(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
-	f.addAccount(t, "acc2", 2, "tok2")
+	_ = f.enrolments.CreateVoiceRecording(context.Background(), &SunoVoiceRecording{
+		ID: "rec-1", AccountID: a1.ID, APIKeyID: key.ID, Kind: VoiceRecordingSource,
+	})
 
-	resp := f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("source recording: %d %s", resp.StatusCode, resp.Body)
-	}
-	if tokens := f.driver.tokensFor("upload"); len(tokens) != 1 || tokens[0] != "tok1" {
-		t.Fatalf("the pool did not take the first account: %v", tokens)
-	}
-	resp = f.call(t, rawKey, voicePhraseRoute("", ""), http.MethodGet, "/v0/voices/phrase", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
-	}
-	phrase, _ := f.enrolments.GetVoicePhrase(context.Background(), "phrase-1")
-	if phrase == nil || phrase.AccountID != a1.ID || phrase.Language != "zh" {
-		t.Fatalf("phrase record = %+v; want it issued by the source recording's account, in the default language", phrase)
-	}
-	for i, name := range f.driver.calls {
-		if f.driver.tokens[i] != "tok1" {
-			t.Errorf("call %d (%s) used token %q", i, name, f.driver.tokens[i])
-		}
+	wantVoiceError(t, f.fetchPhrase(t, rawKey, ""), http.StatusBadRequest, "invalid_request", "voice_recording_id")
+	wantVoiceError(t, f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Verification: true, Ext: ".m4a"}), http.MethodPost, "/v0/voices/recordings", []byte("m4a bytes")),
+		http.StatusBadRequest, "invalid_request", "voice_recording_id")
+	if f.driver.callCount() != 0 {
+		t.Fatalf("missing voice_recording_id reached Suno: %v", f.driver.calls)
 	}
 }
 
@@ -1155,9 +1177,9 @@ func TestVoiceEnrolmentNamedRecordingWins(t *testing.T) {
 	if tokens := f.driver.tokensFor("phrase"); len(tokens) != 1 || tokens[0] != "tok2" {
 		t.Fatalf("phrase tokens = %v, want the named recording's account", tokens)
 	}
-	resp = f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Verification: true, SourceRecordingID: "rec-a2"}), http.MethodPost, "/v0/voices/recordings", []byte("m4a bytes"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("verification recording: %d %s", resp.StatusCode, resp.Body)
+	_, taskBody := f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Verification: true, SourceRecordingID: "rec-a2"}, []byte("m4a bytes"))
+	if taskBody["status"] != ClipUpstreamComplete {
+		t.Fatalf("verification recording task = %v", taskBody)
 	}
 	if tokens := f.driver.tokensFor("upload"); len(tokens) != 1 || tokens[0] != "tok2" {
 		t.Fatalf("upload tokens = %v, want the named recording's account", tokens)
@@ -1199,6 +1221,10 @@ func TestVoiceEnrolmentUnknownRecording(t *testing.T) {
 	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusNotFound || body["code"] != "not_found" {
 		t.Fatalf("phrase: %d %s; want 404", resp.StatusCode, resp.Body)
 	}
+	resp = f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Verification: true, SourceRecordingID: "rec-nope"}), http.MethodPost, "/v0/voices/recordings", []byte("m4a"))
+	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusNotFound || body["code"] != "not_found" {
+		t.Fatalf("verification recording: %d %s; want 404", resp.StatusCode, resp.Body)
+	}
 	resp = f.call(t, rawKey, voiceRoute(VoiceStepCreate, SunoCapVoiceEnroll), http.MethodPost, "/v0/voices",
 		[]byte(`{"voice_recording_id":"rec-nope","verification_id":"ver-1","name":"x"}`))
 	if resp.StatusCode != http.StatusNotFound {
@@ -1209,44 +1235,61 @@ func TestVoiceEnrolmentUnknownRecording(t *testing.T) {
 	}
 }
 
-// An account with no room for another voice is skipped, for the phrase as
-// for the source recording, without being held against it.
+// An account with no room for another voice is skipped by the recording worker
+// without being cooled down; when every account is full, the worker retries
+// until the deadline and then fails cleanly.
 func TestVoiceEnrolmentFullSlotsTryNextAccount(t *testing.T) {
 	f := newVoiceFixture(t)
 	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	f.driver.fullSlots["tok1"] = true
+	ctx := context.Background()
 
-	resp := f.call(t, rawKey, voicePhraseRoute("", ""), http.MethodGet, "/v0/voices/phrase", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
+	_, taskBody := f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Ext: ".mp3"}, []byte("mp3 bytes"))
+	if taskBody["status"] != ClipUpstreamComplete {
+		t.Fatalf("task = %v; want complete on acc2", taskBody)
 	}
-	if tokens := f.driver.tokensFor("phrase"); len(tokens) != 1 || tokens[0] != "tok2" {
-		t.Fatalf("phrase tokens = %v, want the second account's", tokens)
-	}
-	if phrase, _ := f.enrolments.GetVoicePhrase(context.Background(), "phrase-1"); phrase == nil || phrase.AccountID != a2.ID {
-		t.Fatalf("phrase record = %+v; want the second account", phrase)
-	}
-
-	resp = f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("source recording: %d %s", resp.StatusCode, resp.Body)
-	}
-	// The phrase pinned the enrolment to the second account, so the first
-	// was not even asked.
 	if tokens := f.driver.tokensFor("upload"); len(tokens) != 1 || tokens[0] != "tok2" {
 		t.Fatalf("upload tokens = %v, want the second account's", tokens)
 	}
-	if acc, _ := f.accRepo.Get(context.Background(), a1.ID); acc.CooldownUntil != nil {
+	if rec, _ := f.enrolments.GetVoiceRecording(ctx, "rec-1"); rec == nil || rec.AccountID != a2.ID {
+		t.Fatalf("recording = %+v; want a2", rec)
+	}
+	if acc, _ := f.accRepo.Get(ctx, a1.ID); acc.CooldownUntil != nil {
 		t.Fatalf("the full account was cooled down until %v", acc.CooldownUntil)
 	}
 
-	// With every account full the client learns that.
+	// With every account full, the worker requeues while before deadline, and
+	// marks the task error once no retry window remains.
 	f.driver.fullSlots["tok2"] = true
-	resp = f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
-	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusConflict || body["code"] != "voice_slots_full" {
-		t.Fatalf("recording: %d %s; want 409 voice_slots_full", resp.StatusCode, resp.Body)
+	resp := f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueue: %d %s", resp.StatusCode, resp.Body)
+	}
+	taskID := decodeVoiceBody(t, resp)["task_id"].(string)
+	p, ok := f.queue.popRecording()
+	if !ok {
+		t.Fatal("expected queued task")
+	}
+	if err := f.voiceUC.ProcessVoiceRecording(ctx, p); err != nil {
+		t.Fatalf("first attempt: %v", err)
+	}
+	requeued, ok := f.queue.popRecording()
+	if !ok || requeued.Attempt != 2 {
+		t.Fatalf("expected requeued attempt 2, got %+v ok=%v", requeued, ok)
+	}
+	// Advance past deadline window so no further retry is scheduled.
+	requeued.DeadlineAt = time.Now().Add(time.Second)
+	if err := f.voiceUC.ProcessVoiceRecording(ctx, requeued); err != nil {
+		t.Fatalf("final attempt: %v", err)
+	}
+	failedTask := decodeVoiceBody(t, f.getTask(t, rawKey, taskID))
+	if failedTask["status"] != ClipUpstreamError {
+		t.Fatalf("failed task = %v; want status=error", failedTask)
+	}
+	if _, err := f.store.Stat(ctx, requeued.UploadObjectKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("pending upload blob left behind after failure: %v", err)
 	}
 }
 
@@ -1260,32 +1303,43 @@ func TestVoiceEnrolmentStartsFreshAfterAVoice(t *testing.T) {
 	f.enrol(t, rawKey, "en")
 
 	f.driver.fullSlots["tok1"] = true
-	resp := f.call(t, rawKey, voicePhraseRoute("en", ""), http.MethodGet, "/v0/voices/phrase", nil)
+	_, taskBody := f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Ext: ".mp3"}, []byte("mp3 bytes"))
+	vr, _ := taskBody["voice_recording"].(map[string]any)
+	newRecID, _ := vr["voice_recording_id"].(string)
+	if tokens := f.driver.tokensFor("upload"); tokens[len(tokens)-1] != "tok2" {
+		t.Fatalf("the new enrolment's recording went to %q", tokens[len(tokens)-1])
+	}
+	resp := f.call(t, rawKey, voicePhraseRoute("en", newRecID), http.MethodGet, "/v0/voices/phrase", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
 	}
 	if phrase, _ := f.enrolments.GetVoicePhrase(context.Background(), "phrase-1"); phrase == nil || phrase.AccountID != a2.ID {
 		t.Fatalf("phrase record = %+v; want the account with room, not %s", phrase, a1.ID)
 	}
-	resp = f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("source recording: %d %s", resp.StatusCode, resp.Body)
-	}
-	if tokens := f.driver.tokensFor("upload"); tokens[len(tokens)-1] != "tok2" {
-		t.Fatalf("the new enrolment's recording went to %q", tokens[len(tokens)-1])
-	}
 }
 
-// uploadSource, uploadVerification, fetchPhrase and verify run the four
-// enrolment steps that reach Suno, naming no record unless told to.
-func (f *voiceFixture) uploadSource(t *testing.T, rawKey string) *SunoGatewayResponse {
+// uploadSource, uploadVerification, fetchPhrase and verify run the enrolment
+// steps that reach Suno.
+func (f *voiceFixture) uploadSource(t *testing.T, rawKey string) string {
 	t.Helper()
-	return f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
+	_, taskBody := f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Ext: ".mp3"}, []byte("mp3 bytes"))
+	vr, _ := taskBody["voice_recording"].(map[string]any)
+	id, _ := vr["voice_recording_id"].(string)
+	if id == "" {
+		t.Fatalf("source upload task missing voice_recording_id: %v", taskBody)
+	}
+	return id
 }
 
-func (f *voiceFixture) uploadVerification(t *testing.T, rawKey string) *SunoGatewayResponse {
+func (f *voiceFixture) uploadVerification(t *testing.T, rawKey, sourceRecordingID string) string {
 	t.Helper()
-	return f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Verification: true, Ext: ".m4a"}), http.MethodPost, "/v0/voices/recordings", []byte("m4a bytes"))
+	_, taskBody := f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Verification: true, SourceRecordingID: sourceRecordingID, Ext: ".m4a"}, []byte("m4a bytes"))
+	vr, _ := taskBody["voice_recording"].(map[string]any)
+	id, _ := vr["voice_recording_id"].(string)
+	if id == "" {
+		t.Fatalf("verification upload task missing voice_recording_id: %v", taskBody)
+	}
+	return id
 }
 
 func (f *voiceFixture) fetchPhrase(t *testing.T, rawKey, recordingID string) *SunoGatewayResponse {
@@ -1324,50 +1378,6 @@ func wantVoiceError(t *testing.T, resp *SunoGatewayResponse, status int, code st
 	}
 }
 
-// An account that fails after issuing the phrase does not take the
-// enrolment with it: nothing is on the account yet, so the source recording
-// starts the enrolment elsewhere, and the rest follows it there.
-func TestVoiceEnrolmentSurvivesAFailedPhraseAccount(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		fail func(ctx context.Context, r *memSunoAccountRepo, id uuid.UUID)
-	}{
-		{"disabled", func(ctx context.Context, r *memSunoAccountRepo, id uuid.UUID) {
-			_ = r.SetStatus(ctx, id, SunoAccountStatusError, "session revoked")
-		}},
-		{"cooling down", func(ctx context.Context, r *memSunoAccountRepo, id uuid.UUID) {
-			_ = r.SetCooldown(ctx, id, time.Now().Add(10*time.Minute), "rate_limited")
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newVoiceFixture(t)
-			rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
-			a1 := f.addAccount(t, "acc1", 1, "tok1")
-			a2 := f.addAccount(t, "acc2", 2, "tok2")
-			ctx := context.Background()
-			if resp := f.fetchPhrase(t, rawKey, ""); resp.StatusCode != http.StatusOK {
-				t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
-			}
-			tc.fail(ctx, f.accRepo, a1.ID)
-
-			if resp := f.uploadSource(t, rawKey); resp.StatusCode != http.StatusOK {
-				t.Fatalf("source recording: %d %s", resp.StatusCode, resp.Body)
-			}
-			if rec, err := f.enrolments.GetVoiceRecording(ctx, "rec-1"); err != nil || rec.AccountID != a2.ID {
-				t.Fatalf("recording = %+v, %v; want the other account's", rec, err)
-			}
-			if resp := f.uploadVerification(t, rawKey); resp.StatusCode != http.StatusOK {
-				t.Fatalf("verification recording: %d %s", resp.StatusCode, resp.Body)
-			}
-			for i, name := range f.driver.calls {
-				if i > 1 && f.driver.tokens[i] == "tok1" {
-					t.Errorf("call %d (%s) still went to the failed account", i, name)
-				}
-			}
-		})
-	}
-}
-
 // A source recording cannot move. Once its account fails, the steps that
 // need it say so and how to recover, while uploading a recording again
 // quietly starts the enrolment on another account.
@@ -1377,75 +1387,36 @@ func TestVoiceEnrolmentRecordingAccountFails(t *testing.T) {
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
-	if resp := f.uploadSource(t, rawKey); resp.StatusCode != http.StatusOK {
-		t.Fatalf("source recording: %d %s", resp.StatusCode, resp.Body)
-	}
+	rec1 := f.uploadSource(t, rawKey)
 	_ = f.accRepo.SetStatus(ctx, a1.ID, SunoAccountStatusError, "session revoked")
 	calls := f.driver.callCount()
 
-	wantVoiceError(t, f.fetchPhrase(t, rawKey, ""), http.StatusServiceUnavailable, "account_unavailable", "upload")
-	wantVoiceError(t, f.fetchPhrase(t, rawKey, "rec-1"), http.StatusServiceUnavailable, "account_unavailable", "upload")
-	wantVoiceError(t, f.uploadVerification(t, rawKey), http.StatusServiceUnavailable, "account_unavailable", "upload")
-	wantVoiceError(t, f.verify(t, rawKey, "rec-1", "phrase-1"), http.StatusServiceUnavailable, "account_unavailable")
-	wantVoiceError(t, f.createVoice(t, rawKey, "rec-1"), http.StatusServiceUnavailable, "account_unavailable")
+	wantVoiceError(t, f.fetchPhrase(t, rawKey, rec1), http.StatusServiceUnavailable, "account_unavailable", "upload")
+	wantVoiceError(t, f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Verification: true, SourceRecordingID: rec1, Ext: ".m4a"}), http.MethodPost, "/v0/voices/recordings", []byte("m4a bytes")),
+		http.StatusServiceUnavailable, "account_unavailable", "upload")
+	wantVoiceError(t, f.verify(t, rawKey, rec1, "phrase-1"), http.StatusServiceUnavailable, "account_unavailable")
+	wantVoiceError(t, f.createVoice(t, rawKey, rec1), http.StatusServiceUnavailable, "account_unavailable")
 	if f.driver.callCount() != calls {
 		t.Fatalf("a step that cannot succeed reached Suno: %v", f.driver.calls[calls:])
 	}
 
 	// Uploading the recording again is the way out, and everything after
-	// it joins the new recording.
-	if resp := f.uploadSource(t, rawKey); resp.StatusCode != http.StatusOK {
-		t.Fatalf("source recording again: %d %s", resp.StatusCode, resp.Body)
-	}
-	if rec, _ := f.enrolments.GetVoiceRecording(ctx, "rec-2"); rec.AccountID != a2.ID {
+	// it names the new recording and runs on a2.
+	rec2 := f.uploadSource(t, rawKey)
+	if rec, _ := f.enrolments.GetVoiceRecording(ctx, rec2); rec.AccountID != a2.ID {
 		t.Fatalf("the new recording went to %+v; want the other account", rec)
 	}
-	if resp := f.fetchPhrase(t, rawKey, ""); resp.StatusCode != http.StatusOK {
+	if resp := f.fetchPhrase(t, rawKey, rec2); resp.StatusCode != http.StatusOK {
 		t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
 	}
-	if resp := f.uploadVerification(t, rawKey); resp.StatusCode != http.StatusOK {
-		t.Fatalf("verification recording: %d %s", resp.StatusCode, resp.Body)
-	}
-	if resp := f.verify(t, rawKey, "rec-2", "phrase-2"); resp.StatusCode != http.StatusOK {
+	_ = f.uploadVerification(t, rawKey, rec2)
+	if resp := f.verify(t, rawKey, rec2, "phrase-1"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("verify: %d %s", resp.StatusCode, resp.Body)
 	}
 	for i := calls; i < len(f.driver.tokens); i++ {
 		if f.driver.tokens[i] != "tok2" {
 			t.Errorf("call %d (%s) used token %q", i, f.driver.calls[i], f.driver.tokens[i])
 		}
-	}
-}
-
-// The account fills up between the phrase and the source recording: the
-// phrase could never make a voice there, so it is dropped and the recording
-// goes wherever there is room.
-func TestVoiceEnrolmentSurvivesFullSlotsAfterPhrase(t *testing.T) {
-	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
-	f.addAccount(t, "acc1", 1, "tok1")
-	a2 := f.addAccount(t, "acc2", 2, "tok2")
-	ctx := context.Background()
-	if resp := f.fetchPhrase(t, rawKey, ""); resp.StatusCode != http.StatusOK {
-		t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
-	}
-	f.driver.fullSlots["tok1"] = true
-
-	if resp := f.uploadSource(t, rawKey); resp.StatusCode != http.StatusOK {
-		t.Fatalf("source recording: %d %s", resp.StatusCode, resp.Body)
-	}
-	if rec, _ := f.enrolments.GetVoiceRecording(ctx, "rec-1"); rec.AccountID != a2.ID {
-		t.Fatalf("recording = %+v; want the account with room", rec)
-	}
-	if _, err := f.enrolments.GetVoicePhrase(ctx, "phrase-1"); !errors.Is(err, ErrVoicePhraseNotFound) {
-		t.Errorf("the phrase of the full account is still there: %v", err)
-	}
-	// The recording of the phrase follows the recording; Suno then judges
-	// the stale phrase itself.
-	if resp := f.uploadVerification(t, rawKey); resp.StatusCode != http.StatusOK {
-		t.Fatalf("verification recording: %d %s", resp.StatusCode, resp.Body)
-	}
-	if tokens := f.driver.tokensFor("upload"); len(tokens) != 2 || tokens[0] != "tok2" || tokens[1] != "tok2" {
-		t.Errorf("uploads = %v; want both on the account with room", tokens)
 	}
 }
 
@@ -1457,23 +1428,18 @@ func TestVoiceEnrolmentSurvivesFullSlotsAfterRecording(t *testing.T) {
 	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
 	f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
-	if resp := f.uploadSource(t, rawKey); resp.StatusCode != http.StatusOK {
-		t.Fatalf("source recording: %d %s", resp.StatusCode, resp.Body)
-	}
+	rec1 := f.uploadSource(t, rawKey)
 	f.driver.fullSlots["tok1"] = true
 
-	wantVoiceError(t, f.fetchPhrase(t, rawKey, ""), http.StatusConflict, "voice_slots_full", "Upload the source recording again")
-	wantVoiceError(t, f.uploadVerification(t, rawKey), http.StatusConflict, "voice_slots_full", "Upload the source recording again")
+	wantVoiceError(t, f.fetchPhrase(t, rawKey, rec1), http.StatusConflict, "voice_slots_full", "Upload the source recording again")
 	if tokens := f.driver.tokensFor("phrase"); len(tokens) != 0 {
 		t.Errorf("phrases were fetched on a full account: %v", tokens)
 	}
 
 	// A recording uploaded again goes where there is room, and the phrase
 	// follows it.
-	if resp := f.uploadSource(t, rawKey); resp.StatusCode != http.StatusOK {
-		t.Fatalf("source recording again: %d %s", resp.StatusCode, resp.Body)
-	}
-	if resp := f.fetchPhrase(t, rawKey, ""); resp.StatusCode != http.StatusOK {
+	rec2 := f.uploadSource(t, rawKey)
+	if resp := f.fetchPhrase(t, rawKey, rec2); resp.StatusCode != http.StatusOK {
 		t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
 	}
 	if tokens := f.driver.tokensFor("phrase"); tokens[len(tokens)-1] != "tok2" {
@@ -1499,17 +1465,13 @@ func TestVoiceTakesTheLanguageOfItsPhrase(t *testing.T) {
 			rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
 			f.addAccount(t, "acc1", 1, "tok1")
 			ctx := context.Background()
-			if resp := f.fetchPhrase(t, rawKey, ""); resp.StatusCode != http.StatusOK {
+			rec1 := f.uploadSource(t, rawKey)
+			// The phrase was fetched in English.
+			if resp := f.fetchPhrase(t, rawKey, rec1); resp.StatusCode != http.StatusOK {
 				t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
 			}
-			// The phrase was fetched in English.
-			if resp := f.uploadSource(t, rawKey); resp.StatusCode != http.StatusOK {
-				t.Fatalf("source recording: %d %s", resp.StatusCode, resp.Body)
-			}
-			if resp := f.uploadVerification(t, rawKey); resp.StatusCode != http.StatusOK {
-				t.Fatalf("verification recording: %d %s", resp.StatusCode, resp.Body)
-			}
-			if resp := f.verify(t, rawKey, "rec-1", "phrase-1"); resp.StatusCode != http.StatusOK {
+			_ = f.uploadVerification(t, rawKey, rec1)
+			if resp := f.verify(t, rawKey, rec1, "phrase-1"); resp.StatusCode != http.StatusOK {
 				t.Fatalf("verify: %d %s", resp.StatusCode, resp.Body)
 			}
 			resp := f.call(t, rawKey, voiceRoute(VoiceStepCreate, SunoCapVoiceEnroll), http.MethodPost, "/v0/voices", []byte(tc.body))
@@ -1527,12 +1489,15 @@ func TestVoiceTakesTheLanguageOfItsPhrase(t *testing.T) {
 // say when asked, so the gateway only refuses what cannot be a code.
 func TestVoiceLanguageIsACode(t *testing.T) {
 	f := newVoiceFixture(t)
-	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
-	f.addAccount(t, "acc1", 1, "tok1")
+	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
+	_ = f.enrolments.CreateVoiceRecording(ctx, &SunoVoiceRecording{
+		ID: "rec-1", AccountID: a1.ID, APIKeyID: key.ID, Kind: VoiceRecordingSource,
+	})
 
 	for _, language := range []string{"e", "english", "en-US", "zh_CN", "123", "粤语"} {
-		wantVoiceError(t, f.fetchPhraseWith(t, rawKey, language, ""), http.StatusBadRequest, "invalid_request")
+		wantVoiceError(t, f.fetchPhraseWith(t, rawKey, language, "rec-1"), http.StatusBadRequest, "invalid_request")
 	}
 	if f.driver.callCount() != 0 {
 		t.Fatalf("a language that cannot be one reached Suno: %v", f.driver.calls)
@@ -1540,7 +1505,7 @@ func TestVoiceLanguageIsACode(t *testing.T) {
 	for _, language := range []string{"id", "VI", "yue"} {
 		resp := f.uc.Handle(ctx, SunoGatewayRequest{
 			Method: http.MethodGet, Path: "/v0/voices/phrase", BearerToken: rawKey,
-			RawQuery: url.Values{"language": {language}}.Encode(), Route: voicePhraseRoute(language, ""),
+			RawQuery: url.Values{"language": {language}, "voice_recording_id": {"rec-1"}}.Encode(), Route: voicePhraseRoute(language, "rec-1"),
 		})
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("phrase in %q: %d %s", language, resp.StatusCode, resp.Body)
@@ -1552,6 +1517,58 @@ func TestVoiceLanguageIsACode(t *testing.T) {
 	}
 	if phrase, _ := f.enrolments.GetVoicePhrase(ctx, "phrase-1"); phrase == nil || phrase.Language != "yue" {
 		t.Errorf("phrase record = %+v; want the last language, as a code", phrase)
+	}
+}
+
+// A voice recording task that passes its deadline or exhausts retries ends
+// cleanly as unknown/submit_timeout and deletes its temporary ObjectStore blobs.
+func TestVoiceRecordingAsyncTimeoutAndAbandon(t *testing.T) {
+	f := newVoiceFixture(t)
+	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	f.addAccount(t, "acc1", 1, "tok1")
+	ctx := context.Background()
+
+	// Past deadline -> unknown / submit_timeout.
+	resp := f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
+	taskID := decodeVoiceBody(t, resp)["task_id"].(string)
+	p, ok := f.queue.popRecording()
+	if !ok {
+		t.Fatal("expected queued task")
+	}
+	p.DeadlineAt = time.Now().Add(-time.Second)
+	if err := f.voiceUC.ProcessVoiceRecording(ctx, p); err != nil {
+		t.Fatalf("ProcessVoiceRecording after deadline: %v", err)
+	}
+	body := decodeVoiceBody(t, f.getTask(t, rawKey, taskID))
+	if body["status"] != ClipUpstreamError || body["error"] == nil {
+		t.Fatalf("timed-out task response = %v; want status=error with message", body)
+	}
+	stored, err := f.tasks.Get(ctx, uuid.MustParse(taskID))
+	if err != nil || stored.Status != ClipUpstreamUnknown || stored.ErrorStage != ClipErrStageSubmitTimeout {
+		t.Fatalf("timed-out stored task = %+v, %v; want status=unknown error_stage=submit_timeout", stored, err)
+	}
+	if _, err := f.store.Stat(ctx, p.UploadObjectKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("pending upload blob left behind after timeout: %v", err)
+	}
+
+	// AbandonVoiceRecording on retry exhaustion -> unknown / submit_timeout.
+	resp2 := f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
+	taskID2 := decodeVoiceBody(t, resp2)["task_id"].(string)
+	p2, ok := f.queue.popRecording()
+	if !ok {
+		t.Fatal("expected second queued task")
+	}
+	f.voiceUC.AbandonVoiceRecording(ctx, p2, errors.New("storage read timeout"))
+	body2 := decodeVoiceBody(t, f.getTask(t, rawKey, taskID2))
+	if body2["status"] != ClipUpstreamError || body2["error"] == nil {
+		t.Fatalf("abandoned task response = %v; want status=error with message", body2)
+	}
+	stored2, err := f.tasks.Get(ctx, uuid.MustParse(taskID2))
+	if err != nil || stored2.Status != ClipUpstreamUnknown || stored2.ErrorStage != ClipErrStageSubmitTimeout {
+		t.Fatalf("abandoned stored task = %+v, %v; want status=unknown error_stage=submit_timeout", stored2, err)
+	}
+	if _, err := f.store.Stat(ctx, p2.UploadObjectKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("pending upload blob left behind after abandon: %v", err)
 	}
 }
 
@@ -1595,7 +1612,7 @@ func TestVoiceRoutesRefusedWhenDisabled(t *testing.T) {
 			t.Errorf("%s %s: %d %s; want 503 voice_cloning_disabled", method, path, resp.StatusCode, resp.Body)
 		}
 	}
-	refuse(voiceRoute(VoiceStepListVoices, SunoCapVoiceRead), http.MethodGet, "/v0/voices", nil)
+	refuse(&SunoGatewayRoute{Operation: VoiceOperationEnroll, VoiceStep: VoiceStepGetVoice, Capability: SunoCapVoiceRead, AffinityID: "some-voice"}, http.MethodGet, "/v0/voices/some-voice", nil)
 	refuse(voicePhraseRoute("", ""), http.MethodGet, "/v0/voices/phrase", nil)
 	refuse(generateWithVoiceRoute("some-voice"), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
 
@@ -1684,6 +1701,12 @@ func TestVoiceGenerationFollowsTheVoice(t *testing.T) {
 	resp := f.call(t, rawKey, generateWithVoiceRoute(voiceID), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("generation: %d %s", resp.StatusCode, resp.Body)
+	}
+	if len(f.clipQueue.submits) != 1 {
+		t.Fatalf("queued submits = %d, want 1", len(f.clipQueue.submits))
+	}
+	if err := f.uc.SubmitClip(ctx, f.clipQueue.submits[0]); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
 	}
 	forwarded := f.driver.forwarded[len(f.driver.forwarded)-1]
 	if forwarded.AccessToken != "tok1" || forwarded.PersonaID != "persona-seed" {
@@ -2242,13 +2265,13 @@ func TestVoiceSourcePassthroughAndOffsetRebuild(t *testing.T) {
 	f.audio.detectedExt = "flac"
 
 	rawSource := []byte("raw-long-flac-audio")
-	resp := f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{
+	_, taskBody := f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{
 		VocalStartS: 60,
 		VocalEndS:   90,
 		Ext:         ".flac",
-	}), http.MethodPost, "/v0/voices/recordings", rawSource)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("source upload: %d %s", resp.StatusCode, resp.Body)
+	}, rawSource)
+	if taskBody["status"] != ClipUpstreamComplete {
+		t.Fatalf("source upload task: %v", taskBody)
 	}
 	if len(f.driver.uploads) != 1 {
 		t.Fatalf("uploads = %d, want 1", len(f.driver.uploads))
@@ -2297,7 +2320,7 @@ func TestVoiceSourcePassthroughAndOffsetRebuild(t *testing.T) {
 
 // --- listing ---
 
-func TestVoiceLists(t *testing.T) {
+func TestVoiceSingleReads(t *testing.T) {
 	f := newVoiceFixture(t)
 	rawKey, key := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
@@ -2306,36 +2329,110 @@ func TestVoiceLists(t *testing.T) {
 	failed := f.seedVoice(t, key, a1, "zh")
 	_ = f.voices.SetVoiceError(ctx, failed.ID, "sample refused")
 
-	resp := f.call(t, rawKey, voiceRoute(VoiceStepListVoices, SunoCapVoiceRead), http.MethodGet, "/v0/voices", nil)
-	body := decodeVoiceBody(t, resp)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("list: %d %s", resp.StatusCode, resp.Body)
-	}
-	voices := body["voices"].([]any)
-	if len(voices) != 2 {
-		t.Fatalf("voices = %v; want both, whatever their state", body)
-	}
-	first := voices[0].(map[string]any)
-	last := voices[1].(map[string]any)
-	// Newest first: the failed voice was seeded last.
-	if first["id"] != failed.ID.String() || first["status"] != VoiceStateError || first["error"] != "sample refused" {
-		t.Errorf("first voice = %v", first)
-	}
-	if last["id"] != ready.ID.String() || last["status"] != VoiceStateReady || last["error"] != nil || last["language"] != "en" {
-		t.Errorf("second voice = %v", last)
+	getVoiceRoute := func(id string) *SunoGatewayRoute {
+		return &SunoGatewayRoute{Operation: VoiceOperationEnroll, VoiceStep: VoiceStepGetVoice, Capability: SunoCapVoiceRead, AffinityID: id}
 	}
 
-	// A pending verification is followed up with Suno.
+	resp := f.call(t, rawKey, getVoiceRoute(failed.ID.String()), http.MethodGet, "/v0/voices/"+failed.ID.String(), nil)
+	body := decodeVoiceBody(t, resp)
+	if resp.StatusCode != http.StatusOK || body["id"] != failed.ID.String() || body["status"] != VoiceStateError || body["error"] != "sample refused" {
+		t.Fatalf("failed voice: %d %s", resp.StatusCode, resp.Body)
+	}
+	for _, forbidden := range []string{"is_owned", "is_public"} {
+		if _, exists := body[forbidden]; exists {
+			t.Errorf("voice response unexpectedly contains %s: %v", forbidden, body)
+		}
+	}
+
+	resp = f.call(t, rawKey, getVoiceRoute(ready.ID.String()), http.MethodGet, "/v0/voices/"+ready.ID.String(), nil)
+	body = decodeVoiceBody(t, resp)
+	if resp.StatusCode != http.StatusOK || body["id"] != ready.ID.String() || body["status"] != VoiceStateReady || body["error"] != nil || body["language"] != "en" {
+		t.Fatalf("ready voice: %d %s", resp.StatusCode, resp.Body)
+	}
+
+	// Unknown or invalid voice IDs return 404.
+	resp = f.call(t, rawKey, getVoiceRoute("not-a-uuid"), http.MethodGet, "/v0/voices/not-a-uuid", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("invalid voice id: %d %s; want 404", resp.StatusCode, resp.Body)
+	}
+	missingID := uuid.NewString()
+	resp = f.call(t, rawKey, getVoiceRoute(missingID), http.MethodGet, "/v0/voices/"+missingID, nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing voice id: %d %s; want 404", resp.StatusCode, resp.Body)
+	}
+
+	// A pending verification is followed up with Suno by its exact ID.
 	_ = f.enrolments.CreateVoiceVerification(ctx, &SunoVoiceVerification{ID: "ver-pending", AccountID: a1.ID, APIKeyID: key.ID, Status: VoiceVerificationPending})
 	f.driver.match = func(string, int) *SunoVoiceVerificationResult {
 		return &SunoVoiceVerificationResult{ID: "ver-pending", Status: "approved"}
 	}
-	resp = f.call(t, rawKey, voiceRoute(VoiceStepListVerifications, SunoCapVoiceEnroll), http.MethodGet, "/v0/voices/verifications", nil)
+	getVerRoute := func(id string) *SunoGatewayRoute {
+		return &SunoGatewayRoute{Operation: VoiceOperationEnroll, VoiceStep: VoiceStepGetVerification, AffinityID: id}
+	}
+	resp = f.call(t, rawKey, getVerRoute("ver-pending"), http.MethodGet, "/v0/voices/verifications/ver-pending", nil)
 	body = decodeVoiceBody(t, resp)
-	if resp.StatusCode != http.StatusOK || body["verifications"].([]any)[0].(map[string]any)["status"] != VoiceVerificationApproved {
-		t.Fatalf("verifications: %d %s", resp.StatusCode, resp.Body)
+	if resp.StatusCode != http.StatusOK || body["id"] != "ver-pending" || body["status"] != VoiceVerificationApproved {
+		t.Fatalf("verification: %d %s", resp.StatusCode, resp.Body)
 	}
 	if verification, _ := f.enrolments.GetVoiceVerification(ctx, "ver-pending"); verification.Status != VoiceVerificationApproved {
 		t.Errorf("verification = %+v; want the refreshed status stored", verification)
+	}
+	resp = f.call(t, rawKey, getVerRoute("ver-missing"), http.MethodGet, "/v0/voices/verifications/ver-missing", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing verification: %d %s; want 404", resp.StatusCode, resp.Body)
+	}
+}
+
+type failCreateRecordingEnrolmentRepo struct {
+	SunoVoiceEnrolmentRepo
+	err error
+}
+
+func (r *failCreateRecordingEnrolmentRepo) CreateVoiceRecording(context.Context, *SunoVoiceRecording) error {
+	return r.err
+}
+
+func TestProcessVoiceRecordingLocalPersistFailureDoesNotReupload(t *testing.T) {
+	f := newVoiceFixture(t)
+	rawKey, _ := f.addKey(t, "keyA", SunoKeyBillingCalls, nil)
+	f.addAccount(t, "acc1", 1, "tok1")
+	f.voiceUC.enrolments = &failCreateRecordingEnrolmentRepo{
+		SunoVoiceEnrolmentRepo: f.enrolments,
+		err:                    errors.New("postgres write failed"),
+	}
+
+	ctx := context.Background()
+	resp := f.call(t, rawKey, voiceRecordingRoute(SunoVoiceRecordingParams{Ext: ".mp3"}), http.MethodPost, "/v0/voices/recordings", []byte("mp3 bytes"))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueue status=%d body=%s", resp.StatusCode, resp.Body)
+	}
+	payload, ok := f.queue.popRecording()
+	if !ok {
+		t.Fatal("expected queued voice recording task")
+	}
+
+	// Verify PendingObjectKeys were persisted on the task for SweepStale safety.
+	initialTask, err := f.tasks.Get(ctx, payload.TaskID)
+	if err != nil || initialTask.Result == nil || len(initialTask.Result.PendingObjectKeys) != 2 {
+		t.Fatalf("expected 2 PendingObjectKeys on initial task, got %+v err=%v", initialTask, err)
+	}
+
+	// ProcessVoiceRecording must NOT return an error after Suno accepted the
+	// upload (which would trigger Asynq retry & duplicate upstream upload).
+	if err := f.voiceUC.ProcessVoiceRecording(ctx, payload); err != nil {
+		t.Fatalf("ProcessVoiceRecording returned error %v; want nil to prevent duplicate Suno upload", err)
+	}
+	if len(f.driver.uploads) != 1 {
+		t.Fatalf("UploadVoiceRecording calls = %d; want 1", len(f.driver.uploads))
+	}
+	task, err := f.tasks.Get(ctx, payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown {
+		t.Fatalf("task = %+v, err=%v; want unknown/submit_unknown", task, err)
+	}
+	if _, err := f.store.Stat(ctx, payload.UploadObjectKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("pending upload blob was not deleted: %v", err)
+	}
+	if _, err := f.store.Stat(ctx, payload.SampleObjectKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Errorf("pending sample blob was not deleted: %v", err)
 	}
 }

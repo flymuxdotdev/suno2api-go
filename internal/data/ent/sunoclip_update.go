@@ -50,17 +50,23 @@ func (_u *SunoClipUpdate) SetNillableClipID(v *string) *SunoClipUpdate {
 	return _u
 }
 
-// SetUpstreamClipID sets the "upstream_clip_id" field.
-func (_u *SunoClipUpdate) SetUpstreamClipID(v string) *SunoClipUpdate {
-	_u.mutation.SetUpstreamClipID(v)
+// SetTaskID sets the "task_id" field.
+func (_u *SunoClipUpdate) SetTaskID(v uuid.UUID) *SunoClipUpdate {
+	_u.mutation.SetTaskID(v)
 	return _u
 }
 
-// SetNillableUpstreamClipID sets the "upstream_clip_id" field if the given value is not nil.
-func (_u *SunoClipUpdate) SetNillableUpstreamClipID(v *string) *SunoClipUpdate {
+// SetNillableTaskID sets the "task_id" field if the given value is not nil.
+func (_u *SunoClipUpdate) SetNillableTaskID(v *uuid.UUID) *SunoClipUpdate {
 	if v != nil {
-		_u.SetUpstreamClipID(*v)
+		_u.SetTaskID(*v)
 	}
+	return _u
+}
+
+// ClearTaskID clears the value of the "task_id" field.
+func (_u *SunoClipUpdate) ClearTaskID() *SunoClipUpdate {
+	_u.mutation.ClearTaskID()
 	return _u
 }
 
@@ -482,8 +488,11 @@ func (_u *SunoClipUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.ClipID(); ok {
 		_spec.SetField(sunoclip.FieldClipID, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.UpstreamClipID(); ok {
-		_spec.SetField(sunoclip.FieldUpstreamClipID, field.TypeString, value)
+	if value, ok := _u.mutation.TaskID(); ok {
+		_spec.SetField(sunoclip.FieldTaskID, field.TypeUUID, value)
+	}
+	if _u.mutation.TaskIDCleared() {
+		_spec.ClearField(sunoclip.FieldTaskID, field.TypeUUID)
 	}
 	if value, ok := _u.mutation.AccountID(); ok {
 		_spec.SetField(sunoclip.FieldAccountID, field.TypeUUID, value)
@@ -608,17 +617,23 @@ func (_u *SunoClipUpdateOne) SetNillableClipID(v *string) *SunoClipUpdateOne {
 	return _u
 }
 
-// SetUpstreamClipID sets the "upstream_clip_id" field.
-func (_u *SunoClipUpdateOne) SetUpstreamClipID(v string) *SunoClipUpdateOne {
-	_u.mutation.SetUpstreamClipID(v)
+// SetTaskID sets the "task_id" field.
+func (_u *SunoClipUpdateOne) SetTaskID(v uuid.UUID) *SunoClipUpdateOne {
+	_u.mutation.SetTaskID(v)
 	return _u
 }
 
-// SetNillableUpstreamClipID sets the "upstream_clip_id" field if the given value is not nil.
-func (_u *SunoClipUpdateOne) SetNillableUpstreamClipID(v *string) *SunoClipUpdateOne {
+// SetNillableTaskID sets the "task_id" field if the given value is not nil.
+func (_u *SunoClipUpdateOne) SetNillableTaskID(v *uuid.UUID) *SunoClipUpdateOne {
 	if v != nil {
-		_u.SetUpstreamClipID(*v)
+		_u.SetTaskID(*v)
 	}
+	return _u
+}
+
+// ClearTaskID clears the value of the "task_id" field.
+func (_u *SunoClipUpdateOne) ClearTaskID() *SunoClipUpdateOne {
+	_u.mutation.ClearTaskID()
 	return _u
 }
 
@@ -1070,8 +1085,11 @@ func (_u *SunoClipUpdateOne) sqlSave(ctx context.Context) (_node *SunoClip, err 
 	if value, ok := _u.mutation.ClipID(); ok {
 		_spec.SetField(sunoclip.FieldClipID, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.UpstreamClipID(); ok {
-		_spec.SetField(sunoclip.FieldUpstreamClipID, field.TypeString, value)
+	if value, ok := _u.mutation.TaskID(); ok {
+		_spec.SetField(sunoclip.FieldTaskID, field.TypeUUID, value)
+	}
+	if _u.mutation.TaskIDCleared() {
+		_spec.ClearField(sunoclip.FieldTaskID, field.TypeUUID)
 	}
 	if value, ok := _u.mutation.AccountID(); ok {
 		_spec.SetField(sunoclip.FieldAccountID, field.TypeUUID, value)

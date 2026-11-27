@@ -1,0 +1,288 @@
+package data
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/data/ent"
+	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
+
+	"entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
+)
+
+type sunoTaskRepo struct {
+	data *Data
+}
+
+// NewSunoTaskRepo constructs the Postgres-backed SunoTaskRepo.
+func NewSunoTaskRepo(d *Data) biz.SunoTaskRepo {
+	return &sunoTaskRepo{data: d}
+}
+
+func (r *sunoTaskRepo) Create(ctx context.Context, t *biz.SunoTask) error {
+	if t == nil {
+		return nil
+	}
+	id := t.ID
+	if id == uuid.Nil {
+		id = uuid.New()
+		t.ID = id
+	}
+	status := t.Status
+	if status == "" {
+		status = biz.ClipUpstreamSubmitted
+	}
+	q := r.data.db.SunoTask.Create().
+		SetID(id).
+		SetRequestID(t.RequestID).
+		SetAPIKeyID(t.APIKeyID).
+		SetNillableAccountID(t.AccountID).
+		SetOperation(t.Operation).
+		SetModel(t.Model).
+		SetStatus(status).
+		SetErrorStage(t.ErrorStage).
+		SetErrorMessage(t.ErrorMessage).
+		SetCreditsUsed(t.CreditsUsed)
+	if res := toSchemaTaskResult(t.Result); res != nil {
+		q.SetResult(res)
+	}
+	row, err := q.Save(ctx)
+	if err != nil {
+		return fmt.Errorf("create suno task: %w", err)
+	}
+	t.CreatedAt = row.CreatedAt
+	t.UpdatedAt = row.UpdatedAt
+	return nil
+}
+
+func (r *sunoTaskRepo) Get(ctx context.Context, id uuid.UUID) (*biz.SunoTask, error) {
+	row, err := r.data.db.SunoTask.Query().
+		Where(sunotask.IDEQ(id)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil, biz.ErrSunoTaskNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return sunoTaskToBiz(row), nil
+}
+
+func (r *sunoTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUID, creditsUsed int) (*biz.SunoTask, bool, error) {
+	n, err := r.data.db.SunoTask.Update().
+		Where(
+			sunotask.IDEQ(id),
+			sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
+			sunotask.AccountIDIsNil(),
+		).
+		SetAccountID(accountID).
+		SetStatus(biz.ClipUpstreamQueued).
+		SetCreditsUsed(creditsUsed).
+		Save(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	task, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	return task, n > 0, nil
+}
+
+func (r *sunoTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd biz.SunoTaskUpdate) (*biz.SunoTask, bool, error) {
+	q := r.data.db.SunoTask.Update().
+		Where(
+			sunotask.IDEQ(id),
+			sunotask.StatusNotIn(
+				biz.ClipUpstreamComplete,
+				biz.ClipUpstreamError,
+				biz.ClipUpstreamUnknown,
+			),
+		)
+	if upd.Status != "" {
+		q.SetStatus(upd.Status)
+	}
+	if upd.AccountID != nil {
+		q.SetAccountID(*upd.AccountID)
+	}
+	if upd.Model != nil {
+		q.SetModel(*upd.Model)
+	}
+	if upd.ErrorStage != nil {
+		q.SetErrorStage(*upd.ErrorStage)
+	}
+	if upd.ErrorMessage != nil {
+		q.SetErrorMessage(*upd.ErrorMessage)
+	}
+	if upd.CreditsUsed != nil {
+		q.SetCreditsUsed(*upd.CreditsUsed)
+	}
+	if upd.Result != nil {
+		if res := toSchemaTaskResult(upd.Result); res != nil {
+			q.SetResult(res)
+		}
+	}
+	n, err := q.Save(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	task, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	return task, n > 0, nil
+}
+
+func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before time.Time, limit int) ([]*biz.SunoTask, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := r.data.db.SunoTask.Query().
+		Where(
+			sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
+			sunotask.AccountIDIsNil(),
+			sunotask.UpdatedAtLT(before),
+		).
+		Order(sunotask.ByUpdatedAt(sql.OrderAsc())).
+		Limit(limit).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*biz.SunoTask, len(rows))
+	for i, row := range rows {
+		out[i] = sunoTaskToBiz(row)
+	}
+	return out, nil
+}
+
+func sunoTaskToBiz(row *ent.SunoTask) *biz.SunoTask {
+	if row == nil {
+		return nil
+	}
+	return &biz.SunoTask{
+		ID:           row.ID,
+		RequestID:    row.RequestID,
+		APIKeyID:     row.APIKeyID,
+		AccountID:    row.AccountID,
+		Operation:    row.Operation,
+		Model:        row.Model,
+		Status:       row.Status,
+		ErrorStage:   row.ErrorStage,
+		ErrorMessage: row.ErrorMessage,
+		CreditsUsed:  row.CreditsUsed,
+		Result:       fromSchemaTaskResult(row.Result),
+		CreatedAt:    row.CreatedAt,
+		UpdatedAt:    row.UpdatedAt,
+	}
+}
+
+func toSchemaTaskResult(r *biz.SunoTaskResult) *schema.SunoTaskResult {
+	if r == nil {
+		return nil
+	}
+	out := &schema.SunoTaskResult{}
+	if r.VoiceRecording != nil {
+		out.VoiceRecording = &schema.SunoTaskVoiceRecordingResult{
+			ID:               r.VoiceRecording.ID,
+			Status:           r.VoiceRecording.Status,
+			SourceClipID:     r.VoiceRecording.SourceClipID,
+			VoiceRecordingID: r.VoiceRecording.VoiceRecordingID,
+			VocalStartS:      r.VoiceRecording.VocalStartS,
+			VocalEndS:        r.VoiceRecording.VocalEndS,
+		}
+	}
+	if r.Stems != nil {
+		entries := make([]schema.SunoTaskStemEntry, len(r.Stems.Entries))
+		for i, e := range r.Stems.Entries {
+			entries[i] = schema.SunoTaskStemEntry{
+				AudioID: e.AudioID,
+				Name:    e.Name,
+				Take:    e.Take,
+			}
+		}
+		out.Stems = &schema.SunoTaskStemsResult{
+			SourceAudioID: r.Stems.SourceAudioID,
+			Mode:          r.Stems.Mode,
+			StemName:      r.Stems.StemName,
+			Entries:       entries,
+		}
+	}
+	if r.MIDI != nil {
+		insts := make([]schema.SunoTaskMIDIInstrument, len(r.MIDI.Instruments))
+		for i, inst := range r.MIDI.Instruments {
+			insts[i] = schema.SunoTaskMIDIInstrument{
+				Name:      inst.Name,
+				Program:   inst.Program,
+				IsDrum:    inst.IsDrum,
+				NoteCount: inst.NoteCount,
+			}
+		}
+		out.MIDI = &schema.SunoTaskMIDIResult{
+			ClipID:      r.MIDI.ClipID,
+			ObjectKey:   r.MIDI.ObjectKey,
+			Instruments: insts,
+		}
+	}
+	if len(r.PendingObjectKeys) > 0 {
+		out.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
+	}
+	return out
+}
+
+func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
+	if r == nil {
+		return nil
+	}
+	out := &biz.SunoTaskResult{}
+	if r.VoiceRecording != nil {
+		out.VoiceRecording = &biz.SunoTaskVoiceRecordingResult{
+			ID:               r.VoiceRecording.ID,
+			Status:           r.VoiceRecording.Status,
+			SourceClipID:     r.VoiceRecording.SourceClipID,
+			VoiceRecordingID: r.VoiceRecording.VoiceRecordingID,
+			VocalStartS:      r.VoiceRecording.VocalStartS,
+			VocalEndS:        r.VoiceRecording.VocalEndS,
+		}
+	}
+	if r.Stems != nil {
+		entries := make([]biz.SunoTaskStemEntry, len(r.Stems.Entries))
+		for i, e := range r.Stems.Entries {
+			entries[i] = biz.SunoTaskStemEntry{
+				AudioID: e.AudioID,
+				Name:    e.Name,
+				Take:    e.Take,
+			}
+		}
+		out.Stems = &biz.SunoTaskStemsResult{
+			SourceAudioID: r.Stems.SourceAudioID,
+			Mode:          r.Stems.Mode,
+			StemName:      r.Stems.StemName,
+			Entries:       entries,
+		}
+	}
+	if r.MIDI != nil {
+		insts := make([]biz.SunoMIDIInstrument, len(r.MIDI.Instruments))
+		for i, inst := range r.MIDI.Instruments {
+			insts[i] = biz.SunoMIDIInstrument{
+				Name:      inst.Name,
+				Program:   inst.Program,
+				IsDrum:    inst.IsDrum,
+				NoteCount: inst.NoteCount,
+			}
+		}
+		out.MIDI = &biz.SunoTaskMIDIResult{
+			ClipID:      r.MIDI.ClipID,
+			ObjectKey:   r.MIDI.ObjectKey,
+			Instruments: insts,
+		}
+	}
+	if len(r.PendingObjectKeys) > 0 {
+		out.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
+	}
+	return out
+}

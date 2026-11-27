@@ -552,7 +552,7 @@ export type V0AudioAnalysisResponse = {
  */
 export type V0AudioClipResponse = {
     /**
-     * Clip ID.
+     * Clip ID (real Suno clip ID).
      */
     id: string;
     /**
@@ -568,15 +568,15 @@ export type V0AudioClipResponse = {
      */
     created_at: string;
     /**
-     * Suno page of the song (https://suno.com/song/{id}). Null until the clip reaches "streaming".
+     * Signed MP3 audio URL from local object storage. Null until audio is ingested.
      */
-    song_url: string;
+    audio_url: string;
     /**
-     * Cover art URL. Null until the clip reaches "streaming".
+     * Cover art URL. Null until ingested into object storage.
      */
     cover_image_url: string;
     /**
-     * High-resolution cover art URL. Null until the clip reaches "streaming".
+     * High-resolution cover art URL. Null until ingested into object storage.
      */
     cover_image_large_url: string;
     /**
@@ -601,10 +601,6 @@ export type V0AudioDownloadResponse = {
      * "mp3" or "wav". Format of the file.
      */
     format: 'mp3' | 'wav';
-    /**
-     * Download credits left on the account. Only present with "requires_credit".
-     */
-    credits_remaining?: number;
     /**
      * Human-readable explanation of the state, to show the user.
      */
@@ -1205,7 +1201,7 @@ export type V0MidiUploadRequest = {
  */
 export type V0MidiUploadResponse = {
     /**
-     * ID to pass to POST /v0/midi/uploads/{id}/complete, then as `midi_upload_id` to POST /v0/audio.
+     * Upload session ID to pass to POST /v0/midi/uploads/{id}/complete.
      */
     midi_upload_id: string;
     /**
@@ -1213,15 +1209,13 @@ export type V0MidiUploadResponse = {
      */
     max_bytes: number;
     /**
-     * URL to POST the file to.
+     * One-time gateway storage URL for a single HTTP PUT of the raw MIDI bytes.
      */
     upload_url: string;
     /**
-     * Signed form fields to send before the file.
+     * When `upload_url` stops working, in RFC 3339 format.
      */
-    upload_fields: {
-        [key: string]: string;
-    };
+    expires_at: string;
 };
 
 export type V0MashupAudioRequest = {
@@ -1284,13 +1278,17 @@ export type V0Stem = {
      */
     take: number;
     /**
-     * Stem status, "pending" or "complete".
+     * Stem status: "pending", "complete", or "error".
      */
     status: string;
     /**
      * Duration in seconds.
      */
     duration?: number;
+    /**
+     * Signed MP3 audio URL from local object storage. Null until audio is ingested.
+     */
+    audio_url?: string;
 };
 
 /**
@@ -1298,7 +1296,7 @@ export type V0Stem = {
  */
 export type V0StemGroupResponse = {
     /**
-     * Stem group ID, to poll with GET /v0/audio/{id}/stems/{group_id}.
+     * Task ID of the stem split.
      */
     id: string;
     /**
@@ -1306,9 +1304,9 @@ export type V0StemGroupResponse = {
      */
     source_audio_id: string;
     /**
-     * "two" or "twelve". Mode the split ran in.
+     * "two", "twelve", or "extract". Mode the split ran in.
      */
-    mode: 'two' | 'twelve';
+    mode: string;
     /**
      * Group status: "pending" until every stem has finished, then "complete", "error", or "partial" when only some stems succeeded.
      */
@@ -1324,26 +1322,64 @@ export type V0StemGroupResponse = {
 };
 
 /**
- * Receipt of an asynchronous operation. Poll the resource until it reaches a
- * terminal state.
+ * Receipt returned by every asynchronous generation endpoint. Poll
+ * GET /v0/tasks/{id} with `task_id`.
  */
 export type V0SubmissionResponse = {
     /**
-     * ID of the primary clip created.
+     * Async task ID to poll via GET /v0/tasks/{id}.
      */
-    id: string;
+    task_id: string;
     /**
-     * Submission status. Starts as "submitted"; replaying an existing resource reports its current status.
+     * Initial task status ("submitted").
      */
     status: string;
     /**
      * Creation time in RFC 3339 format.
      */
     created_at: string;
+};
+
+/**
+ * An asynchronous task and the clips, stems, MIDI transcription, or voice recording it produced.
+ */
+export type V0TaskResponse = {
     /**
-     * IDs of every clip created. Omitted when the operation creates a single clip.
+     * Task ID.
      */
-    clip_ids?: Array<string>;
+    id: string;
+    /**
+     * Aggregated lifecycle status: "submitted", "queued", "streaming", "complete", or "error".
+     */
+    status: string;
+    /**
+     * Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "sounds", "speech", "stems", "midi", "voice_recording").
+     */
+    operation: string;
+    /**
+     * Creation time in RFC 3339 format.
+     */
+    created_at: string;
+    /**
+     * Why the task failed. Null unless `status` is "error".
+     */
+    error: string;
+    /**
+     * Clips produced by this task (real Suno clip IDs). Empty for non-clip tasks or until upstream accepts the submission.
+     */
+    clips: Array<V0AudioClipResponse>;
+    /**
+     * Voice recording produced by a `voice_recording` task. Present once complete.
+     */
+    voice_recording?: V0VoiceRecordingResponse;
+    /**
+     * Stem group produced by a `stems` task. Present once upstream accepts the split.
+     */
+    stems?: V0StemGroupResponse;
+    /**
+     * MIDI transcription produced by a `midi` task. Present once complete.
+     */
+    midi?: V0MidiTranscriptionResponse;
 };
 
 export type V0UploadAudioRequest = {
@@ -1359,6 +1395,24 @@ export type V0UploadAudioRequest = {
      * Original file name, taken from the multipart form part.
      */
     filename?: string;
+};
+
+/**
+ * Receipt returned by synchronous audio upload endpoints with the real clip ID.
+ */
+export type V0UploadClipResponse = {
+    /**
+     * Real Suno clip ID of the uploaded audio.
+     */
+    id: string;
+    /**
+     * Initial processing status ("submitted").
+     */
+    status: string;
+    /**
+     * Creation time in RFC 3339 format.
+     */
+    created_at: string;
 };
 
 export type V0UploadSessionCompleteRequest = {
@@ -1461,14 +1515,6 @@ export type V0VoiceItem = {
      */
     source: string;
     /**
-     * Whether the voice is shared publicly.
-     */
-    is_public: boolean;
-    /**
-     * Whether the voice belongs to the calling account.
-     */
-    is_owned: boolean;
-    /**
      * Portrait of the voice. Only present when one was set.
      */
     image_url?: string;
@@ -1534,10 +1580,6 @@ export type V0VoiceRecordingResponse = {
      * End of the span of the audio used, in seconds.
      */
     vocal_end_s?: number;
-    /**
-     * URL of the extracted vocal audio.
-     */
-    vocal_audio_url?: string;
 };
 
 /**
@@ -1576,30 +1618,6 @@ export type V0VoiceVerification = {
      * Last update time in RFC 3339 format.
      */
     updated_at?: string;
-};
-
-/**
- * One page of voice verifications. The wrapper is inferred.
- */
-export type V0VoiceVerificationListResponse = {
-    /**
-     * Verifications of the calling account.
-     */
-    verifications?: Array<V0VoiceVerification>;
-};
-
-/**
- * One page of voices.
- */
-export type V0VoicesListResponse = {
-    /**
-     * Voices in the page.
-     */
-    voices: Array<V0VoiceItem>;
-    /**
-     * Cursor to pass as `cursor` for the next page. Omitted on the last page.
-     */
-    next_cursor?: string;
 };
 
 export type AccountBilling = {
@@ -3505,7 +3523,7 @@ export type V0CompleteUploadSessionResponses = {
     /**
      * OK
      */
-    200: V0SubmissionResponse;
+    200: V0UploadClipResponse;
 };
 
 export type V0CompleteUploadSessionResponse = V0CompleteUploadSessionResponses[keyof V0CompleteUploadSessionResponses];
@@ -3530,7 +3548,7 @@ export type V0UploadAudioResponses = {
     /**
      * OK
      */
-    200: V0SubmissionResponse;
+    200: V0UploadClipResponse;
 };
 
 export type V0UploadAudioResponse = V0UploadAudioResponses[keyof V0UploadAudioResponses];
@@ -3740,7 +3758,7 @@ export type V0CreateMidiResponses = {
     /**
      * OK
      */
-    200: V0MidiTranscriptionResponse;
+    200: V0SubmissionResponse;
 };
 
 export type V0CreateMidiResponse = V0CreateMidiResponses[keyof V0CreateMidiResponses];
@@ -3761,35 +3779,10 @@ export type V0CreateStemsResponses = {
     /**
      * OK
      */
-    200: V0StemGroupResponse;
+    200: V0SubmissionResponse;
 };
 
 export type V0CreateStemsResponse = V0CreateStemsResponses[keyof V0CreateStemsResponses];
-
-export type V0GetStemsData = {
-    body?: never;
-    path: {
-        /**
-         * Source audio clip ID.
-         */
-        id: string;
-        /**
-         * Stem group ID returned by POST /v0/audio/{id}/stems.
-         */
-        group_id: string;
-    };
-    query?: never;
-    url: '/v0/audio/{id}/stems/{group_id}';
-};
-
-export type V0GetStemsResponses = {
-    /**
-     * OK
-     */
-    200: V0StemGroupResponse;
-};
-
-export type V0GetStemsResponse = V0GetStemsResponses[keyof V0GetStemsResponses];
 
 export type V0CreateMidiUploadData = {
     body: V0MidiUploadRequest;
@@ -3860,38 +3853,26 @@ export type V0CreateSpeechResponses = {
 
 export type V0CreateSpeechResponse = V0CreateSpeechResponses[keyof V0CreateSpeechResponses];
 
-export type V0ListVoicesData = {
+export type V0GetTaskData = {
     body?: never;
-    path?: never;
-    query?: {
+    path: {
         /**
-         * "own" or "loved". The account's own voices (the default), or the voices it loved.
+         * Async generation task ID.
          */
-        collection?: 'own' | 'loved';
-        /**
-         * Pagination cursor (`next_cursor` from the previous page).
-         */
-        cursor?: string;
-        /**
-         * Maximum number of voices to return per page.
-         */
-        limit?: number;
-        /**
-         * Search text matching a voice name (within `collection`) or an exact voice ID.
-         */
-        query?: string;
+        id: string;
     };
-    url: '/v0/voices';
+    query?: never;
+    url: '/v0/tasks/{id}';
 };
 
-export type V0ListVoicesResponses = {
+export type V0GetTaskResponses = {
     /**
      * OK
      */
-    200: V0VoicesListResponse;
+    200: V0TaskResponse;
 };
 
-export type V0ListVoicesResponse = V0ListVoicesResponses[keyof V0ListVoicesResponses];
+export type V0GetTaskResponse = V0GetTaskResponses[keyof V0GetTaskResponses];
 
 export type V0CreateVoiceData = {
     body: V0CreateVoiceRequest;
@@ -3921,8 +3902,7 @@ export type V0GetVoicePhraseData = {
         language?: string;
         /**
          * The source recording the phrase will verify, as `voice_recording_id`.
-         * The phrase is then issued by that recording's account. Omit when no
-         * source recording has been uploaded yet.
+         * Required: the phrase is issued by that recording's upstream account.
          */
         voice_recording_id?: string;
     };
@@ -3975,26 +3955,10 @@ export type V0UploadVoiceRecordingResponses = {
     /**
      * OK
      */
-    200: V0VoiceRecordingResponse;
+    200: V0SubmissionResponse;
 };
 
 export type V0UploadVoiceRecordingResponse = V0UploadVoiceRecordingResponses[keyof V0UploadVoiceRecordingResponses];
-
-export type V0ListVoiceVerificationsData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/v0/voices/verifications';
-};
-
-export type V0ListVoiceVerificationsResponses = {
-    /**
-     * OK
-     */
-    200: V0VoiceVerificationListResponse;
-};
-
-export type V0ListVoiceVerificationsResponse = V0ListVoiceVerificationsResponses[keyof V0ListVoiceVerificationsResponses];
 
 export type V0CreateVoiceVerificationData = {
     body: V0CreateVoiceVerificationRequest;
@@ -4011,3 +3975,45 @@ export type V0CreateVoiceVerificationResponses = {
 };
 
 export type V0CreateVoiceVerificationResponse = V0CreateVoiceVerificationResponses[keyof V0CreateVoiceVerificationResponses];
+
+export type V0GetVoiceVerificationData = {
+    body?: never;
+    path: {
+        /**
+         * Voice verification ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/voices/verifications/{id}';
+};
+
+export type V0GetVoiceVerificationResponses = {
+    /**
+     * OK
+     */
+    200: V0VoiceVerification;
+};
+
+export type V0GetVoiceVerificationResponse = V0GetVoiceVerificationResponses[keyof V0GetVoiceVerificationResponses];
+
+export type V0GetVoiceData = {
+    body?: never;
+    path: {
+        /**
+         * Gateway voice ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/voices/{id}';
+};
+
+export type V0GetVoiceResponses = {
+    /**
+     * OK
+     */
+    200: V0VoiceItem;
+};
+
+export type V0GetVoiceResponse = V0GetVoiceResponses[keyof V0GetVoiceResponses];

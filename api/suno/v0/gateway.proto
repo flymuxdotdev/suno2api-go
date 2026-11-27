@@ -4,7 +4,6 @@ package suno.v0;
 
 import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
-import "google/protobuf/empty.proto";
 import "google/protobuf/wrappers.proto";
 
 option go_package = "github.com/aapeli/suno2api-go/api/suno/v0;v0";
@@ -23,11 +22,13 @@ option go_package = "github.com/aapeli/suno2api-go/api/suno/v0;v0";
 //   few of its own, such as `no_eligible_account`.
 // - **Credits**: every response carries an `X-Suno-Credits-Used` header with the
 //   number of credits the call consumed. Credits never appear in JSON bodies.
-// - **Generation is asynchronous**: creation endpoints return a submission
-//   receipt at once. Poll `GET /v0/audio/{id}` until `status` is `complete`
-//   (audio ready) or `error` (reason in `error`).
-// - **IDs**: every `id` a response returns is a gateway ID. Pass it back to this
-//   API unchanged; it is not a suno.com clip ID.
+// - **Generation is asynchronous**: creation endpoints return a `task_id`
+//   receipt at once. Poll `GET /v0/tasks/{id}` until `status` is `complete`
+//   or `error` (reason in `error`); once Suno accepts the task, `clips` holds
+//   the real Suno clip IDs and media URLs.
+// - **Clip IDs**: `clips[].id` and upload clip IDs are real Suno clip IDs and
+//   can be passed directly to `GET /v0/audio/{id}`, `POST /v0/audio/{id}/download`,
+//   and derivative routes (`covers`, `extensions`, `stems`, `midi`, etc.).
 //
 // This document is the gateway's contract: what makes content or returns it.
 // What only concerns a suno.com account's personal library is not part of it
@@ -38,8 +39,8 @@ option go_package = "github.com/aapeli/suno2api-go/api/suno/v0;v0";
 // gateway's to read, not the client's.
 service SunoV0GatewayService {
   // Generates new audio, usually two clips per request, Max Mode included.
-  // Returns a submission receipt; poll `GET /v0/audio/{id}` for each clip in
-  // `clip_ids`.
+  // Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` for the generated
+  // clips and their real Suno clip IDs.
   //
   // Two modes. **Simple:** send `description` alone and the lyrics and style are
   // written for you. **Custom:** send `lyrics`, usually with `style` and
@@ -52,12 +53,22 @@ service SunoV0GatewayService {
     };
   }
 
-  // Retrieves the current state of an audio clip. Poll it after any creation
-  // call.
+  // Retrieves an asynchronous generation task and all clips produced by it.
+  //
+  // `status` moves through `submitted`, `queued` and `streaming` to `complete`,
+  // or ends in `error` with the reason in `error`. `clips` is empty while the
+  // task is waiting to be accepted by Suno, then holds each clip with its real
+  // Suno clip ID, metadata, and locally signed `audio_url` / `cover_image_url`
+  // once ingested into object storage.
+  rpc V0GetTask(V0TaskIDRequest) returns (V0TaskResponse) {
+    option (google.api.http) = {get: "/v0/tasks/{id}"};
+  }
+
+  // Retrieves the current state of a single audio clip by its clip ID.
   //
   // `status` moves through `submitted`, `queued` and `streaming` to `complete`,
   // or ends in `error` with the reason in `error`. On this gateway, `complete`
-  // means the finished audio is ready to download through
+  // means the finished audio is ready in `audio_url` and through
   // `POST /v0/audio/{id}/download`. A generation Suno rejects ends as an `error`
   // clip rather than failing the creation call.
   rpc V0GetAudio(V0ClipIDRequest) returns (V0AudioClipResponse) {
@@ -67,10 +78,10 @@ service SunoV0GatewayService {
   // Returns a URL to download the finished audio as `mp3` (the default) or
   // `wav`, following Suno's three-state contract.
   //
-  // Without `confirm: true` the answer is `requires_credit`, with the cost in
-  // `credits_remaining` and a `message` to show the user. With `confirm: true`
-  // it is `processing` while the file is prepared (call again in a few
-  // seconds), then `ok` with a signed `url` that works until `expires_at`.
+  // Without `confirm: true` the answer is `requires_credit` with a `message`
+  // explaining how to confirm. With `confirm: true` it is `processing` while
+  // the file is prepared (call again in a few seconds), then `ok` with a signed
+  // `url` that works until `expires_at`.
   //
   // The gateway serves the audio from its own storage, so a download never
   // spends a Suno download credit.
@@ -96,11 +107,11 @@ service SunoV0GatewayService {
   }
 
   // Continues the source clip from `continue_at` seconds. The source must be
-  // `complete`. Returns a submission receipt.
+  // `complete`. Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`.
   //
   // The new clip contains **only the continuation**, not the source followed by
   // it. Join it back with `POST /v0/audio/{id}/full-song` to get the whole
-  // song. If `clip_ids` lists several clips, each is a separate continuation.
+  // song. Each item in `clips` is a separate continuation.
   rpc V0CreateExtension(V0ExtendAudioRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/extensions"
@@ -125,9 +136,9 @@ service SunoV0GatewayService {
   // section of an existing clip between `start_s` and `end_s` seconds with
   // newly generated audio, optionally singing new `lyrics` for that section.
   //
-  // Returns up to two replacement candidates in `clip_ids`. Poll them with
-  // `GET /v0/audio/{id}`, then join the chosen one back with
-  // `POST /v0/audio/{candidate_id}/full-song`.
+  // Returns a `task_id` receipt producing up to two replacement candidates in
+  // `clips`. Poll `GET /v0/tasks/{id}`, then join the chosen candidate back
+  // with `POST /v0/audio/{candidate_id}/full-song`.
   rpc V0CreateInfill(V0InfillAudioRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/infill"
@@ -170,29 +181,22 @@ service SunoV0GatewayService {
   // - **Synth (21)**: `Arpeggiated Synth`, `Arpeggiator`, `Braams`, `Drone`, `Moog`, `Pluck`, `Saw`, `Stabs`, `Synth`, `Synth Ambient`, `Synth Arp`, `Synth Drone`, `Synth Flute`, `Synth Keys`, `Synth Lead`, `Synth Pad`, `Synth Pluck`, `Synth Pulses`, `Synth Sequence`, `Synth Stabs`, `Theremin`
   // - **FX (15)**: `Clock`, `Dolceola`, `Impacts`, `Jew's Harp`, `Kazoo`, `Orchestra Hit`, `Ostinato`, `Reverb`, `Reverse`, `Risers`, `Sound Design`, `Sound Effects`, `Sting`, `Sub Hits`, `Transitions`
   //
-  // The split runs in the background. Poll
-  // `GET /v0/audio/{id}/stems/{group_id}` with the returned `id` until `status`
-  // leaves `pending`, typically within a minute or two.
-  rpc V0CreateStems(V0CreateStemsRequest) returns (V0StemGroupResponse) {
+  // The split runs asynchronously in the background. Returns a `task_id`
+  // receipt; poll `GET /v0/tasks/{id}` until `status` is `complete` to read
+  // `stems` and `clips` with locally signed `audio_url` links.
+  rpc V0CreateStems(V0CreateStemsRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/stems"
       body: "*"
     };
   }
 
-  // Returns a stem group made by `POST /v0/audio/{id}/stems`. Each stem's
-  // `audio_id` is an ordinary clip.
-  rpc V0GetStems(V0GetStemsRequest) returns (V0StemGroupResponse) {
-    option (google.api.http) = {get: "/v0/audio/{id}/stems/{group_id}"};
-  }
-
-  // Transcribes a finished clip into a multi-track MIDI file.
+  // Transcribes a finished clip into a multi-track MIDI file asynchronously.
   //
-  // The first call starts the transcription and answers `processing`. Call
-  // again with the same `id` until `status` is `ok`, usually within a minute.
-  // On `ok`, `url` downloads the `.mid` file and `instruments` lists its
-  // tracks.
-  rpc V0CreateMIDI(V0ClipIDRequest) returns (V0MIDITranscriptionResponse) {
+  // Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` until `status` is
+  // `complete`. Once complete, `midi.url` downloads the `.mid` file from local
+  // object storage and `midi.instruments` lists its tracks.
+  rpc V0CreateMIDI(V0ClipIDRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {post: "/v0/audio/{id}/midi"};
   }
 
@@ -232,7 +236,7 @@ service SunoV0GatewayService {
   //
   // Suno validates the audio afterwards: an unsupported file ends with
   // `status: "error"` and the reason in `error`.
-  rpc V0UploadAudio(V0UploadAudioRequest) returns (V0SubmissionResponse) {
+  rpc V0UploadAudio(V0UploadAudioRequest) returns (V0UploadClipResponse) {
     option (google.api.http) = {
       post: "/v0/audio/uploads"
       body: "*"
@@ -258,7 +262,7 @@ service SunoV0GatewayService {
   // Starts processing the file sent to an upload session, exactly as
   // `POST /v0/audio/uploads` would. Returns `409` while no file has arrived or
   // the first call is still running. Poll `GET /v0/audio/{id}`.
-  rpc V0CompleteUploadSession(V0UploadSessionCompleteRequest) returns (V0SubmissionResponse) {
+  rpc V0CompleteUploadSession(V0UploadSessionCompleteRequest) returns (V0UploadClipResponse) {
     option (google.api.http) = {
       post: "/v0/audio/upload-sessions/{id}/complete"
       body: "*"
@@ -268,10 +272,9 @@ service SunoV0GatewayService {
   // Starts uploading a MIDI file (.mid or .midi, at most `max_bytes`) that a
   // song can play from.
   //
-  // POST the file to `upload_url` as `multipart/form-data`, every
-  // `upload_fields` entry first and the file last as `file`, then call
-  // `POST /v0/midi/uploads/{id}/complete`. `upload_url` and its fields are
-  // credentials for this one upload.
+  // Send the raw MIDI bytes to `upload_url` in one HTTP `PUT`, then call
+  // `POST /v0/midi/uploads/{id}/complete`. `upload_url` is a one-time gateway
+  // storage URL valid until `expires_at`.
   rpc V0CreateMIDIUpload(V0MIDIUploadRequest) returns (V0MIDIUploadResponse) {
     option (google.api.http) = {
       post: "/v0/midi/uploads"
@@ -280,15 +283,15 @@ service SunoV0GatewayService {
   }
 
   // Finishes a MIDI upload once its file is sent. The file must be a MIDI score
-  // with notes; anything else is a `400`, and a file not sent yet is a `404`.
-  // Calling it again for a finished upload returns the same answer.
+  // with notes; anything else is a `400`, and a file not sent yet is a `409`.
+  // Returns the `midi_upload_id` to pass to `POST /v0/audio`.
   rpc V0CompleteMIDIUpload(V0ClipIDRequest) returns (V0MIDIUploadCompleteResponse) {
     option (google.api.http) = {post: "/v0/midi/uploads/{id}/complete"};
   }
 
   // Generates two short sound effects, one-shots or loops, from a description.
-  // Both are ordinary clips named in `clip_ids`; poll `GET /v0/audio/{id}` for
-  // each. The model is chosen for you and the length is up to the model.
+  // Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` for the generated
+  // clips. The model is chosen for you and the length is up to the model.
   rpc V0CreateSounds(V0CreateSoundsRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/sounds"
@@ -298,9 +301,8 @@ service SunoV0GatewayService {
 
   // Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
   // or `prompt` (the AI writes the words); `style` is only valid with `script`.
-  // Speech always uses the default model. Returns a submission receipt for
-  // two takes, named in `clip_ids`; poll `GET /v0/audio/{id}` for each.
-  // Official Suno names only the first take.
+  // Speech always uses the default model. Returns a `task_id` receipt for two
+  // takes; poll `GET /v0/tasks/{id}` for the generated clips.
   rpc V0CreateSpeech(V0CreateSpeechRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/speech"
@@ -308,35 +310,27 @@ service SunoV0GatewayService {
     };
   }
 
-  // Lists the voices that can be passed as `voice_id` to `POST /v0/audio`.
-  //
-  // The gateway returns every voice it holds, newest first, each with its
-  // `status`: `ready`, or `error` once rebuilding it failed for good (the
-  // reason is in `error`). `collection`, `cursor`, `limit` and `query` are
-  // accepted and ignored.
-  rpc V0ListVoices(V0ListVoicesRequest) returns (V0VoicesListResponse) {
-    option (google.api.http) = {get: "/v0/voices"};
-  }
-
   // **Gateway extension.** Creates a voice from a source recording that the
   // customer verified by reading a phrase aloud.
   //
-  // A voice is enrolled in these steps. The source recording (1) has to
-  // come before the verification (4); the phrase (2) may be fetched before
-  // or after the source recording.
+  // A voice is enrolled in these steps. Upload the source recording (1) first
+  // to obtain its `voice_recording_id`, then pass that ID explicitly to every
+  // subsequent step so concurrent enrolments sharing an API key never collide:
   //
-  //  1. `POST /v0/voices/recordings` with the source audio.
-  //  2. `GET /v0/voices/phrase` for the text to read.
+  //  1. `POST /v0/voices/recordings` with the source audio; poll `GET /v0/tasks/{id}`
+  //     until `status` is `complete` to obtain `voice_recording.voice_recording_id`.
+  //  2. `GET /v0/voices/phrase?voice_recording_id=<id>` for the text to read.
   //  3. `POST /v0/voices/recordings` with a recording of that phrase, its
-  //     `recording_type` set to `verification`.
+  //     `recording_type` set to `verification` and `voice_recording_id` set to
+  //     the source recording ID; poll `GET /v0/tasks/{id}` for the verification
+  //     recording ID.
   //  4. `POST /v0/voices/verifications`, followed through
-  //     `GET /v0/voices/verifications` until the verification is `approved`.
+  //     `GET /v0/voices/verifications/{id}` until the verification is `approved`.
   //  5. This call, naming the source recording and the approved verification.
   //
-  // All of it has to happen on one upstream account. The gateway keeps it
-  // there itself, whichever of the phrase and the source recording the
-  // client asks for first. The customer reads the phrase personally: the
-  // gateway offers no way to create a voice without that verification.
+  // All steps run on the upstream account that holds the source recording.
+  // The customer reads the phrase personally: the gateway offers no way to
+  // create a voice without that verification.
   //
   // Official Suno answers this route with `403` for API clients (voices are
   // created on suno.com), so the shapes are modelled on the Suno Android
@@ -351,17 +345,18 @@ service SunoV0GatewayService {
   }
 
   // **Gateway extension.** Uploads one of an enrolment's two audio files and
-  // has Suno extract its vocals: the customer's voice sample
+  // queues vocal extraction asynchronously: the customer's voice sample
   // (`recording_type` `source`, the default), or the recording of the
-  // verification phrase (`recording_type` `verification`). Sent as
+  // verification phrase (`recording_type` `verification`, which requires
+  // `voice_recording_id` naming the source recording). Sent as
   // `multipart/form-data`.
   //
-  // The gateway converts the file to WAV and keeps only the first 30
-  // seconds of a source recording. A source recording's sample is kept, so
-  // the voice can later be rebuilt on another account; a verification
-  // recording is not kept. See `POST /v0/voices` for the flow and for the
-  // provenance of these shapes.
-  rpc V0UploadVoiceRecording(V0UploadVoiceRecordingRequest) returns (V0VoiceRecordingResponse) {
+  // Returns a `task_id` immediately after validating the audio; poll
+  // `GET /v0/tasks/{id}` until `status` is `complete` and read
+  // `voice_recording.voice_recording_id`. A source recording's WAV sample is
+  // kept so the voice can later be rebuilt on another account; a verification
+  // recording is not kept.
+  rpc V0UploadVoiceRecording(V0UploadVoiceRecordingRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/voices/recordings"
       body: "*"
@@ -372,25 +367,21 @@ service SunoV0GatewayService {
   // verify a voice recording. It expires within about a minute, so read and
   // submit it at once; an expired phrase gets `422`.
   //
-  // A phrase only counts on the upstream account that issued it, and the
-  // gateway settles that account as `POST /v0/voices` describes: with a
-  // source recording already uploaded it is that recording's account;
-  // otherwise whichever account issues the phrase becomes the enrolment's.
-  // Pass the source recording's `voice_recording_id` to name the account.
+  // `voice_recording_id` is required: the phrase is issued on the upstream
+  // account that holds that source recording.
   rpc V0GetVoicePhrase(V0VoicePhraseRequest) returns (V0VoicePhraseResponse) {
     option (google.api.http) = {get: "/v0/voices/phrase"};
   }
 
-  // **Gateway extension.** Lists the client's voice verifications, newest
-  // first, with the status Suno reports now. Suno has no list endpoint, so
-  // the gateway lists what it recorded; the list wrapper is inferred.
-  rpc V0ListVoiceVerifications(google.protobuf.Empty) returns (V0VoiceVerificationListResponse) {
-    option (google.api.http) = {get: "/v0/voices/verifications"};
+  // **Gateway extension.** Retrieves a single voice verification by ID,
+  // refreshing its status from Suno while it is still `pending`.
+  rpc V0GetVoiceVerification(V0VoiceVerificationIDRequest) returns (V0VoiceVerification) {
+    option (google.api.http) = {get: "/v0/voices/verifications/{id}"};
   }
 
   // **Gateway extension.** Submits the speaker match between the source
   // recording and the recording of the verification phrase. The answer is
-  // usually `pending`: follow it through `GET /v0/voices/verifications`
+  // usually `pending`: follow it through `GET /v0/voices/verifications/{id}`
   // until it is `approved` or `rejected`.
   //
   // `phrase_account_mismatch` (`409`) means the phrase was issued for
@@ -402,21 +393,26 @@ service SunoV0GatewayService {
       body: "*"
     };
   }
+
+  // Retrieves a single voice by its gateway `voice_id`, including its
+  // `status`: `ready`, or `error` once rebuilding it failed for good (the
+  // reason is in `error`).
+  //
+  // Declared after static `/v0/voices/*` routes (`GET /v0/voices/phrase`) so
+  // gorilla/mux matches static paths before the `{id}` parameter.
+  rpc V0GetVoice(V0VoiceIDRequest) returns (V0VoiceItem) {
+    option (google.api.http) = {get: "/v0/voices/{id}"};
+  }
+}
+
+message V0TaskIDRequest {
+  // Async generation task ID.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 message V0ClipIDRequest {
   // Audio clip, upload session, or MIDI upload ID.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
-}
-
-message V0GetStemsRequest {
-  // Source audio clip ID.
-  string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // Stem group ID returned by POST /v0/audio/{id}/stems.
-  string group_id = 2 [
-    json_name = "group_id",
-    (google.api.field_behavior) = REQUIRED
-  ];
 }
 
 // Generation-control sliders. Omit a slider to leave the model's default alone:
@@ -432,15 +428,14 @@ message V0GenerationControls {
   optional double weirdness = 4;
 }
 
-message V0ListVoicesRequest {
-  // "own" or "loved". The account's own voices (the default), or the voices it loved.
-  string collection = 1;
-  // Pagination cursor (`next_cursor` from the previous page).
-  string cursor = 2;
-  // Maximum number of voices to return per page.
-  int32 limit = 3;
-  // Search text matching a voice name (within `collection`) or an exact voice ID.
-  string query = 4;
+message V0VoiceIDRequest {
+  // Gateway voice ID.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message V0VoiceVerificationIDRequest {
+  // Voice verification ID.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 message V0CreateAudioRequest {
@@ -812,30 +807,71 @@ message V0VoicePhraseRequest {
   // a phrase is Suno's to say. Defaults to "zh".
   string language = 1;
   // The source recording the phrase will verify, as `voice_recording_id`.
-  // The phrase is then issued by that recording's account. Omit when no
-  // source recording has been uploaded yet.
-  string voice_recording_id = 2 [json_name = "voice_recording_id"];
+  // Required: the phrase is issued by that recording's upstream account.
+  string voice_recording_id = 2 [
+    json_name = "voice_recording_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
 }
 
-// Receipt of an asynchronous operation. Poll the resource until it reaches a
-// terminal state.
+// Receipt returned by every asynchronous generation endpoint. Poll
+// GET /v0/tasks/{id} with `task_id`.
 message V0SubmissionResponse {
-  // ID of the primary clip created.
-  string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // Submission status. Starts as "submitted"; replaying an existing resource reports its current status.
+  // Async task ID to poll via GET /v0/tasks/{id}.
+  string task_id = 1 [
+    json_name = "task_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Initial task status ("submitted").
   string status = 2 [(google.api.field_behavior) = REQUIRED];
   // Creation time in RFC 3339 format.
   string created_at = 3 [
     json_name = "created_at",
     (google.api.field_behavior) = REQUIRED
   ];
-  // IDs of every clip created. Omitted when the operation creates a single clip.
-  repeated string clip_ids = 4 [json_name = "clip_ids"];
+}
+
+// Receipt returned by synchronous audio upload endpoints with the real clip ID.
+message V0UploadClipResponse {
+  // Real Suno clip ID of the uploaded audio.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Initial processing status ("submitted").
+  string status = 2 [(google.api.field_behavior) = REQUIRED];
+  // Creation time in RFC 3339 format.
+  string created_at = 3 [
+    json_name = "created_at",
+    (google.api.field_behavior) = REQUIRED
+  ];
+}
+
+// An asynchronous task and the clips, stems, MIDI transcription, or voice recording it produced.
+message V0TaskResponse {
+  // Task ID.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Aggregated lifecycle status: "submitted", "queued", "streaming", "complete", or "error".
+  string status = 2 [(google.api.field_behavior) = REQUIRED];
+  // Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "sounds", "speech", "stems", "midi", "voice_recording").
+  string operation = 3 [(google.api.field_behavior) = REQUIRED];
+  // Creation time in RFC 3339 format.
+  string created_at = 4 [
+    json_name = "created_at",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Why the task failed. Null unless `status` is "error".
+  google.protobuf.StringValue error = 5 [(google.api.field_behavior) = REQUIRED];
+  // Clips produced by this task (real Suno clip IDs). Empty for non-clip tasks or until upstream accepts the submission.
+  repeated V0AudioClipResponse clips = 6 [(google.api.field_behavior) = REQUIRED];
+  // Voice recording produced by a `voice_recording` task. Present once complete.
+  V0VoiceRecordingResponse voice_recording = 7 [json_name = "voice_recording"];
+  // Stem group produced by a `stems` task. Present once upstream accepts the split.
+  V0StemGroupResponse stems = 8;
+  // MIDI transcription produced by a `midi` task. Present once complete.
+  V0MIDITranscriptionResponse midi = 9;
 }
 
 // An audio clip and its current state.
 message V0AudioClipResponse {
-  // Clip ID.
+  // Clip ID (real Suno clip ID).
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   // Title.
   string title = 2 [(google.api.field_behavior) = REQUIRED];
@@ -846,17 +882,17 @@ message V0AudioClipResponse {
     json_name = "created_at",
     (google.api.field_behavior) = REQUIRED
   ];
-  // Suno page of the song (https://suno.com/song/{id}). Null until the clip reaches "streaming".
-  google.protobuf.StringValue song_url = 5 [
-    json_name = "song_url",
+  // Signed MP3 audio URL from local object storage. Null until audio is ingested.
+  google.protobuf.StringValue audio_url = 5 [
+    json_name = "audio_url",
     (google.api.field_behavior) = REQUIRED
   ];
-  // Cover art URL. Null until the clip reaches "streaming".
+  // Cover art URL. Null until ingested into object storage.
   google.protobuf.StringValue cover_image_url = 6 [
     json_name = "cover_image_url",
     (google.api.field_behavior) = REQUIRED
   ];
-  // High-resolution cover art URL. Null until the clip reaches "streaming".
+  // High-resolution cover art URL. Null until ingested into object storage.
   google.protobuf.StringValue cover_image_large_url = 7 [
     json_name = "cover_image_large_url",
     (google.api.field_behavior) = REQUIRED
@@ -893,26 +929,24 @@ message V0AudioDownloadResponse {
   string status = 1 [(google.api.field_behavior) = REQUIRED];
   // "mp3" or "wav". Format of the file.
   string format = 2 [(google.api.field_behavior) = REQUIRED];
-  // Download credits left on the account. Only present with "requires_credit".
-  optional int32 credits_remaining = 3 [json_name = "credits_remaining"];
   // Human-readable explanation of the state, to show the user.
-  optional string message = 4;
+  optional string message = 3;
   // Signed URL of the audio file. Only present with "ok".
-  optional string url = 5;
+  optional string url = 4;
   // When `url` stops working, in RFC 3339 format. Only present with "ok".
-  optional string expires_at = 6 [json_name = "expires_at"];
+  optional string expires_at = 5 [json_name = "expires_at"];
 }
 
 // A stem group made by POST /v0/audio/{id}/stems.
 message V0StemGroupResponse {
-  // Stem group ID, to poll with GET /v0/audio/{id}/stems/{group_id}.
+  // Task ID of the stem split.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   // ID of the clip that was split.
   string source_audio_id = 2 [
     json_name = "source_audio_id",
     (google.api.field_behavior) = REQUIRED
   ];
-  // "two" or "twelve". Mode the split ran in.
+  // "two", "twelve", or "extract". Mode the split ran in.
   string mode = 3 [(google.api.field_behavior) = REQUIRED];
   // Group status: "pending" until every stem has finished, then "complete", "error", or "partial" when only some stems succeeded.
   string status = 4 [(google.api.field_behavior) = REQUIRED];
@@ -936,10 +970,12 @@ message V0Stem {
   ];
   // Take number, starting at 1.
   int32 take = 3 [(google.api.field_behavior) = REQUIRED];
-  // Stem status, "pending" or "complete".
+  // Stem status: "pending", "complete", or "error".
   string status = 4 [(google.api.field_behavior) = REQUIRED];
   // Duration in seconds.
   double duration = 5;
+  // Signed MP3 audio URL from local object storage. Null until audio is ingested.
+  google.protobuf.StringValue audio_url = 6 [json_name = "audio_url"];
 }
 
 // Transcription state of an audio clip, following Suno's two-step contract.
@@ -1113,7 +1149,7 @@ message V0UploadSessionResponse {
 
 // Where to send a MIDI file.
 message V0MIDIUploadResponse {
-  // ID to pass to POST /v0/midi/uploads/{id}/complete, then as `midi_upload_id` to POST /v0/audio.
+  // Upload session ID to pass to POST /v0/midi/uploads/{id}/complete.
   string midi_upload_id = 1 [
     json_name = "midi_upload_id",
     (google.api.field_behavior) = REQUIRED
@@ -1123,14 +1159,14 @@ message V0MIDIUploadResponse {
     json_name = "max_bytes",
     (google.api.field_behavior) = REQUIRED
   ];
-  // URL to POST the file to.
+  // One-time gateway storage URL for a single HTTP PUT of the raw MIDI bytes.
   string upload_url = 3 [
     json_name = "upload_url",
     (google.api.field_behavior) = REQUIRED
   ];
-  // Signed form fields to send before the file.
-  map<string, string> upload_fields = 4 [
-    json_name = "upload_fields",
+  // When `upload_url` stops working, in RFC 3339 format.
+  string expires_at = 4 [
+    json_name = "expires_at",
     (google.api.field_behavior) = REQUIRED
   ];
 }
@@ -1145,35 +1181,17 @@ message V0VoiceItem {
   google.protobuf.StringValue description = 3 [(google.api.field_behavior) = REQUIRED];
   // How the voice was made. Observed values: "recording", "generated_clip".
   string source = 4 [(google.api.field_behavior) = REQUIRED];
-  // Whether the voice is shared publicly.
-  bool is_public = 5 [
-    json_name = "is_public",
-    (google.api.field_behavior) = REQUIRED
-  ];
-  // Whether the voice belongs to the calling account.
-  bool is_owned = 6 [
-    json_name = "is_owned",
-    (google.api.field_behavior) = REQUIRED
-  ];
   // Portrait of the voice. Only present when one was set.
-  optional string image_url = 7 [json_name = "image_url"];
+  optional string image_url = 5 [json_name = "image_url"];
   // For a voice made from a generated clip, the ID of that clip.
-  optional string root_clip_id = 8 [json_name = "root_clip_id"];
+  optional string root_clip_id = 6 [json_name = "root_clip_id"];
   // Gateway field. "ready", or "error" once the voice's upstream account
   // could no longer be used and rebuilding the voice failed for good.
-  string status = 9 [(google.api.field_behavior) = REQUIRED];
+  string status = 7 [(google.api.field_behavior) = REQUIRED];
   // Gateway field. Language of the sample and of the verification phrase.
-  string language = 10 [(google.api.field_behavior) = REQUIRED];
+  string language = 8 [(google.api.field_behavior) = REQUIRED];
   // Gateway field. Why the voice is in error. Null unless `status` is "error".
-  google.protobuf.StringValue error = 11 [(google.api.field_behavior) = REQUIRED];
-}
-
-// One page of voices.
-message V0VoicesListResponse {
-  // Voices in the page.
-  repeated V0VoiceItem voices = 1 [(google.api.field_behavior) = REQUIRED];
-  // Cursor to pass as `cursor` for the next page. Omitted on the last page.
-  optional string next_cursor = 2 [json_name = "next_cursor"];
+  google.protobuf.StringValue error = 9 [(google.api.field_behavior) = REQUIRED];
 }
 
 // The phrase a user reads aloud to verify a voice recording. Modelled on the
@@ -1205,8 +1223,6 @@ message V0VoiceRecordingResponse {
   optional double vocal_start_s = 5 [json_name = "vocal_start_s"];
   // End of the span of the audio used, in seconds.
   optional double vocal_end_s = 6 [json_name = "vocal_end_s"];
-  // URL of the extracted vocal audio.
-  optional string vocal_audio_url = 7 [json_name = "vocal_audio_url"];
 }
 
 // A verification of a voice recording. Modelled on the Suno Android app.
@@ -1227,10 +1243,4 @@ message V0VoiceVerification {
   optional string created_at = 7 [json_name = "created_at"];
   // Last update time in RFC 3339 format.
   optional string updated_at = 8 [json_name = "updated_at"];
-}
-
-// One page of voice verifications. The wrapper is inferred.
-message V0VoiceVerificationListResponse {
-  // Verifications of the calling account.
-  repeated V0VoiceVerification verifications = 1;
 }

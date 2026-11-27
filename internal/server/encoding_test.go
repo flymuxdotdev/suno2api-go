@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"mime/multipart"
@@ -17,6 +18,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/service"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
+	khttp "github.com/go-kratos/kratos/v3/transport/http"
 )
 
 func decodeErrorBody(t *testing.T, rec *httptest.ResponseRecorder) errorBody {
@@ -118,7 +120,7 @@ func TestV0EncodingSnakeCaseAndErrorShape(t *testing.T) {
 	createdAt := "2026-11-21T00:00:00Z"
 	rec := httptest.NewRecorder()
 	err := encodeResponse(rec, httptest.NewRequest(http.MethodPost, "/v0/audio", nil), &sunov0.V0SubmissionResponse{
-		Id:        "clip-1",
+		TaskId:    "task-1",
 		Status:    "submitted",
 		CreatedAt: createdAt,
 	})
@@ -129,8 +131,8 @@ func TestV0EncodingSnakeCaseAndErrorShape(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got["created_at"] != "2026-11-21T00:00:00Z" || got["id"] != "clip-1" {
-		t.Fatalf("expected snake_case created_at, got %s", rec.Body)
+	if got["created_at"] != "2026-11-21T00:00:00Z" || got["task_id"] != "task-1" {
+		t.Fatalf("expected snake_case task_id & created_at, got %s", rec.Body)
 	}
 	if _, hasCamel := got["createdAt"]; hasCamel {
 		t.Fatalf("unexpected camelCase field in /v0/ response: %s", rec.Body)
@@ -152,47 +154,36 @@ func TestV0EncodingSnakeCaseAndErrorShape(t *testing.T) {
 }
 
 func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
-	// V0VoiceItem: is_public=false and is_owned=false must both be serialized.
-	for _, tc := range []struct {
-		name     string
-		isPublic bool
-		isOwned  bool
-	}{
-		{"private voice", false, true},
-		{"public voice", true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rec := httptest.NewRecorder()
-			err := encodeResponse(rec, httptest.NewRequest(http.MethodGet, "/v0/voices", nil), &sunov0.V0VoiceItem{
-				Id:       "v1",
-				Name:     "Voice",
-				IsPublic: tc.isPublic,
-				IsOwned:  tc.isOwned,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got map[string]any
-			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-				t.Fatal(err)
-			}
-			if got["is_public"] != tc.isPublic {
-				t.Fatalf("is_public=%v (present=%v) want %v, body=%s", got["is_public"], got["is_public"] != nil, tc.isPublic, rec.Body)
-			}
-			if got["is_owned"] != tc.isOwned {
-				t.Fatalf("is_owned=%v want %v, body=%s", got["is_owned"], tc.isOwned, rec.Body)
-			}
-		})
+	// V0VoiceItem: required scalar fields serialize, unset optional fields (image_url) are omitted,
+	// and unset StringValue wrappers (description, error) serialize as explicit null.
+	voiceRec := httptest.NewRecorder()
+	if err := encodeResponse(voiceRec, httptest.NewRequest(http.MethodGet, "/v0/voices/v1", nil), &sunov0.V0VoiceItem{
+		Id:       "v1",
+		Name:     "Voice",
+		Source:   "recording",
+		Status:   "ready",
+		Language: "en",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var voiceGot map[string]any
+	if err := json.Unmarshal(voiceRec.Body.Bytes(), &voiceGot); err != nil {
+		t.Fatal(err)
+	}
+	if voiceGot["id"] != "v1" || voiceGot["status"] != "ready" {
+		t.Fatalf("unexpected voice body: %s", voiceRec.Body)
+	}
+	if _, hasImage := voiceGot["image_url"]; hasImage {
+		t.Fatalf("expected unset optional image_url to be omitted, got %s", voiceRec.Body)
 	}
 
-	// V0AudioDownloadResponse: populated optional zero (credits_remaining=0) is emitted,
-	// while unset optional fields (url, message) are omitted.
-	zeroCredits := int32(0)
+	// V0AudioDownloadResponse: populated optional fields are emitted while unset optional fields (url) are omitted.
+	msg := "confirm download"
 	dlRec := httptest.NewRecorder()
 	if err := encodeResponse(dlRec, httptest.NewRequest(http.MethodPost, "/v0/audio/c1/download", nil), &sunov0.V0AudioDownloadResponse{
-		Status:           "requires_credit",
-		Format:           "mp3",
-		CreditsRemaining: &zeroCredits,
+		Status:  "requires_credit",
+		Format:  "mp3",
+		Message: &msg,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -200,28 +191,30 @@ func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
 	if err := json.Unmarshal(dlRec.Body.Bytes(), &dlGot); err != nil {
 		t.Fatal(err)
 	}
-	if val, ok := dlGot["credits_remaining"]; !ok || val != float64(0) {
-		t.Fatalf("expected credits_remaining=0, got %s", dlRec.Body)
+	if val, ok := dlGot["message"]; !ok || val != msg {
+		t.Fatalf("expected message=%q, got %s", msg, dlRec.Body)
 	}
 	if _, hasURL := dlGot["url"]; hasURL {
 		t.Fatalf("expected unset optional url to be omitted, got %s", dlRec.Body)
 	}
 
-	// V0VoicesListResponse: empty voices list serializes as [] and unset optional next_cursor is omitted.
-	listRec := httptest.NewRecorder()
-	if err := encodeResponse(listRec, httptest.NewRequest(http.MethodGet, "/v0/voices", nil), &sunov0.V0VoicesListResponse{}); err != nil {
+	// V0StemGroupResponse: empty repeated stems serializes as [].
+	stemsRec := httptest.NewRecorder()
+	if err := encodeResponse(stemsRec, httptest.NewRequest(http.MethodGet, "/v0/audio/c1/stems/g1", nil), &sunov0.V0StemGroupResponse{
+		Id:            "g1",
+		SourceAudioId: "c1",
+		Mode:          "two",
+		Status:        "pending",
+	}); err != nil {
 		t.Fatal(err)
 	}
-	var listGot map[string]any
-	if err := json.Unmarshal(listRec.Body.Bytes(), &listGot); err != nil {
+	var stemsGot map[string]any
+	if err := json.Unmarshal(stemsRec.Body.Bytes(), &stemsGot); err != nil {
 		t.Fatal(err)
 	}
-	voices, ok := listGot["voices"].([]any)
-	if !ok || len(voices) != 0 {
-		t.Fatalf("expected voices:[], got %s", listRec.Body)
-	}
-	if _, hasCursor := listGot["next_cursor"]; hasCursor {
-		t.Fatalf("expected unset optional next_cursor to be omitted, got %s", listRec.Body)
+	stems, ok := stemsGot["stems"].([]any)
+	if !ok || len(stems) != 0 {
+		t.Fatalf("expected stems:[], got %s", stemsRec.Body)
 	}
 
 	// W11: unset wrapper fields (StringValue / DoubleValue) emit explicit null,
@@ -240,15 +233,15 @@ func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
 	if err := json.Unmarshal(clipRec.Body.Bytes(), &clipGot); err != nil {
 		t.Fatal(err)
 	}
-	for _, nullable := range []string{"song_url", "cover_image_url", "cover_image_large_url", "error"} {
+	for _, nullable := range []string{"audio_url", "cover_image_url", "cover_image_large_url", "error"} {
 		val, exists := clipGot[nullable]
 		if !exists || val != nil {
 			t.Fatalf("expected %s to be explicit null, got exists=%v val=%v body=%s", nullable, exists, val, clipRec.Body)
 		}
 	}
 	// What a clip is on suno.com is not the client's to see: who owns it, how
-	// it stands there and whether it is published are not part of the answer.
-	for _, social := range []string{"handle", "comment_count", "like_count", "liked", "play_count", "visibility"} {
+	// it stands there, its suno.com link and whether it is published are not part of the answer.
+	for _, social := range []string{"song_url", "handle", "comment_count", "like_count", "liked", "play_count", "visibility"} {
 		if _, has := clipGot[social]; has {
 			t.Fatalf("a clip answer should say nothing about %s, got %s", social, clipRec.Body)
 		}
@@ -398,34 +391,9 @@ func TestV0KratosHTTPServerBypassesSessionAndCSRF(t *testing.T) {
 		t.Fatalf("unexpected v0 error body: %s", rec.Body)
 	}
 
-	// Blocked /v0/ paths return 404 in /v0/ error shape.
-	req404 := httptest.NewRequest(http.MethodGet, "/v0/me", nil)
-	rec404 := httptest.NewRecorder()
-	srv.ServeHTTP(rec404, req404)
-	if rec404.Code != http.StatusNotFound || !strings.Contains(rec404.Body.String(), `"code":"not_found"`) {
-		t.Fatalf("GET /v0/me: status=%d body=%s", rec404.Code, rec404.Body)
-	}
-
-	// Wrong HTTP method on a valid /v0/ route returns 405 in /v0/ error shape.
-	req405 := httptest.NewRequest(http.MethodGet, "/v0/audio/abc/download", nil)
-	rec405 := httptest.NewRecorder()
-	srv.ServeHTTP(rec405, req405)
-	if rec405.Code != http.StatusMethodNotAllowed || !strings.Contains(rec405.Body.String(), `"code":"method_not_allowed"`) {
-		t.Fatalf("GET /v0/audio/abc/download: status=%d body=%s", rec405.Code, rec405.Body)
-	}
-
-	// Editing a clip's title or lyrics only changes a suno.com library page, so
-	// it is not served. The path still answers GET, so the method is refused.
-	reqEdit := httptest.NewRequest(http.MethodPatch, "/v0/audio/abc", strings.NewReader(`{"title":"x"}`))
-	reqEdit.Header.Set("Content-Type", "application/json")
-	recEdit := httptest.NewRecorder()
-	srv.ServeHTTP(recEdit, reqEdit)
-	if recEdit.Code != http.StatusMethodNotAllowed || !strings.Contains(recEdit.Body.String(), `"code":"method_not_allowed"`) {
-		t.Fatalf("PATCH /v0/audio/abc: status=%d body=%s; want 405", recEdit.Code, recEdit.Body)
-	}
-	// The rest of what only concerns a suno.com account's library is not a
-	// route at all.
+	// Blocked /v0/ paths and personal-library endpoints return 404 in /v0/ error shape.
 	for _, personal := range []struct{ method, path string }{
+		{http.MethodGet, "/v0/me"},
 		{http.MethodGet, "/v0/library"},
 		{http.MethodGet, "/v0/playlists"},
 		{http.MethodGet, "/v0/workspaces"},
@@ -438,5 +406,75 @@ func TestV0KratosHTTPServerBypassesSessionAndCSRF(t *testing.T) {
 		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
 			t.Fatalf("%s %s: status=%d body=%s; want 404", personal.method, personal.path, rec.Code, rec.Body)
 		}
+	}
+
+	// Wrong HTTP method on a valid /v0/ route (including removed list/patch routes) returns 405 in /v0/ error shape.
+	for _, tc := range []struct {
+		method, path string
+	}{
+		{http.MethodGet, "/v0/audio/abc/download"},
+		{http.MethodPatch, "/v0/audio/abc"},
+		{http.MethodGet, "/v0/voices"},
+	} {
+		req405 := httptest.NewRequest(tc.method, tc.path, nil)
+		rec405 := httptest.NewRecorder()
+		srv.ServeHTTP(rec405, req405)
+		if rec405.Code != http.StatusMethodNotAllowed || !strings.Contains(rec405.Body.String(), `"code":"method_not_allowed"`) {
+			t.Fatalf("%s %s: status=%d body=%s", tc.method, tc.path, rec405.Code, rec405.Body)
+		}
+	}
+}
+
+type stubV0VoiceRouter struct {
+	sunov0.UnimplementedSunoV0GatewayServiceServer
+	called string
+	gotID  string
+}
+
+func (s *stubV0VoiceRouter) V0GetVoicePhrase(_ context.Context, _ *sunov0.V0VoicePhraseRequest) (*sunov0.V0VoicePhraseResponse, error) {
+	s.called = "phrase"
+	return &sunov0.V0VoicePhraseResponse{PhraseId: "p-1", PhraseText: "hello"}, nil
+}
+
+func (s *stubV0VoiceRouter) V0GetVoice(_ context.Context, req *sunov0.V0VoiceIDRequest) (*sunov0.V0VoiceItem, error) {
+	s.called = "get_voice"
+	s.gotID = req.GetId()
+	return &sunov0.V0VoiceItem{Id: req.GetId(), Name: "v", Source: "recording", Status: "ready", Language: "en"}, nil
+}
+
+func (s *stubV0VoiceRouter) V0GetVoiceVerification(_ context.Context, req *sunov0.V0VoiceVerificationIDRequest) (*sunov0.V0VoiceVerification, error) {
+	s.called = "get_verification"
+	s.gotID = req.GetId()
+	return &sunov0.V0VoiceVerification{Id: req.GetId(), Status: "approved"}, nil
+}
+
+func TestV0VoiceStaticRouteMatchesBeforeIDParam(t *testing.T) {
+	stub := &stubV0VoiceRouter{}
+	srv := khttp.NewServer(
+		khttp.RequestDecoder(decodeRequest),
+		khttp.ResponseEncoder(encodeResponse),
+		khttp.ErrorEncoder(encodeError),
+	)
+	sunov0.RegisterSunoV0GatewayServiceHTTPServer(srv, stub)
+
+	// Static route GET /v0/voices/phrase must NOT be shadowed by GET /v0/voices/{id}.
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v0/voices/phrase?language=zh", nil))
+	if rec.Code != http.StatusOK || stub.called != "phrase" {
+		t.Fatalf("GET /v0/voices/phrase: code=%d called=%q body=%s", rec.Code, stub.called, rec.Body)
+	}
+
+	// Single-item GET /v0/voices/{id} matches a voice ID.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v0/voices/voice-123", nil))
+	if rec.Code != http.StatusOK || stub.called != "get_voice" || stub.gotID != "voice-123" {
+		t.Fatalf("GET /v0/voices/voice-123: code=%d called=%q id=%q body=%s", rec.Code, stub.called, stub.gotID, rec.Body)
+	}
+
+	// Single-item GET /v0/voices/verifications/{id} matches a verification ID.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v0/voices/verifications/ver-456", nil))
+	if rec.Code != http.StatusOK || stub.called != "get_verification" || stub.gotID != "ver-456" {
+		t.Fatalf("GET /v0/voices/verifications/ver-456: code=%d called=%q id=%q body=%s", rec.Code, stub.called, stub.gotID, rec.Body)
 	}
 }

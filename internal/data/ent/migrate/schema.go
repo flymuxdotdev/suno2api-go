@@ -189,7 +189,7 @@ var (
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "clip_id", Type: field.TypeString, Unique: true},
-		{Name: "upstream_clip_id", Type: field.TypeString, Default: ""},
+		{Name: "task_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "account_id", Type: field.TypeUUID},
 		{Name: "api_key_id", Type: field.TypeUUID},
 		{Name: "request_id", Type: field.TypeString, Default: ""},
@@ -227,9 +227,9 @@ var (
 				Columns: []*schema.Column{SunoClipsColumns[2]},
 			},
 			{
-				Name:    "sunoclip_upstream_clip_id",
+				Name:    "sunoclip_task_id_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoClipsColumns[4]},
+				Columns: []*schema.Column{SunoClipsColumns[4], SunoClipsColumns[1]},
 			},
 			{
 				Name:    "sunoclip_api_key_id_created_at",
@@ -359,6 +359,45 @@ var (
 				Name:    "sunoresource_account_id",
 				Unique:  false,
 				Columns: []*schema.Column{SunoResourcesColumns[5]},
+			},
+		},
+	}
+	// SunoTasksColumns holds the columns for the "suno_tasks" table.
+	SunoTasksColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "request_id", Type: field.TypeString, Unique: true},
+		{Name: "api_key_id", Type: field.TypeUUID},
+		{Name: "account_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "operation", Type: field.TypeString, Default: "generate"},
+		{Name: "model", Type: field.TypeString, Default: ""},
+		{Name: "status", Type: field.TypeString, Default: "submitted"},
+		{Name: "error_stage", Type: field.TypeString, Default: ""},
+		{Name: "error_message", Type: field.TypeString, Default: ""},
+		{Name: "credits_used", Type: field.TypeInt, Default: 0},
+		{Name: "result", Type: field.TypeJSON, Nullable: true},
+	}
+	// SunoTasksTable holds the schema information for the "suno_tasks" table.
+	SunoTasksTable = &schema.Table{
+		Name:       "suno_tasks",
+		Columns:    SunoTasksColumns,
+		PrimaryKey: []*schema.Column{SunoTasksColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunotask_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoTasksColumns[2]},
+			},
+			{
+				Name:    "sunotask_api_key_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoTasksColumns[4], SunoTasksColumns[1]},
+			},
+			{
+				Name:    "sunotask_status_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoTasksColumns[8], SunoTasksColumns[2]},
 			},
 		},
 	}
@@ -753,6 +792,7 @@ var (
 		SunoGroupsTable,
 		SunoProxiesTable,
 		SunoResourcesTable,
+		SunoTasksTable,
 		SunoUsageLogsTable,
 		SunoVoicesTable,
 		SunoVoiceInstancesTable,
@@ -807,6 +847,10 @@ func init() {
 	SunoResourcesTable.Annotation = &entsql.Annotation{}
 	SunoResourcesTable.Annotation.Checks = map[string]string{
 		"suno_resource_type": "resource_type IN ('clip', 'upload_session', 'midi_upload', 'stem_group', 'voice')",
+	}
+	SunoTasksTable.Annotation = &entsql.Annotation{}
+	SunoTasksTable.Annotation.Checks = map[string]string{
+		"suno_task_status": "status IN ('submitted', 'queued', 'streaming', 'complete', 'error', 'unknown')",
 	}
 	SunoUsageLogsTable.Annotation = &entsql.Annotation{}
 	SunoUsageLogsTable.Annotation.Checks = map[string]string{

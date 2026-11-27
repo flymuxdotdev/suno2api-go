@@ -8,6 +8,8 @@ import (
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
+
+	"github.com/google/uuid"
 )
 
 // The sweep asks for the clips still being made that nothing has been
@@ -99,15 +101,106 @@ func TestSunoClipRepoGuardsIntegration(t *testing.T) {
 		t.Fatalf("UpdateMedia on ready media = %v, %v; it must stay ready", applied, err)
 	}
 
-	// A clip in the making is bound to Suno once.
-	if err := repo.BindUpstream(ctx, ready.ClipID, ready.ID, "up-1"); err != nil {
-		t.Fatalf("BindUpstream: %v", err)
+	// A task accepts upstream submission once and links its real clips by task_id.
+	tasks := NewSunoTaskRepo(d)
+	taskID, keyID, accID := uuid.New(), uuid.New(), uuid.New()
+	if err := tasks.Create(ctx, &biz.SunoTask{
+		ID: taskID, RequestID: "req-task-1", APIKeyID: keyID, Operation: "generate", Status: biz.ClipUpstreamSubmitted,
+	}); err != nil {
+		t.Fatalf("create task: %v", err)
 	}
-	if err := repo.BindUpstream(ctx, ready.ClipID, ready.ID, "up-2"); err != nil {
-		t.Fatalf("BindUpstream again: %v", err)
+	if updated, applied, err := tasks.MarkSubmitted(ctx, taskID, accID, 10); err != nil || !applied || updated.Status != biz.ClipUpstreamQueued || updated.AccountID == nil || *updated.AccountID != accID {
+		t.Fatalf("MarkSubmitted = %+v, %v, %v", updated, applied, err)
 	}
-	if c, _ := repo.GetByClipID(ctx, ready.ClipID); c.EffectiveUpstreamClipID() != "up-1" {
-		t.Fatalf("upstream clip = %q; want the first binding kept", c.EffectiveUpstreamClipID())
+	if _, applied, err := tasks.MarkSubmitted(ctx, taskID, uuid.New(), 20); err != nil || applied {
+		t.Fatalf("MarkSubmitted twice = %v, %v; want idempotent no-op", applied, err)
+	}
+	if err := repo.UpsertSubmitted(ctx, &biz.SunoClip{
+		ClipID: "real-clip-1", TaskID: &taskID, AccountID: accID, APIKeyID: keyID,
+		UpstreamStatus: biz.ClipUpstreamSubmitted, MediaStatus: biz.ClipMediaPending,
+	}); err != nil {
+		t.Fatalf("upsert task clip: %v", err)
+	}
+	if byTask, err := repo.ListByTaskID(ctx, taskID); err != nil || len(byTask) != 1 || byTask[0].ClipID != "real-clip-1" {
+		t.Fatalf("ListByTaskID = %+v, %v", byTask, err)
+	}
+
+	// Voice recording task persists structured Result JSONB.
+	vrTaskID := uuid.New()
+	if err := tasks.Create(ctx, &biz.SunoTask{
+		ID: vrTaskID, RequestID: "req-vr-1", APIKeyID: keyID, Operation: biz.VoiceOperationRecording, Status: biz.ClipUpstreamSubmitted,
+	}); err != nil {
+		t.Fatalf("create voice recording task: %v", err)
+	}
+	vrResult := &biz.SunoTaskResult{
+		VoiceRecording: &biz.SunoTaskVoiceRecordingResult{
+			ID:               "vox-clip-1",
+			Status:           biz.ClipUpstreamComplete,
+			SourceClipID:     "src-clip-1",
+			VoiceRecordingID: "rec-vr-1",
+			VocalStartS:      1.5,
+			VocalEndS:        15.0,
+		},
+	}
+	updatedVR, applied, err := tasks.UpdateStatus(ctx, vrTaskID, biz.SunoTaskUpdate{
+		Status:    biz.ClipUpstreamComplete,
+		AccountID: &accID,
+		Result:    vrResult,
+	})
+	if err != nil || !applied || updatedVR.Status != biz.ClipUpstreamComplete ||
+		updatedVR.Result == nil || updatedVR.Result.VoiceRecording == nil ||
+		updatedVR.Result.VoiceRecording.VoiceRecordingID != "rec-vr-1" ||
+		updatedVR.Result.VoiceRecording.VocalStartS != 1.5 || updatedVR.Result.VoiceRecording.VocalEndS != 15.0 {
+		t.Fatalf("UpdateStatus voice recording result = %+v, applied=%v, err=%v", updatedVR, applied, err)
+	}
+
+	// Stems and MIDI task results persist via JSONB.
+	stemsTaskID := uuid.New()
+	if err := tasks.Create(ctx, &biz.SunoTask{
+		ID: stemsTaskID, RequestID: "req-stems-1", APIKeyID: keyID, Operation: "stems", Status: biz.ClipUpstreamSubmitted,
+	}); err != nil {
+		t.Fatalf("create stems task: %v", err)
+	}
+	updatedStems, applied, err := tasks.UpdateStatus(ctx, stemsTaskID, biz.SunoTaskUpdate{
+		Status: biz.ClipUpstreamQueued,
+		Result: &biz.SunoTaskResult{
+			Stems: &biz.SunoTaskStemsResult{
+				SourceAudioID: "src-1",
+				Mode:          "two",
+				Entries: []biz.SunoTaskStemEntry{
+					{AudioID: "st-1", Name: "vocals", Take: 1},
+					{AudioID: "st-2", Name: "instrumental", Take: 1},
+				},
+			},
+		},
+	})
+	if err != nil || !applied || updatedStems.Result == nil || updatedStems.Result.Stems == nil ||
+		len(updatedStems.Result.Stems.Entries) != 2 || updatedStems.Result.Stems.Entries[0].Name != "vocals" {
+		t.Fatalf("UpdateStatus stems result = %+v, applied=%v, err=%v", updatedStems, applied, err)
+	}
+
+	midiTaskID := uuid.New()
+	if err := tasks.Create(ctx, &biz.SunoTask{
+		ID: midiTaskID, RequestID: "req-midi-1", APIKeyID: keyID, Operation: "midi", Status: biz.ClipUpstreamSubmitted,
+	}); err != nil {
+		t.Fatalf("create midi task: %v", err)
+	}
+	updatedMIDI, applied, err := tasks.UpdateStatus(ctx, midiTaskID, biz.SunoTaskUpdate{
+		Status: biz.ClipUpstreamComplete,
+		Result: &biz.SunoTaskResult{
+			MIDI: &biz.SunoTaskMIDIResult{
+				ClipID:    "src-1",
+				ObjectKey: "clips/src-1/transcription.mid",
+				Instruments: []biz.SunoMIDIInstrument{
+					{Name: "Piano", Program: 0, IsDrum: false, NoteCount: 42},
+				},
+			},
+		},
+	})
+	if err != nil || !applied || updatedMIDI.Result == nil || updatedMIDI.Result.MIDI == nil ||
+		updatedMIDI.Result.MIDI.ObjectKey != "clips/src-1/transcription.mid" ||
+		len(updatedMIDI.Result.MIDI.Instruments) != 1 || updatedMIDI.Result.MIDI.Instruments[0].NoteCount != 42 {
+		t.Fatalf("UpdateStatus midi result = %+v, applied=%v, err=%v", updatedMIDI, applied, err)
 	}
 }
 

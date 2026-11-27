@@ -367,15 +367,16 @@ func TestSunoGatewayClientErrorIsNotHeldAgainstTheAccount(t *testing.T) {
 
 // asyncFixture wires the pipeline so that generations are submitted in the
 // background, and returns the queue the submit task lands in.
-func asyncFixture(t *testing.T) (*gatewayFixture, string, *SunoAccount, *memSunoClipRepo, *memSunoClipQueue) {
+func asyncFixture(t *testing.T) (*gatewayFixture, string, *SunoAccount, *memSunoClipRepo, *memSunoTaskRepo, *memSunoClipQueue) {
 	t.Helper()
 	f := newGatewayFixture()
 	rawKey, _ := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
 	acc := f.addAccount(t, "acc1", 1, "tok1")
 	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
 	queue := &memSunoClipQueue{}
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
-	return f, rawKey, acc, clipRepo, queue
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	return f, rawKey, acc, clipRepo, taskRepo, queue
 }
 
 func enqueueAsync(f *gatewayFixture, rawKey string) *SunoGatewayResponse {
@@ -386,9 +387,9 @@ func enqueueAsync(f *gatewayFixture, rawKey string) *SunoGatewayResponse {
 
 // A solver or a store that failed just now may work in a minute: nothing has
 // reached Suno, so the task is put back until its deadline instead of the
-// clips being failed, and the account is not held responsible.
+// task being failed, and the account is not held responsible.
 func TestAsyncSubmitWaitsOutTheGatewaysOwnHiccup(t *testing.T) {
-	f, rawKey, acc, clipRepo, queue := asyncFixture(t)
+	f, rawKey, acc, clipRepo, taskRepo, queue := asyncFixture(t)
 	calls := 0
 	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		calls++
@@ -409,9 +410,9 @@ func TestAsyncSubmitWaitsOutTheGatewaysOwnHiccup(t *testing.T) {
 	if len(queue.submits) != 2 || queue.submits[1].Attempt != payload.Attempt+1 || !queue.submits[1].DeadlineAt.Equal(payload.DeadlineAt) {
 		t.Fatalf("submits = %+v; want the task put back once, as its next attempt under the same deadline", queue.submits)
 	}
-	clip, err := clipRepo.GetByClipID(ctx, payload.ClipIDs[0])
-	if err != nil || clip.UpstreamStatus != ClipUpstreamSubmitted {
-		t.Fatalf("clip = %+v, %v; it should still be waiting to be submitted", clip, err)
+	task, err := taskRepo.Get(ctx, payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamSubmitted {
+		t.Fatalf("task = %+v, %v; it should still be waiting to be submitted", task, err)
 	}
 	if got := accountOf(t, f, acc.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive {
 		t.Fatalf("account = %s with cooldown %v; the gateway's hiccup is not its fault", got.Status, got.CooldownUntil)
@@ -420,15 +421,15 @@ func TestAsyncSubmitWaitsOutTheGatewaysOwnHiccup(t *testing.T) {
 	if err := f.uc.SubmitClip(ctx, queue.submits[1]); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	if clip, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0]); clip.UpstreamClipID != "up-1" {
-		t.Fatalf("upstream clip = %q; want up-1", clip.UpstreamClipID)
+	if clip, err := clipRepo.GetByClipID(ctx, "up-1"); err != nil || clip.TaskID == nil || *clip.TaskID != payload.TaskID {
+		t.Fatalf("clip = %+v, %v; want real clip up-1 linked to task", clip, err)
 	}
 }
 
 // The deadline is where the waiting ends: near it the task is handed back,
-// and the delivery that follows closes the clips as timed out.
+// and the delivery that follows closes the task as timed out.
 func TestAsyncSubmitStopsWaitingAtItsDeadline(t *testing.T) {
-	f, rawKey, _, clipRepo, queue := asyncFixture(t)
+	f, rawKey, _, _, taskRepo, queue := asyncFixture(t)
 	f.driver.fn = refuse(http.StatusServiceUnavailable, `{"error":"Failed to solve upstream CAPTCHA","code":"captcha_solve_failed"}`)
 	ctx := context.Background()
 
@@ -448,17 +449,17 @@ func TestAsyncSubmitStopsWaitingAtItsDeadline(t *testing.T) {
 	if err := f.uc.SubmitClip(ctx, payload); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	clip, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0])
-	if clip.UpstreamStatus != ClipUpstreamError || clip.ErrorStage != ClipErrStageSubmitTimeout {
-		t.Fatalf("clip = %+v; want it closed as submit_timeout", clip)
+	task, _ := taskRepo.Get(ctx, payload.TaskID)
+	if task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitTimeout {
+		t.Fatalf("task = %+v; want it closed as submit_timeout", task)
 	}
 }
 
 // A generation Suno answered is never asked for again. When the gateway
-// cannot record it, the bookkeeping is tried again, and the clip is then
+// cannot record it, the bookkeeping is tried again, and the task is then
 // given up as unknown, which claims neither success nor failure.
 func TestAsyncSubmitGivesUpAsUnknownWhenItCannotRecordTheClip(t *testing.T) {
-	f, rawKey, acc, clipRepo, queue := asyncFixture(t)
+	f, rawKey, acc, clipRepo, taskRepo, queue := asyncFixture(t)
 	f.driver.fn = refuse(http.StatusOK, `{"id":"up-1","status":"submitted"}`)
 	ctx := context.Background()
 
@@ -467,16 +468,16 @@ func TestAsyncSubmitGivesUpAsUnknownWhenItCannotRecordTheClip(t *testing.T) {
 	}
 	payload := queue.submits[0]
 
-	// A bind that fails twice still goes through on the third try.
+	// A clip write that fails twice still goes through on the third try.
 	clipRepo.bindErrs = sunoBindAttempts - 1
 	if err := f.uc.SubmitClip(ctx, payload); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	if clip, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0]); clip.UpstreamClipID != "up-1" || clip.UpstreamStatus != ClipUpstreamSubmitted {
-		t.Fatalf("clip = %+v; want it bound on the try that got through", clip)
+	if clip, err := clipRepo.GetByClipID(ctx, "up-1"); err != nil || clip.UpstreamStatus != ClipUpstreamSubmitted {
+		t.Fatalf("clip = %+v, %v; want it stored on the try that got through", clip, err)
 	}
 
-	// One that never gets through leaves the clip unknown, and Suno is not
+	// One that never gets through leaves the task unknown, and Suno is not
 	// asked for the song twice.
 	next := enqueueAsync(f, rawKey)
 	if next.StatusCode != http.StatusOK {
@@ -487,19 +488,19 @@ func TestAsyncSubmitGivesUpAsUnknownWhenItCannotRecordTheClip(t *testing.T) {
 	if err := f.uc.SubmitClip(ctx, payload); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	clip, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0])
-	if clip.UpstreamStatus != ClipUpstreamUnknown || clip.ErrorStage != ClipErrStageSubmitUnknown || !strings.Contains(clip.ErrorMessage, "storage is down") {
-		t.Fatalf("clip = %+v; want it unknown with what stopped the recording", clip)
+	task, _ := taskRepo.Get(ctx, payload.TaskID)
+	if task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown || !strings.Contains(task.ErrorMessage, "storage is down") {
+		t.Fatalf("task = %+v; want it unknown with what stopped the recording", task)
 	}
 	if got := accountOf(t, f, acc.ID); got.Status != SunoAccountStatusActive {
 		t.Fatalf("account = %s; the gateway's storage is not its fault", got.Status)
 	}
 }
 
-// A solver that is off will not come back by itself: the clips are failed
+// A solver that is off will not come back by itself: the task is failed
 // with the reason, and the account is still not held responsible.
 func TestAsyncSubmitFailsCleanlyWhenCaptchaIsOff(t *testing.T) {
-	f, rawKey, acc, clipRepo, queue := asyncFixture(t)
+	f, rawKey, acc, _, taskRepo, queue := asyncFixture(t)
 	f.driver.fn = refuse(http.StatusServiceUnavailable, `{"error":"Upstream requires CAPTCHA but captcha solver is disabled","code":"captcha_required"}`)
 
 	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
@@ -509,9 +510,9 @@ func TestAsyncSubmitFailsCleanlyWhenCaptchaIsOff(t *testing.T) {
 	if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	clip, _ := clipRepo.GetByClipID(context.Background(), payload.ClipIDs[0])
-	if clip.UpstreamStatus != ClipUpstreamError || !strings.Contains(clip.ErrorMessage, "captcha solver is disabled") {
-		t.Fatalf("clip = %+v; want it failed with the driver's reason", clip)
+	task, _ := taskRepo.Get(context.Background(), payload.TaskID)
+	if task.Status != ClipUpstreamError || !strings.Contains(task.ErrorMessage, "captcha solver is disabled") {
+		t.Fatalf("task = %+v; want it failed with the driver's reason", task)
 	}
 	if got := accountOf(t, f, acc.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive {
 		t.Fatalf("account = %s with cooldown %v; nothing should have been held against it", got.Status, got.CooldownUntil)

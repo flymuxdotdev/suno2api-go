@@ -28,7 +28,7 @@ func (r *sunoClipRepo) UpsertSubmitted(ctx context.Context, c *biz.SunoClip) err
 	}
 	err := r.data.db.SunoClip.Create().
 		SetClipID(c.ClipID).
-		SetUpstreamClipID(c.UpstreamClipID).
+		SetNillableTaskID(c.TaskID).
 		SetAccountID(c.AccountID).
 		SetAPIKeyID(c.APIKeyID).
 		SetRequestID(c.RequestID).
@@ -54,18 +54,6 @@ func (r *sunoClipRepo) UpsertSubmitted(ctx context.Context, c *biz.SunoClip) err
 	return nil
 }
 
-func (r *sunoClipRepo) BindUpstream(ctx context.Context, clipID string, accountID uuid.UUID, upstreamClipID string) error {
-	_, err := r.data.db.SunoClip.Update().
-		Where(
-			sunoclip.ClipIDEQ(clipID),
-			sunoclip.UpstreamClipIDEQ(""),
-		).
-		SetAccountID(accountID).
-		SetUpstreamClipID(upstreamClipID).
-		Save(ctx)
-	return err
-}
-
 func (r *sunoClipRepo) GetByClipID(ctx context.Context, clipID string) (*biz.SunoClip, error) {
 	row, err := r.data.db.SunoClip.Query().
 		Where(sunoclip.ClipIDEQ(clipID)).
@@ -77,6 +65,21 @@ func (r *sunoClipRepo) GetByClipID(ctx context.Context, clipID string) (*biz.Sun
 		return nil, err
 	}
 	return sunoClipToBiz(row), nil
+}
+
+func (r *sunoClipRepo) ListByTaskID(ctx context.Context, taskID uuid.UUID) ([]*biz.SunoClip, error) {
+	rows, err := r.data.db.SunoClip.Query().
+		Where(sunoclip.TaskIDEQ(taskID)).
+		Order(sunoclip.ByCreatedAt(sql.OrderAsc()), sunoclip.ByClipID(sql.OrderAsc())).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*biz.SunoClip, len(rows))
+	for i, row := range rows {
+		out[i] = sunoClipToBiz(row)
+	}
+	return out, nil
 }
 
 func (r *sunoClipRepo) UpdateUpstream(ctx context.Context, clipID string, upd biz.SunoClipUpstreamUpdate) (*biz.SunoClip, bool, error) {
@@ -222,7 +225,7 @@ func sunoClipToBiz(row *ent.SunoClip) *biz.SunoClip {
 	return &biz.SunoClip{
 		ID:                    row.ID,
 		ClipID:                row.ClipID,
-		UpstreamClipID:        row.UpstreamClipID,
+		TaskID:                row.TaskID,
 		AccountID:             row.AccountID,
 		APIKeyID:              row.APIKeyID,
 		RequestID:             row.RequestID,

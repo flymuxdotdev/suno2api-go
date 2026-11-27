@@ -28,6 +28,8 @@ type Tx struct {
 	SunoProxy *SunoProxyClient
 	// SunoResource is the client for interacting with the SunoResource builders.
 	SunoResource *SunoResourceClient
+	// SunoTask is the client for interacting with the SunoTask builders.
+	SunoTask *SunoTaskClient
 	// SunoUsageLog is the client for interacting with the SunoUsageLog builders.
 	SunoUsageLog *SunoUsageLogClient
 	// SunoVoice is the client for interacting with the SunoVoice builders.
@@ -187,6 +189,7 @@ func (tx *Tx) init() {
 	tx.SunoGroup = NewSunoGroupClient(tx.config)
 	tx.SunoProxy = NewSunoProxyClient(tx.config)
 	tx.SunoResource = NewSunoResourceClient(tx.config)
+	tx.SunoTask = NewSunoTaskClient(tx.config)
 	tx.SunoUsageLog = NewSunoUsageLogClient(tx.config)
 	tx.SunoVoice = NewSunoVoiceClient(tx.config)
 	tx.SunoVoiceInstance = NewSunoVoiceInstanceClient(tx.config)

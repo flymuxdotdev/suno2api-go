@@ -9,7 +9,6 @@ import (
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
 	"github.com/aapeli/suno2api-go/internal/biz"
-	"google.golang.org/protobuf/types/known/emptypb"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
@@ -42,18 +41,19 @@ func wantGatewayError(t *testing.T, err error, status int, reason string) {
 func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("list voices", func(t *testing.T) {
-		gw := &recordingGateway{resp: &biz.SunoGatewayResponse{StatusCode: http.StatusOK, Body: []byte(`{"voices":[{"id":"v-1","name":"My voice","description":null,"source":"recording","is_public":false,"is_owned":true,"status":"ready","language":"en","error":null}]}`)}}
+	t.Run("get voice", func(t *testing.T) {
+		gw := &recordingGateway{resp: &biz.SunoGatewayResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"v-1","name":"My voice","description":null,"source":"recording","status":"ready","language":"en","error":null}`)}}
 		svc := &SunoGatewayService{uc: gw}
-		out, err := svc.V0ListVoices(ctx, &sunov0.V0ListVoicesRequest{})
+		out, err := svc.V0GetVoice(ctx, &sunov0.V0VoiceIDRequest{Id: " v-1 "})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := gw.got; got.Method != http.MethodGet || got.Path != "/v0/voices" || len(got.Body) != 0 ||
-			got.Route.Operation != biz.VoiceOperationEnroll || got.Route.VoiceStep != biz.VoiceStepListVoices || got.Route.Capability != biz.SunoCapVoiceRead {
+		if got := gw.got; got.Method != http.MethodGet || got.Path != "/v0/voices/v-1" || len(got.Body) != 0 ||
+			got.Route.Operation != biz.VoiceOperationEnroll || got.Route.VoiceStep != biz.VoiceStepGetVoice ||
+			got.Route.Capability != biz.SunoCapVoiceRead || got.Route.AffinityID != "v-1" {
 			t.Errorf("request = %+v", got)
 		}
-		if len(out.GetVoices()) != 1 || out.GetVoices()[0].GetId() != "v-1" || out.GetVoices()[0].GetStatus() != "ready" {
+		if out.GetId() != "v-1" || out.GetStatus() != "ready" {
 			t.Errorf("response = %+v", out)
 		}
 	})
@@ -87,7 +87,7 @@ func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 	})
 
 	t.Run("upload recording", func(t *testing.T) {
-		gw := &recordingGateway{resp: &biz.SunoGatewayResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"clip-1","status":"complete","source_clip_id":"","voice_recording_id":"rec-9","vocal_start_s":0,"vocal_end_s":12,"vocal_audio_url":""}`)}}
+		gw := &recordingGateway{resp: &biz.SunoGatewayResponse{StatusCode: http.StatusOK, Body: []byte(`{"task_id":"task-9","status":"submitted","created_at":"2026-11-27T00:00:00Z"}`)}}
 		svc := &SunoGatewayService{uc: gw}
 		start, end := 2.5, 12.0
 		out, err := svc.V0UploadVoiceRecording(ctx, &sunov0.V0UploadVoiceRecordingRequest{
@@ -108,8 +108,18 @@ func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 		if got.ContentType == "application/json" {
 			t.Error("the recording was sent as JSON")
 		}
-		if out.GetVoiceRecordingId() != "rec-9" || out.GetStatus() != "complete" {
+		if out.GetTaskId() != "task-9" || out.GetStatus() != "submitted" || out.GetCreatedAt() != "2026-11-27T00:00:00Z" {
 			t.Errorf("response = %+v", out)
+		}
+	})
+
+	t.Run("verification recording requires voice_recording_id", func(t *testing.T) {
+		gw := &recordingGateway{}
+		svc := &SunoGatewayService{uc: gw}
+		_, err := svc.V0UploadVoiceRecording(ctx, &sunov0.V0UploadVoiceRecordingRequest{File: []byte("x"), RecordingType: "verification"})
+		wantGatewayError(t, err, http.StatusBadRequest, "INVALID_REQUEST")
+		if gw.got.Route != nil {
+			t.Errorf("the gateway was asked: %+v", gw.got)
 		}
 	})
 
@@ -117,6 +127,16 @@ func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 		gw := &recordingGateway{}
 		svc := &SunoGatewayService{uc: gw}
 		_, err := svc.V0UploadVoiceRecording(ctx, &sunov0.V0UploadVoiceRecordingRequest{File: []byte("x"), RecordingType: "acapella"})
+		wantGatewayError(t, err, http.StatusBadRequest, "INVALID_REQUEST")
+		if gw.got.Route != nil {
+			t.Errorf("the gateway was asked: %+v", gw.got)
+		}
+	})
+
+	t.Run("phrase requires voice_recording_id", func(t *testing.T) {
+		gw := &recordingGateway{}
+		svc := &SunoGatewayService{uc: gw}
+		_, err := svc.V0GetVoicePhrase(ctx, &sunov0.V0VoicePhraseRequest{Language: "en"})
 		wantGatewayError(t, err, http.StatusBadRequest, "INVALID_REQUEST")
 		if gw.got.Route != nil {
 			t.Errorf("the gateway was asked: %+v", gw.got)
@@ -141,18 +161,19 @@ func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 		}
 	})
 
-	t.Run("list verifications", func(t *testing.T) {
-		gw := &recordingGateway{resp: &biz.SunoGatewayResponse{StatusCode: http.StatusOK, Body: []byte(`{"verifications":[{"id":"ver-1","status":"approved","voice_recording_id":"rec-1","verification_recording_id":"rec-2","verification_prompt_text":"请朗读这句话"}]}`)}}
+	t.Run("get verification", func(t *testing.T) {
+		gw := &recordingGateway{resp: &biz.SunoGatewayResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"ver-1","status":"approved","voice_recording_id":"rec-1","verification_recording_id":"rec-2","verification_prompt_text":"请朗读这句话"}`)}}
 		svc := &SunoGatewayService{uc: gw}
-		out, err := svc.V0ListVoiceVerifications(ctx, &emptypb.Empty{})
+		out, err := svc.V0GetVoiceVerification(ctx, &sunov0.V0VoiceVerificationIDRequest{Id: " ver-1 "})
 		if err != nil {
 			t.Fatal(err)
 		}
 		got := gw.got
-		if got.Method != http.MethodGet || got.Path != "/v0/voices/verifications" || got.Route.VoiceStep != biz.VoiceStepListVerifications {
+		if got.Method != http.MethodGet || got.Path != "/v0/voices/verifications/ver-1" ||
+			got.Route.VoiceStep != biz.VoiceStepGetVerification || got.Route.AffinityID != "ver-1" {
 			t.Errorf("request = %+v", got)
 		}
-		if len(out.GetVerifications()) != 1 || out.GetVerifications()[0].GetStatus() != "approved" {
+		if out.GetId() != "ver-1" || out.GetStatus() != "approved" {
 			t.Errorf("response = %+v", out)
 		}
 	})

@@ -107,18 +107,6 @@ func (r *sunoVoiceRepo) GetVoice(ctx context.Context, id uuid.UUID) (*biz.SunoVo
 	return sunoVoiceToBiz(row), nil
 }
 
-func (r *sunoVoiceRepo) ListVoices(ctx context.Context) ([]*biz.SunoVoice, error) {
-	rows, err := r.data.db.SunoVoice.Query().Order(ent.Desc(sunovoice.FieldCreatedAt)).All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*biz.SunoVoice, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, sunoVoiceToBiz(row))
-	}
-	return out, nil
-}
-
 func (r *sunoVoiceRepo) SetVoiceError(ctx context.Context, id uuid.UUID, message string) error {
 	_, err := r.data.db.SunoVoice.Update().
 		Where(sunovoice.IDEQ(id)).

@@ -33,6 +33,10 @@ func cloneClip(c *SunoClip) *SunoClip {
 		return nil
 	}
 	cp := *c
+	if c.TaskID != nil {
+		tid := *c.TaskID
+		cp.TaskID = &tid
+	}
 	if c.Duration != nil {
 		d := *c.Duration
 		cp.Duration = &d
@@ -43,6 +47,10 @@ func cloneClip(c *SunoClip) *SunoClip {
 func (r *memSunoClipRepo) UpsertSubmitted(_ context.Context, c *SunoClip) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.bindErrs > 0 {
+		r.bindErrs--
+		return errors.New("storage is down")
+	}
 	if _, exists := r.clips[c.ClipID]; exists {
 		return nil
 	}
@@ -61,6 +69,24 @@ func (r *memSunoClipRepo) GetByClipID(_ context.Context, clipID string) (*SunoCl
 		return nil, ErrSunoClipNotFound
 	}
 	return cloneClip(c), nil
+}
+
+func (r *memSunoClipRepo) ListByTaskID(_ context.Context, taskID uuid.UUID) ([]*SunoClip, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*SunoClip
+	for _, c := range r.clips {
+		if c.TaskID != nil && *c.TaskID == taskID {
+			out = append(out, cloneClip(c))
+		}
+	}
+	slices.SortFunc(out, func(a, b *SunoClip) int {
+		if cmp := a.CreatedAt.Compare(b.CreatedAt); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.ClipID, b.ClipID)
+	})
+	return out, nil
 }
 
 func (r *memSunoClipRepo) UpdateUpstream(_ context.Context, clipID string, upd SunoClipUpstreamUpdate) (*SunoClip, bool, error) {
@@ -141,29 +167,168 @@ func (r *memSunoClipRepo) UpdateMedia(_ context.Context, clipID string, upd Suno
 	return cloneClip(c), true, nil
 }
 
-func (r *memSunoClipRepo) BindUpstream(_ context.Context, clipID string, accountID uuid.UUID, upstreamClipID string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.bindErrs > 0 {
-		r.bindErrs--
-		return errors.New("storage is down")
-	}
-	c, ok := r.clips[clipID]
-	if !ok {
-		return ErrSunoClipNotFound
-	}
-	if c.UpstreamClipID == "" {
-		c.AccountID = accountID
-		c.UpstreamClipID = upstreamClipID
-	}
-	return nil
-}
-
 func (r *memSunoClipRepo) stamp() time.Time {
 	if r.now != nil {
 		return r.now()
 	}
 	return time.Now().UTC()
+}
+
+type memSunoTaskRepo struct {
+	mu    sync.Mutex
+	tasks map[uuid.UUID]*SunoTask
+	now   func() time.Time
+}
+
+func newMemSunoTaskRepo() *memSunoTaskRepo {
+	return &memSunoTaskRepo{tasks: map[uuid.UUID]*SunoTask{}}
+}
+
+func cloneTaskResult(r *SunoTaskResult) *SunoTaskResult {
+	if r == nil {
+		return nil
+	}
+	res := *r
+	if r.VoiceRecording != nil {
+		vr := *r.VoiceRecording
+		res.VoiceRecording = &vr
+	}
+	if r.Stems != nil {
+		st := *r.Stems
+		if len(r.Stems.Entries) > 0 {
+			st.Entries = append([]SunoTaskStemEntry(nil), r.Stems.Entries...)
+		}
+		res.Stems = &st
+	}
+	if r.MIDI != nil {
+		m := *r.MIDI
+		if len(r.MIDI.Instruments) > 0 {
+			m.Instruments = append([]SunoMIDIInstrument(nil), r.MIDI.Instruments...)
+		}
+		res.MIDI = &m
+	}
+	if len(r.PendingObjectKeys) > 0 {
+		res.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
+	}
+	return &res
+}
+
+func cloneTask(t *SunoTask) *SunoTask {
+	if t == nil {
+		return nil
+	}
+	cp := *t
+	if t.AccountID != nil {
+		id := *t.AccountID
+		cp.AccountID = &id
+	}
+	cp.Result = cloneTaskResult(t.Result)
+	return &cp
+}
+
+func (r *memSunoTaskRepo) stamp() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now().UTC()
+}
+
+func (r *memSunoTaskRepo) Create(_ context.Context, t *SunoTask) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := cloneTask(t)
+	if cp.ID == uuid.Nil {
+		cp.ID = uuid.New()
+		t.ID = cp.ID
+	}
+	if cp.Status == "" {
+		cp.Status = ClipUpstreamSubmitted
+	}
+	cp.CreatedAt = r.stamp()
+	cp.UpdatedAt = cp.CreatedAt
+	r.tasks[cp.ID] = cp
+	return nil
+}
+
+func (r *memSunoTaskRepo) Get(_ context.Context, id uuid.UUID) (*SunoTask, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[id]
+	if !ok {
+		return nil, ErrSunoTaskNotFound
+	}
+	return cloneTask(t), nil
+}
+
+func (r *memSunoTaskRepo) MarkSubmitted(_ context.Context, id, accountID uuid.UUID, creditsUsed int) (*SunoTask, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[id]
+	if !ok {
+		return nil, false, ErrSunoTaskNotFound
+	}
+	if t.Status != ClipUpstreamSubmitted || t.AccountID != nil {
+		return cloneTask(t), false, nil
+	}
+	aid := accountID
+	t.AccountID = &aid
+	t.Status = ClipUpstreamQueued
+	t.CreditsUsed = creditsUsed
+	t.UpdatedAt = r.stamp()
+	return cloneTask(t), true, nil
+}
+
+func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd SunoTaskUpdate) (*SunoTask, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[id]
+	if !ok {
+		return nil, false, ErrSunoTaskNotFound
+	}
+	if t.IsTerminal() {
+		return cloneTask(t), false, nil
+	}
+	if upd.Status != "" {
+		t.Status = upd.Status
+	}
+	if upd.AccountID != nil {
+		aid := *upd.AccountID
+		t.AccountID = &aid
+	}
+	if upd.Model != nil {
+		t.Model = *upd.Model
+	}
+	if upd.ErrorStage != nil {
+		t.ErrorStage = *upd.ErrorStage
+	}
+	if upd.ErrorMessage != nil {
+		t.ErrorMessage = *upd.ErrorMessage
+	}
+	if upd.CreditsUsed != nil {
+		t.CreditsUsed = *upd.CreditsUsed
+	}
+	if upd.Result != nil {
+		t.Result = cloneTaskResult(upd.Result)
+	}
+	t.UpdatedAt = r.stamp()
+	return cloneTask(t), true, nil
+}
+
+func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before time.Time, limit int) ([]*SunoTask, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*SunoTask
+	for _, t := range r.tasks {
+		if t.Status != ClipUpstreamSubmitted || t.AccountID != nil || !t.UpdatedAt.Before(before) {
+			continue
+		}
+		out = append(out, cloneTask(t))
+	}
+	slices.SortFunc(out, func(a, b *SunoTask) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }
 
 func (r *memSunoClipRepo) ListStale(_ context.Context, before time.Time, limit int) ([]*SunoClip, error) {
@@ -191,17 +356,29 @@ type memSunoClipQueue struct {
 	submits []SunoSubmitClipPayload
 	polls   []SunoPollClipPayload
 	ingests []SunoMediaIngestPayload
+	midis   []SunoMIDIPayload
 	// delays holds the delay asked for each poll and ingest, in order.
 	delays []time.Duration
 	// pollErr and ingestErr make the matching enqueue fail, as a queue
 	// that cannot be reached would.
-	pollErr, ingestErr error
+	pollErr, ingestErr, midiErr error
 }
 
 func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, _ time.Duration) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.submits = append(q.submits, p)
+	return nil
+}
+
+func (q *memSunoClipQueue) EnqueueMIDI(_ context.Context, p SunoMIDIPayload, delay time.Duration) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.midiErr != nil {
+		return q.midiErr
+	}
+	q.midis = append(q.midis, p)
+	q.delays = append(q.delays, delay)
 	return nil
 }
 
@@ -281,11 +458,12 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 	f.addAccount(t, "acc1", 1, "tok1")
 
 	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
 	queue := &memSunoClipQueue{}
 	store := newMemObjectStore()
 	obs := &recordingObserver{}
 
-	pipeline := NewSunoClipPipelineUsecase(clipRepo, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	pipeline := NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
 	pipeline.AddObserver(obs)
 	pipeline.httpGet = func(_ context.Context, rawURL string) ([]byte, string, error) {
 		if strings.Contains(rawURL, "audio") {
@@ -295,7 +473,7 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 	}
 	f.uc.pipeline = pipeline
 
-	// 1. POST /v0/audio submits and enqueues poll_clip immediately.
+	// 1. POST /v0/audio creates a suno_tasks record and returns task_id (< 50ms).
 	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		switch req.Path {
 		case "/v0/audio":
@@ -329,46 +507,76 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 	if submitResp.StatusCode != 200 {
 		t.Fatalf("submit status=%d body=%s", submitResp.StatusCode, submitResp.Body)
 	}
-	if len(queue.submits) != 1 || len(queue.submits[0].ClipIDs) != 2 {
-		t.Fatalf("expected 1 async submit enqueued with 2 local clip IDs, got %+v", queue.submits)
+	var submitOut struct {
+		TaskID string `json:"task_id"`
+		Status string `json:"status"`
 	}
-	localID := queue.submits[0].ClipIDs[0]
+	if err := json.Unmarshal(submitResp.Body, &submitOut); err != nil || submitOut.TaskID == "" || submitOut.Status != ClipUpstreamSubmitted {
+		t.Fatalf("unexpected submit body: %s (err=%v)", submitResp.Body, err)
+	}
+	if len(queue.submits) != 1 || queue.submits[0].TaskID.String() != submitOut.TaskID {
+		t.Fatalf("expected 1 async submit enqueued for task %s, got %+v", submitOut.TaskID, queue.submits)
+	}
 
-	// 1b. Worker executes SubmitClip, binding localID -> upstream "clip-99" and enqueueing PollClip.
+	getTask := func(key string) *SunoGatewayResponse {
+		return f.uc.Handle(context.Background(), SunoGatewayRequest{
+			Method:      http.MethodGet,
+			Path:        "/v0/tasks/" + submitOut.TaskID,
+			BearerToken: key,
+			Route: &SunoGatewayRoute{
+				Operation:     "generate",
+				Capability:    SunoCapAudio,
+				AffinityID:    submitOut.TaskID,
+				LocalTaskRead: true,
+			},
+		})
+	}
+
+	// 1a. Before SubmitClip runs, GET /v0/tasks/{id} returns submitted with clips:[].
+	preResp := getTask(rawKeyB)
+	if preResp.StatusCode != 200 || !strings.Contains(string(preResp.Body), `"status":"submitted"`) || !strings.Contains(string(preResp.Body), `"clips":[]`) {
+		t.Fatalf("pre-submit task = %d %s", preResp.StatusCode, preResp.Body)
+	}
+
+	// 1b. Worker executes SubmitClip, recording real Suno clip "clip-99" and enqueueing PollClip.
 	if err := f.uc.SubmitClip(context.Background(), queue.submits[0]); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	if len(queue.polls) != 1 || queue.polls[0].ClipID != localID {
-		t.Fatalf("expected 1 poll enqueued for localID %s, got %+v", localID, queue.polls)
+	if len(queue.polls) != 1 || queue.polls[0].ClipID != "clip-99" {
+		t.Fatalf("expected 1 poll enqueued for real clip-99, got %+v", queue.polls)
 	}
 
 	// 2. PollClip fetches upstream "clip-99", transitions upstream -> complete, and observer enqueues media_ingest.
 	if err := pipeline.PollClip(context.Background(), queue.polls[0]); err != nil {
 		t.Fatalf("PollClip: %v", err)
 	}
-	if len(queue.ingests) != 1 || queue.ingests[0].ClipID != localID {
-		t.Fatalf("expected media_ingest enqueued by observer for %s, got %+v", localID, queue.ingests)
+	if len(queue.ingests) != 1 || queue.ingests[0].ClipID != "clip-99" {
+		t.Fatalf("expected media_ingest enqueued by observer for clip-99, got %+v", queue.ingests)
 	}
 
-	// 3. Before media_ingest finishes, GET /v0/audio/{id} gates status to "streaming" (even from Key B!).
+	// 3. Before media_ingest finishes, GET /v0/audio/{id} and GET /v0/tasks/{id} gate status to "streaming" (no upstream CDN fallback).
 	midResp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
-		Path:        "/v0/audio/" + localID,
+		Path:        "/v0/audio/clip-99",
 		BearerToken: rawKeyB,
 		Route: &SunoGatewayRoute{
 			Operation:     "generate",
 			Capability:    SunoCapAudio,
 			AffinityMode:  AffinityPreferred,
 			AffinityType:  SunoResourceClip,
-			AffinityID:    localID,
+			AffinityID:    "clip-99",
 			LocalClipRead: true,
 		},
 	})
-	if midResp.StatusCode != 200 || !strings.Contains(string(midResp.Body), `"status":"streaming"`) {
-		t.Fatalf("expected gated streaming before S3 ingest, got %d %s", midResp.StatusCode, midResp.Body)
+	if midResp.StatusCode != 200 || !strings.Contains(string(midResp.Body), `"status":"streaming"`) || strings.Contains(string(midResp.Body), "cdn.suno.ai") {
+		t.Fatalf("expected gated streaming without cdn fallback, got %d %s", midResp.StatusCode, midResp.Body)
+	}
+	midTask := getTask(rawKeyB)
+	if midTask.StatusCode != 200 || !strings.Contains(string(midTask.Body), `"status":"streaming"`) || !strings.Contains(string(midTask.Body), `"id":"clip-99"`) {
+		t.Fatalf("expected task streaming with real clip-99, got %d %s", midTask.StatusCode, midTask.Body)
 	}
 
-	// 4. IngestMedia uploads audio & cover to deterministic S3 keys.
+	// 4. IngestMedia uploads audio & cover to deterministic S3 keys under real clip-99.
 	if err := pipeline.IngestMedia(context.Background(), queue.ingests[0]); err != nil {
 		t.Fatalf("IngestMedia: %v", err)
 	}
@@ -376,34 +584,40 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 	if err := pipeline.IngestMedia(context.Background(), queue.ingests[0]); err != nil {
 		t.Fatalf("second IngestMedia: %v", err)
 	}
-	if store.puts[ClipAudioObjectKey(localID)] != 1 || store.puts[ClipCoverObjectKey(localID)] != 1 {
+	if store.puts[ClipAudioObjectKey("clip-99")] != 1 || store.puts[ClipCoverObjectKey("clip-99")] != 1 {
 		t.Fatalf("expected exactly 1 S3 put per asset, got %+v", store.puts)
 	}
 
-	// 5. GET /v0/audio/{id} now returns "complete" + S3 presigned cover + CreditsUsed=5.
+	// 5. GET /v0/tasks/{id} and GET /v0/audio/{id} now return "complete" + signed audio_url + cover_image_url + CreditsUsed=5.
+	doneTask := getTask(rawKeyB)
+	if doneTask.StatusCode != 200 || doneTask.CreditsUsed != 5 || !strings.Contains(string(doneTask.Body), `"status":"complete"`) || !strings.Contains(string(doneTask.Body), `"audio_url":"https://s3.local/clips/clip-99/audio.mp3`) {
+		t.Fatalf("expected complete task with signed audio_url and credits=5, got %d credits=%d body=%s", doneTask.StatusCode, doneTask.CreditsUsed, doneTask.Body)
+	}
 	doneResp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodGet,
-		Path:        "/v0/audio/" + localID,
+		Path:        "/v0/audio/clip-99",
 		BearerToken: rawKeyB,
 		Route: &SunoGatewayRoute{
 			Operation:     "generate",
 			Capability:    SunoCapAudio,
 			AffinityMode:  AffinityPreferred,
 			AffinityType:  SunoResourceClip,
-			AffinityID:    localID,
+			AffinityID:    "clip-99",
 			LocalClipRead: true,
 		},
 	})
 	var clipOut V0AudioClipResponse
 	_ = json.Unmarshal(doneResp.Body, &clipOut)
-	if clipOut.Status != ClipUpstreamComplete || doneResp.CreditsUsed != 5 || clipOut.CoverImageURL == nil || !strings.Contains(*clipOut.CoverImageURL, "https://s3.local/clips/"+localID+"/cover.jpg") {
+	if clipOut.Status != ClipUpstreamComplete || doneResp.CreditsUsed != 5 ||
+		clipOut.AudioURL == nil || !strings.Contains(*clipOut.AudioURL, "https://s3.local/clips/clip-99/audio.mp3") ||
+		clipOut.CoverImageURL == nil || !strings.Contains(*clipOut.CoverImageURL, "https://s3.local/clips/clip-99/cover.jpg") {
 		t.Fatalf("unexpected complete local clip: %+v credits=%d", clipOut, doneResp.CreditsUsed)
 	}
 
 	// 6. POST /v0/audio/{id}/download returns local S3 presigned URL without hitting upstream.
 	dlResp := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
-		Path:        "/v0/audio/" + localID + "/download",
+		Path:        "/v0/audio/clip-99/download",
 		Body:        []byte(`{"format":"mp3","confirm":true}`),
 		BearerToken: rawKeyB,
 		Route: &SunoGatewayRoute{
@@ -411,12 +625,12 @@ func TestSunoClipTwoStagePipelineAndLocalRead(t *testing.T) {
 			Capability:    SunoCapAudio,
 			AffinityMode:  AffinityPreferred,
 			AffinityType:  SunoResourceClip,
-			AffinityID:    localID,
+			AffinityID:    "clip-99",
 			LocalClipRead: true,
 			LocalDownload: true,
 		},
 	})
-	if dlResp.StatusCode != 200 || !strings.Contains(string(dlResp.Body), "https://s3.local/clips/"+localID+"/audio.mp3") {
+	if dlResp.StatusCode != 200 || !strings.Contains(string(dlResp.Body), "https://s3.local/clips/clip-99/audio.mp3") {
 		t.Fatalf("unexpected local download resp: %d %s", dlResp.StatusCode, dlResp.Body)
 	}
 
@@ -431,7 +645,7 @@ func TestSunoClipFailureReconciliationDimensions(t *testing.T) {
 	clipRepo := newMemSunoClipRepo()
 	queue := &memSunoClipQueue{}
 	store := newMemObjectStore()
-	pipeline := NewSunoClipPipelineUsecase(clipRepo, queue, store, newMemSunoAccountRepo(), &fakeTokenProvider{}, nil, nil)
+	pipeline := NewSunoClipPipelineUsecase(clipRepo, nil, queue, store, newMemSunoAccountRepo(), &fakeTokenProvider{}, nil, nil)
 	ctx := context.Background()
 
 	// Case 1: Poll deadline exceeded -> upstream_status=unknown (poll_timeout), never misreported as upstream error.
@@ -526,60 +740,77 @@ func TestSunoGatewayThreeTierAffinity(t *testing.T) {
 	}
 }
 
-// The second clip of a mashup travels in the body. A gateway clip ID there
-// reaches Suno as the clip's upstream ID; one still being submitted is
-// waited for; one the gateway does not know is passed on as it is.
-func TestGatewayClipIDsInTheBodyReachSunoAsUpstreamIDs(t *testing.T) {
+func TestGetTaskAggregatesPartialSuccessAndErrors(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
-	f.addAccount(t, "acc1", 1, "tok1")
 	clipRepo := newMemSunoClipRepo()
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	taskRepo := newMemSunoTaskRepo()
+	store := newMemObjectStore()
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, nil, store, f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
 	ctx := context.Background()
-	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
-		ClipID: "local-2", AccountID: uuid.New(), APIKeyID: k.ID, UpstreamClipID: "up-2",
-		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
-	})
-	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
-		ClipID: "local-pending", APIKeyID: k.ID, UpstreamStatus: ClipUpstreamSubmitted, MediaStatus: ClipMediaPending,
-	})
 
-	var bodies []string
-	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
-		bodies = append(bodies, string(req.Body))
-		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"new-clip","status":"submitted"}`)}, nil
-	}
-	mashup := func(extra string) *SunoGatewayResponse {
-		body, _ := json.Marshal(map[string]any{"additional_audio_id": extra, "duration": 45})
+	getTask := func(id string) *SunoGatewayResponse {
 		return f.uc.Handle(ctx, SunoGatewayRequest{
-			Method:      http.MethodPost,
-			Path:        "/v0/audio/src-1/mashups",
-			Body:        body,
+			Method:      http.MethodGet,
+			Path:        "/v0/tasks/" + id,
 			BearerToken: rawKey,
 			Route: &SunoGatewayRoute{
-				Operation: "cover", Capability: SunoCapAudio,
-				AffinityMode: AffinityNone, AffinityType: SunoResourceClip, AffinityID: "src-1",
-				EmitsType: SunoResourceClip, ClipIDFields: []string{"additional_audio_id"},
+				Operation:     "generate",
+				Capability:    SunoCapAudio,
+				AffinityID:    id,
+				LocalTaskRead: true,
 			},
 		})
 	}
 
-	if resp := mashup("local-2"); resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d body = %s", resp.StatusCode, resp.Body)
+	// Invalid / unknown task IDs return 404.
+	if r := getTask("not-a-uuid"); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("invalid task id: %d %s", r.StatusCode, r.Body)
 	}
-	if bodies[0] != `{"additional_audio_id":"up-2","duration":45}` {
-		t.Fatalf("Suno was told %s; want the clip's upstream ID and nothing else changed", bodies[0])
-	}
-
-	if resp := mashup("an-upstream-id-the-client-has"); resp.StatusCode != http.StatusOK || len(bodies) != 2 {
-		t.Fatalf("status = %d, bodies = %d; an ID the gateway does not know should be passed on", resp.StatusCode, len(bodies))
-	}
-	if bodies[1] != `{"additional_audio_id":"an-upstream-id-the-client-has","duration":45}` {
-		t.Fatalf("Suno was told %s; want it as the client wrote it", bodies[1])
+	if r := getTask(uuid.NewString()); r.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing task id: %d %s", r.StatusCode, r.Body)
 	}
 
-	if resp := mashup("local-pending"); resp.StatusCode != http.StatusConflict || !strings.Contains(string(resp.Body), "clip_not_ready") || len(bodies) != 2 {
-		t.Fatalf("status = %d body = %s; a clip still being submitted should be waited for, and Suno not asked", resp.StatusCode, resp.Body)
+	// Partial success: 1 clip complete (5 credits) + 1 clip moderation-rejected (0 credits) -> task complete, credits=5.
+	partialID := uuid.New()
+	_ = taskRepo.Create(ctx, &SunoTask{ID: partialID, RequestID: "req-partial", APIKeyID: k.ID, Operation: "generate", Status: ClipUpstreamQueued})
+	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "real-ok", TaskID: &partialID, AccountID: uuid.New(), APIKeyID: k.ID,
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady, AudioObjectKey: "clips/real-ok/audio.mp3", CreditsUsed: 5,
+	})
+	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "real-bad", TaskID: &partialID, AccountID: uuid.New(), APIKeyID: k.ID,
+		UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending, ErrorMessage: "moderation rejected", CreditsUsed: 0,
+	})
+	rPartial := getTask(partialID.String())
+	if rPartial.StatusCode != http.StatusOK || rPartial.CreditsUsed != 5 {
+		t.Fatalf("partial task: status=%d credits=%d body=%s", rPartial.StatusCode, rPartial.CreditsUsed, rPartial.Body)
+	}
+	var partialOut V0TaskResponse
+	if err := json.Unmarshal(rPartial.Body, &partialOut); err != nil {
+		t.Fatal(err)
+	}
+	if partialOut.Status != ClipUpstreamComplete || len(partialOut.Clips) != 2 || partialOut.Error != nil {
+		t.Fatalf("unexpected partial task response: %+v", partialOut)
+	}
+
+	// All clips failed -> task error with error reason, credits=0.
+	failID := uuid.New()
+	_ = taskRepo.Create(ctx, &SunoTask{ID: failID, RequestID: "req-fail", APIKeyID: k.ID, Operation: "generate", Status: ClipUpstreamQueued})
+	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "fail-1", TaskID: &failID, AccountID: uuid.New(), APIKeyID: k.ID,
+		UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending, ErrorMessage: "lyrics flagged", CreditsUsed: 0,
+	})
+	rFail := getTask(failID.String())
+	if rFail.StatusCode != http.StatusOK || rFail.CreditsUsed != 0 {
+		t.Fatalf("failed task: status=%d credits=%d body=%s", rFail.StatusCode, rFail.CreditsUsed, rFail.Body)
+	}
+	var failOut V0TaskResponse
+	if err := json.Unmarshal(rFail.Body, &failOut); err != nil {
+		t.Fatal(err)
+	}
+	if failOut.Status != ClipUpstreamError || failOut.Error == nil || *failOut.Error != "lyrics flagged" {
+		t.Fatalf("unexpected failed task response: %+v", failOut)
 	}
 }
 
@@ -659,7 +890,7 @@ func TestLocalDownloadThreeStateContract(t *testing.T) {
 	f := newGatewayFixture()
 	store := newMemObjectStore()
 	clipRepo := newMemSunoClipRepo()
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, store, f.accRepo, nil, nil, []SunoDriver{f.driver})
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, nil, store, f.accRepo, nil, nil, []SunoDriver{f.driver})
 	rawKey, k := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
 	acc := f.addAccount(t, "acc1", 10, "tok1")
 

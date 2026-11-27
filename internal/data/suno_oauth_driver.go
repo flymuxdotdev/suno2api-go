@@ -32,10 +32,6 @@ const (
 	sunoMaxCiphertextBytes     = 80 << 20 // 80 MiB
 	sunoMaxUploadErrorBytes    = 4096
 
-	sunoDefaultMV = "chirp-hawk"
-	sunoMiniMV    = "chirp-goose"
-	sunoWildMV    = "chirp-hawk-wild"
-
 	// Android APK 1.98.0 hCaptcha sitekey (APK does not use Turnstile).
 	sunoHCaptchaSiteKey = "a4009992-d7fe-47aa-948e-e746000840c2"
 	sunoWebsiteURL      = "https://suno.com/create"
@@ -184,16 +180,8 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 
 	// /v0/audio/{id}
 	case len(segs) == 3 && segs[0] == "v0" && segs[1] == "audio":
-		clipID := segs[2]
-		switch in.Method {
-		case http.MethodGet:
-			return d.handleGetAudio(ctx, in, clipID)
-		}
-
-	// /v0/audio/{id}/stems/{group_id}
-	case len(segs) == 5 && segs[0] == "v0" && segs[1] == "audio" && segs[3] == "stems":
 		if in.Method == http.MethodGet {
-			return d.handleGetStems(ctx, in, segs[2], segs[4])
+			return d.handleGetAudio(ctx, in, segs[2])
 		}
 
 	// /v0/audio/{id}/{sub}
@@ -212,8 +200,6 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 			return d.handleCreateMashup(ctx, in, clipID)
 		case in.Method == http.MethodPost && sub == "stems":
 			return d.handleCreateStems(ctx, in, clipID)
-		case in.Method == http.MethodPost && sub == "midi":
-			return d.handleCreateMIDI(ctx, in, clipID)
 		case in.Method == http.MethodGet && sub == "analysis":
 			return d.handleGetAudioAnalysis(ctx, in, clipID)
 		case in.Method == http.MethodGet && sub == "lyrics-alignment":
@@ -311,6 +297,9 @@ type studioClipInfo struct {
 	MajorModelVer string           `json:"major_model_version"`
 	MediaURLs     []studioMediaURL `json:"media_urls"`
 	Metadata      json.RawMessage  `json:"metadata"`
+	// PreviewSeconds is set only on a sample Suno adds to a free account's
+	// answer; see dropPreviewClips.
+	PreviewSeconds json.RawMessage `json:"preview_seconds,omitempty"`
 }
 
 type studioMediaURL struct {
@@ -930,14 +919,19 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in 
 	if len(out.Clips) == 0 {
 		return v0DriverError(http.StatusBadGateway, "upstream_error", "Studio generate returned no clips"), nil
 	}
+	clips, ok := d.leaveOutPreviews(ctx, doer, in.AccessToken, out, genReq.MV)
+	if !ok {
+		return v0DriverError(http.StatusBadGateway, biz.SunoCodePreviewUnresolved,
+			"Suno answered with more clips than were asked for and the gateway could not tell its samples apart"), nil
+	}
 
-	clipIDs := make([]string, 0, len(out.Clips))
-	for _, c := range out.Clips {
+	clipIDs := make([]string, 0, len(clips))
+	for _, c := range clips {
 		if id := strings.TrimSpace(c.ID); id != "" {
 			clipIDs = append(clipIDs, id)
 		}
 	}
-	primary := out.Clips[0]
+	primary := clips[0]
 	payload := map[string]any{
 		"id":         primary.ID,
 		"status":     normalizeStudioClipStatus(primary.Status),
@@ -1364,7 +1358,7 @@ func buildBaseAndroidGenerate(acc *biz.SunoAccount, model, title, negTags string
 		userTier = uuid.NewSHA1(sunoUserTierNamespace, []byte("suno-account:"+accID.String())).String()
 	}
 	return &androidGenParams{
-		MV:               mapV0ModelToStudioMV(model),
+		MV:               biz.StudioModelFor(model),
 		Title:            strings.TrimSpace(title),
 		NegativeTags:     strings.TrimSpace(negTags),
 		MakeInstrumental: instrumental,
@@ -1376,23 +1370,6 @@ func buildBaseAndroidGenerate(acc *biz.SunoAccount, model, title, negTags string
 			IsSpeech:   false,
 		},
 		OverrideFields: []any{},
-	}
-}
-
-func mapV0ModelToStudioMV(model string) string {
-	m := strings.ToLower(strings.TrimSpace(model))
-	switch m {
-	case "", "auto", "v6":
-		return sunoDefaultMV
-	case "v6-mini":
-		return sunoMiniMV
-	case "v6-wild":
-		return sunoWildMV
-	default:
-		if strings.HasPrefix(m, "chirp-") {
-			return m
-		}
-		return sunoDefaultMV
 	}
 }
 

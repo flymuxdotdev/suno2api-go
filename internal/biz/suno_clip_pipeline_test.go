@@ -46,6 +46,7 @@ func (o *eventRecorder) OnClipEvent(_ context.Context, ev ClipEvent) { o.events 
 type pipelineFixture struct {
 	*gatewayFixture
 	clips    *memSunoClipRepo
+	tasks    *memSunoTaskRepo
 	queue    *memSunoClipQueue
 	store    *memObjectStore
 	events   *eventRecorder
@@ -67,15 +68,17 @@ func newPipelineFixture(t *testing.T, drv SunoDriver) *pipelineFixture {
 	p := &pipelineFixture{
 		gatewayFixture: f,
 		clips:          newMemSunoClipRepo(),
+		tasks:          newMemSunoTaskRepo(),
 		queue:          &memSunoClipQueue{},
 		store:          newMemObjectStore(),
 		events:         &eventRecorder{},
 		clock:          time.Now().UTC(),
 	}
-	p.pipeline = NewSunoClipPipelineUsecase(p.clips, p.queue, p.store, f.accRepo, f.tokens, nil, []SunoDriver{drv})
+	p.pipeline = NewSunoClipPipelineUsecase(p.clips, p.tasks, p.queue, p.store, f.accRepo, f.tokens, nil, []SunoDriver{drv})
 	p.pipeline.AddObserver(p.events)
 	p.pipeline.now = func() time.Time { return p.clock }
 	p.clips.now = func() time.Time { return p.clock }
+	p.tasks.now = func() time.Time { return p.clock }
 	return p
 }
 
@@ -418,8 +421,9 @@ func TestAbandonedSubmissionIsClosed(t *testing.T) {
 	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCredits, nil)
 	f.addAccount(t, "acc1", 1, "tok1")
 	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
 	queue := &memSunoClipQueue{}
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
 	f.uc.pipeline.AddObserver(NewUsageLogClipObserver(f.logRepo, f.keyRepo))
 	ctx := context.Background()
 
@@ -433,11 +437,9 @@ func TestAbandonedSubmissionIsClosed(t *testing.T) {
 	}
 
 	f.uc.AbandonSubmission(ctx, payload, errors.New("storage is down"))
-	for _, id := range payload.ClipIDs {
-		c, err := clipRepo.GetByClipID(ctx, id)
-		if err != nil || c.UpstreamStatus != ClipUpstreamError || c.ErrorStage != ClipErrStageSubmitTimeout || c.ErrorMessage != "storage is down" {
-			t.Fatalf("clip %s = %+v, %v; want it failed with what stopped the submission", id, c, err)
-		}
+	task, err := taskRepo.Get(ctx, payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitTimeout || task.ErrorMessage != "storage is down" {
+		t.Fatalf("task %s = %+v, %v; want it closed with submit_timeout", payload.TaskID, task, err)
 	}
 	if k, _ = f.keyRepo.Get(ctx, key.ID); k.Credits != 0 {
 		t.Fatalf("credits = %d; the reservation should have been given back", k.Credits)
@@ -445,11 +447,6 @@ func TestAbandonedSubmissionIsClosed(t *testing.T) {
 	entry, err := f.logRepo.GetByRequestID(ctx, payload.RequestID)
 	if err != nil || entry.Status != UsageStatusFailed || entry.Credits != 0 {
 		t.Fatalf("log = %+v, %v; want it closed as failed", entry, err)
-	}
-	for _, c := range entry.Clips {
-		if c.Status != ClipUpstreamError {
-			t.Fatalf("log clip = %+v; want it closed with the request", c)
-		}
 	}
 
 	// Told again, it gives nothing back twice.
@@ -461,7 +458,7 @@ func TestAbandonedSubmissionIsClosed(t *testing.T) {
 
 // A submission that went through is left alone by the worker's giving up.
 func TestAbandoningLeavesASubmissionThatWentThroughAlone(t *testing.T) {
-	f, rawKey, _, clipRepo, queue := asyncFixture(t)
+	f, rawKey, _, clipRepo, taskRepo, queue := asyncFixture(t)
 	f.driver.fn = refuse(http.StatusOK, `{"id":"up-1","status":"submitted"}`)
 	ctx := context.Background()
 
@@ -473,8 +470,11 @@ func TestAbandoningLeavesASubmissionThatWentThroughAlone(t *testing.T) {
 		t.Fatalf("SubmitClip: %v", err)
 	}
 	f.uc.AbandonSubmission(ctx, payload, errors.New("told again"))
-	if c, _ := clipRepo.GetByClipID(ctx, payload.ClipIDs[0]); c.UpstreamClipID != "up-1" || c.UpstreamStatus == ClipUpstreamError {
-		t.Fatalf("clip = %+v; it was made, and should have been left as it is", c)
+	if task, _ := taskRepo.Get(ctx, payload.TaskID); !task.IsSubmitted() || task.Status == ClipUpstreamError {
+		t.Fatalf("task = %+v; it was submitted, and should have been left as it is", task)
+	}
+	if c, err := clipRepo.GetByClipID(ctx, "up-1"); err != nil || c.UpstreamStatus == ClipUpstreamError {
+		t.Fatalf("clip = %+v, %v; it was made, and should have been left as it is", c, err)
 	}
 }
 
@@ -538,10 +538,13 @@ func TestSweepGivesBackWhatLostTasksLeftWaiting(t *testing.T) {
 	ctx := context.Background()
 	p.clip(t, &SunoClip{ClipID: "polling", AccountID: owner.ID, UpstreamStatus: ClipUpstreamQueued, MediaStatus: ClipMediaPending, CreditsUsed: 5})
 	p.clip(t, &SunoClip{ClipID: "ingesting", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaProcessing, CreditsUsed: 5})
-	p.clip(t, &SunoClip{
-		ClipID: "unrecorded", APIKeyID: uuid.New(), RequestID: "req-1",
-		UpstreamStatus: ClipUpstreamSubmitted, MediaStatus: ClipMediaPending,
-	})
+	unrecordedTaskID := uuid.New()
+	if err := p.tasks.Create(ctx, &SunoTask{
+		ID: unrecordedTaskID, APIKeyID: uuid.New(), RequestID: "req-1",
+		Operation: "generate", Status: ClipUpstreamSubmitted,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	p.clip(t, &SunoClip{ClipID: "ready", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady})
 	p.clip(t, &SunoClip{ClipID: "failed", AccountID: owner.ID, UpstreamStatus: ClipUpstreamError, MediaStatus: ClipMediaPending})
 	p.clip(t, &SunoClip{ClipID: "media-failed", AccountID: owner.ID, UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaFailed})
@@ -566,8 +569,8 @@ func TestSweepGivesBackWhatLostTasksLeftWaiting(t *testing.T) {
 	if c := p.stored(t, "polling"); c.UpstreamStatus != ClipUpstreamQueued || !strings.Contains(c.ErrorMessage, "asked about again") {
 		t.Fatalf("clip = %+v; want it unchanged but for why it is waiting", c)
 	}
-	if c := p.stored(t, "unrecorded"); c.UpstreamStatus != ClipUpstreamSubmitted {
-		t.Fatalf("clip = %s; its submission's time was not up", c.UpstreamStatus)
+	if task, _ := p.tasks.Get(ctx, unrecordedTaskID); task.Status != ClipUpstreamSubmitted {
+		t.Fatalf("task = %s; its submission's time was not up", task.Status)
 	}
 
 	// A minute later nothing is asked for the same clip again: asking was
@@ -586,13 +589,9 @@ func TestSweepGivesBackWhatLostTasksLeftWaiting(t *testing.T) {
 	if res, err = p.pipeline.SweepStale(ctx); err != nil || res.GivenUp != 1 {
 		t.Fatalf("sweep = %+v, %v; want the unrecorded submission given up", res, err)
 	}
-	c := p.stored(t, "unrecorded")
-	if c.UpstreamStatus != ClipUpstreamUnknown || c.ErrorStage != ClipErrStageSubmitTimeout || !strings.Contains(c.ErrorMessage, "whether Suno made the clip is unknown") {
-		t.Fatalf("clip = %s/%s %q; want it unknown, saying so", c.UpstreamStatus, c.ErrorStage, c.ErrorMessage)
-	}
-	last := p.events.events[len(p.events.events)-1]
-	if last.Type != ClipEventSubmitUnknown || last.Clip.ClipID != "unrecorded" {
-		t.Fatalf("last event = %s for %s; want the clip's giving up told", last.Type, last.Clip.ClipID)
+	task, _ := p.tasks.Get(ctx, unrecordedTaskID)
+	if task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitTimeout || !strings.Contains(task.ErrorMessage, "whether Suno made the clips is unknown") {
+		t.Fatalf("task = %s/%s %q; want it unknown, saying so", task.Status, task.ErrorStage, task.ErrorMessage)
 	}
 }
 

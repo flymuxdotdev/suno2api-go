@@ -36,7 +36,9 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoSubmitClip, s.submitSunoClip)
 	mux.HandleFunc(biz.TaskSunoPollClip, s.pollSunoClip)
 	mux.HandleFunc(biz.TaskSunoMediaIngest, s.ingestSunoMedia)
+	mux.HandleFunc(biz.TaskSunoMIDI, s.processSunoMIDI)
 	mux.HandleFunc(biz.TaskSunoVoiceBind, s.rebuildSunoVoice)
+	mux.HandleFunc(biz.TaskSunoVoiceRecording, s.processSunoVoiceRecording)
 	mux.HandleFunc(biz.TaskSunoMaintainPool, s.maintainSunoPool)
 	mux.HandleFunc(biz.TaskSunoSweepClips, s.sweepSunoClips)
 	mux.HandleFunc(biz.TaskSunoPruneVoiceRecordings, s.pruneVoiceEnrolment)
@@ -98,6 +100,17 @@ func (s *TaskService) ingestSunoMedia(ctx context.Context, t *asynq.Task) error 
 	return s.clips.IngestMedia(ctx, p)
 }
 
+func (s *TaskService) processSunoMIDI(ctx context.Context, t *asynq.Task) error {
+	if s.gateway == nil {
+		return nil
+	}
+	var p biz.SunoMIDIPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.gateway.ProcessMIDI(ctx, p)
+}
+
 func (s *TaskService) maintainSunoPool(ctx context.Context, _ *asynq.Task) error {
 	if s.accounts == nil {
 		return nil
@@ -137,6 +150,17 @@ func (s *TaskService) rebuildSunoVoice(ctx context.Context, t *asynq.Task) error
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
 	return s.voices.Rebuild(ctx, p)
+}
+
+func (s *TaskService) processSunoVoiceRecording(ctx context.Context, t *asynq.Task) error {
+	if s.voices == nil {
+		return nil
+	}
+	var p biz.SunoVoiceRecordingPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.voices.ProcessVoiceRecording(ctx, p)
 }
 
 func (s *TaskService) pruneVoiceEnrolment(ctx context.Context, _ *asynq.Task) error {
@@ -183,6 +207,22 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		var p biz.SunoMediaIngestPayload
 		if json.Unmarshal(t.Payload(), &p) == nil && p.ClipID != "" {
 			s.clips.MarkMediaIngestFailed(ctx, p.ClipID, err.Error())
+		}
+	case biz.TaskSunoMIDI:
+		if s.gateway == nil {
+			return
+		}
+		var p biz.SunoMIDIPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.gateway.AbandonMIDI(ctx, p, err)
+		}
+	case biz.TaskSunoVoiceRecording:
+		if s.voices == nil {
+			return
+		}
+		var p biz.SunoVoiceRecordingPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.voices.AbandonVoiceRecording(ctx, p, err)
 		}
 	}
 }

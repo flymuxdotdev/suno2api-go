@@ -80,6 +80,11 @@ var gatewayErrorCodes = map[string]bool{
 // cannot hold another voice persona.
 const voiceSlotsFullCode = "voice_slots_full"
 
+// SunoCodePreviewUnresolved is the code a driver answers with when Suno
+// answered a generation with more clips than were asked for and its samples
+// could not be told apart. Nothing of the answer is recorded or charged.
+const SunoCodePreviewUnresolved = "preview_unresolved"
+
 // planLacksFeature and sourceIsPreview are Studio's own words for two
 // refusals that are about what an account or a clip is, not about its
 // health. Both were answered on 2026-11-26.
@@ -108,6 +113,10 @@ func classifyUpstreamFailure(status int, body []byte) failureVerdict {
 		// The account is healthy, it only has no room for another voice:
 		// try the next one without holding this against it.
 		v.errType, v.failover = UsageErrNoAccount, true
+	case code == SunoCodePreviewUnresolved:
+		// Suno made the clips; the gateway could not sort them. Another
+		// account may be answered plainly, and this one did nothing wrong.
+		v.errType, v.failover = UsageErrUpstreamError, true
 	case status == http.StatusUnauthorized:
 		v.errType, v.failover, v.penalty = UsageErrAuthFailed, true, penaltyAuthStrike
 	case status == http.StatusForbidden && strings.Contains(lower, planLacksFeature):

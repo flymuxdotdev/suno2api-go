@@ -54,19 +54,78 @@ type V0AudioClipResponse struct {
 	Title              string           `json:"title"`
 	Status             string           `json:"status"`
 	CreatedAt          string           `json:"created_at"`
-	SongURL            *string          `json:"song_url"`
+	AudioURL           *string          `json:"audio_url"`
 	CoverImageURL      *string          `json:"cover_image_url"`
 	CoverImageLargeURL *string          `json:"cover_image_large_url"`
 	Error              *string          `json:"error"`
 	Metadata           *V0AudioMetadata `json:"metadata,omitempty"`
 }
 
+// V0VoiceRecordingResponse is nested inside V0TaskResponse for voice_recording tasks.
+type V0VoiceRecordingResponse struct {
+	ID               string  `json:"id"`
+	Status           string  `json:"status"`
+	SourceClipID     string  `json:"source_clip_id,omitempty"`
+	VoiceRecordingID string  `json:"voice_recording_id,omitempty"`
+	VocalStartS      float64 `json:"vocal_start_s"`
+	VocalEndS        float64 `json:"vocal_end_s"`
+}
+
+// V0Stem is one stem inside V0StemGroupResponse.
+type V0Stem struct {
+	Name     string   `json:"name"`
+	AudioID  string   `json:"audio_id"`
+	Take     int      `json:"take"`
+	Status   string   `json:"status"`
+	Duration *float64 `json:"duration,omitempty"`
+	AudioURL *string  `json:"audio_url"`
+}
+
+// V0StemGroupResponse is nested inside V0TaskResponse for stems tasks.
+type V0StemGroupResponse struct {
+	ID            string   `json:"id"`
+	SourceAudioID string   `json:"source_audio_id"`
+	Mode          string   `json:"mode"`
+	Status        string   `json:"status"`
+	CreatedAt     string   `json:"created_at"`
+	Stems         []V0Stem `json:"stems"`
+}
+
+// V0MIDIInstrument is one track inside V0MIDITranscriptionResponse.
+type V0MIDIInstrument struct {
+	Name      string `json:"name"`
+	Program   int    `json:"program"`
+	IsDrum    bool   `json:"is_drum"`
+	NoteCount int    `json:"note_count"`
+}
+
+// V0MIDITranscriptionResponse is nested inside V0TaskResponse for midi tasks.
+type V0MIDITranscriptionResponse struct {
+	Status      string             `json:"status"`
+	Message     *string            `json:"message,omitempty"`
+	URL         *string            `json:"url,omitempty"`
+	ExpiresAt   *string            `json:"expires_at,omitempty"`
+	Instruments []V0MIDIInstrument `json:"instruments,omitempty"`
+}
+
+// V0TaskResponse is built locally by SunoClipPipelineUsecase.BuildClientTaskResponse.
+type V0TaskResponse struct {
+	ID             string                       `json:"id"`
+	Status         string                       `json:"status"`
+	Operation      string                       `json:"operation"`
+	CreatedAt      string                       `json:"created_at"`
+	Error          *string                      `json:"error"`
+	Clips          []*V0AudioClipResponse       `json:"clips"`
+	VoiceRecording *V0VoiceRecordingResponse    `json:"voice_recording,omitempty"`
+	Stems          *V0StemGroupResponse         `json:"stems,omitempty"`
+	MIDI           *V0MIDITranscriptionResponse `json:"midi,omitempty"`
+}
+
 // V0AudioDownloadResponse is built locally by SunoClipPipelineUsecase.BuildLocalDownloadResponse.
 type V0AudioDownloadResponse struct {
-	Status           string  `json:"status"`
-	Format           string  `json:"format,omitempty"`
-	CreditsRemaining *int    `json:"credits_remaining,omitempty"`
-	Message          *string `json:"message,omitempty"`
-	URL              *string `json:"url,omitempty"`
-	ExpiresAt        *string `json:"expires_at,omitempty"`
+	Status    string  `json:"status"`
+	Format    string  `json:"format,omitempty"`
+	Message   *string `json:"message,omitempty"`
+	URL       *string `json:"url,omitempty"`
+	ExpiresAt *string `json:"expires_at,omitempty"`
 }

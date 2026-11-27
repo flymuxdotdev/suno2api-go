@@ -159,15 +159,24 @@ func TestSunoGatewayServiceNamesTheClipsARouteWorksOn(t *testing.T) {
 	if _, err := (&SunoGatewayService{uc: gw}).V0CreateMashup(ctx, &sunov0.V0MashupAudioRequest{Id: "src-1", AdditionalAudioId: "extra-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if fields := gw.got.Route.ClipIDFields; len(fields) != 1 || fields[0] != "additional_audio_id" {
-		t.Fatalf("ClipIDFields = %v; want the field that carries the second clip", fields)
-	}
 	var body map[string]any
 	if err := json.Unmarshal(gw.got.Body, &body); err != nil {
 		t.Fatal(err)
 	}
 	if body["additional_audio_id"] != "extra-1" {
 		t.Fatalf("body = %v; the second clip should travel as the client named it", body)
+	}
+
+	gw = &recordingGateway{resp: &biz.SunoGatewayResponse{
+		StatusCode: http.StatusOK,
+		Body:       []byte(`{"id":"task-1","status":"submitted","operation":"generate","created_at":"2026-11-27T00:00:00Z","error":null,"clips":[]}`),
+	}}
+	out, err := (&SunoGatewayService{uc: gw}).V0GetTask(ctx, &sunov0.V0TaskIDRequest{Id: " task-1 "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gw.got.Route.LocalTaskRead || gw.got.Route.AffinityID != "task-1" || gw.got.Path != "/v0/tasks/task-1" || out.GetId() != "task-1" {
+		t.Fatalf("V0GetTask = req:%+v out:%+v", gw.got, out)
 	}
 
 	gw = &recordingGateway{}

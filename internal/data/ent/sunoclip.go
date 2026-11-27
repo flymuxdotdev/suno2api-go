@@ -24,8 +24,8 @@ type SunoClip struct {
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 	// ClipID holds the value of the "clip_id" field.
 	ClipID string `json:"clip_id,omitempty"`
-	// UpstreamClipID holds the value of the "upstream_clip_id" field.
-	UpstreamClipID string `json:"upstream_clip_id,omitempty"`
+	// TaskID holds the value of the "task_id" field.
+	TaskID *uuid.UUID `json:"task_id,omitempty"`
 	// AccountID holds the value of the "account_id" field.
 	AccountID uuid.UUID `json:"account_id,omitempty"`
 	// APIKeyID holds the value of the "api_key_id" field.
@@ -82,11 +82,13 @@ func (*SunoClip) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case sunoclip.FieldTaskID:
+			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case sunoclip.FieldDuration:
 			values[i] = new(sql.NullFloat64)
 		case sunoclip.FieldCreditsUsed:
 			values[i] = new(sql.NullInt64)
-		case sunoclip.FieldClipID, sunoclip.FieldUpstreamClipID, sunoclip.FieldRequestID, sunoclip.FieldOperation, sunoclip.FieldUpstreamStatus, sunoclip.FieldMediaStatus, sunoclip.FieldErrorStage, sunoclip.FieldErrorMessage, sunoclip.FieldTitle, sunoclip.FieldModel, sunoclip.FieldStyle, sunoclip.FieldLyrics, sunoclip.FieldDescription, sunoclip.FieldClipType, sunoclip.FieldSongURL, sunoclip.FieldUpstreamCreatedAt, sunoclip.FieldUpstreamAudioURL, sunoclip.FieldUpstreamCoverURL, sunoclip.FieldUpstreamCoverLargeURL, sunoclip.FieldAudioObjectKey, sunoclip.FieldCoverObjectKey, sunoclip.FieldCoverLargeObjectKey:
+		case sunoclip.FieldClipID, sunoclip.FieldRequestID, sunoclip.FieldOperation, sunoclip.FieldUpstreamStatus, sunoclip.FieldMediaStatus, sunoclip.FieldErrorStage, sunoclip.FieldErrorMessage, sunoclip.FieldTitle, sunoclip.FieldModel, sunoclip.FieldStyle, sunoclip.FieldLyrics, sunoclip.FieldDescription, sunoclip.FieldClipType, sunoclip.FieldSongURL, sunoclip.FieldUpstreamCreatedAt, sunoclip.FieldUpstreamAudioURL, sunoclip.FieldUpstreamCoverURL, sunoclip.FieldUpstreamCoverLargeURL, sunoclip.FieldAudioObjectKey, sunoclip.FieldCoverObjectKey, sunoclip.FieldCoverLargeObjectKey:
 			values[i] = new(sql.NullString)
 		case sunoclip.FieldCreatedAt, sunoclip.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -131,11 +133,12 @@ func (_m *SunoClip) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ClipID = value.String
 			}
-		case sunoclip.FieldUpstreamClipID:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field upstream_clip_id", values[i])
+		case sunoclip.FieldTaskID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field task_id", values[i])
 			} else if value.Valid {
-				_m.UpstreamClipID = value.String
+				_m.TaskID = new(uuid.UUID)
+				*_m.TaskID = *value.S.(*uuid.UUID)
 			}
 		case sunoclip.FieldAccountID:
 			if value, ok := values[i].(*uuid.UUID); !ok {
@@ -327,8 +330,10 @@ func (_m *SunoClip) String() string {
 	builder.WriteString("clip_id=")
 	builder.WriteString(_m.ClipID)
 	builder.WriteString(", ")
-	builder.WriteString("upstream_clip_id=")
-	builder.WriteString(_m.UpstreamClipID)
+	if v := _m.TaskID; v != nil {
+		builder.WriteString("task_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("account_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.AccountID))

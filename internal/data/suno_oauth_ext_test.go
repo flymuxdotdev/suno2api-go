@@ -128,6 +128,16 @@ func TestSunoOAuthDriverMapsControlsAndSpeech(t *testing.T) {
 		t.Fatalf("unexpected speech metadata: %+v", speechMeta)
 	}
 
+	// 3. PATCH /v0/audio/{id} is rejected (personal-library metadata mutation is not served).
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPatch,
+		Path:        "/v0/audio/clip-1",
+		AccessToken: "jwt-1",
+		Body:        []byte(`{"title":"New Title","lyrics":"new line"}`),
+	})
+	if err != nil || resp.StatusCode != http.StatusNotImplemented {
+		t.Fatalf("patch audio: err=%v resp=%+v; want 501", err, resp)
+	}
 }
 
 func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {
@@ -231,50 +241,6 @@ func TestSunoOAuthDriverStemsCreateAndGet(t *testing.T) {
 	}
 	if gotGenBodies[1]["stem_task"] != "extract" || gotGenBodies[1]["stem_name"] != "Lead Vocal" || gotGenBodies[1]["stem_type_group_name"] != "Lead Vocal" {
 		t.Fatalf("unexpected extract body: %+v", gotGenBodies[1])
-	}
-
-	// 3. Get stems -> complete via feed/v3.
-	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
-		Method:      http.MethodGet,
-		Path:        "/v0/audio/src-1/stems/grp-1",
-		AccessToken: "jwt-1",
-	})
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("get stems failed: err=%v resp=%+v", err, resp)
-	}
-	var polled struct {
-		Status string `json:"status"`
-		Stems  []struct {
-			AudioID  string  `json:"audio_id"`
-			Status   string  `json:"status"`
-			Duration float64 `json:"duration"`
-		} `json:"stems"`
-	}
-	if err := json.Unmarshal(resp.Body, &polled); err != nil {
-		t.Fatal(err)
-	}
-	if polled.Status != "complete" || len(polled.Stems) != 4 || polled.Stems[0].Duration != 120.5 {
-		t.Fatalf("unexpected polled stems: %+v", polled)
-	}
-
-	// 4. Expired group ID falls back to /api/clip/{id}/stems/pages.
-	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
-		Method:      http.MethodGet,
-		Path:        "/v0/audio/src-1/stems/expired-grp",
-		AccessToken: "jwt-1",
-	})
-	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), `"s1"`) {
-		t.Fatalf("expected fallback stems from pages, got err=%v resp=%+v", err, resp)
-	}
-
-	// 5. Mismatched source clip returns 404.
-	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
-		Method:      http.MethodGet,
-		Path:        "/v0/audio/other-clip/stems/grp-1",
-		AccessToken: "jwt-1",
-	})
-	if err != nil || resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 for wrong source clip, got err=%v resp=%+v", err, resp)
 	}
 }
 

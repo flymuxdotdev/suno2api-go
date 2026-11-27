@@ -22,6 +22,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
@@ -52,6 +53,7 @@ const (
 	TypeSunoGroup             = "SunoGroup"
 	TypeSunoProxy             = "SunoProxy"
 	TypeSunoResource          = "SunoResource"
+	TypeSunoTask              = "SunoTask"
 	TypeSunoUsageLog          = "SunoUsageLog"
 	TypeSunoVoice             = "SunoVoice"
 	TypeSunoVoiceInstance     = "SunoVoiceInstance"
@@ -4870,7 +4872,7 @@ type SunoClipMutation struct {
 	created_at               *time.Time
 	updated_at               *time.Time
 	clip_id                  *string
-	upstream_clip_id         *string
+	task_id                  *uuid.UUID
 	account_id               *uuid.UUID
 	api_key_id               *uuid.UUID
 	request_id               *string
@@ -5115,40 +5117,53 @@ func (m *SunoClipMutation) ResetClipID() {
 	m.clip_id = nil
 }
 
-// SetUpstreamClipID sets the "upstream_clip_id" field.
-func (m *SunoClipMutation) SetUpstreamClipID(s string) {
-	m.upstream_clip_id = &s
+// SetTaskID sets the "task_id" field.
+func (m *SunoClipMutation) SetTaskID(u uuid.UUID) {
+	m.task_id = &u
 }
 
-// UpstreamClipID returns the value of the "upstream_clip_id" field in the mutation.
-func (m *SunoClipMutation) UpstreamClipID() (r string, exists bool) {
-	v := m.upstream_clip_id
+// TaskID returns the value of the "task_id" field in the mutation.
+func (m *SunoClipMutation) TaskID() (r uuid.UUID, exists bool) {
+	v := m.task_id
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldUpstreamClipID returns the old "upstream_clip_id" field's value of the SunoClip entity.
+// OldTaskID returns the old "task_id" field's value of the SunoClip entity.
 // If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SunoClipMutation) OldUpstreamClipID(ctx context.Context) (v string, err error) {
+func (m *SunoClipMutation) OldTaskID(ctx context.Context) (v *uuid.UUID, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUpstreamClipID is only allowed on UpdateOne operations")
+		return v, errors.New("OldTaskID is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUpstreamClipID requires an ID field in the mutation")
+		return v, errors.New("OldTaskID requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUpstreamClipID: %w", err)
+		return v, fmt.Errorf("querying old value for OldTaskID: %w", err)
 	}
-	return oldValue.UpstreamClipID, nil
+	return oldValue.TaskID, nil
 }
 
-// ResetUpstreamClipID resets all changes to the "upstream_clip_id" field.
-func (m *SunoClipMutation) ResetUpstreamClipID() {
-	m.upstream_clip_id = nil
+// ClearTaskID clears the value of the "task_id" field.
+func (m *SunoClipMutation) ClearTaskID() {
+	m.task_id = nil
+	m.clearedFields[sunoclip.FieldTaskID] = struct{}{}
+}
+
+// TaskIDCleared returns if the "task_id" field was cleared in this mutation.
+func (m *SunoClipMutation) TaskIDCleared() bool {
+	_, ok := m.clearedFields[sunoclip.FieldTaskID]
+	return ok
+}
+
+// ResetTaskID resets all changes to the "task_id" field.
+func (m *SunoClipMutation) ResetTaskID() {
+	m.task_id = nil
+	delete(m.clearedFields, sunoclip.FieldTaskID)
 }
 
 // SetAccountID sets the "account_id" field.
@@ -6113,8 +6128,8 @@ func (m *SunoClipMutation) Fields() []string {
 	if m.clip_id != nil {
 		fields = append(fields, sunoclip.FieldClipID)
 	}
-	if m.upstream_clip_id != nil {
-		fields = append(fields, sunoclip.FieldUpstreamClipID)
+	if m.task_id != nil {
+		fields = append(fields, sunoclip.FieldTaskID)
 	}
 	if m.account_id != nil {
 		fields = append(fields, sunoclip.FieldAccountID)
@@ -6202,8 +6217,8 @@ func (m *SunoClipMutation) Field(name string) (ent.Value, bool) {
 		return m.UpdatedAt()
 	case sunoclip.FieldClipID:
 		return m.ClipID()
-	case sunoclip.FieldUpstreamClipID:
-		return m.UpstreamClipID()
+	case sunoclip.FieldTaskID:
+		return m.TaskID()
 	case sunoclip.FieldAccountID:
 		return m.AccountID()
 	case sunoclip.FieldAPIKeyID:
@@ -6267,8 +6282,8 @@ func (m *SunoClipMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldUpdatedAt(ctx)
 	case sunoclip.FieldClipID:
 		return m.OldClipID(ctx)
-	case sunoclip.FieldUpstreamClipID:
-		return m.OldUpstreamClipID(ctx)
+	case sunoclip.FieldTaskID:
+		return m.OldTaskID(ctx)
 	case sunoclip.FieldAccountID:
 		return m.OldAccountID(ctx)
 	case sunoclip.FieldAPIKeyID:
@@ -6347,12 +6362,12 @@ func (m *SunoClipMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetClipID(v)
 		return nil
-	case sunoclip.FieldUpstreamClipID:
-		v, ok := value.(string)
+	case sunoclip.FieldTaskID:
+		v, ok := value.(uuid.UUID)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetUpstreamClipID(v)
+		m.SetTaskID(v)
 		return nil
 	case sunoclip.FieldAccountID:
 		v, ok := value.(uuid.UUID)
@@ -6579,6 +6594,9 @@ func (m *SunoClipMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *SunoClipMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(sunoclip.FieldTaskID) {
+		fields = append(fields, sunoclip.FieldTaskID)
+	}
 	if m.FieldCleared(sunoclip.FieldDuration) {
 		fields = append(fields, sunoclip.FieldDuration)
 	}
@@ -6596,6 +6614,9 @@ func (m *SunoClipMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *SunoClipMutation) ClearField(name string) error {
 	switch name {
+	case sunoclip.FieldTaskID:
+		m.ClearTaskID()
+		return nil
 	case sunoclip.FieldDuration:
 		m.ClearDuration()
 		return nil
@@ -6616,8 +6637,8 @@ func (m *SunoClipMutation) ResetField(name string) error {
 	case sunoclip.FieldClipID:
 		m.ResetClipID()
 		return nil
-	case sunoclip.FieldUpstreamClipID:
-		m.ResetUpstreamClipID()
+	case sunoclip.FieldTaskID:
+		m.ResetTaskID()
 		return nil
 	case sunoclip.FieldAccountID:
 		m.ResetAccountID()
@@ -9313,6 +9334,1009 @@ func (m *SunoResourceMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *SunoResourceMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown SunoResource edge %s", name)
+}
+
+// SunoTaskMutation represents an operation that mutates the SunoTask nodes in the graph.
+type SunoTaskMutation struct {
+	config
+	op              Op
+	typ             string
+	id              *uuid.UUID
+	created_at      *time.Time
+	updated_at      *time.Time
+	request_id      *string
+	api_key_id      *uuid.UUID
+	account_id      *uuid.UUID
+	operation       *string
+	model           *string
+	status          *string
+	error_stage     *string
+	error_message   *string
+	credits_used    *int
+	addcredits_used *int
+	result          **schema.SunoTaskResult
+	clearedFields   map[string]struct{}
+	done            bool
+	oldValue        func(context.Context) (*SunoTask, error)
+	predicates      []predicate.SunoTask
+}
+
+var _ ent.Mutation = (*SunoTaskMutation)(nil)
+
+// sunotaskOption allows management of the mutation configuration using functional options.
+type sunotaskOption func(*SunoTaskMutation)
+
+// newSunoTaskMutation creates new mutation for the SunoTask entity.
+func newSunoTaskMutation(c config, op Op, opts ...sunotaskOption) *SunoTaskMutation {
+	m := &SunoTaskMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSunoTask,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSunoTaskID sets the ID field of the mutation.
+func withSunoTaskID(id uuid.UUID) sunotaskOption {
+	return func(m *SunoTaskMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SunoTask
+		)
+		m.oldValue = func(ctx context.Context) (*SunoTask, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SunoTask.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSunoTask sets the old SunoTask of the mutation.
+func withSunoTask(node *SunoTask) sunotaskOption {
+	return func(m *SunoTaskMutation) {
+		m.oldValue = func(context.Context) (*SunoTask, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SunoTaskMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SunoTaskMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of SunoTask entities.
+func (m *SunoTaskMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SunoTaskMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SunoTaskMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SunoTask.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SunoTaskMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SunoTaskMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SunoTaskMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SunoTaskMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SunoTaskMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SunoTaskMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetRequestID sets the "request_id" field.
+func (m *SunoTaskMutation) SetRequestID(s string) {
+	m.request_id = &s
+}
+
+// RequestID returns the value of the "request_id" field in the mutation.
+func (m *SunoTaskMutation) RequestID() (r string, exists bool) {
+	v := m.request_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestID returns the old "request_id" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldRequestID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestID: %w", err)
+	}
+	return oldValue.RequestID, nil
+}
+
+// ResetRequestID resets all changes to the "request_id" field.
+func (m *SunoTaskMutation) ResetRequestID() {
+	m.request_id = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *SunoTaskMutation) SetAPIKeyID(u uuid.UUID) {
+	m.api_key_id = &u
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *SunoTaskMutation) APIKeyID() (r uuid.UUID, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldAPIKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *SunoTaskMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *SunoTaskMutation) SetAccountID(u uuid.UUID) {
+	m.account_id = &u
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *SunoTaskMutation) AccountID() (r uuid.UUID, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldAccountID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ClearAccountID clears the value of the "account_id" field.
+func (m *SunoTaskMutation) ClearAccountID() {
+	m.account_id = nil
+	m.clearedFields[sunotask.FieldAccountID] = struct{}{}
+}
+
+// AccountIDCleared returns if the "account_id" field was cleared in this mutation.
+func (m *SunoTaskMutation) AccountIDCleared() bool {
+	_, ok := m.clearedFields[sunotask.FieldAccountID]
+	return ok
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *SunoTaskMutation) ResetAccountID() {
+	m.account_id = nil
+	delete(m.clearedFields, sunotask.FieldAccountID)
+}
+
+// SetOperation sets the "operation" field.
+func (m *SunoTaskMutation) SetOperation(s string) {
+	m.operation = &s
+}
+
+// Operation returns the value of the "operation" field in the mutation.
+func (m *SunoTaskMutation) Operation() (r string, exists bool) {
+	v := m.operation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOperation returns the old "operation" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldOperation(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOperation is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOperation requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOperation: %w", err)
+	}
+	return oldValue.Operation, nil
+}
+
+// ResetOperation resets all changes to the "operation" field.
+func (m *SunoTaskMutation) ResetOperation() {
+	m.operation = nil
+}
+
+// SetModel sets the "model" field.
+func (m *SunoTaskMutation) SetModel(s string) {
+	m.model = &s
+}
+
+// Model returns the value of the "model" field in the mutation.
+func (m *SunoTaskMutation) Model() (r string, exists bool) {
+	v := m.model
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModel returns the old "model" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldModel(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModel: %w", err)
+	}
+	return oldValue.Model, nil
+}
+
+// ResetModel resets all changes to the "model" field.
+func (m *SunoTaskMutation) ResetModel() {
+	m.model = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *SunoTaskMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *SunoTaskMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *SunoTaskMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetErrorStage sets the "error_stage" field.
+func (m *SunoTaskMutation) SetErrorStage(s string) {
+	m.error_stage = &s
+}
+
+// ErrorStage returns the value of the "error_stage" field in the mutation.
+func (m *SunoTaskMutation) ErrorStage() (r string, exists bool) {
+	v := m.error_stage
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorStage returns the old "error_stage" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldErrorStage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorStage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorStage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorStage: %w", err)
+	}
+	return oldValue.ErrorStage, nil
+}
+
+// ResetErrorStage resets all changes to the "error_stage" field.
+func (m *SunoTaskMutation) ResetErrorStage() {
+	m.error_stage = nil
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (m *SunoTaskMutation) SetErrorMessage(s string) {
+	m.error_message = &s
+}
+
+// ErrorMessage returns the value of the "error_message" field in the mutation.
+func (m *SunoTaskMutation) ErrorMessage() (r string, exists bool) {
+	v := m.error_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorMessage returns the old "error_message" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldErrorMessage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorMessage: %w", err)
+	}
+	return oldValue.ErrorMessage, nil
+}
+
+// ResetErrorMessage resets all changes to the "error_message" field.
+func (m *SunoTaskMutation) ResetErrorMessage() {
+	m.error_message = nil
+}
+
+// SetCreditsUsed sets the "credits_used" field.
+func (m *SunoTaskMutation) SetCreditsUsed(i int) {
+	m.credits_used = &i
+	m.addcredits_used = nil
+}
+
+// CreditsUsed returns the value of the "credits_used" field in the mutation.
+func (m *SunoTaskMutation) CreditsUsed() (r int, exists bool) {
+	v := m.credits_used
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreditsUsed returns the old "credits_used" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldCreditsUsed(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreditsUsed is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreditsUsed requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreditsUsed: %w", err)
+	}
+	return oldValue.CreditsUsed, nil
+}
+
+// AddCreditsUsed adds i to the "credits_used" field.
+func (m *SunoTaskMutation) AddCreditsUsed(i int) {
+	if m.addcredits_used != nil {
+		*m.addcredits_used += i
+	} else {
+		m.addcredits_used = &i
+	}
+}
+
+// AddedCreditsUsed returns the value that was added to the "credits_used" field in this mutation.
+func (m *SunoTaskMutation) AddedCreditsUsed() (r int, exists bool) {
+	v := m.addcredits_used
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCreditsUsed resets all changes to the "credits_used" field.
+func (m *SunoTaskMutation) ResetCreditsUsed() {
+	m.credits_used = nil
+	m.addcredits_used = nil
+}
+
+// SetResult sets the "result" field.
+func (m *SunoTaskMutation) SetResult(str *schema.SunoTaskResult) {
+	m.result = &str
+}
+
+// Result returns the value of the "result" field in the mutation.
+func (m *SunoTaskMutation) Result() (r *schema.SunoTaskResult, exists bool) {
+	v := m.result
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResult returns the old "result" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldResult(ctx context.Context) (v *schema.SunoTaskResult, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResult is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResult requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResult: %w", err)
+	}
+	return oldValue.Result, nil
+}
+
+// ClearResult clears the value of the "result" field.
+func (m *SunoTaskMutation) ClearResult() {
+	m.result = nil
+	m.clearedFields[sunotask.FieldResult] = struct{}{}
+}
+
+// ResultCleared returns if the "result" field was cleared in this mutation.
+func (m *SunoTaskMutation) ResultCleared() bool {
+	_, ok := m.clearedFields[sunotask.FieldResult]
+	return ok
+}
+
+// ResetResult resets all changes to the "result" field.
+func (m *SunoTaskMutation) ResetResult() {
+	m.result = nil
+	delete(m.clearedFields, sunotask.FieldResult)
+}
+
+// Where appends a list predicates to the SunoTaskMutation builder.
+func (m *SunoTaskMutation) Where(ps ...predicate.SunoTask) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SunoTaskMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SunoTaskMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SunoTask, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SunoTaskMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SunoTaskMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SunoTask).
+func (m *SunoTaskMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SunoTaskMutation) Fields() []string {
+	fields := make([]string, 0, 12)
+	if m.created_at != nil {
+		fields = append(fields, sunotask.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, sunotask.FieldUpdatedAt)
+	}
+	if m.request_id != nil {
+		fields = append(fields, sunotask.FieldRequestID)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, sunotask.FieldAPIKeyID)
+	}
+	if m.account_id != nil {
+		fields = append(fields, sunotask.FieldAccountID)
+	}
+	if m.operation != nil {
+		fields = append(fields, sunotask.FieldOperation)
+	}
+	if m.model != nil {
+		fields = append(fields, sunotask.FieldModel)
+	}
+	if m.status != nil {
+		fields = append(fields, sunotask.FieldStatus)
+	}
+	if m.error_stage != nil {
+		fields = append(fields, sunotask.FieldErrorStage)
+	}
+	if m.error_message != nil {
+		fields = append(fields, sunotask.FieldErrorMessage)
+	}
+	if m.credits_used != nil {
+		fields = append(fields, sunotask.FieldCreditsUsed)
+	}
+	if m.result != nil {
+		fields = append(fields, sunotask.FieldResult)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SunoTaskMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case sunotask.FieldCreatedAt:
+		return m.CreatedAt()
+	case sunotask.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case sunotask.FieldRequestID:
+		return m.RequestID()
+	case sunotask.FieldAPIKeyID:
+		return m.APIKeyID()
+	case sunotask.FieldAccountID:
+		return m.AccountID()
+	case sunotask.FieldOperation:
+		return m.Operation()
+	case sunotask.FieldModel:
+		return m.Model()
+	case sunotask.FieldStatus:
+		return m.Status()
+	case sunotask.FieldErrorStage:
+		return m.ErrorStage()
+	case sunotask.FieldErrorMessage:
+		return m.ErrorMessage()
+	case sunotask.FieldCreditsUsed:
+		return m.CreditsUsed()
+	case sunotask.FieldResult:
+		return m.Result()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SunoTaskMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case sunotask.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case sunotask.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case sunotask.FieldRequestID:
+		return m.OldRequestID(ctx)
+	case sunotask.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case sunotask.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case sunotask.FieldOperation:
+		return m.OldOperation(ctx)
+	case sunotask.FieldModel:
+		return m.OldModel(ctx)
+	case sunotask.FieldStatus:
+		return m.OldStatus(ctx)
+	case sunotask.FieldErrorStage:
+		return m.OldErrorStage(ctx)
+	case sunotask.FieldErrorMessage:
+		return m.OldErrorMessage(ctx)
+	case sunotask.FieldCreditsUsed:
+		return m.OldCreditsUsed(ctx)
+	case sunotask.FieldResult:
+		return m.OldResult(ctx)
+	}
+	return nil, fmt.Errorf("unknown SunoTask field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoTaskMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case sunotask.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case sunotask.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case sunotask.FieldRequestID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestID(v)
+		return nil
+	case sunotask.FieldAPIKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case sunotask.FieldAccountID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case sunotask.FieldOperation:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOperation(v)
+		return nil
+	case sunotask.FieldModel:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModel(v)
+		return nil
+	case sunotask.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case sunotask.FieldErrorStage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorStage(v)
+		return nil
+	case sunotask.FieldErrorMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorMessage(v)
+		return nil
+	case sunotask.FieldCreditsUsed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreditsUsed(v)
+		return nil
+	case sunotask.FieldResult:
+		v, ok := value.(*schema.SunoTaskResult)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResult(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoTask field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SunoTaskMutation) AddedFields() []string {
+	var fields []string
+	if m.addcredits_used != nil {
+		fields = append(fields, sunotask.FieldCreditsUsed)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SunoTaskMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case sunotask.FieldCreditsUsed:
+		return m.AddedCreditsUsed()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoTaskMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case sunotask.FieldCreditsUsed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCreditsUsed(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoTask numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SunoTaskMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(sunotask.FieldAccountID) {
+		fields = append(fields, sunotask.FieldAccountID)
+	}
+	if m.FieldCleared(sunotask.FieldResult) {
+		fields = append(fields, sunotask.FieldResult)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SunoTaskMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SunoTaskMutation) ClearField(name string) error {
+	switch name {
+	case sunotask.FieldAccountID:
+		m.ClearAccountID()
+		return nil
+	case sunotask.FieldResult:
+		m.ClearResult()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoTask nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SunoTaskMutation) ResetField(name string) error {
+	switch name {
+	case sunotask.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case sunotask.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case sunotask.FieldRequestID:
+		m.ResetRequestID()
+		return nil
+	case sunotask.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case sunotask.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case sunotask.FieldOperation:
+		m.ResetOperation()
+		return nil
+	case sunotask.FieldModel:
+		m.ResetModel()
+		return nil
+	case sunotask.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case sunotask.FieldErrorStage:
+		m.ResetErrorStage()
+		return nil
+	case sunotask.FieldErrorMessage:
+		m.ResetErrorMessage()
+		return nil
+	case sunotask.FieldCreditsUsed:
+		m.ResetCreditsUsed()
+		return nil
+	case sunotask.FieldResult:
+		m.ResetResult()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoTask field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SunoTaskMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SunoTaskMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SunoTaskMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SunoTaskMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SunoTaskMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SunoTaskMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SunoTaskMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown SunoTask unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SunoTaskMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown SunoTask edge %s", name)
 }
 
 // SunoUsageLogMutation represents an operation that mutates the SunoUsageLog nodes in the graph.

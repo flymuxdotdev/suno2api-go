@@ -227,8 +227,9 @@ func TestAnAsyncCoverOfACoolingOwnersClipIsMadeElsewhere(t *testing.T) {
 	rawKey, key := f.addKey(t, "k1", SunoKeyBillingCalls, nil)
 	owner, other := srcClip(t, f, key, 1)
 	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
 	queue := &memSunoClipQueue{}
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
 	ctx := context.Background()
 	if err := f.accRepo.SetCooldown(ctx, owner.ID, time.Now().Add(time.Minute), cooldownRateLimited); err != nil {
 		t.Fatal(err)

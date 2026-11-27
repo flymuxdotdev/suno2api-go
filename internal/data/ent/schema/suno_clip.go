@@ -23,7 +23,7 @@ func (SunoClip) Mixin() []ent.Mixin {
 func (SunoClip) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("clip_id").Unique(),
-		field.String("upstream_clip_id").Default(""),
+		field.UUID("task_id", uuid.Nil).Optional().Nillable(),
 		field.UUID("account_id", uuid.Nil),
 		field.UUID("api_key_id", uuid.Nil),
 		field.String("request_id").Default(""),
@@ -53,7 +53,7 @@ func (SunoClip) Fields() []ent.Field {
 
 func (SunoClip) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("upstream_clip_id"),
+		index.Fields("task_id", "created_at"),
 		index.Fields("api_key_id", "created_at"),
 		index.Fields("account_id", "created_at"),
 		index.Fields("upstream_status", "media_status"),

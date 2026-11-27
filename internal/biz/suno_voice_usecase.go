@@ -1,7 +1,6 @@
 package biz
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +29,7 @@ import (
 type SunoVoiceUsecase struct {
 	voices     SunoVoiceRepo
 	enrolments SunoVoiceEnrolmentRepo
+	tasks      SunoTaskRepo
 	keys       SunoAPIKeyRepo
 	accounts   SunoAccountRepo
 	state      SunoAccountStateRepo
@@ -41,6 +41,7 @@ type SunoVoiceUsecase struct {
 	audio      AudioConverter
 	queue      SunoVoiceQueue
 	logs       SunoUsageLogRepo
+	tuning     SunoTuning
 	now        func() time.Time
 }
 
@@ -49,6 +50,7 @@ type SunoVoiceUsecase struct {
 func NewSunoVoiceUsecase(
 	voices SunoVoiceRepo,
 	enrolments SunoVoiceEnrolmentRepo,
+	tasks SunoTaskRepo,
 	keys SunoAPIKeyRepo,
 	accounts SunoAccountRepo,
 	state SunoAccountStateRepo,
@@ -70,6 +72,7 @@ func NewSunoVoiceUsecase(
 	return &SunoVoiceUsecase{
 		voices:     voices,
 		enrolments: enrolments,
+		tasks:      tasks,
 		keys:       keys,
 		accounts:   accounts,
 		state:      state,
@@ -81,7 +84,15 @@ func NewSunoVoiceUsecase(
 		audio:      audio,
 		queue:      queue,
 		logs:       logs,
+		tuning:     DefaultSunoTuning(),
 		now:        func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// UseTuning applies operator-configured timeouts and retry intervals.
+func (uc *SunoVoiceUsecase) UseTuning(t SunoTuning) {
+	if tuned, ok := t.applied(); ok {
+		uc.tuning = tuned
 	}
 }
 
@@ -129,132 +140,19 @@ type VoiceStepState struct {
 	account *SunoAccount
 }
 
-// PrepareVoiceStep works out which upstream account a voice enrolment step
-// belongs to and readies the request for the driver.
-func (uc *SunoVoiceUsecase) PrepareVoiceStep(ctx context.Context, key *SunoAPIKey, route *SunoGatewayRoute, req *SunoGatewayRequest) (*VoiceStepState, error) {
+// PrepareVoiceStep works out which upstream account a synchronous voice
+// enrolment step (phrase, verify, create) belongs to and readies the request
+// for the driver. Recording uploads go through EnqueueRecording instead.
+func (uc *SunoVoiceUsecase) PrepareVoiceStep(ctx context.Context, _ *SunoAPIKey, route *SunoGatewayRoute, req *SunoGatewayRequest) (*VoiceStepState, error) {
 	switch route.VoiceStep {
-	case VoiceStepRecording:
-		return uc.prepareRecording(ctx, key, route, req)
 	case VoiceStepPhrase:
-		return uc.preparePhrase(ctx, key, route)
+		return uc.preparePhrase(ctx, route)
 	case VoiceStepVerify:
 		return uc.prepareVerify(ctx, req)
 	case VoiceStepCreate:
 		return uc.prepareCreate(ctx, req)
 	}
 	return nil, nil
-}
-
-// openEnrolment is what is left of a client key's enrolment in progress.
-type openEnrolment struct {
-	// phrase is the newest phrase issued to the key that no voice has
-	// consumed yet, if there is one.
-	phrase *SunoVoicePhraseRecord
-	// recording is the newest source recording of the key that has not
-	// become a voice, if there is one.
-	recording *SunoVoiceRecording
-}
-
-// openEnrolmentOf loads the key's enrolment in progress. An enrolment that
-// ended in a voice leaves nothing of itself here, so the next one starts
-// on whatever account has room.
-func (uc *SunoVoiceUsecase) openEnrolmentOf(ctx context.Context, apiKeyID uuid.UUID) (*openEnrolment, error) {
-	e := &openEnrolment{}
-	var err error
-	if e.phrase, err = uc.enrolments.LatestVoicePhrase(ctx, apiKeyID); err != nil &&
-		!errors.Is(err, ErrVoicePhraseNotFound) {
-		return nil, err
-	}
-	if e.recording, err = uc.enrolments.LatestOpenSourceVoiceRecording(ctx, apiKeyID); err != nil &&
-		!errors.Is(err, ErrVoiceRecordingNotFound) {
-		return nil, err
-	}
-	return e, nil
-}
-
-// voiceAnchor is one of an enrolment's records, which the steps that name
-// no record of their own follow.
-type voiceAnchor struct {
-	recordID  string
-	accountID uuid.UUID
-	// phrase tells a phrase from a source recording.
-	phrase bool
-}
-
-// anchors lists the enrolment's records in the order a step follows them.
-// The source recording decides first for a step that works with it: a
-// phrase can be fetched again, a recording cannot be moved. The phrase
-// decides first for the source recording it was issued for.
-func (e *openEnrolment) anchors(recordingFirst bool) []voiceAnchor {
-	var phrase, recording []voiceAnchor
-	if p := e.phrase; p != nil {
-		phrase = []voiceAnchor{{recordID: p.ID, accountID: p.AccountID, phrase: true}}
-	}
-	if r := e.recording; r != nil {
-		recording = []voiceAnchor{{recordID: r.ID, accountID: r.AccountID}}
-	}
-	if recordingFirst {
-		return append(recording, phrase...)
-	}
-	return append(phrase, recording...)
-}
-
-// followAnchor picks the account such a step takes from the key's enrolment
-// in progress, or nil for the pool to choose.
-//
-// An account the pool would not schedule is passed over, so an account that
-// failed does not leave the key stuck until its records are pruned. So is
-// one with no room for the voice: a phrase issued there is forgotten on the
-// way, as no match with it could ever make a voice.
-//
-// needRecording marks a step that works with the source recording (the
-// phrase fetch and the recording of the phrase). It can only succeed where
-// that recording is, so it fails at once when that account cannot take it,
-// rather than go somewhere the client would have to undo; uploading the
-// recording itself just starts over elsewhere.
-func (uc *SunoVoiceUsecase) followAnchor(ctx context.Context, groupID *uuid.UUID, e *openEnrolment, recordingFirst, needRecording bool) (*SunoAccount, error) {
-	for _, a := range e.anchors(recordingFirst) {
-		acc := uc.schedulable(ctx, a.accountID, groupID)
-		if acc == nil {
-			if !a.phrase && needRecording {
-				return nil, ErrVoiceAccountUnavailable
-			}
-			continue
-		}
-		// A failed check is left to the step itself to report.
-		if room, err := uc.hasRoomForVoice(ctx, acc); err == nil && !room {
-			switch {
-			case a.phrase:
-				if ferr := uc.enrolments.ConsumeVoicePhrase(ctx, a.recordID); ferr != nil {
-					return nil, ferr
-				}
-			case needRecording:
-				return nil, ErrVoiceSlotsFull
-			}
-			continue
-		}
-		return acc, nil
-	}
-	return nil, nil
-}
-
-// schedulable returns the account when the pool would schedule it for a
-// voice enrolment step of a key in groupID now, and nil otherwise.
-func (uc *SunoVoiceUsecase) schedulable(ctx context.Context, id uuid.UUID, groupID *uuid.UUID) *SunoAccount {
-	acc, err := uc.accounts.Get(ctx, id)
-	if err != nil || acc == nil || acc.Status != SunoAccountStatusActive {
-		return nil
-	}
-	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
-		return nil
-	}
-	if acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) {
-		return nil
-	}
-	if uc.voiceClient(acc) == nil {
-		return nil
-	}
-	return acc
 }
 
 // hasRoomForVoice asks Suno whether the account can still hold a voice.
@@ -295,110 +193,30 @@ func (uc *SunoVoiceUsecase) recordingAccount(ctx context.Context, recordingID st
 	return rec, acc, nil
 }
 
-// prepareRecording validates and routes a voice recording upload.
-// Verification recordings are converted to 44.1 kHz mono 16-bit PCM WAV
-// before forwarding to Suno. Source recordings are forwarded verbatim without
-// transcoding, while the requested [vocal_start_s, vocal_end_s] slice is
-// extracted as a 44.1 kHz WAV in state.wav for ObjectStore / future rebuilds.
-func (uc *SunoVoiceUsecase) prepareRecording(ctx context.Context, key *SunoAPIKey, route *SunoGatewayRoute, req *SunoGatewayRequest) (*VoiceStepState, error) {
-	if len(req.Body) > VoiceMaxUploadBytes {
-		return nil, ErrVoiceSampleTooLarge
-	}
-	if !uc.Enabled() {
-		return nil, ErrVoiceUnavailable
-	}
-	params := route.VoiceRecording
-	q := url.Values{}
-
-	var state *VoiceStepState
-	if params.Verification {
-		wav, duration, err := uc.audio.ToWAV(ctx, req.Body, params.Ext, VoiceVocalMaxSeconds)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrVoiceSampleUnreadable, err)
-		}
-		start, end := 0.0, min(duration, VoiceVocalMaxSeconds)
-		q.Set("recording_type", "verification")
-		q.Set("extension", "wav")
-		q.Set("vocal_start_s", fmt.Sprintf("%f", start))
-		q.Set("vocal_end_s", fmt.Sprintf("%f", end))
-		route.VoiceRecording.VocalStartS, route.VoiceRecording.VocalEndS = start, end
-
-		state = &VoiceStepState{wav: wav, duration: duration, verification: true}
-		req.Body = wav
-		req.ContentType = "audio/wav"
-	} else {
-		sliced, err := uc.audio.ToWAVRange(ctx, req.Body, params.Ext, params.VocalStartS, params.VocalEndS, VoiceVocalMaxSeconds)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrVoiceSampleUnreadable, err)
-		}
-		if sliced.SliceDuration < VoiceSampleMinSeconds {
-			return nil, fmt.Errorf("%w (%.1f seconds)", ErrVoiceSampleTooShort, sliced.SliceDuration)
-		}
-		start, end := sliced.StartSeconds, sliced.EndSeconds
-		ext := firstNonEmpty(
-			strings.TrimPrefix(strings.ToLower(strings.TrimSpace(sliced.DetectedExt)), "."),
-			strings.TrimPrefix(strings.ToLower(strings.TrimSpace(params.Ext)), "."),
-			"wav",
-		)
-		q.Set("extension", ext)
-		q.Set("vocal_start_s", fmt.Sprintf("%f", start))
-		q.Set("vocal_end_s", fmt.Sprintf("%f", end))
-		route.VoiceRecording.VocalStartS, route.VoiceRecording.VocalEndS = start, end
-
-		state = &VoiceStepState{wav: sliced.WAV, duration: sliced.SliceDuration, verification: false}
-	}
-
-	// A verification recording is matched against a source one, which Suno
-	// has to hold on the same account.
-	needRecording := params.Verification
-	if sourceID := strings.TrimSpace(params.SourceRecordingID); sourceID != "" {
-		rec, acc, rerr := uc.recordingAccount(ctx, sourceID)
-		if rerr != nil {
-			return nil, rerr
-		}
-		state.account, state.recordingID = acc, rec.ID
-	} else {
-		// The upload is one of the enrolment's two audio files and joins
-		// the enrolment in progress.
-		enrolment, perr := uc.openEnrolmentOf(ctx, key.ID)
-		if perr != nil {
-			return nil, perr
-		}
-		if state.account, perr = uc.followAnchor(ctx, key.GroupID, enrolment, needRecording, needRecording); perr != nil {
-			return nil, perr
-		}
-	}
-
-	req.RawQuery = q.Encode()
-	return state, nil
-}
-
-// preparePhrase sends the phrase to the account of the key's open source
-// recording when the key has one: the phrase has to be verified on the same
-// account as that recording. Otherwise any account with room may issue it,
-// and that account becomes the enrolment's.
-func (uc *SunoVoiceUsecase) preparePhrase(ctx context.Context, key *SunoAPIKey, route *SunoGatewayRoute) (*VoiceStepState, error) {
+// preparePhrase sends the phrase to the account holding the required source
+// recording: Suno only honours a phrase on the account that issued it, and
+// explicit routing avoids cross-user collisions when callers share an API key.
+func (uc *SunoVoiceUsecase) preparePhrase(ctx context.Context, route *SunoGatewayRoute) (*VoiceStepState, error) {
 	language := voiceLanguage(route.VoiceLanguage)
 	if language == "" && strings.TrimSpace(route.VoiceLanguage) != "" {
 		return nil, ErrVoiceInvalidLanguage
 	}
-	state := &VoiceStepState{language: firstNonEmpty(language, defaultVoiceLanguage)}
-	if recordingID := strings.TrimSpace(route.VoiceSourceRecordingID); recordingID != "" {
-		_, acc, err := uc.recordingAccount(ctx, recordingID)
-		if err != nil {
-			return nil, err
-		}
-		state.account = acc
-		return state, nil
+	recordingID := strings.TrimSpace(route.VoiceSourceRecordingID)
+	if recordingID == "" {
+		return nil, ErrVoiceRecordingIDRequired
 	}
-	enrolment, err := uc.openEnrolmentOf(ctx, key.ID)
+	_, acc, err := uc.recordingAccount(ctx, recordingID)
 	if err != nil {
 		return nil, err
 	}
-	if state.account, err = uc.followAnchor(ctx, key.GroupID, enrolment, true, true); err != nil {
-		return nil, err
+	if room, rerr := uc.hasRoomForVoice(ctx, acc); rerr == nil && !room {
+		return nil, ErrVoiceSlotsFull
 	}
-	return state, nil
+	return &VoiceStepState{
+		language:    firstNonEmpty(language, defaultVoiceLanguage),
+		recordingID: recordingID,
+		account:     acc,
+	}, nil
 }
 
 // prepareVerify routes the speaker match to the source recording's account
@@ -514,6 +332,7 @@ func VoiceStepErrorResponse(reqID string, err error) *SunoGatewayResponse {
 		errors.Is(err, ErrVoiceSampleTooLarge),
 		errors.Is(err, ErrVoiceSampleUnreadable),
 		errors.Is(err, ErrVoiceNotSourceRecording),
+		errors.Is(err, ErrVoiceRecordingIDRequired),
 		errors.Is(err, ErrVoiceInvalidLanguage):
 		status, code, msg = http.StatusBadRequest, "invalid_request", err.Error()
 	case errors.Is(err, ErrVoiceRecordingNotFound):
@@ -551,8 +370,6 @@ func (uc *SunoVoiceUsecase) CompleteVoiceStep(ctx context.Context, apiKeyID, acc
 		return resp, nil
 	}
 	switch route.VoiceStep {
-	case VoiceStepRecording:
-		return resp, uc.completeRecording(ctx, apiKeyID, accountID, route, st, resp)
 	case VoiceStepPhrase:
 		return resp, uc.completePhrase(ctx, apiKeyID, accountID, st, resp)
 	case VoiceStepVerify:
@@ -580,48 +397,6 @@ func (uc *SunoVoiceUsecase) completePhrase(ctx context.Context, apiKeyID, accoun
 		Language:   st.language,
 		PhraseText: body.PhraseText,
 	})
-}
-
-// completeRecording keeps the source recording and its sample. A
-// verification recording is only matched and then forgotten.
-func (uc *SunoVoiceUsecase) completeRecording(ctx context.Context, apiKeyID, accountID uuid.UUID, route SunoGatewayRoute, st *VoiceStepState, resp *SunoUpstreamResponse) error {
-	var body struct {
-		ID               string  `json:"id"`
-		VoiceRecordingID string  `json:"voice_recording_id"`
-		VocalStartS      float64 `json:"vocal_start_s"`
-		VocalEndS        float64 `json:"vocal_end_s"`
-	}
-	if err := json.Unmarshal(resp.Body, &body); err != nil || strings.TrimSpace(body.VoiceRecordingID) == "" {
-		return nil
-	}
-	if st.verification {
-		// Nothing of a verification recording is kept: it is used once,
-		// and only its id is ever needed again.
-		return nil
-	}
-	rec := &SunoVoiceRecording{
-		ID:              strings.TrimSpace(body.VoiceRecordingID),
-		AccountID:       accountID,
-		APIKeyID:        apiKeyID,
-		Kind:            VoiceRecordingSource,
-		ProcessedClipID: strings.TrimSpace(body.ID),
-		VocalStartS:     body.VocalStartS,
-		VocalEndS:       body.VocalEndS,
-	}
-	if body.VocalEndS <= body.VocalStartS {
-		rec.VocalStartS, rec.VocalEndS = route.VoiceRecording.VocalStartS, route.VoiceRecording.VocalEndS
-	}
-	// The sample is kept to rebuild the voice on another account. The
-	// record goes first: a sample without one would never be cleaned up,
-	// while a record whose sample is missing is pruned with the rest.
-	if uc.store != nil && len(st.wav) > 0 {
-		key := VoiceSampleObjectKey(rec.ID)
-		if _, err := uc.store.Put(ctx, key, bytes.NewReader(st.wav), int64(len(st.wav)), "audio/wav"); err != nil {
-			return fmt.Errorf("store voice sample: %w", err)
-		}
-		rec.SampleObjectKey = key
-	}
-	return uc.enrolments.CreateVoiceRecording(ctx, rec)
 }
 
 // completeVerification records the speaker match, so the client can follow
@@ -699,8 +474,6 @@ func (uc *SunoVoiceUsecase) completeCreate(ctx context.Context, apiKeyID, accoun
 		"name":        persona.Name,
 		"description": nullableString(persona.Description),
 		"source":      voiceItemSource,
-		"is_public":   false,
-		"is_owned":    true,
 		"status":      VoiceStateReady,
 		"language":    st.language,
 		"error":       nil,
@@ -715,73 +488,68 @@ func (uc *SunoVoiceUsecase) completeCreate(ctx context.Context, apiKeyID, accoun
 	}, nil
 }
 
-// --- Lists answered by the gateway ---
+// --- Single-resource reads answered by the gateway ---
 
-// ListVoices answers GET /v0/voices.
-func (uc *SunoVoiceUsecase) ListVoices(ctx context.Context, reqID string) *SunoGatewayResponse {
-	list, err := uc.voices.ListVoices(ctx)
+// GetVoice answers GET /v0/voices/{id}.
+func (uc *SunoVoiceUsecase) GetVoice(ctx context.Context, reqID, voiceID string) *SunoGatewayResponse {
+	id, err := uuid.Parse(strings.TrimSpace(voiceID))
+	if err != nil {
+		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Voice not found")
+	}
+	v, err := uc.voices.GetVoice(ctx, id)
+	if errors.Is(err, ErrSunoVoiceNotFound) {
+		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Voice not found")
+	}
 	if err != nil {
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 	}
-	items := make([]map[string]any, 0, len(list))
-	for _, v := range list {
-		items = append(items, map[string]any{
-			"id":          v.ID.String(),
-			"name":        v.Name,
-			"description": nullableString(v.Description),
-			"source":      voiceItemSource,
-			"is_public":   false,
-			"is_owned":    true,
-			"status":      v.State,
-			"language":    v.Language,
-			"error":       nullableString(v.ErrorMessage),
-		})
-	}
-	return v0JSONResponse(reqID, http.StatusOK, map[string]any{"voices": items})
+	return v0JSONResponse(reqID, http.StatusOK, map[string]any{
+		"id":          v.ID.String(),
+		"name":        v.Name,
+		"description": nullableString(v.Description),
+		"source":      voiceItemSource,
+		"status":      v.State,
+		"language":    v.Language,
+		"error":       nullableString(v.ErrorMessage),
+	})
 }
 
-// ListVerifications answers GET /v0/voices/verifications. Suno has no list
-// endpoint, so the gateway lists what it recorded and asks Suno about the
-// matches it has not decided yet.
-func (uc *SunoVoiceUsecase) ListVerifications(ctx context.Context, reqID string, apiKeyID uuid.UUID) *SunoGatewayResponse {
-	list, err := uc.enrolments.ListVoiceVerifications(ctx, apiKeyID, voiceEnrolmentListLimit)
+// GetVerification answers GET /v0/voices/verifications/{id}. If the match has
+// not reached a terminal status yet, the gateway asks Suno on the owning
+// account and persists any update.
+func (uc *SunoVoiceUsecase) GetVerification(ctx context.Context, reqID, verificationID string) *SunoGatewayResponse {
+	id := strings.TrimSpace(verificationID)
+	if id == "" {
+		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Voice verification not found")
+	}
+	v, err := uc.enrolments.GetVoiceVerification(ctx, id)
+	if errors.Is(err, ErrVoiceVerificationNotFound) {
+		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Voice verification not found")
+	}
 	if err != nil {
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 	}
-	refreshed := 0
-	for _, v := range list {
-		if v.Status != VoiceVerificationPending || refreshed >= voiceVerificationRefreshLimit {
-			continue
+	if v.Status == VoiceVerificationPending {
+		if result, rerr := uc.fetchVerification(ctx, v.AccountID, v.ID); rerr == nil {
+			status, reason := normalizeVerificationStatus(result.Status), result.RejectionReason
+			if status != v.Status || reason != v.RejectionReason {
+				if uerr := uc.enrolments.RefreshVoiceVerification(ctx, v.ID, status, reason); uerr == nil {
+					v.Status, v.RejectionReason = status, reason
+				}
+			}
 		}
-		result, rerr := uc.fetchVerification(ctx, v.AccountID, v.ID)
-		if rerr != nil {
-			continue
-		}
-		refreshed++
-		status, reason := normalizeVerificationStatus(result.Status), result.RejectionReason
-		if status == v.Status && reason == v.RejectionReason {
-			continue
-		}
-		if uerr := uc.enrolments.RefreshVoiceVerification(ctx, v.ID, status, reason); uerr != nil {
-			continue
-		}
-		v.Status, v.RejectionReason = status, reason
 	}
-	items := make([]map[string]any, 0, len(list))
-	for _, v := range list {
-		item := map[string]any{
-			"id":                        v.ID,
-			"status":                    v.Status,
-			"voice_recording_id":        v.VoiceRecordingID,
-			"verification_recording_id": v.VerificationRecordingID,
-			"verification_prompt_text":  v.PhraseText,
-		}
-		if v.RejectionReason != "" {
-			item["rejection_reason"] = v.RejectionReason
-		}
-		items = append(items, item)
+	item := map[string]any{
+		"id":                        v.ID,
+		"status":                    v.Status,
+		"voice_recording_id":        v.VoiceRecordingID,
+		"verification_recording_id": v.VerificationRecordingID,
+		"verification_prompt_text":  v.PhraseText,
 	}
-	return v0JSONResponse(reqID, http.StatusOK, map[string]any{"verifications": items})
+	if v.RejectionReason != "" {
+		item["rejection_reason"] = v.RejectionReason
+	}
+	return v0JSONResponse(reqID, http.StatusOK, item)
 }
 
 // fetchVerification asks the account that ran a match for its result.

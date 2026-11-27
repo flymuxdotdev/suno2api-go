@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -41,14 +40,7 @@ const (
 	voiceStemRetry     = 4 * time.Second
 	voiceStemRateWait  = 8 * time.Second
 
-	voicePollEvery   = 3 * time.Second
-	voiceProcessWait = 90 * time.Second
-	voiceVerifyWait  = 90 * time.Second
-	// A client request cannot wait as long as a background task can.
-	voiceRequestWait = 40 * time.Second
-
-	voiceVocalMinS = 10.0
-	voiceVocalMaxS = 30.0
+	voicePollEvery = 3 * time.Second
 )
 
 var _ biz.SunoVoiceClient = (*sunoOAuthDriver)(nil)
@@ -525,12 +517,11 @@ func isVoicePath(segs []string) bool {
 	return len(segs) >= 2 && segs[0] == "v0" && segs[1] == "voices"
 }
 
-// forwardVoice serves the /v0/voices* routes that reach Suno. The gateway
-// answers GET /v0/voices and GET /v0/voices/verifications itself.
+// forwardVoice serves the /v0/voices* routes that reach Suno synchronously.
+// POST /v0/voices/recordings runs asynchronously in the worker via
+// UploadVoiceRecording; single-resource reads are answered from local DB.
 func (d *sunoOAuthDriver) forwardVoice(ctx context.Context, in biz.SunoUpstreamRequest, segs []string) (*biz.SunoUpstreamResponse, error) {
 	switch {
-	case in.Method == fhttp.MethodPost && len(segs) == 3 && segs[2] == "recordings":
-		return d.handleVoiceRecording(ctx, in)
 	case in.Method == fhttp.MethodGet && len(segs) == 3 && segs[2] == "phrase":
 		return d.handleVoicePhrase(ctx, in)
 	case in.Method == fhttp.MethodPost && len(segs) == 3 && segs[2] == "verifications":
@@ -551,81 +542,6 @@ func voiceUpstreamResponse(err error) *biz.SunoUpstreamResponse {
 	return v0DriverError(http.StatusBadGateway, "upstream_error", err.Error())
 }
 
-// handleVoiceRecording is POST /v0/voices/recordings. Verification recordings
-// arrive as 44.1 kHz mono PCM WAV; source recordings arrive verbatim in their
-// original format. Options arrive as query parameters.
-func (d *sunoOAuthDriver) handleVoiceRecording(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
-	q, _ := url.ParseQuery(in.RawQuery)
-	verification := strings.TrimSpace(q.Get("recording_type")) == "verification"
-	ext := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(q.Get("extension"))), ".")
-	if ext == "" {
-		if format := audioFormatOf(in.Body); format != "" {
-			ext = format.ext()
-		} else {
-			ext = "wav"
-		}
-	}
-
-	// The recording is checked before Suno is asked anything.
-	start, _ := strconv.ParseFloat(q.Get("vocal_start_s"), 64)
-	end, _ := strconv.ParseFloat(q.Get("vocal_end_s"), 64)
-	if start < 0 {
-		start = 0
-	}
-	if ext == "wav" {
-		if duration, ok := wavDuration(in.Body); ok && end <= start {
-			end = min(duration, start+voiceVocalMaxS)
-		}
-	}
-	if end > start+voiceVocalMaxS {
-		end = start + voiceVocalMaxS
-	}
-	if end <= start {
-		msg := "vocal_end_s must be greater than vocal_start_s"
-		if verification || ext == "wav" {
-			msg = "the voice recording is not a valid WAV"
-		}
-		return v0DriverError(http.StatusBadRequest, "invalid_request", msg), nil
-	}
-
-	if !verification {
-		// Only an account that can still take the voice is worth uploading
-		// a source recording to.
-		if full := d.voiceSlotsFull(ctx, in); full != nil {
-			return full, nil
-		}
-	}
-
-	prefix := "persona-preview"
-	if verification {
-		prefix = "verification"
-	}
-	clip, err := d.UploadVoiceRecording(ctx, in, biz.SunoVoiceRecordingUpload{
-		Audio:             in.Body,
-		Extension:         ext,
-		Filename:          fmt.Sprintf("%s-%d.%s", prefix, time.Now().UnixMilli(), ext),
-		VocalStartS:       start,
-		VocalEndS:         end,
-		Verification:      verification,
-		WaitForProcessing: voiceRequestWait,
-	})
-	if err != nil {
-		return voiceUpstreamResponse(err), nil
-	}
-	if clip.Failed() {
-		return v0DriverError(http.StatusUnprocessableEntity, "voice_recording_failed", "Suno could not process the recording"), nil
-	}
-	return v0JSONResponse(http.StatusOK, map[string]any{
-		"id":                 clip.ID,
-		"status":             voiceRecordingStatus(clip),
-		"source_clip_id":     clip.SourceClipID,
-		"voice_recording_id": clip.VoiceRecordingID,
-		"vocal_start_s":      clip.VocalStartS,
-		"vocal_end_s":        clip.VocalEndS,
-		"vocal_audio_url":    clip.VocalAudioURL,
-	}), nil
-}
-
 // voiceSlotsFull answers with an error response when the account cannot
 // hold another voice persona, and nil when it can. The gateway treats the
 // error as a reason to try another account, not as an account failure.
@@ -638,20 +554,6 @@ func (d *sunoOAuthDriver) voiceSlotsFull(ctx context.Context, in biz.SunoUpstrea
 		return v0DriverError(http.StatusConflict, voiceSlotsFullCode, "The upstream account's voice slots are full")
 	}
 	return nil
-}
-
-// voiceRecordingStatus names a processed recording's state for clients.
-func voiceRecordingStatus(clip *biz.SunoProcessedVoice) string {
-	switch {
-	case clip.Ready():
-		return "complete"
-	case clip.Failed():
-		return "error"
-	case strings.TrimSpace(clip.Status) != "":
-		return "processing"
-	default:
-		return "submitted"
-	}
 }
 
 // handleVoicePhrase is GET /v0/voices/phrase. The phrase only counts on

@@ -66,6 +66,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	sunoResourceRepo := data.NewSunoResourceRepo(d)
 	sunoUsageLogRepo := data.NewSunoUsageLogRepo(d)
 	sunoClipRepo := data.NewSunoClipRepo(d)
+	sunoTaskRepo := data.NewSunoTaskRepo(d)
 	sunoClipQueue := data.NewSunoClipQueue(d, tuning)
 
 	objectStore := data.NewObjectStore(settingRepo, box)
@@ -95,16 +96,17 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, voi
 	sunoUsageUC := biz.NewSunoUsageUsecase(sunoUsageLogRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAPIKeyRepo, sunoClipRepo, objectStore)
 
 	sunoDrivers := data.NewSunoDrivers(d, objectStore, captchaSolver)
-	sunoClipPipelineUC := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUC, sunoProxyUC, sunoDrivers)
+	sunoClipPipelineUC := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoTaskRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUC, sunoProxyUC, sunoDrivers)
 	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo, sunoAPIKeyRepo))
 	sunoClipPipelineUC.UseTuning(tuning)
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)
 	sunoGatewayUC.UseTuning(tuning)
-	sunoVoiceUC, err := newSunoVoiceUsecase(voice, d, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAccountUC, sunoProxyUC, objectStore, sunoDrivers, sunoUsageLogRepo)
+	sunoVoiceUC, err := newSunoVoiceUsecase(voice, d, tuning, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAccountUC, sunoProxyUC, objectStore, sunoDrivers, sunoUsageLogRepo, sunoTaskRepo)
 	if err != nil {
 		cleanupData()
 		return nil, nil, err
 	}
+	sunoVoiceUC.UseTuning(tuning)
 	sunoGatewayUC.UseVoices(sunoVoiceUC)
 
 	// HTTP services & server.
@@ -160,6 +162,7 @@ const voiceProviderVolcengine = "volcengine"
 func newSunoVoiceUsecase(
 	cfg *conf.Voice,
 	d *data.Data,
+	tuning biz.SunoTuning,
 	keys biz.SunoAPIKeyRepo,
 	accounts biz.SunoAccountRepo,
 	state biz.SunoAccountStateRepo,
@@ -168,12 +171,13 @@ func newSunoVoiceUsecase(
 	store biz.ObjectStore,
 	drivers []biz.SunoDriver,
 	logs biz.SunoUsageLogRepo,
+	tasks biz.SunoTaskRepo,
 ) (*biz.SunoVoiceUsecase, error) {
 	voices := data.NewSunoVoiceRepo(d)
 	enrolments := data.NewSunoVoiceEnrolmentRepo(d)
-	queue := data.NewSunoVoiceQueue(d)
+	queue := data.NewSunoVoiceQueue(d, tuning)
 	if cfg == nil || !cfg.GetEnabled() {
-		return biz.NewSunoVoiceUsecase(voices, enrolments, keys, accounts, state, tokens, proxies, store, drivers, nil, nil, queue, logs), nil
+		return biz.NewSunoVoiceUsecase(voices, enrolments, tasks, keys, accounts, state, tokens, proxies, store, drivers, nil, nil, queue, logs), nil
 	}
 	if provider := cfg.GetProvider(); provider != "" && provider != voiceProviderVolcengine {
 		return nil, fmt.Errorf("voice.provider %q is not supported: only %q is", provider, voiceProviderVolcengine)
@@ -189,7 +193,7 @@ func newSunoVoiceUsecase(
 	timeout := time.Duration(cfg.GetTimeoutSeconds()) * time.Second
 	cloner := data.NewVolcengineVoiceCloner(cfg.GetApiKey(), cfg.GetBaseUrl(), timeout)
 	audio := data.NewAudioConverter()
-	return biz.NewSunoVoiceUsecase(voices, enrolments, keys, accounts, state, tokens, proxies, store, drivers, cloner, audio, queue, logs), nil
+	return biz.NewSunoVoiceUsecase(voices, enrolments, tasks, keys, accounts, state, tokens, proxies, store, drivers, cloner, audio, queue, logs), nil
 }
 
 // buildUsers assembles only the user usecase for the create-superuser CLI command.
