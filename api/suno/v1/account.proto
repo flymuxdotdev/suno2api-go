@@ -73,6 +73,33 @@ service SunoAccountService {
     };
   }
 
+  // BatchGetSunoAccountBilling returns cached billing snapshots and lazily
+  // fetches uncached active accounts concurrently (or refreshes all when force=true).
+  rpc BatchGetSunoAccountBilling(BatchGetSunoAccountBillingRequest) returns (BatchGetSunoAccountBillingReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/billing/batch"
+      body: "*"
+    };
+  }
+
+  // ProbeSunoAccountModels validates unimported credentials with Suno and
+  // returns the live upstream models available to that account without saving it.
+  rpc ProbeSunoAccountModels(ProbeSunoAccountModelsRequest) returns (ProbeSunoAccountModelsReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/probe-models"
+      body: "*"
+    };
+  }
+
+  // FetchSunoAccountModels fetches the live upstream models available to an
+  // existing account without overwriting its configured model list.
+  rpc FetchSunoAccountModels(FetchSunoAccountModelsRequest) returns (FetchSunoAccountModelsReply) {
+    option (google.api.http) = {
+      post: "/api/admin/suno/accounts/{id}/fetch-models"
+      body: "*"
+    };
+  }
+
   // TestSunoAccountGenerateStream runs an end-to-end live generation test against
   // a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
   rpc TestSunoAccountGenerateStream(TestSunoAccountGenerateRequest) returns (stream SunoAccountTestEvent) {
@@ -160,6 +187,8 @@ message SunoAccount {
   repeated AccountModel models = 25;
   int32 today_tasks = 26;
   int32 rpm = 27;
+  // Account-level model mapping rules (requested model or prefix* -> actual upstream model).
+  map<string, string> model_mapping = 28;
 }
 
 message ListSunoAccountsReply {
@@ -179,6 +208,10 @@ message ImportSunoAccountRequest {
   string group_id = 2;
   int32 weight = 3;
   string proxy_id = 4;
+  // User-managed model whitelist for this account. Empty means unrestricted (all models).
+  repeated AccountModel models = 5;
+  // Optional model mapping rules (requested model or prefix* -> actual upstream model).
+  map<string, string> model_mapping = 6;
 }
 
 message BatchImportSunoAccountsRequest {
@@ -186,6 +219,10 @@ message BatchImportSunoAccountsRequest {
   string group_id = 2;
   int32 weight = 3;
   string proxy_id = 4;
+  // User-managed model whitelist applied to all imported accounts. Empty means unrestricted.
+  repeated AccountModel models = 5;
+  // Optional model mapping rules applied to all imported accounts.
+  map<string, string> model_mapping = 6;
 }
 
 message BatchImportSunoAccountsReply {
@@ -207,6 +244,10 @@ message UpdateSunoAccountRequest {
   int32 weight = 5;
   string group_id = 6;
   string proxy_id = 7;
+  // User-managed model whitelist. Empty clears restrictions (all models).
+  repeated AccountModel models = 8;
+  // Account-level model mapping rules. Empty clears mappings.
+  map<string, string> model_mapping = 9;
 }
 
 message ReorderSunoAccountsRequest {
@@ -228,6 +269,44 @@ message RunSunoAccountActionReply {
 
 message RefreshSunoAccountBillingRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message BatchGetSunoAccountBillingRequest {
+  repeated string ids = 1 [(google.api.field_behavior) = REQUIRED];
+  bool force = 2;
+}
+
+message AccountBillingSnapshot {
+  string tier = 1;
+  AccountBilling billing = 2;
+  string billing_error = 3;
+  google.protobuf.Timestamp cooldown_until = 5;
+  string cooldown_reason = 6;
+}
+
+message BatchGetSunoAccountBillingReply {
+  map<string, AccountBillingSnapshot> items = 1;
+  map<string, string> errors = 2;
+}
+
+message ProbeSunoAccountModelsRequest {
+  AccountCredentialsInput credentials = 1 [(google.api.field_behavior) = REQUIRED];
+  string proxy_id = 2;
+}
+
+message ProbeSunoAccountModelsReply {
+  string name = 1;
+  string tier = 2;
+  repeated AccountModel models = 3;
+}
+
+message FetchSunoAccountModelsRequest {
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message FetchSunoAccountModelsReply {
+  string tier = 1;
+  repeated AccountModel models = 2;
 }
 
 message TestSunoAccountGenerateRequest {

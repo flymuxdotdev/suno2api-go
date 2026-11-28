@@ -9,6 +9,15 @@ import (
 	"github.com/google/uuid"
 )
 
+// SunoAccountModelJSON is the persisted JSON shape for one model allowed on an account.
+type SunoAccountModelJSON struct {
+	Name        string `json:"name"`
+	MV          string `json:"mv"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+	IsDefault   bool   `json:"is_default,omitempty"`
+}
+
 // SunoAccount is an upstream Suno account in the gateway pool.
 type SunoAccount struct {
 	ent.Schema
@@ -26,6 +35,9 @@ func (SunoAccount) Fields() []ent.Field {
 		field.String("status").Default("active"),
 		field.String("status_message").Optional().Nillable(),
 		field.String("tier").Default("free"),
+		field.String("plan_id").Default(""),
+		field.JSON("models", []SunoAccountModelJSON{}).Optional(),
+		field.JSON("model_mapping", map[string]string{}).Optional(),
 		// Sealed JSON credentials blob encrypted with secure.Box.
 		field.String("credentials_encrypted").Sensitive(),
 		field.Time("token_expires_at").Optional().Nillable(),

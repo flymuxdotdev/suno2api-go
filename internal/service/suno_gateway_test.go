@@ -33,6 +33,18 @@ func TestSunoGatewayServiceUnauthorizedAndValidation(t *testing.T) {
 		t.Fatalf("expected 400 INVALID_REQUEST for duration=0, got %v", err)
 	}
 
+	// Mixing Simple (description) and Custom (lyrics/style/negative_style) modes returns 400.
+	for _, mixed := range []*sunov0.V0CreateAudioRequest{
+		{Description: "happy song", Lyrics: "hello"},
+		{Description: "happy song", Style: "pop"},
+		{Description: "happy song", NegativeStyle: "metal"},
+	} {
+		_, err = svc.V0CreateAudio(context.Background(), mixed)
+		if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
+			t.Fatalf("expected 400 INVALID_REQUEST for mixed modes %+v, got %v", mixed, err)
+		}
+	}
+
 	// Invalid stems mode fails fast.
 	_, err = svc.V0CreateStems(context.Background(), &sunov0.V0CreateStemsRequest{Id: "c1", Mode: "four"})
 	if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
@@ -127,6 +139,14 @@ func TestSunoGatewayServiceVoiceIDAndRequiredModelRouting(t *testing.T) {
 	}
 	if cap.last.Route.RequiredModel != biz.StudioModelV6Wild {
 		t.Fatalf("V0CreateAudio midi RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Wild)
+	}
+
+	// 6. V0CompleteMIDIUpload also requires StudioModelV6Wild so MIDI uploads do not land on free accounts.
+	if _, err := svc.V0CompleteMIDIUpload(ctx, &sunov0.V0ClipIDRequest{Id: "midi-1"}); err != nil {
+		t.Fatalf("V0CompleteMIDIUpload: %v", err)
+	}
+	if cap.last.Route.RequiredModel != biz.StudioModelV6Wild {
+		t.Fatalf("V0CompleteMIDIUpload RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Wild)
 	}
 }
 

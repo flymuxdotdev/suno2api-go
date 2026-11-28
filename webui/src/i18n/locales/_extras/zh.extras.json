@@ -1,7 +1,9 @@
 {
   "Access was not approved on Suno.": "未在 Suno 上同意授权。",
   "Account type": "账号类型",
+  "Add custom model ID (e.g. chirp-hawk)": "添加自定义模型 ID（如 chirp-hawk）",
   "All types": "全部类型",
+  "Allow all": "允许全部",
   "Approve it on Suno": "在 Suno 上同意授权",
   "Authentication": "身份认证",
   "Authorization link": "授权链接",
@@ -14,7 +16,6 @@
   "Coming soon": "即将上线",
   "Copy authorization link": "复制授权链接",
   "Could not copy": "复制失败",
-  "Could not copy to clipboard": "无法复制到剪贴板",
   "Could not copy; select the link and copy it by hand.": "复制失败，请选中链接手动复制。",
   "Could not exchange the authorization code with Suno. Check the callback and try again.": "无法向 Suno 换取授权令牌，请检查回调内容后重试。",
   "Could not start MCP authorization with Suno. Please try again.": "无法向 Suno 发起 MCP 授权，请稍后重试。",
@@ -28,7 +29,9 @@
   "How to connect MCP": "MCP 接入方式",
   "Import a Suno account by OAuth or MCP, and set its group, weight and proxy.": "通过 OAuth 或 MCP 导入 Suno 账号，并设置分组、权重与代理。",
   "Import tokens": "手动导入 Token",
+  "Leave all unchecked to allow every model; select specific models to restrict this account.": "全部不选表示允许全部模型；勾选指定模型可将此账号限制在所选范围内。",
   "Leave username and password empty if your local SMTP relay does not require authentication.": "若本地 SMTP 中继无需认证，可将用户名和密码留空。",
+  "Loading available models…": "正在加载可用模型…",
   "Login": "登录",
   "Login / import / export": "登录 / 导入 / 导出",
   "Lyrics (optional)": "歌词（可选）",
@@ -37,6 +40,7 @@
   "Model Settings": "模型配置",
   "New link": "重新生成链接",
   "No code in this address.": "这个地址里没有 code。",
+  "Not known yet: the billing info has not been read.": "暂未获取：尚未读取到积分信息。",
   "Official API, needs MCP access": "官方 API，需申请 MCP 权限",
   "Open the link in the browser signed in to this Suno account and approve. The browser then goes to an address starting with http://localhost; that page not loading is expected.": "在已登录该 Suno 账号的浏览器中打开链接并同意授权。随后浏览器会跳转到以 http://localhost 开头的地址，页面打不开是正常的。",
   "Optional — automatically discovered when omitted.": "可选，留空时将自动获取。",
@@ -44,7 +48,9 @@
   "Paste the callback URL or code": "粘贴回调地址或 code",
   "Personal": "个人",
   "Re-authorize MCP": "重新授权 MCP",
+  "Read the models again": "重新读取模型",
   "Real-request tests are coming soon.": "真实测试即将上线。",
+  "Refresh now": "立即刷新",
   "Refresh page usage": "刷新本页用量",
   "Remaster": "重制",
   "Routing": "调度路由",
@@ -68,5 +74,6 @@
   "This authorization link has expired or was already used. Copy a new link and try again.": "该授权链接已过期或已被使用，请复制新链接后重试。",
   "Unavailable": "不可用",
   "Web session from suno.com": "suno.com 网页登录会话",
-  "When off, the server uses the static object_storage section in config.yaml.": "关闭时回退使用 config.yaml 中的静态 object_storage 配置。"
+  "When off, the server uses the static object_storage section in config.yaml.": "关闭时回退使用 config.yaml 中的静态 object_storage 配置。",
+  "Who can create an account and how they sign in.": "谁可以注册账号，以及如何登录。"
 }

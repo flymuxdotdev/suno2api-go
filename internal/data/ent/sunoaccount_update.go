@@ -10,8 +10,10 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
+	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/google/uuid"
 )
@@ -123,6 +125,50 @@ func (_u *SunoAccountUpdate) SetNillableTier(v *string) *SunoAccountUpdate {
 	if v != nil {
 		_u.SetTier(*v)
 	}
+	return _u
+}
+
+// SetPlanID sets the "plan_id" field.
+func (_u *SunoAccountUpdate) SetPlanID(v string) *SunoAccountUpdate {
+	_u.mutation.SetPlanID(v)
+	return _u
+}
+
+// SetNillablePlanID sets the "plan_id" field if the given value is not nil.
+func (_u *SunoAccountUpdate) SetNillablePlanID(v *string) *SunoAccountUpdate {
+	if v != nil {
+		_u.SetPlanID(*v)
+	}
+	return _u
+}
+
+// SetModels sets the "models" field.
+func (_u *SunoAccountUpdate) SetModels(v []schema.SunoAccountModelJSON) *SunoAccountUpdate {
+	_u.mutation.SetModels(v)
+	return _u
+}
+
+// AppendModels appends value to the "models" field.
+func (_u *SunoAccountUpdate) AppendModels(v []schema.SunoAccountModelJSON) *SunoAccountUpdate {
+	_u.mutation.AppendModels(v)
+	return _u
+}
+
+// ClearModels clears the value of the "models" field.
+func (_u *SunoAccountUpdate) ClearModels() *SunoAccountUpdate {
+	_u.mutation.ClearModels()
+	return _u
+}
+
+// SetModelMapping sets the "model_mapping" field.
+func (_u *SunoAccountUpdate) SetModelMapping(v map[string]string) *SunoAccountUpdate {
+	_u.mutation.SetModelMapping(v)
+	return _u
+}
+
+// ClearModelMapping clears the value of the "model_mapping" field.
+func (_u *SunoAccountUpdate) ClearModelMapping() *SunoAccountUpdate {
+	_u.mutation.ClearModelMapping()
 	return _u
 }
 
@@ -466,6 +512,26 @@ func (_u *SunoAccountUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if value, ok := _u.mutation.Tier(); ok {
 		_spec.SetField(sunoaccount.FieldTier, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.PlanID(); ok {
+		_spec.SetField(sunoaccount.FieldPlanID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Models(); ok {
+		_spec.SetField(sunoaccount.FieldModels, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedModels(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, sunoaccount.FieldModels, value)
+		})
+	}
+	if _u.mutation.ModelsCleared() {
+		_spec.ClearField(sunoaccount.FieldModels, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.ModelMapping(); ok {
+		_spec.SetField(sunoaccount.FieldModelMapping, field.TypeJSON, value)
+	}
+	if _u.mutation.ModelMappingCleared() {
+		_spec.ClearField(sunoaccount.FieldModelMapping, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.CredentialsEncrypted(); ok {
 		_spec.SetField(sunoaccount.FieldCredentialsEncrypted, field.TypeString, value)
 	}
@@ -656,6 +722,50 @@ func (_u *SunoAccountUpdateOne) SetNillableTier(v *string) *SunoAccountUpdateOne
 	if v != nil {
 		_u.SetTier(*v)
 	}
+	return _u
+}
+
+// SetPlanID sets the "plan_id" field.
+func (_u *SunoAccountUpdateOne) SetPlanID(v string) *SunoAccountUpdateOne {
+	_u.mutation.SetPlanID(v)
+	return _u
+}
+
+// SetNillablePlanID sets the "plan_id" field if the given value is not nil.
+func (_u *SunoAccountUpdateOne) SetNillablePlanID(v *string) *SunoAccountUpdateOne {
+	if v != nil {
+		_u.SetPlanID(*v)
+	}
+	return _u
+}
+
+// SetModels sets the "models" field.
+func (_u *SunoAccountUpdateOne) SetModels(v []schema.SunoAccountModelJSON) *SunoAccountUpdateOne {
+	_u.mutation.SetModels(v)
+	return _u
+}
+
+// AppendModels appends value to the "models" field.
+func (_u *SunoAccountUpdateOne) AppendModels(v []schema.SunoAccountModelJSON) *SunoAccountUpdateOne {
+	_u.mutation.AppendModels(v)
+	return _u
+}
+
+// ClearModels clears the value of the "models" field.
+func (_u *SunoAccountUpdateOne) ClearModels() *SunoAccountUpdateOne {
+	_u.mutation.ClearModels()
+	return _u
+}
+
+// SetModelMapping sets the "model_mapping" field.
+func (_u *SunoAccountUpdateOne) SetModelMapping(v map[string]string) *SunoAccountUpdateOne {
+	_u.mutation.SetModelMapping(v)
+	return _u
+}
+
+// ClearModelMapping clears the value of the "model_mapping" field.
+func (_u *SunoAccountUpdateOne) ClearModelMapping() *SunoAccountUpdateOne {
+	_u.mutation.ClearModelMapping()
 	return _u
 }
 
@@ -1028,6 +1138,26 @@ func (_u *SunoAccountUpdateOne) sqlSave(ctx context.Context) (_node *SunoAccount
 	}
 	if value, ok := _u.mutation.Tier(); ok {
 		_spec.SetField(sunoaccount.FieldTier, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.PlanID(); ok {
+		_spec.SetField(sunoaccount.FieldPlanID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Models(); ok {
+		_spec.SetField(sunoaccount.FieldModels, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedModels(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, sunoaccount.FieldModels, value)
+		})
+	}
+	if _u.mutation.ModelsCleared() {
+		_spec.ClearField(sunoaccount.FieldModels, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.ModelMapping(); ok {
+		_spec.SetField(sunoaccount.FieldModelMapping, field.TypeJSON, value)
+	}
+	if _u.mutation.ModelMappingCleared() {
+		_spec.ClearField(sunoaccount.FieldModelMapping, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.CredentialsEncrypted(); ok {
 		_spec.SetField(sunoaccount.FieldCredentialsEncrypted, field.TypeString, value)

@@ -563,6 +563,99 @@
         }
       }
     },
+    "/api/admin/settings/suno-tuning": {
+      "put": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.",
+        "operationId": "UpdateSunoTuningSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SunoTuningSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunoTuningSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/settings/voice": {
+      "put": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "UpdateVoiceSettings saves the voice cloning provider configuration.\n An empty api_key keeps the stored secret unless provider or base_url host changes.",
+        "operationId": "UpdateVoiceSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/settings/voice/test": {
+      "post": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "TestVoiceSettings checks connectivity and credentials with the configured\n voice cloning provider (using the stored key when api_key is empty).",
+        "operationId": "TestVoiceSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceTestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/suno/accounts": {
       "get": {
         "tags": [
@@ -646,6 +739,37 @@
         }
       }
     },
+    "/api/admin/suno/accounts/billing/batch": {
+      "post": {
+        "tags": [
+          "SunoAccountService"
+        ],
+        "description": "BatchGetSunoAccountBilling returns cached billing snapshots and lazily\n fetches uncached active accounts concurrently (or refreshes all when force=true).",
+        "operationId": "BatchGetSunoAccountBilling",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchGetSunoAccountBillingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchGetSunoAccountBillingReply"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/suno/accounts/import": {
       "post": {
         "tags": [
@@ -670,6 +794,37 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SunoAccount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/suno/accounts/probe-models": {
+      "post": {
+        "tags": [
+          "SunoAccountService"
+        ],
+        "description": "ProbeSunoAccountModels validates unimported credentials with Suno and\n returns the live upstream models available to that account without saving it.",
+        "operationId": "ProbeSunoAccountModels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeSunoAccountModelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeSunoAccountModelsReply"
                 }
               }
             }
@@ -736,6 +891,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SunoAccount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/suno/accounts/{id}/fetch-models": {
+      "post": {
+        "tags": [
+          "SunoAccountService"
+        ],
+        "description": "FetchSunoAccountModels fetches the live upstream models available to an\n existing account without overwriting its configured model list.",
+        "operationId": "FetchSunoAccountModels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchSunoAccountModelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FetchSunoAccountModelsReply"
                 }
               }
             }
@@ -3251,11 +3447,39 @@
           },
           "emailVerificationRequired": {
             "type": "boolean"
+          },
+          "publicBaseUrl": {
+            "type": "string",
+            "description": "Origin users open the console at (e.g. \"https://suno.example.com\"); links in\n emails and the OIDC callback URL are built from it."
+          },
+          "sessionTtlSeconds": {
+            "type": "integer",
+            "description": "Sliding session cookie lifetime in seconds (300..2592000; default 604800 = 7d).",
+            "format": "int32"
+          },
+          "emailVerifyTtlSeconds": {
+            "type": "integer",
+            "description": "Email verification link lifetime in seconds (300..604800; default 86400 = 24h).",
+            "format": "int32"
+          },
+          "passwordResetTtlSeconds": {
+            "type": "integer",
+            "description": "Password reset link lifetime in seconds (300..86400; default 3600 = 1h).",
+            "format": "int32"
+          },
+          "enableDocs": {
+            "type": "boolean",
+            "description": "Serve authenticated Swagger UI at /swagger (requires setting:read)."
           }
         },
         "required": [
           "registrationEnabled",
-          "emailVerificationRequired"
+          "emailVerificationRequired",
+          "publicBaseUrl",
+          "sessionTtlSeconds",
+          "emailVerifyTtlSeconds",
+          "passwordResetTtlSeconds",
+          "enableDocs"
         ]
       },
       "CaptchaSettings": {
@@ -3981,6 +4205,114 @@
           }
         }
       },
+      "SunoTuningSettings": {
+        "type": "object",
+        "properties": {
+          "failoverAttempts": {
+            "type": "integer",
+            "description": "Accounts tried one after another for one request (at least 1; default 3).",
+            "format": "int32"
+          },
+          "cooldownRateLimitedSeconds": {
+            "type": "integer",
+            "description": "Account cooldowns in seconds (1..86400).",
+            "format": "int32"
+          },
+          "cooldownOutOfCreditsSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cooldownUpstreamErrorSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cooldownTokenRefreshSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cooldownProxyInvalidSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tokenRefusalThreshold": {
+            "type": "integer",
+            "description": "Consecutive token refusals within window before marking an account error.",
+            "format": "int32"
+          },
+          "tokenRefusalWindowSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "refreshLockTtlSeconds": {
+            "type": "integer",
+            "description": "Session refresh lock TTL (>= 30s) and waiter budget (< ttl) in seconds.",
+            "format": "int32"
+          },
+          "refreshLockWaitSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "clipSubmitTimeoutSeconds": {
+            "type": "integer",
+            "description": "Clip pipeline deadlines, attempt timeouts, retry interval and stale threshold in seconds.",
+            "format": "int32"
+          },
+          "clipSubmitRetryIntervalSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "clipPollTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "clipIngestTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "clipSubmitAttemptTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "clipPollAttemptTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "clipIngestAttemptTimeoutSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "clipStaleAfterSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maintenanceClipSweepIntervalSeconds": {
+            "type": "integer",
+            "description": "Background clip sweep interval in seconds (>= 60).",
+            "format": "int32"
+          }
+        },
+        "required": [
+          "failoverAttempts",
+          "cooldownRateLimitedSeconds",
+          "cooldownOutOfCreditsSeconds",
+          "cooldownUpstreamErrorSeconds",
+          "cooldownTokenRefreshSeconds",
+          "cooldownProxyInvalidSeconds",
+          "tokenRefusalThreshold",
+          "tokenRefusalWindowSeconds",
+          "refreshLockTtlSeconds",
+          "refreshLockWaitSeconds",
+          "clipSubmitTimeoutSeconds",
+          "clipSubmitRetryIntervalSeconds",
+          "clipPollTimeoutSeconds",
+          "clipIngestTimeoutSeconds",
+          "clipSubmitAttemptTimeoutSeconds",
+          "clipPollAttemptTimeoutSeconds",
+          "clipIngestAttemptTimeoutSeconds",
+          "clipStaleAfterSeconds",
+          "maintenanceClipSweepIntervalSeconds"
+        ]
+      },
       "SystemSettings": {
         "type": "object",
         "properties": {
@@ -3998,6 +4330,12 @@
           },
           "mail": {
             "$ref": "#/components/schemas/MailSettings"
+          },
+          "voice": {
+            "$ref": "#/components/schemas/VoiceSettings"
+          },
+          "sunoTuning": {
+            "$ref": "#/components/schemas/SunoTuningSettings"
           }
         },
         "required": [
@@ -4005,7 +4343,9 @@
           "oidc",
           "captcha",
           "objectStorage",
-          "mail"
+          "mail",
+          "voice",
+          "sunoTuning"
         ]
       },
       "TestMailSettingsRequest": {
@@ -4155,6 +4495,73 @@
           "total",
           "page",
           "pageSize"
+        ]
+      },
+      "VoiceSettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string",
+            "description": "Cloning provider identifier (currently \"volcengine\")."
+          },
+          "baseUrl": {
+            "type": "string",
+            "description": "Optional provider endpoint override; empty uses the provider default."
+          },
+          "apiKey": {
+            "writeOnly": true,
+            "type": "string",
+            "description": "Write only: never returned. Empty on update keeps the stored secret."
+          },
+          "apiKeySet": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "Whole synthesis timeout in seconds (5..300; default 60).",
+            "format": "int32"
+          },
+          "aacSupported": {
+            "readOnly": true,
+            "type": "boolean",
+            "description": "Whether this server binary was built with AAC decoding (-tags aacfdk)."
+          }
+        },
+        "required": [
+          "enabled",
+          "provider",
+          "baseUrl",
+          "apiKey",
+          "apiKeySet",
+          "timeoutSeconds",
+          "aacSupported"
+        ]
+      },
+      "VoiceTestResult": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "latencyMs": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "provider",
+          "latencyMs",
+          "error"
         ]
       },
       "V0AlignedWord": {
@@ -5708,6 +6115,27 @@
           "intervalSecs"
         ]
       },
+      "AccountBillingSnapshot": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string"
+          },
+          "billing": {
+            "$ref": "#/components/schemas/AccountBilling"
+          },
+          "billingError": {
+            "type": "string"
+          },
+          "cooldownUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cooldownReason": {
+            "type": "string"
+          }
+        }
+      },
       "AccountCredentialsInput": {
         "required": [
           "authType"
@@ -5804,6 +6232,44 @@
           "display"
         ]
       },
+      "BatchGetSunoAccountBillingReply": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AccountBillingSnapshot"
+            }
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "errors"
+        ]
+      },
+      "BatchGetSunoAccountBillingRequest": {
+        "required": [
+          "ids"
+        ],
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "force": {
+            "type": "boolean"
+          }
+        }
+      },
       "BatchImportSunoAccountsReply": {
         "type": "object",
         "properties": {
@@ -5849,6 +6315,20 @@
           },
           "proxyId": {
             "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountModel"
+            },
+            "description": "User-managed model whitelist applied to all imported accounts. Empty means unrestricted."
+          },
+          "modelMapping": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Optional model mapping rules applied to all imported accounts."
           }
         }
       },
@@ -5984,6 +6464,28 @@
           }
         }
       },
+      "FetchSunoAccountModelsReply": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountModel"
+            }
+          }
+        },
+        "required": [
+          "tier",
+          "models"
+        ]
+      },
+      "FetchSunoAccountModelsRequest": {
+        "type": "object",
+        "properties": {}
+      },
       "GetSunoUsageFacetsReply": {
         "type": "object",
         "properties": {
@@ -6030,6 +6532,20 @@
           },
           "proxyId": {
             "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountModel"
+            },
+            "description": "User-managed model whitelist for this account. Empty means unrestricted (all models)."
+          },
+          "modelMapping": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Optional model mapping rules (requested model or prefix* -> actual upstream model)."
           }
         }
       },
@@ -6139,6 +6655,42 @@
           "logs",
           "total"
         ]
+      },
+      "ProbeSunoAccountModelsReply": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountModel"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "tier",
+          "models"
+        ]
+      },
+      "ProbeSunoAccountModelsRequest": {
+        "required": [
+          "credentials"
+        ],
+        "type": "object",
+        "properties": {
+          "credentials": {
+            "$ref": "#/components/schemas/AccountCredentialsInput"
+          },
+          "proxyId": {
+            "type": "string"
+          }
+        }
       },
       "RefreshSunoAccountBillingRequest": {
         "type": "object",
@@ -6466,6 +7018,13 @@
           "rpm": {
             "type": "integer",
             "format": "int32"
+          },
+          "modelMapping": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Account-level model mapping rules (requested model or prefix* -> actual upstream model)."
           }
         },
         "required": [
@@ -6494,7 +7053,8 @@
           "health",
           "models",
           "todayTasks",
-          "rpm"
+          "rpm",
+          "modelMapping"
         ]
       },
       "SunoAccountPoolStats": {
@@ -7563,6 +8123,20 @@
           },
           "proxyId": {
             "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountModel"
+            },
+            "description": "User-managed model whitelist. Empty clears restrictions (all models)."
+          },
+          "modelMapping": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Account-level model mapping rules. Empty clears mappings."
           }
         }
       },

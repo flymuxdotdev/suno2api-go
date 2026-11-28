@@ -163,6 +163,27 @@ func (s *sunoAccountStateRepo) ClearUnsupportedOperations(ctx context.Context, a
 	return s.rdb().Del(ctx, s.unsupportedOpsKey(accountID)).Err()
 }
 
+func (s *sunoAccountStateRepo) unsupportedModelsKey(id uuid.UUID) string {
+	return redisKey("suno_unsupported_model", id.String())
+}
+
+func (s *sunoAccountStateRepo) MarkModelUnsupported(ctx context.Context, accountID uuid.UUID, studioModel string) error {
+	key := s.unsupportedModelsKey(accountID)
+	pipe := s.rdb().Pipeline()
+	pipe.SAdd(ctx, key, studioModel)
+	pipe.Expire(ctx, key, sunoUnsupportedModelTTL)
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
+func (s *sunoAccountStateRepo) UnsupportedModels(ctx context.Context, accountID uuid.UUID) ([]string, error) {
+	return s.rdb().SMembers(ctx, s.unsupportedModelsKey(accountID)).Result()
+}
+
+func (s *sunoAccountStateRepo) ClearUnsupportedModels(ctx context.Context, accountID uuid.UUID) error {
+	return s.rdb().Del(ctx, s.unsupportedModelsKey(accountID)).Err()
+}
+
 func (s *sunoAccountStateRepo) refreshLockKey(id uuid.UUID) string {
 	return redisKey("suno_refresh_lock", id.String())
 }
@@ -191,6 +212,9 @@ func (s *sunoAccountStateRepo) ReleaseRefreshLock(ctx context.Context, accountID
 	return releaseRefreshLock.Run(ctx, s.rdb(), []string{s.refreshLockKey(accountID)}, token).Err()
 }
 
-// How long the gateway remembers an operation an account's plan does not
-// offer.
-const sunoUnsupportedOpTTL = 24 * time.Hour
+// How long the gateway remembers an operation or model an account's plan does
+// not offer at runtime.
+const (
+	sunoUnsupportedOpTTL    = 24 * time.Hour
+	sunoUnsupportedModelTTL = 30 * time.Minute
+)

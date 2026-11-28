@@ -1304,6 +1304,9 @@ const (
 	SettingService_TestObjectStorageSettings_FullMethodName   = "/iam.v1.SettingService/TestObjectStorageSettings"
 	SettingService_UpdateMailSettings_FullMethodName          = "/iam.v1.SettingService/UpdateMailSettings"
 	SettingService_TestMailSettings_FullMethodName            = "/iam.v1.SettingService/TestMailSettings"
+	SettingService_UpdateVoiceSettings_FullMethodName         = "/iam.v1.SettingService/UpdateVoiceSettings"
+	SettingService_TestVoiceSettings_FullMethodName           = "/iam.v1.SettingService/TestVoiceSettings"
+	SettingService_UpdateSunoTuningSettings_FullMethodName    = "/iam.v1.SettingService/UpdateSunoTuningSettings"
 )
 
 // SettingServiceClient is the client API for SettingService service.
@@ -1338,6 +1341,14 @@ type SettingServiceClient interface {
 	// TestMailSettings sends a test email using the provided form values
 	// (or the stored password when smtp_password is empty).
 	TestMailSettings(ctx context.Context, in *TestMailSettingsRequest, opts ...grpc.CallOption) (*MailTestResult, error)
+	// UpdateVoiceSettings saves the voice cloning provider configuration.
+	// An empty api_key keeps the stored secret unless provider or base_url host changes.
+	UpdateVoiceSettings(ctx context.Context, in *VoiceSettings, opts ...grpc.CallOption) (*VoiceSettings, error)
+	// TestVoiceSettings checks connectivity and credentials with the configured
+	// voice cloning provider (using the stored key when api_key is empty).
+	TestVoiceSettings(ctx context.Context, in *VoiceSettings, opts ...grpc.CallOption) (*VoiceTestResult, error)
+	// UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
+	UpdateSunoTuningSettings(ctx context.Context, in *SunoTuningSettings, opts ...grpc.CallOption) (*SunoTuningSettings, error)
 }
 
 type settingServiceClient struct {
@@ -1448,6 +1459,36 @@ func (c *settingServiceClient) TestMailSettings(ctx context.Context, in *TestMai
 	return out, nil
 }
 
+func (c *settingServiceClient) UpdateVoiceSettings(ctx context.Context, in *VoiceSettings, opts ...grpc.CallOption) (*VoiceSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(VoiceSettings)
+	err := c.cc.Invoke(ctx, SettingService_UpdateVoiceSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *settingServiceClient) TestVoiceSettings(ctx context.Context, in *VoiceSettings, opts ...grpc.CallOption) (*VoiceTestResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(VoiceTestResult)
+	err := c.cc.Invoke(ctx, SettingService_TestVoiceSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *settingServiceClient) UpdateSunoTuningSettings(ctx context.Context, in *SunoTuningSettings, opts ...grpc.CallOption) (*SunoTuningSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SunoTuningSettings)
+	err := c.cc.Invoke(ctx, SettingService_UpdateSunoTuningSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SettingServiceServer is the server API for SettingService service.
 // All implementations must embed UnimplementedSettingServiceServer
 // for forward compatibility.
@@ -1480,6 +1521,14 @@ type SettingServiceServer interface {
 	// TestMailSettings sends a test email using the provided form values
 	// (or the stored password when smtp_password is empty).
 	TestMailSettings(context.Context, *TestMailSettingsRequest) (*MailTestResult, error)
+	// UpdateVoiceSettings saves the voice cloning provider configuration.
+	// An empty api_key keeps the stored secret unless provider or base_url host changes.
+	UpdateVoiceSettings(context.Context, *VoiceSettings) (*VoiceSettings, error)
+	// TestVoiceSettings checks connectivity and credentials with the configured
+	// voice cloning provider (using the stored key when api_key is empty).
+	TestVoiceSettings(context.Context, *VoiceSettings) (*VoiceTestResult, error)
+	// UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
+	UpdateSunoTuningSettings(context.Context, *SunoTuningSettings) (*SunoTuningSettings, error)
 	mustEmbedUnimplementedSettingServiceServer()
 }
 
@@ -1519,6 +1568,15 @@ func (UnimplementedSettingServiceServer) UpdateMailSettings(context.Context, *Ma
 }
 func (UnimplementedSettingServiceServer) TestMailSettings(context.Context, *TestMailSettingsRequest) (*MailTestResult, error) {
 	return nil, status.Error(codes.Unimplemented, "method TestMailSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) UpdateVoiceSettings(context.Context, *VoiceSettings) (*VoiceSettings, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateVoiceSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) TestVoiceSettings(context.Context, *VoiceSettings) (*VoiceTestResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method TestVoiceSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) UpdateSunoTuningSettings(context.Context, *SunoTuningSettings) (*SunoTuningSettings, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateSunoTuningSettings not implemented")
 }
 func (UnimplementedSettingServiceServer) mustEmbedUnimplementedSettingServiceServer() {}
 func (UnimplementedSettingServiceServer) testEmbeddedByValue()                        {}
@@ -1721,6 +1779,60 @@ func _SettingService_TestMailSettings_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SettingService_UpdateVoiceSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(VoiceSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).UpdateVoiceSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_UpdateVoiceSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).UpdateVoiceSettings(ctx, req.(*VoiceSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SettingService_TestVoiceSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(VoiceSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).TestVoiceSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_TestVoiceSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).TestVoiceSettings(ctx, req.(*VoiceSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SettingService_UpdateSunoTuningSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SunoTuningSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).UpdateSunoTuningSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_UpdateSunoTuningSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).UpdateSunoTuningSettings(ctx, req.(*SunoTuningSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SettingService_ServiceDesc is the grpc.ServiceDesc for SettingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1767,6 +1879,18 @@ var SettingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TestMailSettings",
 			Handler:    _SettingService_TestMailSettings_Handler,
+		},
+		{
+			MethodName: "UpdateVoiceSettings",
+			Handler:    _SettingService_UpdateVoiceSettings_Handler,
+		},
+		{
+			MethodName: "TestVoiceSettings",
+			Handler:    _SettingService_TestVoiceSettings_Handler,
+		},
+		{
+			MethodName: "UpdateSunoTuningSettings",
+			Handler:    _SettingService_UpdateSunoTuningSettings_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -285,20 +285,36 @@ func TestVolcengineVoiceClonerRefusesWhatItCannotTake(t *testing.T) {
 	}
 }
 
-// Ping tells a key the provider accepts from one it does not.
+// Ping tells a key with voice-cloning access from one that is rejected or ungranted.
 func TestVolcengineVoiceClonerPing(t *testing.T) {
-	cloner, _ := newVolcengineStub(t, func(string, map[string]any, int) (int, any) {
-		return http.StatusNotFound, map[string]any{"code": 45001107, "message": "SpeakerID not found"}
+	cloner, stub := newVolcengineStub(t, func(path string, body map[string]any, _ int) (int, any) {
+		if path != volcengineClonePath {
+			t.Errorf("ping hit %q, want %q", path, volcengineClonePath)
+		}
+		if body["speaker_id"] != volcengineCustomSpeaker {
+			t.Errorf("speaker_id = %v, want %q", body["speaker_id"], volcengineCustomSpeaker)
+		}
+		return http.StatusBadRequest, map[string]any{"code": 45001108, "message": "data cannot be empty"}
 	})
 	if err := cloner.Ping(context.Background()); err != nil {
 		t.Errorf("ping with a good key: %v", err)
 	}
+	if len(stub.callsTo(volcengineClonePath)) != 1 {
+		t.Fatalf("expected 1 call to %s, got %d", volcengineClonePath, len(stub.callsTo(volcengineClonePath)))
+	}
 
 	cloner, _ = newVolcengineStub(t, func(string, map[string]any, int) (int, any) {
-		return http.StatusUnauthorized, map[string]any{"message": "Authentication failed"}
+		return http.StatusUnauthorized, map[string]any{"code": 45000010, "message": "Invalid X-Api-Key"}
 	})
-	if err := cloner.Ping(context.Background()); err == nil {
-		t.Error("ping with a rejected key succeeded")
+	if err := cloner.Ping(context.Background()); !errors.Is(err, biz.ErrVoiceProviderUnauthorized) {
+		t.Errorf("ping with a rejected key = %v; want ErrVoiceProviderUnauthorized", err)
+	}
+
+	cloner, _ = newVolcengineStub(t, func(string, map[string]any, int) (int, any) {
+		return http.StatusForbidden, map[string]any{"code": 45000030, "message": "[resource_id=volc.megatts.timbre] requested resource not granted"}
+	})
+	if err := cloner.Ping(context.Background()); !errors.Is(err, biz.ErrVoiceProviderResourceNotGranted) {
+		t.Errorf("ping without resource grant = %v; want ErrVoiceProviderResourceNotGranted", err)
 	}
 
 	if err := NewVolcengineVoiceCloner("", "", 0).Ping(context.Background()); err == nil {

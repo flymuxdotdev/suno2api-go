@@ -2,65 +2,45 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
-
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-func secs(s int) *durationpb.Duration {
-	return durationpb.New(time.Duration(s) * time.Second)
-}
-
-// A deployment that says nothing about the tuning gets what the code did
-// before any of it could be set.
+// A deployment that says nothing about the tuning gets the defaults.
 func TestSunoTuningDefaults(t *testing.T) {
-	for name, c := range map[string]*conf.Suno{"no section": nil, "empty section": {}} {
-		got, err := SunoTuningFromConfig(c)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if got != DefaultSunoTuning() {
-			t.Fatalf("%s: tuning = %+v; want the defaults %+v", name, got, DefaultSunoTuning())
-		}
+	got, err := ValidateSunoTuning(SunoTuning{})
+	if err != nil {
+		t.Fatalf("ValidateSunoTuning: %v", err)
+	}
+	if got != DefaultSunoTuning() {
+		t.Fatalf("tuning = %+v; want the defaults %+v", got, DefaultSunoTuning())
 	}
 }
 
-// Every key of the section reaches its own field, and what is left out
-// stays at its default.
-func TestSunoTuningFromConfigReadsEveryKey(t *testing.T) {
-	c := &conf.Suno{
-		FailoverAttempts: 7,
-		Cooldown: &conf.Suno_Cooldown{
-			RateLimited:   secs(101),
-			OutOfCredits:  secs(102),
-			UpstreamError: secs(103),
-			TokenRefresh:  secs(104),
-			ProxyInvalid:  secs(105),
-		},
-		TokenRefusal: &conf.Suno_TokenRefusal{Threshold: 9, Window: secs(7200)},
-		RefreshLock:  &conf.Suno_RefreshLock{Ttl: secs(60), Wait: secs(10)},
-		Clip: &conf.Suno_Clip{
-			SubmitTimeout:        secs(600),
-			SubmitRetryInterval:  secs(20),
-			PollTimeout:          secs(700),
-			IngestTimeout:        secs(800),
-			SubmitAttemptTimeout: secs(200),
-			PollAttemptTimeout:   secs(40),
-			IngestAttemptTimeout: secs(210),
-			StaleAfter:           secs(400),
-		},
-		Maintenance: &conf.Suno_Maintenance{AccountPoolInterval: secs(600), ClipSweepInterval: secs(120)},
+// Every field survives save/load through SettingUsecase and SunoTuningStore,
+// and what is left out stays at its default.
+func TestSunoTuningSettingsStoreAndCacheInvalidation(t *testing.T) {
+	repo := newMemSettingRepo()
+	store := NewSunoTuningStore(repo)
+	now := time.Unix(1_700_000_000, 0)
+	store.now = func() time.Time { return now }
+	uc := NewSettingUsecase(repo, nil, nil, nil, nil, nil, nil, nil, store)
+
+	ctx := WithPrincipal(context.Background(), &Principal{
+		User:   &User{Email: "admin@example.com"},
+		Access: &Access{Permissions: []string{PermSettingRead, PermSettingUpdate}},
+	})
+
+	// Unsaved returns defaults.
+	if got := store.Current(ctx); got != DefaultSunoTuning() {
+		t.Fatalf("unsaved store.Current = %+v, want defaults", got)
 	}
-	got, err := SunoTuningFromConfig(c)
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	want := SunoTuning{
 		FailoverAttempts:      7,
 		CooldownRateLimited:   101 * time.Second,
@@ -80,15 +60,26 @@ func TestSunoTuningFromConfigReadsEveryKey(t *testing.T) {
 		PollAttemptTimeout:    40 * time.Second,
 		IngestAttemptTimeout:  210 * time.Second,
 		StaleAfter:            400 * time.Second,
-		AccountPoolInterval:   600 * time.Second,
 		ClipSweepInterval:     120 * time.Second,
 	}
-	if got != want {
-		t.Fatalf("tuning = %+v\nwant %+v", got, want)
+	saved, err := uc.SaveSunoTuning(ctx, want)
+	if err != nil {
+		t.Fatalf("SaveSunoTuning: %v", err)
+	}
+	if saved != want {
+		t.Fatalf("saved = %+v\nwant %+v", saved, want)
+	}
+	// Cache was invalidated on save, so store.Current immediately sees the new tuning.
+	if got := store.Current(ctx); got != want {
+		t.Fatalf("store.Current after save = %+v\nwant %+v", got, want)
+	}
+	readBack, err := uc.SunoTuning(ctx)
+	if err != nil || readBack != want {
+		t.Fatalf("uc.SunoTuning = %+v, %v; want %+v", readBack, err, want)
 	}
 
 	// Only one key set: it is read, and the rest are the defaults.
-	partial, err := SunoTuningFromConfig(&conf.Suno{Clip: &conf.Suno_Clip{PollTimeout: secs(1234)}})
+	partial, err := ValidateSunoTuning(SunoTuning{PollTimeout: 1234 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,48 +92,43 @@ func TestSunoTuningFromConfigReadsEveryKey(t *testing.T) {
 	}
 }
 
-// What breaks a rule is refused, naming the key, so that the server stops
-// before it has anything to undo.
-func TestSunoTuningFromConfigRefusesWhatBreaksItsRules(t *testing.T) {
+// What breaks a rule is refused, naming the key.
+func TestValidateSunoTuningRefusesWhatBreaksItsRules(t *testing.T) {
 	cases := []struct {
 		name  string
-		set   func(c *conf.Suno)
+		set   func(c *SunoTuning)
 		wants string
 	}{
-		{"a negative duration", func(c *conf.Suno) { c.Cooldown = &conf.Suno_Cooldown{RateLimited: secs(-5)} },
+		{"a negative duration", func(c *SunoTuning) { c.CooldownRateLimited = -5 * time.Second },
 			"suno.cooldown.rate_limited: must not be negative, got -5s"},
-		{"a negative count", func(c *conf.Suno) { c.FailoverAttempts = -1 },
+		{"a negative count", func(c *SunoTuning) { c.FailoverAttempts = -1 },
 			"suno.failover_attempts: must not be negative, got -1"},
-		{"a cooldown longer than a day", func(c *conf.Suno) { c.Cooldown = &conf.Suno_Cooldown{UpstreamError: secs(86401)} },
+		{"a cooldown longer than a day", func(c *SunoTuning) { c.CooldownUpstream = 86401 * time.Second },
 			"suno.cooldown.upstream_error: 24h0m1s is longer than a cooldown may be set"},
-		{"a window shorter than a second", func(c *conf.Suno) {
-			c.TokenRefusal = &conf.Suno_TokenRefusal{Window: durationpb.New(500 * time.Millisecond)}
-		},
+		{"a window shorter than a second", func(c *SunoTuning) { c.TokenRefusalWindow = 500 * time.Millisecond },
 			"suno.token_refusal.window: 500ms is less than the 1s it is counted in"},
-		{"a right to refresh shorter than a refresh", func(c *conf.Suno) { c.RefreshLock = &conf.Suno_RefreshLock{Ttl: secs(20)} },
+		{"a right to refresh shorter than a refresh", func(c *SunoTuning) { c.RefreshLockTTL = 20 * time.Second },
 			"suno.refresh_lock.ttl: 20s is shorter than the 30s a refresh may take"},
-		{"a wait as long as the right lasts", func(c *conf.Suno) { c.RefreshLock = &conf.Suno_RefreshLock{Ttl: secs(40), Wait: secs(40)} },
+		{"a wait as long as the right lasts", func(c *SunoTuning) { c.RefreshLockTTL = 40 * time.Second; c.RefreshLockWait = 40 * time.Second },
 			"suno.refresh_lock.wait: 40s is not shorter than suno.refresh_lock.ttl: 40s"},
-		{"a submit attempt longer than the submission", func(c *conf.Suno) { c.Clip = &conf.Suno_Clip{SubmitAttemptTimeout: secs(301)} },
+		{"a submit attempt longer than the submission", func(c *SunoTuning) { c.SubmitAttemptTimeout = 301 * time.Second },
 			"suno.clip.submit_attempt_timeout: 5m1s is longer than suno.clip.submit_timeout: 5m0s"},
-		{"a poll attempt longer than the polling", func(c *conf.Suno) { c.Clip = &conf.Suno_Clip{PollAttemptTimeout: secs(601)} },
+		{"a poll attempt longer than the polling", func(c *SunoTuning) { c.PollAttemptTimeout = 601 * time.Second },
 			"suno.clip.poll_attempt_timeout: 10m1s is longer than suno.clip.poll_timeout: 10m0s"},
-		{"an ingest attempt longer than the ingesting", func(c *conf.Suno) { c.Clip = &conf.Suno_Clip{IngestAttemptTimeout: secs(901)} },
+		{"an ingest attempt longer than the ingesting", func(c *SunoTuning) { c.IngestAttemptTimeout = 901 * time.Second },
 			"suno.clip.ingest_attempt_timeout: 15m1s is longer than suno.clip.ingest_timeout: 15m0s"},
-		{"a retry interval longer than the submission", func(c *conf.Suno) { c.Clip = &conf.Suno_Clip{SubmitRetryInterval: secs(301)} },
+		{"a retry interval longer than the submission", func(c *SunoTuning) { c.SubmitRetryInterval = 301 * time.Second },
 			"suno.clip.submit_retry_interval: 5m1s is longer than suno.clip.submit_timeout: 5m0s"},
-		{"a clip called stale while an attempt is still busy", func(c *conf.Suno) { c.Clip = &conf.Suno_Clip{StaleAfter: secs(180)} },
+		{"a clip called stale while an attempt is still busy", func(c *SunoTuning) { c.StaleAfter = 180 * time.Second },
 			"suno.clip.stale_after: 3m0s does not exceed the longest attempt timeout, 3m0s"},
-		{"the pool maintained too often", func(c *conf.Suno) { c.Maintenance = &conf.Suno_Maintenance{AccountPoolInterval: secs(59)} },
-			"suno.maintenance.account_pool_interval: 59s is shorter than the 1m0s a maintenance job may be run at"},
-		{"the clips swept too often", func(c *conf.Suno) { c.Maintenance = &conf.Suno_Maintenance{ClipSweepInterval: secs(30)} },
+		{"the clips swept too often", func(c *SunoTuning) { c.ClipSweepInterval = 30 * time.Second },
 			"suno.maintenance.clip_sweep_interval: 30s is shorter than the 1m0s a maintenance job may be run at"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &conf.Suno{}
-			tc.set(c)
-			_, err := SunoTuningFromConfig(c)
+			var c SunoTuning
+			tc.set(&c)
+			_, err := ValidateSunoTuning(c)
 			if err == nil || !strings.Contains(err.Error(), tc.wants) {
 				t.Fatalf("error = %v; want one that says %q", err, tc.wants)
 			}
@@ -150,12 +136,15 @@ func TestSunoTuningFromConfigRefusesWhatBreaksItsRules(t *testing.T) {
 	}
 
 	// Right at the edge of the rules is allowed.
-	edge, err := SunoTuningFromConfig(&conf.Suno{
-		Cooldown:     &conf.Suno_Cooldown{RateLimited: secs(86400)},
-		TokenRefusal: &conf.Suno_TokenRefusal{Threshold: 1, Window: secs(1)},
-		RefreshLock:  &conf.Suno_RefreshLock{Ttl: secs(30), Wait: secs(29)},
-		Clip:         &conf.Suno_Clip{PollAttemptTimeout: secs(600), StaleAfter: secs(601)},
-		Maintenance:  &conf.Suno_Maintenance{ClipSweepInterval: secs(60)},
+	edge, err := ValidateSunoTuning(SunoTuning{
+		CooldownRateLimited:   86400 * time.Second,
+		TokenRefusalThreshold: 1,
+		TokenRefusalWindow:    time.Second,
+		RefreshLockTTL:        30 * time.Second,
+		RefreshLockWait:       29 * time.Second,
+		PollAttemptTimeout:    600 * time.Second,
+		StaleAfter:            601 * time.Second,
+		ClipSweepInterval:     60 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("a tuning at the edge of the rules was refused: %v", err)
@@ -325,21 +314,38 @@ func TestSunoClipPipelineDoesWhatTheTuningSays(t *testing.T) {
 	}
 }
 
-// The pool maintenance leaves an account without credits alone for as long
-// as the tuning says.
-func TestMaintainPoolCoolsForAsLongAsTheTuningSays(t *testing.T) {
-	f := newPoolFixture(t)
-	ctx := context.Background()
-	broke := f.add(t, "broke", SunoAccountStatusActive)
-	f.credits["broke"] = 0
-	tuning := DefaultSunoTuning()
-	tuning.CooldownOutOfCredits = time.Hour
-	f.uc.UseTuning(tuning)
+type failingSettingRepo struct {
+	loads int
+	err   error
+}
 
-	if _, err := f.uc.MaintainPool(ctx); err != nil {
-		t.Fatalf("MaintainPool: %v", err)
+func (r *failingSettingRepo) Load(context.Context, string, any) (bool, error) {
+	r.loads++
+	return false, r.err
+}
+
+func (r *failingSettingRepo) Save(context.Context, string, any) error {
+	return r.err
+}
+
+func TestSunoTuningStoreCachesErrorBackoff(t *testing.T) {
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	repo := &failingSettingRepo{err: errors.New("db down")}
+	store := NewSunoTuningStore(repo)
+	store.now = func() time.Time { return now }
+
+	got1 := store.Current(context.Background())
+	got2 := store.Current(context.Background())
+	if got1 != DefaultSunoTuning() || got2 != DefaultSunoTuning() {
+		t.Fatalf("expected defaults on DB error, got %+v / %+v", got1, got2)
 	}
-	if left := time.Until(*f.account(t, broke.ID).CooldownUntil); left < 59*time.Minute {
-		t.Fatalf("cooldown lasts %s; want about the hour the tuning says", left)
+	if repo.loads != 1 {
+		t.Fatalf("loads during backoff = %d; want 1", repo.loads)
+	}
+	// After the backoff window expires, it retries loading.
+	now = now.Add(sunoTuningErrorBackoff + time.Second)
+	_ = store.Current(context.Background())
+	if repo.loads != 2 {
+		t.Fatalf("loads after backoff = %d; want 2", repo.loads)
 	}
 }

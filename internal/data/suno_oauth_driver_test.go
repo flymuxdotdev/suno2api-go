@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
@@ -83,6 +84,7 @@ func newTestOAuthDriver(baseURL string, captcha *biz.CaptchaSolver) *sunoOAuthDr
 	})
 	d.allowAnyUploadHost = true
 	d.allowAnyMediaHost = true
+	d.uploadPollEvery = time.Millisecond
 	return d
 }
 
@@ -318,6 +320,7 @@ func TestSunoOAuthDriverFourStepUploadWithRedirect(t *testing.T) {
 	var (
 		s3PartOrder []string
 		finished    bool
+		pollCount   int
 		initialized bool
 		srvURL      string
 	)
@@ -363,7 +366,18 @@ func TestSunoOAuthDriverFourStepUploadWithRedirect(t *testing.T) {
 		case "/api/uploads/audio/up-1/upload-finish/":
 			finished = true
 			w.WriteHeader(http.StatusOK)
+		case "/api/uploads/audio/up-1/":
+			pollCount++
+			if pollCount == 1 {
+				_ = json.NewEncoder(w).Encode(map[string]string{"id": "up-1", "status": "parsing"})
+			} else {
+				_ = json.NewEncoder(w).Encode(map[string]string{"id": "up-1", "status": "complete"})
+			}
 		case "/api/uploads/audio/up-1/initialize-clip/":
+			if pollCount < 2 {
+				http.Error(w, "upload not complete", http.StatusBadRequest)
+				return
+			}
 			initialized = true
 			_ = json.NewEncoder(w).Encode(map[string]string{"clip_id": "uploaded-clip-1"})
 		default:
@@ -398,6 +412,54 @@ func TestSunoOAuthDriverFourStepUploadWithRedirect(t *testing.T) {
 	}
 	if len(s3PartOrder) != 4 || s3PartOrder[0] != "key" || s3PartOrder[1] != "Content-Type" || s3PartOrder[3] != "file" {
 		t.Fatalf("unexpected s3 multipart order: %v", s3PartOrder)
+	}
+}
+
+func TestSunoOAuthDriverUploadProcessingError(t *testing.T) {
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/uploads/audio/":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":     "up-err-1",
+				"url":    srvURL + "/s3-post",
+				"fields": map[string]string{"key": "uploads/up-err-1.mp3", "Content-Type": "audio/mpeg"},
+			})
+		case "/s3-post":
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/uploads/audio/up-err-1/upload-finish/":
+			w.WriteHeader(http.StatusOK)
+		case "/api/uploads/audio/up-err-1/":
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"id":            "up-err-1",
+				"status":        "error",
+				"error_message": "uploaded audio duration is not supported",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	var reqBuf bytes.Buffer
+	mw := multipart.NewWriter(&reqBuf)
+	part, _ := mw.CreateFormFile("file", "short.mp3")
+	_, _ = part.Write([]byte("ID3\x03\x00\x00\x00\x00\x00\x00tiny"))
+	_ = mw.Close()
+
+	resp, err := newTestOAuthDriver(srv.URL, nil).Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/uploads",
+		ContentType: mw.FormDataContentType(),
+		Body:        reqBuf.Bytes(),
+		AccessToken: "jwt-1",
+	})
+	if err != nil {
+		t.Fatalf("Forward upload: %v", err)
+	}
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(resp.Body), "uploaded audio duration is not supported") {
+		t.Fatalf("got %d %s; want 400 with error_message", resp.StatusCode, resp.Body)
 	}
 }
 

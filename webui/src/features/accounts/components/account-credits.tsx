@@ -31,6 +31,7 @@ export function CreditsBlock({
   const refresh = useRefreshBilling()
   const billing = account.billing
   const disabled = account.status === 'disabled'
+  const busy = refresh.isPending
 
   if (!billing) {
     return (
@@ -41,7 +42,7 @@ export function CreditsBlock({
         {canUpdate ? (
           <button
             type='button'
-            disabled={refresh.isPending || disabled}
+            disabled={busy || disabled}
             onClick={() => refresh.mutate(account.id)}
             className={cn(
               'flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed px-3 py-2.5 text-xs font-medium transition-colors',
@@ -51,13 +52,10 @@ export function CreditsBlock({
             )}
           >
             <RefreshCw
-              className={cn(
-                'size-3.5 shrink-0',
-                refresh.isPending && 'animate-spin'
-              )}
+              className={cn('size-3.5 shrink-0', busy && 'animate-spin')}
             />
             <span>
-              {refresh.isPending
+              {busy
                 ? t('Loading usage…')
                 : disabled
                   ? t('Disabled')
@@ -65,8 +63,15 @@ export function CreditsBlock({
             </span>
           </button>
         ) : (
-          <div className='rounded-lg border border-dashed border-border/50 px-3 py-2.5 text-center text-xs text-muted-foreground'>
-            —
+          <div className='flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/50 px-3 py-2.5 text-center text-xs text-muted-foreground'>
+            {busy ? (
+              <>
+                <RefreshCw className='size-3.5 shrink-0 animate-spin' />
+                <span>{t('Loading usage…')}</span>
+              </>
+            ) : (
+              '—'
+            )}
           </div>
         )}
         {account.billingError && (
@@ -188,10 +193,18 @@ export function CreditsCell({
   const canUpdate = can('account:update')
   const refresh = useRefreshBilling()
   const disabled = account.status === 'disabled'
+  const busy = refresh.isPending
 
   if (!account.billing) {
     if (!canUpdate) {
-      return <span className='text-xs text-muted-foreground'>—</span>
+      return busy ? (
+        <span className='inline-flex items-center gap-1 text-xs text-muted-foreground'>
+          <RefreshCw className='size-3 animate-spin' />
+          {t('Loading usage…')}
+        </span>
+      ) : (
+        <span className='text-xs text-muted-foreground'>—</span>
+      )
     }
     return (
       <Button
@@ -199,14 +212,12 @@ export function CreditsCell({
         variant='outline'
         size='sm'
         className='h-7 gap-1 px-2 text-xs'
-        disabled={refresh.isPending || disabled}
+        disabled={busy || disabled}
         onClick={() => refresh.mutate(account.id)}
         title={account.billingError ?? t('Refresh usage')}
       >
-        <RefreshCw
-          className={cn('size-3', refresh.isPending && 'animate-spin')}
-        />
-        {refresh.isPending ? t('Loading usage…') : t('Refresh usage')}
+        <RefreshCw className={cn('size-3', busy && 'animate-spin')} />
+        {busy ? t('Loading usage…') : t('Refresh usage')}
       </Button>
     )
   }

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
@@ -331,12 +332,22 @@ func (s *SettingService) GetSystemSettings(ctx context.Context, _ *emptypb.Empty
 	if err != nil {
 		return nil, err
 	}
+	v, err := s.uc.Voice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.uc.SunoTuning(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return &v1.SystemSettings{
 		Auth:          authSettingsReply(a),
-		Oidc:          s.oidcReply(o),
+		Oidc:          s.oidcReply(ctx, o),
 		Captcha:       captchaSettingsReply(c),
 		ObjectStorage: objectStorageSettingsReply(os),
 		Mail:          mailSettingsReply(m),
+		Voice:         voiceSettingsReply(v),
+		SunoTuning:    sunoTuningSettingsReply(st),
 	}, nil
 }
 
@@ -349,7 +360,7 @@ func (s *SettingService) UpdateOidcSettings(ctx context.Context, req *v1.OidcSet
 	if err != nil {
 		return nil, err
 	}
-	return s.oidcReply(o), nil
+	return s.oidcReply(ctx, o), nil
 }
 
 func (s *SettingService) TestOidcSettings(ctx context.Context, req *v1.OidcSettings) (*v1.OidcTestResult, error) {
@@ -454,6 +465,123 @@ func (s *SettingService) TestMailSettings(ctx context.Context, req *v1.TestMailS
 		LatencyMs: r.LatencyMs,
 		Error:     r.Error,
 	}, nil
+}
+
+func (s *SettingService) UpdateVoiceSettings(ctx context.Context, req *v1.VoiceSettings) (*v1.VoiceSettings, error) {
+	in, err := convertVoiceSettings(req)
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.uc.SaveVoice(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return voiceSettingsReply(v), nil
+}
+
+func (s *SettingService) TestVoiceSettings(ctx context.Context, req *v1.VoiceSettings) (*v1.VoiceTestResult, error) {
+	in, err := convertVoiceSettings(req)
+	if err != nil {
+		return nil, err
+	}
+	r, err := s.uc.TestVoice(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.VoiceTestResult{
+		Ok:        r.OK,
+		Provider:  r.Provider,
+		LatencyMs: r.LatencyMs,
+		Error:     r.Error,
+	}, nil
+}
+
+func (s *SettingService) UpdateSunoTuningSettings(ctx context.Context, req *v1.SunoTuningSettings) (*v1.SunoTuningSettings, error) {
+	t, err := s.uc.SaveSunoTuning(ctx, convertSunoTuningSettings(req))
+	if err != nil {
+		return nil, err
+	}
+	return sunoTuningSettingsReply(t), nil
+}
+
+func convertVoiceSettings(req *v1.VoiceSettings) (biz.VoiceSettingsInput, error) {
+	for name, v := range map[string]string{
+		"provider": req.GetProvider(),
+		"baseUrl":  req.GetBaseUrl(),
+		"apiKey":   req.GetApiKey(),
+	} {
+		if utf8.RuneCountInString(v) > maxOIDCField {
+			return biz.VoiceSettingsInput{}, biz.Invalid(name + ": too long")
+		}
+	}
+	return biz.VoiceSettingsInput{
+		Enabled:        req.GetEnabled(),
+		Provider:       req.GetProvider(),
+		BaseURL:        req.GetBaseUrl(),
+		APIKey:         req.GetApiKey(),
+		TimeoutSeconds: req.GetTimeoutSeconds(),
+	}, nil
+}
+
+func voiceSettingsReply(v biz.VoiceSettings) *v1.VoiceSettings {
+	return &v1.VoiceSettings{
+		Enabled:        v.Enabled,
+		Provider:       v.Provider,
+		BaseUrl:        v.BaseURL,
+		ApiKeySet:      v.APIKeySet,
+		TimeoutSeconds: v.TimeoutSeconds,
+		AacSupported:   v.AACSupported,
+	}
+}
+
+func convertSunoTuningSettings(req *v1.SunoTuningSettings) biz.SunoTuning {
+	dur := func(secs int32) time.Duration { return time.Duration(secs) * time.Second }
+	return biz.SunoTuning{
+		FailoverAttempts:      int(req.GetFailoverAttempts()),
+		CooldownRateLimited:   dur(req.GetCooldownRateLimitedSeconds()),
+		CooldownOutOfCredits:  dur(req.GetCooldownOutOfCreditsSeconds()),
+		CooldownUpstream:      dur(req.GetCooldownUpstreamErrorSeconds()),
+		CooldownTokenRefresh:  dur(req.GetCooldownTokenRefreshSeconds()),
+		CooldownProxyInvalid:  dur(req.GetCooldownProxyInvalidSeconds()),
+		TokenRefusalThreshold: int(req.GetTokenRefusalThreshold()),
+		TokenRefusalWindow:    dur(req.GetTokenRefusalWindowSeconds()),
+		RefreshLockTTL:        dur(req.GetRefreshLockTtlSeconds()),
+		RefreshLockWait:       dur(req.GetRefreshLockWaitSeconds()),
+		SubmitTimeout:         dur(req.GetClipSubmitTimeoutSeconds()),
+		SubmitRetryInterval:   dur(req.GetClipSubmitRetryIntervalSeconds()),
+		PollTimeout:           dur(req.GetClipPollTimeoutSeconds()),
+		IngestTimeout:         dur(req.GetClipIngestTimeoutSeconds()),
+		SubmitAttemptTimeout:  dur(req.GetClipSubmitAttemptTimeoutSeconds()),
+		PollAttemptTimeout:    dur(req.GetClipPollAttemptTimeoutSeconds()),
+		IngestAttemptTimeout:  dur(req.GetClipIngestAttemptTimeoutSeconds()),
+		StaleAfter:            dur(req.GetClipStaleAfterSeconds()),
+		ClipSweepInterval:     dur(req.GetMaintenanceClipSweepIntervalSeconds()),
+	}
+}
+
+func sunoTuningSettingsReply(t biz.SunoTuning) *v1.SunoTuningSettings {
+	sec := func(d time.Duration) int32 { return int32(d / time.Second) }
+	return &v1.SunoTuningSettings{
+		FailoverAttempts:                    int32(t.FailoverAttempts),
+		CooldownRateLimitedSeconds:          sec(t.CooldownRateLimited),
+		CooldownOutOfCreditsSeconds:         sec(t.CooldownOutOfCredits),
+		CooldownUpstreamErrorSeconds:        sec(t.CooldownUpstream),
+		CooldownTokenRefreshSeconds:         sec(t.CooldownTokenRefresh),
+		CooldownProxyInvalidSeconds:         sec(t.CooldownProxyInvalid),
+		TokenRefusalThreshold:               int32(t.TokenRefusalThreshold),
+		TokenRefusalWindowSeconds:           sec(t.TokenRefusalWindow),
+		RefreshLockTtlSeconds:               sec(t.RefreshLockTTL),
+		RefreshLockWaitSeconds:              sec(t.RefreshLockWait),
+		ClipSubmitTimeoutSeconds:            sec(t.SubmitTimeout),
+		ClipSubmitRetryIntervalSeconds:      sec(t.SubmitRetryInterval),
+		ClipPollTimeoutSeconds:              sec(t.PollTimeout),
+		ClipIngestTimeoutSeconds:            sec(t.IngestTimeout),
+		ClipSubmitAttemptTimeoutSeconds:     sec(t.SubmitAttemptTimeout),
+		ClipPollAttemptTimeoutSeconds:       sec(t.PollAttemptTimeout),
+		ClipIngestAttemptTimeoutSeconds:     sec(t.IngestAttemptTimeout),
+		ClipStaleAfterSeconds:               sec(t.StaleAfter),
+		MaintenanceClipSweepIntervalSeconds: sec(t.ClipSweepInterval),
+	}
 }
 
 func convertCaptchaSettings(req *v1.CaptchaSettings) (biz.CaptchaSettingsInput, error) {
@@ -614,7 +742,7 @@ func convertOidcSettings(req *v1.OidcSettings) (biz.OIDCSettingsInput, error) {
 }
 
 // oidcReply never carries the client secret, only whether one is stored.
-func (s *SettingService) oidcReply(o biz.OIDCSettings) *v1.OidcSettings {
+func (s *SettingService) oidcReply(ctx context.Context, o biz.OIDCSettings) *v1.OidcSettings {
 	r := &v1.OidcSettings{
 		Enabled:               o.Enabled,
 		ButtonLabel:           o.ButtonLabel,
@@ -625,7 +753,7 @@ func (s *SettingService) oidcReply(o biz.OIDCSettings) *v1.OidcSettings {
 		AutoCreateUsers:       o.AutoCreateUsers,
 		AllowedEmailDomains:   o.AllowedEmailDomains,
 		PasswordLoginDisabled: o.PasswordLoginDisabled,
-		RedirectUrl:           s.uc.OIDCRedirectURL(),
+		RedirectUrl:           s.uc.OIDCRedirectURL(ctx),
 	}
 	if r.Scopes == nil {
 		r.Scopes = []string{}
@@ -640,9 +768,17 @@ func (s *SettingService) oidcReply(o biz.OIDCSettings) *v1.OidcSettings {
 }
 
 func (s *SettingService) UpdateAuthSettings(ctx context.Context, req *v1.AuthSettings) (*v1.AuthSettings, error) {
+	if utf8.RuneCountInString(req.GetPublicBaseUrl()) > maxOIDCField {
+		return nil, biz.Invalid("publicBaseUrl: too long")
+	}
 	a, err := s.uc.SaveAuth(ctx, biz.AuthSettings{
 		RegistrationEnabled:       req.GetRegistrationEnabled(),
 		EmailVerificationRequired: req.GetEmailVerificationRequired(),
+		PublicBaseURL:             req.GetPublicBaseUrl(),
+		SessionTTLSeconds:         req.GetSessionTtlSeconds(),
+		EmailVerifyTTLSeconds:     req.GetEmailVerifyTtlSeconds(),
+		PasswordResetTTLSeconds:   req.GetPasswordResetTtlSeconds(),
+		EnableDocs:                req.GetEnableDocs(),
 	})
 	if err != nil {
 		return nil, err
@@ -651,5 +787,13 @@ func (s *SettingService) UpdateAuthSettings(ctx context.Context, req *v1.AuthSet
 }
 
 func authSettingsReply(a biz.AuthSettings) *v1.AuthSettings {
-	return &v1.AuthSettings{RegistrationEnabled: a.RegistrationEnabled, EmailVerificationRequired: a.EmailVerificationRequired}
+	return &v1.AuthSettings{
+		RegistrationEnabled:       a.RegistrationEnabled,
+		EmailVerificationRequired: a.EmailVerificationRequired,
+		PublicBaseUrl:             a.PublicBaseURL,
+		SessionTtlSeconds:         a.SessionTTLSeconds,
+		EmailVerifyTtlSeconds:     a.EmailVerifyTTLSeconds,
+		PasswordResetTtlSeconds:   a.PasswordResetTTLSeconds,
+		EnableDocs:                a.EnableDocs,
+	}
 }

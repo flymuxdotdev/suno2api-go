@@ -65,6 +65,10 @@ export type AccountPatch = {
   groupId: string | null
   /** A managed proxy id, or null for direct. */
   proxyId: string | null
+  /** User-managed model whitelist; empty clears restrictions (all models). */
+  models: AccountModel[]
+  /** Account-level model mapping rules (requested model or prefix* -> actual upstream model). */
+  modelMapping: Record<string, string>
 }
 
 export type SunoAccount = {
@@ -103,8 +107,10 @@ export type SunoAccount = {
    * buckets; null where the account was not used.
    */
   health: (number | null)[]
-  /** Empty until the first billing fetch. */
+  /** User-managed model whitelist. Empty means unrestricted (all models). */
   models: AccountModel[]
+  /** Account-level model mapping rules (requested model or prefix* -> actual upstream model). */
+  modelMapping: Record<string, string>
   todayTasks: number
   /** Tasks finished in the last 60 seconds. */
   rpm: number

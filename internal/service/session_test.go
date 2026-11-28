@@ -90,7 +90,7 @@ type svcStubAuthState struct {
 	created  []string
 }
 
-func (s *svcStubAuthState) CreateSession(_ context.Context, uid uuid.UUID, _, _ string) (string, error) {
+func (s *svcStubAuthState) CreateSession(_ context.Context, uid uuid.UUID, _, _ string, _ time.Duration) (string, error) {
 	tok := secure.NewToken()
 	if s.sessions == nil {
 		s.sessions = map[string]*biz.Session{}
@@ -99,7 +99,7 @@ func (s *svcStubAuthState) CreateSession(_ context.Context, uid uuid.UUID, _, _ 
 	s.created = append(s.created, tok)
 	return tok, nil
 }
-func (s *svcStubAuthState) GetSession(_ context.Context, token string) (*biz.Session, error) {
+func (s *svcStubAuthState) GetSession(_ context.Context, token string, _ time.Duration) (*biz.Session, error) {
 	return s.sessions[token], nil
 }
 func (s *svcStubAuthState) RevokeSession(_ context.Context, sess *biz.Session) error {
@@ -180,8 +180,8 @@ func TestAuthenticatorNeverFallsBackToCookieWhenAuthorizationHeaderPresent(t *te
 	adminKeys := &svcStubAdminKeys{
 		key: &biz.AdminAPIKey{ID: uuid.New(), UserID: uid, KeyHash: secure.HashToken(validAdminKey)},
 	}
-	authUC := biz.NewAuthUsecase(&svcStubUserRepo{user: user}, nil, nil, state, adminKeys, nil, nil, nil, biz.AuthOptions{SessionTTL: time.Hour})
-	cookies := NewCookies(&conf.Auth{}, biz.AuthOptions{SessionTTL: time.Hour})
+	authUC := biz.NewAuthUsecase(&svcStubUserRepo{user: user}, nil, nil, state, adminKeys, nil, nil, nil)
+	cookies := NewCookies(&conf.Auth{})
 	authn := NewAuthenticator(authUC, cookies)
 	mw := authn.Middleware()
 
@@ -236,8 +236,8 @@ func TestAccountServiceChangePasswordSetsRotatedCookie(t *testing.T) {
 			"old-tok": {TokenHash: secure.HashToken("old-tok"), UserID: uid},
 		},
 	}
-	accountUC := biz.NewAccountUsecase(&svcStubUserRepo{user: user}, state, &svcStubAdminKeys{}, biz.AuthOptions{SessionTTL: time.Hour})
-	cookies := NewCookies(&conf.Auth{CookieSecure: true}, biz.AuthOptions{SessionTTL: time.Hour})
+	accountUC := biz.NewAccountUsecase(&svcStubUserRepo{user: user}, state, &svcStubAdminKeys{}, nil)
+	cookies := NewCookies(&conf.Auth{CookieSecure: true})
 	svc := NewAccountService(accountUC, cookies, nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/account/password", nil)

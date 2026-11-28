@@ -28,6 +28,9 @@ const (
 	SunoAccountService_ReorderSunoAccounts_FullMethodName           = "/suno.v1.SunoAccountService/ReorderSunoAccounts"
 	SunoAccountService_RunSunoAccountAction_FullMethodName          = "/suno.v1.SunoAccountService/RunSunoAccountAction"
 	SunoAccountService_RefreshSunoAccountBilling_FullMethodName     = "/suno.v1.SunoAccountService/RefreshSunoAccountBilling"
+	SunoAccountService_BatchGetSunoAccountBilling_FullMethodName    = "/suno.v1.SunoAccountService/BatchGetSunoAccountBilling"
+	SunoAccountService_ProbeSunoAccountModels_FullMethodName        = "/suno.v1.SunoAccountService/ProbeSunoAccountModels"
+	SunoAccountService_FetchSunoAccountModels_FullMethodName        = "/suno.v1.SunoAccountService/FetchSunoAccountModels"
 	SunoAccountService_TestSunoAccountGenerateStream_FullMethodName = "/suno.v1.SunoAccountService/TestSunoAccountGenerateStream"
 )
 
@@ -54,6 +57,15 @@ type SunoAccountServiceClient interface {
 	RunSunoAccountAction(ctx context.Context, in *RunSunoAccountActionRequest, opts ...grpc.CallOption) (*RunSunoAccountActionReply, error)
 	// RefreshSunoAccountBilling fetches live usage and credits from Suno.
 	RefreshSunoAccountBilling(ctx context.Context, in *RefreshSunoAccountBillingRequest, opts ...grpc.CallOption) (*SunoAccount, error)
+	// BatchGetSunoAccountBilling returns cached billing snapshots and lazily
+	// fetches uncached active accounts concurrently (or refreshes all when force=true).
+	BatchGetSunoAccountBilling(ctx context.Context, in *BatchGetSunoAccountBillingRequest, opts ...grpc.CallOption) (*BatchGetSunoAccountBillingReply, error)
+	// ProbeSunoAccountModels validates unimported credentials with Suno and
+	// returns the live upstream models available to that account without saving it.
+	ProbeSunoAccountModels(ctx context.Context, in *ProbeSunoAccountModelsRequest, opts ...grpc.CallOption) (*ProbeSunoAccountModelsReply, error)
+	// FetchSunoAccountModels fetches the live upstream models available to an
+	// existing account without overwriting its configured model list.
+	FetchSunoAccountModels(ctx context.Context, in *FetchSunoAccountModelsRequest, opts ...grpc.CallOption) (*FetchSunoAccountModelsReply, error)
 	// TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SunoAccountTestEvent], error)
@@ -147,6 +159,36 @@ func (c *sunoAccountServiceClient) RefreshSunoAccountBilling(ctx context.Context
 	return out, nil
 }
 
+func (c *sunoAccountServiceClient) BatchGetSunoAccountBilling(ctx context.Context, in *BatchGetSunoAccountBillingRequest, opts ...grpc.CallOption) (*BatchGetSunoAccountBillingReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BatchGetSunoAccountBillingReply)
+	err := c.cc.Invoke(ctx, SunoAccountService_BatchGetSunoAccountBilling_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoAccountServiceClient) ProbeSunoAccountModels(ctx context.Context, in *ProbeSunoAccountModelsRequest, opts ...grpc.CallOption) (*ProbeSunoAccountModelsReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProbeSunoAccountModelsReply)
+	err := c.cc.Invoke(ctx, SunoAccountService_ProbeSunoAccountModels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoAccountServiceClient) FetchSunoAccountModels(ctx context.Context, in *FetchSunoAccountModelsRequest, opts ...grpc.CallOption) (*FetchSunoAccountModelsReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FetchSunoAccountModelsReply)
+	err := c.cc.Invoke(ctx, SunoAccountService_FetchSunoAccountModels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *sunoAccountServiceClient) TestSunoAccountGenerateStream(ctx context.Context, in *TestSunoAccountGenerateRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SunoAccountTestEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &SunoAccountService_ServiceDesc.Streams[0], SunoAccountService_TestSunoAccountGenerateStream_FullMethodName, cOpts...)
@@ -189,6 +231,15 @@ type SunoAccountServiceServer interface {
 	RunSunoAccountAction(context.Context, *RunSunoAccountActionRequest) (*RunSunoAccountActionReply, error)
 	// RefreshSunoAccountBilling fetches live usage and credits from Suno.
 	RefreshSunoAccountBilling(context.Context, *RefreshSunoAccountBillingRequest) (*SunoAccount, error)
+	// BatchGetSunoAccountBilling returns cached billing snapshots and lazily
+	// fetches uncached active accounts concurrently (or refreshes all when force=true).
+	BatchGetSunoAccountBilling(context.Context, *BatchGetSunoAccountBillingRequest) (*BatchGetSunoAccountBillingReply, error)
+	// ProbeSunoAccountModels validates unimported credentials with Suno and
+	// returns the live upstream models available to that account without saving it.
+	ProbeSunoAccountModels(context.Context, *ProbeSunoAccountModelsRequest) (*ProbeSunoAccountModelsReply, error)
+	// FetchSunoAccountModels fetches the live upstream models available to an
+	// existing account without overwriting its configured model list.
+	FetchSunoAccountModels(context.Context, *FetchSunoAccountModelsRequest) (*FetchSunoAccountModelsReply, error)
 	// TestSunoAccountGenerateStream runs an end-to-end live generation test against
 	// a specific account and streams stage progress over SSE (Kratos v3 HTTP stream).
 	TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, grpc.ServerStreamingServer[SunoAccountTestEvent]) error
@@ -225,6 +276,15 @@ func (UnimplementedSunoAccountServiceServer) RunSunoAccountAction(context.Contex
 }
 func (UnimplementedSunoAccountServiceServer) RefreshSunoAccountBilling(context.Context, *RefreshSunoAccountBillingRequest) (*SunoAccount, error) {
 	return nil, status.Error(codes.Unimplemented, "method RefreshSunoAccountBilling not implemented")
+}
+func (UnimplementedSunoAccountServiceServer) BatchGetSunoAccountBilling(context.Context, *BatchGetSunoAccountBillingRequest) (*BatchGetSunoAccountBillingReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method BatchGetSunoAccountBilling not implemented")
+}
+func (UnimplementedSunoAccountServiceServer) ProbeSunoAccountModels(context.Context, *ProbeSunoAccountModelsRequest) (*ProbeSunoAccountModelsReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method ProbeSunoAccountModels not implemented")
+}
+func (UnimplementedSunoAccountServiceServer) FetchSunoAccountModels(context.Context, *FetchSunoAccountModelsRequest) (*FetchSunoAccountModelsReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method FetchSunoAccountModels not implemented")
 }
 func (UnimplementedSunoAccountServiceServer) TestSunoAccountGenerateStream(*TestSunoAccountGenerateRequest, grpc.ServerStreamingServer[SunoAccountTestEvent]) error {
 	return status.Error(codes.Unimplemented, "method TestSunoAccountGenerateStream not implemented")
@@ -394,6 +454,60 @@ func _SunoAccountService_RefreshSunoAccountBilling_Handler(srv interface{}, ctx 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SunoAccountService_BatchGetSunoAccountBilling_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BatchGetSunoAccountBillingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoAccountServiceServer).BatchGetSunoAccountBilling(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoAccountService_BatchGetSunoAccountBilling_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoAccountServiceServer).BatchGetSunoAccountBilling(ctx, req.(*BatchGetSunoAccountBillingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoAccountService_ProbeSunoAccountModels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProbeSunoAccountModelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoAccountServiceServer).ProbeSunoAccountModels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoAccountService_ProbeSunoAccountModels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoAccountServiceServer).ProbeSunoAccountModels(ctx, req.(*ProbeSunoAccountModelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoAccountService_FetchSunoAccountModels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FetchSunoAccountModelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoAccountServiceServer).FetchSunoAccountModels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoAccountService_FetchSunoAccountModels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoAccountServiceServer).FetchSunoAccountModels(ctx, req.(*FetchSunoAccountModelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _SunoAccountService_TestSunoAccountGenerateStream_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(TestSunoAccountGenerateRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -443,6 +557,18 @@ var SunoAccountService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RefreshSunoAccountBilling",
 			Handler:    _SunoAccountService_RefreshSunoAccountBilling_Handler,
+		},
+		{
+			MethodName: "BatchGetSunoAccountBilling",
+			Handler:    _SunoAccountService_BatchGetSunoAccountBilling_Handler,
+		},
+		{
+			MethodName: "ProbeSunoAccountModels",
+			Handler:    _SunoAccountService_ProbeSunoAccountModels_Handler,
+		},
+		{
+			MethodName: "FetchSunoAccountModels",
+			Handler:    _SunoAccountService_FetchSunoAccountModels_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

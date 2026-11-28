@@ -237,13 +237,16 @@ func applyAndroidHeaders(req *fhttp.Request, contentType, bearer, anonID string)
 }
 
 // readSunoResponseBody reads up to limit bytes from resp.Body, stream-gunzipping
-// directly from resp.Body when Content-Encoding is gzip. Corrupt gzip payloads
-// and bodies exceeding limit return an error instead of falling back to raw bytes.
+// directly from resp.Body when Content-Encoding is gzip and the transport has
+// not already decompressed it (fhttp's HTTP/2 transport wraps resp.Body via
+// DecompressBody and sets resp.Uncompressed = true while leaving
+// Content-Encoding in resp.Header). Corrupt gzip payloads and bodies exceeding
+// limit return an error instead of falling back to raw bytes.
 func readSunoResponseBody(resp *fhttp.Response, limit int64) ([]byte, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("invalid response body limit %d", limit)
 	}
-	if strings.EqualFold(strings.TrimSpace(resp.Header.Get("Content-Encoding")), "gzip") {
+	if !resp.Uncompressed && strings.EqualFold(strings.TrimSpace(resp.Header.Get("Content-Encoding")), "gzip") {
 		br := bufio.NewReader(resp.Body)
 		if _, err := br.Peek(1); errors.Is(err, io.EOF) {
 			return nil, nil

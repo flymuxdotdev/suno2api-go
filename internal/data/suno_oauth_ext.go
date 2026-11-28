@@ -131,7 +131,12 @@ func (d *sunoOAuthDriver) handleCreateStems(ctx context.Context, in biz.SunoUpst
 	}
 
 	stemTypeID := sunoStemTypeID
-	genReq := buildBaseAndroidGenerate(in.Account, sunoStemModelMV, "", "", true, captchaToken)
+	// Stem splitting always targets Suno's dedicated stem model regardless of any
+	// account-level generation model_mapping.
+	genReq := buildBaseAndroidGenerate(biz.SunoUpstreamRequest{
+		Account:       in.Account,
+		ResolvedModel: sunoStemModelMV,
+	}, sunoStemModelMV, "", "", true, captchaToken)
 	genReq.Task = "gen_stem"
 	genReq.ContinueClipID = strings.TrimSpace(clipID)
 	genReq.IsRemix = true

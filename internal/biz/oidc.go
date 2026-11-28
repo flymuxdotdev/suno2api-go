@@ -173,8 +173,12 @@ func loadOIDCSettings(ctx context.Context, repo SettingRepo) (OIDCSettings, erro
 }
 
 // OIDCRedirectURL is the callback registered at the provider.
-func OIDCRedirectURL(opts AuthOptions) string {
-	return opts.PublicBaseURL + OIDCCallbackPath
+func OIDCRedirectURL(publicBaseURL string) string {
+	base := strings.TrimRight(strings.TrimSpace(publicBaseURL), "/")
+	if base == "" {
+		base = DefaultPublicBaseURL
+	}
+	return base + OIDCCallbackPath
 }
 
 // SignInOptions are the public flags the sign-in page needs.
@@ -215,7 +219,7 @@ func (uc *AuthUsecase) StartOIDC(ctx context.Context, redirect string, client Cl
 	} else if !ok {
 		return "", "", ErrSSORateLimited
 	}
-	c, err := uc.oidcClient(s)
+	c, err := uc.oidcClient(ctx, s)
 	if err != nil {
 		return "", "", err
 	}
@@ -280,7 +284,7 @@ func (uc *AuthUsecase) FinishOIDC(ctx context.Context, cb OIDCCallback, previous
 	if s.Issuer != login.Issuer || s.ClientID != login.ClientID {
 		return "", login.Redirect, ErrSSOStateInvalid
 	}
-	c, err := uc.oidcClient(s)
+	c, err := uc.oidcClient(ctx, s)
 	if err != nil {
 		return "", "", err
 	}
@@ -391,17 +395,21 @@ func (uc *AuthUsecase) defaultSSORole(ctx context.Context, s *OIDCSettings) (uui
 	return r.ID, nil
 }
 
-func (uc *AuthUsecase) oidcClient(s OIDCSettings) (OIDCClient, error) {
+func (uc *AuthUsecase) oidcClient(ctx context.Context, s OIDCSettings) (OIDCClient, error) {
 	secret, err := uc.box.Open(s.ClientSecretSealed)
 	if err != nil {
 		// Usually a changed auth.secret_key: the secret must be entered again.
 		return OIDCClient{}, fmt.Errorf("oidc: open client secret: %w", err)
 	}
+	authSettings, err := loadAuthSettings(ctx, uc.settings)
+	if err != nil {
+		return OIDCClient{}, err
+	}
 	return OIDCClient{
 		Issuer:       s.Issuer,
 		ClientID:     s.ClientID,
 		ClientSecret: secret,
-		RedirectURL:  OIDCRedirectURL(uc.opts),
+		RedirectURL:  OIDCRedirectURL(authSettings.PublicBaseURL),
 		Scopes:       s.RequestScopes(),
 	}, nil
 }
@@ -429,7 +437,13 @@ func (uc *SettingUsecase) OIDC(ctx context.Context) (OIDCSettings, error) {
 }
 
 // OIDCRedirectURL is the callback to register at the provider.
-func (uc *SettingUsecase) OIDCRedirectURL() string { return OIDCRedirectURL(uc.opts) }
+func (uc *SettingUsecase) OIDCRedirectURL(ctx context.Context) string {
+	s, err := loadAuthSettings(ctx, uc.settings)
+	if err != nil {
+		return OIDCRedirectURL(DefaultPublicBaseURL)
+	}
+	return OIDCRedirectURL(s.PublicBaseURL)
+}
 
 // SaveOIDC validates and stores the provider. Turning it on checks the
 // discovery document first, so a typo cannot lock everyone out.

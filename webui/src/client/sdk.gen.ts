@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CreateAdminApiKeyData, CreateAdminApiKeyResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateUserData, CreateUserResponses, DeleteAdminApiKeyData, DeleteAdminApiKeyResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, FinishOidcData, FinishOidcResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSunoDashboardStatsData, GetSunoDashboardStatsResponses, GetSunoUsageClipMediaData, GetSunoUsageClipMediaResponses, GetSunoUsageFacetsData, GetSunoUsageFacetsResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListAdminApiKeysData, ListAdminApiKeysResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListSunoUsageLogsData, ListSunoUsageLogsResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartOidcData, StartOidcResponses, TestCaptchaSettingsData, TestCaptchaSettingsResponses, TestMailSettingsData, TestMailSettingsResponses, TestObjectStorageSettingsData, TestObjectStorageSettingsResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponses, TestSunoProxiesData, TestSunoProxiesResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponses, UpdateMailSettingsData, UpdateMailSettingsResponses, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateUserData, UpdateUserResponses, V0CompleteMidiUploadData, V0CompleteMidiUploadResponses, V0CompleteUploadSessionData, V0CompleteUploadSessionResponses, V0CreateAudioData, V0CreateAudioResponses, V0CreateCoverData, V0CreateCoverResponses, V0CreateExtensionData, V0CreateExtensionResponses, V0CreateFullSongData, V0CreateFullSongResponses, V0CreateInfillData, V0CreateInfillResponses, V0CreateMashupData, V0CreateMashupResponses, V0CreateMidiData, V0CreateMidiResponses, V0CreateMidiUploadData, V0CreateMidiUploadResponses, V0CreateSoundsData, V0CreateSoundsResponses, V0CreateSpeechData, V0CreateSpeechResponses, V0CreateStemsData, V0CreateStemsResponses, V0CreateUploadSessionData, V0CreateUploadSessionResponses, V0CreateVoiceData, V0CreateVoiceResponses, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponses, V0DownloadAudioData, V0DownloadAudioResponses, V0GetAudioAnalysisData, V0GetAudioAnalysisResponses, V0GetAudioData, V0GetAudioResponses, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponses, V0GetTaskData, V0GetTaskResponses, V0GetVoiceData, V0GetVoicePhraseData, V0GetVoicePhraseResponses, V0GetVoiceResponses, V0GetVoiceVerificationData, V0GetVoiceVerificationResponses, V0UploadAudioData, V0UploadAudioResponses, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponses, VerifyEmailData, VerifyEmailResponses } from './types.gen';
+import type { BatchGetSunoAccountBillingData, BatchGetSunoAccountBillingResponses, BatchImportSunoAccountsData, BatchImportSunoAccountsResponses, ChangePasswordData, ChangePasswordResponses, CreateAdminApiKeyData, CreateAdminApiKeyResponses, CreateRoleData, CreateRoleResponses, CreateSunoApiKeyData, CreateSunoApiKeyResponses, CreateSunoGroupData, CreateSunoGroupResponses, CreateSunoProxiesData, CreateSunoProxiesResponses, CreateUserData, CreateUserResponses, DeleteAdminApiKeyData, DeleteAdminApiKeyResponses, DeleteRoleData, DeleteRoleResponses, DeleteSunoGroupsData, DeleteSunoGroupsResponses, DeleteSunoProxiesData, DeleteSunoProxiesResponses, FetchSunoAccountModelsData, FetchSunoAccountModelsResponses, FinishOidcData, FinishOidcResponses, ForgotPasswordData, ForgotPasswordResponses, GetAuthConfigData, GetAuthConfigResponses, GetMeData, GetMeResponses, GetSunoDashboardStatsData, GetSunoDashboardStatsResponses, GetSunoUsageClipMediaData, GetSunoUsageClipMediaResponses, GetSunoUsageFacetsData, GetSunoUsageFacetsResponses, GetSystemSettingsData, GetSystemSettingsResponses, GetUserData, GetUserResponses, ImportSunoAccountData, ImportSunoAccountResponses, ListAdminApiKeysData, ListAdminApiKeysResponses, ListPermissionsData, ListPermissionsResponses, ListRolesData, ListRolesResponses, ListSunoAccountsData, ListSunoAccountsResponses, ListSunoApiKeysData, ListSunoApiKeysResponses, ListSunoGroupsData, ListSunoGroupsResponses, ListSunoProxiesData, ListSunoProxiesResponses, ListSunoProxyAccountsData, ListSunoProxyAccountsResponses, ListSunoUsageLogsData, ListSunoUsageLogsResponses, ListUsersData, ListUsersResponses, LoginData, LoginResponses, LogoutData, LogoutResponses, ProbeSunoAccountModelsData, ProbeSunoAccountModelsResponses, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponses, RegisterData, RegisterResponses, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponses, ReorderSunoAccountsData, ReorderSunoAccountsResponses, ResendVerificationData, ResendVerificationResponses, ResetPasswordData, ResetPasswordResponses, RotateSunoApiKeyData, RotateSunoApiKeyResponses, RunSunoAccountActionData, RunSunoAccountActionResponses, RunSunoApiKeyActionData, RunSunoApiKeyActionResponses, SetSunoProxiesStatusData, SetSunoProxiesStatusResponses, StartOidcData, StartOidcResponses, TestCaptchaSettingsData, TestCaptchaSettingsResponses, TestMailSettingsData, TestMailSettingsResponses, TestObjectStorageSettingsData, TestObjectStorageSettingsResponses, TestOidcSettingsData, TestOidcSettingsResponses, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponses, TestSunoProxiesData, TestSunoProxiesResponses, TestVoiceSettingsData, TestVoiceSettingsResponses, UpdateAuthSettingsData, UpdateAuthSettingsResponses, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponses, UpdateMailSettingsData, UpdateMailSettingsResponses, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponses, UpdateOidcSettingsData, UpdateOidcSettingsResponses, UpdateProfileData, UpdateProfileResponses, UpdateRoleData, UpdateRoleResponses, UpdateSunoAccountData, UpdateSunoAccountResponses, UpdateSunoApiKeyData, UpdateSunoApiKeyResponses, UpdateSunoGroupData, UpdateSunoGroupResponses, UpdateSunoProxyData, UpdateSunoProxyResponses, UpdateSunoTuningSettingsData, UpdateSunoTuningSettingsResponses, UpdateUserData, UpdateUserResponses, UpdateVoiceSettingsData, UpdateVoiceSettingsResponses, V0CompleteMidiUploadData, V0CompleteMidiUploadResponses, V0CompleteUploadSessionData, V0CompleteUploadSessionResponses, V0CreateAudioData, V0CreateAudioResponses, V0CreateCoverData, V0CreateCoverResponses, V0CreateExtensionData, V0CreateExtensionResponses, V0CreateFullSongData, V0CreateFullSongResponses, V0CreateInfillData, V0CreateInfillResponses, V0CreateMashupData, V0CreateMashupResponses, V0CreateMidiData, V0CreateMidiResponses, V0CreateMidiUploadData, V0CreateMidiUploadResponses, V0CreateSoundsData, V0CreateSoundsResponses, V0CreateSpeechData, V0CreateSpeechResponses, V0CreateStemsData, V0CreateStemsResponses, V0CreateUploadSessionData, V0CreateUploadSessionResponses, V0CreateVoiceData, V0CreateVoiceResponses, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponses, V0DownloadAudioData, V0DownloadAudioResponses, V0GetAudioAnalysisData, V0GetAudioAnalysisResponses, V0GetAudioData, V0GetAudioResponses, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponses, V0GetTaskData, V0GetTaskResponses, V0GetVoiceData, V0GetVoicePhraseData, V0GetVoicePhraseResponses, V0GetVoiceResponses, V0GetVoiceVerificationData, V0GetVoiceVerificationResponses, V0UploadAudioData, V0UploadAudioResponses, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponses, VerifyEmailData, VerifyEmailResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -231,6 +231,47 @@ export const testOidcSettings = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
+ * UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
+ */
+export const updateSunoTuningSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateSunoTuningSettingsData, ThrowOnError>): RequestResult<UpdateSunoTuningSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateSunoTuningSettingsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/settings/suno-tuning',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * UpdateVoiceSettings saves the voice cloning provider configuration.
+ * An empty api_key keeps the stored secret unless provider or base_url host changes.
+ */
+export const updateVoiceSettings = <ThrowOnError extends boolean = false>(options: Options<UpdateVoiceSettingsData, ThrowOnError>): RequestResult<UpdateVoiceSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).put<UpdateVoiceSettingsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/settings/voice',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * TestVoiceSettings checks connectivity and credentials with the configured
+ * voice cloning provider (using the stored key when api_key is empty).
+ */
+export const testVoiceSettings = <ThrowOnError extends boolean = false>(options: Options<TestVoiceSettingsData, ThrowOnError>): RequestResult<TestVoiceSettingsResponses, unknown, ThrowOnError> => (options.client ?? client).post<TestVoiceSettingsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/settings/voice/test',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * ListSunoAccounts returns the upstream Suno account pool in display order.
  */
 export const listSunoAccounts = <ThrowOnError extends boolean = false>(options?: Options<ListSunoAccountsData, ThrowOnError>): RequestResult<ListSunoAccountsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListSunoAccountsResponses, unknown, ThrowOnError>({
@@ -266,11 +307,39 @@ export const batchImportSunoAccounts = <ThrowOnError extends boolean = false>(op
 });
 
 /**
+ * BatchGetSunoAccountBilling returns cached billing snapshots and lazily
+ * fetches uncached active accounts concurrently (or refreshes all when force=true).
+ */
+export const batchGetSunoAccountBilling = <ThrowOnError extends boolean = false>(options: Options<BatchGetSunoAccountBillingData, ThrowOnError>): RequestResult<BatchGetSunoAccountBillingResponses, unknown, ThrowOnError> => (options.client ?? client).post<BatchGetSunoAccountBillingResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/billing/batch',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * ImportSunoAccount validates credentials with Suno and adds an account.
  */
 export const importSunoAccount = <ThrowOnError extends boolean = false>(options: Options<ImportSunoAccountData, ThrowOnError>): RequestResult<ImportSunoAccountResponses, unknown, ThrowOnError> => (options.client ?? client).post<ImportSunoAccountResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/suno/accounts/import',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * ProbeSunoAccountModels validates unimported credentials with Suno and
+ * returns the live upstream models available to that account without saving it.
+ */
+export const probeSunoAccountModels = <ThrowOnError extends boolean = false>(options: Options<ProbeSunoAccountModelsData, ThrowOnError>): RequestResult<ProbeSunoAccountModelsResponses, unknown, ThrowOnError> => (options.client ?? client).post<ProbeSunoAccountModelsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/probe-models',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -296,6 +365,20 @@ export const reorderSunoAccounts = <ThrowOnError extends boolean = false>(option
 export const updateSunoAccount = <ThrowOnError extends boolean = false>(options: Options<UpdateSunoAccountData, ThrowOnError>): RequestResult<UpdateSunoAccountResponses, unknown, ThrowOnError> => (options.client ?? client).patch<UpdateSunoAccountResponses, unknown, ThrowOnError>({
     responseType: 'json',
     url: '/api/admin/suno/accounts/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * FetchSunoAccountModels fetches the live upstream models available to an
+ * existing account without overwriting its configured model list.
+ */
+export const fetchSunoAccountModels = <ThrowOnError extends boolean = false>(options: Options<FetchSunoAccountModelsData, ThrowOnError>): RequestResult<FetchSunoAccountModelsResponses, unknown, ThrowOnError> => (options.client ?? client).post<FetchSunoAccountModelsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    url: '/api/admin/suno/accounts/{id}/fetch-models',
     ...options,
     headers: {
         'Content-Type': 'application/json',

@@ -3,12 +3,14 @@
 package ent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/google/uuid"
 )
@@ -34,6 +36,12 @@ type SunoAccount struct {
 	StatusMessage *string `json:"status_message,omitempty"`
 	// Tier holds the value of the "tier" field.
 	Tier string `json:"tier,omitempty"`
+	// PlanID holds the value of the "plan_id" field.
+	PlanID string `json:"plan_id,omitempty"`
+	// Models holds the value of the "models" field.
+	Models []schema.SunoAccountModelJSON `json:"models,omitempty"`
+	// ModelMapping holds the value of the "model_mapping" field.
+	ModelMapping map[string]string `json:"model_mapping,omitempty"`
 	// CredentialsEncrypted holds the value of the "credentials_encrypted" field.
 	CredentialsEncrypted string `json:"-"`
 	// TokenExpiresAt holds the value of the "token_expires_at" field.
@@ -70,9 +78,11 @@ func (*SunoAccount) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case sunoaccount.FieldGroupID, sunoaccount.FieldProxyID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case sunoaccount.FieldModels, sunoaccount.FieldModelMapping:
+			values[i] = new([]byte)
 		case sunoaccount.FieldPriority, sunoaccount.FieldWeight, sunoaccount.FieldPosition, sunoaccount.FieldSuccessCount, sunoaccount.FieldFailureCount, sunoaccount.FieldRefreshFailureCount:
 			values[i] = new(sql.NullInt64)
-		case sunoaccount.FieldName, sunoaccount.FieldNote, sunoaccount.FieldAuthType, sunoaccount.FieldStatus, sunoaccount.FieldStatusMessage, sunoaccount.FieldTier, sunoaccount.FieldCredentialsEncrypted, sunoaccount.FieldCooldownReason:
+		case sunoaccount.FieldName, sunoaccount.FieldNote, sunoaccount.FieldAuthType, sunoaccount.FieldStatus, sunoaccount.FieldStatusMessage, sunoaccount.FieldTier, sunoaccount.FieldPlanID, sunoaccount.FieldCredentialsEncrypted, sunoaccount.FieldCooldownReason:
 			values[i] = new(sql.NullString)
 		case sunoaccount.FieldCreatedAt, sunoaccount.FieldUpdatedAt, sunoaccount.FieldTokenExpiresAt, sunoaccount.FieldCooldownUntil, sunoaccount.FieldLastUsedAt:
 			values[i] = new(sql.NullTime)
@@ -147,6 +157,28 @@ func (_m *SunoAccount) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field tier", values[i])
 			} else if value.Valid {
 				_m.Tier = value.String
+			}
+		case sunoaccount.FieldPlanID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field plan_id", values[i])
+			} else if value.Valid {
+				_m.PlanID = value.String
+			}
+		case sunoaccount.FieldModels:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field models", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Models); err != nil {
+					return fmt.Errorf("unmarshal field models: %w", err)
+				}
+			}
+		case sunoaccount.FieldModelMapping:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field model_mapping", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.ModelMapping); err != nil {
+					return fmt.Errorf("unmarshal field model_mapping: %w", err)
+				}
 			}
 		case sunoaccount.FieldCredentialsEncrypted:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -293,6 +325,15 @@ func (_m *SunoAccount) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("tier=")
 	builder.WriteString(_m.Tier)
+	builder.WriteString(", ")
+	builder.WriteString("plan_id=")
+	builder.WriteString(_m.PlanID)
+	builder.WriteString(", ")
+	builder.WriteString("models=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Models))
+	builder.WriteString(", ")
+	builder.WriteString("model_mapping=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ModelMapping))
 	builder.WriteString(", ")
 	builder.WriteString("credentials_encrypted=<sensitive>")
 	builder.WriteString(", ")

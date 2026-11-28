@@ -128,14 +128,13 @@ docker run -d --name suno2api \
   -p 8000:8000 \
   -p 127.0.0.1:9464:9464 \
   -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_AUTH_PUBLIC_BASE_URL='https://suno.example.com' \
   -e SUNO2API_AUTH_COOKIE_SECURE='true' \
   -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
   -e SUNO2API_REDIS_ADDR='redis:6379' \
   ghcr.io/flymuxdotdev/suno2api-go:latest
 ```
 
-> **Note:** Object storage, mail (SMTP), OIDC SSO, and Captcha solver settings can be configured directly from the Admin Console after signing in. Run `./server -conf /data/conf migrate` as a separate deploy step if you set `SUNO2API_DATABASE_AUTO_MIGRATE=false`.
+> **Note:** Site public URL, session/token TTLs, Swagger docs toggle, OIDC SSO, mail (SMTP), Captcha solver, object storage (S3), voice cloning, and Suno gateway tuning are all configured live from the Admin Console's **System Settings** after signing in (no restart required). Run `./server -conf /data/conf migrate` as a separate deploy step if you set `SUNO2API_DATABASE_AUTO_MIGRATE=false`.
 
 ---
 
@@ -202,7 +201,6 @@ make build-api
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SUNO2API_AUTH_SECRET_KEY` | *(required)* | 32+ random bytes (`openssl rand -base64 48`); seals secrets stored in Postgres (must match across replicas) |
-| `SUNO2API_AUTH_PUBLIC_BASE_URL` | `http://localhost:5173` | Public origin of the admin console (used for email & OIDC links) |
 | `SUNO2API_AUTH_COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
 | `SUNO2API_DATABASE_SOURCE` | local compose Postgres | PostgreSQL DSN (`postgres://user:pass@host:5432/db?sslmode=...`) |
 | `SUNO2API_DATABASE_AUTO_MIGRATE` | `true` | Automatically apply pending migrations on startup (advisory-locked) |
@@ -212,7 +210,6 @@ make build-api
 | `SUNO2API_HTTP_TRUSTED_PROXIES` | *(empty)* | Comma-separated reverse proxy IPs/CIDRs for real client IP extraction |
 | `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus metrics listener (empty disables metrics; keep off public internet) |
 | `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | Enable embedded Asynq background worker and concurrency |
-| `SUNO2API_VOICE_ENABLED` / `_API_KEY` | `false` / *(empty)* | Enable automatic voice-cloning rebuilds across accounts |
 
 ### Health & Observability
 

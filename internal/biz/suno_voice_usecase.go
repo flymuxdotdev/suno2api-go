@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
 )
 
@@ -27,22 +28,23 @@ import (
 // the gateway routes the enrolment steps by them, not by the resource table
 // the other /v0/ resources use.
 type SunoVoiceUsecase struct {
-	voices     SunoVoiceRepo
-	enrolments SunoVoiceEnrolmentRepo
-	tasks      SunoTaskRepo
-	keys       SunoAPIKeyRepo
-	accounts   SunoAccountRepo
-	state      SunoAccountStateRepo
-	tokens     SunoTokenProvider
-	proxies    SunoProxyResolver
-	store      ObjectStore
-	drivers    map[string]SunoDriver
-	cloner     VoiceCloner
-	audio      AudioConverter
-	queue      SunoVoiceQueue
-	logs       SunoUsageLogRepo
-	tuning     SunoTuning
-	now        func() time.Time
+	voices       SunoVoiceRepo
+	enrolments   SunoVoiceEnrolmentRepo
+	tasks        SunoTaskRepo
+	keys         SunoAPIKeyRepo
+	accounts     SunoAccountRepo
+	state        SunoAccountStateRepo
+	tokens       SunoTokenProvider
+	proxies      SunoProxyResolver
+	store        ObjectStore
+	drivers      map[string]SunoDriver
+	cloner       VoiceCloner
+	audio        AudioConverter
+	queue        SunoVoiceQueue
+	logs         SunoUsageLogRepo
+	tuning       SunoTuning
+	tuningSource SunoTuningSource
+	now          func() time.Time
 }
 
 // NewSunoVoiceUsecase constructs the voice usecase. cloner may be nil, which
@@ -89,6 +91,10 @@ func NewSunoVoiceUsecase(
 	}
 }
 
+type dynamicVoiceCloner interface {
+	Enabled(ctx context.Context) (bool, error)
+}
+
 // UseTuning applies operator-configured timeouts and retry intervals.
 func (uc *SunoVoiceUsecase) UseTuning(t SunoTuning) {
 	if tuned, ok := t.applied(); ok {
@@ -96,14 +102,48 @@ func (uc *SunoVoiceUsecase) UseTuning(t SunoTuning) {
 	}
 }
 
-// Enabled reports whether voice enrolment is configured.
-func (uc *SunoVoiceUsecase) Enabled() bool {
-	return uc != nil && uc.audio != nil
+// UseTuningSource attaches a live SunoTuningSource read on each operation.
+func (uc *SunoVoiceUsecase) UseTuningSource(src SunoTuningSource) {
+	uc.tuningSource = src
+}
+
+func (uc *SunoVoiceUsecase) currentTuning(ctx context.Context) SunoTuning {
+	if uc.tuningSource != nil {
+		return uc.tuningSource.Current(ctx)
+	}
+	return uc.tuning
+}
+
+// Enabled reports whether voice enrolment is configured and enabled.
+func (uc *SunoVoiceUsecase) Enabled(ctx context.Context) bool {
+	if uc == nil || uc.audio == nil {
+		return false
+	}
+	if dc, ok := uc.cloner.(dynamicVoiceCloner); ok {
+		enabled, err := dc.Enabled(ctx)
+		if err != nil {
+			log.Warn("voice settings lookup failed", "err", err)
+			return false
+		}
+		return enabled
+	}
+	return true
 }
 
 // Rebuildable reports whether voices can be rebuilt on another account.
-func (uc *SunoVoiceUsecase) Rebuildable() bool {
-	return uc != nil && uc.cloner != nil && uc.queue != nil
+func (uc *SunoVoiceUsecase) Rebuildable(ctx context.Context) bool {
+	if uc == nil || uc.cloner == nil || uc.queue == nil {
+		return false
+	}
+	if dc, ok := uc.cloner.(dynamicVoiceCloner); ok {
+		enabled, err := dc.Enabled(ctx)
+		if err != nil {
+			log.Warn("voice settings lookup failed", "err", err)
+			return false
+		}
+		return enabled
+	}
+	return true
 }
 
 // --- Enrolment ---
@@ -645,7 +685,7 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 		_ = uc.voices.MarkVoiceInstanceUnavailable(ctx, instance.ID, reason, uc.now())
 	}
 
-	if !uc.Rebuildable() {
+	if !uc.Rebuildable(ctx) {
 		return &VoiceResolution{Waiting: false, Reason: reason}, nil
 	}
 	// If another replica already holds an active rebuild lease, wait without
@@ -681,20 +721,23 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 // account it reports why the submission has to wait or fail, in the shape
 // the submit task's candidate resolution uses.
 func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.UUID, voiceID string, req *SunoGatewayRequest) (candidates []*SunoAccount, errType, errMsg string, retryable bool) {
-	var requiredModel string
+	var requiredModel, requestedModel string
 	if req != nil {
-		if req.Route != nil && req.Route.RequiredModel != "" {
+		if req.Route != nil {
 			requiredModel = req.Route.RequiredModel
-		} else if len(req.Body) > 0 {
+			requestedModel = req.Route.Model
+		}
+		if requiredModel == "" && len(req.Body) > 0 {
 			var body struct {
 				Model string `json:"model"`
 			}
 			if json.Unmarshal(req.Body, &body) == nil && strings.TrimSpace(body.Model) != "" {
-				requiredModel = StudioModelFor(body.Model)
+				requestedModel = strings.TrimSpace(body.Model)
+				requiredModel = StudioModelFor(requestedModel)
 			}
 		}
 	}
-	resolution, err := uc.ResolveVoice(ctx, groupID, voiceID, requiredModel)
+	resolution, err := uc.ResolveVoice(ctx, groupID, voiceID, requiredModel, requestedModel)
 	switch {
 	case err != nil:
 		var failed *VoiceFailedError
@@ -721,7 +764,7 @@ func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.
 
 // accountUsable reports whether an account can run a generation for the
 // given key group (and optional required Studio model) now.
-func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount, groupID *uuid.UUID, requiredModel ...string) (bool, string) {
+func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount, groupID *uuid.UUID, modelHint ...string) (bool, string) {
 	if acc == nil || acc.Status != SunoAccountStatusActive {
 		return false, "account_unavailable"
 	}
@@ -729,16 +772,21 @@ func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount,
 		return false, "group_mismatch"
 	}
 	if acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) {
+		if acc.CooldownReason == cooldownOutOfCredits || acc.CooldownReason == cooldownPastDue {
+			return false, "account_exhausted"
+		}
 		return false, voiceReasonCoolingDown
 	}
-	if uc.state != nil {
-		if cached, err := uc.state.GetBillingCache(ctx, acc.ID); err == nil && cached != nil {
-			if cached.Billing != nil && (cached.Billing.Credits <= 0 || cached.Billing.IsPastDue) {
-				return false, "account_exhausted"
-			}
-			if len(requiredModel) > 0 && requiredModel[0] != "" && accountLacksModel(cached, requiredModel[0]) {
-				return false, "model_unsupported"
-			}
+	var reqStudio, reqModel string
+	if len(modelHint) > 0 {
+		reqStudio = modelHint[0]
+	}
+	if len(modelHint) > 1 {
+		reqModel = modelHint[1]
+	}
+	if reqStudio != "" || reqModel != "" {
+		if _, allowed := ResolveAccountModel(acc, reqModel, reqStudio); !allowed {
+			return false, "model_unsupported"
 		}
 	}
 	return true, "active"

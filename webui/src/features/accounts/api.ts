@@ -7,9 +7,11 @@ import {
 } from '@tanstack/react-query'
 import {
   batchImportSunoAccounts,
+  fetchSunoAccountModels,
   importSunoAccount,
   listSunoAccounts,
   listSunoProxies,
+  probeSunoAccountModels,
   refreshSunoAccountBilling,
   reimportSunoAccountToken,
   reorderSunoAccounts,
@@ -18,6 +20,7 @@ import {
 } from '@/client/sdk.gen'
 import type {
   AccountCredentialsInput,
+  AccountModel as AccountModelDto,
   SunoAccount as SunoAccountDto,
 } from '@/client/types.gen'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +30,7 @@ import { useCan } from '@/lib/session'
 import type {
   AccountBilling,
   AccountCredentials,
+  AccountModel,
   AccountPatch,
   SunoAccount,
 } from './data/types'
@@ -108,6 +112,7 @@ function toAccount(dto: SunoAccountDto): SunoAccount {
       description: m.description,
       isDefault: m.isDefault,
     })),
+    modelMapping: dto.modelMapping ?? {},
     todayTasks: dto.todayTasks,
     rpm: dto.rpm,
   }
@@ -120,6 +125,26 @@ function invalidateAccounts(queryClient: QueryClient) {
       queryClient.invalidateQueries({ queryKey })
     )
   )
+}
+
+function toAccountModel(m: AccountModelDto): AccountModel {
+  return {
+    name: m.name,
+    mv: m.mv,
+    label: m.label,
+    description: m.description,
+    isDefault: m.isDefault,
+  }
+}
+
+function toAccountModelInput(m: AccountModel): AccountModelDto {
+  return {
+    name: m.name,
+    mv: m.mv,
+    label: m.label,
+    description: m.description,
+    isDefault: m.isDefault,
+  }
 }
 
 function toCredentialsInput(
@@ -199,6 +224,8 @@ export function useUpdateAccount() {
           weight: patch.weight,
           groupId: patch.groupId ?? '',
           proxyId: patch.proxyId ?? '',
+          models: patch.models.map(toAccountModelInput),
+          modelMapping: patch.modelMapping,
         },
         throwOnError: true,
       })
@@ -267,6 +294,8 @@ export function useImportAccount() {
       groupId: string | null
       weight: number
       proxyId: string | null
+      models: AccountModel[]
+      modelMapping: Record<string, string>
     }) => {
       const { data } = await importSunoAccount({
         body: {
@@ -274,6 +303,8 @@ export function useImportAccount() {
           groupId: input.groupId ?? '',
           weight: input.weight,
           proxyId: input.proxyId ?? '',
+          models: input.models.map(toAccountModelInput),
+          modelMapping: input.modelMapping,
         },
         throwOnError: true,
       })
@@ -299,6 +330,8 @@ export function useBatchImport() {
       groupId: string | null
       weight: number
       proxyId: string | null
+      models: AccountModel[]
+      modelMapping: Record<string, string>
     }) => {
       const { data } = await batchImportSunoAccounts({
         body: {
@@ -306,6 +339,8 @@ export function useBatchImport() {
           groupId: input.groupId ?? '',
           weight: input.weight,
           proxyId: input.proxyId ?? '',
+          models: input.models.map(toAccountModelInput),
+          modelMapping: input.modelMapping,
         },
         throwOnError: true,
       })
@@ -331,7 +366,53 @@ export function useBatchImport() {
   })
 }
 
-/** Fetches live billing info (credits, downloads, models) from Suno. */
+/** Probes unimported OAuth credentials against Suno to fetch live models. */
+export function useProbeAccountModels() {
+  return useMutation({
+    mutationFn: async (input: {
+      credentials: AccountCredentials
+      proxyId: string | null
+    }) => {
+      const { data } = await probeSunoAccountModels({
+        body: {
+          credentials: toCredentialsInput(input.credentials),
+          proxyId: input.proxyId ?? '',
+        },
+        throwOnError: true,
+      })
+      return {
+        name: data.name,
+        tier: data.tier,
+        models: (data.models ?? []).map(toAccountModel),
+      }
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
+  })
+}
+
+/** Fetches live upstream models for an existing account without overwriting DB. */
+export function useFetchAccountModels() {
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data } = await fetchSunoAccountModels({
+        path: { id },
+        body: {},
+        throwOnError: true,
+      })
+      return {
+        tier: data.tier,
+        models: (data.models ?? []).map(toAccountModel),
+      }
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err))
+    },
+  })
+}
+
+/** Fetches live billing info (credits, downloads) from Suno. */
 export function useRefreshBilling() {
   const queryClient = useQueryClient()
   return useMutation({

@@ -30,6 +30,12 @@ const (
 	FieldStatusMessage = "status_message"
 	// FieldTier holds the string denoting the tier field in the database.
 	FieldTier = "tier"
+	// FieldPlanID holds the string denoting the plan_id field in the database.
+	FieldPlanID = "plan_id"
+	// FieldModels holds the string denoting the models field in the database.
+	FieldModels = "models"
+	// FieldModelMapping holds the string denoting the model_mapping field in the database.
+	FieldModelMapping = "model_mapping"
 	// FieldCredentialsEncrypted holds the string denoting the credentials_encrypted field in the database.
 	FieldCredentialsEncrypted = "credentials_encrypted"
 	// FieldTokenExpiresAt holds the string denoting the token_expires_at field in the database.
@@ -71,6 +77,9 @@ var Columns = []string{
 	FieldStatus,
 	FieldStatusMessage,
 	FieldTier,
+	FieldPlanID,
+	FieldModels,
+	FieldModelMapping,
 	FieldCredentialsEncrypted,
 	FieldTokenExpiresAt,
 	FieldCooldownUntil,
@@ -111,6 +120,8 @@ var (
 	DefaultStatus string
 	// DefaultTier holds the default value on creation for the "tier" field.
 	DefaultTier string
+	// DefaultPlanID holds the default value on creation for the "plan_id" field.
+	DefaultPlanID string
 	// DefaultPriority holds the default value on creation for the "priority" field.
 	DefaultPriority int
 	// DefaultWeight holds the default value on creation for the "weight" field.
@@ -173,6 +184,11 @@ func ByStatusMessage(opts ...sql.OrderTermOption) OrderOption {
 // ByTier orders the results by the tier field.
 func ByTier(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTier, opts...).ToFunc()
+}
+
+// ByPlanID orders the results by the plan_id field.
+func ByPlanID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPlanID, opts...).ToFunc()
 }
 
 // ByCredentialsEncrypted orders the results by the credentials_encrypted field.

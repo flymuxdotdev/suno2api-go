@@ -595,7 +595,7 @@ func TestSecurityHeadersCacheControlAndHTTPServerLimits(t *testing.T) {
 	}
 	defer cleanup()
 	srv := NewHTTPServer(&conf.Server{Http: &conf.Server_HTTP{}}, &Services{
-		Authenticator: service.NewAuthenticator(nil, service.NewCookies(&conf.Auth{CookieSecure: true}, biz.AuthOptions{})),
+		Authenticator: service.NewAuthenticator(nil, service.NewCookies(&conf.Auth{CookieSecure: true})),
 	}, metrics)
 	if srv.ReadHeaderTimeout != 10*time.Second || srv.IdleTimeout != 60*time.Second || srv.MaxHeaderBytes != 64<<10 {
 		t.Fatalf("unexpected HTTP server limits: ReadHeaderTimeout=%v IdleTimeout=%v MaxHeaderBytes=%d",

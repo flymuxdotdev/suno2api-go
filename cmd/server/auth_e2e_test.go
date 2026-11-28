@@ -117,7 +117,7 @@ func newTestApp(t *testing.T) *testApp {
 		Database: &conf.Data_Database{Driver: "postgres", Source: "postgres://suno2api:suno2api@127.0.0.1:25432/" + name + "?sslmode=disable", AutoMigrate: true},
 		Redis:    &conf.Data_Redis{Addr: "127.0.0.1:26379", Db: e2eRedisDB},
 	}
-	ca := &conf.Auth{SecretKey: strings.Repeat("s", 32), PublicBaseUrl: "http://console.test"}
+	ca := &conf.Auth{SecretKey: strings.Repeat("s", 32)}
 
 	d, cleanup, err := data.NewData(cd)
 	if err != nil {
@@ -133,8 +133,12 @@ func newTestApp(t *testing.T) *testApp {
 	})
 
 	users, roles, settings := data.NewUserRepo(d), data.NewRoleRepo(d), data.NewSettingRepo(d)
-	state := data.NewAuthStateRepo(d, ca)
-	opts := biz.NewAuthOptions(ca)
+	seedAuth := biz.DefaultAuthSettings
+	seedAuth.PublicBaseURL = "http://console.test"
+	if err := settings.Save(ctx, "auth", seedAuth); err != nil {
+		t.Fatal(err)
+	}
+	state := data.NewAuthStateRepo(d)
 	mail := &mailbox{}
 	box, err := biz.NewSecretBox(ca)
 	if err != nil {
@@ -145,9 +149,11 @@ func newTestApp(t *testing.T) *testApp {
 		data.WithOIDCAllowLoopbackHTTP(),
 	)
 	adminKeys := data.NewAdminAPIKeyRepo(d)
-	authUC := biz.NewAuthUsecase(users, roles, settings, state, adminKeys, mail, box, oidc, opts)
-	userUC := biz.NewUserUsecase(users, roles, state, adminKeys, opts)
-	cookies := service.NewCookies(ca, opts)
+	voiceFactory := data.NewVoiceClonerFactory()
+	tuningStore := biz.NewSunoTuningStore(settings)
+	authUC := biz.NewAuthUsecase(users, roles, settings, state, adminKeys, mail, box, oidc)
+	userUC := biz.NewUserUsecase(users, roles, state, adminKeys, settings)
+	cookies := service.NewCookies(ca)
 	ips, err := service.NewClientIP(cs)
 	if err != nil {
 		t.Fatal(err)
@@ -157,13 +163,16 @@ func newTestApp(t *testing.T) *testApp {
 		t.Fatal(err)
 	}
 	t.Cleanup(mcleanup)
+	settingUC := biz.NewSettingUsecase(settings, roles, box, oidc, nil, nil, nil, voiceFactory, tuningStore)
+	settingUC.SetOnAuthSettingsSaved(authUC.InvalidateAuthSettingsCache)
 	srv := server.NewHTTPServer(cs, &server.Services{
 		Auth:          service.NewAuthService(authUC, cookies, ips),
-		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, adminKeys, opts), cookies, ips),
+		Account:       service.NewAccountService(biz.NewAccountUsecase(users, state, adminKeys, settings), cookies, ips),
 		User:          service.NewUserService(userUC),
 		Role:          service.NewRoleService(biz.NewRoleUsecase(roles, state)),
-		Setting:       service.NewSettingService(biz.NewSettingUsecase(settings, roles, box, oidc, nil, nil, nil, opts)),
+		Setting:       service.NewSettingService(settingUC),
 		Health:        service.NewHealthService(biz.NewHealthUsecase(data.NewHealthRepo(d))),
+		Docs:          service.NewDocsService(authUC, cookies),
 		Authenticator: service.NewAuthenticator(authUC, cookies),
 	}, metrics)
 	ts := httptest.NewServer(srv)
@@ -587,4 +596,78 @@ func TestE2EAdminAPIKeys(t *testing.T) {
 	// Revoking the key invalidates it immediately.
 	expect(t, admin.do(http.MethodDelete, "/api/account/api-keys/"+keyID, nil), 200, "")
 	expect(t, callBearer(http.MethodGet, "/api/auth/me", plainKey, nil), 401, "unauthorized")
+}
+
+func TestRuntimeSystemSettingsE2E(t *testing.T) {
+	app := newTestApp(t)
+	admin := app.browser()
+	admin.mustLogin(adminEmail, adminPassword)
+
+	// 1. Initial GET /api/admin/settings includes auth runtime fields, voice, and sunoTuning.
+	got := admin.get("/api/admin/settings")
+	expect(t, got, 200, "")
+	authMap := got.body["auth"].(map[string]any)
+	if authMap["publicBaseUrl"] != "http://console.test" || authMap["enableDocs"] != false {
+		t.Fatalf("unexpected initial auth settings: %v", authMap)
+	}
+	voiceMap := got.body["voice"].(map[string]any)
+	if voiceMap["enabled"] != false || voiceMap["provider"] != "volcengine" || voiceMap["aacSupported"] != true {
+		t.Fatalf("unexpected initial voice settings: %v", voiceMap)
+	}
+	tuningMap := got.body["sunoTuning"].(map[string]any)
+	if tuningMap["failoverAttempts"] != float64(3) || tuningMap["clipPollTimeoutSeconds"] != float64(600) {
+		t.Fatalf("unexpected initial sunoTuning settings: %v", tuningMap)
+	}
+
+	// 2. /swagger is 404 while enableDocs is false, then 200 immediately after enabling.
+	expect(t, admin.get("/swagger"), 404, "not_found")
+
+	updAuth := admin.put("/api/admin/settings/auth", map[string]any{
+		"registrationEnabled":       true,
+		"emailVerificationRequired": true,
+		"publicBaseUrl":             "https://gateway.example.com/",
+		"sessionTtlSeconds":         7200,
+		"emailVerifyTtlSeconds":     3600,
+		"passwordResetTtlSeconds":   1800,
+		"enableDocs":                true,
+	})
+	expect(t, updAuth, 200, "")
+	if updAuth.body["publicBaseUrl"] != "https://gateway.example.com" || updAuth.body["enableDocs"] != true {
+		t.Fatalf("updated auth settings = %v", updAuth.body)
+	}
+	expect(t, admin.get("/swagger"), 200, "")
+	afterAuth := admin.get("/api/admin/settings")
+	expect(t, afterAuth, 200, "")
+	if oidcMap := afterAuth.body["oidc"].(map[string]any); oidcMap["redirectUrl"] != "https://gateway.example.com/auth/oidc/callback" {
+		t.Fatalf("oidc redirectUrl did not follow publicBaseUrl: %v", oidcMap["redirectUrl"])
+	}
+
+	// 3. Voice settings seal API key and never echo it back.
+	updVoice := admin.put("/api/admin/settings/voice", map[string]any{
+		"enabled":        true,
+		"provider":       "volcengine",
+		"apiKey":         "secret-volc-key",
+		"timeoutSeconds": 75,
+	})
+	expect(t, updVoice, 200, "")
+	if updVoice.body["enabled"] != true || updVoice.body["apiKeySet"] != true || updVoice.body["apiKey"] != "" {
+		t.Fatalf("updated voice settings = %v", updVoice.body)
+	}
+
+	// 4. Suno tuning rejects invalid invariants and persists valid overrides.
+	badTuning := admin.put("/api/admin/settings/suno-tuning", map[string]any{
+		"refreshLockTtlSeconds":  40,
+		"refreshLockWaitSeconds": 40,
+	})
+	expect(t, badTuning, 400, "validation_error")
+
+	goodTuning := admin.put("/api/admin/settings/suno-tuning", map[string]any{
+		"failoverAttempts":                    5,
+		"cooldownRateLimitedSeconds":          180,
+		"maintenanceClipSweepIntervalSeconds": 90,
+	})
+	expect(t, goodTuning, 200, "")
+	if goodTuning.body["failoverAttempts"] != float64(5) || goodTuning.body["maintenanceClipSweepIntervalSeconds"] != float64(90) {
+		t.Fatalf("updated sunoTuning = %v", goodTuning.body)
+	}
 }

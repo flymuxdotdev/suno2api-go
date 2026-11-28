@@ -39,6 +39,7 @@ const account: SunoAccount = {
   position: 0,
   health: [],
   models: [],
+  modelMapping: {},
   todayTasks: 0,
   rpm: 0,
 }

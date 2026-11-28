@@ -10,66 +10,124 @@ import (
 	"github.com/go-kratos/kratos/v3/log"
 )
 
-// How a failed attempt is judged, and what the judgement does to the account
-// that made it.
-//
-// A cooldown and an error are different things. A cooldown is a time after
-// which the account is tried again; an error stays until someone or
-// something proves the account works. Only a refusal that says the session
-// itself is dead may set an error. Everything else, however badly it went,
-// cools the account down or leaves it alone.
+// Unified failure classification for Suno upstream, token, proxy, transport,
+// and local gateway errors. Every retry/failover path (sync gateway, async
+// submit worker, and voice enrolment/rebuild) consumes *SunoFailoverError as
+// its single source of truth instead of branching on raw status codes.
 
-// failurePenalty is what a failed attempt does to the account.
-type failurePenalty int
+// FailureStage identifies where a failed attempt stopped.
+type FailureStage string
 
 const (
-	// penaltyNone: the fault is not the account's, or is already on record.
-	penaltyNone failurePenalty = iota
-	// penaltyCooldown: leave the account alone for a while.
-	penaltyCooldown
-	// penaltyAuthStrike: Studio refused a freshly signed token. The refusals
-	// are counted, and only the third in a row is an error: one can be a
-	// hiccup. The account is not cooled down in between, which would space
-	// the three out by the cooldown, and every request already moves on to
-	// another account. The count is SunoTuning's to set.
-	penaltyAuthStrike
-	// penaltyMarkError: the account cannot work until its credentials are
-	// fixed.
-	penaltyMarkError
-	// penaltyOpUnsupported: the account's plan does not offer an operation.
-	// It is remembered, so the operation is not sent there again.
-	penaltyOpUnsupported
+	StageToken     FailureStage = "token"
+	StageTransport FailureStage = "transport"
+	StageUpstream  FailureStage = "upstream"
+	StageGateway   FailureStage = "gateway"
 )
 
-// failureVerdict is the judgement of one failed attempt.
-type failureVerdict struct {
-	// errType and msg go to the usage log and, when nothing else can be
-	// tried, to the client.
-	errType string
-	msg     string
-	// failover says another account may do better.
-	failover bool
-	// retryable says the fault is the gateway's own and may pass: the work
-	// is tried again later instead of being given up.
-	retryable bool
-	penalty   failurePenalty
-	// reason is what a cooldown is written beside on the account. How long
-	// that cooldown lasts is the tuning's to say.
-	reason string
+// FailureScope identifies who owns the fault: the request itself, the account's
+// health, a mismatch between the account's capabilities/capacity and this route,
+// or a gateway-local component.
+type FailureScope string
+
+const (
+	ScopeRequest           FailureScope = "request"
+	ScopeAccount           FailureScope = "account"
+	ScopeAccountCapability FailureScope = "account_capability"
+	ScopeGateway           FailureScope = "gateway"
+)
+
+// FailoverAction tells the retry executor what to do next.
+type FailoverAction string
+
+const (
+	ActionStop     FailoverAction = "stop"
+	ActionFailover FailoverAction = "failover"
+	ActionRequeue  FailoverAction = "requeue"
+)
+
+// AccountEffect describes what state mutation (if any) to record for the
+// account that failed.
+type AccountEffect string
+
+const (
+	EffectNone           AccountEffect = "none"
+	EffectCooldown       AccountEffect = "cooldown"
+	EffectAuthStrike     AccountEffect = "auth_strike"
+	EffectMarkError      AccountEffect = "mark_error"
+	EffectBlockOperation AccountEffect = "block_operation"
+	EffectBlockModel     AccountEffect = "block_model"
+)
+
+// SunoFailoverError is the canonical typed failure produced for any failed
+// attempt against Suno.
+type SunoFailoverError struct {
+	Stage          FailureStage
+	Scope          FailureScope
+	Action         FailoverAction
+	Effect         AccountEffect
+	CooldownReason string
+	ErrType        string
+	StatusCode     int
+	UpstreamCode   string
+	Message        string
+	Response       *SunoUpstreamResponse
+	// RetryableLater reports whether an async task should wait and retry after
+	// all current candidates are exhausted (e.g. transient 429/5xx/WAF/gateway
+	// fault) rather than failing immediately (e.g. every account in the pool
+	// deterministically lacks the requested model or feature).
+	RetryableLater bool
+	Cause          error
 }
 
-// What is written beside a cooldown.
+func (e *SunoFailoverError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
+	if e.StatusCode > 0 {
+		return fmt.Sprintf("suno upstream status %d", e.StatusCode)
+	}
+	return string(e.Stage) + " failure"
+}
+
+func (e *SunoFailoverError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Cause
+}
+
+// ShouldFailover reports whether the retry executor should exclude this account
+// and try the next eligible candidate.
+func (e *SunoFailoverError) ShouldFailover() bool {
+	return e != nil && e.Action == ActionFailover
+}
+
+// CountsAgainstAccount reports whether this failure reflects account health and
+// should increment the account's failure counter and consume FailoverAttempts.
+func (e *SunoFailoverError) CountsAgainstAccount() bool {
+	return e != nil && e.Scope == ScopeAccount
+}
+
+// Cooldown reasons written alongside suno_accounts.cooldown_until.
 const (
 	cooldownRateLimited  = "rate_limited"
 	cooldownOutOfCredits = "out_of_credits"
+	cooldownPastDue      = "past_due"
 	cooldownUpstream     = "upstream_error"
 	cooldownNetwork      = "network"
 	cooldownTokenRefresh = "auth_refresh_failed"
 	cooldownProxyInvalid = "proxy_invalid"
 )
 
-// gatewayErrorCodes are the codes the driver answers with itself, when the
-// request never became Suno's problem.
+// gatewayErrorCodes are codes emitted by the driver itself when the request
+// never became Suno's fault.
 var gatewayErrorCodes = map[string]bool{
 	"captcha_required":     true,
 	"captcha_solve_failed": true,
@@ -91,11 +149,10 @@ const SunoCodePreviewUnresolved = "preview_unresolved"
 // challenges a Studio request instead of forwarding it to Suno.
 const SunoCodeWAFChallenge = "waf_challenge"
 
-// planLacksFeature and sourceIsPreview are Studio's own words for two
-// refusals that are about what an account or a clip is, not about its
-// health. Both were answered on 2026-11-26.
+// Studio refusal phrases observed live on 2026-11-26 / 2026-11-28.
 const (
 	planLacksFeature = "isn't available on your current plan"
+	planLacksModel   = "don't have access to this model"
 	sourceIsPreview  = "preview clip"
 )
 
@@ -103,57 +160,71 @@ const (
 // "insufficient permissions" is not taken for it.
 var creditPhrases = []string{"insufficient credit", "out of credits", "enough credits", "credit balance"}
 
-// classifyUpstreamFailure judges a refused request by what the driver
-// answered: the code first, then the status, and the words only where the
-// status alone cannot tell.
-func classifyUpstreamFailure(status int, body []byte) failureVerdict {
-	msg := extractUpstreamMessage(status, body)
-	lower := strings.ToLower(msg)
-	v := failureVerdict{errType: UsageErrBadRequest, msg: msg}
-
+// classifyUpstreamFailure judges a refused driver response by code first, then
+// HTTP status, and message phrases only where status alone cannot tell.
+func classifyUpstreamFailure(status int, body []byte) *SunoFailoverError {
 	code := upstreamErrorCode(body)
-	switch {
-	case gatewayErrorCodes[code]:
-		return classifyGatewayError(code, msg)
-	case status == http.StatusConflict && code == voiceSlotsFullCode:
-		// The account is healthy, it only has no room for another voice:
-		// try the next one without holding this against it.
-		v.errType, v.failover = UsageErrNoAccount, true
-	case code == SunoCodePreviewUnresolved:
-		// Suno made the clips; the gateway could not sort them. Another
-		// account may be answered plainly, and this one did nothing wrong.
-		v.errType, v.failover = UsageErrUpstreamError, true
-	case code == SunoCodeWAFChallenge:
-		// Cloudflare WAF challenged this account/proxy IP: fail over to
-		// another account, mark retryable, and cool this one down briefly.
-		v.errType, v.failover, v.retryable, v.penalty = UsageErrUpstreamError, true, true, penaltyCooldown
-		v.reason = cooldownUpstream
-	case status == http.StatusUnauthorized:
-		v.errType, v.failover, v.penalty = UsageErrAuthFailed, true, penaltyAuthStrike
-	case status == http.StatusForbidden && strings.Contains(lower, planLacksFeature):
-		v.errType, v.failover, v.penalty = UsageErrNoAccount, true, penaltyOpUnsupported
-	case status == http.StatusForbidden && strings.Contains(lower, sourceIsPreview):
-		// The clip is a preview, which nobody may work from: another
-		// account would be told the same.
-	case status == http.StatusTooManyRequests:
-		v.errType, v.failover, v.penalty = UsageErrRateLimited, true, penaltyCooldown
-		v.reason = cooldownRateLimited
-	case status == http.StatusPaymentRequired || mentionsCredits(status, lower):
-		v.errType, v.failover, v.penalty = UsageErrOutOfCredits, true, penaltyCooldown
-		v.reason = cooldownOutOfCredits
-	case status >= 500:
-		v.errType, v.failover, v.penalty = UsageErrUpstreamError, true, penaltyCooldown
-		v.reason = cooldownUpstream
-	case status == http.StatusUnprocessableEntity || strings.Contains(lower, "moderation") ||
-		strings.Contains(lower, "flagged") || strings.Contains(lower, "artist"):
-		v.errType = UsageErrContentRejected
-	}
-	return v
+	msg := extractUpstreamMessage(status, body)
+	return classifyUpstreamParts(status, code, msg)
 }
 
-// mentionsCredits says whether Suno's words mean the account ran out of
-// credits. They are only read where that is a thing Suno says: a 404 or a
-// 429 that happens to mention credits is still a 404 or a 429.
+func classifyUpstreamParts(status int, code, msg string) *SunoFailoverError {
+	lower := strings.ToLower(msg)
+	fe := &SunoFailoverError{
+		Stage:        StageUpstream,
+		Scope:        ScopeRequest,
+		Action:       ActionStop,
+		Effect:       EffectNone,
+		ErrType:      UsageErrBadRequest,
+		StatusCode:   status,
+		UpstreamCode: code,
+		Message:      msg,
+	}
+
+	switch {
+	case gatewayErrorCodes[code]:
+		return classifyGatewayError(status, code, msg)
+	case status == http.StatusConflict && code == voiceSlotsFullCode:
+		// Account is healthy; it simply has no free voice persona slot.
+		fe.Scope, fe.Action, fe.ErrType = ScopeAccountCapability, ActionFailover, UsageErrNoAccount
+	case code == SunoCodePreviewUnresolved:
+		// Suno returned extra clips that could not be sorted cleanly; try
+		// another account without penalizing this one.
+		fe.Scope, fe.Action, fe.ErrType, fe.RetryableLater = ScopeAccountCapability, ActionFailover, UsageErrUpstreamError, true
+	case code == SunoCodeWAFChallenge:
+		fe.Scope, fe.Action, fe.Effect = ScopeAccount, ActionFailover, EffectCooldown
+		fe.CooldownReason, fe.ErrType, fe.RetryableLater = cooldownUpstream, UsageErrUpstreamError, true
+	case status == http.StatusUnauthorized:
+		fe.Scope, fe.Action, fe.Effect, fe.ErrType = ScopeAccount, ActionFailover, EffectAuthStrike, UsageErrAuthFailed
+	case status == http.StatusForbidden && strings.Contains(lower, planLacksFeature):
+		fe.Scope, fe.Action, fe.Effect, fe.ErrType = ScopeAccountCapability, ActionFailover, EffectBlockOperation, UsageErrNoAccount
+	case isModelAccessDenied(status, lower):
+		fe.Scope, fe.Action, fe.Effect, fe.ErrType = ScopeAccountCapability, ActionFailover, EffectBlockModel, UsageErrNoAccount
+	case status == http.StatusForbidden && strings.Contains(lower, sourceIsPreview):
+		// Preview clips cannot be remixed on any account.
+	case status == http.StatusTooManyRequests:
+		fe.Scope, fe.Action, fe.Effect = ScopeAccount, ActionFailover, EffectCooldown
+		fe.CooldownReason, fe.ErrType, fe.RetryableLater = cooldownRateLimited, UsageErrRateLimited, true
+	case status == http.StatusPaymentRequired || mentionsCredits(status, lower):
+		fe.Scope, fe.Action, fe.Effect = ScopeAccount, ActionFailover, EffectCooldown
+		fe.CooldownReason, fe.ErrType, fe.RetryableLater = cooldownOutOfCredits, UsageErrOutOfCredits, true
+	case status >= 500:
+		fe.Scope, fe.Action, fe.Effect = ScopeAccount, ActionFailover, EffectCooldown
+		fe.CooldownReason, fe.ErrType, fe.RetryableLater = cooldownUpstream, UsageErrUpstreamError, true
+	case status == http.StatusUnprocessableEntity || strings.Contains(lower, "moderation") ||
+		strings.Contains(lower, "flagged") || strings.Contains(lower, "artist"):
+		fe.ErrType = UsageErrContentRejected
+	}
+	return fe
+}
+
+func isModelAccessDenied(status int, lower string) bool {
+	if status != http.StatusForbidden && status != http.StatusPaymentRequired && status != http.StatusBadRequest {
+		return false
+	}
+	return strings.Contains(lower, planLacksModel)
+}
+
 func mentionsCredits(status int, lower string) bool {
 	if status != http.StatusBadRequest && status != http.StatusForbidden &&
 		status != http.StatusConflict && status != http.StatusUnprocessableEntity && status < 500 {
@@ -167,65 +238,113 @@ func mentionsCredits(status int, lower string) bool {
 	return false
 }
 
-// classifyGatewayError judges an answer the driver made itself. Nothing in
-// it is the account's fault, so no other account is tried: it would be told
-// the same.
-func classifyGatewayError(code, msg string) failureVerdict {
-	v := failureVerdict{errType: UsageErrUpstreamError, msg: msg}
+func classifyGatewayError(status int, code, msg string) *SunoFailoverError {
+	fe := &SunoFailoverError{
+		Stage:        StageGateway,
+		Scope:        ScopeGateway,
+		Action:       ActionStop,
+		Effect:       EffectNone,
+		ErrType:      UsageErrUpstreamError,
+		StatusCode:   status,
+		UpstreamCode: code,
+		Message:      msg,
+	}
 	switch code {
 	case "captcha_required", "captcha_solve_failed":
-		v.errType = UsageErrCaptcha
+		fe.ErrType = UsageErrCaptcha
 	}
-	// A solver or a store that failed just now may work in a minute. A
-	// solver that is off, or an operation that was never written, will not.
-	v.retryable = code == "captcha_solve_failed" || code == "storage_unavailable" || code == "storage_error"
-	return v
+	if code == "captcha_solve_failed" || code == "storage_unavailable" || code == "storage_error" {
+		fe.Action = ActionRequeue
+		fe.RetryableLater = true
+	}
+	return fe
 }
 
-// classifyTokenFailure judges a request that failed before it was sent
-// because the account's token could not be had. It keeps the account's
-// health apart from the health of everything around it: Clerk, the proxy
-// and the database.
-func classifyTokenFailure(err error) failureVerdict {
-	v := failureVerdict{errType: UsageErrAuthFailed, msg: err.Error(), failover: true}
+// classifyTokenFailure judges a request that failed before contacting Suno
+// while obtaining credentials, a Clerk JWT, or a proxy URL.
+func classifyTokenFailure(err error) *SunoFailoverError {
+	fe := &SunoFailoverError{
+		Stage:   StageToken,
+		Scope:   ScopeAccount,
+		Action:  ActionFailover,
+		Effect:  EffectNone,
+		ErrType: UsageErrAuthFailed,
+		Message: err.Error(),
+		Cause:   err,
+	}
 	switch {
 	case errors.Is(err, ErrSunoCredentialUnsealFailed):
-		// Decryption failed with this replica's auth.secret_key. This is a
-		// local replica misconfiguration, never an account fault: do not
-		// failover-poison or mark shared DB accounts as error.
+		// Decryption failed with this replica's auth.secret_key: local
+		// misconfiguration, never an account fault.
 		log.Error("suno credentials failed to unseal on this replica; refusing to penalize shared account", "err", err)
-		v.failover = false
-		// A queued submission waits: the next try may run on a replica
-		// that has the right key.
-		v.retryable = true
-		v.penalty = penaltyNone
+		fe.Scope = ScopeGateway
+		fe.Action = ActionRequeue
+		fe.RetryableLater = true
 	case errors.Is(err, ErrSunoTokenRevoked):
-		// The token provider already set the account to error.
+		// Token provider already marked the account as error.
 	case errors.Is(err, ErrSunoInvalidCredentials):
-		v.penalty, v.reason = penaltyMarkError, "credentials could not be read"
+		fe.Effect = EffectMarkError
+		fe.CooldownReason = "credentials could not be read"
 	case errors.Is(err, ErrSunoProxyInvalid):
-		v.errType, v.penalty, v.reason = UsageErrNetwork, penaltyCooldown, cooldownProxyInvalid
+		fe.ErrType = UsageErrNetwork
+		fe.Effect = EffectCooldown
+		fe.CooldownReason = cooldownProxyInvalid
 	case errors.Is(err, ErrSunoRefreshLockTimeout):
-		// Another replica still holds the refresh lock: try another account
-		// and allow retry without penalizing this one.
-		v.retryable = true
+		// Another replica holds the refresh lock: try another account without
+		// penalizing this one, and allow async requeue if all are busy.
+		fe.Scope = ScopeGateway
+		fe.Action = ActionFailover
+		fe.RetryableLater = true
 	case errors.Is(err, ErrSunoTokenRefreshFailed):
-		v.penalty, v.reason = penaltyCooldown, cooldownTokenRefresh
+		fe.Effect = EffectCooldown
+		fe.CooldownReason = cooldownTokenRefresh
+		fe.RetryableLater = true
 	}
-	return v
+	return fe
 }
 
-// classifyTransportFailure judges a request that could not be delivered.
-// The cause is not known to be the account's, so it is left alone only
-// briefly.
-func classifyTransportFailure(err error) failureVerdict {
-	return failureVerdict{
-		errType: UsageErrNetwork, msg: err.Error(), failover: true,
-		penalty: penaltyCooldown, reason: cooldownNetwork,
+// classifyTransportFailure judges a network/TLS/proxy delivery error.
+func classifyTransportFailure(err error) *SunoFailoverError {
+	return &SunoFailoverError{
+		Stage:          StageTransport,
+		Scope:          ScopeAccount,
+		Action:         ActionFailover,
+		Effect:         EffectCooldown,
+		CooldownReason: cooldownNetwork,
+		ErrType:        UsageErrNetwork,
+		Message:        err.Error(),
+		RetryableLater: true,
+		Cause:          err,
 	}
 }
 
-// upstreamErrorCode returns the code of a driver's error body.
+// classifySunoError classifies an arbitrary error from typed Suno client calls
+// (such as voice enrolment/rebuild) through the same rules as gateway Forward.
+func classifySunoError(err error) *SunoFailoverError {
+	if err == nil {
+		return nil
+	}
+	var existing *SunoFailoverError
+	if errors.As(err, &existing) {
+		return existing
+	}
+	var up *SunoUpstreamError
+	if errors.As(err, &up) {
+		fe := classifyUpstreamParts(up.StatusCode, strings.TrimSpace(up.Code), strings.TrimSpace(up.Message))
+		fe.Cause = err
+		return fe
+	}
+	if errors.Is(err, ErrSunoCredentialUnsealFailed) ||
+		errors.Is(err, ErrSunoTokenRevoked) ||
+		errors.Is(err, ErrSunoInvalidCredentials) ||
+		errors.Is(err, ErrSunoProxyInvalid) ||
+		errors.Is(err, ErrSunoRefreshLockTimeout) ||
+		errors.Is(err, ErrSunoTokenRefreshFailed) {
+		return classifyTokenFailure(err)
+	}
+	return classifyTransportFailure(err)
+}
+
 func upstreamErrorCode(body []byte) string {
 	var parsed struct {
 		Code string `json:"code"`
@@ -249,8 +368,5 @@ func extractUpstreamMessage(status int, body []byte) string {
 			}
 		}
 	}
-	if len(body) > 0 {
-		return trimErr(string(body))
-	}
-	return fmt.Sprintf("upstream HTTP %d", status)
+	return http.StatusText(status)
 }

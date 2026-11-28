@@ -229,7 +229,7 @@ func TestSunoGatewayAutomationLeavesADisabledAccountAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.uc.applyFailure(ctx, acc.ID, "generate", failureVerdict{penalty: penaltyMarkError, msg: "credentials could not be read"})
+	f.uc.applyAccountEffect(ctx, acc, SunoGatewayRoute{Operation: "generate"}, &SunoFailoverError{Effect: EffectMarkError, Message: "credentials could not be read"})
 	if err := f.accRepo.RecordRefreshFailure(ctx, acc.ID, true, "invalid_grant"); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestSunoGatewayRemembersAnOperationThePlanLacks(t *testing.T) {
 	}
 }
 
-func TestSunoGatewayLeavesAnAccountWithoutCreditsOut(t *testing.T) {
+func TestSunoGatewaySchedulesOptimisticallyDespiteStaleCreditCache(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, _ := f.addKey(t, "k1")
 	acc1 := f.addAccount(t, "acc1", 1, "tok1")
@@ -307,21 +307,33 @@ func TestSunoGatewayLeavesAnAccountWithoutCreditsOut(t *testing.T) {
 	}
 	ctx := context.Background()
 
+	// Credit cache alone does not block scheduling: acc1 is scheduled optimistically
+	// when not cooled down in Postgres.
 	if err := f.stateRepo.SetBillingCache(ctx, acc1.ID, &SunoAccountCachedBilling{Billing: &SunoAccountBilling{Credits: 0}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	f.uc.Handle(ctx, syncAudio(rawKey))
-	if len(tried) != 1 || tried[0] != acc2.ID {
-		t.Fatalf("tried %v; the account without credits should have been left out", tried)
+	if len(tried) != 1 || tried[0] != acc1.ID {
+		t.Fatalf("tried %v; uncooled account should be scheduled optimistically even with 0-credit cache", tried)
 	}
 
-	if err := f.stateRepo.SetBillingCache(ctx, acc2.ID, &SunoAccountCachedBilling{Billing: &SunoAccountBilling{Credits: 50, IsPastDue: true}}, 0); err != nil {
+	// Once cooled down in Postgres for out_of_credits / past_due, scheduling skips it.
+	if err := f.accRepo.SetCooldown(ctx, acc1.ID, f.uc.now().Add(time.Minute), cooldownOutOfCredits); err != nil {
+		t.Fatal(err)
+	}
+	tried = nil
+	f.uc.Handle(ctx, syncAudio(rawKey))
+	if len(tried) != 1 || tried[0] != acc2.ID {
+		t.Fatalf("tried %v; cooled account should be skipped in favor of acc2", tried)
+	}
+
+	if err := f.accRepo.SetCooldown(ctx, acc2.ID, f.uc.now().Add(time.Minute), cooldownPastDue); err != nil {
 		t.Fatal(err)
 	}
 	tried = nil
 	resp := f.uc.Handle(ctx, syncAudio(rawKey))
 	if len(tried) != 0 || resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d tried %v; an account whose bill is overdue should have been left out too", resp.StatusCode, tried)
+		t.Fatalf("status = %d tried %v; past-due cooled account should be skipped too", resp.StatusCode, tried)
 	}
 }
 

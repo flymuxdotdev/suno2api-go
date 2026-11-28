@@ -32,14 +32,12 @@ const (
 // value is an opaque token whose hash is the Redis key.
 type Cookies struct {
 	sessionName string
-	sessionTTL  time.Duration
 	secure      bool
 }
 
-func NewCookies(c *conf.Auth, opts biz.AuthOptions) *Cookies {
+func NewCookies(c *conf.Auth) *Cookies {
 	ck := &Cookies{
 		sessionName: c.GetSessionCookieName(),
-		sessionTTL:  opts.SessionTTL,
 		secure:      c.GetCookieSecure(),
 	}
 	if ck.sessionName == "" {
@@ -48,8 +46,11 @@ func NewCookies(c *conf.Auth, opts biz.AuthOptions) *Cookies {
 	return ck
 }
 
-func (c *Cookies) setSession(ctx context.Context, token string) {
-	setCookie(ctx, c.cookie(c.sessionName, token, "/", c.sessionTTL))
+func (c *Cookies) setSession(ctx context.Context, token string, ttl time.Duration) {
+	if ttl <= 0 {
+		ttl = biz.DefaultAuthSettings.SessionTTL()
+	}
+	setCookie(ctx, c.cookie(c.sessionName, token, "/", ttl))
 }
 
 func (c *Cookies) clearSession(ctx context.Context) {
@@ -223,7 +224,7 @@ func (a *Authenticator) Middleware() middleware.Middleware {
 			}
 			if principal != nil {
 				if principal.Session.Renewed {
-					a.cookies.setSession(ctx, a.cookies.session(ctx))
+					a.cookies.setSession(ctx, a.cookies.session(ctx), a.auth.SessionTTL(ctx))
 				}
 				ctx = biz.WithPrincipal(ctx, principal)
 			} else if !publicOperations[op] {

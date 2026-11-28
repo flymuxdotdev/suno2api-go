@@ -72,8 +72,10 @@ type sunoOAuthDriver struct {
 	allowAnyMediaHost  bool
 	// Pacing of the voice enrolment calls. Zero means the defaults, which
 	// follow Suno's web app; tests shorten them.
-	voiceStemDelay time.Duration
-	voicePollEvery time.Duration
+	voiceStemDelay  time.Duration
+	voicePollEvery  time.Duration
+	uploadPollEvery time.Duration
+	uploadPollMax   time.Duration
 
 	// memKV is an in-memory fallback used only in unit tests when data == nil.
 	memMu sync.Mutex
@@ -407,7 +409,7 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 		model = "v6-wild"
 	}
 
-	genReq := buildBaseAndroidGenerate(in.Account, model, req.Title, req.NegativeStyle, req.Instrumental, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, model, req.Title, req.NegativeStyle, req.Instrumental, captchaToken)
 	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
 	genReq.UserUploadedMIDIID = midiID
@@ -462,7 +464,7 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 	}
 
 	instrumental := strings.TrimSpace(req.Lyrics) == "" && strings.TrimSpace(in.PersonaID) == ""
-	genReq := buildBaseAndroidGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
 	genReq.IsRemix = true
 	genReq.Task = "cover"
@@ -503,7 +505,7 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 		return errResp, err
 	}
 
-	genReq := buildBaseAndroidGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, req.Instrumental && strings.TrimSpace(in.PersonaID) == "", captchaToken)
+	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, req.Instrumental && strings.TrimSpace(in.PersonaID) == "", captchaToken)
 	genReq.Metadata.CreateMode = "custom"
 	genReq.ContinueClipID = strings.TrimSpace(clipID)
 	genReq.ContinueAt = req.ContinueAt
@@ -643,7 +645,7 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 		return errResp, err
 	}
 
-	genReq := buildBaseAndroidGenerate(in.Account, req.Model, title, req.NegativeStyle, false, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, req.Model, title, req.NegativeStyle, false, captchaToken)
 	genReq.Task = "infill"
 	genReq.Tags = tags
 	genReq.Prompt = contextPrompt
@@ -740,7 +742,7 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 		return errResp, err
 	}
 
-	genReq := buildBaseAndroidGenerate(in.Account, req.Model, req.Title, req.NegativeStyle, strings.TrimSpace(req.Lyrics) == "", captchaToken)
+	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, strings.TrimSpace(req.Lyrics) == "", captchaToken)
 	genReq.Metadata.CreateMode = "custom"
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
 	genReq.IsRemix = true
@@ -787,7 +789,7 @@ func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUps
 	if k := strings.TrimSpace(req.Key); k != "" {
 		desc += ", key of " + k
 	}
-	genReq := buildBaseAndroidGenerate(in.Account, "", req.Title, "", true, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, "", req.Title, "", true, captchaToken)
 	genReq.Metadata.CreateMode = "simple"
 	genReq.Task = "agentic_thinking"
 	genReq.GptDescriptionPrompt = desc
@@ -820,7 +822,7 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 		return errResp, err
 	}
 
-	genReq := buildBaseAndroidGenerate(in.Account, "", req.Title, req.NegativeStyle, false, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, "", req.Title, req.NegativeStyle, false, captchaToken)
 	genReq.Metadata.IsSpeech = true
 	genReq.Metadata.BackingMusic = req.BackingMusic
 	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
@@ -1082,7 +1084,12 @@ func (d *sunoOAuthDriver) handleLyricsAlignment(ctx context.Context, in biz.Suno
 	}), nil
 }
 
-// --- 4-Step Studio Audio Upload ---
+// --- 5-Step Studio Audio Upload ---
+
+const (
+	sunoUploadPollEvery = 2 * time.Second
+	sunoUploadPollMax   = 60 * time.Second
+)
 
 type studioAudioUpload struct {
 	ID     string            `json:"id"`
@@ -1107,8 +1114,11 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 			ext = "mp3"
 		}
 	}
+	filename = strings.TrimSpace(filename)
 	if filename == "" {
 		filename = "upload." + ext
+	} else if filepath.Ext(filename) == "" {
+		filename += "." + ext
 	}
 
 	doer, err := d.doerFor(in.ProxyURL)
@@ -1126,6 +1136,7 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
+		log.Warn("suno audio upload step failed", "step", "create", "status", status, "body", truncateUploadErrBody(raw))
 		return passthroughStudioError(status, raw), nil
 	}
 	if strings.TrimSpace(upload.ID) == "" || strings.TrimSpace(upload.URL) == "" || len(upload.Fields) == 0 {
@@ -1148,10 +1159,19 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
+		log.Warn("suno audio upload step failed", "step", "upload-finish", "upload_id", upload.ID, "status", status, "body", truncateUploadErrBody(raw))
 		return passthroughStudioError(status, raw), nil
 	}
 
-	// Step 4: Initialize uploaded clip to obtain clip_id.
+	// Step 4: Poll GET /api/uploads/audio/{id}/ until Suno finishes inspecting
+	// and transcoding the uploaded audio. Calling initialize-clip immediately
+	// after upload-finish returns HTTP 400 while the upload is still processing.
+	if errResp, err := d.waitAudioUploadReady(ctx, doer, &in, upload.ID); err != nil || errResp != nil {
+		return errResp, err
+	}
+
+	// Step 5: Initialize uploaded clip to obtain clip_id.
+	in.AccessToken = freshAccessToken(ctx, in)
 	var initResp struct {
 		ClipID string `json:"clip_id"`
 	}
@@ -1163,6 +1183,7 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
+		log.Warn("suno audio upload step failed", "step", "initialize-clip", "upload_id", upload.ID, "status", status, "body", truncateUploadErrBody(raw))
 		return passthroughStudioError(status, raw), nil
 	}
 	clipID := strings.TrimSpace(initResp.ClipID)
@@ -1174,6 +1195,69 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 		"status":     "complete",
 		"created_at": time.Now().UTC().Format(time.RFC3339),
 	}), nil
+}
+
+func (d *sunoOAuthDriver) waitAudioUploadReady(ctx context.Context, doer sunoDoer, in *biz.SunoUpstreamRequest, uploadID string) (*biz.SunoUpstreamResponse, error) {
+	pollEvery := pace(d.uploadPollEvery, sunoUploadPollEvery)
+	pollMax := pace(d.uploadPollMax, sunoUploadPollMax)
+	deadline := time.Now().Add(pollMax)
+	statusPath := "/api/uploads/audio/" + url.PathEscape(uploadID) + "/"
+
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 {
+			if time.Now().After(deadline) {
+				return v0DriverError(http.StatusGatewayTimeout, "upstream_timeout", "Timed out waiting for uploaded audio processing"), nil
+			}
+			if err := sleepContext(ctx, pollEvery); err != nil {
+				return nil, err
+			}
+			in.AccessToken = freshAccessToken(ctx, *in)
+		}
+
+		var state struct {
+			Status       string `json:"status"`
+			ErrorMessage string `json:"error_message"`
+			Detail       string `json:"detail"`
+		}
+		status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodGet, statusPath, in.AccessToken, nil, &state)
+		if err != nil {
+			return nil, err
+		}
+		if status == http.StatusTooManyRequests || status >= 500 {
+			if time.Now().After(deadline) {
+				log.Warn("suno audio upload step failed", "step", "poll", "upload_id", uploadID, "status", status, "body", truncateUploadErrBody(raw))
+				return passthroughStudioError(status, raw), nil
+			}
+			continue
+		}
+		if status < 200 || status >= 300 {
+			log.Warn("suno audio upload step failed", "step", "poll", "upload_id", uploadID, "status", status, "body", truncateUploadErrBody(raw))
+			return passthroughStudioError(status, raw), nil
+		}
+
+		switch strings.ToLower(strings.TrimSpace(state.Status)) {
+		case "complete", "completed":
+			return nil, nil
+		case "error", "failed":
+			msg := strings.TrimSpace(state.ErrorMessage)
+			if msg == "" {
+				msg = strings.TrimSpace(state.Detail)
+			}
+			if msg == "" {
+				msg = "Uploaded audio was rejected by Suno"
+			}
+			log.Warn("suno audio upload rejected during processing", "upload_id", uploadID, "status", state.Status, "error", msg)
+			return v0DriverError(http.StatusBadRequest, "invalid_request", msg), nil
+		}
+	}
+}
+
+func truncateUploadErrBody(raw []byte) string {
+	s := strings.TrimSpace(string(raw))
+	if len(s) > 512 {
+		return s[:512] + "…"
+	}
+	return s
 }
 
 var errInvalidS3Upload = errors.New("invalid s3 upload target")
@@ -1544,20 +1628,26 @@ func applyGenOptions(genReq *androidGenParams, maxMode bool, duration *int32) {
 	genReq.Duration = duration
 }
 
-func buildBaseAndroidGenerate(acc *biz.SunoAccount, model, title, negTags string, instrumental bool, captchaToken string) *androidGenParams {
+func buildBaseAndroidGenerate(in biz.SunoUpstreamRequest, model, title, negTags string, instrumental bool, captchaToken string) *androidGenParams {
+	acc := in.Account
 	accID := uuid.Nil
 	var userTier string
 	if acc != nil {
 		accID = acc.ID
-		if acc.Billing != nil {
+		userTier = strings.TrimSpace(acc.PlanID)
+		if userTier == "" && acc.Billing != nil {
 			userTier = strings.TrimSpace(acc.Billing.PlanID)
 		}
 	}
 	if userTier == "" {
 		userTier = uuid.NewSHA1(sunoUserTierNamespace, []byte("suno-account:"+accID.String())).String()
 	}
+	mv := strings.TrimSpace(in.ResolvedModel)
+	if mv == "" {
+		mv = biz.ResolveUpstreamMV(acc, model)
+	}
 	return &androidGenParams{
-		MV:               biz.StudioModelFor(model),
+		MV:               mv,
 		Title:            strings.TrimSpace(title),
 		NegativeTags:     strings.TrimSpace(negTags),
 		MakeInstrumental: instrumental,

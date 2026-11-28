@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { Boxes, Loader2, Play, Radio, RefreshCw } from 'lucide-react'
+import { useState } from 'react'
+import { Boxes, Check, Play, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useRelativeTime } from '@/lib/format'
 import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -13,8 +12,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useRefreshBilling } from '../api'
+import { useFetchAccountModels, useUpdateAccount } from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
+import {
+  type EffectiveAccountModel,
+  effectiveAccountModels,
+} from '../lib/models'
 import { AccountTestDialog } from './account-test-dialog'
 
 type AccountModelsDialogProps = {
@@ -24,8 +27,9 @@ type AccountModelsDialogProps = {
 }
 
 /**
- * The Suno models this account's plan lets it use, as kiro2api's model
- * list: one card per model with its description and a real-request test.
+ * Displays the configured models for an account (or the default catalog when
+ * unrestricted) with per-model live tests and an explicit "Fetch latest models"
+ * action that never silently overwrites saved selections.
  */
 export function AccountModelsDialog({
   account,
@@ -35,31 +39,27 @@ export function AccountModelsDialog({
   const { t } = useTranslation()
   const can = useCan()
   const canUpdate = can('account:update')
-  const relative = useRelativeTime()
-  const refresh = useRefreshBilling()
-  const fetchedAt = account.billing?.fetchedAt
-  const [testModel, setTestModel] = useState<AccountModel | null>(null)
-  const autoFetchedRef = useRef(false)
+  const fetchModels = useFetchAccountModels()
+  const updateAccount = useUpdateAccount()
+  const [testModel, setTestModel] = useState<EffectiveAccountModel | null>(null)
+  const [fetched, setFetched] = useState<{
+    tier: string
+    models: AccountModel[]
+  } | null>(null)
 
-  useEffect(() => {
-    if (!open) {
-      autoFetchedRef.current = false
-      return
-    }
-    if (
-      canUpdate &&
-      !autoFetchedRef.current &&
-      account.models.length === 0 &&
-      !refresh.isPending
-    ) {
-      autoFetchedRef.current = true
-      refresh.mutate(account.id)
-    }
-  }, [open, canUpdate, account.id, account.models.length, refresh])
+  const handleClose = () => {
+    setFetched(null)
+    onClose()
+  }
+
+  const effective = effectiveAccountModels(account.models, account.modelMapping)
+  const displayedModels: EffectiveAccountModel[] =
+    fetched?.models ?? effective.items
+  const isUnrestricted = !fetched && effective.isUnrestricted
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <Dialog open={open} onOpenChange={(o) => !o && handleClose()}>
         <DialogContent className='flex max-h-[85vh] flex-col gap-0 p-0 sm:max-w-2xl'>
           <DialogHeader className='px-6 pt-6 pb-4'>
             <div className='flex items-center gap-2 pe-8'>
@@ -71,71 +71,96 @@ export function AccountModelsDialog({
               </DialogTitle>
               {canUpdate && (
                 <Button
-                  variant='ghost'
-                  size='icon'
-                  className='size-8 shrink-0'
-                  disabled={refresh.isPending}
-                  onClick={() => refresh.mutate(account.id)}
-                  aria-label={t('Read the models again')}
-                  title={t('Read the models again')}
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='h-8 shrink-0 text-xs'
+                  disabled={
+                    account.status === 'disabled' || fetchModels.isPending
+                  }
+                  onClick={() =>
+                    fetchModels.mutate(account.id, {
+                      onSuccess: (res) => setFetched(res),
+                    })
+                  }
                 >
                   <RefreshCw
-                    className={cn(refresh.isPending && 'animate-spin')}
+                    className={cn(
+                      'size-3.5',
+                      fetchModels.isPending && 'animate-spin'
+                    )}
                   />
+                  {fetchModels.isPending
+                    ? t('Fetching models…')
+                    : t('Fetch latest models')}
                 </Button>
               )}
             </div>
             <DialogDescription className='flex flex-wrap items-center gap-x-2 gap-y-1'>
-              <span>
-                {t('Account {{name}}, {{count}} models', {
-                  name: account.name,
-                  count: account.models.length,
-                })}
-              </span>
-              {fetchedAt && (
-                <span className='inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400'>
-                  <Radio className='size-3.5' />
-                  {t('Live · {{when}}', { when: relative(fetchedAt) })}
+              {fetched ? (
+                <>
+                  <span className='text-emerald-600 dark:text-emerald-400'>
+                    {t('Fetched {{count}} models ({{tier}})', {
+                      count: fetched.models.length,
+                      tier: fetched.tier,
+                    })}
+                  </span>
+                  {canUpdate && (
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='secondary'
+                      className='h-6 px-2 text-xs'
+                      disabled={updateAccount.isPending}
+                      onClick={() =>
+                        updateAccount.mutate(
+                          {
+                            id: account.id,
+                            patch: {
+                              name: account.name,
+                              note: account.note,
+                              priority: account.priority,
+                              weight: account.weight,
+                              groupId: account.group?.id ?? null,
+                              proxyId: account.proxy?.id ?? null,
+                              models: fetched.models,
+                              modelMapping: account.modelMapping,
+                            },
+                          },
+                          { onSuccess: () => setFetched(null) }
+                        )
+                      }
+                    >
+                      <Check className='size-3.5' />
+                      {t('Apply to account')}
+                    </Button>
+                  )}
+                </>
+              ) : isUnrestricted ? (
+                <span>
+                  {t('All models allowed (no model restriction configured).')}
+                </span>
+              ) : (
+                <span>
+                  {t('Account {{name}}, {{count}} models', {
+                    name: account.name,
+                    count: effective.items.length,
+                  })}
                 </span>
               )}
             </DialogDescription>
           </DialogHeader>
 
           <div className='min-h-0 flex-1 overflow-y-auto px-6 pb-6'>
-            {account.models.length === 0 ? (
-              refresh.isPending ? (
-                <div className='flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground'>
-                  <Loader2 className='size-5 animate-spin' />
-                  <span>{t('Loading available models…')}</span>
-                </div>
-              ) : (
-                <div className='flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground'>
-                  <p>
-                    {t('Not known yet: the billing info has not been read.')}
-                  </p>
-                  {account.billingError && (
-                    <p className='max-w-md text-xs text-destructive'>
-                      {account.billingError}
-                    </p>
-                  )}
-                  {canUpdate && (
-                    <Button
-                      type='button'
-                      variant='outline'
-                      size='sm'
-                      onClick={() => refresh.mutate(account.id)}
-                    >
-                      <RefreshCw />
-                      {t('Refresh now')}
-                    </Button>
-                  )}
-                </div>
-              )
+            {displayedModels.length === 0 ? (
+              <div className='rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground'>
+                {t('No upstream models returned for this account.')}
+              </div>
             ) : (
               <ul className='space-y-3'>
-                {account.models.map((model) => (
+                {displayedModels.map((model) => (
                   <ModelCard
-                    key={model.mv}
+                    key={`${model.name}::${model.mv}`}
                     model={model}
                     onTest={canUpdate ? () => setTestModel(model) : undefined}
                   />
@@ -162,7 +187,7 @@ function ModelCard({
   model,
   onTest,
 }: {
-  model: AccountModel
+  model: EffectiveAccountModel
   onTest?: () => void
 }) {
   const { t } = useTranslation()
@@ -172,16 +197,26 @@ function ModelCard({
       <div className='flex items-start justify-between gap-3'>
         <div className='min-w-0'>
           <div className='flex flex-wrap items-center gap-2'>
-            <span className='font-semibold'>{model.label}</span>
+            <span className='font-semibold'>{model.label || model.name}</span>
             {model.isDefault && (
               <Badge variant='secondary' className='px-1.5 py-0'>
                 {t('Default')}
               </Badge>
             )}
+            {model.mappedTo && (
+              <Badge
+                variant='outline'
+                className='border-purple-200 bg-purple-50 px-1.5 py-0 font-mono text-[11px] font-normal text-purple-700 dark:border-purple-800 dark:bg-purple-950/30 dark:text-purple-300'
+              >
+                → {model.mappedTo}
+              </Badge>
+            )}
           </div>
           <div className='font-mono text-xs text-muted-foreground'>
             {model.name}
-            <span className='opacity-60'> · {model.mv}</span>
+            {model.mv && model.mv !== model.name && (
+              <span className='opacity-60'> · {model.mv}</span>
+            )}
           </div>
         </div>
         {onTest && (
@@ -197,7 +232,11 @@ function ModelCard({
           </Button>
         )}
       </div>
-      <p className='mt-2 text-sm text-muted-foreground'>{model.description}</p>
+      {model.description && (
+        <p className='mt-2 text-sm text-muted-foreground'>
+          {model.description}
+        </p>
+      )}
     </li>
   )
 }

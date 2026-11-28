@@ -66,6 +66,27 @@ export type AuthConfig = {
 export type AuthSettings = {
     registrationEnabled: boolean;
     emailVerificationRequired: boolean;
+    /**
+     * Origin users open the console at (e.g. "https://suno.example.com"); links in
+     * emails and the OIDC callback URL are built from it.
+     */
+    publicBaseUrl: string;
+    /**
+     * Sliding session cookie lifetime in seconds (300..2592000; default 604800 = 7d).
+     */
+    sessionTtlSeconds: number;
+    /**
+     * Email verification link lifetime in seconds (300..604800; default 86400 = 24h).
+     */
+    emailVerifyTtlSeconds: number;
+    /**
+     * Password reset link lifetime in seconds (300..86400; default 3600 = 1h).
+     */
+    passwordResetTtlSeconds: number;
+    /**
+     * Serve authenticated Swagger UI at /swagger (requires setting:read).
+     */
+    enableDocs: boolean;
 };
 
 export type CaptchaSettings = {
@@ -357,12 +378,54 @@ export type StartOidcRequest = {
     redirect?: string;
 };
 
+export type SunoTuningSettings = {
+    /**
+     * Accounts tried one after another for one request (at least 1; default 3).
+     */
+    failoverAttempts: number;
+    /**
+     * Account cooldowns in seconds (1..86400).
+     */
+    cooldownRateLimitedSeconds: number;
+    cooldownOutOfCreditsSeconds: number;
+    cooldownUpstreamErrorSeconds: number;
+    cooldownTokenRefreshSeconds: number;
+    cooldownProxyInvalidSeconds: number;
+    /**
+     * Consecutive token refusals within window before marking an account error.
+     */
+    tokenRefusalThreshold: number;
+    tokenRefusalWindowSeconds: number;
+    /**
+     * Session refresh lock TTL (>= 30s) and waiter budget (< ttl) in seconds.
+     */
+    refreshLockTtlSeconds: number;
+    refreshLockWaitSeconds: number;
+    /**
+     * Clip pipeline deadlines, attempt timeouts, retry interval and stale threshold in seconds.
+     */
+    clipSubmitTimeoutSeconds: number;
+    clipSubmitRetryIntervalSeconds: number;
+    clipPollTimeoutSeconds: number;
+    clipIngestTimeoutSeconds: number;
+    clipSubmitAttemptTimeoutSeconds: number;
+    clipPollAttemptTimeoutSeconds: number;
+    clipIngestAttemptTimeoutSeconds: number;
+    clipStaleAfterSeconds: number;
+    /**
+     * Background clip sweep interval in seconds (>= 60).
+     */
+    maintenanceClipSweepIntervalSeconds: number;
+};
+
 export type SystemSettings = {
     auth: AuthSettings;
     oidc: OidcSettings;
     captcha: CaptchaSettings;
     objectStorage: ObjectStorageSettings;
     mail: MailSettings;
+    voice: VoiceSettings;
+    sunoTuning: SunoTuningSettings;
 };
 
 export type TestMailSettingsRequest = {
@@ -427,6 +490,34 @@ export type UserPage = {
     total: number;
     page: number;
     pageSize: number;
+};
+
+export type VoiceSettings = {
+    enabled: boolean;
+    /**
+     * Cloning provider identifier (currently "volcengine").
+     */
+    provider: string;
+    /**
+     * Optional provider endpoint override; empty uses the provider default.
+     */
+    baseUrl: string;
+    readonly apiKeySet: boolean;
+    /**
+     * Whole synthesis timeout in seconds (5..300; default 60).
+     */
+    timeoutSeconds: number;
+    /**
+     * Whether this server binary was built with AAC decoding (-tags aacfdk).
+     */
+    readonly aacSupported: boolean;
+};
+
+export type VoiceTestResult = {
+    ok: boolean;
+    provider: string;
+    latencyMs: string;
+    error: string;
 };
 
 /**
@@ -1644,6 +1735,14 @@ export type AccountBillingReplenish = {
     intervalSecs: number;
 };
 
+export type AccountBillingSnapshot = {
+    tier?: string;
+    billing?: AccountBilling;
+    billingError?: string;
+    cooldownUntil?: string;
+    cooldownReason?: string;
+};
+
 export type AccountCredentialsInput = {
     /**
      * "oauth".
@@ -1680,6 +1779,20 @@ export type AccountProxyRef = {
     display: string;
 };
 
+export type BatchGetSunoAccountBillingReply = {
+    items: {
+        [key: string]: AccountBillingSnapshot;
+    };
+    errors: {
+        [key: string]: string;
+    };
+};
+
+export type BatchGetSunoAccountBillingRequest = {
+    ids: Array<string>;
+    force?: boolean;
+};
+
 export type BatchImportSunoAccountsReply = {
     imported: number;
     failed: number;
@@ -1691,6 +1804,16 @@ export type BatchImportSunoAccountsRequest = {
     groupId?: string;
     weight?: number;
     proxyId?: string;
+    /**
+     * User-managed model whitelist applied to all imported accounts. Empty means unrestricted.
+     */
+    models?: Array<AccountModel>;
+    /**
+     * Optional model mapping rules applied to all imported accounts.
+     */
+    modelMapping?: {
+        [key: string]: string;
+    };
 };
 
 export type CreateSunoApiKeyRequest = {
@@ -1736,6 +1859,15 @@ export type DeleteSunoProxiesRequest = {
     ids: Array<string>;
 };
 
+export type FetchSunoAccountModelsReply = {
+    tier: string;
+    models: Array<AccountModel>;
+};
+
+export type FetchSunoAccountModelsRequest = {
+    [key: string]: unknown;
+};
+
 export type GetSunoUsageFacetsReply = {
     models: Array<string>;
     keys: Array<SunoUsageFacetRef>;
@@ -1747,6 +1879,16 @@ export type ImportSunoAccountRequest = {
     groupId?: string;
     weight?: number;
     proxyId?: string;
+    /**
+     * User-managed model whitelist for this account. Empty means unrestricted (all models).
+     */
+    models?: Array<AccountModel>;
+    /**
+     * Optional model mapping rules (requested model or prefix* -> actual upstream model).
+     */
+    modelMapping?: {
+        [key: string]: string;
+    };
 };
 
 export type IssuedSunoApiKey = {
@@ -1778,6 +1920,17 @@ export type ListSunoProxyAccountsReply = {
 export type ListSunoUsageLogsReply = {
     logs: Array<SunoUsageLog>;
     total: string;
+};
+
+export type ProbeSunoAccountModelsReply = {
+    name: string;
+    tier: string;
+    models: Array<AccountModel>;
+};
+
+export type ProbeSunoAccountModelsRequest = {
+    credentials: AccountCredentialsInput;
+    proxyId?: string;
 };
 
 export type RefreshSunoAccountBillingRequest = {
@@ -1903,6 +2056,12 @@ export type SunoAccount = {
     models: Array<AccountModel>;
     todayTasks: number;
     rpm: number;
+    /**
+     * Account-level model mapping rules (requested model or prefix* -> actual upstream model).
+     */
+    modelMapping: {
+        [key: string]: string;
+    };
 };
 
 export type SunoAccountPoolStats = {
@@ -2225,6 +2384,16 @@ export type UpdateSunoAccountRequest = {
     weight?: number;
     groupId?: string;
     proxyId?: string;
+    /**
+     * User-managed model whitelist. Empty clears restrictions (all models).
+     */
+    models?: Array<AccountModel>;
+    /**
+     * Account-level model mapping rules. Empty clears mappings.
+     */
+    modelMapping?: {
+        [key: string]: string;
+    };
 };
 
 export type UpdateSunoGroupRequest = {
@@ -2369,6 +2538,8 @@ export type SystemSettingsWritable = {
     captcha: CaptchaSettingsWritable;
     objectStorage: ObjectStorageSettingsWritable;
     mail: MailSettingsWritable;
+    voice: VoiceSettingsWritable;
+    sunoTuning: SunoTuningSettings;
 };
 
 export type TestMailSettingsRequestWritable = {
@@ -2377,6 +2548,30 @@ export type TestMailSettingsRequestWritable = {
      * Recipient email address; when empty, sends to the signed-in admin's email.
      */
     to?: string;
+};
+
+export type VoiceSettingsWritable = {
+    enabled: boolean;
+    /**
+     * Cloning provider identifier (currently "volcengine").
+     */
+    provider: string;
+    /**
+     * Optional provider endpoint override; empty uses the provider default.
+     */
+    baseUrl: string;
+    /**
+     * Write only: never returned. Empty on update keeps the stored secret.
+     */
+    apiKey: string;
+    /**
+     * Whole synthesis timeout in seconds (5..300; default 60).
+     */
+    timeoutSeconds: number;
+};
+
+export type FetchSunoAccountModelsRequestWritable = {
+    [key: string]: unknown;
 };
 
 export type RefreshSunoAccountBillingRequestWritable = {
@@ -2707,6 +2902,54 @@ export type TestOidcSettingsResponses = {
 
 export type TestOidcSettingsResponse = TestOidcSettingsResponses[keyof TestOidcSettingsResponses];
 
+export type UpdateSunoTuningSettingsData = {
+    body: SunoTuningSettings;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/suno-tuning';
+};
+
+export type UpdateSunoTuningSettingsResponses = {
+    /**
+     * OK
+     */
+    200: SunoTuningSettings;
+};
+
+export type UpdateSunoTuningSettingsResponse = UpdateSunoTuningSettingsResponses[keyof UpdateSunoTuningSettingsResponses];
+
+export type UpdateVoiceSettingsData = {
+    body: VoiceSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/voice';
+};
+
+export type UpdateVoiceSettingsResponses = {
+    /**
+     * OK
+     */
+    200: VoiceSettings;
+};
+
+export type UpdateVoiceSettingsResponse = UpdateVoiceSettingsResponses[keyof UpdateVoiceSettingsResponses];
+
+export type TestVoiceSettingsData = {
+    body: VoiceSettingsWritable;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/voice/test';
+};
+
+export type TestVoiceSettingsResponses = {
+    /**
+     * OK
+     */
+    200: VoiceTestResult;
+};
+
+export type TestVoiceSettingsResponse = TestVoiceSettingsResponses[keyof TestVoiceSettingsResponses];
+
 export type ListSunoAccountsData = {
     body?: never;
     path?: never;
@@ -2755,6 +2998,22 @@ export type BatchImportSunoAccountsResponses = {
 
 export type BatchImportSunoAccountsResponse = BatchImportSunoAccountsResponses[keyof BatchImportSunoAccountsResponses];
 
+export type BatchGetSunoAccountBillingData = {
+    body: BatchGetSunoAccountBillingRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/accounts/billing/batch';
+};
+
+export type BatchGetSunoAccountBillingResponses = {
+    /**
+     * OK
+     */
+    200: BatchGetSunoAccountBillingReply;
+};
+
+export type BatchGetSunoAccountBillingResponse = BatchGetSunoAccountBillingResponses[keyof BatchGetSunoAccountBillingResponses];
+
 export type ImportSunoAccountData = {
     body: ImportSunoAccountRequest;
     path?: never;
@@ -2770,6 +3029,22 @@ export type ImportSunoAccountResponses = {
 };
 
 export type ImportSunoAccountResponse = ImportSunoAccountResponses[keyof ImportSunoAccountResponses];
+
+export type ProbeSunoAccountModelsData = {
+    body: ProbeSunoAccountModelsRequest;
+    path?: never;
+    query?: never;
+    url: '/api/admin/suno/accounts/probe-models';
+};
+
+export type ProbeSunoAccountModelsResponses = {
+    /**
+     * OK
+     */
+    200: ProbeSunoAccountModelsReply;
+};
+
+export type ProbeSunoAccountModelsResponse = ProbeSunoAccountModelsResponses[keyof ProbeSunoAccountModelsResponses];
 
 export type ReorderSunoAccountsData = {
     body: ReorderSunoAccountsRequest;
@@ -2802,6 +3077,24 @@ export type UpdateSunoAccountResponses = {
 };
 
 export type UpdateSunoAccountResponse = UpdateSunoAccountResponses[keyof UpdateSunoAccountResponses];
+
+export type FetchSunoAccountModelsData = {
+    body: FetchSunoAccountModelsRequestWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/admin/suno/accounts/{id}/fetch-models';
+};
+
+export type FetchSunoAccountModelsResponses = {
+    /**
+     * OK
+     */
+    200: FetchSunoAccountModelsReply;
+};
+
+export type FetchSunoAccountModelsResponse = FetchSunoAccountModelsResponses[keyof FetchSunoAccountModelsResponses];
 
 export type RefreshSunoAccountBillingData = {
     body: RefreshSunoAccountBillingRequestWritable;

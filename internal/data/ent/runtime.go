@@ -164,28 +164,32 @@ func init() {
 	sunoaccountDescTier := sunoaccountFields[5].Descriptor()
 	// sunoaccount.DefaultTier holds the default value on creation for the tier field.
 	sunoaccount.DefaultTier = sunoaccountDescTier.Default.(string)
+	// sunoaccountDescPlanID is the schema descriptor for plan_id field.
+	sunoaccountDescPlanID := sunoaccountFields[6].Descriptor()
+	// sunoaccount.DefaultPlanID holds the default value on creation for the plan_id field.
+	sunoaccount.DefaultPlanID = sunoaccountDescPlanID.Default.(string)
 	// sunoaccountDescPriority is the schema descriptor for priority field.
-	sunoaccountDescPriority := sunoaccountFields[10].Descriptor()
+	sunoaccountDescPriority := sunoaccountFields[13].Descriptor()
 	// sunoaccount.DefaultPriority holds the default value on creation for the priority field.
 	sunoaccount.DefaultPriority = sunoaccountDescPriority.Default.(int)
 	// sunoaccountDescWeight is the schema descriptor for weight field.
-	sunoaccountDescWeight := sunoaccountFields[11].Descriptor()
+	sunoaccountDescWeight := sunoaccountFields[14].Descriptor()
 	// sunoaccount.DefaultWeight holds the default value on creation for the weight field.
 	sunoaccount.DefaultWeight = sunoaccountDescWeight.Default.(int)
 	// sunoaccountDescPosition is the schema descriptor for position field.
-	sunoaccountDescPosition := sunoaccountFields[12].Descriptor()
+	sunoaccountDescPosition := sunoaccountFields[15].Descriptor()
 	// sunoaccount.DefaultPosition holds the default value on creation for the position field.
 	sunoaccount.DefaultPosition = sunoaccountDescPosition.Default.(int)
 	// sunoaccountDescSuccessCount is the schema descriptor for success_count field.
-	sunoaccountDescSuccessCount := sunoaccountFields[16].Descriptor()
+	sunoaccountDescSuccessCount := sunoaccountFields[19].Descriptor()
 	// sunoaccount.DefaultSuccessCount holds the default value on creation for the success_count field.
 	sunoaccount.DefaultSuccessCount = sunoaccountDescSuccessCount.Default.(int64)
 	// sunoaccountDescFailureCount is the schema descriptor for failure_count field.
-	sunoaccountDescFailureCount := sunoaccountFields[17].Descriptor()
+	sunoaccountDescFailureCount := sunoaccountFields[20].Descriptor()
 	// sunoaccount.DefaultFailureCount holds the default value on creation for the failure_count field.
 	sunoaccount.DefaultFailureCount = sunoaccountDescFailureCount.Default.(int64)
 	// sunoaccountDescRefreshFailureCount is the schema descriptor for refresh_failure_count field.
-	sunoaccountDescRefreshFailureCount := sunoaccountFields[18].Descriptor()
+	sunoaccountDescRefreshFailureCount := sunoaccountFields[21].Descriptor()
 	// sunoaccount.DefaultRefreshFailureCount holds the default value on creation for the refresh_failure_count field.
 	sunoaccount.DefaultRefreshFailureCount = sunoaccountDescRefreshFailureCount.Default.(int)
 	// sunoaccountDescID is the schema descriptor for id field.

@@ -13,7 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// The two maintenance jobs run at the periods the tuning gives them. A
+// The Suno clip sweep job runs at the period the tuning gives it. A
 // run is kept unique for a little less than its period, so that the next
 // period's run is not taken for a repeat of it.
 func TestSunoSchedulesFollowTheTuning(t *testing.T) {
@@ -23,16 +23,13 @@ func TestSunoSchedulesFollowTheTuning(t *testing.T) {
 		want []scheduledTask
 	}{
 		{"the defaults", biz.DefaultSunoTuning(), []scheduledTask{
-			{"@every 5m0s", biz.TaskSunoMaintainPool, 4*time.Minute + 50*time.Second},
 			{"@every 1m0s", biz.TaskSunoSweepClips, 50 * time.Second},
 		}},
-		{"what an operator sets", biz.SunoTuning{AccountPoolInterval: 90 * time.Second, ClipSweepInterval: 2 * time.Minute}, []scheduledTask{
-			{"@every 1m30s", biz.TaskSunoMaintainPool, 80 * time.Second},
+		{"what an operator sets", biz.SunoTuning{ClipSweepInterval: 2 * time.Minute}, []scheduledTask{
 			{"@every 2m0s", biz.TaskSunoSweepClips, 110 * time.Second},
 		}},
 		// Nothing set is the default, not a job that never runs.
 		{"nothing set", biz.SunoTuning{}, []scheduledTask{
-			{"@every 5m0s", biz.TaskSunoMaintainPool, 4*time.Minute + 50*time.Second},
 			{"@every 1m0s", biz.TaskSunoSweepClips, 50 * time.Second},
 		}},
 	}
@@ -67,7 +64,7 @@ func TestAllSchedulesHasEveryJobOnce(t *testing.T) {
 	}
 	for _, task := range []string{
 		biz.TaskPruneSessionIndexes, biz.TaskSweepExpiredProxies, biz.TaskSunoPruneVoiceRecordings,
-		biz.TaskSunoMaintainPool, biz.TaskSunoSweepClips,
+		biz.TaskSunoSweepClips,
 	} {
 		if !seen[task] {
 			t.Fatalf("%s is not scheduled", task)
@@ -81,12 +78,45 @@ func TestTheSchedulerTakesEverySchedule(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
 	defer rdb.Close()
 	sched := asynq.NewSchedulerFromRedisClient(rdb, &asynq.SchedulerOpts{})
-	for _, s := range allSchedules(biz.SunoTuning{AccountPoolInterval: 90 * time.Second, ClipSweepInterval: 37 * time.Second}) {
+	for _, s := range allSchedules(biz.SunoTuning{ClipSweepInterval: 37 * time.Second}) {
 		if _, err := sched.Register(s.cron, asynq.NewTask(s.task, nil), asynq.Unique(s.unique), asynq.MaxRetry(0)); err != nil {
 			t.Fatalf("%s, %q: %v", s.task, s.cron, err)
 		}
 	}
 }
+
+func TestTuningScheduleProviderReflectsLiveChanges(t *testing.T) {
+	current := biz.DefaultSunoTuning()
+	src := stubTuningSource{fn: func() biz.SunoTuning { return current }}
+	prov := tuningScheduleProvider{tuning: src}
+
+	cfgs, err := prov.GetConfigs()
+	if err != nil {
+		t.Fatalf("GetConfigs: %v", err)
+	}
+	if len(cfgs) != 4 {
+		t.Fatalf("len(cfgs) = %d, want 4", len(cfgs))
+	}
+
+	current.ClipSweepInterval = 2 * time.Minute
+	cfgs, err = prov.GetConfigs()
+	if err != nil {
+		t.Fatalf("GetConfigs after update: %v", err)
+	}
+	got := map[string]string{}
+	for _, c := range cfgs {
+		got[c.Task.Type()] = c.Cronspec
+	}
+	if got[biz.TaskSunoSweepClips] != "@every 2m0s" {
+		t.Fatalf("updated cronspecs = %+v", got)
+	}
+}
+
+type stubTuningSource struct {
+	fn func() biz.SunoTuning
+}
+
+func (s stubTuningSource) Current(context.Context) biz.SunoTuning { return s.fn() }
 
 func TestSunoTasksIncludesMIDIAndVoiceRecording(t *testing.T) {
 	for _, task := range []string{biz.TaskSunoMIDI, biz.TaskSunoVoiceRecording} {

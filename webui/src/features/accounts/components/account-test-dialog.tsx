@@ -31,7 +31,8 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { streamAccountTestGenerate, type AccountTestStreamEvent } from '../api'
-import type { AccountModel, SunoAccount } from '../data/types'
+import type { SunoAccount } from '../data/types'
+import type { EffectiveAccountModel } from '../lib/models'
 
 const DEFAULT_PROMPT = 'calm lo-fi piano beat for studying'
 
@@ -50,7 +51,7 @@ export function AccountTestDialog({
   onClose,
 }: {
   account: SunoAccount
-  model: AccountModel | null
+  model: EffectiveAccountModel | null
   open: boolean
   onClose: () => void
 }) {
@@ -99,7 +100,7 @@ export function AccountTestDialog({
       abortRef.current?.abort()
       abortRef.current = null
     }
-  }, [open, model?.mv])
+  }, [open, model?.name, model?.mv])
 
   function handleOpenChange(next: boolean) {
     if (!next) {
@@ -208,6 +209,7 @@ export function AccountTestDialog({
             {model && (
               <Badge variant='secondary' className='font-mono text-xs'>
                 {model.label || model.name}
+                {model.mappedTo ? ` → ${model.mappedTo}` : ''}
               </Badge>
             )}
           </DialogTitle>

@@ -67,7 +67,7 @@ func TestCaptchaSettingsLifecycleAndSolver(t *testing.T) {
 		t.Fatal(err)
 	}
 	capProv := &fakeCaptchaProvider{balance: 88.5, token: "tok-ok"}
-	uc := NewSettingUsecase(repo, nil, box, nil, capProv, nil, nil, AuthOptions{})
+	uc := NewSettingUsecase(repo, nil, box, nil, capProv, nil, nil, nil, nil)
 	ctx := superCtx()
 
 	// Enabling without a key must fail.
@@ -123,7 +123,7 @@ func TestObjectStorageSettingsLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester := &fakeStorageTester{exists: true}
-	uc := NewSettingUsecase(repo, nil, box, nil, nil, tester, nil, AuthOptions{})
+	uc := NewSettingUsecase(repo, nil, box, nil, nil, tester, nil, nil, nil)
 	ctx := superCtx()
 
 	saved, err := uc.SaveObjectStorage(ctx, ObjectStorageSettingsInput{
@@ -184,7 +184,7 @@ func TestMailSettingsLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester := &fakeMailTester{}
-	uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, tester, AuthOptions{})
+	uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, tester, nil, nil)
 	ctx := superCtx()
 
 	saved, err := uc.SaveMail(ctx, MailSettingsInput{

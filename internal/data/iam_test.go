@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
 
 	"github.com/google/uuid"
 )
@@ -90,12 +89,12 @@ func TestUnrecognizedPermissionsArePreserved(t *testing.T) {
 func TestAuthState(t *testing.T) {
 	d := newIntegrationData(t)
 	ctx := context.Background()
-	s := NewAuthStateRepo(d, &conf.Auth{})
+	s := NewAuthStateRepo(d)
 	user := uuid.New()
 
-	t1, _ := s.CreateSession(ctx, user, "127.0.0.1", "test")
-	t2, _ := s.CreateSession(ctx, user, "127.0.0.1", "test")
-	keep, err := s.GetSession(ctx, t1)
+	t1, _ := s.CreateSession(ctx, user, "127.0.0.1", "test", time.Hour)
+	t2, _ := s.CreateSession(ctx, user, "127.0.0.1", "test", time.Hour)
+	keep, err := s.GetSession(ctx, t1, time.Hour)
 	if err != nil || keep == nil || keep.UserID != user || keep.Renewed {
 		t.Fatalf("GetSession = %+v, %v", keep, err)
 	}
@@ -106,13 +105,13 @@ func TestAuthState(t *testing.T) {
 	if err := s.RevokeSessions(ctx, user, keep.TokenHash); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.GetSession(ctx, t2); got != nil {
+	if got, _ := s.GetSession(ctx, t2, time.Hour); got != nil {
 		t.Fatal("RevokeSessions kept another session")
 	}
-	if got, _ := s.GetSession(ctx, t1); got == nil {
+	if got, _ := s.GetSession(ctx, t1, time.Hour); got == nil {
 		t.Fatal("RevokeSessions ended the kept session")
 	}
-	if got, _ := s.GetSession(ctx, "not-a-token"); got != nil {
+	if got, _ := s.GetSession(ctx, "not-a-token", time.Hour); got != nil {
 		t.Fatal("an unknown token resolved to a session")
 	}
 

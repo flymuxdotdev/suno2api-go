@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
@@ -16,6 +17,7 @@ import (
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -34,9 +36,13 @@ const (
 
 	// How often a refresh waiting for the right to it looks again. How long
 	// the right lasts, and how long it is waited for, is the tuning's.
-	sunoRefreshLockStep = 250 * time.Millisecond
-	sunoBillingCacheTTL = 0 // Persist last manual snapshot until refreshed or deleted.
-	sunoCredBoxPurpose  = "suno-account-credentials"
+	sunoRefreshLockStep      = 250 * time.Millisecond
+	sunoBillingCacheTTL      = 5 * time.Minute
+	sunoBillingErrorCacheTTL = time.Minute
+	sunoBillingBatchMaxIDs   = 100
+	sunoBillingBatchLimit    = 6
+	sunoBillingRefreshBudget = 20 * time.Second
+	sunoCredBoxPurpose       = "suno-account-credentials"
 )
 
 var (
@@ -97,8 +103,12 @@ type SunoAccountBillingReplenish struct {
 
 // SunoAccountBilling is cached live usage/billing info from Suno.
 type SunoAccountBilling struct {
-	PlanID             string                       `json:"plan_id,omitempty"`
-	Credits            int32                        `json:"credits"`
+	PlanID  string `json:"plan_id,omitempty"`
+	Credits int32  `json:"credits"`
+	// CreditsMissing is true when the upstream billing payload omitted both
+	// total_credits_left and credits, so Credits == 0 is unknown rather than
+	// an actual zero balance (and must never trigger out_of_credits cooldown).
+	CreditsMissing     bool                         `json:"credits_missing,omitempty"`
 	MonthlyUsage       int32                        `json:"monthly_usage"`
 	MonthlyLimit       int32                        `json:"monthly_limit"`
 	VisualCredits      int32                        `json:"visual_credits"`
@@ -119,11 +129,10 @@ type SunoAccountModel struct {
 	IsDefault   bool   `json:"is_default"`
 }
 
-// SunoAccountCachedBilling bundles billing, models and last fetch error in Redis.
+// SunoAccountCachedBilling bundles billing and last fetch error in Redis.
 type SunoAccountCachedBilling struct {
 	Tier    string              `json:"tier,omitempty"`
 	Billing *SunoAccountBilling `json:"billing,omitempty"`
-	Models  []SunoAccountModel  `json:"models,omitempty"`
 	Error   string              `json:"error,omitempty"`
 }
 
@@ -144,6 +153,7 @@ type SunoAccount struct {
 	CooldownUntil        *time.Time
 	CooldownReason       string
 	Tier                 string
+	PlanID               string
 	CredentialsEncrypted string
 	Billing              *SunoAccountBilling
 	BillingError         string
@@ -164,6 +174,7 @@ type SunoAccount struct {
 	Position             int
 	Health               []SunoAccountHealthBucket
 	Models               []SunoAccountModel
+	ModelMapping         map[string]string
 	TodayTasks           int
 	RPM                  int
 }
@@ -177,20 +188,25 @@ type SunoCredentialsInput struct {
 
 // SunoAccountImportInput is the input to import a new account.
 type SunoAccountImportInput struct {
-	Credentials SunoCredentialsInput
-	GroupID     *uuid.UUID
-	Weight      int
-	ProxyID     *uuid.UUID
+	Credentials  SunoCredentialsInput
+	GroupID      *uuid.UUID
+	Weight       int
+	ProxyID      *uuid.UUID
+	Models       []SunoAccountModel
+	ModelMapping map[string]string
 }
 
-// SunoAccountUpdateInput edits metadata and scheduling fields of an account.
+// SunoAccountUpdateInput edits metadata, scheduling fields, and user-managed
+// model restrictions / mappings of an account.
 type SunoAccountUpdateInput struct {
-	Name     string
-	Note     string
-	Priority int
-	Weight   int
-	GroupID  *uuid.UUID
-	ProxyID  *uuid.UUID
+	Name         string
+	Note         string
+	Priority     int
+	Weight       int
+	GroupID      *uuid.UUID
+	ProxyID      *uuid.UUID
+	Models       []SunoAccountModel
+	ModelMapping map[string]string
 }
 
 // SunoAccountTokenUpdate persists refreshed or reimported tokens.
@@ -198,9 +214,34 @@ type SunoAccountTokenUpdate struct {
 	CredentialsEncrypted string
 	TokenExpiresAt       *time.Time
 	Tier                 *string
+	PlanID               *string
 	Status               *string
 	StatusMessage        *string
 	RefreshFailureCount  *int
+}
+
+// SunoAccountBillingSnapshot summarizes one account's billing state returned
+// by BatchGetBilling.
+type SunoAccountBillingSnapshot struct {
+	Tier           string
+	Billing        *SunoAccountBilling
+	BillingError   string
+	CooldownUntil  *time.Time
+	CooldownReason string
+}
+
+// SunoAccountModelProbeResult returns live upstream model info without mutating
+// stored account configuration.
+type SunoAccountModelProbeResult struct {
+	Name   string
+	Tier   string
+	Models []SunoAccountModel
+}
+
+// SunoAccountBillingBatchResult holds per-account billing snapshots and errors.
+type SunoAccountBillingBatchResult struct {
+	Items  map[uuid.UUID]*SunoAccountBillingSnapshot
+	Errors map[uuid.UUID]string
 }
 
 // SunoAccountBatchResult summarizes a batch import or bulk action.
@@ -240,7 +281,7 @@ type SunoAccountRepo interface {
 	// administrator's re-import and enable; automation uses MarkError and
 	// RecoverTokens.
 	UpdateTokens(ctx context.Context, id uuid.UUID, upd SunoAccountTokenUpdate) (*SunoAccount, error)
-	UpdateTier(ctx context.Context, id uuid.UUID, tier string) (*SunoAccount, error)
+	UpdateProfile(ctx context.Context, id uuid.UUID, tier, planID string) (*SunoAccount, error)
 	// SetStatus writes any status. For the administrator's enable and
 	// disable.
 	SetStatus(ctx context.Context, id uuid.UUID, status, message string) error
@@ -294,6 +335,11 @@ type SunoAccountStateRepo interface {
 	MarkOperationUnsupported(ctx context.Context, accountID uuid.UUID, operation string) error
 	UnsupportedOperations(ctx context.Context, accountID uuid.UUID) ([]string, error)
 	ClearUnsupportedOperations(ctx context.Context, accountID uuid.UUID) error
+	// MarkModelUnsupported remembers, temporarily, that the account refused a
+	// Studio model at runtime without overwriting the admin's configured models.
+	MarkModelUnsupported(ctx context.Context, accountID uuid.UUID, studioModel string) error
+	UnsupportedModels(ctx context.Context, accountID uuid.UUID) ([]string, error)
+	ClearUnsupportedModels(ctx context.Context, accountID uuid.UUID) error
 	// AcquireRefreshLock takes, across every replica, the right to refresh
 	// an account's session for ttl. It returns the right's token, or an
 	// empty one when another replica holds it.
@@ -312,13 +358,16 @@ type SunoOAuthClient interface {
 
 // SunoAccountUsecase manages upstream Suno accounts.
 type SunoAccountUsecase struct {
-	repo              SunoAccountRepo
-	state             SunoAccountStateRepo
-	oauth             SunoOAuthClient
-	proxies           SunoProxyResolver
-	box               *secure.Box
-	oauthRefreshGroup singleflight.Group
-	tuning            SunoTuning
+	repo                SunoAccountRepo
+	state               SunoAccountStateRepo
+	oauth               SunoOAuthClient
+	proxies             SunoProxyResolver
+	box                 *secure.Box
+	oauthRefreshGroup   singleflight.Group
+	billingRefreshGroup singleflight.Group
+	tuning              SunoTuning
+	tuningSource        SunoTuningSource
+	now                 func() time.Time
 }
 
 // NewSunoAccountUsecase wires the usecase with a dedicated credential sealing box.
@@ -334,6 +383,7 @@ func NewSunoAccountUsecase(repo SunoAccountRepo, state SunoAccountStateRepo, oau
 		proxies: proxies,
 		box:     box,
 		tuning:  DefaultSunoTuning(),
+		now:     func() time.Time { return time.Now().UTC() },
 	}, nil
 }
 
@@ -346,7 +396,15 @@ func NewSunoAccountUsecaseWithBox(repo SunoAccountRepo, state SunoAccountStateRe
 		proxies: proxies,
 		box:     box,
 		tuning:  DefaultSunoTuning(),
+		now:     func() time.Time { return time.Now().UTC() },
 	}
+}
+
+func (uc *SunoAccountUsecase) currentTime() time.Time {
+	if uc.now != nil {
+		return uc.now()
+	}
+	return time.Now().UTC()
 }
 
 // UseTuning sets what an operator may change about refreshing an account's
@@ -355,6 +413,18 @@ func (uc *SunoAccountUsecase) UseTuning(t SunoTuning) {
 	if tuned, ok := t.applied(); ok {
 		uc.tuning = tuned
 	}
+}
+
+// UseTuningSource attaches a live SunoTuningSource read on each operation.
+func (uc *SunoAccountUsecase) UseTuningSource(src SunoTuningSource) {
+	uc.tuningSource = src
+}
+
+func (uc *SunoAccountUsecase) currentTuning(ctx context.Context) SunoTuning {
+	if uc.tuningSource != nil {
+		return uc.tuningSource.Current(ctx)
+	}
+	return uc.tuning
 }
 
 func (uc *SunoAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UUID) (*url.URL, error) {
@@ -390,21 +460,27 @@ func (uc *SunoAccountUsecase) ImportAccount(ctx context.Context, in SunoAccountI
 	return uc.importOne(ctx, in)
 }
 
-// BatchImportAccounts imports multiple accounts with shared group/weight/proxy.
-func (uc *SunoAccountUsecase) BatchImportAccounts(ctx context.Context, items []SunoCredentialsInput, groupID *uuid.UUID, weight int, proxyID *uuid.UUID) (*SunoAccountBatchResult, error) {
+// BatchImportAccounts imports multiple accounts with shared group/weight/proxy/models/mapping.
+func (uc *SunoAccountUsecase) BatchImportAccounts(ctx context.Context, items []SunoCredentialsInput, groupID *uuid.UUID, weight int, proxyID *uuid.UUID, models []SunoAccountModel, modelMapping map[string]string) (*SunoAccountBatchResult, error) {
 	if _, err := Require(ctx, PermAccountCreate); err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {
 		return nil, Invalid("accounts must not be empty")
 	}
+	normalizedMapping, err := ValidateAndNormalizeModelMapping(modelMapping)
+	if err != nil {
+		return nil, err
+	}
 	res := &SunoAccountBatchResult{}
 	for i, cred := range items {
 		_, err := uc.importOne(ctx, SunoAccountImportInput{
-			Credentials: cred,
-			GroupID:     groupID,
-			Weight:      weight,
-			ProxyID:     proxyID,
+			Credentials:  cred,
+			GroupID:      groupID,
+			Weight:       weight,
+			ProxyID:      proxyID,
+			Models:       models,
+			ModelMapping: normalizedMapping,
 		})
 		if err != nil {
 			res.Failed++
@@ -426,6 +502,10 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 	refreshToken := strings.TrimSpace(in.Credentials.OAuthRefreshToken)
 	if refreshToken == "" || strings.ContainsAny(refreshToken, "\r\n\t ") {
 		return nil, ErrSunoInvalidCredentials
+	}
+	modelMapping, err := ValidateAndNormalizeModelMapping(in.ModelMapping)
+	if err != nil {
+		return nil, err
 	}
 
 	weight := in.Weight
@@ -458,17 +538,21 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 	}
 
 	tier := SunoTierFree
+	var planID string
+	models := normalizeAccountModels(in.Models)
 	var cached *SunoAccountCachedBilling
+	cacheTTL := sunoBillingCacheTTL
 	if b, berr := uc.oauth.GetBilling(ctx, proxyURL, tok.AccessToken, uuid.Nil); berr == nil && b != nil {
 		tier = normalizeTier(b.Tier)
+		planID = strings.TrimSpace(b.Billing.PlanID)
 		cached = &SunoAccountCachedBilling{
 			Tier:    tier,
 			Billing: &b.Billing,
-			Models:  b.Models,
 		}
 	} else if berr != nil {
 		log.Warn("suno studio billing failed on import", "err", berr)
 		cached = &SunoAccountCachedBilling{Error: berr.Error()}
+		cacheTTL = sunoBillingErrorCacheTTL
 	}
 
 	// Store only long-lived Clerk credentials in Postgres; short-lived JWT lives in Redis.
@@ -486,6 +570,9 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 		AuthType:             SunoAuthTypeOAuth,
 		Status:               SunoAccountStatusActive,
 		Tier:                 tier,
+		PlanID:               planID,
+		Models:               models,
+		ModelMapping:         modelMapping,
 		CredentialsEncrypted: sealed,
 		Weight:               weight,
 		GroupID:              in.GroupID,
@@ -501,8 +588,12 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 		account.TokenExpiresAt = &exp
 	}
 	if cached != nil {
-		_ = uc.state.SetBillingCache(ctx, account.ID, cached, sunoBillingCacheTTL)
+		if cached.Billing != nil && cached.Billing.FetchedAt.IsZero() {
+			cached.Billing.FetchedAt = uc.currentTime()
+		}
+		_ = uc.state.SetBillingCache(ctx, account.ID, cached, cacheTTL)
 		applyCachedBilling(account, cached)
+		uc.syncBillingCooldown(ctx, account, cached.Billing)
 	}
 	return account, nil
 }
@@ -564,10 +655,12 @@ func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, c
 	if b, berr := uc.oauth.GetBilling(ctx, proxyURL, tok.AccessToken, id); berr == nil && b != nil {
 		t := normalizeTier(b.Tier)
 		upd.Tier = &t
+		if pid := strings.TrimSpace(b.Billing.PlanID); pid != "" {
+			upd.PlanID = &pid
+		}
 		cached = &SunoAccountCachedBilling{
 			Tier:    t,
 			Billing: &b.Billing,
-			Models:  b.Models,
 		}
 	}
 
@@ -609,15 +702,20 @@ func (uc *SunoAccountUsecase) ReimportToken(ctx context.Context, id uuid.UUID, c
 		updated.TokenExpiresAt = &exp
 	}
 	if cached != nil {
+		if cached.Billing != nil && cached.Billing.FetchedAt.IsZero() {
+			cached.Billing.FetchedAt = uc.currentTime()
+		}
 		_ = uc.state.SetBillingCache(ctx, id, cached, sunoBillingCacheTTL)
 		applyCachedBilling(updated, cached)
+		uc.syncBillingCooldown(ctx, updated, cached.Billing)
 	} else {
 		uc.attachCachedBilling(ctx, updated)
 	}
 	return updated, nil
 }
 
-// UpdateAccount updates editable metadata and scheduling fields.
+// UpdateAccount updates editable metadata, scheduling fields, and user-managed
+// model restrictions.
 func (uc *SunoAccountUsecase) UpdateAccount(ctx context.Context, id uuid.UUID, in SunoAccountUpdateInput) (*SunoAccount, error) {
 	if _, err := Require(ctx, PermAccountUpdate); err != nil {
 		return nil, err
@@ -629,12 +727,100 @@ func (uc *SunoAccountUsecase) UpdateAccount(ctx context.Context, id uuid.UUID, i
 	if in.Weight < 1 {
 		return nil, Invalid("weight must be at least 1")
 	}
+	in.Models = normalizeAccountModels(in.Models)
+	normalizedMapping, err := ValidateAndNormalizeModelMapping(in.ModelMapping)
+	if err != nil {
+		return nil, err
+	}
+	in.ModelMapping = normalizedMapping
 	updated, err := uc.repo.Update(ctx, id, in)
 	if err != nil {
 		return nil, err
 	}
+	if uc.state != nil {
+		_ = uc.state.ClearUnsupportedModels(ctx, id)
+	}
 	uc.attachCachedBilling(ctx, updated)
 	return updated, nil
+}
+
+// ProbeAccountModels validates unimported OAuth credentials against Suno and
+// returns the live upstream models available to that account without saving it.
+func (uc *SunoAccountUsecase) ProbeAccountModels(ctx context.Context, cred SunoCredentialsInput, proxyID *uuid.UUID) (*SunoAccountModelProbeResult, error) {
+	if _, err := Require(ctx, PermAccountCreate); err != nil {
+		return nil, err
+	}
+	if cred.AuthType != SunoAuthTypeOAuth {
+		return nil, Invalid("auth_type must be oauth")
+	}
+	if uc.oauth == nil {
+		return nil, ErrSunoUnsupportedAuthType
+	}
+	refreshToken := strings.TrimSpace(cred.OAuthRefreshToken)
+	if refreshToken == "" || strings.ContainsAny(refreshToken, "\r\n\t ") {
+		return nil, ErrSunoInvalidCredentials
+	}
+	proxyURL, err := uc.resolveProxy(ctx, proxyID)
+	if err != nil {
+		return nil, err
+	}
+	tok, err := uc.oauth.RefreshSession(ctx, proxyURL, refreshToken, "", "")
+	if err != nil {
+		var uerr *SunoUpstreamError
+		if errors.As(err, &uerr) && uerr.Revoked {
+			return nil, ErrSunoInvalidCredentials
+		}
+		return nil, ErrSunoUpstreamFailed
+	}
+	b, err := uc.oauth.GetBilling(ctx, proxyURL, tok.AccessToken, uuid.Nil)
+	if err != nil {
+		return nil, ErrSunoUpstreamFailed
+	}
+	name := strings.TrimSpace(tok.Email)
+	if name == "" {
+		name = strings.TrimSpace(tok.Username)
+	}
+	return &SunoAccountModelProbeResult{
+		Name:   name,
+		Tier:   normalizeTier(b.Tier),
+		Models: normalizeAccountModels(b.Models),
+	}, nil
+}
+
+// FetchAccountModels fetches the live upstream models available to an existing
+// account without overwriting its stored model configuration.
+func (uc *SunoAccountUsecase) FetchAccountModels(ctx context.Context, id uuid.UUID) (*SunoAccountModelProbeResult, error) {
+	if _, err := Require(ctx, PermAccountUpdate); err != nil {
+		return nil, err
+	}
+	if uc.oauth == nil {
+		return nil, ErrSunoUnsupportedAuthType
+	}
+	accessToken, account, err := uc.AccessToken(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	proxyURL, err := uc.resolveProxy(ctx, account.ProxyID)
+	if err != nil {
+		return nil, err
+	}
+	b, err := uc.oauth.GetBilling(ctx, proxyURL, accessToken, id)
+	if err != nil {
+		var uerr *SunoUpstreamError
+		if errors.As(err, &uerr) && uerr.StatusCode == 401 {
+			if freshToken, _, rerr := uc.ForceRefreshAccessToken(ctx, id); rerr == nil && freshToken != "" {
+				b, err = uc.oauth.GetBilling(ctx, proxyURL, freshToken, id)
+			}
+		}
+	}
+	if err != nil {
+		return nil, ErrSunoUpstreamFailed
+	}
+	return &SunoAccountModelProbeResult{
+		Name:   account.Name,
+		Tier:   normalizeTier(b.Tier),
+		Models: normalizeAccountModels(b.Models),
+	}, nil
 }
 
 // ReorderAccounts updates manual display positions for the given IDs.
@@ -655,6 +841,138 @@ func (uc *SunoAccountUsecase) RefreshBilling(ctx context.Context, id uuid.UUID) 
 		return nil, err
 	}
 	return uc.refreshBilling(ctx, id)
+}
+
+// RefreshAccountBilling fetches live usage and credits from Suno without an
+// interactive IAM permission check, for internal on-demand calibration from
+// the gateway (after upstream 402 out-of-credits).
+func (uc *SunoAccountUsecase) RefreshAccountBilling(ctx context.Context, id uuid.UUID) (*SunoAccount, error) {
+	return uc.refreshBilling(ctx, id)
+}
+
+// BatchGetBilling returns billing snapshots for the requested account IDs.
+// Callers with only PermAccountRead receive cached snapshots without
+// contacting Suno or writing account cooldowns/profiles. Callers with
+// PermAccountUpdate may also fetch uncached active accounts (or force refresh).
+func (uc *SunoAccountUsecase) BatchGetBilling(ctx context.Context, ids []uuid.UUID, force bool) (*SunoAccountBillingBatchResult, error) {
+	perm := PermAccountRead
+	if force {
+		perm = PermAccountUpdate
+	}
+	p, err := Require(ctx, perm)
+	if err != nil {
+		return nil, err
+	}
+	canRefreshUpstream := p != nil && p.Access != nil && p.Access.Has(PermAccountUpdate)
+
+	unique := make([]uuid.UUID, 0, len(ids))
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		if id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	res := &SunoAccountBillingBatchResult{
+		Items:  make(map[uuid.UUID]*SunoAccountBillingSnapshot, len(unique)),
+		Errors: make(map[uuid.UUID]string),
+	}
+	if len(unique) == 0 {
+		return res, nil
+	}
+	if len(unique) > sunoBillingBatchMaxIDs {
+		return nil, Invalid(fmt.Sprintf("at most %d accounts per batch", sunoBillingBatchMaxIDs))
+	}
+
+	var caches map[uuid.UUID]*SunoAccountCachedBilling
+	if !force && uc.state != nil {
+		caches, _ = uc.state.GetBillingCaches(ctx, unique)
+	}
+
+	toFetch := make([]*SunoAccount, 0, len(unique))
+	for _, id := range unique {
+		acc, err := uc.repo.Get(ctx, id)
+		if err != nil {
+			res.Errors[id] = err.Error()
+			continue
+		}
+		if !force {
+			if cached := caches[id]; cached != nil {
+				cachedPlanID := ""
+				if cached.Billing != nil {
+					cachedPlanID = strings.TrimSpace(cached.Billing.PlanID)
+				}
+				if canRefreshUpstream && acc.PlanID == "" && cachedPlanID != "" {
+					tier := acc.Tier
+					if cached.Tier != "" {
+						tier = cached.Tier
+					}
+					if updated, uerr := uc.repo.UpdateProfile(ctx, id, tier, cachedPlanID); uerr == nil {
+						acc = updated
+					}
+				}
+				applyCachedBilling(acc, cached)
+				res.Items[id] = billingSnapshotOf(acc)
+				if cached.Error != "" {
+					res.Errors[id] = cached.Error
+				}
+				continue
+			}
+			if !canRefreshUpstream || acc.Status != SunoAccountStatusActive {
+				res.Items[id] = billingSnapshotOf(acc)
+				continue
+			}
+		}
+		toFetch = append(toFetch, acc)
+	}
+
+	if len(toFetch) == 0 {
+		return res, nil
+	}
+
+	var mu sync.Mutex
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(sunoBillingBatchLimit)
+
+	for _, acc := range toFetch {
+		acc := acc
+		g.Go(func() error {
+			refreshed, rerr := uc.refreshBilling(gctx, acc.ID)
+			mu.Lock()
+			defer mu.Unlock()
+			if rerr != nil {
+				acc.BillingError = rerr.Error()
+				res.Items[acc.ID] = billingSnapshotOf(acc)
+				res.Errors[acc.ID] = rerr.Error()
+				return nil
+			}
+			res.Items[acc.ID] = billingSnapshotOf(refreshed)
+			return nil
+		})
+	}
+	_ = g.Wait()
+	return res, nil
+}
+
+func billingSnapshotOf(a *SunoAccount) *SunoAccountBillingSnapshot {
+	if a == nil {
+		return nil
+	}
+	snap := &SunoAccountBillingSnapshot{
+		Tier:           a.Tier,
+		Billing:        a.Billing,
+		BillingError:   a.BillingError,
+		CooldownReason: a.CooldownReason,
+	}
+	if a.CooldownUntil != nil {
+		u := *a.CooldownUntil
+		snap.CooldownUntil = &u
+	}
+	return snap
 }
 
 // RunAction executes a bulk action across one or more accounts, continuing on
@@ -963,9 +1281,10 @@ func (uc *SunoAccountUsecase) takeRefreshRight(ctx context.Context, account *Sun
 		accCopy.TokenExpiresAt = &expCopy
 		return &oauthRefreshResult{token: jwt, account: &accCopy}
 	}
-	deadline := time.Now().Add(uc.tuning.RefreshLockWait)
+	t := uc.currentTuning(ctx)
+	deadline := time.Now().Add(t.RefreshLockWait)
 	for {
-		lockToken, err := uc.state.AcquireRefreshLock(ctx, id, uc.tuning.RefreshLockTTL)
+		lockToken, err := uc.state.AcquireRefreshLock(ctx, id, t.RefreshLockTTL)
 		if err != nil {
 			log.Warn("suno oauth refresh lock could not be taken", "account_id", id, "err", err)
 			return "", nil, nil
@@ -1002,9 +1321,10 @@ func (uc *SunoAccountUsecase) acquireAccountLock(ctx context.Context, id uuid.UU
 	if uc.state == nil {
 		return "", nil
 	}
-	deadline := time.Now().Add(uc.tuning.RefreshLockWait)
+	t := uc.currentTuning(ctx)
+	deadline := time.Now().Add(t.RefreshLockWait)
 	for {
-		token, err := uc.state.AcquireRefreshLock(ctx, id, uc.tuning.RefreshLockTTL)
+		token, err := uc.state.AcquireRefreshLock(ctx, id, t.RefreshLockTTL)
 		if err != nil {
 			log.Warn("suno account lock could not be taken", "account_id", id, "err", err)
 			return "", nil
@@ -1028,6 +1348,7 @@ func (uc *SunoAccountUsecase) clearAccountRecoveryState(ctx context.Context, id 
 	if uc.state != nil {
 		_ = uc.state.ClearAuthFailure(ctx, id)
 		_ = uc.state.ClearUnsupportedOperations(ctx, id)
+		_ = uc.state.ClearUnsupportedModels(ctx, id)
 	}
 }
 
@@ -1085,20 +1406,36 @@ func (uc *SunoAccountUsecase) recordBillingError(ctx context.Context, id uuid.UU
 	}
 	prev, _ := uc.state.GetBillingCache(ctx, id)
 	cached := &SunoAccountCachedBilling{Error: err.Error()}
-	ttl := time.Minute
-	if prev != nil && (prev.Billing != nil || len(prev.Models) > 0) {
+	if prev != nil && prev.Billing != nil {
 		cached.Tier = prev.Tier
 		cached.Billing = prev.Billing
-		cached.Models = prev.Models
-		ttl = sunoBillingCacheTTL
 	}
-	_ = uc.state.SetBillingCache(ctx, id, cached, ttl)
+	_ = uc.state.SetBillingCache(ctx, id, cached, sunoBillingErrorCacheTTL)
 }
 
 func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID) (*SunoAccount, error) {
 	if uc.oauth == nil {
 		return nil, ErrSunoUnsupportedAuthType
 	}
+	ch := uc.billingRefreshGroup.DoChan(id.String(), func() (any, error) {
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sunoBillingRefreshBudget)
+		defer cancel()
+		return uc.refreshBillingOnce(bgCtx, id)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		acc := res.Val.(*SunoAccount)
+		cp := *acc
+		return &cp, nil
+	}
+}
+
+func (uc *SunoAccountUsecase) refreshBillingOnce(ctx context.Context, id uuid.UUID) (*SunoAccount, error) {
 	accessToken, account, err := uc.AccessToken(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1125,22 +1462,78 @@ func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID) 
 	}
 
 	tier := normalizeTier(b.Tier)
-	if tier != account.Tier {
-		if updated, uerr := uc.repo.UpdateTier(ctx, id, tier); uerr == nil {
+	billing := b.Billing
+	if billing.FetchedAt.IsZero() {
+		billing.FetchedAt = uc.currentTime()
+	}
+	planID := strings.TrimSpace(billing.PlanID)
+	if planID == "" {
+		planID = account.PlanID
+	}
+	tierChanged := tier != account.Tier
+	if tierChanged || planID != account.PlanID {
+		if updated, uerr := uc.repo.UpdateProfile(ctx, id, tier, planID); uerr == nil {
 			account = updated
 		}
-		if uc.state != nil {
+		if tierChanged && uc.state != nil {
 			_ = uc.state.ClearUnsupportedOperations(ctx, id)
+			_ = uc.state.ClearUnsupportedModels(ctx, id)
 		}
 	}
 	cached := &SunoAccountCachedBilling{
 		Tier:    tier,
-		Billing: &b.Billing,
-		Models:  b.Models,
+		Billing: &billing,
 	}
 	_ = uc.state.SetBillingCache(ctx, id, cached, sunoBillingCacheTTL)
 	applyCachedBilling(account, cached)
+	uc.syncBillingCooldown(ctx, account, cached.Billing)
 	return account, nil
+}
+
+// outOfCreditsCooldownUntil decides when an exhausted or past-due account
+// should next be retried. Paid monthly plans renew credits at NextBillingAt,
+// so a 0-credit monthly account cools straight to its next billing cycle
+// instead of retrying every few minutes. Yearly plans (where NextBillingAt is
+// annual renewal rather than monthly credit reset), free accounts, past-due
+// accounts, and accounts without a valid future NextBillingAt fall back to
+// fallback (CooldownOutOfCredits).
+func outOfCreditsCooldownUntil(now time.Time, b *SunoAccountBilling, fallback time.Duration) (time.Time, string) {
+	if b != nil && b.IsPastDue {
+		return now.Add(fallback), cooldownPastDue
+	}
+	if b != nil && b.Credits <= 0 &&
+		strings.EqualFold(strings.TrimSpace(b.BillingPeriod), "month") &&
+		b.NextBillingAt != nil && b.NextBillingAt.After(now) {
+		return *b.NextBillingAt, cooldownOutOfCredits
+	}
+	return now.Add(fallback), cooldownOutOfCredits
+}
+
+// syncBillingCooldown reconciles an account's credit/past-due cooldown with a
+// freshly fetched billing snapshot. It never clears unrelated cooldowns such
+// as rate_limited, proxy_invalid, or upstream_error.
+func (uc *SunoAccountUsecase) syncBillingCooldown(ctx context.Context, account *SunoAccount, b *SunoAccountBilling) {
+	if account == nil || b == nil {
+		return
+	}
+	if b.IsPastDue || (!b.CreditsMissing && b.Credits <= 0) {
+		until, reason := outOfCreditsCooldownUntil(uc.currentTime(), b, uc.currentTuning(ctx).CooldownOutOfCredits)
+		if err := uc.repo.SetCooldown(ctx, account.ID, until, reason); err == nil {
+			if account.CooldownUntil == nil || account.CooldownUntil.Before(until) {
+				u := until
+				account.CooldownUntil = &u
+				account.CooldownReason = reason
+			}
+		}
+		return
+	}
+	if b.CreditsMissing {
+		return
+	}
+	if cleared, err := uc.repo.ClearCooldownIfReason(ctx, account.ID, cooldownOutOfCredits, cooldownPastDue); err == nil && cleared {
+		account.CooldownUntil = nil
+		account.CooldownReason = ""
+	}
 }
 
 func (uc *SunoAccountUsecase) sealCredentials(creds SunoAccountCredentials) (string, error) {
@@ -1183,7 +1576,9 @@ func applyCachedBilling(a *SunoAccount, cached *SunoAccountCachedBilling) {
 	}
 	a.Billing = cached.Billing
 	a.BillingError = cached.Error
-	a.Models = cached.Models
+	if a.PlanID == "" && cached.Billing != nil && strings.TrimSpace(cached.Billing.PlanID) != "" {
+		a.PlanID = strings.TrimSpace(cached.Billing.PlanID)
+	}
 }
 
 func oauthJWTFresh(expiresAt time.Time) bool {

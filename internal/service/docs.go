@@ -80,6 +80,10 @@ func NewDocsService(auth *biz.AuthUsecase, cookies *Cookies) *DocsService {
 func (s *DocsService) ServeHTTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
+	if !s.auth.DocsEnabled(r.Context()) {
+		writeDocsError(w, stdhttp.StatusNotFound, "not_found", "Not found")
+		return
+	}
 	if r.Method != stdhttp.MethodGet && r.Method != stdhttp.MethodHead {
 		w.WriteHeader(stdhttp.StatusMethodNotAllowed)
 		return
@@ -109,7 +113,7 @@ func (s *DocsService) ServeHTTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	if principal.Session != nil && principal.Session.Renewed && s.cookies != nil && token != "" {
-		stdhttp.SetCookie(w, s.cookies.cookie(s.cookies.sessionName, token, "/", s.cookies.sessionTTL))
+		stdhttp.SetCookie(w, s.cookies.cookie(s.cookies.sessionName, token, "/", s.auth.SessionTTL(r.Context())))
 	}
 	if principal.Access == nil || !principal.Access.Has(biz.PermSettingRead) {
 		writeDocsError(w, stdhttp.StatusForbidden, "forbidden", "Missing permission")

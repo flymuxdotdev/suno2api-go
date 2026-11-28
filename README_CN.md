@@ -128,14 +128,13 @@ docker run -d --name suno2api \
   -p 8000:8000 \
   -p 127.0.0.1:9464:9464 \
   -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_AUTH_PUBLIC_BASE_URL='https://suno.example.com' \
   -e SUNO2API_AUTH_COOKIE_SECURE='true' \
   -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
   -e SUNO2API_REDIS_ADDR='redis:6379' \
   ghcr.io/flymuxdotdev/suno2api-go:latest
 ```
 
-> **提示**：对象存储、邮件（SMTP）、OIDC 单点登录和验证码求解器等配置均可在登录管理后台后通过「系统设置」在线配置。如果设置了 `SUNO2API_DATABASE_AUTO_MIGRATE=false`，可单独运行 `./server -conf /data/conf migrate` 执行迁移。
+> **提示**：站点公网地址、会话/令牌有效期、Swagger 文档开关、OIDC 单点登录、邮件（SMTP）、验证码求解器、对象存储（S3）、音色克隆以及网关设置参数均可在登录管理后台后通过「系统设置」在线配置并多副本实时生效（无需重启）。如果设置了 `SUNO2API_DATABASE_AUTO_MIGRATE=false`，可单独运行 `./server -conf /data/conf migrate` 执行迁移。
 
 ---
 
@@ -202,7 +201,6 @@ make build-api
 | 环境变量 | 默认值 | 说明 |
 |----------|--------|------|
 | `SUNO2API_AUTH_SECRET_KEY` | *(必填)* | 32 字节以上随机密钥（`openssl rand -base64 48`），用于加密数据库中的敏感凭证（多副本须保持一致） |
-| `SUNO2API_AUTH_PUBLIC_BASE_URL` | `http://localhost:5173` | 管理控制台公网访问地址（用于邮件链接与 OIDC 回调） |
 | `SUNO2API_AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时请设为 `true` |
 | `SUNO2API_DATABASE_SOURCE` | 本地 compose Postgres | PostgreSQL 连接串（`postgres://user:pass@host:5432/db?sslmode=...`） |
 | `SUNO2API_DATABASE_AUTO_MIGRATE` | `true` | 启动时自动执行数据库迁移（内置分布式咨询锁） |
@@ -212,7 +210,6 @@ make build-api
 | `SUNO2API_HTTP_TRUSTED_PROXIES` | *(空)* | 信任的反向代理 IP/CIDR（逗号分隔），用于识别真实客户端 IP |
 | `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus 指标监听地址（留空关闭；请勿暴露到公网） |
 | `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | 是否启用内置 Asynq 后台任务队列及并发数 |
-| `SUNO2API_VOICE_ENABLED` / `_API_KEY` | `false` / *(空)* | 是否启用跨账号音色自动重建及合成服务密钥 |
 
 ### 健康检查与可观测性
 

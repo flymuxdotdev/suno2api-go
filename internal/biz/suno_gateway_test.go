@@ -1218,10 +1218,7 @@ func TestSelectCandidatesPreFiltersBeforeRedisAndHonoursGroupModels(t *testing.T
 
 	modelLacking := f.addAccount(t, "free-plan", 1, "t5")
 	f.accRepo.accounts[modelLacking.ID].GroupID = &groupID
-	_ = f.stateRepo.SetBillingCache(ctx, modelLacking.ID, &SunoAccountCachedBilling{
-		Billing: &SunoAccountBilling{Credits: 50},
-		Models:  []SunoAccountModel{{MV: StudioModelV6Mini}},
-	}, time.Minute)
+	f.accRepo.accounts[modelLacking.ID].Models = []SunoAccountModel{{MV: StudioModelV6Mini}}
 
 	all, _ := f.accRepo.List(ctx)
 	got := f.uc.selectCandidates(ctx, all, &groupID, SunoGatewayRoute{

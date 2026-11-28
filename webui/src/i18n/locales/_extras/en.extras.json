@@ -1,7 +1,9 @@
 {
   "Access was not approved on Suno.": "Access was not approved on Suno.",
   "Account type": "Account type",
+  "Add custom model ID (e.g. chirp-hawk)": "Add custom model ID (e.g. chirp-hawk)",
   "All types": "All types",
+  "Allow all": "Allow all",
   "Approve it on Suno": "Approve it on Suno",
   "Authentication": "Authentication",
   "Authorization link": "Authorization link",
@@ -14,7 +16,6 @@
   "Coming soon": "Coming soon",
   "Copy authorization link": "Copy authorization link",
   "Could not copy": "Could not copy",
-  "Could not copy to clipboard": "Could not copy to clipboard",
   "Could not copy; select the link and copy it by hand.": "Could not copy; select the link and copy it by hand.",
   "Could not exchange the authorization code with Suno. Check the callback and try again.": "Could not exchange the authorization code with Suno. Check the callback and try again.",
   "Could not start MCP authorization with Suno. Please try again.": "Could not start MCP authorization with Suno. Please try again.",
@@ -28,7 +29,9 @@
   "How to connect MCP": "How to connect MCP",
   "Import a Suno account by OAuth or MCP, and set its group, weight and proxy.": "Import a Suno account by OAuth or MCP, and set its group, weight and proxy.",
   "Import tokens": "Import tokens",
+  "Leave all unchecked to allow every model; select specific models to restrict this account.": "Leave all unchecked to allow every model; select specific models to restrict this account.",
   "Leave username and password empty if your local SMTP relay does not require authentication.": "Leave username and password empty if your local SMTP relay does not require authentication.",
+  "Loading available models…": "Loading available models…",
   "Login": "Login",
   "Login / import / export": "Login / import / export",
   "Lyrics (optional)": "Lyrics (optional)",
@@ -37,6 +40,7 @@
   "Model Settings": "Model Settings",
   "New link": "New link",
   "No code in this address.": "No code in this address.",
+  "Not known yet: the billing info has not been read.": "Not known yet: the billing info has not been read.",
   "Official API, needs MCP access": "Official API, needs MCP access",
   "Open the link in the browser signed in to this Suno account and approve. The browser then goes to an address starting with http://localhost; that page not loading is expected.": "Open the link in the browser signed in to this Suno account and approve. The browser then goes to an address starting with http://localhost; that page not loading is expected.",
   "Optional — automatically discovered when omitted.": "Optional — automatically discovered when omitted.",
@@ -44,7 +48,9 @@
   "Paste the callback URL or code": "Paste the callback URL or code",
   "Personal": "Personal",
   "Re-authorize MCP": "Re-authorize MCP",
+  "Read the models again": "Read the models again",
   "Real-request tests are coming soon.": "Real-request tests are coming soon.",
+  "Refresh now": "Refresh now",
   "Refresh page usage": "Refresh page usage",
   "Remaster": "Remaster",
   "Routing": "Routing",
@@ -68,5 +74,6 @@
   "This authorization link has expired or was already used. Copy a new link and try again.": "This authorization link has expired or was already used. Copy a new link and try again.",
   "Unavailable": "Unavailable",
   "Web session from suno.com": "Web session from suno.com",
-  "When off, the server uses the static object_storage section in config.yaml.": "When off, the server uses the static object_storage section in config.yaml."
+  "When off, the server uses the static object_storage section in config.yaml.": "When off, the server uses the static object_storage section in config.yaml.",
+  "Who can create an account and how they sign in.": "Who can create an account and how they sign in."
 }

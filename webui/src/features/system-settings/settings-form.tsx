@@ -31,6 +31,7 @@ type SettingsFormProps<T extends FieldValues> = {
   /** Without `setting:update`: fields disabled, no Save. */
   readOnly: boolean
   saving: boolean
+  extraActions?: ReactNode
   children: ReactNode
 }
 
@@ -43,6 +44,7 @@ export function SettingsForm<T extends FieldValues>({
   onSubmit,
   readOnly,
   saving,
+  extraActions,
   children,
 }: SettingsFormProps<T>) {
   const { t } = useTranslation()
@@ -65,21 +67,24 @@ export function SettingsForm<T extends FieldValues>({
           {children}
         </fieldset>
         {!readOnly && (
-          <div className='flex justify-end gap-2 border-t pt-4'>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              disabled={unchanged || saving}
-              onClick={() => form.reset()}
-            >
-              <RotateCcw />
-              {t('Reset')}
-            </Button>
-            <Button type='submit' size='sm' disabled={unchanged || saving}>
-              <Save />
-              {t('Save changes')}
-            </Button>
+          <div className='flex flex-wrap items-center justify-between gap-2 border-t pt-4'>
+            <div className='flex items-center gap-2'>{extraActions}</div>
+            <div className='flex items-center gap-2'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                disabled={unchanged || saving}
+                onClick={() => form.reset()}
+              >
+                <RotateCcw />
+                {t('Reset')}
+              </Button>
+              <Button type='submit' size='sm' disabled={unchanged || saving}>
+                <Save />
+                {t('Save changes')}
+              </Button>
+            </div>
           </div>
         )}
       </form>

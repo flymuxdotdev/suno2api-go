@@ -208,6 +208,7 @@ function build(now: number): SunoAccount[] {
         return cooling ? 0.55 + rnd() * 0.4 : 0.86 + rnd() * 0.14
       }),
       models: n === 31 ? [] : modelsFor(tier),
+      modelMapping: {},
       todayTasks: disabled ? 0 : Math.round(rnd() * 160),
       rpm: disabled || error ? 0 : Math.round(rnd() * 6),
     }

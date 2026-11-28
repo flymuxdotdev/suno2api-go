@@ -56,7 +56,7 @@ func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload)
 		}
 		return err
 	}
-	if !uc.Rebuildable() || voice.State == VoiceStateError {
+	if !uc.Rebuildable(ctx) || voice.State == VoiceStateError {
 		// A voice in error cannot be rebuilt from its sample: nothing is
 		// left to try for it.
 		return nil
@@ -125,11 +125,17 @@ func voiceBindPermanent(err error) bool {
 // voiceBindSwitchAccount reports errors that are about the account, so the
 // next one may do better. Everything else ends the rebuild.
 func voiceBindSwitchAccount(err error) bool {
-	return errors.Is(err, ErrVoiceSlotsFull) ||
-		errors.Is(err, ErrVoiceVerificationRejected) ||
-		errors.Is(err, ErrSunoTokenRefreshFailed) ||
-		SunoUpstreamStatus(err) == http.StatusUnauthorized ||
-		SunoUpstreamStatus(err) == http.StatusForbidden
+	if errors.Is(err, ErrVoiceSlotsFull) || errors.Is(err, ErrVoiceVerificationRejected) {
+		return true
+	}
+	fe := classifySunoError(err)
+	if fe == nil {
+		return false
+	}
+	return fe.Scope == ScopeAccountCapability ||
+		(fe.Stage == StageToken && fe.ShouldFailover()) ||
+		fe.StatusCode == http.StatusUnauthorized ||
+		fe.StatusCode == http.StatusForbidden
 }
 
 // bind rebuilds voice on the first account that takes it.

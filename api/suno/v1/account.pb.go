@@ -468,8 +468,10 @@ type SunoAccount struct {
 	Models              []*AccountModel        `protobuf:"bytes,25,rep,name=models,proto3" json:"models,omitempty"`
 	TodayTasks          int32                  `protobuf:"varint,26,opt,name=today_tasks,json=todayTasks,proto3" json:"today_tasks,omitempty"`
 	Rpm                 int32                  `protobuf:"varint,27,opt,name=rpm,proto3" json:"rpm,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Account-level model mapping rules (requested model or prefix* -> actual upstream model).
+	ModelMapping  map[string]string `protobuf:"bytes,28,rep,name=model_mapping,json=modelMapping,proto3" json:"model_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SunoAccount) Reset() {
@@ -684,6 +686,13 @@ func (x *SunoAccount) GetRpm() int32 {
 	return 0
 }
 
+func (x *SunoAccount) GetModelMapping() map[string]string {
+	if x != nil {
+		return x.ModelMapping
+	}
+	return nil
+}
+
 type ListSunoAccountsReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Accounts      []*SunoAccount         `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
@@ -791,11 +800,15 @@ func (x *AccountCredentialsInput) GetOauthSessionId() string {
 }
 
 type ImportSunoAccountRequest struct {
-	state         protoimpl.MessageState   `protogen:"open.v1"`
-	Credentials   *AccountCredentialsInput `protobuf:"bytes,1,opt,name=credentials,proto3" json:"credentials,omitempty"`
-	GroupId       string                   `protobuf:"bytes,2,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
-	Weight        int32                    `protobuf:"varint,3,opt,name=weight,proto3" json:"weight,omitempty"`
-	ProxyId       string                   `protobuf:"bytes,4,opt,name=proxy_id,json=proxyId,proto3" json:"proxy_id,omitempty"`
+	state       protoimpl.MessageState   `protogen:"open.v1"`
+	Credentials *AccountCredentialsInput `protobuf:"bytes,1,opt,name=credentials,proto3" json:"credentials,omitempty"`
+	GroupId     string                   `protobuf:"bytes,2,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
+	Weight      int32                    `protobuf:"varint,3,opt,name=weight,proto3" json:"weight,omitempty"`
+	ProxyId     string                   `protobuf:"bytes,4,opt,name=proxy_id,json=proxyId,proto3" json:"proxy_id,omitempty"`
+	// User-managed model whitelist for this account. Empty means unrestricted (all models).
+	Models []*AccountModel `protobuf:"bytes,5,rep,name=models,proto3" json:"models,omitempty"`
+	// Optional model mapping rules (requested model or prefix* -> actual upstream model).
+	ModelMapping  map[string]string `protobuf:"bytes,6,rep,name=model_mapping,json=modelMapping,proto3" json:"model_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -858,12 +871,30 @@ func (x *ImportSunoAccountRequest) GetProxyId() string {
 	return ""
 }
 
+func (x *ImportSunoAccountRequest) GetModels() []*AccountModel {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *ImportSunoAccountRequest) GetModelMapping() map[string]string {
+	if x != nil {
+		return x.ModelMapping
+	}
+	return nil
+}
+
 type BatchImportSunoAccountsRequest struct {
-	state         protoimpl.MessageState     `protogen:"open.v1"`
-	Accounts      []*AccountCredentialsInput `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
-	GroupId       string                     `protobuf:"bytes,2,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
-	Weight        int32                      `protobuf:"varint,3,opt,name=weight,proto3" json:"weight,omitempty"`
-	ProxyId       string                     `protobuf:"bytes,4,opt,name=proxy_id,json=proxyId,proto3" json:"proxy_id,omitempty"`
+	state    protoimpl.MessageState     `protogen:"open.v1"`
+	Accounts []*AccountCredentialsInput `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
+	GroupId  string                     `protobuf:"bytes,2,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
+	Weight   int32                      `protobuf:"varint,3,opt,name=weight,proto3" json:"weight,omitempty"`
+	ProxyId  string                     `protobuf:"bytes,4,opt,name=proxy_id,json=proxyId,proto3" json:"proxy_id,omitempty"`
+	// User-managed model whitelist applied to all imported accounts. Empty means unrestricted.
+	Models []*AccountModel `protobuf:"bytes,5,rep,name=models,proto3" json:"models,omitempty"`
+	// Optional model mapping rules applied to all imported accounts.
+	ModelMapping  map[string]string `protobuf:"bytes,6,rep,name=model_mapping,json=modelMapping,proto3" json:"model_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -924,6 +955,20 @@ func (x *BatchImportSunoAccountsRequest) GetProxyId() string {
 		return x.ProxyId
 	}
 	return ""
+}
+
+func (x *BatchImportSunoAccountsRequest) GetModels() []*AccountModel {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *BatchImportSunoAccountsRequest) GetModelMapping() map[string]string {
+	if x != nil {
+		return x.ModelMapping
+	}
+	return nil
 }
 
 type BatchImportSunoAccountsReply struct {
@@ -1039,14 +1084,18 @@ func (x *ReimportSunoAccountTokenRequest) GetCredentials() *AccountCredentialsIn
 }
 
 type UpdateSunoAccountRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Note          string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
-	Priority      int32                  `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
-	Weight        int32                  `protobuf:"varint,5,opt,name=weight,proto3" json:"weight,omitempty"`
-	GroupId       string                 `protobuf:"bytes,6,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
-	ProxyId       string                 `protobuf:"bytes,7,opt,name=proxy_id,json=proxyId,proto3" json:"proxy_id,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name     string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Note     string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	Priority int32                  `protobuf:"varint,4,opt,name=priority,proto3" json:"priority,omitempty"`
+	Weight   int32                  `protobuf:"varint,5,opt,name=weight,proto3" json:"weight,omitempty"`
+	GroupId  string                 `protobuf:"bytes,6,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
+	ProxyId  string                 `protobuf:"bytes,7,opt,name=proxy_id,json=proxyId,proto3" json:"proxy_id,omitempty"`
+	// User-managed model whitelist. Empty clears restrictions (all models).
+	Models []*AccountModel `protobuf:"bytes,8,rep,name=models,proto3" json:"models,omitempty"`
+	// Account-level model mapping rules. Empty clears mappings.
+	ModelMapping  map[string]string `protobuf:"bytes,9,rep,name=model_mapping,json=modelMapping,proto3" json:"model_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1128,6 +1177,20 @@ func (x *UpdateSunoAccountRequest) GetProxyId() string {
 		return x.ProxyId
 	}
 	return ""
+}
+
+func (x *UpdateSunoAccountRequest) GetModels() []*AccountModel {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *UpdateSunoAccountRequest) GetModelMapping() map[string]string {
+	if x != nil {
+		return x.ModelMapping
+	}
+	return nil
 }
 
 type ReorderSunoAccountsRequest struct {
@@ -1332,6 +1395,394 @@ func (x *RefreshSunoAccountBillingRequest) GetId() string {
 	return ""
 }
 
+type BatchGetSunoAccountBillingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ids           []string               `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
+	Force         bool                   `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BatchGetSunoAccountBillingRequest) Reset() {
+	*x = BatchGetSunoAccountBillingRequest{}
+	mi := &file_suno_v1_account_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BatchGetSunoAccountBillingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BatchGetSunoAccountBillingRequest) ProtoMessage() {}
+
+func (x *BatchGetSunoAccountBillingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_account_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BatchGetSunoAccountBillingRequest.ProtoReflect.Descriptor instead.
+func (*BatchGetSunoAccountBillingRequest) Descriptor() ([]byte, []int) {
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *BatchGetSunoAccountBillingRequest) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+func (x *BatchGetSunoAccountBillingRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+type AccountBillingSnapshot struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Tier           string                 `protobuf:"bytes,1,opt,name=tier,proto3" json:"tier,omitempty"`
+	Billing        *AccountBilling        `protobuf:"bytes,2,opt,name=billing,proto3" json:"billing,omitempty"`
+	BillingError   string                 `protobuf:"bytes,3,opt,name=billing_error,json=billingError,proto3" json:"billing_error,omitempty"`
+	CooldownUntil  *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=cooldown_until,json=cooldownUntil,proto3" json:"cooldown_until,omitempty"`
+	CooldownReason string                 `protobuf:"bytes,6,opt,name=cooldown_reason,json=cooldownReason,proto3" json:"cooldown_reason,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AccountBillingSnapshot) Reset() {
+	*x = AccountBillingSnapshot{}
+	mi := &file_suno_v1_account_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AccountBillingSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AccountBillingSnapshot) ProtoMessage() {}
+
+func (x *AccountBillingSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_account_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AccountBillingSnapshot.ProtoReflect.Descriptor instead.
+func (*AccountBillingSnapshot) Descriptor() ([]byte, []int) {
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *AccountBillingSnapshot) GetTier() string {
+	if x != nil {
+		return x.Tier
+	}
+	return ""
+}
+
+func (x *AccountBillingSnapshot) GetBilling() *AccountBilling {
+	if x != nil {
+		return x.Billing
+	}
+	return nil
+}
+
+func (x *AccountBillingSnapshot) GetBillingError() string {
+	if x != nil {
+		return x.BillingError
+	}
+	return ""
+}
+
+func (x *AccountBillingSnapshot) GetCooldownUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CooldownUntil
+	}
+	return nil
+}
+
+func (x *AccountBillingSnapshot) GetCooldownReason() string {
+	if x != nil {
+		return x.CooldownReason
+	}
+	return ""
+}
+
+type BatchGetSunoAccountBillingReply struct {
+	state         protoimpl.MessageState             `protogen:"open.v1"`
+	Items         map[string]*AccountBillingSnapshot `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Errors        map[string]string                  `protobuf:"bytes,2,rep,name=errors,proto3" json:"errors,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BatchGetSunoAccountBillingReply) Reset() {
+	*x = BatchGetSunoAccountBillingReply{}
+	mi := &file_suno_v1_account_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BatchGetSunoAccountBillingReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BatchGetSunoAccountBillingReply) ProtoMessage() {}
+
+func (x *BatchGetSunoAccountBillingReply) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_account_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BatchGetSunoAccountBillingReply.ProtoReflect.Descriptor instead.
+func (*BatchGetSunoAccountBillingReply) Descriptor() ([]byte, []int) {
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *BatchGetSunoAccountBillingReply) GetItems() map[string]*AccountBillingSnapshot {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *BatchGetSunoAccountBillingReply) GetErrors() map[string]string {
+	if x != nil {
+		return x.Errors
+	}
+	return nil
+}
+
+type ProbeSunoAccountModelsRequest struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Credentials   *AccountCredentialsInput `protobuf:"bytes,1,opt,name=credentials,proto3" json:"credentials,omitempty"`
+	ProxyId       string                   `protobuf:"bytes,2,opt,name=proxy_id,json=proxyId,proto3" json:"proxy_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeSunoAccountModelsRequest) Reset() {
+	*x = ProbeSunoAccountModelsRequest{}
+	mi := &file_suno_v1_account_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeSunoAccountModelsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeSunoAccountModelsRequest) ProtoMessage() {}
+
+func (x *ProbeSunoAccountModelsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_account_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeSunoAccountModelsRequest.ProtoReflect.Descriptor instead.
+func (*ProbeSunoAccountModelsRequest) Descriptor() ([]byte, []int) {
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ProbeSunoAccountModelsRequest) GetCredentials() *AccountCredentialsInput {
+	if x != nil {
+		return x.Credentials
+	}
+	return nil
+}
+
+func (x *ProbeSunoAccountModelsRequest) GetProxyId() string {
+	if x != nil {
+		return x.ProxyId
+	}
+	return ""
+}
+
+type ProbeSunoAccountModelsReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Tier          string                 `protobuf:"bytes,2,opt,name=tier,proto3" json:"tier,omitempty"`
+	Models        []*AccountModel        `protobuf:"bytes,3,rep,name=models,proto3" json:"models,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeSunoAccountModelsReply) Reset() {
+	*x = ProbeSunoAccountModelsReply{}
+	mi := &file_suno_v1_account_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeSunoAccountModelsReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeSunoAccountModelsReply) ProtoMessage() {}
+
+func (x *ProbeSunoAccountModelsReply) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_account_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeSunoAccountModelsReply.ProtoReflect.Descriptor instead.
+func (*ProbeSunoAccountModelsReply) Descriptor() ([]byte, []int) {
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ProbeSunoAccountModelsReply) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProbeSunoAccountModelsReply) GetTier() string {
+	if x != nil {
+		return x.Tier
+	}
+	return ""
+}
+
+func (x *ProbeSunoAccountModelsReply) GetModels() []*AccountModel {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+type FetchSunoAccountModelsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchSunoAccountModelsRequest) Reset() {
+	*x = FetchSunoAccountModelsRequest{}
+	mi := &file_suno_v1_account_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchSunoAccountModelsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchSunoAccountModelsRequest) ProtoMessage() {}
+
+func (x *FetchSunoAccountModelsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_account_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchSunoAccountModelsRequest.ProtoReflect.Descriptor instead.
+func (*FetchSunoAccountModelsRequest) Descriptor() ([]byte, []int) {
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *FetchSunoAccountModelsRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type FetchSunoAccountModelsReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tier          string                 `protobuf:"bytes,1,opt,name=tier,proto3" json:"tier,omitempty"`
+	Models        []*AccountModel        `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchSunoAccountModelsReply) Reset() {
+	*x = FetchSunoAccountModelsReply{}
+	mi := &file_suno_v1_account_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchSunoAccountModelsReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchSunoAccountModelsReply) ProtoMessage() {}
+
+func (x *FetchSunoAccountModelsReply) ProtoReflect() protoreflect.Message {
+	mi := &file_suno_v1_account_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchSunoAccountModelsReply.ProtoReflect.Descriptor instead.
+func (*FetchSunoAccountModelsReply) Descriptor() ([]byte, []int) {
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *FetchSunoAccountModelsReply) GetTier() string {
+	if x != nil {
+		return x.Tier
+	}
+	return ""
+}
+
+func (x *FetchSunoAccountModelsReply) GetModels() []*AccountModel {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
 type TestSunoAccountGenerateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1352,7 +1803,7 @@ type TestSunoAccountGenerateRequest struct {
 
 func (x *TestSunoAccountGenerateRequest) Reset() {
 	*x = TestSunoAccountGenerateRequest{}
-	mi := &file_suno_v1_account_proto_msgTypes[18]
+	mi := &file_suno_v1_account_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1364,7 +1815,7 @@ func (x *TestSunoAccountGenerateRequest) String() string {
 func (*TestSunoAccountGenerateRequest) ProtoMessage() {}
 
 func (x *TestSunoAccountGenerateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[18]
+	mi := &file_suno_v1_account_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1377,7 +1828,7 @@ func (x *TestSunoAccountGenerateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestSunoAccountGenerateRequest.ProtoReflect.Descriptor instead.
 func (*TestSunoAccountGenerateRequest) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{18}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *TestSunoAccountGenerateRequest) GetId() string {
@@ -1478,7 +1929,7 @@ type SunoAccountTestClip struct {
 
 func (x *SunoAccountTestClip) Reset() {
 	*x = SunoAccountTestClip{}
-	mi := &file_suno_v1_account_proto_msgTypes[19]
+	mi := &file_suno_v1_account_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1490,7 +1941,7 @@ func (x *SunoAccountTestClip) String() string {
 func (*SunoAccountTestClip) ProtoMessage() {}
 
 func (x *SunoAccountTestClip) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[19]
+	mi := &file_suno_v1_account_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1503,7 +1954,7 @@ func (x *SunoAccountTestClip) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoAccountTestClip.ProtoReflect.Descriptor instead.
 func (*SunoAccountTestClip) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{19}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SunoAccountTestClip) GetId() string {
@@ -1605,7 +2056,7 @@ type SunoAccountTestEvent struct {
 
 func (x *SunoAccountTestEvent) Reset() {
 	*x = SunoAccountTestEvent{}
-	mi := &file_suno_v1_account_proto_msgTypes[20]
+	mi := &file_suno_v1_account_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1617,7 +2068,7 @@ func (x *SunoAccountTestEvent) String() string {
 func (*SunoAccountTestEvent) ProtoMessage() {}
 
 func (x *SunoAccountTestEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_suno_v1_account_proto_msgTypes[20]
+	mi := &file_suno_v1_account_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1630,7 +2081,7 @@ func (x *SunoAccountTestEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SunoAccountTestEvent.ProtoReflect.Descriptor instead.
 func (*SunoAccountTestEvent) Descriptor() ([]byte, []int) {
-	return file_suno_v1_account_proto_rawDescGZIP(), []int{20}
+	return file_suno_v1_account_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *SunoAccountTestEvent) GetStage() string {
@@ -1712,7 +2163,7 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"is_default\x18\x05 \x01(\bR\tisDefault\"D\n" +
 	"\x13AccountHealthBucket\x12\x19\n" +
 	"\bhas_data\x18\x01 \x01(\bR\ahasData\x12\x12\n" +
-	"\x04rate\x18\x02 \x01(\x01R\x04rate\"\xfe\a\n" +
+	"\x04rate\x18\x02 \x01(\x01R\x04rate\"\x8c\t\n" +
 	"\vSunoAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1743,30 +2194,44 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x06models\x18\x19 \x03(\v2\x15.suno.v1.AccountModelR\x06models\x12\x1f\n" +
 	"\vtoday_tasks\x18\x1a \x01(\x05R\n" +
 	"todayTasks\x12\x10\n" +
-	"\x03rpm\x18\x1b \x01(\x05R\x03rpm\"I\n" +
+	"\x03rpm\x18\x1b \x01(\x05R\x03rpm\x12K\n" +
+	"\rmodel_mapping\x18\x1c \x03(\v2&.suno.v1.SunoAccount.ModelMappingEntryR\fmodelMapping\x1a?\n" +
+	"\x11ModelMappingEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"I\n" +
 	"\x15ListSunoAccountsReply\x120\n" +
 	"\baccounts\x18\x01 \x03(\v2\x14.suno.v1.SunoAccountR\baccounts\"\x95\x01\n" +
 	"\x17AccountCredentialsInput\x12 \n" +
 	"\tauth_type\x18\x01 \x01(\tB\x03\xe0A\x02R\bauthType\x12.\n" +
 	"\x13oauth_refresh_token\x18\x06 \x01(\tR\x11oauthRefreshToken\x12(\n" +
-	"\x10oauth_session_id\x18\a \x01(\tR\x0eoauthSessionId\"\xb1\x01\n" +
+	"\x10oauth_session_id\x18\a \x01(\tR\x0eoauthSessionId\"\xfb\x02\n" +
 	"\x18ImportSunoAccountRequest\x12G\n" +
 	"\vcredentials\x18\x01 \x01(\v2 .suno.v1.AccountCredentialsInputB\x03\xe0A\x02R\vcredentials\x12\x19\n" +
 	"\bgroup_id\x18\x02 \x01(\tR\agroupId\x12\x16\n" +
 	"\x06weight\x18\x03 \x01(\x05R\x06weight\x12\x19\n" +
-	"\bproxy_id\x18\x04 \x01(\tR\aproxyId\"\xb1\x01\n" +
+	"\bproxy_id\x18\x04 \x01(\tR\aproxyId\x12-\n" +
+	"\x06models\x18\x05 \x03(\v2\x15.suno.v1.AccountModelR\x06models\x12X\n" +
+	"\rmodel_mapping\x18\x06 \x03(\v23.suno.v1.ImportSunoAccountRequest.ModelMappingEntryR\fmodelMapping\x1a?\n" +
+	"\x11ModelMappingEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x81\x03\n" +
 	"\x1eBatchImportSunoAccountsRequest\x12A\n" +
 	"\baccounts\x18\x01 \x03(\v2 .suno.v1.AccountCredentialsInputB\x03\xe0A\x02R\baccounts\x12\x19\n" +
 	"\bgroup_id\x18\x02 \x01(\tR\agroupId\x12\x16\n" +
 	"\x06weight\x18\x03 \x01(\x05R\x06weight\x12\x19\n" +
-	"\bproxy_id\x18\x04 \x01(\tR\aproxyId\"j\n" +
+	"\bproxy_id\x18\x04 \x01(\tR\aproxyId\x12-\n" +
+	"\x06models\x18\x05 \x03(\v2\x15.suno.v1.AccountModelR\x06models\x12^\n" +
+	"\rmodel_mapping\x18\x06 \x03(\v29.suno.v1.BatchImportSunoAccountsRequest.ModelMappingEntryR\fmodelMapping\x1a?\n" +
+	"\x11ModelMappingEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"j\n" +
 	"\x1cBatchImportSunoAccountsReply\x12\x1a\n" +
 	"\bimported\x18\x01 \x01(\x05R\bimported\x12\x16\n" +
 	"\x06failed\x18\x02 \x01(\x05R\x06failed\x12\x16\n" +
 	"\x06errors\x18\x03 \x03(\tR\x06errors\"\x7f\n" +
 	"\x1fReimportSunoAccountTokenRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12G\n" +
-	"\vcredentials\x18\x02 \x01(\v2 .suno.v1.AccountCredentialsInputB\x03\xe0A\x02R\vcredentials\"\xc1\x01\n" +
+	"\vcredentials\x18\x02 \x01(\v2 .suno.v1.AccountCredentialsInputB\x03\xe0A\x02R\vcredentials\"\x8b\x03\n" +
 	"\x18UpdateSunoAccountRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1774,7 +2239,12 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\bpriority\x18\x04 \x01(\x05R\bpriority\x12\x16\n" +
 	"\x06weight\x18\x05 \x01(\x05R\x06weight\x12\x19\n" +
 	"\bgroup_id\x18\x06 \x01(\tR\agroupId\x12\x19\n" +
-	"\bproxy_id\x18\a \x01(\tR\aproxyId\"3\n" +
+	"\bproxy_id\x18\a \x01(\tR\aproxyId\x12-\n" +
+	"\x06models\x18\b \x03(\v2\x15.suno.v1.AccountModelR\x06models\x12X\n" +
+	"\rmodel_mapping\x18\t \x03(\v23.suno.v1.UpdateSunoAccountRequest.ModelMappingEntryR\fmodelMapping\x1a?\n" +
+	"\x11ModelMappingEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"3\n" +
 	"\x1aReorderSunoAccountsRequest\x12\x15\n" +
 	"\x03ids\x18\x01 \x03(\tB\x03\xe0A\x02R\x03ids\"Q\n" +
 	"\x1bRunSunoAccountActionRequest\x12\x1b\n" +
@@ -1785,7 +2255,38 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x06failed\x18\x02 \x01(\x05R\x06failed\x12\x16\n" +
 	"\x06errors\x18\x03 \x03(\tR\x06errors\"7\n" +
 	" RefreshSunoAccountBillingRequest\x12\x13\n" +
-	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\"\x89\x03\n" +
+	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\"P\n" +
+	"!BatchGetSunoAccountBillingRequest\x12\x15\n" +
+	"\x03ids\x18\x01 \x03(\tB\x03\xe0A\x02R\x03ids\x12\x14\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\"\xf0\x01\n" +
+	"\x16AccountBillingSnapshot\x12\x12\n" +
+	"\x04tier\x18\x01 \x01(\tR\x04tier\x121\n" +
+	"\abilling\x18\x02 \x01(\v2\x17.suno.v1.AccountBillingR\abilling\x12#\n" +
+	"\rbilling_error\x18\x03 \x01(\tR\fbillingError\x12A\n" +
+	"\x0ecooldown_until\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\rcooldownUntil\x12'\n" +
+	"\x0fcooldown_reason\x18\x06 \x01(\tR\x0ecooldownReason\"\xd0\x02\n" +
+	"\x1fBatchGetSunoAccountBillingReply\x12I\n" +
+	"\x05items\x18\x01 \x03(\v23.suno.v1.BatchGetSunoAccountBillingReply.ItemsEntryR\x05items\x12L\n" +
+	"\x06errors\x18\x02 \x03(\v24.suno.v1.BatchGetSunoAccountBillingReply.ErrorsEntryR\x06errors\x1aY\n" +
+	"\n" +
+	"ItemsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x125\n" +
+	"\x05value\x18\x02 \x01(\v2\x1f.suno.v1.AccountBillingSnapshotR\x05value:\x028\x01\x1a9\n" +
+	"\vErrorsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x83\x01\n" +
+	"\x1dProbeSunoAccountModelsRequest\x12G\n" +
+	"\vcredentials\x18\x01 \x01(\v2 .suno.v1.AccountCredentialsInputB\x03\xe0A\x02R\vcredentials\x12\x19\n" +
+	"\bproxy_id\x18\x02 \x01(\tR\aproxyId\"t\n" +
+	"\x1bProbeSunoAccountModelsReply\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04tier\x18\x02 \x01(\tR\x04tier\x12-\n" +
+	"\x06models\x18\x03 \x03(\v2\x15.suno.v1.AccountModelR\x06models\"4\n" +
+	"\x1dFetchSunoAccountModelsRequest\x12\x13\n" +
+	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\"`\n" +
+	"\x1bFetchSunoAccountModelsReply\x12\x12\n" +
+	"\x04tier\x18\x01 \x01(\tR\x04tier\x12-\n" +
+	"\x06models\x18\x02 \x03(\v2\x15.suno.v1.AccountModelR\x06models\"\x89\x03\n" +
 	"\x1eTestSunoAccountGenerateRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12 \n" +
@@ -1824,7 +2325,7 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x04 \x01(\tR\trequestId\x122\n" +
 	"\x05clips\x18\x05 \x03(\v2\x1c.suno.v1.SunoAccountTestClipR\x05clips\x12\x14\n" +
-	"\x05error\x18\x06 \x01(\tR\x05error2\xf7\t\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error2\xda\r\n" +
 	"\x12SunoAccountService\x12l\n" +
 	"\x10ListSunoAccounts\x12\x16.google.protobuf.Empty\x1a\x1e.suno.v1.ListSunoAccountsReply\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/api/admin/suno/accounts\x12x\n" +
 	"\x11ImportSunoAccount\x12!.suno.v1.ImportSunoAccountRequest\x1a\x14.suno.v1.SunoAccount\"*\x82\xd3\xe4\x93\x02$:\x01*\"\x1f/api/admin/suno/accounts/import\x12\x9b\x01\n" +
@@ -1833,7 +2334,10 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x11UpdateSunoAccount\x12!.suno.v1.UpdateSunoAccountRequest\x1a\x14.suno.v1.SunoAccount\"(\x82\xd3\xe4\x93\x02\":\x01*2\x1d/api/admin/suno/accounts/{id}\x12\x7f\n" +
 	"\x13ReorderSunoAccounts\x12#.suno.v1.ReorderSunoAccountsRequest\x1a\x16.google.protobuf.Empty\"+\x82\xd3\xe4\x93\x02%:\x01*\" /api/admin/suno/accounts/reorder\x12\x8d\x01\n" +
 	"\x14RunSunoAccountAction\x12$.suno.v1.RunSunoAccountActionRequest\x1a\".suno.v1.RunSunoAccountActionReply\"+\x82\xd3\xe4\x93\x02%:\x01*\" /api/admin/suno/accounts/actions\x12\x96\x01\n" +
-	"\x19RefreshSunoAccountBilling\x12).suno.v1.RefreshSunoAccountBillingRequest\x1a\x14.suno.v1.SunoAccount\"8\x82\xd3\xe4\x93\x022:\x01*\"-/api/admin/suno/accounts/{id}/refresh-billing\x12\xa8\x01\n" +
+	"\x19RefreshSunoAccountBilling\x12).suno.v1.RefreshSunoAccountBillingRequest\x1a\x14.suno.v1.SunoAccount\"8\x82\xd3\xe4\x93\x022:\x01*\"-/api/admin/suno/accounts/{id}/refresh-billing\x12\xa5\x01\n" +
+	"\x1aBatchGetSunoAccountBilling\x12*.suno.v1.BatchGetSunoAccountBillingRequest\x1a(.suno.v1.BatchGetSunoAccountBillingReply\"1\x82\xd3\xe4\x93\x02+:\x01*\"&/api/admin/suno/accounts/billing/batch\x12\x98\x01\n" +
+	"\x16ProbeSunoAccountModels\x12&.suno.v1.ProbeSunoAccountModelsRequest\x1a$.suno.v1.ProbeSunoAccountModelsReply\"0\x82\xd3\xe4\x93\x02*:\x01*\"%/api/admin/suno/accounts/probe-models\x12\x9d\x01\n" +
+	"\x16FetchSunoAccountModels\x12&.suno.v1.FetchSunoAccountModelsRequest\x1a$.suno.v1.FetchSunoAccountModelsReply\"5\x82\xd3\xe4\x93\x02/:\x01*\"*/api/admin/suno/accounts/{id}/fetch-models\x12\xa8\x01\n" +
 	"\x1dTestSunoAccountGenerateStream\x12'.suno.v1.TestSunoAccountGenerateRequest\x1a\x1d.suno.v1.SunoAccountTestEvent\"=\x82\xd3\xe4\x93\x027:\x01*\"2/api/admin/suno/accounts/{id}/test-generate/stream0\x01B.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (
@@ -1848,73 +2352,107 @@ func file_suno_v1_account_proto_rawDescGZIP() []byte {
 	return file_suno_v1_account_proto_rawDescData
 }
 
-var file_suno_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_suno_v1_account_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_suno_v1_account_proto_goTypes = []any{
-	(*AccountGroupRef)(nil),                  // 0: suno.v1.AccountGroupRef
-	(*AccountProxyRef)(nil),                  // 1: suno.v1.AccountProxyRef
-	(*AccountBillingReplenish)(nil),          // 2: suno.v1.AccountBillingReplenish
-	(*AccountBilling)(nil),                   // 3: suno.v1.AccountBilling
-	(*AccountModel)(nil),                     // 4: suno.v1.AccountModel
-	(*AccountHealthBucket)(nil),              // 5: suno.v1.AccountHealthBucket
-	(*SunoAccount)(nil),                      // 6: suno.v1.SunoAccount
-	(*ListSunoAccountsReply)(nil),            // 7: suno.v1.ListSunoAccountsReply
-	(*AccountCredentialsInput)(nil),          // 8: suno.v1.AccountCredentialsInput
-	(*ImportSunoAccountRequest)(nil),         // 9: suno.v1.ImportSunoAccountRequest
-	(*BatchImportSunoAccountsRequest)(nil),   // 10: suno.v1.BatchImportSunoAccountsRequest
-	(*BatchImportSunoAccountsReply)(nil),     // 11: suno.v1.BatchImportSunoAccountsReply
-	(*ReimportSunoAccountTokenRequest)(nil),  // 12: suno.v1.ReimportSunoAccountTokenRequest
-	(*UpdateSunoAccountRequest)(nil),         // 13: suno.v1.UpdateSunoAccountRequest
-	(*ReorderSunoAccountsRequest)(nil),       // 14: suno.v1.ReorderSunoAccountsRequest
-	(*RunSunoAccountActionRequest)(nil),      // 15: suno.v1.RunSunoAccountActionRequest
-	(*RunSunoAccountActionReply)(nil),        // 16: suno.v1.RunSunoAccountActionReply
-	(*RefreshSunoAccountBillingRequest)(nil), // 17: suno.v1.RefreshSunoAccountBillingRequest
-	(*TestSunoAccountGenerateRequest)(nil),   // 18: suno.v1.TestSunoAccountGenerateRequest
-	(*SunoAccountTestClip)(nil),              // 19: suno.v1.SunoAccountTestClip
-	(*SunoAccountTestEvent)(nil),             // 20: suno.v1.SunoAccountTestEvent
-	(*timestamppb.Timestamp)(nil),            // 21: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                    // 22: google.protobuf.Empty
+	(*AccountGroupRef)(nil),                   // 0: suno.v1.AccountGroupRef
+	(*AccountProxyRef)(nil),                   // 1: suno.v1.AccountProxyRef
+	(*AccountBillingReplenish)(nil),           // 2: suno.v1.AccountBillingReplenish
+	(*AccountBilling)(nil),                    // 3: suno.v1.AccountBilling
+	(*AccountModel)(nil),                      // 4: suno.v1.AccountModel
+	(*AccountHealthBucket)(nil),               // 5: suno.v1.AccountHealthBucket
+	(*SunoAccount)(nil),                       // 6: suno.v1.SunoAccount
+	(*ListSunoAccountsReply)(nil),             // 7: suno.v1.ListSunoAccountsReply
+	(*AccountCredentialsInput)(nil),           // 8: suno.v1.AccountCredentialsInput
+	(*ImportSunoAccountRequest)(nil),          // 9: suno.v1.ImportSunoAccountRequest
+	(*BatchImportSunoAccountsRequest)(nil),    // 10: suno.v1.BatchImportSunoAccountsRequest
+	(*BatchImportSunoAccountsReply)(nil),      // 11: suno.v1.BatchImportSunoAccountsReply
+	(*ReimportSunoAccountTokenRequest)(nil),   // 12: suno.v1.ReimportSunoAccountTokenRequest
+	(*UpdateSunoAccountRequest)(nil),          // 13: suno.v1.UpdateSunoAccountRequest
+	(*ReorderSunoAccountsRequest)(nil),        // 14: suno.v1.ReorderSunoAccountsRequest
+	(*RunSunoAccountActionRequest)(nil),       // 15: suno.v1.RunSunoAccountActionRequest
+	(*RunSunoAccountActionReply)(nil),         // 16: suno.v1.RunSunoAccountActionReply
+	(*RefreshSunoAccountBillingRequest)(nil),  // 17: suno.v1.RefreshSunoAccountBillingRequest
+	(*BatchGetSunoAccountBillingRequest)(nil), // 18: suno.v1.BatchGetSunoAccountBillingRequest
+	(*AccountBillingSnapshot)(nil),            // 19: suno.v1.AccountBillingSnapshot
+	(*BatchGetSunoAccountBillingReply)(nil),   // 20: suno.v1.BatchGetSunoAccountBillingReply
+	(*ProbeSunoAccountModelsRequest)(nil),     // 21: suno.v1.ProbeSunoAccountModelsRequest
+	(*ProbeSunoAccountModelsReply)(nil),       // 22: suno.v1.ProbeSunoAccountModelsReply
+	(*FetchSunoAccountModelsRequest)(nil),     // 23: suno.v1.FetchSunoAccountModelsRequest
+	(*FetchSunoAccountModelsReply)(nil),       // 24: suno.v1.FetchSunoAccountModelsReply
+	(*TestSunoAccountGenerateRequest)(nil),    // 25: suno.v1.TestSunoAccountGenerateRequest
+	(*SunoAccountTestClip)(nil),               // 26: suno.v1.SunoAccountTestClip
+	(*SunoAccountTestEvent)(nil),              // 27: suno.v1.SunoAccountTestEvent
+	nil,                                       // 28: suno.v1.SunoAccount.ModelMappingEntry
+	nil,                                       // 29: suno.v1.ImportSunoAccountRequest.ModelMappingEntry
+	nil,                                       // 30: suno.v1.BatchImportSunoAccountsRequest.ModelMappingEntry
+	nil,                                       // 31: suno.v1.UpdateSunoAccountRequest.ModelMappingEntry
+	nil,                                       // 32: suno.v1.BatchGetSunoAccountBillingReply.ItemsEntry
+	nil,                                       // 33: suno.v1.BatchGetSunoAccountBillingReply.ErrorsEntry
+	(*timestamppb.Timestamp)(nil),             // 34: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                     // 35: google.protobuf.Empty
 }
 var file_suno_v1_account_proto_depIdxs = []int32{
-	21, // 0: suno.v1.AccountBilling.next_billing_at:type_name -> google.protobuf.Timestamp
+	34, // 0: suno.v1.AccountBilling.next_billing_at:type_name -> google.protobuf.Timestamp
 	2,  // 1: suno.v1.AccountBilling.replenish:type_name -> suno.v1.AccountBillingReplenish
-	21, // 2: suno.v1.AccountBilling.fetched_at:type_name -> google.protobuf.Timestamp
-	21, // 3: suno.v1.SunoAccount.cooldown_until:type_name -> google.protobuf.Timestamp
+	34, // 2: suno.v1.AccountBilling.fetched_at:type_name -> google.protobuf.Timestamp
+	34, // 3: suno.v1.SunoAccount.cooldown_until:type_name -> google.protobuf.Timestamp
 	3,  // 4: suno.v1.SunoAccount.billing:type_name -> suno.v1.AccountBilling
 	0,  // 5: suno.v1.SunoAccount.group:type_name -> suno.v1.AccountGroupRef
 	1,  // 6: suno.v1.SunoAccount.proxy:type_name -> suno.v1.AccountProxyRef
-	21, // 7: suno.v1.SunoAccount.token_expires_at:type_name -> google.protobuf.Timestamp
-	21, // 8: suno.v1.SunoAccount.last_used_at:type_name -> google.protobuf.Timestamp
-	21, // 9: suno.v1.SunoAccount.created_at:type_name -> google.protobuf.Timestamp
+	34, // 7: suno.v1.SunoAccount.token_expires_at:type_name -> google.protobuf.Timestamp
+	34, // 8: suno.v1.SunoAccount.last_used_at:type_name -> google.protobuf.Timestamp
+	34, // 9: suno.v1.SunoAccount.created_at:type_name -> google.protobuf.Timestamp
 	5,  // 10: suno.v1.SunoAccount.health:type_name -> suno.v1.AccountHealthBucket
 	4,  // 11: suno.v1.SunoAccount.models:type_name -> suno.v1.AccountModel
-	6,  // 12: suno.v1.ListSunoAccountsReply.accounts:type_name -> suno.v1.SunoAccount
-	8,  // 13: suno.v1.ImportSunoAccountRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
-	8,  // 14: suno.v1.BatchImportSunoAccountsRequest.accounts:type_name -> suno.v1.AccountCredentialsInput
-	8,  // 15: suno.v1.ReimportSunoAccountTokenRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
-	19, // 16: suno.v1.SunoAccountTestEvent.clips:type_name -> suno.v1.SunoAccountTestClip
-	22, // 17: suno.v1.SunoAccountService.ListSunoAccounts:input_type -> google.protobuf.Empty
-	9,  // 18: suno.v1.SunoAccountService.ImportSunoAccount:input_type -> suno.v1.ImportSunoAccountRequest
-	10, // 19: suno.v1.SunoAccountService.BatchImportSunoAccounts:input_type -> suno.v1.BatchImportSunoAccountsRequest
-	12, // 20: suno.v1.SunoAccountService.ReimportSunoAccountToken:input_type -> suno.v1.ReimportSunoAccountTokenRequest
-	13, // 21: suno.v1.SunoAccountService.UpdateSunoAccount:input_type -> suno.v1.UpdateSunoAccountRequest
-	14, // 22: suno.v1.SunoAccountService.ReorderSunoAccounts:input_type -> suno.v1.ReorderSunoAccountsRequest
-	15, // 23: suno.v1.SunoAccountService.RunSunoAccountAction:input_type -> suno.v1.RunSunoAccountActionRequest
-	17, // 24: suno.v1.SunoAccountService.RefreshSunoAccountBilling:input_type -> suno.v1.RefreshSunoAccountBillingRequest
-	18, // 25: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:input_type -> suno.v1.TestSunoAccountGenerateRequest
-	7,  // 26: suno.v1.SunoAccountService.ListSunoAccounts:output_type -> suno.v1.ListSunoAccountsReply
-	6,  // 27: suno.v1.SunoAccountService.ImportSunoAccount:output_type -> suno.v1.SunoAccount
-	11, // 28: suno.v1.SunoAccountService.BatchImportSunoAccounts:output_type -> suno.v1.BatchImportSunoAccountsReply
-	6,  // 29: suno.v1.SunoAccountService.ReimportSunoAccountToken:output_type -> suno.v1.SunoAccount
-	6,  // 30: suno.v1.SunoAccountService.UpdateSunoAccount:output_type -> suno.v1.SunoAccount
-	22, // 31: suno.v1.SunoAccountService.ReorderSunoAccounts:output_type -> google.protobuf.Empty
-	16, // 32: suno.v1.SunoAccountService.RunSunoAccountAction:output_type -> suno.v1.RunSunoAccountActionReply
-	6,  // 33: suno.v1.SunoAccountService.RefreshSunoAccountBilling:output_type -> suno.v1.SunoAccount
-	20, // 34: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:output_type -> suno.v1.SunoAccountTestEvent
-	26, // [26:35] is the sub-list for method output_type
-	17, // [17:26] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	28, // 12: suno.v1.SunoAccount.model_mapping:type_name -> suno.v1.SunoAccount.ModelMappingEntry
+	6,  // 13: suno.v1.ListSunoAccountsReply.accounts:type_name -> suno.v1.SunoAccount
+	8,  // 14: suno.v1.ImportSunoAccountRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
+	4,  // 15: suno.v1.ImportSunoAccountRequest.models:type_name -> suno.v1.AccountModel
+	29, // 16: suno.v1.ImportSunoAccountRequest.model_mapping:type_name -> suno.v1.ImportSunoAccountRequest.ModelMappingEntry
+	8,  // 17: suno.v1.BatchImportSunoAccountsRequest.accounts:type_name -> suno.v1.AccountCredentialsInput
+	4,  // 18: suno.v1.BatchImportSunoAccountsRequest.models:type_name -> suno.v1.AccountModel
+	30, // 19: suno.v1.BatchImportSunoAccountsRequest.model_mapping:type_name -> suno.v1.BatchImportSunoAccountsRequest.ModelMappingEntry
+	8,  // 20: suno.v1.ReimportSunoAccountTokenRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
+	4,  // 21: suno.v1.UpdateSunoAccountRequest.models:type_name -> suno.v1.AccountModel
+	31, // 22: suno.v1.UpdateSunoAccountRequest.model_mapping:type_name -> suno.v1.UpdateSunoAccountRequest.ModelMappingEntry
+	3,  // 23: suno.v1.AccountBillingSnapshot.billing:type_name -> suno.v1.AccountBilling
+	34, // 24: suno.v1.AccountBillingSnapshot.cooldown_until:type_name -> google.protobuf.Timestamp
+	32, // 25: suno.v1.BatchGetSunoAccountBillingReply.items:type_name -> suno.v1.BatchGetSunoAccountBillingReply.ItemsEntry
+	33, // 26: suno.v1.BatchGetSunoAccountBillingReply.errors:type_name -> suno.v1.BatchGetSunoAccountBillingReply.ErrorsEntry
+	8,  // 27: suno.v1.ProbeSunoAccountModelsRequest.credentials:type_name -> suno.v1.AccountCredentialsInput
+	4,  // 28: suno.v1.ProbeSunoAccountModelsReply.models:type_name -> suno.v1.AccountModel
+	4,  // 29: suno.v1.FetchSunoAccountModelsReply.models:type_name -> suno.v1.AccountModel
+	26, // 30: suno.v1.SunoAccountTestEvent.clips:type_name -> suno.v1.SunoAccountTestClip
+	19, // 31: suno.v1.BatchGetSunoAccountBillingReply.ItemsEntry.value:type_name -> suno.v1.AccountBillingSnapshot
+	35, // 32: suno.v1.SunoAccountService.ListSunoAccounts:input_type -> google.protobuf.Empty
+	9,  // 33: suno.v1.SunoAccountService.ImportSunoAccount:input_type -> suno.v1.ImportSunoAccountRequest
+	10, // 34: suno.v1.SunoAccountService.BatchImportSunoAccounts:input_type -> suno.v1.BatchImportSunoAccountsRequest
+	12, // 35: suno.v1.SunoAccountService.ReimportSunoAccountToken:input_type -> suno.v1.ReimportSunoAccountTokenRequest
+	13, // 36: suno.v1.SunoAccountService.UpdateSunoAccount:input_type -> suno.v1.UpdateSunoAccountRequest
+	14, // 37: suno.v1.SunoAccountService.ReorderSunoAccounts:input_type -> suno.v1.ReorderSunoAccountsRequest
+	15, // 38: suno.v1.SunoAccountService.RunSunoAccountAction:input_type -> suno.v1.RunSunoAccountActionRequest
+	17, // 39: suno.v1.SunoAccountService.RefreshSunoAccountBilling:input_type -> suno.v1.RefreshSunoAccountBillingRequest
+	18, // 40: suno.v1.SunoAccountService.BatchGetSunoAccountBilling:input_type -> suno.v1.BatchGetSunoAccountBillingRequest
+	21, // 41: suno.v1.SunoAccountService.ProbeSunoAccountModels:input_type -> suno.v1.ProbeSunoAccountModelsRequest
+	23, // 42: suno.v1.SunoAccountService.FetchSunoAccountModels:input_type -> suno.v1.FetchSunoAccountModelsRequest
+	25, // 43: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:input_type -> suno.v1.TestSunoAccountGenerateRequest
+	7,  // 44: suno.v1.SunoAccountService.ListSunoAccounts:output_type -> suno.v1.ListSunoAccountsReply
+	6,  // 45: suno.v1.SunoAccountService.ImportSunoAccount:output_type -> suno.v1.SunoAccount
+	11, // 46: suno.v1.SunoAccountService.BatchImportSunoAccounts:output_type -> suno.v1.BatchImportSunoAccountsReply
+	6,  // 47: suno.v1.SunoAccountService.ReimportSunoAccountToken:output_type -> suno.v1.SunoAccount
+	6,  // 48: suno.v1.SunoAccountService.UpdateSunoAccount:output_type -> suno.v1.SunoAccount
+	35, // 49: suno.v1.SunoAccountService.ReorderSunoAccounts:output_type -> google.protobuf.Empty
+	16, // 50: suno.v1.SunoAccountService.RunSunoAccountAction:output_type -> suno.v1.RunSunoAccountActionReply
+	6,  // 51: suno.v1.SunoAccountService.RefreshSunoAccountBilling:output_type -> suno.v1.SunoAccount
+	20, // 52: suno.v1.SunoAccountService.BatchGetSunoAccountBilling:output_type -> suno.v1.BatchGetSunoAccountBillingReply
+	22, // 53: suno.v1.SunoAccountService.ProbeSunoAccountModels:output_type -> suno.v1.ProbeSunoAccountModelsReply
+	24, // 54: suno.v1.SunoAccountService.FetchSunoAccountModels:output_type -> suno.v1.FetchSunoAccountModelsReply
+	27, // 55: suno.v1.SunoAccountService.TestSunoAccountGenerateStream:output_type -> suno.v1.SunoAccountTestEvent
+	44, // [44:56] is the sub-list for method output_type
+	32, // [32:44] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_suno_v1_account_proto_init() }
@@ -1922,14 +2460,14 @@ func file_suno_v1_account_proto_init() {
 	if File_suno_v1_account_proto != nil {
 		return
 	}
-	file_suno_v1_account_proto_msgTypes[18].OneofWrappers = []any{}
+	file_suno_v1_account_proto_msgTypes[25].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_suno_v1_account_proto_rawDesc), len(file_suno_v1_account_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

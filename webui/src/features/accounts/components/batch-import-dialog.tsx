@@ -12,8 +12,14 @@ import {
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { useBatchImport } from '../api'
+import type { AccountModel } from '../data/types'
 import { parseBatch } from '../lib/batch'
+import {
+  type ModelMappingEntry,
+  validateModelMappingEntries,
+} from '../lib/models'
 import { DEFAULT_SETTINGS, settingsInput } from '../lib/settings'
+import { AccountModelsPicker } from './account-models-picker'
 import { AccountSettingsFields } from './account-settings-fields'
 import { Field } from './credential-fields'
 
@@ -27,7 +33,7 @@ const EXAMPLE = `{"refreshToken":"eyJ…","sessionId":"sess_…"}
 
 /**
  * Imports many OAuth web-session accounts at once: one JSON object per line
- * (or a JSON array). They all get the same group, weight and proxy.
+ * (or a JSON array). They all get the same group, weight, proxy, and model rules.
  */
 export function BatchImportDialog({ open, onClose }: BatchImportDialogProps) {
   const { t } = useTranslation()
@@ -54,17 +60,21 @@ function BatchForm({ onDone }: { onDone: () => void }) {
   const batch = useBatchImport()
   const [text, setText] = useState('')
   const [settings, setSettings] = useState(DEFAULT_SETTINGS)
+  const [models, setModels] = useState<AccountModel[]>([])
+  const [mappingEntries, setMappingEntries] = useState<ModelMappingEntry[]>([])
   const parsed = parseBatch(text)
   const input = settingsInput(settings)
+  const { mapping: modelMapping, error: mappingError } =
+    validateModelMappingEntries(mappingEntries)
 
   return (
     <form
       className='flex min-h-0 flex-1 flex-col'
       onSubmit={(e) => {
         e.preventDefault()
-        if (!input || parsed.accounts.length === 0) return
+        if (!input || parsed.accounts.length === 0 || mappingError) return
         batch.mutate(
-          { accounts: parsed.accounts, ...input },
+          { accounts: parsed.accounts, ...input, models, modelMapping },
           { onSuccess: onDone }
         )
       }}
@@ -104,6 +114,13 @@ function BatchForm({ onDone }: { onDone: () => void }) {
           onChange={setSettings}
           idPrefix='batch'
         />
+        <AccountModelsPicker
+          models={models}
+          onModelsChange={setModels}
+          mappingEntries={mappingEntries}
+          onMappingEntriesChange={setMappingEntries}
+          idPrefix='batch'
+        />
       </div>
       <DialogFooter className='border-t px-6 py-4'>
         <Button type='button' variant='outline' onClick={onDone}>
@@ -111,7 +128,12 @@ function BatchForm({ onDone }: { onDone: () => void }) {
         </Button>
         <Button
           type='submit'
-          disabled={!input || parsed.accounts.length === 0 || batch.isPending}
+          disabled={
+            !input ||
+            parsed.accounts.length === 0 ||
+            Boolean(mappingError) ||
+            batch.isPending
+          }
         >
           {t('Import {{count}} accounts', { count: parsed.accounts.length })}
         </Button>

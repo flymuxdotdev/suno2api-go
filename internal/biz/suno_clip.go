@@ -287,17 +287,18 @@ type ClipObserver interface {
 // SunoClipPipelineUsecase orchestrates async generation tasks, the two-stage
 // clip pipeline (poll_clip -> media_ingest), and local-read task/clip/download responses.
 type SunoClipPipelineUsecase struct {
-	clips     SunoClipRepo
-	tasks     SunoTaskRepo
-	queue     SunoClipQueue
-	store     ObjectStore
-	accounts  SunoAccountRepo
-	tokens    SunoTokenProvider
-	proxies   SunoProxyResolver
-	drivers   map[string]SunoDriver
-	observers []ClipObserver
-	tuning    SunoTuning
-	now       func() time.Time
+	clips        SunoClipRepo
+	tasks        SunoTaskRepo
+	queue        SunoClipQueue
+	store        ObjectStore
+	accounts     SunoAccountRepo
+	tokens       SunoTokenProvider
+	proxies      SunoProxyResolver
+	drivers      map[string]SunoDriver
+	observers    []ClipObserver
+	tuning       SunoTuning
+	tuningSource SunoTuningSource
+	now          func() time.Time
 }
 
 // NewSunoClipPipelineUsecase constructs the async clip pipeline with built-in
@@ -352,6 +353,18 @@ func (uc *SunoClipPipelineUsecase) UseTuning(t SunoTuning) {
 	}
 }
 
+// UseTuningSource attaches a live SunoTuningSource read on each operation.
+func (uc *SunoClipPipelineUsecase) UseTuningSource(src SunoTuningSource) {
+	uc.tuningSource = src
+}
+
+func (uc *SunoClipPipelineUsecase) currentTuning(ctx context.Context) SunoTuning {
+	if uc.tuningSource != nil {
+		return uc.tuningSource.Current(ctx)
+	}
+	return uc.tuning
+}
+
 func (uc *SunoClipPipelineUsecase) emit(ctx context.Context, typ ClipEventType, clip *SunoClip) {
 	uc.emitEvent(ctx, ClipEvent{Type: typ, Clip: clip})
 }
@@ -384,7 +397,7 @@ func (o *mediaIngestObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 	payload := SunoMediaIngestPayload{
 		ClipID:     ev.Clip.ClipID,
 		Attempt:    1,
-		DeadlineAt: uc.now().Add(uc.tuning.IngestTimeout),
+		DeadlineAt: uc.now().Add(uc.currentTuning(ctx).IngestTimeout),
 	}
 	if err := uc.queue.EnqueueMediaIngest(ctx, payload, 0); err != nil {
 		log.Warn("enqueue media_ingest failed", "clip_id", ev.Clip.ClipID, "err", err)
@@ -727,7 +740,7 @@ func (uc *SunoClipPipelineUsecase) firstPoll(ctx context.Context, clipID string)
 	return uc.queue.EnqueuePoll(ctx, SunoPollClipPayload{
 		ClipID:     clipID,
 		Attempt:    1,
-		DeadlineAt: uc.now().Add(uc.tuning.PollTimeout),
+		DeadlineAt: uc.now().Add(uc.currentTuning(ctx).PollTimeout),
 	}, sunoPollInitialDelay)
 }
 
@@ -996,7 +1009,7 @@ func (uc *SunoClipPipelineUsecase) nextPoll(ctx context.Context, clipID string, 
 	}
 	deadline := payload.DeadlineAt
 	if deadline.IsZero() {
-		deadline = uc.now().Add(uc.tuning.PollTimeout)
+		deadline = uc.now().Add(uc.currentTuning(ctx).PollTimeout)
 	}
 	return uc.queue.EnqueuePoll(ctx, SunoPollClipPayload{
 		ClipID:     clipID,
@@ -1215,12 +1228,13 @@ type SunoClipSweep struct {
 // up as unknown.
 func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSweep, error) {
 	now := uc.now()
+	t := uc.currentTuning(ctx)
 	var res SunoClipSweep
 
 	// 1. Give up unsubmitted tasks whose submit worker never recorded Suno's
 	// answer within the submission deadline.
 	if uc.tasks != nil {
-		staleTasks, terr := uc.tasks.ListStaleSubmitted(ctx, now.Add(-(uc.tuning.SubmitTimeout + uc.tuning.StaleAfter)), sunoSweepBatch)
+		staleTasks, terr := uc.tasks.ListStaleSubmitted(ctx, now.Add(-(t.SubmitTimeout + t.StaleAfter)), sunoSweepBatch)
 		if terr != nil {
 			return res, terr
 		}
@@ -1238,7 +1252,7 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 	// that says so (a worker stopped between the clip's write and the
 	// observers, or an observer's write failed).
 	if uc.tasks != nil {
-		unsettled, uerr := uc.tasks.ListUnsettled(ctx, now.Add(-uc.tuning.StaleAfter), sunoSweepBatch)
+		unsettled, uerr := uc.tasks.ListUnsettled(ctx, now.Add(-t.StaleAfter), sunoSweepBatch)
 		if uerr != nil {
 			return res, uerr
 		}
@@ -1253,7 +1267,7 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 	}
 
 	// 3. Re-enqueue polling or media ingest for clips that nothing is waiting for.
-	stale, err := uc.clips.ListStale(ctx, now.Add(-uc.tuning.StaleAfter), sunoSweepBatch)
+	stale, err := uc.clips.ListStale(ctx, now.Add(-t.StaleAfter), sunoSweepBatch)
 	if err != nil {
 		return res, err
 	}
@@ -1264,8 +1278,8 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 		// Anchor deadlines to CreatedAt (never sliding UpdatedAt) so stale
 		// clips always converge; if the anchored deadline has already elapsed,
 		// grant one FinalAttempt so recovered clips get a last check.
-		pollDeadline := clip.CreatedAt.Add(uc.tuning.SubmitTimeout + uc.tuning.PollTimeout)
-		ingestDeadline := clip.CreatedAt.Add(uc.tuning.SubmitTimeout + uc.tuning.PollTimeout + uc.tuning.IngestTimeout)
+		pollDeadline := clip.CreatedAt.Add(t.SubmitTimeout + t.PollTimeout)
+		ingestDeadline := clip.CreatedAt.Add(t.SubmitTimeout + t.PollTimeout + t.IngestTimeout)
 		switch {
 		case clip.UpstreamStatus == ClipUpstreamComplete:
 			if uc.queue == nil {

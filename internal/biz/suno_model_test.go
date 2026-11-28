@@ -24,13 +24,9 @@ func TestStudioModelFor(t *testing.T) {
 	}
 }
 
-// freeBilling is what a free plan's billing lists (2026-11-27).
-func freeBilling() *SunoAccountCachedBilling {
-	return &SunoAccountCachedBilling{
-		Tier:    "free",
-		Billing: &SunoAccountBilling{Credits: 90},
-		Models:  []SunoAccountModel{{Name: "v6-mini", MV: StudioModelV6Mini, IsDefault: true}},
-	}
+// freeModels is what a free plan's persisted model list contains (2026-11-27).
+func freeModels() []SunoAccountModel {
+	return []SunoAccountModel{{Name: "v6-mini", MV: StudioModelV6Mini, IsDefault: true}}
 }
 
 func modelAudio(rawKey, model string) SunoGatewayRequest {
@@ -47,15 +43,12 @@ func TestSunoGatewaySchedulesOnlyAccountsWithTheModel(t *testing.T) {
 	paid := f.addAccount(t, "paid", 2, "tok2")
 	cold := f.addAccount(t, "cold", 3, "tok3")
 	ctx := context.Background()
-	if err := f.stateRepo.SetBillingCache(ctx, free.ID, freeBilling(), 0); err != nil {
+	if _, err := f.accRepo.Update(ctx, free.ID, SunoAccountUpdateInput{Name: free.Name, Priority: free.Priority, Weight: free.Weight, Models: freeModels()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.stateRepo.SetBillingCache(ctx, paid.ID, &SunoAccountCachedBilling{
-		Billing: &SunoAccountBilling{Credits: 9000},
-		Models: []SunoAccountModel{
-			{Name: "v6", MV: StudioModelV6}, {Name: "v6-wild", MV: StudioModelV6Wild}, {Name: "v6-mini", MV: StudioModelV6Mini},
-		},
-	}, 0); err != nil {
+	if _, err := f.accRepo.Update(ctx, paid.ID, SunoAccountUpdateInput{Name: paid.Name, Priority: paid.Priority, Weight: paid.Weight, Models: []SunoAccountModel{
+		{Name: "v6", MV: StudioModelV6}, {Name: "v6-wild", MV: StudioModelV6Wild}, {Name: "v6-mini", MV: StudioModelV6Mini},
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	var tried []uuid.UUID
@@ -109,7 +102,7 @@ func TestSunoGatewayModelIsOnlyAskedOfGenerations(t *testing.T) {
 	f := newGatewayFixture()
 	rawKey, _ := f.addKey(t, "k1")
 	free := f.addAccount(t, "free", 1, "tok1")
-	if err := f.stateRepo.SetBillingCache(context.Background(), free.ID, freeBilling(), 0); err != nil {
+	if _, err := f.accRepo.Update(context.Background(), free.ID, SunoAccountUpdateInput{Name: free.Name, Priority: free.Priority, Weight: free.Weight, Models: freeModels()}); err != nil {
 		t.Fatal(err)
 	}
 	var tried []uuid.UUID
@@ -145,5 +138,115 @@ func TestSunoGatewayUnresolvedSamplesFailOverWithoutPenalty(t *testing.T) {
 	}
 	if got := accountOf(t, f, acc1.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive {
 		t.Fatalf("acc1 status=%s cooldown=%v; it did nothing wrong", got.Status, got.CooldownUntil)
+	}
+}
+
+func TestValidateAndNormalizeModelMapping(t *testing.T) {
+	got, err := ValidateAndNormalizeModelMapping(map[string]string{
+		" ABC ":   " ABC ",
+		"v6*":     "chirp-goose",
+		"v6-mini": "v6-mini",
+		" ":       " ",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 3 || got["ABC"] != "ABC" || got["v6*"] != "chirp-goose" || got["v6-mini"] != "v6-mini" {
+		t.Fatalf("unexpected normalized mapping: %+v", got)
+	}
+
+	invalidCases := []map[string]string{
+		{"v6*mini": "chirp-goose"},
+		{"*v6": "chirp-goose"},
+		{"v6": "chirp-*"},
+		{"v6": ""},
+		{"": "chirp-hawk"},
+		{"V6": "chirp-hawk", "v6": "chirp-goose"},
+	}
+	for _, tc := range invalidCases {
+		if _, err := ValidateAndNormalizeModelMapping(tc); err == nil {
+			t.Errorf("expected error for invalid mapping %+v", tc)
+		}
+	}
+}
+
+func TestResolveAccountModelAndUpstreamMV(t *testing.T) {
+	customOnly := &SunoAccount{
+		ModelMapping: map[string]string{"ABC": "ABC"},
+	}
+	if mv, ok := ResolveAccountModel(customOnly, "ABC", StudioModelFor("ABC")); !ok || mv != "ABC" {
+		t.Fatalf("custom ABC -> (%q, %v), want (ABC, true)", mv, ok)
+	}
+	if mv := ResolveUpstreamMV(customOnly, "ABC"); mv != "ABC" {
+		t.Fatalf("ResolveUpstreamMV(ABC) = %q, want ABC", mv)
+	}
+	if _, ok := ResolveAccountModel(customOnly, "v6", StudioModelV6); ok {
+		t.Fatalf("expected v6 to be rejected by ABC-only account")
+	}
+
+	downgrade := &SunoAccount{
+		ModelMapping: map[string]string{"v6": "v6-mini"},
+	}
+	for _, req := range []string{"", "v6", StudioModelV6} {
+		if mv, ok := ResolveAccountModel(downgrade, req, StudioModelV6); !ok || mv != StudioModelV6Mini {
+			t.Fatalf("downgrade req=%q -> (%q, %v), want (%q, true)", req, mv, ok, StudioModelV6Mini)
+		}
+	}
+	if _, ok := ResolveAccountModel(downgrade, "ABC", StudioModelFor("ABC")); ok {
+		t.Fatalf("custom ABC must not falsely match v6 mapping via StudioModelFor fallback")
+	}
+
+	wildcard := &SunoAccount{
+		ModelMapping: map[string]string{
+			"*":   "chirp-hawk",
+			"v6*": "chirp-goose",
+		},
+	}
+	if mv, ok := ResolveAccountModel(wildcard, "v6-wild", StudioModelV6Wild); !ok || mv != StudioModelV6Mini {
+		t.Fatalf("longest wildcard v6* -> (%q, %v), want (%q, true)", mv, ok, StudioModelV6Mini)
+	}
+	if mv, ok := ResolveAccountModel(wildcard, "v7", StudioModelV6); !ok || mv != StudioModelV6 {
+		t.Fatalf("catch-all wildcard * -> (%q, %v), want (%q, true)", mv, ok, StudioModelV6)
+	}
+}
+
+func TestSunoGatewayRoutesCustomMappedModelOnlyToMappedAccount(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1")
+	v6Acc := f.addAccount(t, "v6-only", 1, "tok1")
+	customAcc := f.addAccount(t, "custom", 2, "tok2")
+	ctx := context.Background()
+
+	if _, err := f.accRepo.Update(ctx, v6Acc.ID, SunoAccountUpdateInput{
+		Name: v6Acc.Name, Priority: v6Acc.Priority, Weight: v6Acc.Weight,
+		Models: []SunoAccountModel{{Name: "v6", MV: StudioModelV6}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.accRepo.Update(ctx, customAcc.ID, SunoAccountUpdateInput{
+		Name: customAcc.Name, Priority: customAcc.Priority, Weight: customAcc.Weight,
+		ModelMapping: map[string]string{"ABC": "ABC"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var tried []uuid.UUID
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		tried = append(tried, req.Account.ID)
+		if req.ResolvedModel != "ABC" {
+			t.Errorf("req.ResolvedModel = %q, want ABC", req.ResolvedModel)
+		}
+		if mv := ResolveUpstreamMV(req.Account, "ABC"); mv != "ABC" {
+			t.Errorf("resolved upstream mv = %q, want ABC", mv)
+		}
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(okClip)}, nil
+	}
+
+	resp := f.uc.Handle(ctx, modelAudio(rawKey, "ABC"))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d body=%s", resp.StatusCode, string(resp.Body))
+	}
+	if len(tried) != 1 || tried[0] != customAcc.ID {
+		t.Fatalf("tried=%v, want only customAcc (%s)", tried, customAcc.ID)
 	}
 }

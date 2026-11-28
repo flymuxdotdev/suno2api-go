@@ -1183,11 +1183,14 @@ const OperationSettingServiceTestCaptchaSettings = "/iam.v1.SettingService/TestC
 const OperationSettingServiceTestMailSettings = "/iam.v1.SettingService/TestMailSettings"
 const OperationSettingServiceTestObjectStorageSettings = "/iam.v1.SettingService/TestObjectStorageSettings"
 const OperationSettingServiceTestOidcSettings = "/iam.v1.SettingService/TestOidcSettings"
+const OperationSettingServiceTestVoiceSettings = "/iam.v1.SettingService/TestVoiceSettings"
 const OperationSettingServiceUpdateAuthSettings = "/iam.v1.SettingService/UpdateAuthSettings"
 const OperationSettingServiceUpdateCaptchaSettings = "/iam.v1.SettingService/UpdateCaptchaSettings"
 const OperationSettingServiceUpdateMailSettings = "/iam.v1.SettingService/UpdateMailSettings"
 const OperationSettingServiceUpdateObjectStorageSettings = "/iam.v1.SettingService/UpdateObjectStorageSettings"
 const OperationSettingServiceUpdateOidcSettings = "/iam.v1.SettingService/UpdateOidcSettings"
+const OperationSettingServiceUpdateSunoTuningSettings = "/iam.v1.SettingService/UpdateSunoTuningSettings"
+const OperationSettingServiceUpdateVoiceSettings = "/iam.v1.SettingService/UpdateVoiceSettings"
 
 type SettingServiceHTTPServer interface {
 	GetSystemSettings(context.Context, *emptypb.Empty) (*SystemSettings, error)
@@ -1203,6 +1206,9 @@ type SettingServiceHTTPServer interface {
 	// TestOidcSettings TestOidcSettings fetches the issuer's discovery document, as the form
 	// stands (saved or not), and checks that it names the same issuer.
 	TestOidcSettings(context.Context, *OidcSettings) (*OidcTestResult, error)
+	// TestVoiceSettings TestVoiceSettings checks connectivity and credentials with the configured
+	// voice cloning provider (using the stored key when api_key is empty).
+	TestVoiceSettings(context.Context, *VoiceSettings) (*VoiceTestResult, error)
 	UpdateAuthSettings(context.Context, *AuthSettings) (*AuthSettings, error)
 	// UpdateCaptchaSettings UpdateCaptchaSettings saves the captcha solving platform configuration.
 	// An empty client_key keeps the stored secret.
@@ -1216,6 +1222,11 @@ type SettingServiceHTTPServer interface {
 	// UpdateOidcSettings UpdateOidcSettings saves the single sign-on provider. An empty
 	// client_secret keeps the stored one.
 	UpdateOidcSettings(context.Context, *OidcSettings) (*OidcSettings, error)
+	// UpdateSunoTuningSettings UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
+	UpdateSunoTuningSettings(context.Context, *SunoTuningSettings) (*SunoTuningSettings, error)
+	// UpdateVoiceSettings UpdateVoiceSettings saves the voice cloning provider configuration.
+	// An empty api_key keeps the stored secret unless provider or base_url host changes.
+	UpdateVoiceSettings(context.Context, *VoiceSettings) (*VoiceSettings, error)
 }
 
 func RegisterSettingServiceHTTPServer(s *http.Server, srv SettingServiceHTTPServer) {
@@ -1230,6 +1241,9 @@ func RegisterSettingServiceHTTPServer(s *http.Server, srv SettingServiceHTTPServ
 	r.Handle("POST", "/api/admin/settings/object-storage/test", _SettingService_TestObjectStorageSettings0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/admin/settings/mail", _SettingService_UpdateMailSettings0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/settings/mail/test", _SettingService_TestMailSettings0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/admin/settings/voice", _SettingService_UpdateVoiceSettings0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/settings/voice/test", _SettingService_TestVoiceSettings0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/admin/settings/suno-tuning", _SettingService_UpdateSunoTuningSettings0_HTTP_Handler(srv))
 }
 
 func _SettingService_GetSystemSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
@@ -1422,6 +1436,63 @@ func _SettingService_TestMailSettings0_HTTP_Handler(srv SettingServiceHTTPServer
 	}
 }
 
+func _SettingService_UpdateVoiceSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in VoiceSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceUpdateVoiceSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateVoiceSettings(ctx, req.(*VoiceSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*VoiceSettings)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SettingService_TestVoiceSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in VoiceSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceTestVoiceSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.TestVoiceSettings(ctx, req.(*VoiceSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*VoiceTestResult)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SettingService_UpdateSunoTuningSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SunoTuningSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceUpdateSunoTuningSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateSunoTuningSettings(ctx, req.(*SunoTuningSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SunoTuningSettings)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SettingServiceHTTPClient interface {
 	GetSystemSettings(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *SystemSettings, err error)
 	// TestCaptchaSettings TestCaptchaSettings checks connectivity and account balance with the
@@ -1436,6 +1507,9 @@ type SettingServiceHTTPClient interface {
 	// TestOidcSettings TestOidcSettings fetches the issuer's discovery document, as the form
 	// stands (saved or not), and checks that it names the same issuer.
 	TestOidcSettings(ctx context.Context, req *OidcSettings, opts ...http.CallOption) (rsp *OidcTestResult, err error)
+	// TestVoiceSettings TestVoiceSettings checks connectivity and credentials with the configured
+	// voice cloning provider (using the stored key when api_key is empty).
+	TestVoiceSettings(ctx context.Context, req *VoiceSettings, opts ...http.CallOption) (rsp *VoiceTestResult, err error)
 	UpdateAuthSettings(ctx context.Context, req *AuthSettings, opts ...http.CallOption) (rsp *AuthSettings, err error)
 	// UpdateCaptchaSettings UpdateCaptchaSettings saves the captcha solving platform configuration.
 	// An empty client_key keeps the stored secret.
@@ -1449,6 +1523,11 @@ type SettingServiceHTTPClient interface {
 	// UpdateOidcSettings UpdateOidcSettings saves the single sign-on provider. An empty
 	// client_secret keeps the stored one.
 	UpdateOidcSettings(ctx context.Context, req *OidcSettings, opts ...http.CallOption) (rsp *OidcSettings, err error)
+	// UpdateSunoTuningSettings UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
+	UpdateSunoTuningSettings(ctx context.Context, req *SunoTuningSettings, opts ...http.CallOption) (rsp *SunoTuningSettings, err error)
+	// UpdateVoiceSettings UpdateVoiceSettings saves the voice cloning provider configuration.
+	// An empty api_key keeps the stored secret unless provider or base_url host changes.
+	UpdateVoiceSettings(ctx context.Context, req *VoiceSettings, opts ...http.CallOption) (rsp *VoiceSettings, err error)
 }
 
 type SettingServiceHTTPClientImpl struct {
@@ -1551,6 +1630,25 @@ func (c *SettingServiceHTTPClientImpl) TestOidcSettings(ctx context.Context, in 
 	return &out, nil
 }
 
+// TestVoiceSettings TestVoiceSettings checks connectivity and credentials with the configured
+// voice cloning provider (using the stored key when api_key is empty).
+func (c *SettingServiceHTTPClientImpl) TestVoiceSettings(ctx context.Context, in *VoiceSettings, opts ...http.CallOption) (*VoiceTestResult, error) {
+	var out VoiceTestResult
+	pattern := "/api/admin/settings/voice/test"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceTestVoiceSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *SettingServiceHTTPClientImpl) UpdateAuthSettings(ctx context.Context, in *AuthSettings, opts ...http.CallOption) (*AuthSettings, error) {
 	var out AuthSettings
 	pattern := "/api/admin/settings/auth"
@@ -1635,6 +1733,43 @@ func (c *SettingServiceHTTPClientImpl) UpdateOidcSettings(ctx context.Context, i
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSettingServiceUpdateOidcSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateSunoTuningSettings UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
+func (c *SettingServiceHTTPClientImpl) UpdateSunoTuningSettings(ctx context.Context, in *SunoTuningSettings, opts ...http.CallOption) (*SunoTuningSettings, error) {
+	var out SunoTuningSettings
+	pattern := "/api/admin/settings/suno-tuning"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceUpdateSunoTuningSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateVoiceSettings UpdateVoiceSettings saves the voice cloning provider configuration.
+// An empty api_key keeps the stored secret unless provider or base_url host changes.
+func (c *SettingServiceHTTPClientImpl) UpdateVoiceSettings(ctx context.Context, in *VoiceSettings, opts ...http.CallOption) (*VoiceSettings, error) {
+	var out VoiceSettings
+	pattern := "/api/admin/settings/voice"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceUpdateVoiceSettings),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)

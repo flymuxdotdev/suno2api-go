@@ -15,15 +15,15 @@ const settingAuth = "auth"
 
 // UserUsecase is account administration.
 type UserUsecase struct {
-	users UserRepo
-	roles RoleRepo
-	state AuthStateRepo
-	keys  AdminAPIKeyRepo
-	opts  AuthOptions
+	users    UserRepo
+	roles    RoleRepo
+	state    AuthStateRepo
+	keys     AdminAPIKeyRepo
+	settings SettingRepo
 }
 
-func NewUserUsecase(users UserRepo, roles RoleRepo, state AuthStateRepo, keys AdminAPIKeyRepo, opts AuthOptions) *UserUsecase {
-	return &UserUsecase{users: users, roles: roles, state: state, keys: keys, opts: opts}
+func NewUserUsecase(users UserRepo, roles RoleRepo, state AuthStateRepo, keys AdminAPIKeyRepo, settings SettingRepo) *UserUsecase {
+	return &UserUsecase{users: users, roles: roles, state: state, keys: keys, settings: settings}
 }
 
 func (uc *UserUsecase) List(ctx context.Context, f UserFilter) ([]*User, int, error) {
@@ -164,7 +164,7 @@ func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) 
 		}
 	}
 	if changes.PasswordHash != nil {
-		if err := revokeResetLinks(ctx, uc.state, user.ID, uc.opts); err != nil {
+		if err := revokeResetLinks(ctx, uc.state, uc.settings, user.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -374,17 +374,27 @@ func joinSorted(s []string) string {
 
 // SettingUsecase holds the runtime-editable settings.
 type SettingUsecase struct {
-	settings      SettingRepo
-	roles         RoleRepo
-	box           *secure.Box
-	oidc          OIDCProvider
-	captcha       CaptchaProvider
-	storageTester ObjectStorageTester
-	mailTester    MailTester
-	opts          AuthOptions
+	settings            SettingRepo
+	roles               RoleRepo
+	box                 *secure.Box
+	oidc                OIDCProvider
+	captcha             CaptchaProvider
+	storageTester       ObjectStorageTester
+	mailTester          MailTester
+	voiceFactory        VoiceClonerFactory
+	tuningStore         *SunoTuningStore
+	onAuthSettingsSaved func()
 }
 
-func NewSettingUsecase(settings SettingRepo, roles RoleRepo, box *secure.Box, oidc OIDCProvider, captcha CaptchaProvider, storageTester ObjectStorageTester, mailTester MailTester, opts AuthOptions) *SettingUsecase {
+// SetOnAuthSettingsSaved registers a hook called after SaveAuth persists new
+// auth settings (e.g., to invalidate AuthUsecase's local cache immediately).
+func (uc *SettingUsecase) SetOnAuthSettingsSaved(fn func()) {
+	if uc != nil {
+		uc.onAuthSettingsSaved = fn
+	}
+}
+
+func NewSettingUsecase(settings SettingRepo, roles RoleRepo, box *secure.Box, oidc OIDCProvider, captcha CaptchaProvider, storageTester ObjectStorageTester, mailTester MailTester, voiceFactory VoiceClonerFactory, tuningStore *SunoTuningStore) *SettingUsecase {
 	return &SettingUsecase{
 		settings:      settings,
 		roles:         roles,
@@ -393,7 +403,8 @@ func NewSettingUsecase(settings SettingRepo, roles RoleRepo, box *secure.Box, oi
 		captcha:       captcha,
 		storageTester: storageTester,
 		mailTester:    mailTester,
-		opts:          opts,
+		voiceFactory:  voiceFactory,
+		tuningStore:   tuningStore,
 	}
 }
 
@@ -408,5 +419,31 @@ func (uc *SettingUsecase) SaveAuth(ctx context.Context, s AuthSettings) (AuthSet
 	if _, err := Require(ctx, PermSettingUpdate); err != nil {
 		return AuthSettings{}, err
 	}
-	return s, uc.settings.Save(ctx, settingAuth, s)
+	existing, err := loadAuthSettings(ctx, uc.settings)
+	if err != nil {
+		return AuthSettings{}, err
+	}
+	if strings.TrimSpace(s.PublicBaseURL) == "" {
+		s.PublicBaseURL = existing.PublicBaseURL
+	}
+	if s.SessionTTLSeconds == 0 {
+		s.SessionTTLSeconds = existing.SessionTTLSeconds
+	}
+	if s.EmailVerifyTTLSeconds == 0 {
+		s.EmailVerifyTTLSeconds = existing.EmailVerifyTTLSeconds
+	}
+	if s.PasswordResetTTLSeconds == 0 {
+		s.PasswordResetTTLSeconds = existing.PasswordResetTTLSeconds
+	}
+	valid, err := ValidateAuthSettings(s)
+	if err != nil {
+		return AuthSettings{}, err
+	}
+	if err := uc.settings.Save(ctx, settingAuth, valid); err != nil {
+		return AuthSettings{}, err
+	}
+	if uc.onAuthSettingsSaved != nil {
+		uc.onAuthSettingsSaved()
+	}
+	return valid, nil
 }

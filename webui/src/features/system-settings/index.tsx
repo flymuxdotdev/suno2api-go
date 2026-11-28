@@ -6,8 +6,10 @@ import {
   KeyRound,
   Lock,
   Mail,
+  Mic,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
@@ -21,14 +23,25 @@ import { CaptchaSettingsForm } from './captcha-settings-form'
 import { MailSettingsForm } from './mail-settings-form'
 import { ObjectStorageSettingsForm } from './object-storage-settings-form'
 import { OidcSettingsForm } from './oidc-settings-form'
+import { SunoTuningSettingsForm } from './suno-tuning-settings-form'
+import { VoiceSettingsForm } from './voice-settings-form'
 
-type SettingsSection = 'auth' | 'mail' | 'captcha' | 'storage' | 'security'
+type SettingsSection =
+  | 'auth'
+  | 'mail'
+  | 'captcha'
+  | 'storage'
+  | 'voice'
+  | 'tuning'
+  | 'security'
 
 const SECTION_KEYS: SettingsSection[] = [
   'auth',
   'mail',
   'captcha',
   'storage',
+  'voice',
+  'tuning',
   'security',
 ]
 
@@ -75,6 +88,17 @@ export function SystemSettings() {
       label: t('Object storage (S3)'),
       icon: <HardDrive className='size-3.5' />,
       activeDot: data?.objectStorage?.enabled,
+    },
+    {
+      key: 'voice',
+      label: t('Voice cloning'),
+      icon: <Mic className='size-3.5' />,
+      activeDot: data?.voice?.enabled,
+    },
+    {
+      key: 'tuning',
+      label: t('Gateway settings'),
+      icon: <SlidersHorizontal className='size-3.5' />,
     },
     {
       key: 'security',
@@ -168,16 +192,11 @@ export function SystemSettings() {
                       icon={<Shield />}
                       title={t('Registration and sign-in')}
                       description={t(
-                        'Who can create an account and how they sign in.'
+                        'Who can create an account, how they sign in, and site-wide link defaults.'
                       )}
                     >
                       <AuthSettingsForm
-                        settings={{
-                          registrationEnabled:
-                            data.auth.registrationEnabled ?? true,
-                          emailVerificationRequired:
-                            data.auth.emailVerificationRequired ?? true,
-                        }}
+                        settings={data.auth}
                         readOnly={!can('setting:update')}
                       />
                     </TitledCard>
@@ -236,6 +255,36 @@ export function SystemSettings() {
                   >
                     <ObjectStorageSettingsForm
                       settings={data.objectStorage}
+                      readOnly={!can('setting:update')}
+                    />
+                  </TitledCard>
+                )}
+
+                {section === 'voice' && (
+                  <TitledCard
+                    icon={<Mic />}
+                    title={t('Voice cloning')}
+                    description={t(
+                      'Configure the voice cloning provider used to rebuild voices when an upstream account becomes unavailable.'
+                    )}
+                  >
+                    <VoiceSettingsForm
+                      settings={data.voice}
+                      readOnly={!can('setting:update')}
+                    />
+                  </TitledCard>
+                )}
+
+                {section === 'tuning' && (
+                  <TitledCard
+                    icon={<SlidersHorizontal />}
+                    title={t('Gateway settings')}
+                    description={t(
+                      'Adjust account failover, cooldown durations, clip pipeline timeouts, and background maintenance intervals. Changes apply live across all replicas.'
+                    )}
+                  >
+                    <SunoTuningSettingsForm
+                      settings={data.sunoTuning}
                       readOnly={!can('setting:update')}
                     />
                   </TitledCard>

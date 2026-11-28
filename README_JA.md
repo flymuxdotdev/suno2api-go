@@ -128,14 +128,13 @@ docker run -d --name suno2api \
   -p 8000:8000 \
   -p 127.0.0.1:9464:9464 \
   -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_AUTH_PUBLIC_BASE_URL='https://suno.example.com' \
   -e SUNO2API_AUTH_COOKIE_SECURE='true' \
   -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
   -e SUNO2API_REDIS_ADDR='redis:6379' \
   ghcr.io/flymuxdotdev/suno2api-go:latest
 ```
 
-> **補足**：オブジェクトストレージ、メール（SMTP）、OIDC SSO、Captcha ソルバーの設定は管理コンソールへサインイン後に画面から構成できます。`SUNO2API_DATABASE_AUTO_MIGRATE=false` に設定した場合は、`./server -conf /data/conf migrate` を個別に実行してください。
+> **補足**：公開 URL、セッション/トークン有効期限、Swagger UI スイッチ、OIDC SSO、メール（SMTP）、Captcha ソルバー、オブジェクトストレージ（S3）、ボイスクローン、および Suno ゲートウェイのチューニング設定は、管理コンソールへサインイン後に「システム設定」から再起動なしでオンライン構成できます。`SUNO2API_DATABASE_AUTO_MIGRATE=false` に設定した場合は、`./server -conf /data/conf migrate` を個別に実行してください。
 
 ---
 
@@ -202,7 +201,6 @@ make build-api
 | 環境変数 | デフォルト | 説明 |
 |----------|------------|------|
 | `SUNO2API_AUTH_SECRET_KEY` | *(必須)* | 32 バイト以上のランダム鍵（`openssl rand -base64 48`）。DB 内の機密情報を暗号化（全レプリカで共通） |
-| `SUNO2API_AUTH_PUBLIC_BASE_URL` | `http://localhost:5173` | 管理コンソールの公開 URL（メールおよび OIDC リンクに使用） |
 | `SUNO2API_AUTH_COOKIE_SECURE` | `false` | HTTPS 環境では `true` に設定 |
 | `SUNO2API_DATABASE_SOURCE` | ローカル compose Postgres | PostgreSQL 接続文字列（`postgres://user:pass@host:5432/db?sslmode=...`） |
 | `SUNO2API_DATABASE_AUTO_MIGRATE` | `true` | 起動時に未適用マイグレーションを自動実行（アドバイザリロック付き） |
@@ -212,7 +210,6 @@ make build-api
 | `SUNO2API_HTTP_TRUSTED_PROXIES` | *(空)* | 信頼するリバースプロキシの IP/CIDR（カンマ区切り） |
 | `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus メトリクス待受アドレス（空で無効化、パブリック非公開推奨） |
 | `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | 組み込み Asynq ワーカーの有効化と並列数 |
-| `SUNO2API_VOICE_ENABLED` / `_API_KEY` | `false` / *(空)* | アカウント間でのボイスクローン自動再構築の有効化と API キー |
 
 ### ヘルスチェックとオブザーバビリティ
 

@@ -115,7 +115,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		Body:        req.Body,
 		StartedAt:   started,
 		Attempt:     1,
-		DeadlineAt:  started.Add(uc.tuning.SubmitTimeout),
+		DeadlineAt:  started.Add(uc.currentTuning(ctx).SubmitTimeout),
 	}
 	if err := uc.pipeline.EnqueueSubmit(ctx, payload, 0); err != nil {
 		log.Error("suno gateway enqueue submit failed", "request_id", reqID, "task_id", taskID, "err", err)
@@ -260,7 +260,8 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		req.Route = &route
 		candidates, errType, errMsg, retryable = uc.voices.SubmitCandidates(ctx, payload.GroupID, route.AffinityID, &req)
 	} else {
-		candidates, errType, errMsg, retryable = uc.resolveSubmitCandidates(ctx, payload.GroupID, route)
+		res := uc.resolveRouteCandidates(ctx, payload.GroupID, route, false)
+		candidates, errType, errMsg, retryable = res.Candidates, res.ErrType, res.ErrMsg, res.Retryable
 	}
 	if len(candidates) == 0 {
 		if retryable {
@@ -270,228 +271,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		return nil
 	}
 
-	var (
-		lastErrType string
-		lastErrMsg  string
-		lastAcc     *SunoAccount
-		canRetry    bool
-	)
-
-	for _, acc := range candidates {
-		lastAcc = acc
-		attemptStart := uc.now()
-		drv := uc.drivers[acc.AuthType]
-
-		resp, statusCode, verdict := uc.executeAttempt(ctx, drv, acc, req)
-		et, em, failover := verdict.errType, verdict.msg, verdict.failover
-		durMs := uc.now().Sub(attemptStart).Milliseconds()
-
-		var httpStatusPtr *int
-		if statusCode > 0 {
-			sc := statusCode
-			httpStatusPtr = &sc
-		}
-
-		// Check acceptance BEFORE ctx.Err() so an already-accepted Suno
-		// generation is never discarded if the worker context expires right
-		// as Forward returns.
-		if et == "" && resp != nil {
-			sctx, cancel := settleCtx(ctx)
-			defer cancel()
-
-			attempts = append(attempts, SunoUsageAttempt{
-				N:           len(attempts) + 1,
-				AccountID:   acc.ID.String(),
-				AccountName: acc.Name,
-				Outcome:     UsageStatusSuccess,
-				HTTPStatus:  httpStatusPtr,
-				DurationMs:  durMs,
-			})
-
-			_, upstreamClips := extractV0ResourcesAndClips(route, resp.Body)
-			if len(upstreamClips) == 0 {
-				msg := "Suno accepted the generation, but returned no clip IDs"
-				log.Error("suno submit returned empty clip list", "request_id", payload.RequestID, "task_id", payload.TaskID)
-				applied, merr := uc.pipeline.MarkUnsubmittedTaskUnknown(sctx, payload.TaskID, ClipErrStageSubmitUnknown, msg)
-				if merr != nil {
-					return merr
-				}
-				if applied {
-					uc.recordKeyUsage(sctx, payload.APIKeyID, false, 0)
-					uc.closeUsageLogFailed(sctx, payload.RequestID, payload.StartedAt, acc, attempts, UsageErrUpstreamError, ClipErrStageSubmitUnknown+": "+msg)
-				}
-				return nil
-			}
-			credits := estimateCredits(route, resp.Body, len(upstreamClips))
-			baseCredits := credits / len(upstreamClips)
-			remCredits := credits % len(upstreamClips)
-
-			// Mark the task submitted BEFORE persisting individual clips so that
-			// once MarkSubmitted succeeds, any crash or duplicate delivery
-			// immediately sees applied=false or task.IsSubmitted() and never
-			// writes duplicate clips, key stats, or usage logs.
-			var markApplied bool
-			markErr := retryTimes(sctx, sunoBindAttempts, func() error {
-				applied, err := uc.pipeline.MarkTaskSubmitted(sctx, payload.TaskID, acc.ID, credits)
-				if err != nil {
-					return err
-				}
-				markApplied = applied
-				return nil
-			})
-			if markErr == nil && !markApplied {
-				log.Warn("suno submit duplicate delivery skipped; task already submitted or terminal",
-					"request_id", payload.RequestID, "task_id", payload.TaskID)
-				return nil
-			}
-			if markErr != nil {
-				log.Warn("suno submit mark task submitted failed; continuing to persist clips", "task_id", payload.TaskID, "err", markErr)
-			}
-
-			uc.recordSuccess(sctx, acc.ID)
-
-			taskID := payload.TaskID
-			resources := make([]SunoResource, 0, len(upstreamClips))
-			finalClips := make([]SunoUsageClip, 0, len(upstreamClips))
-			trackedCount := 0
-			trackedCredits := 0
-			var lastTrackErr error
-			for idx, upClip := range upstreamClips {
-				upID := strings.TrimSpace(upClip.ID)
-				if upID == "" {
-					continue
-				}
-				clipCredits := baseCredits
-				if idx < remCredits {
-					clipCredits++
-				}
-				// Persist clips first (without yet enqueueing polls) so we can
-				// write the initial clips list into suno_usage_logs before any
-				// poll worker can progress them.
-				if terr := retryTimes(sctx, sunoBindAttempts, func() error {
-					return uc.pipeline.PersistSubmitted(sctx, &SunoClip{
-						ClipID:         upID,
-						TaskID:         &taskID,
-						AccountID:      acc.ID,
-						APIKeyID:       payload.APIKeyID,
-						RequestID:      payload.RequestID,
-						Operation:      route.Operation,
-						UpstreamStatus: ClipUpstreamSubmitted,
-						MediaStatus:    ClipMediaPending,
-						Title:          upClip.Title,
-						Model:          route.Model,
-						CreditsUsed:    clipCredits,
-					})
-				}); terr != nil {
-					log.Warn("suno submit record upstream clip failed", "task_id", payload.TaskID, "clip_id", upID, "err", terr)
-					lastTrackErr = terr
-					continue
-				}
-				trackedCount++
-				trackedCredits += clipCredits
-				resources = append(resources, SunoResource{
-					ResourceType: SunoResourceClip,
-					ResourceID:   upID,
-					AccountID:    acc.ID,
-					APIKeyID:     payload.APIKeyID,
-				})
-				finalClips = append(finalClips, SunoUsageClip{
-					ID:     upID,
-					Title:  upClip.Title,
-					Status: ClipUpstreamSubmitted,
-				})
-			}
-			if trackedCount == 0 {
-				clientMsg := "Suno accepted the generation, but the gateway could not record its clips"
-				adminMsg := clientMsg
-				if lastTrackErr != nil {
-					adminMsg += ": " + lastTrackErr.Error()
-				}
-				log.Error("suno submit could not record any clips", "request_id", payload.RequestID, "task_id", payload.TaskID, "err", lastTrackErr)
-				applied, merr := uc.pipeline.MarkTaskSubmitUnknown(sctx, payload.TaskID, ClipErrStageSubmitUnknown, clientMsg)
-				if merr != nil {
-					return merr
-				}
-				if applied {
-					uc.recordKeyUsage(sctx, payload.APIKeyID, false, 0)
-					uc.closeUsageLogFailed(sctx, payload.RequestID, payload.StartedAt, acc, attempts, UsageErrUpstreamError, ClipErrStageSubmitUnknown+": "+adminMsg)
-				}
-				return nil
-			}
-			if markErr == nil && trackedCredits != credits {
-				tc := trackedCredits
-				_, _, _ = uc.pipeline.UpdateTaskStatus(sctx, payload.TaskID, SunoTaskUpdate{
-					CreditsUsed: &tc,
-				})
-			}
-			if stemsRes := extractV0StemsResult(route, resp.Body); stemsRes != nil {
-				_, _, _ = uc.pipeline.UpdateTaskStatus(sctx, payload.TaskID, SunoTaskUpdate{
-					Result: &SunoTaskResult{Stems: stemsRes},
-				})
-			}
-			if len(resources) > 0 && uc.resources != nil {
-				_ = uc.resources.UpsertMany(sctx, resources)
-			}
-			uc.recordKeyUsage(sctx, payload.APIKeyID, true, int64(trackedCount))
-
-			// Keep suno_usage_logs.Status as UsageStatusRunning here so
-			// UsageStatusOnceEveryClipEnded settles it truthfully once all
-			// clips reach their final state. Write initial clips BEFORE
-			// enqueueing polls so no poll update can be overwritten.
-			if uc.logs != nil {
-				accID := acc.ID
-				accName := acc.Name
-				totalMs := uc.now().Sub(payload.StartedAt).Milliseconds()
-				tc := trackedCredits
-				_ = uc.logs.UpdateByRequestID(sctx, payload.RequestID, SunoUsageLogUpdate{
-					AccountID:   &accID,
-					AccountName: &accName,
-					Attempts:    attempts,
-					HasAttempts: true,
-					Clips:       finalClips,
-					HasClips:    true,
-					Credits:     &tc,
-					DurationMs:  &totalMs,
-				})
-			}
-			for _, fc := range finalClips {
-				if perr := uc.pipeline.EnqueueInitialPoll(sctx, fc.ID); perr != nil {
-					log.Warn("suno submit enqueue initial poll failed; sweep will recover", "task_id", payload.TaskID, "clip_id", fc.ID, "err", perr)
-				}
-			}
-			if markErr != nil {
-				// Return the error so Asynq redelivers; the entry guard finds
-				// the persisted clips and repairs MarkTaskSubmitted without
-				// re-calling Suno or counting the call twice.
-				return markErr
-			}
-			return nil
-		}
-
-		// A cancelled task that was NOT accepted is tried again when
-		// redelivered; it is not a failure of anything.
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		attempts = append(attempts, SunoUsageAttempt{
-			N:           len(attempts) + 1,
-			AccountID:   acc.ID.String(),
-			AccountName: acc.Name,
-			Outcome:     et,
-			HTTPStatus:  httpStatusPtr,
-			DurationMs:  durMs,
-			Error:       trimErr(em),
-		})
-
-		// Record failure and persist attempt trace immediately so failover history is visible.
-		lastErrType = et
-		lastErrMsg = em
-		if failover {
-			canRetry = true
-			_ = uc.accounts.RecordCallResult(ctx, acc.ID, false, uc.now())
-			uc.applyFailure(ctx, acc.ID, route.Operation, verdict)
-		}
+	onAttempt := func(acc *SunoAccount, curAttempts []SunoUsageAttempt) {
 		if uc.logs != nil {
 			accID := acc.ID
 			accName := acc.Name
@@ -499,92 +279,206 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			_ = uc.logs.UpdateByRequestID(ctx, payload.RequestID, SunoUsageLogUpdate{
 				AccountID:   &accID,
 				AccountName: &accName,
-				Attempts:    attempts,
+				Attempts:    curAttempts,
 				HasAttempts: true,
 				DurationMs:  &totalMs,
 			})
 		}
-		if !failover {
-			// A fault of the gateway's own may pass, and nothing has
-			// reached Suno: the work is tried again instead of being
-			// given up.
-			if verdict.retryable {
-				return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", et, trimErr(em)))
+	}
+
+	run := runWithFailover(ctx, uc, candidates, route, onAttempt, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
+		drv := uc.drivers[acc.AuthType]
+		return uc.executeAttempt(ctx, drv, acc, req)
+	})
+	attempts = run.Attempts
+
+	// Check acceptance BEFORE ctx.Err() so an already-accepted Suno
+	// generation is never discarded if the worker context expires right
+	// as Forward returns.
+	if run.Succeeded && run.Value != nil {
+		acc := run.Account
+		resp := run.Value
+		sctx, cancel := settleCtx(ctx)
+		defer cancel()
+
+		_, upstreamClips := extractV0ResourcesAndClips(route, resp.Body)
+		if len(upstreamClips) == 0 {
+			msg := "Suno accepted the generation, but returned no clip IDs"
+			log.Error("suno submit returned empty clip list", "request_id", payload.RequestID, "task_id", payload.TaskID)
+			applied, merr := uc.pipeline.MarkUnsubmittedTaskUnknown(sctx, payload.TaskID, ClipErrStageSubmitUnknown, msg)
+			if merr != nil {
+				return merr
 			}
-			// Client / moderation 4xx: terminal, never retry or switch accounts.
-			uc.failSubmittedTask(ctx, payload, attempts, acc, et, em, ClipErrStageUpstream)
+			if applied {
+				uc.recordKeyUsage(sctx, payload.APIKeyID, false, 0)
+				uc.closeUsageLogFailed(sctx, payload.RequestID, payload.StartedAt, acc, attempts, UsageErrUpstreamError, ClipErrStageSubmitUnknown+": "+msg)
+			}
 			return nil
 		}
+		credits := estimateCredits(route, resp.Body, len(upstreamClips))
+		baseCredits := credits / len(upstreamClips)
+		remCredits := credits % len(upstreamClips)
+
+		// Mark the task submitted BEFORE persisting individual clips so that
+		// once MarkSubmitted succeeds, any crash or duplicate delivery
+		// immediately sees applied=false or task.IsSubmitted() and never
+		// writes duplicate clips, key stats, or usage logs.
+		var markApplied bool
+		markErr := retryTimes(sctx, sunoBindAttempts, func() error {
+			applied, err := uc.pipeline.MarkTaskSubmitted(sctx, payload.TaskID, acc.ID, credits)
+			if err != nil {
+				return err
+			}
+			markApplied = applied
+			return nil
+		})
+		if markErr == nil && !markApplied {
+			log.Warn("suno submit duplicate delivery skipped; task already submitted or terminal",
+				"request_id", payload.RequestID, "task_id", payload.TaskID)
+			return nil
+		}
+		if markErr != nil {
+			log.Warn("suno submit mark task submitted failed; continuing to persist clips", "task_id", payload.TaskID, "err", markErr)
+		}
+
+		uc.recordSuccess(sctx, acc.ID)
+
+		taskID := payload.TaskID
+		resources := make([]SunoResource, 0, len(upstreamClips))
+		finalClips := make([]SunoUsageClip, 0, len(upstreamClips))
+		trackedCount := 0
+		trackedCredits := 0
+		var lastTrackErr error
+		for idx, upClip := range upstreamClips {
+			upID := strings.TrimSpace(upClip.ID)
+			if upID == "" {
+				continue
+			}
+			clipCredits := baseCredits
+			if idx < remCredits {
+				clipCredits++
+			}
+			// Persist clips first (without yet enqueueing polls) so we can
+			// write the initial clips list into suno_usage_logs before any
+			// poll worker can progress them.
+			if terr := retryTimes(sctx, sunoBindAttempts, func() error {
+				return uc.pipeline.PersistSubmitted(sctx, &SunoClip{
+					ClipID:         upID,
+					TaskID:         &taskID,
+					AccountID:      acc.ID,
+					APIKeyID:       payload.APIKeyID,
+					RequestID:      payload.RequestID,
+					Operation:      route.Operation,
+					UpstreamStatus: ClipUpstreamSubmitted,
+					MediaStatus:    ClipMediaPending,
+					Title:          upClip.Title,
+					Model:          route.Model,
+					CreditsUsed:    clipCredits,
+				})
+			}); terr != nil {
+				log.Warn("suno submit record upstream clip failed", "task_id", payload.TaskID, "clip_id", upID, "err", terr)
+				lastTrackErr = terr
+				continue
+			}
+			trackedCount++
+			trackedCredits += clipCredits
+			resources = append(resources, SunoResource{
+				ResourceType: SunoResourceClip,
+				ResourceID:   upID,
+				AccountID:    acc.ID,
+				APIKeyID:     payload.APIKeyID,
+			})
+			finalClips = append(finalClips, SunoUsageClip{
+				ID:     upID,
+				Title:  upClip.Title,
+				Status: ClipUpstreamSubmitted,
+			})
+		}
+		if trackedCount == 0 {
+			clientMsg := "Suno accepted the generation, but the gateway could not record its clips"
+			adminMsg := clientMsg
+			if lastTrackErr != nil {
+				adminMsg += ": " + lastTrackErr.Error()
+			}
+			log.Error("suno submit could not record any clips", "request_id", payload.RequestID, "task_id", payload.TaskID, "err", lastTrackErr)
+			applied, merr := uc.pipeline.MarkTaskSubmitUnknown(sctx, payload.TaskID, ClipErrStageSubmitUnknown, clientMsg)
+			if merr != nil {
+				return merr
+			}
+			if applied {
+				uc.recordKeyUsage(sctx, payload.APIKeyID, false, 0)
+				uc.closeUsageLogFailed(sctx, payload.RequestID, payload.StartedAt, acc, attempts, UsageErrUpstreamError, ClipErrStageSubmitUnknown+": "+adminMsg)
+			}
+			return nil
+		}
+		if markErr == nil && trackedCredits != credits {
+			tc := trackedCredits
+			_, _, _ = uc.pipeline.UpdateTaskStatus(sctx, payload.TaskID, SunoTaskUpdate{
+				CreditsUsed: &tc,
+			})
+		}
+		if stemsRes := extractV0StemsResult(route, resp.Body); stemsRes != nil {
+			_, _, _ = uc.pipeline.UpdateTaskStatus(sctx, payload.TaskID, SunoTaskUpdate{
+				Result: &SunoTaskResult{Stems: stemsRes},
+			})
+		}
+		if len(resources) > 0 && uc.resources != nil {
+			_ = uc.resources.UpsertMany(sctx, resources)
+		}
+		uc.recordKeyUsage(sctx, payload.APIKeyID, true, int64(trackedCount))
+
+		// Keep suno_usage_logs.Status as UsageStatusRunning here so
+		// UsageStatusOnceEveryClipEnded settles it truthfully once all
+		// clips reach their final state. Write initial clips BEFORE
+		// enqueueing polls so no poll update can be overwritten.
+		if uc.logs != nil {
+			accID := acc.ID
+			accName := acc.Name
+			totalMs := uc.now().Sub(payload.StartedAt).Milliseconds()
+			tc := trackedCredits
+			_ = uc.logs.UpdateByRequestID(sctx, payload.RequestID, SunoUsageLogUpdate{
+				AccountID:   &accID,
+				AccountName: &accName,
+				Attempts:    attempts,
+				HasAttempts: true,
+				Clips:       finalClips,
+				HasClips:    true,
+				Credits:     &tc,
+				DurationMs:  &totalMs,
+			})
+		}
+		for _, fc := range finalClips {
+			if perr := uc.pipeline.EnqueueInitialPoll(sctx, fc.ID); perr != nil {
+				log.Warn("suno submit enqueue initial poll failed; sweep will recover", "task_id", payload.TaskID, "clip_id", fc.ID, "err", perr)
+			}
+		}
+		if markErr != nil {
+			// Return the error so Asynq redelivers; the entry guard finds
+			// the persisted clips and repairs MarkTaskSubmitted without
+			// re-calling Suno or counting the call twice.
+			return markErr
+		}
+		return nil
 	}
 
-	if canRetry && !payload.DeadlineAt.IsZero() {
+	// A cancelled task that was NOT accepted is tried again when redelivered.
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	var lastErrType, lastErrMsg string
+	if run.LastErr != nil {
+		lastErrType = run.LastErr.ErrType
+		lastErrMsg = run.LastErr.Message
+	}
+	if run.LastErr != nil && run.LastErr.Action == ActionRequeue {
+		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", lastErrType, trimErr(lastErrMsg)))
+	}
+	if run.AnyRetryable && !payload.DeadlineAt.IsZero() {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit transient failure (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
-	uc.failSubmittedTask(ctx, payload, attempts, lastAcc, lastErrType, lastErrMsg, ClipErrStageUpstream)
+	uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, ClipErrStageUpstream)
 	return nil
-}
-
-func (uc *SunoGatewayUsecase) resolveSubmitCandidates(
-	ctx context.Context,
-	groupID *uuid.UUID,
-	route SunoGatewayRoute,
-) (candidates []*SunoAccount, errType string, errMsg string, retryable bool) {
-	// For a route that only prefers it, the owner of what the request works
-	// from is held back until the pool has said who may be scheduled.
-	var owner *SunoAccount
-	if route.AffinityMode != AffinityNone && route.AffinityType != "" {
-		res, err := uc.resourceOwner(ctx, route.AffinityType, route.AffinityID)
-		if err != nil {
-			return nil, UsageErrUpstreamError, err.Error(), true
-		}
-		if res != nil {
-			acc, aerr := uc.accounts.Get(ctx, res.AccountID)
-			if aerr != nil && !errors.Is(aerr, ErrSunoAccountNotFound) {
-				return nil, UsageErrUpstreamError, aerr.Error(), true
-			}
-			switch {
-			case route.AffinityMode != AffinityRequired:
-				if acc != nil && acc.Status == SunoAccountStatusActive {
-					owner = acc
-				}
-			case acc == nil:
-				return nil, UsageErrNoAccount, "Owning upstream account no longer exists", false
-			default:
-				// Only the owner can do it: an owner that cannot be used
-				// now is waited for, never replaced.
-				usable, permanent := uc.ownerState(acc, groupID, route)
-				if permanent != "" {
-					return nil, UsageErrNoAccount, permanent, false
-				}
-				if !usable {
-					return nil, UsageErrNoAccount, "the owning upstream account cannot be used right now", true
-				}
-				candidates = []*SunoAccount{acc}
-			}
-		} else if route.AffinityMode == AffinityRequired {
-			return nil, UsageErrBadRequest, "Resource not found", false
-		}
-	}
-
-	if len(candidates) == 0 || route.AffinityMode == AffinityPreferred {
-		all, err := uc.accounts.List(ctx)
-		if err != nil {
-			return nil, UsageErrUpstreamError, err.Error(), true
-		}
-		pool := uc.selectCandidates(ctx, all, groupID, route, uc.now())
-		if len(candidates) == 0 {
-			candidates = ownerFirst(pool, owner)
-		} else {
-			candidates = append(candidates, pool...)
-		}
-		if len(candidates) == 0 {
-			return nil, UsageErrNoAccount, "No eligible upstream Suno account available", true
-		}
-		if len(candidates) > uc.tuning.FailoverAttempts {
-			candidates = candidates[:uc.tuning.FailoverAttempts]
-		}
-	}
-	return candidates, "", "", false
 }
 
 func (uc *SunoGatewayUsecase) failSubmittedTask(
@@ -755,7 +649,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncMIDI(
 		APIKeyName: key.Name,
 		StartedAt:  started,
 		Attempt:    1,
-		DeadlineAt: started.Add(uc.tuning.SubmitTimeout),
+		DeadlineAt: started.Add(uc.currentTuning(ctx).SubmitTimeout),
 	}
 	if err := uc.pipeline.EnqueueMIDI(ctx, payload, 0); err != nil {
 		log.Error("suno gateway enqueue midi failed", "request_id", reqID, "task_id", taskID, "err", err)
@@ -823,7 +717,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 		return err
 	}
 	if acc.Status != SunoAccountStatusActive {
-		if again, qerr := uc.requeueMIDI(ctx, payload, uc.tuning.SubmitRetryInterval); again {
+		if again, qerr := uc.requeueMIDI(ctx, payload, uc.currentTuning(ctx).SubmitRetryInterval); again {
 			return nil
 		} else if qerr != nil {
 			return qerr
@@ -1070,12 +964,13 @@ func retryTimes(ctx context.Context, attempts int, op func() error) error {
 // deadline the error is left to Asynq's retries, and the delivery that
 // follows closes the submission as timed out.
 func (uc *SunoGatewayUsecase) waitForSubmit(ctx context.Context, payload SunoSubmitClipPayload, cause error) error {
-	if payload.DeadlineAt.IsZero() || uc.now().Add(uc.tuning.SubmitRetryInterval).After(payload.DeadlineAt) {
+	waitStep := uc.currentTuning(ctx).SubmitRetryInterval
+	if payload.DeadlineAt.IsZero() || uc.now().Add(waitStep).After(payload.DeadlineAt) {
 		return cause
 	}
 	next := payload
 	next.Attempt++
-	if err := uc.pipeline.EnqueueSubmit(ctx, next, uc.tuning.SubmitRetryInterval); err != nil {
+	if err := uc.pipeline.EnqueueSubmit(ctx, next, waitStep); err != nil {
 		return cause
 	}
 	return nil
@@ -1261,13 +1156,23 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 	})
 
 	attemptStart := uc.now()
-	resp, statusCode, verdict := uc.executeAttempt(obsCtx, drv, acc, SunoGatewayRequest{
+	testModel := strings.TrimSpace(in.Model)
+	resp, statusCode, fe := uc.executeAttempt(obsCtx, drv, acc, SunoGatewayRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio",
 		ContentType: "application/json",
 		Body:        rawBody,
+		Route: &SunoGatewayRoute{
+			Operation:     "test_generate",
+			Capability:    SunoCapAudio,
+			Model:         testModel,
+			RequiredModel: StudioModelFor(testModel),
+		},
 	})
-	errType, errMsg := verdict.errType, verdict.msg
+	var errType, errMsg string
+	if fe != nil {
+		errType, errMsg = fe.ErrType, fe.Message
+	}
 	durMs := uc.now().Sub(attemptStart).Milliseconds()
 	var httpStatusPtr *int
 	if statusCode > 0 {

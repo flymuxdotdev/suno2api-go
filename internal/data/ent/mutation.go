@@ -2773,6 +2773,10 @@ type SunoAccountMutation struct {
 	status                   *string
 	status_message           *string
 	tier                     *string
+	plan_id                  *string
+	models                   *[]schema.SunoAccountModelJSON
+	appendmodels             []schema.SunoAccountModelJSON
+	model_mapping            *map[string]string
 	credentials_encrypted    *string
 	token_expires_at         *time.Time
 	cooldown_until           *time.Time
@@ -3201,6 +3205,156 @@ func (m *SunoAccountMutation) OldTier(ctx context.Context) (v string, err error)
 // ResetTier resets all changes to the "tier" field.
 func (m *SunoAccountMutation) ResetTier() {
 	m.tier = nil
+}
+
+// SetPlanID sets the "plan_id" field.
+func (m *SunoAccountMutation) SetPlanID(s string) {
+	m.plan_id = &s
+}
+
+// PlanID returns the value of the "plan_id" field in the mutation.
+func (m *SunoAccountMutation) PlanID() (r string, exists bool) {
+	v := m.plan_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPlanID returns the old "plan_id" field's value of the SunoAccount entity.
+// If the SunoAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoAccountMutation) OldPlanID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPlanID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPlanID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPlanID: %w", err)
+	}
+	return oldValue.PlanID, nil
+}
+
+// ResetPlanID resets all changes to the "plan_id" field.
+func (m *SunoAccountMutation) ResetPlanID() {
+	m.plan_id = nil
+}
+
+// SetModels sets the "models" field.
+func (m *SunoAccountMutation) SetModels(samj []schema.SunoAccountModelJSON) {
+	m.models = &samj
+	m.appendmodels = nil
+}
+
+// Models returns the value of the "models" field in the mutation.
+func (m *SunoAccountMutation) Models() (r []schema.SunoAccountModelJSON, exists bool) {
+	v := m.models
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModels returns the old "models" field's value of the SunoAccount entity.
+// If the SunoAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoAccountMutation) OldModels(ctx context.Context) (v []schema.SunoAccountModelJSON, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModels is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModels requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModels: %w", err)
+	}
+	return oldValue.Models, nil
+}
+
+// AppendModels adds samj to the "models" field.
+func (m *SunoAccountMutation) AppendModels(samj []schema.SunoAccountModelJSON) {
+	m.appendmodels = append(m.appendmodels, samj...)
+}
+
+// AppendedModels returns the list of values that were appended to the "models" field in this mutation.
+func (m *SunoAccountMutation) AppendedModels() ([]schema.SunoAccountModelJSON, bool) {
+	if len(m.appendmodels) == 0 {
+		return nil, false
+	}
+	return m.appendmodels, true
+}
+
+// ClearModels clears the value of the "models" field.
+func (m *SunoAccountMutation) ClearModels() {
+	m.models = nil
+	m.appendmodels = nil
+	m.clearedFields[sunoaccount.FieldModels] = struct{}{}
+}
+
+// ModelsCleared returns if the "models" field was cleared in this mutation.
+func (m *SunoAccountMutation) ModelsCleared() bool {
+	_, ok := m.clearedFields[sunoaccount.FieldModels]
+	return ok
+}
+
+// ResetModels resets all changes to the "models" field.
+func (m *SunoAccountMutation) ResetModels() {
+	m.models = nil
+	m.appendmodels = nil
+	delete(m.clearedFields, sunoaccount.FieldModels)
+}
+
+// SetModelMapping sets the "model_mapping" field.
+func (m *SunoAccountMutation) SetModelMapping(value map[string]string) {
+	m.model_mapping = &value
+}
+
+// ModelMapping returns the value of the "model_mapping" field in the mutation.
+func (m *SunoAccountMutation) ModelMapping() (r map[string]string, exists bool) {
+	v := m.model_mapping
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModelMapping returns the old "model_mapping" field's value of the SunoAccount entity.
+// If the SunoAccount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoAccountMutation) OldModelMapping(ctx context.Context) (v map[string]string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModelMapping is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModelMapping requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModelMapping: %w", err)
+	}
+	return oldValue.ModelMapping, nil
+}
+
+// ClearModelMapping clears the value of the "model_mapping" field.
+func (m *SunoAccountMutation) ClearModelMapping() {
+	m.model_mapping = nil
+	m.clearedFields[sunoaccount.FieldModelMapping] = struct{}{}
+}
+
+// ModelMappingCleared returns if the "model_mapping" field was cleared in this mutation.
+func (m *SunoAccountMutation) ModelMappingCleared() bool {
+	_, ok := m.clearedFields[sunoaccount.FieldModelMapping]
+	return ok
+}
+
+// ResetModelMapping resets all changes to the "model_mapping" field.
+func (m *SunoAccountMutation) ResetModelMapping() {
+	m.model_mapping = nil
+	delete(m.clearedFields, sunoaccount.FieldModelMapping)
 }
 
 // SetCredentialsEncrypted sets the "credentials_encrypted" field.
@@ -3903,7 +4057,7 @@ func (m *SunoAccountMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoAccountMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 24)
 	if m.created_at != nil {
 		fields = append(fields, sunoaccount.FieldCreatedAt)
 	}
@@ -3927,6 +4081,15 @@ func (m *SunoAccountMutation) Fields() []string {
 	}
 	if m.tier != nil {
 		fields = append(fields, sunoaccount.FieldTier)
+	}
+	if m.plan_id != nil {
+		fields = append(fields, sunoaccount.FieldPlanID)
+	}
+	if m.models != nil {
+		fields = append(fields, sunoaccount.FieldModels)
+	}
+	if m.model_mapping != nil {
+		fields = append(fields, sunoaccount.FieldModelMapping)
 	}
 	if m.credentials_encrypted != nil {
 		fields = append(fields, sunoaccount.FieldCredentialsEncrypted)
@@ -3991,6 +4154,12 @@ func (m *SunoAccountMutation) Field(name string) (ent.Value, bool) {
 		return m.StatusMessage()
 	case sunoaccount.FieldTier:
 		return m.Tier()
+	case sunoaccount.FieldPlanID:
+		return m.PlanID()
+	case sunoaccount.FieldModels:
+		return m.Models()
+	case sunoaccount.FieldModelMapping:
+		return m.ModelMapping()
 	case sunoaccount.FieldCredentialsEncrypted:
 		return m.CredentialsEncrypted()
 	case sunoaccount.FieldTokenExpiresAt:
@@ -4042,6 +4211,12 @@ func (m *SunoAccountMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldStatusMessage(ctx)
 	case sunoaccount.FieldTier:
 		return m.OldTier(ctx)
+	case sunoaccount.FieldPlanID:
+		return m.OldPlanID(ctx)
+	case sunoaccount.FieldModels:
+		return m.OldModels(ctx)
+	case sunoaccount.FieldModelMapping:
+		return m.OldModelMapping(ctx)
 	case sunoaccount.FieldCredentialsEncrypted:
 		return m.OldCredentialsEncrypted(ctx)
 	case sunoaccount.FieldTokenExpiresAt:
@@ -4132,6 +4307,27 @@ func (m *SunoAccountMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetTier(v)
+		return nil
+	case sunoaccount.FieldPlanID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPlanID(v)
+		return nil
+	case sunoaccount.FieldModels:
+		v, ok := value.([]schema.SunoAccountModelJSON)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModels(v)
+		return nil
+	case sunoaccount.FieldModelMapping:
+		v, ok := value.(map[string]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModelMapping(v)
 		return nil
 	case sunoaccount.FieldCredentialsEncrypted:
 		v, ok := value.(string)
@@ -4332,6 +4528,12 @@ func (m *SunoAccountMutation) ClearedFields() []string {
 	if m.FieldCleared(sunoaccount.FieldStatusMessage) {
 		fields = append(fields, sunoaccount.FieldStatusMessage)
 	}
+	if m.FieldCleared(sunoaccount.FieldModels) {
+		fields = append(fields, sunoaccount.FieldModels)
+	}
+	if m.FieldCleared(sunoaccount.FieldModelMapping) {
+		fields = append(fields, sunoaccount.FieldModelMapping)
+	}
 	if m.FieldCleared(sunoaccount.FieldTokenExpiresAt) {
 		fields = append(fields, sunoaccount.FieldTokenExpiresAt)
 	}
@@ -4366,6 +4568,12 @@ func (m *SunoAccountMutation) ClearField(name string) error {
 	switch name {
 	case sunoaccount.FieldStatusMessage:
 		m.ClearStatusMessage()
+		return nil
+	case sunoaccount.FieldModels:
+		m.ClearModels()
+		return nil
+	case sunoaccount.FieldModelMapping:
+		m.ClearModelMapping()
 		return nil
 	case sunoaccount.FieldTokenExpiresAt:
 		m.ClearTokenExpiresAt()
@@ -4416,6 +4624,15 @@ func (m *SunoAccountMutation) ResetField(name string) error {
 		return nil
 	case sunoaccount.FieldTier:
 		m.ResetTier()
+		return nil
+	case sunoaccount.FieldPlanID:
+		m.ResetPlanID()
+		return nil
+	case sunoaccount.FieldModels:
+		m.ResetModels()
+		return nil
+	case sunoaccount.FieldModelMapping:
+		m.ResetModelMapping()
 		return nil
 	case sunoaccount.FieldCredentialsEncrypted:
 		m.ResetCredentialsEncrypted()

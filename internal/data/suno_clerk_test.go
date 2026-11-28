@@ -222,6 +222,16 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 	if fb.Billing.BillingPeriod != "year" || fb.Billing.NextBillingAt == nil || fb.Billing.NextBillingAt.Format(time.RFC3339) != "2027-01-01T00:00:00Z" {
 		t.Fatalf("unexpected period_end fallback: %+v", fb.Billing)
 	}
+	if !fb.Billing.CreditsMissing {
+		t.Fatalf("expected CreditsMissing=true when credit fields are omitted, got %+v", fb.Billing)
+	}
+	explicitZero, err := parseStudioBilling([]byte(`{"is_active":true,"total_credits_left":0}`))
+	if err != nil {
+		t.Fatalf("parseStudioBilling explicit zero: %v", err)
+	}
+	if explicitZero.Billing.CreditsMissing || explicitZero.Billing.Credits != 0 {
+		t.Fatalf("expected explicit 0 credits with CreditsMissing=false, got %+v", explicitZero.Billing)
+	}
 	if b.Billing.Replenish == nil || b.Billing.Replenish.Credits != 50 || b.Billing.Replenish.IntervalSecs != 86400 {
 		t.Fatalf("unexpected replenish: %+v", b.Billing.Replenish)
 	}

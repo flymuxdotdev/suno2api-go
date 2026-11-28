@@ -77,8 +77,8 @@ func TestAPreferredOwnerIsTakenOnlyWhenItMayBeScheduled(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		{"out of credits", func(t *testing.T, f *gatewayFixture, owner *SunoAccount) {
-			if err := f.stateRepo.SetBillingCache(ctx, owner.ID, &SunoAccountCachedBilling{Billing: &SunoAccountBilling{Credits: 0}}, time.Minute); err != nil {
+		{"cooling down for past due bill", func(t *testing.T, f *gatewayFixture, owner *SunoAccount) {
+			if err := f.accRepo.SetCooldown(ctx, owner.ID, time.Now().Add(time.Minute), cooldownPastDue); err != nil {
 				t.Fatal(err)
 			}
 		}},

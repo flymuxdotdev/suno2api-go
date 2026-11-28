@@ -213,6 +213,29 @@ func NewVolcengineVoiceCloner(apiKey, baseURL string, timeout time.Duration) biz
 	}
 }
 
+type voiceClonerFactory struct{}
+
+// NewVoiceClonerFactory constructs a biz.VoiceClonerFactory that builds
+// provider-backed cloners from runtime VoiceConfig and reports AAC support.
+func NewVoiceClonerFactory() biz.VoiceClonerFactory {
+	return voiceClonerFactory{}
+}
+
+func (voiceClonerFactory) AACSupported() bool {
+	return AACDecodingEnabled()
+}
+
+func (voiceClonerFactory) Build(cfg biz.VoiceConfig) (biz.VoiceCloner, error) {
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if provider == "" {
+		provider = biz.VoiceProviderVolcengine
+	}
+	if provider != biz.VoiceProviderVolcengine {
+		return nil, fmt.Errorf("voice provider %q is not supported", provider)
+	}
+	return NewVolcengineVoiceCloner(cfg.APIKey, cfg.BaseURL, cfg.Timeout), nil
+}
+
 // volcengineVoice is the body of voice_clone and get_voice responses.
 type volcengineVoice struct {
 	Code    int    `json:"code"`
@@ -274,16 +297,35 @@ func (c *volcengineVoiceCloner) Ping(ctx context.Context) error {
 	if c.apiKey == "" {
 		return errors.New("volcengine: no api key")
 	}
-	// get_voice answers "SpeakerID not found" for a name that was never
-	// registered, which is enough to tell a bad key from a good one.
+	// Probe /api/v3/tts/voice_clone with empty audio data (zero cost; never
+	// registers a voice). Live Volcengine rejects bad keys with 401/45000010,
+	// missing voice-cloning grants with 45000030, and valid authorized keys
+	// with 400/45001108 ("data cannot be empty") at parameter validation.
+	// Note: /api/v3/tts/get_voice cannot be used for probing unregistered
+	// speakers because Volcengine's gateway returns 55000000 (resource mismatch)
+	// before reaching the voice_clone service.
 	var out volcengineVoice
-	err := c.call(ctx, volcengineGetVoicePath, map[string]string{
+	err := c.call(ctx, volcengineClonePath, map[string]any{
 		"speaker_id":        volcengineCustomSpeaker,
 		"custom_speaker_id": "ping" + c.randomName(),
+		"audio": map[string]string{
+			"data":   "",
+			"format": "wav",
+		},
+		"language": 0,
 	}, &out)
 	var ve *volcengineError
-	if errors.As(err, &ve) && ve.code == 45001107 {
-		return nil
+	if errors.As(err, &ve) {
+		switch {
+		case ve.code == 45001108:
+			return nil
+		case ve.code == 45001105 && strings.Contains(strings.ToLower(ve.message), "empty"):
+			return nil
+		case ve.httpStatus == http.StatusUnauthorized || ve.code == 45000010:
+			return fmt.Errorf("%w: %w", biz.ErrVoiceProviderUnauthorized, err)
+		case ve.code == 45000030:
+			return fmt.Errorf("%w: %w", biz.ErrVoiceProviderResourceNotGranted, err)
+		}
 	}
 	return err
 }

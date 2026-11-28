@@ -12,7 +12,15 @@ vi.mock('@/client/sdk.gen', async (importOriginal) => ({
   ...sdk,
 }))
 
-const SETTINGS = { registrationEnabled: true, emailVerificationRequired: true }
+const SETTINGS = {
+  registrationEnabled: true,
+  emailVerificationRequired: true,
+  publicBaseUrl: 'http://localhost:5173',
+  sessionTtlSeconds: 604800,
+  emailVerifyTtlSeconds: 86400,
+  passwordResetTtlSeconds: 3600,
+  enableDocs: false,
+}
 
 describe('AuthSettingsForm', () => {
   beforeEach(() => {
@@ -38,8 +46,8 @@ describe('AuthSettingsForm', () => {
       expect(sdk.updateAuthSettings).toHaveBeenCalledOnce()
     )
     expect(sdk.updateAuthSettings.mock.calls[0][0].body).toEqual({
+      ...SETTINGS,
       registrationEnabled: false,
-      emailVerificationRequired: true,
     })
   })
 

@@ -267,14 +267,14 @@ func parseJWTExpiry(jwt string) (time.Time, error) {
 type studioBillingResponse struct {
 	IsActive           bool            `json:"is_active"`
 	IsPastDue          bool            `json:"is_past_due"`
-	Credits            int64           `json:"credits"`
+	Credits            *int64          `json:"credits"`
 	SubscriptionType   json.RawMessage `json:"subscription_type"`
 	Period             string          `json:"period"`
 	RenewsOn           string          `json:"renews_on"`
 	PeriodEnd          string          `json:"period_end"`
 	MonthlyUsage       int64           `json:"monthly_usage"`
 	MonthlyLimit       int64           `json:"monthly_limit"`
-	TotalCreditsLeft   int64           `json:"total_credits_left"`
+	TotalCreditsLeft   *int64          `json:"total_credits_left"`
 	VisualsCreditsLeft int64           `json:"visuals_credits_left"`
 	DownloadUsage      *struct {
 		CurrentPeriodDownloadsUsed  int64 `json:"current_period_downloads_used"`
@@ -340,9 +340,15 @@ func parseStudioBilling(raw []byte) (*biz.SunoOAuthBilling, error) {
 		}
 	}
 
-	credits := parsed.TotalCreditsLeft
-	if credits <= 0 && parsed.Credits > 0 {
-		credits = parsed.Credits
+	var credits int64
+	creditsMissing := parsed.TotalCreditsLeft == nil && parsed.Credits == nil
+	if parsed.TotalCreditsLeft != nil {
+		credits = *parsed.TotalCreditsLeft
+	}
+	if credits <= 0 && parsed.Credits != nil && *parsed.Credits > 0 {
+		credits = *parsed.Credits
+	} else if parsed.TotalCreditsLeft == nil && parsed.Credits != nil {
+		credits = *parsed.Credits
 	}
 	var downloads int64
 	if parsed.DownloadUsage != nil {
@@ -360,6 +366,7 @@ func parseStudioBilling(raw []byte) (*biz.SunoOAuthBilling, error) {
 	billing := biz.SunoAccountBilling{
 		PlanID:             planID,
 		Credits:            int32(credits),
+		CreditsMissing:     creditsMissing,
 		MonthlyUsage:       int32(parsed.MonthlyUsage),
 		MonthlyLimit:       int32(parsed.MonthlyLimit),
 		VisualCredits:      int32(parsed.VisualsCreditsLeft),

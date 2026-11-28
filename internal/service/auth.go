@@ -60,7 +60,7 @@ func (s *AuthService) Login(ctx context.Context, req *v1.LoginRequest) (*v1.Logi
 	if err != nil {
 		return nil, err
 	}
-	s.cookies.setSession(ctx, res.SessionToken)
+	s.cookies.setSession(ctx, res.SessionToken, s.uc.SessionTTL(ctx))
 	return &v1.LoginReply{Status: "ok"}, nil
 }
 
@@ -104,7 +104,7 @@ func (s *AuthService) Register(ctx context.Context, req *v1.RegisterRequest) (*v
 	if res.SessionToken == "" {
 		return &v1.RegisterReply{Status: "verification_sent"}, nil
 	}
-	s.cookies.setSession(ctx, res.SessionToken)
+	s.cookies.setSession(ctx, res.SessionToken, s.uc.SessionTTL(ctx))
 	return &v1.RegisterReply{Status: "ok"}, nil
 }
 
@@ -157,7 +157,7 @@ func (s *AuthService) FinishOidc(ctx context.Context, req *v1.FinishOidcRequest)
 	if err != nil {
 		return nil, err
 	}
-	s.cookies.setSession(ctx, token)
+	s.cookies.setSession(ctx, token, s.uc.SessionTTL(ctx))
 	return &v1.FinishOidcReply{Redirect: to}, nil
 }
 

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,14 +11,20 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { useUpdateAccount } from '../api'
-import type { SunoAccount } from '../data/types'
+import { useFetchAccountModels, useUpdateAccount } from '../api'
+import type { AccountModel, SunoAccount } from '../data/types'
+import {
+  type ModelMappingEntry,
+  entriesFromModelMapping,
+  validateModelMappingEntries,
+} from '../lib/models'
 import {
   type AccountSettings,
   DIRECT,
   NO_GROUP,
   settingsInput,
 } from '../lib/settings'
+import { AccountModelsPicker } from './account-models-picker'
 import { AccountSettingsFields } from './account-settings-fields'
 import { Field } from './credential-fields'
 
@@ -29,7 +36,7 @@ type AccountEditDialogProps = {
 
 /**
  * Edits an account, as kiro2api's "edit credential" dialog: its label and
- * note, priority, then the group, weight and proxy the add flows ask for.
+ * note, priority, group, weight, proxy, and model whitelist / mapping rules.
  * Tokens are replaced from the menu (re-import / re-authorize).
  */
 export function AccountEditDialog({
@@ -70,6 +77,7 @@ function EditForm({
 }) {
   const { t } = useTranslation()
   const update = useUpdateAccount()
+  const fetchModels = useFetchAccountModels()
   const [name, setName] = useState(account.name)
   const [note, setNote] = useState(account.note)
   const [priority, setPriority] = useState(String(account.priority))
@@ -78,14 +86,47 @@ function EditForm({
     weight: String(account.weight),
     proxyId: account.proxy?.id ?? DIRECT,
   })
+  const [models, setModels] = useState<AccountModel[]>(account.models)
+  const [mappingEntries, setMappingEntries] = useState<ModelMappingEntry[]>(
+    () => entriesFromModelMapping(account.modelMapping)
+  )
+  const [fetchedOptions, setFetchedOptions] = useState<AccountModel[]>(
+    account.models
+  )
+  const [fetchedSummary, setFetchedSummary] = useState<string | null>(null)
 
   const priorityNum = Number(priority)
   const input = settingsInput(settings)
+  const { mapping: modelMapping, error: mappingError } =
+    validateModelMappingEntries(mappingEntries)
   const valid =
     name.trim() !== '' &&
     Number.isInteger(priorityNum) &&
     priorityNum >= 0 &&
-    input !== null
+    input !== null &&
+    mappingError === null
+
+  const handleFetchLatest = () => {
+    fetchModels.mutate(account.id, {
+      onSuccess: (res) => {
+        // Reset selected data and override with all newly fetched models.
+        setFetchedOptions(res.models)
+        setModels(res.models)
+        if (res.models.length === 0) {
+          const msg = t('No upstream models returned for this account.')
+          setFetchedSummary(msg)
+          toast.info(msg)
+          return
+        }
+        const msg = t('Fetched {{count}} models ({{tier}})', {
+          count: res.models.length,
+          tier: res.tier,
+        })
+        setFetchedSummary(msg)
+        toast.success(msg)
+      },
+    })
+  }
 
   return (
     <form
@@ -101,6 +142,8 @@ function EditForm({
               note: note.trim(),
               priority: priorityNum,
               ...input,
+              models,
+              modelMapping,
             },
           },
           { onSuccess: onDone }
@@ -145,6 +188,18 @@ function EditForm({
         <AccountSettingsFields
           value={settings}
           onChange={setSettings}
+          idPrefix='edit'
+        />
+        <AccountModelsPicker
+          models={models}
+          onModelsChange={setModels}
+          mappingEntries={mappingEntries}
+          onMappingEntriesChange={setMappingEntries}
+          extraOptions={fetchedOptions}
+          onFetchLatest={handleFetchLatest}
+          canFetchLatest={account.status !== 'disabled'}
+          fetchingLatest={fetchModels.isPending}
+          fetchedSummary={fetchedSummary}
           idPrefix='edit'
         />
       </div>

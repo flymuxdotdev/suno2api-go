@@ -137,7 +137,7 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	sunov1.RegisterSunoAPIKeyServiceHTTPServer(srv, svc.SunoAPIKey)
 	sunov1.RegisterSunoUsageServiceHTTPServer(srv, svc.SunoUsage)
 	sunov0.RegisterSunoV0GatewayServiceHTTPServer(srv, svc.SunoGateway)
-	if c.GetHttp().GetEnableDocs() && svc.Docs != nil {
+	if svc.Docs != nil {
 		srv.Handle("/swagger", svc.Docs)
 		srv.HandlePrefix("/swagger/", svc.Docs)
 	}

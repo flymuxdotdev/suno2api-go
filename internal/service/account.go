@@ -48,7 +48,7 @@ func (s *AccountService) ChangePassword(ctx context.Context, req *v1.ChangePassw
 		return nil, err
 	}
 	if s.cookies != nil && newToken != "" {
-		s.cookies.setSession(ctx, newToken)
+		s.cookies.setSession(ctx, newToken, s.uc.SessionTTL(ctx))
 	}
 	return &emptypb.Empty{}, nil
 }

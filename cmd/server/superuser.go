@@ -16,7 +16,7 @@ import (
 // createSuperuser makes an active, verified account with the superadmin
 // role. Values come from SUPERUSER_EMAIL / SUPERUSER_PASSWORD /
 // SUPERUSER_NAME, or from prompts (the password without echo).
-func createSuperuser(cd *conf.Data, ca *conf.Auth) error {
+func createSuperuser(cd *conf.Data) error {
 	in := bufio.NewReader(os.Stdin)
 	email := os.Getenv("SUPERUSER_EMAIL")
 	if email == "" {
@@ -53,7 +53,7 @@ func createSuperuser(cd *conf.Data, ca *conf.Auth) error {
 		return errors.New("password must be 8 to 128 characters")
 	}
 
-	users, cleanup, err := buildUsers(cd, ca)
+	users, cleanup, err := buildUsers(cd)
 	if err != nil {
 		return err
 	}

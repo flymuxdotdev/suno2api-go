@@ -132,6 +132,9 @@ var (
 		{Name: "status", Type: field.TypeString, Default: "active"},
 		{Name: "status_message", Type: field.TypeString, Nullable: true},
 		{Name: "tier", Type: field.TypeString, Default: "free"},
+		{Name: "plan_id", Type: field.TypeString, Default: ""},
+		{Name: "models", Type: field.TypeJSON, Nullable: true},
+		{Name: "model_mapping", Type: field.TypeJSON, Nullable: true},
 		{Name: "credentials_encrypted", Type: field.TypeString},
 		{Name: "token_expires_at", Type: field.TypeTime, Nullable: true},
 		{Name: "cooldown_until", Type: field.TypeTime, Nullable: true},
@@ -160,7 +163,7 @@ var (
 			{
 				Name:    "sunoaccount_position_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[15], SunoAccountsColumns[1]},
+				Columns: []*schema.Column{SunoAccountsColumns[18], SunoAccountsColumns[1]},
 			},
 			{
 				Name:    "sunoaccount_status",
@@ -170,12 +173,12 @@ var (
 			{
 				Name:    "sunoaccount_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[16]},
+				Columns: []*schema.Column{SunoAccountsColumns[19]},
 			},
 			{
 				Name:    "sunoaccount_proxy_id",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[17]},
+				Columns: []*schema.Column{SunoAccountsColumns[20]},
 			},
 		},
 	}

@@ -51,7 +51,7 @@ export const sidebarData: SidebarData = {
           permission: 'api_key:read',
         },
         {
-          title: msg('Group Management'),
+          title: msg('Groups'),
           url: '/groups',
           icon: FolderTree,
           permission: 'group:read',

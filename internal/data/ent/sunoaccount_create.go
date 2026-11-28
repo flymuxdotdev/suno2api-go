@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/google/uuid"
 )
@@ -125,6 +126,32 @@ func (_c *SunoAccountCreate) SetNillableTier(v *string) *SunoAccountCreate {
 	if v != nil {
 		_c.SetTier(*v)
 	}
+	return _c
+}
+
+// SetPlanID sets the "plan_id" field.
+func (_c *SunoAccountCreate) SetPlanID(v string) *SunoAccountCreate {
+	_c.mutation.SetPlanID(v)
+	return _c
+}
+
+// SetNillablePlanID sets the "plan_id" field if the given value is not nil.
+func (_c *SunoAccountCreate) SetNillablePlanID(v *string) *SunoAccountCreate {
+	if v != nil {
+		_c.SetPlanID(*v)
+	}
+	return _c
+}
+
+// SetModels sets the "models" field.
+func (_c *SunoAccountCreate) SetModels(v []schema.SunoAccountModelJSON) *SunoAccountCreate {
+	_c.mutation.SetModels(v)
+	return _c
+}
+
+// SetModelMapping sets the "model_mapping" field.
+func (_c *SunoAccountCreate) SetModelMapping(v map[string]string) *SunoAccountCreate {
+	_c.mutation.SetModelMapping(v)
 	return _c
 }
 
@@ -375,6 +402,10 @@ func (_c *SunoAccountCreate) defaults() {
 		v := sunoaccount.DefaultTier
 		_c.mutation.SetTier(v)
 	}
+	if _, ok := _c.mutation.PlanID(); !ok {
+		v := sunoaccount.DefaultPlanID
+		_c.mutation.SetPlanID(v)
+	}
 	if _, ok := _c.mutation.Priority(); !ok {
 		v := sunoaccount.DefaultPriority
 		_c.mutation.SetPriority(v)
@@ -427,6 +458,9 @@ func (_c *SunoAccountCreate) check() error {
 	}
 	if _, ok := _c.mutation.Tier(); !ok {
 		return &ValidationError{Name: "tier", err: errors.New(`ent: missing required field "SunoAccount.tier"`)}
+	}
+	if _, ok := _c.mutation.PlanID(); !ok {
+		return &ValidationError{Name: "plan_id", err: errors.New(`ent: missing required field "SunoAccount.plan_id"`)}
 	}
 	if _, ok := _c.mutation.CredentialsEncrypted(); !ok {
 		return &ValidationError{Name: "credentials_encrypted", err: errors.New(`ent: missing required field "SunoAccount.credentials_encrypted"`)}
@@ -516,6 +550,18 @@ func (_c *SunoAccountCreate) createSpec() (*SunoAccount, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Tier(); ok {
 		_spec.SetField(sunoaccount.FieldTier, field.TypeString, value)
 		_node.Tier = value
+	}
+	if value, ok := _c.mutation.PlanID(); ok {
+		_spec.SetField(sunoaccount.FieldPlanID, field.TypeString, value)
+		_node.PlanID = value
+	}
+	if value, ok := _c.mutation.Models(); ok {
+		_spec.SetField(sunoaccount.FieldModels, field.TypeJSON, value)
+		_node.Models = value
+	}
+	if value, ok := _c.mutation.ModelMapping(); ok {
+		_spec.SetField(sunoaccount.FieldModelMapping, field.TypeJSON, value)
+		_node.ModelMapping = value
 	}
 	if value, ok := _c.mutation.CredentialsEncrypted(); ok {
 		_spec.SetField(sunoaccount.FieldCredentialsEncrypted, field.TypeString, value)
@@ -708,6 +754,54 @@ func (u *SunoAccountUpsert) SetTier(v string) *SunoAccountUpsert {
 // UpdateTier sets the "tier" field to the value that was provided on create.
 func (u *SunoAccountUpsert) UpdateTier() *SunoAccountUpsert {
 	u.SetExcluded(sunoaccount.FieldTier)
+	return u
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *SunoAccountUpsert) SetPlanID(v string) *SunoAccountUpsert {
+	u.Set(sunoaccount.FieldPlanID, v)
+	return u
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *SunoAccountUpsert) UpdatePlanID() *SunoAccountUpsert {
+	u.SetExcluded(sunoaccount.FieldPlanID)
+	return u
+}
+
+// SetModels sets the "models" field.
+func (u *SunoAccountUpsert) SetModels(v []schema.SunoAccountModelJSON) *SunoAccountUpsert {
+	u.Set(sunoaccount.FieldModels, v)
+	return u
+}
+
+// UpdateModels sets the "models" field to the value that was provided on create.
+func (u *SunoAccountUpsert) UpdateModels() *SunoAccountUpsert {
+	u.SetExcluded(sunoaccount.FieldModels)
+	return u
+}
+
+// ClearModels clears the value of the "models" field.
+func (u *SunoAccountUpsert) ClearModels() *SunoAccountUpsert {
+	u.SetNull(sunoaccount.FieldModels)
+	return u
+}
+
+// SetModelMapping sets the "model_mapping" field.
+func (u *SunoAccountUpsert) SetModelMapping(v map[string]string) *SunoAccountUpsert {
+	u.Set(sunoaccount.FieldModelMapping, v)
+	return u
+}
+
+// UpdateModelMapping sets the "model_mapping" field to the value that was provided on create.
+func (u *SunoAccountUpsert) UpdateModelMapping() *SunoAccountUpsert {
+	u.SetExcluded(sunoaccount.FieldModelMapping)
+	return u
+}
+
+// ClearModelMapping clears the value of the "model_mapping" field.
+func (u *SunoAccountUpsert) ClearModelMapping() *SunoAccountUpsert {
+	u.SetNull(sunoaccount.FieldModelMapping)
 	return u
 }
 
@@ -1092,6 +1186,62 @@ func (u *SunoAccountUpsertOne) SetTier(v string) *SunoAccountUpsertOne {
 func (u *SunoAccountUpsertOne) UpdateTier() *SunoAccountUpsertOne {
 	return u.Update(func(s *SunoAccountUpsert) {
 		s.UpdateTier()
+	})
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *SunoAccountUpsertOne) SetPlanID(v string) *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetPlanID(v)
+	})
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *SunoAccountUpsertOne) UpdatePlanID() *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdatePlanID()
+	})
+}
+
+// SetModels sets the "models" field.
+func (u *SunoAccountUpsertOne) SetModels(v []schema.SunoAccountModelJSON) *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetModels(v)
+	})
+}
+
+// UpdateModels sets the "models" field to the value that was provided on create.
+func (u *SunoAccountUpsertOne) UpdateModels() *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdateModels()
+	})
+}
+
+// ClearModels clears the value of the "models" field.
+func (u *SunoAccountUpsertOne) ClearModels() *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.ClearModels()
+	})
+}
+
+// SetModelMapping sets the "model_mapping" field.
+func (u *SunoAccountUpsertOne) SetModelMapping(v map[string]string) *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetModelMapping(v)
+	})
+}
+
+// UpdateModelMapping sets the "model_mapping" field to the value that was provided on create.
+func (u *SunoAccountUpsertOne) UpdateModelMapping() *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdateModelMapping()
+	})
+}
+
+// ClearModelMapping clears the value of the "model_mapping" field.
+func (u *SunoAccountUpsertOne) ClearModelMapping() *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.ClearModelMapping()
 	})
 }
 
@@ -1681,6 +1831,62 @@ func (u *SunoAccountUpsertBulk) SetTier(v string) *SunoAccountUpsertBulk {
 func (u *SunoAccountUpsertBulk) UpdateTier() *SunoAccountUpsertBulk {
 	return u.Update(func(s *SunoAccountUpsert) {
 		s.UpdateTier()
+	})
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *SunoAccountUpsertBulk) SetPlanID(v string) *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetPlanID(v)
+	})
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *SunoAccountUpsertBulk) UpdatePlanID() *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdatePlanID()
+	})
+}
+
+// SetModels sets the "models" field.
+func (u *SunoAccountUpsertBulk) SetModels(v []schema.SunoAccountModelJSON) *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetModels(v)
+	})
+}
+
+// UpdateModels sets the "models" field to the value that was provided on create.
+func (u *SunoAccountUpsertBulk) UpdateModels() *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdateModels()
+	})
+}
+
+// ClearModels clears the value of the "models" field.
+func (u *SunoAccountUpsertBulk) ClearModels() *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.ClearModels()
+	})
+}
+
+// SetModelMapping sets the "model_mapping" field.
+func (u *SunoAccountUpsertBulk) SetModelMapping(v map[string]string) *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetModelMapping(v)
+	})
+}
+
+// UpdateModelMapping sets the "model_mapping" field to the value that was provided on create.
+func (u *SunoAccountUpsertBulk) UpdateModelMapping() *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdateModelMapping()
+	})
+}
+
+// ClearModelMapping clears the value of the "model_mapping" field.
+func (u *SunoAccountUpsertBulk) ClearModelMapping() *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.ClearModelMapping()
 	})
 }
 

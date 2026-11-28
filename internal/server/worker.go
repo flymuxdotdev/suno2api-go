@@ -17,7 +17,11 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const defaultWorkerConcurrency = 10
+const (
+	defaultWorkerConcurrency  = 10
+	workerScheduleSyncTimeout = 5 * time.Second
+	workerScheduleSyncEvery   = 30 * time.Second
+)
 
 // sunoTasks are retried on the short, capped backoff below: their work is
 // waiting on them.
@@ -29,7 +33,6 @@ var sunoTasks = map[string]bool{
 	biz.TaskSunoVoiceRecording: true,
 	biz.TaskSunoVoiceBind:      true,
 	biz.TaskSunoSweepClips:     true,
-	biz.TaskSunoMaintainPool:   true,
 }
 
 // scheduledTask is one task the scheduler enqueues on its own. Unique keeps
@@ -52,40 +55,59 @@ var schedule = []scheduledTask{
 // unique for, so that the next period's run is not taken for a repeat.
 const scheduleUniqueSlack = 10 * time.Second
 
-// sunoSchedules are the two maintenance jobs, at the periods the tuning
-// gives them: each runs every so often, counted from wherever the
-// scheduler starts.
+// sunoSchedules is the local stale-clip sweep job, at the period the tuning
+// gives it. It only touches local storage and never polls Suno upstream.
 func sunoSchedules(t biz.SunoTuning) []scheduledTask {
 	d := biz.DefaultSunoTuning()
-	if t.AccountPoolInterval <= 0 {
-		t.AccountPoolInterval = d.AccountPoolInterval
-	}
 	if t.ClipSweepInterval <= 0 {
 		t.ClipSweepInterval = d.ClipSweepInterval
 	}
 	return []scheduledTask{
-		{"@every " + t.AccountPoolInterval.String(), biz.TaskSunoMaintainPool, t.AccountPoolInterval - scheduleUniqueSlack},
 		{"@every " + t.ClipSweepInterval.String(), biz.TaskSunoSweepClips, t.ClipSweepInterval - scheduleUniqueSlack},
 	}
 }
 
 // allSchedules are the tasks this worker runs on its own.
 func allSchedules(t biz.SunoTuning) []scheduledTask {
-	all := make([]scheduledTask, 0, len(schedule)+2)
+	all := make([]scheduledTask, 0, len(schedule)+1)
 	all = append(all, schedule...)
 	return append(all, sunoSchedules(t)...)
 }
 
-// Worker runs background tasks and the scheduler that enqueues periodic
-// ones. It is a Kratos server, so the app starts and stops it with the rest.
+type tuningScheduleProvider struct {
+	tuning biz.SunoTuningSource
+}
+
+func (p tuningScheduleProvider) GetConfigs() ([]*asynq.PeriodicTaskConfig, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), workerScheduleSyncTimeout)
+	defer cancel()
+	t := biz.DefaultSunoTuning()
+	if p.tuning != nil {
+		t = p.tuning.Current(ctx)
+	}
+	schedules := allSchedules(t)
+	configs := make([]*asynq.PeriodicTaskConfig, 0, len(schedules))
+	for _, s := range schedules {
+		configs = append(configs, &asynq.PeriodicTaskConfig{
+			Cronspec: s.cron,
+			Task:     asynq.NewTask(s.task, nil),
+			Opts:     []asynq.Option{asynq.Unique(s.unique), asynq.MaxRetry(0)},
+		})
+	}
+	return configs, nil
+}
+
+// Worker runs background tasks and the periodic task manager that enqueues
+// scheduled jobs. It is a Kratos server, so the app starts and stops it with
+// the rest.
 type Worker struct {
 	server    *asynq.Server
-	scheduler *asynq.Scheduler
+	scheduler *asynq.PeriodicTaskManager
 	mux       *asynq.ServeMux
 }
 
 // NewWorker returns nil when server.worker.enabled is false.
-func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskService, tuning biz.SunoTuning) (*Worker, error) {
+func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskService, tuning biz.SunoTuningSource) (*Worker, error) {
 	if !c.GetWorker().GetEnabled() {
 		return nil, nil
 	}
@@ -94,6 +116,15 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 		concurrency = defaultWorkerConcurrency
 	}
 	logger := asynqLogger{}
+	mgr, err := asynq.NewPeriodicTaskManager(asynq.PeriodicTaskManagerOpts{
+		RedisUniversalClient:       rdb,
+		PeriodicTaskConfigProvider: tuningScheduleProvider{tuning: tuning},
+		SchedulerOpts:              &asynq.SchedulerOpts{Logger: logger, Location: time.UTC},
+		SyncInterval:               workerScheduleSyncEvery,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("worker scheduler: %w", err)
+	}
 	w := &Worker{
 		server: asynq.NewServerFromRedisClient(rdb, asynq.Config{
 			Concurrency:     concurrency,
@@ -112,15 +143,10 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 			},
 			ErrorHandler: newWorkerErrorHandler(tasks.FinalizeExhausted),
 		}),
-		scheduler: asynq.NewSchedulerFromRedisClient(rdb, &asynq.SchedulerOpts{Logger: logger, Location: time.UTC}),
+		scheduler: mgr,
 		mux:       asynq.NewServeMux(),
 	}
 	tasks.Register(w.mux)
-	for _, s := range allSchedules(tuning) {
-		if _, err := w.scheduler.Register(s.cron, asynq.NewTask(s.task, nil), asynq.Unique(s.unique), asynq.MaxRetry(0)); err != nil {
-			return nil, fmt.Errorf("worker: schedule %s: %w", s.task, err)
-		}
-	}
 	return w, nil
 }
 

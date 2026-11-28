@@ -1634,7 +1634,7 @@ func TestVoiceRoutesRefusedWhenDisabled(t *testing.T) {
 	rawKey2, key := f.addKey(t, "keyB")
 	a1 := f.addAccount(t, "acc3", 3, "tok3")
 	voice := f.seedVoice(t, key, a1, "en")
-	_ = f.stateRepo.SetBillingCache(context.Background(), a1.ID, &SunoAccountCachedBilling{Billing: &SunoAccountBilling{Credits: 0}}, time.Minute)
+	_ = f.accRepo.SetCooldown(context.Background(), a1.ID, time.Now().Add(time.Hour), cooldownOutOfCredits)
 	resp := f.call(t, rawKey2, generateWithVoiceRoute(voice.ID.String()), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
 	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusConflict || body["code"] != "voice_unavailable" {
 		t.Fatalf("generation: %d %s; want 409 voice_unavailable", resp.StatusCode, resp.Body)
@@ -1724,8 +1724,8 @@ func TestVoiceGenerationFollowsTheVoice(t *testing.T) {
 		t.Fatalf("forwarded request = token %q persona %q; want the voice's account and persona", forwarded.AccessToken, forwarded.PersonaID)
 	}
 
-	// The account runs out of credits.
-	_ = f.stateRepo.SetBillingCache(ctx, a1.ID, &SunoAccountCachedBilling{Billing: &SunoAccountBilling{Credits: 0}}, time.Minute)
+	// The account runs out of credits and enters out_of_credits cooldown.
+	_ = f.accRepo.SetCooldown(ctx, a1.ID, time.Now().Add(time.Hour), cooldownOutOfCredits)
 	resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voiceID)
 	if err != nil || !resolution.Waiting || resolution.Reason != "account_exhausted" || resolution.Instance != nil {
 		t.Fatalf("exhausted: %+v, %v", resolution, err)
@@ -2557,10 +2557,7 @@ func TestVoiceAuditRegressions(t *testing.T) {
 		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc-free", 1, "tok1")
 		voice := f.seedVoice(t, key, a1, "en")
-		_ = f.stateRepo.SetBillingCache(ctx, a1.ID, &SunoAccountCachedBilling{
-			Billing: &SunoAccountBilling{Credits: 50},
-			Models:  []SunoAccountModel{{MV: StudioModelV6Mini}},
-		}, time.Minute)
+		_, _ = f.accRepo.Update(ctx, a1.ID, SunoAccountUpdateInput{Name: a1.Name, Priority: a1.Priority, Weight: a1.Weight, Models: []SunoAccountModel{{MV: StudioModelV6Mini}}})
 
 		// Requesting v6 on a v6-mini-only account is rejected without destroying the ready instance.
 		cands, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{
@@ -2714,7 +2711,7 @@ func TestVoiceAuditRegressions(t *testing.T) {
 			t.Fatal(err)
 		}
 		tester := &fakeStorageTester{exists: true}
-		uc := NewSettingUsecase(repo, nil, box, nil, nil, tester, nil, AuthOptions{})
+		uc := NewSettingUsecase(repo, nil, box, nil, nil, tester, nil, nil, nil)
 		sctx := superCtx()
 
 		if _, err := uc.SaveObjectStorage(sctx, ObjectStorageSettingsInput{
@@ -2747,7 +2744,7 @@ func TestVoiceAuditRegressions(t *testing.T) {
 
 		// Raw driver error is never leaked to admin response.
 		errTester := &errStorageTester{err: errors.New("dial tcp 10.0.0.5:9000: raw internal minio xml secret")}
-		ucErr := NewSettingUsecase(repo, nil, box, nil, nil, errTester, nil, AuthOptions{})
+		ucErr := NewSettingUsecase(repo, nil, box, nil, nil, errTester, nil, nil, nil)
 		res, err = ucErr.TestObjectStorage(sctx, ObjectStorageSettingsInput{
 			Endpoint: "https://s3.example.com", Bucket: "my-bucket", AccessKey: "ak",
 		})

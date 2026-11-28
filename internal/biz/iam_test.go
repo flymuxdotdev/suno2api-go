@@ -175,12 +175,14 @@ type fakeAuthStateRepo struct {
 	refuseHits        bool
 }
 
-func (s *fakeAuthStateRepo) CreateSession(_ context.Context, _ uuid.UUID, _, _ string) (string, error) {
+func (s *fakeAuthStateRepo) CreateSession(_ context.Context, _ uuid.UUID, _, _ string, _ time.Duration) (string, error) {
 	tok := secure.NewToken()
 	s.createdSessions = append(s.createdSessions, tok)
 	return tok, nil
 }
-func (s *fakeAuthStateRepo) GetSession(context.Context, string) (*Session, error) { return nil, nil }
+func (s *fakeAuthStateRepo) GetSession(context.Context, string, time.Duration) (*Session, error) {
+	return nil, nil
+}
 func (s *fakeAuthStateRepo) RevokeSession(_ context.Context, sess *Session) error {
 	s.revokedSession = append(s.revokedSession, sess.TokenHash)
 	return nil
@@ -260,7 +262,7 @@ func TestUserUpdateEnsureCoversUsesFreshDBNotStaleCache(t *testing.T) {
 		cachedAccess:  &Access{Permissions: []string{}}, // stale cache!
 		accessVersion: "1:0",
 	}
-	uc := NewUserUsecase(users, &fakeRoleRepo{}, state, nil, AuthOptions{})
+	uc := NewUserUsecase(users, &fakeRoleRepo{}, state, nil, nil)
 	ctx := WithPrincipal(context.Background(), &Principal{
 		User:   &User{ID: actorID},
 		Access: &Access{Permissions: []string{PermUserUpdate}}, // lacks PermSettingUpdate
@@ -313,7 +315,7 @@ func TestAccountChangePasswordRotatesSession(t *testing.T) {
 		uid: {ID: uid, PasswordHash: oldHash},
 	}}
 	state := &fakeAuthStateRepo{}
-	uc := NewAccountUsecase(users, state, nil, AuthOptions{})
+	uc := NewAccountUsecase(users, state, nil, nil)
 	oldSessHash := secure.HashToken("old-session-token")
 	ctx := WithPrincipal(context.Background(), &Principal{
 		User:    &User{ID: uid, PasswordHash: oldHash},
@@ -343,7 +345,7 @@ func TestAuthUsecaseBucketsIPv6RateLimitKeys(t *testing.T) {
 	state := &fakeAuthStateRepo{}
 	users := &fakeUserRepo{byEmail: map[string]*User{}}
 	settings := newMemSettingRepo()
-	uc := NewAuthUsecase(users, &fakeRoleRepo{}, settings, state, nil, nil, nil, nil, AuthOptions{})
+	uc := NewAuthUsecase(users, &fakeRoleRepo{}, settings, state, nil, nil, nil, nil)
 
 	_, _ = uc.Login(context.Background(), "nobody@example.com", "wrong-pass", "", Client{IP: "2001:db8:abcd:12::1234"})
 	if len(state.hitKeys) == 0 || state.hitKeys[0] != "login_ip:2001:db8:abcd:12::/64" {
@@ -358,7 +360,7 @@ func TestRegisterExistingEmailRunsDummyArgonWork(t *testing.T) {
 		"taken@example.com": {ID: uuid.New(), Email: "taken@example.com", Status: UserActive, EmailVerifiedAt: &now},
 	}}
 	settings := newMemSettingRepo()
-	uc := NewAuthUsecase(users, &fakeRoleRepo{}, settings, state, nil, nil, nil, nil, AuthOptions{})
+	uc := NewAuthUsecase(users, &fakeRoleRepo{}, settings, state, nil, nil, nil, nil)
 
 	start := time.Now()
 	res, err := uc.Register(context.Background(), "taken@example.com", "some-password-1", "Taken", "", Client{IP: "203.0.113.10"})
@@ -388,7 +390,7 @@ func TestPasswordChangesEndResetLinksAndNeedTheCurrentOne(t *testing.T) {
 		Access:  &Access{IsSuper: true},
 	})
 
-	if _, err := NewAccountUsecase(users, state, nil, AuthOptions{}).ChangePassword(self, "old-password-1", "new-password-2", Client{}); err != nil {
+	if _, err := NewAccountUsecase(users, state, nil, nil).ChangePassword(self, "old-password-1", "new-password-2", Client{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(state.revokedLinks) != 1 || state.revokedLinks[0] != uid {
@@ -396,12 +398,12 @@ func TestPasswordChangesEndResetLinksAndNeedTheCurrentOne(t *testing.T) {
 	}
 
 	newPass := "another-password-3"
-	if _, err := NewUserUsecase(users, &fakeRoleRepo{}, state, nil, AuthOptions{}).Update(self, uid, UserUpdate{Password: &newPass}); !stderrors.Is(err, ErrForbidden) {
+	if _, err := NewUserUsecase(users, &fakeRoleRepo{}, state, nil, nil).Update(self, uid, UserUpdate{Password: &newPass}); !stderrors.Is(err, ErrForbidden) {
 		t.Fatalf("setting one's own password without the current one = %v; want ErrForbidden", err)
 	}
 
 	limited := &fakeAuthStateRepo{refuseHits: true}
-	if _, err := NewAccountUsecase(users, limited, nil, AuthOptions{}).ChangePassword(self, "old-password-1", "x-password-4", Client{}); !stderrors.Is(err, ErrRateLimited) {
+	if _, err := NewAccountUsecase(users, limited, nil, nil).ChangePassword(self, "old-password-1", "x-password-4", Client{}); !stderrors.Is(err, ErrRateLimited) {
 		t.Fatalf("ChangePassword over the limit = %v; want ErrRateLimited", err)
 	}
 }

@@ -1,11 +1,12 @@
 package service
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
@@ -14,26 +15,71 @@ import (
 	"github.com/google/uuid"
 )
 
+type svcStubSettingRepo struct {
+	docs map[string][]byte
+}
+
+func (r *svcStubSettingRepo) Load(_ context.Context, key string, v any) (bool, error) {
+	raw, ok := r.docs[key]
+	if !ok {
+		return false, nil
+	}
+	return true, json.Unmarshal(raw, v)
+}
+
+func (r *svcStubSettingRepo) Save(_ context.Context, key string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if r.docs == nil {
+		r.docs = map[string][]byte{}
+	}
+	r.docs[key] = raw
+	return nil
+}
+
 func TestDocsServiceAuthPermissionsAndHeaders(t *testing.T) {
 	adminID := uuid.New()
 	plainID := uuid.New()
 
-	cookies := NewCookies(&conf.Auth{CookieSecure: true}, biz.AuthOptions{SessionTTL: time.Hour})
+	cookies := NewCookies(&conf.Auth{CookieSecure: true})
 
-	newDocs := func(user *biz.User, tok string, renewed bool) *DocsService {
+	newDocs := func(user *biz.User, tok string, renewed, enabled bool) *DocsService {
 		state := &svcStubAuthState{sessions: map[string]*biz.Session{}}
 		if user != nil && tok != "" {
 			state.sessions[tok] = &biz.Session{TokenHash: secure.HashToken(tok), UserID: user.ID, Renewed: renewed}
 		}
-		authUC := biz.NewAuthUsecase(&svcStubUserRepo{user: user}, nil, nil, state, nil, nil, nil, nil, biz.AuthOptions{SessionTTL: time.Hour})
+		settings := &svcStubSettingRepo{}
+		authCfg := biz.DefaultAuthSettings
+		authCfg.EnableDocs = enabled
+		authCfg.SessionTTLSeconds = 3600
+		_ = settings.Save(context.Background(), "auth", authCfg)
+		authUC := biz.NewAuthUsecase(&svcStubUserRepo{user: user}, nil, settings, state, nil, nil, nil, nil)
 		return NewDocsService(authUC, cookies)
 	}
 
-	// 1. Revoked/unknown session clears cookie and returns 401.
-	docs := newDocs(nil, "", false)
-	req := httptest.NewRequest(http.MethodGet, "/swagger/openapi.json", nil)
-	req.AddCookie(&http.Cookie{Name: cookies.sessionName, Value: "stale-token"})
+	// 0. When EnableDocs is false, /swagger returns 404 even for an authorized admin.
+	adminUser := &biz.User{
+		ID:     adminID,
+		Email:  "admin@example.com",
+		Status: biz.UserActive,
+		Roles:  []*biz.Role{{Code: "ops", Permissions: []string{biz.PermSettingRead}}},
+	}
+	docsDisabled := newDocs(adminUser, "admin-tok", false, false)
+	req := httptest.NewRequest(http.MethodGet, "/swagger", nil)
+	req.AddCookie(&http.Cookie{Name: cookies.sessionName, Value: "admin-tok"})
 	rec := httptest.NewRecorder()
+	docsDisabled.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("disabled /swagger status = %d, want 404", rec.Code)
+	}
+
+	// 1. Revoked/unknown session clears cookie and returns 401.
+	docs := newDocs(nil, "", false, true)
+	req = httptest.NewRequest(http.MethodGet, "/swagger/openapi.json", nil)
+	req.AddCookie(&http.Cookie{Name: cookies.sessionName, Value: "stale-token"})
+	rec = httptest.NewRecorder()
 	docs.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("stale session status = %d, want 401", rec.Code)
@@ -47,7 +93,7 @@ func TestDocsServiceAuthPermissionsAndHeaders(t *testing.T) {
 
 	// 2. Signed-in user WITHOUT setting:read gets 403 Forbidden.
 	plainUser := &biz.User{ID: plainID, Email: "plain@example.com", Status: biz.UserActive, Roles: []*biz.Role{{Code: biz.RoleUser}}}
-	docs = newDocs(plainUser, "plain-tok", false)
+	docs = newDocs(plainUser, "plain-tok", false, true)
 	req = httptest.NewRequest(http.MethodGet, "/swagger", nil)
 	req.AddCookie(&http.Cookie{Name: cookies.sessionName, Value: "plain-tok"})
 	rec = httptest.NewRecorder()
@@ -57,13 +103,7 @@ func TestDocsServiceAuthPermissionsAndHeaders(t *testing.T) {
 	}
 
 	// 3. Signed-in admin WITH setting:read and renewed session gets 200, pinned CDN, strict CSP, and refreshed cookie.
-	adminUser := &biz.User{
-		ID:     adminID,
-		Email:  "admin@example.com",
-		Status: biz.UserActive,
-		Roles:  []*biz.Role{{Code: "ops", Permissions: []string{biz.PermSettingRead}}},
-	}
-	docs = newDocs(adminUser, "admin-tok", true)
+	docs = newDocs(adminUser, "admin-tok", true, true)
 	req = httptest.NewRequest(http.MethodGet, "/swagger", nil)
 	req.AddCookie(&http.Cookie{Name: cookies.sessionName, Value: "admin-tok"})
 	rec = httptest.NewRecorder()

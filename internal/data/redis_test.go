@@ -65,7 +65,7 @@ func TestAuthStateInEveryRedisMode(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { rdb.Close() })
-			exerciseAuthState(t, NewAuthStateRepo(&Data{rdb: rdb}, &conf.Auth{}))
+			exerciseAuthState(t, NewAuthStateRepo(&Data{rdb: rdb}))
 			exerciseSunoAccountState(t, NewSunoAccountStateRepo(&Data{rdb: rdb}))
 			exercisePruneAndQueue(t, rdb)
 		})
@@ -79,13 +79,13 @@ func exerciseAuthState(t *testing.T, s biz.AuthStateRepo) {
 
 	tokens := make([]string, 5)
 	for i := range tokens {
-		tok, err := s.CreateSession(ctx, user, "127.0.0.1", "test")
+		tok, err := s.CreateSession(ctx, user, "127.0.0.1", "test", time.Hour)
 		if err != nil {
 			t.Fatal("CreateSession:", err)
 		}
 		tokens[i] = tok
 	}
-	keep, err := s.GetSession(ctx, tokens[0])
+	keep, err := s.GetSession(ctx, tokens[0], time.Hour)
 	if err != nil || keep == nil {
 		t.Fatalf("GetSession = %v, %v", keep, err)
 	}
@@ -93,14 +93,14 @@ func exerciseAuthState(t *testing.T, s biz.AuthStateRepo) {
 		t.Fatal("RevokeSessions:", err)
 	}
 	for _, tok := range tokens[1:] {
-		if got, _ := s.GetSession(ctx, tok); got != nil {
+		if got, _ := s.GetSession(ctx, tok, time.Hour); got != nil {
 			t.Fatal("a revoked session survived")
 		}
 	}
 	if err := s.RevokeSession(ctx, keep); err != nil {
 		t.Fatal("RevokeSession:", err)
 	}
-	if got, _ := s.GetSession(ctx, tokens[0]); got != nil {
+	if got, _ := s.GetSession(ctx, tokens[0], time.Hour); got != nil {
 		t.Fatal("RevokeSession left the session")
 	}
 
@@ -175,20 +175,20 @@ func exercisePruneAndQueue(t *testing.T, rdb redis.UniversalClient) {
 	t.Helper()
 	ctx := context.Background()
 	d := &Data{rdb: rdb}
-	s := NewAuthStateRepo(d, &conf.Auth{})
+	s := NewAuthStateRepo(d)
 
 	// Several users, so their indexes spread over the cluster's nodes.
 	var expired []*biz.Session
 	for range 6 {
 		user := uuid.New()
-		live, _ := s.CreateSession(ctx, user, "", "")
-		dead, _ := s.CreateSession(ctx, user, "", "")
-		gone, _ := s.GetSession(ctx, dead)
+		live, _ := s.CreateSession(ctx, user, "", "", time.Hour)
+		dead, _ := s.CreateSession(ctx, user, "", "", time.Hour)
+		gone, _ := s.GetSession(ctx, dead, time.Hour)
 		// The session key expiring is what leaves a dead index entry.
 		rdb.Del(ctx, redisKey("session", gone.TokenHash))
 		expired = append(expired, gone)
 		t.Cleanup(func() {
-			kept, _ := s.GetSession(ctx, live)
+			kept, _ := s.GetSession(ctx, live, time.Hour)
 			if kept != nil {
 				_ = s.RevokeSession(ctx, kept)
 			}
@@ -310,6 +310,23 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 	}
 	if ops, err := s.UnsupportedOperations(ctx, accID); err != nil || len(ops) != 2 {
 		t.Fatalf("UnsupportedOperations = %v, %v; want infill and stems", ops, err)
+	}
+
+	// Models an account's plan refused at runtime.
+	if err := s.MarkModelUnsupported(ctx, accID, biz.StudioModelV6); err != nil {
+		t.Fatal("MarkModelUnsupported:", err)
+	}
+	if err := s.MarkModelUnsupported(ctx, accID, biz.StudioModelV6Wild); err != nil {
+		t.Fatal("MarkModelUnsupported:", err)
+	}
+	if models, err := s.UnsupportedModels(ctx, accID); err != nil || len(models) != 2 {
+		t.Fatalf("UnsupportedModels = %v, %v; want v6 and v6-wild", models, err)
+	}
+	if err := s.ClearUnsupportedModels(ctx, accID); err != nil {
+		t.Fatal("ClearUnsupportedModels:", err)
+	}
+	if models, err := s.UnsupportedModels(ctx, accID); err != nil || len(models) != 0 {
+		t.Fatalf("UnsupportedModels after clear = %v, %v; want empty", models, err)
 	}
 
 	// The right to refresh a session: one holder at a time, and only the

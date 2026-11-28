@@ -128,6 +128,33 @@ func TestReadSunoResponseBodyRejectsGzipBombAndCorruptGzip(t *testing.T) {
 	}
 }
 
+func TestReadSunoResponseBodyAlreadyUncompressedByTransport(t *testing.T) {
+	// fhttp's HTTP/2 transport transparently decompresses gzip bodies and sets
+	// Uncompressed=true while keeping Content-Encoding: gzip in Header.
+	resp := &fhttp.Response{
+		Header:       fhttp.Header{"Content-Encoding": {"gzip"}},
+		Uncompressed: true,
+		Body:         io.NopCloser(bytes.NewReader([]byte(`{"credits":100}`))),
+	}
+	got, err := readSunoResponseBody(resp, 1024)
+	if err != nil {
+		t.Fatalf("readSunoResponseBody(Uncompressed=true): %v", err)
+	}
+	if string(got) != `{"credits":100}` {
+		t.Fatalf("got %q, want %q", string(got), `{"credits":100}`)
+	}
+
+	// Limit is still enforced when the transport already decompressed the stream.
+	oversized := &fhttp.Response{
+		Header:       fhttp.Header{"Content-Encoding": {"gzip"}},
+		Uncompressed: true,
+		Body:         io.NopCloser(bytes.NewReader(bytes.Repeat([]byte("A"), 1024))),
+	}
+	if _, err := readSunoResponseBody(oversized, 512); err == nil {
+		t.Fatal("expected error when already-uncompressed response exceeds limit")
+	}
+}
+
 type fakeClosableDoer struct {
 	id     int
 	closed atomic.Int32

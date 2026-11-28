@@ -7,15 +7,14 @@ import (
 	"html"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // Rate limits, per OWASP Authentication / Forgot Password guidance: a
@@ -35,10 +34,10 @@ var (
 // revokeResetLinks ends every password reset link issued to the user so far:
 // once a password has been set, by whatever means, an older link (one sent
 // to a mailbox that has since leaked, say) must not set it again.
-func revokeResetLinks(ctx context.Context, state AuthStateRepo, userID uuid.UUID, opts AuthOptions) error {
-	ttl := opts.PasswordResetTTL
-	if ttl <= 0 {
-		ttl = time.Hour
+func revokeResetLinks(ctx context.Context, state AuthStateRepo, settings SettingRepo, userID uuid.UUID) error {
+	ttl := time.Duration(DefaultPasswordResetTTLSeconds) * time.Second
+	if s, err := loadAuthSettings(ctx, settings); err == nil {
+		ttl = s.PasswordResetTTL()
 	}
 	return state.RevokeEmailTokens(ctx, PasswordResetToken, userID, ttl)
 }
@@ -47,30 +46,6 @@ type rateLimit struct {
 	scope  string
 	limit  int
 	window time.Duration
-}
-
-// AuthOptions are the parts of the auth config the usecases need.
-type AuthOptions struct {
-	PublicBaseURL    string
-	SessionTTL       time.Duration
-	EmailVerifyTTL   time.Duration
-	PasswordResetTTL time.Duration
-}
-
-// NewAuthOptions reads conf.Auth, applying defaults.
-func NewAuthOptions(c *conf.Auth) AuthOptions {
-	orDefault := func(d *durationpb.Duration, def time.Duration) time.Duration {
-		if d == nil {
-			return def
-		}
-		return d.AsDuration()
-	}
-	return AuthOptions{
-		PublicBaseURL:    strings.TrimRight(c.GetPublicBaseUrl(), "/"),
-		SessionTTL:       orDefault(c.GetSessionTtl(), 7*24*time.Hour),
-		EmailVerifyTTL:   orDefault(c.GetEmailVerifyTtl(), 24*time.Hour),
-		PasswordResetTTL: orDefault(c.GetPasswordResetTtl(), time.Hour),
-	}
 }
 
 // Client is where a request came from, for rate limits and session records.
@@ -84,6 +59,11 @@ type LoginResult struct {
 	SessionToken string
 }
 
+const (
+	authSettingsCacheTTL     = 10 * time.Second
+	authSettingsErrorBackoff = 5 * time.Second
+)
+
 // AuthUsecase covers sign-in, sessions, registration and email links.
 type AuthUsecase struct {
 	users    UserRepo
@@ -94,11 +74,15 @@ type AuthUsecase struct {
 	mail     MailQueue
 	box      *secure.Box
 	oidc     OIDCProvider
-	opts     AuthOptions
+
+	authCacheMu  sync.RWMutex
+	authCacheVal AuthSettings
+	authCacheHas bool
+	authCacheExp time.Time
 }
 
-func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, keys AdminAPIKeyRepo, mail MailQueue, box *secure.Box, oidc OIDCProvider, opts AuthOptions) *AuthUsecase {
-	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, keys: keys, mail: mail, box: box, oidc: oidc, opts: opts}
+func NewAuthUsecase(users UserRepo, roles RoleRepo, settings SettingRepo, state AuthStateRepo, keys AdminAPIKeyRepo, mail MailQueue, box *secure.Box, oidc OIDCProvider) *AuthUsecase {
+	return &AuthUsecase{users: users, roles: roles, settings: settings, state: state, keys: keys, mail: mail, box: box, oidc: oidc}
 }
 
 // AuthenticateAdminAPIKey resolves a personal admin API key (sk-admin-...) to
@@ -145,7 +129,7 @@ func (uc *AuthUsecase) Authenticate(ctx context.Context, token string) (p *Princ
 	if token == "" {
 		return nil, false, nil
 	}
-	s, err := uc.state.GetSession(ctx, token)
+	s, err := uc.state.GetSession(ctx, token, uc.SessionTTL(ctx))
 	if err != nil || s == nil {
 		return nil, s == nil && err == nil, err
 	}
@@ -163,8 +147,69 @@ func (uc *AuthUsecase) Authenticate(ctx context.Context, token string) (p *Princ
 	return &Principal{User: user, Session: s, Access: access}, false, nil
 }
 
-// SessionTTL is how long a session cookie lives.
-func (uc *AuthUsecase) SessionTTL() time.Duration { return uc.opts.SessionTTL }
+// InvalidateAuthSettingsCache drops the local AuthSettings cache so the next
+// hot-path read reloads fresh settings immediately.
+func (uc *AuthUsecase) InvalidateAuthSettingsCache() {
+	if uc == nil {
+		return
+	}
+	uc.authCacheMu.Lock()
+	uc.authCacheExp = time.Time{}
+	uc.authCacheMu.Unlock()
+}
+
+func (uc *AuthUsecase) cachedAuthSettings(ctx context.Context) AuthSettings {
+	if uc == nil || uc.settings == nil {
+		return DefaultAuthSettings
+	}
+	now := time.Now()
+	uc.authCacheMu.RLock()
+	if uc.authCacheHas && !uc.authCacheExp.IsZero() && now.Before(uc.authCacheExp) {
+		val := uc.authCacheVal
+		uc.authCacheMu.RUnlock()
+		return val
+	}
+	uc.authCacheMu.RUnlock()
+
+	loaded, err := loadAuthSettings(ctx, uc.settings)
+	if err != nil {
+		log.Warn("load auth settings failed; using cached/default settings", "err", err)
+		uc.authCacheMu.Lock()
+		val := DefaultAuthSettings
+		if uc.authCacheHas {
+			val = uc.authCacheVal
+		} else {
+			uc.authCacheVal = val
+			uc.authCacheHas = true
+		}
+		uc.authCacheExp = now.Add(authSettingsErrorBackoff)
+		uc.authCacheMu.Unlock()
+		return val
+	}
+
+	uc.authCacheMu.Lock()
+	uc.authCacheVal = loaded
+	uc.authCacheHas = true
+	uc.authCacheExp = now.Add(authSettingsCacheTTL)
+	uc.authCacheMu.Unlock()
+	return loaded
+}
+
+// SessionTTL returns the live session cookie lifetime from system settings.
+func (uc *AuthUsecase) SessionTTL(ctx context.Context) time.Duration {
+	if uc == nil {
+		return DefaultAuthSettings.SessionTTL()
+	}
+	return uc.cachedAuthSettings(ctx).SessionTTL()
+}
+
+// DocsEnabled reports whether the Swagger UI at /swagger is enabled.
+func (uc *AuthUsecase) DocsEnabled(ctx context.Context) bool {
+	if uc == nil {
+		return false
+	}
+	return uc.cachedAuthSettings(ctx).EnableDocs
+}
 
 // AuthSettings returns the sign-in settings.
 func (uc *AuthUsecase) AuthSettings(ctx context.Context) (AuthSettings, error) {
@@ -234,16 +279,17 @@ func (uc *AuthUsecase) Login(ctx context.Context, email, password, previousToken
 }
 
 func (uc *AuthUsecase) startSession(ctx context.Context, userID uuid.UUID, previousToken string, client Client) (string, error) {
+	ttl := uc.SessionTTL(ctx)
 	// A fresh login replaces whatever session this browser held (session
 	// fixation).
 	if previousToken != "" {
-		if old, err := uc.state.GetSession(ctx, previousToken); err == nil && old != nil {
+		if old, err := uc.state.GetSession(ctx, previousToken, ttl); err == nil && old != nil {
 			if err := uc.state.RevokeSession(ctx, old); err != nil {
 				return "", err
 			}
 		}
 	}
-	token, err := uc.state.CreateSession(ctx, userID, client.IP, client.UserAgent)
+	token, err := uc.state.CreateSession(ctx, userID, client.IP, client.UserAgent, ttl)
 	if err != nil {
 		return "", err
 	}
@@ -406,12 +452,17 @@ func (uc *AuthUsecase) ForgotPassword(ctx context.Context, email string, client 
 	if !user.Active() {
 		return nil
 	}
-	token, err := uc.state.IssueEmailToken(ctx, PasswordResetToken, user.ID, uc.opts.PasswordResetTTL)
+	settings, err := loadAuthSettings(ctx, uc.settings)
 	if err != nil {
 		return err
 	}
-	link := uc.link("/reset-password", token)
-	uc.enqueue(ctx, resetPasswordEmail(user.Email, link, uc.opts.PasswordResetTTL))
+	resetTTL := settings.PasswordResetTTL()
+	token, err := uc.state.IssueEmailToken(ctx, PasswordResetToken, user.ID, resetTTL)
+	if err != nil {
+		return err
+	}
+	link := buildAuthLink(settings.PublicBaseURL, "/reset-password", token)
+	uc.enqueue(ctx, resetPasswordEmail(user.Email, link, resetTTL))
 	return nil
 }
 
@@ -435,7 +486,7 @@ func (uc *AuthUsecase) ResetPassword(ctx context.Context, token, password string
 	if err := uc.users.SetPasswordHash(ctx, user.ID, secure.HashPassword(password)); err != nil {
 		return err
 	}
-	if err := revokeResetLinks(ctx, uc.state, user.ID, uc.opts); err != nil {
+	if err := revokeResetLinks(ctx, uc.state, uc.settings, user.ID); err != nil {
 		return err
 	}
 	// Following the link proved the address works.
@@ -467,12 +518,17 @@ func (uc *AuthUsecase) limit(ctx context.Context, l rateLimit, ident string) err
 }
 
 func (uc *AuthUsecase) sendVerification(ctx context.Context, user *User) {
-	token, err := uc.state.IssueEmailToken(ctx, EmailVerifyToken, user.ID, uc.opts.EmailVerifyTTL)
+	settings, err := loadAuthSettings(ctx, uc.settings)
+	if err != nil {
+		settings = DefaultAuthSettings
+	}
+	verifyTTL := settings.EmailVerifyTTL()
+	token, err := uc.state.IssueEmailToken(ctx, EmailVerifyToken, user.ID, verifyTTL)
 	if err != nil {
 		log.Error("issue email verification token", "err", err)
 		return
 	}
-	uc.enqueue(ctx, verifyEmail(user.Email, uc.link("/verify-email", token), uc.opts.EmailVerifyTTL))
+	uc.enqueue(ctx, verifyEmail(user.Email, buildAuthLink(settings.PublicBaseURL, "/verify-email", token), verifyTTL))
 }
 
 // enqueue hands mail to the worker. A failure (Redis down) is logged, not
@@ -483,18 +539,69 @@ func (uc *AuthUsecase) enqueue(ctx context.Context, e *Email) {
 	}
 }
 
-func (uc *AuthUsecase) link(path, token string) string {
-	return uc.opts.PublicBaseURL + path + "?" + url.Values{"token": {token}}.Encode()
+func buildAuthLink(baseURL, path, token string) string {
+	return strings.TrimRight(baseURL, "/") + path + "?" + url.Values{"token": {token}}.Encode()
 }
 
 func normalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
+// ValidateAuthSettings validates and normalizes AuthSettings before saving.
+func ValidateAuthSettings(s AuthSettings) (AuthSettings, error) {
+	base := strings.TrimRight(strings.TrimSpace(s.PublicBaseURL), "/")
+	if base == "" {
+		base = DefaultPublicBaseURL
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" || (!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return AuthSettings{}, Invalid("publicBaseUrl must be a valid http(s) origin without path or query")
+	}
+	s.PublicBaseURL = base
+
+	if s.SessionTTLSeconds == 0 {
+		s.SessionTTLSeconds = DefaultSessionTTLSeconds
+	}
+	if s.SessionTTLSeconds < minSessionTTLSeconds || s.SessionTTLSeconds > maxSessionTTLSeconds {
+		return AuthSettings{}, Invalid(fmt.Sprintf("sessionTtlSeconds must be between %d and %d", minSessionTTLSeconds, maxSessionTTLSeconds))
+	}
+	if s.EmailVerifyTTLSeconds == 0 {
+		s.EmailVerifyTTLSeconds = DefaultEmailVerifyTTLSeconds
+	}
+	if s.EmailVerifyTTLSeconds < minEmailVerifyTTLSeconds || s.EmailVerifyTTLSeconds > maxEmailVerifyTTLSeconds {
+		return AuthSettings{}, Invalid(fmt.Sprintf("emailVerifyTtlSeconds must be between %d and %d", minEmailVerifyTTLSeconds, maxEmailVerifyTTLSeconds))
+	}
+	if s.PasswordResetTTLSeconds == 0 {
+		s.PasswordResetTTLSeconds = DefaultPasswordResetTTLSeconds
+	}
+	if s.PasswordResetTTLSeconds < minPasswordResetTTLSeconds || s.PasswordResetTTLSeconds > maxPasswordResetTTLSeconds {
+		return AuthSettings{}, Invalid(fmt.Sprintf("passwordResetTtlSeconds must be between %d and %d", minPasswordResetTTLSeconds, maxPasswordResetTTLSeconds))
+	}
+	return s, nil
+}
+
 func loadAuthSettings(ctx context.Context, repo SettingRepo) (AuthSettings, error) {
 	s := DefaultAuthSettings
+	if repo == nil {
+		return s, nil
+	}
 	if _, err := repo.Load(ctx, settingAuth, &s); err != nil {
 		return AuthSettings{}, err
+	}
+	if strings.TrimSpace(s.PublicBaseURL) == "" {
+		s.PublicBaseURL = DefaultPublicBaseURL
+	} else {
+		s.PublicBaseURL = strings.TrimRight(strings.TrimSpace(s.PublicBaseURL), "/")
+	}
+	if s.SessionTTLSeconds <= 0 {
+		s.SessionTTLSeconds = DefaultSessionTTLSeconds
+	}
+	if s.EmailVerifyTTLSeconds <= 0 {
+		s.EmailVerifyTTLSeconds = DefaultEmailVerifyTTLSeconds
+	}
+	if s.PasswordResetTTLSeconds <= 0 {
+		s.PasswordResetTTLSeconds = DefaultPasswordResetTTLSeconds
 	}
 	return s, nil
 }

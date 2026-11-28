@@ -55,22 +55,23 @@ func (q *mailQueue) EnqueueEmail(ctx context.Context, e *biz.Email) error {
 
 type sunoClipQueue struct {
 	client *asynq.Client
-	// What one attempt at each kind of task may take.
-	attemptTimeout struct {
-		submit time.Duration
-		poll   time.Duration
-		ingest time.Duration
+	tuning biz.SunoTuningSource
+}
+
+func (q *sunoClipQueue) currentTuning(ctx context.Context) biz.SunoTuning {
+	if q.tuning != nil {
+		return q.tuning.Current(ctx)
 	}
+	return biz.DefaultSunoTuning()
 }
 
 // NewSunoClipQueue creates a biz.SunoClipQueue on the shared Redis client.
-// One attempt at a task may take what the tuning says.
-func NewSunoClipQueue(data *Data, tuning biz.SunoTuning) biz.SunoClipQueue {
-	q := &sunoClipQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
-	q.attemptTimeout.submit = tuning.SubmitAttemptTimeout
-	q.attemptTimeout.poll = tuning.PollAttemptTimeout
-	q.attemptTimeout.ingest = tuning.IngestAttemptTimeout
-	return q
+// One attempt at a task may take what the live tuning says.
+func NewSunoClipQueue(data *Data, tuning biz.SunoTuningSource) biz.SunoClipQueue {
+	return &sunoClipQueue{
+		client: asynq.NewClientFromRedisClient(data.rdb),
+		tuning: tuning,
+	}
 }
 
 func (q *sunoClipQueue) EnqueueSubmit(ctx context.Context, p biz.SunoSubmitClipPayload, delay time.Duration) error {
@@ -82,7 +83,7 @@ func (q *sunoClipQueue) EnqueueSubmit(ctx context.Context, p biz.SunoSubmitClipP
 	opts := []asynq.Option{
 		asynq.TaskID(taskID),
 		asynq.MaxRetry(sunoSubmitMaxRetry),
-		asynq.Timeout(q.attemptTimeout.submit),
+		asynq.Timeout(q.currentTuning(ctx).SubmitAttemptTimeout),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))
@@ -103,7 +104,7 @@ func (q *sunoClipQueue) EnqueuePoll(ctx context.Context, p biz.SunoPollClipPaylo
 	opts := []asynq.Option{
 		asynq.TaskID(taskID),
 		asynq.MaxRetry(sunoPollMaxRetry),
-		asynq.Timeout(q.attemptTimeout.poll),
+		asynq.Timeout(q.currentTuning(ctx).PollAttemptTimeout),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))
@@ -126,7 +127,7 @@ func (q *sunoClipQueue) EnqueueMediaIngest(ctx context.Context, p biz.SunoMediaI
 	opts := []asynq.Option{
 		asynq.TaskID(fmt.Sprintf("suno:ingest:%s:%d", p.ClipID, p.Attempt)),
 		asynq.MaxRetry(sunoIngestMaxRetry),
-		asynq.Timeout(q.attemptTimeout.ingest),
+		asynq.Timeout(q.currentTuning(ctx).IngestAttemptTimeout),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))
@@ -147,7 +148,7 @@ func (q *sunoClipQueue) EnqueueMIDI(ctx context.Context, p biz.SunoMIDIPayload, 
 	opts := []asynq.Option{
 		asynq.TaskID(fmt.Sprintf("suno:midi:%s:%d", p.TaskID, p.Attempt)),
 		asynq.MaxRetry(sunoMIDIMaxRetry),
-		asynq.Timeout(q.attemptTimeout.poll),
+		asynq.Timeout(q.currentTuning(ctx).PollAttemptTimeout),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))
@@ -160,12 +161,11 @@ func (q *sunoClipQueue) EnqueueMIDI(ctx context.Context, p biz.SunoMIDIPayload, 
 }
 
 // NewSunoVoiceQueue creates a biz.SunoVoiceQueue on the shared Redis client.
-func NewSunoVoiceQueue(data *Data, tuning biz.SunoTuning) biz.SunoVoiceQueue {
-	q := &sunoClipQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
-	q.attemptTimeout.submit = tuning.SubmitAttemptTimeout
-	q.attemptTimeout.poll = tuning.PollAttemptTimeout
-	q.attemptTimeout.ingest = tuning.IngestAttemptTimeout
-	return q
+func NewSunoVoiceQueue(data *Data, tuning biz.SunoTuningSource) biz.SunoVoiceQueue {
+	return &sunoClipQueue{
+		client: asynq.NewClientFromRedisClient(data.rdb),
+		tuning: tuning,
+	}
 }
 
 // EnqueueVoiceBind queues the rebuild of a voice. A rebuild of the same
@@ -206,7 +206,7 @@ func (q *sunoClipQueue) EnqueueVoiceRecording(ctx context.Context, p biz.SunoVoi
 	opts := []asynq.Option{
 		asynq.TaskID(fmt.Sprintf("suno:voice_rec:%s:%d", p.TaskID, p.Attempt)),
 		asynq.MaxRetry(sunoVoiceRecordingMaxRetry),
-		asynq.Timeout(q.attemptTimeout.submit),
+		asynq.Timeout(q.currentTuning(ctx).SubmitAttemptTimeout),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))

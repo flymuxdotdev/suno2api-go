@@ -18,9 +18,12 @@ var _ = new(context.Context)
 
 const _ = http.SupportPackageIsVersion3
 
+const OperationSunoAccountServiceBatchGetSunoAccountBilling = "/suno.v1.SunoAccountService/BatchGetSunoAccountBilling"
 const OperationSunoAccountServiceBatchImportSunoAccounts = "/suno.v1.SunoAccountService/BatchImportSunoAccounts"
+const OperationSunoAccountServiceFetchSunoAccountModels = "/suno.v1.SunoAccountService/FetchSunoAccountModels"
 const OperationSunoAccountServiceImportSunoAccount = "/suno.v1.SunoAccountService/ImportSunoAccount"
 const OperationSunoAccountServiceListSunoAccounts = "/suno.v1.SunoAccountService/ListSunoAccounts"
+const OperationSunoAccountServiceProbeSunoAccountModels = "/suno.v1.SunoAccountService/ProbeSunoAccountModels"
 const OperationSunoAccountServiceRefreshSunoAccountBilling = "/suno.v1.SunoAccountService/RefreshSunoAccountBilling"
 const OperationSunoAccountServiceReimportSunoAccountToken = "/suno.v1.SunoAccountService/ReimportSunoAccountToken"
 const OperationSunoAccountServiceReorderSunoAccounts = "/suno.v1.SunoAccountService/ReorderSunoAccounts"
@@ -29,12 +32,21 @@ const OperationSunoAccountServiceTestSunoAccountGenerateStream = "/suno.v1.SunoA
 const OperationSunoAccountServiceUpdateSunoAccount = "/suno.v1.SunoAccountService/UpdateSunoAccount"
 
 type SunoAccountServiceHTTPServer interface {
+	// BatchGetSunoAccountBilling BatchGetSunoAccountBilling returns cached billing snapshots and lazily
+	// fetches uncached active accounts concurrently (or refreshes all when force=true).
+	BatchGetSunoAccountBilling(context.Context, *BatchGetSunoAccountBillingRequest) (*BatchGetSunoAccountBillingReply, error)
 	// BatchImportSunoAccounts BatchImportSunoAccounts imports multiple accounts with shared settings.
 	BatchImportSunoAccounts(context.Context, *BatchImportSunoAccountsRequest) (*BatchImportSunoAccountsReply, error)
+	// FetchSunoAccountModels FetchSunoAccountModels fetches the live upstream models available to an
+	// existing account without overwriting its configured model list.
+	FetchSunoAccountModels(context.Context, *FetchSunoAccountModelsRequest) (*FetchSunoAccountModelsReply, error)
 	// ImportSunoAccount ImportSunoAccount validates credentials with Suno and adds an account.
 	ImportSunoAccount(context.Context, *ImportSunoAccountRequest) (*SunoAccount, error)
 	// ListSunoAccounts ListSunoAccounts returns the upstream Suno account pool in display order.
 	ListSunoAccounts(context.Context, *emptypb.Empty) (*ListSunoAccountsReply, error)
+	// ProbeSunoAccountModels ProbeSunoAccountModels validates unimported credentials with Suno and
+	// returns the live upstream models available to that account without saving it.
+	ProbeSunoAccountModels(context.Context, *ProbeSunoAccountModelsRequest) (*ProbeSunoAccountModelsReply, error)
 	// RefreshSunoAccountBilling RefreshSunoAccountBilling fetches live usage and credits from Suno.
 	RefreshSunoAccountBilling(context.Context, *RefreshSunoAccountBillingRequest) (*SunoAccount, error)
 	// ReimportSunoAccountToken ReimportSunoAccountToken validates and replaces an account's credentials.
@@ -60,6 +72,9 @@ func RegisterSunoAccountServiceHTTPServer(s *http.Server, srv SunoAccountService
 	r.Handle("POST", "/api/admin/suno/accounts/reorder", _SunoAccountService_ReorderSunoAccounts0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/actions", _SunoAccountService_RunSunoAccountAction0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/{id}/refresh-billing", _SunoAccountService_RefreshSunoAccountBilling0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/suno/accounts/billing/batch", _SunoAccountService_BatchGetSunoAccountBilling0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/suno/accounts/probe-models", _SunoAccountService_ProbeSunoAccountModels0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/suno/accounts/{id}/fetch-models", _SunoAccountService_FetchSunoAccountModels0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/suno/accounts/{id}/test-generate/stream", _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv))
 }
 
@@ -232,6 +247,66 @@ func _SunoAccountService_RefreshSunoAccountBilling0_HTTP_Handler(srv SunoAccount
 	}
 }
 
+func _SunoAccountService_BatchGetSunoAccountBilling0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in BatchGetSunoAccountBillingRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoAccountServiceBatchGetSunoAccountBilling)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.BatchGetSunoAccountBilling(ctx, req.(*BatchGetSunoAccountBillingRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*BatchGetSunoAccountBillingReply)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SunoAccountService_ProbeSunoAccountModels0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in ProbeSunoAccountModelsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoAccountServiceProbeSunoAccountModels)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ProbeSunoAccountModels(ctx, req.(*ProbeSunoAccountModelsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*ProbeSunoAccountModelsReply)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SunoAccountService_FetchSunoAccountModels0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in FetchSunoAccountModelsRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		if err := ctx.BindVars(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoAccountServiceFetchSunoAccountModels)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.FetchSunoAccountModels(ctx, req.(*FetchSunoAccountModelsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*FetchSunoAccountModelsReply)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv SunoAccountServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in TestSunoAccountGenerateRequest
@@ -253,12 +328,21 @@ func _SunoAccountService_TestSunoAccountGenerateStream0_HTTP_Handler(srv SunoAcc
 }
 
 type SunoAccountServiceHTTPClient interface {
+	// BatchGetSunoAccountBilling BatchGetSunoAccountBilling returns cached billing snapshots and lazily
+	// fetches uncached active accounts concurrently (or refreshes all when force=true).
+	BatchGetSunoAccountBilling(ctx context.Context, req *BatchGetSunoAccountBillingRequest, opts ...http.CallOption) (rsp *BatchGetSunoAccountBillingReply, err error)
 	// BatchImportSunoAccounts BatchImportSunoAccounts imports multiple accounts with shared settings.
 	BatchImportSunoAccounts(ctx context.Context, req *BatchImportSunoAccountsRequest, opts ...http.CallOption) (rsp *BatchImportSunoAccountsReply, err error)
+	// FetchSunoAccountModels FetchSunoAccountModels fetches the live upstream models available to an
+	// existing account without overwriting its configured model list.
+	FetchSunoAccountModels(ctx context.Context, req *FetchSunoAccountModelsRequest, opts ...http.CallOption) (rsp *FetchSunoAccountModelsReply, err error)
 	// ImportSunoAccount ImportSunoAccount validates credentials with Suno and adds an account.
 	ImportSunoAccount(ctx context.Context, req *ImportSunoAccountRequest, opts ...http.CallOption) (rsp *SunoAccount, err error)
 	// ListSunoAccounts ListSunoAccounts returns the upstream Suno account pool in display order.
 	ListSunoAccounts(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *ListSunoAccountsReply, err error)
+	// ProbeSunoAccountModels ProbeSunoAccountModels validates unimported credentials with Suno and
+	// returns the live upstream models available to that account without saving it.
+	ProbeSunoAccountModels(ctx context.Context, req *ProbeSunoAccountModelsRequest, opts ...http.CallOption) (rsp *ProbeSunoAccountModelsReply, err error)
 	// RefreshSunoAccountBilling RefreshSunoAccountBilling fetches live usage and credits from Suno.
 	RefreshSunoAccountBilling(ctx context.Context, req *RefreshSunoAccountBillingRequest, opts ...http.CallOption) (rsp *SunoAccount, err error)
 	// ReimportSunoAccountToken ReimportSunoAccountToken validates and replaces an account's credentials.
@@ -294,6 +378,25 @@ func (x *SunoAccountService_TestSunoAccountGenerateStreamHTTPClient) Recv() (*Su
 	return m, nil
 }
 
+// BatchGetSunoAccountBilling BatchGetSunoAccountBilling returns cached billing snapshots and lazily
+// fetches uncached active accounts concurrently (or refreshes all when force=true).
+func (c *SunoAccountServiceHTTPClientImpl) BatchGetSunoAccountBilling(ctx context.Context, in *BatchGetSunoAccountBillingRequest, opts ...http.CallOption) (*BatchGetSunoAccountBillingReply, error) {
+	var out BatchGetSunoAccountBillingReply
+	pattern := "/api/admin/suno/accounts/billing/batch"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSunoAccountServiceBatchGetSunoAccountBilling),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BatchImportSunoAccounts BatchImportSunoAccounts imports multiple accounts with shared settings.
 func (c *SunoAccountServiceHTTPClientImpl) BatchImportSunoAccounts(ctx context.Context, in *BatchImportSunoAccountsRequest, opts ...http.CallOption) (*BatchImportSunoAccountsReply, error) {
 	var out BatchImportSunoAccountsReply
@@ -303,6 +406,25 @@ func (c *SunoAccountServiceHTTPClientImpl) BatchImportSunoAccounts(ctx context.C
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSunoAccountServiceBatchImportSunoAccounts),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// FetchSunoAccountModels FetchSunoAccountModels fetches the live upstream models available to an
+// existing account without overwriting its configured model list.
+func (c *SunoAccountServiceHTTPClientImpl) FetchSunoAccountModels(ctx context.Context, in *FetchSunoAccountModelsRequest, opts ...http.CallOption) (*FetchSunoAccountModelsReply, error) {
+	var out FetchSunoAccountModelsReply
+	pattern := "/api/admin/suno/accounts/{id}/fetch-models"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSunoAccountServiceFetchSunoAccountModels),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
@@ -341,6 +463,25 @@ func (c *SunoAccountServiceHTTPClientImpl) ListSunoAccounts(ctx context.Context,
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ProbeSunoAccountModels ProbeSunoAccountModels validates unimported credentials with Suno and
+// returns the live upstream models available to that account without saving it.
+func (c *SunoAccountServiceHTTPClientImpl) ProbeSunoAccountModels(ctx context.Context, in *ProbeSunoAccountModelsRequest, opts ...http.CallOption) (*ProbeSunoAccountModelsReply, error) {
+	var out ProbeSunoAccountModelsReply
+	pattern := "/api/admin/suno/accounts/probe-models"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSunoAccountServiceProbeSunoAccountModels),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

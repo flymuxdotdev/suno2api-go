@@ -38,6 +38,9 @@ func cloneSunoAccount(a *SunoAccount) *SunoAccount {
 		t := *a.CooldownUntil
 		cp.CooldownUntil = &t
 	}
+	if len(a.Models) > 0 {
+		cp.Models = append([]SunoAccountModel(nil), a.Models...)
+	}
 	return &cp
 }
 
@@ -87,6 +90,15 @@ func (r *memSunoAccountRepo) Update(_ context.Context, id uuid.UUID, in SunoAcco
 	a.Weight = in.Weight
 	a.GroupID = in.GroupID
 	a.ProxyID = in.ProxyID
+	a.Models = append([]SunoAccountModel(nil), in.Models...)
+	if len(in.ModelMapping) > 0 {
+		a.ModelMapping = make(map[string]string, len(in.ModelMapping))
+		for k, v := range in.ModelMapping {
+			a.ModelMapping[k] = v
+		}
+	} else {
+		a.ModelMapping = nil
+	}
 	return cloneSunoAccount(a), nil
 }
 
@@ -111,6 +123,9 @@ func (r *memSunoAccountRepo) applyTokenUpdate(a *SunoAccount, upd SunoAccountTok
 	}
 	if upd.Tier != nil {
 		a.Tier = *upd.Tier
+	}
+	if upd.PlanID != nil {
+		a.PlanID = *upd.PlanID
 	}
 	if upd.Status != nil {
 		a.Status = *upd.Status
@@ -141,7 +156,7 @@ func (r *memSunoAccountRepo) RecoverTokens(_ context.Context, id uuid.UUID, upd 
 	return true, cloneSunoAccount(a), nil
 }
 
-func (r *memSunoAccountRepo) UpdateTier(_ context.Context, id uuid.UUID, tier string) (*SunoAccount, error) {
+func (r *memSunoAccountRepo) UpdateProfile(_ context.Context, id uuid.UUID, tier, planID string) (*SunoAccount, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a, ok := r.accounts[id]
@@ -149,6 +164,7 @@ func (r *memSunoAccountRepo) UpdateTier(_ context.Context, id uuid.UUID, tier st
 		return nil, ErrSunoAccountNotFound
 	}
 	a.Tier = tier
+	a.PlanID = planID
 	return cloneSunoAccount(a), nil
 }
 
@@ -317,12 +333,13 @@ type memOAuthJWT struct {
 }
 
 type memSunoStateRepo struct {
-	mu          sync.Mutex
-	billing     map[uuid.UUID]*SunoAccountCachedBilling
-	jwts        map[uuid.UUID]memOAuthJWT
-	authFail    map[uuid.UUID]int
-	unsupported map[uuid.UUID]map[string]bool
-	refreshLock map[uuid.UUID]string
+	mu                sync.Mutex
+	billing           map[uuid.UUID]*SunoAccountCachedBilling
+	jwts              map[uuid.UUID]memOAuthJWT
+	authFail          map[uuid.UUID]int
+	unsupported       map[uuid.UUID]map[string]bool
+	unsupportedModels map[uuid.UUID]map[string]bool
+	refreshLock       map[uuid.UUID]string
 	// lockErr makes taking the refresh lock fail, as a cache that cannot
 	// be reached would.
 	lockErr error
@@ -330,11 +347,12 @@ type memSunoStateRepo struct {
 
 func newMemSunoStateRepo() *memSunoStateRepo {
 	return &memSunoStateRepo{
-		billing:     map[uuid.UUID]*SunoAccountCachedBilling{},
-		jwts:        map[uuid.UUID]memOAuthJWT{},
-		authFail:    map[uuid.UUID]int{},
-		unsupported: map[uuid.UUID]map[string]bool{},
-		refreshLock: map[uuid.UUID]string{},
+		billing:           map[uuid.UUID]*SunoAccountCachedBilling{},
+		jwts:              map[uuid.UUID]memOAuthJWT{},
+		authFail:          map[uuid.UUID]int{},
+		unsupported:       map[uuid.UUID]map[string]bool{},
+		unsupportedModels: map[uuid.UUID]map[string]bool{},
+		refreshLock:       map[uuid.UUID]string{},
 	}
 }
 
@@ -394,6 +412,33 @@ func (s *memSunoStateRepo) ClearUnsupportedOperations(_ context.Context, id uuid
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.unsupported, id)
+	return nil
+}
+
+func (s *memSunoStateRepo) MarkModelUnsupported(_ context.Context, id uuid.UUID, studioModel string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unsupportedModels[id] == nil {
+		s.unsupportedModels[id] = map[string]bool{}
+	}
+	s.unsupportedModels[id][studioModel] = true
+	return nil
+}
+
+func (s *memSunoStateRepo) UnsupportedModels(_ context.Context, id uuid.UUID) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.unsupportedModels[id]))
+	for m := range s.unsupportedModels[id] {
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) ClearUnsupportedModels(_ context.Context, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.unsupportedModels, id)
 	return nil
 }
 
@@ -527,13 +572,14 @@ func TestSunoAccountOAuthImportAndRejectUnsupportedAuthType(t *testing.T) {
 		t.Fatal("expected error for non-oauth import")
 	}
 
-	// OAuth import with only __client cookie (session_id auto-discovered).
+	// OAuth import with only __client cookie (session_id auto-discovered) and explicit models.
 	acc, err := uc.ImportAccount(ctx, SunoAccountImportInput{
 		Credentials: SunoCredentialsInput{
 			AuthType:          SunoAuthTypeOAuth,
 			OAuthRefreshToken: "clerk_client_cookie_secret",
 		},
 		Weight: 2,
+		Models: []SunoAccountModel{{Name: "v6", MV: StudioModelV6, IsDefault: true}},
 	})
 	if err != nil {
 		t.Fatalf("ImportAccount oauth: %v", err)
@@ -541,8 +587,8 @@ func TestSunoAccountOAuthImportAndRejectUnsupportedAuthType(t *testing.T) {
 	if acc.AuthType != SunoAuthTypeOAuth || acc.Name != "artist@example.com" || acc.Tier != SunoTierPremier || acc.Weight != 2 {
 		t.Fatalf("unexpected oauth account: %+v", acc)
 	}
-	if acc.Billing == nil || acc.Billing.Credits != 10000 || len(acc.Models) != 1 {
-		t.Fatalf("expected billing and models cached, got billing=%+v models=%+v", acc.Billing, acc.Models)
+	if acc.Billing == nil || acc.Billing.Credits != 10000 || len(acc.Models) != 1 || acc.Models[0].MV != StudioModelV6 {
+		t.Fatalf("expected billing cached and user-managed models saved, got billing=%+v models=%+v", acc.Billing, acc.Models)
 	}
 
 	// Stored credentials must be sealed and must NOT contain the short-lived JWT.
@@ -737,6 +783,7 @@ func TestSunoAccountRefreshBillingRetainsSnapshotOnError(t *testing.T) {
 		AuthType:             SunoAuthTypeOAuth,
 		Status:               SunoAccountStatusActive,
 		Tier:                 SunoTierPro,
+		Models:               []SunoAccountModel{{Name: "v6", MV: StudioModelV6, IsDefault: true}},
 		CredentialsEncrypted: sealed,
 		Weight:               1,
 	})

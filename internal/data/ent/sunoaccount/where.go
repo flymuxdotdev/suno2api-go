@@ -95,6 +95,11 @@ func Tier(v string) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldEQ(FieldTier, v))
 }
 
+// PlanID applies equality check predicate on the "plan_id" field. It's identical to PlanIDEQ.
+func PlanID(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldEQ(FieldPlanID, v))
+}
+
 // CredentialsEncrypted applies equality check predicate on the "credentials_encrypted" field. It's identical to CredentialsEncryptedEQ.
 func CredentialsEncrypted(v string) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldEQ(FieldCredentialsEncrypted, v))
@@ -638,6 +643,91 @@ func TierEqualFold(v string) predicate.SunoAccount {
 // TierContainsFold applies the ContainsFold predicate on the "tier" field.
 func TierContainsFold(v string) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldContainsFold(FieldTier, v))
+}
+
+// PlanIDEQ applies the EQ predicate on the "plan_id" field.
+func PlanIDEQ(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldEQ(FieldPlanID, v))
+}
+
+// PlanIDNEQ applies the NEQ predicate on the "plan_id" field.
+func PlanIDNEQ(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldNEQ(FieldPlanID, v))
+}
+
+// PlanIDIn applies the In predicate on the "plan_id" field.
+func PlanIDIn(vs ...string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldIn(FieldPlanID, vs...))
+}
+
+// PlanIDNotIn applies the NotIn predicate on the "plan_id" field.
+func PlanIDNotIn(vs ...string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldNotIn(FieldPlanID, vs...))
+}
+
+// PlanIDGT applies the GT predicate on the "plan_id" field.
+func PlanIDGT(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldGT(FieldPlanID, v))
+}
+
+// PlanIDGTE applies the GTE predicate on the "plan_id" field.
+func PlanIDGTE(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldGTE(FieldPlanID, v))
+}
+
+// PlanIDLT applies the LT predicate on the "plan_id" field.
+func PlanIDLT(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldLT(FieldPlanID, v))
+}
+
+// PlanIDLTE applies the LTE predicate on the "plan_id" field.
+func PlanIDLTE(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldLTE(FieldPlanID, v))
+}
+
+// PlanIDContains applies the Contains predicate on the "plan_id" field.
+func PlanIDContains(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldContains(FieldPlanID, v))
+}
+
+// PlanIDHasPrefix applies the HasPrefix predicate on the "plan_id" field.
+func PlanIDHasPrefix(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldHasPrefix(FieldPlanID, v))
+}
+
+// PlanIDHasSuffix applies the HasSuffix predicate on the "plan_id" field.
+func PlanIDHasSuffix(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldHasSuffix(FieldPlanID, v))
+}
+
+// PlanIDEqualFold applies the EqualFold predicate on the "plan_id" field.
+func PlanIDEqualFold(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldEqualFold(FieldPlanID, v))
+}
+
+// PlanIDContainsFold applies the ContainsFold predicate on the "plan_id" field.
+func PlanIDContainsFold(v string) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldContainsFold(FieldPlanID, v))
+}
+
+// ModelsIsNil applies the IsNil predicate on the "models" field.
+func ModelsIsNil() predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldIsNull(FieldModels))
+}
+
+// ModelsNotNil applies the NotNil predicate on the "models" field.
+func ModelsNotNil() predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldNotNull(FieldModels))
+}
+
+// ModelMappingIsNil applies the IsNil predicate on the "model_mapping" field.
+func ModelMappingIsNil() predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldIsNull(FieldModelMapping))
+}
+
+// ModelMappingNotNil applies the NotNil predicate on the "model_mapping" field.
+func ModelMappingNotNil() predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldNotNull(FieldModelMapping))
 }
 
 // CredentialsEncryptedEQ applies the EQ predicate on the "credentials_encrypted" field.

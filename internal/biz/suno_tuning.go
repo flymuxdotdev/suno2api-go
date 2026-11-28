@@ -1,16 +1,17 @@
 package biz
 
 import (
+	"context"
 	"fmt"
+	"sync"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
-
 	"github.com/go-kratos/kratos/v3/log"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const (
+	settingSunoTuning = "suno_tuning"
+
 	// sunoCooldownMax is as long as a cooldown may be set.
 	sunoCooldownMax = 24 * time.Hour
 	// sunoOAuthRefreshBudget is all the time one refresh of a session may
@@ -20,11 +21,13 @@ const (
 	// run. The scheduler keeps each run unique for a little less than its
 	// period.
 	sunoMinMaintenanceInterval = time.Minute
+
+	sunoTuningCacheTTL = 5 * time.Second
 )
 
 // SunoTuning is what an operator may change about the account pool and the
-// clip pipeline without a new build. Every value has a default, which is
-// what the code did before any of it could be set.
+// clip pipeline without a new build or restart. Every value has a default,
+// which is what the code uses when no tuning has been saved.
 type SunoTuning struct {
 	// Cooldowns say how long an account is held back, by what went wrong
 	// with it.
@@ -56,10 +59,8 @@ type SunoTuning struct {
 	// StaleAfter: a clip still being made that nothing has been written to
 	// for this long has lost what was waiting for it.
 	StaleAfter time.Duration
-	// How often the account pool is brought up to date with what Suno
-	// says about it, and how often clips still being made are looked at.
-	AccountPoolInterval time.Duration
-	ClipSweepInterval   time.Duration
+	// How often clips still being made are looked at.
+	ClipSweepInterval time.Duration
 	// FailoverAttempts is how many accounts one request may be tried on.
 	FailoverAttempts int
 }
@@ -84,64 +85,235 @@ func DefaultSunoTuning() SunoTuning {
 		IngestAttemptTimeout:  3 * time.Minute,
 		SubmitRetryInterval:   15 * time.Second,
 		StaleAfter:            5 * time.Minute,
-		AccountPoolInterval:   5 * time.Minute,
 		ClipSweepInterval:     time.Minute,
 		FailoverAttempts:      3,
 	}
 }
 
-// SunoTuningFromConfig reads the tuning from its section of the config.
-// What is left out, or set to 0, is the default. What is not allowed is an
-// error that names the key, so that the server stops before it has
-// anything to undo.
-func SunoTuningFromConfig(c *conf.Suno) (SunoTuning, error) {
-	t := SunoTuning{}
-	if c != nil {
-		for _, d := range []struct {
-			key string
-			dst *time.Duration
-			v   *durationpb.Duration
-		}{
-			{"cooldown.rate_limited", &t.CooldownRateLimited, c.GetCooldown().GetRateLimited()},
-			{"cooldown.out_of_credits", &t.CooldownOutOfCredits, c.GetCooldown().GetOutOfCredits()},
-			{"cooldown.upstream_error", &t.CooldownUpstream, c.GetCooldown().GetUpstreamError()},
-			{"cooldown.token_refresh", &t.CooldownTokenRefresh, c.GetCooldown().GetTokenRefresh()},
-			{"cooldown.proxy_invalid", &t.CooldownProxyInvalid, c.GetCooldown().GetProxyInvalid()},
-			{"token_refusal.window", &t.TokenRefusalWindow, c.GetTokenRefusal().GetWindow()},
-			{"refresh_lock.ttl", &t.RefreshLockTTL, c.GetRefreshLock().GetTtl()},
-			{"refresh_lock.wait", &t.RefreshLockWait, c.GetRefreshLock().GetWait()},
-			{"clip.submit_timeout", &t.SubmitTimeout, c.GetClip().GetSubmitTimeout()},
-			{"clip.submit_retry_interval", &t.SubmitRetryInterval, c.GetClip().GetSubmitRetryInterval()},
-			{"clip.poll_timeout", &t.PollTimeout, c.GetClip().GetPollTimeout()},
-			{"clip.ingest_timeout", &t.IngestTimeout, c.GetClip().GetIngestTimeout()},
-			{"clip.submit_attempt_timeout", &t.SubmitAttemptTimeout, c.GetClip().GetSubmitAttemptTimeout()},
-			{"clip.poll_attempt_timeout", &t.PollAttemptTimeout, c.GetClip().GetPollAttemptTimeout()},
-			{"clip.ingest_attempt_timeout", &t.IngestAttemptTimeout, c.GetClip().GetIngestAttemptTimeout()},
-			{"clip.stale_after", &t.StaleAfter, c.GetClip().GetStaleAfter()},
-			{"maintenance.account_pool_interval", &t.AccountPoolInterval, c.GetMaintenance().GetAccountPoolInterval()},
-			{"maintenance.clip_sweep_interval", &t.ClipSweepInterval, c.GetMaintenance().GetClipSweepInterval()},
-		} {
-			if d.v == nil {
-				continue
-			}
-			v := d.v.AsDuration()
-			if v < 0 {
-				return SunoTuning{}, fmt.Errorf("suno.%s: must not be negative, got %s", d.key, v)
-			}
-			*d.dst = v
+// SunoTuningSource returns the live SunoTuning for callers that support
+// runtime hot-reload across replicas.
+type SunoTuningSource interface {
+	Current(ctx context.Context) SunoTuning
+}
+
+// StaticSunoTuning wraps a fixed SunoTuning as a SunoTuningSource.
+type StaticSunoTuning struct {
+	Tuning SunoTuning
+}
+
+func (s StaticSunoTuning) Current(context.Context) SunoTuning {
+	if tuned, ok := s.Tuning.applied(); ok {
+		return tuned
+	}
+	return DefaultSunoTuning()
+}
+
+// SunoTuningStore reads SunoTuning from SettingRepo with a short in-process
+// cache so hot paths do not query Postgres on every call while changes made on
+// any replica propagate within seconds.
+type SunoTuningStore struct {
+	repo SettingRepo
+	ttl  time.Duration
+	now  func() time.Time
+
+	mu        sync.RWMutex
+	cached    SunoTuning
+	hasCached bool
+	expiresAt time.Time
+}
+
+const sunoTuningErrorBackoff = 5 * time.Second
+
+// NewSunoTuningStore creates a live SunoTuningStore backed by repo.
+func NewSunoTuningStore(repo SettingRepo) *SunoTuningStore {
+	return &SunoTuningStore{
+		repo: repo,
+		ttl:  sunoTuningCacheTTL,
+		now:  time.Now,
+	}
+}
+
+// Current returns the currently active SunoTuning, falling back to defaults if
+// nothing has been saved or if loading fails.
+func (s *SunoTuningStore) Current(ctx context.Context) SunoTuning {
+	if s == nil || s.repo == nil {
+		return DefaultSunoTuning()
+	}
+	now := s.now()
+	s.mu.RLock()
+	if !s.expiresAt.IsZero() && now.Before(s.expiresAt) {
+		val := s.cached
+		s.mu.RUnlock()
+		return val
+	}
+	s.mu.RUnlock()
+
+	loaded, err := loadSunoTuning(ctx, s.repo)
+	if err != nil {
+		log.Warn("load suno tuning failed; using defaults", "err", err)
+		backoff := min(s.ttl, sunoTuningErrorBackoff)
+		s.mu.Lock()
+		val := DefaultSunoTuning()
+		if s.hasCached {
+			val = s.cached
+		} else {
+			s.cached = val
+			s.hasCached = true
 		}
-		for _, n := range []struct {
-			key string
-			dst *int
-			v   int32
-		}{
-			{"token_refusal.threshold", &t.TokenRefusalThreshold, c.GetTokenRefusal().GetThreshold()},
-			{"failover_attempts", &t.FailoverAttempts, c.GetFailoverAttempts()},
-		} {
-			if n.v < 0 {
-				return SunoTuning{}, fmt.Errorf("suno.%s: must not be negative, got %d", n.key, n.v)
-			}
-			*n.dst = int(n.v)
+		s.expiresAt = now.Add(backoff)
+		s.mu.Unlock()
+		return val
+	}
+
+	s.mu.Lock()
+	s.cached = loaded
+	s.hasCached = true
+	s.expiresAt = now.Add(s.ttl)
+	s.mu.Unlock()
+	return loaded
+}
+
+// Invalidate drops the local cache so the next read loads fresh settings.
+func (s *SunoTuningStore) Invalidate() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.expiresAt = time.Time{}
+	s.mu.Unlock()
+}
+
+type storedSunoTuning struct {
+	FailoverAttempts                 int32 `json:"failover_attempts"`
+	CooldownRateLimitedSeconds       int32 `json:"cooldown_rate_limited_seconds"`
+	CooldownOutOfCreditsSeconds      int32 `json:"cooldown_out_of_credits_seconds"`
+	CooldownUpstreamErrorSeconds     int32 `json:"cooldown_upstream_error_seconds"`
+	CooldownTokenRefreshSeconds      int32 `json:"cooldown_token_refresh_seconds"`
+	CooldownProxyInvalidSeconds      int32 `json:"cooldown_proxy_invalid_seconds"`
+	TokenRefusalThreshold            int32 `json:"token_refusal_threshold"`
+	TokenRefusalWindowSeconds        int32 `json:"token_refusal_window_seconds"`
+	RefreshLockTTLSeconds            int32 `json:"refresh_lock_ttl_seconds"`
+	RefreshLockWaitSeconds           int32 `json:"refresh_lock_wait_seconds"`
+	ClipSubmitTimeoutSeconds         int32 `json:"clip_submit_timeout_seconds"`
+	ClipSubmitRetryIntervalSeconds   int32 `json:"clip_submit_retry_interval_seconds"`
+	ClipPollTimeoutSeconds           int32 `json:"clip_poll_timeout_seconds"`
+	ClipIngestTimeoutSeconds         int32 `json:"clip_ingest_timeout_seconds"`
+	ClipSubmitAttemptTimeoutSeconds  int32 `json:"clip_submit_attempt_timeout_seconds"`
+	ClipPollAttemptTimeoutSeconds    int32 `json:"clip_poll_attempt_timeout_seconds"`
+	ClipIngestAttemptTimeoutSeconds  int32 `json:"clip_ingest_attempt_timeout_seconds"`
+	ClipStaleAfterSeconds            int32 `json:"clip_stale_after_seconds"`
+	MaintenanceClipSweepIntervalSecs int32 `json:"maintenance_clip_sweep_interval_seconds"`
+}
+
+func sunoTuningToStored(t SunoTuning) storedSunoTuning {
+	sec := func(d time.Duration) int32 { return int32(d / time.Second) }
+	return storedSunoTuning{
+		FailoverAttempts:                 int32(t.FailoverAttempts),
+		CooldownRateLimitedSeconds:       sec(t.CooldownRateLimited),
+		CooldownOutOfCreditsSeconds:      sec(t.CooldownOutOfCredits),
+		CooldownUpstreamErrorSeconds:     sec(t.CooldownUpstream),
+		CooldownTokenRefreshSeconds:      sec(t.CooldownTokenRefresh),
+		CooldownProxyInvalidSeconds:      sec(t.CooldownProxyInvalid),
+		TokenRefusalThreshold:            int32(t.TokenRefusalThreshold),
+		TokenRefusalWindowSeconds:        sec(t.TokenRefusalWindow),
+		RefreshLockTTLSeconds:            sec(t.RefreshLockTTL),
+		RefreshLockWaitSeconds:           sec(t.RefreshLockWait),
+		ClipSubmitTimeoutSeconds:         sec(t.SubmitTimeout),
+		ClipSubmitRetryIntervalSeconds:   sec(t.SubmitRetryInterval),
+		ClipPollTimeoutSeconds:           sec(t.PollTimeout),
+		ClipIngestTimeoutSeconds:         sec(t.IngestTimeout),
+		ClipSubmitAttemptTimeoutSeconds:  sec(t.SubmitAttemptTimeout),
+		ClipPollAttemptTimeoutSeconds:    sec(t.PollAttemptTimeout),
+		ClipIngestAttemptTimeoutSeconds:  sec(t.IngestAttemptTimeout),
+		ClipStaleAfterSeconds:            sec(t.StaleAfter),
+		MaintenanceClipSweepIntervalSecs: sec(t.ClipSweepInterval),
+	}
+}
+
+func sunoTuningFromStored(s storedSunoTuning) (SunoTuning, error) {
+	dur := func(v int32) time.Duration { return time.Duration(v) * time.Second }
+	t := SunoTuning{
+		FailoverAttempts:      int(s.FailoverAttempts),
+		CooldownRateLimited:   dur(s.CooldownRateLimitedSeconds),
+		CooldownOutOfCredits:  dur(s.CooldownOutOfCreditsSeconds),
+		CooldownUpstream:      dur(s.CooldownUpstreamErrorSeconds),
+		CooldownTokenRefresh:  dur(s.CooldownTokenRefreshSeconds),
+		CooldownProxyInvalid:  dur(s.CooldownProxyInvalidSeconds),
+		TokenRefusalThreshold: int(s.TokenRefusalThreshold),
+		TokenRefusalWindow:    dur(s.TokenRefusalWindowSeconds),
+		RefreshLockTTL:        dur(s.RefreshLockTTLSeconds),
+		RefreshLockWait:       dur(s.RefreshLockWaitSeconds),
+		SubmitTimeout:         dur(s.ClipSubmitTimeoutSeconds),
+		SubmitRetryInterval:   dur(s.ClipSubmitRetryIntervalSeconds),
+		PollTimeout:           dur(s.ClipPollTimeoutSeconds),
+		IngestTimeout:         dur(s.ClipIngestTimeoutSeconds),
+		SubmitAttemptTimeout:  dur(s.ClipSubmitAttemptTimeoutSeconds),
+		PollAttemptTimeout:    dur(s.ClipPollAttemptTimeoutSeconds),
+		IngestAttemptTimeout:  dur(s.ClipIngestAttemptTimeoutSeconds),
+		StaleAfter:            dur(s.ClipStaleAfterSeconds),
+		ClipSweepInterval:     dur(s.MaintenanceClipSweepIntervalSecs),
+	}
+	return ValidateSunoTuning(t)
+}
+
+func loadSunoTuning(ctx context.Context, repo SettingRepo) (SunoTuning, error) {
+	if repo == nil {
+		return DefaultSunoTuning(), nil
+	}
+	var s storedSunoTuning
+	ok, err := repo.Load(ctx, settingSunoTuning, &s)
+	if err != nil {
+		return SunoTuning{}, err
+	}
+	if !ok {
+		return DefaultSunoTuning(), nil
+	}
+	tuned, err := sunoTuningFromStored(s)
+	if err != nil {
+		log.Warn("stored suno tuning invalid; using defaults", "err", err)
+		return DefaultSunoTuning(), nil
+	}
+	return tuned, nil
+}
+
+// ValidateSunoTuning rejects negative values, fills zero fields from defaults,
+// and enforces the cross-field invariants that the pool and pipeline rely on.
+func ValidateSunoTuning(t SunoTuning) (SunoTuning, error) {
+	for _, d := range []struct {
+		key string
+		v   time.Duration
+	}{
+		{"cooldown.rate_limited", t.CooldownRateLimited},
+		{"cooldown.out_of_credits", t.CooldownOutOfCredits},
+		{"cooldown.upstream_error", t.CooldownUpstream},
+		{"cooldown.token_refresh", t.CooldownTokenRefresh},
+		{"cooldown.proxy_invalid", t.CooldownProxyInvalid},
+		{"token_refusal.window", t.TokenRefusalWindow},
+		{"refresh_lock.ttl", t.RefreshLockTTL},
+		{"refresh_lock.wait", t.RefreshLockWait},
+		{"clip.submit_timeout", t.SubmitTimeout},
+		{"clip.submit_retry_interval", t.SubmitRetryInterval},
+		{"clip.poll_timeout", t.PollTimeout},
+		{"clip.ingest_timeout", t.IngestTimeout},
+		{"clip.submit_attempt_timeout", t.SubmitAttemptTimeout},
+		{"clip.poll_attempt_timeout", t.PollAttemptTimeout},
+		{"clip.ingest_attempt_timeout", t.IngestAttemptTimeout},
+		{"clip.stale_after", t.StaleAfter},
+		{"maintenance.clip_sweep_interval", t.ClipSweepInterval},
+	} {
+		if d.v < 0 {
+			return SunoTuning{}, fmt.Errorf("suno.%s: must not be negative, got %s", d.key, d.v)
+		}
+	}
+	for _, n := range []struct {
+		key string
+		v   int
+	}{
+		{"token_refusal.threshold", t.TokenRefusalThreshold},
+		{"failover_attempts", t.FailoverAttempts},
+	} {
+		if n.v < 0 {
+			return SunoTuning{}, fmt.Errorf("suno.%s: must not be negative, got %d", n.key, n.v)
 		}
 	}
 	return t.withDefaults()
@@ -171,7 +343,6 @@ func (t SunoTuning) withDefaults() (SunoTuning, error) {
 		{&t.PollAttemptTimeout, d.PollAttemptTimeout},
 		{&t.IngestAttemptTimeout, d.IngestAttemptTimeout},
 		{&t.StaleAfter, d.StaleAfter},
-		{&t.AccountPoolInterval, d.AccountPoolInterval},
 		{&t.ClipSweepInterval, d.ClipSweepInterval},
 	} {
 		if *f.dst <= 0 {
@@ -232,16 +403,8 @@ func (t SunoTuning) withDefaults() (SunoTuning, error) {
 	if t.StaleAfter <= longestAttempt {
 		return SunoTuning{}, fmt.Errorf("suno.clip.stale_after: %s does not exceed the longest attempt timeout, %s", t.StaleAfter, longestAttempt)
 	}
-	for _, m := range []struct {
-		key string
-		d   time.Duration
-	}{
-		{"maintenance.account_pool_interval", t.AccountPoolInterval},
-		{"maintenance.clip_sweep_interval", t.ClipSweepInterval},
-	} {
-		if m.d < sunoMinMaintenanceInterval {
-			return SunoTuning{}, fmt.Errorf("suno.%s: %s is shorter than the %s a maintenance job may be run at", m.key, m.d, sunoMinMaintenanceInterval)
-		}
+	if t.ClipSweepInterval < sunoMinMaintenanceInterval {
+		return SunoTuning{}, fmt.Errorf("suno.maintenance.clip_sweep_interval: %s is shorter than the %s a maintenance job may be run at", t.ClipSweepInterval, sunoMinMaintenanceInterval)
 	}
 	return t, nil
 }
@@ -264,7 +427,7 @@ func (t SunoTuning) cooldownFor(reason string) time.Duration {
 	switch reason {
 	case cooldownRateLimited:
 		return t.CooldownRateLimited
-	case cooldownOutOfCredits:
+	case cooldownOutOfCredits, cooldownPastDue:
 		return t.CooldownOutOfCredits
 	case cooldownTokenRefresh:
 		return t.CooldownTokenRefresh
@@ -274,4 +437,30 @@ func (t SunoTuning) cooldownFor(reason string) time.Duration {
 		// upstream_error, and network, which is held against Suno as well.
 		return t.CooldownUpstream
 	}
+}
+
+// SunoTuning returns the active Suno pool and pipeline tuning settings.
+func (uc *SettingUsecase) SunoTuning(ctx context.Context) (SunoTuning, error) {
+	if _, err := Require(ctx, PermSettingRead); err != nil {
+		return SunoTuning{}, err
+	}
+	return loadSunoTuning(ctx, uc.settings)
+}
+
+// SaveSunoTuning validates and saves the Suno pool and pipeline tuning settings.
+func (uc *SettingUsecase) SaveSunoTuning(ctx context.Context, t SunoTuning) (SunoTuning, error) {
+	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+		return SunoTuning{}, err
+	}
+	tuned, err := ValidateSunoTuning(t)
+	if err != nil {
+		return SunoTuning{}, Invalid(err.Error())
+	}
+	if err := uc.settings.Save(ctx, settingSunoTuning, sunoTuningToStored(tuned)); err != nil {
+		return SunoTuning{}, err
+	}
+	if uc.tuningStore != nil {
+		uc.tuningStore.Invalidate()
+	}
+	return tuned, nil
 }

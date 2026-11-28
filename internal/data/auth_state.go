@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/pkg/secure"
 
 	"github.com/google/uuid"
@@ -42,21 +41,15 @@ return 1
 // tolerates and which expires with the index.
 type authState struct {
 	data          *Data
-	sessionTTL    time.Duration
 	maxSessionTTL time.Duration
 }
 
 // NewAuthStateRepo creates a biz.AuthStateRepo backed by Redis.
-func NewAuthStateRepo(data *Data, c *conf.Auth) biz.AuthStateRepo {
-	s := &authState{
+func NewAuthStateRepo(data *Data) biz.AuthStateRepo {
+	return &authState{
 		data:          data,
-		sessionTTL:    7 * 24 * time.Hour,
 		maxSessionTTL: maxSessionLifetime,
 	}
-	if c.GetSessionTtl() != nil {
-		s.sessionTTL = c.GetSessionTtl().AsDuration()
-	}
-	return s
 }
 
 func (s *authState) rdb() redis.UniversalClient { return s.data.rdb }
@@ -85,13 +78,20 @@ func (s *authState) accessKey(version string, id uuid.UUID) string {
 	return redisKey("access", "{"+id.String()+"}", version)
 }
 
-func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, userAgent string) (string, error) {
+func (s *authState) effectiveSessionTTL(sessionTTL time.Duration) time.Duration {
+	if sessionTTL <= 0 {
+		sessionTTL = biz.DefaultAuthSettings.SessionTTL()
+	}
+	return min(sessionTTL, s.maxSessionTTL)
+}
+
+func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, userAgent string, sessionTTL time.Duration) (string, error) {
 	token := secure.NewToken()
 	hash := secure.HashToken(token)
 	if len(userAgent) > 256 {
 		userAgent = userAgent[:256]
 	}
-	ttl := min(s.sessionTTL, s.maxSessionTTL)
+	ttl := s.effectiveSessionTTL(sessionTTL)
 	key, index := s.sessionKey(hash), s.userSessionsKey(userID)
 	_, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
 		p.HSet(ctx, key, "user_id", userID.String(), "created_at", time.Now().Unix(), "ip", ip, "user_agent", userAgent)
@@ -103,7 +103,7 @@ func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, use
 	return token, err
 }
 
-func (s *authState) GetSession(ctx context.Context, token string) (*biz.Session, error) {
+func (s *authState) GetSession(ctx context.Context, token string, sessionTTL time.Duration) (*biz.Session, error) {
 	hash := secure.HashToken(token)
 	key := s.sessionKey(hash)
 	var fields *redis.SliceCmd
@@ -140,7 +140,8 @@ func (s *authState) GetSession(ctx context.Context, token string) (*biz.Session,
 		_ = s.RevokeSession(ctx, session)
 		return nil, nil
 	}
-	decision := evaluateSessionExpiry(createdAt, ttl.Val(), s.sessionTTL, s.maxSessionTTL, time.Now())
+	effTTL := s.effectiveSessionTTL(sessionTTL)
+	decision := evaluateSessionExpiry(createdAt, ttl.Val(), effTTL, s.maxSessionTTL, time.Now())
 	if decision.expired {
 		_ = s.RevokeSession(ctx, session)
 		return nil, nil
@@ -154,7 +155,7 @@ func (s *authState) GetSession(ctx context.Context, token string) (*biz.Session,
 	if decision.renewTTL > 0 {
 		if _, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
 			p.Expire(ctx, key, decision.renewTTL)
-			p.Expire(ctx, s.userSessionsKey(userID), s.sessionTTL)
+			p.Expire(ctx, s.userSessionsKey(userID), effTTL)
 			return nil
 		}); err != nil {
 			return nil, err

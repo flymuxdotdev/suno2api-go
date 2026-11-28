@@ -13,14 +13,26 @@ import (
 
 // AccountUsecase is the signed-in user's own account.
 type AccountUsecase struct {
-	users UserRepo
-	state AuthStateRepo
-	keys  AdminAPIKeyRepo
-	opts  AuthOptions
+	users    UserRepo
+	state    AuthStateRepo
+	keys     AdminAPIKeyRepo
+	settings SettingRepo
 }
 
-func NewAccountUsecase(users UserRepo, state AuthStateRepo, keys AdminAPIKeyRepo, opts AuthOptions) *AccountUsecase {
-	return &AccountUsecase{users: users, state: state, keys: keys, opts: opts}
+func NewAccountUsecase(users UserRepo, state AuthStateRepo, keys AdminAPIKeyRepo, settings SettingRepo) *AccountUsecase {
+	return &AccountUsecase{users: users, state: state, keys: keys, settings: settings}
+}
+
+// SessionTTL returns the live session cookie lifetime from system settings.
+func (uc *AccountUsecase) SessionTTL(ctx context.Context) time.Duration {
+	if uc == nil {
+		return DefaultAuthSettings.SessionTTL()
+	}
+	s, err := loadAuthSettings(ctx, uc.settings)
+	if err != nil {
+		return DefaultAuthSettings.SessionTTL()
+	}
+	return s.SessionTTL()
 }
 
 func (uc *AccountUsecase) UpdateProfile(ctx context.Context, displayName string) (*User, error) {
@@ -56,10 +68,10 @@ func (uc *AccountUsecase) ChangePassword(ctx context.Context, current, next stri
 		return "", err
 	}
 	_ = uc.state.ResetHits(ctx, limitChangePassword.scope, p.User.ID.String())
-	if err := revokeResetLinks(ctx, uc.state, p.User.ID, uc.opts); err != nil {
+	if err := revokeResetLinks(ctx, uc.state, uc.settings, p.User.ID); err != nil {
 		return "", err
 	}
-	newToken, err := uc.state.CreateSession(ctx, p.User.ID, client.IP, client.UserAgent)
+	newToken, err := uc.state.CreateSession(ctx, p.User.ID, client.IP, client.UserAgent, uc.SessionTTL(ctx))
 	if err != nil {
 		return "", err
 	}

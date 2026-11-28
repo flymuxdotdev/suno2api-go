@@ -40,7 +40,6 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoMIDI, s.processSunoMIDI)
 	mux.HandleFunc(biz.TaskSunoVoiceBind, s.rebuildSunoVoice)
 	mux.HandleFunc(biz.TaskSunoVoiceRecording, s.processSunoVoiceRecording)
-	mux.HandleFunc(biz.TaskSunoMaintainPool, s.maintainSunoPool)
 	mux.HandleFunc(biz.TaskSunoSweepClips, s.sweepSunoClips)
 	mux.HandleFunc(biz.TaskSunoPruneVoiceRecordings, s.pruneVoiceEnrolment)
 }
@@ -110,21 +109,6 @@ func (s *TaskService) processSunoMIDI(ctx context.Context, t *asynq.Task) error 
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
 	return s.gateway.ProcessMIDI(ctx, p)
-}
-
-func (s *TaskService) maintainSunoPool(ctx context.Context, _ *asynq.Task) error {
-	if s.accounts == nil {
-		return nil
-	}
-	res, err := s.accounts.MaintainPool(ctx)
-	if err != nil {
-		return err
-	}
-	if changed := res.Recovered + res.Revoked + res.Cooled + res.Cleared; changed > 0 {
-		log.Info("maintained the Suno account pool", "checked", res.Checked,
-			"recovered", res.Recovered, "revoked", res.Revoked, "cooled", res.Cooled, "cleared", res.Cleared)
-	}
-	return nil
 }
 
 func (s *TaskService) sweepSunoClips(ctx context.Context, _ *asynq.Task) error {

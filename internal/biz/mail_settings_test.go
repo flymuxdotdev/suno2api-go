@@ -67,7 +67,7 @@ func TestSaveMailClearsPasswordOnDowngradeOrUsernameChange(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			repo := newMemSettingRepo()
 			tester := &stubMailTester{}
-			uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, tester, AuthOptions{})
+			uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, tester, nil, nil)
 
 			saved, err := uc.SaveMail(ctx, base)
 			if err != nil || !saved.SMTPPasswordSet {
@@ -101,7 +101,7 @@ func TestTestMailSanitizesErrors(t *testing.T) {
 	tester := &stubMailTester{
 		err: errors.New("mail: connect 10.0.42.99:25: dial tcp 10.0.42.99:25: connect: connection refused (internal-relay.corp)"),
 	}
-	uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, tester, AuthOptions{})
+	uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, tester, nil, nil)
 	ctx := WithPrincipal(context.Background(), &Principal{
 		User:   &User{Email: "admin@example.com"},
 		Access: &Access{IsSuper: true},
@@ -151,7 +151,7 @@ func TestMailRouteNeedsSuper(t *testing.T) {
 		SMTPSecurity:   "starttls",
 		TimeoutSeconds: 30,
 	}
-	uc := NewSettingUsecase(newMemSettingRepo(), nil, box, nil, nil, nil, &stubMailTester{}, AuthOptions{})
+	uc := NewSettingUsecase(newMemSettingRepo(), nil, box, nil, nil, nil, &stubMailTester{}, nil, nil)
 	if _, err := uc.SaveMail(delegate, base); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("delegate set up mail routing: %v", err)
 	}

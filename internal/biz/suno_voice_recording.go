@@ -26,7 +26,7 @@ func (uc *SunoVoiceUsecase) EnqueueRecording(
 	route SunoGatewayRoute,
 	req SunoGatewayRequest,
 ) (*SunoGatewayResponse, bool) {
-	if !uc.Enabled() {
+	if !uc.Enabled(ctx) {
 		return VoiceStepErrorResponse(reqID, ErrVoiceUnavailable), false
 	}
 	if len(req.Body) > VoiceMaxUploadBytes {
@@ -153,7 +153,7 @@ func (uc *SunoVoiceUsecase) EnqueueRecording(
 		VocalEndS:         end,
 		StartedAt:         started,
 		Attempt:           1,
-		DeadlineAt:        started.Add(uc.tuning.SubmitTimeout),
+		DeadlineAt:        started.Add(uc.currentTuning(ctx).SubmitTimeout),
 	}
 	if err := uc.queue.EnqueueVoiceRecording(ctx, payload, 0); err != nil {
 		cleanupPending()
@@ -555,7 +555,7 @@ func (uc *SunoVoiceUsecase) finishVoiceRecordingFailure(
 }
 
 func (uc *SunoVoiceUsecase) requeueVoiceRecording(ctx context.Context, p SunoVoiceRecordingPayload, attempts []SunoUsageAttempt, lastAcc *SunoAccount) bool {
-	waitStep := uc.tuning.SubmitRetryInterval
+	waitStep := uc.currentTuning(ctx).SubmitRetryInterval
 	if uc.queue == nil || p.DeadlineAt.IsZero() || uc.now().Add(waitStep).After(p.DeadlineAt) {
 		return false
 	}
@@ -606,10 +606,17 @@ func (uc *SunoVoiceUsecase) deletePendingRecordingObjects(ctx context.Context, p
 }
 
 func voiceRecordingSwitchAccount(err error) bool {
-	return errors.Is(err, ErrVoiceSlotsFull) ||
-		errors.Is(err, ErrSunoTokenRefreshFailed) ||
-		SunoUpstreamStatus(err) == http.StatusUnauthorized ||
-		SunoUpstreamStatus(err) == http.StatusForbidden
+	if errors.Is(err, ErrVoiceSlotsFull) {
+		return true
+	}
+	fe := classifySunoError(err)
+	if fe == nil {
+		return false
+	}
+	return fe.Scope == ScopeAccountCapability ||
+		(fe.Stage == StageToken && fe.ShouldFailover()) ||
+		fe.StatusCode == http.StatusUnauthorized ||
+		fe.StatusCode == http.StatusForbidden
 }
 
 func voiceRecordingRetryable(err error) bool {
@@ -619,6 +626,6 @@ func voiceRecordingRetryable(err error) bool {
 	if errors.Is(err, ErrVoiceNoAccount) || errors.Is(err, ErrVoiceRecordingNotReady) {
 		return true
 	}
-	st := SunoUpstreamStatus(err)
-	return st == 0 || st == http.StatusTooManyRequests || st >= 500
+	fe := classifySunoError(err)
+	return fe != nil && (fe.RetryableLater || fe.Action == ActionRequeue)
 }

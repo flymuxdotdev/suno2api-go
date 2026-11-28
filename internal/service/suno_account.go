@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"maps"
 	"strings"
 
 	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
@@ -48,10 +49,12 @@ func (s *SunoAccountService) ImportSunoAccount(ctx context.Context, req *sunov1.
 		return nil, err
 	}
 	a, err := s.uc.ImportAccount(ctx, biz.SunoAccountImportInput{
-		Credentials: convertSunoCredentials(req.GetCredentials()),
-		GroupID:     groupID,
-		Weight:      int(req.GetWeight()),
-		ProxyID:     proxyID,
+		Credentials:  convertSunoCredentials(req.GetCredentials()),
+		GroupID:      groupID,
+		Weight:       int(req.GetWeight()),
+		ProxyID:      proxyID,
+		Models:       convertSunoAccountModels(req.GetModels()),
+		ModelMapping: req.GetModelMapping(),
 	})
 	if err != nil {
 		return nil, err
@@ -72,7 +75,7 @@ func (s *SunoAccountService) BatchImportSunoAccounts(ctx context.Context, req *s
 	for i, c := range req.GetAccounts() {
 		items[i] = convertSunoCredentials(c)
 	}
-	res, err := s.uc.BatchImportAccounts(ctx, items, groupID, int(req.GetWeight()), proxyID)
+	res, err := s.uc.BatchImportAccounts(ctx, items, groupID, int(req.GetWeight()), proxyID, convertSunoAccountModels(req.GetModels()), req.GetModelMapping())
 	if err != nil {
 		return nil, err
 	}
@@ -109,12 +112,14 @@ func (s *SunoAccountService) UpdateSunoAccount(ctx context.Context, req *sunov1.
 		return nil, err
 	}
 	a, err := s.uc.UpdateAccount(ctx, id, biz.SunoAccountUpdateInput{
-		Name:     req.GetName(),
-		Note:     req.GetNote(),
-		Priority: int(req.GetPriority()),
-		Weight:   int(req.GetWeight()),
-		GroupID:  groupID,
-		ProxyID:  proxyID,
+		Name:         req.GetName(),
+		Note:         req.GetNote(),
+		Priority:     int(req.GetPriority()),
+		Weight:       int(req.GetWeight()),
+		GroupID:      groupID,
+		ProxyID:      proxyID,
+		Models:       convertSunoAccountModels(req.GetModels()),
+		ModelMapping: req.GetModelMapping(),
 	})
 	if err != nil {
 		return nil, err
@@ -159,6 +164,71 @@ func (s *SunoAccountService) RefreshSunoAccountBilling(ctx context.Context, req 
 		return nil, err
 	}
 	return sunoAccountToProto(a), nil
+}
+
+func (s *SunoAccountService) BatchGetSunoAccountBilling(ctx context.Context, req *sunov1.BatchGetSunoAccountBillingRequest) (*sunov1.BatchGetSunoAccountBillingReply, error) {
+	ids, err := parseUUIDList(req.GetIds())
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.uc.BatchGetBilling(ctx, ids, req.GetForce())
+	if err != nil {
+		return nil, err
+	}
+	reply := &sunov1.BatchGetSunoAccountBillingReply{
+		Items:  make(map[string]*sunov1.AccountBillingSnapshot, len(res.Items)),
+		Errors: make(map[string]string, len(res.Errors)),
+	}
+	for id, snap := range res.Items {
+		if snap == nil {
+			continue
+		}
+		pbSnap := &sunov1.AccountBillingSnapshot{
+			Tier:           snap.Tier,
+			Billing:        sunoAccountBillingToProto(snap.Billing),
+			BillingError:   snap.BillingError,
+			CooldownReason: snap.CooldownReason,
+		}
+		if snap.CooldownUntil != nil {
+			pbSnap.CooldownUntil = timestamppb.New(*snap.CooldownUntil)
+		}
+		reply.Items[id.String()] = pbSnap
+	}
+	for id, msg := range res.Errors {
+		reply.Errors[id.String()] = msg
+	}
+	return reply, nil
+}
+
+func (s *SunoAccountService) ProbeSunoAccountModels(ctx context.Context, req *sunov1.ProbeSunoAccountModelsRequest) (*sunov1.ProbeSunoAccountModelsReply, error) {
+	proxyID, err := parseOptionalUUID("proxy_id", req.GetProxyId())
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.uc.ProbeAccountModels(ctx, convertSunoCredentials(req.GetCredentials()), proxyID)
+	if err != nil {
+		return nil, err
+	}
+	return &sunov1.ProbeSunoAccountModelsReply{
+		Name:   res.Name,
+		Tier:   res.Tier,
+		Models: sunoAccountModelsToProto(res.Models),
+	}, nil
+}
+
+func (s *SunoAccountService) FetchSunoAccountModels(ctx context.Context, req *sunov1.FetchSunoAccountModelsRequest) (*sunov1.FetchSunoAccountModelsReply, error) {
+	id, err := uuid.Parse(req.GetId())
+	if err != nil {
+		return nil, biz.Invalid("invalid account id")
+	}
+	res, err := s.uc.FetchAccountModels(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &sunov1.FetchSunoAccountModelsReply{
+		Tier:   res.Tier,
+		Models: sunoAccountModelsToProto(res.Models),
+	}, nil
 }
 
 func (s *SunoAccountService) TestSunoAccountGenerateStream(req *sunov1.TestSunoAccountGenerateRequest, stream sunov1.SunoAccountService_TestSunoAccountGenerateStreamServer) error {
@@ -220,6 +290,26 @@ func convertSunoCredentials(in *sunov1.AccountCredentialsInput) biz.SunoCredenti
 		OAuthRefreshToken: in.GetOauthRefreshToken(),
 		OAuthSessionID:    in.GetOauthSessionId(),
 	}
+}
+
+func convertSunoAccountModels(in []*sunov1.AccountModel) []biz.SunoAccountModel {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]biz.SunoAccountModel, 0, len(in))
+	for _, m := range in {
+		if m == nil {
+			continue
+		}
+		out = append(out, biz.SunoAccountModel{
+			Name:        m.GetName(),
+			MV:          m.GetMv(),
+			Label:       m.GetLabel(),
+			Description: m.GetDescription(),
+			IsDefault:   m.GetIsDefault(),
+		})
+	}
+	return out
 }
 
 func parseOptionalUUID(field, raw string) (*uuid.UUID, error) {
@@ -290,26 +380,7 @@ func sunoAccountToProto(a *biz.SunoAccount) *sunov1.SunoAccount {
 		out.LastUsedAt = timestamppb.New(*a.LastUsedAt)
 	}
 	if a.Billing != nil {
-		b := &sunov1.AccountBilling{
-			Credits:            a.Billing.Credits,
-			MonthlyUsage:       a.Billing.MonthlyUsage,
-			MonthlyLimit:       a.Billing.MonthlyLimit,
-			VisualCredits:      a.Billing.VisualCredits,
-			DownloadsRemaining: a.Billing.DownloadsRemaining,
-			BillingPeriod:      a.Billing.BillingPeriod,
-			IsPastDue:          a.Billing.IsPastDue,
-			FetchedAt:          timestamppb.New(a.Billing.FetchedAt),
-		}
-		if a.Billing.NextBillingAt != nil {
-			b.NextBillingAt = timestamppb.New(*a.Billing.NextBillingAt)
-		}
-		if a.Billing.Replenish != nil {
-			b.Replenish = &sunov1.AccountBillingReplenish{
-				Credits:      a.Billing.Replenish.Credits,
-				IntervalSecs: a.Billing.Replenish.IntervalSecs,
-			}
-		}
-		out.Billing = b
+		out.Billing = sunoAccountBillingToProto(a.Billing)
 	}
 	if len(a.Health) > 0 {
 		out.Health = make([]*sunov1.AccountHealthBucket, len(a.Health))
@@ -321,15 +392,52 @@ func sunoAccountToProto(a *biz.SunoAccount) *sunov1.SunoAccount {
 		}
 	}
 	if len(a.Models) > 0 {
-		out.Models = make([]*sunov1.AccountModel, len(a.Models))
-		for i, m := range a.Models {
-			out.Models[i] = &sunov1.AccountModel{
-				Name:        m.Name,
-				Mv:          m.MV,
-				Label:       m.Label,
-				Description: m.Description,
-				IsDefault:   m.IsDefault,
-			}
+		out.Models = sunoAccountModelsToProto(a.Models)
+	}
+	if len(a.ModelMapping) > 0 {
+		out.ModelMapping = maps.Clone(a.ModelMapping)
+	}
+	return out
+}
+
+func sunoAccountBillingToProto(billing *biz.SunoAccountBilling) *sunov1.AccountBilling {
+	if billing == nil {
+		return nil
+	}
+	b := &sunov1.AccountBilling{
+		Credits:            billing.Credits,
+		MonthlyUsage:       billing.MonthlyUsage,
+		MonthlyLimit:       billing.MonthlyLimit,
+		VisualCredits:      billing.VisualCredits,
+		DownloadsRemaining: billing.DownloadsRemaining,
+		BillingPeriod:      billing.BillingPeriod,
+		IsPastDue:          billing.IsPastDue,
+		FetchedAt:          timestamppb.New(billing.FetchedAt),
+	}
+	if billing.NextBillingAt != nil {
+		b.NextBillingAt = timestamppb.New(*billing.NextBillingAt)
+	}
+	if billing.Replenish != nil {
+		b.Replenish = &sunov1.AccountBillingReplenish{
+			Credits:      billing.Replenish.Credits,
+			IntervalSecs: billing.Replenish.IntervalSecs,
+		}
+	}
+	return b
+}
+
+func sunoAccountModelsToProto(models []biz.SunoAccountModel) []*sunov1.AccountModel {
+	if len(models) == 0 {
+		return nil
+	}
+	out := make([]*sunov1.AccountModel, len(models))
+	for i, m := range models {
+		out[i] = &sunov1.AccountModel{
+			Name:        m.Name,
+			Mv:          m.MV,
+			Label:       m.Label,
+			Description: m.Description,
+			IsDefault:   m.IsDefault,
 		}
 	}
 	return out

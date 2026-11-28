@@ -339,6 +339,8 @@ func TestSunoOAuthDriverUploadSessionFlow(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		case "/api/uploads/audio/up-sess-1/upload-finish/":
 			w.WriteHeader(http.StatusOK)
+		case "/api/uploads/audio/up-sess-1/":
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "up-sess-1", "status": "complete"})
 		case "/api/uploads/audio/up-sess-1/initialize-clip/":
 			_ = json.NewEncoder(w).Encode(map[string]string{"clip_id": "clip-from-session"})
 		default:

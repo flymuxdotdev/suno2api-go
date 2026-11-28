@@ -28,7 +28,7 @@ func TestCaptchaRequiresHTTPSAndSanitizesTestErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	prov := &failingCaptchaProvider{}
-	uc := NewSettingUsecase(repo, nil, box, nil, prov, nil, nil, AuthOptions{})
+	uc := NewSettingUsecase(repo, nil, box, nil, prov, nil, nil, nil, nil)
 	ctx := superCtx()
 
 	// Non-HTTPS baseUrl and baseUrl with userinfo must be rejected.

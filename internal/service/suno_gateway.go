@@ -59,6 +59,12 @@ func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0Cr
 	if err := rejectDurationModifiers(req.DurationGuidance, req.DurationStrict); err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(req.GetDescription()) != "" &&
+		(strings.TrimSpace(req.GetLyrics()) != "" ||
+			strings.TrimSpace(req.GetStyle()) != "" ||
+			strings.TrimSpace(req.GetNegativeStyle()) != "") {
+		return nil, v0InvalidRequest("description cannot be combined with lyrics, style, or negative_style")
+	}
 	route := &biz.SunoGatewayRoute{
 		Operation:       "generate",
 		Capability:      biz.SunoCapAudio,
@@ -470,10 +476,11 @@ func (s *SunoGatewayService) V0CreateMIDIUpload(ctx context.Context, req *sunov0
 func (s *SunoGatewayService) V0CompleteMIDIUpload(ctx context.Context, req *sunov0.V0ClipIDRequest) (*sunov0.V0MIDIUploadCompleteResponse, error) {
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
-		Operation:    "export",
-		Capability:   biz.SunoCapUpload,
-		AffinityMode: biz.AffinityNone,
-		EmitsType:    biz.SunoResourceMIDIUpload,
+		Operation:     "export",
+		Capability:    biz.SunoCapUpload,
+		RequiredModel: biz.StudioModelV6Wild,
+		AffinityMode:  biz.AffinityNone,
+		EmitsType:     biz.SunoResourceMIDIUpload,
 	}
 	out := &sunov0.V0MIDIUploadCompleteResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/midi/uploads/"+id+"/complete", nil, out); err != nil {

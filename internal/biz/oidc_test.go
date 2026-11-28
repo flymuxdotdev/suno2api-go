@@ -122,7 +122,7 @@ func TestSaveOIDC_RequiresSuperForSensitiveFieldsAndTestOIDC(t *testing.T) {
 		t.Fatal(err)
 	}
 	oidcProv := &stubOIDCProvider{}
-	uc := NewSettingUsecase(repo, nil, box, oidcProv, nil, nil, nil, AuthOptions{})
+	uc := NewSettingUsecase(repo, nil, box, oidcProv, nil, nil, nil, nil, nil)
 
 	nonSuperCtx := WithPrincipal(context.Background(), &Principal{
 		User:   &User{Email: "admin@example.com"},
@@ -224,7 +224,7 @@ func TestOIDCUserRefusesUnverifiedLocalAndAnyPermission(t *testing.T) {
 			plainVerifiedUser.Email: plainVerifiedUser,
 		},
 	}
-	uc := NewAuthUsecase(users, nil, nil, nil, nil, nil, nil, nil, AuthOptions{})
+	uc := NewAuthUsecase(users, nil, nil, nil, nil, nil, nil, nil)
 	s := &OIDCSettings{Issuer: "https://idp.example.com"}
 
 	// Unverified local account must not be auto-linked.

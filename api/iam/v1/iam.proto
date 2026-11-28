@@ -288,6 +288,32 @@ service SettingService {
       body: "*"
     };
   }
+
+  // UpdateVoiceSettings saves the voice cloning provider configuration.
+  // An empty api_key keeps the stored secret unless provider or base_url host changes.
+  rpc UpdateVoiceSettings(VoiceSettings) returns (VoiceSettings) {
+    option (google.api.http) = {
+      put: "/api/admin/settings/voice"
+      body: "*"
+    };
+  }
+
+  // TestVoiceSettings checks connectivity and credentials with the configured
+  // voice cloning provider (using the stored key when api_key is empty).
+  rpc TestVoiceSettings(VoiceSettings) returns (VoiceTestResult) {
+    option (google.api.http) = {
+      post: "/api/admin/settings/voice/test"
+      body: "*"
+    };
+  }
+
+  // UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
+  rpc UpdateSunoTuningSettings(SunoTuningSettings) returns (SunoTuningSettings) {
+    option (google.api.http) = {
+      put: "/api/admin/settings/suno-tuning"
+      body: "*"
+    };
+  }
 }
 
 message AuthConfig {
@@ -507,6 +533,17 @@ message DeleteRoleRequest {
 message AuthSettings {
   bool registration_enabled = 1;
   bool email_verification_required = 2;
+  // Origin users open the console at (e.g. "https://suno.example.com"); links in
+  // emails and the OIDC callback URL are built from it.
+  string public_base_url = 3;
+  // Sliding session cookie lifetime in seconds (300..2592000; default 604800 = 7d).
+  int32 session_ttl_seconds = 4;
+  // Email verification link lifetime in seconds (300..604800; default 86400 = 24h).
+  int32 email_verify_ttl_seconds = 5;
+  // Password reset link lifetime in seconds (300..86400; default 3600 = 1h).
+  int32 password_reset_ttl_seconds = 6;
+  // Serve authenticated Swagger UI at /swagger (requires setting:read).
+  bool enable_docs = 7;
 }
 
 // OidcSettings is the one OpenID Connect provider users can sign in with.
@@ -622,12 +659,64 @@ message MailTestResult {
   string error = 4;
 }
 
+message VoiceSettings {
+  bool enabled = 1;
+  // Cloning provider identifier (currently "volcengine").
+  string provider = 2;
+  // Optional provider endpoint override; empty uses the provider default.
+  string base_url = 3;
+  // Write only: never returned. Empty on update keeps the stored secret.
+  string api_key = 4 [(google.api.field_behavior) = INPUT_ONLY];
+  bool api_key_set = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Whole synthesis timeout in seconds (5..300; default 60).
+  int32 timeout_seconds = 6;
+  // Whether this server binary was built with AAC decoding (-tags aacfdk).
+  bool aac_supported = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+message VoiceTestResult {
+  bool ok = 1;
+  string provider = 2;
+  int64 latency_ms = 3;
+  string error = 4;
+}
+
+message SunoTuningSettings {
+  // Accounts tried one after another for one request (at least 1; default 3).
+  int32 failover_attempts = 1;
+  // Account cooldowns in seconds (1..86400).
+  int32 cooldown_rate_limited_seconds = 2;
+  int32 cooldown_out_of_credits_seconds = 3;
+  int32 cooldown_upstream_error_seconds = 4;
+  int32 cooldown_token_refresh_seconds = 5;
+  int32 cooldown_proxy_invalid_seconds = 6;
+  // Consecutive token refusals within window before marking an account error.
+  int32 token_refusal_threshold = 7;
+  int32 token_refusal_window_seconds = 8;
+  // Session refresh lock TTL (>= 30s) and waiter budget (< ttl) in seconds.
+  int32 refresh_lock_ttl_seconds = 9;
+  int32 refresh_lock_wait_seconds = 10;
+  // Clip pipeline deadlines, attempt timeouts, retry interval and stale threshold in seconds.
+  int32 clip_submit_timeout_seconds = 11;
+  int32 clip_submit_retry_interval_seconds = 12;
+  int32 clip_poll_timeout_seconds = 13;
+  int32 clip_ingest_timeout_seconds = 14;
+  int32 clip_submit_attempt_timeout_seconds = 15;
+  int32 clip_poll_attempt_timeout_seconds = 16;
+  int32 clip_ingest_attempt_timeout_seconds = 17;
+  int32 clip_stale_after_seconds = 18;
+  // Background clip sweep interval in seconds (>= 60).
+  int32 maintenance_clip_sweep_interval_seconds = 20;
+}
+
 message SystemSettings {
   AuthSettings auth = 1;
   OidcSettings oidc = 2;
   CaptchaSettings captcha = 3;
   ObjectStorageSettings object_storage = 4;
   MailSettings mail = 5;
+  VoiceSettings voice = 6;
+  SunoTuningSettings suno_tuning = 7;
 }
 
 message AdminApiKey {

@@ -3,11 +3,13 @@ package data
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
+	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
@@ -88,6 +90,7 @@ func (r *sunoAccountRepo) Create(ctx context.Context, a *biz.SunoAccount) (*biz.
 		SetAuthType(a.AuthType).
 		SetStatus(a.Status).
 		SetTier(a.Tier).
+		SetPlanID(a.PlanID).
 		SetCredentialsEncrypted(a.CredentialsEncrypted).
 		SetPriority(a.Priority).
 		SetWeight(a.Weight).
@@ -97,6 +100,12 @@ func (r *sunoAccountRepo) Create(ctx context.Context, a *biz.SunoAccount) (*biz.
 		SetNillableGroupID(a.GroupID).
 		SetNillableProxyID(a.ProxyID)
 
+	if len(a.Models) > 0 {
+		b.SetModels(accountModelsToPO(a.Models))
+	}
+	if len(a.ModelMapping) > 0 {
+		b.SetModelMapping(maps.Clone(a.ModelMapping))
+	}
 	if a.StatusMessage != "" {
 		b.SetStatusMessage(a.StatusMessage)
 	}
@@ -142,6 +151,16 @@ func (r *sunoAccountRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoA
 	} else {
 		b.ClearProxyID()
 	}
+	if len(in.Models) > 0 {
+		b.SetModels(accountModelsToPO(in.Models))
+	} else {
+		b.ClearModels()
+	}
+	if len(in.ModelMapping) > 0 {
+		b.SetModelMapping(maps.Clone(in.ModelMapping))
+	} else {
+		b.ClearModelMapping()
+	}
 
 	row, err := b.Save(ctx)
 	if err != nil {
@@ -173,6 +192,7 @@ func updateTokens[U interface {
 	SetCredentialsEncrypted(string) U
 	SetTokenExpiresAt(time.Time) U
 	SetTier(string) U
+	SetPlanID(string) U
 	SetStatus(string) U
 	SetStatusMessage(string) U
 	ClearStatusMessage() U
@@ -184,6 +204,9 @@ func updateTokens[U interface {
 	}
 	if upd.Tier != nil {
 		b = b.SetTier(*upd.Tier)
+	}
+	if upd.PlanID != nil {
+		b = b.SetPlanID(*upd.PlanID)
 	}
 	if upd.Status != nil {
 		b = b.SetStatus(*upd.Status)
@@ -238,10 +261,11 @@ func (r *sunoAccountRepo) RecoverTokens(ctx context.Context, id uuid.UUID, upd b
 	return true, sunoAccountToBiz(row), nil
 }
 
-func (r *sunoAccountRepo) UpdateTier(ctx context.Context, id uuid.UUID, tier string) (*biz.SunoAccount, error) {
-	row, err := r.data.db.SunoAccount.UpdateOneID(id).
+func (r *sunoAccountRepo) UpdateProfile(ctx context.Context, id uuid.UUID, tier, planID string) (*biz.SunoAccount, error) {
+	b := r.data.db.SunoAccount.UpdateOneID(id).
 		SetTier(tier).
-		Save(ctx)
+		SetPlanID(planID)
+	row, err := b.Save(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
 			return nil, biz.ErrSunoAccountNotFound
@@ -543,6 +567,9 @@ func sunoAccountToBiz(row *ent.SunoAccount) *biz.SunoAccount {
 		AuthType:             row.AuthType,
 		Status:               row.Status,
 		Tier:                 row.Tier,
+		PlanID:               row.PlanID,
+		Models:               accountModelsToBiz(row.Models),
+		ModelMapping:         cloneStringMap(row.ModelMapping),
 		CredentialsEncrypted: row.CredentialsEncrypted,
 		Priority:             row.Priority,
 		Weight:               row.Weight,
@@ -565,4 +592,45 @@ func sunoAccountToBiz(row *ent.SunoAccount) *biz.SunoAccount {
 		a.CooldownReason = *row.CooldownReason
 	}
 	return a
+}
+
+func accountModelsToPO(in []biz.SunoAccountModel) []schema.SunoAccountModelJSON {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]schema.SunoAccountModelJSON, len(in))
+	for i, m := range in {
+		out[i] = schema.SunoAccountModelJSON{
+			Name:        m.Name,
+			MV:          m.MV,
+			Label:       m.Label,
+			Description: m.Description,
+			IsDefault:   m.IsDefault,
+		}
+	}
+	return out
+}
+
+func accountModelsToBiz(in []schema.SunoAccountModelJSON) []biz.SunoAccountModel {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]biz.SunoAccountModel, len(in))
+	for i, m := range in {
+		out[i] = biz.SunoAccountModel{
+			Name:        m.Name,
+			MV:          m.MV,
+			Label:       m.Label,
+			Description: m.Description,
+			IsDefault:   m.IsDefault,
+		}
+	}
+	return out
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	return maps.Clone(in)
 }

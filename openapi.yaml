@@ -366,6 +366,67 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/iam.v1.OidcTestResult'
+    /api/admin/settings/suno-tuning:
+        put:
+            tags:
+                - SettingService
+            description: UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
+            operationId: SettingService_UpdateSunoTuningSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.SunoTuningSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.SunoTuningSettings'
+    /api/admin/settings/voice:
+        put:
+            tags:
+                - SettingService
+            description: |-
+                UpdateVoiceSettings saves the voice cloning provider configuration.
+                 An empty api_key keeps the stored secret unless provider or base_url host changes.
+            operationId: SettingService_UpdateVoiceSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.VoiceSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.VoiceSettings'
+    /api/admin/settings/voice/test:
+        post:
+            tags:
+                - SettingService
+            description: |-
+                TestVoiceSettings checks connectivity and credentials with the configured
+                 voice cloning provider (using the stored key when api_key is empty).
+            operationId: SettingService_TestVoiceSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.VoiceSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.VoiceTestResult'
     /api/admin/suno/accounts:
         get:
             tags:
@@ -417,6 +478,27 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.BatchImportSunoAccountsReply'
+    /api/admin/suno/accounts/billing/batch:
+        post:
+            tags:
+                - SunoAccountService
+            description: |-
+                BatchGetSunoAccountBilling returns cached billing snapshots and lazily
+                 fetches uncached active accounts concurrently (or refreshes all when force=true).
+            operationId: SunoAccountService_BatchGetSunoAccountBilling
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.BatchGetSunoAccountBillingRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.BatchGetSunoAccountBillingReply'
     /api/admin/suno/accounts/import:
         post:
             tags:
@@ -436,6 +518,27 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.SunoAccount'
+    /api/admin/suno/accounts/probe-models:
+        post:
+            tags:
+                - SunoAccountService
+            description: |-
+                ProbeSunoAccountModels validates unimported credentials with Suno and
+                 returns the live upstream models available to that account without saving it.
+            operationId: SunoAccountService_ProbeSunoAccountModels
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.ProbeSunoAccountModelsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.ProbeSunoAccountModelsReply'
     /api/admin/suno/accounts/reorder:
         post:
             tags:
@@ -477,6 +580,33 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.SunoAccount'
+    /api/admin/suno/accounts/{id}/fetch-models:
+        post:
+            tags:
+                - SunoAccountService
+            description: |-
+                FetchSunoAccountModels fetches the live upstream models available to an
+                 existing account without overwriting its configured model list.
+            operationId: SunoAccountService_FetchSunoAccountModels
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v1.FetchSunoAccountModelsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v1.FetchSunoAccountModelsReply'
     /api/admin/suno/accounts/{id}/refresh-billing:
         post:
             tags:
@@ -2139,6 +2269,26 @@ components:
                     type: boolean
                 emailVerificationRequired:
                     type: boolean
+                publicBaseUrl:
+                    type: string
+                    description: |-
+                        Origin users open the console at (e.g. "https://suno.example.com"); links in
+                         emails and the OIDC callback URL are built from it.
+                sessionTtlSeconds:
+                    type: integer
+                    description: Sliding session cookie lifetime in seconds (300..2592000; default 604800 = 7d).
+                    format: int32
+                emailVerifyTtlSeconds:
+                    type: integer
+                    description: Email verification link lifetime in seconds (300..604800; default 86400 = 24h).
+                    format: int32
+                passwordResetTtlSeconds:
+                    type: integer
+                    description: Password reset link lifetime in seconds (300..86400; default 3600 = 1h).
+                    format: int32
+                enableDocs:
+                    type: boolean
+                    description: Serve authenticated Swagger UI at /swagger (requires setting:read).
         iam.v1.CaptchaSettings:
             type: object
             properties:
@@ -2546,6 +2696,72 @@ components:
                 redirect:
                     type: string
                     description: Post-login path on this site to return to after the provider redirects back.
+        iam.v1.SunoTuningSettings:
+            type: object
+            properties:
+                failoverAttempts:
+                    type: integer
+                    description: Accounts tried one after another for one request (at least 1; default 3).
+                    format: int32
+                cooldownRateLimitedSeconds:
+                    type: integer
+                    description: Account cooldowns in seconds (1..86400).
+                    format: int32
+                cooldownOutOfCreditsSeconds:
+                    type: integer
+                    format: int32
+                cooldownUpstreamErrorSeconds:
+                    type: integer
+                    format: int32
+                cooldownTokenRefreshSeconds:
+                    type: integer
+                    format: int32
+                cooldownProxyInvalidSeconds:
+                    type: integer
+                    format: int32
+                tokenRefusalThreshold:
+                    type: integer
+                    description: Consecutive token refusals within window before marking an account error.
+                    format: int32
+                tokenRefusalWindowSeconds:
+                    type: integer
+                    format: int32
+                refreshLockTtlSeconds:
+                    type: integer
+                    description: Session refresh lock TTL (>= 30s) and waiter budget (< ttl) in seconds.
+                    format: int32
+                refreshLockWaitSeconds:
+                    type: integer
+                    format: int32
+                clipSubmitTimeoutSeconds:
+                    type: integer
+                    description: Clip pipeline deadlines, attempt timeouts, retry interval and stale threshold in seconds.
+                    format: int32
+                clipSubmitRetryIntervalSeconds:
+                    type: integer
+                    format: int32
+                clipPollTimeoutSeconds:
+                    type: integer
+                    format: int32
+                clipIngestTimeoutSeconds:
+                    type: integer
+                    format: int32
+                clipSubmitAttemptTimeoutSeconds:
+                    type: integer
+                    format: int32
+                clipPollAttemptTimeoutSeconds:
+                    type: integer
+                    format: int32
+                clipIngestAttemptTimeoutSeconds:
+                    type: integer
+                    format: int32
+                clipStaleAfterSeconds:
+                    type: integer
+                    format: int32
+                maintenanceClipSweepIntervalSeconds:
+                    type: integer
+                    description: Background clip sweep interval in seconds (>= 60).
+                    format: int32
         iam.v1.SystemSettings:
             type: object
             properties:
@@ -2559,6 +2775,10 @@ components:
                     $ref: '#/components/schemas/iam.v1.ObjectStorageSettings'
                 mail:
                     $ref: '#/components/schemas/iam.v1.MailSettings'
+                voice:
+                    $ref: '#/components/schemas/iam.v1.VoiceSettings'
+                sunoTuning:
+                    $ref: '#/components/schemas/iam.v1.SunoTuningSettings'
         iam.v1.TestMailSettingsRequest:
             type: object
             properties:
@@ -2650,6 +2870,43 @@ components:
                 pageSize:
                     type: integer
                     format: int32
+        iam.v1.VoiceSettings:
+            type: object
+            properties:
+                enabled:
+                    type: boolean
+                provider:
+                    type: string
+                    description: Cloning provider identifier (currently "volcengine").
+                baseUrl:
+                    type: string
+                    description: Optional provider endpoint override; empty uses the provider default.
+                apiKey:
+                    writeOnly: true
+                    type: string
+                    description: 'Write only: never returned. Empty on update keeps the stored secret.'
+                apiKeySet:
+                    readOnly: true
+                    type: boolean
+                timeoutSeconds:
+                    type: integer
+                    description: Whole synthesis timeout in seconds (5..300; default 60).
+                    format: int32
+                aacSupported:
+                    readOnly: true
+                    type: boolean
+                    description: Whether this server binary was built with AAC decoding (-tags aacfdk).
+        iam.v1.VoiceTestResult:
+            type: object
+            properties:
+                ok:
+                    type: boolean
+                provider:
+                    type: string
+                latencyMs:
+                    type: string
+                error:
+                    type: string
         suno.v0.V0AlignedWord:
             required:
                 - word
@@ -3842,6 +4099,20 @@ components:
                 intervalSecs:
                     type: integer
                     format: int32
+        suno.v1.AccountBillingSnapshot:
+            type: object
+            properties:
+                tier:
+                    type: string
+                billing:
+                    $ref: '#/components/schemas/suno.v1.AccountBilling'
+                billingError:
+                    type: string
+                cooldownUntil:
+                    type: string
+                    format: date-time
+                cooldownReason:
+                    type: string
         suno.v1.AccountCredentialsInput:
             required:
                 - authType
@@ -3892,6 +4163,28 @@ components:
                     type: string
                 display:
                     type: string
+        suno.v1.BatchGetSunoAccountBillingReply:
+            type: object
+            properties:
+                items:
+                    type: object
+                    additionalProperties:
+                        $ref: '#/components/schemas/suno.v1.AccountBillingSnapshot'
+                errors:
+                    type: object
+                    additionalProperties:
+                        type: string
+        suno.v1.BatchGetSunoAccountBillingRequest:
+            required:
+                - ids
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+                force:
+                    type: boolean
         suno.v1.BatchImportSunoAccountsReply:
             type: object
             properties:
@@ -3921,6 +4214,16 @@ components:
                     format: int32
                 proxyId:
                     type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.AccountModel'
+                    description: User-managed model whitelist applied to all imported accounts. Empty means unrestricted.
+                modelMapping:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: Optional model mapping rules applied to all imported accounts.
         suno.v1.CreateSunoAPIKeyRequest:
             required:
                 - key
@@ -3995,6 +4298,22 @@ components:
                     type: array
                     items:
                         type: string
+        suno.v1.FetchSunoAccountModelsReply:
+            type: object
+            properties:
+                tier:
+                    type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.AccountModel'
+        suno.v1.FetchSunoAccountModelsRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
         suno.v1.GetSunoUsageFacetsReply:
             type: object
             properties:
@@ -4024,6 +4343,16 @@ components:
                     format: int32
                 proxyId:
                     type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.AccountModel'
+                    description: User-managed model whitelist for this account. Empty means unrestricted (all models).
+                modelMapping:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: Optional model mapping rules (requested model or prefix* -> actual upstream model).
         suno.v1.IssuedSunoAPIKey:
             type: object
             properties:
@@ -4076,6 +4405,26 @@ components:
                     items:
                         $ref: '#/components/schemas/suno.v1.SunoUsageLog'
                 total:
+                    type: string
+        suno.v1.ProbeSunoAccountModelsReply:
+            type: object
+            properties:
+                name:
+                    type: string
+                tier:
+                    type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.AccountModel'
+        suno.v1.ProbeSunoAccountModelsRequest:
+            required:
+                - credentials
+            type: object
+            properties:
+                credentials:
+                    $ref: '#/components/schemas/suno.v1.AccountCredentialsInput'
+                proxyId:
                     type: string
         suno.v1.RefreshSunoAccountBillingRequest:
             required:
@@ -4287,6 +4636,11 @@ components:
                 rpm:
                     type: integer
                     format: int32
+                modelMapping:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: Account-level model mapping rules (requested model or prefix* -> actual upstream model).
         suno.v1.SunoAccountPoolStats:
             type: object
             properties:
@@ -4844,6 +5198,16 @@ components:
                     type: string
                 proxyId:
                     type: string
+                models:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v1.AccountModel'
+                    description: User-managed model whitelist. Empty clears restrictions (all models).
+                modelMapping:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: Account-level model mapping rules. Empty clears mappings.
         suno.v1.UpdateSunoGroupRequest:
             required:
                 - id

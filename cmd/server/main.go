@@ -288,7 +288,7 @@ func main() {
 		}
 		return
 	case "create-superuser":
-		if err := createSuperuser(bc.Data, bc.Auth); err != nil {
+		if err := createSuperuser(bc.Data); err != nil {
 			fmt.Fprintln(os.Stderr, "create-superuser:", err)
 			os.Exit(1)
 		}
@@ -299,7 +299,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	app, cleanup, err := buildApp(bc.Server, bc.Data, bc.Auth, bc.Voice, bc.Suno, logger)
+	app, cleanup, err := buildApp(bc.Server, bc.Data, bc.Auth, logger)
 	if err != nil {
 		panic(err)
 	}

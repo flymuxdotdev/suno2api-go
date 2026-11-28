@@ -364,14 +364,62 @@ type RoleRepo interface {
 	UserCounts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error)
 }
 
-// AuthSettings are the runtime-editable sign-in settings.
+const (
+	DefaultPublicBaseURL           = "http://localhost:5173"
+	DefaultSessionTTLSeconds       = 7 * 24 * 3600
+	DefaultEmailVerifyTTLSeconds   = 24 * 3600
+	DefaultPasswordResetTTLSeconds = 3600
+
+	minSessionTTLSeconds       = 5 * 60
+	maxSessionTTLSeconds       = 30 * 24 * 3600
+	minEmailVerifyTTLSeconds   = 5 * 60
+	maxEmailVerifyTTLSeconds   = 7 * 24 * 3600
+	minPasswordResetTTLSeconds = 5 * 60
+	maxPasswordResetTTLSeconds = 24 * 3600
+)
+
+// AuthSettings are the runtime-editable sign-in and site settings.
 type AuthSettings struct {
-	RegistrationEnabled       bool `json:"registration_enabled"`
-	EmailVerificationRequired bool `json:"email_verification_required"`
+	RegistrationEnabled       bool   `json:"registration_enabled"`
+	EmailVerificationRequired bool   `json:"email_verification_required"`
+	PublicBaseURL             string `json:"public_base_url,omitempty"`
+	SessionTTLSeconds         int32  `json:"session_ttl_seconds,omitempty"`
+	EmailVerifyTTLSeconds     int32  `json:"email_verify_ttl_seconds,omitempty"`
+	PasswordResetTTLSeconds   int32  `json:"password_reset_ttl_seconds,omitempty"`
+	EnableDocs                bool   `json:"enable_docs,omitempty"`
+}
+
+func (s AuthSettings) SessionTTL() time.Duration {
+	if s.SessionTTLSeconds <= 0 {
+		return time.Duration(DefaultSessionTTLSeconds) * time.Second
+	}
+	return time.Duration(s.SessionTTLSeconds) * time.Second
+}
+
+func (s AuthSettings) EmailVerifyTTL() time.Duration {
+	if s.EmailVerifyTTLSeconds <= 0 {
+		return time.Duration(DefaultEmailVerifyTTLSeconds) * time.Second
+	}
+	return time.Duration(s.EmailVerifyTTLSeconds) * time.Second
+}
+
+func (s AuthSettings) PasswordResetTTL() time.Duration {
+	if s.PasswordResetTTLSeconds <= 0 {
+		return time.Duration(DefaultPasswordResetTTLSeconds) * time.Second
+	}
+	return time.Duration(s.PasswordResetTTLSeconds) * time.Second
 }
 
 // DefaultAuthSettings apply until the section is saved.
-var DefaultAuthSettings = AuthSettings{RegistrationEnabled: true, EmailVerificationRequired: true}
+var DefaultAuthSettings = AuthSettings{
+	RegistrationEnabled:       true,
+	EmailVerificationRequired: true,
+	PublicBaseURL:             DefaultPublicBaseURL,
+	SessionTTLSeconds:         DefaultSessionTTLSeconds,
+	EmailVerifyTTLSeconds:     DefaultEmailVerifyTTLSeconds,
+	PasswordResetTTLSeconds:   DefaultPasswordResetTTLSeconds,
+	EnableDocs:                false,
+}
 
 // SettingRepo stores settings sections as JSON documents.
 type SettingRepo interface {
@@ -391,10 +439,10 @@ const (
 // AuthStateRepo holds short-lived sign-in state (Redis). Tokens arrive in
 // clear; implementations store only hashes.
 type AuthStateRepo interface {
-	CreateSession(ctx context.Context, userID uuid.UUID, ip, userAgent string) (token string, err error)
+	CreateSession(ctx context.Context, userID uuid.UUID, ip, userAgent string, ttl time.Duration) (token string, err error)
 	// GetSession returns nil for an unknown or expired token, and slides
-	// the expiry in the second half of the TTL.
-	GetSession(ctx context.Context, token string) (*Session, error)
+	// the expiry in the second half of ttl.
+	GetSession(ctx context.Context, token string, ttl time.Duration) (*Session, error)
 	RevokeSession(ctx context.Context, s *Session) error
 	// RevokeSessions ends every session of the user but keepTokenHash.
 	RevokeSessions(ctx context.Context, userID uuid.UUID, keepTokenHash string) error
