@@ -97,7 +97,9 @@ func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, use
 		p.HSet(ctx, key, "user_id", userID.String(), "created_at", time.Now().Unix(), "ip", ip, "user_agent", userAgent)
 		p.Expire(ctx, key, ttl)
 		p.SAdd(ctx, index, hash)
-		p.Expire(ctx, index, ttl)
+		// Keep the index for the absolute session lifetime cap so shortening
+		// sessionTTL later cannot expire the index while older sessions live.
+		p.Expire(ctx, index, s.maxSessionTTL)
 		return nil
 	})
 	return token, err
@@ -155,7 +157,7 @@ func (s *authState) GetSession(ctx context.Context, token string, sessionTTL tim
 	if decision.renewTTL > 0 {
 		if _, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
 			p.Expire(ctx, key, decision.renewTTL)
-			p.Expire(ctx, s.userSessionsKey(userID), effTTL)
+			p.Expire(ctx, s.userSessionsKey(userID), s.maxSessionTTL)
 			return nil
 		}); err != nil {
 			return nil, err

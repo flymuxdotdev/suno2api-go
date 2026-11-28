@@ -164,7 +164,7 @@ func (uc *UserUsecase) Update(ctx context.Context, id uuid.UUID, in UserUpdate) 
 		}
 	}
 	if changes.PasswordHash != nil {
-		if err := revokeResetLinks(ctx, uc.state, uc.settings, user.ID); err != nil {
+		if err := revokeResetLinks(ctx, uc.state, user.ID); err != nil {
 			return nil, err
 		}
 	}

@@ -172,6 +172,7 @@ type fakeAuthStateRepo struct {
 	hitKeys           []string
 	onCachedAccess    func()
 	revokedLinks      []uuid.UUID
+	revokedTTLs       []time.Duration
 	refuseHits        bool
 }
 
@@ -203,9 +204,10 @@ func (s *fakeAuthStateRepo) IssueEmailToken(context.Context, EmailTokenKind, uui
 func (s *fakeAuthStateRepo) ConsumeEmailToken(context.Context, EmailTokenKind, string) (uuid.UUID, error) {
 	return uuid.Nil, nil
 }
-func (s *fakeAuthStateRepo) RevokeEmailTokens(_ context.Context, kind EmailTokenKind, id uuid.UUID, _ time.Duration) error {
+func (s *fakeAuthStateRepo) RevokeEmailTokens(_ context.Context, kind EmailTokenKind, id uuid.UUID, ttl time.Duration) error {
 	if kind == PasswordResetToken {
 		s.revokedLinks = append(s.revokedLinks, id)
+		s.revokedTTLs = append(s.revokedTTLs, ttl)
 	}
 	return nil
 }
@@ -395,6 +397,9 @@ func TestPasswordChangesEndResetLinksAndNeedTheCurrentOne(t *testing.T) {
 	}
 	if len(state.revokedLinks) != 1 || state.revokedLinks[0] != uid {
 		t.Fatalf("reset links revoked for %v; want the user's", state.revokedLinks)
+	}
+	if want := time.Duration(maxPasswordResetTTLSeconds) * time.Second; len(state.revokedTTLs) != 1 || state.revokedTTLs[0] != want {
+		t.Fatalf("reset link revocation TTL = %v; want %v (maxPasswordResetTTLSeconds)", state.revokedTTLs, want)
 	}
 
 	newPass := "another-password-3"

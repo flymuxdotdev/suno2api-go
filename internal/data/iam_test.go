@@ -94,6 +94,11 @@ func TestAuthState(t *testing.T) {
 
 	t1, _ := s.CreateSession(ctx, user, "127.0.0.1", "test", time.Hour)
 	t2, _ := s.CreateSession(ctx, user, "127.0.0.1", "test", time.Hour)
+	// The user session index must expire at maxSessionLifetime (not the shorter
+	// current sessionTTL) so shortening sessionTTL never orphans older sessions.
+	if idxTTL, err := d.rdb.TTL(ctx, redisKey("user_sessions", user.String())).Result(); err != nil || idxTTL < maxSessionLifetime-time.Minute {
+		t.Fatalf("user_sessions TTL = %v (err=%v); want ~%v", idxTTL, err, maxSessionLifetime)
+	}
 	keep, err := s.GetSession(ctx, t1, time.Hour)
 	if err != nil || keep == nil || keep.UserID != user || keep.Renewed {
 		t.Fatalf("GetSession = %+v, %v", keep, err)

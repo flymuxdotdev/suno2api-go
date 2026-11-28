@@ -68,7 +68,7 @@ func (uc *AccountUsecase) ChangePassword(ctx context.Context, current, next stri
 		return "", err
 	}
 	_ = uc.state.ResetHits(ctx, limitChangePassword.scope, p.User.ID.String())
-	if err := revokeResetLinks(ctx, uc.state, uc.settings, p.User.ID); err != nil {
+	if err := revokeResetLinks(ctx, uc.state, p.User.ID); err != nil {
 		return "", err
 	}
 	newToken, err := uc.state.CreateSession(ctx, p.User.ID, client.IP, client.UserAgent, uc.SessionTTL(ctx))

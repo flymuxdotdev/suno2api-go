@@ -33,13 +33,11 @@ var (
 
 // revokeResetLinks ends every password reset link issued to the user so far:
 // once a password has been set, by whatever means, an older link (one sent
-// to a mailbox that has since leaked, say) must not set it again.
-func revokeResetLinks(ctx context.Context, state AuthStateRepo, settings SettingRepo, userID uuid.UUID) error {
-	ttl := time.Duration(DefaultPasswordResetTTLSeconds) * time.Second
-	if s, err := loadAuthSettings(ctx, settings); err == nil {
-		ttl = s.PasswordResetTTL()
-	}
-	return state.RevokeEmailTokens(ctx, PasswordResetToken, userID, ttl)
+// to a mailbox that has since leaked, say) must not set it again. The marker
+// is kept for maxPasswordResetTTLSeconds rather than the current setting so
+// shortening the reset TTL can never let a revoked older link work again.
+func revokeResetLinks(ctx context.Context, state AuthStateRepo, userID uuid.UUID) error {
+	return state.RevokeEmailTokens(ctx, PasswordResetToken, userID, time.Duration(maxPasswordResetTTLSeconds)*time.Second)
 }
 
 type rateLimit struct {
@@ -486,7 +484,7 @@ func (uc *AuthUsecase) ResetPassword(ctx context.Context, token, password string
 	if err := uc.users.SetPasswordHash(ctx, user.ID, secure.HashPassword(password)); err != nil {
 		return err
 	}
-	if err := revokeResetLinks(ctx, uc.state, uc.settings, user.ID); err != nil {
+	if err := revokeResetLinks(ctx, uc.state, user.ID); err != nil {
 		return err
 	}
 	// Following the link proved the address works.
