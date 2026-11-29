@@ -100,6 +100,17 @@ func TestVoiceFromAudioLifecycleAndCrossAccountRebuild(t *testing.T) {
 		t.Fatalf("ProcessVoiceFromAudio: %v", err)
 	}
 
+	// Single-account happy path must record exactly 1 attempt (not 1 per sub-RPC),
+	// so the usage log does not falsely report a retry/failover.
+	if logEntry, lerr := f.logRepo.GetByRequestID(ctx, payload.RequestID); lerr != nil || logEntry == nil {
+		t.Fatalf("usage log missing for %s: err=%v", payload.RequestID, lerr)
+	} else if len(logEntry.Attempts) != 1 ||
+		logEntry.Attempts[0].N != 1 ||
+		logEntry.Attempts[0].AccountID != accA.ID.String() ||
+		logEntry.Attempts[0].Outcome != UsageStatusSuccess {
+		t.Fatalf("happy-path attempts = %+v; want 1 success attempt on accA", logEntry.Attempts)
+	}
+
 	// 3. Task completes with V0VoiceItem (source="generated_clip", root_clip_id="song-clip-1").
 	taskResp := f.uc.Handle(ctx, SunoGatewayRequest{
 		RequestID:   "req-task-1",
@@ -246,6 +257,19 @@ func TestVoiceFromAudioOwnerAlreadyExistsFallsBackToCrossAccountBind(t *testing.
 	inst, err := f.voices.ReadyVoiceInstance(ctx, uuid.MustParse(task.Result.Voice.ID))
 	if err != nil || inst == nil || inst.AccountID != accB.ID {
 		t.Fatalf("ready instance = %+v err=%v, want accB", inst, err)
+	}
+	// Cross-account fallback must record #1 failed on accA and #2 success on accB
+	// with sequential attempt numbers.
+	if logEntry, lerr := f.logRepo.GetByRequestID(ctx, payload.RequestID); lerr != nil || logEntry == nil {
+		t.Fatalf("usage log missing for %s: err=%v", payload.RequestID, lerr)
+	} else if len(logEntry.Attempts) != 2 ||
+		logEntry.Attempts[0].N != 1 ||
+		logEntry.Attempts[0].AccountID != accA.ID.String() ||
+		logEntry.Attempts[0].Outcome == UsageStatusSuccess ||
+		logEntry.Attempts[1].N != 2 ||
+		logEntry.Attempts[1].AccountID != accB.ID.String() ||
+		logEntry.Attempts[1].Outcome != UsageStatusSuccess {
+		t.Fatalf("cross-account fallback attempts = %+v; want #1 fail(accA) -> #2 success(accB)", logEntry.Attempts)
 	}
 }
 

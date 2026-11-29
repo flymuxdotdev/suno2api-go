@@ -234,7 +234,12 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 	}
 
 	// Step 1: Extract dry vocals from the clip on its owning account (0 credits).
-	started := uc.now()
+	// Record one attempt per account execution (not per internal sub-RPC), so a
+	// normal single-account run shows 1 attempt with 0 failovers.
+	ownerStarted := uc.now()
+	recordOwnerAttempt := func(attemptErr error) {
+		attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, ownerStarted, uc.now(), attemptErr))
+	}
 	var processed *SunoProcessedVoice
 	extractErr := uc.voiceCall(ctx, acc, func(in SunoUpstreamRequest) error {
 		var cerr error
@@ -247,8 +252,8 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		})
 		return cerr
 	})
-	attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, started, uc.now(), extractErr))
 	if extractErr != nil {
+		recordOwnerAttempt(extractErr)
 		if voiceRecordingRetryable(extractErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
@@ -260,6 +265,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		return nil
 	}
 	if processed == nil || !processed.Ready() || strings.TrimSpace(processed.VocalAudioURL) == "" {
+		recordOwnerAttempt(errors.New("vocal extraction did not complete"))
 		if processed != nil && !processed.Failed() && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
@@ -279,6 +285,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		return nil
 	})
 	if fetchErr != nil {
+		recordOwnerAttempt(fetchErr)
 		if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
@@ -288,10 +295,12 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 
 	sliced, decErr := uc.audio.ToWAVRange(ctx, vocalBytes, "", 0, 0, VoiceVocalMaxSeconds)
 	if decErr != nil {
+		recordOwnerAttempt(decErr)
 		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageMediaIngest, "failed to decode extracted vocals")
 		return nil
 	}
 	if sliced.SliceDuration < voiceClipVocalMinSeconds {
+		recordOwnerAttempt(ErrVoiceSampleTooShort)
 		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrBadRequest, ClipErrStageMediaIngest, "extracted vocals are too short; ensure the clip contains vocals")
 		return nil
 	}
@@ -307,6 +316,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 	voiceID := uuid.New()
 	sampleKey := VoiceClipSampleKey(voiceID)
 	if _, serr := uc.store.Put(ctx, sampleKey, bytes.NewReader(sampleWAV), int64(len(sampleWAV)), "audio/wav"); serr != nil {
+		recordOwnerAttempt(serr)
 		if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
@@ -338,7 +348,6 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		if vocalEnd <= vocalStart {
 			vocalStart, vocalEnd = p.VocalStartS, p.VocalEndS
 		}
-		createStart := uc.now()
 		createErr = uc.voiceCall(ctx, acc, func(in SunoUpstreamRequest) error {
 			var cerr error
 			persona, cerr = client.CreateClipVoicePersona(ctx, in, SunoCreateClipVoiceRequest{
@@ -352,7 +361,6 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			})
 			return cerr
 		})
-		attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, createStart, uc.now(), createErr))
 		if createErr != nil && shouldFallbackToCrossAccountBind(createErr) {
 			needCrossBind = true
 		}
@@ -394,8 +402,10 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			cleanupSample()
 			return eerr
 		}
+		recordOwnerAttempt(nil)
 		boundAcc = acc
 	} else if needCrossBind && uc.Rebuildable(ctx) {
+		recordOwnerAttempt(createErr)
 		sctx, scancel := settleCtx(ctx)
 		defer scancel()
 		if eerr := uc.voices.EnrolClipVoice(sctx, voice, nil); eerr != nil {
@@ -408,7 +418,10 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			Exclude:    []uuid.UUID{acc.ID},
 			DeadlineAt: p.DeadlineAt,
 		})
-		attempts = append(attempts, bindAttempts...)
+		for _, ba := range bindAttempts {
+			ba.N = len(attempts) + 1
+			attempts = append(attempts, ba)
+		}
 		if bindErr != nil || boundInst == nil {
 			if bindErr == nil {
 				bindErr = ErrVoiceNoAccount
@@ -425,6 +438,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		if createErr == nil {
 			createErr = errors.New("upstream persona creation returned an empty response")
 		}
+		recordOwnerAttempt(createErr)
 		if voiceRecordingRetryable(createErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
