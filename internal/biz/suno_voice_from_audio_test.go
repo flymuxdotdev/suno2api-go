@@ -151,8 +151,10 @@ func TestVoiceFromAudioLifecycleAndCrossAccountRebuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetVoice repo: %v", err)
 	}
-	if storedVoice.SampleObjectKey != VoiceClipSampleKey(vid) || storedVoice.SampleDurationS < VoiceSampleMinSeconds {
-		t.Fatalf("archived sample key=%q dur=%.2f; want >= 10s", storedVoice.SampleObjectKey, storedVoice.SampleDurationS)
+	if !strings.HasPrefix(storedVoice.SampleObjectKey, "voices/"+vid.String()+"/") ||
+		!strings.HasSuffix(storedVoice.SampleObjectKey, "/sample.wav") ||
+		storedVoice.SampleDurationS < VoiceSampleMinSeconds {
+		t.Fatalf("archived sample key=%q dur=%.2f; want voices/%s/<run>/sample.wav >= 10s", storedVoice.SampleObjectKey, storedVoice.SampleDurationS, vid)
 	}
 	if len(f.store.objects[storedVoice.SampleObjectKey]) < 44+44100*2*10 {
 		t.Fatalf("archived WAV too small: %d bytes", len(f.store.objects[storedVoice.SampleObjectKey]))
@@ -448,9 +450,15 @@ func TestVoiceFromAudioConcurrentRedeliveryPreservesSharedSample(t *testing.T) {
 		}
 	}
 
-	sampleKey := VoiceClipSampleKey(payload.VoiceID)
-	if len(f.store.objects[sampleKey]) == 0 {
-		t.Fatalf("shared S3 sample %q was deleted by losing concurrent worker!", sampleKey)
+	storedVoice, err := f.voices.GetVoice(ctx, payload.VoiceID)
+	if err != nil || storedVoice == nil {
+		t.Fatalf("GetVoice after concurrent delivery: %v", err)
+	}
+	if len(f.store.objects[storedVoice.SampleObjectKey]) == 0 {
+		t.Fatalf("winning worker's S3 sample %q was deleted by losing concurrent worker!", storedVoice.SampleObjectKey)
+	}
+	if len(f.store.objects) != 1 {
+		t.Fatalf("expected exactly 1 S3 sample remaining (losing worker's distinct key cleaned up), got %d: %v", len(f.store.objects), f.store.objects)
 	}
 	if len(f.voices.voices) != 1 {
 		t.Fatalf("voices persisted = %d; want 1", len(f.voices.voices))

@@ -367,7 +367,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		}
 	}
 
-	sampleKey := VoiceClipSampleKey(voiceID)
+	sampleKey := VoiceClipSampleKey(voiceID, uuid.New())
 	if _, serr := uc.store.Put(ctx, sampleKey, bytes.NewReader(sampleWAV), int64(len(sampleWAV)), "audio/wav"); serr != nil {
 		recordOwnerAttempt(serr)
 		if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
@@ -379,11 +379,6 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 	cleanupSample := func() {
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		// Never delete the shared S3 sample if a concurrent worker already
-		// persisted this voice (or if the lookup itself is uncertain).
-		if _, gerr := uc.voices.GetVoice(dctx, voiceID); !errors.Is(gerr, ErrSunoVoiceNotFound) {
-			return
-		}
 		_ = uc.store.Delete(dctx, sampleKey)
 	}
 
@@ -457,6 +452,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		sctx, scancel := settleCtx(ctx)
 		defer scancel()
 		if eerr := uc.voices.EnrolClipVoice(sctx, voice, inst); eerr != nil {
+			cleanupSample()
 			if existing, gerr := uc.voices.GetVoice(sctx, voiceID); gerr == nil && existing != nil {
 				if readyInst, rerr := uc.voices.ReadyVoiceInstance(sctx, existing.ID); rerr == nil && readyInst != nil {
 					var existingAcc *SunoAccount
@@ -467,7 +463,6 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 				}
 				return nil
 			}
-			cleanupSample()
 			return eerr
 		}
 		recordOwnerAttempt(nil)
@@ -477,6 +472,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		sctx, scancel := settleCtx(ctx)
 		defer scancel()
 		if eerr := uc.voices.EnrolClipVoice(sctx, voice, nil); eerr != nil {
+			cleanupSample()
 			if existing, gerr := uc.voices.GetVoice(sctx, voiceID); gerr == nil && existing != nil {
 				if readyInst, rerr := uc.voices.ReadyVoiceInstance(sctx, existing.ID); rerr == nil && readyInst != nil {
 					var existingAcc *SunoAccount
@@ -487,7 +483,6 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 				}
 				return nil
 			}
-			cleanupSample()
 			return eerr
 		}
 		boundInst, bindAttempts, bindErr := uc.bind(ctx, voice, SunoVoiceBindPayload{

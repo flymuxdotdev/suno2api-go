@@ -822,3 +822,63 @@ func TestAsyncSubmitPreviewUnresolvedWith503DoesNotRequeue(t *testing.T) {
 	}
 	_ = acc2
 }
+
+func TestAsyncSubmitPreviewUnresolvedWithActionRequeueDoesNotRequeue(t *testing.T) {
+	f := newGatewayFixture()
+	clips := newMemSunoClipRepo()
+	tasks := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, tasks, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	rawKey, _ := f.addKey(t, "k-preview-no-requeue-storage")
+	acc1 := f.addAccount(t, "acc-preview", 1, "tok-1")
+	acc2 := f.addAccount(t, "acc-storage-requeue", 2, "tok-2")
+
+	// acc1 already generated clips on Suno (preview_unresolved); acc2 hits
+	// storage_unavailable (ActionRequeue). Must still NOT requeue the task.
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		if req.Account.ID == acc1.ID {
+			return &SunoUpstreamResponse{
+				StatusCode: http.StatusBadGateway,
+				Body:       []byte(`{"error":"could not tell samples apart","code":"` + SunoCodePreviewUnresolved + `"}`),
+			}, nil
+		}
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusServiceUnavailable,
+			Body:       []byte(`{"error":"storage unavailable","code":"storage_unavailable"}`),
+		}, nil
+	}
+
+	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		Body:        []byte(`{"description":"test song","model":"v6-mini"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			Model:           "v6-mini",
+			RequiredModel:   StudioModelV6Mini,
+			AffinityMode:    AffinityNone,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
+	})
+	if resp.StatusCode != http.StatusOK || len(queue.submits) != 1 {
+		t.Fatalf("enqueue = %d submits=%d; want 200 with 1 submit", resp.StatusCode, len(queue.submits))
+	}
+
+	payload := queue.submits[0]
+	payload.DeadlineAt = time.Now().Add(30 * time.Minute)
+	if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	if len(queue.submits) != 1 {
+		t.Fatalf("expected NO delayed requeue on preview_unresolved + storage_unavailable, got %d submits", len(queue.submits))
+	}
+	task, err := tasks.Get(context.Background(), payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamError {
+		t.Fatalf("task = %+v err=%v; want terminal error without requeue", task, err)
+	}
+	_ = acc2
+}

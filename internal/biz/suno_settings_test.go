@@ -398,4 +398,28 @@ func TestDelegatedSettingRoleCannotChangeSensitiveTargetsOrProbe(t *testing.T) {
 	}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("delegated TestCaptcha err = %v; want ErrForbidden", err)
 	}
+
+	// #4: sameHTTPURL distinguishes ForceQuery and Fragment, and Voice/Captcha reject query/fragment URLs.
+	if sameHTTPURL("https://example.com/api", "https://example.com/api?") {
+		t.Fatal("sameHTTPURL must not equate URL with ForceQuery")
+	}
+	if sameHTTPURL("https://example.com/api", "https://example.com/api#frag") {
+		t.Fatal("sameHTTPURL must not equate URL with Fragment")
+	}
+	for _, badURL := range []string{
+		"https://openspeech.bytedance.com/api/v1?",
+		"https://openspeech.bytedance.com/api/v1?foo=bar",
+		"https://openspeech.bytedance.com/api/v1#frag",
+	} {
+		if _, err := uc.SaveVoice(super, VoiceSettingsInput{
+			Enabled: true, Provider: VoiceProviderVolcengine, BaseURL: badURL, APIKey: "k", TimeoutSeconds: 45,
+		}); err == nil {
+			t.Errorf("SaveVoice accepted query/fragment baseUrl %q", badURL)
+		}
+		if _, err := uc.SaveCaptcha(super, CaptchaSettingsInput{
+			Enabled: true, Provider: CaptchaProviderYesCaptcha, BaseURL: badURL, ClientKey: "k", TimeoutSeconds: 45,
+		}); err == nil {
+			t.Errorf("SaveCaptcha accepted query/fragment baseUrl %q", badURL)
+		}
+	}
 }

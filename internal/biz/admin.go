@@ -438,7 +438,10 @@ func sameHTTPURL(a, b string) bool {
 		strings.EqualFold(ua.Host, ub.Host) &&
 		ua.Path == ub.Path &&
 		ua.RawPath == ub.RawPath &&
-		ua.RawQuery == ub.RawQuery
+		ua.RawQuery == ub.RawQuery &&
+		ua.ForceQuery == ub.ForceQuery &&
+		ua.Fragment == ub.Fragment &&
+		ua.RawFragment == ub.RawFragment
 }
 
 func (uc *SettingUsecase) SaveAuth(ctx context.Context, s AuthSettings) (AuthSettings, error) {

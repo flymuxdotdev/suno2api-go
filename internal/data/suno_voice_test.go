@@ -240,12 +240,13 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 
 	t.Run("enrolling a generated_clip voice persists clip metadata and sample key", func(t *testing.T) {
 		clipVoiceID := uuid.New()
+		sampleKey := biz.VoiceClipSampleKey(clipVoiceID, uuid.New())
 		voice := &biz.SunoVoice{
 			ID:              clipVoiceID,
 			APIKeyID:        keyID,
 			Source:          biz.VoiceSourceGeneratedClip,
 			RootClipID:      "clip-root-99",
-			SampleObjectKey: biz.VoiceClipSampleKey(clipVoiceID),
+			SampleObjectKey: sampleKey,
 			SampleDurationS: 14.5,
 			ImageURL:        "https://cdn2.suno.ai/image_clip-root-99.jpeg",
 			Name:            "Clip Voice",
@@ -267,7 +268,7 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		must(t, err)
 		if got.Source != biz.VoiceSourceGeneratedClip ||
 			got.RootClipID != "clip-root-99" ||
-			got.SampleObjectKey != biz.VoiceClipSampleKey(clipVoiceID) ||
+			got.SampleObjectKey != sampleKey ||
 			got.SampleDurationS != 14.5 ||
 			got.ImageURL != "https://cdn2.suno.ai/image_clip-root-99.jpeg" {
 			t.Fatalf("GetVoice clip voice = %+v", got)

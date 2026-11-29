@@ -357,10 +357,13 @@ type SunoVoiceFromAudioPayload struct {
 	DeadlineAt  time.Time  `json:"deadline_at"`
 }
 
-// VoiceClipSampleKey returns the ObjectStore key holding the archived 44.1 kHz
-// PCM WAV dry-vocal sample of a generated_clip voice for cross-account rebuilds.
-func VoiceClipSampleKey(voiceID uuid.UUID) string {
-	return "voices/" + voiceID.String() + "/sample.wav"
+// VoiceClipSampleKey returns a per-attempt ObjectStore key holding the
+// archived 44.1 kHz PCM WAV dry-vocal sample of a generated_clip voice.
+// Scoping the key by runID makes cleanup structurally race-free under
+// concurrent task redelivery: a losing worker can only delete its own object
+// and never the winning worker's committed sample.
+func VoiceClipSampleKey(voiceID, runID uuid.UUID) string {
+	return "voices/" + voiceID.String() + "/" + runID.String() + "/sample.wav"
 }
 
 // SunoVoiceRecordingPayload is the Asynq payload for TaskSunoVoiceRecording.

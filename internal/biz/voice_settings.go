@@ -204,8 +204,9 @@ func validateVoiceInput(in VoiceSettingsInput, hasStoredKey, aacSupported bool) 
 	baseURL = strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
 	if baseURL != "" {
 		u, uerr := url.Parse(baseURL)
-		if uerr != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") || u.User != nil {
-			return "", "", 0, Invalid("baseUrl must be a valid https URL")
+		if uerr != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") || u.User != nil ||
+			u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(baseURL, "?#") {
+			return "", "", 0, Invalid("baseUrl must be a valid https URL without query or fragment")
 		}
 	}
 	timeout = in.TimeoutSeconds
