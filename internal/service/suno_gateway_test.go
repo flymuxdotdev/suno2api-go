@@ -63,10 +63,10 @@ func TestSunoGatewayServiceUnauthorizedAndValidation(t *testing.T) {
 		t.Fatalf("expected 400 INVALID_REQUEST for format=flac, got %v", err)
 	}
 
-	// WAV download is rejected cleanly instead of serving MP3 bytes as .wav.
-	_, err = svc.V0DownloadAudio(context.Background(), &sunov0.V0DownloadAudioRequest{Id: "c1", Format: "wav"})
+	// Empty style on V0UpsampleStyle fails fast at service boundary.
+	_, err = svc.V0UpsampleStyle(context.Background(), &sunov0.V0UpsampleStyleRequest{Style: "   "})
 	if err == nil || kerrors.FromError(err).Code != 400 || kerrors.FromError(err).Reason != "INVALID_REQUEST" {
-		t.Fatalf("expected 400 INVALID_REQUEST for format=wav, got %v", err)
+		t.Fatalf("expected 400 INVALID_REQUEST for empty style, got %v", err)
 	}
 
 	// Invalid infill range returns v0 INVALID_REQUEST (not control-plane INVALID_ARGUMENT).
@@ -165,5 +165,90 @@ func TestSunoAPIKeyAndGroupServiceInvalidIDMessages(t *testing.T) {
 	groupSvc := NewSunoGroupService(nil)
 	if _, err := groupSvc.DeleteSunoGroups(context.Background(), &sunov1.DeleteSunoGroupsRequest{Ids: []string{"bad-uuid"}}); err == nil || kerrors.FromError(err).Message != "invalid group id" {
 		t.Fatalf("DeleteSunoGroups err = %v; want invalid group id", err)
+	}
+}
+
+type stubGateway struct {
+	last biz.SunoGatewayRequest
+	body []byte
+}
+
+func (g *stubGateway) Handle(_ context.Context, req biz.SunoGatewayRequest) *biz.SunoGatewayResponse {
+	g.last = req
+	return &biz.SunoGatewayResponse{
+		StatusCode:  200,
+		ContentType: "application/json",
+		Body:        g.body,
+	}
+}
+
+func TestSunoGatewayServiceLyricsAndWaveformRouting(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. V0CreateLyrics routes synchronously with FreeCredits, no model restriction, no affinity.
+	lyricsGW := &stubGateway{body: []byte(`{"title":"Ocean Wind","text":"[Verse]\nWaves roll in"}`)}
+	svc := &SunoGatewayService{uc: lyricsGW}
+	lyricsOut, err := svc.V0CreateLyrics(ctx, &sunov0.V0CreateLyricsRequest{
+		Prompt: "ocean wind",
+		Style:  "indie",
+	})
+	if err != nil {
+		t.Fatalf("V0CreateLyrics: %v", err)
+	}
+	if lyricsOut.GetTitle() != "Ocean Wind" || lyricsOut.GetText() != "[Verse]\nWaves roll in" {
+		t.Fatalf("V0CreateLyrics out = %+v", lyricsOut)
+	}
+	if lyricsGW.last.Path != "/v0/lyrics" ||
+		lyricsGW.last.Route.Operation != "lyrics" ||
+		!lyricsGW.last.Route.FreeCredits ||
+		lyricsGW.last.Route.RequiredModel != "" ||
+		lyricsGW.last.Route.AffinityMode != biz.AffinityNone {
+		t.Fatalf("V0CreateLyrics route = %+v path=%s", lyricsGW.last.Route, lyricsGW.last.Path)
+	}
+	if _, err := svc.V0CreateLyrics(ctx, &sunov0.V0CreateLyricsRequest{Prompt: "   "}); err == nil {
+		t.Fatal("V0CreateLyrics with blank prompt should fail at service boundary")
+	}
+
+	// 2. V0GetAudioWaveform routes with AffinityRequired on the clip's owning account and FreeCredits.
+	wfGW := &stubGateway{body: []byte(`{"audio_id":"clip-77","status":"complete","waveform":[0.1,0.8]}`)}
+	svc = &SunoGatewayService{uc: wfGW}
+	wfOut, err := svc.V0GetAudioWaveform(ctx, &sunov0.V0ClipIDRequest{Id: "clip-77"})
+	if err != nil {
+		t.Fatalf("V0GetAudioWaveform: %v", err)
+	}
+	if wfOut.GetAudioId() != "clip-77" || wfOut.GetStatus() != "complete" || len(wfOut.GetWaveform()) != 2 {
+		t.Fatalf("V0GetAudioWaveform out = %+v", wfOut)
+	}
+	if wfGW.last.Path != "/v0/audio/clip-77/waveform" ||
+		wfGW.last.Route.AffinityMode != biz.AffinityRequired ||
+		wfGW.last.Route.AffinityType != biz.SunoResourceClip ||
+		wfGW.last.Route.AffinityID != "clip-77" ||
+		!wfGW.last.Route.FreeCredits {
+		t.Fatalf("V0GetAudioWaveform route = %+v path=%s", wfGW.last.Route, wfGW.last.Path)
+	}
+
+	// 3. V0UpsampleStyle routes synchronously with FreeCredits, no model restriction.
+	upGW := &stubGateway{body: []byte(`{"style":"Dreamy 80s synthpop, warm analog pads"}`)}
+	svc = &SunoGatewayService{uc: upGW}
+	upOut, err := svc.V0UpsampleStyle(ctx, &sunov0.V0UpsampleStyleRequest{Style: "synthpop"})
+	if err != nil {
+		t.Fatalf("V0UpsampleStyle: %v", err)
+	}
+	if upOut.GetStyle() != "Dreamy 80s synthpop, warm analog pads" {
+		t.Fatalf("V0UpsampleStyle out = %+v", upOut)
+	}
+	if upGW.last.Path != "/v0/styles/upsample" || !upGW.last.Route.FreeCredits || upGW.last.Route.RequiredModel != "" {
+		t.Fatalf("V0UpsampleStyle route = %+v path=%s", upGW.last.Route, upGW.last.Path)
+	}
+
+	// 4. V0DownloadAudio accepts format="wav" and marks FreeCredits.
+	dlGW := &stubGateway{body: []byte(`{"status":"requires_credit","format":"wav"}`)}
+	svc = &SunoGatewayService{uc: dlGW}
+	dlOut, err := svc.V0DownloadAudio(ctx, &sunov0.V0DownloadAudioRequest{Id: "clip-77", Format: "wav"})
+	if err != nil {
+		t.Fatalf("V0DownloadAudio wav: %v", err)
+	}
+	if dlOut.GetStatus() != "requires_credit" || dlOut.GetFormat() != "wav" || !dlGW.last.Route.FreeCredits {
+		t.Fatalf("V0DownloadAudio wav out=%+v route=%+v", dlOut, dlGW.last.Route)
 	}
 }

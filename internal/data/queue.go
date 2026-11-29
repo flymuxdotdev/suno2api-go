@@ -25,6 +25,8 @@ const (
 	sunoPollMaxRetry           = 3
 	sunoIngestMaxRetry         = 5
 	sunoMIDIMaxRetry           = 3
+	sunoExportWAVMaxRetry      = 8
+	sunoExportWAVAttemptTime   = 90 * time.Second
 	sunoVoiceBindMaxRetry      = 4
 	sunoVoiceBindAttemptTime   = 6 * time.Minute
 	sunoVoiceRecordingMaxRetry = 3
@@ -54,8 +56,9 @@ func (q *mailQueue) EnqueueEmail(ctx context.Context, e *biz.Email) error {
 }
 
 type sunoClipQueue struct {
-	client *asynq.Client
-	tuning biz.SunoTuningSource
+	client    *asynq.Client
+	inspector *asynq.Inspector
+	tuning    biz.SunoTuningSource
 }
 
 func (q *sunoClipQueue) currentTuning(ctx context.Context) biz.SunoTuning {
@@ -69,8 +72,9 @@ func (q *sunoClipQueue) currentTuning(ctx context.Context) biz.SunoTuning {
 // One attempt at a task may take what the live tuning says.
 func NewSunoClipQueue(data *Data, tuning biz.SunoTuningSource) biz.SunoClipQueue {
 	return &sunoClipQueue{
-		client: asynq.NewClientFromRedisClient(data.rdb),
-		tuning: tuning,
+		client:    asynq.NewClientFromRedisClient(data.rdb),
+		inspector: asynq.NewInspectorFromRedisClient(data.rdb),
+		tuning:    tuning,
 	}
 }
 
@@ -155,6 +159,46 @@ func (q *sunoClipQueue) EnqueueMIDI(ctx context.Context, p biz.SunoMIDIPayload, 
 	}
 	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoMIDI, raw), opts...)
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
+}
+
+// EnqueueExportWAV schedules an asynchronous WAV export task deduplicated
+// across all replicas by deterministic TaskID (no distributed Redis lock).
+// If an earlier run was forcibly archived (e.g. panic or hard Asynq timeout),
+// the stale archived/completed TaskID is deleted and re-enqueued automatically.
+func (q *sunoClipQueue) EnqueueExportWAV(ctx context.Context, p biz.SunoExportWAVPayload) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	taskID := "suno:wav:" + p.ClipID
+	if p.GroupID != nil {
+		taskID += ":" + p.GroupID.String()
+	}
+	opts := []asynq.Option{
+		asynq.TaskID(taskID),
+		asynq.MaxRetry(sunoExportWAVMaxRetry),
+		asynq.Timeout(sunoExportWAVAttemptTime),
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoExportWAV, raw), opts...)
+	if errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	if errors.Is(err, asynq.ErrTaskIDConflict) {
+		if q.inspector != nil {
+			if info, ierr := q.inspector.GetTaskInfo("default", taskID); ierr == nil &&
+				(info.State == asynq.TaskStateArchived || info.State == asynq.TaskStateCompleted) {
+				if derr := q.inspector.DeleteTask("default", taskID); derr == nil || errors.Is(derr, asynq.ErrTaskNotFound) {
+					_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoExportWAV, raw), opts...)
+					if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+						return nil
+					}
+					return err
+				}
+			}
+		}
 		return nil
 	}
 	return err

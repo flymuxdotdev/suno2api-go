@@ -2495,7 +2495,7 @@
         "tags": [
           "SunoV0GatewayService"
         ],
-        "description": "Returns a URL to download the finished audio as `mp3` (the default) or\n `wav`, following Suno's three-state contract.\n\n Without `confirm: true` the answer is `requires_credit` with a `message`\n explaining how to confirm. With `confirm: true` it is `processing` while\n the file is prepared (call again in a few seconds), then `ok` with a signed\n `url` that works until `expires_at`.\n\n The gateway serves the audio from its own storage, so a download never\n spends a Suno download credit.",
+        "description": "Returns a URL to download the finished audio as `mp3` (the default) or\n `wav`, following Suno's three-state contract.\n\n Without `confirm: true` the answer is `requires_credit` with a `message`\n explaining how to confirm. With `confirm: true` it is `processing` while\n the file is prepared (call again in a few seconds), then `ok` with a signed\n `url` that works until `expires_at`.\n\n For `mp3`, the gateway serves audio from its own storage (fetching and\n decrypting on demand for external clips not yet cached locally). For `wav`,\n it prefers Suno's lossless WAV export on the clip's owning account and\n falls back to transcoding the decrypted audio to full-length stereo PCM\n WAV when the owning account is unavailable or cannot export WAV, caching\n the result in object storage.",
         "operationId": "V0DownloadAudio",
         "parameters": [
           {
@@ -2846,6 +2846,79 @@
         ]
       }
     },
+    "/v0/audio/{id}/waveform": {
+      "get": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "**Gateway extension.** Returns Suno's normalized audio waveform amplitude\n samples for the clip, suitable for rendering a seekbar or waveform preview.\n\n Served directly from Suno upstream without local audio decoding. `status`\n reads `complete` when waveform samples are available, `processing` while\n Suno is still preparing them, or `unavailable` when no waveform data exists\n upstream.",
+        "operationId": "V0GetAudioWaveform",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Audio clip, upload session, or MIDI upload ID.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V0AudioWaveformResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v0/lyrics": {
+      "post": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "**Gateway extension.** Generates standalone song lyrics synchronously from\n a prompt and optional style tags. Returns the finished `title` and `text`\n directly (typically 3–6 seconds, 0 Suno credits).",
+        "operationId": "V0CreateLyrics",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V0CreateLyricsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V0LyricsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v0/midi/uploads": {
       "post": {
         "tags": [
@@ -2979,6 +3052,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/V0SubmissionResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v0/styles/upsample": {
+      "post": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "**Gateway extension.** Expands and refines short style tags into detailed\n Suno production/style tags synchronously (0 Suno credits).",
+        "operationId": "V0UpsampleStyle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V0UpsampleStyleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V0UpsampleStyleResponse"
                 }
               }
             }
@@ -4882,6 +4991,33 @@
         },
         "description": "Generation metadata of an audio clip."
       },
+      "V0AudioWaveformResponse": {
+        "required": [
+          "audio_id",
+          "status",
+          "waveform"
+        ],
+        "type": "object",
+        "properties": {
+          "audio_id": {
+            "type": "string",
+            "description": "Audio clip ID."
+          },
+          "status": {
+            "type": "string",
+            "description": "Status of the waveform lookup: \"processing\", \"complete\", or \"unavailable\"."
+          },
+          "waveform": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Normalized waveform amplitude values from Suno upstream. Empty unless \"complete\"."
+          }
+        },
+        "description": "Normalized waveform amplitude samples of an audio clip (gateway extension)."
+      },
       "V0CoverAudioRequest": {
         "type": "object",
         "properties": {
@@ -4990,7 +5126,7 @@
           },
           "voice_id": {
             "type": "string",
-            "description": "ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always\n sings, so it overrides `instrumental`. Only `POST /v0/audio` honours it.\n The voice ID is the gateway's and outlives the upstream account that\n created it: when that account can no longer be used, the gateway\n rebuilds the voice on another one, and a generation asked for in the\n meantime waits for that."
+            "description": "ID of a voice to sing the lyrics, from POST /v0/voices. A voice always\n sings, so it overrides `instrumental`. Supported by POST /v0/audio,\n POST /v0/audio/{id}/covers, POST /v0/audio/{id}/extensions, and\n POST /v0/speech.\n The voice ID is the gateway's and outlives the upstream account that\n created it: when that account can no longer be used, the gateway\n rebuilds the voice on another one, and a generation asked for in the\n meantime waits for that."
           },
           "midi_upload_id": {
             "type": "string",
@@ -5009,6 +5145,28 @@
             "description": "Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body."
           }
         }
+      },
+      "V0CreateLyricsRequest": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "description": "Theme, idea, or topic for the generated lyrics."
+          },
+          "style": {
+            "type": "string",
+            "description": "Optional musical style tags passed to Suno as `tags`."
+          },
+          "gen_type": {
+            "type": "string",
+            "description": "Optional generation type passed to Suno as `gen_type`. Defaults to \"full\"."
+          },
+          "instrumental": {
+            "type": "boolean",
+            "description": "Optional instrumental flag passed to Suno as `make_instrumental`. Defaults to false."
+          }
+        },
+        "description": "Standalone lyrics generation request (gateway extension)."
       },
       "V0CreateSoundsRequest": {
         "required": [
@@ -5432,6 +5590,24 @@
           }
         },
         "description": "Word-level timing of a clip's lyrics."
+      },
+      "V0LyricsResponse": {
+        "required": [
+          "title",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Generated song title."
+          },
+          "text": {
+            "type": "string",
+            "description": "Generated song lyrics."
+          }
+        },
+        "description": "Generated lyrics returned by POST /v0/lyrics."
       },
       "V0MIDIInstrument": {
         "required": [
@@ -5895,6 +6071,44 @@
           }
         },
         "description": "One of an enrolment's two audio files: the customer's voice sample, or\n the customer's reading of the verification phrase. Sent as\n multipart/form-data. Modelled on the Suno Android app; field meanings are\n inferred from its model."
+      },
+      "V0UpsampleStyleRequest": {
+        "required": [
+          "style"
+        ],
+        "type": "object",
+        "properties": {
+          "style": {
+            "type": "string",
+            "description": "Original style tags or short musical description to refine."
+          },
+          "guidance": {
+            "type": "string",
+            "description": "Optional direction or guidance for how to refine the style."
+          },
+          "lyrics": {
+            "type": "string",
+            "description": "Optional lyrics context so the style matches the song's mood."
+          },
+          "instrumental": {
+            "type": "boolean",
+            "description": "Whether the target track is instrumental."
+          }
+        },
+        "description": "Style upsampling request (gateway extension)."
+      },
+      "V0UpsampleStyleResponse": {
+        "required": [
+          "style"
+        ],
+        "type": "object",
+        "properties": {
+          "style": {
+            "type": "string",
+            "description": "Expanded and refined style tags returned by Suno."
+          }
+        },
+        "description": "Refined style tags returned by POST /v0/styles/upsample."
       },
       "V0VoiceItem": {
         "required": [

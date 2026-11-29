@@ -501,6 +501,17 @@ func (c *fakeAudioConverter) ToWAVRange(_ context.Context, _ []byte, ext string,
 	}, nil
 }
 
+func (c *fakeAudioConverter) ToStereoWAV(_ context.Context, _ []byte, ext string) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls++
+	c.exts = append(c.exts, ext)
+	if c.err != nil {
+		return nil, c.err
+	}
+	return c.wav, nil
+}
+
 type voiceObjectStore struct {
 	mu      sync.Mutex
 	objects map[string][]byte

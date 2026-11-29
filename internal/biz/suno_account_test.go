@@ -340,6 +340,8 @@ type memSunoStateRepo struct {
 	unsupported       map[uuid.UUID]map[string]bool
 	unsupportedModels map[uuid.UUID]map[string]bool
 	refreshLock       map[uuid.UUID]string
+	wavCooldown       map[uuid.UUID]string
+	wavErr            map[string]*SunoWAVExportError
 	// lockErr makes taking the refresh lock fail, as a cache that cannot
 	// be reached would.
 	lockErr error
@@ -353,6 +355,7 @@ func newMemSunoStateRepo() *memSunoStateRepo {
 		unsupported:       map[uuid.UUID]map[string]bool{},
 		unsupportedModels: map[uuid.UUID]map[string]bool{},
 		refreshLock:       map[uuid.UUID]string{},
+		wavCooldown:       map[uuid.UUID]string{},
 	}
 }
 
@@ -494,6 +497,53 @@ func (s *memSunoStateRepo) ReleaseRefreshLock(_ context.Context, id uuid.UUID, t
 		delete(s.refreshLock, id)
 	}
 	return nil
+}
+
+func (s *memSunoStateRepo) SetWAVDownloadCooldown(_ context.Context, id uuid.UUID, _ time.Duration, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wavCooldown == nil {
+		s.wavCooldown = map[uuid.UUID]string{}
+	}
+	if reason == "" {
+		reason = "wav_unavailable"
+	}
+	s.wavCooldown[id] = reason
+	return nil
+}
+
+func (s *memSunoStateRepo) IsWAVDownloadCooledDown(_ context.Context, id uuid.UUID) (bool, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.wavCooldown[id]
+	return ok, r, nil
+}
+
+func (s *memSunoStateRepo) SetWAVExportError(_ context.Context, key string, state *SunoWAVExportError, _ time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wavErr == nil {
+		s.wavErr = map[string]*SunoWAVExportError{}
+	}
+	if state == nil {
+		delete(s.wavErr, key)
+		return nil
+	}
+	cp := *state
+	s.wavErr[key] = &cp
+	return nil
+}
+
+func (s *memSunoStateRepo) TakeWAVExportError(_ context.Context, key string) (*SunoWAVExportError, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.wavErr[key]
+	if !ok {
+		return nil, nil
+	}
+	delete(s.wavErr, key)
+	cp := *st
+	return &cp, nil
 }
 
 func (s *memSunoStateRepo) DeleteOAuthJWT(_ context.Context, id uuid.UUID) error {

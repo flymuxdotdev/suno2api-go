@@ -744,6 +744,24 @@ export type V0AudioMetadata = {
     controls?: V0GenerationControls;
 };
 
+/**
+ * Normalized waveform amplitude samples of an audio clip (gateway extension).
+ */
+export type V0AudioWaveformResponse = {
+    /**
+     * Audio clip ID.
+     */
+    audio_id: string;
+    /**
+     * Status of the waveform lookup: "processing", "complete", or "unavailable".
+     */
+    status: string;
+    /**
+     * Normalized waveform amplitude values from Suno upstream. Empty unless "complete".
+     */
+    waveform: Array<number>;
+};
+
 export type V0CoverAudioRequest = {
     /**
      * New style or genre tags to apply.
@@ -837,8 +855,10 @@ export type V0CreateAudioRequest = {
      */
     vocal_gender?: 'male' | 'female';
     /**
-     * ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always
-     * sings, so it overrides `instrumental`. Only `POST /v0/audio` honours it.
+     * ID of a voice to sing the lyrics, from POST /v0/voices. A voice always
+     * sings, so it overrides `instrumental`. Supported by POST /v0/audio,
+     * POST /v0/audio/{id}/covers, POST /v0/audio/{id}/extensions, and
+     * POST /v0/speech.
      * The voice ID is the gateway's and outlives the upstream account that
      * created it: when that account can no longer be used, the gateway
      * rebuilds the voice on another one, and a generation asked for in the
@@ -857,6 +877,28 @@ export type V0CreateAudioRequest = {
      * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
      */
     idempotency_key?: string;
+};
+
+/**
+ * Standalone lyrics generation request (gateway extension).
+ */
+export type V0CreateLyricsRequest = {
+    /**
+     * Theme, idea, or topic for the generated lyrics.
+     */
+    prompt?: string;
+    /**
+     * Optional musical style tags passed to Suno as `tags`.
+     */
+    style?: string;
+    /**
+     * Optional generation type passed to Suno as `gen_type`. Defaults to "full".
+     */
+    gen_type?: string;
+    /**
+     * Optional instrumental flag passed to Suno as `make_instrumental`. Defaults to false.
+     */
+    instrumental?: boolean;
 };
 
 export type V0CreateSoundsRequest = {
@@ -1223,6 +1265,20 @@ export type V0LyricsAlignmentResponse = {
 };
 
 /**
+ * Generated lyrics returned by POST /v0/lyrics.
+ */
+export type V0LyricsResponse = {
+    /**
+     * Generated song title.
+     */
+    title: string;
+    /**
+     * Generated song lyrics.
+     */
+    text: string;
+};
+
+/**
  * One track of a transcribed MIDI file.
  */
 export type V0MidiInstrument = {
@@ -1583,6 +1639,38 @@ export type V0UploadVoiceRecordingRequest = {
      * gateway; clients need not send it.
      */
     filename?: string;
+};
+
+/**
+ * Style upsampling request (gateway extension).
+ */
+export type V0UpsampleStyleRequest = {
+    /**
+     * Original style tags or short musical description to refine.
+     */
+    style: string;
+    /**
+     * Optional direction or guidance for how to refine the style.
+     */
+    guidance?: string;
+    /**
+     * Optional lyrics context so the style matches the song's mood.
+     */
+    lyrics?: string;
+    /**
+     * Whether the target track is instrumental.
+     */
+    instrumental?: boolean;
+};
+
+/**
+ * Refined style tags returned by POST /v0/styles/upsample.
+ */
+export type V0UpsampleStyleResponse = {
+    /**
+     * Expanded and refined style tags returned by Suno.
+     */
+    style: string;
 };
 
 /**
@@ -4066,6 +4154,43 @@ export type V0CreateStemsResponses = {
 
 export type V0CreateStemsResponse = V0CreateStemsResponses[keyof V0CreateStemsResponses];
 
+export type V0GetAudioWaveformData = {
+    body?: never;
+    path: {
+        /**
+         * Audio clip, upload session, or MIDI upload ID.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/waveform';
+};
+
+export type V0GetAudioWaveformResponses = {
+    /**
+     * OK
+     */
+    200: V0AudioWaveformResponse;
+};
+
+export type V0GetAudioWaveformResponse = V0GetAudioWaveformResponses[keyof V0GetAudioWaveformResponses];
+
+export type V0CreateLyricsData = {
+    body: V0CreateLyricsRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/lyrics';
+};
+
+export type V0CreateLyricsResponses = {
+    /**
+     * OK
+     */
+    200: V0LyricsResponse;
+};
+
+export type V0CreateLyricsResponse = V0CreateLyricsResponses[keyof V0CreateLyricsResponses];
+
 export type V0CreateMidiUploadData = {
     body: V0MidiUploadRequest;
     path?: never;
@@ -4134,6 +4259,22 @@ export type V0CreateSpeechResponses = {
 };
 
 export type V0CreateSpeechResponse = V0CreateSpeechResponses[keyof V0CreateSpeechResponses];
+
+export type V0UpsampleStyleData = {
+    body: V0UpsampleStyleRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/styles/upsample';
+};
+
+export type V0UpsampleStyleResponses = {
+    /**
+     * OK
+     */
+    200: V0UpsampleStyleResponse;
+};
+
+export type V0UpsampleStyleResponse2 = V0UpsampleStyleResponses[keyof V0UpsampleStyleResponses];
 
 export type V0GetTaskData = {
     body?: never;

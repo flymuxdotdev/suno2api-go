@@ -32,6 +32,7 @@ const (
 	SunoV0GatewayService_V0CreateMIDI_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0CreateMIDI"
 	SunoV0GatewayService_V0GetAudioAnalysis_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0GetAudioAnalysis"
 	SunoV0GatewayService_V0GetLyricsAlignment_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0GetLyricsAlignment"
+	SunoV0GatewayService_V0GetAudioWaveform_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0GetAudioWaveform"
 	SunoV0GatewayService_V0UploadAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
 	SunoV0GatewayService_V0CreateUploadSession_FullMethodName     = "/suno.v0.SunoV0GatewayService/V0CreateUploadSession"
 	SunoV0GatewayService_V0CompleteUploadSession_FullMethodName   = "/suno.v0.SunoV0GatewayService/V0CompleteUploadSession"
@@ -39,6 +40,8 @@ const (
 	SunoV0GatewayService_V0CompleteMIDIUpload_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0CompleteMIDIUpload"
 	SunoV0GatewayService_V0CreateSounds_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateSounds"
 	SunoV0GatewayService_V0CreateSpeech_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateSpeech"
+	SunoV0GatewayService_V0CreateLyrics_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateLyrics"
+	SunoV0GatewayService_V0UpsampleStyle_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0UpsampleStyle"
 	SunoV0GatewayService_V0CreateVoice_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateVoice"
 	SunoV0GatewayService_V0UploadVoiceRecording_FullMethodName    = "/suno.v0.SunoV0GatewayService/V0UploadVoiceRecording"
 	SunoV0GatewayService_V0GetVoicePhrase_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0GetVoicePhrase"
@@ -114,8 +117,12 @@ type SunoV0GatewayServiceClient interface {
 	// the file is prepared (call again in a few seconds), then `ok` with a signed
 	// `url` that works until `expires_at`.
 	//
-	// The gateway serves the audio from its own storage, so a download never
-	// spends a Suno download credit.
+	// For `mp3`, the gateway serves audio from its own storage (fetching and
+	// decrypting on demand for external clips not yet cached locally). For `wav`,
+	// it prefers Suno's lossless WAV export on the clip's owning account and
+	// falls back to transcoding the decrypted audio to full-length stereo PCM
+	// WAV when the owning account is unavailable or cannot export WAV, caching
+	// the result in object storage.
 	V0DownloadAudio(ctx context.Context, in *V0DownloadAudioRequest, opts ...grpc.CallOption) (*V0AudioDownloadResponse, error)
 	// Creates a new clip by covering an existing one with a new style or voice.
 	// The source must be `complete`. Returns a submission receipt.
@@ -210,6 +217,14 @@ type SunoV0GatewayServiceClient interface {
 	// reads `complete` once the words are in hand (`words` is legitimately empty
 	// for an instrumental), or `unavailable` when no alignment could be produced.
 	V0GetLyricsAlignment(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0LyricsAlignmentResponse, error)
+	// **Gateway extension.** Returns Suno's normalized audio waveform amplitude
+	// samples for the clip, suitable for rendering a seekbar or waveform preview.
+	//
+	// Served directly from Suno upstream without local audio decoding. `status`
+	// reads `complete` when waveform samples are available, `processing` while
+	// Suno is still preparing them, or `unavailable` when no waveform data exists
+	// upstream.
+	V0GetAudioWaveform(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0AudioWaveformResponse, error)
 	// Uploads an audio file as `multipart/form-data`: the `file` part with the
 	// binary content, plus an optional `title`. Returns a submission receipt;
 	// poll `GET /v0/audio/{id}`.
@@ -251,6 +266,13 @@ type SunoV0GatewayServiceClient interface {
 	// Speech always uses the default model. Returns a `task_id` receipt for two
 	// takes; poll `GET /v0/tasks/{id}` for the generated clips.
 	V0CreateSpeech(ctx context.Context, in *V0CreateSpeechRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
+	// **Gateway extension.** Generates standalone song lyrics synchronously from
+	// a prompt and optional style tags. Returns the finished `title` and `text`
+	// directly (typically 3–6 seconds, 0 Suno credits).
+	V0CreateLyrics(ctx context.Context, in *V0CreateLyricsRequest, opts ...grpc.CallOption) (*V0LyricsResponse, error)
+	// **Gateway extension.** Expands and refines short style tags into detailed
+	// Suno production/style tags synchronously (0 Suno credits).
+	V0UpsampleStyle(ctx context.Context, in *V0UpsampleStyleRequest, opts ...grpc.CallOption) (*V0UpsampleStyleResponse, error)
 	// **Gateway extension.** Creates a voice from a source recording that the
 	// customer verified by reading a phrase aloud.
 	//
@@ -458,6 +480,16 @@ func (c *sunoV0GatewayServiceClient) V0GetLyricsAlignment(ctx context.Context, i
 	return out, nil
 }
 
+func (c *sunoV0GatewayServiceClient) V0GetAudioWaveform(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0AudioWaveformResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0AudioWaveformResponse)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0GetAudioWaveform_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *sunoV0GatewayServiceClient) V0UploadAudio(ctx context.Context, in *V0UploadAudioRequest, opts ...grpc.CallOption) (*V0UploadClipResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0UploadClipResponse)
@@ -522,6 +554,26 @@ func (c *sunoV0GatewayServiceClient) V0CreateSpeech(ctx context.Context, in *V0C
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0SubmissionResponse)
 	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateSpeech_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0CreateLyrics(ctx context.Context, in *V0CreateLyricsRequest, opts ...grpc.CallOption) (*V0LyricsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0LyricsResponse)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateLyrics_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0UpsampleStyle(ctx context.Context, in *V0UpsampleStyleRequest, opts ...grpc.CallOption) (*V0UpsampleStyleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0UpsampleStyleResponse)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0UpsampleStyle_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -655,8 +707,12 @@ type SunoV0GatewayServiceServer interface {
 	// the file is prepared (call again in a few seconds), then `ok` with a signed
 	// `url` that works until `expires_at`.
 	//
-	// The gateway serves the audio from its own storage, so a download never
-	// spends a Suno download credit.
+	// For `mp3`, the gateway serves audio from its own storage (fetching and
+	// decrypting on demand for external clips not yet cached locally). For `wav`,
+	// it prefers Suno's lossless WAV export on the clip's owning account and
+	// falls back to transcoding the decrypted audio to full-length stereo PCM
+	// WAV when the owning account is unavailable or cannot export WAV, caching
+	// the result in object storage.
 	V0DownloadAudio(context.Context, *V0DownloadAudioRequest) (*V0AudioDownloadResponse, error)
 	// Creates a new clip by covering an existing one with a new style or voice.
 	// The source must be `complete`. Returns a submission receipt.
@@ -751,6 +807,14 @@ type SunoV0GatewayServiceServer interface {
 	// reads `complete` once the words are in hand (`words` is legitimately empty
 	// for an instrumental), or `unavailable` when no alignment could be produced.
 	V0GetLyricsAlignment(context.Context, *V0ClipIDRequest) (*V0LyricsAlignmentResponse, error)
+	// **Gateway extension.** Returns Suno's normalized audio waveform amplitude
+	// samples for the clip, suitable for rendering a seekbar or waveform preview.
+	//
+	// Served directly from Suno upstream without local audio decoding. `status`
+	// reads `complete` when waveform samples are available, `processing` while
+	// Suno is still preparing them, or `unavailable` when no waveform data exists
+	// upstream.
+	V0GetAudioWaveform(context.Context, *V0ClipIDRequest) (*V0AudioWaveformResponse, error)
 	// Uploads an audio file as `multipart/form-data`: the `file` part with the
 	// binary content, plus an optional `title`. Returns a submission receipt;
 	// poll `GET /v0/audio/{id}`.
@@ -792,6 +856,13 @@ type SunoV0GatewayServiceServer interface {
 	// Speech always uses the default model. Returns a `task_id` receipt for two
 	// takes; poll `GET /v0/tasks/{id}` for the generated clips.
 	V0CreateSpeech(context.Context, *V0CreateSpeechRequest) (*V0SubmissionResponse, error)
+	// **Gateway extension.** Generates standalone song lyrics synchronously from
+	// a prompt and optional style tags. Returns the finished `title` and `text`
+	// directly (typically 3–6 seconds, 0 Suno credits).
+	V0CreateLyrics(context.Context, *V0CreateLyricsRequest) (*V0LyricsResponse, error)
+	// **Gateway extension.** Expands and refines short style tags into detailed
+	// Suno production/style tags synchronously (0 Suno credits).
+	V0UpsampleStyle(context.Context, *V0UpsampleStyleRequest) (*V0UpsampleStyleResponse, error)
 	// **Gateway extension.** Creates a voice from a source recording that the
 	// customer verified by reading a phrase aloud.
 	//
@@ -908,6 +979,9 @@ func (UnimplementedSunoV0GatewayServiceServer) V0GetAudioAnalysis(context.Contex
 func (UnimplementedSunoV0GatewayServiceServer) V0GetLyricsAlignment(context.Context, *V0ClipIDRequest) (*V0LyricsAlignmentResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0GetLyricsAlignment not implemented")
 }
+func (UnimplementedSunoV0GatewayServiceServer) V0GetAudioWaveform(context.Context, *V0ClipIDRequest) (*V0AudioWaveformResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0GetAudioWaveform not implemented")
+}
 func (UnimplementedSunoV0GatewayServiceServer) V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0UploadClipResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0UploadAudio not implemented")
 }
@@ -928,6 +1002,12 @@ func (UnimplementedSunoV0GatewayServiceServer) V0CreateSounds(context.Context, *
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateSpeech(context.Context, *V0CreateSpeechRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateSpeech not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0CreateLyrics(context.Context, *V0CreateLyricsRequest) (*V0LyricsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0CreateLyrics not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0UpsampleStyle(context.Context, *V0UpsampleStyleRequest) (*V0UpsampleStyleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0UpsampleStyle not implemented")
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateVoice(context.Context, *V0CreateVoiceRequest) (*V0VoiceItem, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateVoice not implemented")
@@ -1202,6 +1282,24 @@ func _SunoV0GatewayService_V0GetLyricsAlignment_Handler(srv interface{}, ctx con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SunoV0GatewayService_V0GetAudioWaveform_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0ClipIDRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0GetAudioWaveform(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0GetAudioWaveform_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0GetAudioWaveform(ctx, req.(*V0ClipIDRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _SunoV0GatewayService_V0UploadAudio_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(V0UploadAudioRequest)
 	if err := dec(in); err != nil {
@@ -1324,6 +1422,42 @@ func _SunoV0GatewayService_V0CreateSpeech_Handler(srv interface{}, ctx context.C
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(SunoV0GatewayServiceServer).V0CreateSpeech(ctx, req.(*V0CreateSpeechRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0CreateLyrics_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0CreateLyricsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0CreateLyrics(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0CreateLyrics_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0CreateLyrics(ctx, req.(*V0CreateLyricsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0UpsampleStyle_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0UpsampleStyleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0UpsampleStyle(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0UpsampleStyle_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0UpsampleStyle(ctx, req.(*V0UpsampleStyleRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1496,6 +1630,10 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _SunoV0GatewayService_V0GetLyricsAlignment_Handler,
 		},
 		{
+			MethodName: "V0GetAudioWaveform",
+			Handler:    _SunoV0GatewayService_V0GetAudioWaveform_Handler,
+		},
+		{
 			MethodName: "V0UploadAudio",
 			Handler:    _SunoV0GatewayService_V0UploadAudio_Handler,
 		},
@@ -1522,6 +1660,14 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "V0CreateSpeech",
 			Handler:    _SunoV0GatewayService_V0CreateSpeech_Handler,
+		},
+		{
+			MethodName: "V0CreateLyrics",
+			Handler:    _SunoV0GatewayService_V0CreateLyrics_Handler,
+		},
+		{
+			MethodName: "V0UpsampleStyle",
+			Handler:    _SunoV0GatewayService_V0UpsampleStyle_Handler,
 		},
 		{
 			MethodName: "V0CreateVoice",

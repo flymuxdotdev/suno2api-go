@@ -1,10 +1,12 @@
 package biz
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -1325,14 +1327,14 @@ func TestTryLocalClipReadErrorsAndDownloadFormats(t *testing.T) {
 	}
 	store.presignErr = nil
 
-	// 3. Requesting format="wav" on non-wav stored clip returns 400 invalid_request.
+	// 3. Requesting format="wav" without a background queue returns 503 queue_unavailable.
 	resp = f.uc.Handle(ctx, SunoGatewayRequest{
 		Method: http.MethodPost, Path: "/v0/audio/c-ready/download",
 		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
-		Route: &SunoGatewayRoute{AffinityID: "c-ready", LocalClipRead: true, LocalDownload: true},
+		Route: &SunoGatewayRoute{AffinityID: "c-ready", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
 	})
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(resp.Body), "invalid_request") {
-		t.Fatalf("wav download status = %d body=%s; want 400 invalid_request", resp.StatusCode, resp.Body)
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "queue_unavailable") {
+		t.Fatalf("wav download without queue status = %d body=%s; want 503 queue_unavailable", resp.StatusCode, resp.Body)
 	}
 
 	// 4. Default download derives .m4a from AudioObjectKey.
@@ -1344,4 +1346,399 @@ func TestTryLocalClipReadErrorsAndDownloadFormats(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), "My Song.m4a") {
 		t.Fatalf("m4a download status = %d body=%s; want 200 with .m4a filename", resp.StatusCode, resp.Body)
 	}
+}
+
+type fakeWAVAndExternalDriver struct {
+	*fakeSunoDriver
+	wavFn      func(ctx context.Context, in SunoUpstreamRequest, clipID string) (*SunoWAVExportResult, error)
+	extAudioFn func(ctx context.Context, in SunoUpstreamRequest, clipID string) (*SunoExternalClipAudioResult, error)
+	wavCalls   int
+	extCalls   int
+}
+
+func (d *fakeWAVAndExternalDriver) ExportWAV(ctx context.Context, in SunoUpstreamRequest, clipID string) (*SunoWAVExportResult, error) {
+	d.wavCalls++
+	if d.wavFn != nil {
+		return d.wavFn(ctx, in, clipID)
+	}
+	return &SunoWAVExportResult{Status: "unavailable"}, nil
+}
+
+func (d *fakeWAVAndExternalDriver) FetchExternalClipAudio(ctx context.Context, in SunoUpstreamRequest, clipID string) (*SunoExternalClipAudioResult, error) {
+	d.extCalls++
+	if d.extAudioFn != nil {
+		return d.extAudioFn(ctx, in, clipID)
+	}
+	return &SunoExternalClipAudioResult{Status: "not_found"}, nil
+}
+
+func TestSunoGatewayThreeDimensionalCooldown(t *testing.T) {
+	f := newGatewayFixture()
+	rawKey, _ := f.addKey(t, "k1")
+	acc := f.addAccount(t, "acc-zero-credits", 1, "tok-1")
+	ctx := context.Background()
+
+	// Put the only account in out_of_credits cooldown.
+	if err := f.accRepo.SetCooldown(ctx, acc.ID, f.uc.now().Add(time.Hour), cooldownOutOfCredits); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Paid generate route MUST still skip the credit-cooled account.
+	paidResp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio",
+		Body: []byte(`{"description":"test"}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{Operation: "generate", Capability: SunoCapAudio, RequiredModel: StudioModelV6},
+	})
+	if paidResp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("paid generate on credit-cooled pool = %d %s; want 503", paidResp.StatusCode, paidResp.Body)
+	}
+
+	// 2. Zero-credit route (FreeCredits=true, e.g. POST /v0/lyrics) MUST succeed!
+	f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		return &SunoUpstreamResponse{StatusCode: 200, ContentType: "application/json", Body: []byte(`{"title":"T","text":"L"}`)}, nil
+	}
+	freeResp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/lyrics",
+		Body: []byte(`{"prompt":"rain"}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{Operation: "lyrics", Capability: SunoCapAudio, FreeCredits: true},
+	})
+	if freeResp.StatusCode != http.StatusOK {
+		t.Fatalf("free lyrics on credit-cooled pool = %d %s; want 200", freeResp.StatusCode, freeResp.Body)
+	}
+
+	// 3. Fault/rate-limit cooldown MUST still block even FreeCredits routes.
+	if err := f.accRepo.SetCooldown(ctx, acc.ID, f.uc.now().Add(time.Hour), cooldownRateLimited); err != nil {
+		t.Fatal(err)
+	}
+	rlResp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/lyrics",
+		Body: []byte(`{"prompt":"rain"}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{Operation: "lyrics", Capability: SunoCapAudio, FreeCredits: true},
+	})
+	if rlResp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("free lyrics on rate-limited pool = %d %s; want 503", rlResp.StatusCode, rlResp.Body)
+	}
+}
+
+func TestSunoGatewayWAVExportAndExternalClipFallback(t *testing.T) {
+	f := newGatewayFixture()
+	drv := &fakeWAVAndExternalDriver{fakeSunoDriver: f.driver}
+	f.uc.drivers[SunoAuthTypeOAuth] = drv
+	store := newMemObjectStore()
+	clips := newMemSunoClipRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, nil, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{drv})
+	f.uc.UseAudioConverter(&fakeAudioConverter{wav: []byte("RIFF\x24\x00\x00\x00WAVEfmt-transcoded")})
+
+	rawKey, k := f.addKey(t, "k1")
+	acc := f.addAccount(t, "acc-1", 1, "tok-1")
+	ctx := context.Background()
+
+	// Seed local clip with stored MP3/M4A bytes in S3.
+	_, _ = store.Put(ctx, "clips/c-local/audio.m4a", bytes.NewReader([]byte("fake-m4a-bytes")), int64(len("fake-m4a-bytes")), "audio/mp4")
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-local", AccountID: acc.ID, APIKeyID: k.ID, Title: "Local Hit",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+		AudioObjectKey: "clips/c-local/audio.m4a",
+	})
+
+	// 1. Cold HTTP request MUST NOT block: enqueues suno:export_wav and returns 200 processing immediately.
+	drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
+		return &SunoWAVExportResult{Status: "quota_exhausted", CooldownTTL: time.Hour}, nil
+	}
+	r1 := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-local/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "c-local", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if r1.StatusCode != http.StatusOK || !strings.Contains(string(r1.Body), `"status":"processing"`) {
+		t.Fatalf("cold wav download = %d %s; want 200 processing", r1.StatusCode, r1.Body)
+	}
+	if len(queue.wavExports) != 1 || queue.wavExports[0].ClipID != "c-local" {
+		t.Fatalf("enqueued wav exports = %+v; want 1 for c-local", queue.wavExports)
+	}
+
+	// Worker processes the queued job: owner quota_exhausted sets independent Redis WAV cooldown,
+	// does NOT cool down account's main CooldownUntil, and falls back to stereo WAV transcode + S3 cache.
+	if err := f.uc.ProcessExportWAV(ctx, queue.wavExports[0], 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(c-local): %v", err)
+	}
+	if cooled, _, _ := f.stateRepo.IsWAVDownloadCooledDown(ctx, acc.ID); !cooled {
+		t.Fatal("expected independent Redis WAV cooldown to be set on owner account")
+	}
+	storedAcc, _ := f.accRepo.Get(ctx, acc.ID)
+	if storedAcc.CooldownUntil != nil {
+		t.Fatalf("account main CooldownUntil = %v; WAV quota must NOT cool down generation", storedAcc.CooldownUntil)
+	}
+
+	// 2. Next HTTP poll hits S3 cache directly (no extra enqueue, no extra upstream call).
+	callsBefore := drv.wavCalls
+	enqueuesBefore := len(queue.wavExports)
+	r2 := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-local/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "c-local", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if r2.StatusCode != http.StatusOK || !strings.Contains(string(r2.Body), "Local Hit.wav") ||
+		drv.wavCalls != callsBefore || len(queue.wavExports) != enqueuesBefore {
+		t.Fatalf("cached wav download = %d %s calls=%d/%d enqueues=%d/%d",
+			r2.StatusCode, r2.Body, drv.wavCalls, callsBefore, len(queue.wavExports), enqueuesBefore)
+	}
+
+	// 3. External migrated clip_id (not in local DB or S3): HTTP enqueues immediately;
+	// worker fetches via FetchExternalClipAudio even when account is in out_of_credits cooldown,
+	// then transcodes to WAV and caches both source and WAV in S3!
+	if err := f.accRepo.SetCooldown(ctx, acc.ID, f.uc.now().Add(time.Hour), cooldownOutOfCredits); err != nil {
+		t.Fatal(err)
+	}
+	drv.extAudioFn = func(_ context.Context, _ SunoUpstreamRequest, clipID string) (*SunoExternalClipAudioResult, error) {
+		if clipID == "ext-missing" {
+			return &SunoExternalClipAudioResult{Status: "not_found"}, nil
+		}
+		return &SunoExternalClipAudioResult{
+			Title:       "Migrated Hit",
+			Audio:       []byte("decrypted-m4a-bytes"),
+			ContentType: "audio/mp4",
+			Status:      "complete",
+		}, nil
+	}
+	r3 := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/ext-migrated/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "ext-migrated", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if r3.StatusCode != http.StatusOK || !strings.Contains(string(r3.Body), `"status":"processing"`) {
+		t.Fatalf("external wav enqueue = %d %s; want 200 processing", r3.StatusCode, r3.Body)
+	}
+	if err := f.uc.ProcessExportWAV(ctx, queue.wavExports[len(queue.wavExports)-1], 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(ext-migrated): %v", err)
+	}
+	r3Done := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/ext-migrated/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "ext-migrated", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if r3Done.StatusCode != http.StatusOK || !strings.Contains(string(r3Done.Body), "ext-migrated.wav") {
+		t.Fatalf("external wav ready = %d %s; want 200 with .wav", r3Done.StatusCode, r3Done.Body)
+	}
+	if drv.extCalls != 1 {
+		t.Fatalf("extCalls = %d; want 1", drv.extCalls)
+	}
+
+	// 4. Nonexistent external clip writes one-shot 404 error and returns nil (no wasted retries).
+	if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: "ext-missing"}, 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(ext-missing) = %v; want nil so TaskID frees immediately", err)
+	}
+	r4 := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/ext-missing/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "ext-missing", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if r4.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing clip poll = %d %s; want 404", r4.StatusCode, r4.Body)
+	}
+}
+
+func TestSunoGatewayWAVOwnerGroupAndTransientProtection(t *testing.T) {
+	f := newGatewayFixture()
+	drv := &fakeWAVAndExternalDriver{fakeSunoDriver: f.driver}
+	f.uc.drivers[SunoAuthTypeOAuth] = drv
+	store := newMemObjectStore()
+	clips := newMemSunoClipRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, nil, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{drv})
+	f.uc.UseAudioConverter(&fakeAudioConverter{wav: []byte("RIFF\x24\x00\x00\x00WAVEfmt-fallback")})
+
+	ctx := context.Background()
+	groupA := uuid.New()
+	groupB := uuid.New()
+
+	rawKeyA, keyA := f.addKey(t, "key-group-a")
+	keyA.GroupID = &groupA
+	f.keyRepo.keys[keyA.ID] = keyA
+
+	rawKeyB, keyB := f.addKey(t, "key-group-b")
+	keyB.GroupID = &groupB
+	f.keyRepo.keys[keyB.ID] = keyB
+
+	accB := f.addAccount(t, "acc-group-b", 1, "tok-b")
+	accB.GroupID = &groupB
+	f.accRepo.accounts[accB.ID] = accB
+
+	_, _ = store.Put(ctx, "clips/c-grp/audio.m4a", bytes.NewReader([]byte("m4a-bytes")), 9, "audio/mp4")
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-grp", AccountID: accB.ID, APIKeyID: keyB.ID, Title: "Group B Clip",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+		AudioObjectKey: "clips/c-grp/audio.m4a",
+	})
+
+	// 1. Key in Group A must NOT spend Group B owner's lossless WAV quota,
+	// writes only audio_fallback.wav, and MUST NOT pollute lossless audio.wav
+	// so Group B can still export and promote the true lossless WAV afterwards.
+	drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
+		return &SunoWAVExportResult{Status: "ok", WAV: []byte("RIFF\x24\x00\x00\x00WAVEfmt-lossless")}, nil
+	}
+	rCross := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-grp/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKeyA,
+		Route: &SunoGatewayRoute{AffinityID: "c-grp", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rCross.StatusCode != http.StatusOK || !strings.Contains(string(rCross.Body), `"status":"processing"`) {
+		t.Fatalf("cross-group enqueue = %d %s; want 200 processing", rCross.StatusCode, rCross.Body)
+	}
+	if err := f.uc.ProcessExportWAV(ctx, queue.wavExports[len(queue.wavExports)-1], 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(cross-group): %v", err)
+	}
+	if drv.wavCalls != 0 {
+		t.Fatalf("cross-group wavCalls=%d; want 0 owner lossless calls", drv.wavCalls)
+	}
+	if _, err := store.Stat(ctx, "clips/c-grp/audio_fallback.wav"); err != nil {
+		t.Fatalf("cross-group fallback should cache audio_fallback.wav, stat err=%v", err)
+	}
+	if _, err := store.Stat(ctx, "clips/c-grp/audio.wav"); !errors.Is(err, ErrObjectNotFound) {
+		t.Fatalf("cross-group fallback must NOT pollute lossless audio.wav, stat err=%v", err)
+	}
+	// Group A poll hits audio_fallback.wav directly.
+	rCrossDone := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-grp/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKeyA,
+		Route: &SunoGatewayRoute{AffinityID: "c-grp", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rCrossDone.StatusCode != http.StatusOK || !strings.Contains(string(rCrossDone.Body), "audio_fallback.wav") {
+		t.Fatalf("group A poll = %d %s; want 200 with audio_fallback.wav", rCrossDone.StatusCode, rCrossDone.Body)
+	}
+	// Group B poll skips audio_fallback.wav and enqueues lossless export for Group B's owner!
+	rGroupBEnqueue := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-grp/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKeyB,
+		Route: &SunoGatewayRoute{AffinityID: "c-grp", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rGroupBEnqueue.StatusCode != http.StatusOK || !strings.Contains(string(rGroupBEnqueue.Body), `"status":"processing"`) {
+		t.Fatalf("group B enqueue = %d %s; want 200 processing (skipping lossy fallback)", rGroupBEnqueue.StatusCode, rGroupBEnqueue.Body)
+	}
+	if err := f.uc.ProcessExportWAV(ctx, queue.wavExports[len(queue.wavExports)-1], 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(group B lossless): %v", err)
+	}
+	if drv.wavCalls != 1 {
+		t.Fatalf("group B lossless wavCalls=%d; want 1", drv.wavCalls)
+	}
+	if _, err := store.Stat(ctx, "clips/c-grp/audio.wav"); err != nil {
+		t.Fatalf("group B should promote lossless audio.wav, stat err=%v", err)
+	}
+	// Once lossless audio.wav exists, both Group B and Group A hit lossless audio.wav.
+	rGroupBDone := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-grp/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKeyB,
+		Route: &SunoGatewayRoute{AffinityID: "c-grp", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rGroupBDone.StatusCode != http.StatusOK || !strings.Contains(string(rGroupBDone.Body), "/audio.wav?") {
+		t.Fatalf("group B lossless poll = %d %s; want 200 with lossless audio.wav", rGroupBDone.StatusCode, rGroupBDone.Body)
+	}
+
+	// 2. Owner transient upstream failure returns retryable error before maxRetry,
+	// and on final attempt records 502 error + returns nil, NEVER writing lossy WAV to S3.
+	_, _ = store.Put(ctx, "clips/c-trans/audio.m4a", bytes.NewReader([]byte("m4a-bytes")), 9, "audio/mp4")
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-trans", AccountID: accB.ID, APIKeyID: keyB.ID, Title: "Transient Clip",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+		AudioObjectKey: "clips/c-trans/audio.m4a",
+	})
+	drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
+		return nil, errors.New("upstream 502 gateway timeout")
+	}
+	payloadB := SunoExportWAVPayload{ClipID: "c-trans", GroupID: &groupB}
+	if err := f.uc.ProcessExportWAV(ctx, payloadB, 0, 8); err == nil {
+		t.Fatal("transient wav failure on attempt 0 should return non-nil error for Asynq retry")
+	}
+	if err := f.uc.ProcessExportWAV(ctx, payloadB, 8, 8); err != nil {
+		t.Fatalf("transient wav failure on final attempt should record error and return nil, got %v", err)
+	}
+	if _, err := store.Stat(ctx, "clips/c-trans/audio.wav"); !errors.Is(err, ErrObjectNotFound) {
+		t.Fatalf("transient failure must NOT cache lossy audio.wav in S3, stat err=%v", err)
+	}
+	rTrans := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-trans/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKeyB,
+		Route: &SunoGatewayRoute{AffinityID: "c-trans", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rTrans.StatusCode != http.StatusBadGateway {
+		t.Fatalf("transient wav poll = %d %s; want 502", rTrans.StatusCode, rTrans.Body)
+	}
+
+	// 3. Per-clip denial ("clip_unavailable") falls back to local transcode
+	// WITHOUT putting the account into WAV cooldown.
+	drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
+		return &SunoWAVExportResult{Status: "clip_unavailable", Message: "no_permission"}, nil
+	}
+	if err := f.uc.ProcessExportWAV(ctx, payloadB, 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(clip_unavailable): %v", err)
+	}
+	if _, err := store.Stat(ctx, "clips/c-trans/audio.wav"); err != nil {
+		t.Fatalf("clip_unavailable should cache fallback audio.wav, stat err=%v", err)
+	}
+	if cooled, _, _ := f.stateRepo.IsWAVDownloadCooledDown(ctx, accB.ID); cooled {
+		t.Fatal("clip_unavailable must NOT cool down WAV exports for the entire account")
+	}
+
+	// 4. Disabled/expired owner proxy deterministically falls back to audio_fallback.wav,
+	// and once the proxy is restored, the same caller upgrades to lossless audio.wav.
+	proxyID := uuid.New()
+	proxyState := &stubWAVProxyResolver{err: ErrSunoProxyInvalid}
+	f.uc.proxies = proxyState
+	accB.ProxyID = &proxyID
+	f.accRepo.accounts[accB.ID] = accB
+	_, _ = store.Put(ctx, "clips/c-proxy/audio.m4a", bytes.NewReader([]byte("m4a-bytes")), 9, "audio/mp4")
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-proxy", AccountID: accB.ID, APIKeyID: keyB.ID, Title: "Proxy Clip",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+		AudioObjectKey: "clips/c-proxy/audio.m4a",
+	})
+	drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
+		return &SunoWAVExportResult{Status: "ok", WAV: []byte("RIFF\x24\x00\x00\x00WAVEfmt-lossless")}, nil
+	}
+	payloadProxy := SunoExportWAVPayload{ClipID: "c-proxy", GroupID: &groupB}
+	if err := f.uc.ProcessExportWAV(ctx, payloadProxy, 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(disabled proxy): %v", err)
+	}
+	if _, err := store.Stat(ctx, "clips/c-proxy/audio_fallback.wav"); err != nil {
+		t.Fatalf("disabled proxy should fall back to audio_fallback.wav, stat err=%v", err)
+	}
+	if _, err := store.Stat(ctx, "clips/c-proxy/audio.wav"); !errors.Is(err, ErrObjectNotFound) {
+		t.Fatalf("disabled proxy fallback must NOT pollute lossless audio.wav, stat err=%v", err)
+	}
+	rProxyFB := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-proxy/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKeyB,
+		Route: &SunoGatewayRoute{AffinityID: "c-proxy", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rProxyFB.StatusCode != http.StatusOK || !strings.Contains(string(rProxyFB.Body), "audio_fallback.wav") {
+		t.Fatalf("disabled proxy poll = %d %s; want 200 with audio_fallback.wav", rProxyFB.StatusCode, rProxyFB.Body)
+	}
+	// Restore proxy -> caller skips audio_fallback.wav and upgrades to lossless audio.wav.
+	proxyState.err = nil
+	rProxyUp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-proxy/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKeyB,
+		Route: &SunoGatewayRoute{AffinityID: "c-proxy", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rProxyUp.StatusCode != http.StatusOK || !strings.Contains(string(rProxyUp.Body), `"status":"processing"`) {
+		t.Fatalf("restored proxy poll = %d %s; want 200 processing to upgrade to lossless", rProxyUp.StatusCode, rProxyUp.Body)
+	}
+	if err := f.uc.ProcessExportWAV(ctx, payloadProxy, 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(restored proxy lossless): %v", err)
+	}
+	if _, err := store.Stat(ctx, "clips/c-proxy/audio.wav"); err != nil {
+		t.Fatalf("restored proxy should promote lossless audio.wav, stat err=%v", err)
+	}
+}
+
+type stubWAVProxyResolver struct {
+	err error
+}
+
+func (s *stubWAVProxyResolver) ResolveProxyURL(_ context.Context, _ *uuid.UUID) (*url.URL, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return nil, nil
 }

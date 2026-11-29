@@ -1,6 +1,7 @@
 package biz
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -394,16 +395,17 @@ func (r *memSunoClipRepo) ListStale(_ context.Context, before time.Time, limit i
 }
 
 type memSunoClipQueue struct {
-	mu      sync.Mutex
-	submits []SunoSubmitClipPayload
-	polls   []SunoPollClipPayload
-	ingests []SunoMediaIngestPayload
-	midis   []SunoMIDIPayload
+	mu         sync.Mutex
+	submits    []SunoSubmitClipPayload
+	polls      []SunoPollClipPayload
+	ingests    []SunoMediaIngestPayload
+	midis      []SunoMIDIPayload
+	wavExports []SunoExportWAVPayload
 	// delays holds the delay asked for each poll and ingest, in order.
 	delays []time.Duration
 	// pollErr and ingestErr make the matching enqueue fail, as a queue
 	// that cannot be reached would.
-	pollErr, ingestErr, midiErr error
+	pollErr, ingestErr, midiErr, wavErr error
 }
 
 func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, _ time.Duration) error {
@@ -421,6 +423,16 @@ func (q *memSunoClipQueue) EnqueueMIDI(_ context.Context, p SunoMIDIPayload, del
 	}
 	q.midis = append(q.midis, p)
 	q.delays = append(q.delays, delay)
+	return nil
+}
+
+func (q *memSunoClipQueue) EnqueueExportWAV(_ context.Context, p SunoExportWAVPayload) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.wavErr != nil {
+		return q.wavErr
+	}
+	q.wavExports = append(q.wavExports, p)
 	return nil
 }
 
@@ -472,12 +484,29 @@ func (s *memObjectStore) Put(_ context.Context, key string, r io.Reader, _ int64
 }
 
 func (s *memObjectStore) Open(_ context.Context, key string) (io.ReadCloser, error) {
-	return nil, ErrObjectNotFound
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.objects[key]
+	if !ok {
+		return nil, ErrObjectNotFound
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
 }
 func (s *memObjectStore) Stat(_ context.Context, key string) (*ObjectInfo, error) {
-	return nil, ErrObjectNotFound
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, ok := s.objects[key]
+	if !ok {
+		return nil, ErrObjectNotFound
+	}
+	return &ObjectInfo{Key: key, Size: int64(len(b))}, nil
 }
-func (s *memObjectStore) Delete(_ context.Context, key string) error { return nil }
+func (s *memObjectStore) Delete(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.objects, key)
+	return nil
+}
 func (s *memObjectStore) PresignGet(_ context.Context, key string, _ time.Duration, filename string) (string, error) {
 	return "https://s3.local/" + key + "?fn=" + filename, nil
 }

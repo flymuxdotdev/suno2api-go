@@ -48,9 +48,9 @@ Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a si
 
 ## Features
 
-- **Upstream Account Pool** — Centrally manage multiple Suno accounts (web OAuth / Clerk sessions) with automatic session warm-up, billing/credit sync, health tracking, and a companion Chrome extension ([`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)) for exporting account cookies.
-- **Smart Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), automatic cooldown on quota exhaustion or rate limits, and resource affinity routing so follow-up operations stay on the owning account.
-- **Suno `/v0/` Compatible Data Plane** — Unified `/v0/` REST API covering music generation, covers, extensions, full-song, infill, mashups, stems, MIDI transcription, audio analysis, lyrics alignment, sounds, speech, audio/MIDI uploads, and voice cloning.
+- **Upstream Account Pool** — Centrally manage multiple Suno accounts (web OAuth / Clerk sessions) with on-demand JWT refresh, 5-minute billing/credit cache, health tracking, and a companion Chrome extension ([`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)) for exporting account cookies.
+- **Smart Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), three-dimensional cooldowns (fault/rate-limit, credits, and independent WAV download quota), and resource affinity routing so follow-up operations stay on the owning account.
+- **Suno `/v0/` Compatible Data Plane** — Unified `/v0/` REST API covering music generation, covers, extensions, full-song, infill, mashups, stems, MIDI transcription, lyrics generation, style upsampling, audio waveform & analysis, lyrics alignment, lossless/transcoded WAV downloads (including external migrated clip IDs), sounds, speech, audio/MIDI uploads, and voice cloning.
 - **Async Clip Pipeline & Object Storage** — Non-blocking generation powered by Asynq background workers; generated audio and cover art are ingested into any S3-compatible object store (RustFS, MinIO, AWS S3, Cloudflare R2, OSS, COS) and served via presigned URLs.
 - **Account-Independent Voice Cloning** — Gateway-managed voice IDs outlive individual upstream accounts and can automatically rebuild onto another healthy account when the original account becomes unavailable.
 - **Client API Keys** — Issue, group, rotate, enable, and disable client API keys, with per-key call statistics, per-request usage logs and attempt-level tracing. The gateway charges no client: keys have no quotas.
@@ -83,8 +83,8 @@ curl -X POST http://localhost:8000/v0/audio \
     "instrumental": true
   }'
 
-# Poll clip status and retrieve presigned media URLs
-curl http://localhost:8000/v0/audio/<clip_id> \
+# Poll task status and retrieve clips with presigned media URLs
+curl http://localhost:8000/v0/tasks/<task_id> \
   -H "Authorization: Bearer <your-api-key>"
 ```
 

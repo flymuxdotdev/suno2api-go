@@ -129,11 +129,8 @@ func (s *SunoGatewayService) V0GetAudio(ctx context.Context, req *sunov0.V0ClipI
 
 func (s *SunoGatewayService) V0DownloadAudio(ctx context.Context, req *sunov0.V0DownloadAudioRequest) (*sunov0.V0AudioDownloadResponse, error) {
 	format := strings.ToLower(strings.TrimSpace(req.GetFormat()))
-	if format == "wav" {
-		return nil, v0InvalidRequest(`wav format is not supported by this gateway; use "mp3"`)
-	}
-	if format != "" && format != "mp3" {
-		return nil, v0InvalidRequest(`format must be "mp3"`)
+	if format != "" && format != "mp3" && format != "wav" {
+		return nil, v0InvalidRequest(`format must be "mp3" or "wav"`)
 	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0DownloadAudioRequest)
@@ -146,6 +143,7 @@ func (s *SunoGatewayService) V0DownloadAudio(ctx context.Context, req *sunov0.V0
 		AffinityID:    id,
 		LocalClipRead: true,
 		LocalDownload: true,
+		FreeCredits:   true,
 	}
 	out := &sunov0.V0AudioDownloadResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/download", bodyMsg, out); err != nil {
@@ -361,6 +359,7 @@ func (s *SunoGatewayService) V0GetAudioAnalysis(ctx context.Context, req *sunov0
 		AffinityMode: biz.AffinityPreferred,
 		AffinityType: biz.SunoResourceClip,
 		AffinityID:   id,
+		FreeCredits:  true,
 	}
 	out := &sunov0.V0AudioAnalysisResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/audio/"+id+"/analysis", nil, out); err != nil {
@@ -377,9 +376,30 @@ func (s *SunoGatewayService) V0GetLyricsAlignment(ctx context.Context, req *suno
 		AffinityMode: biz.AffinityPreferred,
 		AffinityType: biz.SunoResourceClip,
 		AffinityID:   id,
+		FreeCredits:  true,
 	}
 	out := &sunov0.V0LyricsAlignmentResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/audio/"+id+"/lyrics-alignment", nil, out); err != nil {
+		return nil, err
+	}
+	if id != "" {
+		out.AudioId = id
+	}
+	return out, nil
+}
+
+func (s *SunoGatewayService) V0GetAudioWaveform(ctx context.Context, req *sunov0.V0ClipIDRequest) (*sunov0.V0AudioWaveformResponse, error) {
+	id := strings.TrimSpace(req.GetId())
+	route := &biz.SunoGatewayRoute{
+		Operation:    "lyrics",
+		Capability:   biz.SunoCapAudio,
+		AffinityMode: biz.AffinityRequired,
+		AffinityType: biz.SunoResourceClip,
+		AffinityID:   id,
+		FreeCredits:  true,
+	}
+	out := &sunov0.V0AudioWaveformResponse{}
+	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/audio/"+id+"/waveform", nil, out); err != nil {
 		return nil, err
 	}
 	if id != "" {
@@ -419,6 +439,7 @@ func (s *SunoGatewayService) V0UploadAudio(ctx context.Context, req *sunov0.V0Up
 		Capability:   biz.SunoCapUpload,
 		AffinityMode: biz.AffinityNone,
 		EmitsType:    biz.SunoResourceClip,
+		FreeCredits:  true,
 	}
 	out := &sunov0.V0UploadClipResponse{}
 	if err := s.executeRaw(ctx, route, stdhttp.MethodPost, "/v0/audio/uploads", mw.FormDataContentType(), buf.Bytes(), out); err != nil {
@@ -433,6 +454,7 @@ func (s *SunoGatewayService) V0CreateUploadSession(ctx context.Context, req *sun
 		Capability:   biz.SunoCapUpload,
 		AffinityMode: biz.AffinityNone,
 		EmitsType:    biz.SunoResourceUploadSession,
+		FreeCredits:  true,
 	}
 	out := &sunov0.V0UploadSessionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/upload-sessions", req, out); err != nil {
@@ -452,6 +474,7 @@ func (s *SunoGatewayService) V0CompleteUploadSession(ctx context.Context, req *s
 		AffinityType: biz.SunoResourceUploadSession,
 		AffinityID:   id,
 		EmitsType:    biz.SunoResourceClip,
+		FreeCredits:  true,
 	}
 	out := &sunov0.V0UploadClipResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/upload-sessions/"+id+"/complete", bodyMsg, out); err != nil {
@@ -465,6 +488,7 @@ func (s *SunoGatewayService) V0CreateMIDIUpload(ctx context.Context, req *sunov0
 		Operation:    "export",
 		Capability:   biz.SunoCapUpload,
 		AffinityMode: biz.AffinityNone,
+		FreeCredits:  true,
 	}
 	out := &sunov0.V0MIDIUploadResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/midi/uploads", req, out); err != nil {
@@ -531,6 +555,40 @@ func (s *SunoGatewayService) V0CreateSpeech(ctx context.Context, req *sunov0.V0C
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/speech", req, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *SunoGatewayService) V0CreateLyrics(ctx context.Context, req *sunov0.V0CreateLyricsRequest) (*sunov0.V0LyricsResponse, error) {
+	if strings.TrimSpace(req.GetPrompt()) == "" {
+		return nil, v0InvalidRequest("prompt is required")
+	}
+	route := &biz.SunoGatewayRoute{
+		Operation:    "lyrics",
+		Capability:   biz.SunoCapAudio,
+		AffinityMode: biz.AffinityNone,
+		FreeCredits:  true,
+	}
+	out := &sunov0.V0LyricsResponse{}
+	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/lyrics", req, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *SunoGatewayService) V0UpsampleStyle(ctx context.Context, req *sunov0.V0UpsampleStyleRequest) (*sunov0.V0UpsampleStyleResponse, error) {
+	if strings.TrimSpace(req.GetStyle()) == "" {
+		return nil, v0InvalidRequest("style is required")
+	}
+	route := &biz.SunoGatewayRoute{
+		Operation:    "lyrics",
+		Capability:   biz.SunoCapAudio,
+		AffinityMode: biz.AffinityNone,
+		FreeCredits:  true,
+	}
+	out := &sunov0.V0UpsampleStyleResponse{}
+	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/styles/upsample", req, out); err != nil {
 		return nil, err
 	}
 	return out, nil

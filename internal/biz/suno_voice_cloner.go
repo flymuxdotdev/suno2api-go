@@ -61,4 +61,7 @@ type AudioConverter interface {
 	// When endSeconds <= startSeconds, it keeps up to maxSpanSeconds from
 	// startSeconds.
 	ToWAVRange(ctx context.Context, input []byte, ext string, startSeconds, endSeconds, maxSpanSeconds float64) (*AudioRangeResult, error)
+	// ToStereoWAV decodes input and encodes a full-length 16-bit PCM WAV
+	// preserving its original sample rate and channel count (stereo stays stereo).
+	ToStereoWAV(ctx context.Context, input []byte, ext string) ([]byte, error)
 }

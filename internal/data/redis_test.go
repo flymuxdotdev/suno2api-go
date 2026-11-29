@@ -354,4 +354,30 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 	if err := s.ReleaseRefreshLock(ctx, accID, fourth); err != nil {
 		t.Fatal("ReleaseRefreshLock:", err)
 	}
+
+	// Independent WAV download cooldown.
+	if cooled, _, err := s.IsWAVDownloadCooledDown(ctx, accID); err != nil || cooled {
+		t.Fatalf("IsWAVDownloadCooledDown initial = %v, %v; want false", cooled, err)
+	}
+	if err := s.SetWAVDownloadCooldown(ctx, accID, time.Minute, "wav_quota_exhausted"); err != nil {
+		t.Fatal("SetWAVDownloadCooldown:", err)
+	}
+	if cooled, reason, err := s.IsWAVDownloadCooledDown(ctx, accID); err != nil || !cooled || reason != "wav_quota_exhausted" {
+		t.Fatalf("IsWAVDownloadCooledDown = %v, %q, %v; want true, wav_quota_exhausted", cooled, reason, err)
+	}
+	// One-shot WAV export terminal error (SET + GETDEL, cluster-safe single key).
+	errKey := "clip-" + uuid.NewString()
+	if got, err := s.TakeWAVExportError(ctx, errKey); err != nil || got != nil {
+		t.Fatalf("TakeWAVExportError initial = %+v, %v; want nil", got, err)
+	}
+	wantErr := &biz.SunoWAVExportError{StatusCode: 404, Code: "not_found", Message: "Audio clip not found"}
+	if err := s.SetWAVExportError(ctx, errKey, wantErr, time.Minute); err != nil {
+		t.Fatal("SetWAVExportError:", err)
+	}
+	if got, err := s.TakeWAVExportError(ctx, errKey); err != nil || got == nil || got.StatusCode != 404 || got.Code != "not_found" {
+		t.Fatalf("TakeWAVExportError first = %+v, %v; want 404 not_found", got, err)
+	}
+	if got, err := s.TakeWAVExportError(ctx, errKey); err != nil || got != nil {
+		t.Fatalf("TakeWAVExportError second = %+v, %v; want nil (GETDEL consumed)", got, err)
+	}
 }

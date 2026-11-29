@@ -212,6 +212,64 @@ func (s *sunoAccountStateRepo) ReleaseRefreshLock(ctx context.Context, accountID
 	return releaseRefreshLock.Run(ctx, s.rdb(), []string{s.refreshLockKey(accountID)}, token).Err()
 }
 
+func (s *sunoAccountStateRepo) wavCooldownKey(id uuid.UUID) string {
+	return redisKey("suno_wav_cooldown", id.String())
+}
+
+func (s *sunoAccountStateRepo) SetWAVDownloadCooldown(ctx context.Context, accountID uuid.UUID, ttl time.Duration, reason string) error {
+	if ttl <= 0 {
+		ttl = sunoUnsupportedOpTTL
+	}
+	if reason == "" {
+		reason = "wav_unavailable"
+	}
+	return s.rdb().Set(ctx, s.wavCooldownKey(accountID), reason, ttl).Err()
+}
+
+func (s *sunoAccountStateRepo) IsWAVDownloadCooledDown(ctx context.Context, accountID uuid.UUID) (bool, string, error) {
+	val, err := s.rdb().Get(ctx, s.wavCooldownKey(accountID)).Result()
+	if errors.Is(err, redis.Nil) {
+		return false, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	return true, val, nil
+}
+
+func (s *sunoAccountStateRepo) wavErrorKey(key string) string {
+	return redisKey("suno_wav_error", key)
+}
+
+func (s *sunoAccountStateRepo) SetWAVExportError(ctx context.Context, key string, state *biz.SunoWAVExportError, ttl time.Duration) error {
+	if state == nil {
+		return nil
+	}
+	if ttl <= 0 {
+		ttl = time.Minute
+	}
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return s.rdb().Set(ctx, s.wavErrorKey(key), raw, ttl).Err()
+}
+
+func (s *sunoAccountStateRepo) TakeWAVExportError(ctx context.Context, key string) (*biz.SunoWAVExportError, error) {
+	raw, err := s.rdb().GetDel(ctx, s.wavErrorKey(key)).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out biz.SunoWAVExportError
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // How long the gateway remembers an operation or model an account's plan does
 // not offer at runtime.
 const (

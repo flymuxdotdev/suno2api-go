@@ -83,8 +83,12 @@ service SunoV0GatewayService {
   // the file is prepared (call again in a few seconds), then `ok` with a signed
   // `url` that works until `expires_at`.
   //
-  // The gateway serves the audio from its own storage, so a download never
-  // spends a Suno download credit.
+  // For `mp3`, the gateway serves audio from its own storage (fetching and
+  // decrypting on demand for external clips not yet cached locally). For `wav`,
+  // it prefers Suno's lossless WAV export on the clip's owning account and
+  // falls back to transcoding the decrypted audio to full-length stereo PCM
+  // WAV when the owning account is unavailable or cannot export WAV, caching
+  // the result in object storage.
   rpc V0DownloadAudio(V0DownloadAudioRequest) returns (V0AudioDownloadResponse) {
     option (google.api.http) = {
       post: "/v0/audio/{id}/download"
@@ -230,6 +234,17 @@ service SunoV0GatewayService {
     option (google.api.http) = {get: "/v0/audio/{id}/lyrics-alignment"};
   }
 
+  // **Gateway extension.** Returns Suno's normalized audio waveform amplitude
+  // samples for the clip, suitable for rendering a seekbar or waveform preview.
+  //
+  // Served directly from Suno upstream without local audio decoding. `status`
+  // reads `complete` when waveform samples are available, `processing` while
+  // Suno is still preparing them, or `unavailable` when no waveform data exists
+  // upstream.
+  rpc V0GetAudioWaveform(V0ClipIDRequest) returns (V0AudioWaveformResponse) {
+    option (google.api.http) = {get: "/v0/audio/{id}/waveform"};
+  }
+
   // Uploads an audio file as `multipart/form-data`: the `file` part with the
   // binary content, plus an optional `title`. Returns a submission receipt;
   // poll `GET /v0/audio/{id}`.
@@ -306,6 +321,25 @@ service SunoV0GatewayService {
   rpc V0CreateSpeech(V0CreateSpeechRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/speech"
+      body: "*"
+    };
+  }
+
+  // **Gateway extension.** Generates standalone song lyrics synchronously from
+  // a prompt and optional style tags. Returns the finished `title` and `text`
+  // directly (typically 3–6 seconds, 0 Suno credits).
+  rpc V0CreateLyrics(V0CreateLyricsRequest) returns (V0LyricsResponse) {
+    option (google.api.http) = {
+      post: "/v0/lyrics"
+      body: "*"
+    };
+  }
+
+  // **Gateway extension.** Expands and refines short style tags into detailed
+  // Suno production/style tags synchronously (0 Suno credits).
+  rpc V0UpsampleStyle(V0UpsampleStyleRequest) returns (V0UpsampleStyleResponse) {
+    option (google.api.http) = {
+      post: "/v0/styles/upsample"
       body: "*"
     };
   }
@@ -463,8 +497,10 @@ message V0CreateAudioRequest {
   optional bool duration_strict = 11 [json_name = "duration_strict"];
   // "male" or "female". Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.
   string vocal_gender = 12 [json_name = "vocal_gender"];
-  // ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always
-  // sings, so it overrides `instrumental`. Only `POST /v0/audio` honours it.
+  // ID of a voice to sing the lyrics, from POST /v0/voices. A voice always
+  // sings, so it overrides `instrumental`. Supported by POST /v0/audio,
+  // POST /v0/audio/{id}/covers, POST /v0/audio/{id}/extensions, and
+  // POST /v0/speech.
   // The voice ID is the gateway's and outlives the upstream account that
   // created it: when that account can no longer be used, the gateway
   // rebuilds the voice on another one, and a generation asked for in the
@@ -693,6 +729,44 @@ message V0CreateSpeechRequest {
   string voice_id = 11 [json_name = "voice_id"];
   // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 13 [json_name = "idempotency_key"];
+}
+
+// Standalone lyrics generation request (gateway extension).
+message V0CreateLyricsRequest {
+  // Theme, idea, or topic for the generated lyrics.
+  string prompt = 1;
+  // Optional musical style tags passed to Suno as `tags`.
+  string style = 2;
+  // Optional generation type passed to Suno as `gen_type`. Defaults to "full".
+  string gen_type = 3 [json_name = "gen_type"];
+  // Optional instrumental flag passed to Suno as `make_instrumental`. Defaults to false.
+  bool instrumental = 4;
+}
+
+// Generated lyrics returned by POST /v0/lyrics.
+message V0LyricsResponse {
+  // Generated song title.
+  string title = 1 [(google.api.field_behavior) = REQUIRED];
+  // Generated song lyrics.
+  string text = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Style upsampling request (gateway extension).
+message V0UpsampleStyleRequest {
+  // Original style tags or short musical description to refine.
+  string style = 1 [(google.api.field_behavior) = REQUIRED];
+  // Optional direction or guidance for how to refine the style.
+  string guidance = 2;
+  // Optional lyrics context so the style matches the song's mood.
+  string lyrics = 3;
+  // Whether the target track is instrumental.
+  bool instrumental = 4;
+}
+
+// Refined style tags returned by POST /v0/styles/upsample.
+message V0UpsampleStyleResponse {
+  // Expanded and refined style tags returned by Suno.
+  string style = 1 [(google.api.field_behavior) = REQUIRED];
 }
 
 // Creates a voice from a source recording and its approved verification.
@@ -1124,6 +1198,19 @@ message V0AlignedWord {
     json_name = "p_align",
     (google.api.field_behavior) = REQUIRED
   ];
+}
+
+// Normalized waveform amplitude samples of an audio clip (gateway extension).
+message V0AudioWaveformResponse {
+  // Audio clip ID.
+  string audio_id = 1 [
+    json_name = "audio_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Status of the waveform lookup: "processing", "complete", or "unavailable".
+  string status = 2 [(google.api.field_behavior) = REQUIRED];
+  // Normalized waveform amplitude values from Suno upstream. Empty unless "complete".
+  repeated double waveform = 3 [(google.api.field_behavior) = REQUIRED];
 }
 
 // An upload session: where to send an audio file.

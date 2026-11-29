@@ -42,6 +42,7 @@ const (
 	TaskSunoMediaIngest = "suno:media_ingest"
 	TaskSunoSweepClips  = "suno:sweep_clips"
 	TaskSunoMIDI        = "suno:midi"
+	TaskSunoExportWAV   = "suno:export_wav"
 
 	// How soon a clip is first asked about. How long it is asked for, and
 	// everything else an operator may change, is the tuning's.
@@ -229,12 +230,19 @@ type SunoMIDIPayload struct {
 	DeadlineAt time.Time `json:"deadline_at"`
 }
 
-// SunoClipQueue enqueues asynchronous clip submission, polling, MIDI transcription, and media ingestion tasks.
+// SunoExportWAVPayload is the Asynq payload for TaskSunoExportWAV.
+type SunoExportWAVPayload struct {
+	ClipID  string     `json:"clip_id"`
+	GroupID *uuid.UUID `json:"group_id,omitempty"`
+}
+
+// SunoClipQueue enqueues asynchronous clip submission, polling, MIDI transcription, WAV export, and media ingestion tasks.
 type SunoClipQueue interface {
 	EnqueueSubmit(ctx context.Context, payload SunoSubmitClipPayload, delay time.Duration) error
 	EnqueuePoll(ctx context.Context, payload SunoPollClipPayload, delay time.Duration) error
 	EnqueueMediaIngest(ctx context.Context, payload SunoMediaIngestPayload, delay time.Duration) error
 	EnqueueMIDI(ctx context.Context, payload SunoMIDIPayload, delay time.Duration) error
+	EnqueueExportWAV(ctx context.Context, payload SunoExportWAVPayload) error
 }
 
 // SunoMIDITranscriptionResult is returned by SunoMIDIDriver.TranscribeMIDI.

@@ -76,6 +76,8 @@ type sunoOAuthDriver struct {
 	voicePollEvery  time.Duration
 	uploadPollEvery time.Duration
 	uploadPollMax   time.Duration
+	lyricsPollEvery time.Duration
+	lyricsPollMax   time.Duration
 
 	// memKV is an in-memory fallback used only in unit tests when data == nil.
 	memMu sync.Mutex
@@ -147,6 +149,10 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 		return d.handleCreateSounds(ctx, in)
 	case in.Method == http.MethodPost && path == "/v0/speech":
 		return d.handleCreateSpeech(ctx, in)
+	case in.Method == http.MethodPost && path == "/v0/lyrics":
+		return d.handleCreateLyrics(ctx, in)
+	case in.Method == http.MethodPost && path == "/v0/styles/upsample":
+		return d.handleUpsampleStyle(ctx, in)
 	case in.Method == http.MethodPost && path == "/v0/audio/uploads":
 		return d.handleUploadAudio(ctx, in)
 	case in.Method == http.MethodPost && path == "/v0/audio/upload-sessions":
@@ -192,6 +198,8 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 			return d.handleGetAudioAnalysis(ctx, in, clipID)
 		case in.Method == http.MethodGet && sub == "lyrics-alignment":
 			return d.handleLyricsAlignment(ctx, in, clipID)
+		case in.Method == http.MethodGet && sub == "waveform":
+			return d.handleGetAudioWaveform(ctx, in, clipID)
 		}
 	}
 
@@ -467,9 +475,13 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
 	genReq.IsRemix = true
-	genReq.Task = "cover"
 	genReq.CoverClipID = strings.TrimSpace(clipID)
 	genReq.PersonaID = strings.TrimSpace(in.PersonaID)
+	if genReq.PersonaID != "" {
+		genReq.Task = "vox_cover"
+	} else {
+		genReq.Task = "cover"
+	}
 	genReq.Prompt = strings.TrimSpace(req.Lyrics)
 	genReq.Tags = strings.TrimSpace(req.Style)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
@@ -510,9 +522,14 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 	genReq.ContinueClipID = strings.TrimSpace(clipID)
 	genReq.ContinueAt = req.ContinueAt
 	// Studio refuses a continuation that names no task ("Inconsistent task
-	// and generation params"); its own clips carry task "extend".
-	genReq.Task = "extend"
+	// and generation params"); its own clips carry task "extend", or
+	// "vox_extend" when singing with a voice persona.
 	genReq.PersonaID = strings.TrimSpace(in.PersonaID)
+	if genReq.PersonaID != "" {
+		genReq.Task = "vox_extend"
+	} else {
+		genReq.Task = "extend"
+	}
 	genReq.Prompt = strings.TrimSpace(req.Lyrics)
 	genReq.Tags = strings.TrimSpace(req.Style)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)

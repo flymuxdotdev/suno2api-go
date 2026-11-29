@@ -37,7 +37,7 @@ func AACDecodingEnabled() bool { return aacCompiled }
 // errAudioUnsupported says what the gateway does decode. It goes with the
 // reason a recording is none of that; converting the file is the only way.
 var errAudioUnsupported = errors.New(
-	"the gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus)")
+	"the gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC and Opus), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus)")
 
 // errAACNotCompiled says this build does not decode AAC.
 var errAACNotCompiled = errors.New("this build does not decode AAC; build with -tags aacfdk")
@@ -177,11 +177,14 @@ func decoderFor(format audioFormat, b []byte) (codec.Decoder, error) {
 		return mp3codec.NewDecoder(r)
 
 	case formatMP4:
-		if !aacCompiled {
-			return nil, errAACNotCompiled
-		}
 		if err := validateMP4(b); err != nil {
 			return nil, err
+		}
+		if dec, err := mp4Opus(b); err != nil || dec != nil {
+			return dec, err
+		}
+		if !aacCompiled {
+			return nil, errAACNotCompiled
 		}
 		rd, err := mp4.NewReader(r)
 		if err != nil {
@@ -189,7 +192,7 @@ func decoderFor(format audioFormat, b []byte) (codec.Decoder, error) {
 		}
 		h := rd.Header()
 		if h.Extra.Config.ObjectType == 0 {
-			return nil, unsupportedAudio("an M4A or MP4 file whose audio is not AAC")
+			return nil, unsupportedAudio("an M4A or MP4 file whose audio is not AAC or Opus")
 		}
 		return aaccodec.NewDecoder(newAACEndGuard(rd.Packets()), h.Extra.Config)
 

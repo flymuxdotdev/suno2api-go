@@ -347,6 +347,27 @@ type SunoAccountStateRepo interface {
 	// ReleaseRefreshLock gives the right back, when token is the one it was
 	// taken with: a holder whose right ran out does not take the next one's.
 	ReleaseRefreshLock(ctx context.Context, accountID uuid.UUID, token string) error
+	// SetWAVDownloadCooldown marks an account as temporarily unable to export
+	// lossless WAV from Suno (e.g. plan lacks WAV or monthly download quota
+	// exhausted) without affecting its generation credits or main cooldown.
+	SetWAVDownloadCooldown(ctx context.Context, accountID uuid.UUID, ttl time.Duration, reason string) error
+	// IsWAVDownloadCooledDown reports whether upstream WAV download is
+	// currently cooled down for accountID.
+	IsWAVDownloadCooledDown(ctx context.Context, accountID uuid.UUID) (bool, string, error)
+	// SetWAVExportError stores a short-lived terminal error for an asynchronous
+	// WAV export task so the polling client receives the exact HTTP error code.
+	SetWAVExportError(ctx context.Context, key string, state *SunoWAVExportError, ttl time.Duration) error
+	// TakeWAVExportError atomically reads and deletes any recorded terminal WAV
+	// export error so it is surfaced once and a subsequent retry starts fresh.
+	TakeWAVExportError(ctx context.Context, key string) (*SunoWAVExportError, error)
+}
+
+// SunoWAVExportError records a terminal failure produced by a background
+// suno:export_wav Asynq worker for handoff to the polling download request.
+type SunoWAVExportError struct {
+	StatusCode int    `json:"status_code"`
+	Code       string `json:"code"`
+	Message    string `json:"message"`
 }
 
 // SunoOAuthClient talks to Suno's Clerk auth host (auth.suno.com) and Studio

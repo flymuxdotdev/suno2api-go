@@ -143,8 +143,8 @@ func validateMP4Boxes(buf []byte, fileSize uint64, depth int) error {
 					return err
 				}
 			}
-		case "mp4a":
-			// Fixed 28-byte AudioSampleEntry header before child boxes (esds, ...).
+		case "mp4a", "Opus":
+			// Fixed 28-byte AudioSampleEntry header before child boxes (esds, dOps, ...).
 			if len(payload) >= 28 {
 				if err := validateMP4Boxes(payload[28:], fileSize, depth+1); err != nil {
 					return err

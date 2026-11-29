@@ -1608,8 +1608,12 @@ paths:
                  the file is prepared (call again in a few seconds), then `ok` with a signed
                  `url` that works until `expires_at`.
 
-                 The gateway serves the audio from its own storage, so a download never
-                 spends a Suno download credit.
+                 For `mp3`, the gateway serves audio from its own storage (fetching and
+                 decrypting on demand for external clips not yet cached locally). For `wav`,
+                 it prefers Suno's lossless WAV export on the clip's owning account and
+                 falls back to transcoding the decrypted audio to full-length stereo PCM
+                 WAV when the owning account is unavailable or cannot export WAV, caching
+                 the result in object storage.
             operationId: SunoV0GatewayService_V0DownloadAudio
             parameters:
                 - name: id
@@ -1863,6 +1867,55 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}/waveform:
+        get:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                **Gateway extension.** Returns Suno's normalized audio waveform amplitude
+                 samples for the clip, suitable for rendering a seekbar or waveform preview.
+
+                 Served directly from Suno upstream without local audio decoding. `status`
+                 reads `complete` when waveform samples are available, `processing` while
+                 Suno is still preparing them, or `unavailable` when no waveform data exists
+                 upstream.
+            operationId: SunoV0GatewayService_V0GetAudioWaveform
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip, upload session, or MIDI upload ID.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0AudioWaveformResponse'
+    /v0/lyrics:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                **Gateway extension.** Generates standalone song lyrics synchronously from
+                 a prompt and optional style tags. Returns the finished `title` and `text`
+                 directly (typically 3–6 seconds, 0 Suno credits).
+            operationId: SunoV0GatewayService_V0CreateLyrics
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0CreateLyricsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0LyricsResponse'
     /v0/midi/uploads:
         post:
             tags:
@@ -1956,6 +2009,27 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/styles/upsample:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                **Gateway extension.** Expands and refines short style tags into detailed
+                 Suno production/style tags synchronously (0 Suno credits).
+            operationId: SunoV0GatewayService_V0UpsampleStyle
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0UpsampleStyleRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0UpsampleStyleResponse'
     /v0/tasks/{id}:
         get:
             tags:
@@ -3138,6 +3212,26 @@ components:
                         - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
                     description: The control sliders the clip was generated with, when any were set.
             description: Generation metadata of an audio clip.
+        suno.v0.V0AudioWaveformResponse:
+            required:
+                - audio_id
+                - status
+                - waveform
+            type: object
+            properties:
+                audio_id:
+                    type: string
+                    description: Audio clip ID.
+                status:
+                    type: string
+                    description: 'Status of the waveform lookup: "processing", "complete", or "unavailable".'
+                waveform:
+                    type: array
+                    items:
+                        type: number
+                        format: double
+                    description: Normalized waveform amplitude values from Suno upstream. Empty unless "complete".
+            description: Normalized waveform amplitude samples of an audio clip (gateway extension).
         suno.v0.V0CoverAudioRequest:
             required:
                 - id
@@ -3221,8 +3315,10 @@ components:
                 voice_id:
                     type: string
                     description: |-
-                        ID of a voice to sing the lyrics, from `GET /v0/voices`. A voice always
-                         sings, so it overrides `instrumental`. Only `POST /v0/audio` honours it.
+                        ID of a voice to sing the lyrics, from POST /v0/voices. A voice always
+                         sings, so it overrides `instrumental`. Supported by POST /v0/audio,
+                         POST /v0/audio/{id}/covers, POST /v0/audio/{id}/extensions, and
+                         POST /v0/speech.
                          The voice ID is the gateway's and outlives the upstream account that
                          created it: when that account can no longer be used, the gateway
                          rebuilds the voice on another one, and a generation asked for in the
@@ -3237,6 +3333,22 @@ components:
                 idempotency_key:
                     type: string
                     description: 'Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.'
+        suno.v0.V0CreateLyricsRequest:
+            type: object
+            properties:
+                prompt:
+                    type: string
+                    description: Theme, idea, or topic for the generated lyrics.
+                style:
+                    type: string
+                    description: Optional musical style tags passed to Suno as `tags`.
+                gen_type:
+                    type: string
+                    description: Optional generation type passed to Suno as `gen_type`. Defaults to "full".
+                instrumental:
+                    type: boolean
+                    description: Optional instrumental flag passed to Suno as `make_instrumental`. Defaults to false.
+            description: Standalone lyrics generation request (gateway extension).
         suno.v0.V0CreateSoundsRequest:
             required:
                 - description
@@ -3587,6 +3699,19 @@ components:
                         $ref: '#/components/schemas/suno.v0.V0AlignedWord'
                     description: One entry per word. Empty for an instrumental.
             description: Word-level timing of a clip's lyrics.
+        suno.v0.V0LyricsResponse:
+            required:
+                - title
+                - text
+            type: object
+            properties:
+                title:
+                    type: string
+                    description: Generated song title.
+                text:
+                    type: string
+                    description: Generated song lyrics.
+            description: Generated lyrics returned by POST /v0/lyrics.
         suno.v0.V0MIDIInstrument:
             required:
                 - name
@@ -3950,6 +4075,33 @@ components:
                  the customer's reading of the verification phrase. Sent as
                  multipart/form-data. Modelled on the Suno Android app; field meanings are
                  inferred from its model.
+        suno.v0.V0UpsampleStyleRequest:
+            required:
+                - style
+            type: object
+            properties:
+                style:
+                    type: string
+                    description: Original style tags or short musical description to refine.
+                guidance:
+                    type: string
+                    description: Optional direction or guidance for how to refine the style.
+                lyrics:
+                    type: string
+                    description: Optional lyrics context so the style matches the song's mood.
+                instrumental:
+                    type: boolean
+                    description: Whether the target track is instrumental.
+            description: Style upsampling request (gateway extension).
+        suno.v0.V0UpsampleStyleResponse:
+            required:
+                - style
+            type: object
+            properties:
+                style:
+                    type: string
+                    description: Expanded and refined style tags returned by Suno.
+            description: Refined style tags returned by POST /v0/styles/upsample.
         suno.v0.V0VoiceItem:
             required:
                 - id

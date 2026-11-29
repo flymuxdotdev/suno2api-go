@@ -97,9 +97,11 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	sunoClipPipelineUC := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoTaskRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUC, sunoProxyUC, sunoDrivers)
 	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo))
 	sunoClipPipelineUC.UseTuningSource(tuningStore)
+	audioConverter := data.NewAudioConverter()
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)
 	sunoGatewayUC.UseTuningSource(tuningStore)
 	sunoGatewayUC.UseGroups(sunoGroupRepo)
+	sunoGatewayUC.UseAudioConverter(audioConverter)
 
 	sunoVoiceUC := biz.NewSunoVoiceUsecase(
 		data.NewSunoVoiceRepo(d),
@@ -113,7 +115,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 		objectStore,
 		sunoDrivers,
 		biz.NewDynamicVoiceCloner(settingRepo, box, voiceClonerFactory),
-		data.NewAudioConverter(),
+		audioConverter,
 		data.NewSunoVoiceQueue(d, tuningStore),
 		sunoUsageLogRepo,
 	)

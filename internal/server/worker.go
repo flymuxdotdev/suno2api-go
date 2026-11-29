@@ -30,9 +30,19 @@ var sunoTasks = map[string]bool{
 	biz.TaskSunoPollClip:       true,
 	biz.TaskSunoMediaIngest:    true,
 	biz.TaskSunoMIDI:           true,
+	biz.TaskSunoExportWAV:      true,
 	biz.TaskSunoVoiceRecording: true,
 	biz.TaskSunoVoiceBind:      true,
 	biz.TaskSunoSweepClips:     true,
+}
+
+var wavExportRetryBackoff = []time.Duration{
+	4 * time.Second,
+	6 * time.Second,
+	8 * time.Second,
+	10 * time.Second,
+	15 * time.Second,
+	20 * time.Second,
 }
 
 // scheduledTask is one task the scheduler enqueues on its own. Unique keeps
@@ -131,6 +141,16 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 			Logger:          logger,
 			ShutdownTimeout: 10 * time.Second,
 			RetryDelayFunc: func(n int, err error, t *asynq.Task) time.Duration {
+				if t != nil && t.Type() == biz.TaskSunoExportWAV {
+					idx := n - 1
+					if idx < 0 {
+						idx = 0
+					}
+					if idx >= len(wavExportRetryBackoff) {
+						idx = len(wavExportRetryBackoff) - 1
+					}
+					return wavExportRetryBackoff[idx]
+				}
 				if t != nil && sunoTasks[t.Type()] {
 					base := time.Duration(1<<min(n, 5)) * 5 * time.Second
 					if base > 2*time.Minute {

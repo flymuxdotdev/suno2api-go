@@ -212,6 +212,8 @@ type SunoGatewayUsecase struct {
 	drivers      map[string]SunoDriver
 	voices       *SunoVoiceUsecase
 	groups       SunoGroupRepo
+	audio        AudioConverter
+	wavSem       chan struct{}
 	tuning       SunoTuning
 	tuningSource SunoTuningSource
 	now          func() time.Time
@@ -247,6 +249,7 @@ func NewSunoGatewayUsecase(
 		proxies:   proxies,
 		pipeline:  pipeline,
 		drivers:   dm,
+		wavSem:    make(chan struct{}, sunoWAVTranscodeConcurrency),
 		tuning:    DefaultSunoTuning(),
 		now:       func() time.Time { return time.Now().UTC() },
 	}
@@ -262,6 +265,12 @@ func (uc *SunoGatewayUsecase) UseVoices(voices *SunoVoiceUsecase) {
 // when selecting candidate accounts.
 func (uc *SunoGatewayUsecase) UseGroups(groups SunoGroupRepo) {
 	uc.groups = groups
+}
+
+// UseAudioConverter equips the gateway with a pure-Go audio converter used
+// for fallback stereo WAV transcoding when lossless upstream WAV is unavailable.
+func (uc *SunoGatewayUsecase) UseAudioConverter(audio AudioConverter) {
+	uc.audio = audio
 }
 
 // UseTuning sets what an operator may change about the pool: how long an
@@ -323,15 +332,19 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}
 
-	// 3. Local-read fast paths: GET /v0/tasks/{id}, GET /v0/audio/{id}, and
-	// POST /v0/audio/{id}/download read strictly from local DB + ObjectStore
-	// without ever touching upstream accounts or exposing upstream CDN URLs.
+	// 3. Local-read fast paths: GET /v0/tasks/{id}, POST /v0/audio/{id}/download,
+	// and GET /v0/audio/{id}. Downloads serve from local storage when cached,
+	// and for WAV or external clips orchestrate lossless export / playback
+	// decryption and stereo WAV fallback.
 	if route.LocalTaskRead {
 		return uc.handleLocalTaskRead(ctx, reqID, route.AffinityID)
 	}
+	if route.LocalDownload {
+		return uc.handleDownload(ctx, reqID, key, route, req.Body)
+	}
 	if route.LocalClipRead {
 		if uc.pipeline != nil {
-			if resp := uc.tryLocalClipRead(ctx, reqID, route, req.Body); resp != nil {
+			if resp := uc.tryLocalClipRead(ctx, reqID, route); resp != nil {
 				return resp
 			}
 		}
@@ -915,7 +928,13 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 			}
 		}
 		if a.CooldownUntil != nil && a.CooldownUntil.After(now) {
-			continue
+			// Credit-only cooldowns (out_of_credits / past_due) only block
+			// credit-consuming operations; zero-credit routes (lyrics, style
+			// upsampling, uploads, full-song, external playback decrypt) can
+			// still use the account while it is otherwise healthy.
+			if !route.FreeCredits || !isCreditsOnlyCooldown(a) {
+				continue
+			}
 		}
 		drv := uc.drivers[a.AuthType]
 		if drv == nil || !drv.Supports(cap) {
@@ -1228,7 +1247,7 @@ func (uc *SunoGatewayUsecase) handleLocalTaskRead(ctx context.Context, reqID, ra
 	}
 }
 
-func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string, route SunoGatewayRoute, body []byte) *SunoGatewayResponse {
+func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string, route SunoGatewayRoute) *SunoGatewayResponse {
 	clip, err := uc.pipeline.GetClip(ctx, route.AffinityID)
 	if errors.Is(err, ErrSunoClipNotFound) || (err == nil && clip == nil) {
 		return nil
@@ -1236,69 +1255,6 @@ func (uc *SunoGatewayUsecase) tryLocalClipRead(ctx context.Context, reqID string
 	if err != nil {
 		log.Error("suno gateway local clip lookup failed", "request_id", reqID, "clip_id", route.AffinityID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
-	}
-	if route.LocalDownload {
-		var req V0DownloadAudioRequest
-		_ = json.Unmarshal(body, &req)
-		format := strings.ToLower(strings.TrimSpace(req.Format))
-		storedFmt := audioExtFromObjectKey(clip.AudioObjectKey)
-		if format == "wav" && storedFmt != "wav" {
-			return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", `wav format is not supported by this gateway; use "mp3"`)
-		}
-		if format == "" {
-			format = storedFmt
-		}
-		if req.Confirm == nil || !*req.Confirm {
-			msg := "Call again with confirm: true to mint a download URL."
-			preview := V0AudioDownloadResponse{
-				Status:  "requires_credit",
-				Format:  format,
-				Message: &msg,
-			}
-			raw, _ := json.Marshal(preview)
-			return &SunoGatewayResponse{
-				StatusCode:  http.StatusOK,
-				ContentType: "application/json",
-				Body:        raw,
-				RequestID:   reqID,
-			}
-		}
-		if clip.AudioObjectKey == "" {
-			if clip.UpstreamStatus == ClipUpstreamError || clip.UpstreamStatus == ClipUpstreamUnknown || clip.MediaStatus == ClipMediaFailed {
-				return v0ErrorResponse(reqID, http.StatusUnprocessableEntity, "not_ready", "Audio clip failed to generate or ingest")
-			}
-			msg := "the file is being prepared; call again in a few seconds"
-			pending := V0AudioDownloadResponse{
-				Status:  "processing",
-				Format:  format,
-				Message: &msg,
-			}
-			raw, _ := json.Marshal(pending)
-			return &SunoGatewayResponse{
-				StatusCode:  http.StatusOK,
-				ContentType: "application/json",
-				Body:        raw,
-				RequestID:   reqID,
-			}
-		}
-		dl, ok, derr := uc.pipeline.BuildLocalDownloadResponse(ctx, clip, format)
-		if errors.Is(derr, ErrSunoUnsupportedFormat) {
-			return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", `wav format is not supported by this gateway; use "mp3"`)
-		}
-		if derr != nil {
-			log.Error("suno gateway presign clip download failed", "request_id", reqID, "clip_id", clip.ClipID, "err", derr)
-			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to generate download URL")
-		}
-		if !ok {
-			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Media storage is unavailable")
-		}
-		raw, _ := json.Marshal(dl)
-		return &SunoGatewayResponse{
-			StatusCode:  http.StatusOK,
-			ContentType: "application/json",
-			Body:        raw,
-			RequestID:   reqID,
-		}
 	}
 
 	out := uc.pipeline.BuildClientClipResponse(ctx, clip)

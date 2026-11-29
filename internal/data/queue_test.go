@@ -168,6 +168,111 @@ func TestSunoClipQueueSchedulesAWaitIntegration(t *testing.T) {
 	}
 }
 
+func TestSunoClipQueueExportWAVTaskIDDedupAndReleaseIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	queue := NewSunoClipQueue(d, biz.StaticSunoTuning{Tuning: biz.DefaultSunoTuning()})
+
+	var (
+		mu         sync.Mutex
+		deliveries int
+	)
+	mux := asynq.NewServeMux()
+	mux.HandleFunc(biz.TaskSunoExportWAV, func(ctx context.Context, task *asynq.Task) error {
+		mu.Lock()
+		deliveries++
+		n := deliveries
+		mu.Unlock()
+		if n == 1 {
+			// Simulate Suno convert_wav still processing: retry once.
+			return context.DeadlineExceeded
+		}
+		return nil
+	})
+	server := asynq.NewServerFromRedisClient(d.rdb, asynq.Config{
+		Concurrency: 1,
+		Logger:      quietLogger{},
+		RetryDelayFunc: func(int, error, *asynq.Task) time.Duration {
+			return 200 * time.Millisecond
+		},
+	})
+	if err := server.Start(mux); err != nil {
+		t.Fatalf("start worker: %v", err)
+	}
+	defer server.Shutdown()
+
+	clipID := "44444444-4444-4444-8444-444444444444"
+	for range 3 {
+		if err := queue.EnqueueExportWAV(ctx, biz.SunoExportWAVPayload{ClipID: clipID}); err != nil {
+			t.Fatalf("EnqueueExportWAV: %v", err)
+		}
+	}
+	waitFor(t, 15*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return deliveries >= 2
+	})
+	// After the task finishes cleanly (returns nil), TaskID is immediately freed
+	// so a fresh export cycle can be enqueued and delivered.
+	waitFor(t, 5*time.Second, func() bool {
+		if err := queue.EnqueueExportWAV(ctx, biz.SunoExportWAVPayload{ClipID: clipID}); err != nil {
+			return false
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return deliveries >= 3
+	})
+}
+
+func TestSunoClipQueueExportWAVReclaimsArchivedTaskIDIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	queue := NewSunoClipQueue(d, biz.StaticSunoTuning{Tuning: biz.DefaultSunoTuning()})
+
+	var (
+		mu         sync.Mutex
+		deliveries int
+	)
+	mux := asynq.NewServeMux()
+	mux.HandleFunc(biz.TaskSunoExportWAV, func(ctx context.Context, task *asynq.Task) error {
+		mu.Lock()
+		deliveries++
+		n := deliveries
+		mu.Unlock()
+		if n == 1 {
+			// Force the first run into Asynq's archived queue (simulating panic/SkipRetry/hard timeout).
+			return asynq.SkipRetry
+		}
+		return nil
+	})
+	server := asynq.NewServerFromRedisClient(d.rdb, asynq.Config{Concurrency: 1, Logger: quietLogger{}})
+	if err := server.Start(mux); err != nil {
+		t.Fatalf("start worker: %v", err)
+	}
+	defer server.Shutdown()
+
+	clipID := "55555555-5555-4555-8555-555555555555"
+	if err := queue.EnqueueExportWAV(ctx, biz.SunoExportWAVPayload{ClipID: clipID}); err != nil {
+		t.Fatalf("EnqueueExportWAV first: %v", err)
+	}
+	insp := asynq.NewInspectorFromRedisClient(d.rdb)
+	t.Cleanup(func() { _ = insp.Close() })
+	waitFor(t, 10*time.Second, func() bool {
+		info, err := insp.GetTaskInfo("default", "suno:wav:"+clipID)
+		return err == nil && info.State == asynq.TaskStateArchived
+	})
+
+	// EnqueueExportWAV must reclaim the archived TaskID and run a fresh attempt.
+	if err := queue.EnqueueExportWAV(ctx, biz.SunoExportWAVPayload{ClipID: clipID}); err != nil {
+		t.Fatalf("EnqueueExportWAV after archive: %v", err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return deliveries >= 2
+	})
+}
+
 func waitFor(t *testing.T, limit time.Duration, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(limit)

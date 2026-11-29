@@ -109,6 +109,103 @@ func (audioConverter) ToWAVRange(ctx context.Context, input []byte, ext string, 
 	}, nil
 }
 
+// ToStereoWAV decodes input (mp3, m4a/aac/opus, wav, flac, ogg, webm) and
+// streams a full-length 16-bit PCM WAV preserving the original sample rate and
+// channels. It fails with an error instead of silently truncating when audio
+// exceeds maxRangeDecodeSeconds (15 minutes).
+func (audioConverter) ToStereoWAV(ctx context.Context, input []byte, ext string) ([]byte, error) {
+	return toStereoWAVWithLimit(ctx, input, ext, maxRangeDecodeSeconds)
+}
+
+func toStereoWAVWithLimit(ctx context.Context, input []byte, ext string, maxSeconds float64) (wav []byte, err error) {
+	if len(input) == 0 {
+		return nil, errors.New("audio is empty")
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			log.Warn("audio decoder faulted during stereo wav transcode", "err", p)
+			wav, err = nil, fmt.Errorf("%w: %v", errDecoderFault, p)
+		}
+	}()
+
+	dec, format, err := openAudioDecoder(input, ext)
+	if err != nil {
+		return nil, err
+	}
+	buf := make([]float64, decodeChunk)
+	audio, rerr := dec.Read(buf)
+	if rerr != nil && !errors.Is(rerr, io.EOF) {
+		return nil, fmt.Errorf("the %s file could not be decoded: %w", format, rerr)
+	}
+	rate, channels := dec.SampleRate(), dec.Channels()
+	if channels < 1 || channels > maxChannels || rate < minSampleRate || rate > maxSampleRate {
+		return nil, unsupportedAudio(fmt.Sprintf("%d Hz audio with %d channels", rate, channels))
+	}
+	maxFrames := int(maxSeconds * float64(rate))
+	if maxFrames < 1 {
+		maxFrames = 1
+	}
+
+	// Reserve 44 bytes for the RIFF/WAVE header and stream 16-bit PCM directly
+	// to avoid holding the entire track as float64 samples in memory.
+	out := make([]byte, 44, min(44+maxFrames*channels*2, 44+(1<<20)))
+	seenFrames := 0
+	exceededErr := fmt.Errorf("audio exceeds maximum %.0f-second WAV transcode limit", maxSeconds)
+	consume := func(in []float64) error {
+		frames := len(in) / channels
+		if frames == 0 {
+			return nil
+		}
+		if seenFrames+frames > maxFrames {
+			return exceededErr
+		}
+		n := frames * channels
+		out = appendPCM16Samples(out, in[:n])
+		seenFrames += frames
+		return nil
+	}
+
+	alignedChunk := (len(buf) / channels) * channels
+	if err := consume(audio.Data); err != nil {
+		return nil, err
+	}
+	for seenFrames < maxFrames && rerr == nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		want := alignedChunk
+		if rem := (maxFrames - seenFrames) * channels; rem < want {
+			want = rem
+		}
+		if audio, rerr = dec.Read(buf[:want]); rerr != nil && !errors.Is(rerr, io.EOF) {
+			return nil, fmt.Errorf("the %s file could not be decoded: %w", format, rerr)
+		}
+		if err := consume(audio.Data); err != nil {
+			return nil, err
+		}
+	}
+	if rerr != nil && !errors.Is(rerr, io.EOF) {
+		return nil, fmt.Errorf("the %s file could not be decoded: %w", format, rerr)
+	}
+	// If we filled maxFrames without reaching EOF, probe one frame further so
+	// longer tracks fail cleanly instead of being silently truncated and cached.
+	if seenFrames == maxFrames && rerr == nil {
+		probe, perr := dec.Read(buf[:channels])
+		if perr != nil && !errors.Is(perr, io.EOF) {
+			return nil, fmt.Errorf("the %s file could not be decoded: %w", format, perr)
+		}
+		if len(probe.Data)/channels > 0 {
+			return nil, exceededErr
+		}
+	}
+	dataBytes := len(out) - 44
+	if dataBytes == 0 {
+		return nil, errors.New("audio has no decodable samples")
+	}
+	writeWAVHeader(out, rate, channels, dataBytes)
+	return out, nil
+}
+
 // decodeMonoRange decodes a recording's [startSeconds, endSeconds] window to
 // mono float64 samples at its own rate, skipping samples before startSeconds
 // without buffering them, and resamples the kept slice to 44.1 kHz.
@@ -272,26 +369,46 @@ func mixDown(dst, interleaved []float64, channels int) []float64 {
 
 // encodeWAV writes samples as a 44.1 kHz mono 16-bit PCM WAV file.
 func encodeWAV(samples []float64) []byte {
+	return encodePCM16WAV(samples, wavSampleRate, wavChannels)
+}
+
+// encodePCM16WAV writes interleaved float64 samples as a 16-bit PCM RIFF/WAVE
+// file with the given sample rate and channel count.
+func encodePCM16WAV(samples []float64, sampleRate, channels int) []byte {
 	data := len(samples) * 2
-	out := make([]byte, 44+data)
+	out := make([]byte, 44, 44+data)
+	writeWAVHeader(out, sampleRate, channels, data)
+	return appendPCM16Samples(out, samples)
+}
+
+func writeWAVHeader(out []byte, sampleRate, channels, dataBytes int) {
 	copy(out[0:], "RIFF")
-	binary.LittleEndian.PutUint32(out[4:], uint32(36+data))
+	binary.LittleEndian.PutUint32(out[4:], uint32(36+dataBytes))
 	copy(out[8:], "WAVEfmt ")
 	binary.LittleEndian.PutUint32(out[16:], 16)
-	// PCM, one channel, 44.1 kHz, 16 bits: 88,200 bytes a second (705.6 kbps).
-	binary.LittleEndian.PutUint16(out[20:], 1)
-	binary.LittleEndian.PutUint16(out[22:], wavChannels)
-	binary.LittleEndian.PutUint32(out[24:], wavSampleRate)
-	binary.LittleEndian.PutUint32(out[28:], wavSampleRate*2)
-	binary.LittleEndian.PutUint16(out[32:], 2)
+	binary.LittleEndian.PutUint16(out[20:], 1) // PCM
+	binary.LittleEndian.PutUint16(out[22:], uint16(channels))
+	binary.LittleEndian.PutUint32(out[24:], uint32(sampleRate))
+	binary.LittleEndian.PutUint32(out[28:], uint32(sampleRate*channels*2))
+	binary.LittleEndian.PutUint16(out[32:], uint16(channels*2))
 	binary.LittleEndian.PutUint16(out[34:], 16)
 	copy(out[36:], "data")
-	binary.LittleEndian.PutUint32(out[40:], uint32(data))
-	for i, s := range samples {
-		s = max(-1, min(1, s))
-		binary.LittleEndian.PutUint16(out[44+i*2:], uint16(int16(math.Round(s*32767))))
+	binary.LittleEndian.PutUint32(out[40:], uint32(dataBytes))
+}
+
+func appendPCM16Samples(dst []byte, samples []float64) []byte {
+	for _, s := range samples {
+		if math.IsNaN(s) || math.IsInf(s, 0) {
+			s = 0
+		} else if s < -1 {
+			s = -1
+		} else if s > 1 {
+			s = 1
+		}
+		v := uint16(int16(math.Round(s * 32767)))
+		dst = append(dst, byte(v), byte(v>>8))
 	}
-	return out
+	return dst
 }
 
 // wavDuration returns the playing time of a PCM WAV file by walking its
