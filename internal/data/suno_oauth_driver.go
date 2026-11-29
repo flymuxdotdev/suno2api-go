@@ -1041,7 +1041,7 @@ func freshAccessToken(ctx context.Context, in biz.SunoUpstreamRequest) string {
 	}
 	tok, err := in.FreshToken(ctx)
 	if err != nil || tok == "" {
-		log.Warn("suno oauth could not refresh the access token after solving a captcha", "err", err)
+		log.Warn("suno oauth could not refresh the access token; reusing previous token", "err", err)
 		return in.AccessToken
 	}
 	return tok

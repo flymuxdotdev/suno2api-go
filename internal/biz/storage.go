@@ -326,8 +326,8 @@ func (uc *SettingUsecase) ObjectStorage(ctx context.Context) (ObjectStorageSetti
 }
 
 func objectStorageRouteChanged(cur storedObjectStorageSettings, next ObjectStorageSettingsInput) bool {
-	return !strings.EqualFold(normalizeObjectStorageEndpoint(next.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
-		!strings.EqualFold(normalizeObjectStorageEndpoint(next.PublicEndpoint), normalizeObjectStorageEndpoint(cur.PublicEndpoint)) ||
+	return !sameHTTPURL(normalizeObjectStorageEndpoint(next.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
+		!sameHTTPURL(normalizeObjectStorageEndpoint(next.PublicEndpoint), normalizeObjectStorageEndpoint(cur.PublicEndpoint)) ||
 		strings.TrimSpace(next.Bucket) != strings.TrimSpace(cur.Bucket) ||
 		strings.Trim(strings.TrimSpace(next.KeyPrefix), "/") != strings.Trim(strings.TrimSpace(cur.KeyPrefix), "/")
 }

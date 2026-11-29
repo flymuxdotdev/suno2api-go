@@ -145,12 +145,13 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 
 // failoverResult summarizes the outcome of runWithFailover across candidates.
 type failoverResult[T any] struct {
-	Value        T
-	Account      *SunoAccount
-	Attempts     []SunoUsageAttempt
-	LastErr      *SunoFailoverError
-	AnyRetryable bool
-	Succeeded    bool
+	Value                T
+	Account              *SunoAccount
+	Attempts             []SunoUsageAttempt
+	LastErr              *SunoFailoverError
+	AnyRetryable         bool
+	SawPreviewUnresolved bool
+	Succeeded            bool
 }
 
 // runWithFailover executes attemptFn across ordered candidates using unified
@@ -229,8 +230,16 @@ func runWithFailover[T any](
 		}
 
 		res.LastErr = fe
+		if fe.UpstreamCode == SunoCodePreviewUnresolved {
+			res.SawPreviewUnresolved = true
+		}
 		if fe.RetryableLater {
 			res.AnyRetryable = true
+		}
+		if res.SawPreviewUnresolved {
+			// At least one attempt already submitted and spent real credits
+			// upstream; never allow another delayed requeue round.
+			res.AnyRetryable = false
 		}
 
 		if fe.ShouldFailover() {

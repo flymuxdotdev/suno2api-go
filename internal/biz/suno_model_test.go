@@ -274,3 +274,23 @@ func TestResolveAccountModelCustomWhitelistPreservesMV(t *testing.T) {
 		t.Fatal("expected unknown-other to be excluded by whitelist")
 	}
 }
+
+func TestGroupAllowlistDoesNotAdmitUnknownCustomModelViaV6Fallback(t *testing.T) {
+	// Unknown model name "my-v5" defaults RequiredModel to chirp-hawk in the
+	// service layer; a group that only allows ["v6"] must refuse "my-v5".
+	if groupAllowsModel([]string{"v6"}, "my-v5", StudioModelFor("my-v5")) {
+		t.Fatal("group [v6] must NOT admit unknown custom model my-v5 via chirp-hawk fallback")
+	}
+	if groupAllowsModel([]string{StudioModelV6}, "my-v5", StudioModelFor("my-v5")) {
+		t.Fatal("group [chirp-hawk] must NOT admit unknown custom model my-v5 via fallback")
+	}
+	if !groupAllowsModel([]string{"v6", "my-v5"}, "my-v5", StudioModelFor("my-v5")) {
+		t.Fatal("group [v6, my-v5] should admit explicitly listed custom model my-v5")
+	}
+	if !groupAllowsModel([]string{"v6"}, "", StudioModelV6) {
+		t.Fatal("group [v6] should still admit default empty model (v6)")
+	}
+	if !groupAllowsModel([]string{"v6"}, "v6", StudioModelV6) {
+		t.Fatal("group [v6] should admit known v6")
+	}
+}

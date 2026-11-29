@@ -88,7 +88,14 @@ func (d *sunoOAuthDriver) TranscribeMIDI(ctx context.Context, in biz.SunoUpstrea
 	case "complete", "completed", "succeeded", "success":
 		// Ready for encoding below.
 	case "":
-		if len(resp.Instruments) == 0 {
+		hasNotes := false
+		for _, inst := range resp.Instruments {
+			if len(inst.Notes) > 0 {
+				hasNotes = true
+				break
+			}
+		}
+		if !hasNotes {
 			return nil, &biz.SunoUpstreamError{
 				StatusCode: http.StatusBadGateway,
 				Code:       "upstream_error",
@@ -96,12 +103,12 @@ func (d *sunoOAuthDriver) TranscribeMIDI(ctx context.Context, in biz.SunoUpstrea
 			}
 		}
 	default:
-		if len(resp.Instruments) == 0 {
-			return &biz.SunoMIDITranscriptionResult{
-				Status:  "processing",
-				Message: "MIDI transcription is in progress.",
-			}, nil
-		}
+		// Any unrecognized non-empty state (e.g. "postprocessing") must keep
+		// polling instead of writing a potentially partial or empty MIDI file.
+		return &biz.SunoMIDITranscriptionResult{
+			Status:  "processing",
+			Message: "MIDI transcription is in progress.",
+		}, nil
 	}
 
 	if d.store == nil {

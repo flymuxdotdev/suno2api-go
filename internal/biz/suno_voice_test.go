@@ -72,6 +72,9 @@ func (r *memVoiceRepo) EnrolVoice(_ context.Context, v *SunoVoice, inst *SunoVoi
 func (r *memVoiceRepo) EnrolClipVoice(_ context.Context, v *SunoVoice, inst *SunoVoiceInstance) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if _, exists := r.voices[v.ID]; exists {
+		return errors.New("duplicate key value violates unique constraint suno_voices_pkey")
+	}
 	voice := *v
 	if voice.Source == "" {
 		voice.Source = VoiceSourceGeneratedClip

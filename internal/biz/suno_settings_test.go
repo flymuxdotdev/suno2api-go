@@ -295,7 +295,7 @@ func TestDelegatedSettingRoleCannotChangeSensitiveTargetsOrProbe(t *testing.T) {
 	if _, err := uc.SaveVoice(super, VoiceSettingsInput{
 		Enabled:        true,
 		Provider:       VoiceProviderVolcengine,
-		BaseURL:        "https://openspeech.bytedance.com",
+		BaseURL:        "https://openspeech.bytedance.com/api/v1",
 		APIKey:         "voice-key",
 		TimeoutSeconds: 45,
 	}); err != nil {
@@ -304,7 +304,7 @@ func TestDelegatedSettingRoleCannotChangeSensitiveTargetsOrProbe(t *testing.T) {
 	if _, err := uc.SaveCaptcha(super, CaptchaSettingsInput{
 		Enabled:        true,
 		Provider:       CaptchaProviderYesCaptcha,
-		BaseURL:        "https://api.yescaptcha.com",
+		BaseURL:        "https://api.yescaptcha.com/v1/api",
 		ClientKey:      "cap-key",
 		TimeoutSeconds: 45,
 	}); err != nil {
@@ -355,36 +355,46 @@ func TestDelegatedSettingRoleCannotChangeSensitiveTargetsOrProbe(t *testing.T) {
 		t.Fatalf("delegated TestObjectStorage err = %v; want ErrForbidden", err)
 	}
 
-	// #2: Delegated admin cannot change Voice BaseURL or call TestVoice.
+	// #2 & #5: Delegated admin cannot change Voice BaseURL (including path casing) or call TestVoice.
 	if _, err := uc.SaveVoice(delegated, VoiceSettingsInput{
 		Enabled: true, Provider: VoiceProviderVolcengine, BaseURL: "https://evil.example.com", APIKey: "k2", TimeoutSeconds: 45,
 	}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("delegated SaveVoice BaseURL change err = %v; want ErrForbidden", err)
 	}
 	if _, err := uc.SaveVoice(delegated, VoiceSettingsInput{
-		Enabled: true, Provider: VoiceProviderVolcengine, BaseURL: "https://openspeech.bytedance.com", TimeoutSeconds: 60,
+		Enabled: true, Provider: VoiceProviderVolcengine, BaseURL: "https://openspeech.bytedance.com/api/V1", APIKey: "k2", TimeoutSeconds: 45,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("delegated SaveVoice path-case change err = %v; want ErrForbidden", err)
+	}
+	if _, err := uc.SaveVoice(delegated, VoiceSettingsInput{
+		Enabled: true, Provider: VoiceProviderVolcengine, BaseURL: "HTTPS://OPENSPEECH.BYTEDANCE.COM/api/v1", TimeoutSeconds: 60,
 	}); err != nil {
-		t.Fatalf("delegated SaveVoice timeout-only change failed: %v", err)
+		t.Fatalf("delegated SaveVoice host-case/timeout-only change failed: %v", err)
 	}
 	if _, err := uc.TestVoice(delegated, VoiceSettingsInput{
-		Provider: VoiceProviderVolcengine, BaseURL: "https://openspeech.bytedance.com",
+		Provider: VoiceProviderVolcengine, BaseURL: "https://openspeech.bytedance.com/api/v1",
 	}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("delegated TestVoice err = %v; want ErrForbidden", err)
 	}
 
-	// #2: Delegated admin cannot change Captcha BaseURL or call TestCaptcha.
+	// #2 & #5: Delegated admin cannot change Captcha BaseURL (including path casing) or call TestCaptcha.
 	if _, err := uc.SaveCaptcha(delegated, CaptchaSettingsInput{
 		Enabled: true, Provider: CaptchaProviderYesCaptcha, BaseURL: "https://evil.example.com", ClientKey: "k2", TimeoutSeconds: 45,
 	}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("delegated SaveCaptcha BaseURL change err = %v; want ErrForbidden", err)
 	}
 	if _, err := uc.SaveCaptcha(delegated, CaptchaSettingsInput{
-		Enabled: true, Provider: CaptchaProviderYesCaptcha, BaseURL: "https://api.yescaptcha.com", TimeoutSeconds: 60,
+		Enabled: true, Provider: CaptchaProviderYesCaptcha, BaseURL: "https://api.yescaptcha.com/v1/API", ClientKey: "k2", TimeoutSeconds: 45,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("delegated SaveCaptcha path-case change err = %v; want ErrForbidden", err)
+	}
+	if _, err := uc.SaveCaptcha(delegated, CaptchaSettingsInput{
+		Enabled: true, Provider: CaptchaProviderYesCaptcha, BaseURL: "HTTPS://API.YESCAPTCHA.COM/v1/api", TimeoutSeconds: 60,
 	}); err != nil {
-		t.Fatalf("delegated SaveCaptcha timeout-only change failed: %v", err)
+		t.Fatalf("delegated SaveCaptcha host-case/timeout-only change failed: %v", err)
 	}
 	if _, err := uc.TestCaptcha(delegated, CaptchaSettingsInput{
-		Provider: CaptchaProviderYesCaptcha, BaseURL: "https://api.yescaptcha.com",
+		Provider: CaptchaProviderYesCaptcha, BaseURL: "https://api.yescaptcha.com/v1/api",
 	}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("delegated TestCaptcha err = %v; want ErrForbidden", err)
 	}

@@ -130,8 +130,17 @@ func TestSunoOAuthDriverTranscribeMIDIRejectsEmptyAndUnknownStates(t *testing.T)
 		t.Fatalf("expected no MIDI written on empty response, got keys: %v", store.data)
 	}
 
-	// 2. Unknown non-empty state with 0 instruments -> processing, nothing written.
-	body = `{"state":"postprocessing"}`
+	// 2. Empty state with 0-note instrument track -> 502 upstream_error, nothing written.
+	body = `{"instruments":[{"name":"Piano","program":0,"notes":[]}]}`
+	if res, err := drv.TranscribeMIDI(context.Background(), biz.SunoUpstreamRequest{AccessToken: "jwt"}, "clip-empty-track"); err == nil || res != nil {
+		t.Fatalf("empty state 0-note track midi = (%+v, %v); want upstream error", res, err)
+	}
+	if len(store.data) != 0 {
+		t.Fatalf("expected no MIDI written on 0-note empty state, got keys: %v", store.data)
+	}
+
+	// 3. Unknown non-empty state (even with tracks present) -> processing, nothing written.
+	body = `{"state":"postprocessing","instruments":[{"name":"Piano","program":0,"notes":[]}]}`
 	res, err := drv.TranscribeMIDI(context.Background(), biz.SunoUpstreamRequest{AccessToken: "jwt"}, "clip-unknown")
 	if err != nil || res == nil || res.Status != "processing" {
 		t.Fatalf("unknown state midi = (%+v, %v); want processing", res, err)

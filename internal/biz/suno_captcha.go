@@ -273,7 +273,7 @@ func (uc *SettingUsecase) SaveCaptcha(ctx context.Context, in CaptchaSettingsInp
 	}
 	inBaseURL := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
 	routeChanged := inProvider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
-		!strings.EqualFold(inBaseURL, strings.TrimRight(strings.TrimSpace(existing.BaseURL), "/"))
+		!sameHTTPURL(inBaseURL, existing.BaseURL)
 	targetChanged := existing.ClientKeyBox != "" && routeChanged
 	canReuseKey := existing.ClientKeyBox != "" && !targetChanged
 	provider, baseURL, timeout, err := validateCaptchaInput(in, canReuseKey)
@@ -281,7 +281,7 @@ func (uc *SettingUsecase) SaveCaptcha(ctx context.Context, in CaptchaSettingsInp
 		return CaptchaSettings{}, err
 	}
 	if (provider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
-		!strings.EqualFold(baseURL, strings.TrimRight(strings.TrimSpace(existing.BaseURL), "/"))) && !p.Access.IsSuper {
+		!sameHTTPURL(baseURL, existing.BaseURL)) && !p.Access.IsSuper {
 		return CaptchaSettings{}, ErrForbidden
 	}
 	keyBox := existing.ClientKeyBox

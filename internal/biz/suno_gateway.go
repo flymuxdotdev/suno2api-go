@@ -1114,12 +1114,22 @@ func (uc *SunoGatewayUsecase) recordLog(ctx context.Context, entry *SunoUsageLog
 func groupAllowsModel(allowed []string, v0Model, requiredStudioModel string) bool {
 	reqStudio := strings.ToLower(strings.TrimSpace(requiredStudioModel))
 	reqV0 := strings.ToLower(strings.TrimSpace(v0Model))
+	unknownV0 := reqV0 != "" && !isKnownModelOrStudioMV(reqV0)
 	for _, m := range allowed {
 		entry := strings.ToLower(strings.TrimSpace(m))
 		if entry == "" {
 			continue
 		}
-		if (reqV0 != "" && entry == reqV0) || entry == reqStudio {
+		if reqV0 != "" && entry == reqV0 {
+			return true
+		}
+		if unknownV0 {
+			// Unknown custom model names must be explicitly listed in the
+			// group's allowlist; never admit them via StudioModelFor's v6
+			// fallback only to route them to a different MV on the account.
+			continue
+		}
+		if entry == reqStudio {
 			return true
 		}
 		if knownV0Model(entry) && StudioModelFor(entry) == reqStudio {

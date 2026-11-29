@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -357,6 +358,106 @@ func TestVoiceFromAudioIdempotentWhenTaskUpdateFailsAndRetries(t *testing.T) {
 	}
 	if task.Result.Voice.ID != payload.VoiceID.String() {
 		t.Fatalf("task voice id = %s; want payload voice id %s", task.Result.Voice.ID, payload.VoiceID)
+	}
+}
+
+func TestVoiceFromAudioConcurrentRedeliveryPreservesSharedSample(t *testing.T) {
+	ctx := context.Background()
+	f := newVoiceFixture(t)
+	f.audio.wav = makeMonoPCM16WAV(12)
+	f.audio.duration = 12.0
+
+	rawKey, key := f.addKey(t, "concurrent-key")
+	accA := f.addAccount(t, "owner-acc", 1, "tok-a")
+	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "song-race-1",
+		AccountID:    accA.ID,
+		APIKeyID:     key.ID,
+	}})
+
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		RequestID:   "req-vfa-race",
+		Method:      http.MethodPost,
+		Path:        "/v0/voices/from-audio",
+		ContentType: "application/json",
+		Body:        []byte(`{"audio_id":"song-race-1","name":"Race Singer"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:  VoiceOperationEnroll,
+			VoiceStep:  VoiceStepFromAudio,
+			Capability: SunoCapVoiceEnroll,
+			VoiceFromAudio: SunoVoiceFromAudioParams{
+				AudioID:     "song-race-1",
+				Name:        "Race Singer",
+				VocalStartS: 0,
+				VocalEndS:   25,
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueue status=%d body=%s", resp.StatusCode, resp.Body)
+	}
+	payload, _ := f.queue.popFromAudio()
+
+	// Synchronize two concurrent workers right inside CreateClipVoicePersona:
+	// worker 1 enrolls first; worker 2 hits duplicate voice PK in EnrolClipVoice
+	// and must NOT delete the shared S3 sample.
+	var (
+		mu        sync.Mutex
+		closeOnce sync.Once
+		entered   int
+		bothIn    = make(chan struct{})
+		firstDone = make(chan struct{})
+		worker1   = true
+	)
+	f.driver.clipCreateFn = func(_ SunoUpstreamRequest, req SunoCreateClipVoiceRequest) (*SunoPersona, error) {
+		mu.Lock()
+		isFirst := worker1
+		worker1 = false
+		entered++
+		if entered == 2 {
+			close(bothIn)
+		}
+		mu.Unlock()
+		<-bothIn
+		if !isFirst {
+			<-firstDone
+		}
+		return &SunoPersona{
+			ID:          "studio-persona-race",
+			Name:        req.Name,
+			PersonaType: "vox",
+			Source:      VoiceSourceGeneratedClip,
+			RootClipID:  req.RootClipID,
+		}, nil
+	}
+
+	errCh := make(chan error, 2)
+	for range 2 {
+		go func() {
+			err := f.voiceUC.ProcessVoiceFromAudio(ctx, payload)
+			closeOnce.Do(func() { close(firstDone) })
+			errCh <- err
+		}()
+	}
+
+	for range 2 {
+		if err := <-errCh; err != nil {
+			t.Fatalf("concurrent ProcessVoiceFromAudio returned error: %v", err)
+		}
+	}
+
+	sampleKey := VoiceClipSampleKey(payload.VoiceID)
+	if len(f.store.objects[sampleKey]) == 0 {
+		t.Fatalf("shared S3 sample %q was deleted by losing concurrent worker!", sampleKey)
+	}
+	if len(f.voices.voices) != 1 {
+		t.Fatalf("voices persisted = %d; want 1", len(f.voices.voices))
+	}
+	task, err := f.tasks.Get(ctx, payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamComplete || task.Result == nil || task.Result.Voice == nil {
+		t.Fatalf("task after concurrent delivery = %+v err=%v; want complete", task, err)
 	}
 }
 

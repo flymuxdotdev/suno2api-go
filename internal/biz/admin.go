@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -415,6 +416,31 @@ func (uc *SettingUsecase) Auth(ctx context.Context) (AuthSettings, error) {
 	return loadAuthSettings(ctx, uc.settings)
 }
 
+// sameHTTPURL compares two URLs for target equality: scheme and host are
+// compared case-insensitively per RFC 3986, while path and query are compared
+// case-sensitively so a delegated admin cannot reroute requests to a different
+// case-sensitive path on the same host.
+func sameHTTPURL(a, b string) bool {
+	na := strings.TrimRight(strings.TrimSpace(a), "/")
+	nb := strings.TrimRight(strings.TrimSpace(b), "/")
+	if na == nb {
+		return true
+	}
+	if na == "" || nb == "" {
+		return false
+	}
+	ua, ea := url.Parse(na)
+	ub, eb := url.Parse(nb)
+	if ea != nil || eb != nil || ua.Host == "" || ub.Host == "" {
+		return na == nb
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) &&
+		strings.EqualFold(ua.Host, ub.Host) &&
+		ua.Path == ub.Path &&
+		ua.RawPath == ub.RawPath &&
+		ua.RawQuery == ub.RawQuery
+}
+
 func (uc *SettingUsecase) SaveAuth(ctx context.Context, s AuthSettings) (AuthSettings, error) {
 	p, err := Require(ctx, PermSettingUpdate)
 	if err != nil {
@@ -440,7 +466,7 @@ func (uc *SettingUsecase) SaveAuth(ctx context.Context, s AuthSettings) (AuthSet
 	if err != nil {
 		return AuthSettings{}, err
 	}
-	if !strings.EqualFold(strings.TrimRight(strings.TrimSpace(valid.PublicBaseURL), "/"), strings.TrimRight(strings.TrimSpace(existing.PublicBaseURL), "/")) && !p.Access.IsSuper {
+	if !sameHTTPURL(valid.PublicBaseURL, existing.PublicBaseURL) && !p.Access.IsSuper {
 		return AuthSettings{}, ErrForbidden
 	}
 	if err := uc.settings.Save(ctx, settingAuth, valid); err != nil {

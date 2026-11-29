@@ -266,7 +266,7 @@ func (uc *SettingUsecase) SaveVoice(ctx context.Context, in VoiceSettingsInput) 
 	}
 	inBaseURL := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
 	routeChanged := inProvider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
-		!strings.EqualFold(inBaseURL, strings.TrimRight(strings.TrimSpace(existing.BaseURL), "/"))
+		!sameHTTPURL(inBaseURL, existing.BaseURL)
 	targetChanged := existing.APIKeyBox != "" && routeChanged
 	canReuseKey := existing.APIKeyBox != "" && !targetChanged
 	provider, baseURL, timeout, err := validateVoiceInput(in, canReuseKey, uc.aacSupported())
@@ -274,7 +274,7 @@ func (uc *SettingUsecase) SaveVoice(ctx context.Context, in VoiceSettingsInput) 
 		return VoiceSettings{}, err
 	}
 	if (provider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
-		!strings.EqualFold(baseURL, strings.TrimRight(strings.TrimSpace(existing.BaseURL), "/"))) && !p.Access.IsSuper {
+		!sameHTTPURL(baseURL, existing.BaseURL)) && !p.Access.IsSuper {
 		return VoiceSettings{}, ErrForbidden
 	}
 	keyBox := existing.APIKeyBox

@@ -379,6 +379,11 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 	cleanupSample := func() {
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
+		// Never delete the shared S3 sample if a concurrent worker already
+		// persisted this voice (or if the lookup itself is uncertain).
+		if _, gerr := uc.voices.GetVoice(dctx, voiceID); !errors.Is(gerr, ErrSunoVoiceNotFound) {
+			return
+		}
 		_ = uc.store.Delete(dctx, sampleKey)
 	}
 
@@ -452,6 +457,16 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		sctx, scancel := settleCtx(ctx)
 		defer scancel()
 		if eerr := uc.voices.EnrolClipVoice(sctx, voice, inst); eerr != nil {
+			if existing, gerr := uc.voices.GetVoice(sctx, voiceID); gerr == nil && existing != nil {
+				if readyInst, rerr := uc.voices.ReadyVoiceInstance(sctx, existing.ID); rerr == nil && readyInst != nil {
+					var existingAcc *SunoAccount
+					if ba, aerr := uc.accounts.Get(sctx, readyInst.AccountID); aerr == nil && ba != nil {
+						existingAcc = ba
+					}
+					return uc.settleVoiceFromAudioSuccess(ctx, p, existing, existingAcc, attempts)
+				}
+				return nil
+			}
 			cleanupSample()
 			return eerr
 		}
@@ -462,6 +477,16 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		sctx, scancel := settleCtx(ctx)
 		defer scancel()
 		if eerr := uc.voices.EnrolClipVoice(sctx, voice, nil); eerr != nil {
+			if existing, gerr := uc.voices.GetVoice(sctx, voiceID); gerr == nil && existing != nil {
+				if readyInst, rerr := uc.voices.ReadyVoiceInstance(sctx, existing.ID); rerr == nil && readyInst != nil {
+					var existingAcc *SunoAccount
+					if ba, aerr := uc.accounts.Get(sctx, readyInst.AccountID); aerr == nil && ba != nil {
+						existingAcc = ba
+					}
+					return uc.settleVoiceFromAudioSuccess(ctx, p, existing, existingAcc, attempts)
+				}
+				return nil
+			}
 			cleanupSample()
 			return eerr
 		}
