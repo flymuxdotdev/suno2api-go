@@ -44,15 +44,15 @@ Please read the following carefully before using this project:
 
 ## Overview
 
-Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a single stable, Suno `/v0/`-compatible REST API using gateway-issued API keys, while the server centrally manages upstream Suno accounts, session refresh, credit tracking, intelligent scheduling, failover, asynchronous media ingestion to S3-compatible object storage, and voice cloning portability.
+Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a single stable, `/v0/`-style unified async REST API using gateway-issued API keys, while the server centrally manages upstream Suno accounts, session refresh, credit tracking, intelligent scheduling, failover, asynchronous media ingestion to S3-compatible object storage, and voice cloning portability.
 
 ## Features
 
 - **Upstream Account Pool** — Centrally manage multiple Suno accounts (web OAuth / Clerk sessions) with on-demand JWT refresh, 5-minute billing/credit cache, health tracking, and a companion Chrome extension ([`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)) for exporting account cookies.
 - **Smart Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), three-dimensional cooldowns (fault/rate-limit, credits, and independent WAV download quota), and resource affinity routing so follow-up operations stay on the owning account.
-- **Suno `/v0/` Compatible Data Plane** — Unified `/v0/` REST API covering music generation, covers, extensions, full-song, infill, mashups, stems, MIDI transcription, lyrics generation, style upsampling, audio waveform & analysis, lyrics alignment, lossless/transcoded WAV downloads (including external migrated clip IDs), sounds, speech, audio/MIDI uploads, and voice cloning.
+- **Unified `/v0/` Data Plane** — Clean `/v0/`-style REST API covering music generation, covers, extensions, full-song, infill, mashups, add vocals, add instrumental, stems, MIDI transcription, lyrics generation, style upsampling, audio waveform & analysis, lyrics alignment, lossless/transcoded WAV downloads (including external migrated clip IDs), sounds, speech, audio/MIDI uploads, and voice cloning (from recordings or generated clips).
 - **Async Clip Pipeline & Object Storage** — Non-blocking generation powered by Asynq background workers; generated audio and cover art are ingested into any S3-compatible object store (RustFS, MinIO, AWS S3, Cloudflare R2, OSS, COS) and served via presigned URLs.
-- **Account-Independent Voice Cloning** — Gateway-managed voice IDs outlive individual upstream accounts and can automatically rebuild onto another healthy account when the original account becomes unavailable.
+- **Account-Independent Voice Cloning** — Gateway-managed voice IDs (from verified recordings or extracted from generated clips via `/v0/voices/from-audio`) outlive individual upstream accounts and automatically rebuild onto another healthy account when the original account becomes unavailable.
 - **Client API Keys** — Issue, group, rotate, enable, and disable client API keys, with per-key call statistics, per-request usage logs and attempt-level tracing. The gateway charges no client: keys have no quotas.
 - **Multi-Replica Ready** — Horizontally scalable stateless API instances backed by PostgreSQL and Redis (Standalone, Sentinel, or Cluster), with distributed refresh locks and deduplicated periodic tasks.
 - **Admin Console & IAM** — Embedded React 19 management console with role-based permissions (RBAC), OpenID Connect (OIDC) SSO, Prometheus metrics (`/metrics`), and authenticated Swagger UI (`/swagger`).
@@ -88,7 +88,8 @@ curl http://localhost:8000/v0/tasks/<task_id> \
   -H "Authorization: Bearer <your-api-key>"
 ```
 
-- **Billing Is Yours**: The `/v0/` API reports no credits (no header, no extra JSON fields), so payloads stay strictly compatible with the Suno `/v0/` schema. Bill from the outcome of each task: the operation and the clips that completed. The usage logs and dashboard still show the upstream credits each generation cost.
+- **Contract & Scope**: Routes and payload naming follow a Suno `/v0/`-inspired style, **not** strict drop-in compatibility with Suno's official `/v0/` API — treat [`openapi.yaml`](openapi.yaml) as the authoritative contract. Long-running operations uniformly return a `task_id` polled via `GET /v0/tasks/{id}`, the gateway adds extended endpoints (`infill`, `vocals`, `instrumental`, `lyrics`, `styles/upsample`, `waveform`, `voices/from-audio`), and single-account library/social routes (`/v0/me`, `/v0/library`, likes, playlists, workspaces, `GET /v0/voices` list) and `/v0/visuals/*` are intentionally omitted.
+- **Billing Is Yours**: The `/v0/` API reports no credits (no header, no extra credit/usage JSON fields). Bill from the outcome of each task: the operation and the clips that completed. The admin usage logs and dashboard still show the upstream credits each generation cost.
 - **API Documentation**: Full OpenAPI documentation is generated in [`openapi.yaml`](openapi.yaml) and served interactively at `/swagger` (requires an authenticated admin session).
 
 ---
@@ -228,7 +229,7 @@ suno2api-go/
 │   ├── server/                  # Main server entrypoint, CLI commands (migrate, create-superuser)
 │   └── migration/               # Atlas schema diff & migration drift checker
 ├── configs/                     # Default config.yaml with ${ENV:default} placeholders
-├── docs/                        # Reference specifications & Suno v0 API notes
+├── docs/                        # Upstream Suno Android/Studio protocol notes
 ├── internal/
 │   ├── biz/                     # Domain models, usecases, repository & driver interfaces
 │   ├── conf/                    # Typed configuration protobuf
@@ -236,7 +237,8 @@ suno2api-go/
 │   ├── server/                  # Kratos HTTP server, dual-plane codecs, Asynq worker, metrics
 │   └── service/                 # Control-plane (/api/) and data-plane (/v0/) transport adapters
 ├── tools/
-│   └── suno-cookie-exporter/    # Companion Chrome extension for exporting Suno sessions
+│   ├── suno-cookie-exporter/    # Companion Chrome extension for exporting Suno sessions
+│   └── v0-probe/                # Black-box /v0/ synthetic probe CLI suite
 ├── webui/                       # React 19 + Vite + shadcn/ui admin console
 ├── LICENSES/                    # Third-party license texts
 ├── LICENSE                      # Apache License 2.0

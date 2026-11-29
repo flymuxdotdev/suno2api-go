@@ -44,15 +44,15 @@
 
 ## 项目简介
 
-Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平台。客户端只需使用网关签发的 API Key 调用统一的 Suno `/v0/` 兼容 REST API，服务端即可集中管理上游 Suno 账号池、自动保活与刷新会话、同步积分余额、智能调度与故障转移、异步抓取媒体至 S3 对象存储，并支持跨账号音色克隆重建。
+Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平台。客户端只需使用网关签发的 API Key 调用统一的 `/v0/` 风格异步 REST API，服务端即可集中管理上游 Suno 账号池、自动保活与刷新会话、同步积分余额、智能调度与故障转移、异步抓取媒体至 S3 对象存储，并支持跨账号音色克隆重建。
 
 ## 核心特性
 
 - **上游账号池管理** — 集中管理多个 Suno 账号（Web OAuth / Clerk 会话），支持按需自动刷新 JWT、5 分钟按需积分与账单缓存、健康度监控，并附带配套 Chrome 扩展（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）一键导出账号 Cookie。
 - **智能调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、三维度账号冷却（故障/限流、积分、独立 WAV 下载配额），以及资源亲和路由（后续操作自动路由回原账号）。
-- **Suno `/v0/` 兼容数据面** — 提供统一的 `/v0/` REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、分轨（Stems）、MIDI 转录、歌词生成、风格扩写、音频波形与分析、歌词对齐、无损/转码 WAV 下载（兼容外部迁移 clip ID）、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆。
+- **统一 `/v0/` 数据面** — 提供统一的 `/v0/` 风格异步 REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、加人声（Add Vocals）、加伴奏（Add Instrumental）、分轨（Stems）、MIDI 转录、歌词生成、风格扩写、音频波形与分析、歌词对齐、无损/转码 WAV 下载（兼容外部迁移 clip ID）、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆（支持录音录入与从生成歌曲提取）。
 - **异步媒体管线与对象存储** — 基于 Asynq 后台队列实现非阻塞生成；生成的音频与封面自动转存至任意 S3 兼容对象存储（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等），通过预签名 URL 分发。
-- **跨账号音色克隆** — 网关独立维护 `voice_id`，当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。
+- **跨账号音色克隆** — 网关独立维护 `voice_id`（支持录音验证创建或通过 `/v0/voices/from-audio` 从生成歌曲提取），当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。
 - **客户端 API Key 管理** — 支持签发、分组、轮换、启停客户端 API Key，提供每个 Key 的调用统计、逐请求的用量日志与重试链路追踪。网关不向客户计费，Key 没有配额。
 - **多副本高可用架构** — 无状态 API 节点搭配 PostgreSQL 与 Redis（支持 Standalone、Sentinel、Cluster 三种模式），内置分布式刷新锁与定时任务去重。
 - **管理控制台与权限体系** — 内置 React 19 管理后台，支持基于角色的权限控制（RBAC）、OpenID Connect (OIDC) 单点登录、Prometheus 指标监控（`/metrics`）与鉴权 Swagger 文档（`/swagger`）。
@@ -88,7 +88,8 @@ curl http://localhost:8000/v0/tasks/<task_id> \
   -H "Authorization: Bearer <your-api-key>"
 ```
 
-- **计费由调用方负责**：`/v0/` 接口不上报积分（没有响应头，也不加额外的 JSON 字段），JSON 响应体与 Suno `/v0/` 官方协议严格兼容。请按每个任务的结果计费：是什么操作、完成了几条 clip。用量日志和看板仍会显示每次生成消耗的上游积分。
+- **协议定位与范围**：路径与字段设计参考 Suno `/v0/` 风格，但**并非**官方 `/v0/` 的 100% drop-in 兼容，请以 [`openapi.yaml`](openapi.yaml) 为权威契约。所有耗时操作统一返回 `task_id` 并通过 `GET /v0/tasks/{id}` 轮询；网关额外提供 `infill`、`vocals`、`instrumental`、`lyrics`、`styles/upsample`、`waveform`、`voices/from-audio` 等扩展能力；刻意不暴露与单账号绑定的个人库/社交接口（`/v0/me`、`/v0/library`、点赞、歌单、工作区、`GET /v0/voices` 列表）及 `/v0/visuals/*`。
+- **计费由调用方负责**：`/v0/` 接口不上报积分（没有响应头，也不加额外的积分/额度 JSON 字段）。请按每个任务的结果计费：是什么操作、完成了几条 clip。管理后台的用量日志和看板仍会显示每次生成消耗的上游积分。
 - **接口文档**：完整 OpenAPI 文档位于 [`openapi.yaml`](openapi.yaml)，服务运行后可通过 `/swagger` 在线查看（需登录管理后台）。
 
 ---
@@ -228,7 +229,7 @@ suno2api-go/
 │   ├── server/                  # 服务端入口及 CLI 子命令（migrate, create-superuser）
 │   └── migration/               # Atlas 数据库迁移生成与漂移检查工具
 ├── configs/                     # 默认 config.yaml（支持 ${ENV:default} 环境变量覆盖）
-├── docs/                        # 参考协议文档与 Suno v0 接口说明
+├── docs/                        # 上游 Suno Android/Studio 协议参考笔记
 ├── internal/
 │   ├── biz/                     # 领域模型、核心用例、仓储与上游驱动接口
 │   ├── conf/                    # 配置结构 Protobuf 定义
@@ -236,7 +237,8 @@ suno2api-go/
 │   ├── server/                  # Kratos HTTP 服务、双平面编解码器、Asynq Worker 与监控指标
 │   └── service/                 # 控制面（/api/）与数据面（/v0/）传输适配层
 ├── tools/
-│   └── suno-cookie-exporter/    # 配套 Chrome 扩展，用于一键导出 Suno 会话
+│   ├── suno-cookie-exporter/    # 配套 Chrome 扩展，用于一键导出 Suno 会话
+│   └── v0-probe/                # 黑盒 /v0/ 合成拨测工具套件
 ├── webui/                       # React 19 + Vite + shadcn/ui 管理控制台
 ├── LICENSES/                    # 第三方开源许可文本
 ├── LICENSE                      # Apache License 2.0
