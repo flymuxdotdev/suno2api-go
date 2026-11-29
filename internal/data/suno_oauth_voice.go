@@ -57,6 +57,7 @@ type studioPersona struct {
 	VocalStartS      float64 `json:"vocal_start_s"`
 	VocalEndS        float64 `json:"vocal_end_s"`
 	ImageURL         string  `json:"image_url"`
+	ImageS3ID        string  `json:"image_s3_id"`
 	IsPublic         bool    `json:"is_public"`
 	IsOwned          bool    `json:"is_owned"`
 	IsTrashed        bool    `json:"is_trashed"`
@@ -80,6 +81,13 @@ func (p *studioPersona) normalize() *studioPersona {
 }
 
 func (p *studioPersona) toBiz() *biz.SunoPersona {
+	imageURL := strings.TrimSpace(p.ImageURL)
+	if imageURL == "" {
+		cand := strings.TrimSpace(p.ImageS3ID)
+		if strings.HasPrefix(cand, "https://") || strings.HasPrefix(cand, "http://") {
+			imageURL = cand
+		}
+	}
 	return &biz.SunoPersona{
 		ID:          p.ID,
 		Name:        p.Name,
@@ -90,7 +98,7 @@ func (p *studioPersona) toBiz() *biz.SunoPersona {
 		VocalClipID: p.VocalClipID,
 		VocalStartS: p.VocalStartS,
 		VocalEndS:   p.VocalEndS,
-		ImageURL:    p.ImageURL,
+		ImageURL:    imageURL,
 		IsPublic:    p.IsPublic,
 		IsOwned:     p.IsOwned,
 		IsTrashed:   p.IsTrashed,
@@ -540,6 +548,107 @@ func (d *sunoOAuthDriver) CreateVoicePersona(ctx context.Context, in biz.SunoUps
 		}
 	}
 
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+	var out studioPersona
+	if err := d.voiceCall(ctx, doer, fhttp.MethodPost, "/api/persona/create/", in.AccessToken, body, &out); err != nil {
+		return nil, err
+	}
+	out = *out.normalize()
+	if out.ID == "" {
+		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadGateway, Code: "upstream_error", Message: "persona response is incomplete"}
+	}
+	return out.toBiz(), nil
+}
+
+// studioCreateClipVoiceBody is POST /api/persona/create/ for a vox persona
+// extracted from a completed song (live-verified 2026-11-29).
+type studioCreateClipVoiceBody struct {
+	Name             string  `json:"name"`
+	Description      string  `json:"description"`
+	IsPublic         bool    `json:"is_public"`
+	PersonaType      string  `json:"persona_type"`
+	IsVoiceRecording bool    `json:"is_voice_recording"`
+	Source           string  `json:"source"`
+	UserInputStyles  string  `json:"user_input_styles"`
+	VoxAudioID       string  `json:"vox_audio_id"`
+	VocalStartS      float64 `json:"vocal_start_s"`
+	VocalEndS        float64 `json:"vocal_end_s"`
+	RootClipID       string  `json:"root_clip_id"`
+}
+
+func (d *sunoOAuthDriver) ExtractClipVocal(ctx context.Context, in biz.SunoUpstreamRequest, req biz.SunoClipVocalRequest) (*biz.SunoProcessedVoice, error) {
+	ctx = withSunoAnonID(ctx, in.Account)
+	clipID := strings.TrimSpace(req.ClipID)
+	if clipID == "" {
+		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "clip_id is required"}
+	}
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+	bearer := in.AccessToken
+	body := map[string]float64{
+		"vocal_start_s": req.VocalStartS,
+		"vocal_end_s":   req.VocalEndS,
+	}
+	var out studioProcessedVoice
+	if err := d.voiceCallWithRefresh(ctx, doer, fhttp.MethodPost, "/api/clip/"+url.PathEscape(clipID)+"/vox-stem", &bearer, req.RefreshToken, body, &out); err != nil {
+		return nil, err
+	}
+	result := out.toBiz()
+	if result.ID == "" {
+		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadGateway, Code: "upstream_error", Message: "clip vox-stem response is incomplete"}
+	}
+	if req.WaitForProcessing <= 0 || result.Ready() || result.Failed() {
+		return result, nil
+	}
+	deadline := time.Now().Add(req.WaitForProcessing)
+	for {
+		if time.Now().After(deadline) {
+			return result, nil
+		}
+		if err := sleepContext(ctx, d.pollEvery()); err != nil {
+			return nil, err
+		}
+		var got studioProcessedVoice
+		if err := d.voiceCallWithRefresh(ctx, doer, fhttp.MethodGet, "/api/processed_clip/"+url.PathEscape(result.ID), &bearer, req.RefreshToken, nil, &got); err != nil {
+			if isTransientVoicePollErr(err) && time.Now().Before(deadline) {
+				continue
+			}
+			return nil, err
+		}
+		result = got.toBiz()
+		if result.Ready() || result.Failed() {
+			return result, nil
+		}
+	}
+}
+
+func (d *sunoOAuthDriver) CreateClipVoicePersona(ctx context.Context, in biz.SunoUpstreamRequest, req biz.SunoCreateClipVoiceRequest) (*biz.SunoPersona, error) {
+	ctx = withSunoAnonID(ctx, in.Account)
+	body := studioCreateClipVoiceBody{
+		Name:             strings.TrimSpace(req.Name),
+		Description:      req.Description,
+		IsPublic:         false,
+		PersonaType:      voicePersonaType,
+		IsVoiceRecording: false,
+		Source:           "library_song",
+		UserInputStyles:  strings.TrimSpace(req.UserInputStyles),
+		VoxAudioID:       strings.TrimSpace(req.VoxAudioID),
+		VocalStartS:      req.VocalStartS,
+		VocalEndS:        req.VocalEndS,
+		RootClipID:       strings.TrimSpace(req.RootClipID),
+	}
+	if body.Name == "" || body.VoxAudioID == "" || body.RootClipID == "" {
+		return nil, &biz.SunoUpstreamError{
+			StatusCode: http.StatusBadRequest,
+			Code:       "invalid_request",
+			Message:    "name, vox_audio_id and root_clip_id are required",
+		}
+	}
 	doer, err := d.doerFor(in.ProxyURL)
 	if err != nil {
 		return nil, err

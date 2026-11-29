@@ -521,6 +521,98 @@ export type VoiceTestResult = {
 };
 
 /**
+ * Generates an instrumental backing track underneath a vocal/melody clip (gateway extension, Studio `underpainting`).
+ */
+export type V0AddInstrumentalRequest = {
+    /**
+     * Genre and instrumentation tags for the backing track.
+     */
+    style?: string;
+    /**
+     * Styles to steer away from (e.g. "polka, accordion").
+     */
+    negative_style?: string;
+    /**
+     * Display title for the generated clips.
+     */
+    title?: string;
+    /**
+     * Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
+     */
+    model?: string;
+    /**
+     * Optional lyrics text to help align the backing arrangement with the vocal phrasing.
+     */
+    lyrics?: string;
+    /**
+     * "male" or "female" (also accepts "m" / "f"). Optional vocal gender hint.
+     */
+    vocal_gender?: string;
+    /**
+     * Optional generation-control sliders.
+     */
+    controls?: V0GenerationControls;
+    /**
+     * Optional start of the source clip window in seconds (>= 0).
+     */
+    start_s?: number;
+    /**
+     * Optional end of the source clip window in seconds (> start_s).
+     */
+    end_s?: number;
+    /**
+     * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet.
+     */
+    idempotency_key?: string;
+};
+
+/**
+ * Generates sung vocals over an instrumental clip (gateway extension, Studio `overpainting`).
+ */
+export type V0AddVocalsRequest = {
+    /**
+     * Lyrics to sing over the instrumental.
+     */
+    lyrics?: string;
+    /**
+     * Genre and vocal style tags.
+     */
+    style?: string;
+    /**
+     * Styles to steer away from (e.g. "polka, accordion").
+     */
+    negative_style?: string;
+    /**
+     * Display title for the generated clips.
+     */
+    title?: string;
+    /**
+     * Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
+     */
+    model?: string;
+    /**
+     * "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.
+     */
+    vocal_gender?: string;
+    /**
+     * Optional generation-control sliders.
+     */
+    controls?: V0GenerationControls;
+    /**
+     * Optional start of the source clip window in seconds (>= 0).
+     */
+    start_s?: number;
+    /**
+     * Optional end of the source clip window in seconds (> start_s).
+     */
+    end_s?: number;
+    /**
+     * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet.
+     */
+    idempotency_key?: string;
+};
+
+/**
  * One word and the span of audio it is sung over.
  */
 export type V0AlignedWord = {
@@ -803,6 +895,14 @@ export type V0CoverAudioRequest = {
      * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
      */
     idempotency_key?: string;
+    /**
+     * Force an instrumental cover (no vocals) or explicitly keep vocals. Omit to infer from `lyrics` (omitted lyrics produce an instrumental unless `voice_id` is set). A `voice_id` always sings and takes precedence.
+     */
+    instrumental?: boolean;
+    /**
+     * "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.
+     */
+    vocal_gender?: string;
 };
 
 export type V0CreateAudioRequest = {
@@ -977,6 +1077,10 @@ export type V0CreateSpeechRequest = {
      * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
      */
     idempotency_key?: string;
+    /**
+     * Optional generation-control sliders (e.g. `variety` 0–4 for delivery variation).
+     */
+    controls?: V0GenerationControls;
 };
 
 export type V0CreateStemsRequest = {
@@ -992,6 +1096,41 @@ export type V0CreateStemsRequest = {
      * Gateway extension. Exact instrument or stem name to extract when `mode` is "extract" (e.g. "Lead Vocal", "Drum Kit", "Electric Guitar", "String Section"). See the `POST /v0/audio/{id}/stems` description for all 240 supported names.
      */
     stem_name?: string;
+};
+
+/**
+ * Request to create a cross-account reusable voice from a completed Suno clip (gateway extension).
+ */
+export type V0CreateVoiceFromAudioRequest = {
+    /**
+     * Completed clip ID to extract the voice from.
+     */
+    audio_id: string;
+    /**
+     * Display name of the voice.
+     */
+    name: string;
+    /**
+     * Optional description of the voice.
+     */
+    description?: string;
+    /**
+     * Optional style tags characterizing the voice (mapped to Studio `user_input_styles`).
+     */
+    style?: string;
+    /**
+     * Language code used if the voice is later rebuilt on another account via
+     * voice cloning (e.g. "zh", "en"). Defaults to "zh".
+     */
+    language?: string;
+    /**
+     * Start of the vocal extraction window in seconds. Defaults to 0.0.
+     */
+    vocal_start_s?: number;
+    /**
+     * End of the vocal extraction window in seconds. Defaults to 30.0 (span 10–30s).
+     */
+    vocal_end_s?: number;
 };
 
 /**
@@ -1159,6 +1298,10 @@ export type V0ExtendAudioRequest = {
      * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
      */
     idempotency_key?: string;
+    /**
+     * "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.
+     */
+    vocal_gender?: string;
 };
 
 export type V0FullSongRequest = {
@@ -1244,6 +1387,14 @@ export type V0InfillAudioRequest = {
      * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation.
      */
     idempotency_key?: string;
+    /**
+     * "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.
+     */
+    vocal_gender?: string;
+    /**
+     * Optional generation-control sliders.
+     */
+    controls?: V0GenerationControls;
 };
 
 /**
@@ -1298,6 +1449,32 @@ export type V0MidiInstrument = {
      * Number of notes in the track.
      */
     note_count: number;
+    /**
+     * Individual note events for this track.
+     */
+    notes: Array<V0MidiNote>;
+};
+
+/**
+ * One note event inside a transcribed MIDI instrument track.
+ */
+export type V0MidiNote = {
+    /**
+     * MIDI note number (0–127).
+     */
+    pitch: number;
+    /**
+     * Note start time in seconds.
+     */
+    start: number;
+    /**
+     * Note end time in seconds.
+     */
+    end: number;
+    /**
+     * Note velocity / intensity (0–1).
+     */
+    velocity: number;
 };
 
 /**
@@ -1406,6 +1583,14 @@ export type V0MashupAudioRequest = {
      * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
      */
     idempotency_key?: string;
+    /**
+     * Force an instrumental mashup (no vocals). Omit to infer from `lyrics` (omitted lyrics produce an instrumental).
+     */
+    instrumental?: boolean;
+    /**
+     * "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.
+     */
+    vocal_gender?: string;
 };
 
 /**
@@ -1500,7 +1685,7 @@ export type V0TaskResponse = {
      */
     status: string;
     /**
-     * Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "sounds", "speech", "stems", "midi", "voice_recording").
+     * Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "add_vocals", "add_instrumental", "sounds", "speech", "stems", "midi", "voice_recording", "voice_from_audio").
      */
     operation: string;
     /**
@@ -1527,6 +1712,10 @@ export type V0TaskResponse = {
      * MIDI transcription produced by a `midi` task. Present once complete.
      */
     midi?: V0MidiTranscriptionResponse;
+    /**
+     * Voice created by a `voice_from_audio` task. Present once complete.
+     */
+    voice?: V0VoiceItem;
 };
 
 export type V0UploadAudioRequest = {
@@ -4070,6 +4259,27 @@ export type V0CreateInfillResponses = {
 
 export type V0CreateInfillResponse = V0CreateInfillResponses[keyof V0CreateInfillResponses];
 
+export type V0AddInstrumentalData = {
+    body: V0AddInstrumentalRequest;
+    path: {
+        /**
+         * Audio clip ID of the vocal or melody source track.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/instrumental';
+};
+
+export type V0AddInstrumentalResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0AddInstrumentalResponse = V0AddInstrumentalResponses[keyof V0AddInstrumentalResponses];
+
 export type V0GetLyricsAlignmentData = {
     body?: never;
     path: {
@@ -4153,6 +4363,27 @@ export type V0CreateStemsResponses = {
 };
 
 export type V0CreateStemsResponse = V0CreateStemsResponses[keyof V0CreateStemsResponses];
+
+export type V0AddVocalsData = {
+    body: V0AddVocalsRequest;
+    path: {
+        /**
+         * Audio clip ID of the instrumental source track.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/audio/{id}/vocals';
+};
+
+export type V0AddVocalsResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0AddVocalsResponse = V0AddVocalsResponses[keyof V0AddVocalsResponses];
 
 export type V0GetAudioWaveformData = {
     body?: never;
@@ -4312,6 +4543,22 @@ export type V0CreateVoiceResponses = {
 };
 
 export type V0CreateVoiceResponse = V0CreateVoiceResponses[keyof V0CreateVoiceResponses];
+
+export type V0CreateVoiceFromAudioData = {
+    body: V0CreateVoiceFromAudioRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/voices/from-audio';
+};
+
+export type V0CreateVoiceFromAudioResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0CreateVoiceFromAudioResponse = V0CreateVoiceFromAudioResponses[keyof V0CreateVoiceFromAudioResponses];
 
 export type V0GetVoicePhraseData = {
     body?: never;

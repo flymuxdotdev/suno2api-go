@@ -4,8 +4,8 @@ import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOption
 import type { AxiosError } from 'axios';
 
 import { client } from '../client.gen';
-import { batchGetSunoAccountBilling, batchImportSunoAccounts, changePassword, createAdminApiKey, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createUser, deleteAdminApiKey, deleteRole, deleteSunoGroups, deleteSunoProxies, fetchSunoAccountModels, finishOidc, forgotPassword, getAuthConfig, getMe, getSunoDashboardStats, getSunoUsageClipMedia, getSunoUsageFacets, getSystemSettings, getUser, importSunoAccount, listAdminApiKeys, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listUsers, login, logout, type Options, probeSunoAccountModels, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startOidc, testCaptchaSettings, testMailSettings, testObjectStorageSettings, testOidcSettings, testSunoAccountGenerateStream, testSunoProxies, testVoiceSettings, updateAuthSettings, updateCaptchaSettings, updateMailSettings, updateObjectStorageSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateSunoTuningSettings, updateUser, updateVoiceSettings, v0CompleteMidiUpload, v0CompleteUploadSession, v0CreateAudio, v0CreateCover, v0CreateExtension, v0CreateFullSong, v0CreateInfill, v0CreateLyrics, v0CreateMashup, v0CreateMidi, v0CreateMidiUpload, v0CreateSounds, v0CreateSpeech, v0CreateStems, v0CreateUploadSession, v0CreateVoice, v0CreateVoiceVerification, v0DownloadAudio, v0GetAudio, v0GetAudioAnalysis, v0GetAudioWaveform, v0GetLyricsAlignment, v0GetTask, v0GetVoice, v0GetVoicePhrase, v0GetVoiceVerification, v0UploadAudio, v0UploadVoiceRecording, v0UpsampleStyle, verifyEmail } from '../sdk.gen';
-import type { BatchGetSunoAccountBillingData, BatchGetSunoAccountBillingResponse, BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateAdminApiKeyData, CreateAdminApiKeyResponse, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateUserData, CreateUserResponse, DeleteAdminApiKeyData, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, FetchSunoAccountModelsData, FetchSunoAccountModelsResponse, FinishOidcData, FinishOidcResponse, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageClipMediaData, GetSunoUsageClipMediaResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListAdminApiKeysData, ListAdminApiKeysResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, ProbeSunoAccountModelsData, ProbeSunoAccountModelsResponse, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartOidcData, StartOidcResponse, TestCaptchaSettingsData, TestCaptchaSettingsResponse, TestMailSettingsData, TestMailSettingsResponse, TestObjectStorageSettingsData, TestObjectStorageSettingsResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponse, TestSunoProxiesData, TestSunoProxiesResponse, TestVoiceSettingsData, TestVoiceSettingsResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponse, UpdateMailSettingsData, UpdateMailSettingsResponse, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateSunoTuningSettingsData, UpdateSunoTuningSettingsResponse, UpdateUserData, UpdateUserResponse, UpdateVoiceSettingsData, UpdateVoiceSettingsResponse, V0CompleteMidiUploadData, V0CompleteMidiUploadResponse, V0CompleteUploadSessionData, V0CompleteUploadSessionResponse, V0CreateAudioData, V0CreateAudioResponse, V0CreateCoverData, V0CreateCoverResponse, V0CreateExtensionData, V0CreateExtensionResponse, V0CreateFullSongData, V0CreateFullSongResponse, V0CreateInfillData, V0CreateInfillResponse, V0CreateLyricsData, V0CreateLyricsResponse, V0CreateMashupData, V0CreateMashupResponse, V0CreateMidiData, V0CreateMidiResponse, V0CreateMidiUploadData, V0CreateMidiUploadResponse, V0CreateSoundsData, V0CreateSoundsResponse, V0CreateSpeechData, V0CreateSpeechResponse, V0CreateStemsData, V0CreateStemsResponse, V0CreateUploadSessionData, V0CreateUploadSessionResponse, V0CreateVoiceData, V0CreateVoiceResponse, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponse, V0DownloadAudioData, V0DownloadAudioResponse, V0GetAudioAnalysisData, V0GetAudioAnalysisResponse, V0GetAudioData, V0GetAudioResponse, V0GetAudioWaveformData, V0GetAudioWaveformResponse, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponse, V0GetTaskData, V0GetTaskResponse, V0GetVoiceData, V0GetVoicePhraseData, V0GetVoicePhraseResponse, V0GetVoiceResponse, V0GetVoiceVerificationData, V0GetVoiceVerificationResponse, V0UploadAudioData, V0UploadAudioResponse, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponse, V0UpsampleStyleData, V0UpsampleStyleResponse2, VerifyEmailData } from '../types.gen';
+import { batchGetSunoAccountBilling, batchImportSunoAccounts, changePassword, createAdminApiKey, createRole, createSunoApiKey, createSunoGroup, createSunoProxies, createUser, deleteAdminApiKey, deleteRole, deleteSunoGroups, deleteSunoProxies, fetchSunoAccountModels, finishOidc, forgotPassword, getAuthConfig, getMe, getSunoDashboardStats, getSunoUsageClipMedia, getSunoUsageFacets, getSystemSettings, getUser, importSunoAccount, listAdminApiKeys, listPermissions, listRoles, listSunoAccounts, listSunoApiKeys, listSunoGroups, listSunoProxies, listSunoProxyAccounts, listSunoUsageLogs, listUsers, login, logout, type Options, probeSunoAccountModels, refreshSunoAccountBilling, register, reimportSunoAccountToken, reorderSunoAccounts, resendVerification, resetPassword, rotateSunoApiKey, runSunoAccountAction, runSunoApiKeyAction, setSunoProxiesStatus, startOidc, testCaptchaSettings, testMailSettings, testObjectStorageSettings, testOidcSettings, testSunoAccountGenerateStream, testSunoProxies, testVoiceSettings, updateAuthSettings, updateCaptchaSettings, updateMailSettings, updateObjectStorageSettings, updateOidcSettings, updateProfile, updateRole, updateSunoAccount, updateSunoApiKey, updateSunoGroup, updateSunoProxy, updateSunoTuningSettings, updateUser, updateVoiceSettings, v0AddInstrumental, v0AddVocals, v0CompleteMidiUpload, v0CompleteUploadSession, v0CreateAudio, v0CreateCover, v0CreateExtension, v0CreateFullSong, v0CreateInfill, v0CreateLyrics, v0CreateMashup, v0CreateMidi, v0CreateMidiUpload, v0CreateSounds, v0CreateSpeech, v0CreateStems, v0CreateUploadSession, v0CreateVoice, v0CreateVoiceFromAudio, v0CreateVoiceVerification, v0DownloadAudio, v0GetAudio, v0GetAudioAnalysis, v0GetAudioWaveform, v0GetLyricsAlignment, v0GetTask, v0GetVoice, v0GetVoicePhrase, v0GetVoiceVerification, v0UploadAudio, v0UploadVoiceRecording, v0UpsampleStyle, verifyEmail } from '../sdk.gen';
+import type { BatchGetSunoAccountBillingData, BatchGetSunoAccountBillingResponse, BatchImportSunoAccountsData, BatchImportSunoAccountsResponse, ChangePasswordData, CreateAdminApiKeyData, CreateAdminApiKeyResponse, CreateRoleData, CreateRoleResponse, CreateSunoApiKeyData, CreateSunoApiKeyResponse, CreateSunoGroupData, CreateSunoGroupResponse, CreateSunoProxiesData, CreateSunoProxiesResponse, CreateUserData, CreateUserResponse, DeleteAdminApiKeyData, DeleteRoleData, DeleteSunoGroupsData, DeleteSunoGroupsResponse, DeleteSunoProxiesData, DeleteSunoProxiesResponse, FetchSunoAccountModelsData, FetchSunoAccountModelsResponse, FinishOidcData, FinishOidcResponse, ForgotPasswordData, GetAuthConfigData, GetAuthConfigResponse, GetMeData, GetMeResponse, GetSunoDashboardStatsData, GetSunoDashboardStatsResponse, GetSunoUsageClipMediaData, GetSunoUsageClipMediaResponse, GetSunoUsageFacetsData, GetSunoUsageFacetsResponse, GetSystemSettingsData, GetSystemSettingsResponse, GetUserData, GetUserResponse, ImportSunoAccountData, ImportSunoAccountResponse, ListAdminApiKeysData, ListAdminApiKeysResponse, ListPermissionsData, ListPermissionsResponse, ListRolesData, ListRolesResponse, ListSunoAccountsData, ListSunoAccountsResponse, ListSunoApiKeysData, ListSunoApiKeysResponse, ListSunoGroupsData, ListSunoGroupsResponse, ListSunoProxiesData, ListSunoProxiesResponse, ListSunoProxyAccountsData, ListSunoProxyAccountsResponse, ListSunoUsageLogsData, ListSunoUsageLogsResponse, ListUsersData, ListUsersResponse, LoginData, LoginResponse, LogoutData, ProbeSunoAccountModelsData, ProbeSunoAccountModelsResponse, RefreshSunoAccountBillingData, RefreshSunoAccountBillingResponse, RegisterData, RegisterResponse, ReimportSunoAccountTokenData, ReimportSunoAccountTokenResponse, ReorderSunoAccountsData, ResendVerificationData, ResetPasswordData, RotateSunoApiKeyData, RotateSunoApiKeyResponse, RunSunoAccountActionData, RunSunoAccountActionResponse, RunSunoApiKeyActionData, RunSunoApiKeyActionResponse, SetSunoProxiesStatusData, StartOidcData, StartOidcResponse, TestCaptchaSettingsData, TestCaptchaSettingsResponse, TestMailSettingsData, TestMailSettingsResponse, TestObjectStorageSettingsData, TestObjectStorageSettingsResponse, TestOidcSettingsData, TestOidcSettingsResponse, TestSunoAccountGenerateStreamData, TestSunoAccountGenerateStreamResponse, TestSunoProxiesData, TestSunoProxiesResponse, TestVoiceSettingsData, TestVoiceSettingsResponse, UpdateAuthSettingsData, UpdateAuthSettingsResponse, UpdateCaptchaSettingsData, UpdateCaptchaSettingsResponse, UpdateMailSettingsData, UpdateMailSettingsResponse, UpdateObjectStorageSettingsData, UpdateObjectStorageSettingsResponse, UpdateOidcSettingsData, UpdateOidcSettingsResponse, UpdateProfileData, UpdateProfileResponse, UpdateRoleData, UpdateRoleResponse, UpdateSunoAccountData, UpdateSunoAccountResponse, UpdateSunoApiKeyData, UpdateSunoApiKeyResponse, UpdateSunoGroupData, UpdateSunoGroupResponse, UpdateSunoProxyData, UpdateSunoProxyResponse, UpdateSunoTuningSettingsData, UpdateSunoTuningSettingsResponse, UpdateUserData, UpdateUserResponse, UpdateVoiceSettingsData, UpdateVoiceSettingsResponse, V0AddInstrumentalData, V0AddInstrumentalResponse, V0AddVocalsData, V0AddVocalsResponse, V0CompleteMidiUploadData, V0CompleteMidiUploadResponse, V0CompleteUploadSessionData, V0CompleteUploadSessionResponse, V0CreateAudioData, V0CreateAudioResponse, V0CreateCoverData, V0CreateCoverResponse, V0CreateExtensionData, V0CreateExtensionResponse, V0CreateFullSongData, V0CreateFullSongResponse, V0CreateInfillData, V0CreateInfillResponse, V0CreateLyricsData, V0CreateLyricsResponse, V0CreateMashupData, V0CreateMashupResponse, V0CreateMidiData, V0CreateMidiResponse, V0CreateMidiUploadData, V0CreateMidiUploadResponse, V0CreateSoundsData, V0CreateSoundsResponse, V0CreateSpeechData, V0CreateSpeechResponse, V0CreateStemsData, V0CreateStemsResponse, V0CreateUploadSessionData, V0CreateUploadSessionResponse, V0CreateVoiceData, V0CreateVoiceFromAudioData, V0CreateVoiceFromAudioResponse, V0CreateVoiceResponse, V0CreateVoiceVerificationData, V0CreateVoiceVerificationResponse, V0DownloadAudioData, V0DownloadAudioResponse, V0GetAudioAnalysisData, V0GetAudioAnalysisResponse, V0GetAudioData, V0GetAudioResponse, V0GetAudioWaveformData, V0GetAudioWaveformResponse, V0GetLyricsAlignmentData, V0GetLyricsAlignmentResponse, V0GetTaskData, V0GetTaskResponse, V0GetVoiceData, V0GetVoicePhraseData, V0GetVoicePhraseResponse, V0GetVoiceResponse, V0GetVoiceVerificationData, V0GetVoiceVerificationResponse, V0UploadAudioData, V0UploadAudioResponse, V0UploadVoiceRecordingData, V0UploadVoiceRecordingResponse, V0UpsampleStyleData, V0UpsampleStyleResponse2, VerifyEmailData } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseURL' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -1593,6 +1593,26 @@ export const v0CreateInfillMutation = (options?: Partial<Options<V0CreateInfillD
     return mutationOptions;
 };
 
+/**
+ * **Gateway extension.** Generates an instrumental backing track underneath
+ * an existing vocal or melody clip (`id`) using Suno's `underpainting` task.
+ * Optionally restrict the source audio window with `start_s` / `end_s`.
+ * Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`.
+ */
+export const v0AddInstrumentalMutation = (options?: Partial<Options<V0AddInstrumentalData>>): UseMutationOptions<V0AddInstrumentalResponse, AxiosError<DefaultError>, Options<V0AddInstrumentalData>> => {
+    const mutationOptions: UseMutationOptions<V0AddInstrumentalResponse, AxiosError<DefaultError>, Options<V0AddInstrumentalData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0AddInstrumental({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
 export const v0GetLyricsAlignmentQueryKey = (options: Options<V0GetLyricsAlignmentData>) => createQueryKey('v0GetLyricsAlignment', options);
 
 /**
@@ -1691,6 +1711,26 @@ export const v0CreateStemsMutation = (options?: Partial<Options<V0CreateStemsDat
     const mutationOptions: UseMutationOptions<V0CreateStemsResponse, AxiosError<DefaultError>, Options<V0CreateStemsData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await v0CreateStems({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * **Gateway extension.** Generates sung vocals on top of an existing
+ * instrumental clip (`id`) using Suno's `overpainting` task. Optionally
+ * restrict the source audio window with `start_s` / `end_s`. Returns a
+ * `task_id` receipt; poll `GET /v0/tasks/{id}`.
+ */
+export const v0AddVocalsMutation = (options?: Partial<Options<V0AddVocalsData>>): UseMutationOptions<V0AddVocalsResponse, AxiosError<DefaultError>, Options<V0AddVocalsData>> => {
+    const mutationOptions: UseMutationOptions<V0AddVocalsResponse, AxiosError<DefaultError>, Options<V0AddVocalsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0AddVocals({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -1807,8 +1847,8 @@ export const v0CreateSoundsMutation = (options?: Partial<Options<V0CreateSoundsD
 /**
  * Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
  * or `prompt` (the AI writes the words); `style` is only valid with `script`.
- * Speech always uses the default model. Returns a `task_id` receipt for two
- * takes; poll `GET /v0/tasks/{id}` for the generated clips.
+ * Speech defaults to `v6-mini`. Returns a `task_id` receipt for two takes;
+ * poll `GET /v0/tasks/{id}` for the generated clips.
  */
 export const v0CreateSpeechMutation = (options?: Partial<Options<V0CreateSpeechData>>): UseMutationOptions<V0CreateSpeechResponse, AxiosError<DefaultError>, Options<V0CreateSpeechData>> => {
     const mutationOptions: UseMutationOptions<V0CreateSpeechResponse, AxiosError<DefaultError>, Options<V0CreateSpeechData>> = {
@@ -1899,6 +1939,33 @@ export const v0CreateVoiceMutation = (options?: Partial<Options<V0CreateVoiceDat
     const mutationOptions: UseMutationOptions<V0CreateVoiceResponse, AxiosError<DefaultError>, Options<V0CreateVoiceData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await v0CreateVoice({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * **Gateway extension.** Creates a cross-account reusable voice from a
+ * completed Suno clip (`audio_id`) without recording verification.
+ *
+ * The gateway extracts the clip's dry vocals on its owning account, archives
+ * the vocal sample in object storage, and creates a `vox` voice instance.
+ * If that account later runs out of credits or becomes unavailable, the
+ * gateway automatically rebuilds the voice on another account using the
+ * archived sample so the returned `voice_id` stays valid across accounts.
+ *
+ * Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` until
+ * `status` is `complete` and read `voice.id`.
+ */
+export const v0CreateVoiceFromAudioMutation = (options?: Partial<Options<V0CreateVoiceFromAudioData>>): UseMutationOptions<V0CreateVoiceFromAudioResponse, AxiosError<DefaultError>, Options<V0CreateVoiceFromAudioData>> => {
+    const mutationOptions: UseMutationOptions<V0CreateVoiceFromAudioResponse, AxiosError<DefaultError>, Options<V0CreateVoiceFromAudioData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await v0CreateVoiceFromAudio({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -2010,8 +2077,9 @@ export const v0GetVoiceQueryKey = (options: Options<V0GetVoiceData>) => createQu
  * `status`: `ready`, or `error` once rebuilding it failed for good (the
  * reason is in `error`).
  *
- * Declared after static `/v0/voices*` routes (`GET /v0/voices/phrase`) so
- * gorilla/mux matches static paths before the `{id}` parameter.
+ * Declared after static `/v0/voices*` routes (`GET /v0/voices/phrase`,
+ * `POST /v0/voices/from-audio`) so gorilla/mux matches static paths before
+ * the `{id}` parameter.
  */
 export const v0GetVoiceOptions = (options: Options<V0GetVoiceData>) => queryOptions<V0GetVoiceResponse, AxiosError<DefaultError>, V0GetVoiceResponse, ReturnType<typeof v0GetVoiceQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

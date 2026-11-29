@@ -236,6 +236,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		RawQuery:    payload.RawQuery,
 		ContentType: payload.ContentType,
 		Body:        payload.Body,
+		Route:       &route,
 	}
 
 	// A voice_id names a gateway voice, not an upstream resource: the
@@ -257,7 +258,6 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not read the key's group: %w", gerr))
 	}
 	if uc.voices != nil && route.AffinityType == SunoResourceVoice {
-		req.Route = &route
 		candidates, errType, errMsg, retryable = uc.voices.SubmitCandidates(ctx, payload.GroupID, route.AffinityID, &req)
 	} else {
 		res := uc.resolveRouteCandidates(ctx, payload.GroupID, route, false)
@@ -286,7 +286,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		}
 	}
 
-	run := runWithFailover(ctx, uc, candidates, route, onAttempt, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
+	run := runWithFailover(ctx, uc, candidates, route, attempts, onAttempt, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
 		drv := uc.drivers[acc.AuthType]
 		return uc.executeAttempt(ctx, drv, acc, req)
 	})
@@ -779,9 +779,10 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 				CreditsUsed: &credits,
 				Result: &SunoTaskResult{
 					MIDI: &SunoTaskMIDIResult{
-						ClipID:      payload.ClipID,
-						ObjectKey:   res.ObjectKey,
-						Instruments: res.Instruments,
+						ClipID:         payload.ClipID,
+						ObjectKey:      res.ObjectKey,
+						NotesObjectKey: res.NotesObjectKey,
+						Instruments:    res.Instruments,
 					},
 				},
 			})

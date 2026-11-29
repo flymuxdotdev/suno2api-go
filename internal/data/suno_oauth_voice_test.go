@@ -351,3 +351,100 @@ func wantStatus(t *testing.T, status int, body map[string]any, want int, code st
 		t.Fatalf("answer = %d %v; want %d %s", status, body, want, code)
 	}
 }
+
+func TestOAuthDriverExtractClipVocalAndCreateClipVoicePersona(t *testing.T) {
+	const clipID = "11111111-1111-1111-1111-111111111119"
+	var (
+		stemReq   map[string]any
+		createReq map[string]any
+		polls     int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/clip/"+clipID+"/vox-stem":
+			_ = json.NewDecoder(r.Body).Decode(&stemReq)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":             "proc-vox-9",
+				"status":         "submitted",
+				"source_clip_id": clipID,
+				"vocal_start_s":  0.0,
+				"vocal_end_s":    20.0,
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/processed_clip/proc-vox-9":
+			polls++
+			st := "submitted"
+			if polls >= 2 {
+				st = "complete"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":              "proc-vox-9",
+				"status":          st,
+				"source_clip_id":  clipID,
+				"vocal_start_s":   0.0,
+				"vocal_end_s":     20.0,
+				"vocal_audio_url": "https://suno-data-uploads.s3.amazonaws.com/studio/uploads/processed_proc-vox-9_vocals.m4a",
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/persona/create/":
+			_ = json.NewDecoder(r.Body).Decode(&createReq)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":                "studio-vox-9",
+				"name":              "Song Singer",
+				"description":       "Extracted from song",
+				"persona_type":      "vox",
+				"source":            "generated_clip",
+				"root_clip_id":      clipID,
+				"image_s3_id":       "https://cdn2.suno.ai/image_clip-src-9.jpeg",
+				"user_input_styles": "acoustic pop",
+				"vocal_start_s":     0.0,
+				"vocal_end_s":       20.0,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	drv := newTestOAuthDriver(srv.URL, nil)
+	drv.voicePollEvery = time.Millisecond
+
+	in := biz.SunoUpstreamRequest{AccessToken: "jwt-1"}
+	proc, err := drv.ExtractClipVocal(context.Background(), in, biz.SunoClipVocalRequest{
+		ClipID:            clipID,
+		VocalStartS:       0,
+		VocalEndS:         20,
+		WaitForProcessing: time.Second,
+	})
+	if err != nil {
+		t.Fatalf("ExtractClipVocal: %v", err)
+	}
+	if !proc.Ready() || proc.ID != "proc-vox-9" || proc.VocalAudioURL == "" {
+		t.Fatalf("ExtractClipVocal proc = %+v", proc)
+	}
+	if stemReq["vocal_start_s"] != float64(0) || stemReq["vocal_end_s"] != float64(20) {
+		t.Fatalf("vox-stem req = %#v", stemReq)
+	}
+
+	persona, err := drv.CreateClipVoicePersona(context.Background(), in, biz.SunoCreateClipVoiceRequest{
+		RootClipID:      clipID,
+		VoxAudioID:      proc.ID,
+		Name:            "Song Singer",
+		Description:     "Extracted from song",
+		UserInputStyles: "acoustic pop",
+		VocalStartS:     0,
+		VocalEndS:       20,
+	})
+	if err != nil {
+		t.Fatalf("CreateClipVoicePersona: %v", err)
+	}
+	if createReq["persona_type"] != "vox" ||
+		createReq["source"] != "library_song" ||
+		createReq["is_voice_recording"] != false ||
+		createReq["is_public"] != false ||
+		createReq["vox_audio_id"] != "proc-vox-9" ||
+		createReq["root_clip_id"] != clipID {
+		t.Fatalf("create persona body = %#v", createReq)
+	}
+	if persona.ID != "studio-vox-9" || persona.ImageURL != "https://cdn2.suno.ai/image_clip-src-9.jpeg" || persona.RootClipID != clipID {
+		t.Fatalf("persona = %+v", persona)
+	}
+}

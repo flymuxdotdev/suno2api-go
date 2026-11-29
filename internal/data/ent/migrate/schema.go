@@ -464,7 +464,12 @@ var (
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "api_key_id", Type: field.TypeUUID},
+		{Name: "source", Type: field.TypeString, Default: "recording"},
+		{Name: "root_clip_id", Type: field.TypeString, Default: ""},
 		{Name: "source_recording_id", Type: field.TypeString, Default: ""},
+		{Name: "sample_object_key", Type: field.TypeString, Size: 2147483647, Default: ""},
+		{Name: "sample_duration_s", Type: field.TypeFloat64, Default: 0},
+		{Name: "image_url", Type: field.TypeString, Size: 2147483647, Default: ""},
 		{Name: "name", Type: field.TypeString, Default: ""},
 		{Name: "description", Type: field.TypeString, Size: 2147483647, Default: ""},
 		{Name: "language", Type: field.TypeString, Size: 3, Default: "zh"},
@@ -491,7 +496,7 @@ var (
 			{
 				Name:    "sunovoice_state",
 				Unique:  false,
-				Columns: []*schema.Column{SunoVoicesColumns[8]},
+				Columns: []*schema.Column{SunoVoicesColumns[13]},
 			},
 		},
 	}
@@ -851,7 +856,8 @@ func init() {
 	}
 	SunoVoicesTable.Annotation = &entsql.Annotation{}
 	SunoVoicesTable.Annotation.Checks = map[string]string{
-		"suno_voice_state": "state IN ('ready', 'error')",
+		"suno_voice_source": "source IN ('recording', 'generated_clip')",
+		"suno_voice_state":  "state IN ('ready', 'error')",
 	}
 	SunoVoiceInstancesTable.Annotation = &entsql.Annotation{}
 	SunoVoiceInstancesTable.Annotation.Checks = map[string]string{

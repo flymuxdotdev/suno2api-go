@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-kratos/kratos/v3/log"
@@ -332,17 +333,32 @@ func (uc *SunoVoiceUsecase) loadSample(ctx context.Context, voice *SunoVoice) ([
 		// must never permanently mark voices as VoiceStateError.
 		return nil, 0, errors.New("object storage is not configured")
 	}
-	rec, err := uc.enrolments.GetVoiceRecording(ctx, voice.SourceRecordingID)
-	if err != nil {
-		if errors.Is(err, ErrVoiceRecordingNotFound) {
+	var (
+		objectKey string
+		vocalEnd  float64
+	)
+	if key := strings.TrimSpace(voice.SampleObjectKey); key != "" {
+		// A generated_clip voice archives its dry-vocal PCM WAV directly on the
+		// voice row (no suno_voice_recordings row exists for it).
+		objectKey = key
+		vocalEnd = voice.SampleDurationS
+	} else {
+		rec, err := uc.enrolments.GetVoiceRecording(ctx, voice.SourceRecordingID)
+		if err != nil {
+			if errors.Is(err, ErrVoiceRecordingNotFound) {
+				return nil, 0, ErrVoiceSampleMissing
+			}
+			return nil, 0, err
+		}
+		if rec.SampleObjectKey == "" {
 			return nil, 0, ErrVoiceSampleMissing
 		}
-		return nil, 0, err
+		objectKey = rec.SampleObjectKey
+		// The stored sample is already trimmed to [VocalStartS, VocalEndS], so on
+		// rebuild it starts at 0 and spans the slice length.
+		vocalEnd = rec.VocalEndS - rec.VocalStartS
 	}
-	if rec.SampleObjectKey == "" {
-		return nil, 0, ErrVoiceSampleMissing
-	}
-	rc, err := uc.store.Open(ctx, rec.SampleObjectKey)
+	rc, err := uc.store.Open(ctx, objectKey)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -354,9 +370,6 @@ func (uc *SunoVoiceUsecase) loadSample(ctx context.Context, voice *SunoVoice) ([
 	if len(sample) == 0 || len(sample) > voiceMaxSample {
 		return nil, 0, ErrVoiceSampleMissing
 	}
-	// The stored sample is already trimmed to [VocalStartS, VocalEndS], so on
-	// rebuild it starts at 0 and spans the slice length.
-	vocalEnd := rec.VocalEndS - rec.VocalStartS
 	if vocalEnd <= 0 || vocalEnd > VoiceVocalMaxSeconds {
 		vocalEnd = VoiceVocalMaxSeconds
 	}

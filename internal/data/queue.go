@@ -261,3 +261,25 @@ func (q *sunoClipQueue) EnqueueVoiceRecording(ctx context.Context, p biz.SunoVoi
 	}
 	return err
 }
+
+// EnqueueVoiceFromAudio schedules an asynchronous clip vocal-extraction and
+// voice-creation attempt.
+func (q *sunoClipQueue) EnqueueVoiceFromAudio(ctx context.Context, p biz.SunoVoiceFromAudioPayload, delay time.Duration) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	opts := []asynq.Option{
+		asynq.TaskID(fmt.Sprintf("suno:voice_clip:%s:%d", p.TaskID, p.Attempt)),
+		asynq.MaxRetry(sunoVoiceRecordingMaxRetry),
+		asynq.Timeout(sunoVoiceBindAttemptTime),
+	}
+	if delay > 0 {
+		opts = append(opts, asynq.ProcessIn(delay))
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoVoiceFromAudio, raw), opts...)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
+}

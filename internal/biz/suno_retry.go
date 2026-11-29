@@ -165,6 +165,7 @@ func runWithFailover[T any](
 	uc *SunoGatewayUsecase,
 	candidates []*SunoAccount,
 	route SunoGatewayRoute,
+	priorAttempts []SunoUsageAttempt,
 	onAttempt func(acc *SunoAccount, attempts []SunoUsageAttempt),
 	attemptFn func(ctx context.Context, acc *SunoAccount) (T, int, *SunoFailoverError),
 ) failoverResult[T] {
@@ -174,14 +175,18 @@ func runWithFailover[T any](
 	}
 	maxTotalAttempts := max(failoverLimit*2, 10)
 
+	attempts := make([]SunoUsageAttempt, len(priorAttempts), len(priorAttempts)+min(len(candidates), failoverLimit))
+	copy(attempts, priorAttempts)
 	res := failoverResult[T]{
-		Attempts: make([]SunoUsageAttempt, 0, min(len(candidates), failoverLimit)),
+		Attempts: attempts,
 	}
 	accountFailures := 0
+	roundAttempts := 0
 
 	for _, acc := range candidates {
 		res.Account = acc
 		attemptStart := uc.now()
+		roundAttempts++
 
 		val, statusCode, fe := attemptFn(ctx, acc)
 		durMs := uc.now().Sub(attemptStart).Milliseconds()
@@ -243,7 +248,7 @@ func runWithFailover[T any](
 		if !fe.ShouldFailover() {
 			return res
 		}
-		if accountFailures >= failoverLimit || len(res.Attempts) >= maxTotalAttempts {
+		if accountFailures >= failoverLimit || roundAttempts >= maxTotalAttempts {
 			return res
 		}
 	}

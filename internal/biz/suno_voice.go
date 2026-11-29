@@ -27,6 +27,7 @@ const (
 	VoiceStepPhrase          = "phrase"
 	VoiceStepVerify          = "verify"
 	VoiceStepCreate          = "create"
+	VoiceStepFromAudio       = "from_audio"
 	VoiceStepGetVoice        = "get_voice"
 	VoiceStepGetVerification = "get_verification"
 )
@@ -36,6 +37,13 @@ const (
 	VoiceOperationEnroll    = "voice_enroll"
 	VoiceOperationRebind    = "voice_rebind"
 	VoiceOperationRecording = "voice_recording"
+	VoiceOperationFromAudio = "voice_from_audio"
+)
+
+// Voice origins (suno_voices.source), matching the official /v0/ V0VoiceItem.source values.
+const (
+	VoiceSourceRecording     = "recording"
+	VoiceSourceGeneratedClip = "generated_clip"
 )
 
 // Kinds of voice recording (suno_voice_recordings.kind).
@@ -152,7 +160,12 @@ func voiceLanguage(language string) string {
 type SunoVoice struct {
 	ID                uuid.UUID
 	APIKeyID          uuid.UUID
+	Source            string
+	RootClipID        string
 	SourceRecordingID string
+	SampleObjectKey   string
+	SampleDurationS   float64
+	ImageURL          string
 	Name              string
 	Description       string
 	Language          string
@@ -221,6 +234,10 @@ type SunoVoiceRepo interface {
 	// one) then belong to the voice, and the verification's phrase is
 	// consumed.
 	EnrolVoice(ctx context.Context, v *SunoVoice, inst *SunoVoiceInstance, verificationID string) error
+	// EnrolClipVoice stores a voice created from a completed Suno clip together
+	// with its first ready instance (inst may be nil when binding falls back to
+	// a cross-account rebuild immediately after persisting the voice).
+	EnrolClipVoice(ctx context.Context, v *SunoVoice, inst *SunoVoiceInstance) error
 	GetVoice(ctx context.Context, id uuid.UUID) (*SunoVoice, error)
 	// SetVoiceError marks a voice unusable until a rebuild succeeds.
 	SetVoiceError(ctx context.Context, id uuid.UUID, message string) error
@@ -293,17 +310,57 @@ type SunoVoiceRecordingParams struct {
 	Ext string
 }
 
+// SunoVoiceFromAudioParams are the options of POST /v0/voices/from-audio.
+type SunoVoiceFromAudioParams struct {
+	AudioID     string
+	Name        string
+	Description string
+	Style       string
+	Language    string
+	VocalStartS float64
+	VocalEndS   float64
+}
+
 // Background tasks.
 const (
 	// TaskSunoVoiceRecording uploads a customer voice recording to Suno and
 	// waits for vocal extraction in the background.
 	TaskSunoVoiceRecording = "suno:voice_recording"
+	// TaskSunoVoiceFromAudio extracts vocals from a completed Suno clip, archives
+	// the dry-vocal WAV sample in ObjectStore, and creates a cross-account voice.
+	TaskSunoVoiceFromAudio = "suno:voice_from_audio"
 	// TaskSunoVoiceBind rebuilds a voice on another upstream account.
 	TaskSunoVoiceBind = "suno:voice_bind"
 	// TaskSunoPruneVoiceRecordings deletes the samples of recordings that
 	// never became a voice.
 	TaskSunoPruneVoiceRecordings = "suno:prune_voice_recordings"
 )
+
+// SunoVoiceFromAudioPayload is the Asynq payload for TaskSunoVoiceFromAudio.
+type SunoVoiceFromAudioPayload struct {
+	TaskID      uuid.UUID  `json:"task_id"`
+	RequestID   string     `json:"request_id"`
+	APIKeyID    uuid.UUID  `json:"api_key_id"`
+	APIKeyName  string     `json:"api_key_name"`
+	GroupID     *uuid.UUID `json:"group_id,omitempty"`
+	AccountID   uuid.UUID  `json:"account_id"`
+	AudioID     string     `json:"audio_id"`
+	Name        string     `json:"name"`
+	Description string     `json:"description,omitempty"`
+	Style       string     `json:"style,omitempty"`
+	Language    string     `json:"language"`
+	VocalStartS float64    `json:"vocal_start_s"`
+	VocalEndS   float64    `json:"vocal_end_s"`
+	StartedAt   time.Time  `json:"started_at"`
+	Attempt     int        `json:"attempt"`
+	DeadlineAt  time.Time  `json:"deadline_at"`
+}
+
+// VoiceClipSampleKey returns the ObjectStore key holding the archived 44.1 kHz
+// PCM WAV dry-vocal sample of a generated_clip voice for cross-account rebuilds.
+func VoiceClipSampleKey(voiceID uuid.UUID) string {
+	return "voices/" + voiceID.String() + "/sample.wav"
+}
 
 // SunoVoiceRecordingPayload is the Asynq payload for TaskSunoVoiceRecording.
 // Audio bytes live in ObjectStore (never Redis) under UploadObjectKey / SampleObjectKey.
@@ -355,9 +412,33 @@ type SunoVoiceBindPayload struct {
 type SunoVoiceQueue interface {
 	// EnqueueVoiceRecording queues asynchronous upload & vocal extraction.
 	EnqueueVoiceRecording(ctx context.Context, p SunoVoiceRecordingPayload, delay time.Duration) error
+	// EnqueueVoiceFromAudio queues asynchronous vocal extraction & voice creation from a clip.
+	EnqueueVoiceFromAudio(ctx context.Context, p SunoVoiceFromAudioPayload, delay time.Duration) error
 	// EnqueueVoiceBind queues a rebuild; a queued or running rebuild of the
 	// same voice makes it a no-op.
 	EnqueueVoiceBind(ctx context.Context, p SunoVoiceBindPayload, delay time.Duration) error
+}
+
+// SunoClipVocalRequest extracts dry vocals from a completed Suno clip via
+// POST /api/clip/{clip_id}/vox-stem and polls GET /api/processed_clip/{id}.
+type SunoClipVocalRequest struct {
+	ClipID            string
+	VocalStartS       float64
+	VocalEndS         float64
+	WaitForProcessing time.Duration
+	RefreshToken      func(ctx context.Context, force bool) (string, error)
+}
+
+// SunoCreateClipVoiceRequest creates a vox persona directly from a clip's
+// extracted vocals (persona_type="vox", source="library_song", is_voice_recording=false).
+type SunoCreateClipVoiceRequest struct {
+	RootClipID      string
+	VoxAudioID      string
+	Name            string
+	Description     string
+	UserInputStyles string
+	VocalStartS     float64
+	VocalEndS       float64
 }
 
 // SunoVoiceClient is implemented by drivers that can enrol voice personas on
@@ -374,11 +455,17 @@ type SunoVoiceClient interface {
 	// UploadVoiceRecording uploads a PCM WAV as a voice recording and
 	// waits up to req.WaitForProcessing for Suno to process it.
 	UploadVoiceRecording(ctx context.Context, in SunoUpstreamRequest, req SunoVoiceRecordingUpload) (*SunoProcessedVoice, error)
+	// ExtractClipVocal extracts dry vocals from a completed clip via
+	// POST /api/clip/{id}/vox-stem and waits up to req.WaitForProcessing.
+	ExtractClipVocal(ctx context.Context, in SunoUpstreamRequest, req SunoClipVocalRequest) (*SunoProcessedVoice, error)
 	// SubmitVoiceVerification starts the speaker match and waits up to
 	// req.WaitForResult for its answer.
 	SubmitVoiceVerification(ctx context.Context, in SunoUpstreamRequest, req SunoVoiceVerificationRequest) (*SunoVoiceVerificationResult, error)
 	GetVoiceVerification(ctx context.Context, in SunoUpstreamRequest, verificationID string) (*SunoVoiceVerificationResult, error)
 	CreateVoicePersona(ctx context.Context, in SunoUpstreamRequest, req SunoCreatePersonaRequest) (*SunoPersona, error)
+	// CreateClipVoicePersona creates a vox persona from an extracted clip vocal
+	// without speaker verification (persona_type="vox", source="library_song").
+	CreateClipVoicePersona(ctx context.Context, in SunoUpstreamRequest, req SunoCreateClipVoiceRequest) (*SunoPersona, error)
 }
 
 // SunoPersona is a voice persona on one upstream account.

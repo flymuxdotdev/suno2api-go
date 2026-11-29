@@ -6,6 +6,8 @@ export type SunoOperation =
   | 'extend'
   | 'full_song'
   | 'infill'
+  | 'add_vocals'
+  | 'add_instrumental'
   | 'cover'
   | 'stems'
   | 'midi'
@@ -22,6 +24,8 @@ export const SUNO_OPERATIONS: SunoOperation[] = [
   'extend',
   'full_song',
   'infill',
+  'add_vocals',
+  'add_instrumental',
   'cover',
   'stems',
   'midi',
@@ -40,6 +44,8 @@ export const OPERATION_LABELS: Record<SunoOperation, string> = {
   extend: msg('Extend'),
   full_song: msg('Full song'),
   infill: msg('Infill'),
+  add_vocals: msg('Add vocals'),
+  add_instrumental: msg('Add instrumental'),
   cover: msg('Cover'),
   stems: msg('Stems'),
   midi: msg('MIDI'),

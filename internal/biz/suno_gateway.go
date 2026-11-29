@@ -153,6 +153,8 @@ type SunoGatewayRoute struct {
 	VoiceStep string
 	// VoiceRecording carries the options of POST /v0/voices/recordings.
 	VoiceRecording SunoVoiceRecordingParams
+	// VoiceFromAudio carries the options of POST /v0/voices/from-audio.
+	VoiceFromAudio SunoVoiceFromAudioParams
 	// VoiceLanguage is the language asked of GET /v0/voices/phrase.
 	VoiceLanguage string
 	// VoiceSourceRecordingID is the source recording GET /v0/voices/phrase
@@ -374,6 +376,13 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			}
 			return resp
 		}
+		if route.VoiceStep == VoiceStepFromAudio {
+			resp, enqueued := uc.voices.EnqueueVoiceFromAudio(ctx, reqID, started, key, route, req)
+			if enqueued {
+				usageCounted = true
+			}
+			return resp
+		}
 		state, verr := uc.voices.PrepareVoiceStep(ctx, key, &route, &req)
 		if verr != nil {
 			return VoiceStepErrorResponse(reqID, verr)
@@ -512,7 +521,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	}
 
 	// 6. Execute upstream calls with unified error classification & failover.
-	run := runWithFailover(ctx, uc, candidates, route, nil, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
+	run := runWithFailover(ctx, uc, candidates, route, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
 		drv := uc.drivers[acc.AuthType]
 		return uc.executeAttempt(ctx, drv, acc, req)
 	})
@@ -1234,7 +1243,11 @@ func (uc *SunoGatewayUsecase) handleLocalTaskRead(ctx context.Context, reqID, ra
 		log.Error("suno gateway get task failed", "request_id", reqID, "task_id", taskID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 	}
-	out := uc.pipeline.BuildClientTaskResponse(ctx, task, clips)
+	out, err := uc.pipeline.BuildClientTaskResponse(ctx, task, clips)
+	if err != nil {
+		log.Error("suno gateway build task response failed", "request_id", reqID, "task_id", taskID, "err", err)
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to load task artifact")
+	}
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")

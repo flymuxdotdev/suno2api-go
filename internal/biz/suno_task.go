@@ -21,6 +21,18 @@ type SunoTaskVoiceRecordingResult struct {
 	VocalEndS        float64 `json:"vocal_end_s"`
 }
 
+// SunoTaskVoiceResult is the completed output of a voice_from_audio task.
+type SunoTaskVoiceResult struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Source      string `json:"source"`
+	ImageURL    string `json:"image_url,omitempty"`
+	RootClipID  string `json:"root_clip_id,omitempty"`
+	Status      string `json:"status"`
+	Language    string `json:"language"`
+}
+
 // SunoTaskStemEntry records one stem clip produced by a stems task.
 type SunoTaskStemEntry struct {
 	AudioID string `json:"audio_id"`
@@ -36,6 +48,14 @@ type SunoTaskStemsResult struct {
 	Entries       []SunoTaskStemEntry `json:"entries,omitempty"`
 }
 
+// SunoMIDINote describes one note event inside a transcribed MIDI instrument track.
+type SunoMIDINote struct {
+	Pitch    int     `json:"pitch"`
+	Start    float64 `json:"start"`
+	End      float64 `json:"end"`
+	Velocity float64 `json:"velocity"`
+}
+
 // SunoMIDIInstrument describes one track in a transcribed MIDI file.
 type SunoMIDIInstrument struct {
 	Name      string `json:"name"`
@@ -46,15 +66,17 @@ type SunoMIDIInstrument struct {
 
 // SunoTaskMIDIResult records the stored MIDI artifact of a midi task.
 type SunoTaskMIDIResult struct {
-	ClipID      string               `json:"clip_id"`
-	ObjectKey   string               `json:"object_key"`
-	Instruments []SunoMIDIInstrument `json:"instruments,omitempty"`
+	ClipID         string               `json:"clip_id"`
+	ObjectKey      string               `json:"object_key"`
+	NotesObjectKey string               `json:"notes_object_key,omitempty"`
+	Instruments    []SunoMIDIInstrument `json:"instruments,omitempty"`
 }
 
 // SunoTaskResult stores structured output payloads for async tasks
 // (voice_recording, stems, midi).
 type SunoTaskResult struct {
 	VoiceRecording    *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
+	Voice             *SunoTaskVoiceResult          `json:"voice,omitempty"`
 	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
 	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
 	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`

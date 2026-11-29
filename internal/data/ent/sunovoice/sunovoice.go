@@ -20,8 +20,18 @@ const (
 	FieldUpdatedAt = "updated_at"
 	// FieldAPIKeyID holds the string denoting the api_key_id field in the database.
 	FieldAPIKeyID = "api_key_id"
+	// FieldSource holds the string denoting the source field in the database.
+	FieldSource = "source"
+	// FieldRootClipID holds the string denoting the root_clip_id field in the database.
+	FieldRootClipID = "root_clip_id"
 	// FieldSourceRecordingID holds the string denoting the source_recording_id field in the database.
 	FieldSourceRecordingID = "source_recording_id"
+	// FieldSampleObjectKey holds the string denoting the sample_object_key field in the database.
+	FieldSampleObjectKey = "sample_object_key"
+	// FieldSampleDurationS holds the string denoting the sample_duration_s field in the database.
+	FieldSampleDurationS = "sample_duration_s"
+	// FieldImageURL holds the string denoting the image_url field in the database.
+	FieldImageURL = "image_url"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
 	// FieldDescription holds the string denoting the description field in the database.
@@ -44,7 +54,12 @@ var Columns = []string{
 	FieldCreatedAt,
 	FieldUpdatedAt,
 	FieldAPIKeyID,
+	FieldSource,
+	FieldRootClipID,
 	FieldSourceRecordingID,
+	FieldSampleObjectKey,
+	FieldSampleDurationS,
+	FieldImageURL,
 	FieldName,
 	FieldDescription,
 	FieldLanguage,
@@ -70,8 +85,18 @@ var (
 	DefaultUpdatedAt func() time.Time
 	// UpdateDefaultUpdatedAt holds the default value on update for the "updated_at" field.
 	UpdateDefaultUpdatedAt func() time.Time
+	// DefaultSource holds the default value on creation for the "source" field.
+	DefaultSource string
+	// DefaultRootClipID holds the default value on creation for the "root_clip_id" field.
+	DefaultRootClipID string
 	// DefaultSourceRecordingID holds the default value on creation for the "source_recording_id" field.
 	DefaultSourceRecordingID string
+	// DefaultSampleObjectKey holds the default value on creation for the "sample_object_key" field.
+	DefaultSampleObjectKey string
+	// DefaultSampleDurationS holds the default value on creation for the "sample_duration_s" field.
+	DefaultSampleDurationS float64
+	// DefaultImageURL holds the default value on creation for the "image_url" field.
+	DefaultImageURL string
 	// DefaultName holds the default value on creation for the "name" field.
 	DefaultName string
 	// DefaultDescription holds the default value on creation for the "description" field.
@@ -111,9 +136,34 @@ func ByAPIKeyID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAPIKeyID, opts...).ToFunc()
 }
 
+// BySource orders the results by the source field.
+func BySource(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSource, opts...).ToFunc()
+}
+
+// ByRootClipID orders the results by the root_clip_id field.
+func ByRootClipID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRootClipID, opts...).ToFunc()
+}
+
 // BySourceRecordingID orders the results by the source_recording_id field.
 func BySourceRecordingID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSourceRecordingID, opts...).ToFunc()
+}
+
+// BySampleObjectKey orders the results by the sample_object_key field.
+func BySampleObjectKey(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSampleObjectKey, opts...).ToFunc()
+}
+
+// BySampleDurationS orders the results by the sample_duration_s field.
+func BySampleDurationS(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSampleDurationS, opts...).ToFunc()
+}
+
+// ByImageURL orders the results by the image_url field.
+func ByImageURL(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldImageURL, opts...).ToFunc()
 }
 
 // ByName orders the results by the name field.

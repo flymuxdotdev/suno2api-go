@@ -141,6 +141,12 @@ type androidGenParams struct {
 	ContinueAt           *float64
 	InfillStartS         *float64
 	InfillEndS           *float64
+	OverpaintingClipID   string
+	OverpaintingStartS   *float64
+	OverpaintingEndS     *float64
+	UnderpaintingClipID  string
+	UnderpaintingStartS  *float64
+	UnderpaintingEndS    *float64
 	MashupClipIDs        []string
 	Duration             *int32
 	GenerationType       string
@@ -181,6 +187,12 @@ func (p *androidGenParams) MarshalJSON() ([]byte, error) {
 		{"continue_at", optKDouble(p.ContinueAt), p.ContinueAt == nil},
 		{"infill_start_s", optKDouble(p.InfillStartS), p.InfillStartS == nil},
 		{"infill_end_s", optKDouble(p.InfillEndS), p.InfillEndS == nil},
+		{"overpainting_clip_id", p.OverpaintingClipID, p.OverpaintingClipID == ""},
+		{"overpainting_start_s", optKDouble(p.OverpaintingStartS), p.OverpaintingStartS == nil},
+		{"overpainting_end_s", optKDouble(p.OverpaintingEndS), p.OverpaintingEndS == nil},
+		{"underpainting_clip_id", p.UnderpaintingClipID, p.UnderpaintingClipID == ""},
+		{"underpainting_start_s", optKDouble(p.UnderpaintingStartS), p.UnderpaintingStartS == nil},
+		{"underpainting_end_s", optKDouble(p.UnderpaintingEndS), p.UnderpaintingEndS == nil},
 		{"mashup_clip_ids", p.MashupClipIDs, len(p.MashupClipIDs) == 0},
 		{"duration", p.Duration, p.Duration == nil},
 		{"generation_type", genType, false},

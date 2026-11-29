@@ -41,6 +41,7 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoExportWAV, s.exportSunoWAV)
 	mux.HandleFunc(biz.TaskSunoVoiceBind, s.rebuildSunoVoice)
 	mux.HandleFunc(biz.TaskSunoVoiceRecording, s.processSunoVoiceRecording)
+	mux.HandleFunc(biz.TaskSunoVoiceFromAudio, s.processSunoVoiceFromAudio)
 	mux.HandleFunc(biz.TaskSunoSweepClips, s.sweepSunoClips)
 	mux.HandleFunc(biz.TaskSunoPruneVoiceRecordings, s.pruneVoiceEnrolment)
 }
@@ -162,6 +163,17 @@ func (s *TaskService) processSunoVoiceRecording(ctx context.Context, t *asynq.Ta
 	return s.voices.ProcessVoiceRecording(ctx, p)
 }
 
+func (s *TaskService) processSunoVoiceFromAudio(ctx context.Context, t *asynq.Task) error {
+	if s.voices == nil {
+		return nil
+	}
+	var p biz.SunoVoiceFromAudioPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.voices.ProcessVoiceFromAudio(ctx, p)
+}
+
 func (s *TaskService) pruneVoiceEnrolment(ctx context.Context, _ *asynq.Task) error {
 	if s.voices == nil {
 		return nil
@@ -248,6 +260,14 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		var p biz.SunoVoiceRecordingPayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
 			s.voices.AbandonVoiceRecording(fctx, p, err)
+		}
+	case biz.TaskSunoVoiceFromAudio:
+		if s.voices == nil {
+			return
+		}
+		var p biz.SunoVoiceFromAudioPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.voices.FailVoiceFromAudioTask(fctx, p, err)
 		}
 	}
 }

@@ -727,9 +727,9 @@ func TestTaskSyncClipObserverAggregatesByUpstreamStatus(t *testing.T) {
 	if task.Status != ClipUpstreamComplete || task.CreditsUsed != 5 {
 		t.Fatalf("task = %+v; want complete with 5 credits", task)
 	}
-	resp := p.pipeline.BuildClientTaskResponse(ctx, task, []*SunoClip{updated})
-	if resp.Status != ClipUpstreamComplete || resp.Clips[0].AudioURL == nil || !strings.Contains(*resp.Clips[0].AudioURL, ".m4a") {
-		t.Fatalf("BuildClientTaskResponse = %+v; want complete with .m4a filename derived from AudioObjectKey", resp)
+	resp, err := p.pipeline.BuildClientTaskResponse(ctx, task, []*SunoClip{updated})
+	if err != nil || resp.Status != ClipUpstreamComplete || resp.Clips[0].AudioURL == nil || !strings.Contains(*resp.Clips[0].AudioURL, ".m4a") {
+		t.Fatalf("BuildClientTaskResponse = %+v err=%v; want complete with .m4a filename derived from AudioObjectKey", resp, err)
 	}
 }
 
@@ -815,9 +815,11 @@ func TestSweepStaleQueuedZeroClipMIDITasksAndAnchoredFinalAttempt(t *testing.T) 
 }
 
 func TestPipelineHygieneFixes(t *testing.T) {
-	// 1. EstimateClipCredits includes infill.
-	if got := EstimateClipCredits("infill", "v6"); got != 5 {
-		t.Fatalf("EstimateClipCredits(infill) = %d; want 5", got)
+	// 1. EstimateClipCredits includes infill, add_vocals, and add_instrumental.
+	for _, op := range []string{"infill", "add_vocals", "add_instrumental"} {
+		if got := EstimateClipCredits(op, "v6"); got != 5 {
+			t.Fatalf("EstimateClipCredits(%s) = %d; want 5", op, got)
+		}
 	}
 
 	// 2. PollClip preserves 0-credit trailing stem clip instead of overwriting with 10.

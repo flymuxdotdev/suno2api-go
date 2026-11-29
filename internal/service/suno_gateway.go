@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"mime/multipart"
 	stdhttp "net/http"
 	"path"
@@ -57,6 +58,12 @@ func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0Cr
 		return nil, v0InvalidRequest("duration must be positive")
 	}
 	if err := rejectDurationModifiers(req.DurationGuidance, req.DurationStrict); err != nil {
+		return nil, err
+	}
+	if err := validateVocalGender(req.GetVocalGender()); err != nil {
+		return nil, err
+	}
+	if err := validateControls(req.GetControls()); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(req.GetDescription()) != "" &&
@@ -156,6 +163,12 @@ func (s *SunoGatewayService) V0CreateCover(ctx context.Context, req *sunov0.V0Co
 	if req.GetDuration() < 0 {
 		return nil, v0InvalidRequest("duration must be positive")
 	}
+	if err := validateVocalGender(req.GetVocalGender()); err != nil {
+		return nil, err
+	}
+	if err := validateControls(req.GetControls()); err != nil {
+		return nil, err
+	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0CoverAudioRequest)
 	bodyMsg.Id = ""
@@ -190,6 +203,12 @@ func (s *SunoGatewayService) V0CreateExtension(ctx context.Context, req *sunov0.
 	}
 	if req.GetDuration() < 0 {
 		return nil, v0InvalidRequest("duration must be positive")
+	}
+	if err := validateVocalGender(req.GetVocalGender()); err != nil {
+		return nil, err
+	}
+	if err := validateControls(req.GetControls()); err != nil {
+		return nil, err
 	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0ExtendAudioRequest)
@@ -245,6 +264,12 @@ func (s *SunoGatewayService) V0CreateInfill(ctx context.Context, req *sunov0.V0I
 	if req.GetStartS() < 0 || req.GetEndS() <= req.GetStartS() {
 		return nil, v0InvalidRequest("end_s must be greater than start_s (and start_s >= 0)")
 	}
+	if err := validateVocalGender(req.GetVocalGender()); err != nil {
+		return nil, err
+	}
+	if err := validateControls(req.GetControls()); err != nil {
+		return nil, err
+	}
 	bodyMsg := proto.Clone(req).(*sunov0.V0InfillAudioRequest)
 	bodyMsg.Id = ""
 	// Suno reworks a part of any clip it is shown, not only its owner's, so
@@ -274,6 +299,12 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 	if req.GetDuration() < 0 {
 		return nil, v0InvalidRequest("duration must be positive")
 	}
+	if err := validateVocalGender(req.GetVocalGender()); err != nil {
+		return nil, err
+	}
+	if err := validateControls(req.GetControls()); err != nil {
+		return nil, err
+	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0MashupAudioRequest)
 	bodyMsg.Id = ""
@@ -291,6 +322,74 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/mashups", bodyMsg, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *SunoGatewayService) V0AddVocals(ctx context.Context, req *sunov0.V0AddVocalsRequest) (*sunov0.V0SubmissionResponse, error) {
+	id := strings.TrimSpace(req.GetId())
+	if id == "" {
+		return nil, v0InvalidRequest("id is required")
+	}
+	if err := validateOptionalWindow(req.StartS, req.EndS); err != nil {
+		return nil, err
+	}
+	if err := validateVocalGender(req.GetVocalGender()); err != nil {
+		return nil, err
+	}
+	if err := validateControls(req.GetControls()); err != nil {
+		return nil, err
+	}
+	bodyMsg := proto.Clone(req).(*sunov0.V0AddVocalsRequest)
+	bodyMsg.Id = ""
+	route := &biz.SunoGatewayRoute{
+		Operation:       "add_vocals",
+		Capability:      biz.SunoCapAudio,
+		AffinityMode:    biz.AffinityPreferred,
+		AffinityType:    biz.SunoResourceClip,
+		AffinityID:      id,
+		Model:           strings.TrimSpace(req.GetModel()),
+		RequiredModel:   biz.StudioModelFor(req.GetModel()),
+		EmitsType:       biz.SunoResourceClip,
+		TracksAsyncClip: true,
+	}
+	out := &sunov0.V0SubmissionResponse{}
+	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/vocals", bodyMsg, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *SunoGatewayService) V0AddInstrumental(ctx context.Context, req *sunov0.V0AddInstrumentalRequest) (*sunov0.V0SubmissionResponse, error) {
+	id := strings.TrimSpace(req.GetId())
+	if id == "" {
+		return nil, v0InvalidRequest("id is required")
+	}
+	if err := validateOptionalWindow(req.StartS, req.EndS); err != nil {
+		return nil, err
+	}
+	if err := validateVocalGender(req.GetVocalGender()); err != nil {
+		return nil, err
+	}
+	if err := validateControls(req.GetControls()); err != nil {
+		return nil, err
+	}
+	bodyMsg := proto.Clone(req).(*sunov0.V0AddInstrumentalRequest)
+	bodyMsg.Id = ""
+	route := &biz.SunoGatewayRoute{
+		Operation:       "add_instrumental",
+		Capability:      biz.SunoCapAudio,
+		AffinityMode:    biz.AffinityPreferred,
+		AffinityType:    biz.SunoResourceClip,
+		AffinityID:      id,
+		Model:           strings.TrimSpace(req.GetModel()),
+		RequiredModel:   biz.StudioModelFor(req.GetModel()),
+		EmitsType:       biz.SunoResourceClip,
+		TracksAsyncClip: true,
+	}
+	out := &sunov0.V0SubmissionResponse{}
+	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/instrumental", bodyMsg, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -517,10 +616,11 @@ func (s *SunoGatewayService) V0CreateSounds(ctx context.Context, req *sunov0.V0C
 	if strings.TrimSpace(req.GetDescription()) == "" {
 		return nil, v0InvalidRequest("description is required")
 	}
+	// Sounds runs on Studio's dedicated chirp-sfx backend (task: "sound"),
+	// which ignores mv — do not require v6 or apply account v6 mappings.
 	route := &biz.SunoGatewayRoute{
 		Operation:       "sounds",
 		Capability:      biz.SunoCapSounds,
-		RequiredModel:   biz.StudioModelV6,
 		AffinityMode:    biz.AffinityNone,
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
@@ -539,10 +639,16 @@ func (s *SunoGatewayService) V0CreateSpeech(ctx context.Context, req *sunov0.V0C
 	if err := rejectDurationModifiers(req.DurationGuidance, req.DurationStrict); err != nil {
 		return nil, err
 	}
+	if err := validateVocalGender(req.GetVocalGender()); err != nil {
+		return nil, err
+	}
+	if err := validateControls(req.GetControls()); err != nil {
+		return nil, err
+	}
 	route := &biz.SunoGatewayRoute{
 		Operation:       "speech",
 		Capability:      biz.SunoCapSpeech,
-		RequiredModel:   biz.StudioModelV6,
+		RequiredModel:   biz.StudioModelV6Mini,
 		AffinityMode:    biz.AffinityNone,
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
@@ -703,6 +809,55 @@ func (s *SunoGatewayService) V0CreateVoiceVerification(ctx context.Context, req 
 	return out, nil
 }
 
+func (s *SunoGatewayService) V0CreateVoiceFromAudio(ctx context.Context, req *sunov0.V0CreateVoiceFromAudioRequest) (*sunov0.V0SubmissionResponse, error) {
+	audioID := strings.TrimSpace(req.GetAudioId())
+	if audioID == "" {
+		return nil, v0InvalidRequest("audio_id is required")
+	}
+	name := strings.TrimSpace(req.GetName())
+	if name == "" {
+		return nil, v0InvalidRequest("name is required")
+	}
+	start := 0.0
+	end := biz.VoiceVocalMaxSeconds
+	if req.VocalStartS != nil || req.VocalEndS != nil {
+		if req.VocalStartS != nil {
+			start = *req.VocalStartS
+		}
+		if req.VocalEndS != nil {
+			end = *req.VocalEndS
+		} else {
+			end = start + biz.VoiceVocalMaxSeconds
+		}
+		if math.IsNaN(start) || math.IsInf(start, 0) || math.IsNaN(end) || math.IsInf(end, 0) || start < 0 || end <= start {
+			return nil, v0InvalidRequest("vocal_end_s must be greater than vocal_start_s (and vocal_start_s >= 0)")
+		}
+		span := end - start
+		if span < biz.VoiceSampleMinSeconds || span > biz.VoiceVocalMaxSeconds {
+			return nil, v0InvalidRequest("vocal span (vocal_end_s - vocal_start_s) must be between 10 and 30 seconds")
+		}
+	}
+	route := &biz.SunoGatewayRoute{
+		Operation:  biz.VoiceOperationEnroll,
+		VoiceStep:  biz.VoiceStepFromAudio,
+		Capability: biz.SunoCapVoiceEnroll,
+		VoiceFromAudio: biz.SunoVoiceFromAudioParams{
+			AudioID:     audioID,
+			Name:        name,
+			Description: strings.TrimSpace(req.GetDescription()),
+			Style:       strings.TrimSpace(req.GetStyle()),
+			Language:    strings.TrimSpace(req.GetLanguage()),
+			VocalStartS: start,
+			VocalEndS:   end,
+		},
+	}
+	out := &sunov0.V0SubmissionResponse{}
+	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices/from-audio", proto.Clone(req), out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (s *SunoGatewayService) executeJSON(ctx context.Context, route *biz.SunoGatewayRoute, method, path string, reqMsg, respMsg proto.Message) error {
 	var body []byte
 	var ct string
@@ -772,6 +927,66 @@ func (s *SunoGatewayService) executeRaw(ctx context.Context, route *biz.SunoGate
 
 func v0InvalidRequest(msg string) error {
 	return kerrors.BadRequest("INVALID_REQUEST", msg)
+}
+
+func validateOptionalWindow(startS, endS *float64) error {
+	if startS != nil {
+		v := *startS
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return v0InvalidRequest("start_s must be >= 0")
+		}
+	}
+	if endS != nil {
+		v := *endS
+		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+			return v0InvalidRequest("end_s must be > 0")
+		}
+	}
+	if startS != nil && endS != nil && *endS <= *startS {
+		return v0InvalidRequest("end_s must be greater than start_s")
+	}
+	return nil
+}
+
+func validateVocalGender(raw string) error {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" {
+		return nil
+	}
+	switch v {
+	case "male", "female", "m", "f":
+		return nil
+	default:
+		return v0InvalidRequest(`vocal_gender must be one of "male", "female", "m", "f"`)
+	}
+}
+
+func validateControls(c *sunov0.V0GenerationControls) error {
+	if c == nil {
+		return nil
+	}
+	for _, f := range []struct {
+		name string
+		val  *float64
+	}{
+		{"controls.audio_influence", c.AudioInfluence},
+		{"controls.style_influence", c.StyleInfluence},
+		{"controls.weirdness", c.Weirdness},
+	} {
+		if f.val == nil {
+			continue
+		}
+		v := *f.val
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
+			return v0InvalidRequest(f.name + " must be between 0 and 1")
+		}
+	}
+	if c.Variety != nil {
+		if v := *c.Variety; v < 0 || v > 4 {
+			return v0InvalidRequest("controls.variety must be between 0 and 4")
+		}
+	}
+	return nil
 }
 
 // rejectDurationModifiers refuses the official API's lyric guidance and hard

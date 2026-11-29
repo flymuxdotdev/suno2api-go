@@ -70,9 +70,34 @@ func APIKeyID(v uuid.UUID) predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldEQ(FieldAPIKeyID, v))
 }
 
+// Source applies equality check predicate on the "source" field. It's identical to SourceEQ.
+func Source(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldSource, v))
+}
+
+// RootClipID applies equality check predicate on the "root_clip_id" field. It's identical to RootClipIDEQ.
+func RootClipID(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldRootClipID, v))
+}
+
 // SourceRecordingID applies equality check predicate on the "source_recording_id" field. It's identical to SourceRecordingIDEQ.
 func SourceRecordingID(v string) predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldEQ(FieldSourceRecordingID, v))
+}
+
+// SampleObjectKey applies equality check predicate on the "sample_object_key" field. It's identical to SampleObjectKeyEQ.
+func SampleObjectKey(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldSampleObjectKey, v))
+}
+
+// SampleDurationS applies equality check predicate on the "sample_duration_s" field. It's identical to SampleDurationSEQ.
+func SampleDurationS(v float64) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldSampleDurationS, v))
+}
+
+// ImageURL applies equality check predicate on the "image_url" field. It's identical to ImageURLEQ.
+func ImageURL(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldImageURL, v))
 }
 
 // Name applies equality check predicate on the "name" field. It's identical to NameEQ.
@@ -225,6 +250,136 @@ func APIKeyIDLTE(v uuid.UUID) predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldLTE(FieldAPIKeyID, v))
 }
 
+// SourceEQ applies the EQ predicate on the "source" field.
+func SourceEQ(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldSource, v))
+}
+
+// SourceNEQ applies the NEQ predicate on the "source" field.
+func SourceNEQ(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNEQ(FieldSource, v))
+}
+
+// SourceIn applies the In predicate on the "source" field.
+func SourceIn(vs ...string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldIn(FieldSource, vs...))
+}
+
+// SourceNotIn applies the NotIn predicate on the "source" field.
+func SourceNotIn(vs ...string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNotIn(FieldSource, vs...))
+}
+
+// SourceGT applies the GT predicate on the "source" field.
+func SourceGT(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGT(FieldSource, v))
+}
+
+// SourceGTE applies the GTE predicate on the "source" field.
+func SourceGTE(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGTE(FieldSource, v))
+}
+
+// SourceLT applies the LT predicate on the "source" field.
+func SourceLT(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLT(FieldSource, v))
+}
+
+// SourceLTE applies the LTE predicate on the "source" field.
+func SourceLTE(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLTE(FieldSource, v))
+}
+
+// SourceContains applies the Contains predicate on the "source" field.
+func SourceContains(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldContains(FieldSource, v))
+}
+
+// SourceHasPrefix applies the HasPrefix predicate on the "source" field.
+func SourceHasPrefix(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldHasPrefix(FieldSource, v))
+}
+
+// SourceHasSuffix applies the HasSuffix predicate on the "source" field.
+func SourceHasSuffix(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldHasSuffix(FieldSource, v))
+}
+
+// SourceEqualFold applies the EqualFold predicate on the "source" field.
+func SourceEqualFold(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEqualFold(FieldSource, v))
+}
+
+// SourceContainsFold applies the ContainsFold predicate on the "source" field.
+func SourceContainsFold(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldContainsFold(FieldSource, v))
+}
+
+// RootClipIDEQ applies the EQ predicate on the "root_clip_id" field.
+func RootClipIDEQ(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldRootClipID, v))
+}
+
+// RootClipIDNEQ applies the NEQ predicate on the "root_clip_id" field.
+func RootClipIDNEQ(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNEQ(FieldRootClipID, v))
+}
+
+// RootClipIDIn applies the In predicate on the "root_clip_id" field.
+func RootClipIDIn(vs ...string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldIn(FieldRootClipID, vs...))
+}
+
+// RootClipIDNotIn applies the NotIn predicate on the "root_clip_id" field.
+func RootClipIDNotIn(vs ...string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNotIn(FieldRootClipID, vs...))
+}
+
+// RootClipIDGT applies the GT predicate on the "root_clip_id" field.
+func RootClipIDGT(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGT(FieldRootClipID, v))
+}
+
+// RootClipIDGTE applies the GTE predicate on the "root_clip_id" field.
+func RootClipIDGTE(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGTE(FieldRootClipID, v))
+}
+
+// RootClipIDLT applies the LT predicate on the "root_clip_id" field.
+func RootClipIDLT(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLT(FieldRootClipID, v))
+}
+
+// RootClipIDLTE applies the LTE predicate on the "root_clip_id" field.
+func RootClipIDLTE(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLTE(FieldRootClipID, v))
+}
+
+// RootClipIDContains applies the Contains predicate on the "root_clip_id" field.
+func RootClipIDContains(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldContains(FieldRootClipID, v))
+}
+
+// RootClipIDHasPrefix applies the HasPrefix predicate on the "root_clip_id" field.
+func RootClipIDHasPrefix(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldHasPrefix(FieldRootClipID, v))
+}
+
+// RootClipIDHasSuffix applies the HasSuffix predicate on the "root_clip_id" field.
+func RootClipIDHasSuffix(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldHasSuffix(FieldRootClipID, v))
+}
+
+// RootClipIDEqualFold applies the EqualFold predicate on the "root_clip_id" field.
+func RootClipIDEqualFold(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEqualFold(FieldRootClipID, v))
+}
+
+// RootClipIDContainsFold applies the ContainsFold predicate on the "root_clip_id" field.
+func RootClipIDContainsFold(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldContainsFold(FieldRootClipID, v))
+}
+
 // SourceRecordingIDEQ applies the EQ predicate on the "source_recording_id" field.
 func SourceRecordingIDEQ(v string) predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldEQ(FieldSourceRecordingID, v))
@@ -288,6 +443,176 @@ func SourceRecordingIDEqualFold(v string) predicate.SunoVoice {
 // SourceRecordingIDContainsFold applies the ContainsFold predicate on the "source_recording_id" field.
 func SourceRecordingIDContainsFold(v string) predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldContainsFold(FieldSourceRecordingID, v))
+}
+
+// SampleObjectKeyEQ applies the EQ predicate on the "sample_object_key" field.
+func SampleObjectKeyEQ(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyNEQ applies the NEQ predicate on the "sample_object_key" field.
+func SampleObjectKeyNEQ(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNEQ(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyIn applies the In predicate on the "sample_object_key" field.
+func SampleObjectKeyIn(vs ...string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldIn(FieldSampleObjectKey, vs...))
+}
+
+// SampleObjectKeyNotIn applies the NotIn predicate on the "sample_object_key" field.
+func SampleObjectKeyNotIn(vs ...string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNotIn(FieldSampleObjectKey, vs...))
+}
+
+// SampleObjectKeyGT applies the GT predicate on the "sample_object_key" field.
+func SampleObjectKeyGT(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGT(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyGTE applies the GTE predicate on the "sample_object_key" field.
+func SampleObjectKeyGTE(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGTE(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyLT applies the LT predicate on the "sample_object_key" field.
+func SampleObjectKeyLT(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLT(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyLTE applies the LTE predicate on the "sample_object_key" field.
+func SampleObjectKeyLTE(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLTE(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyContains applies the Contains predicate on the "sample_object_key" field.
+func SampleObjectKeyContains(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldContains(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyHasPrefix applies the HasPrefix predicate on the "sample_object_key" field.
+func SampleObjectKeyHasPrefix(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldHasPrefix(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyHasSuffix applies the HasSuffix predicate on the "sample_object_key" field.
+func SampleObjectKeyHasSuffix(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldHasSuffix(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyEqualFold applies the EqualFold predicate on the "sample_object_key" field.
+func SampleObjectKeyEqualFold(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEqualFold(FieldSampleObjectKey, v))
+}
+
+// SampleObjectKeyContainsFold applies the ContainsFold predicate on the "sample_object_key" field.
+func SampleObjectKeyContainsFold(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldContainsFold(FieldSampleObjectKey, v))
+}
+
+// SampleDurationSEQ applies the EQ predicate on the "sample_duration_s" field.
+func SampleDurationSEQ(v float64) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldSampleDurationS, v))
+}
+
+// SampleDurationSNEQ applies the NEQ predicate on the "sample_duration_s" field.
+func SampleDurationSNEQ(v float64) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNEQ(FieldSampleDurationS, v))
+}
+
+// SampleDurationSIn applies the In predicate on the "sample_duration_s" field.
+func SampleDurationSIn(vs ...float64) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldIn(FieldSampleDurationS, vs...))
+}
+
+// SampleDurationSNotIn applies the NotIn predicate on the "sample_duration_s" field.
+func SampleDurationSNotIn(vs ...float64) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNotIn(FieldSampleDurationS, vs...))
+}
+
+// SampleDurationSGT applies the GT predicate on the "sample_duration_s" field.
+func SampleDurationSGT(v float64) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGT(FieldSampleDurationS, v))
+}
+
+// SampleDurationSGTE applies the GTE predicate on the "sample_duration_s" field.
+func SampleDurationSGTE(v float64) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGTE(FieldSampleDurationS, v))
+}
+
+// SampleDurationSLT applies the LT predicate on the "sample_duration_s" field.
+func SampleDurationSLT(v float64) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLT(FieldSampleDurationS, v))
+}
+
+// SampleDurationSLTE applies the LTE predicate on the "sample_duration_s" field.
+func SampleDurationSLTE(v float64) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLTE(FieldSampleDurationS, v))
+}
+
+// ImageURLEQ applies the EQ predicate on the "image_url" field.
+func ImageURLEQ(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldImageURL, v))
+}
+
+// ImageURLNEQ applies the NEQ predicate on the "image_url" field.
+func ImageURLNEQ(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNEQ(FieldImageURL, v))
+}
+
+// ImageURLIn applies the In predicate on the "image_url" field.
+func ImageURLIn(vs ...string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldIn(FieldImageURL, vs...))
+}
+
+// ImageURLNotIn applies the NotIn predicate on the "image_url" field.
+func ImageURLNotIn(vs ...string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNotIn(FieldImageURL, vs...))
+}
+
+// ImageURLGT applies the GT predicate on the "image_url" field.
+func ImageURLGT(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGT(FieldImageURL, v))
+}
+
+// ImageURLGTE applies the GTE predicate on the "image_url" field.
+func ImageURLGTE(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGTE(FieldImageURL, v))
+}
+
+// ImageURLLT applies the LT predicate on the "image_url" field.
+func ImageURLLT(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLT(FieldImageURL, v))
+}
+
+// ImageURLLTE applies the LTE predicate on the "image_url" field.
+func ImageURLLTE(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLTE(FieldImageURL, v))
+}
+
+// ImageURLContains applies the Contains predicate on the "image_url" field.
+func ImageURLContains(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldContains(FieldImageURL, v))
+}
+
+// ImageURLHasPrefix applies the HasPrefix predicate on the "image_url" field.
+func ImageURLHasPrefix(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldHasPrefix(FieldImageURL, v))
+}
+
+// ImageURLHasSuffix applies the HasSuffix predicate on the "image_url" field.
+func ImageURLHasSuffix(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldHasSuffix(FieldImageURL, v))
+}
+
+// ImageURLEqualFold applies the EqualFold predicate on the "image_url" field.
+func ImageURLEqualFold(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEqualFold(FieldImageURL, v))
+}
+
+// ImageURLContainsFold applies the ContainsFold predicate on the "image_url" field.
+func ImageURLContainsFold(v string) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldContainsFold(FieldImageURL, v))
 }
 
 // NameEQ applies the EQ predicate on the "name" field.

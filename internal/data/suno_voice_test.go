@@ -238,6 +238,47 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("enrolling a generated_clip voice persists clip metadata and sample key", func(t *testing.T) {
+		clipVoiceID := uuid.New()
+		voice := &biz.SunoVoice{
+			ID:              clipVoiceID,
+			APIKeyID:        keyID,
+			Source:          biz.VoiceSourceGeneratedClip,
+			RootClipID:      "clip-root-99",
+			SampleObjectKey: biz.VoiceClipSampleKey(clipVoiceID),
+			SampleDurationS: 14.5,
+			ImageURL:        "https://cdn2.suno.ai/image_clip-root-99.jpeg",
+			Name:            "Clip Voice",
+			Description:     "Extracted dry vocal",
+			Language:        "en",
+			State:           biz.VoiceStateReady,
+		}
+		inst := &biz.SunoVoiceInstance{
+			ID:              uuid.New(),
+			VoiceID:         clipVoiceID,
+			AccountID:       acc1,
+			NativePersonaID: "native-clip-vox-99",
+			Status:          biz.VoiceInstanceReady,
+			Generation:      1,
+		}
+		must(t, repo.EnrolClipVoice(ctx, voice, inst))
+
+		got, err := repo.GetVoice(ctx, clipVoiceID)
+		must(t, err)
+		if got.Source != biz.VoiceSourceGeneratedClip ||
+			got.RootClipID != "clip-root-99" ||
+			got.SampleObjectKey != biz.VoiceClipSampleKey(clipVoiceID) ||
+			got.SampleDurationS != 14.5 ||
+			got.ImageURL != "https://cdn2.suno.ai/image_clip-root-99.jpeg" {
+			t.Fatalf("GetVoice clip voice = %+v", got)
+		}
+		ready, err := repo.ReadyVoiceInstance(ctx, clipVoiceID)
+		must(t, err)
+		if ready == nil || ready.AccountID != acc1 || ready.NativePersonaID != "native-clip-vox-99" {
+			t.Fatalf("ReadyVoiceInstance = %+v", ready)
+		}
+	})
+
 	t.Run("a phrase issued again replaces the one on record", func(t *testing.T) {
 		must(t, enrolments.CreateVoicePhrase(ctx, &biz.SunoVoicePhraseRecord{ID: "phrase-9", AccountID: acc1, APIKeyID: keyID, Language: "en"}))
 		got, err := enrolments.GetVoicePhrase(ctx, "phrase-9")

@@ -58,6 +58,34 @@ func (_c *SunoVoiceCreate) SetAPIKeyID(v uuid.UUID) *SunoVoiceCreate {
 	return _c
 }
 
+// SetSource sets the "source" field.
+func (_c *SunoVoiceCreate) SetSource(v string) *SunoVoiceCreate {
+	_c.mutation.SetSource(v)
+	return _c
+}
+
+// SetNillableSource sets the "source" field if the given value is not nil.
+func (_c *SunoVoiceCreate) SetNillableSource(v *string) *SunoVoiceCreate {
+	if v != nil {
+		_c.SetSource(*v)
+	}
+	return _c
+}
+
+// SetRootClipID sets the "root_clip_id" field.
+func (_c *SunoVoiceCreate) SetRootClipID(v string) *SunoVoiceCreate {
+	_c.mutation.SetRootClipID(v)
+	return _c
+}
+
+// SetNillableRootClipID sets the "root_clip_id" field if the given value is not nil.
+func (_c *SunoVoiceCreate) SetNillableRootClipID(v *string) *SunoVoiceCreate {
+	if v != nil {
+		_c.SetRootClipID(*v)
+	}
+	return _c
+}
+
 // SetSourceRecordingID sets the "source_recording_id" field.
 func (_c *SunoVoiceCreate) SetSourceRecordingID(v string) *SunoVoiceCreate {
 	_c.mutation.SetSourceRecordingID(v)
@@ -68,6 +96,48 @@ func (_c *SunoVoiceCreate) SetSourceRecordingID(v string) *SunoVoiceCreate {
 func (_c *SunoVoiceCreate) SetNillableSourceRecordingID(v *string) *SunoVoiceCreate {
 	if v != nil {
 		_c.SetSourceRecordingID(*v)
+	}
+	return _c
+}
+
+// SetSampleObjectKey sets the "sample_object_key" field.
+func (_c *SunoVoiceCreate) SetSampleObjectKey(v string) *SunoVoiceCreate {
+	_c.mutation.SetSampleObjectKey(v)
+	return _c
+}
+
+// SetNillableSampleObjectKey sets the "sample_object_key" field if the given value is not nil.
+func (_c *SunoVoiceCreate) SetNillableSampleObjectKey(v *string) *SunoVoiceCreate {
+	if v != nil {
+		_c.SetSampleObjectKey(*v)
+	}
+	return _c
+}
+
+// SetSampleDurationS sets the "sample_duration_s" field.
+func (_c *SunoVoiceCreate) SetSampleDurationS(v float64) *SunoVoiceCreate {
+	_c.mutation.SetSampleDurationS(v)
+	return _c
+}
+
+// SetNillableSampleDurationS sets the "sample_duration_s" field if the given value is not nil.
+func (_c *SunoVoiceCreate) SetNillableSampleDurationS(v *float64) *SunoVoiceCreate {
+	if v != nil {
+		_c.SetSampleDurationS(*v)
+	}
+	return _c
+}
+
+// SetImageURL sets the "image_url" field.
+func (_c *SunoVoiceCreate) SetImageURL(v string) *SunoVoiceCreate {
+	_c.mutation.SetImageURL(v)
+	return _c
+}
+
+// SetNillableImageURL sets the "image_url" field if the given value is not nil.
+func (_c *SunoVoiceCreate) SetNillableImageURL(v *string) *SunoVoiceCreate {
+	if v != nil {
+		_c.SetImageURL(*v)
 	}
 	return _c
 }
@@ -213,9 +283,29 @@ func (_c *SunoVoiceCreate) defaults() {
 		v := sunovoice.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
+	if _, ok := _c.mutation.Source(); !ok {
+		v := sunovoice.DefaultSource
+		_c.mutation.SetSource(v)
+	}
+	if _, ok := _c.mutation.RootClipID(); !ok {
+		v := sunovoice.DefaultRootClipID
+		_c.mutation.SetRootClipID(v)
+	}
 	if _, ok := _c.mutation.SourceRecordingID(); !ok {
 		v := sunovoice.DefaultSourceRecordingID
 		_c.mutation.SetSourceRecordingID(v)
+	}
+	if _, ok := _c.mutation.SampleObjectKey(); !ok {
+		v := sunovoice.DefaultSampleObjectKey
+		_c.mutation.SetSampleObjectKey(v)
+	}
+	if _, ok := _c.mutation.SampleDurationS(); !ok {
+		v := sunovoice.DefaultSampleDurationS
+		_c.mutation.SetSampleDurationS(v)
+	}
+	if _, ok := _c.mutation.ImageURL(); !ok {
+		v := sunovoice.DefaultImageURL
+		_c.mutation.SetImageURL(v)
 	}
 	if _, ok := _c.mutation.Name(); !ok {
 		v := sunovoice.DefaultName
@@ -254,8 +344,23 @@ func (_c *SunoVoiceCreate) check() error {
 	if _, ok := _c.mutation.APIKeyID(); !ok {
 		return &ValidationError{Name: "api_key_id", err: errors.New(`ent: missing required field "SunoVoice.api_key_id"`)}
 	}
+	if _, ok := _c.mutation.Source(); !ok {
+		return &ValidationError{Name: "source", err: errors.New(`ent: missing required field "SunoVoice.source"`)}
+	}
+	if _, ok := _c.mutation.RootClipID(); !ok {
+		return &ValidationError{Name: "root_clip_id", err: errors.New(`ent: missing required field "SunoVoice.root_clip_id"`)}
+	}
 	if _, ok := _c.mutation.SourceRecordingID(); !ok {
 		return &ValidationError{Name: "source_recording_id", err: errors.New(`ent: missing required field "SunoVoice.source_recording_id"`)}
+	}
+	if _, ok := _c.mutation.SampleObjectKey(); !ok {
+		return &ValidationError{Name: "sample_object_key", err: errors.New(`ent: missing required field "SunoVoice.sample_object_key"`)}
+	}
+	if _, ok := _c.mutation.SampleDurationS(); !ok {
+		return &ValidationError{Name: "sample_duration_s", err: errors.New(`ent: missing required field "SunoVoice.sample_duration_s"`)}
+	}
+	if _, ok := _c.mutation.ImageURL(); !ok {
+		return &ValidationError{Name: "image_url", err: errors.New(`ent: missing required field "SunoVoice.image_url"`)}
 	}
 	if _, ok := _c.mutation.Name(); !ok {
 		return &ValidationError{Name: "name", err: errors.New(`ent: missing required field "SunoVoice.name"`)}
@@ -325,9 +430,29 @@ func (_c *SunoVoiceCreate) createSpec() (*SunoVoice, *sqlgraph.CreateSpec) {
 		_spec.SetField(sunovoice.FieldAPIKeyID, field.TypeUUID, value)
 		_node.APIKeyID = value
 	}
+	if value, ok := _c.mutation.Source(); ok {
+		_spec.SetField(sunovoice.FieldSource, field.TypeString, value)
+		_node.Source = value
+	}
+	if value, ok := _c.mutation.RootClipID(); ok {
+		_spec.SetField(sunovoice.FieldRootClipID, field.TypeString, value)
+		_node.RootClipID = value
+	}
 	if value, ok := _c.mutation.SourceRecordingID(); ok {
 		_spec.SetField(sunovoice.FieldSourceRecordingID, field.TypeString, value)
 		_node.SourceRecordingID = value
+	}
+	if value, ok := _c.mutation.SampleObjectKey(); ok {
+		_spec.SetField(sunovoice.FieldSampleObjectKey, field.TypeString, value)
+		_node.SampleObjectKey = value
+	}
+	if value, ok := _c.mutation.SampleDurationS(); ok {
+		_spec.SetField(sunovoice.FieldSampleDurationS, field.TypeFloat64, value)
+		_node.SampleDurationS = value
+	}
+	if value, ok := _c.mutation.ImageURL(); ok {
+		_spec.SetField(sunovoice.FieldImageURL, field.TypeString, value)
+		_node.ImageURL = value
 	}
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(sunovoice.FieldName, field.TypeString, value)
@@ -429,6 +554,30 @@ func (u *SunoVoiceUpsert) UpdateAPIKeyID() *SunoVoiceUpsert {
 	return u
 }
 
+// SetSource sets the "source" field.
+func (u *SunoVoiceUpsert) SetSource(v string) *SunoVoiceUpsert {
+	u.Set(sunovoice.FieldSource, v)
+	return u
+}
+
+// UpdateSource sets the "source" field to the value that was provided on create.
+func (u *SunoVoiceUpsert) UpdateSource() *SunoVoiceUpsert {
+	u.SetExcluded(sunovoice.FieldSource)
+	return u
+}
+
+// SetRootClipID sets the "root_clip_id" field.
+func (u *SunoVoiceUpsert) SetRootClipID(v string) *SunoVoiceUpsert {
+	u.Set(sunovoice.FieldRootClipID, v)
+	return u
+}
+
+// UpdateRootClipID sets the "root_clip_id" field to the value that was provided on create.
+func (u *SunoVoiceUpsert) UpdateRootClipID() *SunoVoiceUpsert {
+	u.SetExcluded(sunovoice.FieldRootClipID)
+	return u
+}
+
 // SetSourceRecordingID sets the "source_recording_id" field.
 func (u *SunoVoiceUpsert) SetSourceRecordingID(v string) *SunoVoiceUpsert {
 	u.Set(sunovoice.FieldSourceRecordingID, v)
@@ -438,6 +587,48 @@ func (u *SunoVoiceUpsert) SetSourceRecordingID(v string) *SunoVoiceUpsert {
 // UpdateSourceRecordingID sets the "source_recording_id" field to the value that was provided on create.
 func (u *SunoVoiceUpsert) UpdateSourceRecordingID() *SunoVoiceUpsert {
 	u.SetExcluded(sunovoice.FieldSourceRecordingID)
+	return u
+}
+
+// SetSampleObjectKey sets the "sample_object_key" field.
+func (u *SunoVoiceUpsert) SetSampleObjectKey(v string) *SunoVoiceUpsert {
+	u.Set(sunovoice.FieldSampleObjectKey, v)
+	return u
+}
+
+// UpdateSampleObjectKey sets the "sample_object_key" field to the value that was provided on create.
+func (u *SunoVoiceUpsert) UpdateSampleObjectKey() *SunoVoiceUpsert {
+	u.SetExcluded(sunovoice.FieldSampleObjectKey)
+	return u
+}
+
+// SetSampleDurationS sets the "sample_duration_s" field.
+func (u *SunoVoiceUpsert) SetSampleDurationS(v float64) *SunoVoiceUpsert {
+	u.Set(sunovoice.FieldSampleDurationS, v)
+	return u
+}
+
+// UpdateSampleDurationS sets the "sample_duration_s" field to the value that was provided on create.
+func (u *SunoVoiceUpsert) UpdateSampleDurationS() *SunoVoiceUpsert {
+	u.SetExcluded(sunovoice.FieldSampleDurationS)
+	return u
+}
+
+// AddSampleDurationS adds v to the "sample_duration_s" field.
+func (u *SunoVoiceUpsert) AddSampleDurationS(v float64) *SunoVoiceUpsert {
+	u.Add(sunovoice.FieldSampleDurationS, v)
+	return u
+}
+
+// SetImageURL sets the "image_url" field.
+func (u *SunoVoiceUpsert) SetImageURL(v string) *SunoVoiceUpsert {
+	u.Set(sunovoice.FieldImageURL, v)
+	return u
+}
+
+// UpdateImageURL sets the "image_url" field to the value that was provided on create.
+func (u *SunoVoiceUpsert) UpdateImageURL() *SunoVoiceUpsert {
+	u.SetExcluded(sunovoice.FieldImageURL)
 	return u
 }
 
@@ -598,6 +789,34 @@ func (u *SunoVoiceUpsertOne) UpdateAPIKeyID() *SunoVoiceUpsertOne {
 	})
 }
 
+// SetSource sets the "source" field.
+func (u *SunoVoiceUpsertOne) SetSource(v string) *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetSource(v)
+	})
+}
+
+// UpdateSource sets the "source" field to the value that was provided on create.
+func (u *SunoVoiceUpsertOne) UpdateSource() *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateSource()
+	})
+}
+
+// SetRootClipID sets the "root_clip_id" field.
+func (u *SunoVoiceUpsertOne) SetRootClipID(v string) *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetRootClipID(v)
+	})
+}
+
+// UpdateRootClipID sets the "root_clip_id" field to the value that was provided on create.
+func (u *SunoVoiceUpsertOne) UpdateRootClipID() *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateRootClipID()
+	})
+}
+
 // SetSourceRecordingID sets the "source_recording_id" field.
 func (u *SunoVoiceUpsertOne) SetSourceRecordingID(v string) *SunoVoiceUpsertOne {
 	return u.Update(func(s *SunoVoiceUpsert) {
@@ -609,6 +828,55 @@ func (u *SunoVoiceUpsertOne) SetSourceRecordingID(v string) *SunoVoiceUpsertOne 
 func (u *SunoVoiceUpsertOne) UpdateSourceRecordingID() *SunoVoiceUpsertOne {
 	return u.Update(func(s *SunoVoiceUpsert) {
 		s.UpdateSourceRecordingID()
+	})
+}
+
+// SetSampleObjectKey sets the "sample_object_key" field.
+func (u *SunoVoiceUpsertOne) SetSampleObjectKey(v string) *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetSampleObjectKey(v)
+	})
+}
+
+// UpdateSampleObjectKey sets the "sample_object_key" field to the value that was provided on create.
+func (u *SunoVoiceUpsertOne) UpdateSampleObjectKey() *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateSampleObjectKey()
+	})
+}
+
+// SetSampleDurationS sets the "sample_duration_s" field.
+func (u *SunoVoiceUpsertOne) SetSampleDurationS(v float64) *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetSampleDurationS(v)
+	})
+}
+
+// AddSampleDurationS adds v to the "sample_duration_s" field.
+func (u *SunoVoiceUpsertOne) AddSampleDurationS(v float64) *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.AddSampleDurationS(v)
+	})
+}
+
+// UpdateSampleDurationS sets the "sample_duration_s" field to the value that was provided on create.
+func (u *SunoVoiceUpsertOne) UpdateSampleDurationS() *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateSampleDurationS()
+	})
+}
+
+// SetImageURL sets the "image_url" field.
+func (u *SunoVoiceUpsertOne) SetImageURL(v string) *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetImageURL(v)
+	})
+}
+
+// UpdateImageURL sets the "image_url" field to the value that was provided on create.
+func (u *SunoVoiceUpsertOne) UpdateImageURL() *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateImageURL()
 	})
 }
 
@@ -949,6 +1217,34 @@ func (u *SunoVoiceUpsertBulk) UpdateAPIKeyID() *SunoVoiceUpsertBulk {
 	})
 }
 
+// SetSource sets the "source" field.
+func (u *SunoVoiceUpsertBulk) SetSource(v string) *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetSource(v)
+	})
+}
+
+// UpdateSource sets the "source" field to the value that was provided on create.
+func (u *SunoVoiceUpsertBulk) UpdateSource() *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateSource()
+	})
+}
+
+// SetRootClipID sets the "root_clip_id" field.
+func (u *SunoVoiceUpsertBulk) SetRootClipID(v string) *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetRootClipID(v)
+	})
+}
+
+// UpdateRootClipID sets the "root_clip_id" field to the value that was provided on create.
+func (u *SunoVoiceUpsertBulk) UpdateRootClipID() *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateRootClipID()
+	})
+}
+
 // SetSourceRecordingID sets the "source_recording_id" field.
 func (u *SunoVoiceUpsertBulk) SetSourceRecordingID(v string) *SunoVoiceUpsertBulk {
 	return u.Update(func(s *SunoVoiceUpsert) {
@@ -960,6 +1256,55 @@ func (u *SunoVoiceUpsertBulk) SetSourceRecordingID(v string) *SunoVoiceUpsertBul
 func (u *SunoVoiceUpsertBulk) UpdateSourceRecordingID() *SunoVoiceUpsertBulk {
 	return u.Update(func(s *SunoVoiceUpsert) {
 		s.UpdateSourceRecordingID()
+	})
+}
+
+// SetSampleObjectKey sets the "sample_object_key" field.
+func (u *SunoVoiceUpsertBulk) SetSampleObjectKey(v string) *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetSampleObjectKey(v)
+	})
+}
+
+// UpdateSampleObjectKey sets the "sample_object_key" field to the value that was provided on create.
+func (u *SunoVoiceUpsertBulk) UpdateSampleObjectKey() *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateSampleObjectKey()
+	})
+}
+
+// SetSampleDurationS sets the "sample_duration_s" field.
+func (u *SunoVoiceUpsertBulk) SetSampleDurationS(v float64) *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetSampleDurationS(v)
+	})
+}
+
+// AddSampleDurationS adds v to the "sample_duration_s" field.
+func (u *SunoVoiceUpsertBulk) AddSampleDurationS(v float64) *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.AddSampleDurationS(v)
+	})
+}
+
+// UpdateSampleDurationS sets the "sample_duration_s" field to the value that was provided on create.
+func (u *SunoVoiceUpsertBulk) UpdateSampleDurationS() *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateSampleDurationS()
+	})
+}
+
+// SetImageURL sets the "image_url" field.
+func (u *SunoVoiceUpsertBulk) SetImageURL(v string) *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetImageURL(v)
+	})
+}
+
+// UpdateImageURL sets the "image_url" field to the value that was provided on create.
+func (u *SunoVoiceUpsertBulk) UpdateImageURL() *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateImageURL()
 	})
 }
 

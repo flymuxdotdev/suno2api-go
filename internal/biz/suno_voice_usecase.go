@@ -42,6 +42,8 @@ type SunoVoiceUsecase struct {
 	audio        AudioConverter
 	queue        SunoVoiceQueue
 	logs         SunoUsageLogRepo
+	resources    SunoResourceRepo
+	clips        SunoClipRepo
 	tuning       SunoTuning
 	tuningSource SunoTuningSource
 	now          func() time.Time
@@ -105,6 +107,13 @@ func (uc *SunoVoiceUsecase) UseTuning(t SunoTuning) {
 // UseTuningSource attaches a live SunoTuningSource read on each operation.
 func (uc *SunoVoiceUsecase) UseTuningSource(src SunoTuningSource) {
 	uc.tuningSource = src
+}
+
+// UseClipSources equips the voice usecase with resource/clip lookup repos so
+// POST /v0/voices/from-audio can locate the owning upstream account of a clip.
+func (uc *SunoVoiceUsecase) UseClipSources(resources SunoResourceRepo, clips SunoClipRepo) {
+	uc.resources = resources
+	uc.clips = clips
 }
 
 func (uc *SunoVoiceUsecase) currentTuning(ctx context.Context) SunoTuning {
@@ -553,15 +562,26 @@ func (uc *SunoVoiceUsecase) GetVoice(ctx context.Context, reqID, voiceID string)
 	if err != nil {
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 	}
-	return v0JSONResponse(reqID, http.StatusOK, map[string]any{
+	source := strings.TrimSpace(v.Source)
+	if source == "" {
+		source = VoiceSourceRecording
+	}
+	payload := map[string]any{
 		"id":          v.ID.String(),
 		"name":        v.Name,
 		"description": nullableString(v.Description),
-		"source":      voiceItemSource,
+		"source":      source,
 		"status":      v.State,
 		"language":    v.Language,
 		"error":       nullableString(v.ErrorMessage),
-	})
+	}
+	if strings.TrimSpace(v.RootClipID) != "" {
+		payload["root_clip_id"] = v.RootClipID
+	}
+	if strings.TrimSpace(v.ImageURL) != "" {
+		payload["image_url"] = v.ImageURL
+	}
+	return v0JSONResponse(reqID, http.StatusOK, payload)
 }
 
 // GetVerification answers GET /v0/voices/verifications/{id}. If the match has

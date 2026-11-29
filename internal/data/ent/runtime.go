@@ -495,30 +495,50 @@ func init() {
 	sunovoice.DefaultUpdatedAt = sunovoiceDescUpdatedAt.Default.(func() time.Time)
 	// sunovoice.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	sunovoice.UpdateDefaultUpdatedAt = sunovoiceDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunovoiceDescSource is the schema descriptor for source field.
+	sunovoiceDescSource := sunovoiceFields[1].Descriptor()
+	// sunovoice.DefaultSource holds the default value on creation for the source field.
+	sunovoice.DefaultSource = sunovoiceDescSource.Default.(string)
+	// sunovoiceDescRootClipID is the schema descriptor for root_clip_id field.
+	sunovoiceDescRootClipID := sunovoiceFields[2].Descriptor()
+	// sunovoice.DefaultRootClipID holds the default value on creation for the root_clip_id field.
+	sunovoice.DefaultRootClipID = sunovoiceDescRootClipID.Default.(string)
 	// sunovoiceDescSourceRecordingID is the schema descriptor for source_recording_id field.
-	sunovoiceDescSourceRecordingID := sunovoiceFields[1].Descriptor()
+	sunovoiceDescSourceRecordingID := sunovoiceFields[3].Descriptor()
 	// sunovoice.DefaultSourceRecordingID holds the default value on creation for the source_recording_id field.
 	sunovoice.DefaultSourceRecordingID = sunovoiceDescSourceRecordingID.Default.(string)
+	// sunovoiceDescSampleObjectKey is the schema descriptor for sample_object_key field.
+	sunovoiceDescSampleObjectKey := sunovoiceFields[4].Descriptor()
+	// sunovoice.DefaultSampleObjectKey holds the default value on creation for the sample_object_key field.
+	sunovoice.DefaultSampleObjectKey = sunovoiceDescSampleObjectKey.Default.(string)
+	// sunovoiceDescSampleDurationS is the schema descriptor for sample_duration_s field.
+	sunovoiceDescSampleDurationS := sunovoiceFields[5].Descriptor()
+	// sunovoice.DefaultSampleDurationS holds the default value on creation for the sample_duration_s field.
+	sunovoice.DefaultSampleDurationS = sunovoiceDescSampleDurationS.Default.(float64)
+	// sunovoiceDescImageURL is the schema descriptor for image_url field.
+	sunovoiceDescImageURL := sunovoiceFields[6].Descriptor()
+	// sunovoice.DefaultImageURL holds the default value on creation for the image_url field.
+	sunovoice.DefaultImageURL = sunovoiceDescImageURL.Default.(string)
 	// sunovoiceDescName is the schema descriptor for name field.
-	sunovoiceDescName := sunovoiceFields[2].Descriptor()
+	sunovoiceDescName := sunovoiceFields[7].Descriptor()
 	// sunovoice.DefaultName holds the default value on creation for the name field.
 	sunovoice.DefaultName = sunovoiceDescName.Default.(string)
 	// sunovoiceDescDescription is the schema descriptor for description field.
-	sunovoiceDescDescription := sunovoiceFields[3].Descriptor()
+	sunovoiceDescDescription := sunovoiceFields[8].Descriptor()
 	// sunovoice.DefaultDescription holds the default value on creation for the description field.
 	sunovoice.DefaultDescription = sunovoiceDescDescription.Default.(string)
 	// sunovoiceDescLanguage is the schema descriptor for language field.
-	sunovoiceDescLanguage := sunovoiceFields[4].Descriptor()
+	sunovoiceDescLanguage := sunovoiceFields[9].Descriptor()
 	// sunovoice.DefaultLanguage holds the default value on creation for the language field.
 	sunovoice.DefaultLanguage = sunovoiceDescLanguage.Default.(string)
 	// sunovoice.LanguageValidator is a validator for the "language" field. It is called by the builders before save.
 	sunovoice.LanguageValidator = sunovoiceDescLanguage.Validators[0].(func(string) error)
 	// sunovoiceDescState is the schema descriptor for state field.
-	sunovoiceDescState := sunovoiceFields[5].Descriptor()
+	sunovoiceDescState := sunovoiceFields[10].Descriptor()
 	// sunovoice.DefaultState holds the default value on creation for the state field.
 	sunovoice.DefaultState = sunovoiceDescState.Default.(string)
 	// sunovoiceDescErrorMessage is the schema descriptor for error_message field.
-	sunovoiceDescErrorMessage := sunovoiceFields[6].Descriptor()
+	sunovoiceDescErrorMessage := sunovoiceFields[11].Descriptor()
 	// sunovoice.DefaultErrorMessage holds the default value on creation for the error_message field.
 	sunovoice.DefaultErrorMessage = sunovoiceDescErrorMessage.Default.(string)
 	// sunovoiceDescID is the schema descriptor for id field.

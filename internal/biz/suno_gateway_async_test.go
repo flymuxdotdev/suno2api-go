@@ -674,3 +674,91 @@ func TestProcessMIDIAndAbandonMIDIGateSideEffectsOnApplied(t *testing.T) {
 		t.Fatalf("usage log = %+v; late AbandonMIDI must not overwrite completed MIDI log", entry)
 	}
 }
+
+func TestAsyncSubmitClipPreservesAttemptsAcrossDeliveries(t *testing.T) {
+	f := newGatewayFixture()
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	f.uc.now = func() time.Time { return now }
+
+	acc1 := f.addAccount(t, "acc-1", 0, "tok1")
+	acc2 := f.addAccount(t, "acc-2", 1, "tok2")
+	rawKey, _ := f.addKey(t, "client-key")
+
+	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	delivery := 1
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		switch {
+		case delivery == 1 && req.Account.ID == acc1.ID:
+			return &SunoUpstreamResponse{StatusCode: http.StatusServiceUnavailable, ContentType: "application/json", Body: []byte(`{"error":"upstream 503"}`)}, nil
+		case delivery == 1 && req.Account.ID == acc2.ID:
+			return &SunoUpstreamResponse{StatusCode: http.StatusTooManyRequests, ContentType: "application/json", Body: []byte(`{"error":"rate limited"}`)}, nil
+		case delivery == 2 && req.Account.ID == acc1.ID:
+			return &SunoUpstreamResponse{StatusCode: http.StatusBadGateway, ContentType: "application/json", Body: []byte(`{"error":"bad gateway"}`)}, nil
+		case delivery == 2 && req.Account.ID == acc2.ID:
+			return &SunoUpstreamResponse{StatusCode: http.StatusOK, ContentType: "application/json", Body: []byte(`{"id":"up-1","status":"submitted","clip_ids":["up-1","up-2"]}`)}, nil
+		default:
+			t.Fatalf("unexpected call delivery=%d account=%s", delivery, req.Account.ID)
+			return nil, nil
+		}
+	}
+
+	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		Body:        []byte(`{"description":"cross delivery failover"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			AffinityMode:    AffinityNone,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
+	})
+	if resp.StatusCode != http.StatusOK || len(queue.submits) != 1 {
+		t.Fatalf("unexpected async handle resp=%+v submits=%d", resp, len(queue.submits))
+	}
+	payload := queue.submits[0]
+	payload.DeadlineAt = now.Add(30 * time.Minute)
+
+	// Delivery 1: both accounts fail transiently -> waitForSubmit enqueues a delayed retry.
+	if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
+		t.Fatalf("delivery 1 SubmitClip: %v", err)
+	}
+	if len(queue.submits) != 2 {
+		t.Fatalf("expected waitForSubmit to enqueue retry payload, got %d submits", len(queue.submits))
+	}
+	entry1, err := f.logRepo.GetByRequestID(context.Background(), payload.RequestID)
+	if err != nil || entry1 == nil || len(entry1.Attempts) != 2 {
+		t.Fatalf("after delivery 1 expected 2 attempts, got %+v err=%v", entry1, err)
+	}
+	if entry1.Attempts[0].N != 1 || entry1.Attempts[1].N != 2 {
+		t.Fatalf("after delivery 1 expected N=[1,2], got %+v", entry1.Attempts)
+	}
+
+	// Advance clock past both cooldowns and run delivery 2 using the requeued payload.
+	now = now.Add(15 * time.Minute)
+	delivery = 2
+	if err := f.uc.SubmitClip(context.Background(), queue.submits[1]); err != nil {
+		t.Fatalf("delivery 2 SubmitClip: %v", err)
+	}
+
+	entry2, err := f.logRepo.GetByRequestID(context.Background(), payload.RequestID)
+	if err != nil || entry2 == nil {
+		t.Fatalf("GetByRequestID after delivery 2: %v", err)
+	}
+	if len(entry2.Attempts) != 4 {
+		t.Fatalf("expected 4 cumulative attempts across 2 deliveries, got %d: %+v", len(entry2.Attempts), entry2.Attempts)
+	}
+	wantAcc := []string{acc1.ID.String(), acc2.ID.String(), acc1.ID.String(), acc2.ID.String()}
+	wantOut := []string{UsageErrUpstreamError, UsageErrRateLimited, UsageErrUpstreamError, UsageStatusSuccess}
+	for i, a := range entry2.Attempts {
+		if a.N != i+1 || a.AccountID != wantAcc[i] || a.Outcome != wantOut[i] {
+			t.Fatalf("attempt[%d] = %+v; want N=%d acc=%s outcome=%s", i, a, i+1, wantAcc[i], wantOut[i])
+		}
+	}
+}

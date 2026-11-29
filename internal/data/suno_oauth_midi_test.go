@@ -76,7 +76,7 @@ func TestSunoOAuthDriverCreateMIDI(t *testing.T) {
 	if err != nil || res == nil {
 		t.Fatalf("complete midi failed: err=%v res=%+v", err, res)
 	}
-	if res.Status != "ok" || res.ObjectKey != "clips/clip-midi-1/transcription.mid" {
+	if res.Status != "ok" || res.ObjectKey != "clips/clip-midi-1/transcription.mid" || res.NotesObjectKey != "clips/clip-midi-1/notes.json" {
 		t.Fatalf("unexpected midi response: %+v", res)
 	}
 	if len(res.Instruments) != 2 || res.Instruments[0].Name != "Fretless Bass" || res.Instruments[0].NoteCount != 2 || !res.Instruments[1].IsDrum || res.Instruments[1].NoteCount != 1 {
@@ -90,6 +90,22 @@ func TestSunoOAuthDriverCreateMIDI(t *testing.T) {
 	}
 	if cnt := bytes.Count(stored, []byte("MTrk")); cnt != 3 {
 		t.Fatalf("expected 3 MTrk chunks (tempo + 2 tracks), got %d", cnt)
+	}
+
+	// Verify stored notes.json preserves merged per-track note events.
+	notesRaw, ok := store.data["clips/clip-midi-1/notes.json"]
+	if !ok {
+		t.Fatal("expected clips/clip-midi-1/notes.json to be written to ObjectStore")
+	}
+	var notesByTrack [][]biz.SunoMIDINote
+	if err := json.Unmarshal(notesRaw, &notesByTrack); err != nil {
+		t.Fatalf("unmarshal notes.json: %v", err)
+	}
+	if len(notesByTrack) != 2 || len(notesByTrack[0]) != 2 || len(notesByTrack[1]) != 1 {
+		t.Fatalf("unexpected notesByTrack shape: %+v", notesByTrack)
+	}
+	if notesByTrack[0][0].Pitch != 41 || notesByTrack[0][1].Pitch != 38 || notesByTrack[0][1].Velocity != 0.8 || notesByTrack[1][0].Pitch != 36 {
+		t.Fatalf("unexpected note payloads: %+v", notesByTrack)
 	}
 }
 

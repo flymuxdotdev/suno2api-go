@@ -24,8 +24,18 @@ type SunoVoice struct {
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 	// APIKeyID holds the value of the "api_key_id" field.
 	APIKeyID uuid.UUID `json:"api_key_id,omitempty"`
+	// Source holds the value of the "source" field.
+	Source string `json:"source,omitempty"`
+	// RootClipID holds the value of the "root_clip_id" field.
+	RootClipID string `json:"root_clip_id,omitempty"`
 	// SourceRecordingID holds the value of the "source_recording_id" field.
 	SourceRecordingID string `json:"source_recording_id,omitempty"`
+	// SampleObjectKey holds the value of the "sample_object_key" field.
+	SampleObjectKey string `json:"sample_object_key,omitempty"`
+	// SampleDurationS holds the value of the "sample_duration_s" field.
+	SampleDurationS float64 `json:"sample_duration_s,omitempty"`
+	// ImageURL holds the value of the "image_url" field.
+	ImageURL string `json:"image_url,omitempty"`
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
 	// Description holds the value of the "description" field.
@@ -46,7 +56,9 @@ func (*SunoVoice) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case sunovoice.FieldSourceRecordingID, sunovoice.FieldName, sunovoice.FieldDescription, sunovoice.FieldLanguage, sunovoice.FieldState, sunovoice.FieldErrorMessage:
+		case sunovoice.FieldSampleDurationS:
+			values[i] = new(sql.NullFloat64)
+		case sunovoice.FieldSource, sunovoice.FieldRootClipID, sunovoice.FieldSourceRecordingID, sunovoice.FieldSampleObjectKey, sunovoice.FieldImageURL, sunovoice.FieldName, sunovoice.FieldDescription, sunovoice.FieldLanguage, sunovoice.FieldState, sunovoice.FieldErrorMessage:
 			values[i] = new(sql.NullString)
 		case sunovoice.FieldCreatedAt, sunovoice.FieldUpdatedAt, sunovoice.FieldBindLeaseUntil:
 			values[i] = new(sql.NullTime)
@@ -91,11 +103,41 @@ func (_m *SunoVoice) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.APIKeyID = *value
 			}
+		case sunovoice.FieldSource:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field source", values[i])
+			} else if value.Valid {
+				_m.Source = value.String
+			}
+		case sunovoice.FieldRootClipID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field root_clip_id", values[i])
+			} else if value.Valid {
+				_m.RootClipID = value.String
+			}
 		case sunovoice.FieldSourceRecordingID:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field source_recording_id", values[i])
 			} else if value.Valid {
 				_m.SourceRecordingID = value.String
+			}
+		case sunovoice.FieldSampleObjectKey:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field sample_object_key", values[i])
+			} else if value.Valid {
+				_m.SampleObjectKey = value.String
+			}
+		case sunovoice.FieldSampleDurationS:
+			if value, ok := values[i].(*sql.NullFloat64); !ok {
+				return fmt.Errorf("unexpected type %T for field sample_duration_s", values[i])
+			} else if value.Valid {
+				_m.SampleDurationS = value.Float64
+			}
+		case sunovoice.FieldImageURL:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field image_url", values[i])
+			} else if value.Valid {
+				_m.ImageURL = value.String
 			}
 		case sunovoice.FieldName:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -179,8 +221,23 @@ func (_m *SunoVoice) String() string {
 	builder.WriteString("api_key_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.APIKeyID))
 	builder.WriteString(", ")
+	builder.WriteString("source=")
+	builder.WriteString(_m.Source)
+	builder.WriteString(", ")
+	builder.WriteString("root_clip_id=")
+	builder.WriteString(_m.RootClipID)
+	builder.WriteString(", ")
 	builder.WriteString("source_recording_id=")
 	builder.WriteString(_m.SourceRecordingID)
+	builder.WriteString(", ")
+	builder.WriteString("sample_object_key=")
+	builder.WriteString(_m.SampleObjectKey)
+	builder.WriteString(", ")
+	builder.WriteString("sample_duration_s=")
+	builder.WriteString(fmt.Sprintf("%v", _m.SampleDurationS))
+	builder.WriteString(", ")
+	builder.WriteString("image_url=")
+	builder.WriteString(_m.ImageURL)
 	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)

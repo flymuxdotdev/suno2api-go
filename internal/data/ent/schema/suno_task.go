@@ -45,15 +45,30 @@ type SunoTaskMIDIInstrument struct {
 
 // SunoTaskMIDIResult records the stored MIDI artifact of a midi task.
 type SunoTaskMIDIResult struct {
-	ClipID      string                   `json:"clip_id"`
-	ObjectKey   string                   `json:"object_key"`
-	Instruments []SunoTaskMIDIInstrument `json:"instruments,omitempty"`
+	ClipID         string                   `json:"clip_id"`
+	ObjectKey      string                   `json:"object_key"`
+	NotesObjectKey string                   `json:"notes_object_key,omitempty"`
+	Instruments    []SunoTaskMIDIInstrument `json:"instruments,omitempty"`
+}
+
+// SunoTaskVoiceResult is persisted in SunoTask.result when a voice_from_audio
+// task finishes creating a cross-account reusable voice.
+type SunoTaskVoiceResult struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Source      string `json:"source"`
+	ImageURL    string `json:"image_url,omitempty"`
+	RootClipID  string `json:"root_clip_id,omitempty"`
+	Status      string `json:"status"`
+	Language    string `json:"language"`
 }
 
 // SunoTaskResult stores typed output payloads for async tasks (voice_recording,
-// stems, midi) in the JSONB result column of SunoTask.
+// voice_from_audio, stems, midi) in the JSONB result column of SunoTask.
 type SunoTaskResult struct {
 	VoiceRecording    *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
+	Voice             *SunoTaskVoiceResult          `json:"voice,omitempty"`
 	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
 	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
 	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`

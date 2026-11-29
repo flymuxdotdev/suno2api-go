@@ -1742,3 +1742,40 @@ func (s *stubWAVProxyResolver) ResolveProxyURL(_ context.Context, _ *uuid.UUID) 
 	}
 	return nil, nil
 }
+
+func TestSoundsSchedulesV6MiniOnlyAccount(t *testing.T) {
+	f := newGatewayFixture()
+	acc := f.addAccount(t, "free-mini-only", 0, "tok-mini")
+	acc.Models = []SunoAccountModel{{Name: "v6-mini", MV: StudioModelV6Mini}}
+	f.accRepo.accounts[acc.ID] = acc
+
+	rawKey, _ := f.addKey(t, "k-sounds")
+	var gotModel string
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		gotModel = req.ResolvedModel
+		return &SunoUpstreamResponse{
+			StatusCode:  http.StatusOK,
+			ContentType: "application/json",
+			Body:        []byte(`{"id":"sfx-1","status":"submitted"}`),
+		}, nil
+	}
+
+	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/sounds",
+		Body:        []byte(`{"description":"rain on tin roof"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:    "sounds",
+			Capability:   SunoCapSounds,
+			AffinityMode: AffinityNone,
+			EmitsType:    SunoResourceClip,
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("sounds status=%d body=%s; want 200 on v6-mini-only account", resp.StatusCode, resp.Body)
+	}
+	if gotModel != "" {
+		t.Fatalf("sounds ResolvedModel = %q, want empty (unmapped)", gotModel)
+	}
+}

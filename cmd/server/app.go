@@ -120,6 +120,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 		sunoUsageLogRepo,
 	)
 	sunoVoiceUC.UseTuningSource(tuningStore)
+	sunoVoiceUC.UseClipSources(sunoResourceRepo, sunoClipRepo)
 	sunoGatewayUC.UseVoices(sunoVoiceUC)
 
 	// HTTP services & server.

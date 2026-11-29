@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
@@ -117,20 +118,25 @@ func TestSunoGatewayServiceVoiceIDAndRequiredModelRouting(t *testing.T) {
 		t.Fatalf("V0CreateExtension voice route = %+v", cap.last.Route)
 	}
 
-	// 3. V0CreateSounds sets RequiredModel = StudioModelV6.
+	// 3. V0CreateSounds leaves RequiredModel empty because Studio's task:"sound"
+	// runs on chirp-sfx and ignores mv.
 	if _, err := svc.V0CreateSounds(ctx, &sunov0.V0CreateSoundsRequest{Description: "rain on tin roof"}); err != nil {
 		t.Fatalf("V0CreateSounds: %v", err)
 	}
-	if cap.last.Route.RequiredModel != biz.StudioModelV6 {
-		t.Fatalf("V0CreateSounds RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6)
+	if cap.last.Route.RequiredModel != "" {
+		t.Fatalf("V0CreateSounds RequiredModel = %q, want empty", cap.last.Route.RequiredModel)
 	}
 
-	// 4. V0CreateSpeech sets RequiredModel = StudioModelV6.
-	if _, err := svc.V0CreateSpeech(ctx, &sunov0.V0CreateSpeechRequest{Script: "hello world"}); err != nil {
+	// 4. V0CreateSpeech sets RequiredModel = StudioModelV6Mini (chirp-goose).
+	variety := int32(3)
+	if _, err := svc.V0CreateSpeech(ctx, &sunov0.V0CreateSpeechRequest{
+		Script:   "hello world",
+		Controls: &sunov0.V0GenerationControls{Variety: &variety},
+	}); err != nil {
 		t.Fatalf("V0CreateSpeech: %v", err)
 	}
-	if cap.last.Route.RequiredModel != biz.StudioModelV6 {
-		t.Fatalf("V0CreateSpeech RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6)
+	if cap.last.Route.RequiredModel != biz.StudioModelV6Mini {
+		t.Fatalf("V0CreateSpeech RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Mini)
 	}
 
 	// 5. V0CreateAudio with midi_upload_id and empty model sets RequiredModel = StudioModelV6Wild.
@@ -250,5 +256,235 @@ func TestSunoGatewayServiceLyricsAndWaveformRouting(t *testing.T) {
 	}
 	if dlOut.GetStatus() != "requires_credit" || dlOut.GetFormat() != "wav" || !dlGW.last.Route.FreeCredits {
 		t.Fatalf("V0DownloadAudio wav out=%+v route=%+v", dlOut, dlGW.last.Route)
+	}
+}
+
+func TestSunoGatewayServiceValidationVocalGenderControlsAndDuration(t *testing.T) {
+	ctx := context.Background()
+	gw := &captureGateway{}
+	svc := &SunoGatewayService{uc: gw}
+
+	f64 := func(v float64) *float64 { return &v }
+	i32 := func(v int32) *int32 { return &v }
+	contAt := float64(15)
+
+	assertInvalid := func(name string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: expected 400 invalid_request, got nil", name)
+		}
+		se := kerrors.FromError(err)
+		if se.Code != 400 || se.Reason != "INVALID_REQUEST" {
+			t.Fatalf("%s: got code=%d reason=%q msg=%q; want 400 INVALID_REQUEST", name, se.Code, se.Reason, se.Message)
+		}
+	}
+
+	// vocal_gender invalid values rejected across all 6 endpoints
+	_, err := svc.V0CreateAudio(ctx, &sunov0.V0CreateAudioRequest{Description: "pop", VocalGender: "woman"})
+	assertInvalid("audio bad vocal_gender", err)
+	_, err = svc.V0CreateCover(ctx, &sunov0.V0CoverAudioRequest{Id: "c1", VocalGender: "man"})
+	assertInvalid("cover bad vocal_gender", err)
+	_, err = svc.V0CreateExtension(ctx, &sunov0.V0ExtendAudioRequest{Id: "c1", ContinueAt: &contAt, VocalGender: "nonbinary"})
+	assertInvalid("extend bad vocal_gender", err)
+	_, err = svc.V0CreateInfill(ctx, &sunov0.V0InfillAudioRequest{Id: "c1", StartS: 1, EndS: 5, VocalGender: "girl"})
+	assertInvalid("infill bad vocal_gender", err)
+	_, err = svc.V0CreateMashup(ctx, &sunov0.V0MashupAudioRequest{Id: "c1", AdditionalAudioId: "c2", VocalGender: "boy"})
+	assertInvalid("mashup bad vocal_gender", err)
+	_, err = svc.V0CreateSpeech(ctx, &sunov0.V0CreateSpeechRequest{Script: "hi", VocalGender: "woman"})
+	assertInvalid("speech bad vocal_gender", err)
+
+	// Valid vocal_gender forms accepted (case-insensitive + trimmed)
+	for _, g := range []string{"", "male", "female", "m", "f", " FEMALE ", "M"} {
+		if _, err := svc.V0CreateAudio(ctx, &sunov0.V0CreateAudioRequest{Description: "pop", VocalGender: g}); err != nil {
+			t.Fatalf("audio valid vocal_gender=%q failed: %v", g, err)
+		}
+	}
+
+	// controls range validation across endpoints
+	badControls := []*sunov0.V0GenerationControls{
+		{AudioInfluence: f64(-0.01)},
+		{AudioInfluence: f64(1.01)},
+		{AudioInfluence: f64(math.NaN())},
+		{StyleInfluence: f64(math.Inf(1))},
+		{StyleInfluence: f64(-1)},
+		{Weirdness: f64(1.5)},
+		{Variety: i32(-1)},
+		{Variety: i32(5)},
+	}
+	for i, c := range badControls {
+		_, err = svc.V0CreateAudio(ctx, &sunov0.V0CreateAudioRequest{Description: "pop", Controls: c})
+		assertInvalid("audio bad controls", err)
+		_, err = svc.V0CreateCover(ctx, &sunov0.V0CoverAudioRequest{Id: "c1", Controls: c})
+		assertInvalid("cover bad controls", err)
+		_, err = svc.V0CreateExtension(ctx, &sunov0.V0ExtendAudioRequest{Id: "c1", ContinueAt: &contAt, Controls: c})
+		assertInvalid("extend bad controls", err)
+		_, err = svc.V0CreateInfill(ctx, &sunov0.V0InfillAudioRequest{Id: "c1", StartS: 1, EndS: 5, Controls: c})
+		assertInvalid("infill bad controls", err)
+		_, err = svc.V0CreateMashup(ctx, &sunov0.V0MashupAudioRequest{Id: "c1", AdditionalAudioId: "c2", Controls: c})
+		assertInvalid("mashup bad controls", err)
+		_, err = svc.V0CreateSpeech(ctx, &sunov0.V0CreateSpeechRequest{Script: "hi", Controls: c})
+		assertInvalid("speech bad controls", err)
+		_ = i
+	}
+
+	// Boundary controls (0, 1, variety 0 and 4) accepted
+	if _, err := svc.V0CreateInfill(ctx, &sunov0.V0InfillAudioRequest{
+		Id: "c1", StartS: 1, EndS: 5, VocalGender: "f",
+		Controls: &sunov0.V0GenerationControls{
+			AudioInfluence: f64(0),
+			StyleInfluence: f64(1),
+			Weirdness:      f64(0.5),
+			Variety:        i32(4),
+		},
+	}); err != nil {
+		t.Fatalf("infill boundary controls failed: %v", err)
+	}
+
+	// negative duration rejected consistently on cover, extend, mashup (int32 proto field; 0 = omitted)
+	_, err = svc.V0CreateCover(ctx, &sunov0.V0CoverAudioRequest{Id: "c1", Duration: -1})
+	assertInvalid("cover duration=-1", err)
+	_, err = svc.V0CreateExtension(ctx, &sunov0.V0ExtendAudioRequest{Id: "c1", ContinueAt: &contAt, Duration: -1})
+	assertInvalid("extend duration=-1", err)
+	_, err = svc.V0CreateMashup(ctx, &sunov0.V0MashupAudioRequest{Id: "c1", AdditionalAudioId: "c2", Duration: -1})
+	assertInvalid("mashup duration=-1", err)
+}
+
+func TestSunoGatewayServiceAddVocalsAndAddInstrumental(t *testing.T) {
+	ctx := context.Background()
+	cap := &captureGateway{}
+	svc := &SunoGatewayService{uc: cap}
+
+	f64 := func(v float64) *float64 { return &v }
+	assertInvalid := func(name string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: expected 400 invalid_request, got nil", name)
+		}
+		se := kerrors.FromError(err)
+		if se.Code != 400 || se.Reason != "INVALID_REQUEST" {
+			t.Fatalf("%s: got code=%d reason=%q; want 400 INVALID_REQUEST", name, se.Code, se.Reason)
+		}
+	}
+
+	// Boundary checks for V0AddVocals
+	_, err := svc.V0AddVocals(ctx, &sunov0.V0AddVocalsRequest{Id: "   "})
+	assertInvalid("add_vocals empty id", err)
+	_, err = svc.V0AddVocals(ctx, &sunov0.V0AddVocalsRequest{Id: "c1", StartS: f64(-1)})
+	assertInvalid("add_vocals start_s < 0", err)
+	_, err = svc.V0AddVocals(ctx, &sunov0.V0AddVocalsRequest{Id: "c1", EndS: f64(0)})
+	assertInvalid("add_vocals end_s <= 0", err)
+	_, err = svc.V0AddVocals(ctx, &sunov0.V0AddVocalsRequest{Id: "c1", StartS: f64(20), EndS: f64(10)})
+	assertInvalid("add_vocals end_s <= start_s", err)
+	_, err = svc.V0AddVocals(ctx, &sunov0.V0AddVocalsRequest{Id: "c1", VocalGender: "invalid"})
+	assertInvalid("add_vocals bad vocal_gender", err)
+	_, err = svc.V0AddVocals(ctx, &sunov0.V0AddVocalsRequest{Id: "c1", Controls: &sunov0.V0GenerationControls{StyleInfluence: f64(2)}})
+	assertInvalid("add_vocals bad controls", err)
+
+	// Boundary checks for V0AddInstrumental
+	_, err = svc.V0AddInstrumental(ctx, &sunov0.V0AddInstrumentalRequest{Id: ""})
+	assertInvalid("add_instrumental empty id", err)
+	_, err = svc.V0AddInstrumental(ctx, &sunov0.V0AddInstrumentalRequest{Id: "c1", StartS: f64(-0.5)})
+	assertInvalid("add_instrumental start_s < 0", err)
+	_, err = svc.V0AddInstrumental(ctx, &sunov0.V0AddInstrumentalRequest{Id: "c1", StartS: f64(15), EndS: f64(15)})
+	assertInvalid("add_instrumental end_s == start_s", err)
+	_, err = svc.V0AddInstrumental(ctx, &sunov0.V0AddInstrumentalRequest{Id: "c1", VocalGender: "bad"})
+	assertInvalid("add_instrumental bad vocal_gender", err)
+
+	// Valid V0AddVocals routing
+	if _, err := svc.V0AddVocals(ctx, &sunov0.V0AddVocalsRequest{
+		Id:          "inst-1",
+		Lyrics:      "[Verse]\nSinging bright",
+		Style:       "indie pop",
+		Model:       "v6-mini",
+		VocalGender: "f",
+		StartS:      f64(5),
+		EndS:        f64(25),
+	}); err != nil {
+		t.Fatalf("V0AddVocals valid: %v", err)
+	}
+	if cap.last.Path != "/v0/audio/inst-1/vocals" ||
+		cap.last.Route.Operation != "add_vocals" ||
+		cap.last.Route.Model != "v6-mini" ||
+		cap.last.Route.RequiredModel != biz.StudioModelV6Mini ||
+		cap.last.Route.AffinityMode != biz.AffinityPreferred ||
+		cap.last.Route.AffinityType != biz.SunoResourceClip ||
+		cap.last.Route.AffinityID != "inst-1" ||
+		!cap.last.Route.TracksAsyncClip {
+		t.Fatalf("V0AddVocals route = %+v path=%s", cap.last.Route, cap.last.Path)
+	}
+
+	// Valid V0AddInstrumental routing
+	if _, err := svc.V0AddInstrumental(ctx, &sunov0.V0AddInstrumentalRequest{
+		Id:     "voc-1",
+		Style:  "synthpop",
+		StartS: f64(0),
+		EndS:   f64(30),
+	}); err != nil {
+		t.Fatalf("V0AddInstrumental valid: %v", err)
+	}
+	if cap.last.Path != "/v0/audio/voc-1/instrumental" ||
+		cap.last.Route.Operation != "add_instrumental" ||
+		cap.last.Route.RequiredModel != biz.StudioModelV6 ||
+		cap.last.Route.AffinityMode != biz.AffinityPreferred ||
+		cap.last.Route.AffinityType != biz.SunoResourceClip ||
+		cap.last.Route.AffinityID != "voc-1" ||
+		!cap.last.Route.TracksAsyncClip {
+		t.Fatalf("V0AddInstrumental route = %+v path=%s", cap.last.Route, cap.last.Path)
+	}
+}
+
+func TestSunoGatewayServiceVoiceFromAudioValidationAndRouting(t *testing.T) {
+	ctx := context.Background()
+	f64 := func(v float64) *float64 { return &v }
+	cap := &captureGateway{}
+	svc := &SunoGatewayService{uc: cap}
+
+	assertInvalid := func(name string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: expected 400 invalid_request, got nil", name)
+		}
+		se := kerrors.FromError(err)
+		if se.Code != 400 || se.Reason != "INVALID_REQUEST" {
+			t.Fatalf("%s: got code=%d reason=%q; want 400 INVALID_REQUEST", name, se.Code, se.Reason)
+		}
+	}
+
+	_, err := svc.V0CreateVoiceFromAudio(ctx, &sunov0.V0CreateVoiceFromAudioRequest{Name: "No Audio"})
+	assertInvalid("missing audio_id", err)
+	_, err = svc.V0CreateVoiceFromAudio(ctx, &sunov0.V0CreateVoiceFromAudioRequest{AudioId: "clip-9"})
+	assertInvalid("missing name", err)
+	_, err = svc.V0CreateVoiceFromAudio(ctx, &sunov0.V0CreateVoiceFromAudioRequest{AudioId: "clip-9", Name: "Bad Range", VocalStartS: f64(20), VocalEndS: f64(15)})
+	assertInvalid("end <= start", err)
+	_, err = svc.V0CreateVoiceFromAudio(ctx, &sunov0.V0CreateVoiceFromAudioRequest{AudioId: "clip-9", Name: "Too Short", VocalStartS: f64(0), VocalEndS: f64(5)})
+	assertInvalid("span < 10s", err)
+	_, err = svc.V0CreateVoiceFromAudio(ctx, &sunov0.V0CreateVoiceFromAudioRequest{AudioId: "clip-9", Name: "Too Long", VocalStartS: f64(0), VocalEndS: f64(45)})
+	assertInvalid("span > 30s", err)
+
+	out, err := svc.V0CreateVoiceFromAudio(ctx, &sunov0.V0CreateVoiceFromAudioRequest{
+		AudioId:     "clip-9",
+		Name:        "Indie Singer",
+		Description: "Warm vocal",
+		Style:       "indie pop",
+		Language:    "en",
+		VocalStartS: f64(5),
+		VocalEndS:   f64(25),
+	})
+	if err != nil {
+		t.Fatalf("V0CreateVoiceFromAudio valid: %v", err)
+	}
+	if out.GetTaskId() != "t-1" {
+		t.Fatalf("V0CreateVoiceFromAudio out = %+v", out)
+	}
+	if cap.last.Path != "/v0/voices/from-audio" ||
+		cap.last.Route.Operation != biz.VoiceOperationEnroll ||
+		cap.last.Route.VoiceStep != biz.VoiceStepFromAudio ||
+		cap.last.Route.Capability != biz.SunoCapVoiceEnroll ||
+		cap.last.Route.VoiceFromAudio.AudioID != "clip-9" ||
+		cap.last.Route.VoiceFromAudio.Name != "Indie Singer" ||
+		cap.last.Route.VoiceFromAudio.Language != "en" ||
+		cap.last.Route.VoiceFromAudio.VocalStartS != 5 ||
+		cap.last.Route.VoiceFromAudio.VocalEndS != 25 {
+		t.Fatalf("V0CreateVoiceFromAudio route = %+v path=%s", cap.last.Route, cap.last.Path)
 	}
 }

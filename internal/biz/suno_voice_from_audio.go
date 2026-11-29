@@ -1,0 +1,657 @@
+package biz
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-kratos/kratos/v3/log"
+	"github.com/google/uuid"
+)
+
+const (
+	voiceClipVocalMinSeconds     = 1.0
+	voiceClipSamplePadTargetSecs = 10.5
+)
+
+// EnqueueVoiceFromAudio validates POST /v0/voices/from-audio, locates the
+// owning upstream account of audio_id within the API key's group, creates a
+// pending suno_tasks record, enqueues TaskSunoVoiceFromAudio, and returns a
+// task_id receipt.
+func (uc *SunoVoiceUsecase) EnqueueVoiceFromAudio(
+	ctx context.Context,
+	reqID string,
+	started time.Time,
+	key *SunoAPIKey,
+	route SunoGatewayRoute,
+	req SunoGatewayRequest,
+) (*SunoGatewayResponse, bool) {
+	if !uc.Enabled(ctx) {
+		return VoiceStepErrorResponse(reqID, ErrVoiceUnavailable), false
+	}
+	if uc.store == nil || uc.tasks == nil || uc.queue == nil {
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Async voice storage or queue is not configured"), false
+	}
+
+	params := route.VoiceFromAudio
+	audioID := strings.TrimSpace(params.AudioID)
+	name := strings.TrimSpace(params.Name)
+	if audioID == "" || name == "" {
+		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", "audio_id and name are required"), false
+	}
+	lang := voiceLanguage(params.Language)
+	if lang == "" && strings.TrimSpace(params.Language) != "" {
+		return VoiceStepErrorResponse(reqID, ErrVoiceInvalidLanguage), false
+	}
+	if lang == "" {
+		lang = defaultVoiceLanguage
+	}
+	start := params.VocalStartS
+	end := params.VocalEndS
+	if end <= start {
+		start = 0
+		end = VoiceVocalMaxSeconds
+	}
+
+	ownerAcc, status, code, msg := uc.resolveClipOwnerForVoice(ctx, audioID, key.GroupID)
+	if ownerAcc == nil {
+		return v0ErrorResponse(reqID, status, code, msg), false
+	}
+
+	taskID := uuid.New()
+	if err := uc.tasks.Create(ctx, &SunoTask{
+		ID:        taskID,
+		RequestID: reqID,
+		APIKeyID:  key.ID,
+		Operation: VoiceOperationFromAudio,
+		Status:    ClipUpstreamSubmitted,
+	}); err != nil {
+		log.Error("suno voice from audio persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
+		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue voice creation"), false
+	}
+
+	if uc.logs != nil {
+		_ = uc.logs.Create(ctx, &SunoUsageLog{
+			ID:            reqID,
+			TaskID:        taskID.String(),
+			At:            started,
+			KeyID:         key.ID,
+			KeyName:       key.Name,
+			Operation:     VoiceOperationEnroll,
+			Endpoint:      req.Method + " " + req.Path,
+			Status:        UsageStatusRunning,
+			RequestParams: extractUsageRequestParams(req.Body),
+			DurationMs:    uc.now().Sub(started).Milliseconds(),
+			ClientIP:      req.ClientIP,
+			UserAgent:     req.UserAgent,
+		})
+	}
+
+	payload := SunoVoiceFromAudioPayload{
+		TaskID:      taskID,
+		RequestID:   reqID,
+		APIKeyID:    key.ID,
+		APIKeyName:  key.Name,
+		GroupID:     key.GroupID,
+		AccountID:   ownerAcc.ID,
+		AudioID:     audioID,
+		Name:        name,
+		Description: strings.TrimSpace(params.Description),
+		Style:       strings.TrimSpace(params.Style),
+		Language:    lang,
+		VocalStartS: start,
+		VocalEndS:   end,
+		StartedAt:   started,
+		Attempt:     1,
+		DeadlineAt:  started.Add(uc.currentTuning(ctx).SubmitTimeout),
+	}
+	if err := uc.queue.EnqueueVoiceFromAudio(ctx, payload, 0); err != nil {
+		stage := ClipErrStageUpstream
+		errMsg := "failed to enqueue voice creation"
+		_, _, _ = uc.tasks.UpdateStatus(ctx, taskID, SunoTaskUpdate{
+			Status:       ClipUpstreamError,
+			ErrorStage:   &stage,
+			ErrorMessage: &errMsg,
+		})
+		if uc.logs != nil {
+			failed := UsageStatusFailed
+			errType := UsageErrUpstreamError
+			_ = uc.logs.UpdateByRequestID(ctx, reqID, SunoUsageLogUpdate{
+				Status:       &failed,
+				ErrorType:    &errType,
+				ErrorMessage: &errMsg,
+			})
+		}
+		log.Error("suno voice from audio enqueue failed", "request_id", reqID, "task_id", taskID, "err", err)
+		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue voice creation"), false
+	}
+
+	reply, _ := json.Marshal(map[string]any{
+		"task_id":    taskID.String(),
+		"status":     ClipUpstreamSubmitted,
+		"created_at": started.UTC().Format(time.RFC3339),
+	})
+	return &SunoGatewayResponse{
+		StatusCode:  http.StatusOK,
+		ContentType: "application/json",
+		Body:        reply,
+		RequestID:   reqID,
+	}, true
+}
+
+func (uc *SunoVoiceUsecase) resolveClipOwnerForVoice(ctx context.Context, clipID string, groupID *uuid.UUID) (*SunoAccount, int, string, string) {
+	var ownerID uuid.UUID
+	if uc.resources != nil {
+		res, err := uc.resources.Get(ctx, SunoResourceClip, clipID)
+		if err != nil {
+			return nil, http.StatusInternalServerError, "internal_error", "Internal server error"
+		}
+		if res != nil {
+			ownerID = res.AccountID
+		}
+	}
+	if ownerID == uuid.Nil && uc.clips != nil {
+		clip, err := uc.clips.GetByClipID(ctx, clipID)
+		if err != nil && !errors.Is(err, ErrSunoClipNotFound) {
+			return nil, http.StatusInternalServerError, "internal_error", "Internal server error"
+		}
+		if clip != nil {
+			ownerID = clip.AccountID
+		}
+	}
+	if ownerID == uuid.Nil {
+		return nil, http.StatusNotFound, "not_found", "Source audio clip not found on this gateway"
+	}
+	acc, err := uc.accounts.Get(ctx, ownerID)
+	if err != nil {
+		if errors.Is(err, ErrSunoAccountNotFound) {
+			return nil, http.StatusServiceUnavailable, "account_unavailable", "The clip's upstream account is no longer available"
+		}
+		return nil, http.StatusInternalServerError, "internal_error", "Internal server error"
+	}
+	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
+		return nil, http.StatusForbidden, "forbidden", "The source clip belongs to an upstream account outside this API key's group"
+	}
+	if acc.Status != SunoAccountStatusActive || uc.voiceClient(acc) == nil {
+		return nil, http.StatusServiceUnavailable, "account_unavailable", "The clip's upstream account is unavailable"
+	}
+	return acc, 0, "", ""
+}
+
+// ProcessVoiceFromAudio executes TaskSunoVoiceFromAudio in the background
+// Asynq worker: extracts dry vocals from the clip, archives the WAV sample in
+// ObjectStore for future cross-account rebuilds, and creates a vox voice
+// instance (falling back to cross-account rebuild if the clip's owner has full
+// voice slots or already has a persona for that clip).
+func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoiceFromAudioPayload) error {
+	if uc == nil || uc.tasks == nil || uc.store == nil || uc.audio == nil || p.TaskID == uuid.Nil {
+		return nil
+	}
+	task, err := uc.tasks.Get(ctx, p.TaskID)
+	if errors.Is(err, ErrSunoTaskNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if task.IsTerminal() {
+		return nil
+	}
+	if !p.DeadlineAt.IsZero() && uc.now().After(p.DeadlineAt) {
+		uc.failVoiceFromAudioTask(ctx, p, nil, nil, UsageErrUpstreamError, ClipErrStageSubmitTimeout, "voice creation timed out before upstream completed")
+		return nil
+	}
+
+	acc, err := uc.accounts.Get(ctx, p.AccountID)
+	if err != nil {
+		if errors.Is(err, ErrSunoAccountNotFound) {
+			uc.failVoiceFromAudioTask(ctx, p, nil, nil, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is no longer available")
+			return nil
+		}
+		return err
+	}
+	client := uc.voiceClient(acc)
+	if acc.Status != SunoAccountStatusActive || client == nil {
+		uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is unavailable")
+		return nil
+	}
+	fetcher, _ := uc.drivers[acc.AuthType].(SunoClipMediaFetcher)
+	if fetcher == nil {
+		uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrUpstreamError, ClipErrStageUpstream, "upstream driver cannot fetch extracted vocals")
+		return nil
+	}
+
+	var attempts []SunoUsageAttempt
+	if uc.logs != nil && p.RequestID != "" {
+		if existing, lerr := uc.logs.GetByRequestID(ctx, p.RequestID); lerr == nil && existing != nil {
+			attempts = append(attempts, existing.Attempts...)
+		}
+	}
+
+	// Step 1: Extract dry vocals from the clip on its owning account (0 credits).
+	started := uc.now()
+	var processed *SunoProcessedVoice
+	extractErr := uc.voiceCall(ctx, acc, func(in SunoUpstreamRequest) error {
+		var cerr error
+		processed, cerr = client.ExtractClipVocal(ctx, in, SunoClipVocalRequest{
+			ClipID:            p.AudioID,
+			VocalStartS:       p.VocalStartS,
+			VocalEndS:         p.VocalEndS,
+			WaitForProcessing: voiceProcessWait,
+			RefreshToken:      uc.tokenRefresher(acc.ID),
+		})
+		return cerr
+	})
+	attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, started, uc.now(), extractErr))
+	if extractErr != nil {
+		if voiceRecordingRetryable(extractErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+			return nil
+		}
+		errType := UsageErrUpstreamError
+		if st := SunoUpstreamStatus(extractErr); st >= 400 && st < 500 && st != http.StatusTooManyRequests {
+			errType = UsageErrBadRequest
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, errType, ClipErrStageUpstream, voiceFromAudioErrMsg(extractErr, "failed to extract vocals from clip"))
+		return nil
+	}
+	if processed == nil || !processed.Ready() || strings.TrimSpace(processed.VocalAudioURL) == "" {
+		if processed != nil && !processed.Failed() && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+			return nil
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageUpstream, "Suno could not extract vocals from this clip")
+		return nil
+	}
+
+	// Step 2: Download extracted dry vocals and normalize/archive as 44.1 kHz
+	// PCM WAV (>= 10s when padded) in ObjectStore for cross-account rebuilds.
+	var vocalBytes []byte
+	fetchErr := uc.voiceCall(ctx, acc, func(in SunoUpstreamRequest) error {
+		b, _, ferr := fetcher.FetchMedia(ctx, in, processed.VocalAudioURL)
+		if ferr != nil {
+			return ferr
+		}
+		vocalBytes = b
+		return nil
+	})
+	if fetchErr != nil {
+		if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+			return nil
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageMediaIngest, "failed to download extracted vocals")
+		return nil
+	}
+
+	sliced, decErr := uc.audio.ToWAVRange(ctx, vocalBytes, "", 0, 0, VoiceVocalMaxSeconds)
+	if decErr != nil {
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageMediaIngest, "failed to decode extracted vocals")
+		return nil
+	}
+	if sliced.SliceDuration < voiceClipVocalMinSeconds {
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrBadRequest, ClipErrStageMediaIngest, "extracted vocals are too short; ensure the clip contains vocals")
+		return nil
+	}
+	sampleWAV := sliced.WAV
+	sampleDur := sliced.SliceDuration
+	if sampleDur < VoiceSampleMinSeconds {
+		if padded, paddedDur, ok := padPCM16WAVToMinDuration(sampleWAV, voiceClipSamplePadTargetSecs); ok {
+			sampleWAV = padded
+			sampleDur = paddedDur
+		}
+	}
+
+	voiceID := uuid.New()
+	sampleKey := VoiceClipSampleKey(voiceID)
+	if _, serr := uc.store.Put(ctx, sampleKey, bytes.NewReader(sampleWAV), int64(len(sampleWAV)), "audio/wav"); serr != nil {
+		if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+			return nil
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageMediaIngest, "failed to archive extracted vocal sample")
+		return nil
+	}
+	cleanupSample := func() {
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = uc.store.Delete(dctx, sampleKey)
+	}
+
+	// Step 3: Create the first vox persona instance on the clip's owner when it
+	// has voice slot headroom; if the owner is full or the clip already has a
+	// persona on that account, fall back to cross-account rebuild on another
+	// healthy account using the freshly archived dry-vocal sample.
+	var (
+		persona       *SunoPersona
+		createErr     error
+		needCrossBind bool
+	)
+	hasRoom, roomErr := uc.hasRoomForVoice(ctx, acc)
+	if roomErr == nil && !hasRoom {
+		needCrossBind = true
+		createErr = ErrVoiceSlotsFull
+	} else {
+		vocalStart := processed.VocalStartS
+		vocalEnd := processed.VocalEndS
+		if vocalEnd <= vocalStart {
+			vocalStart, vocalEnd = p.VocalStartS, p.VocalEndS
+		}
+		createStart := uc.now()
+		createErr = uc.voiceCall(ctx, acc, func(in SunoUpstreamRequest) error {
+			var cerr error
+			persona, cerr = client.CreateClipVoicePersona(ctx, in, SunoCreateClipVoiceRequest{
+				RootClipID:      p.AudioID,
+				VoxAudioID:      processed.ID,
+				Name:            p.Name,
+				Description:     p.Description,
+				UserInputStyles: p.Style,
+				VocalStartS:     vocalStart,
+				VocalEndS:       vocalEnd,
+			})
+			return cerr
+		})
+		attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, createStart, uc.now(), createErr))
+		if createErr != nil && shouldFallbackToCrossAccountBind(createErr) {
+			needCrossBind = true
+		}
+	}
+
+	voice := &SunoVoice{
+		ID:              voiceID,
+		APIKeyID:        p.APIKeyID,
+		Source:          VoiceSourceGeneratedClip,
+		RootClipID:      p.AudioID,
+		SampleObjectKey: sampleKey,
+		SampleDurationS: sampleDur,
+		Name:            p.Name,
+		Description:     p.Description,
+		Language:        p.Language,
+		State:           VoiceStateReady,
+	}
+
+	var boundAcc *SunoAccount
+	if !needCrossBind && createErr == nil && persona != nil && strings.TrimSpace(persona.ID) != "" {
+		voice.ImageURL = strings.TrimSpace(persona.ImageURL)
+		if strings.TrimSpace(persona.Name) != "" {
+			voice.Name = strings.TrimSpace(persona.Name)
+		}
+		if strings.TrimSpace(persona.Description) != "" {
+			voice.Description = strings.TrimSpace(persona.Description)
+		}
+		inst := &SunoVoiceInstance{
+			ID:              uuid.New(),
+			VoiceID:         voiceID,
+			AccountID:       acc.ID,
+			NativePersonaID: strings.TrimSpace(persona.ID),
+			Status:          VoiceInstanceReady,
+			Generation:      1,
+		}
+		sctx, scancel := settleCtx(ctx)
+		defer scancel()
+		if eerr := uc.voices.EnrolClipVoice(sctx, voice, inst); eerr != nil {
+			cleanupSample()
+			return eerr
+		}
+		boundAcc = acc
+	} else if needCrossBind && uc.Rebuildable(ctx) {
+		sctx, scancel := settleCtx(ctx)
+		defer scancel()
+		if eerr := uc.voices.EnrolClipVoice(sctx, voice, nil); eerr != nil {
+			cleanupSample()
+			return eerr
+		}
+		boundInst, bindAttempts, bindErr := uc.bind(ctx, voice, SunoVoiceBindPayload{
+			VoiceID:    voice.ID,
+			GroupID:    p.GroupID,
+			Exclude:    []uuid.UUID{acc.ID},
+			DeadlineAt: p.DeadlineAt,
+		})
+		attempts = append(attempts, bindAttempts...)
+		if bindErr != nil || boundInst == nil {
+			if bindErr == nil {
+				bindErr = ErrVoiceNoAccount
+			}
+			_ = uc.voices.SetVoiceError(sctx, voice.ID, trimErr(bindErr.Error()))
+			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(bindErr), ClipErrStageUpstream, voiceFromAudioErrMsg(bindErr, "failed to create voice on another account"))
+			return nil
+		}
+		if ba, aerr := uc.accounts.Get(sctx, boundInst.AccountID); aerr == nil && ba != nil {
+			boundAcc = ba
+		}
+	} else {
+		cleanupSample()
+		if createErr == nil {
+			createErr = errors.New("upstream persona creation returned an empty response")
+		}
+		if voiceRecordingRetryable(createErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+			return nil
+		}
+		errType := UsageErrUpstreamError
+		if errors.Is(createErr, ErrVoiceSlotsFull) {
+			errType = UsageErrNoAccount
+		} else if st := SunoUpstreamStatus(createErr); st >= 400 && st < 500 && st != http.StatusTooManyRequests {
+			errType = UsageErrBadRequest
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, errType, ClipErrStageUpstream, voiceFromAudioErrMsg(createErr, "failed to create voice from clip"))
+		return nil
+	}
+
+	// Step 4: Settle task, usage log, and API key counters.
+	sctx, scancel := settleCtx(ctx)
+	defer scancel()
+	var accIDPtr *uuid.UUID
+	if boundAcc != nil {
+		id := boundAcc.ID
+		accIDPtr = &id
+	}
+	res := &SunoTaskResult{
+		Voice: &SunoTaskVoiceResult{
+			ID:          voice.ID.String(),
+			Name:        voice.Name,
+			Description: voice.Description,
+			Source:      VoiceSourceGeneratedClip,
+			ImageURL:    voice.ImageURL,
+			RootClipID:  voice.RootClipID,
+			Status:      VoiceStateReady,
+			Language:    voice.Language,
+		},
+	}
+	_, applied, uerr := uc.tasks.UpdateStatus(sctx, p.TaskID, SunoTaskUpdate{
+		Status:    ClipUpstreamComplete,
+		AccountID: accIDPtr,
+		Result:    res,
+	})
+	if uerr != nil {
+		return uerr
+	}
+	if !applied {
+		return nil
+	}
+	uc.countOnKey(sctx, p.APIKeyID, true)
+	if uc.logs != nil && p.RequestID != "" {
+		status := UsageStatusSuccess
+		durMs := uc.now().Sub(p.StartedAt).Milliseconds()
+		upd := SunoUsageLogUpdate{
+			Status:      &status,
+			Attempts:    attempts,
+			HasAttempts: len(attempts) > 0,
+			DurationMs:  &durMs,
+		}
+		if boundAcc != nil {
+			id := boundAcc.ID
+			name := boundAcc.Name
+			upd.AccountID = &id
+			upd.AccountName = &name
+		}
+		_ = uc.logs.UpdateByRequestID(sctx, p.RequestID, upd)
+	}
+	return nil
+}
+
+// FailVoiceFromAudioTask marks a voice_from_audio task as failed once asynq
+// exhausts retries.
+func (uc *SunoVoiceUsecase) FailVoiceFromAudioTask(ctx context.Context, p SunoVoiceFromAudioPayload, cause error) {
+	if uc == nil || uc.tasks == nil || p.TaskID == uuid.Nil {
+		return
+	}
+	msg := "voice creation failed"
+	if cause != nil {
+		msg = sanitizeClientError(cause.Error(), msg)
+	}
+	uc.failVoiceFromAudioTask(ctx, p, nil, nil, UsageErrUpstreamError, ClipErrStageUpstream, msg)
+}
+
+func (uc *SunoVoiceUsecase) failVoiceFromAudioTask(
+	ctx context.Context,
+	p SunoVoiceFromAudioPayload,
+	attempts []SunoUsageAttempt,
+	lastAcc *SunoAccount,
+	errType, errStage, msg string,
+) {
+	sctx, cancel := settleCtx(ctx)
+	defer cancel()
+	msg = sanitizeClientError(msg, "voice creation failed")
+	_, applied, _ := uc.tasks.UpdateStatus(sctx, p.TaskID, SunoTaskUpdate{
+		Status:       ClipUpstreamError,
+		ErrorStage:   &errStage,
+		ErrorMessage: &msg,
+	})
+	if !applied {
+		return
+	}
+	uc.countOnKey(sctx, p.APIKeyID, false)
+	if uc.logs != nil && p.RequestID != "" {
+		status := UsageStatusFailed
+		durMs := uc.now().Sub(p.StartedAt).Milliseconds()
+		upd := SunoUsageLogUpdate{
+			Status:       &status,
+			ErrorType:    &errType,
+			ErrorMessage: &msg,
+			Attempts:     attempts,
+			HasAttempts:  len(attempts) > 0,
+			DurationMs:   &durMs,
+		}
+		if lastAcc != nil {
+			id := lastAcc.ID
+			name := lastAcc.Name
+			upd.AccountID = &id
+			upd.AccountName = &name
+		}
+		_ = uc.logs.UpdateByRequestID(sctx, p.RequestID, upd)
+	}
+}
+
+func (uc *SunoVoiceUsecase) requeueVoiceFromAudio(ctx context.Context, p SunoVoiceFromAudioPayload, attempts []SunoUsageAttempt, lastAcc *SunoAccount) bool {
+	waitStep := uc.currentTuning(ctx).SubmitRetryInterval
+	if uc.queue == nil || p.DeadlineAt.IsZero() || uc.now().Add(waitStep).After(p.DeadlineAt) {
+		return false
+	}
+	next := p
+	next.Attempt++
+	if err := uc.queue.EnqueueVoiceFromAudio(ctx, next, waitStep); err != nil {
+		return false
+	}
+	if uc.logs != nil && p.RequestID != "" && len(attempts) > 0 {
+		durMs := uc.now().Sub(p.StartedAt).Milliseconds()
+		upd := SunoUsageLogUpdate{
+			Attempts:    attempts,
+			HasAttempts: true,
+			DurationMs:  &durMs,
+		}
+		if lastAcc != nil {
+			id := lastAcc.ID
+			name := lastAcc.Name
+			upd.AccountID = &id
+			upd.AccountName = &name
+		}
+		_ = uc.logs.UpdateByRequestID(ctx, p.RequestID, upd)
+	}
+	return true
+}
+
+func shouldFallbackToCrossAccountBind(err error) bool {
+	if errors.Is(err, ErrVoiceSlotsFull) {
+		return true
+	}
+	code := strings.ToLower(strings.TrimSpace(SunoUpstreamCode(err)))
+	msg := strings.ToLower(strings.TrimSpace(SunoUpstreamMessage(err)))
+	return code == "voice_slots_full" ||
+		code == "already_exists_for_clip" ||
+		strings.Contains(msg, "already exists for this song")
+}
+
+func voiceFromAudioErrMsg(err error, fallback string) string {
+	if err == nil {
+		return fallback
+	}
+	if msg := strings.TrimSpace(SunoUpstreamMessage(err)); msg != "" {
+		return sanitizeClientError(msg, fallback)
+	}
+	return sanitizeClientError(err.Error(), fallback)
+}
+
+// padPCM16WAVToMinDuration repeats the PCM payload of a standard RIFF/WAVE
+// (PCM 16-bit) buffer until it reaches targetSeconds, returning a valid WAV
+// header and exact duration. Suno's clip/vox-stem trims silence from short
+// songs (producing e.g. 6.99s dry vocals), while cross-account voice rebuilds
+// upload the sample as a voice_recording requiring >= 10s.
+func padPCM16WAVToMinDuration(wav []byte, targetSeconds float64) ([]byte, float64, bool) {
+	if len(wav) < 44 || string(wav[0:4]) != "RIFF" || string(wav[8:12]) != "WAVE" {
+		return nil, 0, false
+	}
+	var (
+		byteRate   uint32
+		blockAlign uint16
+		dataStart  int
+		dataSize   int
+	)
+	off := 12
+	for off+8 <= len(wav) {
+		chunkID := string(wav[off : off+4])
+		chunkSize := int(binary.LittleEndian.Uint32(wav[off+4 : off+8]))
+		bodyStart := off + 8
+		if bodyStart+chunkSize > len(wav) {
+			break
+		}
+		switch chunkID {
+		case "fmt ":
+			if chunkSize >= 16 {
+				byteRate = binary.LittleEndian.Uint32(wav[bodyStart+8 : bodyStart+12])
+				blockAlign = binary.LittleEndian.Uint16(wav[bodyStart+12 : bodyStart+14])
+			}
+		case "data":
+			dataStart = bodyStart
+			dataSize = chunkSize
+		}
+		off = bodyStart + chunkSize
+		if chunkSize%2 == 1 {
+			off++
+		}
+	}
+	if byteRate == 0 || blockAlign == 0 || dataStart == 0 || dataSize <= 0 {
+		return nil, 0, false
+	}
+	pcm := wav[dataStart : dataStart+dataSize]
+	targetBytes := int(float64(byteRate) * targetSeconds)
+	if rem := targetBytes % int(blockAlign); rem != 0 {
+		targetBytes += int(blockAlign) - rem
+	}
+	if targetBytes <= len(pcm) {
+		return wav, float64(len(pcm)) / float64(byteRate), true
+	}
+
+	header := make([]byte, dataStart)
+	copy(header, wav[:dataStart])
+	out := make([]byte, dataStart+targetBytes)
+	copy(out, header)
+	written := 0
+	for written < targetBytes {
+		n := copy(out[dataStart+written:], pcm)
+		written += n
+	}
+	binary.LittleEndian.PutUint32(out[4:8], uint32(len(out)-8))
+	binary.LittleEndian.PutUint32(out[dataStart-4:dataStart], uint32(targetBytes))
+	return out, float64(targetBytes) / float64(byteRate), true
+}

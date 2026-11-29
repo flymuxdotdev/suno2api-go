@@ -160,6 +160,28 @@ service SunoV0GatewayService {
     };
   }
 
+  // **Gateway extension.** Generates sung vocals on top of an existing
+  // instrumental clip (`id`) using Suno's `overpainting` task. Optionally
+  // restrict the source audio window with `start_s` / `end_s`. Returns a
+  // `task_id` receipt; poll `GET /v0/tasks/{id}`.
+  rpc V0AddVocals(V0AddVocalsRequest) returns (V0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v0/audio/{id}/vocals"
+      body: "*"
+    };
+  }
+
+  // **Gateway extension.** Generates an instrumental backing track underneath
+  // an existing vocal or melody clip (`id`) using Suno's `underpainting` task.
+  // Optionally restrict the source audio window with `start_s` / `end_s`.
+  // Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`.
+  rpc V0AddInstrumental(V0AddInstrumentalRequest) returns (V0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v0/audio/{id}/instrumental"
+      body: "*"
+    };
+  }
+
   // Splits a finished clip into stems, as suno.com's Get Stems does: two takes
   // of the mode's parts, each stem marked with its `take`.
   //
@@ -316,8 +338,8 @@ service SunoV0GatewayService {
 
   // Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
   // or `prompt` (the AI writes the words); `style` is only valid with `script`.
-  // Speech always uses the default model. Returns a `task_id` receipt for two
-  // takes; poll `GET /v0/tasks/{id}` for the generated clips.
+  // Speech defaults to `v6-mini`. Returns a `task_id` receipt for two takes;
+  // poll `GET /v0/tasks/{id}` for the generated clips.
   rpc V0CreateSpeech(V0CreateSpeechRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/speech"
@@ -428,12 +450,31 @@ service SunoV0GatewayService {
     };
   }
 
+  // **Gateway extension.** Creates a cross-account reusable voice from a
+  // completed Suno clip (`audio_id`) without recording verification.
+  //
+  // The gateway extracts the clip's dry vocals on its owning account, archives
+  // the vocal sample in object storage, and creates a `vox` voice instance.
+  // If that account later runs out of credits or becomes unavailable, the
+  // gateway automatically rebuilds the voice on another account using the
+  // archived sample so the returned `voice_id` stays valid across accounts.
+  //
+  // Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` until
+  // `status` is `complete` and read `voice.id`.
+  rpc V0CreateVoiceFromAudio(V0CreateVoiceFromAudioRequest) returns (V0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v0/voices/from-audio"
+      body: "*"
+    };
+  }
+
   // Retrieves a single voice by its gateway `voice_id`, including its
   // `status`: `ready`, or `error` once rebuilding it failed for good (the
   // reason is in `error`).
   //
-  // Declared after static `/v0/voices/*` routes (`GET /v0/voices/phrase`) so
-  // gorilla/mux matches static paths before the `{id}` parameter.
+  // Declared after static `/v0/voices/*` routes (`GET /v0/voices/phrase`,
+  // `POST /v0/voices/from-audio`) so gorilla/mux matches static paths before
+  // the `{id}` parameter.
   rpc V0GetVoice(V0VoiceIDRequest) returns (V0VoiceItem) {
     option (google.api.http) = {get: "/v0/voices/{id}"};
   }
@@ -546,6 +587,10 @@ message V0CoverAudioRequest {
   V0GenerationControls controls = 10;
   // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 12 [json_name = "idempotency_key"];
+  // Force an instrumental cover (no vocals) or explicitly keep vocals. Omit to infer from `lyrics` (omitted lyrics produce an instrumental unless `voice_id` is set). A `voice_id` always sings and takes precedence.
+  optional bool instrumental = 13;
+  // "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.
+  string vocal_gender = 14 [json_name = "vocal_gender"];
 }
 
 message V0ExtendAudioRequest {
@@ -578,6 +623,8 @@ message V0ExtendAudioRequest {
   V0GenerationControls controls = 12;
   // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 14 [json_name = "idempotency_key"];
+  // "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.
+  string vocal_gender = 15 [json_name = "vocal_gender"];
 }
 
 message V0FullSongRequest {
@@ -622,6 +669,10 @@ message V0InfillAudioRequest {
   optional double context_end_s = 12 [json_name = "context_end_s"];
   // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation.
   string idempotency_key = 13 [json_name = "idempotency_key"];
+  // "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.
+  string vocal_gender = 14 [json_name = "vocal_gender"];
+  // Optional generation-control sliders.
+  V0GenerationControls controls = 15;
 }
 
 message V0MashupAudioRequest {
@@ -650,6 +701,62 @@ message V0MashupAudioRequest {
   V0GenerationControls controls = 10;
   // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 12 [json_name = "idempotency_key"];
+  // Force an instrumental mashup (no vocals). Omit to infer from `lyrics` (omitted lyrics produce an instrumental).
+  optional bool instrumental = 13;
+  // "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.
+  string vocal_gender = 14 [json_name = "vocal_gender"];
+}
+
+// Generates sung vocals over an instrumental clip (gateway extension, Studio `overpainting`).
+message V0AddVocalsRequest {
+  // Audio clip ID of the instrumental source track.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Lyrics to sing over the instrumental.
+  string lyrics = 2;
+  // Genre and vocal style tags.
+  string style = 3;
+  // Styles to steer away from (e.g. "polka, accordion").
+  string negative_style = 4 [json_name = "negative_style"];
+  // Display title for the generated clips.
+  string title = 5;
+  // Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
+  string model = 6;
+  // "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.
+  string vocal_gender = 7 [json_name = "vocal_gender"];
+  // Optional generation-control sliders.
+  V0GenerationControls controls = 8;
+  // Optional start of the source clip window in seconds (>= 0).
+  optional double start_s = 9 [json_name = "start_s"];
+  // Optional end of the source clip window in seconds (> start_s).
+  optional double end_s = 10 [json_name = "end_s"];
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet.
+  string idempotency_key = 11 [json_name = "idempotency_key"];
+}
+
+// Generates an instrumental backing track underneath a vocal/melody clip (gateway extension, Studio `underpainting`).
+message V0AddInstrumentalRequest {
+  // Audio clip ID of the vocal or melody source track.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Genre and instrumentation tags for the backing track.
+  string style = 2;
+  // Styles to steer away from (e.g. "polka, accordion").
+  string negative_style = 3 [json_name = "negative_style"];
+  // Display title for the generated clips.
+  string title = 4;
+  // Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
+  string model = 5;
+  // Optional lyrics text to help align the backing arrangement with the vocal phrasing.
+  string lyrics = 6;
+  // "male" or "female" (also accepts "m" / "f"). Optional vocal gender hint.
+  string vocal_gender = 7 [json_name = "vocal_gender"];
+  // Optional generation-control sliders.
+  V0GenerationControls controls = 8;
+  // Optional start of the source clip window in seconds (>= 0).
+  optional double start_s = 9 [json_name = "start_s"];
+  // Optional end of the source clip window in seconds (> start_s).
+  optional double end_s = 10 [json_name = "end_s"];
+  // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet.
+  string idempotency_key = 11 [json_name = "idempotency_key"];
 }
 
 message V0CreateStemsRequest {
@@ -729,6 +836,8 @@ message V0CreateSpeechRequest {
   string voice_id = 11 [json_name = "voice_id"];
   // Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
   string idempotency_key = 13 [json_name = "idempotency_key"];
+  // Optional generation-control sliders (e.g. `variety` 0–4 for delivery variation).
+  V0GenerationControls controls = 14;
 }
 
 // Standalone lyrics generation request (gateway extension).
@@ -924,7 +1033,7 @@ message V0TaskResponse {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
   // Aggregated lifecycle status: "submitted", "queued", "streaming", "complete", or "error".
   string status = 2 [(google.api.field_behavior) = REQUIRED];
-  // Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "sounds", "speech", "stems", "midi", "voice_recording").
+  // Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "add_vocals", "add_instrumental", "sounds", "speech", "stems", "midi", "voice_recording", "voice_from_audio").
   string operation = 3 [(google.api.field_behavior) = REQUIRED];
   // Creation time in RFC 3339 format.
   string created_at = 4 [
@@ -941,6 +1050,8 @@ message V0TaskResponse {
   V0StemGroupResponse stems = 8;
   // MIDI transcription produced by a `midi` task. Present once complete.
   V0MIDITranscriptionResponse midi = 9;
+  // Voice created by a `voice_from_audio` task. Present once complete.
+  V0VoiceItem voice = 10;
 }
 
 // An audio clip and its current state.
@@ -1082,6 +1193,20 @@ message V0MIDIInstrument {
     json_name = "note_count",
     (google.api.field_behavior) = REQUIRED
   ];
+  // Individual note events for this track.
+  repeated V0MIDINote notes = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// One note event inside a transcribed MIDI instrument track.
+message V0MIDINote {
+  // MIDI note number (0–127).
+  int32 pitch = 1 [(google.api.field_behavior) = REQUIRED];
+  // Note start time in seconds.
+  double start = 2 [(google.api.field_behavior) = REQUIRED];
+  // Note end time in seconds.
+  double end = 3 [(google.api.field_behavior) = REQUIRED];
+  // Note velocity / intensity (0–1).
+  double velocity = 4 [(google.api.field_behavior) = REQUIRED];
 }
 
 // A finished MIDI upload.
@@ -1330,4 +1455,26 @@ message V0VoiceVerification {
   optional string created_at = 7 [json_name = "created_at"];
   // Last update time in RFC 3339 format.
   optional string updated_at = 8 [json_name = "updated_at"];
+}
+
+// Request to create a cross-account reusable voice from a completed Suno clip (gateway extension).
+message V0CreateVoiceFromAudioRequest {
+  // Completed clip ID to extract the voice from.
+  string audio_id = 1 [
+    json_name = "audio_id",
+    (google.api.field_behavior) = REQUIRED
+  ];
+  // Display name of the voice.
+  string name = 2 [(google.api.field_behavior) = REQUIRED];
+  // Optional description of the voice.
+  string description = 3;
+  // Optional style tags characterizing the voice (mapped to Studio `user_input_styles`).
+  string style = 4;
+  // Language code used if the voice is later rebuilt on another account via
+  // voice cloning (e.g. "zh", "en"). Defaults to "zh".
+  string language = 5;
+  // Start of the vocal extraction window in seconds. Defaults to 0.0.
+  optional double vocal_start_s = 6 [json_name = "vocal_start_s"];
+  // End of the vocal extraction window in seconds. Defaults to 30.0 (span 10–30s).
+  optional double vocal_end_s = 7 [json_name = "vocal_end_s"];
 }

@@ -1,0 +1,325 @@
+package biz
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func makeMonoPCM16WAV(seconds int) []byte {
+	data := make([]byte, 44100*2*seconds)
+	for i := range data {
+		data[i] = byte(i % 251)
+	}
+	out := make([]byte, 0, 44+len(data))
+	out = append(out, 'R', 'I', 'F', 'F')
+	out = binary.LittleEndian.AppendUint32(out, uint32(36+len(data)))
+	out = append(out, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ')
+	out = binary.LittleEndian.AppendUint32(out, 16)
+	out = binary.LittleEndian.AppendUint16(binary.LittleEndian.AppendUint16(out, 1), 1)
+	out = binary.LittleEndian.AppendUint32(binary.LittleEndian.AppendUint32(out, 44100), 88200)
+	out = binary.LittleEndian.AppendUint16(binary.LittleEndian.AppendUint16(out, 2), 16)
+	out = append(out, 'd', 'a', 't', 'a')
+	out = binary.LittleEndian.AppendUint32(out, uint32(len(data)))
+	return append(out, data...)
+}
+
+func TestVoiceFromAudioLifecycleAndCrossAccountRebuild(t *testing.T) {
+	ctx := context.Background()
+	f := newVoiceFixture(t)
+
+	// Simulate a short 6-second dry vocal from vox-stem (like Suno trimming
+	// silence from a 20s song): ProcessVoiceFromAudio must pad it to >= 10.5s
+	// so future cross-account rebuilds satisfy Suno's 10s voice_recording rule.
+	f.audio.wav = makeMonoPCM16WAV(6)
+	f.audio.duration = 6.0
+
+	groupID := uuid.New()
+	rawKey, key := f.addKey(t, "voice-from-audio-key")
+	_, _ = f.keyRepo.Update(ctx, key.ID, SunoAPIKeyInput{Name: key.Name, GroupID: &groupID})
+	accA := f.addAccount(t, "owner-acc", 1, "tok-a")
+	f.accRepo.accounts[accA.ID].GroupID = &groupID
+	accB := f.addAccount(t, "backup-acc", 2, "tok-b")
+	f.accRepo.accounts[accB.ID].GroupID = &groupID
+
+	// Register source clip on accA.
+	if err := f.resRepo.UpsertMany(ctx, []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "song-clip-1",
+		AccountID:    accA.ID,
+		APIKeyID:     key.ID,
+	}}); err != nil {
+		t.Fatalf("UpsertMany: %v", err)
+	}
+
+	// 1. Enqueue via gateway Handle (POST /v0/voices/from-audio).
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		RequestID:   "req-vfa-1",
+		Method:      http.MethodPost,
+		Path:        "/v0/voices/from-audio",
+		ContentType: "application/json",
+		Body:        []byte(`{"audio_id":"song-clip-1","name":"Indie Singer","description":"Warm vocal","style":"indie pop","language":"en"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:  VoiceOperationEnroll,
+			VoiceStep:  VoiceStepFromAudio,
+			Capability: SunoCapVoiceEnroll,
+			VoiceFromAudio: SunoVoiceFromAudioParams{
+				AudioID:     "song-clip-1",
+				Name:        "Indie Singer",
+				Description: "Warm vocal",
+				Style:       "indie pop",
+				Language:    "en",
+				VocalStartS: 0,
+				VocalEndS:   25,
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("EnqueueVoiceFromAudio status=%d body=%s", resp.StatusCode, resp.Body)
+	}
+	var receipt struct {
+		TaskID string `json:"task_id"`
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(resp.Body, &receipt); err != nil || receipt.TaskID == "" {
+		t.Fatalf("bad receipt: %s err=%v", resp.Body, err)
+	}
+
+	// 2. Worker executes TaskSunoVoiceFromAudio.
+	payload, ok := f.queue.popFromAudio()
+	if !ok {
+		t.Fatal("expected TaskSunoVoiceFromAudio payload enqueued")
+	}
+	if err := f.voiceUC.ProcessVoiceFromAudio(ctx, payload); err != nil {
+		t.Fatalf("ProcessVoiceFromAudio: %v", err)
+	}
+
+	// 3. Task completes with V0VoiceItem (source="generated_clip", root_clip_id="song-clip-1").
+	taskResp := f.uc.Handle(ctx, SunoGatewayRequest{
+		RequestID:   "req-task-1",
+		Method:      http.MethodGet,
+		Path:        "/v0/tasks/" + receipt.TaskID,
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:     "generate",
+			Capability:    SunoCapAudio,
+			AffinityID:    receipt.TaskID,
+			LocalTaskRead: true,
+		},
+	})
+	if taskResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v0/tasks status=%d body=%s", taskResp.StatusCode, taskResp.Body)
+	}
+	var taskOut V0TaskResponse
+	if err := json.Unmarshal(taskResp.Body, &taskOut); err != nil {
+		t.Fatalf("decode task: %v", err)
+	}
+	if taskOut.Status != ClipUpstreamComplete || taskOut.Voice == nil {
+		t.Fatalf("taskOut = %+v; want complete with Voice", taskOut)
+	}
+	voiceID := taskOut.Voice.ID
+	if taskOut.Voice.Source != VoiceSourceGeneratedClip ||
+		taskOut.Voice.RootClipID != "song-clip-1" ||
+		taskOut.Voice.Language != "en" ||
+		taskOut.Voice.ImageURL == "" {
+		t.Fatalf("unexpected taskOut.Voice = %+v", taskOut.Voice)
+	}
+
+	// 4. Verify S3 sample was archived and padded to >= 10s for rebuilds.
+	vid := uuid.MustParse(voiceID)
+	storedVoice, err := f.voices.GetVoice(ctx, vid)
+	if err != nil {
+		t.Fatalf("GetVoice repo: %v", err)
+	}
+	if storedVoice.SampleObjectKey != VoiceClipSampleKey(vid) || storedVoice.SampleDurationS < VoiceSampleMinSeconds {
+		t.Fatalf("archived sample key=%q dur=%.2f; want >= 10s", storedVoice.SampleObjectKey, storedVoice.SampleDurationS)
+	}
+	if len(f.store.objects[storedVoice.SampleObjectKey]) < 44+44100*2*10 {
+		t.Fatalf("archived WAV too small: %d bytes", len(f.store.objects[storedVoice.SampleObjectKey]))
+	}
+
+	// 5. GET /v0/voices/{id} returns generated_clip metadata.
+	getResp := f.voiceUC.GetVoice(ctx, "req-get-voice", voiceID)
+	if getResp.StatusCode != http.StatusOK {
+		t.Fatalf("GetVoice status=%d body=%s", getResp.StatusCode, getResp.Body)
+	}
+	var gotVoice map[string]any
+	_ = json.Unmarshal(getResp.Body, &gotVoice)
+	if gotVoice["source"] != VoiceSourceGeneratedClip || gotVoice["root_clip_id"] != "song-clip-1" {
+		t.Fatalf("GET /v0/voices/{id} = %#v", gotVoice)
+	}
+
+	// 6. CROSS-ACCOUNT REBUILD: original account accA runs out of credits (or fails) ->
+	// ResolveVoice marks accA instance unavailable and queues Rebuild ->
+	// Rebuild reads voices/{id}/sample.wav from S3 and binds Generation 2 on accB via VoiceCloner!
+	_, _ = f.accRepo.MarkError(ctx, accA.ID, "banned")
+	res, err := f.voiceUC.ResolveVoice(ctx, &groupID, voiceID, StudioModelV6)
+	if err != nil || !res.Waiting || res.Instance != nil {
+		t.Fatalf("ResolveVoice after accA error = %+v err=%v; want Waiting=true", res, err)
+	}
+	if len(f.queue.binds) != 1 || f.queue.binds[0].VoiceID != vid {
+		t.Fatalf("expected 1 bind job queued, got %+v", f.queue.binds)
+	}
+
+	if err := f.voiceUC.Rebuild(ctx, f.queue.binds[0]); err != nil {
+		t.Fatalf("Rebuild on accB failed: %v", err)
+	}
+	resAfter, err := f.voiceUC.ResolveVoice(ctx, &groupID, voiceID, StudioModelV6)
+	if err != nil || resAfter.Account == nil || resAfter.Account.ID != accB.ID || resAfter.Instance == nil || resAfter.Instance.Generation != 2 {
+		t.Fatalf("ResolveVoice after Rebuild = %+v err=%v; want accB generation=2", resAfter, err)
+	}
+	if len(f.cloner.calls) == 0 || f.cloner.calls[0].Language != "en" {
+		t.Fatalf("expected cloner Speak called with language=en, got %+v", f.cloner.calls)
+	}
+}
+
+func TestVoiceFromAudioOwnerAlreadyExistsFallsBackToCrossAccountBind(t *testing.T) {
+	ctx := context.Background()
+	f := newVoiceFixture(t)
+	f.audio.wav = makeMonoPCM16WAV(12)
+	f.audio.duration = 12.0
+
+	groupID := uuid.New()
+	rawKey, key := f.addKey(t, "fallback-key")
+	_, _ = f.keyRepo.Update(ctx, key.ID, SunoAPIKeyInput{Name: key.Name, GroupID: &groupID})
+	accA := f.addAccount(t, "owner-full", 1, "tok-a")
+	f.accRepo.accounts[accA.ID].GroupID = &groupID
+	accB := f.addAccount(t, "other-healthy", 2, "tok-b")
+	f.accRepo.accounts[accB.ID].GroupID = &groupID
+
+	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "song-dup-1",
+		AccountID:    accA.ID,
+		APIKeyID:     key.ID,
+	}})
+
+	// Owner returns already_exists_for_clip -> worker archives sample and binds on accB via VoiceCloner!
+	f.driver.clipCreateFn = func(_ SunoUpstreamRequest, _ SunoCreateClipVoiceRequest) (*SunoPersona, error) {
+		return nil, &SunoUpstreamError{
+			StatusCode: http.StatusBadRequest,
+			Code:       "already_exists_for_clip",
+			Message:    "A voice already exists for this song. Pick a different song.",
+		}
+	}
+
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		RequestID:   "req-vfa-dup",
+		Method:      http.MethodPost,
+		Path:        "/v0/voices/from-audio",
+		ContentType: "application/json",
+		Body:        []byte(`{"audio_id":"song-dup-1","name":"Second Voice"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:  VoiceOperationEnroll,
+			VoiceStep:  VoiceStepFromAudio,
+			Capability: SunoCapVoiceEnroll,
+			VoiceFromAudio: SunoVoiceFromAudioParams{
+				AudioID:     "song-dup-1",
+				Name:        "Second Voice",
+				VocalStartS: 0,
+				VocalEndS:   25,
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueue status=%d body=%s", resp.StatusCode, resp.Body)
+	}
+	payload, _ := f.queue.popFromAudio()
+	if err := f.voiceUC.ProcessVoiceFromAudio(ctx, payload); err != nil {
+		t.Fatalf("ProcessVoiceFromAudio fallback: %v", err)
+	}
+
+	task, err := f.tasks.Get(ctx, payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamComplete || task.Result == nil || task.Result.Voice == nil {
+		t.Fatalf("task = %+v err=%v; want complete via accB bind", task, err)
+	}
+	if task.AccountID == nil || *task.AccountID != accB.ID {
+		t.Fatalf("task.AccountID = %v, want accB (%s)", task.AccountID, accB.ID)
+	}
+	inst, err := f.voices.ReadyVoiceInstance(ctx, uuid.MustParse(task.Result.Voice.ID))
+	if err != nil || inst == nil || inst.AccountID != accB.ID {
+		t.Fatalf("ready instance = %+v err=%v, want accB", inst, err)
+	}
+}
+
+func TestVoiceFromAudioGroupIsolationAndSilentClipRejection(t *testing.T) {
+	ctx := context.Background()
+	f := newVoiceFixture(t)
+
+	groupA := uuid.New()
+	groupB := uuid.New()
+	rawKeyB, keyB := f.addKey(t, "group-b-key")
+	_, _ = f.keyRepo.Update(ctx, keyB.ID, SunoAPIKeyInput{Name: keyB.Name, GroupID: &groupB})
+	accA := f.addAccount(t, "acc-group-a", 1, "tok-a")
+	f.accRepo.accounts[accA.ID].GroupID = &groupA
+
+	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "clip-in-group-a",
+		AccountID:    accA.ID,
+		APIKeyID:     uuid.New(),
+	}})
+
+	// 1. Cross-group API key is forbidden at enqueue time.
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		RequestID:   "req-xgroup",
+		Method:      http.MethodPost,
+		Path:        "/v0/voices/from-audio",
+		ContentType: "application/json",
+		BearerToken: rawKeyB,
+		Route: &SunoGatewayRoute{
+			Operation:  VoiceOperationEnroll,
+			VoiceStep:  VoiceStepFromAudio,
+			Capability: SunoCapVoiceEnroll,
+			VoiceFromAudio: SunoVoiceFromAudioParams{
+				AudioID: "clip-in-group-a",
+				Name:    "Blocked",
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-group status=%d body=%s; want 403", resp.StatusCode, resp.Body)
+	}
+
+	// 2. Instrumental clip with < 1s extracted vocals fails the task cleanly.
+	rawKeyA, keyA := f.addKey(t, "group-a-key")
+	_, _ = f.keyRepo.Update(ctx, keyA.ID, SunoAPIKeyInput{Name: keyA.Name, GroupID: &groupA})
+	f.audio.duration = 0.2
+	resp2 := f.uc.Handle(ctx, SunoGatewayRequest{
+		RequestID:   "req-silent",
+		Method:      http.MethodPost,
+		Path:        "/v0/voices/from-audio",
+		ContentType: "application/json",
+		BearerToken: rawKeyA,
+		Route: &SunoGatewayRoute{
+			Operation:  VoiceOperationEnroll,
+			VoiceStep:  VoiceStepFromAudio,
+			Capability: SunoCapVoiceEnroll,
+			VoiceFromAudio: SunoVoiceFromAudioParams{
+				AudioID:     "clip-in-group-a",
+				Name:        "Instrumental",
+				VocalStartS: 0,
+				VocalEndS:   20,
+			},
+		},
+	})
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("enqueue status=%d body=%s", resp2.StatusCode, resp2.Body)
+	}
+	payload, _ := f.queue.popFromAudio()
+	payload.DeadlineAt = time.Now().Add(time.Minute)
+	if err := f.voiceUC.ProcessVoiceFromAudio(ctx, payload); err != nil {
+		t.Fatalf("ProcessVoiceFromAudio silent: %v", err)
+	}
+	task, err := f.tasks.Get(ctx, payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamError {
+		t.Fatalf("silent clip task = %+v err=%v; want error", task, err)
+	}
+}

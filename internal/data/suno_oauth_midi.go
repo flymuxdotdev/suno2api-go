@@ -107,18 +107,48 @@ func (d *sunoOAuthDriver) TranscribeMIDI(ctx context.Context, in biz.SunoUpstrea
 	}
 
 	instrumentsOut := make([]biz.SunoMIDIInstrument, 0, len(merged))
-	for _, inst := range merged {
+	notesByTrack := make([][]biz.SunoMIDINote, len(merged))
+	for i, inst := range merged {
 		instrumentsOut = append(instrumentsOut, biz.SunoMIDIInstrument{
 			Name:      inst.Name,
 			Program:   inst.Program,
 			IsDrum:    inst.IsDrum,
 			NoteCount: len(inst.Notes),
 		})
+		trackNotes := make([]biz.SunoMIDINote, len(inst.Notes))
+		for j, n := range inst.Notes {
+			trackNotes[j] = biz.SunoMIDINote{
+				Pitch:    n.Pitch,
+				Start:    n.Start,
+				End:      n.End,
+				Velocity: n.Velocity,
+			}
+		}
+		notesByTrack[i] = trackNotes
 	}
+
+	notesBytes, err := json.Marshal(notesByTrack)
+	if err != nil {
+		return nil, &biz.SunoUpstreamError{
+			StatusCode: http.StatusInternalServerError,
+			Code:       "storage_error",
+			Message:    "Failed to encode MIDI notes",
+		}
+	}
+	notesObjectKey := biz.ClipMIDINotesObjectKey(clipID)
+	if _, err := d.store.Put(ctx, notesObjectKey, bytes.NewReader(notesBytes), int64(len(notesBytes)), "application/json"); err != nil {
+		return nil, &biz.SunoUpstreamError{
+			StatusCode: http.StatusInternalServerError,
+			Code:       "storage_error",
+			Message:    "Failed to store MIDI notes",
+		}
+	}
+
 	return &biz.SunoMIDITranscriptionResult{
-		Status:      "ok",
-		ObjectKey:   objectKey,
-		Instruments: instrumentsOut,
+		Status:         "ok",
+		ObjectKey:      objectKey,
+		NotesObjectKey: notesObjectKey,
+		Instruments:    instrumentsOut,
 	}, nil
 }
 

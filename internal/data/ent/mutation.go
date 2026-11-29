@@ -11874,23 +11874,29 @@ func (m *SunoUsageLogMutation) ResetEdge(name string) error {
 // SunoVoiceMutation represents an operation that mutates the SunoVoice nodes in the graph.
 type SunoVoiceMutation struct {
 	config
-	op                  Op
-	typ                 string
-	id                  *uuid.UUID
-	created_at          *time.Time
-	updated_at          *time.Time
-	api_key_id          *uuid.UUID
-	source_recording_id *string
-	name                *string
-	description         *string
-	language            *string
-	state               *string
-	error_message       *string
-	bind_lease_until    *time.Time
-	clearedFields       map[string]struct{}
-	done                bool
-	oldValue            func(context.Context) (*SunoVoice, error)
-	predicates          []predicate.SunoVoice
+	op                   Op
+	typ                  string
+	id                   *uuid.UUID
+	created_at           *time.Time
+	updated_at           *time.Time
+	api_key_id           *uuid.UUID
+	source               *string
+	root_clip_id         *string
+	source_recording_id  *string
+	sample_object_key    *string
+	sample_duration_s    *float64
+	addsample_duration_s *float64
+	image_url            *string
+	name                 *string
+	description          *string
+	language             *string
+	state                *string
+	error_message        *string
+	bind_lease_until     *time.Time
+	clearedFields        map[string]struct{}
+	done                 bool
+	oldValue             func(context.Context) (*SunoVoice, error)
+	predicates           []predicate.SunoVoice
 }
 
 var _ ent.Mutation = (*SunoVoiceMutation)(nil)
@@ -12105,6 +12111,78 @@ func (m *SunoVoiceMutation) ResetAPIKeyID() {
 	m.api_key_id = nil
 }
 
+// SetSource sets the "source" field.
+func (m *SunoVoiceMutation) SetSource(s string) {
+	m.source = &s
+}
+
+// Source returns the value of the "source" field in the mutation.
+func (m *SunoVoiceMutation) Source() (r string, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSource returns the old "source" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSource: %w", err)
+	}
+	return oldValue.Source, nil
+}
+
+// ResetSource resets all changes to the "source" field.
+func (m *SunoVoiceMutation) ResetSource() {
+	m.source = nil
+}
+
+// SetRootClipID sets the "root_clip_id" field.
+func (m *SunoVoiceMutation) SetRootClipID(s string) {
+	m.root_clip_id = &s
+}
+
+// RootClipID returns the value of the "root_clip_id" field in the mutation.
+func (m *SunoVoiceMutation) RootClipID() (r string, exists bool) {
+	v := m.root_clip_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRootClipID returns the old "root_clip_id" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldRootClipID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRootClipID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRootClipID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRootClipID: %w", err)
+	}
+	return oldValue.RootClipID, nil
+}
+
+// ResetRootClipID resets all changes to the "root_clip_id" field.
+func (m *SunoVoiceMutation) ResetRootClipID() {
+	m.root_clip_id = nil
+}
+
 // SetSourceRecordingID sets the "source_recording_id" field.
 func (m *SunoVoiceMutation) SetSourceRecordingID(s string) {
 	m.source_recording_id = &s
@@ -12139,6 +12217,134 @@ func (m *SunoVoiceMutation) OldSourceRecordingID(ctx context.Context) (v string,
 // ResetSourceRecordingID resets all changes to the "source_recording_id" field.
 func (m *SunoVoiceMutation) ResetSourceRecordingID() {
 	m.source_recording_id = nil
+}
+
+// SetSampleObjectKey sets the "sample_object_key" field.
+func (m *SunoVoiceMutation) SetSampleObjectKey(s string) {
+	m.sample_object_key = &s
+}
+
+// SampleObjectKey returns the value of the "sample_object_key" field in the mutation.
+func (m *SunoVoiceMutation) SampleObjectKey() (r string, exists bool) {
+	v := m.sample_object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSampleObjectKey returns the old "sample_object_key" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldSampleObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSampleObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSampleObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSampleObjectKey: %w", err)
+	}
+	return oldValue.SampleObjectKey, nil
+}
+
+// ResetSampleObjectKey resets all changes to the "sample_object_key" field.
+func (m *SunoVoiceMutation) ResetSampleObjectKey() {
+	m.sample_object_key = nil
+}
+
+// SetSampleDurationS sets the "sample_duration_s" field.
+func (m *SunoVoiceMutation) SetSampleDurationS(f float64) {
+	m.sample_duration_s = &f
+	m.addsample_duration_s = nil
+}
+
+// SampleDurationS returns the value of the "sample_duration_s" field in the mutation.
+func (m *SunoVoiceMutation) SampleDurationS() (r float64, exists bool) {
+	v := m.sample_duration_s
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSampleDurationS returns the old "sample_duration_s" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldSampleDurationS(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSampleDurationS is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSampleDurationS requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSampleDurationS: %w", err)
+	}
+	return oldValue.SampleDurationS, nil
+}
+
+// AddSampleDurationS adds f to the "sample_duration_s" field.
+func (m *SunoVoiceMutation) AddSampleDurationS(f float64) {
+	if m.addsample_duration_s != nil {
+		*m.addsample_duration_s += f
+	} else {
+		m.addsample_duration_s = &f
+	}
+}
+
+// AddedSampleDurationS returns the value that was added to the "sample_duration_s" field in this mutation.
+func (m *SunoVoiceMutation) AddedSampleDurationS() (r float64, exists bool) {
+	v := m.addsample_duration_s
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSampleDurationS resets all changes to the "sample_duration_s" field.
+func (m *SunoVoiceMutation) ResetSampleDurationS() {
+	m.sample_duration_s = nil
+	m.addsample_duration_s = nil
+}
+
+// SetImageURL sets the "image_url" field.
+func (m *SunoVoiceMutation) SetImageURL(s string) {
+	m.image_url = &s
+}
+
+// ImageURL returns the value of the "image_url" field in the mutation.
+func (m *SunoVoiceMutation) ImageURL() (r string, exists bool) {
+	v := m.image_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldImageURL returns the old "image_url" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldImageURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldImageURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldImageURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldImageURL: %w", err)
+	}
+	return oldValue.ImageURL, nil
+}
+
+// ResetImageURL resets all changes to the "image_url" field.
+func (m *SunoVoiceMutation) ResetImageURL() {
+	m.image_url = nil
 }
 
 // SetName sets the "name" field.
@@ -12404,7 +12610,7 @@ func (m *SunoVoiceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoVoiceMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 15)
 	if m.created_at != nil {
 		fields = append(fields, sunovoice.FieldCreatedAt)
 	}
@@ -12414,8 +12620,23 @@ func (m *SunoVoiceMutation) Fields() []string {
 	if m.api_key_id != nil {
 		fields = append(fields, sunovoice.FieldAPIKeyID)
 	}
+	if m.source != nil {
+		fields = append(fields, sunovoice.FieldSource)
+	}
+	if m.root_clip_id != nil {
+		fields = append(fields, sunovoice.FieldRootClipID)
+	}
 	if m.source_recording_id != nil {
 		fields = append(fields, sunovoice.FieldSourceRecordingID)
+	}
+	if m.sample_object_key != nil {
+		fields = append(fields, sunovoice.FieldSampleObjectKey)
+	}
+	if m.sample_duration_s != nil {
+		fields = append(fields, sunovoice.FieldSampleDurationS)
+	}
+	if m.image_url != nil {
+		fields = append(fields, sunovoice.FieldImageURL)
 	}
 	if m.name != nil {
 		fields = append(fields, sunovoice.FieldName)
@@ -12449,8 +12670,18 @@ func (m *SunoVoiceMutation) Field(name string) (ent.Value, bool) {
 		return m.UpdatedAt()
 	case sunovoice.FieldAPIKeyID:
 		return m.APIKeyID()
+	case sunovoice.FieldSource:
+		return m.Source()
+	case sunovoice.FieldRootClipID:
+		return m.RootClipID()
 	case sunovoice.FieldSourceRecordingID:
 		return m.SourceRecordingID()
+	case sunovoice.FieldSampleObjectKey:
+		return m.SampleObjectKey()
+	case sunovoice.FieldSampleDurationS:
+		return m.SampleDurationS()
+	case sunovoice.FieldImageURL:
+		return m.ImageURL()
 	case sunovoice.FieldName:
 		return m.Name()
 	case sunovoice.FieldDescription:
@@ -12478,8 +12709,18 @@ func (m *SunoVoiceMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldUpdatedAt(ctx)
 	case sunovoice.FieldAPIKeyID:
 		return m.OldAPIKeyID(ctx)
+	case sunovoice.FieldSource:
+		return m.OldSource(ctx)
+	case sunovoice.FieldRootClipID:
+		return m.OldRootClipID(ctx)
 	case sunovoice.FieldSourceRecordingID:
 		return m.OldSourceRecordingID(ctx)
+	case sunovoice.FieldSampleObjectKey:
+		return m.OldSampleObjectKey(ctx)
+	case sunovoice.FieldSampleDurationS:
+		return m.OldSampleDurationS(ctx)
+	case sunovoice.FieldImageURL:
+		return m.OldImageURL(ctx)
 	case sunovoice.FieldName:
 		return m.OldName(ctx)
 	case sunovoice.FieldDescription:
@@ -12522,12 +12763,47 @@ func (m *SunoVoiceMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAPIKeyID(v)
 		return nil
+	case sunovoice.FieldSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSource(v)
+		return nil
+	case sunovoice.FieldRootClipID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRootClipID(v)
+		return nil
 	case sunovoice.FieldSourceRecordingID:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSourceRecordingID(v)
+		return nil
+	case sunovoice.FieldSampleObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSampleObjectKey(v)
+		return nil
+	case sunovoice.FieldSampleDurationS:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSampleDurationS(v)
+		return nil
+	case sunovoice.FieldImageURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetImageURL(v)
 		return nil
 	case sunovoice.FieldName:
 		v, ok := value.(string)
@@ -12578,13 +12854,21 @@ func (m *SunoVoiceMutation) SetField(name string, value ent.Value) error {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *SunoVoiceMutation) AddedFields() []string {
-	return nil
+	var fields []string
+	if m.addsample_duration_s != nil {
+		fields = append(fields, sunovoice.FieldSampleDurationS)
+	}
+	return fields
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *SunoVoiceMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case sunovoice.FieldSampleDurationS:
+		return m.AddedSampleDurationS()
+	}
 	return nil, false
 }
 
@@ -12593,6 +12877,13 @@ func (m *SunoVoiceMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *SunoVoiceMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case sunovoice.FieldSampleDurationS:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSampleDurationS(v)
+		return nil
 	}
 	return fmt.Errorf("unknown SunoVoice numeric field %s", name)
 }
@@ -12638,8 +12929,23 @@ func (m *SunoVoiceMutation) ResetField(name string) error {
 	case sunovoice.FieldAPIKeyID:
 		m.ResetAPIKeyID()
 		return nil
+	case sunovoice.FieldSource:
+		m.ResetSource()
+		return nil
+	case sunovoice.FieldRootClipID:
+		m.ResetRootClipID()
+		return nil
 	case sunovoice.FieldSourceRecordingID:
 		m.ResetSourceRecordingID()
+		return nil
+	case sunovoice.FieldSampleObjectKey:
+		m.ResetSampleObjectKey()
+		return nil
+	case sunovoice.FieldSampleDurationS:
+		m.ResetSampleDurationS()
+		return nil
+	case sunovoice.FieldImageURL:
+		m.ResetImageURL()
 		return nil
 	case sunovoice.FieldName:
 		m.ResetName()

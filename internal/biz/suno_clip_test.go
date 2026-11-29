@@ -462,12 +462,14 @@ type memObjectStore struct {
 	mu      sync.Mutex
 	objects map[string][]byte
 	puts    map[string]int
+	opens   map[string]int
 }
 
 func newMemObjectStore() *memObjectStore {
 	return &memObjectStore{
 		objects: map[string][]byte{},
 		puts:    map[string]int{},
+		opens:   map[string]int{},
 	}
 }
 
@@ -486,6 +488,7 @@ func (s *memObjectStore) Put(_ context.Context, key string, r io.Reader, _ int64
 func (s *memObjectStore) Open(_ context.Context, key string) (io.ReadCloser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.opens[key]++
 	b, ok := s.objects[key]
 	if !ok {
 		return nil, ErrObjectNotFound
@@ -1024,5 +1027,97 @@ func TestLocalDownloadThreeStateContract(t *testing.T) {
 	}
 	if _, hasLegacy := dl["download_url"]; hasLegacy {
 		t.Fatalf("unexpected legacy download_url field in %+v", dl)
+	}
+}
+
+func TestBuildClientTaskResponseMIDINotes(t *testing.T) {
+	ctx := context.Background()
+	store := newMemObjectStore()
+	uc := NewSunoClipPipelineUsecase(newMemSunoClipRepo(), newMemSunoTaskRepo(), &memSunoClipQueue{}, store, nil, nil, nil, nil)
+
+	notesJSON := `[[{"pitch":60,"start":0.25,"end":0.75,"velocity":0.85}],[{"pitch":36,"start":0.0,"end":0.1,"velocity":1.0}]]`
+	store.objects["clips/clip-1/notes.json"] = []byte(notesJSON)
+
+	newTask := func(key string) *SunoTask {
+		return &SunoTask{
+			ID:        uuid.New(),
+			Operation: "midi",
+			Status:    ClipUpstreamComplete,
+			CreatedAt: time.Now().UTC(),
+			Result: &SunoTaskResult{
+				MIDI: &SunoTaskMIDIResult{
+					ClipID:         "clip-1",
+					ObjectKey:      "clips/clip-1/transcription.mid",
+					NotesObjectKey: key,
+					Instruments: []SunoMIDIInstrument{
+						{Name: "Piano", Program: 0, IsDrum: false, NoteCount: 1},
+						{Name: "Drums", Program: 0, IsDrum: true, NoteCount: 1},
+					},
+				},
+			},
+		}
+	}
+
+	task := newTask("clips/clip-1/notes.json")
+	resp, err := uc.BuildClientTaskResponse(ctx, task, nil)
+	if err != nil {
+		t.Fatalf("BuildClientTaskResponse: %v", err)
+	}
+	if resp.MIDI == nil || resp.MIDI.Status != "ok" || resp.MIDI.URL == nil {
+		t.Fatalf("unexpected MIDI response: %+v", resp.MIDI)
+	}
+	if len(resp.MIDI.Instruments) != 2 {
+		t.Fatalf("instruments len = %d, want 2", len(resp.MIDI.Instruments))
+	}
+	if len(resp.MIDI.Instruments[0].Notes) != 1 || resp.MIDI.Instruments[0].Notes[0].Pitch != 60 || resp.MIDI.Instruments[0].Notes[0].Velocity != 0.85 {
+		t.Fatalf("unexpected piano notes: %+v", resp.MIDI.Instruments[0].Notes)
+	}
+	if len(resp.MIDI.Instruments[1].Notes) != 1 || resp.MIDI.Instruments[1].Notes[0].Pitch != 36 {
+		t.Fatalf("unexpected drum notes: %+v", resp.MIDI.Instruments[1].Notes)
+	}
+
+	// Repeated poll for the same completed task must be served from the bounded
+	// in-memory cache without re-opening notes.json from ObjectStore.
+	resp2, err := uc.BuildClientTaskResponse(ctx, task, nil)
+	if err != nil || len(resp2.MIDI.Instruments[0].Notes) != 1 {
+		t.Fatalf("cached BuildClientTaskResponse = %+v err=%v", resp2, err)
+	}
+	if gotOpens := store.opens["clips/clip-1/notes.json"]; gotOpens != 1 {
+		t.Fatalf("expected notes.json to be opened once (cached on poll 2), got %d", gotOpens)
+	}
+
+	// Missing notes.json must fail explicitly instead of silently returning notes: [].
+	delete(store.objects, "clips/clip-1/notes.json")
+	if _, err := uc.BuildClientTaskResponse(ctx, newTask("clips/clip-1/notes.json"), nil); err == nil {
+		t.Fatalf("expected error when notes.json is missing from ObjectStore")
+	}
+
+	// Corrupt JSON must fail explicitly.
+	store.objects["clips/clip-1/notes.json"] = []byte(`[{"broken"`)
+	if _, err := uc.BuildClientTaskResponse(ctx, newTask("clips/clip-1/notes.json"), nil); err == nil {
+		t.Fatalf("expected error when notes.json is invalid JSON")
+	}
+
+	// Oversized (> 16 MiB) artifact must fail explicitly instead of silent truncation.
+	store.objects["clips/clip-1/notes.json"] = bytes.Repeat([]byte(" "), midiNotesMaxBytes+1)
+	if _, err := uc.BuildClientTaskResponse(ctx, newTask("clips/clip-1/notes.json"), nil); err == nil {
+		t.Fatalf("expected error when notes.json exceeds %d bytes", midiNotesMaxBytes)
+	}
+
+	// Track-count mismatch or empty track when note_count > 0 must fail explicitly.
+	store.objects["clips/clip-1/notes.json"] = []byte(`[[{"pitch":60,"start":0.1,"end":0.2,"velocity":0.8}],[]]`)
+	if _, err := uc.BuildClientTaskResponse(ctx, newTask("clips/clip-1/notes.json"), nil); err == nil {
+		t.Fatalf("expected error when track has note_count > 0 but empty notes")
+	}
+
+	// handleLocalTaskRead surfaces the failure as 503 storage_unavailable.
+	f := newGatewayFixture()
+	taskRepo := newMemSunoTaskRepo()
+	f.uc.pipeline = NewSunoClipPipelineUsecase(newMemSunoClipRepo(), taskRepo, &memSunoClipQueue{}, store, nil, nil, nil, nil)
+	brokenTask := newTask("clips/clip-1/missing.json")
+	_ = taskRepo.Create(ctx, brokenTask)
+	httpResp := f.uc.handleLocalTaskRead(ctx, "req-midi-503", brokenTask.ID.String())
+	if httpResp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(httpResp.Body), "storage_unavailable") {
+		t.Fatalf("handleLocalTaskRead = status %d body=%s; want 503 storage_unavailable", httpResp.StatusCode, httpResp.Body)
 	}
 }

@@ -1732,6 +1732,36 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}/instrumental:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                **Gateway extension.** Generates an instrumental backing track underneath
+                 an existing vocal or melody clip (`id`) using Suno's `underpainting` task.
+                 Optionally restrict the source audio window with `start_s` / `end_s`.
+                 Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`.
+            operationId: SunoV0GatewayService_V0AddInstrumental
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip ID of the vocal or melody source track.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0AddInstrumentalRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
     /v0/audio/{id}/lyrics-alignment:
         get:
             tags:
@@ -1867,6 +1897,36 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/{id}/vocals:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                **Gateway extension.** Generates sung vocals on top of an existing
+                 instrumental clip (`id`) using Suno's `overpainting` task. Optionally
+                 restrict the source audio window with `start_s` / `end_s`. Returns a
+                 `task_id` receipt; poll `GET /v0/tasks/{id}`.
+            operationId: SunoV0GatewayService_V0AddVocals
+            parameters:
+                - name: id
+                  in: path
+                  description: Audio clip ID of the instrumental source track.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0AddVocalsRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
     /v0/audio/{id}/waveform:
         get:
             tags:
@@ -1993,8 +2053,8 @@ paths:
             description: |-
                 Generates spoken-word audio. Send exactly one of `script` (spoken verbatim)
                  or `prompt` (the AI writes the words); `style` is only valid with `script`.
-                 Speech always uses the default model. Returns a `task_id` receipt for two
-                 takes; poll `GET /v0/tasks/{id}` for the generated clips.
+                 Speech defaults to `v6-mini`. Returns a `task_id` receipt for two takes;
+                 poll `GET /v0/tasks/{id}` for the generated clips.
             operationId: SunoV0GatewayService_V0CreateSpeech
             requestBody:
                 content:
@@ -2103,6 +2163,36 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0VoiceItem'
+    /v0/voices/from-audio:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                **Gateway extension.** Creates a cross-account reusable voice from a
+                 completed Suno clip (`audio_id`) without recording verification.
+
+                 The gateway extracts the clip's dry vocals on its owning account, archives
+                 the vocal sample in object storage, and creates a `vox` voice instance.
+                 If that account later runs out of credits or becomes unavailable, the
+                 gateway automatically rebuilds the voice on another account using the
+                 archived sample so the returned `voice_id` stays valid across accounts.
+
+                 Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` until
+                 `status` is `complete` and read `voice.id`.
+            operationId: SunoV0GatewayService_V0CreateVoiceFromAudio
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0CreateVoiceFromAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
     /v0/voices/phrase:
         get:
             tags:
@@ -2227,8 +2317,9 @@ paths:
                  `status`: `ready`, or `error` once rebuilding it failed for good (the
                  reason is in `error`).
 
-                 Declared after static `/v0/voices/*` routes (`GET /v0/voices/phrase`) so
-                 gorilla/mux matches static paths before the `{id}` parameter.
+                 Declared after static `/v0/voices/*` routes (`GET /v0/voices/phrase`,
+                 `POST /v0/voices/from-audio`) so gorilla/mux matches static paths before
+                 the `{id}` parameter.
             operationId: SunoV0GatewayService_V0GetVoice
             parameters:
                 - name: id
@@ -2981,6 +3072,90 @@ components:
                     type: string
                 error:
                     type: string
+        suno.v0.V0AddInstrumentalRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Audio clip ID of the vocal or melody source track.
+                style:
+                    type: string
+                    description: Genre and instrumentation tags for the backing track.
+                negative_style:
+                    type: string
+                    description: Styles to steer away from (e.g. "polka, accordion").
+                title:
+                    type: string
+                    description: Display title for the generated clips.
+                model:
+                    type: string
+                    description: Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
+                lyrics:
+                    type: string
+                    description: Optional lyrics text to help align the backing arrangement with the vocal phrasing.
+                vocal_gender:
+                    type: string
+                    description: '"male" or "female" (also accepts "m" / "f"). Optional vocal gender hint.'
+                controls:
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
+                    description: Optional generation-control sliders.
+                start_s:
+                    type: number
+                    description: Optional start of the source clip window in seconds (>= 0).
+                    format: double
+                end_s:
+                    type: number
+                    description: Optional end of the source clip window in seconds (> start_s).
+                    format: double
+                idempotency_key:
+                    type: string
+                    description: Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet.
+            description: Generates an instrumental backing track underneath a vocal/melody clip (gateway extension, Studio `underpainting`).
+        suno.v0.V0AddVocalsRequest:
+            required:
+                - id
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Audio clip ID of the instrumental source track.
+                lyrics:
+                    type: string
+                    description: Lyrics to sing over the instrumental.
+                style:
+                    type: string
+                    description: Genre and vocal style tags.
+                negative_style:
+                    type: string
+                    description: Styles to steer away from (e.g. "polka, accordion").
+                title:
+                    type: string
+                    description: Display title for the generated clips.
+                model:
+                    type: string
+                    description: Generation model label, e.g. "v6", "v6-mini" or "v6-wild". Omit to use the default.
+                vocal_gender:
+                    type: string
+                    description: '"male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.'
+                controls:
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
+                    description: Optional generation-control sliders.
+                start_s:
+                    type: number
+                    description: Optional start of the source clip window in seconds (>= 0).
+                    format: double
+                end_s:
+                    type: number
+                    description: Optional end of the source clip window in seconds (> start_s).
+                    format: double
+                idempotency_key:
+                    type: string
+                    description: Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet.
+            description: Generates sung vocals over an instrumental clip (gateway extension, Studio `overpainting`).
         suno.v0.V0AlignedWord:
             required:
                 - word
@@ -3272,6 +3447,12 @@ components:
                 idempotency_key:
                     type: string
                     description: 'Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.'
+                instrumental:
+                    type: boolean
+                    description: Force an instrumental cover (no vocals) or explicitly keep vocals. Omit to infer from `lyrics` (omitted lyrics produce an instrumental unless `voice_id` is set). A `voice_id` always sings and takes precedence.
+                vocal_gender:
+                    type: string
+                    description: '"male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.'
         suno.v0.V0CreateAudioRequest:
             type: object
             properties:
@@ -3413,6 +3594,10 @@ components:
                 idempotency_key:
                     type: string
                     description: 'Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.'
+                controls:
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
+                    description: Optional generation-control sliders (e.g. `variety` 0–4 for delivery variation).
         suno.v0.V0CreateStemsRequest:
             required:
                 - id
@@ -3431,6 +3616,38 @@ components:
                 stem_name:
                     type: string
                     description: Gateway extension. Exact instrument or stem name to extract when `mode` is "extract" (e.g. "Lead Vocal", "Drum Kit", "Electric Guitar", "String Section"). See the `POST /v0/audio/{id}/stems` description for all 240 supported names.
+        suno.v0.V0CreateVoiceFromAudioRequest:
+            required:
+                - audio_id
+                - name
+            type: object
+            properties:
+                audio_id:
+                    type: string
+                    description: Completed clip ID to extract the voice from.
+                name:
+                    type: string
+                    description: Display name of the voice.
+                description:
+                    type: string
+                    description: Optional description of the voice.
+                style:
+                    type: string
+                    description: Optional style tags characterizing the voice (mapped to Studio `user_input_styles`).
+                language:
+                    type: string
+                    description: |-
+                        Language code used if the voice is later rebuilt on another account via
+                         voice cloning (e.g. "zh", "en"). Defaults to "zh".
+                vocal_start_s:
+                    type: number
+                    description: Start of the vocal extraction window in seconds. Defaults to 0.0.
+                    format: double
+                vocal_end_s:
+                    type: number
+                    description: End of the vocal extraction window in seconds. Defaults to 30.0 (span 10–30s).
+                    format: double
+            description: Request to create a cross-account reusable voice from a completed Suno clip (gateway extension).
         suno.v0.V0CreateVoiceRequest:
             required:
                 - voice_recording_id
@@ -3594,6 +3811,9 @@ components:
                 idempotency_key:
                     type: string
                     description: 'Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.'
+                vocal_gender:
+                    type: string
+                    description: '"male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose. A `voice_id` takes precedence.'
         suno.v0.V0FullSongRequest:
             required:
                 - id
@@ -3680,6 +3900,13 @@ components:
                 idempotency_key:
                     type: string
                     description: 'Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation.'
+                vocal_gender:
+                    type: string
+                    description: '"male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.'
+                controls:
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
+                    description: Optional generation-control sliders.
         suno.v0.V0LyricsAlignmentResponse:
             required:
                 - audio_id
@@ -3718,6 +3945,7 @@ components:
                 - program
                 - is_drum
                 - note_count
+                - notes
             type: object
             properties:
                 name:
@@ -3734,7 +3962,37 @@ components:
                     type: integer
                     description: Number of notes in the track.
                     format: int32
+                notes:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.v0.V0MIDINote'
+                    description: Individual note events for this track.
             description: One track of a transcribed MIDI file.
+        suno.v0.V0MIDINote:
+            required:
+                - pitch
+                - start
+                - end
+                - velocity
+            type: object
+            properties:
+                pitch:
+                    type: integer
+                    description: MIDI note number (0–127).
+                    format: int32
+                start:
+                    type: number
+                    description: Note start time in seconds.
+                    format: double
+                end:
+                    type: number
+                    description: Note end time in seconds.
+                    format: double
+                velocity:
+                    type: number
+                    description: Note velocity / intensity (0–1).
+                    format: double
+            description: One note event inside a transcribed MIDI instrument track.
         suno.v0.V0MIDITranscriptionResponse:
             required:
                 - status
@@ -3836,6 +4094,12 @@ components:
                 idempotency_key:
                     type: string
                     description: 'Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.'
+                instrumental:
+                    type: boolean
+                    description: Force an instrumental mashup (no vocals). Omit to infer from `lyrics` (omitted lyrics produce an instrumental).
+                vocal_gender:
+                    type: string
+                    description: '"male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.'
         suno.v0.V0Stem:
             required:
                 - name
@@ -3933,7 +4197,7 @@ components:
                     description: 'Aggregated lifecycle status: "submitted", "queued", "streaming", "complete", or "error".'
                 operation:
                     type: string
-                    description: Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "sounds", "speech", "stems", "midi", "voice_recording").
+                    description: Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "add_vocals", "add_instrumental", "sounds", "speech", "stems", "midi", "voice_recording", "voice_from_audio").
                 created_at:
                     type: string
                     description: Creation time in RFC 3339 format.
@@ -3957,6 +4221,10 @@ components:
                     allOf:
                         - $ref: '#/components/schemas/suno.v0.V0MIDITranscriptionResponse'
                     description: MIDI transcription produced by a `midi` task. Present once complete.
+                voice:
+                    allOf:
+                        - $ref: '#/components/schemas/suno.v0.V0VoiceItem'
+                    description: Voice created by a `voice_from_audio` task. Present once complete.
             description: An asynchronous task and the clips, stems, MIDI transcription, or voice recording it produced.
         suno.v0.V0UploadAudioRequest:
             required:

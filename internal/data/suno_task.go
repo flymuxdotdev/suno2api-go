@@ -249,6 +249,18 @@ func toSchemaTaskResult(r *biz.SunoTaskResult) *schema.SunoTaskResult {
 			VocalEndS:        r.VoiceRecording.VocalEndS,
 		}
 	}
+	if r.Voice != nil {
+		out.Voice = &schema.SunoTaskVoiceResult{
+			ID:          r.Voice.ID,
+			Name:        r.Voice.Name,
+			Description: r.Voice.Description,
+			Source:      r.Voice.Source,
+			ImageURL:    r.Voice.ImageURL,
+			RootClipID:  r.Voice.RootClipID,
+			Status:      r.Voice.Status,
+			Language:    r.Voice.Language,
+		}
+	}
 	if r.Stems != nil {
 		entries := make([]schema.SunoTaskStemEntry, len(r.Stems.Entries))
 		for i, e := range r.Stems.Entries {
@@ -276,9 +288,10 @@ func toSchemaTaskResult(r *biz.SunoTaskResult) *schema.SunoTaskResult {
 			}
 		}
 		out.MIDI = &schema.SunoTaskMIDIResult{
-			ClipID:      r.MIDI.ClipID,
-			ObjectKey:   r.MIDI.ObjectKey,
-			Instruments: insts,
+			ClipID:         r.MIDI.ClipID,
+			ObjectKey:      r.MIDI.ObjectKey,
+			NotesObjectKey: r.MIDI.NotesObjectKey,
+			Instruments:    insts,
 		}
 	}
 	if len(r.PendingObjectKeys) > 0 {
@@ -300,6 +313,18 @@ func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
 			VoiceRecordingID: r.VoiceRecording.VoiceRecordingID,
 			VocalStartS:      r.VoiceRecording.VocalStartS,
 			VocalEndS:        r.VoiceRecording.VocalEndS,
+		}
+	}
+	if r.Voice != nil {
+		out.Voice = &biz.SunoTaskVoiceResult{
+			ID:          r.Voice.ID,
+			Name:        r.Voice.Name,
+			Description: r.Voice.Description,
+			Source:      r.Voice.Source,
+			ImageURL:    r.Voice.ImageURL,
+			RootClipID:  r.Voice.RootClipID,
+			Status:      r.Voice.Status,
+			Language:    r.Voice.Language,
 		}
 	}
 	if r.Stems != nil {
@@ -329,9 +354,10 @@ func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
 			}
 		}
 		out.MIDI = &biz.SunoTaskMIDIResult{
-			ClipID:      r.MIDI.ClipID,
-			ObjectKey:   r.MIDI.ObjectKey,
-			Instruments: insts,
+			ClipID:         r.MIDI.ClipID,
+			ObjectKey:      r.MIDI.ObjectKey,
+			NotesObjectKey: r.MIDI.NotesObjectKey,
+			Instruments:    insts,
 		}
 	}
 	if len(r.PendingObjectKeys) > 0 {

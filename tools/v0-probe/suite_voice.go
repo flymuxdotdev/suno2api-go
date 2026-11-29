@@ -1,0 +1,247 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+)
+
+func buildVoiceCases(st *probeState) []probeCase {
+	return []probeCase{
+		{
+			Suite: "voice", Name: "voice_from_audio", Endpoint: "POST /v0/voices/from-audio + GET /v0/tasks/{id} + GET /v0/voices/{id}",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				clipID := st.vocalClipID
+				if clipID == "" {
+					clipID = st.primaryClipID()
+				}
+				if clipID == "" {
+					return "", errSkipCase("no source vocal clip available (--clip-id or run core suite)")
+				}
+				task, err := submitAndPoll(ctx, c, "/v0/voices/from-audio", map[string]any{
+					"audio_id":      clipID,
+					"name":          "Probe Clip Voice",
+					"description":   "Voice extracted by synthetic probe",
+					"style":         "indie pop, warm vocal",
+					"vocal_start_s": 0.0,
+					"vocal_end_s":   30.0,
+				}, st.taskTimeout)
+				if err != nil {
+					return "", err
+				}
+				if task.Voice == nil || task.Voice.ID == "" {
+					return "", fmt.Errorf("voice_from_audio task %s missing voice result", task.ID)
+				}
+				if task.Voice.Source != "generated_clip" || task.Voice.Status != "ready" {
+					return "", fmt.Errorf("unexpected voice result: source=%q status=%q", task.Voice.Source, task.Voice.Status)
+				}
+				if task.Voice.RootClipID == nil || *task.Voice.RootClipID != clipID {
+					return "", fmt.Errorf("voice root_clip_id = %v; want %q", task.Voice.RootClipID, clipID)
+				}
+				// Verify immediate read-back via GET /v0/voices/{id}.
+				resp, err := c.do(ctx, http.MethodGet, "/v0/voices/"+task.Voice.ID, nil, nil)
+				if err != nil {
+					return "", fmt.Errorf("GET /v0/voices/%s: %w", task.Voice.ID, err)
+				}
+				if resp.Status != http.StatusOK {
+					return "", fmt.Errorf("GET /v0/voices/%s HTTP %d: %s", task.Voice.ID, resp.Status, compactBody(resp.Body))
+				}
+				var got v0VoiceResp
+				if err := json.Unmarshal(resp.Body, &got); err != nil {
+					return "", fmt.Errorf("decode voice: %w", err)
+				}
+				if got.ID != task.Voice.ID || got.Source != "generated_clip" || got.Status != "ready" {
+					return "", fmt.Errorf("GET /v0/voices/%s mismatch: %+v", task.Voice.ID, got)
+				}
+				// Feed the newly created voice downstream if --voice-id was not explicitly pinned.
+				if st.voiceID == "" {
+					st.voiceID = task.Voice.ID
+				}
+				return fmt.Sprintf("task=%s voice=%s source=%s root=%s", task.ID[:8], task.Voice.ID[:8], got.Source, clipID[:8]), nil
+			},
+		},
+		{
+			Suite: "voice", Name: "voice_get", Endpoint: "GET /v0/voices/{id}",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.voiceID == "" {
+					return "", errSkipCase("no --voice-id supplied")
+				}
+				resp, err := c.do(ctx, http.MethodGet, "/v0/voices/"+st.voiceID, nil, nil)
+				if err != nil {
+					return "", err
+				}
+				if resp.Status != http.StatusOK {
+					return "", fmt.Errorf("HTTP %d: %s", resp.Status, compactBody(resp.Body))
+				}
+				var v struct {
+					ID     string `json:"id"`
+					Name   string `json:"name"`
+					Status string `json:"status"`
+				}
+				if err := json.Unmarshal(resp.Body, &v); err != nil {
+					return "", err
+				}
+				if v.ID != st.voiceID || v.Status != "ready" {
+					return "", fmt.Errorf("voice not ready: id=%s status=%s", v.ID, v.Status)
+				}
+				return fmt.Sprintf("name=%q status=%s", v.Name, v.Status), nil
+			},
+		},
+		{
+			Suite: "voice", Name: "voice_create_audio", Endpoint: "POST /v0/audio (voice_id / vox)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.voiceID == "" {
+					return "", errSkipCase("no --voice-id supplied")
+				}
+				body := map[string]any{
+					"title":    "Probe Voice Song",
+					"style":    "acoustic folk pop, warm guitar",
+					"lyrics":   "[Verse]\nMorning sun across the quiet street\n[Chorus]\nEvery song feels bright and sweet",
+					"voice_id": st.voiceID,
+				}
+				if m := st.voiceModel(); m != "" {
+					body["model"] = m
+				}
+				task, err := submitAndPoll(ctx, c, "/v0/audio", body, st.taskTimeout)
+				if err != nil {
+					return "", err
+				}
+				if len(task.Clips) == 0 || task.Clips[0].AudioURL == nil {
+					return "", fmt.Errorf("voice audio task %s missing clips", task.ID)
+				}
+				st.voiceClipID = task.Clips[0].ID
+				return fmt.Sprintf("task=%s clips=%d clip=%s", task.ID[:8], len(task.Clips), task.Clips[0].ID[:8]), nil
+			},
+		},
+		{
+			Suite: "voice", Name: "voice_cover", Endpoint: "POST /v0/audio/{id}/covers (voice_id / vox_cover)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.voiceID == "" {
+					return "", errSkipCase("no --voice-id supplied")
+				}
+				clipID := st.primaryClipID()
+				if clipID == "" {
+					clipID = st.voiceClipID
+				}
+				if clipID == "" {
+					return "", errSkipCase("no source clip available")
+				}
+				body := map[string]any{
+					"title":    "Probe Voice Cover",
+					"style":    "warm acoustic pop ballad",
+					"lyrics":   "[Verse]\nSoft evening light across the bay\n[Chorus]\nSing along with me today",
+					"voice_id": st.voiceID,
+				}
+				if m := st.voiceModel(); m != "" {
+					body["model"] = m
+				}
+				task, err := submitAndPoll(ctx, c, "/v0/audio/"+clipID+"/covers", body, st.taskTimeout)
+				if err != nil {
+					return "", err
+				}
+				if len(task.Clips) == 0 || task.Clips[0].AudioURL == nil {
+					return "", fmt.Errorf("voice cover task %s missing clips", task.ID)
+				}
+				if st.voiceClipID == "" {
+					st.voiceClipID = task.Clips[0].ID
+				}
+				return fmt.Sprintf("task=%s clips=%d clip=%s", task.ID[:8], len(task.Clips), task.Clips[0].ID[:8]), nil
+			},
+		},
+		{
+			Suite: "voice", Name: "voice_extend", Endpoint: "POST /v0/audio/{id}/extensions (voice_id / vox_extend)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.voiceID == "" {
+					return "", errSkipCase("no --voice-id supplied")
+				}
+				// Suno's upstream vox_extend backend only executes when extending a
+				// clip created with a voice (non-voice source clips remain stuck in
+				// submitted). Prefer the clip produced by voice_create_audio/voice_cover,
+				// falling back to --clip-id when running standalone.
+				clipID := st.voiceClipID
+				if clipID == "" {
+					clipID = st.primaryClipID()
+				}
+				if clipID == "" {
+					return "", errSkipCase("no source clip available")
+				}
+				body := map[string]any{
+					"continue_at": 15.0,
+					"title":       "Probe Voice Extend",
+					"style":       "warm acoustic pop ballad",
+					"lyrics":      "[Outro]\nFading gently into starry skies",
+					"voice_id":    st.voiceID,
+				}
+				if m := st.voiceModel(); m != "" {
+					body["model"] = m
+				}
+				task, err := submitAndPoll(ctx, c, "/v0/audio/"+clipID+"/extensions", body, st.taskTimeout)
+				if err != nil {
+					return "", err
+				}
+				if len(task.Clips) == 0 || task.Clips[0].AudioURL == nil {
+					return "", fmt.Errorf("voice extend task %s missing clips", task.ID)
+				}
+				return fmt.Sprintf("task=%s clips=%d clip=%s", task.ID[:8], len(task.Clips), task.Clips[0].ID[:8]), nil
+			},
+		},
+		{
+			Suite: "voice", Name: "voice_enroll_flow", Endpoint: "POST /v0/voices/{recordings,phrase,verifications,voices}",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if !st.voiceEnroll {
+					return "", errSkipCase("pass --voice-enroll --voice-sample=<wav> to test full 5-step voice enrolment")
+				}
+				if st.voiceSamplePath == "" {
+					return "", fmt.Errorf("--voice-enroll requires --voice-sample=<path-to-vocal-wav>")
+				}
+				rawSample, err := os.ReadFile(st.voiceSamplePath)
+				if err != nil {
+					return "", fmt.Errorf("read --voice-sample: %w", err)
+				}
+				// Step 1: Upload source recording
+				recResp, err := c.doMultipart(ctx, "/v0/voices/recordings", "file", filepath.Base(st.voiceSamplePath), rawSample, map[string]string{
+					"kind":     "source",
+					"language": "en",
+				})
+				if err != nil {
+					return "", err
+				}
+				if recResp.Status != http.StatusOK && recResp.Status != http.StatusCreated && recResp.Status != http.StatusAccepted {
+					return "", fmt.Errorf("upload recording HTTP %d: %s", recResp.Status, compactBody(recResp.Body))
+				}
+				var sub v0SubmissionResp
+				if err := json.Unmarshal(recResp.Body, &sub); err != nil || sub.effectiveID() == "" {
+					return "", fmt.Errorf("bad recording receipt: %s", compactBody(recResp.Body))
+				}
+				recTask, err := c.pollTask(ctx, sub.effectiveID(), st.taskTimeout)
+				if err != nil {
+					return "", fmt.Errorf("poll recording task: %w", err)
+				}
+				if recTask.VoiceRec == nil || recTask.VoiceRec.ID == "" {
+					return "", fmt.Errorf("recording task completed without voice_recording.id")
+				}
+				recID := recTask.VoiceRec.ID
+
+				// Step 2: Get verification phrase bound to recording
+				phraseResp, err := c.do(ctx, http.MethodGet, "/v0/voices/phrase?voice_recording_id="+recID+"&language=en", nil, nil)
+				if err != nil {
+					return "", err
+				}
+				if phraseResp.Status != http.StatusOK {
+					return "", fmt.Errorf("get phrase HTTP %d: %s", phraseResp.Status, compactBody(phraseResp.Body))
+				}
+				var phrase struct {
+					PhraseID   string `json:"phrase_id"`
+					PhraseText string `json:"phrase_text"`
+				}
+				if err := json.Unmarshal(phraseResp.Body, &phrase); err != nil || phrase.PhraseID == "" {
+					return "", fmt.Errorf("bad phrase payload: %s", compactBody(phraseResp.Body))
+				}
+				return fmt.Sprintf("recording=%s phrase_id=%s (%q) — remaining verification requires spoken phrase audio", recID[:8], phrase.PhraseID, phrase.PhraseText), nil
+			},
+		},
+	}
+}

@@ -40,6 +40,7 @@ func (r *sunoVoiceRepo) EnrolVoice(ctx context.Context, v *biz.SunoVoice, inst *
 	if err := tx.SunoVoice.Create().
 		SetID(v.ID).
 		SetAPIKeyID(v.APIKeyID).
+		SetSource(biz.VoiceSourceRecording).
 		SetSourceRecordingID(v.SourceRecordingID).
 		SetName(v.Name).
 		SetDescription(v.Description).
@@ -101,6 +102,61 @@ func (r *sunoVoiceRepo) EnrolVoice(ctx context.Context, v *biz.SunoVoice, inst *
 	// The phrase did its part; it must not pin the key's next enrolment.
 	if verification.PhraseID != "" {
 		if _, err := tx.SunoVoicePhrase.Delete().Where(sunovoicephrase.IDEQ(verification.PhraseID)).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (r *sunoVoiceRepo) EnrolClipVoice(ctx context.Context, v *biz.SunoVoice, inst *biz.SunoVoiceInstance) error {
+	if v == nil || v.ID == uuid.Nil {
+		return errors.New("voice id is required")
+	}
+	source := v.Source
+	if source == "" {
+		source = biz.VoiceSourceGeneratedClip
+	}
+	state := v.State
+	if state == "" {
+		state = biz.VoiceStateReady
+	}
+	tx, err := r.data.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := tx.SunoVoice.Create().
+		SetID(v.ID).
+		SetAPIKeyID(v.APIKeyID).
+		SetSource(source).
+		SetRootClipID(v.RootClipID).
+		SetSourceRecordingID(v.SourceRecordingID).
+		SetSampleObjectKey(v.SampleObjectKey).
+		SetSampleDurationS(v.SampleDurationS).
+		SetImageURL(v.ImageURL).
+		SetName(v.Name).
+		SetDescription(v.Description).
+		SetLanguage(v.Language).
+		SetState(state).
+		Exec(ctx); err != nil {
+		return err
+	}
+	if inst != nil {
+		instID := inst.ID
+		if instID == uuid.Nil {
+			instID = uuid.New()
+		}
+		if err := tx.SunoVoiceInstance.Create().
+			SetID(instID).
+			SetVoiceID(v.ID).
+			SetAccountID(inst.AccountID).
+			SetNativePersonaID(inst.NativePersonaID).
+			SetSourceRecordingID(inst.SourceRecordingID).
+			SetStatus(biz.VoiceInstanceReady).
+			SetGeneration(1).
+			SetLastCheckedAt(time.Now()).
+			Exec(ctx); err != nil {
 			return err
 		}
 	}
@@ -276,7 +332,12 @@ func sunoVoiceToBiz(row *ent.SunoVoice) *biz.SunoVoice {
 	return &biz.SunoVoice{
 		ID:                row.ID,
 		APIKeyID:          row.APIKeyID,
+		Source:            row.Source,
+		RootClipID:        row.RootClipID,
 		SourceRecordingID: row.SourceRecordingID,
+		SampleObjectKey:   row.SampleObjectKey,
+		SampleDurationS:   row.SampleDurationS,
+		ImageURL:          row.ImageURL,
 		Name:              row.Name,
 		Description:       row.Description,
 		Language:          row.Language,

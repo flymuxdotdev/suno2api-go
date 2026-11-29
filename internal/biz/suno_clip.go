@@ -2,15 +2,18 @@ package biz
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-kratos/kratos/v3/log"
@@ -247,10 +250,11 @@ type SunoClipQueue interface {
 
 // SunoMIDITranscriptionResult is returned by SunoMIDIDriver.TranscribeMIDI.
 type SunoMIDITranscriptionResult struct {
-	Status      string               // "processing" | "ok" | "failed"
-	Message     string               // optional error/status note
-	ObjectKey   string               // ObjectStore key when Status == "ok"
-	Instruments []SunoMIDIInstrument // tracks when Status == "ok"
+	Status         string               // "processing" | "ok" | "failed"
+	Message        string               // optional error/status note
+	ObjectKey      string               // ObjectStore key for .mid when Status == "ok"
+	NotesObjectKey string               // ObjectStore key for notes.json when Status == "ok"
+	Instruments    []SunoMIDIInstrument // tracks when Status == "ok"
 }
 
 // SunoMIDIDriver is implemented by upstream drivers that support MIDI transcription.
@@ -307,6 +311,84 @@ type SunoClipPipelineUsecase struct {
 	tuning       SunoTuning
 	tuningSource SunoTuningSource
 	now          func() time.Time
+	midiNotes    *midiNotesCache
+}
+
+const (
+	midiNotesMaxBytes        = 16 << 20 // 16 MiB per notes.json artifact
+	midiNotesCacheMaxEntries = 64
+	midiNotesCacheMaxBytes   = 32 << 20 // 32 MiB total decoded/raw budget
+)
+
+type midiNotesCacheEntry struct {
+	key   string
+	notes [][]SunoMIDINote
+	bytes int
+}
+
+// midiNotesCache is a bounded in-memory LRU cache of immutable MIDI note tracks
+// keyed by taskID + notesObjectKey so repeated GET /v0/tasks/{id} polls do not
+// re-read and re-parse notes.json from ObjectStore.
+type midiNotesCache struct {
+	mu         sync.Mutex
+	maxEntries int
+	maxBytes   int
+	curBytes   int
+	order      *list.List
+	items      map[string]*list.Element
+}
+
+func newMIDINotesCache(maxEntries, maxBytes int) *midiNotesCache {
+	return &midiNotesCache{
+		maxEntries: maxEntries,
+		maxBytes:   maxBytes,
+		order:      list.New(),
+		items:      make(map[string]*list.Element, maxEntries),
+	}
+}
+
+func (c *midiNotesCache) get(key string) ([][]SunoMIDINote, bool) {
+	if c == nil {
+		return nil, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.items[key]
+	if !ok {
+		return nil, false
+	}
+	c.order.MoveToFront(el)
+	return el.Value.(*midiNotesCacheEntry).notes, true
+}
+
+func (c *midiNotesCache) set(key string, notes [][]SunoMIDINote, size int) {
+	if c == nil || size <= 0 || size > c.maxBytes {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if el, ok := c.items[key]; ok {
+		entry := el.Value.(*midiNotesCacheEntry)
+		c.curBytes -= entry.bytes
+		entry.notes = notes
+		entry.bytes = size
+		c.curBytes += size
+		c.order.MoveToFront(el)
+	} else {
+		el := c.order.PushFront(&midiNotesCacheEntry{key: key, notes: notes, bytes: size})
+		c.items[key] = el
+		c.curBytes += size
+	}
+	for len(c.items) > c.maxEntries || c.curBytes > c.maxBytes {
+		back := c.order.Back()
+		if back == nil {
+			break
+		}
+		ev := back.Value.(*midiNotesCacheEntry)
+		c.order.Remove(back)
+		delete(c.items, ev.key)
+		c.curBytes -= ev.bytes
+	}
 }
 
 // NewSunoClipPipelineUsecase constructs the async clip pipeline with built-in
@@ -335,9 +417,10 @@ func NewSunoClipPipelineUsecase(
 		accounts: accounts,
 		tokens:   tokens,
 		proxies:  proxies,
-		drivers:  dm,
-		tuning:   DefaultSunoTuning(),
-		now:      func() time.Time { return time.Now().UTC() },
+		drivers:   dm,
+		tuning:    DefaultSunoTuning(),
+		now:       func() time.Time { return time.Now().UTC() },
+		midiNotes: newMIDINotesCache(midiNotesCacheMaxEntries, midiNotesCacheMaxBytes),
 	}
 	uc.AddObserver(&mediaIngestObserver{uc: uc})
 	if tasks != nil && clips != nil {
@@ -1539,9 +1622,51 @@ func (uc *SunoClipPipelineUsecase) BuildClientClipResponse(ctx context.Context, 
 	return resp
 }
 
+// loadMIDINotes loads and validates the MIDI notes JSON artifact for a
+// completed task, using the bounded in-memory LRU cache to avoid hitting
+// ObjectStore on repeated polls.
+func (uc *SunoClipPipelineUsecase) loadMIDINotes(ctx context.Context, taskID uuid.UUID, mr *SunoTaskMIDIResult) ([][]SunoMIDINote, error) {
+	if mr == nil || mr.NotesObjectKey == "" {
+		return nil, nil
+	}
+	cacheKey := taskID.String() + ":" + mr.NotesObjectKey
+	if cached, ok := uc.midiNotes.get(cacheKey); ok {
+		return cached, nil
+	}
+	if uc.store == nil {
+		return nil, errors.New("object storage is unavailable for MIDI notes")
+	}
+	rc, err := uc.store.Open(ctx, mr.NotesObjectKey)
+	if err != nil {
+		return nil, fmt.Errorf("open MIDI notes %s: %w", mr.NotesObjectKey, err)
+	}
+	raw, rerr := io.ReadAll(io.LimitReader(rc, midiNotesMaxBytes+1))
+	_ = rc.Close()
+	if rerr != nil {
+		return nil, fmt.Errorf("read MIDI notes %s: %w", mr.NotesObjectKey, rerr)
+	}
+	if len(raw) > midiNotesMaxBytes {
+		return nil, fmt.Errorf("MIDI notes %s exceeds maximum size (%d bytes)", mr.NotesObjectKey, midiNotesMaxBytes)
+	}
+	var notesByTrack [][]SunoMIDINote
+	if err := json.Unmarshal(raw, &notesByTrack); err != nil {
+		return nil, fmt.Errorf("decode MIDI notes %s: %w", mr.NotesObjectKey, err)
+	}
+	if len(notesByTrack) != len(mr.Instruments) {
+		return nil, fmt.Errorf("MIDI notes track count %d does not match instruments %d", len(notesByTrack), len(mr.Instruments))
+	}
+	for i, inst := range mr.Instruments {
+		if inst.NoteCount > 0 && len(notesByTrack[i]) == 0 {
+			return nil, fmt.Errorf("MIDI track %d (%s) expected %d notes, got 0", i, inst.Name, inst.NoteCount)
+		}
+	}
+	uc.midiNotes.set(cacheKey, notesByTrack, len(raw))
+	return notesByTrack, nil
+}
+
 // BuildClientTaskResponse constructs the /v0/ GET /v0/tasks/{id} response
 // from its task row and child clips.
-func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, task *SunoTask, clips []*SunoClip) *V0TaskResponse {
+func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, task *SunoTask, clips []*SunoClip) (*V0TaskResponse, error) {
 	resp := &V0TaskResponse{
 		ID:        task.ID.String(),
 		Status:    task.ClientVisibleStatus(),
@@ -1561,17 +1686,51 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 					VocalEndS:        vr.VocalEndS,
 				}
 			}
+			if v := task.Result.Voice; v != nil {
+				var desc *string
+				if strings.TrimSpace(v.Description) != "" {
+					d := v.Description
+					desc = &d
+				}
+				resp.Voice = &V0VoiceItem{
+					ID:          v.ID,
+					Name:        v.Name,
+					Description: desc,
+					Source:      v.Source,
+					ImageURL:    v.ImageURL,
+					RootClipID:  v.RootClipID,
+					Status:      v.Status,
+					Language:    v.Language,
+				}
+			}
 			if mr := task.Result.MIDI; mr != nil && task.Status == ClipUpstreamComplete {
 				midiOut := &V0MIDITranscriptionResponse{
 					Status:      "ok",
 					Instruments: make([]V0MIDIInstrument, 0, len(mr.Instruments)),
 				}
-				for _, inst := range mr.Instruments {
+				notesByTrack, err := uc.loadMIDINotes(ctx, task.ID, mr)
+				if err != nil {
+					return nil, err
+				}
+				for i, inst := range mr.Instruments {
+					notes := []V0MIDINote{}
+					if i < len(notesByTrack) && len(notesByTrack[i]) > 0 {
+						notes = make([]V0MIDINote, len(notesByTrack[i]))
+						for j, n := range notesByTrack[i] {
+							notes[j] = V0MIDINote{
+								Pitch:    n.Pitch,
+								Start:    n.Start,
+								End:      n.End,
+								Velocity: n.Velocity,
+							}
+						}
+					}
 					midiOut.Instruments = append(midiOut.Instruments, V0MIDIInstrument{
 						Name:      inst.Name,
 						Program:   inst.Program,
 						IsDrum:    inst.IsDrum,
 						NoteCount: inst.NoteCount,
+						Notes:     notes,
 					})
 				}
 				if mr.ObjectKey != "" && uc.store != nil {
@@ -1589,7 +1748,7 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 			em := task.ErrorMessage
 			resp.Error = &em
 		}
-		return resp
+		return resp, nil
 	}
 
 	var (
@@ -1696,7 +1855,7 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 	default:
 		resp.Status = ClipUpstreamSubmitted
 	}
-	return resp
+	return resp, nil
 }
 
 // BuildLocalDownloadResponse mints a local ObjectStore presigned URL for a
@@ -1925,11 +2084,12 @@ func ClipAudioObjectKeyForContentType(clipID, contentType string) string {
 }
 func ClipCoverObjectKey(clipID string) string      { return "clips/" + clipID + "/cover.jpg" }
 func ClipCoverLargeObjectKey(clipID string) string { return "clips/" + clipID + "/cover_large.jpg" }
+func ClipMIDINotesObjectKey(clipID string) string  { return "clips/" + clipID + "/notes.json" }
 
 // EstimateClipCredits returns Suno's deterministic per-clip credit cost.
 func EstimateClipCredits(operation, _ string) int {
 	switch operation {
-	case "generate", "cover", "extend", "infill":
+	case "generate", "cover", "extend", "infill", "add_vocals", "add_instrumental":
 		return 5
 	case "sounds":
 		return 1

@@ -91,12 +91,21 @@ type V0StemGroupResponse struct {
 	Stems         []V0Stem `json:"stems"`
 }
 
+// V0MIDINote is one note event inside a V0MIDIInstrument track.
+type V0MIDINote struct {
+	Pitch    int     `json:"pitch"`
+	Start    float64 `json:"start"`
+	End      float64 `json:"end"`
+	Velocity float64 `json:"velocity"`
+}
+
 // V0MIDIInstrument is one track inside V0MIDITranscriptionResponse.
 type V0MIDIInstrument struct {
-	Name      string `json:"name"`
-	Program   int    `json:"program"`
-	IsDrum    bool   `json:"is_drum"`
-	NoteCount int    `json:"note_count"`
+	Name      string       `json:"name"`
+	Program   int          `json:"program"`
+	IsDrum    bool         `json:"is_drum"`
+	NoteCount int          `json:"note_count"`
+	Notes     []V0MIDINote `json:"notes"`
 }
 
 // V0MIDITranscriptionResponse is nested inside V0TaskResponse for midi tasks.
@@ -108,6 +117,19 @@ type V0MIDITranscriptionResponse struct {
 	Instruments []V0MIDIInstrument `json:"instruments,omitempty"`
 }
 
+// V0VoiceItem is nested inside V0TaskResponse for voice_from_audio tasks.
+type V0VoiceItem struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Description *string `json:"description"`
+	Source      string  `json:"source"`
+	ImageURL    string  `json:"image_url,omitempty"`
+	RootClipID  string  `json:"root_clip_id,omitempty"`
+	Status      string  `json:"status"`
+	Language    string  `json:"language"`
+	Error       *string `json:"error"`
+}
+
 // V0TaskResponse is built locally by SunoClipPipelineUsecase.BuildClientTaskResponse.
 type V0TaskResponse struct {
 	ID             string                       `json:"id"`
@@ -117,6 +139,7 @@ type V0TaskResponse struct {
 	Error          *string                      `json:"error"`
 	Clips          []*V0AudioClipResponse       `json:"clips"`
 	VoiceRecording *V0VoiceRecordingResponse    `json:"voice_recording,omitempty"`
+	Voice          *V0VoiceItem                 `json:"voice,omitempty"`
 	Stems          *V0StemGroupResponse         `json:"stems,omitempty"`
 	MIDI           *V0MIDITranscriptionResponse `json:"midi,omitempty"`
 }

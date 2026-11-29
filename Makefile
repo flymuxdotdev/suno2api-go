@@ -124,6 +124,11 @@ test-integration:
 test-redis-modes:
 	SUNO2API_REDIS_MODES=1 go test -tags $(GO_TAG) ./internal/data/ -run 'Redis|EveryRedisMode' -v
 
+.PHONY: probe-v0
+# run the black-box /v0/ synthetic probe suite (default: 0-credit free suite; pass PROBE_ARGS="--suite=all ...")
+probe-v0:
+	go run ./tools/v0-probe $(PROBE_ARGS)
+
 .PHONY: webui
 # build the web UI into internal/server/webui/dist
 webui:

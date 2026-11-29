@@ -69,6 +69,33 @@ func (r *memVoiceRepo) EnrolVoice(_ context.Context, v *SunoVoice, inst *SunoVoi
 	return nil
 }
 
+func (r *memVoiceRepo) EnrolClipVoice(_ context.Context, v *SunoVoice, inst *SunoVoiceInstance) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	voice := *v
+	if voice.Source == "" {
+		voice.Source = VoiceSourceGeneratedClip
+	}
+	if voice.State == "" {
+		voice.State = VoiceStateReady
+	}
+	if voice.CreatedAt.IsZero() {
+		voice.CreatedAt = time.Now()
+	}
+	r.voices[voice.ID] = &voice
+	r.order = append(r.order, voice.ID)
+	if inst != nil {
+		created := *inst
+		created.VoiceID = voice.ID
+		if created.ID == uuid.Nil {
+			created.ID = uuid.New()
+		}
+		created.Status = VoiceInstanceReady
+		r.instances = append(r.instances, &created)
+	}
+	return nil
+}
+
 func (r *memVoiceRepo) GetVoice(_ context.Context, id uuid.UUID) (*SunoVoice, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -377,6 +404,7 @@ type memVoiceQueue struct {
 	mu         sync.Mutex
 	binds      []SunoVoiceBindPayload
 	recordings []SunoVoiceRecordingPayload
+	fromAudio  []SunoVoiceFromAudioPayload
 }
 
 func (q *memVoiceQueue) EnqueueVoiceBind(_ context.Context, p SunoVoiceBindPayload, _ time.Duration) error {
@@ -391,6 +419,24 @@ func (q *memVoiceQueue) EnqueueVoiceRecording(_ context.Context, p SunoVoiceReco
 	defer q.mu.Unlock()
 	q.recordings = append(q.recordings, p)
 	return nil
+}
+
+func (q *memVoiceQueue) EnqueueVoiceFromAudio(_ context.Context, p SunoVoiceFromAudioPayload, _ time.Duration) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.fromAudio = append(q.fromAudio, p)
+	return nil
+}
+
+func (q *memVoiceQueue) popFromAudio() (SunoVoiceFromAudioPayload, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.fromAudio) == 0 {
+		return SunoVoiceFromAudioPayload{}, false
+	}
+	p := q.fromAudio[0]
+	q.fromAudio = q.fromAudio[1:]
+	return p, true
 }
 
 func (q *memVoiceQueue) popRecording() (SunoVoiceRecordingPayload, bool) {
@@ -573,6 +619,12 @@ type fakeVoiceDriver struct {
 	phrase       *SunoVoicePhrase
 	match        func(token string, attempt int) *SunoVoiceVerificationResult
 	stemFailures map[string]error // token -> error for the first stem request
+	clipVocal    *SunoProcessedVoice
+	clipVocalErr error
+	clipMedia    []byte
+	clipMediaErr error
+	clipPersona  *SunoPersona
+	clipCreateFn func(in SunoUpstreamRequest, req SunoCreateClipVoiceRequest) (*SunoPersona, error)
 	uploadStatus string           // status returned by UploadVoiceRecording (defaults to "complete")
 
 	mu            sync.Mutex
@@ -796,6 +848,61 @@ func (d *fakeVoiceDriver) UploadVoiceRecording(_ context.Context, in SunoUpstrea
 	}, nil
 }
 
+func (d *fakeVoiceDriver) ExtractClipVocal(_ context.Context, in SunoUpstreamRequest, req SunoClipVocalRequest) (*SunoProcessedVoice, error) {
+	d.record("clip-vox-stem", in)
+	if d.clipVocalErr != nil {
+		return nil, d.clipVocalErr
+	}
+	if d.clipVocal != nil {
+		cp := *d.clipVocal
+		return &cp, nil
+	}
+	return &SunoProcessedVoice{
+		ID:            "proc-clip-vocal-1",
+		Status:        "complete",
+		SourceClipID:  req.ClipID,
+		VocalAudioURL: "https://suno-data-uploads.s3.amazonaws.com/studio/uploads/processed_1_vocals.m4a",
+		VocalStartS:   req.VocalStartS,
+		VocalEndS:     req.VocalEndS,
+	}, nil
+}
+
+func (d *fakeVoiceDriver) CreateClipVoicePersona(_ context.Context, in SunoUpstreamRequest, req SunoCreateClipVoiceRequest) (*SunoPersona, error) {
+	d.record("create-clip-voice", in)
+	if d.clipCreateFn != nil {
+		return d.clipCreateFn(in, req)
+	}
+	if d.clipPersona != nil {
+		cp := *d.clipPersona
+		return &cp, nil
+	}
+	return &SunoPersona{
+		ID:          "native-clip-voice-1",
+		Name:        req.Name,
+		Description: req.Description,
+		PersonaType: "vox",
+		Source:      "generated_clip",
+		RootClipID:  req.RootClipID,
+		ImageURL:    "https://cdn2.suno.ai/image_clip_voice.jpeg",
+		VocalStartS: req.VocalStartS,
+		VocalEndS:   req.VocalEndS,
+	}, nil
+}
+
+func (d *fakeVoiceDriver) FetchClipAudio(_ context.Context, _ SunoUpstreamRequest, _, _ string) ([]byte, string, error) {
+	return d.clipMedia, "audio/mp4", d.clipMediaErr
+}
+
+func (d *fakeVoiceDriver) FetchMedia(_ context.Context, _ SunoUpstreamRequest, _ string) ([]byte, string, error) {
+	if d.clipMediaErr != nil {
+		return nil, "", d.clipMediaErr
+	}
+	if len(d.clipMedia) > 0 {
+		return d.clipMedia, "audio/m4a", nil
+	}
+	return []byte("fake-m4a-vocals"), "audio/m4a", nil
+}
+
 func (d *fakeVoiceDriver) SubmitVoiceVerification(_ context.Context, in SunoUpstreamRequest, req SunoVoiceVerificationRequest) (*SunoVoiceVerificationResult, error) {
 	d.record("verify", in)
 	d.mu.Lock()
@@ -852,6 +959,7 @@ func newVoiceFixture(t *testing.T) *voiceFixture {
 	pipeline := NewSunoClipPipelineUsecase(newMemSunoClipRepo(), tasks, clipQueue, store, g.accRepo, g.tokens, nil, []SunoDriver{driver})
 	uc := NewSunoGatewayUsecase(g.keyUC, g.keyRepo, g.accRepo, g.stateRepo, g.resRepo, g.logRepo, g.tokens, nil, pipeline, []SunoDriver{driver})
 	voiceUC := NewSunoVoiceUsecase(voices, enrol, tasks, g.keyRepo, g.accRepo, g.stateRepo, g.tokens, nil, store, []SunoDriver{driver}, cloner, audio, queue, g.logRepo)
+	voiceUC.UseClipSources(g.resRepo, pipeline.clips)
 	uc.UseVoices(voiceUC)
 	return &voiceFixture{
 		gatewayFixture: &gatewayFixture{

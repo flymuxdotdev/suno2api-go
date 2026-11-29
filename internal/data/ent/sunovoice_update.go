@@ -50,6 +50,34 @@ func (_u *SunoVoiceUpdate) SetNillableAPIKeyID(v *uuid.UUID) *SunoVoiceUpdate {
 	return _u
 }
 
+// SetSource sets the "source" field.
+func (_u *SunoVoiceUpdate) SetSource(v string) *SunoVoiceUpdate {
+	_u.mutation.SetSource(v)
+	return _u
+}
+
+// SetNillableSource sets the "source" field if the given value is not nil.
+func (_u *SunoVoiceUpdate) SetNillableSource(v *string) *SunoVoiceUpdate {
+	if v != nil {
+		_u.SetSource(*v)
+	}
+	return _u
+}
+
+// SetRootClipID sets the "root_clip_id" field.
+func (_u *SunoVoiceUpdate) SetRootClipID(v string) *SunoVoiceUpdate {
+	_u.mutation.SetRootClipID(v)
+	return _u
+}
+
+// SetNillableRootClipID sets the "root_clip_id" field if the given value is not nil.
+func (_u *SunoVoiceUpdate) SetNillableRootClipID(v *string) *SunoVoiceUpdate {
+	if v != nil {
+		_u.SetRootClipID(*v)
+	}
+	return _u
+}
+
 // SetSourceRecordingID sets the "source_recording_id" field.
 func (_u *SunoVoiceUpdate) SetSourceRecordingID(v string) *SunoVoiceUpdate {
 	_u.mutation.SetSourceRecordingID(v)
@@ -60,6 +88,55 @@ func (_u *SunoVoiceUpdate) SetSourceRecordingID(v string) *SunoVoiceUpdate {
 func (_u *SunoVoiceUpdate) SetNillableSourceRecordingID(v *string) *SunoVoiceUpdate {
 	if v != nil {
 		_u.SetSourceRecordingID(*v)
+	}
+	return _u
+}
+
+// SetSampleObjectKey sets the "sample_object_key" field.
+func (_u *SunoVoiceUpdate) SetSampleObjectKey(v string) *SunoVoiceUpdate {
+	_u.mutation.SetSampleObjectKey(v)
+	return _u
+}
+
+// SetNillableSampleObjectKey sets the "sample_object_key" field if the given value is not nil.
+func (_u *SunoVoiceUpdate) SetNillableSampleObjectKey(v *string) *SunoVoiceUpdate {
+	if v != nil {
+		_u.SetSampleObjectKey(*v)
+	}
+	return _u
+}
+
+// SetSampleDurationS sets the "sample_duration_s" field.
+func (_u *SunoVoiceUpdate) SetSampleDurationS(v float64) *SunoVoiceUpdate {
+	_u.mutation.ResetSampleDurationS()
+	_u.mutation.SetSampleDurationS(v)
+	return _u
+}
+
+// SetNillableSampleDurationS sets the "sample_duration_s" field if the given value is not nil.
+func (_u *SunoVoiceUpdate) SetNillableSampleDurationS(v *float64) *SunoVoiceUpdate {
+	if v != nil {
+		_u.SetSampleDurationS(*v)
+	}
+	return _u
+}
+
+// AddSampleDurationS adds value to the "sample_duration_s" field.
+func (_u *SunoVoiceUpdate) AddSampleDurationS(v float64) *SunoVoiceUpdate {
+	_u.mutation.AddSampleDurationS(v)
+	return _u
+}
+
+// SetImageURL sets the "image_url" field.
+func (_u *SunoVoiceUpdate) SetImageURL(v string) *SunoVoiceUpdate {
+	_u.mutation.SetImageURL(v)
+	return _u
+}
+
+// SetNillableImageURL sets the "image_url" field if the given value is not nil.
+func (_u *SunoVoiceUpdate) SetNillableImageURL(v *string) *SunoVoiceUpdate {
+	if v != nil {
+		_u.SetImageURL(*v)
 	}
 	return _u
 }
@@ -229,8 +306,26 @@ func (_u *SunoVoiceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.APIKeyID(); ok {
 		_spec.SetField(sunovoice.FieldAPIKeyID, field.TypeUUID, value)
 	}
+	if value, ok := _u.mutation.Source(); ok {
+		_spec.SetField(sunovoice.FieldSource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.RootClipID(); ok {
+		_spec.SetField(sunovoice.FieldRootClipID, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.SourceRecordingID(); ok {
 		_spec.SetField(sunovoice.FieldSourceRecordingID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SampleObjectKey(); ok {
+		_spec.SetField(sunovoice.FieldSampleObjectKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SampleDurationS(); ok {
+		_spec.SetField(sunovoice.FieldSampleDurationS, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedSampleDurationS(); ok {
+		_spec.AddField(sunovoice.FieldSampleDurationS, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.ImageURL(); ok {
+		_spec.SetField(sunovoice.FieldImageURL, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(sunovoice.FieldName, field.TypeString, value)
@@ -295,6 +390,34 @@ func (_u *SunoVoiceUpdateOne) SetNillableAPIKeyID(v *uuid.UUID) *SunoVoiceUpdate
 	return _u
 }
 
+// SetSource sets the "source" field.
+func (_u *SunoVoiceUpdateOne) SetSource(v string) *SunoVoiceUpdateOne {
+	_u.mutation.SetSource(v)
+	return _u
+}
+
+// SetNillableSource sets the "source" field if the given value is not nil.
+func (_u *SunoVoiceUpdateOne) SetNillableSource(v *string) *SunoVoiceUpdateOne {
+	if v != nil {
+		_u.SetSource(*v)
+	}
+	return _u
+}
+
+// SetRootClipID sets the "root_clip_id" field.
+func (_u *SunoVoiceUpdateOne) SetRootClipID(v string) *SunoVoiceUpdateOne {
+	_u.mutation.SetRootClipID(v)
+	return _u
+}
+
+// SetNillableRootClipID sets the "root_clip_id" field if the given value is not nil.
+func (_u *SunoVoiceUpdateOne) SetNillableRootClipID(v *string) *SunoVoiceUpdateOne {
+	if v != nil {
+		_u.SetRootClipID(*v)
+	}
+	return _u
+}
+
 // SetSourceRecordingID sets the "source_recording_id" field.
 func (_u *SunoVoiceUpdateOne) SetSourceRecordingID(v string) *SunoVoiceUpdateOne {
 	_u.mutation.SetSourceRecordingID(v)
@@ -305,6 +428,55 @@ func (_u *SunoVoiceUpdateOne) SetSourceRecordingID(v string) *SunoVoiceUpdateOne
 func (_u *SunoVoiceUpdateOne) SetNillableSourceRecordingID(v *string) *SunoVoiceUpdateOne {
 	if v != nil {
 		_u.SetSourceRecordingID(*v)
+	}
+	return _u
+}
+
+// SetSampleObjectKey sets the "sample_object_key" field.
+func (_u *SunoVoiceUpdateOne) SetSampleObjectKey(v string) *SunoVoiceUpdateOne {
+	_u.mutation.SetSampleObjectKey(v)
+	return _u
+}
+
+// SetNillableSampleObjectKey sets the "sample_object_key" field if the given value is not nil.
+func (_u *SunoVoiceUpdateOne) SetNillableSampleObjectKey(v *string) *SunoVoiceUpdateOne {
+	if v != nil {
+		_u.SetSampleObjectKey(*v)
+	}
+	return _u
+}
+
+// SetSampleDurationS sets the "sample_duration_s" field.
+func (_u *SunoVoiceUpdateOne) SetSampleDurationS(v float64) *SunoVoiceUpdateOne {
+	_u.mutation.ResetSampleDurationS()
+	_u.mutation.SetSampleDurationS(v)
+	return _u
+}
+
+// SetNillableSampleDurationS sets the "sample_duration_s" field if the given value is not nil.
+func (_u *SunoVoiceUpdateOne) SetNillableSampleDurationS(v *float64) *SunoVoiceUpdateOne {
+	if v != nil {
+		_u.SetSampleDurationS(*v)
+	}
+	return _u
+}
+
+// AddSampleDurationS adds value to the "sample_duration_s" field.
+func (_u *SunoVoiceUpdateOne) AddSampleDurationS(v float64) *SunoVoiceUpdateOne {
+	_u.mutation.AddSampleDurationS(v)
+	return _u
+}
+
+// SetImageURL sets the "image_url" field.
+func (_u *SunoVoiceUpdateOne) SetImageURL(v string) *SunoVoiceUpdateOne {
+	_u.mutation.SetImageURL(v)
+	return _u
+}
+
+// SetNillableImageURL sets the "image_url" field if the given value is not nil.
+func (_u *SunoVoiceUpdateOne) SetNillableImageURL(v *string) *SunoVoiceUpdateOne {
+	if v != nil {
+		_u.SetImageURL(*v)
 	}
 	return _u
 }
@@ -504,8 +676,26 @@ func (_u *SunoVoiceUpdateOne) sqlSave(ctx context.Context) (_node *SunoVoice, er
 	if value, ok := _u.mutation.APIKeyID(); ok {
 		_spec.SetField(sunovoice.FieldAPIKeyID, field.TypeUUID, value)
 	}
+	if value, ok := _u.mutation.Source(); ok {
+		_spec.SetField(sunovoice.FieldSource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.RootClipID(); ok {
+		_spec.SetField(sunovoice.FieldRootClipID, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.SourceRecordingID(); ok {
 		_spec.SetField(sunovoice.FieldSourceRecordingID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SampleObjectKey(); ok {
+		_spec.SetField(sunovoice.FieldSampleObjectKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SampleDurationS(); ok {
+		_spec.SetField(sunovoice.FieldSampleDurationS, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.AddedSampleDurationS(); ok {
+		_spec.AddField(sunovoice.FieldSampleDurationS, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.ImageURL(); ok {
+		_spec.SetField(sunovoice.FieldImageURL, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(sunovoice.FieldName, field.TypeString, value)

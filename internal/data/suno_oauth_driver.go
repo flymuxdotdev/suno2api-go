@@ -192,6 +192,10 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 			return d.handleCreateInfill(ctx, in, clipID)
 		case in.Method == http.MethodPost && sub == "mashups":
 			return d.handleCreateMashup(ctx, in, clipID)
+		case in.Method == http.MethodPost && sub == "vocals":
+			return d.handleAddVocals(ctx, in, clipID)
+		case in.Method == http.MethodPost && sub == "instrumental":
+			return d.handleAddInstrumental(ctx, in, clipID)
 		case in.Method == http.MethodPost && sub == "stems":
 			return d.handleCreateStems(ctx, in, clipID)
 		case in.Method == http.MethodGet && sub == "analysis":
@@ -452,6 +456,8 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 		Lyrics        string             `json:"lyrics"`
 		Title         string             `json:"title"`
 		Model         string             `json:"model"`
+		Instrumental  *bool              `json:"instrumental"`
+		VocalGender   string             `json:"vocal_gender"`
 		MaxMode       bool               `json:"max_mode"`
 		Duration      *int32             `json:"duration"`
 		Controls      *v0ControlsRequest `json:"controls"`
@@ -471,12 +477,23 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 		return errResp, err
 	}
 
-	instrumental := strings.TrimSpace(req.Lyrics) == "" && strings.TrimSpace(in.PersonaID) == ""
+	personaID := strings.TrimSpace(in.PersonaID)
+	instrumental := false
+	if personaID == "" {
+		if req.Instrumental != nil {
+			instrumental = *req.Instrumental
+		} else {
+			instrumental = strings.TrimSpace(req.Lyrics) == ""
+		}
+	}
 	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
+	if !instrumental && personaID == "" {
+		genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
+	}
 	genReq.IsRemix = true
 	genReq.CoverClipID = strings.TrimSpace(clipID)
-	genReq.PersonaID = strings.TrimSpace(in.PersonaID)
+	genReq.PersonaID = personaID
 	if genReq.PersonaID != "" {
 		genReq.Task = "vox_cover"
 	} else {
@@ -498,6 +515,7 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 		Title         string             `json:"title"`
 		Model         string             `json:"model"`
 		Instrumental  bool               `json:"instrumental"`
+		VocalGender   string             `json:"vocal_gender"`
 		MaxMode       bool               `json:"max_mode"`
 		Duration      *int32             `json:"duration"`
 		Controls      *v0ControlsRequest `json:"controls"`
@@ -517,14 +535,19 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 		return errResp, err
 	}
 
-	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, req.Instrumental && strings.TrimSpace(in.PersonaID) == "", captchaToken)
+	personaID := strings.TrimSpace(in.PersonaID)
+	instrumental := req.Instrumental && personaID == ""
+	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
+	if !instrumental && personaID == "" {
+		genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
+	}
 	genReq.ContinueClipID = strings.TrimSpace(clipID)
 	genReq.ContinueAt = req.ContinueAt
 	// Studio refuses a continuation that names no task ("Inconsistent task
 	// and generation params"); its own clips carry task "extend", or
 	// "vox_extend" when singing with a voice persona.
-	genReq.PersonaID = strings.TrimSpace(in.PersonaID)
+	genReq.PersonaID = personaID
 	if genReq.PersonaID != "" {
 		genReq.Task = "vox_extend"
 	} else {
@@ -580,16 +603,18 @@ func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoU
 
 func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
 	var req struct {
-		StartS        float64  `json:"start_s"`
-		EndS          float64  `json:"end_s"`
-		Lyrics        string   `json:"lyrics"`
-		FullLyrics    string   `json:"full_lyrics"`
-		Style         string   `json:"style"`
-		NegativeStyle string   `json:"negative_style"`
-		Title         string   `json:"title"`
-		Model         string   `json:"model"`
-		ContextStartS *float64 `json:"context_start_s"`
-		ContextEndS   *float64 `json:"context_end_s"`
+		StartS        float64            `json:"start_s"`
+		EndS          float64            `json:"end_s"`
+		Lyrics        string             `json:"lyrics"`
+		FullLyrics    string             `json:"full_lyrics"`
+		Style         string             `json:"style"`
+		NegativeStyle string             `json:"negative_style"`
+		Title         string             `json:"title"`
+		Model         string             `json:"model"`
+		VocalGender   string             `json:"vocal_gender"`
+		Controls      *v0ControlsRequest `json:"controls"`
+		ContextStartS *float64           `json:"context_start_s"`
+		ContextEndS   *float64           `json:"context_end_s"`
 	}
 	if err := json.Unmarshal(in.Body, &req); err != nil {
 		return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
@@ -663,6 +688,8 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	}
 
 	genReq := buildBaseAndroidGenerate(in, req.Model, title, req.NegativeStyle, false, captchaToken)
+	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
+	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
 	genReq.Task = "infill"
 	genReq.Tags = tags
 	genReq.Prompt = contextPrompt
@@ -670,6 +697,86 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	genReq.InfillStartS = &req.StartS
 	genReq.InfillEndS = &req.EndS
 	genReq.IsRemix = true
+	return d.submitGenerate(ctx, doer, in, genReq, false)
+}
+
+func (d *sunoOAuthDriver) handleAddVocals(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
+	var req struct {
+		Lyrics        string             `json:"lyrics"`
+		Style         string             `json:"style"`
+		NegativeStyle string             `json:"negative_style"`
+		Title         string             `json:"title"`
+		Model         string             `json:"model"`
+		VocalGender   string             `json:"vocal_gender"`
+		Controls      *v0ControlsRequest `json:"controls"`
+		StartS        *float64           `json:"start_s"`
+		EndS          *float64           `json:"end_s"`
+	}
+	if len(in.Body) > 0 {
+		if err := json.Unmarshal(in.Body, &req); err != nil {
+			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
+		}
+	}
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	if err != nil || errResp != nil {
+		return errResp, err
+	}
+
+	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, false, captchaToken)
+	genReq.Metadata.CreateMode = "custom"
+	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
+	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
+	genReq.Task = "overpainting"
+	genReq.OverpaintingClipID = strings.TrimSpace(clipID)
+	genReq.OverpaintingStartS = req.StartS
+	genReq.OverpaintingEndS = req.EndS
+	genReq.IsRemix = true
+	genReq.Prompt = strings.TrimSpace(req.Lyrics)
+	genReq.Tags = strings.TrimSpace(req.Style)
+	return d.submitGenerate(ctx, doer, in, genReq, false)
+}
+
+func (d *sunoOAuthDriver) handleAddInstrumental(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
+	var req struct {
+		Style         string             `json:"style"`
+		NegativeStyle string             `json:"negative_style"`
+		Title         string             `json:"title"`
+		Model         string             `json:"model"`
+		Lyrics        string             `json:"lyrics"`
+		VocalGender   string             `json:"vocal_gender"`
+		Controls      *v0ControlsRequest `json:"controls"`
+		StartS        *float64           `json:"start_s"`
+		EndS          *float64           `json:"end_s"`
+	}
+	if len(in.Body) > 0 {
+		if err := json.Unmarshal(in.Body, &req); err != nil {
+			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
+		}
+	}
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+	captchaToken, errResp, err := d.resolveCaptcha(ctx, doer, in)
+	if err != nil || errResp != nil {
+		return errResp, err
+	}
+
+	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, false, captchaToken)
+	genReq.Metadata.CreateMode = "custom"
+	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
+	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
+	genReq.Task = "underpainting"
+	genReq.UnderpaintingClipID = strings.TrimSpace(clipID)
+	genReq.UnderpaintingStartS = req.StartS
+	genReq.UnderpaintingEndS = req.EndS
+	genReq.IsRemix = true
+	genReq.Prompt = strings.TrimSpace(req.Lyrics)
+	genReq.Tags = strings.TrimSpace(req.Style)
 	return d.submitGenerate(ctx, doer, in, genReq, false)
 }
 
@@ -740,6 +847,8 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 		Lyrics            string             `json:"lyrics"`
 		Title             string             `json:"title"`
 		Model             string             `json:"model"`
+		Instrumental      *bool              `json:"instrumental"`
+		VocalGender       string             `json:"vocal_gender"`
 		MaxMode           bool               `json:"max_mode"`
 		Duration          *int32             `json:"duration"`
 		Controls          *v0ControlsRequest `json:"controls"`
@@ -759,8 +868,15 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 		return errResp, err
 	}
 
-	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, strings.TrimSpace(req.Lyrics) == "", captchaToken)
+	instrumental := strings.TrimSpace(req.Lyrics) == ""
+	if req.Instrumental != nil {
+		instrumental = *req.Instrumental
+	}
+	genReq := buildBaseAndroidGenerate(in, req.Model, req.Title, req.NegativeStyle, instrumental, captchaToken)
 	genReq.Metadata.CreateMode = "custom"
+	if !instrumental {
+		genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
+	}
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
 	genReq.IsRemix = true
 	// Studio names a mashup "mashup_condition"; "mashup" is not one of its
@@ -807,22 +923,27 @@ func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUps
 		desc += ", key of " + k
 	}
 	genReq := buildBaseAndroidGenerate(in, "", req.Title, "", true, captchaToken)
+	// Studio's "sound" task routes to chirp-sfx (2 credits for 2 clips, SOUND
+	// badge) and ignores mv; pin the base MV directly so account v6 -> X
+	// model_mapping rules do not rewrite it.
+	genReq.MV = biz.StudioModelV6
 	genReq.Metadata.CreateMode = "simple"
-	genReq.Task = "agentic_thinking"
+	genReq.Task = "sound"
 	genReq.GptDescriptionPrompt = desc
 	return d.submitGenerate(ctx, doer, in, genReq, true)
 }
 
 func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
 	var req struct {
-		Script        string `json:"script"`
-		Prompt        string `json:"prompt"`
-		Style         string `json:"style"`
-		NegativeStyle string `json:"negative_style"`
-		Title         string `json:"title"`
-		BackingMusic  *bool  `json:"backing_music"`
-		VocalGender   string `json:"vocal_gender"`
-		Duration      *int32 `json:"duration"`
+		Script        string             `json:"script"`
+		Prompt        string             `json:"prompt"`
+		Style         string             `json:"style"`
+		NegativeStyle string             `json:"negative_style"`
+		Title         string             `json:"title"`
+		BackingMusic  *bool              `json:"backing_music"`
+		VocalGender   string             `json:"vocal_gender"`
+		Duration      *int32             `json:"duration"`
+		Controls      *v0ControlsRequest `json:"controls"`
 	}
 	if len(in.Body) > 0 {
 		if err := json.Unmarshal(in.Body, &req); err != nil {
@@ -839,10 +960,11 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 		return errResp, err
 	}
 
-	genReq := buildBaseAndroidGenerate(in, "", req.Title, req.NegativeStyle, false, captchaToken)
+	genReq := buildBaseAndroidGenerate(in, "v6-mini", req.Title, req.NegativeStyle, false, captchaToken)
 	genReq.Metadata.IsSpeech = true
 	genReq.Metadata.BackingMusic = req.BackingMusic
 	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
+	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
 	isSimple := strings.TrimSpace(req.Script) == ""
 	if !isSimple {
 		genReq.Metadata.CreateMode = "custom"

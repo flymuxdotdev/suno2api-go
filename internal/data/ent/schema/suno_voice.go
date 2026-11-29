@@ -24,8 +24,19 @@ func (SunoVoice) Mixin() []ent.Mixin {
 func (SunoVoice) Fields() []ent.Field {
 	return []ent.Field{
 		field.UUID("api_key_id", uuid.Nil),
-		// Suno voice_recording_id of the sample the voice was created from.
+		// Origin of the voice: "recording" (customer recording) or "generated_clip".
+		field.String("source").Default("recording"),
+		// Source Suno clip ID when source == "generated_clip".
+		field.String("root_clip_id").Default(""),
+		// Suno voice_recording_id of the sample the voice was created from (recording source).
 		field.String("source_recording_id").Default(""),
+		// Object storage key of the archived 44.1 kHz PCM WAV dry-vocal sample
+		// used for cross-account rebuilds when source == "generated_clip".
+		field.Text("sample_object_key").Default(""),
+		// Duration in seconds of the archived sample stored at sample_object_key.
+		field.Float("sample_duration_s").Default(0),
+		// Portrait/cover image URL returned by Suno, when present.
+		field.Text("image_url").Default(""),
 		field.String("name").Default(""),
 		field.Text("description").Default(""),
 		// Language of the verification phrase, as a short code such as "zh".
@@ -48,7 +59,8 @@ func (SunoVoice) Indexes() []ent.Index {
 func (SunoVoice) Annotations() []schema.Annotation {
 	return []schema.Annotation{
 		entsql.Annotation{Checks: map[string]string{
-			"suno_voice_state": "state IN ('ready', 'error')",
+			"suno_voice_state":  "state IN ('ready', 'error')",
+			"suno_voice_source": "source IN ('recording', 'generated_clip')",
 		}},
 	}
 }
