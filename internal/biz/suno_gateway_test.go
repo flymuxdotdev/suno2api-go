@@ -1779,3 +1779,35 @@ func TestSoundsSchedulesV6MiniOnlyAccount(t *testing.T) {
 		t.Fatalf("sounds ResolvedModel = %q, want empty (unmapped)", gotModel)
 	}
 }
+
+func TestSunoGatewayExternalAudioDownloadReturns503WhenPoolEmpty(t *testing.T) {
+	f := newGatewayFixture()
+	drv := &fakeWAVAndExternalDriver{fakeSunoDriver: f.driver}
+	f.uc.drivers[SunoAuthTypeOAuth] = drv
+	store := newMemObjectStore()
+	clips := newMemSunoClipRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, nil, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{drv})
+	f.uc.UseAudioConverter(&fakeAudioConverter{wav: []byte("RIFF\x24\x00\x00\x00WAVEfmt")})
+
+	rawKey, _ := f.addKey(t, "k-empty-pool")
+	ctx := context.Background()
+
+	// MP3 download for an external clip when no active accounts exist must return 503, not 404.
+	rMP3 := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/ext-123/download",
+		Body: []byte(`{"format":"mp3","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "ext-123", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rMP3.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("external mp3 with empty pool = %d %s; want 503", rMP3.StatusCode, rMP3.Body)
+	}
+
+	// WAV worker with empty pool must return a retryable error (non-nil) and NOT write a terminal 404.
+	if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: "ext-123"}, 0, 8); err == nil {
+		t.Fatal("ProcessExportWAV with empty pool returned nil; want retryable error")
+	}
+	if errState, _ := f.stateRepo.TakeWAVExportError(ctx, wavErrorKey("ext-123", nil)); errState != nil {
+		t.Fatalf("expected no terminal WAV error written on retryable empty-pool attempt, got %+v", errState)
+	}
+}

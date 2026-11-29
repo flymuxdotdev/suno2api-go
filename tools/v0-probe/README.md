@@ -43,4 +43,3 @@ make probe-v0 SUNO2API_API_KEY="sk-suno-..." PROBE_ARGS="--suite=free --clip-id=
 ## Notes
 
 - `voice_extend` (`POST /v0/audio/{id}/extensions` with `voice_id` / `task: "vox_extend"`) automatically extends the voice-created clip from `voice_create_audio` (when running `--suite=voice` or `--suite=all`). Live probes confirmed that Suno's upstream `vox_extend` silently stalls in `submitted` when given a non-voice clip, whereas extending a `vox` clip completes normally (~15s). When running `--only=voice_extend` standalone, pass a `vox`-generated `--clip-id`.
-

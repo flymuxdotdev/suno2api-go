@@ -189,8 +189,9 @@ func classifyUpstreamParts(status int, code, msg string) *SunoFailoverError {
 		fe.Scope, fe.Action, fe.ErrType = ScopeAccountCapability, ActionFailover, UsageErrNoAccount
 	case code == SunoCodePreviewUnresolved:
 		// Suno returned extra clips that could not be sorted cleanly; try
-		// another account without penalizing this one.
-		fe.Scope, fe.Action, fe.ErrType, fe.RetryableLater = ScopeAccountCapability, ActionFailover, UsageErrUpstreamError, true
+		// another account in this round without penalizing this one, but never
+		// requeue later (each attempt already spent real upstream credits).
+		fe.Scope, fe.Action, fe.ErrType = ScopeAccountCapability, ActionFailover, UsageErrUpstreamError
 	case code == SunoCodeWAFChallenge:
 		fe.Scope, fe.Action, fe.Effect = ScopeAccount, ActionFailover, EffectCooldown
 		fe.CooldownReason, fe.ErrType, fe.RetryableLater = cooldownUpstream, UsageErrUpstreamError, true

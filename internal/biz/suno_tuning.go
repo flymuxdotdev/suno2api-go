@@ -61,7 +61,11 @@ type SunoTuning struct {
 	StaleAfter time.Duration
 	// How often clips still being made are looked at.
 	ClipSweepInterval time.Duration
-	// FailoverAttempts is how many accounts one request may be tried on.
+	// FailoverAttempts caps how many account-health failures (auth, rate limit,
+	// quota, upstream 5xx, transport) one request may fail over across. Account
+	// capability mismatches (missing plan feature, excluded model, full voice
+	// slots) do not burn this budget and are bounded separately by
+	// max(2*FailoverAttempts, 10).
 	FailoverAttempts int
 }
 

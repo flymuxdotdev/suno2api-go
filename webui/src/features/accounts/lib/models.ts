@@ -34,7 +34,7 @@ export type ModelMappingEntry = {
   to: string
 }
 
-export type PresetModelMapping = {
+type PresetModelMapping = {
   label: string
   from: string
   to: string
@@ -176,7 +176,7 @@ export type EffectiveAccountModel = AccountModel & {
 }
 
 /** Normalizes known /v0/ aliases to their Studio MV while preserving custom IDs. */
-export function resolveDisplayMV(target: string): string {
+function resolveDisplayMV(target: string): string {
   const trimmed = target.trim()
   switch (trimmed.toLowerCase()) {
     case 'auto':

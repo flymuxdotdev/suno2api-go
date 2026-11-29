@@ -416,7 +416,8 @@ func (uc *SettingUsecase) Auth(ctx context.Context) (AuthSettings, error) {
 }
 
 func (uc *SettingUsecase) SaveAuth(ctx context.Context, s AuthSettings) (AuthSettings, error) {
-	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+	p, err := Require(ctx, PermSettingUpdate)
+	if err != nil {
 		return AuthSettings{}, err
 	}
 	existing, err := loadAuthSettings(ctx, uc.settings)
@@ -438,6 +439,9 @@ func (uc *SettingUsecase) SaveAuth(ctx context.Context, s AuthSettings) (AuthSet
 	valid, err := ValidateAuthSettings(s)
 	if err != nil {
 		return AuthSettings{}, err
+	}
+	if !strings.EqualFold(strings.TrimRight(strings.TrimSpace(valid.PublicBaseURL), "/"), strings.TrimRight(strings.TrimSpace(existing.PublicBaseURL), "/")) && !p.Access.IsSuper {
+		return AuthSettings{}, ErrForbidden
 	}
 	if err := uc.settings.Save(ctx, settingAuth, valid); err != nil {
 		return AuthSettings{}, err

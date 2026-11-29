@@ -325,10 +325,18 @@ func (uc *SettingUsecase) ObjectStorage(ctx context.Context) (ObjectStorageSetti
 	}, nil
 }
 
+func objectStorageRouteChanged(cur storedObjectStorageSettings, next ObjectStorageSettingsInput) bool {
+	return !strings.EqualFold(normalizeObjectStorageEndpoint(next.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
+		!strings.EqualFold(normalizeObjectStorageEndpoint(next.PublicEndpoint), normalizeObjectStorageEndpoint(cur.PublicEndpoint)) ||
+		strings.TrimSpace(next.Bucket) != strings.TrimSpace(cur.Bucket) ||
+		strings.Trim(strings.TrimSpace(next.KeyPrefix), "/") != strings.Trim(strings.TrimSpace(cur.KeyPrefix), "/")
+}
+
 // SaveObjectStorage validates and stores the S3-compatible object storage
 // settings, keeping the stored encrypted secret key when SecretKey is empty.
 func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorageSettingsInput) (ObjectStorageSettings, error) {
-	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+	p, err := Require(ctx, PermSettingUpdate)
+	if err != nil {
 		return ObjectStorageSettings{}, err
 	}
 	existing, err := loadStoredObjectStorage(ctx, uc.settings)
@@ -339,6 +347,9 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 	clean, err := validateObjectStorageInput(in, existing.SecretKeyBox != "" && !targetChanged)
 	if err != nil {
 		return ObjectStorageSettings{}, err
+	}
+	if objectStorageRouteChanged(existing, clean) && !p.Access.IsSuper {
+		return ObjectStorageSettings{}, ErrForbidden
 	}
 	secretBox := existing.SecretKeyBox
 	if targetChanged {
@@ -379,8 +390,12 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 // TestObjectStorage verifies connectivity and bucket existence using the
 // submitted configuration (or the stored secret key when SecretKey is empty).
 func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorageSettingsInput) (ObjectStorageTestResult, error) {
-	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+	p, err := Require(ctx, PermSettingUpdate)
+	if err != nil {
 		return ObjectStorageTestResult{}, err
+	}
+	if !p.Access.IsSuper {
+		return ObjectStorageTestResult{}, ErrForbidden
 	}
 	existing, err := loadStoredObjectStorage(ctx, uc.settings)
 	if err != nil {

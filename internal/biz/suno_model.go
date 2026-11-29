@@ -213,14 +213,17 @@ func ResolveAccountModel(acc *SunoAccount, requestedModel, defaultStudioMV strin
 			}
 		}
 	}
-	if len(acc.Models) > 0 && accountHasModel(acc, req, defMV) {
-		return defMV, true
+	if len(acc.Models) > 0 {
+		if mv, ok := matchAccountModel(acc, req, defMV); ok {
+			return mv, true
+		}
 	}
 	return "", false
 }
 
 // ResolveUpstreamMV returns the Studio MV to submit upstream for acc given
-// the client's requested model name, honoring account-level model_mapping.
+// the client's requested model name, honoring account-level model_mapping and
+// custom whitelist entries.
 func ResolveUpstreamMV(acc *SunoAccount, requestedModel string) string {
 	req := strings.TrimSpace(requestedModel)
 	defMV := StudioModelFor(req)
@@ -231,47 +234,51 @@ func ResolveUpstreamMV(acc *SunoAccount, requestedModel string) string {
 			}
 		}
 	}
+	if acc != nil && len(acc.Models) > 0 {
+		if mv, ok := matchAccountModel(acc, req, defMV); ok {
+			return mv
+		}
+	}
 	return defMV
 }
 
-// accountHasModel checks whether acc.Models explicitly lists the requested or
-// default Studio model.
-func accountHasModel(acc *SunoAccount, requestedModel, defaultStudioMV string) bool {
+// matchAccountModel checks whether acc.Models explicitly lists the requested or
+// default Studio model, returning the matched entry's Studio MV so custom model
+// names preserve their configured MV instead of falling back to the default MV.
+func matchAccountModel(acc *SunoAccount, requestedModel, defaultStudioMV string) (string, bool) {
 	if acc == nil || len(acc.Models) == 0 {
-		return false
+		return "", false
 	}
 	req := strings.TrimSpace(requestedModel)
 	if req != "" && !isKnownModelOrStudioMV(req) {
 		for _, m := range acc.Models {
-			if strings.EqualFold(strings.TrimSpace(m.MV), req) || strings.EqualFold(strings.TrimSpace(m.Name), req) {
-				return true
+			mv := strings.TrimSpace(m.MV)
+			name := strings.TrimSpace(m.Name)
+			if strings.EqualFold(mv, req) || strings.EqualFold(name, req) {
+				if mv != "" {
+					return mv, true
+				}
+				return req, true
 			}
 		}
-		return false
+		return "", false
 	}
 	target := strings.ToLower(strings.TrimSpace(defaultStudioMV))
 	if target == "" {
-		return false
+		return "", false
 	}
 	for _, m := range acc.Models {
-		mv := strings.ToLower(strings.TrimSpace(m.MV))
-		if mv == target {
-			return true
+		mvRaw := strings.TrimSpace(m.MV)
+		if strings.ToLower(mvRaw) == target {
+			return mvRaw, true
 		}
-		if mv == "" {
+		if mvRaw == "" {
 			if name := strings.TrimSpace(m.Name); name != "" && strings.EqualFold(StudioModelFor(name), target) {
-				return true
+				return defaultStudioMV, true
 			}
 		}
 	}
-	return false
-}
-
-// accountLacksModel reports whether an account's configured model whitelist or
-// mapping excludes the given Studio model.
-func accountLacksModel(acc *SunoAccount, studioModel string) bool {
-	_, allowed := ResolveAccountModel(acc, "", studioModel)
-	return !allowed
+	return "", false
 }
 
 // normalizeAccountModels trims, fills missing MV/Name/Label from canonical

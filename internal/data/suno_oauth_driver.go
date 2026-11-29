@@ -1287,7 +1287,9 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 		return handleS3UploadError(err)
 	}
 
-	// Step 3: Notify Studio that S3 upload finished.
+	// Step 3: Notify Studio that S3 upload finished. Refresh the JWT first in
+	// case a large upload outlasted the token's remaining lifetime.
+	in.AccessToken = freshAccessToken(ctx, in)
 	finishPath := "/api/uploads/audio/" + url.PathEscape(upload.ID) + "/upload-finish/"
 	status, raw, err = d.doStudioJSON(ctx, doer, fhttp.MethodPost, finishPath, in.AccessToken, map[string]any{
 		"upload_type":                "file_upload",

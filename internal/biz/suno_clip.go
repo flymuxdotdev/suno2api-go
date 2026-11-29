@@ -410,13 +410,13 @@ func NewSunoClipPipelineUsecase(
 		}
 	}
 	uc := &SunoClipPipelineUsecase{
-		clips:    clips,
-		tasks:    tasks,
-		queue:    queue,
-		store:    store,
-		accounts: accounts,
-		tokens:   tokens,
-		proxies:  proxies,
+		clips:     clips,
+		tasks:     tasks,
+		queue:     queue,
+		store:     store,
+		accounts:  accounts,
+		tokens:    tokens,
+		proxies:   proxies,
 		drivers:   dm,
 		tuning:    DefaultSunoTuning(),
 		now:       func() time.Time { return time.Now().UTC() },
@@ -1254,7 +1254,9 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 
 	ready := ClipMediaReady
 	empty := ""
-	updated, applied, err := uc.clips.UpdateMedia(ctx, clip.ClipID, SunoClipMediaUpdate{
+	sctx, scancel := settleCtx(ctx)
+	defer scancel()
+	updated, applied, err := uc.clips.UpdateMedia(sctx, clip.ClipID, SunoClipMediaUpdate{
 		MediaStatus:     &ready,
 		ErrorStage:      &empty,
 		ErrorMessage:    &empty,
@@ -1264,7 +1266,7 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 		return err
 	}
 	if applied {
-		uc.emit(ctx, ClipEventMediaReady, updated)
+		uc.emit(sctx, ClipEventMediaReady, updated)
 	}
 	return nil
 }
@@ -1517,7 +1519,14 @@ func (uc *SunoClipPipelineUsecase) settleTask(ctx context.Context, task *SunoTas
 		var typ ClipEventType
 		switch c.UpstreamStatus {
 		case ClipUpstreamComplete:
-			typ = ClipEventUpstreamCompleted
+			switch c.MediaStatus {
+			case ClipMediaReady:
+				typ = ClipEventMediaReady
+			case ClipMediaFailed:
+				typ = ClipEventMediaFailed
+			default:
+				typ = ClipEventUpstreamCompleted
+			}
 		case ClipUpstreamError:
 			typ = ClipEventUpstreamFailed
 		case ClipUpstreamUnknown:
@@ -1547,10 +1556,12 @@ func sweepAttempt(now time.Time) int {
 // MarkMediaIngestFailed records media ingestion failure while preserving
 // upstream_status=complete so external billing never mistakes it for generation failure.
 func (uc *SunoClipPipelineUsecase) MarkMediaIngestFailed(ctx context.Context, clipID, reason string) {
+	sctx, scancel := settleCtx(ctx)
+	defer scancel()
 	failed := ClipMediaFailed
 	stage := ClipErrStageMediaIngest
 	msg := sanitizeClientError(reason, "media ingestion failed")
-	updated, applied, err := uc.clips.UpdateMedia(ctx, clipID, SunoClipMediaUpdate{
+	updated, applied, err := uc.clips.UpdateMedia(sctx, clipID, SunoClipMediaUpdate{
 		MediaStatus:  &failed,
 		ErrorStage:   &stage,
 		ErrorMessage: &msg,
@@ -1560,7 +1571,7 @@ func (uc *SunoClipPipelineUsecase) MarkMediaIngestFailed(ctx context.Context, cl
 		return
 	}
 	if applied {
-		uc.emit(ctx, ClipEventMediaFailed, updated)
+		uc.emit(sctx, ClipEventMediaFailed, updated)
 	}
 }
 

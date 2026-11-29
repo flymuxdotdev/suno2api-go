@@ -886,3 +886,49 @@ func TestPipelineHygieneFixes(t *testing.T) {
 		t.Fatalf("BuildLocalDownloadResponse wav err = %v; want ErrSunoUnsupportedFormat", err)
 	}
 }
+
+func TestSunoClipSettleTaskReplaysMediaReadyForStuckUsageLog(t *testing.T) {
+	ctx := context.Background()
+	p := newPipelineFixture(t, nil)
+	logs := &memSunoUsageLogRepo{}
+	p.pipeline.AddObserver(NewUsageLogClipObserver(logs))
+
+	taskID := uuid.New()
+	reqID := "req-stuck-media-log"
+	acc := p.addAccount(t, "acc-1", 1, "tok-1")
+	_, key := p.addKey(t, "k-1")
+
+	if err := p.tasks.Create(ctx, &SunoTask{
+		ID: taskID, RequestID: reqID, APIKeyID: key.ID, AccountID: &acc.ID,
+		Operation: "generate", Status: ClipUpstreamComplete,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-ready-1", TaskID: &taskID, RequestID: reqID, AccountID: acc.ID, APIKeyID: key.ID,
+		Title: "Done Song", UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := logs.Create(ctx, &SunoUsageLog{
+		ID: reqID, TaskID: taskID.String(), KeyID: key.ID, KeyName: key.Name,
+		Operation: "generate", Endpoint: "POST /v0/audio", Status: UsageStatusRunning,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	task, err := p.tasks.Get(ctx, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.pipeline.settleTask(ctx, task) {
+		t.Fatal("settleTask returned false; want true")
+	}
+	entry, err := logs.GetByRequestID(ctx, reqID)
+	if err != nil || entry == nil {
+		t.Fatalf("usage log missing: err=%v", err)
+	}
+	if entry.Status != UsageStatusSuccess {
+		t.Fatalf("usage log status = %q; want %q after settleTask replays ClipEventMediaReady", entry.Status, UsageStatusSuccess)
+	}
+}

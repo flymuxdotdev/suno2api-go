@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -250,5 +251,141 @@ func TestMailSettingsLifecycle(t *testing.T) {
 	}
 	if saved.SMTPPasswordSet {
 		t.Fatal("expected stored SMTP password to be cleared when host changes")
+	}
+}
+
+func TestDelegatedSettingRoleCannotChangeSensitiveTargetsOrProbe(t *testing.T) {
+	repo := newMemSettingRepo()
+	box, err := secure.NewBox(strings.Repeat("z", 32), "test-settings-rbac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	capProv := &fakeCaptchaProvider{balance: 10}
+	storageTester := &fakeStorageTester{exists: true}
+	voiceFactory := &stubVoiceClonerFactory{aacSupported: true}
+	uc := NewSettingUsecase(repo, nil, box, nil, capProv, storageTester, nil, voiceFactory, nil)
+
+	super := superCtx()
+	delegated := WithPrincipal(context.Background(), &Principal{
+		User:   &User{Email: "ops@example.com"},
+		Access: &Access{Permissions: []string{PermSettingRead, PermSettingUpdate}},
+	})
+
+	// Seed baseline settings as super admin.
+	if _, err := uc.SaveAuth(super, AuthSettings{
+		PublicBaseURL:           "https://suno.example.com",
+		SessionTTLSeconds:       3600,
+		EmailVerifyTTLSeconds:   3600,
+		PasswordResetTTLSeconds: 1800,
+	}); err != nil {
+		t.Fatalf("seed SaveAuth: %v", err)
+	}
+	if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+		Enabled:        true,
+		Endpoint:       "https://s3.example.com",
+		PublicEndpoint: "https://cdn.example.com",
+		Region:         "us-east-1",
+		Bucket:         "media",
+		AccessKey:      "ak",
+		SecretKey:      "sk",
+		KeyPrefix:      "prod",
+	}); err != nil {
+		t.Fatalf("seed SaveObjectStorage: %v", err)
+	}
+	if _, err := uc.SaveVoice(super, VoiceSettingsInput{
+		Enabled:        true,
+		Provider:       VoiceProviderVolcengine,
+		BaseURL:        "https://openspeech.bytedance.com",
+		APIKey:         "voice-key",
+		TimeoutSeconds: 45,
+	}); err != nil {
+		t.Fatalf("seed SaveVoice: %v", err)
+	}
+	if _, err := uc.SaveCaptcha(super, CaptchaSettingsInput{
+		Enabled:        true,
+		Provider:       CaptchaProviderYesCaptcha,
+		BaseURL:        "https://api.yescaptcha.com",
+		ClientKey:      "cap-key",
+		TimeoutSeconds: 45,
+	}); err != nil {
+		t.Fatalf("seed SaveCaptcha: %v", err)
+	}
+
+	// #1: Delegated admin cannot change PublicBaseURL, but can update TTLs when URL is unchanged.
+	if _, err := uc.SaveAuth(delegated, AuthSettings{
+		PublicBaseURL:           "https://attacker.example.com",
+		SessionTTLSeconds:       3600,
+		EmailVerifyTTLSeconds:   3600,
+		PasswordResetTTLSeconds: 1800,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("delegated SaveAuth PublicBaseURL change err = %v; want ErrForbidden", err)
+	}
+	if _, err := uc.SaveAuth(delegated, AuthSettings{
+		PublicBaseURL:           "https://suno.example.com",
+		SessionTTLSeconds:       7200,
+		EmailVerifyTTLSeconds:   3600,
+		PasswordResetTTLSeconds: 1800,
+	}); err != nil {
+		t.Fatalf("delegated SaveAuth TTL-only change failed: %v", err)
+	}
+
+	// #2: Delegated admin cannot change S3 route fields or call TestObjectStorage.
+	for _, tc := range []struct {
+		name string
+		in   ObjectStorageSettingsInput
+	}{
+		{"endpoint", ObjectStorageSettingsInput{Enabled: true, Endpoint: "https://evil.example.com", PublicEndpoint: "https://cdn.example.com", Region: "us-east-1", Bucket: "media", AccessKey: "ak", SecretKey: "sk", KeyPrefix: "prod"}},
+		{"publicEndpoint", ObjectStorageSettingsInput{Enabled: true, Endpoint: "https://s3.example.com", PublicEndpoint: "https://evil-cdn.example.com", Region: "us-east-1", Bucket: "media", AccessKey: "ak", SecretKey: "sk", KeyPrefix: "prod"}},
+		{"bucket", ObjectStorageSettingsInput{Enabled: true, Endpoint: "https://s3.example.com", PublicEndpoint: "https://cdn.example.com", Region: "us-east-1", Bucket: "evil-bucket", AccessKey: "ak", KeyPrefix: "prod"}},
+		{"keyPrefix", ObjectStorageSettingsInput{Enabled: true, Endpoint: "https://s3.example.com", PublicEndpoint: "https://cdn.example.com", Region: "us-east-1", Bucket: "media", AccessKey: "ak", KeyPrefix: "evil"}},
+	} {
+		if _, err := uc.SaveObjectStorage(delegated, tc.in); !errors.Is(err, ErrForbidden) {
+			t.Errorf("delegated SaveObjectStorage(%s) err = %v; want ErrForbidden", tc.name, err)
+		}
+	}
+	if _, err := uc.SaveObjectStorage(delegated, ObjectStorageSettingsInput{
+		Enabled: true, Endpoint: "https://s3.example.com", PublicEndpoint: "https://cdn.example.com",
+		Region: "ap-northeast-1", Bucket: "media", AccessKey: "ak", KeyPrefix: "prod",
+	}); err != nil {
+		t.Fatalf("delegated SaveObjectStorage non-route change failed: %v", err)
+	}
+	if _, err := uc.TestObjectStorage(delegated, ObjectStorageSettingsInput{
+		Endpoint: "https://s3.example.com", Bucket: "media", AccessKey: "ak",
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("delegated TestObjectStorage err = %v; want ErrForbidden", err)
+	}
+
+	// #2: Delegated admin cannot change Voice BaseURL or call TestVoice.
+	if _, err := uc.SaveVoice(delegated, VoiceSettingsInput{
+		Enabled: true, Provider: VoiceProviderVolcengine, BaseURL: "https://evil.example.com", APIKey: "k2", TimeoutSeconds: 45,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("delegated SaveVoice BaseURL change err = %v; want ErrForbidden", err)
+	}
+	if _, err := uc.SaveVoice(delegated, VoiceSettingsInput{
+		Enabled: true, Provider: VoiceProviderVolcengine, BaseURL: "https://openspeech.bytedance.com", TimeoutSeconds: 60,
+	}); err != nil {
+		t.Fatalf("delegated SaveVoice timeout-only change failed: %v", err)
+	}
+	if _, err := uc.TestVoice(delegated, VoiceSettingsInput{
+		Provider: VoiceProviderVolcengine, BaseURL: "https://openspeech.bytedance.com",
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("delegated TestVoice err = %v; want ErrForbidden", err)
+	}
+
+	// #2: Delegated admin cannot change Captcha BaseURL or call TestCaptcha.
+	if _, err := uc.SaveCaptcha(delegated, CaptchaSettingsInput{
+		Enabled: true, Provider: CaptchaProviderYesCaptcha, BaseURL: "https://evil.example.com", ClientKey: "k2", TimeoutSeconds: 45,
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("delegated SaveCaptcha BaseURL change err = %v; want ErrForbidden", err)
+	}
+	if _, err := uc.SaveCaptcha(delegated, CaptchaSettingsInput{
+		Enabled: true, Provider: CaptchaProviderYesCaptcha, BaseURL: "https://api.yescaptcha.com", TimeoutSeconds: 60,
+	}); err != nil {
+		t.Fatalf("delegated SaveCaptcha timeout-only change failed: %v", err)
+	}
+	if _, err := uc.TestCaptcha(delegated, CaptchaSettingsInput{
+		Provider: CaptchaProviderYesCaptcha, BaseURL: "https://api.yescaptcha.com",
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("delegated TestCaptcha err = %v; want ErrForbidden", err)
 	}
 }

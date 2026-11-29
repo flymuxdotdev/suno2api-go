@@ -259,7 +259,8 @@ func (uc *SettingUsecase) Captcha(ctx context.Context) (CaptchaSettings, error) 
 // SaveCaptcha validates and stores the captcha settings, keeping the stored
 // encrypted client key when ClientKey is empty.
 func (uc *SettingUsecase) SaveCaptcha(ctx context.Context, in CaptchaSettingsInput) (CaptchaSettings, error) {
-	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+	p, err := Require(ctx, PermSettingUpdate)
+	if err != nil {
 		return CaptchaSettings{}, err
 	}
 	existing, err := loadStoredCaptcha(ctx, uc.settings)
@@ -271,11 +272,17 @@ func (uc *SettingUsecase) SaveCaptcha(ctx context.Context, in CaptchaSettingsInp
 		inProvider = CaptchaProviderYesCaptcha
 	}
 	inBaseURL := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
-	targetChanged := existing.ClientKeyBox != "" && (inProvider != existing.Provider || !strings.EqualFold(inBaseURL, existing.BaseURL))
+	routeChanged := inProvider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
+		!strings.EqualFold(inBaseURL, strings.TrimRight(strings.TrimSpace(existing.BaseURL), "/"))
+	targetChanged := existing.ClientKeyBox != "" && routeChanged
 	canReuseKey := existing.ClientKeyBox != "" && !targetChanged
 	provider, baseURL, timeout, err := validateCaptchaInput(in, canReuseKey)
 	if err != nil {
 		return CaptchaSettings{}, err
+	}
+	if (provider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
+		!strings.EqualFold(baseURL, strings.TrimRight(strings.TrimSpace(existing.BaseURL), "/"))) && !p.Access.IsSuper {
+		return CaptchaSettings{}, ErrForbidden
 	}
 	keyBox := existing.ClientKeyBox
 	if targetChanged {
@@ -306,8 +313,12 @@ func (uc *SettingUsecase) SaveCaptcha(ctx context.Context, in CaptchaSettingsInp
 // TestCaptcha checks connectivity and balance against the captcha provider.
 // When ClientKey is empty, the previously stored key is unsealed and tested.
 func (uc *SettingUsecase) TestCaptcha(ctx context.Context, in CaptchaSettingsInput) (CaptchaTestResult, error) {
-	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+	p, err := Require(ctx, PermSettingUpdate)
+	if err != nil {
 		return CaptchaTestResult{}, err
+	}
+	if !p.Access.IsSuper {
+		return CaptchaTestResult{}, ErrForbidden
 	}
 	existing, err := loadStoredCaptcha(ctx, uc.settings)
 	if err != nil {

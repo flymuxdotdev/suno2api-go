@@ -339,6 +339,7 @@ const (
 // SunoVoiceFromAudioPayload is the Asynq payload for TaskSunoVoiceFromAudio.
 type SunoVoiceFromAudioPayload struct {
 	TaskID      uuid.UUID  `json:"task_id"`
+	VoiceID     uuid.UUID  `json:"voice_id,omitempty"`
 	RequestID   string     `json:"request_id"`
 	APIKeyID    uuid.UUID  `json:"api_key_id"`
 	APIKeyName  string     `json:"api_key_name"`

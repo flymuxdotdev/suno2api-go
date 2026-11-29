@@ -176,11 +176,11 @@ func (r *memSunoClipRepo) stamp() time.Time {
 }
 
 type memSunoTaskRepo struct {
-	mu    sync.Mutex
-	tasks map[uuid.UUID]*SunoTask
-	now   func() time.Time
-	// clips, when set, lets ListUnsettled see the task's clips.
-	clips SunoClipRepo
+	mu               sync.Mutex
+	tasks            map[uuid.UUID]*SunoTask
+	now              func() time.Time
+	clips            SunoClipRepo
+	failUpdateStatus error
 }
 
 func newMemSunoTaskRepo() *memSunoTaskRepo {
@@ -284,6 +284,11 @@ func (r *memSunoTaskRepo) MarkSubmitted(_ context.Context, id, accountID uuid.UU
 func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd SunoTaskUpdate) (*SunoTask, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.failUpdateStatus != nil {
+		err := r.failUpdateStatus
+		r.failUpdateStatus = nil
+		return nil, false, err
+	}
 	t, ok := r.tasks[id]
 	if !ok {
 		return nil, false, ErrSunoTaskNotFound

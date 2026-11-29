@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -270,6 +272,91 @@ func TestVoiceFromAudioOwnerAlreadyExistsFallsBackToCrossAccountBind(t *testing.
 		logEntry.Attempts[1].AccountID != accB.ID.String() ||
 		logEntry.Attempts[1].Outcome != UsageStatusSuccess {
 		t.Fatalf("cross-account fallback attempts = %+v; want #1 fail(accA) -> #2 success(accB)", logEntry.Attempts)
+	}
+}
+
+func TestVoiceFromAudioIdempotentWhenTaskUpdateFailsAndRetries(t *testing.T) {
+	ctx := context.Background()
+	f := newVoiceFixture(t)
+	f.audio.wav = makeMonoPCM16WAV(12)
+	f.audio.duration = 12.0
+
+	rawKey, key := f.addKey(t, "idempotent-key")
+	accA := f.addAccount(t, "owner-acc", 1, "tok-a")
+	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "song-idem-1",
+		AccountID:    accA.ID,
+		APIKeyID:     key.ID,
+	}})
+
+	var createCalls int
+	f.driver.clipCreateFn = func(_ SunoUpstreamRequest, req SunoCreateClipVoiceRequest) (*SunoPersona, error) {
+		createCalls++
+		return &SunoPersona{
+			ID:          "studio-persona-idem",
+			Name:        req.Name,
+			PersonaType: "vox",
+			Source:      VoiceSourceGeneratedClip,
+			RootClipID:  req.RootClipID,
+		}, nil
+	}
+
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		RequestID:   "req-vfa-idem",
+		Method:      http.MethodPost,
+		Path:        "/v0/voices/from-audio",
+		ContentType: "application/json",
+		Body:        []byte(`{"audio_id":"song-idem-1","name":"Idem Singer"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:  VoiceOperationEnroll,
+			VoiceStep:  VoiceStepFromAudio,
+			Capability: SunoCapVoiceEnroll,
+			VoiceFromAudio: SunoVoiceFromAudioParams{
+				AudioID:     "song-idem-1",
+				Name:        "Idem Singer",
+				VocalStartS: 0,
+				VocalEndS:   25,
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueue status=%d body=%s", resp.StatusCode, resp.Body)
+	}
+	payload, _ := f.queue.popFromAudio()
+
+	// Inject a one-shot DB failure on tasks.UpdateStatus after EnrolClipVoice succeeds.
+	f.tasks.failUpdateStatus = errors.New("transient postgres error")
+	if err := f.voiceUC.ProcessVoiceFromAudio(ctx, payload); err == nil {
+		t.Fatal("expected first ProcessVoiceFromAudio to return UpdateStatus error for retry")
+	}
+
+	// Retry the exact same payload: must resume idempotently without duplicating voice, sample, or upstream calls.
+	if err := f.voiceUC.ProcessVoiceFromAudio(ctx, payload); err != nil {
+		t.Fatalf("retry ProcessVoiceFromAudio: %v", err)
+	}
+	extractCalls := 0
+	for _, c := range f.driver.calls {
+		if c == "clip-vox-stem" || strings.HasPrefix(c, "clip-vox-stem") {
+			extractCalls++
+		}
+	}
+	if extractCalls != 1 || createCalls != 1 {
+		t.Fatalf("upstream calls = (extract=%d, create=%d); want (1, 1)", extractCalls, createCalls)
+	}
+	if len(f.voices.voices) != 1 {
+		t.Fatalf("voices persisted = %d; want 1", len(f.voices.voices))
+	}
+	if len(f.store.objects) != 1 {
+		t.Fatalf("S3 sample objects = %d; want 1", len(f.store.objects))
+	}
+	task, err := f.tasks.Get(ctx, payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamComplete || task.Result == nil || task.Result.Voice == nil {
+		t.Fatalf("task after retry = %+v err=%v; want complete with Voice", task, err)
+	}
+	if task.Result.Voice.ID != payload.VoiceID.String() {
+		t.Fatalf("task voice id = %s; want payload voice id %s", task.Result.Voice.ID, payload.VoiceID)
 	}
 }
 

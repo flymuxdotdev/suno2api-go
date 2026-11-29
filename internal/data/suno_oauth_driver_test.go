@@ -365,6 +365,9 @@ func TestSunoOAuthDriverFourStepUploadWithRedirect(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		case "/api/uploads/audio/up-1/upload-finish/":
 			finished = true
+			if gotAuth := r.Header.Get("Authorization"); gotAuth != "Bearer jwt-refreshed" {
+				t.Errorf("audio upload-finish Authorization = %q; want Bearer jwt-refreshed", gotAuth)
+			}
 			w.WriteHeader(http.StatusOK)
 		case "/api/uploads/audio/up-1/":
 			pollCount++
@@ -400,6 +403,9 @@ func TestSunoOAuthDriverFourStepUploadWithRedirect(t *testing.T) {
 		ContentType: mw.FormDataContentType(),
 		Body:        reqBuf.Bytes(),
 		AccessToken: "jwt-1",
+		FreshToken: func(_ context.Context) (string, error) {
+			return "jwt-refreshed", nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("Forward upload: %v", err)

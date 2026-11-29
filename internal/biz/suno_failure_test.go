@@ -70,6 +70,14 @@ func TestClassifyUpstreamFailure(t *testing.T) {
 		ok(fe, UsageErrBadRequest, false, EffectNone)
 	})
 
+	t.Run("preview_unresolved fails over in-round without delayed requeue", func(t *testing.T) {
+		fe := classifyUpstreamFailure(http.StatusBadGateway, []byte(`{"error":"could not tell samples apart","code":"`+SunoCodePreviewUnresolved+`"}`))
+		ok(fe, UsageErrUpstreamError, true, EffectNone)
+		if fe.Scope != ScopeAccountCapability || fe.CountsAgainstAccount() || fe.RetryableLater {
+			t.Fatalf("preview_unresolved = %+v; want ScopeAccountCapability, RetryableLater=false", fe)
+		}
+	})
+
 	t.Run("another 403 is the client's", func(t *testing.T) {
 		fe := classifyUpstreamFailure(http.StatusForbidden, []byte(`{"error":"Not allowed.","code":"forbidden"}`))
 		ok(fe, UsageErrBadRequest, false, EffectNone)

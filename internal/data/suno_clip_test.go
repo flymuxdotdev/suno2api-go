@@ -327,6 +327,35 @@ func TestSunoTaskRepoListUnsettledIntegration(t *testing.T) {
 	ended := mk(biz.ClipUpstreamComplete, biz.ClipUpstreamError)
 	open := mk(biz.ClipUpstreamComplete, biz.ClipUpstreamStreaming)
 	empty := mk()
+
+	// Also create a task whose upstream status is already complete and whose
+	// clip media is ready, yet its usage log is still stuck in "running".
+	stuckLogTaskID := uuid.New()
+	stuckReqID := "req-" + stuckLogTaskID.String()
+	if err := tasks.Create(ctx, &biz.SunoTask{
+		ID: stuckLogTaskID, RequestID: stuckReqID, APIKeyID: keyID, AccountID: &accID,
+		Operation: "generate", Status: biz.ClipUpstreamComplete,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := clips.UpsertSubmitted(ctx, &biz.SunoClip{
+		ClipID: stuckLogTaskID.String() + "-a", TaskID: &stuckLogTaskID, AccountID: accID, APIKeyID: keyID,
+		UpstreamStatus: biz.ClipUpstreamComplete, MediaStatus: biz.ClipMediaReady,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	usageLogs := NewSunoUsageLogRepo(d)
+	if err := usageLogs.Create(ctx, &biz.SunoUsageLog{
+		ID: stuckReqID, TaskID: stuckLogTaskID.String(), At: now.Add(-time.Hour),
+		KeyID: keyID, KeyName: "k1", Operation: "generate", Endpoint: "POST /v0/audio",
+		Status: biz.UsageStatusRunning,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.db.SunoTask.Update().Where(sunotask.IDEQ(stuckLogTaskID)).SetUpdatedAt(now.Add(-time.Hour)).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+
 	got, err := tasks.ListUnsettled(ctx, now.Add(-time.Minute), 100)
 	if err != nil {
 		t.Fatal(err)
@@ -335,7 +364,7 @@ func TestSunoTaskRepoListUnsettledIntegration(t *testing.T) {
 	for _, task := range got {
 		ids[task.ID] = true
 	}
-	if !ids[ended] || ids[open] || ids[empty] {
-		t.Fatalf("unsettled = %v; want only the task whose clips have all ended", ids)
+	if !ids[ended] || !ids[stuckLogTaskID] || ids[open] || ids[empty] {
+		t.Fatalf("unsettled = %v; want ended + stuckLogTaskID only", ids)
 	}
 }

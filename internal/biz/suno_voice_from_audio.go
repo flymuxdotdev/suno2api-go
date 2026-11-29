@@ -94,6 +94,7 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceFromAudio(
 
 	payload := SunoVoiceFromAudioPayload{
 		TaskID:      taskID,
+		VoiceID:     uuid.New(),
 		RequestID:   reqID,
 		APIKeyID:    key.ID,
 		APIKeyName:  key.Name,
@@ -207,6 +208,66 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		return nil
 	}
 
+	voiceID := p.VoiceID
+	if voiceID == uuid.Nil {
+		voiceID = p.TaskID
+	}
+
+	var attempts []SunoUsageAttempt
+	if uc.logs != nil && p.RequestID != "" {
+		if existing, lerr := uc.logs.GetByRequestID(ctx, p.RequestID); lerr == nil && existing != nil {
+			attempts = append(attempts, existing.Attempts...)
+		}
+	}
+
+	// Idempotent resume: if a previous worker attempt already persisted this
+	// voice (and archived its S3 sample) before tasks.UpdateStatus or bind
+	// failed, reuse that voice instead of creating a duplicate voice/sample.
+	if existingVoice, verr := uc.voices.GetVoice(ctx, voiceID); verr != nil && !errors.Is(verr, ErrSunoVoiceNotFound) {
+		return verr
+	} else if existingVoice != nil {
+		readyInst, rerr := uc.voices.ReadyVoiceInstance(ctx, existingVoice.ID)
+		if rerr != nil {
+			return rerr
+		}
+		if readyInst != nil {
+			var boundAcc *SunoAccount
+			if ba, aerr := uc.accounts.Get(ctx, readyInst.AccountID); aerr == nil && ba != nil {
+				boundAcc = ba
+			}
+			return uc.settleVoiceFromAudioSuccess(ctx, p, existingVoice, boundAcc, attempts)
+		}
+		if uc.Rebuildable(ctx) {
+			boundInst, bindAttempts, bindErr := uc.bind(ctx, existingVoice, SunoVoiceBindPayload{
+				VoiceID:    existingVoice.ID,
+				GroupID:    p.GroupID,
+				Exclude:    []uuid.UUID{p.AccountID},
+				DeadlineAt: p.DeadlineAt,
+			})
+			for _, ba := range bindAttempts {
+				ba.N = len(attempts) + 1
+				attempts = append(attempts, ba)
+			}
+			if bindErr != nil || boundInst == nil {
+				if bindErr == nil {
+					bindErr = ErrVoiceNoAccount
+				}
+				sctx, scancel := settleCtx(ctx)
+				defer scancel()
+				_ = uc.voices.SetVoiceError(sctx, existingVoice.ID, trimErr(bindErr.Error()))
+				uc.failVoiceFromAudioTask(ctx, p, attempts, nil, voiceBindOutcome(bindErr), ClipErrStageUpstream, voiceFromAudioErrMsg(bindErr, "failed to create voice on another account"))
+				return nil
+			}
+			var boundAcc *SunoAccount
+			if ba, aerr := uc.accounts.Get(ctx, boundInst.AccountID); aerr == nil && ba != nil {
+				boundAcc = ba
+			}
+			return uc.settleVoiceFromAudioSuccess(ctx, p, existingVoice, boundAcc, attempts)
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, nil, UsageErrNoAccount, ClipErrStageUpstream, "voice has no ready upstream instance")
+		return nil
+	}
+
 	acc, err := uc.accounts.Get(ctx, p.AccountID)
 	if err != nil {
 		if errors.Is(err, ErrSunoAccountNotFound) {
@@ -224,13 +285,6 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 	if fetcher == nil {
 		uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrUpstreamError, ClipErrStageUpstream, "upstream driver cannot fetch extracted vocals")
 		return nil
-	}
-
-	var attempts []SunoUsageAttempt
-	if uc.logs != nil && p.RequestID != "" {
-		if existing, lerr := uc.logs.GetByRequestID(ctx, p.RequestID); lerr == nil && existing != nil {
-			attempts = append(attempts, existing.Attempts...)
-		}
 	}
 
 	// Step 1: Extract dry vocals from the clip on its owning account (0 credits).
@@ -313,7 +367,6 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		}
 	}
 
-	voiceID := uuid.New()
 	sampleKey := VoiceClipSampleKey(voiceID)
 	if _, serr := uc.store.Put(ctx, sampleKey, bytes.NewReader(sampleWAV), int64(len(sampleWAV)), "audio/wav"); serr != nil {
 		recordOwnerAttempt(serr)
@@ -453,6 +506,16 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 	}
 
 	// Step 4: Settle task, usage log, and API key counters.
+	return uc.settleVoiceFromAudioSuccess(ctx, p, voice, boundAcc, attempts)
+}
+
+func (uc *SunoVoiceUsecase) settleVoiceFromAudioSuccess(
+	ctx context.Context,
+	p SunoVoiceFromAudioPayload,
+	voice *SunoVoice,
+	boundAcc *SunoAccount,
+	attempts []SunoUsageAttempt,
+) error {
 	sctx, scancel := settleCtx(ctx)
 	defer scancel()
 	var accIDPtr *uuid.UUID

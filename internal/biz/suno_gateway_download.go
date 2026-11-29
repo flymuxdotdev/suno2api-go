@@ -724,7 +724,7 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 	clipID string,
 ) (*SunoExternalClipAudioResult, *SunoWAVExportError) {
 	if uc.accounts == nil || uc.tokens == nil {
-		return nil, &SunoWAVExportError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Audio clip not found"}
+		return nil, &SunoWAVExportError{StatusCode: http.StatusServiceUnavailable, Code: "service_unavailable", Message: "Account pool is unavailable"}
 	}
 	fetchRoute := SunoGatewayRoute{
 		Operation:    "export",
@@ -734,15 +734,29 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 	}
 	res := uc.resolveRouteCandidates(ctx, groupID, fetchRoute, false)
 	if len(res.Candidates) == 0 {
-		return nil, &SunoWAVExportError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Audio clip not found"}
+		status := res.StatusCode
+		if status < http.StatusInternalServerError {
+			status = http.StatusServiceUnavailable
+		}
+		code := res.Code
+		if code == "" {
+			code = "no_account"
+		}
+		msg := res.ErrMsg
+		if msg == "" {
+			msg = "No active Suno account is available to fetch audio"
+		}
+		return nil, &SunoWAVExportError{StatusCode: status, Code: code, Message: msg}
 	}
 	var lastErr error
+	tried := 0
 	for _, acc := range res.Candidates {
 		drv := uc.drivers[acc.AuthType]
 		fetcher, ok := drv.(SunoExternalAudioFetcher)
 		if !ok {
 			continue
 		}
+		tried++
 		tok, freshAcc, err := uc.tokens.AccessToken(ctx, acc.ID)
 		if err != nil {
 			lastErr = err
@@ -774,6 +788,9 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 	if lastErr != nil {
 		log.Warn("suno external clip audio fetch failed", "request_id", reqID, "clip_id", clipID, "err", lastErr)
 		return nil, &SunoWAVExportError{StatusCode: http.StatusBadGateway, Code: "upstream_error", Message: "Failed to fetch external audio clip"}
+	}
+	if tried == 0 {
+		return nil, &SunoWAVExportError{StatusCode: http.StatusServiceUnavailable, Code: "no_account", Message: "No capable Suno account is available to fetch audio"}
 	}
 	return nil, &SunoWAVExportError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Audio clip not found"}
 }

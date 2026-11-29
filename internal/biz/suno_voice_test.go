@@ -625,7 +625,7 @@ type fakeVoiceDriver struct {
 	clipMediaErr error
 	clipPersona  *SunoPersona
 	clipCreateFn func(in SunoUpstreamRequest, req SunoCreateClipVoiceRequest) (*SunoPersona, error)
-	uploadStatus string           // status returned by UploadVoiceRecording (defaults to "complete")
+	uploadStatus string // status returned by UploadVoiceRecording (defaults to "complete")
 
 	mu            sync.Mutex
 	calls         []string

@@ -250,3 +250,27 @@ func TestSunoGatewayRoutesCustomMappedModelOnlyToMappedAccount(t *testing.T) {
 		t.Fatalf("tried=%v, want only customAcc (%s)", tried, customAcc.ID)
 	}
 }
+
+func TestResolveAccountModelCustomWhitelistPreservesMV(t *testing.T) {
+	acc := &SunoAccount{
+		Models: []SunoAccountModel{
+			{Name: "my-v5", MV: "chirp-crow"},
+			{Name: "custom-passthrough", MV: ""},
+		},
+	}
+	if mv, ok := ResolveAccountModel(acc, "my-v5", ""); !ok || mv != "chirp-crow" {
+		t.Fatalf("ResolveAccountModel(my-v5) = (%q, %v); want (chirp-crow, true)", mv, ok)
+	}
+	if mv := ResolveUpstreamMV(acc, "my-v5"); mv != "chirp-crow" {
+		t.Fatalf("ResolveUpstreamMV(my-v5) = %q; want chirp-crow", mv)
+	}
+	if mv, ok := ResolveAccountModel(acc, "custom-passthrough", ""); !ok || mv != "custom-passthrough" {
+		t.Fatalf("ResolveAccountModel(custom-passthrough) = (%q, %v); want (custom-passthrough, true)", mv, ok)
+	}
+	if mv := ResolveUpstreamMV(acc, "custom-passthrough"); mv != "custom-passthrough" {
+		t.Fatalf("ResolveUpstreamMV(custom-passthrough) = %q; want custom-passthrough", mv)
+	}
+	if _, ok := ResolveAccountModel(acc, "unknown-other", ""); ok {
+		t.Fatal("expected unknown-other to be excluded by whitelist")
+	}
+}

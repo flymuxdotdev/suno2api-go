@@ -43,10 +43,7 @@ func TestVoiceSettingsLifecycleSecurityAndDynamicCloner(t *testing.T) {
 	repo := newMemSettingRepo()
 	factory := &stubVoiceClonerFactory{aacSupported: true, speakBytes: []byte("RIFFwav")}
 	uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, nil, factory, nil)
-	ctx := WithPrincipal(context.Background(), &Principal{
-		User:   &User{Email: "admin@example.com"},
-		Access: &Access{Permissions: []string{PermSettingRead, PermSettingUpdate}},
-	})
+	ctx := superCtx()
 
 	// 1. Defaults when unsaved.
 	def, err := uc.Voice(ctx)

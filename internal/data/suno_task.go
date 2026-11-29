@@ -11,6 +11,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
@@ -384,14 +385,35 @@ func (r *sunoTaskRepo) ListUnsettled(ctx context.Context, before time.Time, limi
 					biz.ClipUpstreamComplete, biz.ClipUpstreamError, biz.ClipUpstreamUnknown),
 			)))))
 	})
+	noOpenMediaClips := predicate.SunoTask(func(s *sql.Selector) {
+		t := sql.Table(sunoclip.Table)
+		s.Where(sql.Not(sql.Exists(sql.Select("*").From(t).
+			Where(sql.And(
+				sql.ColumnsEQ(t.C(sunoclip.FieldTaskID), s.C(sunotask.FieldID)),
+				sql.EQ(t.C(sunoclip.FieldUpstreamStatus), biz.ClipUpstreamComplete),
+				sql.NotIn(t.C(sunoclip.FieldMediaStatus),
+					biz.ClipMediaReady, biz.ClipMediaFailed),
+			)))))
+	})
+	hasRunningUsageLog := predicate.SunoTask(func(s *sql.Selector) {
+		l := sql.Table(sunousagelog.Table)
+		s.Where(sql.Exists(sql.Select("*").From(l).
+			Where(sql.And(
+				sql.ColumnsEQ(l.C(sunousagelog.FieldRequestID), s.C(sunotask.FieldRequestID)),
+				sql.EQ(l.C(sunousagelog.FieldStatus), biz.UsageStatusRunning),
+			))))
+	})
 	rows, err := r.data.db.SunoTask.Query().
 		Where(
 			sunotask.UpdatedAtLT(before),
 			sunotask.AccountIDNotNil(),
 			sunotask.OperationNEQ("midi"),
-			sunotask.StatusNotIn(biz.ClipUpstreamComplete, biz.ClipUpstreamError, biz.ClipUpstreamUnknown),
 			hasClips,
 			noOpenClips,
+			sunotask.Or(
+				sunotask.StatusNotIn(biz.ClipUpstreamComplete, biz.ClipUpstreamError, biz.ClipUpstreamUnknown),
+				sunotask.And(hasRunningUsageLog, noOpenMediaClips),
+			),
 		).
 		Order(sunotask.ByUpdatedAt(sql.OrderAsc())).
 		Limit(limit).

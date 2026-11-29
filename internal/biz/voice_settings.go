@@ -252,7 +252,8 @@ func (uc *SettingUsecase) Voice(ctx context.Context) (VoiceSettings, error) {
 // SaveVoice validates and stores the voice cloning settings, keeping the stored
 // encrypted API key when APIKey is empty and provider/baseURL did not change.
 func (uc *SettingUsecase) SaveVoice(ctx context.Context, in VoiceSettingsInput) (VoiceSettings, error) {
-	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+	p, err := Require(ctx, PermSettingUpdate)
+	if err != nil {
 		return VoiceSettings{}, err
 	}
 	existing, err := loadStoredVoice(ctx, uc.settings)
@@ -264,11 +265,17 @@ func (uc *SettingUsecase) SaveVoice(ctx context.Context, in VoiceSettingsInput) 
 		inProvider = VoiceProviderVolcengine
 	}
 	inBaseURL := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
-	targetChanged := existing.APIKeyBox != "" && (inProvider != existing.Provider || !strings.EqualFold(inBaseURL, existing.BaseURL))
+	routeChanged := inProvider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
+		!strings.EqualFold(inBaseURL, strings.TrimRight(strings.TrimSpace(existing.BaseURL), "/"))
+	targetChanged := existing.APIKeyBox != "" && routeChanged
 	canReuseKey := existing.APIKeyBox != "" && !targetChanged
 	provider, baseURL, timeout, err := validateVoiceInput(in, canReuseKey, uc.aacSupported())
 	if err != nil {
 		return VoiceSettings{}, err
+	}
+	if (provider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
+		!strings.EqualFold(baseURL, strings.TrimRight(strings.TrimSpace(existing.BaseURL), "/"))) && !p.Access.IsSuper {
+		return VoiceSettings{}, ErrForbidden
 	}
 	keyBox := existing.APIKeyBox
 	if targetChanged {
@@ -301,8 +308,12 @@ func (uc *SettingUsecase) SaveVoice(ctx context.Context, in VoiceSettingsInput) 
 // cloning provider. When APIKey is empty, the previously stored key is unsealed
 // and tested (unless provider or base URL changed).
 func (uc *SettingUsecase) TestVoice(ctx context.Context, in VoiceSettingsInput) (VoiceTestResult, error) {
-	if _, err := Require(ctx, PermSettingUpdate); err != nil {
+	p, err := Require(ctx, PermSettingUpdate)
+	if err != nil {
 		return VoiceTestResult{}, err
+	}
+	if !p.Access.IsSuper {
+		return VoiceTestResult{}, ErrForbidden
 	}
 	existing, err := loadStoredVoice(ctx, uc.settings)
 	if err != nil {

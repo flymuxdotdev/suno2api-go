@@ -109,6 +109,38 @@ func TestSunoOAuthDriverCreateMIDI(t *testing.T) {
 	}
 }
 
+func TestSunoOAuthDriverTranscribeMIDIRejectsEmptyAndUnknownStates(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	store := newTestMemObjectStore()
+	drv := newTestOAuthDriver(srv.URL, nil)
+	drv.store = store
+
+	// 1. Empty 2xx JSON -> 502 upstream_error, nothing written to ObjectStore.
+	body = `{}`
+	if res, err := drv.TranscribeMIDI(context.Background(), biz.SunoUpstreamRequest{AccessToken: "jwt"}, "clip-empty"); err == nil || res != nil {
+		t.Fatalf("empty 2xx midi = (%+v, %v); want upstream error", res, err)
+	}
+	if len(store.data) != 0 {
+		t.Fatalf("expected no MIDI written on empty response, got keys: %v", store.data)
+	}
+
+	// 2. Unknown non-empty state with 0 instruments -> processing, nothing written.
+	body = `{"state":"postprocessing"}`
+	res, err := drv.TranscribeMIDI(context.Background(), biz.SunoUpstreamRequest{AccessToken: "jwt"}, "clip-unknown")
+	if err != nil || res == nil || res.Status != "processing" {
+		t.Fatalf("unknown state midi = (%+v, %v); want processing", res, err)
+	}
+	if len(store.data) != 0 {
+		t.Fatalf("expected no MIDI written on unknown state, got keys: %v", store.data)
+	}
+}
+
 func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 	var gotExt string
 	var s3Uploaded bool
@@ -135,6 +167,9 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/uploads/midi/midi-up-1/upload-finish/":
 			finishCalled = true
+			if gotAuth := r.Header.Get("Authorization"); gotAuth != "Bearer jwt-refreshed" {
+				t.Errorf("midi upload-finish Authorization = %q; want Bearer jwt-refreshed", gotAuth)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"upload_id": "midi-up-1",
 			})
@@ -201,6 +236,9 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 		Method:      http.MethodPost,
 		Path:        "/v0/midi/uploads/" + initOut.MIDIUploadID + "/complete",
 		AccessToken: "jwt-1",
+		FreshToken: func(_ context.Context) (string, error) {
+			return "jwt-refreshed", nil
+		},
 	})
 	if err != nil || resp.StatusCode != http.StatusConflict {
 		t.Fatalf("expected 409 before PUT, got err=%v resp=%+v", err, resp)
@@ -213,6 +251,9 @@ func TestSunoOAuthDriverMIDIUploadAndGenerate(t *testing.T) {
 		Method:      http.MethodPost,
 		Path:        "/v0/midi/uploads/" + initOut.MIDIUploadID + "/complete",
 		AccessToken: "jwt-1",
+		FreshToken: func(_ context.Context) (string, error) {
+			return "jwt-refreshed", nil
+		},
 	})
 	if err != nil || resp.StatusCode != http.StatusOK || !s3Uploaded || !finishCalled || gotExt != "midi" {
 		t.Fatalf("complete midi upload failed: err=%v s3=%v finish=%v ext=%q resp=%+v", err, s3Uploaded, finishCalled, gotExt, resp)

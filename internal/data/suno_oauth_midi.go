@@ -73,7 +73,8 @@ func (d *sunoOAuthDriver) TranscribeMIDI(ctx context.Context, in biz.SunoUpstrea
 		return nil, voiceUpstreamError(status, raw)
 	}
 
-	switch strings.ToLower(strings.TrimSpace(resp.State)) {
+	state := strings.ToLower(strings.TrimSpace(resp.State))
+	switch state {
 	case "running", "processing", "queued", "pending", "submitted":
 		return &biz.SunoMIDITranscriptionResult{
 			Status:  "processing",
@@ -84,6 +85,23 @@ func (d *sunoOAuthDriver) TranscribeMIDI(ctx context.Context, in biz.SunoUpstrea
 			Status:  "failed",
 			Message: "MIDI transcription failed.",
 		}, nil
+	case "complete", "completed", "succeeded", "success":
+		// Ready for encoding below.
+	case "":
+		if len(resp.Instruments) == 0 {
+			return nil, &biz.SunoUpstreamError{
+				StatusCode: http.StatusBadGateway,
+				Code:       "upstream_error",
+				Message:    "MIDI transcription response is incomplete",
+			}
+		}
+	default:
+		if len(resp.Instruments) == 0 {
+			return &biz.SunoMIDITranscriptionResult{
+				Status:  "processing",
+				Message: "MIDI transcription is in progress.",
+			}, nil
+		}
 	}
 
 	if d.store == nil {
@@ -451,6 +469,7 @@ func (d *sunoOAuthDriver) handleCompleteMIDIUpload(ctx context.Context, in biz.S
 		return handleS3UploadError(err)
 	}
 
+	in.AccessToken = freshAccessToken(ctx, in)
 	var resp struct {
 		UploadID string `json:"upload_id"`
 	}
