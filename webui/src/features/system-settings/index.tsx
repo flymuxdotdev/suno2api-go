@@ -85,7 +85,7 @@ export function SystemSettings() {
     },
     {
       key: 'storage',
-      label: t('Object storage (S3)'),
+      label: t('Object storage'),
       icon: <HardDrive className='size-3.5' />,
       activeDot: data?.objectStorage?.enabled,
     },
@@ -248,9 +248,9 @@ export function SystemSettings() {
                 {section === 'storage' && (
                   <TitledCard
                     icon={<HardDrive />}
-                    title={t('Object storage (S3)')}
+                    title={t('Object storage')}
                     description={t(
-                      'Store generated audio and cover art in an S3-compatible bucket (MinIO, AWS S3, R2, OSS).'
+                      'Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.'
                     )}
                   >
                     <ObjectStorageSettingsForm

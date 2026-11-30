@@ -232,11 +232,11 @@ export type ObjectStorageSettings = {
      */
     enabled: boolean;
     /**
-     * Internal S3-compatible endpoint URL (http(s)://host[:port]).
+     * Internal endpoint URL (http(s)://host[:port]).
      */
     endpoint: string;
     /**
-     * Optional public endpoint used when signing presigned URLs for clients.
+     * Optional public endpoint or custom CDN domain used when signing download URLs.
      */
     publicEndpoint: string;
     region: string;
@@ -244,11 +244,15 @@ export type ObjectStorageSettings = {
     accessKey: string;
     readonly secretKeySet: boolean;
     /**
-     * "auto", "path" or "dns"; default "auto".
+     * "auto", "path" or "dns"; default "auto" (used by provider "s3").
      */
     bucketLookup: 'auto' | 'path' | 'dns';
     keyPrefix: string;
     createBucket: boolean;
+    /**
+     * Storage provider: "s3" (default) or "ucloud_us3".
+     */
+    provider: string;
 };
 
 export type ObjectStorageTestResult = {
@@ -2744,11 +2748,11 @@ export type ObjectStorageSettingsWritable = {
      */
     enabled: boolean;
     /**
-     * Internal S3-compatible endpoint URL (http(s)://host[:port]).
+     * Internal endpoint URL (http(s)://host[:port]).
      */
     endpoint: string;
     /**
-     * Optional public endpoint used when signing presigned URLs for clients.
+     * Optional public endpoint or custom CDN domain used when signing download URLs.
      */
     publicEndpoint: string;
     region: string;
@@ -2759,11 +2763,15 @@ export type ObjectStorageSettingsWritable = {
      */
     secretKey: string;
     /**
-     * "auto", "path" or "dns"; default "auto".
+     * "auto", "path" or "dns"; default "auto" (used by provider "s3").
      */
     bucketLookup: 'auto' | 'path' | 'dns';
     keyPrefix: string;
     createBucket: boolean;
+    /**
+     * Storage provider: "s3" (default) or "ucloud_us3".
+     */
+    provider: string;
 };
 
 /**

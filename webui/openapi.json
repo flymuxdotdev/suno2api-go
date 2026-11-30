@@ -4073,11 +4073,11 @@
           },
           "endpoint": {
             "type": "string",
-            "description": "Internal S3-compatible endpoint URL (http(s)://host[:port])."
+            "description": "Internal endpoint URL (http(s)://host[:port])."
           },
           "publicEndpoint": {
             "type": "string",
-            "description": "Optional public endpoint used when signing presigned URLs for clients."
+            "description": "Optional public endpoint or custom CDN domain used when signing download URLs."
           },
           "region": {
             "type": "string"
@@ -4099,7 +4099,7 @@
           },
           "bucketLookup": {
             "type": "string",
-            "description": "\"auto\", \"path\" or \"dns\"; default \"auto\".",
+            "description": "\"auto\", \"path\" or \"dns\"; default \"auto\" (used by provider \"s3\").",
             "enum": [
               "auto",
               "path",
@@ -4111,6 +4111,10 @@
           },
           "createBucket": {
             "type": "boolean"
+          },
+          "provider": {
+            "type": "string",
+            "description": "Storage provider: \"s3\" (default) or \"ucloud_us3\"."
           }
         },
         "required": [
@@ -4124,7 +4128,8 @@
           "secretKeySet",
           "bucketLookup",
           "keyPrefix",
-          "createBucket"
+          "createBucket",
+          "provider"
         ]
       },
       "ObjectStorageTestResult": {

@@ -37,8 +37,11 @@ import {
   TextField,
 } from './settings-form'
 
+type StorageProvider = 's3' | 'ucloud_us3'
+
 type StorageValues = {
   enabled: boolean
+  provider: StorageProvider
   endpoint: string
   publicEndpoint: string
   region: string
@@ -51,16 +54,22 @@ type StorageValues = {
   createBucket: boolean
 }
 
+function toProvider(raw?: string): StorageProvider {
+  return raw === 'ucloud_us3' ? 'ucloud_us3' : 's3'
+}
+
 function toValues(s: ObjectStorageSettings): StorageValues {
+  const provider = toProvider(s.provider)
   const lookup =
     s.bucketLookup === 'path' || s.bucketLookup === 'dns'
       ? s.bucketLookup
       : 'auto'
   return {
     enabled: s.enabled,
+    provider,
     endpoint: s.endpoint,
     publicEndpoint: s.publicEndpoint,
-    region: s.region || 'us-east-1',
+    region: s.region || (provider === 's3' ? 'us-east-1' : ''),
     bucket: s.bucket,
     accessKey: s.accessKey,
     secretKey: '',
@@ -71,17 +80,19 @@ function toValues(s: ObjectStorageSettings): StorageValues {
 }
 
 function toBody(v: StorageValues): ObjectStorageSettingsWritable {
+  const isUCloud = v.provider === 'ucloud_us3'
   return {
     enabled: v.enabled,
+    provider: v.provider,
     endpoint: v.endpoint.trim(),
     publicEndpoint: v.publicEndpoint.trim(),
-    region: v.region.trim() || 'us-east-1',
+    region: v.region.trim() || (isUCloud ? '' : 'us-east-1'),
     bucket: v.bucket.trim(),
     accessKey: v.accessKey.trim(),
     secretKey: v.secretKey,
-    bucketLookup: v.bucketLookup,
+    bucketLookup: isUCloud ? 'dns' : v.bucketLookup,
     keyPrefix: v.keyPrefix.trim(),
-    createBucket: v.createBucket,
+    createBucket: isUCloud ? false : v.createBucket,
   }
 }
 
@@ -99,10 +110,20 @@ export function ObjectStorageSettingsForm({
   const form = useForm<StorageValues>({ values: toValues(settings) })
   const [tested, setTested] = useState<ObjectStorageTestResult | null>(null)
 
-  const [endpoint, bucket, accessKey, secretKey] = useWatch({
+  const [provider, endpoint, bucket, region, accessKey, secretKey] = useWatch({
     control: form.control,
-    name: ['endpoint', 'bucket', 'accessKey', 'secretKey'],
+    name: [
+      'provider',
+      'endpoint',
+      'bucket',
+      'region',
+      'accessKey',
+      'secretKey',
+    ],
   })
+  const isUCloud = provider === 'ucloud_us3'
+  const storedProvider = toProvider(settings.provider)
+  const providerChanged = provider !== storedProvider
 
   const save = useMutation({
     ...updateObjectStorageSettingsMutation(),
@@ -124,7 +145,8 @@ export function ObjectStorageSettingsForm({
     endpoint.trim() &&
     bucket.trim() &&
     accessKey.trim() &&
-    (secretKey.trim() || settings.secretKeySet)
+    (!isUCloud || region.trim()) &&
+    (secretKey.trim() || (settings.secretKeySet && !providerChanged))
   )
 
   return (
@@ -143,14 +165,66 @@ export function ObjectStorageSettingsForm({
         )}
       />
 
-      <SettingsGroup title={t('S3 endpoint')}>
+      <SettingsGroup title={t('Storage connection')}>
+        <FormField
+          control={form.control}
+          name='provider'
+          render={({ field }) => (
+            <FormItem data-settings-span='full'>
+              <FormLabel>{t('Storage provider')}</FormLabel>
+              <Select
+                value={field.value}
+                onValueChange={(next) => {
+                  field.onChange(next)
+                  setTested(null)
+                }}
+                disabled={readOnly}
+              >
+                <FormControl>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  <SelectItem value='s3'>
+                    {t('S3-compatible (AWS / R2 / MinIO / RustFS)')}
+                  </SelectItem>
+                  <SelectItem value='ucloud_us3'>
+                    {t('UCloud US3 (Native / CDN)')}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <FormDescription>
+                {isUCloud
+                  ? t(
+                      'Uses UCloud US3 native uploads and native private URL signing (supports bound CDN domains).'
+                    )
+                  : t(
+                      'Uses standard S3 SigV4 APIs for AWS S3, Cloudflare R2, MinIO, RustFS, and compatible stores.'
+                    )}
+              </FormDescription>
+            </FormItem>
+          )}
+        />
+
         <TextField
           control={form.control}
           name='endpoint'
           label={t('Endpoint URL')}
-          placeholder='https://s3.us-east-1.amazonaws.com'
+          placeholder={
+            isUCloud
+              ? 'https://<bucket>.internal-us-ca.ufileos.com'
+              : 'https://s3.us-east-1.amazonaws.com'
+          }
           mono
           full
+          hint={
+            isUCloud
+              ? t(
+                  'Native US3 bucket domain for server uploads and reads (internal domain recommended).'
+                )
+              : undefined
+          }
           addon={
             !readOnly && (
               <Button
@@ -177,9 +251,15 @@ export function ObjectStorageSettingsForm({
           placeholder='https://cdn.example.com'
           mono
           full
-          hint={t(
-            'Optional. Used when signing presigned download URLs for clients.'
-          )}
+          hint={
+            isUCloud
+              ? t(
+                  'Optional. US3 public domain or bound CDN domain used when signing private download URLs.'
+                )
+              : t(
+                  'Optional. Used when signing presigned download URLs for clients.'
+                )
+          }
         />
 
         <TextField
@@ -194,35 +274,46 @@ export function ObjectStorageSettingsForm({
           control={form.control}
           name='region'
           label={t('Region')}
-          placeholder='us-east-1'
+          placeholder={isUCloud ? 'us-ca' : 'us-east-1'}
+          hint={
+            isUCloud
+              ? t(
+                  'US3 region code (e.g. us-ca, cn-bj). Also used for client upload sessions.'
+                )
+              : undefined
+          }
           mono
         />
 
-        <FormField
-          control={form.control}
-          name='bucketLookup'
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{t('Bucket lookup')}</FormLabel>
-              <Select
-                value={field.value}
-                onValueChange={field.onChange}
-                disabled={readOnly}
-              >
-                <FormControl>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value='auto'>auto</SelectItem>
-                  <SelectItem value='path'>path (MinIO / RustFS)</SelectItem>
-                  <SelectItem value='dns'>dns (AWS S3 / OSS / R2)</SelectItem>
-                </SelectContent>
-              </Select>
-            </FormItem>
-          )}
-        />
+        {!isUCloud && (
+          <FormField
+            control={form.control}
+            name='bucketLookup'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Bucket lookup')}</FormLabel>
+                <Select
+                  value={field.value}
+                  onValueChange={field.onChange}
+                  disabled={readOnly}
+                >
+                  <FormControl>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    <SelectItem value='auto'>auto</SelectItem>
+                    <SelectItem value='path'>path (MinIO / RustFS)</SelectItem>
+                    <SelectItem value='dns'>
+                      dns (AWS S3 / OSS / R2)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </FormItem>
+            )}
+          />
+        )}
 
         <TextField
           control={form.control}
@@ -236,6 +327,7 @@ export function ObjectStorageSettingsForm({
           control={form.control}
           name='accessKey'
           label={t('Access key')}
+          placeholder={isUCloud ? 'TOKEN_...' : undefined}
           mono
         />
 
@@ -251,9 +343,9 @@ export function ObjectStorageSettingsForm({
                   readOnly={readOnly}
                   autoComplete='new-password'
                   placeholder={
-                    settings.secretKeySet
+                    settings.secretKeySet && !providerChanged
                       ? t('Saved — leave empty to keep the stored secret')
-                      : t('Enter the S3 secret key')
+                      : t('Enter the secret key')
                   }
                 />
               </FormControl>
@@ -264,14 +356,16 @@ export function ObjectStorageSettingsForm({
           )}
         />
 
-        <SwitchField
-          control={form.control}
-          name='createBucket'
-          label={t('Create bucket if missing')}
-          description={t(
-            'Automatically create the target bucket on first use when it does not exist.'
-          )}
-        />
+        {!isUCloud && (
+          <SwitchField
+            control={form.control}
+            name='createBucket'
+            label={t('Create bucket if missing')}
+            description={t(
+              'Automatically create the target bucket on first use when it does not exist.'
+            )}
+          />
+        )}
 
         {tested && (
           <div

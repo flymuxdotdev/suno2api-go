@@ -615,6 +615,7 @@ func captchaSettingsReply(c biz.CaptchaSettings) *v1.CaptchaSettings {
 
 func convertObjectStorageSettings(req *v1.ObjectStorageSettings) (biz.ObjectStorageSettingsInput, error) {
 	for name, v := range map[string]string{
+		"provider":       req.GetProvider(),
 		"endpoint":       req.GetEndpoint(),
 		"publicEndpoint": req.GetPublicEndpoint(),
 		"region":         req.GetRegion(),
@@ -630,6 +631,7 @@ func convertObjectStorageSettings(req *v1.ObjectStorageSettings) (biz.ObjectStor
 	}
 	return biz.ObjectStorageSettingsInput{
 		Enabled:        req.GetEnabled(),
+		Provider:       req.GetProvider(),
 		Endpoint:       req.GetEndpoint(),
 		PublicEndpoint: req.GetPublicEndpoint(),
 		Region:         req.GetRegion(),
@@ -645,6 +647,7 @@ func convertObjectStorageSettings(req *v1.ObjectStorageSettings) (biz.ObjectStor
 func objectStorageSettingsReply(os biz.ObjectStorageSettings) *v1.ObjectStorageSettings {
 	return &v1.ObjectStorageSettings{
 		Enabled:        os.Enabled,
+		Provider:       os.Provider,
 		Endpoint:       os.Endpoint,
 		PublicEndpoint: os.PublicEndpoint,
 		Region:         os.Region,

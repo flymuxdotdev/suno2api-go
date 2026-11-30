@@ -2355,9 +2355,9 @@ type ObjectStorageSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// When enabled, overrides the static object_storage section in config.yaml.
 	Enabled bool `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// Internal S3-compatible endpoint URL (http(s)://host[:port]).
+	// Internal endpoint URL (http(s)://host[:port]).
 	Endpoint string `protobuf:"bytes,2,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
-	// Optional public endpoint used when signing presigned URLs for clients.
+	// Optional public endpoint or custom CDN domain used when signing download URLs.
 	PublicEndpoint string `protobuf:"bytes,3,opt,name=public_endpoint,json=publicEndpoint,proto3" json:"public_endpoint,omitempty"`
 	Region         string `protobuf:"bytes,4,opt,name=region,proto3" json:"region,omitempty"`
 	Bucket         string `protobuf:"bytes,5,opt,name=bucket,proto3" json:"bucket,omitempty"`
@@ -2365,10 +2365,12 @@ type ObjectStorageSettings struct {
 	// Write only: never returned. Empty on update keeps the stored secret.
 	SecretKey    string `protobuf:"bytes,7,opt,name=secret_key,json=secretKey,proto3" json:"secret_key,omitempty"`
 	SecretKeySet bool   `protobuf:"varint,8,opt,name=secret_key_set,json=secretKeySet,proto3" json:"secret_key_set,omitempty"`
-	// "auto", "path" or "dns"; default "auto".
-	BucketLookup  string `protobuf:"bytes,9,opt,name=bucket_lookup,json=bucketLookup,proto3" json:"bucket_lookup,omitempty"`
-	KeyPrefix     string `protobuf:"bytes,10,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
-	CreateBucket  bool   `protobuf:"varint,11,opt,name=create_bucket,json=createBucket,proto3" json:"create_bucket,omitempty"`
+	// "auto", "path" or "dns"; default "auto" (used by provider "s3").
+	BucketLookup string `protobuf:"bytes,9,opt,name=bucket_lookup,json=bucketLookup,proto3" json:"bucket_lookup,omitempty"`
+	KeyPrefix    string `protobuf:"bytes,10,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
+	CreateBucket bool   `protobuf:"varint,11,opt,name=create_bucket,json=createBucket,proto3" json:"create_bucket,omitempty"`
+	// Storage provider: "s3" (default) or "ucloud_us3".
+	Provider      string `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2478,6 +2480,13 @@ func (x *ObjectStorageSettings) GetCreateBucket() bool {
 		return x.CreateBucket
 	}
 	return false
+}
+
+func (x *ObjectStorageSettings) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
 }
 
 type ObjectStorageTestResult struct {
@@ -3709,7 +3718,7 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\abalance\x18\x03 \x01(\x01R\abalance\x12\x1d\n" +
 	"\n" +
 	"latency_ms\x18\x04 \x01(\x03R\tlatencyMs\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"\xfd\x02\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"\x99\x03\n" +
 	"\x15ObjectStorageSettings\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
 	"\bendpoint\x18\x02 \x01(\tR\bendpoint\x12'\n" +
@@ -3725,7 +3734,8 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\n" +
 	"key_prefix\x18\n" +
 	" \x01(\tR\tkeyPrefix\x12#\n" +
-	"\rcreate_bucket\x18\v \x01(\bR\fcreateBucket\"\x83\x01\n" +
+	"\rcreate_bucket\x18\v \x01(\bR\fcreateBucket\x12\x1a\n" +
+	"\bprovider\x18\f \x01(\tR\bprovider\"\x83\x01\n" +
 	"\x17ObjectStorageTestResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rbucket_exists\x18\x02 \x01(\bR\fbucketExists\x12\x1d\n" +

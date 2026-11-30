@@ -14,7 +14,16 @@ import (
 	"github.com/go-kratos/kratos/v3/log"
 )
 
-const settingObjectStorage = "object_storage"
+const (
+	settingObjectStorage = "object_storage"
+
+	// ObjectStorageProviderS3 is the default generic S3-compatible provider
+	// (AWS S3, Cloudflare R2, MinIO, RustFS, Backblaze B2, etc.).
+	ObjectStorageProviderS3 = "s3"
+	// ObjectStorageProviderUCloudUS3 uses UCloud US3's native UFile REST
+	// protocol and native private URL signing (supporting custom CDN domains).
+	ObjectStorageProviderUCloudUS3 = "ucloud_us3"
+)
 
 // ErrObjectNotFound is returned by ObjectStore when a key does not exist.
 // It is internal: usecases map it to their own API error.
@@ -58,8 +67,9 @@ type ObjectStore interface {
 	PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error)
 }
 
-// ObjectStorageConfig is the decrypted runtime S3 configuration.
+// ObjectStorageConfig is the decrypted runtime object storage configuration.
 type ObjectStorageConfig struct {
+	Provider       string
 	Endpoint       string
 	PublicEndpoint string
 	Region         string
@@ -74,6 +84,7 @@ type ObjectStorageConfig struct {
 // ObjectStorageSettings is the non-secret view returned to the admin console.
 type ObjectStorageSettings struct {
 	Enabled        bool
+	Provider       string
 	Endpoint       string
 	PublicEndpoint string
 	Region         string
@@ -88,6 +99,7 @@ type ObjectStorageSettings struct {
 // ObjectStorageSettingsInput is the operator update/test payload.
 type ObjectStorageSettingsInput struct {
 	Enabled        bool
+	Provider       string
 	Endpoint       string
 	PublicEndpoint string
 	Region         string
@@ -99,7 +111,7 @@ type ObjectStorageSettingsInput struct {
 	CreateBucket   bool
 }
 
-// ObjectStorageTestResult reports the outcome of an S3 connectivity check.
+// ObjectStorageTestResult reports the outcome of a storage connectivity check.
 type ObjectStorageTestResult struct {
 	OK           bool
 	BucketExists bool
@@ -107,13 +119,14 @@ type ObjectStorageTestResult struct {
 	Error        string
 }
 
-// ObjectStorageTester tests an S3-compatible configuration for reachability.
+// ObjectStorageTester tests an object storage configuration for reachability.
 type ObjectStorageTester interface {
 	Test(ctx context.Context, cfg ObjectStorageConfig) (bucketExists bool, err error)
 }
 
 type storedObjectStorageSettings struct {
 	Enabled        bool   `json:"enabled"`
+	Provider       string `json:"provider,omitempty"`
 	Endpoint       string `json:"endpoint,omitempty"`
 	PublicEndpoint string `json:"public_endpoint,omitempty"`
 	Region         string `json:"region,omitempty"`
@@ -125,6 +138,14 @@ type storedObjectStorageSettings struct {
 	CreateBucket   bool   `json:"create_bucket,omitempty"`
 }
 
+func normalizeObjectStorageProvider(raw string) string {
+	p := strings.ToLower(strings.TrimSpace(raw))
+	if p == "" {
+		return ObjectStorageProviderS3
+	}
+	return p
+}
+
 func loadStoredObjectStorage(ctx context.Context, repo SettingRepo) (storedObjectStorageSettings, error) {
 	var s storedObjectStorageSettings
 	ok, err := repo.Load(ctx, settingObjectStorage, &s)
@@ -133,16 +154,20 @@ func loadStoredObjectStorage(ctx context.Context, repo SettingRepo) (storedObjec
 	}
 	if !ok {
 		return storedObjectStorageSettings{
+			Provider:     ObjectStorageProviderS3,
 			Region:       "us-east-1",
 			BucketLookup: "auto",
 			CreateBucket: true,
 		}, nil
 	}
-	if s.Region == "" {
-		s.Region = "us-east-1"
-	}
-	if s.BucketLookup == "" {
-		s.BucketLookup = "auto"
+	s.Provider = normalizeObjectStorageProvider(s.Provider)
+	if s.Provider == ObjectStorageProviderS3 {
+		if s.Region == "" {
+			s.Region = "us-east-1"
+		}
+		if s.BucketLookup == "" {
+			s.BucketLookup = "auto"
+		}
 	}
 	return s, nil
 }
@@ -166,6 +191,7 @@ func LoadObjectStorageConfig(ctx context.Context, repo SettingRepo, box *secure.
 		}
 	}
 	return &ObjectStorageConfig{
+		Provider:       normalizeObjectStorageProvider(s.Provider),
 		Endpoint:       s.Endpoint,
 		PublicEndpoint: s.PublicEndpoint,
 		Region:         s.Region,
@@ -181,6 +207,7 @@ func LoadObjectStorageConfig(ctx context.Context, repo SettingRepo, box *secure.
 func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret bool) (ObjectStorageSettingsInput, error) {
 	out := ObjectStorageSettingsInput{
 		Enabled:        in.Enabled,
+		Provider:       normalizeObjectStorageProvider(in.Provider),
 		Endpoint:       strings.TrimRight(strings.TrimSpace(in.Endpoint), "/"),
 		PublicEndpoint: strings.TrimRight(strings.TrimSpace(in.PublicEndpoint), "/"),
 		Region:         strings.TrimSpace(in.Region),
@@ -191,16 +218,26 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		KeyPrefix:      strings.TrimSpace(in.KeyPrefix),
 		CreateBucket:   in.CreateBucket,
 	}
-	if out.Region == "" {
-		out.Region = "us-east-1"
-	}
-	if out.BucketLookup == "" {
-		out.BucketLookup = "auto"
-	}
-	switch out.BucketLookup {
-	case "auto", "path", "dns":
+	switch out.Provider {
+	case ObjectStorageProviderS3:
+		if out.Region == "" {
+			out.Region = "us-east-1"
+		}
+		if out.BucketLookup == "" {
+			out.BucketLookup = "auto"
+		}
+		switch out.BucketLookup {
+		case "auto", "path", "dns":
+		default:
+			return ObjectStorageSettingsInput{}, Invalid("bucketLookup must be auto, path or dns")
+		}
+	case ObjectStorageProviderUCloudUS3:
+		// UCloud US3 uses native bucket/CDN origins; S3-only bucket lookup and
+		// auto-creation options do not apply.
+		out.BucketLookup = "dns"
+		out.CreateBucket = false
 	default:
-		return ObjectStorageSettingsInput{}, Invalid("bucketLookup must be auto, path or dns")
+		return ObjectStorageSettingsInput{}, Invalid("provider must be s3 or ucloud_us3")
 	}
 	checkURL := func(field, raw string) error {
 		if raw == "" {
@@ -233,6 +270,9 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		}
 		if out.Bucket == "" {
 			return ObjectStorageSettingsInput{}, Invalid("bucket is required when object storage is enabled")
+		}
+		if out.Provider == ObjectStorageProviderUCloudUS3 && out.Region == "" {
+			return ObjectStorageSettingsInput{}, Invalid("region is required when UCloud US3 object storage is enabled")
 		}
 		if out.AccessKey == "" {
 			return ObjectStorageSettingsInput{}, Invalid("accessKey is required when object storage is enabled")
@@ -313,6 +353,7 @@ func (uc *SettingUsecase) ObjectStorage(ctx context.Context) (ObjectStorageSetti
 	}
 	return ObjectStorageSettings{
 		Enabled:        s.Enabled,
+		Provider:       normalizeObjectStorageProvider(s.Provider),
 		Endpoint:       s.Endpoint,
 		PublicEndpoint: s.PublicEndpoint,
 		Region:         s.Region,
@@ -326,14 +367,21 @@ func (uc *SettingUsecase) ObjectStorage(ctx context.Context) (ObjectStorageSetti
 }
 
 func objectStorageRouteChanged(cur storedObjectStorageSettings, next ObjectStorageSettingsInput) bool {
-	return !sameHTTPURL(normalizeObjectStorageEndpoint(next.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
+	return normalizeObjectStorageProvider(next.Provider) != normalizeObjectStorageProvider(cur.Provider) ||
+		!sameHTTPURL(normalizeObjectStorageEndpoint(next.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
 		!sameHTTPURL(normalizeObjectStorageEndpoint(next.PublicEndpoint), normalizeObjectStorageEndpoint(cur.PublicEndpoint)) ||
 		strings.TrimSpace(next.Bucket) != strings.TrimSpace(cur.Bucket) ||
 		strings.Trim(strings.TrimSpace(next.KeyPrefix), "/") != strings.Trim(strings.TrimSpace(cur.KeyPrefix), "/")
 }
 
-// SaveObjectStorage validates and stores the S3-compatible object storage
-// settings, keeping the stored encrypted secret key when SecretKey is empty.
+func objectStorageTargetChanged(cur storedObjectStorageSettings, in ObjectStorageSettingsInput) bool {
+	return cur.SecretKeyBox != "" && (normalizeObjectStorageProvider(in.Provider) != normalizeObjectStorageProvider(cur.Provider) ||
+		!strings.EqualFold(normalizeObjectStorageEndpoint(in.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
+		strings.TrimSpace(in.AccessKey) != cur.AccessKey)
+}
+
+// SaveObjectStorage validates and stores the object storage settings, keeping
+// the stored encrypted secret key when SecretKey is empty.
 func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorageSettingsInput) (ObjectStorageSettings, error) {
 	p, err := Require(ctx, PermSettingUpdate)
 	if err != nil {
@@ -343,7 +391,7 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 	if err != nil {
 		return ObjectStorageSettings{}, err
 	}
-	targetChanged := existing.SecretKeyBox != "" && (!strings.EqualFold(normalizeObjectStorageEndpoint(in.Endpoint), normalizeObjectStorageEndpoint(existing.Endpoint)) || strings.TrimSpace(in.AccessKey) != existing.AccessKey)
+	targetChanged := objectStorageTargetChanged(existing, in)
 	clean, err := validateObjectStorageInput(in, existing.SecretKeyBox != "" && !targetChanged)
 	if err != nil {
 		return ObjectStorageSettings{}, err
@@ -360,6 +408,7 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 	}
 	next := storedObjectStorageSettings{
 		Enabled:        clean.Enabled,
+		Provider:       clean.Provider,
 		Endpoint:       clean.Endpoint,
 		PublicEndpoint: clean.PublicEndpoint,
 		Region:         clean.Region,
@@ -375,6 +424,7 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 	}
 	return ObjectStorageSettings{
 		Enabled:        next.Enabled,
+		Provider:       next.Provider,
 		Endpoint:       next.Endpoint,
 		PublicEndpoint: next.PublicEndpoint,
 		Region:         next.Region,
@@ -403,7 +453,7 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 	}
 	inForCheck := in
 	inForCheck.Enabled = true
-	targetChanged := existing.SecretKeyBox != "" && (!strings.EqualFold(normalizeObjectStorageEndpoint(in.Endpoint), normalizeObjectStorageEndpoint(existing.Endpoint)) || strings.TrimSpace(in.AccessKey) != existing.AccessKey)
+	targetChanged := objectStorageTargetChanged(existing, in)
 	clean, err := validateObjectStorageInput(inForCheck, existing.SecretKeyBox != "" && !targetChanged)
 	if err != nil {
 		return ObjectStorageTestResult{}, err
@@ -411,7 +461,7 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 	secret := clean.SecretKey
 	if secret == "" {
 		if targetChanged {
-			return ObjectStorageTestResult{}, Invalid("secretKey: must be re-entered when changing endpoint or access key")
+			return ObjectStorageTestResult{}, Invalid("secretKey: must be re-entered when changing provider, endpoint or access key")
 		}
 		secret, err = uc.box.Open(existing.SecretKeyBox)
 		if err != nil {
@@ -422,6 +472,7 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 		return ObjectStorageTestResult{OK: false, Error: "object storage tester not wired"}, nil
 	}
 	cfg := ObjectStorageConfig{
+		Provider:       clean.Provider,
 		Endpoint:       clean.Endpoint,
 		PublicEndpoint: clean.PublicEndpoint,
 		Region:         clean.Region,
@@ -436,7 +487,7 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 	exists, terr := uc.storageTester.Test(ctx, cfg)
 	latency := time.Since(start).Milliseconds()
 	if terr != nil {
-		log.Warn("object storage connectivity test failed", "endpoint", cfg.Endpoint, "bucket", cfg.Bucket, "err", terr)
+		log.Warn("object storage connectivity test failed", "provider", cfg.Provider, "endpoint", cfg.Endpoint, "bucket", cfg.Bucket, "err", terr)
 		return ObjectStorageTestResult{
 			OK:        false,
 			LatencyMs: latency,

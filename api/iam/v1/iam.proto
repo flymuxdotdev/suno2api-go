@@ -605,9 +605,9 @@ message CaptchaTestResult {
 message ObjectStorageSettings {
   // When enabled, overrides the static object_storage section in config.yaml.
   bool enabled = 1;
-  // Internal S3-compatible endpoint URL (http(s)://host[:port]).
+  // Internal endpoint URL (http(s)://host[:port]).
   string endpoint = 2;
-  // Optional public endpoint used when signing presigned URLs for clients.
+  // Optional public endpoint or custom CDN domain used when signing download URLs.
   string public_endpoint = 3;
   string region = 4;
   string bucket = 5;
@@ -615,10 +615,12 @@ message ObjectStorageSettings {
   // Write only: never returned. Empty on update keeps the stored secret.
   string secret_key = 7 [(google.api.field_behavior) = INPUT_ONLY];
   bool secret_key_set = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
-  // "auto", "path" or "dns"; default "auto".
+  // "auto", "path" or "dns"; default "auto" (used by provider "s3").
   string bucket_lookup = 9;
   string key_prefix = 10;
   bool create_bucket = 11;
+  // Storage provider: "s3" (default) or "ucloud_us3".
+  string provider = 12;
 }
 
 message ObjectStorageTestResult {
