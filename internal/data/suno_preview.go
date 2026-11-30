@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aapeli/suno2api-go/internal/biz"
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/go-kratos/kratos/v3/log"
 )
@@ -134,10 +135,14 @@ func dropPreviewClips(clips []studioClipInfo, batchSize int, studioModel string)
 // the client asked for. When the answer itself does not say which are
 // samples, the clips are read back from the feed once, in one request, and
 // judged again. ok is false when even that does not settle it.
-func (d *sunoOAuthDriver) leaveOutPreviews(ctx context.Context, doer sunoDoer, token string, out studioGenerateResponse, studioModel string) ([]studioClipInfo, bool) {
+//
+// in carries the token the generation was submitted with. The feed is read
+// with a fresh one: a captcha solve or a slow generation may have outlasted
+// it, and a refused read-back would throw away clips Suno already charged.
+func (d *sunoOAuthDriver) leaveOutPreviews(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest, out studioGenerateResponse, studioModel string) ([]studioClipInfo, bool) {
 	kept, dropped, ok := dropPreviewClips(out.Clips, out.BatchSize, studioModel)
 	if !ok {
-		fed, err := d.fetchStudioClips(ctx, doer, token, out.Clips)
+		fed, err := d.fetchStudioClips(ctx, doer, freshAccessToken(ctx, in), out.Clips)
 		if err != nil {
 			log.Warn("suno samples could not be read back from the feed", "clips", len(out.Clips), "err", err)
 		} else {

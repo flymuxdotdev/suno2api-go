@@ -174,7 +174,7 @@ function EditForm({
           id='edit-priority'
           label={t('Priority')}
           hint={t(
-            'Higher goes first; the weight shares work among accounts of the same priority.'
+            'Lower numbers go first; the weight shares work among accounts of the same priority.'
           )}
         >
           <Input

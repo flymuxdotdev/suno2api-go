@@ -63,6 +63,11 @@ function toValues(s: SunoTuningSettings): TuningValues {
   }
 }
 
+// The backend's MaxSunoSubmitAttemptTimeout: a stopping worker waits this
+// long for a submission, which would otherwise be submitted (and charged)
+// again elsewhere.
+const MAX_SUBMIT_ATTEMPT_SECONDS = 180
+
 function parseIntOr(v: string, fallback: number): number {
   const n = Number.parseInt(v, 10)
   return Number.isFinite(n) ? n : fallback
@@ -182,7 +187,18 @@ export function SunoTuningSettingsForm({
   return (
     <SettingsForm
       form={form}
-      onSubmit={(values) => save.mutate({ body: toBody(values) })}
+      onSubmit={(values) => {
+        const body = toBody(values)
+        if (body.clipSubmitAttemptTimeoutSeconds > MAX_SUBMIT_ATTEMPT_SECONDS) {
+          form.setError('clipSubmitAttemptTimeoutSeconds', {
+            message: t('At most {{max}} seconds.', {
+              max: MAX_SUBMIT_ATTEMPT_SECONDS,
+            }),
+          })
+          return
+        }
+        save.mutate({ body })
+      }}
       readOnly={readOnly}
       saving={save.isPending}
       extraActions={
@@ -325,7 +341,9 @@ export function SunoTuningSettingsForm({
           label={t('Submit attempt timeout (s)')}
           placeholder='180'
           mono
-          hint={t('Single submit worker attempt budget (<= submit timeout).')}
+          hint={t(
+            'Single submit worker attempt budget (<= submit timeout, at most 180 s).'
+          )}
         />
         <TextField
           control={form.control}

@@ -126,6 +126,7 @@ docker run --rm -it \
 
 # 4. 启动 Suno2API
 docker run -d --name suno2api \
+  --stop-timeout 240 \
   -p 8000:8000 \
   -p 127.0.0.1:9464:9464 \
   -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
@@ -211,6 +212,7 @@ make build-api
 | `SUNO2API_HTTP_TRUSTED_PROXIES` | *(空)* | 信任的反向代理 IP/CIDR（逗号分隔），用于识别真实客户端 IP |
 | `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus 指标监听地址（留空关闭；请勿暴露到公网） |
 | `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | 是否启用内置 Asynq 后台任务队列及并发数 |
+| `SUNO2API_WORKER_SHUTDOWN_TIMEOUT` | `200s` | 实例停止时等待进行中任务完成的时间（至少 `200s`：被中断的 Suno 提交会在别的实例上重新提交并再次扣费）。容器的停止宽限期要更长：`docker run --stop-timeout 240`、Compose `stop_grace_period: 4m`、Kubernetes `terminationGracePeriodSeconds: 240` |
 
 ### 健康检查与可观测性
 

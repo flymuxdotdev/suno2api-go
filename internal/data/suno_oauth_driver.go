@@ -995,37 +995,61 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 // is solved and the submission made once more. When solving is unavailable or
 // fails (or Studio rejects the solved token), a 503 captcha error is returned
 // so the gateway classifies it accurately instead of as a 422 client error.
-func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest, genReq *androidGenParams, out any) (int, []byte, error) {
+//
+// usedToken is the access token the last submission went out with, which a
+// read-back of the answer starts from. A 2xx whose body could not be read or
+// decoded is answered as 502 submit_unknown: Suno took the generation (and
+// its credits), so it is neither a network fault nor the account's.
+func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest, genReq *androidGenParams, out any) (status int, raw []byte, usedToken string, err error) {
 	if genReq.Token != "" {
 		// The preflight's challenge was solved, which may have outlasted
 		// the token the request came with.
 		in.AccessToken = freshAccessToken(ctx, in)
 	}
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, out)
+	status, raw, err = d.submitGenerateOnce(ctx, doer, in.AccessToken, genReq, out)
 	if err != nil || status != http.StatusUnprocessableEntity || !studioErrorIs(raw, "token_validation_failed") {
-		return status, raw, err
+		return status, raw, in.AccessToken, err
 	}
 	if genReq.Token != "" {
 		// Studio refused a solved challenge: the solver's fault, not the
 		// prompt's, and not something a 422 should say.
-		return captchaRejected()
+		status, raw, err = captchaRejected()
+		return status, raw, in.AccessToken, err
 	}
 	log.Warn("suno studio refused a generation for want of a captcha token; solving one and submitting again")
 	token, errResp, serr := d.solveCaptcha(ctx, in, 0)
 	if serr != nil {
-		return 0, nil, serr
+		return 0, nil, in.AccessToken, serr
 	}
 	if errResp != nil {
 		log.Warn("suno oauth captcha could not be solved for a refused generation", "status", errResp.StatusCode)
-		return errResp.StatusCode, errResp.Body, nil
+		return errResp.StatusCode, errResp.Body, in.AccessToken, nil
 	}
 	genReq.Token = token
 	in.AccessToken = freshAccessToken(ctx, in)
-	status, raw, err = d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", in.AccessToken, genReq, out)
+	status, raw, err = d.submitGenerateOnce(ctx, doer, in.AccessToken, genReq, out)
 	if err == nil && status == http.StatusUnprocessableEntity && studioErrorIs(raw, "token_validation_failed") {
-		return captchaRejected()
+		status, raw, err = captchaRejected()
+	}
+	return status, raw, in.AccessToken, err
+}
+
+// submitGenerateOnce makes one POST to /api/generate/v2/. A 2xx whose body
+// could not be read or decoded becomes 502 submit_unknown.
+func (d *sunoOAuthDriver) submitGenerateOnce(ctx context.Context, doer sunoDoer, token string, genReq *androidGenParams, out any) (int, []byte, error) {
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", token, genReq, out)
+	if err != nil && status >= 200 && status < 300 {
+		log.Error("suno studio accepted a generation but its answer could not be read", "status", status, "err", err)
+		unknown := submitUnknownResponse("Suno accepted the generation but its answer could not be read")
+		return unknown.StatusCode, unknown.Body, nil
 	}
 	return status, raw, err
+}
+
+// submitUnknownResponse answers a generation Suno accepted, and charged for,
+// but whose answer gives the gateway nothing to track.
+func submitUnknownResponse(msg string) *biz.SunoUpstreamResponse {
+	return v0DriverError(http.StatusBadGateway, biz.SunoCodeSubmitUnknown, msg)
 }
 
 func captchaRejected() (int, []byte, error) {
@@ -1058,7 +1082,7 @@ func studioErrorIs(raw []byte, errorType string) bool {
 func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in biz.SunoUpstreamRequest, genReq *androidGenParams, includeClipIDs bool) (*biz.SunoUpstreamResponse, error) {
 	biz.NotifyDriverStage(ctx, "submitting", "Submitting generation request to Suno Studio")
 	var out studioGenerateResponse
-	status, raw, err := d.postGenerate(ctx, doer, in, genReq, &out)
+	status, raw, usedToken, err := d.postGenerate(ctx, doer, in, genReq, &out)
 	if err != nil {
 		return nil, err
 	}
@@ -1066,21 +1090,28 @@ func (d *sunoOAuthDriver) submitGenerate(ctx context.Context, doer sunoDoer, in 
 		return passthroughStudioError(status, raw), nil
 	}
 	if len(out.Clips) == 0 {
-		return v0DriverError(http.StatusBadGateway, "upstream_error", "Studio generate returned no clips"), nil
+		return submitUnknownResponse("Suno accepted the generation but returned no clips"), nil
 	}
-	clips, ok := d.leaveOutPreviews(ctx, doer, in.AccessToken, out, genReq.MV)
+	in.AccessToken = usedToken
+	clips, ok := d.leaveOutPreviews(ctx, doer, in, out, genReq.MV)
 	if !ok {
 		return v0DriverError(http.StatusBadGateway, biz.SunoCodePreviewUnresolved,
 			"Suno answered with more clips than were asked for and the gateway could not tell its samples apart"), nil
 	}
 
 	clipIDs := make([]string, 0, len(clips))
+	var primary studioClipInfo
 	for _, c := range clips {
 		if id := strings.TrimSpace(c.ID); id != "" {
+			if len(clipIDs) == 0 {
+				primary = c
+			}
 			clipIDs = append(clipIDs, id)
 		}
 	}
-	primary := clips[0]
+	if len(clipIDs) == 0 {
+		return submitUnknownResponse("Suno accepted the generation but returned no clip IDs"), nil
+	}
 	payload := map[string]any{
 		"id":         primary.ID,
 		"status":     normalizeStudioClipStatus(primary.Status),
@@ -1765,7 +1796,9 @@ func (d *sunoOAuthDriver) doStudioJSON(ctx context.Context, doer sunoDoer, metho
 	defer func() { _ = resp.Body.Close() }()
 	respBody, err := readSunoResponseBody(resp, maxSunoGatewayResponseSize)
 	if err != nil {
-		return 0, nil, err
+		// The status is kept: a 2xx cut off mid-body was still answered,
+		// which a submission must not take for a network fault.
+		return resp.StatusCode, nil, err
 	}
 	if resp.StatusCode >= 400 && isCloudflareChallenge(resp.Header, respBody) {
 		waf := v0DriverError(http.StatusServiceUnavailable, biz.SunoCodeWAFChallenge, wafChallengeMessage)

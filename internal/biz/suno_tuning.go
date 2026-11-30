@@ -25,6 +25,12 @@ const (
 	sunoTuningCacheTTL = 5 * time.Second
 )
 
+// MaxSunoSubmitAttemptTimeout bounds clip.submit_attempt_timeout. A stopping
+// worker waits this long, and a little more, for a submission to finish
+// (server.worker.shutdown_timeout): one cut short is put back in the queue
+// and submitted, and charged, again by another replica.
+const MaxSunoSubmitAttemptTimeout = 3 * time.Minute
+
 // SunoTuning is what an operator may change about the account pool and the
 // clip pipeline without a new build or restart. Every value has a default,
 // which is what the code uses when no tuning has been saved.
@@ -62,8 +68,9 @@ type SunoTuning struct {
 	// How often clips still being made are looked at.
 	ClipSweepInterval time.Duration
 	// FailoverAttempts caps how many account-health failures (auth, rate limit,
-	// quota, upstream 5xx, transport) one request may fail over across. Account
-	// capability mismatches (missing plan feature, excluded model, full voice
+	// quota, upstream 5xx, transport) one request may fail over across, counted
+	// together with attempts Suno charged for without a usable answer
+	// (preview_unresolved, submit_unknown). Account capability mismatches (missing plan feature, excluded model, full voice
 	// slots) do not burn this budget and are bounded separately by
 	// max(2*FailoverAttempts, 10).
 	FailoverAttempts int
@@ -397,6 +404,9 @@ func (t SunoTuning) withDefaults() (SunoTuning, error) {
 		if a.d > a.limit {
 			return SunoTuning{}, fmt.Errorf("suno.%s: %s is longer than suno.%s: %s", a.attempt, a.d, a.total, a.limit)
 		}
+	}
+	if t.SubmitAttemptTimeout > MaxSunoSubmitAttemptTimeout {
+		return SunoTuning{}, fmt.Errorf("suno.clip.submit_attempt_timeout: %s is longer than the %s a stopping worker waits for a submission", t.SubmitAttemptTimeout, MaxSunoSubmitAttemptTimeout)
 	}
 	if t.SubmitRetryInterval > t.SubmitTimeout {
 		return SunoTuning{}, fmt.Errorf("suno.clip.submit_retry_interval: %s is longer than suno.clip.submit_timeout: %s", t.SubmitRetryInterval, t.SubmitTimeout)

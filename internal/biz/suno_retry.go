@@ -146,13 +146,18 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 
 // failoverResult summarizes the outcome of runWithFailover across candidates.
 type failoverResult[T any] struct {
-	Value                T
-	Account              *SunoAccount
-	Attempts             []SunoUsageAttempt
-	LastErr              *SunoFailoverError
-	AnyRetryable         bool
-	SawPreviewUnresolved bool
-	Succeeded            bool
+	Value        T
+	Account      *SunoAccount
+	Attempts     []SunoUsageAttempt
+	LastErr      *SunoFailoverError
+	AnyRetryable bool
+	// SawChargedFailure: an attempt of this round already cost Suno credits
+	// (preview_unresolved or submit_unknown). The task is never queued again.
+	SawChargedFailure bool
+	// SawSubmitUnknown: an attempt of this round was taken by Suno without
+	// an answer the gateway could track, so a song may still be on its way.
+	SawSubmitUnknown bool
+	Succeeded        bool
 }
 
 // failoverDeps supplies the shared dependencies needed by executeFailover so
@@ -176,7 +181,9 @@ func (uc *SunoGatewayUsecase) failoverDeps() failoverDeps {
 
 // runWithFailover executes attemptFn across ordered candidates using unified
 // failure classification, account effect application, and retry budgets:
-//   - FailoverAttempts caps health failures (ScopeAccount).
+//   - FailoverAttempts caps health failures (ScopeAccount) together with
+//     attempts Suno already charged for but whose answer could not be used
+//     (preview_unresolved, submit_unknown).
 //   - Capability mismatches (ScopeAccountCapability, e.g. missing model/op or
 //     full voice slots) do not burn health failover budget or increment the
 //     account's failure counter, bounded by maxTotalAttempts for safety.
@@ -220,6 +227,10 @@ func executeFailover[T any](
 		Attempts: attempts,
 	}
 	accountFailures := 0
+	// Attempts Suno charged for without an answer the gateway could use.
+	// Not the account's fault, but each one costs credits, so they share
+	// the FailoverAttempts budget with health failures.
+	spentAttempts := 0
 	roundAttempts := 0
 
 	for _, acc := range candidates {
@@ -268,8 +279,12 @@ func executeFailover[T any](
 		}
 
 		res.LastErr = fe
-		if fe.UpstreamCode == SunoCodePreviewUnresolved {
-			res.SawPreviewUnresolved = true
+		if chargedFailureCode(fe.UpstreamCode) {
+			res.SawChargedFailure = true
+			spentAttempts++
+		}
+		if fe.UpstreamCode == SunoCodeSubmitUnknown {
+			res.SawSubmitUnknown = true
 		}
 		if fe.RetryableLater {
 			res.AnyRetryable = true
@@ -280,7 +295,7 @@ func executeFailover[T any](
 			// async workers never loop retrying a rejected payload until timeout.
 			res.AnyRetryable = false
 		}
-		if res.SawPreviewUnresolved {
+		if res.SawChargedFailure {
 			// At least one attempt already submitted and spent real credits
 			// upstream; never allow another delayed requeue round.
 			res.AnyRetryable = false
@@ -303,7 +318,7 @@ func executeFailover[T any](
 		if !fe.ShouldFailover() {
 			return res
 		}
-		if accountFailures >= failoverLimit || roundAttempts >= maxTotalAttempts {
+		if accountFailures+spentAttempts >= failoverLimit || roundAttempts >= maxTotalAttempts {
 			return res
 		}
 	}

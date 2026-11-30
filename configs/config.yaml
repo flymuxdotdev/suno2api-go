@@ -22,6 +22,15 @@ server:
   worker:
     enabled: ${WORKER_ENABLED:true}
     concurrency: ${WORKER_CONCURRENCY:10}
+    # How long a stopping instance lets its tasks finish. A Suno submission
+    # cut short is put back and submitted (and charged) again elsewhere, so
+    # this outlasts the longest submit attempt (at most 180s): at least
+    # 200s. Give the container longer still to stop (docker --stop-timeout
+    # 240, compose stop_grace_period: 4m, Kubernetes
+    # terminationGracePeriodSeconds: 240). Voice rebuilds and recordings may
+    # run up to 6 minutes; they hold a lease in Postgres and are safe to run
+    # again, so they are not waited for in full.
+    shutdown_timeout: ${WORKER_SHUTDOWN_TIMEOUT:200s}
   # Prometheus scrape endpoint on its own listener, without sign-in: keep it
   # off the public network. Empty addr turns it off.
   metrics:

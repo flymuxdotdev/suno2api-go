@@ -18,9 +18,12 @@ import (
 )
 
 const (
-	defaultWorkerConcurrency  = 10
-	workerScheduleSyncTimeout = 5 * time.Second
-	workerScheduleSyncEvery   = 30 * time.Second
+	defaultWorkerConcurrency = 10
+	// defaultWorkerShutdownTimeout lets the longest submit attempt finish,
+	// with a margin for writing what Suno answered.
+	defaultWorkerShutdownTimeout = biz.MaxSunoSubmitAttemptTimeout + 20*time.Second
+	workerScheduleSyncTimeout    = 5 * time.Second
+	workerScheduleSyncEvery      = 30 * time.Second
 )
 
 // sunoTasks are retried on the short, capped backoff below: their work is
@@ -112,15 +115,40 @@ func (p tuningScheduleProvider) GetConfigs() ([]*asynq.PeriodicTaskConfig, error
 // scheduled jobs. It is a Kratos server, so the app starts and stops it with
 // the rest.
 type Worker struct {
-	server    *asynq.Server
-	scheduler *asynq.PeriodicTaskManager
-	mux       *asynq.ServeMux
+	server          *asynq.Server
+	scheduler       *asynq.PeriodicTaskManager
+	mux             *asynq.ServeMux
+	shutdownTimeout time.Duration
+}
+
+// ShutdownTimeout is how long Stop lets in-flight tasks finish.
+func (w *Worker) ShutdownTimeout() time.Duration {
+	return w.shutdownTimeout
+}
+
+// workerShutdownTimeout reads server.worker.shutdown_timeout. A worker that
+// stopped sooner than a submit attempt may take would put the submission
+// back in the queue while Suno is still making it, and another replica
+// would submit (and charge) it again.
+func workerShutdownTimeout(c *conf.Server) (time.Duration, error) {
+	d := defaultWorkerShutdownTimeout
+	if v := c.GetWorker().GetShutdownTimeout(); v != nil {
+		d = v.AsDuration()
+	}
+	if d < defaultWorkerShutdownTimeout {
+		return 0, fmt.Errorf("server.worker.shutdown_timeout: %s is shorter than the %s a submission may need to finish", d, defaultWorkerShutdownTimeout)
+	}
+	return d, nil
 }
 
 // NewWorker returns nil when server.worker.enabled is false.
 func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskService, tuning biz.SunoTuningSource) (*Worker, error) {
 	if !c.GetWorker().GetEnabled() {
 		return nil, nil
+	}
+	shutdownTimeout, err := workerShutdownTimeout(c)
+	if err != nil {
+		return nil, err
 	}
 	concurrency := int(c.GetWorker().GetConcurrency())
 	if concurrency <= 0 {
@@ -140,7 +168,7 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 		server: asynq.NewServerFromRedisClient(rdb, asynq.Config{
 			Concurrency:     concurrency,
 			Logger:          logger,
-			ShutdownTimeout: 10 * time.Second,
+			ShutdownTimeout: shutdownTimeout,
 			RetryDelayFunc: func(n int, err error, t *asynq.Task) time.Duration {
 				if t != nil && t.Type() == biz.TaskSunoExportWAV {
 					idx := n - 1
@@ -164,8 +192,9 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 			},
 			ErrorHandler: newWorkerErrorHandler(tasks.FinalizeExhausted),
 		}),
-		scheduler: mgr,
-		mux:       asynq.NewServeMux(),
+		scheduler:       mgr,
+		mux:             asynq.NewServeMux(),
+		shutdownTimeout: shutdownTimeout,
 	}
 	tasks.Register(w.mux)
 	return w, nil

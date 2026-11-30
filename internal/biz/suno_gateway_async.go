@@ -303,16 +303,8 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 
 		_, upstreamClips := extractV0ResourcesAndClips(route, resp.Body)
 		if len(upstreamClips) == 0 {
-			msg := "Suno accepted the generation, but returned no clip IDs"
 			log.Error("suno submit returned empty clip list", "request_id", payload.RequestID, "task_id", payload.TaskID)
-			applied, merr := uc.pipeline.MarkUnsubmittedTaskUnknown(sctx, payload.TaskID, ClipErrStageSubmitUnknown, msg)
-			if merr != nil {
-				return merr
-			}
-			if applied {
-				uc.recordKeyUsage(sctx, payload.APIKeyID, false, 0)
-				uc.closeUsageLogFailed(sctx, payload.RequestID, payload.StartedAt, acc, attempts, UsageErrUpstreamError, ClipErrStageSubmitUnknown+": "+msg)
-			}
+			uc.finishSubmitUnknown(sctx, payload, acc, attempts, "Suno accepted the generation, but returned no clip IDs")
 			return nil
 		}
 		credits := estimateCredits(route, resp.Body, len(upstreamClips))
@@ -462,7 +454,9 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	}
 
 	// A cancelled task that was NOT accepted is tried again when redelivered.
-	if ctx.Err() != nil {
+	// One that Suno already charged for in this round is settled now, even
+	// cancelled: a redelivery would submit (and charge) it again.
+	if ctx.Err() != nil && !run.SawChargedFailure {
 		return ctx.Err()
 	}
 
@@ -471,14 +465,48 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		lastErrType = run.LastErr.ErrType
 		lastErrMsg = run.LastErr.Message
 	}
-	if run.LastErr != nil && run.LastErr.Action == ActionRequeue && !run.SawPreviewUnresolved {
+	if run.SawSubmitUnknown {
+		// Suno took this request on some account without an answer the
+		// gateway could track. Whatever later attempts said, a song may
+		// still be on its way: the truthful end is unknown, not failed.
+		sctx, cancel := settleCtx(ctx)
+		defer cancel()
+		uc.finishSubmitUnknown(sctx, payload, run.Account, attempts,
+			"Suno accepted the generation, but its answer could not be used")
+		return nil
+	}
+	if run.LastErr != nil && run.LastErr.Action == ActionRequeue && !run.SawChargedFailure {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
-	if run.AnyRetryable && !run.SawPreviewUnresolved && !payload.DeadlineAt.IsZero() {
+	if run.AnyRetryable && !run.SawChargedFailure && !payload.DeadlineAt.IsZero() {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit transient failure (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
 	uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, ClipErrStageUpstream)
 	return nil
+}
+
+// finishSubmitUnknown ends a task Suno accepted without an answer the gateway
+// could track as unknown/submit_unknown. It never hands an error back to
+// Asynq: the task is still unsubmitted, so a redelivery would submit (and
+// charge) it again. When the write keeps failing, the sweep's
+// giveUpUnrecordedTask ends the task after the submission deadline.
+func (uc *SunoGatewayUsecase) finishSubmitUnknown(sctx context.Context, payload SunoSubmitClipPayload, acc *SunoAccount, attempts []SunoUsageAttempt, msg string) {
+	var applied bool
+	err := retryTimes(sctx, sunoBindAttempts, func() error {
+		ok, merr := uc.pipeline.MarkUnsubmittedTaskUnknown(sctx, payload.TaskID, ClipErrStageSubmitUnknown, msg)
+		applied = ok
+		return merr
+	})
+	if err != nil {
+		log.Error("suno submit could not record submit_unknown; the sweep will end the task",
+			"request_id", payload.RequestID, "task_id", payload.TaskID, "err", err)
+		return
+	}
+	if !applied {
+		return
+	}
+	uc.recordKeyUsage(sctx, payload.APIKeyID, false, 0)
+	uc.closeUsageLogFailed(sctx, payload.RequestID, payload.StartedAt, acc, attempts, UsageErrUpstreamError, ClipErrStageSubmitUnknown+": "+msg)
 }
 
 func (uc *SunoGatewayUsecase) failSubmittedTask(

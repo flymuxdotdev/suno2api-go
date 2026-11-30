@@ -182,7 +182,7 @@ function build(now: number): SunoAccount[] {
               fetchedAt: new Date(now - rnd() * 3 * MINUTE).toISOString(),
             },
       billingError: n === 31 ? 'Billing request failed: 403' : null,
-      priority: tier === 'premier' ? 10 : tier === 'pro' ? 5 : 0,
+      priority: tier === 'premier' ? 1 : tier === 'pro' ? 5 : 10,
       weight: tier === 'premier' ? 3 : 1,
       group:
         tier === 'premier'

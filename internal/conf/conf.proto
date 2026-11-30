@@ -53,6 +53,11 @@ message Server {
     bool enabled = 1;
     // Tasks processed at once. Default 10.
     int32 concurrency = 2;
+    // How long a stopping worker lets its tasks finish before putting the
+    // rest back in the queue. A submission put back is submitted (and
+    // charged) again by another replica, so this must outlast the longest
+    // submit attempt. Default 200s; at least 200s.
+    google.protobuf.Duration shutdown_timeout = 3;
   }
   HTTP http = 1;
   Worker worker = 4;

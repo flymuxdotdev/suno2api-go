@@ -148,7 +148,7 @@ func (d *sunoOAuthDriver) handleCreateStems(ctx context.Context, in biz.SunoUpst
 	}
 
 	var out studioGenerateResponse
-	status, raw, err := d.postGenerate(ctx, doer, in, genReq, &out)
+	status, raw, _, err := d.postGenerate(ctx, doer, in, genReq, &out)
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +162,9 @@ func (d *sunoOAuthDriver) handleCreateStems(ctx context.Context, in biz.SunoUpst
 	}
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	stems := buildV0StemsFromStudioClips(out.Clips)
+	if len(stems) == 0 {
+		return submitUnknownResponse("Suno accepted the stem split but returned no stems"), nil
+	}
 	return v0JSONResponse(http.StatusOK, map[string]any{
 		"id":              groupID,
 		"source_audio_id": clipID,

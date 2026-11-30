@@ -89,8 +89,8 @@ export function Groups() {
     const order =
       g.dispatch !== 'balanced' && g.priorityOrder !== 'inherit'
         ? g.priorityOrder === 'high'
-          ? t('higher first')
-          : t('lower first')
+          ? t('lower number first')
+          : t('higher number first')
         : null
     return order ? `${base} · ${order}` : base
   }

@@ -87,7 +87,7 @@ export type SunoAccount = {
   /** Null until the first billing fetch succeeds. */
   billing: AccountBilling | null
   billingError: string | null
-  /** Higher goes first; weight shares the work within one priority. */
+  /** Lower goes first; weight shares the work within one priority. */
   priority: number
   weight: number
   group: { id: string; name: string } | null

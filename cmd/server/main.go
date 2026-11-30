@@ -50,9 +50,12 @@ func init() {
 
 func newApp(logger *slog.Logger, hs *http.Server, metrics *server.Metrics, worker *server.Worker) *kratos.App {
 	servers := []transport.Server{hs}
-	// The background worker, unless server.worker.enabled is false.
+	stopTimeout := 30 * time.Second
+	// The background worker, unless server.worker.enabled is false. The app
+	// waits as long as the worker lets its tasks finish, and a little more.
 	if worker != nil {
 		servers = append(servers, worker)
+		stopTimeout = max(stopTimeout, worker.ShutdownTimeout()+10*time.Second)
 	}
 	// The Prometheus endpoint runs on its own port, when configured.
 	if metrics.Server != nil {
@@ -64,7 +67,7 @@ func newApp(logger *slog.Logger, hs *http.Server, metrics *server.Metrics, worke
 		kratos.Version(Version),
 		kratos.Metadata(map[string]string{}),
 		kratos.Logger(logger),
-		kratos.StopTimeout(30*time.Second),
+		kratos.StopTimeout(stopTimeout),
 		kratos.Server(servers...),
 	)
 }

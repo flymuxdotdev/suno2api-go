@@ -116,7 +116,8 @@ function compare(sort: AccountFilters['sort']) {
       case 'manual':
         return a.position - b.position
       case 'priority':
-        return b.priority - a.priority || b.weight - a.weight
+        // Lower numbers are scheduled first, as the gateway does.
+        return a.priority - b.priority || b.weight - a.weight
       case 'credits':
         return credits(b) - credits(a)
       case 'lastUsed':

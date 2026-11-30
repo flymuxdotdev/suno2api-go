@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/aapeli/suno2api-go/internal/conf"
 
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // The Suno clip sweep job runs at the period the tuning gives it. A
@@ -158,5 +160,35 @@ func TestWorkerErrorHandlerDetachesCancelledContextAndHandlesSkipRetry(t *testin
 	handler.HandleError(context.Background(), asynq.NewTask(biz.TaskSunoMIDI, nil), errors.New("transient"))
 	if called {
 		t.Fatal("FinalizeExhausted called unexpectedly on non-exhausted transient error")
+	}
+}
+
+// A stopping worker lets the longest submit attempt finish: one cut short
+// would be put back in the queue and submitted, and charged, again.
+func TestWorkerShutdownTimeoutOutlastsASubmission(t *testing.T) {
+	cases := []struct {
+		name    string
+		set     *durationpb.Duration
+		want    time.Duration
+		wantErr bool
+	}{
+		{"left out", nil, biz.MaxSunoSubmitAttemptTimeout + 20*time.Second, false},
+		{"longer", durationpb.New(300 * time.Second), 300 * time.Second, false},
+		{"the old ten seconds", durationpb.New(10 * time.Second), 0, true},
+		{"just short of a submission", durationpb.New(biz.MaxSunoSubmitAttemptTimeout), 0, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := workerShutdownTimeout(&conf.Server{Worker: &conf.Server_Worker{Enabled: true, ShutdownTimeout: tc.set}})
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("shutdown timeout %v accepted; want it refused", tc.set.AsDuration())
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("workerShutdownTimeout = %s, %v; want %s", got, err, tc.want)
+			}
+		})
 	}
 }

@@ -181,6 +181,8 @@ type memSunoTaskRepo struct {
 	now              func() time.Time
 	clips            SunoClipRepo
 	failUpdateStatus error
+	// alwaysFailUpdateStatus fails every UpdateStatus while set.
+	alwaysFailUpdateStatus error
 }
 
 func newMemSunoTaskRepo() *memSunoTaskRepo {
@@ -288,6 +290,9 @@ func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd Suno
 		err := r.failUpdateStatus
 		r.failUpdateStatus = nil
 		return nil, false, err
+	}
+	if r.alwaysFailUpdateStatus != nil {
+		return nil, false, r.alwaysFailUpdateStatus
 	}
 	t, ok := r.tasks[id]
 	if !ok {

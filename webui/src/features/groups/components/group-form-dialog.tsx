@@ -229,8 +229,8 @@ function GroupForm({
               onChange={setOrder}
               options={[
                 { value: 'inherit', label: t('Global') },
-                { value: 'high', label: t('Higher first') },
-                { value: 'low', label: t('Lower first') },
+                { value: 'high', label: t('Lower number first') },
+                { value: 'low', label: t('Higher number first') },
               ]}
             />
           </LabeledField>

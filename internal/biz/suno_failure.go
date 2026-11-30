@@ -163,6 +163,20 @@ const voiceSlotsFullCode = "voice_slots_full"
 // could not be told apart. Nothing of the answer is recorded or charged.
 const SunoCodePreviewUnresolved = "preview_unresolved"
 
+// SunoCodeSubmitUnknown is the code a driver answers with when Suno took a
+// generation (and its credits) but the answer gave the gateway nothing to
+// track: a 2xx whose body could not be read or decoded, or one without clips.
+// Another account is tried, within FailoverAttempts, and this one is not held
+// to it; once a round has seen it, the task ends as submit_unknown, since a
+// song may still be on its way.
+const SunoCodeSubmitUnknown = "submit_unknown"
+
+// chargedFailureCode says whether a failed attempt already cost Suno credits:
+// it counts against FailoverAttempts and stops the task being queued again.
+func chargedFailureCode(code string) bool {
+	return code == SunoCodePreviewUnresolved || code == SunoCodeSubmitUnknown
+}
+
 // SunoCodeWAFChallenge is the code a driver answers with when Cloudflare WAF
 // challenges a Studio request instead of forwarding it to Suno.
 const SunoCodeWAFChallenge = "waf_challenge"
@@ -217,10 +231,11 @@ func classifyUpstreamParts(status int, code, msg string) *SunoFailoverError {
 	case status == http.StatusConflict && code == voiceSlotsFullCode:
 		// Account is healthy; it simply has no free voice persona slot.
 		fe.Scope, fe.Action, fe.ErrType = ScopeAccountCapability, ActionFailover, UsageErrNoAccount
-	case code == SunoCodePreviewUnresolved:
-		// Suno returned extra clips that could not be sorted cleanly; try
-		// another account in this round without penalizing this one, but never
-		// requeue later (each attempt already spent real upstream credits).
+	case chargedFailureCode(code):
+		// Suno took the generation but the gateway cannot use its answer
+		// (samples it cannot sort out, or nothing to track). Another account
+		// is tried in this round, within FailoverAttempts, without holding
+		// this one to it; never queued again, as every attempt was charged.
 		fe.Scope, fe.Action, fe.ErrType = ScopeAccountCapability, ActionFailover, UsageErrUpstreamError
 	case code == SunoCodeWAFChallenge:
 		fe.Scope, fe.Action, fe.Effect = ScopeAccount, ActionFailover, EffectCooldown
