@@ -59,6 +59,35 @@ Suno2API は、セルフホスト可能でマルチレプリカ構成に対応�
 - **マルチレプリカ高可用性** — PostgreSQL と Redis（Standalone / Sentinel / Cluster）をバックエンドとするステートレス構成、分散リフレッシュロック、定期ジョブの重複排除を実装。
 - **管理コンソール＆ IAM** — React 19 製の管理画面をバイナリに組み込み済み。RBAC 権限管理、OpenID Connect (OIDC) SSO、Prometheus メトリクス（`/metrics`）、認証付き Swagger UI（`/swagger`）を搭載。
 
+## スクリーンショット
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/en/dashboard.png" alt="Dashboard" />
+      <br />
+      <sub><b>ダッシュボード</b> — タスク推移、成功率、クレジット消費、主要キー統計</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/en/accounts.png" alt="Account Pool" />
+      <br />
+      <sub><b>アカウントプール</b> — 稼働状況、クレジット残高、プロキシ、クールダウン管理</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/en/api-keys.png" alt="API Keys" />
+      <br />
+      <sub><b>API キー</b> — クライアントキーの発行、グループ化、呼び出し統計</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/en/usage-logs.png" alt="Usage Logs" />
+      <br />
+      <sub><b>使用量ログ</b> — リクエスト単位のトレースとフェイルオーバー経路</sub>
+    </td>
+  </tr>
+</table>
+
 ## 技術スタック
 
 | コンポーネント | 技術 |

@@ -59,6 +59,35 @@ Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a si
 - **Multi-Replica Ready** — Horizontally scalable stateless API instances backed by PostgreSQL and Redis (Standalone, Sentinel, or Cluster), with distributed refresh locks and deduplicated periodic tasks.
 - **Admin Console & IAM** — Embedded React 19 management console with role-based permissions (RBAC), OpenID Connect (OIDC) SSO, Prometheus metrics (`/metrics`), and authenticated Swagger UI (`/swagger`).
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/en/dashboard.png" alt="Dashboard" />
+      <br />
+      <sub><b>Dashboard</b> — Task volume, success rate, credit trends, and top keys</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/en/accounts.png" alt="Account Pool" />
+      <br />
+      <sub><b>Account Pool</b> — Multi-account health, credits, proxies, and cooldowns</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/en/api-keys.png" alt="API Keys" />
+      <br />
+      <sub><b>API Keys</b> — Client key issuance, grouping, and usage statistics</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/en/usage-logs.png" alt="Usage Logs" />
+      <br />
+      <sub><b>Usage Logs</b> — Per-request tracing with account failover chains</sub>
+    </td>
+  </tr>
+</table>
+
 ## Tech Stack
 
 | Component | Technology |

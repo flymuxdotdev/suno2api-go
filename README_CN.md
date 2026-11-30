@@ -59,6 +59,35 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 - **多副本高可用架构** — 无状态 API 节点搭配 PostgreSQL 与 Redis（支持 Standalone、Sentinel、Cluster 三种模式），内置分布式刷新锁与定时任务去重。
 - **管理控制台与权限体系** — 内置 React 19 管理后台，支持基于角色的权限控制（RBAC）、OpenID Connect (OIDC) 单点登录、Prometheus 指标监控（`/metrics`）与鉴权 Swagger 文档（`/swagger`）。
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/zh/dashboard.png" alt="仪表盘" />
+      <br />
+      <sub><b>仪表盘</b> — 任务趋势、成功率、上游积分消耗与密钥排行</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/zh/accounts.png" alt="账号管理" />
+      <br />
+      <sub><b>账号池管理</b> — 多账号健康度、积分余额、代理绑定与冷却状态</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/zh/api-keys.png" alt="API 密钥" />
+      <br />
+      <sub><b>API 密钥</b> — 客户端密钥签发、分组管理与调用统计</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/zh/usage-logs.png" alt="使用日志" />
+      <br />
+      <sub><b>使用日志</b> — 逐请求用量记录与多账号换号重试链路追踪</sub>
+    </td>
+  </tr>
+</table>
+
 ## 技术栈
 
 | 组件 | 技术选型 |
