@@ -238,6 +238,14 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 	if len(b.Models) != 1 || b.Models[0].MV != "chirp-crow" || !b.Models[0].IsDefault {
 		t.Fatalf("unexpected models: %+v", b.Models)
 	}
+	// Non-tier subscription_type values (e.g. payment channel "stripe") must fall back to plan.plan_key / plan.name.
+	stripePlan, err := parseStudioBilling([]byte(`{"subscription_type":"stripe","total_credits_left":2500,"plan":{"id":"plan-pro","name":"Pro Plan","plan_key":"pro_monthly"}}`))
+	if err != nil {
+		t.Fatalf("parseStudioBilling stripe: %v", err)
+	}
+	if stripePlan.Tier != "pro_monthly" {
+		t.Fatalf("stripePlan.Tier = %q, want pro_monthly", stripePlan.Tier)
+	}
 }
 
 func TestSunoOAuthClientRefreshSessionFallbackAndGeneric400NotRevoked(t *testing.T) {

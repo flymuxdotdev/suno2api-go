@@ -330,7 +330,8 @@ func parseStudioBilling(raw []byte) (*biz.SunoOAuthBilling, error) {
 	}
 
 	subType := normalizeSubscriptionType(parsed.SubscriptionType)
-	if subType == "" || subType == "active" {
+	lowerSub := strings.ToLower(subType)
+	if !strings.Contains(lowerSub, "premier") && !strings.Contains(lowerSub, "pro") {
 		if parsed.Plan != nil {
 			if key := strings.TrimSpace(parsed.Plan.PlanKey); key != "" {
 				subType = key

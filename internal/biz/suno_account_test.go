@@ -1020,3 +1020,196 @@ func TestSunoAccountRecoveryActionsClearStateAndTierChangeClearsUnsupportedOps(t
 		t.Fatalf("tier change free->pro should clear unsupported_op, got %v", ops)
 	}
 }
+
+func TestRefreshBillingAndFetchModelsForceFreshJWT(t *testing.T) {
+	ctx := superCtx()
+	refreshCalls := 0
+	oauth := &fakeSunoOAuthClient{
+		refreshFn: func(_ context.Context, _ *url.URL, _, _, _ string) (*SunoOAuthTokenSet, error) {
+			refreshCalls++
+			tok := "jwt-free"
+			if refreshCalls >= 2 {
+				tok = "jwt-pro"
+			}
+			return &SunoOAuthTokenSet{
+				AccessToken: tok,
+				ExpiresAt:   time.Now().Add(time.Hour).UTC(),
+				SessionID:   "sess_1",
+			}, nil
+		},
+		billingFn: func(_ context.Context, _ *url.URL, accessToken string, _ uuid.UUID) (*SunoOAuthBilling, error) {
+			if accessToken == "jwt-free" {
+				return &SunoOAuthBilling{
+					Tier:    SunoTierFree,
+					Billing: SunoAccountBilling{Credits: 50, PlanID: "plan-free"},
+					Models:  []SunoAccountModel{{Name: "v6-mini", MV: "chirp-crow-mini"}},
+				}, nil
+			}
+			return &SunoOAuthBilling{
+				Tier:    SunoTierPro,
+				Billing: SunoAccountBilling{Credits: 2500, PlanID: "plan-pro"},
+				Models: []SunoAccountModel{
+					{Name: "v6", MV: "chirp-crow", IsDefault: true},
+					{Name: "v6-mini", MV: "chirp-crow-mini"},
+				},
+			}, nil
+		},
+	}
+	uc, _, state := newTestSunoAccountUsecaseWithOAuth(t, oauth)
+
+	acc, err := uc.ImportAccount(ctx, SunoAccountImportInput{
+		Credentials: SunoCredentialsInput{
+			AuthType:          SunoAuthTypeOAuth,
+			OAuthRefreshToken: "tok_1",
+			OAuthSessionID:    "sess_1",
+		},
+	})
+	if err != nil {
+		t.Fatalf("ImportAccount: %v", err)
+	}
+	if acc.Tier != SunoTierFree {
+		t.Fatalf("initial tier = %q, want free", acc.Tier)
+	}
+
+	// Simulate account upgraded on Suno while cached jwt-free is still unexpired.
+	// RefreshBilling must force a fresh Clerk JWT so tier/credits update immediately.
+	refreshed, err := uc.RefreshBilling(ctx, acc.ID)
+	if err != nil {
+		t.Fatalf("RefreshBilling: %v", err)
+	}
+	if refreshed.Tier != SunoTierPro || refreshed.Billing == nil || refreshed.Billing.Credits != 2500 {
+		t.Fatalf("RefreshBilling = tier:%q billing:%+v, want pro/2500", refreshed.Tier, refreshed.Billing)
+	}
+
+	// FetchAccountModels must also force a fresh Clerk JWT so upgraded models (v6) appear immediately.
+	callsBefore := refreshCalls
+	probed, err := uc.FetchAccountModels(ctx, acc.ID)
+	if err != nil {
+		t.Fatalf("FetchAccountModels: %v", err)
+	}
+	if refreshCalls <= callsBefore {
+		t.Fatalf("FetchAccountModels did not force fresh JWT (calls=%d -> %d)", callsBefore, refreshCalls)
+	}
+	if probed.Tier != SunoTierPro || len(probed.Models) != 2 || probed.Models[0].Name != "v6" {
+		t.Fatalf("FetchAccountModels = %+v, want pro with [v6, v6-mini]", probed)
+	}
+
+	// Force RefreshAccountToken must clear cached billing so stale plan info is not retained.
+	if _, err := uc.RefreshAccountToken(ctx, acc.ID, true); err != nil {
+		t.Fatalf("RefreshAccountToken(force): %v", err)
+	}
+	if cached, _ := state.GetBillingCache(ctx, acc.ID); cached != nil {
+		t.Fatalf("expected billing cache cleared after forced token refresh, got %+v", cached)
+	}
+}
+
+func TestListAccountsPopulatesHealthTodayTasksAndRPM(t *testing.T) {
+	ctx := superCtx()
+	uc, repo, _ := newTestSunoAccountUsecaseWithOAuth(t, &fakeSunoOAuthClient{})
+	logs := newMemSunoUsageLogRepo()
+	uc.UseUsageLogs(logs)
+
+	now := time.Date(2026, 11, 30, 12, 35, 0, 0, time.UTC)
+	uc.now = func() time.Time { return now }
+
+	accA, err := repo.Create(ctx, &SunoAccount{
+		Name: "acc-a", AuthType: SunoAuthTypeOAuth, Status: SunoAccountStatusActive, Tier: SunoTierPro, Weight: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accB, err := repo.Create(ctx, &SunoAccount{
+		Name: "acc-b", AuthType: SunoAuthTypeOAuth, Status: SunoAccountStatusActive, Tier: SunoTierPro, Weight: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Failover 30s ago: accA got 429 (fail), accB succeeded -> current bucket (index 19) + RPM.
+	_ = logs.Create(ctx, &SunoUsageLog{
+		ID:        "req-1",
+		At:        now.Add(-30 * time.Second),
+		KeyID:     uuid.New(),
+		Operation: "generate",
+		Status:    UsageStatusSuccess,
+		AccountID: &accB.ID,
+		Attempts: []SunoUsageAttempt{
+			{N: 1, AccountID: accA.ID.String(), Outcome: UsageErrRateLimited},
+			{N: 2, AccountID: accB.ID.String(), Outcome: UsageStatusSuccess},
+		},
+	})
+	// 2. Success on accA 20s ago -> current bucket (index 19) now 1/2 = 0.5, RPM = 2.
+	_ = logs.Create(ctx, &SunoUsageLog{
+		ID:        "req-2",
+		At:        now.Add(-20 * time.Second),
+		KeyID:     uuid.New(),
+		Operation: "generate",
+		Status:    UsageStatusSuccess,
+		AccountID: &accA.ID,
+		Attempts: []SunoUsageAttempt{
+			{N: 1, AccountID: accA.ID.String(), Outcome: UsageStatusSuccess},
+		},
+	})
+	// 3. Client error (content_rejected) on accB 15m ago (bucket 17) must NOT degrade accB health.
+	_ = logs.Create(ctx, &SunoUsageLog{
+		ID:        "req-3",
+		At:        now.Add(-15 * time.Minute),
+		KeyID:     uuid.New(),
+		Operation: "generate",
+		Status:    UsageStatusFailed,
+		ErrorType: UsageErrContentRejected,
+		AccountID: &accB.ID,
+		Attempts: []SunoUsageAttempt{
+			{N: 1, AccountID: accB.ID.String(), Outcome: UsageErrContentRejected},
+		},
+	})
+	// 4. Success on accA 5 hours ago (today UTC, outside 200m health window -> counts in TodayTasks only).
+	_ = logs.Create(ctx, &SunoUsageLog{
+		ID:        "req-4",
+		At:        now.Add(-5 * time.Hour),
+		KeyID:     uuid.New(),
+		Operation: "cover",
+		Status:    UsageStatusSuccess,
+		AccountID: &accA.ID,
+		Attempts: []SunoUsageAttempt{
+			{N: 1, AccountID: accA.ID.String(), Outcome: UsageStatusSuccess},
+		},
+	})
+	// 5. Yesterday entry -> excluded from TodayTasks, RPM, and Health.
+	_ = logs.Create(ctx, &SunoUsageLog{
+		ID:        "req-5",
+		At:        now.Add(-24 * time.Hour),
+		KeyID:     uuid.New(),
+		Operation: "generate",
+		Status:    UsageStatusSuccess,
+		AccountID: &accA.ID,
+	})
+
+	list, err := uc.ListAccounts(ctx)
+	if err != nil {
+		t.Fatalf("ListAccounts: %v", err)
+	}
+	byName := map[string]*SunoAccount{}
+	for _, a := range list {
+		byName[a.Name] = a
+	}
+
+	gotA := byName["acc-a"]
+	if gotA.TodayTasks != 2 || gotA.RPM != 2 {
+		t.Fatalf("acc-a TodayTasks=%d RPM=%d, want 2/2", gotA.TodayTasks, gotA.RPM)
+	}
+	if len(gotA.Health) != 20 || !gotA.Health[19].HasData || gotA.Health[19].Rate != 0.5 {
+		t.Fatalf("acc-a Health[19]=%+v (len=%d), want HasData=true Rate=0.5", gotA.Health[19], len(gotA.Health))
+	}
+
+	gotB := byName["acc-b"]
+	if gotB.TodayTasks != 2 || gotB.RPM != 1 {
+		t.Fatalf("acc-b TodayTasks=%d RPM=%d, want 2/1", gotB.TodayTasks, gotB.RPM)
+	}
+	if len(gotB.Health) != 20 || !gotB.Health[19].HasData || gotB.Health[19].Rate != 1.0 {
+		t.Fatalf("acc-b Health[19]=%+v, want HasData=true Rate=1.0", gotB.Health[19])
+	}
+	if gotB.Health[17].HasData {
+		t.Fatalf("acc-b Health[17] should ignore client-only content_rejected error, got %+v", gotB.Health[17])
+	}
+}

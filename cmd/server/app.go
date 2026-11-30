@@ -89,6 +89,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 		return nil, nil, err
 	}
 	sunoAccountUC.UseTuningSource(tuningStore)
+	sunoAccountUC.UseUsageLogs(sunoUsageLogRepo)
 	sunoGroupUC := biz.NewSunoGroupUsecase(sunoGroupRepo)
 	sunoAPIKeyUC := biz.NewSunoAPIKeyUsecase(sunoAPIKeyRepo)
 	sunoUsageUC := biz.NewSunoUsageUsecase(sunoUsageLogRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAPIKeyRepo, sunoClipRepo, objectStore)

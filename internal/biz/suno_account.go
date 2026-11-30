@@ -394,6 +394,7 @@ type SunoAccountUsecase struct {
 	billingRefreshGroup singleflight.Group
 	tuning              SunoTuning
 	tuningSource        SunoTuningSource
+	usageLogs           SunoUsageLogRepo
 	now                 func() time.Time
 }
 
@@ -447,6 +448,12 @@ func (uc *SunoAccountUsecase) UseTuningSource(src SunoTuningSource) {
 	uc.tuningSource = src
 }
 
+// UseUsageLogs attaches the usage log repository used to populate account
+// health strips (last 20 ten-minute buckets), today's task counts, and live RPM.
+func (uc *SunoAccountUsecase) UseUsageLogs(repo SunoUsageLogRepo) {
+	uc.usageLogs = repo
+}
+
 func (uc *SunoAccountUsecase) currentTuning(ctx context.Context) SunoTuning {
 	if uc.tuningSource != nil {
 		return uc.tuningSource.Current(ctx)
@@ -464,7 +471,8 @@ func (uc *SunoAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UU
 	return uc.proxies.ResolveProxyURL(ctx, proxyID)
 }
 
-// ListAccounts returns all upstream accounts enriched with cached billing info.
+// ListAccounts returns all upstream accounts enriched with cached billing info
+// and recent activity (health strip, today's tasks, live RPM).
 func (uc *SunoAccountUsecase) ListAccounts(ctx context.Context) ([]*SunoAccount, error) {
 	if _, err := Require(ctx, PermAccountRead); err != nil {
 		return nil, err
@@ -476,6 +484,7 @@ func (uc *SunoAccountUsecase) ListAccounts(ctx context.Context) ([]*SunoAccount,
 	for _, a := range accounts {
 		uc.attachCachedBilling(ctx, a)
 	}
+	uc.attachAccountActivity(ctx, accounts)
 	return accounts, nil
 }
 
@@ -815,7 +824,9 @@ func (uc *SunoAccountUsecase) ProbeAccountModels(ctx context.Context, cred SunoC
 }
 
 // FetchAccountModels fetches the live upstream models available to an existing
-// account without overwriting its stored model configuration.
+// account without overwriting its stored model configuration. It forces a fresh
+// Clerk JWT first because Suno embeds subscription/plan entitlements in the JWT
+// and a cached pre-upgrade token would still return free-tier models.
 func (uc *SunoAccountUsecase) FetchAccountModels(ctx context.Context, id uuid.UUID) (*SunoAccountModelProbeResult, error) {
 	if _, err := Require(ctx, PermAccountUpdate); err != nil {
 		return nil, err
@@ -823,7 +834,7 @@ func (uc *SunoAccountUsecase) FetchAccountModels(ctx context.Context, id uuid.UU
 	if uc.oauth == nil {
 		return nil, ErrSunoUnsupportedAuthType
 	}
-	accessToken, account, err := uc.AccessToken(ctx, id)
+	accessToken, account, err := uc.ForceRefreshAccessToken(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -832,14 +843,6 @@ func (uc *SunoAccountUsecase) FetchAccountModels(ctx context.Context, id uuid.UU
 		return nil, err
 	}
 	b, err := uc.oauth.GetBilling(ctx, proxyURL, accessToken, id)
-	if err != nil {
-		var uerr *SunoUpstreamError
-		if errors.As(err, &uerr) && uerr.StatusCode == 401 {
-			if freshToken, _, rerr := uc.ForceRefreshAccessToken(ctx, id); rerr == nil && freshToken != "" {
-				b, err = uc.oauth.GetBilling(ctx, proxyURL, freshToken, id)
-			}
-		}
-	}
 	if err != nil {
 		return nil, ErrSunoUpstreamFailed
 	}
@@ -861,20 +864,21 @@ func (uc *SunoAccountUsecase) ReorderAccounts(ctx context.Context, ids []uuid.UU
 	return uc.repo.Reorder(ctx, ids)
 }
 
-// RefreshBilling fetches live usage and credits from Suno, refreshing the
-// access token first if it is expired or near expiry.
+// RefreshBilling fetches live usage and credits from Suno, forcing a fresh
+// Clerk JWT first so recent plan upgrades (e.g. Free -> Pro/Premier) are
+// reflected immediately in tier, credits, and available models.
 func (uc *SunoAccountUsecase) RefreshBilling(ctx context.Context, id uuid.UUID) (*SunoAccount, error) {
 	if _, err := Require(ctx, PermAccountUpdate); err != nil {
 		return nil, err
 	}
-	return uc.refreshBilling(ctx, id)
+	return uc.refreshBilling(ctx, id, true)
 }
 
 // RefreshAccountBilling fetches live usage and credits from Suno without an
 // interactive IAM permission check, for internal on-demand calibration from
 // the gateway (after upstream 402 out-of-credits).
 func (uc *SunoAccountUsecase) RefreshAccountBilling(ctx context.Context, id uuid.UUID) (*SunoAccount, error) {
-	return uc.refreshBilling(ctx, id)
+	return uc.refreshBilling(ctx, id, false)
 }
 
 // BatchGetBilling returns billing snapshots for the requested account IDs.
@@ -968,7 +972,7 @@ func (uc *SunoAccountUsecase) BatchGetBilling(ctx context.Context, ids []uuid.UU
 	for _, acc := range toFetch {
 		acc := acc
 		g.Go(func() error {
-			refreshed, rerr := uc.refreshBilling(gctx, acc.ID)
+			refreshed, rerr := uc.refreshBilling(gctx, acc.ID, force)
 			mu.Lock()
 			defer mu.Unlock()
 			if rerr != nil {
@@ -1053,7 +1057,7 @@ func (uc *SunoAccountUsecase) RunAction(ctx context.Context, action string, ids 
 		case "refreshToken":
 			_, err = uc.RefreshAccountToken(ctx, id, true)
 		case "refreshBilling":
-			_, err = uc.refreshBilling(ctx, id)
+			_, err = uc.refreshBilling(ctx, id, true)
 		}
 		if err != nil {
 			res.Failed++
@@ -1079,7 +1083,14 @@ func (uc *SunoAccountUsecase) RefreshAccountToken(ctx context.Context, id uuid.U
 	if err != nil {
 		return nil, err
 	}
-	uc.attachCachedBilling(ctx, updated)
+	if force && uc.state != nil {
+		// Invalidate cached billing so a newly minted JWT (e.g. after a plan
+		// upgrade) is picked up on the next billing read rather than waiting
+		// for the 5-minute cache TTL.
+		_ = uc.state.DeleteBillingCache(ctx, id)
+	} else {
+		uc.attachCachedBilling(ctx, updated)
+	}
 	return updated, nil
 }
 
@@ -1440,14 +1451,18 @@ func (uc *SunoAccountUsecase) recordBillingError(ctx context.Context, id uuid.UU
 	_ = uc.state.SetBillingCache(ctx, id, cached, sunoBillingErrorCacheTTL)
 }
 
-func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID) (*SunoAccount, error) {
+func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID, forceToken bool) (*SunoAccount, error) {
 	if uc.oauth == nil {
 		return nil, ErrSunoUnsupportedAuthType
 	}
-	ch := uc.billingRefreshGroup.DoChan(id.String(), func() (any, error) {
+	sfKey := id.String()
+	if forceToken {
+		sfKey += ":force"
+	}
+	ch := uc.billingRefreshGroup.DoChan(sfKey, func() (any, error) {
 		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sunoBillingRefreshBudget)
 		defer cancel()
-		return uc.refreshBillingOnce(bgCtx, id)
+		return uc.refreshBillingOnce(bgCtx, id, forceToken)
 	})
 	select {
 	case <-ctx.Done():
@@ -1462,8 +1477,17 @@ func (uc *SunoAccountUsecase) refreshBilling(ctx context.Context, id uuid.UUID) 
 	}
 }
 
-func (uc *SunoAccountUsecase) refreshBillingOnce(ctx context.Context, id uuid.UUID) (*SunoAccount, error) {
-	accessToken, account, err := uc.AccessToken(ctx, id)
+func (uc *SunoAccountUsecase) refreshBillingOnce(ctx context.Context, id uuid.UUID, forceToken bool) (*SunoAccount, error) {
+	var (
+		accessToken string
+		account     *SunoAccount
+		err         error
+	)
+	if forceToken {
+		accessToken, account, err = uc.ForceRefreshAccessToken(ctx, id)
+	} else {
+		accessToken, account, err = uc.AccessToken(ctx, id)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1473,7 +1497,7 @@ func (uc *SunoAccountUsecase) refreshBillingOnce(ctx context.Context, id uuid.UU
 	}
 
 	b, err := uc.oauth.GetBilling(ctx, proxyURL, accessToken, id)
-	if err != nil {
+	if err != nil && !forceToken {
 		var uerr *SunoUpstreamError
 		if errors.As(err, &uerr) && uerr.StatusCode == 401 {
 			if freshToken, refreshed, rerr := uc.ForceRefreshAccessToken(ctx, id); rerr == nil && freshToken != "" {
@@ -1514,7 +1538,152 @@ func (uc *SunoAccountUsecase) refreshBillingOnce(ctx context.Context, id uuid.UU
 	_ = uc.state.SetBillingCache(ctx, id, cached, sunoBillingCacheTTL)
 	applyCachedBilling(account, cached)
 	uc.syncBillingCooldown(ctx, account, cached.Billing)
+	uc.attachAccountActivity(ctx, []*SunoAccount{account})
 	return account, nil
+}
+
+const (
+	sunoAccountHealthBuckets     = 20
+	sunoAccountHealthBucketWidth = 10 * time.Minute
+)
+
+func (uc *SunoAccountUsecase) attachAccountActivity(ctx context.Context, accounts []*SunoAccount) {
+	if uc.usageLogs == nil || len(accounts) == 0 {
+		return
+	}
+	now := uc.currentTime().UTC()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	windowEnd := now.Truncate(sunoAccountHealthBucketWidth).Add(sunoAccountHealthBucketWidth)
+	windowStart := windowEnd.Add(-sunoAccountHealthBuckets * sunoAccountHealthBucketWidth)
+	since := dayStart
+	if windowStart.Before(since) {
+		since = windowStart
+	}
+	logs, err := uc.usageLogs.ListSince(ctx, since)
+	if err != nil {
+		log.Warn("suno account activity query failed", "err", err)
+		return
+	}
+	computeAccountActivity(accounts, logs, now)
+}
+
+func computeAccountActivity(accounts []*SunoAccount, logs []*SunoUsageLog, now time.Time) {
+	now = now.UTC()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	rpmStart := now.Add(-time.Minute)
+	windowEnd := now.Truncate(sunoAccountHealthBucketWidth).Add(sunoAccountHealthBucketWidth)
+	windowStart := windowEnd.Add(-sunoAccountHealthBuckets * sunoAccountHealthBucketWidth)
+
+	type accStats struct {
+		today int
+		rpm   int
+		total [sunoAccountHealthBuckets]int
+		ok    [sunoAccountHealthBuckets]int
+	}
+	byID := make(map[uuid.UUID]*accStats, len(accounts))
+	for _, a := range accounts {
+		if a == nil {
+			continue
+		}
+		byID[a.ID] = &accStats{}
+	}
+
+	isClientOnlyError := func(errType string) bool {
+		return errType == UsageErrBadRequest || errType == UsageErrContentRejected
+	}
+
+	for _, entry := range logs {
+		if entry == nil {
+			continue
+		}
+		at := entry.At.UTC()
+		isToday := !at.Before(dayStart)
+		isLastMin := !at.Before(rpmStart)
+		inWindow := !at.Before(windowStart) && at.Before(windowEnd)
+		bucketIdx := -1
+		if inWindow {
+			bucketIdx = int(at.Sub(windowStart) / sunoAccountHealthBucketWidth)
+		}
+
+		// Attribute TodayTasks once per gateway request to the handling account.
+		if isToday {
+			var ownerID uuid.UUID
+			if entry.AccountID != nil {
+				ownerID = *entry.AccountID
+			} else if len(entry.Attempts) > 0 {
+				ownerID, _ = uuid.Parse(entry.Attempts[len(entry.Attempts)-1].AccountID)
+			}
+			if st := byID[ownerID]; st != nil {
+				st.today++
+			}
+		}
+
+		if len(entry.Attempts) > 0 {
+			lastIdx := len(entry.Attempts) - 1
+			for i, att := range entry.Attempts {
+				aid, err := uuid.Parse(att.AccountID)
+				if err != nil {
+					continue
+				}
+				st := byID[aid]
+				if st == nil {
+					continue
+				}
+				if isLastMin {
+					st.rpm++
+				}
+				if bucketIdx < 0 || isClientOnlyError(att.Outcome) {
+					continue
+				}
+				succeeded := att.Outcome == UsageStatusSuccess
+				if succeeded && i == lastIdx && entry.Status == UsageStatusFailed && entry.ErrorType == UsageErrGenerationFailed {
+					succeeded = false
+				}
+				st.total[bucketIdx]++
+				if succeeded {
+					st.ok[bucketIdx]++
+				}
+			}
+			continue
+		}
+
+		if entry.AccountID == nil {
+			continue
+		}
+		st := byID[*entry.AccountID]
+		if st == nil {
+			continue
+		}
+		if isLastMin {
+			st.rpm++
+		}
+		if bucketIdx < 0 || entry.Status == UsageStatusRunning || isClientOnlyError(entry.ErrorType) {
+			continue
+		}
+		st.total[bucketIdx]++
+		if entry.Status == UsageStatusSuccess {
+			st.ok[bucketIdx]++
+		}
+	}
+
+	for _, a := range accounts {
+		if a == nil {
+			continue
+		}
+		st := byID[a.ID]
+		a.TodayTasks = st.today
+		a.RPM = st.rpm
+		health := make([]SunoAccountHealthBucket, sunoAccountHealthBuckets)
+		for i := 0; i < sunoAccountHealthBuckets; i++ {
+			if st.total[i] > 0 {
+				health[i] = SunoAccountHealthBucket{
+					HasData: true,
+					Rate:    float64(st.ok[i]) / float64(st.total[i]),
+				}
+			}
+		}
+		a.Health = health
+	}
 }
 
 // outOfCreditsCooldownUntil decides when an exhausted or past-due account
