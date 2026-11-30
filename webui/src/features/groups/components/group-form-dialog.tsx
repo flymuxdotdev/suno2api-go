@@ -32,8 +32,8 @@ type GroupFormDialogProps = {
 }
 
 /**
- * Creates or edits a group, as kiro2api's: its name and note, how it picks
- * among its accounts, and (for Suno) which models its keys may use.
+ * Creates or edits a group: its name and note, how it picks among its
+ * accounts, and (for Suno) which models its keys may use.
  */
 export function GroupFormDialog({
   target,

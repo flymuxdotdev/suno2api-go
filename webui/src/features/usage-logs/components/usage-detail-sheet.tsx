@@ -40,8 +40,8 @@ type UsageDetailSheetProps = {
 }
 
 /**
- * One call in full: who called what, what came back, and kiro2api's
- * attempt trail, every account tried and why it gave up.
+ * One call in full: who called what, what came back, and its attempt
+ * trail, every account tried and why it gave up.
  */
 export function UsageDetailSheet({ log, onClose }: UsageDetailSheetProps) {
   return (

@@ -57,8 +57,8 @@ const RANGES: { value: UsageRange; label: string }[] = [
 ]
 
 /**
- * Every call to the gateway, as kiro2api's request log: one row per call
- * with the accounts it went through. A row opens the call in full.
+ * Every call to the gateway: one row per call with the accounts it went
+ * through. A row opens the call in full.
  */
 export function UsageLogs() {
   const { t } = useTranslation()

@@ -133,8 +133,7 @@ function compare(sort: AccountFilters['sort']) {
 }
 
 /**
- * The upstream Suno account pool, as kiro2api's credentials page: a status
- * strip that filters by state, a toolbar, then cards (the default) or a
+ * The upstream Suno account pool: a status strip that filters by state, a toolbar, then cards (the default) or a
  * table, with batch actions for the selection.
  */
 export function Accounts() {
@@ -249,7 +248,7 @@ export function Accounts() {
     (id) => rowSelection[id] && accounts.some((a) => a.id === id)
   )
   const pageRows = table.getRowModel().rows
-  // Cards can be dragged only in the manual order (kiro2api does the same).
+  // Cards can be dragged only in the manual order.
   const draggable = filters.sort === 'manual' && canUpdate
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {

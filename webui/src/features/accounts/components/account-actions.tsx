@@ -75,7 +75,7 @@ export function SuggestedAction({
 }
 
 /**
- * The ⋯ menu, as kiro2api's: reset failures and the models, then re-import
+ * The ⋯ menu: reset failures and the models, then re-import
  * the token, then delete. Everything else has a button on the card.
  */
 export function AccountMenu({ account }: { account: SunoAccount }) {

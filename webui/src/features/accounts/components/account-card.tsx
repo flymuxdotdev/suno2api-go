@@ -41,8 +41,7 @@ type AccountCardProps = {
 }
 
 /**
- * One account in the card grid (the default view), laid out as kiro2api's
- * credential card: select and name over the plan, group and date; the
+ * One account in the card grid (the default view): select and name over the plan, group and date; the
  * numbers; today's activity and the proxy; credits pinned to the bottom;
  * then drag, refresh token, refresh credits, the suggested action, edit and
  * the menu.

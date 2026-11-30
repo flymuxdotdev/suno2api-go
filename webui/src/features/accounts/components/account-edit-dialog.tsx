@@ -35,8 +35,7 @@ type AccountEditDialogProps = {
 }
 
 /**
- * Edits an account, as kiro2api's "edit credential" dialog: its label and
- * note, priority, group, weight, proxy, and model whitelist / mapping rules.
+ * Edits an account: its label and note, priority, group, weight, proxy, and model whitelist / mapping rules.
  * Tokens are replaced from the menu (re-import / re-authorize).
  */
 export function AccountEditDialog({

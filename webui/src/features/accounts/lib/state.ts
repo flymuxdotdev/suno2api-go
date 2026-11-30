@@ -91,7 +91,7 @@ export type AccountAction =
   | 'resetSuccess'
   | 'resetFailures'
 
-/** The one action a card suggests for its state, as kiro2api does. */
+/** The one action a card suggests for its state. */
 export const SUGGESTED_ACTION: Record<AccountState, AccountAction | null> = {
   available: null,
   cooldown: 'clearCooldown',

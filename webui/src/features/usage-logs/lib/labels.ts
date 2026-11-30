@@ -16,7 +16,7 @@ export const STATUS_TONES: Record<UsageStatus, string> = {
   running: 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400',
 }
 
-/** As kiro2api names them, for Suno's failure modes. */
+/** What each of Suno's failure modes is called in the console. */
 export const ERROR_LABELS: Record<UsageErrorType, string> = {
   rate_limited: msg('Account rate limited'),
   captcha: msg('Captcha required'),

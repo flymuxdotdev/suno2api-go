@@ -39,7 +39,7 @@ import { GroupFormDialog } from './components/group-form-dialog'
 import type { GroupWithCounts } from './data/types'
 
 /**
- * Account groups, as kiro2api's: their own entity that accounts join and
+ * Account groups: their own entity that accounts join and
  * API keys bind to, each with a dispatch policy and (for Suno) the models
  * its keys may use. Renames and deletes reach every reference.
  */

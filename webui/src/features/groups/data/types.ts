@@ -1,5 +1,5 @@
 /**
- * An account group, as kiro2api's: its own entity that accounts join and
+ * An account group: its own entity that accounts join and
  * API keys bind to. A key bound to a group is only scheduled onto that
  * group's accounts, with the group's dispatch policy and models.
  */

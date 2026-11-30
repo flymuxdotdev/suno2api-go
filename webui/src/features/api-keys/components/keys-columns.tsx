@@ -39,7 +39,7 @@ type ColumnOptions = KeyRowHandlers & {
   canDelete: boolean
 }
 
-/** The keys table, as kiro2api's client keys list. */
+/** The client API keys table. */
 export function getKeyColumns({
   t,
   number,

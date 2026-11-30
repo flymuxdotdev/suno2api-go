@@ -10,8 +10,7 @@ import type { UsageLog } from '../data/types'
 import { ERROR_LABELS, outcomeDot } from '../lib/labels'
 
 /**
- * The accounts a call went through, as kiro2api's failover cell: one chip
- * per attempt, its dot coloured by how it ended, the last one in bold.
+ * The accounts a call went through: one chip per attempt, its dot coloured by how it ended, the last one in bold.
  */
 export function AttemptChain({ log }: { log: UsageLog }) {
   const { t } = useTranslation()
