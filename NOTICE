@@ -30,4 +30,7 @@ each under its own license:
   the Software License for The Fraunhofer FDK AAC Codec Library for Android
   (FDK-AAC), Copyright 1995 - 2018 Fraunhofer-Gesellschaft zur Förderung der
   angewandten Forschung e.V. No patent licenses are granted by the FDK-AAC
-  license. See LICENSES/fdk-aac.txt.
+  license. Complete source code for the FDK-AAC port and this project is
+  available free of charge at https://github.com/daniel-sullivan/go-mediatoolkit
+  and the corresponding release tag of this repository (version pinned in go.mod).
+  See LICENSES/fdk-aac.txt.

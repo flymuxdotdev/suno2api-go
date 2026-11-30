@@ -34,6 +34,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         && useradd --system --uid 10001 --gid suno2api --no-create-home --shell /usr/sbin/nologin suno2api
 
 COPY --from=builder --chown=suno2api:suno2api /out/server /app/server
+# Ship project and third-party license notices alongside the binary
+# (Apache-2.0 LICENSE/NOTICE, BSD-4-Clause tls-client, Fraunhofer FDK-AAC, MIT webui).
+COPY --chown=suno2api:suno2api LICENSE NOTICE /app/
+COPY --chown=suno2api:suno2api LICENSES /app/LICENSES
+COPY --chown=suno2api:suno2api webui/LICENSE /app/webui/LICENSE
 # The default configuration; override values with SUNO2API_* environment
 # variables (see configs/config.yaml), or mount another /data/conf.
 COPY --chown=suno2api:suno2api configs/config.yaml /data/conf/config.yaml

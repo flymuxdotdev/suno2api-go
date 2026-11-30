@@ -28,7 +28,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: '1.26.x'
 
       # The same services as `make dev-up` plus the Redis Sentinel and
       # Cluster of `make redis-modes-up`, so CI and local runs match.
@@ -43,7 +43,7 @@ jobs:
 
       - name: gofmt
         run: |
-          unformatted=$(gofmt -l cmd internal api)
+          unformatted=$(gofmt -l cmd internal api tools)
           if [ -n "$unformatted" ]; then
             echo "Run gofmt on:"; echo "$unformatted"; exit 1
           fi
@@ -89,7 +89,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: '1.26.x'
 
       - uses: pnpm/action-setup@v4
         with:

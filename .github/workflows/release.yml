@@ -82,7 +82,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: '1.26.x'
 
       - name: Build embedded Web UI
         working-directory: webui
@@ -105,13 +105,16 @@ jobs:
             if [ "$GOOS" = "windows" ]; then
               BIN="suno2api.exe"
             fi
-            mkdir -p "${STAGE}/configs"
+            mkdir -p "${STAGE}/configs" "${STAGE}/webui"
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
               -tags embedwebui,aacfdk \
               -trimpath \
               -ldflags "-s -w -X main.Version=${TAG}" \
               -o "${STAGE}/${BIN}" ./cmd/server
             cp configs/config.yaml "${STAGE}/configs/config.yaml"
+            cp LICENSE NOTICE "${STAGE}/"
+            cp -R LICENSES "${STAGE}/LICENSES"
+            cp webui/LICENSE "${STAGE}/webui/LICENSE"
             if [ "$GOOS" = "windows" ]; then
               (cd "$STAGE" && zip -r "../suno2api_${TAG}_${GOOS}_${GOARCH}.zip" .)
             else
