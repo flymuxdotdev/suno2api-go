@@ -169,7 +169,7 @@ export function AccountCard({
 
       {/* Body */}
       <div className='flex flex-1 flex-col gap-2 px-4 pb-3'>
-        <div className='grid grid-cols-5 gap-1 py-1'>
+        <div className='flex items-start justify-between gap-2 py-1'>
           <Stat label={t('Priority')} value={String(account.priority)} />
           <Stat label={t('Weight')} value={`×${account.weight}`} />
           <Stat
@@ -183,7 +183,10 @@ export function AccountCard({
             danger={account.refreshFailureCount > 0}
           />
           <div className='flex min-w-0 flex-col items-end gap-1'>
-            <span className='truncate text-[11px] text-muted-foreground'>
+            <span
+              className='max-w-full truncate text-[11px] text-muted-foreground'
+              title={t('Successes')}
+            >
               {t('Successes')}
             </span>
             {canUpdate ? (
@@ -319,12 +322,15 @@ function Stat({
 }) {
   return (
     <div className='flex min-w-0 flex-col items-start gap-1'>
-      <span className='truncate text-[11px] text-muted-foreground'>
+      <span
+        className='max-w-full truncate text-[11px] text-muted-foreground'
+        title={label}
+      >
         {label}
       </span>
       <span
         className={cn(
-          'inline-flex min-h-5 items-center text-xs font-medium tabular-nums',
+          'inline-flex min-h-5 max-w-full items-center truncate text-xs font-medium tabular-nums',
           danger && 'text-destructive'
         )}
       >
