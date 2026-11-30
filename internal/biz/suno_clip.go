@@ -1169,6 +1169,12 @@ func (uc *SunoClipPipelineUsecase) IngestTestAudio(ctx context.Context, accountI
 // asks for another try after a while, the deadline permitting: the deadline
 // is where the media is given up, with the generation still on record as
 // complete.
+const (
+	// coverIngestMaxAttempts bounds how many media_ingest attempts wait for
+	// cover art once the main audio is already stored in ObjectStore.
+	coverIngestMaxAttempts = 3
+)
+
 func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload SunoMediaIngestPayload) error {
 	clip, err := uc.clips.GetByClipID(ctx, payload.ClipID)
 	if errors.Is(err, ErrSunoClipNotFound) {
@@ -1180,7 +1186,7 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 	if clip.MediaStatus == ClipMediaReady || (clip.MediaStatus == ClipMediaFailed && !payload.Reingest) {
 		return nil
 	}
-	if uc.pastDeadline(payload.DeadlineAt) && !payload.FinalAttempt {
+	if uc.pastDeadline(payload.DeadlineAt) && !payload.FinalAttempt && clip.AudioObjectKey == "" {
 		uc.MarkMediaIngestFailed(ctx, clip.ClipID, gaveUp("media ingest", clip.ErrorMessage))
 		return nil
 	}
@@ -1220,14 +1226,26 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 		})
 	}
 
-	// 2. Cover art (deterministic keys; skip if already uploaded).
+	// 2. Cover art (deterministic keys; skip if already uploaded). If either
+	// cover fails to fetch or upload, retry up to coverIngestMaxAttempts before
+	// completing with the already-ingested audio so transient CDN lag does not
+	// silently drop covers while permanent cover failures never brick a clip.
+	var coverErr error
 	if clip.CoverObjectKey == "" && clip.UpstreamCoverURL != "" {
-		if data, ct, derr := uc.downloadMedia(ctx, clip, clip.UpstreamCoverURL); derr == nil && len(data) > 0 {
+		data, ct, derr := uc.downloadMedia(ctx, clip, clip.UpstreamCoverURL)
+		switch {
+		case derr != nil:
+			coverErr = fmt.Errorf("download clip cover: %w", derr)
+		case len(data) == 0:
+			coverErr = errors.New("download clip cover: empty response")
+		default:
 			if ct == "" {
 				ct = "image/jpeg"
 			}
 			key := ClipCoverObjectKey(clip.ClipID)
-			if _, perr := uc.store.Put(ctx, key, bytes.NewReader(data), int64(len(data)), ct); perr == nil {
+			if _, perr := uc.store.Put(ctx, key, bytes.NewReader(data), int64(len(data)), ct); perr != nil {
+				coverErr = fmt.Errorf("upload clip cover: %w", perr)
+			} else {
 				clip.CoverObjectKey = key
 				_, _, _ = uc.clips.UpdateMedia(ctx, clip.ClipID, SunoClipMediaUpdate{
 					CoverObjectKey:  &key,
@@ -1237,12 +1255,26 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 		}
 	}
 	if clip.CoverLargeObjectKey == "" && clip.UpstreamCoverLargeURL != "" {
-		if data, ct, derr := uc.downloadMedia(ctx, clip, clip.UpstreamCoverLargeURL); derr == nil && len(data) > 0 {
+		data, ct, derr := uc.downloadMedia(ctx, clip, clip.UpstreamCoverLargeURL)
+		switch {
+		case derr != nil:
+			if coverErr == nil {
+				coverErr = fmt.Errorf("download clip large cover: %w", derr)
+			}
+		case len(data) == 0:
+			if coverErr == nil {
+				coverErr = errors.New("download clip large cover: empty response")
+			}
+		default:
 			if ct == "" {
 				ct = "image/jpeg"
 			}
 			key := ClipCoverLargeObjectKey(clip.ClipID)
-			if _, perr := uc.store.Put(ctx, key, bytes.NewReader(data), int64(len(data)), ct); perr == nil {
+			if _, perr := uc.store.Put(ctx, key, bytes.NewReader(data), int64(len(data)), ct); perr != nil {
+				if coverErr == nil {
+					coverErr = fmt.Errorf("upload clip large cover: %w", perr)
+				}
+			} else {
 				clip.CoverLargeObjectKey = key
 				_, _, _ = uc.clips.UpdateMedia(ctx, clip.ClipID, SunoClipMediaUpdate{
 					CoverLargeObjectKey: &key,
@@ -1250,6 +1282,13 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 				})
 			}
 		}
+	}
+	if coverErr != nil {
+		if payload.Attempt < coverIngestMaxAttempts && !payload.FinalAttempt && !uc.pastDeadline(payload.DeadlineAt) {
+			return uc.waitForIngest(ctx, clip, payload, coverErr)
+		}
+		log.Warn("suno clip cover ingest exhausted retries; completing with audio only",
+			"clip_id", clip.ClipID, "attempt", payload.Attempt, "err", coverErr)
 	}
 
 	ready := ClipMediaReady

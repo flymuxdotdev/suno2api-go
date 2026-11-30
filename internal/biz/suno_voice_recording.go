@@ -241,6 +241,13 @@ func (uc *SunoVoiceUsecase) ProcessVoiceRecording(ctx context.Context, p SunoVoi
 			uc.finishVoiceRecordingFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageUpstream, UsageErrNoAccount, rerr.Error())
 			return nil
 		}
+		if acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) && !isCreditsOnlyCooldown(acc) {
+			if uc.requeueVoiceRecording(ctx, p, attempts, acc) {
+				return nil
+			}
+			uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamError, ClipErrStageUpstream, UsageErrNoAccount, "the source recording's upstream account is temporarily in cooldown")
+			return nil
+		}
 		started := uc.now()
 		clip, uerr := uc.uploadVoiceOnAccount(ctx, acc, uploadBytes, p)
 		if ctx.Err() != nil {
@@ -248,81 +255,63 @@ func (uc *SunoVoiceUsecase) ProcessVoiceRecording(ctx context.Context, p SunoVoi
 		}
 		attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, started, uc.now(), uerr))
 		if uerr != nil {
+			uc.applyAccountFailure(ctx, acc, VoiceOperationEnroll, uerr)
 			if voiceRecordingRetryable(uerr) && uc.requeueVoiceRecording(ctx, p, attempts, acc) {
 				return nil
 			}
-			uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamError, ClipErrStageUpstream, UsageErrUpstreamError, uerr.Error())
+			uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamError, ClipErrStageUpstream, voiceBindOutcome(uerr), uerr.Error())
 			return nil
 		}
 		return uc.finishVoiceRecordingSuccess(ctx, p, attempts, acc, clip)
 	}
 
-	// Source recording: pick eligible accounts with open voice slots, failing
-	// over across up to voiceBindMaxAccounts accounts.
-	var (
-		exclude   []uuid.UUID
-		lastAcc   *SunoAccount
-		lastErr   error
-		retryable bool
-	)
-	for range voiceBindMaxAccounts {
-		acc := uc.pickAccount(ctx, p.GroupID, exclude)
-		if acc == nil {
-			if lastErr == nil {
-				lastErr = ErrVoiceNoAccount
-				retryable = true
-			}
-			break
+	// Source recording: pick eligible accounts ordered by group dispatch and run
+	// through the shared failover executor.
+	candidates := uc.selectVoiceCandidates(ctx, p.GroupID, nil)
+	if len(candidates) == 0 {
+		if uc.requeueVoiceRecording(ctx, p, attempts, nil) {
+			return nil
 		}
-		exclude = append(exclude, acc.ID)
-		lastAcc = acc
-
-		started := uc.now()
-		room, rerr := uc.hasRoomForVoice(ctx, acc)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if rerr == nil && !room {
-			lastErr = ErrVoiceSlotsFull
-			retryable = true
-			attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, started, uc.now(), ErrVoiceSlotsFull))
-			continue
-		}
-
-		clip, uerr := uc.uploadVoiceOnAccount(ctx, acc, uploadBytes, p)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		attempts = append(attempts, voiceBindAttempt(len(attempts)+1, acc, started, uc.now(), uerr))
-		if uerr == nil {
-			return uc.finishVoiceRecordingSuccess(ctx, p, attempts, acc, clip)
-		}
-		lastErr = uerr
-		if voiceRecordingSwitchAccount(uerr) {
-			retryable = true
-			continue
-		}
-		if voiceRecordingRetryable(uerr) {
-			retryable = true
-			continue
-		}
-		// Permanent 4xx / rejected audio: stop immediately.
-		uc.finishVoiceRecordingFailure(ctx, p, attempts, acc, ClipUpstreamError, ClipErrStageUpstream, UsageErrBadRequest, uerr.Error())
+		uc.finishVoiceRecordingFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageUpstream, UsageErrNoAccount, ErrVoiceNoAccount.Error())
 		return nil
 	}
-
-	if retryable && uc.requeueVoiceRecording(ctx, p, attempts, lastAcc) {
+	run := executeFailover(ctx, uc.failoverDeps(), candidates, SunoGatewayRoute{Operation: VoiceOperationEnroll}, attempts, nil, func(ctx context.Context, acc *SunoAccount) (*SunoProcessedVoice, int, *SunoFailoverError) {
+		room, rerr := uc.hasRoomForVoice(ctx, acc)
+		if rerr != nil {
+			fe := classifySunoError(rerr)
+			return nil, fe.StatusCode, fe
+		}
+		if !room {
+			fe := classifySunoError(ErrVoiceSlotsFull)
+			return nil, 0, fe
+		}
+		clip, uerr := uc.uploadVoiceOnAccount(ctx, acc, uploadBytes, p)
+		if uerr != nil {
+			fe := classifySunoError(uerr)
+			return nil, fe.StatusCode, fe
+		}
+		return clip, 0, nil
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if run.Succeeded && run.Value != nil {
+		return uc.finishVoiceRecordingSuccess(ctx, p, run.Attempts, run.Account, run.Value)
+	}
+	if run.AnyRetryable && (run.LastErr == nil || run.LastErr.Action != ActionStop) && uc.requeueVoiceRecording(ctx, p, run.Attempts, run.Account) {
 		return nil
 	}
 	errType := UsageErrUpstreamError
-	if errors.Is(lastErr, ErrVoiceNoAccount) || errors.Is(lastErr, ErrVoiceSlotsFull) {
-		errType = UsageErrNoAccount
-	}
 	msg := "no eligible upstream account for voice recording"
-	if lastErr != nil {
-		msg = lastErr.Error()
+	if run.LastErr != nil {
+		if run.LastErr.ErrType != "" {
+			errType = run.LastErr.ErrType
+		}
+		if run.LastErr.Message != "" {
+			msg = run.LastErr.Message
+		}
 	}
-	uc.finishVoiceRecordingFailure(ctx, p, attempts, lastAcc, ClipUpstreamError, ClipErrStageUpstream, errType, msg)
+	uc.finishVoiceRecordingFailure(ctx, p, run.Attempts, run.Account, ClipUpstreamError, ClipErrStageUpstream, errType, msg)
 	return nil
 }
 
@@ -605,26 +594,9 @@ func (uc *SunoVoiceUsecase) deletePendingRecordingObjects(ctx context.Context, p
 	}
 }
 
-func voiceRecordingSwitchAccount(err error) bool {
-	if errors.Is(err, ErrVoiceSlotsFull) {
-		return true
-	}
-	fe := classifySunoError(err)
-	if fe == nil {
-		return false
-	}
-	return fe.Scope == ScopeAccountCapability ||
-		(fe.Stage == StageToken && fe.ShouldFailover()) ||
-		fe.StatusCode == http.StatusUnauthorized ||
-		fe.StatusCode == http.StatusForbidden
-}
-
 func voiceRecordingRetryable(err error) bool {
-	if errors.Is(err, ErrVoiceRecordingFailed) || errors.Is(err, ErrVoiceDriverUnsupported) {
+	if err == nil || errors.Is(err, ErrVoiceRecordingFailed) || errors.Is(err, ErrVoiceDriverUnsupported) {
 		return false
-	}
-	if errors.Is(err, ErrVoiceNoAccount) || errors.Is(err, ErrVoiceRecordingNotReady) {
-		return true
 	}
 	fe := classifySunoError(err)
 	return fe != nil && (fe.RetryableLater || fe.Action == ActionRequeue)

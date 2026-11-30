@@ -474,7 +474,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	if run.LastErr != nil && run.LastErr.Action == ActionRequeue && !run.SawPreviewUnresolved {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
-	if run.AnyRetryable && !run.SawPreviewUnresolved && !payload.DeadlineAt.IsZero() {
+	if run.AnyRetryable && (run.LastErr == nil || run.LastErr.Action != ActionStop) && !run.SawPreviewUnresolved && !payload.DeadlineAt.IsZero() {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit transient failure (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
 	uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, ClipErrStageUpstream)
@@ -810,17 +810,35 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 		return ctx.Err()
 	}
 	if merr != nil {
-		st := SunoUpstreamStatus(merr)
-		if st == 0 || st == http.StatusTooManyRequests || st >= 500 || st == http.StatusUnauthorized {
-			if st == http.StatusUnauthorized {
+		fe := classifySunoError(merr)
+		if fe != nil {
+			if fe.StatusCode == http.StatusUnauthorized {
 				_, _, _ = uc.tokens.ForceRefreshAccessToken(ctx, acc.ID)
 			}
-			if again, qerr := uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)); again {
-				return nil
-			} else if qerr != nil {
-				return qerr
+			if fe.ShouldFailover() {
+				if fe.CountsAgainstAccount() && uc.accounts != nil {
+					_ = uc.accounts.RecordCallResult(ctx, acc.ID, false, uc.now())
+				}
+				uc.applyAccountEffect(ctx, acc, SunoGatewayRoute{Operation: "midi"}, fe)
 			}
-			uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrUpstreamError, merr.Error())
+			if fe.RetryableLater || fe.Action == ActionRequeue || fe.StatusCode == http.StatusUnauthorized {
+				if again, qerr := uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)); again {
+					return nil
+				} else if qerr != nil {
+					return qerr
+				}
+				errType := fe.ErrType
+				if errType == "" {
+					errType = UsageErrUpstreamError
+				}
+				uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, errType, merr.Error())
+				return nil
+			}
+			errType := fe.ErrType
+			if errType == "" {
+				errType = UsageErrBadRequest
+			}
+			uc.failMIDITask(ctx, payload, ClipUpstreamError, ClipErrStageUpstream, errType, merr.Error())
 			return nil
 		}
 		uc.failMIDITask(ctx, payload, ClipUpstreamError, ClipErrStageUpstream, UsageErrBadRequest, merr.Error())

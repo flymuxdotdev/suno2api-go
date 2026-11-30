@@ -971,11 +971,19 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 		}
 		eligible = append(eligible, a)
 	}
+	return orderAccountsByGroup(ctx, uc.groups, groupID, eligible)
+}
+
+// orderAccountsByGroup orders already-eligible accounts according to the
+// group's dispatch policy (balanced by weight, or priority tiers with
+// weighted shuffle within each tier). Shared by gateway scheduling and voice
+// candidate selection.
+func orderAccountsByGroup(ctx context.Context, groups SunoGroupRepo, groupID *uuid.UUID, eligible []*SunoAccount) []*SunoAccount {
 	if len(eligible) <= 1 {
 		return eligible
 	}
 
-	dispatch, order := uc.groupDispatch(ctx, groupID)
+	dispatch, order := groupDispatchPolicy(ctx, groups, groupID)
 	if dispatch == SunoGroupDispatchBalanced {
 		// Work is shared by weight alone, whatever the priorities.
 		slices.SortFunc(eligible, func(a, b *SunoAccount) int { return a.Position - b.Position })
@@ -1036,15 +1044,15 @@ func (uc *SunoGatewayUsecase) queuesRoute(route SunoGatewayRoute) bool {
 	return (route.TracksAsyncClip || route.TracksAsyncMIDI) && uc.pipeline != nil && uc.pipeline.CanSubmitAsync()
 }
 
-// groupDispatch reads the dispatch policy of the key's group. A key with no
-// group, a group set to inherit, or one that cannot be read is dispatched by
+// groupDispatchPolicy reads the dispatch policy of the key's group. A key with
+// no group, a group set to inherit, or one that cannot be read is dispatched by
 // priority, higher first: the gateway's own policy.
-func (uc *SunoGatewayUsecase) groupDispatch(ctx context.Context, groupID *uuid.UUID) (dispatch, order string) {
+func groupDispatchPolicy(ctx context.Context, groups SunoGroupRepo, groupID *uuid.UUID) (dispatch, order string) {
 	dispatch, order = SunoGroupDispatchPriority, SunoGroupPriorityHigh
-	if uc.groups == nil || groupID == nil {
+	if groups == nil || groupID == nil {
 		return dispatch, order
 	}
-	g, err := uc.groups.Get(ctx, *groupID)
+	g, err := groups.Get(ctx, *groupID)
 	if err != nil || g == nil {
 		return dispatch, order
 	}

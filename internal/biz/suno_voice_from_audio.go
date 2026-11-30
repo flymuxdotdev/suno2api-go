@@ -281,6 +281,13 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is unavailable")
 		return nil
 	}
+	if acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) && !isCreditsOnlyCooldown(acc) {
+		if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+			return nil
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's upstream account is temporarily in cooldown")
+		return nil
+	}
 	fetcher, _ := uc.drivers[acc.AuthType].(SunoClipMediaFetcher)
 	if fetcher == nil {
 		uc.failVoiceFromAudioTask(ctx, p, nil, acc, UsageErrUpstreamError, ClipErrStageUpstream, "upstream driver cannot fetch extracted vocals")
@@ -308,14 +315,11 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 	})
 	if extractErr != nil {
 		recordOwnerAttempt(extractErr)
+		uc.applyAccountFailure(ctx, acc, VoiceOperationEnroll, extractErr)
 		if voiceRecordingRetryable(extractErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
-		errType := UsageErrUpstreamError
-		if st := SunoUpstreamStatus(extractErr); st >= 400 && st < 500 && st != http.StatusTooManyRequests {
-			errType = UsageErrBadRequest
-		}
-		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, errType, ClipErrStageUpstream, voiceFromAudioErrMsg(extractErr, "failed to extract vocals from clip"))
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(extractErr), ClipErrStageUpstream, voiceFromAudioErrMsg(extractErr, "failed to extract vocals from clip"))
 		return nil
 	}
 	if processed == nil || !processed.Ready() || strings.TrimSpace(processed.VocalAudioURL) == "" {
@@ -499,7 +503,9 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			if bindErr == nil {
 				bindErr = ErrVoiceNoAccount
 			}
-			_ = uc.voices.SetVoiceError(sctx, voice.ID, trimErr(bindErr.Error()))
+			if voiceBindPermanent(bindErr) {
+				_ = uc.voices.SetVoiceError(sctx, voice.ID, trimErr(bindErr.Error()))
+			}
 			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(bindErr), ClipErrStageUpstream, voiceFromAudioErrMsg(bindErr, "failed to create voice on another account"))
 			return nil
 		}
@@ -512,16 +518,11 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			createErr = errors.New("upstream persona creation returned an empty response")
 		}
 		recordOwnerAttempt(createErr)
+		uc.applyAccountFailure(ctx, acc, VoiceOperationEnroll, createErr)
 		if voiceRecordingRetryable(createErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
-		errType := UsageErrUpstreamError
-		if errors.Is(createErr, ErrVoiceSlotsFull) {
-			errType = UsageErrNoAccount
-		} else if st := SunoUpstreamStatus(createErr); st >= 400 && st < 500 && st != http.StatusTooManyRequests {
-			errType = UsageErrBadRequest
-		}
-		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, errType, ClipErrStageUpstream, voiceFromAudioErrMsg(createErr, "failed to create voice from clip"))
+		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(createErr), ClipErrStageUpstream, voiceFromAudioErrMsg(createErr, "failed to create voice from clip"))
 		return nil
 	}
 

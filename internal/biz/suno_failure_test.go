@@ -3,7 +3,11 @@ package biz
 import (
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"syscall"
 	"testing"
 )
 
@@ -221,5 +225,45 @@ func TestClassifyTokenFailure(t *testing.T) {
 	fe = classifyTransportFailure(errors.New("unexpected EOF"))
 	if fe.ErrType != UsageErrNetwork || !fe.ShouldFailover() || fe.Effect != EffectCooldown || fe.CooldownReason != cooldownNetwork {
 		t.Errorf("a transport error: %+v; want network and a cooldown %q", fe, cooldownNetwork)
+	}
+}
+
+func TestClassifySunoErrorDoesNotTreatUnknownOrMediaInvalidAsTransport(t *testing.T) {
+	// 1. ErrSunoMediaInvalid must be ActionStop + EffectNone (never cool down or failover).
+	mediaErr := fmt.Errorf("%w: suno decrypt: plaintext is not a recognized audio container", ErrSunoMediaInvalid)
+	fe := classifySunoError(mediaErr)
+	if fe.Action != ActionStop || fe.Effect != EffectNone || fe.Scope != ScopeRequest || fe.RetryableLater {
+		t.Fatalf("ErrSunoMediaInvalid = %+v; want ActionStop/EffectNone/ScopeRequest/RetryableLater=false", fe)
+	}
+
+	// 2. Unrecognized local errors must never be blamed on an account.
+	unknown := errors.New("unexpected json decode mismatch")
+	fe = classifySunoError(unknown)
+	if fe.Action != ActionStop || fe.Effect != EffectNone || fe.Scope != ScopeGateway || fe.RetryableLater {
+		t.Fatalf("unknown error = %+v; want ActionStop/EffectNone/ScopeGateway/RetryableLater=false", fe)
+	}
+
+	// 3. Genuine transport/network errors still classify as transport failure (cooldown + failover).
+	transportCases := []error{
+		&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED},
+		&url.Error{Op: "Get", URL: "https://studio-api.prod.suno.com", Err: errors.New("tls handshake timeout")},
+		fmt.Errorf("read body: %w", io.ErrUnexpectedEOF),
+		fmt.Errorf("socket: %w", syscall.ECONNRESET),
+	}
+	for _, err := range transportCases {
+		fe := classifySunoError(err)
+		if fe.Stage != StageTransport || fe.Scope != ScopeAccount || !fe.ShouldFailover() || fe.Effect != EffectCooldown || fe.CooldownReason != cooldownNetwork {
+			t.Errorf("transport err %v = %+v; want StageTransport/ScopeAccount/ActionFailover/EffectCooldown(network)", err, fe)
+		}
+	}
+}
+
+func TestClassifyUpstreamTimeoutDoesNotCoolDownOrFailover(t *testing.T) {
+	fe := classifyUpstreamFailure(http.StatusGatewayTimeout, []byte(`{"error":"Timed out waiting for uploaded audio processing","code":"upstream_timeout"}`))
+	if fe.Scope != ScopeGateway || fe.Action != ActionStop || fe.Effect != EffectNone || fe.RetryableLater {
+		t.Fatalf("upstream_timeout = %+v; want ScopeGateway/ActionStop/EffectNone/RetryableLater=false", fe)
+	}
+	if fe.StatusCode != http.StatusGatewayTimeout || fe.UpstreamCode != "upstream_timeout" {
+		t.Fatalf("upstream_timeout status/code = (%d, %q); want (504, upstream_timeout)", fe.StatusCode, fe.UpstreamCode)
 	}
 }

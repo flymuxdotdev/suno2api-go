@@ -763,6 +763,57 @@ func TestAsyncSubmitClipPreservesAttemptsAcrossDeliveries(t *testing.T) {
 	}
 }
 
+func TestProcessMIDICoolsDownAndRequeuesOnWAFChallenge(t *testing.T) {
+	f := newGatewayFixture()
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	f.uc.now = func() time.Time { return now }
+
+	midiDrv := &stubMIDIDriver{
+		fakeSunoDriver: f.driver,
+		fn: func(_ context.Context, _ string) (*SunoMIDITranscriptionResult, error) {
+			return nil, &SunoUpstreamError{
+				StatusCode: http.StatusServiceUnavailable,
+				Code:       SunoCodeWAFChallenge,
+				Message:    "Cloudflare WAF challenge",
+			}
+		},
+	}
+	f.uc.drivers[midiDrv.AuthType()] = midiDrv
+	acc := f.addAccount(t, "acc-midi-waf", 0, "tok1")
+	_, key := f.addKey(t, "k-midi")
+
+	taskRepo := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(newMemSunoClipRepo(), taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{midiDrv})
+	f.uc.pipeline.now = func() time.Time { return now }
+
+	ctx := context.Background()
+	taskID := uuid.New()
+	reqID := "req-midi-waf"
+	accID := acc.ID
+	_ = taskRepo.Create(ctx, &SunoTask{
+		ID: taskID, RequestID: reqID, APIKeyID: key.ID, AccountID: &accID, Operation: "midi", Status: ClipUpstreamSubmitted,
+	})
+	_ = f.logRepo.Create(ctx, &SunoUsageLog{
+		ID: reqID, TaskID: taskID.String(), KeyID: key.ID, Operation: "midi", Status: UsageStatusRunning,
+	})
+
+	err := f.uc.ProcessMIDI(ctx, SunoMIDIPayload{
+		RequestID: reqID, TaskID: taskID, ClipID: "c-waf",
+		AccountID: acc.ID, APIKeyID: key.ID, StartedAt: now, Attempt: 1, DeadlineAt: now.Add(10 * time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("ProcessMIDI WAF: %v", err)
+	}
+	if len(queue.midis) != 1 || queue.midis[0].Attempt != 2 {
+		t.Fatalf("expected MIDI task requeued as attempt 2, got %+v", queue.midis)
+	}
+	storedAcc, _ := f.accRepo.Get(ctx, acc.ID)
+	if storedAcc.CooldownUntil == nil || storedAcc.CooldownReason != cooldownUpstream {
+		t.Fatalf("account cooldown = (%v, %q); want upstream_error cooldown after WAF", storedAcc.CooldownUntil, storedAcc.CooldownReason)
+	}
+}
+
 func TestAsyncSubmitPreviewUnresolvedWith503DoesNotRequeue(t *testing.T) {
 	f := newGatewayFixture()
 	clips := newMemSunoClipRepo()
@@ -879,6 +930,126 @@ func TestAsyncSubmitPreviewUnresolvedWithActionRequeueDoesNotRequeue(t *testing.
 	task, err := tasks.Get(context.Background(), payload.TaskID)
 	if err != nil || task.Status != ClipUpstreamError {
 		t.Fatalf("task = %+v err=%v; want terminal error without requeue", task, err)
+	}
+	_ = acc2
+}
+
+func TestAsyncSubmitClipStopsImmediatelyWhenFailoverHits422After429(t *testing.T) {
+	f := newGatewayFixture()
+	clips := newMemSunoClipRepo()
+	tasks := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, tasks, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	rawKey, _ := f.addKey(t, "k-429-then-422")
+	acc1 := f.addAccount(t, "acc-429", 1, "tok-1")
+	acc2 := f.addAccount(t, "acc-422", 2, "tok-2")
+
+	// acc1 returns 429 (RetryableLater=true); failover to acc2 returns 422 moderation rejection (ActionStop).
+	// The worker must terminate immediately with content_rejected instead of requeuing until submit_timeout.
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		if req.Account.ID == acc1.ID {
+			return &SunoUpstreamResponse{
+				StatusCode: http.StatusTooManyRequests,
+				Body:       []byte(`{"error":"rate limited","code":"rate_limited"}`),
+			}, nil
+		}
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusUnprocessableEntity,
+			Body:       []byte(`{"error":"Content moderation rejected prompt","code":"moderation_rejected"}`),
+		}, nil
+	}
+
+	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		Body:        []byte(`{"description":"blocked prompt","model":"v6-mini"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			Model:           "v6-mini",
+			RequiredModel:   StudioModelV6Mini,
+			AffinityMode:    AffinityNone,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
+	})
+	if resp.StatusCode != http.StatusOK || len(queue.submits) != 1 {
+		t.Fatalf("enqueue = %d submits=%d; want 200 with 1 submit", resp.StatusCode, len(queue.submits))
+	}
+
+	payload := queue.submits[0]
+	payload.DeadlineAt = time.Now().Add(30 * time.Minute)
+	if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	if len(queue.submits) != 1 {
+		t.Fatalf("expected NO delayed requeue after 429->422 ActionStop, got %d submits", len(queue.submits))
+	}
+	task, err := tasks.Get(context.Background(), payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamError {
+		t.Fatalf("task = %+v err=%v; want terminal error", task, err)
+	}
+	logRow, _ := f.logRepo.GetByRequestID(context.Background(), payload.RequestID)
+	if logRow == nil || logRow.ErrorType != UsageErrContentRejected {
+		t.Fatalf("usage log = %+v; want error_type=%q", logRow, UsageErrContentRejected)
+	}
+	_ = acc2
+}
+
+func TestAsyncSubmitClipStillWaitsWhenFailoverHitsModelDeniedAfter429(t *testing.T) {
+	f := newGatewayFixture()
+	clips := newMemSunoClipRepo()
+	tasks := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, tasks, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	rawKey, _ := f.addKey(t, "k-429-then-model-denied")
+	acc1 := f.addAccount(t, "acc-429", 1, "tok-1")
+	acc2 := f.addAccount(t, "acc-model-denied", 2, "tok-2")
+
+	// acc1 returns 429 (RetryableLater=true); acc2 returns 403 model denied (ActionFailover, RetryableLater=false).
+	// AnyRetryable must stay true so the task waits for acc1's cooldown to clear.
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		if req.Account.ID == acc1.ID {
+			return &SunoUpstreamResponse{
+				StatusCode: http.StatusTooManyRequests,
+				Body:       []byte(`{"error":"rate limited"}`),
+			}, nil
+		}
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusForbidden,
+			Body:       []byte(`{"error":"You don't have access to this model"}`),
+		}, nil
+	}
+
+	resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio",
+		Body:        []byte(`{"description":"valid prompt","model":"v6"}`),
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:       "generate",
+			Capability:      SunoCapAudio,
+			Model:           "v6",
+			RequiredModel:   StudioModelV6,
+			AffinityMode:    AffinityNone,
+			EmitsType:       SunoResourceClip,
+			TracksAsyncClip: true,
+		},
+	})
+	if resp.StatusCode != http.StatusOK || len(queue.submits) != 1 {
+		t.Fatalf("enqueue = %d submits=%d; want 200 with 1 submit", resp.StatusCode, len(queue.submits))
+	}
+
+	payload := queue.submits[0]
+	payload.DeadlineAt = time.Now().Add(30 * time.Minute)
+	if err := f.uc.SubmitClip(context.Background(), payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	if len(queue.submits) != 2 {
+		t.Fatalf("expected delayed requeue after 429->model_denied, got %d submits", len(queue.submits))
 	}
 	_ = acc2
 }

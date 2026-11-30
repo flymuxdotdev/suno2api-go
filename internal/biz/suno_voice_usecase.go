@@ -42,6 +42,7 @@ type SunoVoiceUsecase struct {
 	audio        AudioConverter
 	queue        SunoVoiceQueue
 	logs         SunoUsageLogRepo
+	groups       SunoGroupRepo
 	resources    SunoResourceRepo
 	clips        SunoClipRepo
 	tuning       SunoTuning
@@ -114,6 +115,12 @@ func (uc *SunoVoiceUsecase) UseTuningSource(src SunoTuningSource) {
 func (uc *SunoVoiceUsecase) UseClipSources(resources SunoResourceRepo, clips SunoClipRepo) {
 	uc.resources = resources
 	uc.clips = clips
+}
+
+// UseGroups lets voice candidate selection honour each group's dispatch policy
+// (balanced vs priority_order and account weights), matching the main gateway.
+func (uc *SunoVoiceUsecase) UseGroups(groups SunoGroupRepo) {
+	uc.groups = groups
 }
 
 func (uc *SunoVoiceUsecase) currentTuning(ctx context.Context) SunoTuning {

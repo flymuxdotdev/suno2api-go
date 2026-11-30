@@ -18,6 +18,7 @@ type fakeMediaFetcher struct {
 	base       *fakeSunoDriver
 	audioCalls int
 	audio      func(req SunoUpstreamRequest) ([]byte, string, error)
+	media      func(mediaURL string) ([]byte, string, error)
 }
 
 func (d *fakeMediaFetcher) AuthType() string               { return d.base.AuthType() }
@@ -31,7 +32,10 @@ func (d *fakeMediaFetcher) FetchClipAudio(_ context.Context, req SunoUpstreamReq
 	return d.audio(req)
 }
 
-func (d *fakeMediaFetcher) FetchMedia(context.Context, SunoUpstreamRequest, string) ([]byte, string, error) {
+func (d *fakeMediaFetcher) FetchMedia(_ context.Context, _ SunoUpstreamRequest, mediaURL string) ([]byte, string, error) {
+	if d.media != nil {
+		return d.media(mediaURL)
+	}
 	return []byte("jpg-bytes"), "image/jpeg", nil
 }
 
@@ -930,5 +934,94 @@ func TestSunoClipSettleTaskReplaysMediaReadyForStuckUsageLog(t *testing.T) {
 	}
 	if entry.Status != UsageStatusSuccess {
 		t.Fatalf("usage log status = %q; want %q after settleTask replays ClipEventMediaReady", entry.Status, UsageStatusSuccess)
+	}
+}
+
+func TestIngestMediaRetriesCoverFailureAndDegradesAfterMaxAttempts(t *testing.T) {
+	ctx := context.Background()
+
+	// Case 1: cover fails on attempt 1 (CDN lag), succeeds on attempt 2 without re-downloading audio.
+	audioFetches, coverFetches := 0, 0
+	fetcher := &fakeMediaFetcher{
+		audio: func(_ SunoUpstreamRequest) ([]byte, string, error) {
+			audioFetches++
+			return []byte("ID3-fake-mp3"), "audio/mpeg", nil
+		},
+		media: func(mediaURL string) ([]byte, string, error) {
+			coverFetches++
+			if coverFetches == 1 {
+				return nil, "", errors.New("upstream cover 502")
+			}
+			return []byte("\xff\xd8\xff-jpg-" + mediaURL), "image/jpeg", nil
+		},
+	}
+	p := newPipelineFixture(t, fetcher)
+	owner := p.addAccount(t, "owner", 1, "tok")
+	p.clip(t, &SunoClip{
+		ClipID:           "c-cover-retry",
+		AccountID:        owner.ID,
+		UpstreamStatus:   ClipUpstreamComplete,
+		MediaStatus:      ClipMediaPending,
+		UpstreamAudioURL: "https://cdn.suno.ai/c-cover-retry.mp3",
+		UpstreamCoverURL: "https://cdn.suno.ai/c-cover-retry.jpg",
+	})
+	deadline := p.clock.Add(10 * time.Minute)
+	if err := p.pipeline.IngestMedia(ctx, SunoMediaIngestPayload{ClipID: "c-cover-retry", Attempt: 1, DeadlineAt: deadline}); err != nil {
+		t.Fatalf("IngestMedia attempt 1: %v", err)
+	}
+	c1 := p.stored(t, "c-cover-retry")
+	if c1.MediaStatus == ClipMediaReady || c1.AudioObjectKey == "" || c1.CoverObjectKey != "" {
+		t.Fatalf("after cover failure on attempt 1: status=%s audio=%q cover=%q; want processing with audio only", c1.MediaStatus, c1.AudioObjectKey, c1.CoverObjectKey)
+	}
+	if len(p.queue.ingests) != 1 || p.queue.ingests[0].Attempt != 2 {
+		t.Fatalf("expected retry attempt 2 enqueued, got %+v", p.queue.ingests)
+	}
+
+	if err := p.pipeline.IngestMedia(ctx, p.queue.ingests[0]); err != nil {
+		t.Fatalf("IngestMedia attempt 2: %v", err)
+	}
+	c2 := p.stored(t, "c-cover-retry")
+	if c2.MediaStatus != ClipMediaReady || c2.CoverObjectKey == "" {
+		t.Fatalf("after attempt 2: status=%s cover=%q; want ready with cover", c2.MediaStatus, c2.CoverObjectKey)
+	}
+	if audioFetches != 1 || coverFetches != 2 {
+		t.Fatalf("fetches audio=%d cover=%d; want audio=1 (not re-downloaded) cover=2", audioFetches, coverFetches)
+	}
+
+	// Case 2: cover permanently fails -> retries until coverIngestMaxAttempts, then degrades to ready with audio.
+	p2 := newPipelineFixture(t, &fakeMediaFetcher{
+		audio: func(_ SunoUpstreamRequest) ([]byte, string, error) {
+			return []byte("ID3-fake-mp3"), "audio/mpeg", nil
+		},
+		media: func(_ string) ([]byte, string, error) {
+			return nil, "", errors.New("cover 404 forever")
+		},
+	})
+	owner2 := p2.addAccount(t, "owner2", 1, "tok")
+	p2.clip(t, &SunoClip{
+		ClipID:           "c-cover-degrade",
+		AccountID:        owner2.ID,
+		UpstreamStatus:   ClipUpstreamComplete,
+		MediaStatus:      ClipMediaPending,
+		UpstreamAudioURL: "https://cdn.suno.ai/c-cover-degrade.mp3",
+		UpstreamCoverURL: "https://cdn.suno.ai/c-cover-degrade.jpg",
+	})
+	d2 := p2.clock.Add(10 * time.Minute)
+	cur := SunoMediaIngestPayload{ClipID: "c-cover-degrade", Attempt: 1, DeadlineAt: d2}
+	for attempt := 1; attempt <= coverIngestMaxAttempts; attempt++ {
+		if err := p2.pipeline.IngestMedia(ctx, cur); err != nil {
+			t.Fatalf("IngestMedia degrade attempt %d: %v", attempt, err)
+		}
+		stored := p2.stored(t, "c-cover-degrade")
+		if attempt < coverIngestMaxAttempts {
+			if stored.MediaStatus == ClipMediaReady {
+				t.Fatalf("attempt %d marked ready prematurely before cover retry limit", attempt)
+			}
+			cur = p2.queue.ingests[len(p2.queue.ingests)-1]
+		} else {
+			if stored.MediaStatus != ClipMediaReady || stored.AudioObjectKey == "" {
+				t.Fatalf("final attempt %d = status=%s audio=%q; want degraded ready with audio", attempt, stored.MediaStatus, stored.AudioObjectKey)
+			}
+		}
 	}
 }

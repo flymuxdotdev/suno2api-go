@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
@@ -154,6 +155,25 @@ type failoverResult[T any] struct {
 	Succeeded            bool
 }
 
+// failoverDeps supplies the shared dependencies needed by executeFailover so
+// gateway routes, external audio fetches, voice rebuilds, and voice recordings
+// all share one failover loop, retry budget, and account-health policy.
+type failoverDeps struct {
+	accounts      SunoAccountRepo
+	now           func() time.Time
+	currentTuning func(ctx context.Context) SunoTuning
+	applyEffect   func(ctx context.Context, acc *SunoAccount, route SunoGatewayRoute, fe *SunoFailoverError)
+}
+
+func (uc *SunoGatewayUsecase) failoverDeps() failoverDeps {
+	return failoverDeps{
+		accounts:      uc.accounts,
+		now:           uc.now,
+		currentTuning: uc.currentTuning,
+		applyEffect:   uc.applyAccountEffect,
+	}
+}
+
 // runWithFailover executes attemptFn across ordered candidates using unified
 // failure classification, account effect application, and retry budgets:
 //   - FailoverAttempts caps health failures (ScopeAccount).
@@ -170,9 +190,27 @@ func runWithFailover[T any](
 	onAttempt func(acc *SunoAccount, attempts []SunoUsageAttempt),
 	attemptFn func(ctx context.Context, acc *SunoAccount) (T, int, *SunoFailoverError),
 ) failoverResult[T] {
-	failoverLimit := uc.currentTuning(ctx).FailoverAttempts
-	if failoverLimit <= 0 {
-		failoverLimit = DefaultSunoTuning().FailoverAttempts
+	return executeFailover(ctx, uc.failoverDeps(), candidates, route, priorAttempts, onAttempt, attemptFn)
+}
+
+func executeFailover[T any](
+	ctx context.Context,
+	deps failoverDeps,
+	candidates []*SunoAccount,
+	route SunoGatewayRoute,
+	priorAttempts []SunoUsageAttempt,
+	onAttempt func(acc *SunoAccount, attempts []SunoUsageAttempt),
+	attemptFn func(ctx context.Context, acc *SunoAccount) (T, int, *SunoFailoverError),
+) failoverResult[T] {
+	nowFn := deps.now
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	failoverLimit := DefaultSunoTuning().FailoverAttempts
+	if deps.currentTuning != nil {
+		if n := deps.currentTuning(ctx).FailoverAttempts; n > 0 {
+			failoverLimit = n
+		}
 	}
 	maxTotalAttempts := max(failoverLimit*2, 10)
 
@@ -186,11 +224,11 @@ func runWithFailover[T any](
 
 	for _, acc := range candidates {
 		res.Account = acc
-		attemptStart := uc.now()
+		attemptStart := nowFn()
 		roundAttempts++
 
 		val, statusCode, fe := attemptFn(ctx, acc)
-		durMs := uc.now().Sub(attemptStart).Milliseconds()
+		durMs := nowFn().Sub(attemptStart).Milliseconds()
 
 		var httpStatusPtr *int
 		if statusCode > 0 {
@@ -236,6 +274,12 @@ func runWithFailover[T any](
 		if fe.RetryableLater {
 			res.AnyRetryable = true
 		}
+		if fe.Action == ActionStop {
+			// A definitive stop (e.g. 422 moderation rejection or invalid request)
+			// supersedes any earlier transient failure on a previous account so
+			// async workers never loop retrying a rejected payload until timeout.
+			res.AnyRetryable = false
+		}
 		if res.SawPreviewUnresolved {
 			// At least one attempt already submitted and spent real credits
 			// upstream; never allow another delayed requeue round.
@@ -243,11 +287,13 @@ func runWithFailover[T any](
 		}
 
 		if fe.ShouldFailover() {
-			if fe.CountsAgainstAccount() {
-				_ = uc.accounts.RecordCallResult(ctx, acc.ID, false, uc.now())
+			if fe.CountsAgainstAccount() && deps.accounts != nil {
+				_ = deps.accounts.RecordCallResult(ctx, acc.ID, false, nowFn())
 				accountFailures++
 			}
-			uc.applyAccountEffect(ctx, acc, route, fe)
+			if deps.applyEffect != nil {
+				deps.applyEffect(ctx, acc, route, fe)
+			}
 		}
 
 		if onAttempt != nil {
@@ -265,6 +311,60 @@ func runWithFailover[T any](
 	return res
 }
 
+// applySunoAccountEffect mutates account health or runtime capability blocks
+// based on a classified *SunoFailoverError. Shared across gateway failover,
+// voice rebuild/recording, async MIDI, and external audio fetch.
+func applySunoAccountEffect(
+	ctx context.Context,
+	accounts SunoAccountRepo,
+	state SunoAccountStateRepo,
+	now time.Time,
+	t SunoTuning,
+	acc *SunoAccount,
+	operation, actualMV string,
+	fe *SunoFailoverError,
+	coolCreditsFn func(ctx context.Context, accID uuid.UUID, fallback time.Duration),
+	markErrFn func(ctx context.Context, accID uuid.UUID, message string),
+) {
+	if fe == nil || acc == nil || accounts == nil {
+		return
+	}
+	accID := acc.ID
+	switch fe.Effect {
+	case EffectCooldown:
+		if fe.CooldownReason == cooldownOutOfCredits && coolCreditsFn != nil {
+			coolCreditsFn(ctx, accID, t.CooldownOutOfCredits)
+		} else {
+			_ = accounts.SetCooldown(ctx, accID, now.Add(t.cooldownFor(fe.CooldownReason)), fe.CooldownReason)
+		}
+	case EffectAuthStrike:
+		if state != nil {
+			if n, err := state.CountAuthFailure(ctx, accID, t.TokenRefusalWindow); err == nil && n >= t.TokenRefusalThreshold {
+				msg := fmt.Sprintf("Studio rejected %d freshly signed tokens in a row", n)
+				if markErrFn != nil {
+					markErrFn(ctx, accID, msg)
+				} else {
+					_ = accounts.SetStatus(ctx, accID, SunoAccountStatusError, msg)
+				}
+			}
+		}
+	case EffectMarkError:
+		if markErrFn != nil {
+			markErrFn(ctx, accID, fe.Message)
+		} else {
+			_ = accounts.SetStatus(ctx, accID, SunoAccountStatusError, fe.Message)
+		}
+	case EffectBlockOperation:
+		if state != nil && operation != "" {
+			_ = state.MarkOperationUnsupported(ctx, accID, operation)
+		}
+	case EffectBlockModel:
+		if state != nil && actualMV != "" {
+			_ = state.MarkModelUnsupported(ctx, accID, actualMV)
+		}
+	}
+}
+
 // applyAccountEffect mutates account health or runtime capability blocks based
 // on the classified failure. It never overwrites the admin's configured
 // suno_accounts.models or model_mapping in Postgres.
@@ -272,36 +372,26 @@ func (uc *SunoGatewayUsecase) applyAccountEffect(ctx context.Context, acc *SunoA
 	if fe == nil || acc == nil {
 		return
 	}
-	accID := acc.ID
-	t := uc.currentTuning(ctx)
-	switch fe.Effect {
-	case EffectCooldown:
-		if fe.CooldownReason == cooldownOutOfCredits {
-			uc.coolOutOfCredits(ctx, accID, t.CooldownOutOfCredits)
-		} else {
-			_ = uc.accounts.SetCooldown(ctx, accID, uc.now().Add(t.cooldownFor(fe.CooldownReason)), fe.CooldownReason)
-		}
-	case EffectAuthStrike:
-		if uc.state != nil {
-			if n, err := uc.state.CountAuthFailure(ctx, accID, t.TokenRefusalWindow); err == nil && n >= t.TokenRefusalThreshold {
-				uc.markError(ctx, accID, fmt.Sprintf("Studio rejected %d freshly signed tokens in a row", n))
-			}
-		}
-	case EffectMarkError:
-		uc.markError(ctx, accID, fe.Message)
-	case EffectBlockOperation:
-		if uc.state != nil && route.Operation != "" {
-			_ = uc.state.MarkOperationUnsupported(ctx, accID, route.Operation)
-		}
-	case EffectBlockModel:
-		actualMV, _ := ResolveAccountModel(acc, route.Model, route.RequiredModel)
+	actualMV := ""
+	if fe.Effect == EffectBlockModel {
+		actualMV, _ = ResolveAccountModel(acc, route.Model, route.RequiredModel)
 		if actualMV == "" {
 			actualMV = strings.TrimSpace(route.RequiredModel)
 		}
-		if uc.state != nil && actualMV != "" {
-			_ = uc.state.MarkModelUnsupported(ctx, accID, actualMV)
-		}
 	}
+	applySunoAccountEffect(
+		ctx,
+		uc.accounts,
+		uc.state,
+		uc.now(),
+		uc.currentTuning(ctx),
+		acc,
+		route.Operation,
+		actualMV,
+		fe,
+		uc.coolOutOfCredits,
+		uc.markError,
+	)
 }
 
 func (uc *SunoGatewayUsecase) isModelBlockedAtRuntime(ctx context.Context, accID uuid.UUID, studioModel string) bool {

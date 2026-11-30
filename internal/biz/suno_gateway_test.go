@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -1644,11 +1645,14 @@ func TestSunoGatewayWAVOwnerGroupAndTransientProtection(t *testing.T) {
 		AudioObjectKey: "clips/c-trans/audio.m4a",
 	})
 	drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
-		return nil, errors.New("upstream 502 gateway timeout")
+		return nil, &SunoUpstreamError{StatusCode: http.StatusBadGateway, Message: "gateway timeout"}
 	}
 	payloadB := SunoExportWAVPayload{ClipID: "c-trans", GroupID: &groupB}
 	if err := f.uc.ProcessExportWAV(ctx, payloadB, 0, 8); err == nil {
 		t.Fatal("transient wav failure on attempt 0 should return non-nil error for Asynq retry")
+	}
+	if storedB, _ := f.accRepo.Get(ctx, accB.ID); storedB.CooldownUntil == nil || storedB.CooldownReason != cooldownUpstream {
+		t.Fatalf("accB cooldown = (%v, %q); want upstream_error cooldown after 502", storedB.CooldownUntil, storedB.CooldownReason)
 	}
 	if err := f.uc.ProcessExportWAV(ctx, payloadB, 8, 8); err != nil {
 		t.Fatalf("transient wav failure on final attempt should record error and return nil, got %v", err)
@@ -1661,9 +1665,12 @@ func TestSunoGatewayWAVOwnerGroupAndTransientProtection(t *testing.T) {
 		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKeyB,
 		Route: &SunoGatewayRoute{AffinityID: "c-trans", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
 	})
-	if rTrans.StatusCode != http.StatusBadGateway {
-		t.Fatalf("transient wav poll = %d %s; want 502", rTrans.StatusCode, rTrans.Body)
+	if rTrans.StatusCode != http.StatusBadGateway && rTrans.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("transient wav poll = %d %s; want 502 or 503", rTrans.StatusCode, rTrans.Body)
 	}
+
+	// Clear accB's fault cooldown before testing per-clip denial.
+	_ = f.accRepo.ClearCooldown(ctx, accB.ID)
 
 	// 3. Per-clip denial ("clip_unavailable") falls back to local transcode
 	// WITHOUT putting the account into WAV cooldown.
@@ -1780,6 +1787,49 @@ func TestSoundsSchedulesV6MiniOnlyAccount(t *testing.T) {
 	}
 }
 
+type stubExternalAudioDriver struct {
+	*fakeSunoDriver
+	extFn func(ctx context.Context, req SunoUpstreamRequest, clipID string) (*SunoExternalClipAudioResult, error)
+}
+
+func (d *stubExternalAudioDriver) FetchExternalClipAudio(ctx context.Context, req SunoUpstreamRequest, clipID string) (*SunoExternalClipAudioResult, error) {
+	return d.extFn(ctx, req, clipID)
+}
+
+func TestFetchExternalAudioCoolsDownFaultyAccountAndFailsOver(t *testing.T) {
+	f := newGatewayFixture()
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	f.uc.now = func() time.Time { return now }
+
+	acc1 := f.addAccount(t, "acc-1", 0, "tok1")
+	acc2 := f.addAccount(t, "acc-2", 1, "tok2")
+
+	extDrv := &stubExternalAudioDriver{
+		fakeSunoDriver: f.driver,
+		extFn: func(_ context.Context, req SunoUpstreamRequest, _ string) (*SunoExternalClipAudioResult, error) {
+			if req.Account.ID == acc1.ID {
+				return nil, &SunoUpstreamError{StatusCode: http.StatusTooManyRequests, Message: "rate limited"}
+			}
+			return &SunoExternalClipAudioResult{
+				Status:      "complete",
+				Audio:       []byte("ID3-external-mp3"),
+				ContentType: "audio/mpeg",
+			}, nil
+		},
+	}
+	f.uc.drivers[extDrv.AuthType()] = extDrv
+
+	res, errState := f.uc.fetchExternalAudioByGroup(context.Background(), "req-ext-429", nil, "ext-clip-1")
+	if errState != nil || res == nil || string(res.Audio) != "ID3-external-mp3" {
+		t.Fatalf("fetchExternalAudioByGroup = (%+v, %+v); want success via acc2", res, errState)
+	}
+	stored1, _ := f.accRepo.Get(context.Background(), acc1.ID)
+	if stored1.CooldownUntil == nil || stored1.CooldownReason != cooldownRateLimited {
+		t.Fatalf("acc1 cooldown = (%v, %q); want rate_limited cooldown", stored1.CooldownUntil, stored1.CooldownReason)
+	}
+	_ = acc2
+}
+
 func TestSunoGatewayExternalAudioDownloadReturns503WhenPoolEmpty(t *testing.T) {
 	f := newGatewayFixture()
 	drv := &fakeWAVAndExternalDriver{fakeSunoDriver: f.driver}
@@ -1809,5 +1859,111 @@ func TestSunoGatewayExternalAudioDownloadReturns503WhenPoolEmpty(t *testing.T) {
 	}
 	if errState, _ := f.stateRepo.TakeWAVExportError(ctx, wavErrorKey("ext-123", nil)); errState != nil {
 		t.Fatalf("expected no terminal WAV error written on retryable empty-pool attempt, got %+v", errState)
+	}
+}
+
+func TestFetchExternalAudioMediaInvalidDoesNotCoolDownHealthyAccounts(t *testing.T) {
+	f := newGatewayFixture()
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	f.uc.now = func() time.Time { return now }
+
+	acc1 := f.addAccount(t, "acc-1", 0, "tok1")
+	acc2 := f.addAccount(t, "acc-2", 1, "tok2")
+
+	var tried []uuid.UUID
+	extDrv := &stubExternalAudioDriver{
+		fakeSunoDriver: f.driver,
+		extFn: func(_ context.Context, req SunoUpstreamRequest, _ string) (*SunoExternalClipAudioResult, error) {
+			tried = append(tried, req.Account.ID)
+			return nil, fmt.Errorf("%w: suno decrypt: plaintext is not a recognized audio container", ErrSunoMediaInvalid)
+		},
+	}
+	f.uc.drivers[extDrv.AuthType()] = extDrv
+
+	res, errState := f.uc.fetchExternalAudioByGroup(context.Background(), "req-ext-media-invalid", nil, "bad-clip")
+	if res != nil || errState == nil || errState.StatusCode != http.StatusBadGateway {
+		t.Fatalf("fetchExternalAudioByGroup = (%+v, %+v); want 502 error", res, errState)
+	}
+	if len(tried) != 1 || tried[0] != acc1.ID {
+		t.Fatalf("tried accounts = %v; want only [%s] (no failover on ErrSunoMediaInvalid)", tried, acc1.ID)
+	}
+	if stored1, _ := f.accRepo.Get(context.Background(), acc1.ID); stored1.CooldownUntil != nil {
+		t.Fatalf("acc1 must NOT be cooled down on ErrSunoMediaInvalid, got cooldown=%v (%q)", stored1.CooldownUntil, stored1.CooldownReason)
+	}
+	if stored2, _ := f.accRepo.Get(context.Background(), acc2.ID); stored2.CooldownUntil != nil {
+		t.Fatalf("acc2 must NOT be cooled down, got cooldown=%v", stored2.CooldownUntil)
+	}
+}
+
+func TestProcessExportWAVOwner401RefreshAnd429CooldownAndMediaInvalidStop(t *testing.T) {
+	f := newGatewayFixture()
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	f.uc.now = func() time.Time { return now }
+
+	drv := &fakeWAVAndExternalDriver{fakeSunoDriver: f.driver}
+	f.uc.drivers[SunoAuthTypeOAuth] = drv
+	store := newMemObjectStore()
+	clips := newMemSunoClipRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, nil, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{drv})
+	f.uc.UseAudioConverter(&fakeAudioConverter{wav: []byte("RIFF\x24\x00\x00\x00WAVEfmt")})
+
+	_, key := f.addKey(t, "k-wav-owner")
+	acc := f.addAccount(t, "acc-owner", 0, "tok-stale")
+	ctx := context.Background()
+
+	// 1. 401 on first ExportWAV refreshes token and succeeds on retry.
+	f.tokens.refresh[acc.ID] = "tok-fresh"
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-401", AccountID: acc.ID, APIKeyID: key.ID, Title: "401 Clip",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+	})
+	var seenTokens []string
+	drv.wavFn = func(_ context.Context, req SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
+		seenTokens = append(seenTokens, req.AccessToken)
+		if req.AccessToken == "tok-stale" {
+			return nil, &SunoUpstreamError{StatusCode: http.StatusUnauthorized, Message: "token expired"}
+		}
+		return &SunoWAVExportResult{Status: "ok", WAV: []byte("RIFF\x24\x00\x00\x00WAVEfmt lossless")}, nil
+	}
+	if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: "c-401"}, 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(401->200): %v", err)
+	}
+	if len(seenTokens) != 2 || seenTokens[0] != "tok-stale" || seenTokens[1] != "tok-fresh" {
+		t.Fatalf("seen tokens = %v; want [tok-stale tok-fresh]", seenTokens)
+	}
+
+	// 2. 429 cools down owner account and returns retryable error without writing lossy WAV.
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-429", AccountID: acc.ID, APIKeyID: key.ID, Title: "429 Clip",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+	})
+	drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
+		return nil, &SunoUpstreamError{StatusCode: http.StatusTooManyRequests, Message: "too many requests"}
+	}
+	if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: "c-429"}, 0, 8); err == nil {
+		t.Fatal("ProcessExportWAV(429) on attempt 0 should return retryable error")
+	}
+	if stored, _ := f.accRepo.Get(ctx, acc.ID); stored.CooldownUntil == nil || stored.CooldownReason != cooldownRateLimited {
+		t.Fatalf("owner cooldown = (%v, %q); want rate_limited", stored.CooldownUntil, stored.CooldownReason)
+	}
+	_ = f.accRepo.ClearCooldown(ctx, acc.ID)
+
+	// 3. ErrSunoMediaInvalid fails immediately on attempt 0 without cooling down owner or retrying 8 times.
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-badwav", AccountID: acc.ID, APIKeyID: key.ID, Title: "Bad WAV Clip",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+	})
+	drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
+		return nil, fmt.Errorf("%w: suno wav download returned non-WAV payload", ErrSunoMediaInvalid)
+	}
+	if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: "c-badwav"}, 0, 8); err != nil {
+		t.Fatalf("ProcessExportWAV(ErrSunoMediaInvalid) on attempt 0 should terminate immediately (nil), got %v", err)
+	}
+	if stored, _ := f.accRepo.Get(ctx, acc.ID); stored.CooldownUntil != nil {
+		t.Fatalf("owner must NOT be cooled down on ErrSunoMediaInvalid, got %v", stored.CooldownUntil)
+	}
+	if errState, _ := f.stateRepo.TakeWAVExportError(ctx, wavErrorKey("c-badwav", nil)); errState == nil || errState.StatusCode != http.StatusBadGateway {
+		t.Fatalf("expected recorded terminal WAV error on ErrSunoMediaInvalid, got %+v", errState)
 	}
 }

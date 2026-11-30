@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aapeli/suno2api-go/internal/biz"
 	fhttp "github.com/bogdanfinn/fhttp"
 	tls_client "github.com/bogdanfinn/tls-client"
 	"github.com/bogdanfinn/tls-client/profiles"
@@ -253,7 +254,7 @@ func readSunoResponseBody(resp *fhttp.Response, limit int64) ([]byte, error) {
 		}
 		zr, err := gzip.NewReader(br)
 		if err != nil {
-			return nil, fmt.Errorf("open gzip response: %w", err)
+			return nil, fmt.Errorf("%w: open gzip response: %v", biz.ErrSunoMediaInvalid, err)
 		}
 		defer func() { _ = zr.Close() }()
 		plain, err := io.ReadAll(io.LimitReader(zr, limit+1))
@@ -261,7 +262,7 @@ func readSunoResponseBody(resp *fhttp.Response, limit int64) ([]byte, error) {
 			return nil, fmt.Errorf("read gzip response: %w", err)
 		}
 		if int64(len(plain)) > limit {
-			return nil, fmt.Errorf("response body exceeds %d bytes", limit)
+			return nil, fmt.Errorf("%w: response body exceeds %d bytes", biz.ErrSunoMediaInvalid, limit)
 		}
 		return plain, nil
 	}
@@ -270,7 +271,7 @@ func readSunoResponseBody(resp *fhttp.Response, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(raw)) > limit {
-		return nil, fmt.Errorf("response body exceeds %d bytes", limit)
+		return nil, fmt.Errorf("%w: response body exceeds %d bytes", biz.ErrSunoMediaInvalid, limit)
 	}
 	return raw, nil
 }

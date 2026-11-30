@@ -4,11 +4,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
+	"syscall"
 
 	"github.com/go-kratos/kratos/v3/log"
 )
+
+// ErrSunoMediaInvalid marks malformed, unreadable, rejected-URL, oversized, or
+// undecryptable media payloads returned by upstream/CDN. A bad clip or payload
+// is never an upstream account's fault and must neither cool down the account
+// nor fail over across healthy accounts.
+var ErrSunoMediaInvalid = errors.New("suno media invalid")
 
 // Unified failure classification for Suno upstream, token, proxy, transport,
 // and local gateway errors. Every retry/failover path (sync gateway, async
@@ -134,6 +144,7 @@ var gatewayErrorCodes = map[string]bool{
 	"storage_unavailable":  true,
 	"storage_error":        true,
 	"not_implemented":      true,
+	"upstream_timeout":     true,
 }
 
 // voiceSlotsFullCode is the code a driver answers with when the account
@@ -329,6 +340,84 @@ func classifySunoError(err error) *SunoFailoverError {
 	if errors.As(err, &existing) {
 		return existing
 	}
+	switch {
+	case errors.Is(err, ErrVoiceSlotsFull):
+		return &SunoFailoverError{
+			Stage:          StageUpstream,
+			Scope:          ScopeAccountCapability,
+			Action:         ActionFailover,
+			Effect:         EffectNone,
+			ErrType:        UsageErrNoAccount,
+			Message:        err.Error(),
+			RetryableLater: true,
+			Cause:          err,
+		}
+	case errors.Is(err, ErrVoiceVerificationRejected):
+		return &SunoFailoverError{
+			Stage:   StageUpstream,
+			Scope:   ScopeAccountCapability,
+			Action:  ActionFailover,
+			Effect:  EffectNone,
+			ErrType: UsageErrContentRejected,
+			Message: err.Error(),
+			Cause:   err,
+		}
+	case errors.Is(err, ErrVoiceDriverUnsupported):
+		return &SunoFailoverError{
+			Stage:   StageGateway,
+			Scope:   ScopeAccountCapability,
+			Action:  ActionFailover,
+			Effect:  EffectNone,
+			ErrType: UsageErrNoAccount,
+			Message: err.Error(),
+			Cause:   err,
+		}
+	case errors.Is(err, ErrVoiceRecordingFailed),
+		errors.Is(err, ErrVoiceClonerRejected),
+		errors.Is(err, ErrVoiceSampleMissing),
+		errors.Is(err, ErrVoiceSampleTooShort):
+		return &SunoFailoverError{
+			Stage:   StageUpstream,
+			Scope:   ScopeRequest,
+			Action:  ActionStop,
+			Effect:  EffectNone,
+			ErrType: UsageErrBadRequest,
+			Message: err.Error(),
+			Cause:   err,
+		}
+	case errors.Is(err, ErrVoiceNoAccount):
+		return &SunoFailoverError{
+			Stage:          StageGateway,
+			Scope:          ScopeGateway,
+			Action:         ActionRequeue,
+			Effect:         EffectNone,
+			ErrType:        UsageErrNoAccount,
+			Message:        err.Error(),
+			RetryableLater: true,
+			Cause:          err,
+		}
+	case errors.Is(err, ErrVoiceRecordingNotReady):
+		return &SunoFailoverError{
+			Stage:          StageUpstream,
+			Scope:          ScopeGateway,
+			Action:         ActionRequeue,
+			Effect:         EffectNone,
+			ErrType:        UsageErrUpstreamError,
+			Message:        err.Error(),
+			RetryableLater: true,
+			Cause:          err,
+		}
+	case errors.Is(err, ErrSunoMediaInvalid):
+		return &SunoFailoverError{
+			Stage:   StageUpstream,
+			Scope:   ScopeRequest,
+			Action:  ActionStop,
+			Effect:  EffectNone,
+			ErrType: UsageErrUpstreamError,
+			Message: err.Error(),
+			Cause:   err,
+		}
+	}
 	var up *SunoUpstreamError
 	if errors.As(err, &up) {
 		fe := classifyUpstreamParts(up.StatusCode, strings.TrimSpace(up.Code), strings.TrimSpace(up.Message))
@@ -343,7 +432,42 @@ func classifySunoError(err error) *SunoFailoverError {
 		errors.Is(err, ErrSunoTokenRefreshFailed) {
 		return classifyTokenFailure(err)
 	}
-	return classifyTransportFailure(err)
+	if isTransportError(err) {
+		return classifyTransportFailure(err)
+	}
+	// Unrecognized local/internal errors must never be blamed on an upstream
+	// account or cool down healthy pool members.
+	return &SunoFailoverError{
+		Stage:   StageGateway,
+		Scope:   ScopeGateway,
+		Action:  ActionStop,
+		Effect:  EffectNone,
+		ErrType: UsageErrUpstreamError,
+		Message: err.Error(),
+		Cause:   err,
+	}
+}
+
+// isTransportError reports whether err originated from the network/HTTP/TLS
+// transport layer rather than local validation, decryption, or business logic.
+func isTransportError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return true
+	}
+	return errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ETIMEDOUT)
 }
 
 func upstreamErrorCode(body []byte) string {

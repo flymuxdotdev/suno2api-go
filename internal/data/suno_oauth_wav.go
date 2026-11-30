@@ -79,13 +79,13 @@ func (d *sunoOAuthDriver) ExportWAV(ctx context.Context, in biz.SunoUpstreamRequ
 		}
 		// If convert_wav returned 404/405/410, fall through to Path B.
 		if cStatus != http.StatusNotFound && cStatus != http.StatusMethodNotAllowed && cStatus != http.StatusGone {
-			return nil, fmt.Errorf("suno convert_wav status=%d body=%s", cStatus, strings.TrimSpace(string(cRaw)))
+			return nil, studioUpstreamError(cStatus, cRaw)
 		}
 	} else if wStatus != http.StatusNotFound && wStatus != http.StatusMethodNotAllowed && wStatus != http.StatusGone {
 		if res := classifyWAVDenial(wStatus, wRaw); res != nil {
 			return res, nil
 		}
-		return nil, fmt.Errorf("suno wav_file status=%d body=%s", wStatus, strings.TrimSpace(string(wRaw)))
+		return nil, studioUpstreamError(wStatus, wRaw)
 	}
 
 	// Path B: Android 1.98.0 DownloadAuthorizationService:
@@ -124,13 +124,17 @@ func (d *sunoOAuthDriver) exportWAVViaDownloadAuth(
 		if denied := classifyWAVDenial(aStatus, aRaw); denied != nil {
 			return denied, nil
 		}
-		return nil, fmt.Errorf("suno download/authorize status=%d body=%s", aStatus, strings.TrimSpace(string(aRaw)))
+		return nil, studioUpstreamError(aStatus, aRaw)
 	}
 	if !authResp.OK {
 		if denied := classifyDownloadReason(authResp.Reason, authResp.Detail); denied != nil {
 			return denied, nil
 		}
-		return nil, fmt.Errorf("suno download/authorize rejected: reason=%q detail=%q", authResp.Reason, authResp.Detail)
+		return nil, &biz.SunoUpstreamError{
+			StatusCode: http.StatusBadGateway,
+			Code:       "wav_export_rejected",
+			Message:    fmt.Sprintf("suno download/authorize rejected: reason=%q detail=%q", authResp.Reason, authResp.Detail),
+		}
 	}
 
 	// 3. Re-query download URL after authorization.
@@ -158,7 +162,7 @@ func (d *sunoOAuthDriver) queryDownloadClipWAV(
 		if denied := classifyWAVDenial(status, raw); denied != nil {
 			return denied, false, nil
 		}
-		return nil, false, fmt.Errorf("suno download/clip status=%d body=%s", status, strings.TrimSpace(string(raw)))
+		return nil, false, studioUpstreamError(status, raw)
 	}
 	if dlResp.OK && strings.TrimSpace(dlResp.DownloadURL) != "" {
 		out, ferr := d.fetchWAVBytes(ctx, mediaDoer, dlResp.DownloadURL)
@@ -177,7 +181,11 @@ func (d *sunoOAuthDriver) queryDownloadClipWAV(
 	if denied := classifyDownloadReason(dlResp.Reason, dlResp.Message); denied != nil {
 		return denied, false, nil
 	}
-	return nil, false, fmt.Errorf("suno download/clip rejected: reason=%q message=%q", dlResp.Reason, dlResp.Message)
+	return nil, false, &biz.SunoUpstreamError{
+		StatusCode: http.StatusBadGateway,
+		Code:       "wav_export_rejected",
+		Message:    fmt.Sprintf("suno download/clip rejected: reason=%q message=%q", dlResp.Reason, dlResp.Message),
+	}
 }
 
 func (d *sunoOAuthDriver) fetchWAVBytes(ctx context.Context, mediaDoer sunoDoer, rawURL string) (*biz.SunoWAVExportResult, error) {
@@ -186,7 +194,7 @@ func (d *sunoOAuthDriver) fetchWAVBytes(ctx context.Context, mediaDoer sunoDoer,
 		return nil, err
 	}
 	if len(body) < 12 || string(body[0:4]) != "RIFF" || string(body[8:12]) != "WAVE" {
-		return nil, fmt.Errorf("suno wav download returned non-WAV payload (%d bytes)", len(body))
+		return nil, fmt.Errorf("%w: suno wav download returned non-WAV payload (%d bytes)", biz.ErrSunoMediaInvalid, len(body))
 	}
 	return &biz.SunoWAVExportResult{
 		Status: "ok",

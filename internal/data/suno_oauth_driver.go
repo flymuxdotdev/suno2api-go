@@ -219,7 +219,7 @@ func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstrea
 	ctx = withSunoAnonID(ctx, in.Account)
 	audioURL = strings.TrimSpace(audioURL)
 	if audioURL == "" {
-		return nil, "", fmt.Errorf("suno oauth fetch audio: empty audio url")
+		return nil, "", fmt.Errorf("%w: suno oauth fetch audio: empty audio url", biz.ErrSunoMediaInvalid)
 	}
 	mediaDoer, err := d.noRedirectDoerFor(in.ProxyURL)
 	if err != nil {
@@ -256,7 +256,7 @@ func (d *sunoOAuthDriver) FetchMedia(ctx context.Context, in biz.SunoUpstreamReq
 	ctx = withSunoAnonID(ctx, in.Account)
 	mediaURL = strings.TrimSpace(mediaURL)
 	if mediaURL == "" {
-		return nil, "", fmt.Errorf("suno oauth fetch media: empty media url")
+		return nil, "", fmt.Errorf("%w: suno oauth fetch media: empty media url", biz.ErrSunoMediaInvalid)
 	}
 	mediaDoer, err := d.noRedirectDoerFor(in.ProxyURL)
 	if err != nil {
@@ -1122,11 +1122,17 @@ func (d *sunoOAuthDriver) fetchStudioClip(ctx context.Context, doer sunoDoer, to
 	var feed struct {
 		Clips []studioClipInfo `json:"clips"`
 	}
-	status, _, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/feed/v3", token, body, &feed)
+	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/feed/v3", token, body, &feed)
 	if err != nil {
 		return nil, err
 	}
-	if status < 200 || status >= 300 || len(feed.Clips) == 0 {
+	if status == http.StatusNotFound {
+		return nil, nil
+	}
+	if status < 200 || status >= 300 {
+		return nil, studioUpstreamError(status, raw)
+	}
+	if len(feed.Clips) == 0 {
 		return nil, nil
 	}
 	return &feed.Clips[0], nil
@@ -1526,6 +1532,19 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL
 
 // --- Studio Low-Level HTTP Helpers ---
 
+// studioUpstreamError builds a structured *biz.SunoUpstreamError from a non-2xx
+// Studio API response, reusing passthroughStudioError so WAF challenges,
+// validation details, and error codes are preserved for biz failure classification.
+func studioUpstreamError(status int, raw []byte) error {
+	resp := passthroughStudioError(status, raw)
+	var body struct {
+		Error string `json:"error"`
+		Code  string `json:"code"`
+	}
+	_ = json.Unmarshal(resp.Body, &body)
+	return &biz.SunoUpstreamError{StatusCode: status, Code: body.Code, Message: body.Error}
+}
+
 func (d *sunoOAuthDriver) fetchRights(ctx context.Context, doer sunoDoer, bearer, clipID string) (studioRights, error) {
 	var out studioRights
 	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/mango/rights", bearer, map[string]any{
@@ -1538,10 +1557,10 @@ func (d *sunoOAuthDriver) fetchRights(ctx context.Context, doer sunoDoer, bearer
 		return studioRights{}, err
 	}
 	if status < 200 || status >= 300 {
-		return studioRights{}, fmt.Errorf("suno mango/rights status=%d body=%s", status, strings.TrimSpace(string(raw)))
+		return studioRights{}, studioUpstreamError(status, raw)
 	}
 	if strings.TrimSpace(out.Key) == "" || strings.TrimSpace(out.IV) == "" {
-		return studioRights{}, fmt.Errorf("suno mango/rights returned empty key or iv")
+		return studioRights{}, fmt.Errorf("%w: suno mango/rights returned empty key or iv", biz.ErrSunoMediaInvalid)
 	}
 	return out, nil
 }
@@ -1554,7 +1573,7 @@ func (d *sunoOAuthDriver) getCiphertext(ctx context.Context, doer sunoDoer, rawU
 		return nil, err
 	}
 	if len(body) == 0 {
-		return nil, fmt.Errorf("suno audio download returned empty body")
+		return nil, fmt.Errorf("%w: suno audio download returned empty body", biz.ErrSunoMediaInvalid)
 	}
 	return body, nil
 }
@@ -1562,14 +1581,14 @@ func (d *sunoOAuthDriver) getCiphertext(ctx context.Context, doer sunoDoer, rawU
 func (d *sunoOAuthDriver) getValidatedMedia(ctx context.Context, doer sunoDoer, rawURL string, maxBytes int64, kind string) ([]byte, string, error) {
 	curURL, err := d.validateSunoMediaURL(rawURL)
 	if err != nil {
-		return nil, "", fmt.Errorf("suno %s url rejected: %w", kind, err)
+		return nil, "", fmt.Errorf("%w: suno %s url rejected: %v", biz.ErrSunoMediaInvalid, kind, err)
 	}
 
 	var resp *fhttp.Response
 	for hop := 0; hop <= maxSunoMediaRedirects; hop++ {
 		req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodGet, curURL.String(), nil)
 		if err != nil {
-			return nil, "", err
+			return nil, "", fmt.Errorf("%w: %v", biz.ErrSunoMediaInvalid, err)
 		}
 		applyAndroidHeaders(req, "", "", sunoAnonIDFromContext(ctx))
 		resp, err = doer.Do(req)
@@ -1581,21 +1600,21 @@ func (d *sunoOAuthDriver) getValidatedMedia(ctx context.Context, doer sunoDoer, 
 			_ = resp.Body.Close()
 			resp = nil
 			if hop == maxSunoMediaRedirects {
-				return nil, "", fmt.Errorf("suno %s download exceeded max redirects", kind)
+				return nil, "", fmt.Errorf("%w: suno %s download exceeded max redirects", biz.ErrSunoMediaInvalid, kind)
 			}
 			if loc == "" {
-				return nil, "", fmt.Errorf("suno %s download redirected without Location", kind)
+				return nil, "", fmt.Errorf("%w: suno %s download redirected without Location", biz.ErrSunoMediaInvalid, kind)
 			}
 			next, lerr := url.Parse(loc)
 			if lerr != nil {
-				return nil, "", fmt.Errorf("suno %s download invalid redirect location", kind)
+				return nil, "", fmt.Errorf("%w: suno %s download invalid redirect location", biz.ErrSunoMediaInvalid, kind)
 			}
 			if !next.IsAbs() {
 				next = curURL.ResolveReference(next)
 			}
 			validated, verr := d.validateSunoMediaURL(next.String())
 			if verr != nil {
-				return nil, "", fmt.Errorf("suno %s redirect rejected: %w", kind, verr)
+				return nil, "", fmt.Errorf("%w: suno %s redirect rejected: %v", biz.ErrSunoMediaInvalid, kind, verr)
 			}
 			curURL = validated
 			continue
@@ -1603,7 +1622,7 @@ func (d *sunoOAuthDriver) getValidatedMedia(ctx context.Context, doer sunoDoer, 
 		break
 	}
 	if resp == nil {
-		return nil, "", fmt.Errorf("suno %s download returned no response", kind)
+		return nil, "", fmt.Errorf("%w: suno %s download returned no response", biz.ErrSunoMediaInvalid, kind)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := readSunoResponseBody(resp, maxBytes)
@@ -1611,7 +1630,11 @@ func (d *sunoOAuthDriver) getValidatedMedia(ctx context.Context, doer sunoDoer, 
 		return nil, "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", fmt.Errorf("suno %s download status=%d", kind, resp.StatusCode)
+		return nil, "", &biz.SunoUpstreamError{
+			StatusCode: resp.StatusCode,
+			Code:       "media_download_failed",
+			Message:    fmt.Sprintf("suno %s download status=%d", kind, resp.StatusCode),
+		}
 	}
 	return body, resp.Header.Get("Content-Type"), nil
 }

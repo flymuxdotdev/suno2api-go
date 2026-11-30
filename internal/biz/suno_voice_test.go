@@ -617,7 +617,8 @@ type fakeVoiceDriver struct {
 	caps map[SunoCapability]bool
 
 	personas     *SunoPersonaList
-	fullSlots    map[string]bool // token -> no room for another voice
+	fullSlots    map[string]bool  // token -> no room for another voice
+	listErr      map[string]error // token -> error from ListVoicePersonas
 	persona      *SunoPersona
 	phrase       *SunoVoicePhrase
 	match        func(token string, attempt int) *SunoVoiceVerificationResult
@@ -646,6 +647,7 @@ func newFakeVoiceDriver() *fakeVoiceDriver {
 			SunoCapAudio: true, SunoCapVoiceRead: true, SunoCapVoiceEnroll: true, SunoCapVoiceGenerate: true,
 		},
 		fullSlots: map[string]bool{},
+		listErr:   map[string]error{},
 		phrase:    &SunoVoicePhrase{PhraseID: "phrase-1", PhraseText: "read this phrase aloud"},
 		match:     func(string, int) *SunoVoiceVerificationResult { return approvedMatch("ver-1") },
 	}
@@ -802,6 +804,9 @@ func (d *fakeVoiceDriver) forwardCreate(_ context.Context, in SunoUpstreamReques
 
 func (d *fakeVoiceDriver) ListVoicePersonas(_ context.Context, in SunoUpstreamRequest) (*SunoPersonaList, error) {
 	d.record("personas", in)
+	if err := d.listErr[in.AccessToken]; err != nil {
+		return nil, err
+	}
 	if d.fullSlots[in.AccessToken] {
 		return &SunoPersonaList{VoicePersonaCount: 5, MaxVoicePersonas: 5}, nil
 	}
@@ -2908,6 +2913,259 @@ func TestVoiceAuditRegressions(t *testing.T) {
 			t.Fatalf("usage log status = %q; want failed preserved when applied=false", logEntry.Status)
 		}
 	})
+}
+
+func TestRebuildVoiceFailsOverAndCoolsDownOn429And502(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		status         int
+		wantOutcome    string
+		wantCooldownBy string
+	}{
+		{"429 rate limited", http.StatusTooManyRequests, UsageErrRateLimited, cooldownRateLimited},
+		{"502 upstream error", http.StatusBadGateway, UsageErrUpstreamError, cooldownUpstream},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVoiceFixture(t)
+			_, key := f.addKey(t, "keyA")
+			a1 := f.addAccount(t, "acc1", 1, "tok1")
+			a2 := f.addAccount(t, "acc2", 2, "tok2")
+			a3 := f.addAccount(t, "acc3", 3, "tok3")
+			ctx := context.Background()
+			voice := f.seedVoice(t, key, a1, "en")
+			f.driver.listErr["tok2"] = &SunoUpstreamError{StatusCode: tc.status, Message: "upstream transient fault"}
+
+			if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
+				VoiceID:    voice.ID,
+				Exclude:    []uuid.UUID{a1.ID},
+				DeadlineAt: time.Now().Add(10 * time.Minute),
+			}); err != nil {
+				t.Fatalf("Rebuild failed instead of switching to healthy acc3: %v", err)
+			}
+			if inst := f.voices.instance(voice.ID, a3.ID); inst == nil || inst.Status != VoiceInstanceReady {
+				t.Fatalf("expected voice rebuilt on acc3, got %+v", inst)
+			}
+			acc2, _ := f.accRepo.Get(ctx, a2.ID)
+			if acc2.CooldownUntil == nil || acc2.CooldownReason != tc.wantCooldownBy {
+				t.Fatalf("acc2 cooldown = (%v, %q); want active cooldown reason=%q", acc2.CooldownUntil, acc2.CooldownReason, tc.wantCooldownBy)
+			}
+			attempts := f.logRepo.logs[len(f.logRepo.logs)-1].Attempts
+			if len(attempts) != 2 || attempts[0].AccountID != a2.ID.String() || attempts[0].Outcome != tc.wantOutcome ||
+				attempts[0].HTTPStatus == nil || *attempts[0].HTTPStatus != tc.status ||
+				attempts[1].AccountID != a3.ID.String() || attempts[1].Outcome != UsageStatusSuccess {
+				t.Fatalf("unexpected rebuild attempts: %+v", attempts)
+			}
+		})
+	}
+}
+
+func TestRebuildVoiceClonerTransientErrorDoesNotSwitchOrCoolAccount(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	a2 := f.addAccount(t, "acc2", 2, "tok2")
+	a3 := f.addAccount(t, "acc3", 3, "tok3")
+	ctx := context.Background()
+	voice := f.seedVoice(t, key, a1, "en")
+	f.cloner.errs = []error{errors.New("volcengine temporary 503")}
+
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
+		VoiceID:    voice.ID,
+		Exclude:    []uuid.UUID{a1.ID},
+		DeadlineAt: time.Now().Add(10 * time.Minute),
+	}); err == nil {
+		t.Fatal("expected transient cloner error to be returned for retry")
+	}
+	// Must not switch to acc3 or cool down healthy acc2.
+	if inst := f.voices.instance(voice.ID, a3.ID); inst != nil {
+		t.Fatalf("unexpected rebuild on acc3 after cloner fault: %+v", inst)
+	}
+	if acc2, _ := f.accRepo.Get(ctx, a2.ID); acc2.CooldownUntil != nil {
+		t.Fatalf("healthy acc2 must not be cooled down on cloner fault: %+v", acc2)
+	}
+	attempts := f.logRepo.logs[len(f.logRepo.logs)-1].Attempts
+	if len(attempts) != 1 || attempts[0].AccountID != a2.ID.String() {
+		t.Fatalf("expected 1 attempt on acc2 without failing over to acc3, got %+v", attempts)
+	}
+}
+
+func TestProcessVoiceRecordingFailsOverWhenHasRoomReturns429(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	a2 := f.addAccount(t, "acc2", 2, "tok2")
+	ctx := context.Background()
+
+	f.driver.listErr["tok1"] = &SunoUpstreamError{StatusCode: http.StatusTooManyRequests, Message: "too many requests"}
+	taskID := uuid.New()
+	reqID := "req-rec-429"
+	uploadKey := VoicePendingUploadKey(taskID, "wav")
+	sampleKey := VoicePendingSampleKey(taskID)
+	_, _ = f.store.Put(ctx, uploadKey, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
+	_, _ = f.store.Put(ctx, sampleKey, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
+	_ = f.tasks.Create(ctx, &SunoTask{ID: taskID, RequestID: reqID, APIKeyID: key.ID, Operation: VoiceOperationRecording, Status: ClipUpstreamSubmitted})
+	_ = f.logRepo.Create(ctx, &SunoUsageLog{ID: reqID, KeyID: key.ID, Status: UsageStatusRunning})
+
+	if err := f.voiceUC.ProcessVoiceRecording(ctx, SunoVoiceRecordingPayload{
+		TaskID: taskID, RequestID: reqID, APIKeyID: key.ID,
+		UploadObjectKey: uploadKey, SampleObjectKey: sampleKey, Extension: "wav",
+		StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("ProcessVoiceRecording: %v", err)
+	}
+	// acc1 must NOT have received an upload call after ListVoicePersonas returned 429, and must be cooled down.
+	if uploads := f.driver.tokensFor("upload"); len(uploads) != 1 || uploads[0] != "tok2" {
+		t.Fatalf("upload tokens = %v; want only [tok2] (skip upload on 429 acc1)", uploads)
+	}
+	if acc1, _ := f.accRepo.Get(ctx, a1.ID); acc1.CooldownUntil == nil || acc1.CooldownReason != cooldownRateLimited {
+		t.Fatalf("acc1 cooldown = (%v, %q); want rate_limited cooldown", acc1.CooldownUntil, acc1.CooldownReason)
+	}
+	if task, _ := f.tasks.Get(ctx, taskID); task.Status != ClipUpstreamComplete {
+		t.Fatalf("task status = %q; want complete via acc2", task.Status)
+	}
+	_ = a2
+}
+
+func TestRebuildVoiceUsesTuningFailoverAttemptsAndGroupDispatch(t *testing.T) {
+	f := newVoiceFixture(t)
+	groups := newMemSunoGroupRepo()
+	groupID := uuid.New()
+	groups.groups[groupID] = &SunoGroup{
+		ID:            groupID,
+		Name:          "low-prio-first",
+		Dispatch:      SunoGroupDispatchPriority,
+		PriorityOrder: SunoGroupPriorityLow,
+	}
+	f.voiceUC.UseGroups(groups)
+	tuning := DefaultSunoTuning()
+	tuning.FailoverAttempts = 5
+	f.voiceUC.UseTuning(tuning)
+
+	_, key := f.addKey(t, "keyG")
+	ctx := context.Background()
+	aOrigin := f.addAccount(t, "acc-origin", 1, "tok-origin")
+	// Add 5 accounts in groupID with distinct priorities so priority_order=low visits
+	// prio=50 -> 40 -> 30 -> 20 -> 10. With FailoverAttempts=5 (exceeding old hardcoded 3),
+	// 4 failures with 429 must still reach the 5th account and succeed.
+	prios := []int{10, 20, 30, 40, 50}
+	var accs []*SunoAccount
+	for i, pr := range prios {
+		tok := fmt.Sprintf("tok-g-%d", pr)
+		acc := f.addAccount(t, fmt.Sprintf("acc-g-%d", pr), pr, tok)
+		f.accRepo.accounts[acc.ID].GroupID = &groupID
+		accs = append(accs, acc)
+		if i > 0 { // prio 20, 30, 40, 50 all return 429; only prio 10 (5th tried) succeeds!
+			f.driver.listErr[tok] = &SunoUpstreamError{StatusCode: http.StatusTooManyRequests, Message: "rate limited"}
+		}
+	}
+	voice := f.seedVoice(t, key, aOrigin, "en")
+
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
+		VoiceID:    voice.ID,
+		GroupID:    &groupID,
+		Exclude:    []uuid.UUID{aOrigin.ID},
+		DeadlineAt: time.Now().Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("Rebuild with FailoverAttempts=5 failed: %v", err)
+	}
+	inst := f.voices.instance(voice.ID, accs[0].ID) // prio=10, tried 5th under priority_order=low
+	if inst == nil {
+		t.Fatalf("expected rebuild to succeed on 5th account (prio=10) under priority_order=low")
+	}
+	attempts := f.logRepo.logs[len(f.logRepo.logs)-1].Attempts
+	if len(attempts) != 5 {
+		t.Fatalf("expected 5 attempts (4x 429 + 1 success), got %d: %+v", len(attempts), attempts)
+	}
+	if attempts[0].AccountID != accs[4].ID.String() {
+		t.Fatalf("first attempt went to %s; want %s (prio=50 under priority_order=low)", attempts[0].AccountID, accs[4].ID)
+	}
+
+	// Unknown 403 must stop immediately (ActionStop) without switching accounts or cooling down.
+	voice2 := f.seedVoice(t, key, aOrigin, "en")
+	b1 := f.addAccount(t, "acc-403-1", 1, "tok-403-1")
+	b2 := f.addAccount(t, "acc-403-2", 2, "tok-403-2")
+	f.driver.listErr["tok-403-1"] = &SunoUpstreamError{StatusCode: http.StatusForbidden, Message: "generic forbidden"}
+	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
+		VoiceID:    voice2.ID,
+		Exclude:    []uuid.UUID{aOrigin.ID, accs[0].ID, accs[1].ID, accs[2].ID, accs[3].ID, accs[4].ID},
+		DeadlineAt: time.Now().Add(10 * time.Minute),
+	})
+	if err == nil {
+		t.Fatal("expected Rebuild to fail on unknown 403")
+	}
+	if inst2 := f.voices.instance(voice2.ID, b2.ID); inst2 != nil {
+		t.Fatalf("Rebuild must NOT switch to b2 on unknown 403, got %+v", inst2)
+	}
+	if storedB1, _ := f.accRepo.Get(ctx, b1.ID); storedB1.CooldownUntil != nil {
+		t.Fatalf("b1 must NOT be cooled down on unknown 403, got %v", storedB1.CooldownUntil)
+	}
+}
+
+func TestProcessVoiceRecordingRequeueActionDoesNotSwitchAccount(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	a2 := f.addAccount(t, "acc2", 2, "tok2")
+	ctx := context.Background()
+
+	// 1. ErrVoiceRecordingNotReady (ActionRequeue) must NOT switch to acc2 or cool down acc1;
+	// it must requeue the recording task directly.
+	f.driver.uploadStatus = "processing"
+	taskID := uuid.New()
+	reqID := "req-rec-requeue"
+	uploadKey := VoicePendingUploadKey(taskID, "wav")
+	sampleKey := VoicePendingSampleKey(taskID)
+	_, _ = f.store.Put(ctx, uploadKey, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
+	_, _ = f.store.Put(ctx, sampleKey, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
+	_ = f.tasks.Create(ctx, &SunoTask{ID: taskID, RequestID: reqID, APIKeyID: key.ID, Operation: VoiceOperationRecording, Status: ClipUpstreamSubmitted})
+	_ = f.logRepo.Create(ctx, &SunoUsageLog{ID: reqID, KeyID: key.ID, Status: UsageStatusRunning})
+
+	if err := f.voiceUC.ProcessVoiceRecording(ctx, SunoVoiceRecordingPayload{
+		TaskID: taskID, RequestID: reqID, APIKeyID: key.ID,
+		UploadObjectKey: uploadKey, SampleObjectKey: sampleKey, Extension: "wav",
+		StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("ProcessVoiceRecording(requeue): %v", err)
+	}
+	if uploads := f.driver.tokensFor("upload"); len(uploads) != 1 || uploads[0] != "tok1" {
+		t.Fatalf("ActionRequeue must NOT switch to acc2; upload tokens = %v", uploads)
+	}
+	if acc1, _ := f.accRepo.Get(ctx, a1.ID); acc1.CooldownUntil != nil {
+		t.Fatalf("acc1 must NOT be cooled down on ActionRequeue, got %v", acc1.CooldownUntil)
+	}
+	if requeued, ok := f.queue.popRecording(); !ok || requeued.Attempt != 2 {
+		t.Fatalf("expected requeued attempt 2, got (%+v, ok=%v)", requeued, ok)
+	}
+
+	// 2. Unknown 403 must stop immediately without switching to acc2 or requeueing.
+	f.driver.uploadStatus = "complete"
+	f.driver.listErr["tok1"] = &SunoUpstreamError{StatusCode: http.StatusForbidden, Message: "generic forbidden"}
+	taskID2 := uuid.New()
+	reqID2 := "req-rec-403"
+	uploadKey2 := VoicePendingUploadKey(taskID2, "wav")
+	sampleKey2 := VoicePendingSampleKey(taskID2)
+	_, _ = f.store.Put(ctx, uploadKey2, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
+	_, _ = f.store.Put(ctx, sampleKey2, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
+	_ = f.tasks.Create(ctx, &SunoTask{ID: taskID2, RequestID: reqID2, APIKeyID: key.ID, Operation: VoiceOperationRecording, Status: ClipUpstreamSubmitted})
+	_ = f.logRepo.Create(ctx, &SunoUsageLog{ID: reqID2, KeyID: key.ID, Status: UsageStatusRunning})
+
+	if err := f.voiceUC.ProcessVoiceRecording(ctx, SunoVoiceRecordingPayload{
+		TaskID: taskID2, RequestID: reqID2, APIKeyID: key.ID,
+		UploadObjectKey: uploadKey2, SampleObjectKey: sampleKey2, Extension: "wav",
+		StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("ProcessVoiceRecording(403): %v", err)
+	}
+	if _, ok := f.queue.popRecording(); ok {
+		t.Fatal("unknown 403 must NOT requeue")
+	}
+	if task2, _ := f.tasks.Get(ctx, taskID2); task2.Status != ClipUpstreamError {
+		t.Fatalf("unknown 403 task status = %q; want error", task2.Status)
+	}
+	if uploads := f.driver.tokensFor("upload"); len(uploads) != 1 {
+		t.Fatalf("unknown 403 must NOT switch to acc2; upload tokens = %v", uploads)
+	}
+	_ = a2
 }
 
 type errStorageTester struct {

@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
 )
 
 const (
@@ -23,13 +25,13 @@ func decryptSunoPlayback(jwt, clipID, keyB64, ivB64 string, ciphertext []byte) (
 	jwt = strings.TrimSpace(jwt)
 	clipID = strings.TrimSpace(clipID)
 	if jwt == "" {
-		return nil, "", fmt.Errorf("suno decrypt: empty jwt")
+		return nil, "", fmt.Errorf("%w: suno decrypt: empty jwt", biz.ErrSunoMediaInvalid)
 	}
 	if clipID == "" {
-		return nil, "", fmt.Errorf("suno decrypt: empty clip id")
+		return nil, "", fmt.Errorf("%w: suno decrypt: empty clip id", biz.ErrSunoMediaInvalid)
 	}
 	if len(ciphertext) == 0 {
-		return nil, "", fmt.Errorf("suno decrypt: empty ciphertext")
+		return nil, "", fmt.Errorf("%w: suno decrypt: empty ciphertext", biz.ErrSunoMediaInvalid)
 	}
 
 	wrapKey := sha256.Sum256([]byte(jwt))
@@ -37,27 +39,27 @@ func decryptSunoPlayback(jwt, clipID, keyB64, ivB64 string, ciphertext []byte) (
 
 	ctrKey, err := unwrapSunoGCM(keyB64, wrapKey[:], aad)
 	if err != nil {
-		return nil, "", fmt.Errorf("suno decrypt key: %w", err)
+		return nil, "", fmt.Errorf("%w: suno decrypt key: %v", biz.ErrSunoMediaInvalid, err)
 	}
 	if len(ctrKey) != sunoCTRKeyLen {
-		return nil, "", fmt.Errorf("suno decrypt key: inner key is %d bytes, want %d", len(ctrKey), sunoCTRKeyLen)
+		return nil, "", fmt.Errorf("%w: suno decrypt key: inner key is %d bytes, want %d", biz.ErrSunoMediaInvalid, len(ctrKey), sunoCTRKeyLen)
 	}
 
 	ctrIV, err := unwrapSunoGCM(ivB64, wrapKey[:], aad)
 	if err != nil {
-		return nil, "", fmt.Errorf("suno decrypt iv: %w", err)
+		return nil, "", fmt.Errorf("%w: suno decrypt iv: %v", biz.ErrSunoMediaInvalid, err)
 	}
 	if len(ctrIV) != sunoCTRIVLen {
-		return nil, "", fmt.Errorf("suno decrypt iv: inner iv is %d bytes, want %d", len(ctrIV), sunoCTRIVLen)
+		return nil, "", fmt.Errorf("%w: suno decrypt iv: inner iv is %d bytes, want %d", biz.ErrSunoMediaInvalid, len(ctrIV), sunoCTRIVLen)
 	}
 
 	plain, err := decryptSunoAESCTR(ctrKey, ctrIV, ciphertext)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("%w: suno decrypt aes-ctr: %v", biz.ErrSunoMediaInvalid, err)
 	}
 	ct, ok := detectAudioContentType(plain)
 	if !ok {
-		return nil, "", fmt.Errorf("suno decrypt: plaintext is not a recognized audio container")
+		return nil, "", fmt.Errorf("%w: suno decrypt: plaintext is not a recognized audio container", biz.ErrSunoMediaInvalid)
 	}
 	return plain, ct, nil
 }

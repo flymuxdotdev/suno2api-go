@@ -543,3 +543,73 @@ func TestVoiceFromAudioGroupIsolationAndSilentClipRejection(t *testing.T) {
 		t.Fatalf("silent clip task = %+v err=%v; want error", task, err)
 	}
 }
+
+func TestProcessVoiceFromAudioRespectsFaultCooldownButAllowsCreditsCooldown(t *testing.T) {
+	f := newVoiceFixture(t)
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	f.voiceUC.now = func() time.Time { return now }
+
+	rawKey, key := f.addKey(t, "k-vfa-cooldown")
+	acc := f.addAccount(t, "acc-owner", 1, "tok-owner")
+	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "clip-cool-1",
+		AccountID:    acc.ID,
+		APIKeyID:     key.ID,
+	}})
+
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		RequestID:   "req-vfa-cool",
+		Method:      http.MethodPost,
+		Path:        "/v0/voices/from-audio",
+		ContentType: "application/json",
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:  VoiceOperationEnroll,
+			VoiceStep:  VoiceStepFromAudio,
+			Capability: SunoCapVoiceEnroll,
+			VoiceFromAudio: SunoVoiceFromAudioParams{
+				AudioID:     "clip-cool-1",
+				Name:        "Cooldown Voice",
+				VocalStartS: 0,
+				VocalEndS:   20,
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueue = %d %s", resp.StatusCode, resp.Body)
+	}
+	payload, ok := f.queue.popFromAudio()
+	if !ok {
+		t.Fatal("expected queued voice_from_audio task")
+	}
+	payload.DeadlineAt = now.Add(10 * time.Minute)
+
+	// 1. Non-credits fault cooldown must requeue without calling ExtractClipVocal.
+	_ = f.accRepo.SetCooldown(ctx, acc.ID, now.Add(5*time.Minute), cooldownRateLimited)
+	if err := f.voiceUC.ProcessVoiceFromAudio(ctx, payload); err != nil {
+		t.Fatalf("ProcessVoiceFromAudio(fault cooldown): %v", err)
+	}
+	if calls := f.driver.tokensFor("clip-vox-stem"); len(calls) != 0 {
+		t.Fatalf("expected 0 ExtractClipVocal calls during fault cooldown, got %v", calls)
+	}
+	requeued, ok := f.queue.popFromAudio()
+	if !ok || requeued.Attempt != 2 {
+		t.Fatalf("expected requeued attempt 2, got (%+v, ok=%v)", requeued, ok)
+	}
+
+	// 2. Credits-only cooldown (out_of_credits) must allow 0-credit vox-stem extraction to proceed.
+	_ = f.accRepo.ClearCooldown(ctx, acc.ID)
+	_ = f.accRepo.SetCooldown(ctx, acc.ID, now.Add(5*time.Minute), cooldownOutOfCredits)
+	if err := f.voiceUC.ProcessVoiceFromAudio(ctx, requeued); err != nil {
+		t.Fatalf("ProcessVoiceFromAudio(credits cooldown): %v", err)
+	}
+	if calls := f.driver.tokensFor("clip-vox-stem"); len(calls) != 1 {
+		t.Fatalf("expected 1 ExtractClipVocal call during out_of_credits cooldown, got %v", calls)
+	}
+	task, err := f.tasks.Get(ctx, payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamComplete {
+		t.Fatalf("task = %+v err=%v; want complete", task, err)
+	}
+}

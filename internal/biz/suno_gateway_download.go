@@ -353,6 +353,7 @@ const (
 	wavWorkerFallback wavWorkerOutcome = iota
 	wavWorkerDone
 	wavWorkerRetry
+	wavWorkerFail
 )
 
 // ProcessExportWAV executes a background suno:export_wav Asynq task.
@@ -418,6 +419,15 @@ func (uc *SunoGatewayUsecase) ProcessExportWAV(ctx context.Context, p SunoExport
 				}
 			}
 			return failOrRetry(errState.StatusCode, errState.Code, errState.Message, true)
+		case wavWorkerFail:
+			if errState == nil {
+				errState = &SunoWAVExportError{
+					StatusCode: http.StatusBadGateway,
+					Code:       "upstream_error",
+					Message:    "Failed to export lossless WAV from upstream",
+				}
+			}
+			return failOrRetry(errState.StatusCode, errState.Code, errState.Message, false)
 		}
 		permanentClipDenial = clipDenied
 	}
@@ -558,9 +568,21 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 	if !ok {
 		return wavWorkerFallback, false, nil
 	}
+	wavRoute := SunoGatewayRoute{Operation: "export", Capability: SunoCapAudio, FreeCredits: true}
+	recordOwnerWAVFailure := func(target *SunoAccount, fe *SunoFailoverError) {
+		if ctx.Err() != nil || target == nil || fe == nil || !fe.ShouldFailover() {
+			return
+		}
+		if fe.CountsAgainstAccount() && uc.accounts != nil {
+			_ = uc.accounts.RecordCallResult(ctx, target.ID, false, uc.now())
+		}
+		uc.applyAccountEffect(ctx, target, wavRoute, fe)
+	}
+
 	tok, freshAcc, err := uc.tokens.AccessToken(ctx, acc.ID)
 	if err != nil {
 		log.Warn("suno wav worker owner token refresh failed", "account_id", acc.ID, "clip_id", clipID, "err", err)
+		recordOwnerWAVFailure(acc, classifyTokenFailure(err))
 		return wavWorkerRetry, false, &SunoWAVExportError{
 			StatusCode: http.StatusServiceUnavailable,
 			Code:       "upstream_unavailable",
@@ -580,6 +602,7 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 				return wavWorkerFallback, false, nil
 			}
 			log.Warn("suno wav worker owner proxy resolution failed", "account_id", acc.ID, "clip_id", clipID, "err", perr)
+			recordOwnerWAVFailure(acc, classifyTokenFailure(perr))
 			return wavWorkerRetry, false, &SunoWAVExportError{
 				StatusCode: http.StatusServiceUnavailable,
 				Code:       "upstream_unavailable",
@@ -588,13 +611,73 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 		}
 		proxyURL = p
 	}
-	res, err := wavDrv.ExportWAV(ctx, SunoUpstreamRequest{
-		Account:     acc,
-		AccessToken: tok,
-		ProxyURL:    proxyURL,
-	}, clipID)
-	if err != nil || res == nil {
-		log.Warn("suno wav worker upstream export transient failure", "account_id", acc.ID, "clip_id", clipID, "err", err)
+	callExport := func(accessTok string) (*SunoWAVExportResult, error) {
+		return wavDrv.ExportWAV(ctx, SunoUpstreamRequest{
+			Account:     acc,
+			AccessToken: accessTok,
+			ProxyURL:    proxyURL,
+		}, clipID)
+	}
+	res, err := callExport(tok)
+	if err != nil && SunoUpstreamStatus(err) == http.StatusUnauthorized {
+		freshTok, refreshedAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID)
+		if rerr != nil {
+			log.Warn("suno wav worker owner token force refresh failed", "account_id", acc.ID, "clip_id", clipID, "err", rerr)
+			recordOwnerWAVFailure(acc, classifyTokenFailure(rerr))
+			return wavWorkerRetry, false, &SunoWAVExportError{
+				StatusCode: http.StatusServiceUnavailable,
+				Code:       "upstream_unavailable",
+				Message:    "Failed to authenticate owning account for WAV export; retry shortly",
+			}
+		}
+		if refreshedAcc != nil {
+			acc = refreshedAcc
+		}
+		res, err = callExport(freshTok)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return wavWorkerRetry, false, &SunoWAVExportError{
+				StatusCode: http.StatusServiceUnavailable,
+				Code:       "wav_timeout",
+				Message:    "WAV export timed out; retry shortly",
+			}
+		}
+		fe := classifySunoError(err)
+		if fe.ShouldFailover() {
+			log.Warn("suno wav worker upstream export transient failure", "account_id", acc.ID, "clip_id", clipID, "err", err)
+			recordOwnerWAVFailure(acc, fe)
+			return wavWorkerRetry, false, &SunoWAVExportError{
+				StatusCode: http.StatusBadGateway,
+				Code:       "upstream_error",
+				Message:    "Failed to export lossless WAV from upstream; retry shortly",
+			}
+		}
+		if fe.Action == ActionRequeue {
+			log.Warn("suno wav worker gateway transient failure", "account_id", acc.ID, "clip_id", clipID, "err", err)
+			return wavWorkerRetry, false, &SunoWAVExportError{
+				StatusCode: http.StatusServiceUnavailable,
+				Code:       "upstream_unavailable",
+				Message:    "WAV export is temporarily unavailable; retry shortly",
+			}
+		}
+		log.Warn("suno wav worker non-retryable export failure", "account_id", acc.ID, "clip_id", clipID, "err", err)
+		status := fe.StatusCode
+		if status < http.StatusBadRequest {
+			status = http.StatusBadGateway
+		}
+		code := fe.UpstreamCode
+		if code == "" {
+			code = "upstream_error"
+		}
+		return wavWorkerFail, false, &SunoWAVExportError{
+			StatusCode: status,
+			Code:       code,
+			Message:    "Failed to export lossless WAV from upstream",
+		}
+	}
+	if res == nil {
+		log.Warn("suno wav worker upstream export returned nil result", "account_id", acc.ID, "clip_id", clipID)
 		return wavWorkerRetry, false, &SunoWAVExportError{
 			StatusCode: http.StatusBadGateway,
 			Code:       "upstream_error",
@@ -619,6 +702,7 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 				Message:    "Failed to store WAV file",
 			}
 		}
+		uc.recordSuccess(ctx, acc.ID)
 		return wavWorkerDone, false, nil
 	case "processing":
 		return wavWorkerRetry, false, &SunoWAVExportError{
@@ -748,19 +832,21 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 		}
 		return nil, &SunoWAVExportError{StatusCode: status, Code: code, Message: msg}
 	}
-	var lastErr error
-	tried := 0
+	eligible := make([]*SunoAccount, 0, len(res.Candidates))
 	for _, acc := range res.Candidates {
-		drv := uc.drivers[acc.AuthType]
-		fetcher, ok := drv.(SunoExternalAudioFetcher)
-		if !ok {
-			continue
+		if _, ok := uc.drivers[acc.AuthType].(SunoExternalAudioFetcher); ok {
+			eligible = append(eligible, acc)
 		}
-		tried++
+	}
+	if len(eligible) == 0 {
+		return nil, &SunoWAVExportError{StatusCode: http.StatusServiceUnavailable, Code: "no_account", Message: "No capable Suno account is available to fetch audio"}
+	}
+
+	run := runWithFailover(ctx, uc, eligible, fetchRoute, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoExternalClipAudioResult, int, *SunoFailoverError) {
+		fetcher := uc.drivers[acc.AuthType].(SunoExternalAudioFetcher)
 		tok, freshAcc, err := uc.tokens.AccessToken(ctx, acc.ID)
 		if err != nil {
-			lastErr = err
-			continue
+			return nil, 0, classifyTokenFailure(err)
 		}
 		if freshAcc != nil {
 			acc = freshAcc
@@ -769,28 +855,44 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 		if uc.proxies != nil {
 			p, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
 			if perr != nil {
-				lastErr = perr
-				continue
+				return nil, 0, classifyTokenFailure(perr)
 			}
 			proxyURL = p
 		}
-		out, err := fetcher.FetchExternalClipAudio(ctx, SunoUpstreamRequest{
-			Account:     acc,
-			AccessToken: tok,
-			ProxyURL:    proxyURL,
-		}, clipID)
-		if err != nil {
-			lastErr = err
-			continue
+		callFetch := func(accessTok string) (*SunoExternalClipAudioResult, error) {
+			return fetcher.FetchExternalClipAudio(ctx, SunoUpstreamRequest{
+				Account:     acc,
+				AccessToken: accessTok,
+				ProxyURL:    proxyURL,
+			}, clipID)
 		}
-		return out, nil
+		out, err := callFetch(tok)
+		if err != nil && SunoUpstreamStatus(err) == http.StatusUnauthorized {
+			freshTok, refreshedAcc, rerr := uc.tokens.ForceRefreshAccessToken(ctx, acc.ID)
+			if rerr != nil {
+				return nil, 0, classifyTokenFailure(rerr)
+			}
+			if refreshedAcc != nil {
+				acc = refreshedAcc
+			}
+			out, err = callFetch(freshTok)
+		}
+		if err != nil {
+			fe := classifySunoError(err)
+			return nil, fe.StatusCode, fe
+		}
+		return out, http.StatusOK, nil
+	})
+	if run.Succeeded && run.Value != nil {
+		uc.recordSuccess(ctx, run.Account.ID)
+		return run.Value, nil
 	}
-	if lastErr != nil {
-		log.Warn("suno external clip audio fetch failed", "request_id", reqID, "clip_id", clipID, "err", lastErr)
+	if run.LastErr != nil {
+		if run.LastErr.StatusCode == http.StatusNotFound {
+			return nil, &SunoWAVExportError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Audio clip not found"}
+		}
+		log.Warn("suno external clip audio fetch failed", "request_id", reqID, "clip_id", clipID, "err", run.LastErr)
 		return nil, &SunoWAVExportError{StatusCode: http.StatusBadGateway, Code: "upstream_error", Message: "Failed to fetch external audio clip"}
-	}
-	if tried == 0 {
-		return nil, &SunoWAVExportError{StatusCode: http.StatusServiceUnavailable, Code: "no_account", Message: "No capable Suno account is available to fetch audio"}
 	}
 	return nil, &SunoWAVExportError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Audio clip not found"}
 }

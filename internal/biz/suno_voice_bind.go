@@ -34,9 +34,7 @@ const (
 	// Burst deduplication bucket for EnqueueVoiceBind task IDs; kept short so
 	// an archived or completed task never blacks out a 15-minute cycle.
 	voiceBindDedupeWindow = 30 * time.Second
-	// How many accounts one rebuild tries, and how many phrases it reads
-	// on each before moving on.
-	voiceBindMaxAccounts    = 3
+	// How many phrases a rebuild reads on each account before moving on.
 	voiceBindPhraseAttempts = 2
 
 	voiceProcessWait = 90 * time.Second
@@ -123,55 +121,89 @@ func voiceBindPermanent(err error) bool {
 		errors.Is(err, ErrVoiceSampleTooShort)
 }
 
-// voiceBindSwitchAccount reports errors that are about the account, so the
-// next one may do better. Everything else ends the rebuild.
-func voiceBindSwitchAccount(err error) bool {
-	if errors.Is(err, ErrVoiceSlotsFull) || errors.Is(err, ErrVoiceVerificationRejected) {
-		return true
+// wrapVoiceGatewayError marks a non-account error (such as the external voice
+// cloning provider or local Postgres) as ScopeGateway / ActionRequeue so it
+// never gets misclassified as a Suno account transport fault or cools down a
+// healthy account.
+func wrapVoiceGatewayError(err error) error {
+	if err == nil || voiceBindPermanent(err) {
+		return err
 	}
-	fe := classifySunoError(err)
-	if fe == nil {
-		return false
+	var existing *SunoFailoverError
+	if errors.As(err, &existing) {
+		return err
 	}
-	return fe.Scope == ScopeAccountCapability ||
-		(fe.Stage == StageToken && fe.ShouldFailover()) ||
-		fe.StatusCode == http.StatusUnauthorized ||
-		fe.StatusCode == http.StatusForbidden
+	return &SunoFailoverError{
+		Stage:          StageGateway,
+		Scope:          ScopeGateway,
+		Action:         ActionRequeue,
+		Effect:         EffectNone,
+		ErrType:        UsageErrUpstreamError,
+		Message:        err.Error(),
+		RetryableLater: true,
+		Cause:          err,
+	}
 }
 
-// bind rebuilds voice on the first account that takes it.
+// applyAccountFailure classifies an upstream/token/proxy failure for acc and
+// applies the unified health counter and cooldown/status effect.
+func (uc *SunoVoiceUsecase) applyAccountFailure(ctx context.Context, acc *SunoAccount, operation string, err error) *SunoFailoverError {
+	if err == nil || ctx.Err() != nil || acc == nil {
+		return nil
+	}
+	fe := classifySunoError(err)
+	if fe == nil || !fe.ShouldFailover() {
+		return fe
+	}
+	if fe.CountsAgainstAccount() && uc.accounts != nil {
+		_ = uc.accounts.RecordCallResult(ctx, acc.ID, false, uc.now())
+	}
+	applySunoAccountEffect(ctx, uc.accounts, uc.state, uc.now(), uc.currentTuning(ctx), acc, operation, "", fe, nil, nil)
+	return fe
+}
+
+// failoverDeps connects voice rebuild and source-recording failover to the
+// shared executeFailover engine.
+func (uc *SunoVoiceUsecase) failoverDeps() failoverDeps {
+	return failoverDeps{
+		accounts:      uc.accounts,
+		now:           uc.now,
+		currentTuning: uc.currentTuning,
+		applyEffect: func(ctx context.Context, acc *SunoAccount, route SunoGatewayRoute, fe *SunoFailoverError) {
+			applySunoAccountEffect(ctx, uc.accounts, uc.state, uc.now(), uc.currentTuning(ctx), acc, route.Operation, "", fe, nil, nil)
+		},
+	}
+}
+
+// bind rebuilds voice on the first account that takes it using the shared
+// failover engine (tuning.FailoverAttempts, group dispatch, unified classifier).
 func (uc *SunoVoiceUsecase) bind(ctx context.Context, voice *SunoVoice, p SunoVoiceBindPayload) (*SunoVoiceInstance, []SunoUsageAttempt, error) {
 	sample, vocalEnd, err := uc.loadSample(ctx, voice)
 	if err != nil {
 		return nil, nil, err
 	}
-	exclude := append([]uuid.UUID(nil), p.Exclude...)
-	var (
-		attempts []SunoUsageAttempt
-		last     error
-	)
-	for n := 1; n <= voiceBindMaxAccounts; n++ {
-		acc := uc.pickAccount(ctx, p.GroupID, exclude)
-		if acc == nil {
-			if last == nil {
-				last = ErrVoiceNoAccount
-			}
-			break
-		}
-		exclude = append(exclude, acc.ID)
-
-		started := uc.now()
-		instance, berr := uc.bindOnAccount(ctx, voice, acc, sample, vocalEnd)
-		attempts = append(attempts, voiceBindAttempt(n, acc, started, uc.now(), berr))
-		if berr == nil {
-			return instance, attempts, nil
-		}
-		last = berr
-		if !voiceBindSwitchAccount(berr) {
-			break
-		}
+	candidates := uc.selectVoiceCandidates(ctx, p.GroupID, p.Exclude)
+	if len(candidates) == 0 {
+		return nil, nil, ErrVoiceNoAccount
 	}
-	return nil, attempts, last
+	run := executeFailover(ctx, uc.failoverDeps(), candidates, SunoGatewayRoute{Operation: VoiceOperationRebind}, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoVoiceInstance, int, *SunoFailoverError) {
+		instance, berr := uc.bindOnAccount(ctx, voice, acc, sample, vocalEnd)
+		if berr != nil {
+			fe := classifySunoError(berr)
+			return nil, fe.StatusCode, fe
+		}
+		return instance, 0, nil
+	})
+	if run.Succeeded {
+		return run.Value, run.Attempts, nil
+	}
+	if ctx.Err() != nil {
+		return nil, run.Attempts, ctx.Err()
+	}
+	if run.LastErr != nil {
+		return nil, run.Attempts, run.LastErr
+	}
+	return nil, run.Attempts, ErrVoiceNoAccount
 }
 
 // bindOnAccount enrols voice on acc with the synthesized phrase.
@@ -197,7 +229,7 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 	// An earlier rebuild may have created the persona on this account and
 	// run out of time before recording it.
 	if known, kerr := uc.voices.VoiceInstanceOnAccount(ctx, voice.ID, acc.ID); kerr != nil {
-		return nil, kerr
+		return nil, wrapVoiceGatewayError(kerr)
 	} else if known != nil && known.NativePersonaID != "" {
 		persona, perr := voiceCall1(call, func(in SunoUpstreamRequest) (*SunoPersona, error) {
 			return client.GetVoicePersona(ctx, in, known.NativePersonaID)
@@ -205,7 +237,8 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 		if perr == nil && persona != nil && persona.ID != "" && !persona.IsTrashed {
 			pctx, pcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer pcancel()
-			return uc.voices.PublishVoiceInstance(pctx, voice.ID, acc.ID, persona.ID, known.SourceRecordingID, uc.now())
+			inst, serr := uc.voices.PublishVoiceInstance(pctx, voice.ID, acc.ID, persona.ID, known.SourceRecordingID, uc.now())
+			return inst, wrapVoiceGatewayError(serr)
 		}
 		if perr != nil && SunoUpstreamStatus(perr) != http.StatusNotFound {
 			return nil, perr
@@ -236,7 +269,7 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 			Text:     phrase.PhraseText,
 		})
 		if err != nil {
-			return nil, err
+			return nil, wrapVoiceGatewayError(err)
 		}
 
 		verification, err := uc.uploadForRebuild(ctx, acc, call, client, speech, 0, true)
@@ -284,7 +317,8 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 			// Detach from worker deadline cancellation because Suno has already created the persona.
 			pctx, pcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer pcancel()
-			return uc.voices.PublishVoiceInstance(pctx, voice.ID, acc.ID, persona.ID, source.VoiceRecordingID, uc.now())
+			inst, serr := uc.voices.PublishVoiceInstance(pctx, voice.ID, acc.ID, persona.ID, source.VoiceRecordingID, uc.now())
+			return inst, wrapVoiceGatewayError(serr)
 		case match.Rejected():
 			continue
 		default:
@@ -376,13 +410,14 @@ func (uc *SunoVoiceUsecase) loadSample(ctx context.Context, voice *SunoVoice) ([
 	return sample, vocalEnd, nil
 }
 
-// pickAccount returns the best account that can take the voice now.
-func (uc *SunoVoiceUsecase) pickAccount(ctx context.Context, groupID *uuid.UUID, exclude []uuid.UUID) *SunoAccount {
+// selectVoiceCandidates returns all eligible voice-capable accounts ordered by
+// the group's dispatch policy (balanced or priority_order + account weights).
+func (uc *SunoVoiceUsecase) selectVoiceCandidates(ctx context.Context, groupID *uuid.UUID, exclude []uuid.UUID) []*SunoAccount {
 	all, err := uc.accounts.List(ctx)
 	if err != nil {
 		return nil
 	}
-	var best *SunoAccount
+	eligible := make([]*SunoAccount, 0, len(all))
 	for _, acc := range all {
 		if voiceExcluded(exclude, acc.ID) {
 			continue
@@ -393,12 +428,9 @@ func (uc *SunoVoiceUsecase) pickAccount(ctx context.Context, groupID *uuid.UUID,
 		if uc.voiceClient(acc) == nil {
 			continue
 		}
-		if best == nil || acc.Priority < best.Priority ||
-			(acc.Priority == best.Priority && acc.Position < best.Position) {
-			best = acc
-		}
+		eligible = append(eligible, acc)
 	}
-	return best
+	return orderAccountsByGroup(ctx, uc.groups, groupID, eligible)
 }
 
 // voiceBindAttempt is one account's line in the rebuild's usage log.
@@ -413,6 +445,9 @@ func voiceBindAttempt(n int, acc *SunoAccount, started, ended time.Time, err err
 	if err != nil {
 		attempt.Outcome = voiceBindOutcome(err)
 		attempt.Error = trimErr(err.Error())
+		if sc := SunoUpstreamStatus(err); sc > 0 {
+			attempt.HTTPStatus = &sc
+		}
 	}
 	return attempt
 }
@@ -420,19 +455,22 @@ func voiceBindAttempt(n int, acc *SunoAccount, started, ended time.Time, err err
 // voiceBindOutcome names a failed account attempt for the usage log.
 func voiceBindOutcome(err error) string {
 	switch {
-	case errors.Is(err, ErrVoiceSlotsFull):
+	case errors.Is(err, ErrVoiceSlotsFull), errors.Is(err, ErrVoiceNoAccount), errors.Is(err, ErrVoiceDriverUnsupported):
 		return UsageErrNoAccount
 	case errors.Is(err, ErrVoiceVerificationRejected):
 		return UsageErrContentRejected
-	case errors.Is(err, ErrSunoTokenRefreshFailed),
-		SunoUpstreamStatus(err) == http.StatusUnauthorized,
-		SunoUpstreamStatus(err) == http.StatusForbidden:
-		return UsageErrAuthFailed
 	case voiceBindPermanent(err):
 		return UsageErrBadRequest
-	default:
-		return UsageErrUpstreamError
 	}
+	if fe := classifySunoError(err); fe != nil {
+		if fe.StatusCode == http.StatusForbidden && fe.ErrType == UsageErrBadRequest {
+			return UsageErrAuthFailed
+		}
+		if fe.ErrType != "" {
+			return fe.ErrType
+		}
+	}
+	return UsageErrUpstreamError
 }
 
 // recordRebuild writes the rebuild into the usage log of the key that

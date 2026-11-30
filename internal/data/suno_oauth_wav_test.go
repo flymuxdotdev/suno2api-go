@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -280,5 +281,60 @@ func TestClassifyDownloadReason(t *testing.T) {
 	}
 	if got := classifyDownloadReason("requires_subscription", "upgrade to pro plan"); got == nil || got.Status != "unavailable" {
 		t.Fatalf("requires_subscription = %+v; want unavailable", got)
+	}
+}
+
+func TestOAuthDriverStructuredMediaAndStudioErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/feed/v3":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"detail":"token expired"}`))
+		case "/api/mango/rights":
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"detail":"rate limited"}`))
+		case "/api/gen/clip-401/wav_file/":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"detail":"token expired"}`))
+		case "/cdn/missing.m4a":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	drv := newTestOAuthDriver(srv.URL, nil)
+	ctx := context.Background()
+
+	// 1. fetchStudioClip surfaces 401 as *biz.SunoUpstreamError instead of nil/not_found.
+	doer, err := drv.doerFor(nil)
+	if err != nil {
+		t.Fatalf("doerFor: %v", err)
+	}
+	if _, err := drv.fetchStudioClip(ctx, doer, "jwt", "clip-1"); biz.SunoUpstreamStatus(err) != http.StatusUnauthorized {
+		t.Fatalf("fetchStudioClip(401) err = %v; want *biz.SunoUpstreamError 401", err)
+	}
+
+	// 2. fetchRights surfaces 429 as *biz.SunoUpstreamError.
+	if _, err := drv.fetchRights(ctx, doer, "jwt", "clip-1"); biz.SunoUpstreamStatus(err) != http.StatusTooManyRequests {
+		t.Fatalf("fetchRights(429) err = %v; want *biz.SunoUpstreamError 429", err)
+	}
+
+	// 3. ExportWAV surfaces 401 as *biz.SunoUpstreamError.
+	if _, err := drv.ExportWAV(ctx, biz.SunoUpstreamRequest{AccessToken: "jwt"}, "clip-401"); biz.SunoUpstreamStatus(err) != http.StatusUnauthorized {
+		t.Fatalf("ExportWAV(401) err = %v; want *biz.SunoUpstreamError 401", err)
+	}
+
+	// 4. getValidatedMedia wraps disallowed URL host in biz.ErrSunoMediaInvalid.
+	strictDrv := newTestOAuthDriver(srv.URL, nil)
+	strictDrv.allowAnyMediaHost = false
+	if _, _, err := strictDrv.getValidatedMedia(ctx, doer, "https://evil.example.com/a.m4a", 1024, "audio"); !errors.Is(err, biz.ErrSunoMediaInvalid) {
+		t.Fatalf("getValidatedMedia(disallowed host) err = %v; want wrapped biz.ErrSunoMediaInvalid", err)
+	}
+
+	// 5. getValidatedMedia returns *biz.SunoUpstreamError on CDN 404.
+	if _, _, err := drv.getValidatedMedia(ctx, doer, srv.URL+"/cdn/missing.m4a", 1024, "audio"); biz.SunoUpstreamStatus(err) != http.StatusNotFound {
+		t.Fatalf("getValidatedMedia(404) err = %v; want *biz.SunoUpstreamError 404", err)
 	}
 }

@@ -6,7 +6,10 @@ import (
 	"crypto/cipher"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"testing"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
 )
 
 func encryptTestPlayback(t *testing.T, jwt, clipID string, plain []byte) (keyB64, ivB64 string, ciphertext []byte) {
@@ -55,19 +58,19 @@ func TestDecryptSunoPlayback(t *testing.T) {
 		t.Fatalf("contentType=%q want audio/mp4", contentType)
 	}
 
-	// Wrong JWT fails GCM unwrap.
-	if _, _, err := decryptSunoPlayback("wrong-jwt", clipID, keyB64, ivB64, ct); err == nil {
-		t.Fatal("expected error with wrong jwt")
+	// Wrong JWT fails GCM unwrap and wraps biz.ErrSunoMediaInvalid.
+	if _, _, err := decryptSunoPlayback("wrong-jwt", clipID, keyB64, ivB64, ct); !errors.Is(err, biz.ErrSunoMediaInvalid) {
+		t.Fatalf("wrong jwt err = %v; want wrapped biz.ErrSunoMediaInvalid", err)
 	}
-	// Wrong clipID (AAD) fails GCM unwrap.
-	if _, _, err := decryptSunoPlayback(jwt, "other-clip", keyB64, ivB64, ct); err == nil {
-		t.Fatal("expected error with wrong clipID")
+	// Wrong clipID (AAD) fails GCM unwrap and wraps biz.ErrSunoMediaInvalid.
+	if _, _, err := decryptSunoPlayback(jwt, "other-clip", keyB64, ivB64, ct); !errors.Is(err, biz.ErrSunoMediaInvalid) {
+		t.Fatalf("wrong clipID err = %v; want wrapped biz.ErrSunoMediaInvalid", err)
 	}
 
-	// Non-audio plaintext is rejected.
+	// Non-audio plaintext is rejected and wraps biz.ErrSunoMediaInvalid.
 	key2, iv2, ct2 := encryptTestPlayback(t, jwt, clipID, []byte("not-an-audio-file-at-all"))
-	if _, _, err := decryptSunoPlayback(jwt, clipID, key2, iv2, ct2); err == nil {
-		t.Fatal("expected error for non-audio plaintext")
+	if _, _, err := decryptSunoPlayback(jwt, clipID, key2, iv2, ct2); !errors.Is(err, biz.ErrSunoMediaInvalid) {
+		t.Fatalf("non-audio err = %v; want wrapped biz.ErrSunoMediaInvalid", err)
 	}
 }
 
