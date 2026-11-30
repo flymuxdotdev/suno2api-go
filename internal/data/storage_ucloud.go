@@ -38,16 +38,16 @@ const (
 // with offline SigV4 signing so clients can upload with arbitrary Content-Type
 // headers (native UFile PUT URL signatures require Content-Type at sign time).
 type ucloudUS3Backend struct {
-	httpClient   *http.Client
-	endpointURL  *url.URL
-	publicURL    *url.URL
-	s3PutSigner  *minio.Client
-	bucket       string
-	region       string
-	prefix       string
-	accessKey    string
-	secretKey    string
-	now          func() time.Time
+	httpClient  *http.Client
+	endpointURL *url.URL
+	publicURL   *url.URL
+	s3PutSigner *minio.Client
+	bucket      string
+	region      string
+	prefix      string
+	accessKey   string
+	secretKey   string
+	now         func() time.Time
 }
 
 func buildUCloudUS3Backend(cfg biz.ObjectStorageConfig) (*ucloudUS3Backend, error) {

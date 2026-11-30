@@ -305,9 +305,7 @@ export function ObjectStorageSettingsForm({
                   <SelectContent>
                     <SelectItem value='auto'>auto</SelectItem>
                     <SelectItem value='path'>path (MinIO / RustFS)</SelectItem>
-                    <SelectItem value='dns'>
-                      dns (AWS S3 / OSS / R2)
-                    </SelectItem>
+                    <SelectItem value='dns'>dns (AWS S3 / OSS / R2)</SelectItem>
                   </SelectContent>
                 </Select>
               </FormItem>

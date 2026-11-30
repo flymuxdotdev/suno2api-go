@@ -19,11 +19,7 @@ function formatAppVersion(version: string): string {
  * Brand row at the top of the sidebar: the wordmark and the app version, or
  * just the mark when collapsed to icons.
  */
-export function AppTitle({
-  version = __APP_VERSION__,
-}: {
-  version?: string
-}) {
+export function AppTitle({ version = __APP_VERSION__ }: { version?: string }) {
   const { setOpenMobile } = useSidebar()
   const versionLabel = formatAppVersion(version)
   return (

@@ -63,14 +63,13 @@ describe('ObjectStorageSettingsForm', () => {
     }
     const screen = await render(
       withQueryClient(
-        <ObjectStorageSettingsForm
-          settings={ucloudSettings}
-          readOnly={false}
-        />
+        <ObjectStorageSettingsForm settings={ucloudSettings} readOnly={false} />
       )
     )
 
-    await expect.element(screen.getByText('Bucket lookup')).not.toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Bucket lookup'))
+      .not.toBeInTheDocument()
     await expect
       .element(screen.getByText('Create bucket if missing'))
       .not.toBeInTheDocument()
