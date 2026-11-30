@@ -12,6 +12,8 @@ const config: KnipConfig = {
     'src/tanstack-table.d.ts',
     // Types for the test's import of the .mjs sync core.
     'scripts/i18n-sync-core.d.mts',
+    // Loaded synchronously via <script src="/theme-init.js"> in index.html.
+    'public/theme-init.js',
   ],
 }
 
