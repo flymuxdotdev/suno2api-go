@@ -474,17 +474,10 @@ func (uc *SettingUsecase) SaveOIDC(ctx context.Context, in OIDCSettingsInput) (O
 	s.AllowedEmailDomains = normalizeList(s.AllowedEmailDomains, func(v string) string {
 		return strings.TrimPrefix(strings.ToLower(v), "@")
 	})
-	providerChanged := s.Issuer != current.Issuer || s.ClientID != current.ClientID
 	if sensitiveOIDCChanged(current, s, in.ClientSecret) && !p.Access.IsSuper {
 		return OIDCSettings{}, ErrForbidden
 	}
-	if providerChanged {
-		// Never reuse an existing client secret when pointing SSO at a
-		// different issuer or client ID.
-		s.ClientSecretSealed = ""
-	} else {
-		s.ClientSecretSealed = current.ClientSecretSealed
-	}
+	s.ClientSecretSealed = current.ClientSecretSealed
 	if in.ClientSecret != "" {
 		s.ClientSecretSealed = uc.box.Seal(in.ClientSecret)
 	}

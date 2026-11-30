@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next'
 import { apiErrorMessage } from '@/lib/api-error'
 import { buttonVariants } from '@/components/ui/button'
 import { AuthLayout } from '../auth-layout'
-import { AuthHeader } from '../components/auth-header'
 import { useCompleteSignIn } from '../use-complete-sign-in'
 
 /** Target of the OIDC provider redirect: /auth/oidc/callback?code=...&state=... */
@@ -35,25 +34,31 @@ export function OidcCallback() {
       .catch((err: unknown) => setFailedError(err))
   }, [code, state, error, completeSignIn])
 
-  const icon = failedError ? (
-    <CircleX className='size-8 text-destructive' />
-  ) : (
-    <Loader2 className='animate-spin text-muted-foreground' />
-  )
-  const title = failedError ? t('Sign-in failed') : t('Completing sign-in…')
-  const description = failedError ? apiErrorMessage(failedError) : ''
-
   return (
     <AuthLayout>
-      <div className='flex w-full flex-col gap-6'>
-        <div className='flex size-8 items-center justify-center'>{icon}</div>
-        <AuthHeader title={title} description={description} />
-        {Boolean(failedError) && (
+      {failedError ? (
+        <div className='flex w-full flex-col gap-5'>
+          <div className='flex items-center gap-2.5'>
+            <CircleX className='size-5 shrink-0 text-destructive' />
+            <h1 className='text-lg font-semibold tracking-tight text-foreground'>
+              {t('Sign-in failed')}
+            </h1>
+          </div>
+          <p className='text-sm leading-6 text-muted-foreground'>
+            {apiErrorMessage(failedError)}
+          </p>
           <Link to='/sign-in' className={buttonVariants()}>
             {t('Go to sign in')}
           </Link>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className='flex w-full flex-col items-center justify-center gap-3 py-6 text-center'>
+          <Loader2 className='size-6 animate-spin text-muted-foreground' />
+          <h1 className='text-base font-medium text-foreground'>
+            {t('Completing sign-in…')}
+          </h1>
+        </div>
+      )}
     </AuthLayout>
   )
 }

@@ -37,7 +37,7 @@ const (
 	// How often a refresh waiting for the right to it looks again. How long
 	// the right lasts, and how long it is waited for, is the tuning's.
 	sunoRefreshLockStep      = 250 * time.Millisecond
-	sunoBillingCacheTTL      = 5 * time.Minute
+	sunoBillingCacheTTL      = 30 * time.Minute
 	sunoBillingErrorCacheTTL = time.Minute
 	sunoBillingBatchMaxIDs   = 100
 	sunoBillingBatchLimit    = 6
@@ -1086,7 +1086,7 @@ func (uc *SunoAccountUsecase) RefreshAccountToken(ctx context.Context, id uuid.U
 	if force && uc.state != nil {
 		// Invalidate cached billing so a newly minted JWT (e.g. after a plan
 		// upgrade) is picked up on the next billing read rather than waiting
-		// for the 5-minute cache TTL.
+		// for the 30-minute cache TTL.
 		_ = uc.state.DeleteBillingCache(ctx, id)
 	} else {
 		uc.attachCachedBilling(ctx, updated)

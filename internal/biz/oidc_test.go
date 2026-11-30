@@ -168,7 +168,7 @@ func TestSaveOIDC_RequiresSuperForSensitiveFieldsAndTestOIDC(t *testing.T) {
 		t.Fatalf("non-super ButtonLabel update = %+v, %v", saved, err)
 	}
 
-	// Super admin changing issuer without re-entering secret clears old sealed secret.
+	// Super admin changing issuer without re-entering secret keeps the stored sealed secret.
 	saved, err := uc.SaveOIDC(superCtx, OIDCSettingsInput{
 		OIDCSettings: OIDCSettings{
 			Issuer:   "https://new.example.com",
@@ -178,8 +178,8 @@ func TestSaveOIDC_RequiresSuperForSensitiveFieldsAndTestOIDC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("super admin SaveOIDC failed: %v", err)
 	}
-	if saved.ClientSecretSealed != "" {
-		t.Fatal("expected ClientSecretSealed to be cleared when issuer changes without new secret")
+	if saved.ClientSecretSealed != initial.ClientSecretSealed {
+		t.Fatal("expected ClientSecretSealed to be preserved when issuer changes without new secret")
 	}
 
 	// ErrOIDCDiscoveryFailed must never reflect raw upstream HTTP body.

@@ -453,16 +453,16 @@ func TestBatchGetBillingCacheHitMissAndProfilePersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Verify 5-minute TTL on import and persisted PlanID + user-managed Models in Postgres.
-	if gotTTL := spyState.lastTTLs[accCached.ID]; gotTTL != 5*time.Minute {
-		t.Fatalf("billing cache TTL = %v; want 5m", gotTTL)
+	// Verify 30-minute TTL on import and persisted PlanID + user-managed Models in Postgres.
+	if gotTTL := spyState.lastTTLs[accCached.ID]; gotTTL != 30*time.Minute {
+		t.Fatalf("billing cache TTL = %v; want 30m", gotTTL)
 	}
 	stored, err := repo.Get(ctx, accMiss.ID)
 	if err != nil || stored.PlanID != "plan-pro-uuid" || len(stored.Models) != 1 || stored.Models[0].MV != StudioModelV6 {
 		t.Fatalf("persisted profile = (%q, %+v), err=%v; want plan-pro-uuid + [v6]", stored.PlanID, stored.Models, err)
 	}
 
-	// Simulate Redis 5m expiry for accMiss and accDisabled; keep accCached hot.
+	// Simulate Redis 30m expiry for accMiss and accDisabled; keep accCached hot.
 	_ = spyState.DeleteBillingCache(ctx, accMiss.ID)
 	_ = spyState.DeleteBillingCache(ctx, accDisabled.ID)
 	billingCalls.Store(0)
