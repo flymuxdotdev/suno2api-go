@@ -56,4 +56,23 @@ describe('AppTitle', () => {
       .element(screen.getByText(`v${__APP_VERSION__}`, { exact: true }))
       .toBeInTheDocument()
   })
+
+  it('normalizes version labels without duplicating the v prefix', async () => {
+    for (const [input, expected] of [
+      ['0.1.0', 'v0.1.0'],
+      ['v0.1.0-rc.1', 'v0.1.0-rc.1'],
+      ['vv0.1.0-rc.1', 'v0.1.0-rc.1'],
+      ['dev', 'dev'],
+    ]) {
+      const screen = await render(
+        <SidebarProvider defaultOpen>
+          <AppTitle version={input} />
+        </SidebarProvider>
+      )
+      await expect
+        .element(screen.getByText(expected, { exact: true }))
+        .toBeInTheDocument()
+      await screen.unmount()
+    }
+  })
 })

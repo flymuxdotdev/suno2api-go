@@ -14,11 +14,13 @@ const apiProxyTarget = process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:8000'
 // The version shown in the sidebar: `make webui` passes the same
 // `git describe` the Go binary is stamped with; otherwise package.json's.
 function appVersion(): string {
-  if (process.env.APP_VERSION) return process.env.APP_VERSION
+  if (process.env.APP_VERSION) {
+    return process.env.APP_VERSION.trim().replace(/^v+/i, '')
+  }
   const pkg = JSON.parse(
     readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
   ) as { version: string }
-  return pkg.version
+  return pkg.version.trim().replace(/^v+/i, '')
 }
 
 // https://vite.dev/config/

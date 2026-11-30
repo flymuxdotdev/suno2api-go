@@ -9,12 +9,23 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 
+function formatAppVersion(version: string): string {
+  const cleaned = version.trim().replace(/^v+/i, '')
+  if (!cleaned) return ''
+  return /^\d/.test(cleaned) ? `v${cleaned}` : cleaned
+}
+
 /**
  * Brand row at the top of the sidebar: the wordmark and the app version, or
  * just the mark when collapsed to icons.
  */
-export function AppTitle() {
+export function AppTitle({
+  version = __APP_VERSION__,
+}: {
+  version?: string
+}) {
   const { setOpenMobile } = useSidebar()
+  const versionLabel = formatAppVersion(version)
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -46,12 +57,14 @@ export function AppTitle() {
               height={128}
               className='hidden size-6 shrink-0 group-data-[collapsible=icon]:block'
             />
-            <Badge
-              variant='secondary'
-              className='h-5 rounded-full px-1.5 py-0 font-normal group-data-[collapsible=icon]:hidden'
-            >
-              v{__APP_VERSION__}
-            </Badge>
+            {versionLabel && (
+              <Badge
+                variant='secondary'
+                className='h-5 rounded-full px-1.5 py-0 font-normal group-data-[collapsible=icon]:hidden'
+              >
+                {versionLabel}
+              </Badge>
+            )}
           </Link>
         </SidebarMenuButton>
       </SidebarMenuItem>
