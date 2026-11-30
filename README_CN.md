@@ -28,6 +28,7 @@
 - **📖 免责声明**：本项目仅供技术学习与研究使用，作者不对因使用本项目导致的账户封禁、积分损失、服务中断、数据丢失或其他任何直接或间接损失承担责任。
 - **🚫 无商业授权**：本项目从未授权任何个人或组织基于本项目开展任何形式的商业化运营。任何以本项目名义或基于本项目从事的商业行为均与本项目及其开发者无关，由此产生的一切纠纷、损失和法律责任由行为主体自行承担。
 
+<!--
 ## ❤️ 赞助商
 
 <details open>
@@ -41,6 +42,7 @@
 </table>
 
 </details>
+-->
 
 ## 项目简介
 
@@ -256,6 +258,12 @@ suno2api-go/
    <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
  </picture>
 </a>
+
+---
+
+## 赞助支持
+
+如果您希望赞助本项目的开源维护，欢迎通过 Telegram 联系 [@dollons](https://t.me/dollons)，或发送邮件至 [jelixnian@gmail.com](mailto:jelixnian@gmail.com)。
 
 ---
 

@@ -28,6 +28,7 @@ Please read the following carefully before using this project:
 - **📖 Disclaimer**: This project is provided for technical learning and research purposes only. The authors assume no liability for account bans, credit loss, service interruptions, data loss, or any other direct or indirect damages resulting from the use of this project.
 - **🚫 No Commercial Authorization**: The developers of this project have never authorized any individual or organization to conduct any form of commercial operation based on this project. Any commercial activity conducted in the name of or based on this project is unrelated to this project and its developers, and all resulting disputes, losses, and legal liabilities shall be borne solely by the party conducting such activity.
 
+<!--
 ## ❤️ Sponsors
 
 <details open>
@@ -41,6 +42,7 @@ Please read the following carefully before using this project:
 </table>
 
 </details>
+-->
 
 ## Overview
 
@@ -256,6 +258,12 @@ suno2api-go/
    <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
  </picture>
 </a>
+
+---
+
+## Sponsorship
+
+If you would like to sponsor the ongoing open-source maintenance of this project, please contact [@dollons](https://t.me/dollons) on Telegram or email [jelixnian@gmail.com](mailto:jelixnian@gmail.com).
 
 ---
 
