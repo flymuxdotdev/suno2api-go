@@ -132,7 +132,7 @@ func (d *sunoOAuthDriver) exportWAVViaDownloadAuth(
 		}
 		return nil, &biz.SunoUpstreamError{
 			StatusCode: http.StatusBadGateway,
-			Code:       "wav_export_rejected",
+			Code:       biz.SunoCodeWAVExportRejected,
 			Message:    fmt.Sprintf("suno download/authorize rejected: reason=%q detail=%q", authResp.Reason, authResp.Detail),
 		}
 	}
@@ -183,7 +183,7 @@ func (d *sunoOAuthDriver) queryDownloadClipWAV(
 	}
 	return nil, false, &biz.SunoUpstreamError{
 		StatusCode: http.StatusBadGateway,
-		Code:       "wav_export_rejected",
+		Code:       biz.SunoCodeWAVExportRejected,
 		Message:    fmt.Sprintf("suno download/clip rejected: reason=%q message=%q", dlResp.Reason, dlResp.Message),
 	}
 }

@@ -365,6 +365,17 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 	if cooled, reason, err := s.IsWAVDownloadCooledDown(ctx, accID); err != nil || !cooled || reason != "wav_quota_exhausted" {
 		t.Fatalf("IsWAVDownloadCooledDown = %v, %q, %v; want true, wav_quota_exhausted", cooled, reason, err)
 	}
+	// Per-clip mark that the owner's lossless export failed definitively.
+	clipID := "clip-" + uuid.NewString()
+	if marked, err := s.IsWAVLosslessUnavailable(ctx, clipID); err != nil || marked {
+		t.Fatalf("IsWAVLosslessUnavailable initial = %v, %v; want false", marked, err)
+	}
+	if err := s.MarkWAVLosslessUnavailable(ctx, clipID, time.Minute); err != nil {
+		t.Fatal("MarkWAVLosslessUnavailable:", err)
+	}
+	if marked, err := s.IsWAVLosslessUnavailable(ctx, clipID); err != nil || !marked {
+		t.Fatalf("IsWAVLosslessUnavailable = %v, %v; want true", marked, err)
+	}
 	// One-shot WAV export terminal error (SET + GETDEL, cluster-safe single key).
 	errKey := "clip-" + uuid.NewString()
 	if got, err := s.TakeWAVExportError(ctx, errKey); err != nil || got != nil {

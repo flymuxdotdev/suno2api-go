@@ -354,6 +354,12 @@ type SunoAccountStateRepo interface {
 	// IsWAVDownloadCooledDown reports whether upstream WAV download is
 	// currently cooled down for accountID.
 	IsWAVDownloadCooledDown(ctx context.Context, accountID uuid.UUID) (bool, string, error)
+	// MarkWAVLosslessUnavailable remembers for ttl that the owner's lossless
+	// export of clipID failed definitively, so polling callers are served the
+	// transcoded fallback instead of waiting on an export that cannot succeed.
+	MarkWAVLosslessUnavailable(ctx context.Context, clipID string, ttl time.Duration) error
+	// IsWAVLosslessUnavailable reports whether clipID carries that mark.
+	IsWAVLosslessUnavailable(ctx context.Context, clipID string) (bool, error)
 	// SetWAVExportError stores a short-lived terminal error for an asynchronous
 	// WAV export task so the polling client receives the exact HTTP error code.
 	SetWAVExportError(ctx context.Context, key string, state *SunoWAVExportError, ttl time.Duration) error

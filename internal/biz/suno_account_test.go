@@ -342,6 +342,7 @@ type memSunoStateRepo struct {
 	refreshLock       map[uuid.UUID]string
 	wavCooldown       map[uuid.UUID]string
 	wavErr            map[string]*SunoWAVExportError
+	wavLossless       map[string]bool
 	// lockErr makes taking the refresh lock fail, as a cache that cannot
 	// be reached would.
 	lockErr error
@@ -517,6 +518,22 @@ func (s *memSunoStateRepo) IsWAVDownloadCooledDown(_ context.Context, id uuid.UU
 	defer s.mu.Unlock()
 	r, ok := s.wavCooldown[id]
 	return ok, r, nil
+}
+
+func (s *memSunoStateRepo) MarkWAVLosslessUnavailable(_ context.Context, clipID string, _ time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wavLossless == nil {
+		s.wavLossless = map[string]bool{}
+	}
+	s.wavLossless[clipID] = true
+	return nil
+}
+
+func (s *memSunoStateRepo) IsWAVLosslessUnavailable(_ context.Context, clipID string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.wavLossless[clipID], nil
 }
 
 func (s *memSunoStateRepo) SetWAVExportError(_ context.Context, key string, state *SunoWAVExportError, _ time.Duration) error {

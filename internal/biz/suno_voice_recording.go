@@ -298,7 +298,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceRecording(ctx context.Context, p SunoVoi
 	if run.Succeeded && run.Value != nil {
 		return uc.finishVoiceRecordingSuccess(ctx, p, run.Attempts, run.Account, run.Value)
 	}
-	if run.AnyRetryable && (run.LastErr == nil || run.LastErr.Action != ActionStop) && uc.requeueVoiceRecording(ctx, p, run.Attempts, run.Account) {
+	if run.AnyRetryable && uc.requeueVoiceRecording(ctx, p, run.Attempts, run.Account) {
 		return nil
 	}
 	errType := UsageErrUpstreamError

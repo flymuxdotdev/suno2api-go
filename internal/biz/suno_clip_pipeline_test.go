@@ -988,7 +988,9 @@ func TestIngestMediaRetriesCoverFailureAndDegradesAfterMaxAttempts(t *testing.T)
 		t.Fatalf("fetches audio=%d cover=%d; want audio=1 (not re-downloaded) cover=2", audioFetches, coverFetches)
 	}
 
-	// Case 2: cover permanently fails -> retries until coverIngestMaxAttempts, then degrades to ready with audio.
+	// Case 2: cover permanently fails -> tried coverIngestMaxAttempts times, then degrades to ready with audio.
+	// The ingest starts at attempt 5, as if the audio had taken several tries: those
+	// tries must not use up the cover's.
 	p2 := newPipelineFixture(t, &fakeMediaFetcher{
 		audio: func(_ SunoUpstreamRequest) ([]byte, string, error) {
 			return []byte("ID3-fake-mp3"), "audio/mpeg", nil
@@ -1007,20 +1009,24 @@ func TestIngestMediaRetriesCoverFailureAndDegradesAfterMaxAttempts(t *testing.T)
 		UpstreamCoverURL: "https://cdn.suno.ai/c-cover-degrade.jpg",
 	})
 	d2 := p2.clock.Add(10 * time.Minute)
-	cur := SunoMediaIngestPayload{ClipID: "c-cover-degrade", Attempt: 1, DeadlineAt: d2}
-	for attempt := 1; attempt <= coverIngestMaxAttempts; attempt++ {
+	cur := SunoMediaIngestPayload{ClipID: "c-cover-degrade", Attempt: 5, DeadlineAt: d2}
+	for try := 0; try < coverIngestMaxAttempts; try++ {
 		if err := p2.pipeline.IngestMedia(ctx, cur); err != nil {
-			t.Fatalf("IngestMedia degrade attempt %d: %v", attempt, err)
+			t.Fatalf("IngestMedia degrade try %d: %v", try, err)
 		}
 		stored := p2.stored(t, "c-cover-degrade")
-		if attempt < coverIngestMaxAttempts {
+		if try < coverIngestMaxAttempts-1 {
 			if stored.MediaStatus == ClipMediaReady {
-				t.Fatalf("attempt %d marked ready prematurely before cover retry limit", attempt)
+				t.Fatalf("try %d marked ready prematurely before cover retry limit", try)
 			}
-			cur = p2.queue.ingests[len(p2.queue.ingests)-1]
+			next := p2.queue.ingests[len(p2.queue.ingests)-1]
+			if next.CoverAttempt != try+1 || next.Attempt != cur.Attempt+1 {
+				t.Fatalf("try %d enqueued %+v; want cover_attempt=%d attempt=%d", try, next, try+1, cur.Attempt+1)
+			}
+			cur = next
 		} else {
 			if stored.MediaStatus != ClipMediaReady || stored.AudioObjectKey == "" {
-				t.Fatalf("final attempt %d = status=%s audio=%q; want degraded ready with audio", attempt, stored.MediaStatus, stored.AudioObjectKey)
+				t.Fatalf("final try %d = status=%s audio=%q; want degraded ready with audio", try, stored.MediaStatus, stored.AudioObjectKey)
 			}
 		}
 	}

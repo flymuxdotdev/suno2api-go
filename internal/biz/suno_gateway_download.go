@@ -21,8 +21,11 @@ const (
 	sunoWAVErrorTTL             = 60 * time.Second
 	sunoWAVPlanCooldownTTL      = 24 * time.Hour
 	sunoWAVQuotaCooldownTTL     = 24 * time.Hour
-	sunoWAVTranscodeConcurrency = 2
-	sunoWAVTranscodeWait        = 3 * time.Second
+	// How long a definitive failure of a clip's lossless export sends its
+	// callers to the transcoded fallback before lossless is tried again.
+	sunoWAVLosslessUnavailableTTL = 30 * time.Minute
+	sunoWAVTranscodeConcurrency   = 2
+	sunoWAVTranscodeWait          = 3 * time.Second
 )
 
 // SunoWAVExportResult is the outcome of asking an upstream account for a
@@ -254,6 +257,11 @@ func (uc *SunoGatewayUsecase) canAttemptOwnerLossless(
 		if cooled, _, err := uc.state.IsWAVDownloadCooledDown(ctx, ownerID); err == nil && cooled {
 			return false
 		}
+		// The owner's export of this clip just failed for good: serve the
+		// fallback rather than queue an export that would only fall back again.
+		if marked, err := uc.state.IsWAVLosslessUnavailable(ctx, clipID); err == nil && marked {
+			return false
+		}
 	}
 	return true
 }
@@ -353,7 +361,6 @@ const (
 	wavWorkerFallback wavWorkerOutcome = iota
 	wavWorkerDone
 	wavWorkerRetry
-	wavWorkerFail
 )
 
 // ProcessExportWAV executes a background suno:export_wav Asynq task.
@@ -419,15 +426,6 @@ func (uc *SunoGatewayUsecase) ProcessExportWAV(ctx context.Context, p SunoExport
 				}
 			}
 			return failOrRetry(errState.StatusCode, errState.Code, errState.Message, true)
-		case wavWorkerFail:
-			if errState == nil {
-				errState = &SunoWAVExportError{
-					StatusCode: http.StatusBadGateway,
-					Code:       "upstream_error",
-					Message:    "Failed to export lossless WAV from upstream",
-				}
-			}
-			return failOrRetry(errState.StatusCode, errState.Code, errState.Message, false)
 		}
 		permanentClipDenial = clipDenied
 	}
@@ -552,6 +550,9 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 		if cooled, _, err := uc.state.IsWAVDownloadCooledDown(ctx, ownerID); err == nil && cooled {
 			return wavWorkerFallback, false, nil
 		}
+		if marked, err := uc.state.IsWAVLosslessUnavailable(ctx, clipID); err == nil && marked {
+			return wavWorkerFallback, false, nil
+		}
 	}
 	// Credit-only cooldowns (out_of_credits / past_due) do NOT block WAV
 	// downloads. Transient fault/rate-limit cooldowns trigger retry rather than
@@ -661,20 +662,26 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 				Message:    "WAV export is temporarily unavailable; retry shortly",
 			}
 		}
-		log.Warn("suno wav worker non-retryable export failure", "account_id", acc.ID, "clip_id", clipID, "err", err)
-		status := fe.StatusCode
-		if status < http.StatusBadRequest {
-			status = http.StatusBadGateway
+		// A definitive refusal or an unusable payload: the lossless export is
+		// not to be had, so the clip is transcoded instead. The copy goes to
+		// the fallback key and never takes the place of a later lossless one.
+		// The clip is marked for a while so the download handler serves that
+		// copy instead of queueing another export: without the mark, a caller
+		// that may still try the owner would poll "processing" for good.
+		var merr error = errors.New("account state store is not configured")
+		if uc.state != nil {
+			merr = uc.state.MarkWAVLosslessUnavailable(ctx, clipID, sunoWAVLosslessUnavailableTTL)
 		}
-		code := fe.UpstreamCode
-		if code == "" {
-			code = "upstream_error"
+		if merr != nil {
+			log.Warn("suno wav worker could not mark lossless export unavailable", "clip_id", clipID, "err", merr)
+			return wavWorkerRetry, false, &SunoWAVExportError{
+				StatusCode: http.StatusServiceUnavailable,
+				Code:       "upstream_unavailable",
+				Message:    "WAV export is temporarily unavailable; retry shortly",
+			}
 		}
-		return wavWorkerFail, false, &SunoWAVExportError{
-			StatusCode: status,
-			Code:       code,
-			Message:    "Failed to export lossless WAV from upstream",
-		}
+		log.Warn("suno wav worker lossless export unavailable; falling back to local transcode", "account_id", acc.ID, "clip_id", clipID, "err", err)
+		return wavWorkerFallback, false, nil
 	}
 	if res == nil {
 		log.Warn("suno wav worker upstream export returned nil result", "account_id", acc.ID, "clip_id", clipID)

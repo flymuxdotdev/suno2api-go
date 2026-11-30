@@ -3,7 +3,10 @@ package data
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
+	"errors"
 	"io"
+	"net"
 	"net/url"
 	"slices"
 	"sync"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aapeli/suno2api-go/internal/biz"
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/bogdanfinn/tls-client/profiles"
 )
@@ -125,6 +129,147 @@ func TestReadSunoResponseBodyRejectsGzipBombAndCorruptGzip(t *testing.T) {
 	}
 	if got, err := readSunoResponseBody(empty, 1024); err != nil || len(got) != 0 {
 		t.Fatalf("empty gzip response = %q, %v; want empty nil error", string(got), err)
+	}
+}
+
+// failingReader yields some bytes, then fails, as a body cut by an HTTP/2
+// stream reset does.
+type failingReader struct {
+	data []byte
+	err  error
+}
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if len(r.data) == 0 {
+		return 0, r.err
+	}
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, nil
+}
+
+func TestReadSunoResponseBodyTellsNetworkFromBadPayload(t *testing.T) {
+	streamReset := errors.New("stream error: stream ID 3; INTERNAL_ERROR")
+	var zipped bytes.Buffer
+	zw := gzip.NewWriter(&zipped)
+	_, _ = zw.Write(bytes.Repeat([]byte(`{"ok":true}`), 64))
+	_ = zw.Close()
+
+	cases := []struct {
+		name      string
+		resp      *fhttp.Response
+		transport bool
+		media     bool
+		wantCause error
+	}{
+		{
+			name:      "plain body reset mid-read",
+			resp:      &fhttp.Response{Body: io.NopCloser(&failingReader{data: []byte(`{"ok":`), err: streamReset})},
+			transport: true, wantCause: streamReset,
+		},
+		{
+			name:      "gzip body cut short",
+			resp:      &fhttp.Response{Header: fhttp.Header{"Content-Encoding": {"gzip"}}, Body: io.NopCloser(bytes.NewReader(zipped.Bytes()[:zipped.Len()/2]))},
+			transport: true,
+		},
+		{
+			name:      "gzip body reset mid-read",
+			resp:      &fhttp.Response{Header: fhttp.Header{"Content-Encoding": {"gzip"}}, Body: io.NopCloser(&failingReader{data: zipped.Bytes()[:20], err: streamReset})},
+			transport: true, wantCause: streamReset,
+		},
+		{
+			name:  "not gzip at all",
+			resp:  &fhttp.Response{Header: fhttp.Header{"Content-Encoding": {"gzip"}}, Body: io.NopCloser(bytes.NewReader([]byte("not-valid-gzip-data")))},
+			media: true,
+		},
+		{
+			name:      "context cancelled while reading",
+			resp:      &fhttp.Response{Body: io.NopCloser(&failingReader{data: []byte(`{`), err: context.Canceled})},
+			wantCause: context.Canceled,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := readSunoResponseBody(tc.resp, 1<<20)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if got := errors.Is(err, biz.ErrSunoTransport); got != tc.transport {
+				t.Errorf("ErrSunoTransport = %v, want %v (err %v)", got, tc.transport, err)
+			}
+			if got := errors.Is(err, biz.ErrSunoMediaInvalid); got != tc.media {
+				t.Errorf("ErrSunoMediaInvalid = %v, want %v (err %v)", got, tc.media, err)
+			}
+			if tc.wantCause != nil && !errors.Is(err, tc.wantCause) {
+				t.Errorf("err %v lost its cause %v", err, tc.wantCause)
+			}
+		})
+	}
+}
+
+// Every failure of the client's Do (refused connection, a proxy refusing
+// CONNECT, a handshake error) comes back as a *url.Error, which biz takes for
+// a transport failure. That is why only body reads are marked
+// biz.ErrSunoTransport; this test notices if a tls-client/fhttp upgrade stops
+// wrapping them.
+func TestSunoTLSClientDoErrorsAreURLErrors(t *testing.T) {
+	refused, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusedAddr := refused.Addr().String()
+	_ = refused.Close()
+
+	// A proxy that answers CONNECT with 403.
+	proxy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = proxy.Close() }()
+	go func() {
+		for {
+			conn, err := proxy.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer func() { _ = c.Close() }()
+				buf := make([]byte, 4096)
+				_, _ = c.Read(buf)
+				_, _ = c.Write([]byte("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"))
+			}(conn)
+		}
+	}()
+
+	cases := map[string]struct {
+		proxy  string
+		target string
+	}{
+		"connection refused":     {target: "https://" + refusedAddr + "/"},
+		"proxy refuses CONNECT":  {proxy: "http://" + proxy.Addr().String(), target: "https://studio-api.prod.suno.com/"},
+		"proxy connection fails": {proxy: "http://" + refusedAddr, target: "https://studio-api.prod.suno.com/"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var proxyURL *url.URL
+			if tc.proxy != "" {
+				proxyURL, _ = url.Parse(tc.proxy)
+			}
+			doer, err := newSunoTLSClient(proxyURL, 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req, _ := fhttp.NewRequest(fhttp.MethodGet, tc.target, nil)
+			resp, err := doer.Do(req)
+			if err == nil {
+				_ = resp.Body.Close()
+				t.Fatal("want an error")
+			}
+			var urlErr *url.Error
+			if !errors.As(err, &urlErr) {
+				t.Fatalf("Do error %T %v is not a *url.Error", err, err)
+			}
+		})
 	}
 }
 

@@ -236,24 +236,54 @@ func TestClassifySunoErrorDoesNotTreatUnknownOrMediaInvalidAsTransport(t *testin
 		t.Fatalf("ErrSunoMediaInvalid = %+v; want ActionStop/EffectNone/ScopeRequest/RetryableLater=false", fe)
 	}
 
-	// 2. Unrecognized local errors must never be blamed on an account.
+	// 2. Unrecognized errors are never blamed on an account, and never taken
+	// for a final answer: they may be a network fault whose type got lost.
 	unknown := errors.New("unexpected json decode mismatch")
 	fe = classifySunoError(unknown)
-	if fe.Action != ActionStop || fe.Effect != EffectNone || fe.Scope != ScopeGateway || fe.RetryableLater {
-		t.Fatalf("unknown error = %+v; want ActionStop/EffectNone/ScopeGateway/RetryableLater=false", fe)
+	if fe.Action != ActionRequeue || fe.Effect != EffectNone || fe.Scope != ScopeGateway || !fe.RetryableLater || fe.CountsAgainstAccount() {
+		t.Fatalf("unknown error = %+v; want ActionRequeue/EffectNone/ScopeGateway/RetryableLater=true", fe)
 	}
 
-	// 3. Genuine transport/network errors still classify as transport failure (cooldown + failover).
+	// 3. Genuine transport/network errors still classify as transport failure
+	// (cooldown + failover), including those the driver marks ErrSunoTransport
+	// because their own type (an HTTP/2 stream reset mid-body) is not a net.Error.
 	transportCases := []error{
 		&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED},
 		&url.Error{Op: "Get", URL: "https://studio-api.prod.suno.com", Err: errors.New("tls handshake timeout")},
 		fmt.Errorf("read body: %w", io.ErrUnexpectedEOF),
 		fmt.Errorf("socket: %w", syscall.ECONNRESET),
+		fmt.Errorf("%w: read response body: %w", ErrSunoTransport, errors.New("stream error: stream ID 3; INTERNAL_ERROR")),
 	}
 	for _, err := range transportCases {
 		fe := classifySunoError(err)
 		if fe.Stage != StageTransport || fe.Scope != ScopeAccount || !fe.ShouldFailover() || fe.Effect != EffectCooldown || fe.CooldownReason != cooldownNetwork {
 			t.Errorf("transport err %v = %+v; want StageTransport/ScopeAccount/ActionFailover/EffectCooldown(network)", err, fe)
+		}
+	}
+}
+
+func TestClassifyWAVRejectionAndCDNFailuresAreNotTheAccounts(t *testing.T) {
+	// An unexplained WAV refusal is tried again on the same account, which is
+	// neither cooled down nor charged a failure, although it comes as a 502.
+	fe := classifySunoError(&SunoUpstreamError{StatusCode: http.StatusBadGateway, Code: SunoCodeWAVExportRejected, Message: `suno download/authorize rejected: reason="service_busy"`})
+	if fe.Scope != ScopeGateway || fe.Action != ActionRequeue || fe.Effect != EffectNone || fe.CountsAgainstAccount() || !fe.RetryableLater {
+		t.Fatalf("wav_export_rejected = %+v; want ScopeGateway/ActionRequeue/EffectNone/RetryableLater", fe)
+	}
+
+	// A CDN fault is tried again later, not through the rest of the pool (the
+	// CDN is the same for every account), and penalises no account.
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable} {
+		fe := classifySunoError(&SunoUpstreamError{StatusCode: status, Code: SunoCodeMediaDownloadFailed, Message: "suno media download status"})
+		if fe.Scope != ScopeGateway || fe.Action != ActionRequeue || fe.Effect != EffectNone || fe.CountsAgainstAccount() || !fe.RetryableLater {
+			t.Errorf("CDN %d = %+v; want ScopeGateway/ActionRequeue/EffectNone/RetryableLater", status, fe)
+		}
+	}
+	// Any other CDN refusal (media gone, signed URL refused, bad range) is the
+	// same on every account and every try.
+	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusGone, http.StatusRequestedRangeNotSatisfiable} {
+		fe := classifySunoError(&SunoUpstreamError{StatusCode: status, Code: SunoCodeMediaDownloadFailed, Message: "suno media download status"})
+		if fe.Action != ActionStop || fe.Effect != EffectNone || fe.CountsAgainstAccount() || fe.RetryableLater {
+			t.Errorf("CDN %d = %+v; want ActionStop/EffectNone/RetryableLater=false", status, fe)
 		}
 	}
 }

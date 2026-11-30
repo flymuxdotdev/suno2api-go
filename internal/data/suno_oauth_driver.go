@@ -1632,7 +1632,7 @@ func (d *sunoOAuthDriver) getValidatedMedia(ctx context.Context, doer sunoDoer, 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, "", &biz.SunoUpstreamError{
 			StatusCode: resp.StatusCode,
-			Code:       "media_download_failed",
+			Code:       biz.SunoCodeMediaDownloadFailed,
 			Message:    fmt.Sprintf("suno %s download status=%d", kind, resp.StatusCode),
 		}
 	}

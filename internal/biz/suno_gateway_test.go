@@ -1895,7 +1895,7 @@ func TestFetchExternalAudioMediaInvalidDoesNotCoolDownHealthyAccounts(t *testing
 	}
 }
 
-func TestProcessExportWAVOwner401RefreshAnd429CooldownAndMediaInvalidStop(t *testing.T) {
+func TestProcessExportWAVOwnerRefreshCooldownFallbackAndRetry(t *testing.T) {
 	f := newGatewayFixture()
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	f.uc.now = func() time.Time { return now }
@@ -1908,7 +1908,7 @@ func TestProcessExportWAVOwner401RefreshAnd429CooldownAndMediaInvalidStop(t *tes
 	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, nil, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{drv})
 	f.uc.UseAudioConverter(&fakeAudioConverter{wav: []byte("RIFF\x24\x00\x00\x00WAVEfmt")})
 
-	_, key := f.addKey(t, "k-wav-owner")
+	rawKey, key := f.addKey(t, "k-wav-owner")
 	acc := f.addAccount(t, "acc-owner", 0, "tok-stale")
 	ctx := context.Background()
 
@@ -1949,21 +1949,83 @@ func TestProcessExportWAVOwner401RefreshAnd429CooldownAndMediaInvalidStop(t *tes
 	}
 	_ = f.accRepo.ClearCooldown(ctx, acc.ID)
 
-	// 3. ErrSunoMediaInvalid fails immediately on attempt 0 without cooling down owner or retrying 8 times.
+	// 3. A definitive refusal or unusable payload (non-WAV bytes, a CDN 403)
+	// falls back to a local transcode at once: written to the fallback key,
+	// never to audio.wav, with no terminal error and the owner left alone.
+	definitive := map[string]error{
+		"c-badwav": fmt.Errorf("%w: suno wav download returned non-WAV payload", ErrSunoMediaInvalid),
+		"c-cdn403": &SunoUpstreamError{StatusCode: http.StatusForbidden, Code: SunoCodeMediaDownloadFailed, Message: "suno wav download status=403"},
+	}
+	for clipID, exportErr := range definitive {
+		audioKey := "clips/" + clipID + "/audio.mp3"
+		if _, err := store.Put(ctx, audioKey, bytes.NewReader([]byte("ID3-fake-mp3")), 12, "audio/mpeg"); err != nil {
+			t.Fatalf("seed source audio: %v", err)
+		}
+		_ = clips.UpsertSubmitted(ctx, &SunoClip{
+			ClipID: clipID, AccountID: acc.ID, APIKeyID: key.ID, Title: "Fallback Clip",
+			UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady, AudioObjectKey: audioKey,
+		})
+		exportErr := exportErr
+		drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
+			return nil, exportErr
+		}
+		if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: clipID}, 0, 8); err != nil {
+			t.Fatalf("ProcessExportWAV(%s) should fall back at once (nil), got %v", clipID, err)
+		}
+		if stored, _ := f.accRepo.Get(ctx, acc.ID); stored.CooldownUntil != nil {
+			t.Fatalf("%s: owner must NOT be cooled down, got %v", clipID, stored.CooldownUntil)
+		}
+		if info, _ := store.Stat(ctx, clipFallbackWAVObjectKey(clipID)); info == nil {
+			t.Fatalf("%s: want the transcoded copy at the fallback key", clipID)
+		}
+		if info, _ := store.Stat(ctx, clipWAVObjectKey(clipID)); info != nil {
+			t.Fatalf("%s: a lossy copy must never take audio.wav", clipID)
+		}
+		if errState, _ := f.stateRepo.TakeWAVExportError(ctx, wavErrorKey(clipID, nil)); errState != nil {
+			t.Fatalf("%s: no terminal WAV error expected, got %+v", clipID, errState)
+		}
+
+		// The caller polls again: the owner is still usable, yet the transcoded
+		// copy is served at once instead of another "processing" and export.
+		callsBefore, enqueuesBefore := drv.wavCalls, len(queue.wavExports)
+		poll := f.uc.Handle(ctx, SunoGatewayRequest{
+			Method: http.MethodPost, Path: "/v0/audio/" + clipID + "/download",
+			Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
+			Route: &SunoGatewayRoute{AffinityID: clipID, LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+		})
+		if poll.StatusCode != http.StatusOK || strings.Contains(string(poll.Body), `"status":"processing"`) ||
+			!strings.Contains(string(poll.Body), "Fallback Clip.wav") ||
+			drv.wavCalls != callsBefore || len(queue.wavExports) != enqueuesBefore {
+			t.Fatalf("%s: poll after fallback = %d %s calls=%d/%d enqueues=%d/%d; want the fallback served",
+				clipID, poll.StatusCode, poll.Body, drv.wavCalls, callsBefore, len(queue.wavExports), enqueuesBefore)
+		}
+		// A worker that still runs for it does not ask the owner again.
+		if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: clipID}, 0, 8); err != nil || drv.wavCalls != callsBefore {
+			t.Fatalf("%s: rerun worker = %v, calls=%d/%d; want no upstream call while marked", clipID, err, drv.wavCalls, callsBefore)
+		}
+	}
+
+	// 4. A refusal Studio gives no known reason for (a 502 wav_export_rejected)
+	// is retried without cooling the owner down for generation or counting a
+	// failure against it, and nothing lossy is written.
 	_ = clips.UpsertSubmitted(ctx, &SunoClip{
-		ClipID: "c-badwav", AccountID: acc.ID, APIKeyID: key.ID, Title: "Bad WAV Clip",
+		ClipID: "c-rejected", AccountID: acc.ID, APIKeyID: key.ID, Title: "Rejected Clip",
 		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
 	})
+	failuresBefore := f.accRepo.accounts[acc.ID].FailureCount
 	drv.wavFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoWAVExportResult, error) {
-		return nil, fmt.Errorf("%w: suno wav download returned non-WAV payload", ErrSunoMediaInvalid)
+		return nil, &SunoUpstreamError{StatusCode: http.StatusBadGateway, Code: SunoCodeWAVExportRejected, Message: `suno download/authorize rejected: reason="service_busy"`}
 	}
-	if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: "c-badwav"}, 0, 8); err != nil {
-		t.Fatalf("ProcessExportWAV(ErrSunoMediaInvalid) on attempt 0 should terminate immediately (nil), got %v", err)
+	if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: "c-rejected"}, 0, 8); err == nil {
+		t.Fatal("ProcessExportWAV(wav_export_rejected) on attempt 0 should return a retryable error")
 	}
-	if stored, _ := f.accRepo.Get(ctx, acc.ID); stored.CooldownUntil != nil {
-		t.Fatalf("owner must NOT be cooled down on ErrSunoMediaInvalid, got %v", stored.CooldownUntil)
+	stored, _ := f.accRepo.Get(ctx, acc.ID)
+	if stored.CooldownUntil != nil || stored.FailureCount != failuresBefore {
+		t.Fatalf("owner after wav_export_rejected = cooldown %v, failures %d (was %d); want untouched", stored.CooldownUntil, stored.FailureCount, failuresBefore)
 	}
-	if errState, _ := f.stateRepo.TakeWAVExportError(ctx, wavErrorKey("c-badwav", nil)); errState == nil || errState.StatusCode != http.StatusBadGateway {
-		t.Fatalf("expected recorded terminal WAV error on ErrSunoMediaInvalid, got %+v", errState)
+	for _, k := range []string{clipWAVObjectKey("c-rejected"), clipFallbackWAVObjectKey("c-rejected")} {
+		if info, _ := store.Stat(ctx, k); info != nil {
+			t.Fatalf("nothing may be written for a retried refusal, found %s", k)
+		}
 	}
 }

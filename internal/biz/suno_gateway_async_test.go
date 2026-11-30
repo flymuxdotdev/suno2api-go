@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -811,6 +812,64 @@ func TestProcessMIDICoolsDownAndRequeuesOnWAFChallenge(t *testing.T) {
 	storedAcc, _ := f.accRepo.Get(ctx, acc.ID)
 	if storedAcc.CooldownUntil == nil || storedAcc.CooldownReason != cooldownUpstream {
 		t.Fatalf("account cooldown = (%v, %q); want upstream_error cooldown after WAF", storedAcc.CooldownUntil, storedAcc.CooldownReason)
+	}
+}
+
+// A network fault the driver marks ErrSunoTransport (an HTTP/2 stream reset
+// while reading the body) cools the account down and requeues; an error
+// nobody recognises requeues without touching the account. Neither fails the
+// task outright.
+func TestProcessMIDIRequeuesTransportAndUnknownErrors(t *testing.T) {
+	cases := []struct {
+		name         string
+		err          error
+		wantCooldown bool
+	}{
+		{"http2 reset mid-body", fmt.Errorf("%w: read response body: %w", ErrSunoTransport, errors.New("stream error: stream ID 3; INTERNAL_ERROR")), true},
+		{"unrecognised", errors.New("decode studio /api/midi: unexpected end of JSON input"), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGatewayFixture()
+			now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+			f.uc.now = func() time.Time { return now }
+			midiDrv := &stubMIDIDriver{
+				fakeSunoDriver: f.driver,
+				fn: func(_ context.Context, _ string) (*SunoMIDITranscriptionResult, error) {
+					return nil, tc.err
+				},
+			}
+			f.uc.drivers[midiDrv.AuthType()] = midiDrv
+			acc := f.addAccount(t, "acc-midi", 0, "tok1")
+			_, key := f.addKey(t, "k-midi")
+			taskRepo := newMemSunoTaskRepo()
+			queue := &memSunoClipQueue{}
+			f.uc.pipeline = NewSunoClipPipelineUsecase(newMemSunoClipRepo(), taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{midiDrv})
+			f.uc.pipeline.now = func() time.Time { return now }
+
+			ctx := context.Background()
+			taskID := uuid.New()
+			accID := acc.ID
+			_ = taskRepo.Create(ctx, &SunoTask{
+				ID: taskID, RequestID: "req-midi", APIKeyID: key.ID, AccountID: &accID, Operation: "midi", Status: ClipUpstreamSubmitted,
+			})
+			if err := f.uc.ProcessMIDI(ctx, SunoMIDIPayload{
+				RequestID: "req-midi", TaskID: taskID, ClipID: "c-midi",
+				AccountID: acc.ID, APIKeyID: key.ID, StartedAt: now, Attempt: 1, DeadlineAt: now.Add(10 * time.Minute),
+			}); err != nil {
+				t.Fatalf("ProcessMIDI: %v", err)
+			}
+			if len(queue.midis) != 1 || queue.midis[0].Attempt != 2 {
+				t.Fatalf("expected MIDI task requeued as attempt 2, got %+v", queue.midis)
+			}
+			if task, _ := taskRepo.Get(ctx, taskID); task.IsTerminal() {
+				t.Fatalf("task = %+v; want it still open", task)
+			}
+			stored, _ := f.accRepo.Get(ctx, acc.ID)
+			if cooled := stored.CooldownUntil != nil; cooled != tc.wantCooldown {
+				t.Fatalf("account cooldown = %v (%q); want cooled=%v", stored.CooldownUntil, stored.CooldownReason, tc.wantCooldown)
+			}
+		})
 	}
 }
 

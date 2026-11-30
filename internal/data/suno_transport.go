@@ -2,8 +2,10 @@ package data
 
 import (
 	"bufio"
+	"compress/flate"
 	"compress/gzip"
 	"container/list"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -243,6 +245,11 @@ func applyAndroidHeaders(req *fhttp.Request, contentType, bearer, anonID string)
 // DecompressBody and sets resp.Uncompressed = true while leaving
 // Content-Encoding in resp.Header). Corrupt gzip payloads and bodies exceeding
 // limit return an error instead of falling back to raw bytes.
+//
+// A failure while reading is marked biz.ErrSunoTransport: the HTTP/2 stream
+// resets and TLS record errors fhttp raises mid-body are not net.Error, and
+// biz could not tell them from a local fault otherwise. Only a payload that
+// arrived whole and is itself unusable is marked biz.ErrSunoMediaInvalid.
 func readSunoResponseBody(resp *fhttp.Response, limit int64) ([]byte, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("invalid response body limit %d", limit)
@@ -254,12 +261,12 @@ func readSunoResponseBody(resp *fhttp.Response, limit int64) ([]byte, error) {
 		}
 		zr, err := gzip.NewReader(br)
 		if err != nil {
-			return nil, fmt.Errorf("%w: open gzip response: %v", biz.ErrSunoMediaInvalid, err)
+			return nil, gzipReadError("open gzip response", err)
 		}
 		defer func() { _ = zr.Close() }()
 		plain, err := io.ReadAll(io.LimitReader(zr, limit+1))
 		if err != nil {
-			return nil, fmt.Errorf("read gzip response: %w", err)
+			return nil, gzipReadError("read gzip response", err)
 		}
 		if int64(len(plain)) > limit {
 			return nil, fmt.Errorf("%w: response body exceeds %d bytes", biz.ErrSunoMediaInvalid, limit)
@@ -268,10 +275,31 @@ func readSunoResponseBody(resp *fhttp.Response, limit int64) ([]byte, error) {
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, err
+		return nil, bodyReadError("read response body", err)
 	}
 	if int64(len(raw)) > limit {
 		return nil, fmt.Errorf("%w: response body exceeds %d bytes", biz.ErrSunoMediaInvalid, limit)
 	}
 	return raw, nil
+}
+
+// gzipReadError tells a corrupt gzip stream, which arrived whole and would be
+// the same on another try, from a body cut short or a read that failed on the
+// way, which is the network's.
+func gzipReadError(step string, err error) error {
+	var corrupt flate.CorruptInputError
+	if errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || errors.As(err, &corrupt) {
+		return fmt.Errorf("%w: %s: %v", biz.ErrSunoMediaInvalid, step, err)
+	}
+	return bodyReadError(step, err)
+}
+
+// bodyReadError marks a failed body read as the network's. A cancelled or
+// expired context is returned as it is: the caller stopped waiting, which
+// is nobody's fault.
+func bodyReadError(step string, err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return fmt.Errorf("%w: %s: %w", biz.ErrSunoTransport, step, err)
 }

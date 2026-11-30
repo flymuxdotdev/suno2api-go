@@ -474,7 +474,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	if run.LastErr != nil && run.LastErr.Action == ActionRequeue && !run.SawPreviewUnresolved {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
-	if run.AnyRetryable && (run.LastErr == nil || run.LastErr.Action != ActionStop) && !run.SawPreviewUnresolved && !payload.DeadlineAt.IsZero() {
+	if run.AnyRetryable && !run.SawPreviewUnresolved && !payload.DeadlineAt.IsZero() {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit transient failure (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
 	uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, ClipErrStageUpstream)

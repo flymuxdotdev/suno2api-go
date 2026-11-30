@@ -2138,6 +2138,62 @@ func TestRebuildVoiceSkipsFullAccounts(t *testing.T) {
 	}
 }
 
+// Full accounts cost nothing and are passed over without limit, but every
+// account whose speaker match refuses the voice has cost phrases read by the
+// cloning provider: the run stops after FailoverAttempts of those.
+func TestRebuildVoiceCapsSpeakerRefusalsButNotFullAccounts(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	origin := f.addAccount(t, "origin", 0, "tok-origin")
+	ctx := context.Background()
+	voice := f.seedVoice(t, key, origin, "en")
+	tuning := DefaultSunoTuning()
+	tuning.FailoverAttempts = 2
+	f.voiceUC.UseTuning(tuning)
+
+	// Priority order: four full accounts, then four that refuse the match.
+	var refusing []*SunoAccount
+	for i := 1; i <= 8; i++ {
+		tok := fmt.Sprintf("tok-%d", i)
+		acc := f.addAccount(t, fmt.Sprintf("acc-%d", i), i, tok)
+		if i <= 4 {
+			f.driver.fullSlots[tok] = true
+		} else {
+			refusing = append(refusing, acc)
+		}
+	}
+	f.driver.match = func(_ string, n int) *SunoVoiceVerificationResult {
+		return &SunoVoiceVerificationResult{ID: fmt.Sprintf("ver-r%d", n), Status: "rejected", RejectionReason: "voices_sound_different"}
+	}
+
+	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{origin.ID}, DeadlineAt: time.Now().Add(10 * time.Minute)})
+	if err == nil || !errors.Is(err, ErrVoiceVerificationRejected) {
+		t.Fatalf("rebuild = %v; want the speaker refusal", err)
+	}
+	attempts := f.logRepo.logs[len(f.logRepo.logs)-1].Attempts
+	if len(attempts) != 6 {
+		t.Fatalf("attempts = %d %+v; want 4 full accounts passed over, then 2 refusals", len(attempts), attempts)
+	}
+	for i, a := range attempts[:4] {
+		if a.Outcome != UsageErrNoAccount {
+			t.Errorf("attempt %d = %+v; want a full account logged as no_account", i, a)
+		}
+	}
+	for i, a := range attempts[4:] {
+		if a.Outcome != UsageErrContentRejected || a.AccountID != refusing[i].ID.String() {
+			t.Errorf("attempt %d = %+v; want a refusal on %s", i+4, a, refusing[i].Name)
+		}
+	}
+	if want := 2 * voiceBindPhraseAttempts; len(f.cloner.calls) != want {
+		t.Errorf("cloner calls = %d; want %d (two refusing accounts, %d phrases each)", len(f.cloner.calls), want, voiceBindPhraseAttempts)
+	}
+	for _, tok := range f.driver.tokensFor("phrase") {
+		if tok == "tok-7" || tok == "tok-8" {
+			t.Errorf("phrase read with %s after the refusal limit", tok)
+		}
+	}
+}
+
 // Only a failure another rebuild would hit unchanged takes the voice out of
 // service. Anything else leaves it for a later attempt.
 func TestRebuildVoicePermanentFailures(t *testing.T) {

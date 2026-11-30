@@ -186,10 +186,26 @@ func (uc *SunoVoiceUsecase) bind(ctx context.Context, voice *SunoVoice, p SunoVo
 	if len(candidates) == 0 {
 		return nil, nil, ErrVoiceNoAccount
 	}
+	// Every account whose speaker match refuses the voice has cost a phrase
+	// read by the cloning provider on each try. A full account costs nothing
+	// and is passed over freely, but refusals stop the run once there have
+	// been FailoverAttempts of them; the rebuild is tried again later.
+	rejectLimit := uc.currentTuning(ctx).FailoverAttempts
+	if rejectLimit <= 0 {
+		rejectLimit = DefaultSunoTuning().FailoverAttempts
+	}
+	rejected := 0
 	run := executeFailover(ctx, uc.failoverDeps(), candidates, SunoGatewayRoute{Operation: VoiceOperationRebind}, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoVoiceInstance, int, *SunoFailoverError) {
 		instance, berr := uc.bindOnAccount(ctx, voice, acc, sample, vocalEnd)
 		if berr != nil {
 			fe := classifySunoError(berr)
+			if errors.Is(berr, ErrVoiceVerificationRejected) {
+				if rejected++; rejected >= rejectLimit {
+					stop := *fe
+					stop.Action = ActionStop
+					fe = &stop
+				}
+			}
 			return nil, fe.StatusCode, fe
 		}
 		return instance, 0, nil

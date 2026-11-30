@@ -237,6 +237,25 @@ func (s *sunoAccountStateRepo) IsWAVDownloadCooledDown(ctx context.Context, acco
 	return true, val, nil
 }
 
+func (s *sunoAccountStateRepo) wavLosslessUnavailableKey(clipID string) string {
+	return redisKey("suno_wav_lossless_unavailable", clipID)
+}
+
+func (s *sunoAccountStateRepo) MarkWAVLosslessUnavailable(ctx context.Context, clipID string, ttl time.Duration) error {
+	if ttl <= 0 {
+		ttl = 30 * time.Minute
+	}
+	return s.rdb().Set(ctx, s.wavLosslessUnavailableKey(clipID), "1", ttl).Err()
+}
+
+func (s *sunoAccountStateRepo) IsWAVLosslessUnavailable(ctx context.Context, clipID string) (bool, error) {
+	n, err := s.rdb().Exists(ctx, s.wavLosslessUnavailableKey(clipID)).Result()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func (s *sunoAccountStateRepo) wavErrorKey(key string) string {
 	return redisKey("suno_wav_error", key)
 }

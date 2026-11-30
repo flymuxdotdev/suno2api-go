@@ -20,6 +20,12 @@ import (
 // nor fail over across healthy accounts.
 var ErrSunoMediaInvalid = errors.New("suno media invalid")
 
+// ErrSunoTransport marks a delivery failure the driver recognised as the
+// network's (for example an HTTP/2 stream reset or a TLS record error while
+// reading a response body) but whose own type the gateway cannot see. It is
+// classified as a transport failure like any net.Error.
+var ErrSunoTransport = errors.New("suno transport failure")
+
 // Unified failure classification for Suno upstream, token, proxy, transport,
 // and local gateway errors. Every retry/failover path (sync gateway, async
 // submit worker, and voice enrolment/rebuild) consumes *SunoFailoverError as
@@ -37,7 +43,8 @@ const (
 
 // FailureScope identifies who owns the fault: the request itself, the account's
 // health, a mismatch between the account's capabilities/capacity and this route,
-// or a gateway-local component.
+// or a gateway-local component or shared infrastructure (such as the media
+// CDN), which is never an account's fault.
 type FailureScope string
 
 const (
@@ -160,6 +167,18 @@ const SunoCodePreviewUnresolved = "preview_unresolved"
 // challenges a Studio request instead of forwarding it to Suno.
 const SunoCodeWAFChallenge = "waf_challenge"
 
+// SunoCodeWAVExportRejected is the code a driver answers with when Studio
+// refused a lossless WAV download for a reason the driver does not know.
+// It may be a passing state (such as a busy service): the export is tried
+// again, and neither the account nor its generations are held to it.
+const SunoCodeWAVExportRejected = "wav_export_rejected"
+
+// SunoCodeMediaDownloadFailed is the code a driver answers with when the
+// media CDN refused a download. The CDN is shared by every account, so a
+// refusal from it is never an account's fault, and another account would
+// meet the same answer.
+const SunoCodeMediaDownloadFailed = "media_download_failed"
+
 // Studio refusal phrases observed live on 2026-11-26 / 2026-11-28.
 const (
 	planLacksFeature = "isn't available on your current plan"
@@ -206,6 +225,20 @@ func classifyUpstreamParts(status int, code, msg string) *SunoFailoverError {
 	case code == SunoCodeWAFChallenge:
 		fe.Scope, fe.Action, fe.Effect = ScopeAccount, ActionFailover, EffectCooldown
 		fe.CooldownReason, fe.ErrType, fe.RetryableLater = cooldownUpstream, UsageErrUpstreamError, true
+	case code == SunoCodeWAVExportRejected:
+		// Owner-only export: try again later on the same account, without
+		// cooling it down for generation.
+		fe.Scope, fe.Action, fe.ErrType, fe.RetryableLater = ScopeGateway, ActionRequeue, UsageErrUpstreamError, true
+	case code == SunoCodeMediaDownloadFailed:
+		fe.ErrType = UsageErrUpstreamError
+		if status == http.StatusTooManyRequests || status >= 500 {
+			// A CDN fault. The CDN is the same for every account, so the
+			// download is tried again later rather than through the rest of
+			// the pool, and no account is penalised.
+			fe.Scope, fe.Action, fe.RetryableLater = ScopeGateway, ActionRequeue, true
+		}
+		// Any other refusal (gone, signed URL refused, bad range) would be
+		// the same on every account and on every try: stop.
 	case status == http.StatusUnauthorized:
 		fe.Scope, fe.Action, fe.Effect, fe.ErrType = ScopeAccount, ActionFailover, EffectAuthStrike, UsageErrAuthFailed
 	case status == http.StatusForbidden && strings.Contains(lower, planLacksFeature):
@@ -435,16 +468,19 @@ func classifySunoError(err error) *SunoFailoverError {
 	if isTransportError(err) {
 		return classifyTransportFailure(err)
 	}
-	// Unrecognized local/internal errors must never be blamed on an upstream
-	// account or cool down healthy pool members.
+	// An error nobody recognised is never blamed on an upstream account, and
+	// is not taken for a final answer either: it may be a network fault whose
+	// type got lost on the way. The caller tries again later, within its own
+	// deadline, and no healthy account is cooled down.
 	return &SunoFailoverError{
-		Stage:   StageGateway,
-		Scope:   ScopeGateway,
-		Action:  ActionStop,
-		Effect:  EffectNone,
-		ErrType: UsageErrUpstreamError,
-		Message: err.Error(),
-		Cause:   err,
+		Stage:          StageGateway,
+		Scope:          ScopeGateway,
+		Action:         ActionRequeue,
+		Effect:         EffectNone,
+		ErrType:        UsageErrUpstreamError,
+		Message:        err.Error(),
+		RetryableLater: true,
+		Cause:          err,
 	}
 }
 
@@ -453,6 +489,9 @@ func classifySunoError(err error) *SunoFailoverError {
 func isTransportError(err error) bool {
 	if err == nil {
 		return false
+	}
+	if errors.Is(err, ErrSunoTransport) {
+		return true
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) {

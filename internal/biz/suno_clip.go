@@ -218,6 +218,9 @@ type SunoMediaIngestPayload struct {
 	DeadlineAt   time.Time `json:"deadline_at"`
 	FinalAttempt bool      `json:"final_attempt,omitempty"`
 	Reingest     bool      `json:"reingest,omitempty"`
+	// CoverAttempt counts only the tries spent waiting for cover art, so
+	// that tries spent on the audio do not use up the cover's.
+	CoverAttempt int `json:"cover_attempt,omitempty"`
 }
 
 // SunoMIDIPayload is the Asynq payload for TaskSunoMIDI.
@@ -1170,8 +1173,9 @@ func (uc *SunoClipPipelineUsecase) IngestTestAudio(ctx context.Context, accountI
 // is where the media is given up, with the generation still on record as
 // complete.
 const (
-	// coverIngestMaxAttempts bounds how many media_ingest attempts wait for
-	// cover art once the main audio is already stored in ObjectStore.
+	// coverIngestMaxAttempts bounds how many tries cover art gets once the
+	// main audio is stored in ObjectStore, counted apart from the tries the
+	// audio took (SunoMediaIngestPayload.CoverAttempt).
 	coverIngestMaxAttempts = 3
 )
 
@@ -1284,11 +1288,13 @@ func (uc *SunoClipPipelineUsecase) IngestMedia(ctx context.Context, payload Suno
 		}
 	}
 	if coverErr != nil {
-		if payload.Attempt < coverIngestMaxAttempts && !payload.FinalAttempt && !uc.pastDeadline(payload.DeadlineAt) {
-			return uc.waitForIngest(ctx, clip, payload, coverErr)
+		next := payload
+		next.CoverAttempt++
+		if next.CoverAttempt < coverIngestMaxAttempts && !payload.FinalAttempt && !uc.pastDeadline(payload.DeadlineAt) {
+			return uc.waitForIngest(ctx, clip, next, coverErr)
 		}
 		log.Warn("suno clip cover ingest exhausted retries; completing with audio only",
-			"clip_id", clip.ClipID, "attempt", payload.Attempt, "err", coverErr)
+			"clip_id", clip.ClipID, "attempt", payload.Attempt, "cover_tries", next.CoverAttempt, "err", coverErr)
 	}
 
 	ready := ClipMediaReady
@@ -1327,10 +1333,11 @@ func (uc *SunoClipPipelineUsecase) waitForIngest(ctx context.Context, clip *Suno
 		AllowFromFailed: payload.Reingest,
 	})
 	if uc.queue != nil && uc.queue.EnqueueMediaIngest(ctx, SunoMediaIngestPayload{
-		ClipID:     clip.ClipID,
-		Attempt:    payload.Attempt + 1,
-		DeadlineAt: payload.DeadlineAt,
-		Reingest:   payload.Reingest,
+		ClipID:       clip.ClipID,
+		Attempt:      payload.Attempt + 1,
+		DeadlineAt:   payload.DeadlineAt,
+		Reingest:     payload.Reingest,
+		CoverAttempt: payload.CoverAttempt,
 	}, uc.withinDeadline(payload.DeadlineAt, ComputeIngestBackoff(payload.Attempt+1))) == nil {
 		return nil
 	}
