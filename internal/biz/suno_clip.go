@@ -40,12 +40,13 @@ const (
 	ClipErrStagePollTimeout   = "poll_timeout"
 	ClipErrStageMediaIngest   = "media_ingest_failed"
 
-	TaskSunoSubmitClip  = "suno:submit_clip"
-	TaskSunoPollClip    = "suno:poll_clip"
-	TaskSunoMediaIngest = "suno:media_ingest"
-	TaskSunoSweepClips  = "suno:sweep_clips"
-	TaskSunoMIDI        = "suno:midi"
-	TaskSunoExportWAV   = "suno:export_wav"
+	TaskSunoSubmitClip   = "suno:submit_clip"
+	TaskSunoPollClip     = "suno:poll_clip"
+	TaskSunoMediaIngest  = "suno:media_ingest"
+	TaskSunoSweepClips   = "suno:sweep_clips"
+	TaskSunoMIDI         = "suno:midi"
+	TaskSunoExportWAV    = "suno:export_wav"
+	TaskSunoCompatLyrics = "suno:compat_lyrics"
 
 	// How soon a clip is first asked about. How long it is asked for, and
 	// everything else an operator may change, is the tuning's.
@@ -242,13 +243,27 @@ type SunoExportWAVPayload struct {
 	GroupID *uuid.UUID `json:"group_id,omitempty"`
 }
 
-// SunoClipQueue enqueues asynchronous clip submission, polling, MIDI transcription, WAV export, and media ingestion tasks.
+// SunoCompatLyricsPayload is the Asynq payload for TaskSunoCompatLyrics.
+type SunoCompatLyricsPayload struct {
+	RequestID  string     `json:"request_id"`
+	TaskID     uuid.UUID  `json:"task_id"`
+	APIKeyID   uuid.UUID  `json:"api_key_id"`
+	APIKeyName string     `json:"api_key_name"`
+	GroupID    *uuid.UUID `json:"group_id,omitempty"`
+	Body       []byte     `json:"body"`
+	ClientIP   string     `json:"client_ip,omitempty"`
+	UserAgent  string     `json:"user_agent,omitempty"`
+	StartedAt  time.Time  `json:"started_at"`
+}
+
+// SunoClipQueue enqueues asynchronous clip submission, polling, MIDI transcription, WAV export, compat lyrics, and media ingestion tasks.
 type SunoClipQueue interface {
 	EnqueueSubmit(ctx context.Context, payload SunoSubmitClipPayload, delay time.Duration) error
 	EnqueuePoll(ctx context.Context, payload SunoPollClipPayload, delay time.Duration) error
 	EnqueueMediaIngest(ctx context.Context, payload SunoMediaIngestPayload, delay time.Duration) error
 	EnqueueMIDI(ctx context.Context, payload SunoMIDIPayload, delay time.Duration) error
 	EnqueueExportWAV(ctx context.Context, payload SunoExportWAVPayload) error
+	EnqueueCompatLyrics(ctx context.Context, payload SunoCompatLyricsPayload) error
 }
 
 // SunoMIDITranscriptionResult is returned by SunoMIDIDriver.TranscribeMIDI.
@@ -824,6 +839,14 @@ func (uc *SunoClipPipelineUsecase) EnqueueMIDI(ctx context.Context, payload Suno
 		return nil
 	}
 	return uc.queue.EnqueueMIDI(ctx, payload, delay)
+}
+
+// EnqueueCompatLyrics schedules an async Suno-API compat lyrics task.
+func (uc *SunoClipPipelineUsecase) EnqueueCompatLyrics(ctx context.Context, payload SunoCompatLyricsPayload) error {
+	if uc.queue == nil {
+		return nil
+	}
+	return uc.queue.EnqueueCompatLyrics(ctx, payload)
 }
 
 // firstPoll schedules a clip's first check.

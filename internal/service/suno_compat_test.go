@@ -145,4 +145,14 @@ func TestConvertCompatTaskShapes(t *testing.T) {
 	if lyricsObj["id"] != "task-2" || lyricsObj["title"] != "Ocean" || lyricsObj["text"] != "Waves crashing" {
 		t.Fatalf("unexpected lyrics map: %v", lyricsObj)
 	}
+
+	pendingLyricsTask := convertCompatTask(&biz.SunoCompatTask{
+		TaskID:   "task-3",
+		Action:   "LYRICS",
+		Status:   "SUBMITTED",
+		Progress: "0%",
+	})
+	if pendingLyricsTask.GetData() == nil || pendingLyricsTask.GetData().AsInterface() != nil {
+		t.Fatalf("pending LYRICS task data should serialize as JSON null, got %v", pendingLyricsTask.GetData())
+	}
 }

@@ -186,15 +186,19 @@ func convertCompatTask(t *biz.SunoCompatTask) *sunoapi.SunoAPITaskData {
 		FinishTime: float64(t.FinishTime),
 		Progress:   t.Progress,
 	}
-	if t.Lyrics != nil {
-		v, err := structpb.NewValue(map[string]any{
-			"id":     t.Lyrics.ID,
-			"status": t.Lyrics.Status,
-			"title":  t.Lyrics.Title,
-			"text":   t.Lyrics.Text,
-		})
-		if err == nil {
-			out.Data = v
+	if t.Action == "LYRICS" {
+		if t.Lyrics != nil {
+			v, err := structpb.NewValue(map[string]any{
+				"id":     t.Lyrics.ID,
+				"status": t.Lyrics.Status,
+				"title":  t.Lyrics.Title,
+				"text":   t.Lyrics.Text,
+			})
+			if err == nil {
+				out.Data = v
+			}
+		} else {
+			out.Data = structpb.NewNullValue()
 		}
 		return out
 	}

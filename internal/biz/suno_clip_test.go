@@ -370,9 +370,9 @@ func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before time.Time
 			continue
 		}
 		isUnsubmitted := t.Status == ClipUpstreamSubmitted && t.AccountID == nil
-		isStaleMIDI := t.Operation == "midi"
+		isStaleAsyncOp := t.Operation == "midi" || t.Operation == "lyrics"
 		isStaleQueued := t.Status == ClipUpstreamQueued
-		if !isUnsubmitted && !isStaleMIDI && !isStaleQueued {
+		if !isUnsubmitted && !isStaleAsyncOp && !isStaleQueued {
 			continue
 		}
 		out = append(out, cloneTask(t))
@@ -405,17 +405,18 @@ func (r *memSunoClipRepo) ListStale(_ context.Context, before time.Time, limit i
 }
 
 type memSunoClipQueue struct {
-	mu         sync.Mutex
-	submits    []SunoSubmitClipPayload
-	polls      []SunoPollClipPayload
-	ingests    []SunoMediaIngestPayload
-	midis      []SunoMIDIPayload
-	wavExports []SunoExportWAVPayload
+	mu           sync.Mutex
+	submits      []SunoSubmitClipPayload
+	polls        []SunoPollClipPayload
+	ingests      []SunoMediaIngestPayload
+	midis        []SunoMIDIPayload
+	wavExports   []SunoExportWAVPayload
+	compatLyrics []SunoCompatLyricsPayload
 	// delays holds the delay asked for each poll and ingest, in order.
 	delays []time.Duration
 	// pollErr and ingestErr make the matching enqueue fail, as a queue
 	// that cannot be reached would.
-	pollErr, ingestErr, midiErr, wavErr error
+	pollErr, ingestErr, midiErr, wavErr, compatLyricsErr error
 }
 
 func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, _ time.Duration) error {
@@ -443,6 +444,16 @@ func (q *memSunoClipQueue) EnqueueExportWAV(_ context.Context, p SunoExportWAVPa
 		return q.wavErr
 	}
 	q.wavExports = append(q.wavExports, p)
+	return nil
+}
+
+func (q *memSunoClipQueue) EnqueueCompatLyrics(_ context.Context, p SunoCompatLyricsPayload) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.compatLyricsErr != nil {
+		return q.compatLyricsErr
+	}
+	q.compatLyrics = append(q.compatLyrics, p)
 	return nil
 }
 

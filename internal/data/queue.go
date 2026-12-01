@@ -21,15 +21,17 @@ const (
 
 	// Asynq's own retries, spent on what a delivery cannot get past: a
 	// storage fault. What may pass is waited out by the task itself.
-	sunoSubmitMaxRetry         = 3
-	sunoPollMaxRetry           = 3
-	sunoIngestMaxRetry         = 5
-	sunoMIDIMaxRetry           = 3
-	sunoExportWAVMaxRetry      = 8
-	sunoExportWAVAttemptTime   = 90 * time.Second
-	sunoVoiceBindMaxRetry      = 4
-	sunoVoiceBindAttemptTime   = 6 * time.Minute
-	sunoVoiceRecordingMaxRetry = 3
+	sunoSubmitMaxRetry          = 3
+	sunoPollMaxRetry            = 3
+	sunoIngestMaxRetry          = 5
+	sunoMIDIMaxRetry            = 3
+	sunoExportWAVMaxRetry       = 8
+	sunoExportWAVAttemptTime    = 90 * time.Second
+	sunoCompatLyricsMaxRetry    = 2
+	sunoCompatLyricsAttemptTime = 90 * time.Second
+	sunoVoiceBindMaxRetry       = 4
+	sunoVoiceBindAttemptTime    = 6 * time.Minute
+	sunoVoiceRecordingMaxRetry  = 3
 )
 
 type mailQueue struct {
@@ -278,6 +280,24 @@ func (q *sunoClipQueue) EnqueueVoiceFromAudio(ctx context.Context, p biz.SunoVoi
 		opts = append(opts, asynq.ProcessIn(delay))
 	}
 	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoVoiceFromAudio, raw), opts...)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
+}
+
+// EnqueueCompatLyrics schedules an asynchronous Suno-API compat lyrics task.
+func (q *sunoClipQueue) EnqueueCompatLyrics(ctx context.Context, p biz.SunoCompatLyricsPayload) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	opts := []asynq.Option{
+		asynq.TaskID("suno:compat_lyrics:" + p.TaskID.String()),
+		asynq.MaxRetry(sunoCompatLyricsMaxRetry),
+		asynq.Timeout(sunoCompatLyricsAttemptTime),
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoCompatLyrics, raw), opts...)
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
 	}

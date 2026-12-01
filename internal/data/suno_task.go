@@ -188,7 +188,7 @@ func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before time.Time,
 					sunotask.AccountIDIsNil(),
 				),
 				sunotask.And(
-					sunotask.OperationEQ("midi"),
+					sunotask.OperationIn("midi", "lyrics"),
 					sunotask.StatusNotIn(
 						biz.ClipUpstreamComplete,
 						biz.ClipUpstreamError,

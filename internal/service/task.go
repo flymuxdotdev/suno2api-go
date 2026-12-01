@@ -39,6 +39,7 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoMediaIngest, s.ingestSunoMedia)
 	mux.HandleFunc(biz.TaskSunoMIDI, s.processSunoMIDI)
 	mux.HandleFunc(biz.TaskSunoExportWAV, s.exportSunoWAV)
+	mux.HandleFunc(biz.TaskSunoCompatLyrics, s.processSunoCompatLyrics)
 	mux.HandleFunc(biz.TaskSunoVoiceBind, s.rebuildSunoVoice)
 	mux.HandleFunc(biz.TaskSunoVoiceRecording, s.processSunoVoiceRecording)
 	mux.HandleFunc(biz.TaskSunoVoiceFromAudio, s.processSunoVoiceFromAudio)
@@ -124,6 +125,17 @@ func (s *TaskService) exportSunoWAV(ctx context.Context, t *asynq.Task) error {
 	retried, _ := asynq.GetRetryCount(ctx)
 	maxRetry, _ := asynq.GetMaxRetry(ctx)
 	return s.gateway.ProcessExportWAV(ctx, p, retried, maxRetry)
+}
+
+func (s *TaskService) processSunoCompatLyrics(ctx context.Context, t *asynq.Task) error {
+	if s.gateway == nil {
+		return nil
+	}
+	var p biz.SunoCompatLyricsPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.gateway.ProcessCompatLyrics(ctx, p)
 }
 
 func (s *TaskService) sweepSunoClips(ctx context.Context, _ *asynq.Task) error {
@@ -252,6 +264,14 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		var p biz.SunoExportWAVPayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
 			s.gateway.AbandonExportWAV(fctx, p, err)
+		}
+	case biz.TaskSunoCompatLyrics:
+		if s.gateway == nil {
+			return
+		}
+		var p biz.SunoCompatLyricsPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.gateway.AbandonCompatLyrics(fctx, p, err)
 		}
 	case biz.TaskSunoVoiceRecording:
 		if s.voices == nil {

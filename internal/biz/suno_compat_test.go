@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -157,4 +158,245 @@ func TestGatewayUsageLogRecordsClientPathAndModelMapping(t *testing.T) {
 	if logged.Model != "v6" {
 		t.Fatalf("Model = %q; want %q", logged.Model, "v6")
 	}
+}
+
+func newAsyncCompatFixture(t *testing.T) (*gatewayFixture, *memSunoTaskRepo, *memSunoClipQueue) {
+	t.Helper()
+	f := newGatewayFixture()
+	taskRepo := newMemSunoTaskRepo()
+	clipRepo := newMemSunoClipRepo()
+	queue := &memSunoClipQueue{}
+	pipeline := NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, stubCompatObjectStore{}, nil, nil, nil, nil)
+	f.uc.pipeline = pipeline
+	return f, taskRepo, queue
+}
+
+func TestSubmitCompatLyricsAsyncAndProcess(t *testing.T) {
+	ctx := context.Background()
+	f, taskRepo, queue := newAsyncCompatFixture(t)
+	rawKey, key := f.addKey(t, "k-lyrics")
+	acc := f.addAccount(t, "acc-lyrics", 10, "tok-lyrics")
+
+	driverCalls := 0
+	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		driverCalls++
+		if req.Method != http.MethodPost || req.Path != "/v0/lyrics" {
+			t.Fatalf("driver received %s %s; want POST /v0/lyrics", req.Method, req.Path)
+		}
+		return &SunoUpstreamResponse{
+			StatusCode:  http.StatusOK,
+			ContentType: "application/json",
+			Body:        []byte(`{"title":"Autumn Rain","text":"[Verse 1]\nSoft rain falls in Kyoto"}`),
+		}, nil
+	}
+
+	reqID := "req-compat-lyrics-1"
+	taskIDStr, errResp := f.uc.SubmitCompatLyrics(ctx, SunoGatewayRequest{
+		RequestID:   reqID,
+		Method:      http.MethodPost,
+		Path:        "/v0/lyrics",
+		ClientPath:  "/suno/submit/LYRICS",
+		ContentType: "application/json",
+		Body:        []byte(`{"prompt":"autumn rain in Kyoto"}`),
+		BearerToken: rawKey,
+		ClientIP:    "127.0.0.1",
+		UserAgent:   "test-agent",
+		Route: &SunoGatewayRoute{
+			Operation:    "lyrics",
+			Capability:   SunoCapAudio,
+			AffinityMode: AffinityNone,
+			FreeCredits:  true,
+		},
+	})
+	if errResp != nil {
+		t.Fatalf("SubmitCompatLyrics returned error: %+v", errResp)
+	}
+	taskID, err := uuid.Parse(taskIDStr)
+	if err != nil {
+		t.Fatalf("invalid task_id %q: %v", taskIDStr, err)
+	}
+	if driverCalls != 0 {
+		t.Fatalf("SubmitCompatLyrics called upstream synchronously (%d calls); want 0", driverCalls)
+	}
+	if len(queue.compatLyrics) != 1 {
+		t.Fatalf("enqueued compat lyrics tasks = %d; want 1", len(queue.compatLyrics))
+	}
+	payload := queue.compatLyrics[0]
+	if payload.TaskID != taskID || payload.RequestID != reqID || payload.APIKeyID != key.ID {
+		t.Fatalf("unexpected payload: %+v", payload)
+	}
+
+	// Fetch before worker executes: must be SUBMITTED with no lyrics yet.
+	pendingItems, ferr := f.uc.FetchCompatTasks(ctx, rawKey, []string{taskIDStr}, true)
+	if ferr != nil || len(pendingItems) != 1 {
+		t.Fatalf("FetchCompatTasks pending: items=%d err=%+v", len(pendingItems), ferr)
+	}
+	if pendingItems[0].Action != "LYRICS" || pendingItems[0].Status != "SUBMITTED" || pendingItems[0].Progress != "0%" || pendingItems[0].Lyrics != nil {
+		t.Fatalf("unexpected pending task view: %+v", pendingItems[0])
+	}
+
+	// Initial usage log records the Suno-API path and running status.
+	runningLog, err := f.logRepo.GetByRequestID(ctx, reqID)
+	if err != nil || runningLog == nil {
+		t.Fatalf("initial usage log missing: %v", err)
+	}
+	if runningLog.Endpoint != "POST /suno/submit/LYRICS" || runningLog.Status != UsageStatusRunning || runningLog.TaskID != taskIDStr {
+		t.Fatalf("unexpected initial usage log: %+v", runningLog)
+	}
+
+	// Execute background worker task.
+	if err := f.uc.ProcessCompatLyrics(ctx, payload); err != nil {
+		t.Fatalf("ProcessCompatLyrics failed: %v", err)
+	}
+	if driverCalls != 1 {
+		t.Fatalf("driverCalls = %d; want 1", driverCalls)
+	}
+
+	// Fetch after worker executes: must be SUCCESS with title + text.
+	doneItems, ferr := f.uc.FetchCompatTasks(ctx, rawKey, []string{taskIDStr}, true)
+	if ferr != nil || len(doneItems) != 1 {
+		t.Fatalf("FetchCompatTasks done: items=%d err=%+v", len(doneItems), ferr)
+	}
+	got := doneItems[0]
+	if got.Action != "LYRICS" || got.Status != "SUCCESS" || got.Progress != "100%" || got.FinishTime == 0 {
+		t.Fatalf("unexpected completed task view: %+v", got)
+	}
+	if got.Lyrics == nil || got.Lyrics.Title != "Autumn Rain" || got.Lyrics.Text != "[Verse 1]\nSoft rain falls in Kyoto" || got.Lyrics.Status != "complete" {
+		t.Fatalf("unexpected lyrics payload: %+v", got.Lyrics)
+	}
+
+	// Stored task has AccountID and complete status.
+	stored, err := taskRepo.Get(ctx, taskID)
+	if err != nil || stored.AccountID == nil || *stored.AccountID != acc.ID {
+		t.Fatalf("stored task missing account attribution: task=%+v err=%v", stored, err)
+	}
+
+	// Usage log settled as success with account attribution.
+	settledLog, err := f.logRepo.GetByRequestID(ctx, reqID)
+	if err != nil || settledLog == nil {
+		t.Fatalf("settled usage log missing: %v", err)
+	}
+	if settledLog.Status != UsageStatusSuccess || settledLog.AccountID == nil || *settledLog.AccountID != acc.ID || len(settledLog.Attempts) != 1 {
+		t.Fatalf("unexpected settled usage log: %+v", settledLog)
+	}
+
+	// Duplicate delivery is a no-op and does not invoke upstream again.
+	if err := f.uc.ProcessCompatLyrics(ctx, payload); err != nil {
+		t.Fatalf("duplicate ProcessCompatLyrics failed: %v", err)
+	}
+	if driverCalls != 1 {
+		t.Fatalf("duplicate delivery triggered upstream again: driverCalls=%d", driverCalls)
+	}
+}
+
+func TestSubmitCompatLyricsFailureAbandonAndEnqueueError(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("upstream failure marks task FAILURE and settles usage log", func(t *testing.T) {
+		f, _, queue := newAsyncCompatFixture(t)
+		rawKey, _ := f.addKey(t, "k-fail")
+		f.addAccount(t, "acc-fail", 10, "tok-fail")
+		f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+			return &SunoUpstreamResponse{
+				StatusCode:  http.StatusBadGateway,
+				ContentType: "application/json",
+				Body:        []byte(`{"error":"upstream lyrics down","code":"upstream_error"}`),
+			}, nil
+		}
+
+		reqID := "req-compat-lyrics-fail"
+		taskIDStr, errResp := f.uc.SubmitCompatLyrics(ctx, SunoGatewayRequest{
+			RequestID:   reqID,
+			Method:      http.MethodPost,
+			Path:        "/v0/lyrics",
+			ClientPath:  "/suno/submit/LYRICS",
+			ContentType: "application/json",
+			Body:        []byte(`{"prompt":"fail test"}`),
+			BearerToken: rawKey,
+		})
+		if errResp != nil {
+			t.Fatalf("SubmitCompatLyrics returned error: %+v", errResp)
+		}
+		if err := f.uc.ProcessCompatLyrics(ctx, queue.compatLyrics[0]); err != nil {
+			t.Fatalf("ProcessCompatLyrics returned err: %v", err)
+		}
+
+		items, ferr := f.uc.FetchCompatTasks(ctx, rawKey, []string{taskIDStr}, true)
+		if ferr != nil || len(items) != 1 {
+			t.Fatalf("FetchCompatTasks failed: items=%d err=%+v", len(items), ferr)
+		}
+		if items[0].Status != "FAILURE" || items[0].FailReason == "" || items[0].FinishTime == 0 {
+			t.Fatalf("expected FAILURE with fail_reason, got %+v", items[0])
+		}
+		logged, err := f.logRepo.GetByRequestID(ctx, reqID)
+		if err != nil || logged == nil || logged.Status != UsageStatusFailed {
+			t.Fatalf("expected failed usage log, got %+v err=%v", logged, err)
+		}
+	})
+
+	t.Run("AbandonCompatLyrics marks exhausted task FAILURE", func(t *testing.T) {
+		f, _, queue := newAsyncCompatFixture(t)
+		rawKey, _ := f.addKey(t, "k-abandon")
+		f.addAccount(t, "acc-abandon", 10, "tok-abandon")
+
+		reqID := "req-compat-lyrics-abandon"
+		taskIDStr, errResp := f.uc.SubmitCompatLyrics(ctx, SunoGatewayRequest{
+			RequestID:   reqID,
+			Method:      http.MethodPost,
+			Path:        "/v0/lyrics",
+			ClientPath:  "/suno/submit/LYRICS",
+			ContentType: "application/json",
+			Body:        []byte(`{"prompt":"abandon test"}`),
+			BearerToken: rawKey,
+		})
+		if errResp != nil {
+			t.Fatalf("SubmitCompatLyrics returned error: %+v", errResp)
+		}
+		f.uc.AbandonCompatLyrics(ctx, queue.compatLyrics[0], errors.New("worker retries exhausted"))
+
+		items, ferr := f.uc.FetchCompatTasks(ctx, rawKey, []string{taskIDStr}, true)
+		if ferr != nil || len(items) != 1 {
+			t.Fatalf("FetchCompatTasks failed: items=%d err=%+v", len(items), ferr)
+		}
+		if items[0].Status != "FAILURE" || items[0].FailReason == "" {
+			t.Fatalf("expected FAILURE after abandon, got %+v", items[0])
+		}
+		logged, err := f.logRepo.GetByRequestID(ctx, reqID)
+		if err != nil || logged == nil || logged.Status != UsageStatusFailed {
+			t.Fatalf("expected failed usage log after abandon, got %+v err=%v", logged, err)
+		}
+	})
+
+	t.Run("enqueue failure rolls back task and returns 500", func(t *testing.T) {
+		f, taskRepo, queue := newAsyncCompatFixture(t)
+		queue.compatLyricsErr = errors.New("redis unavailable")
+		rawKey, _ := f.addKey(t, "k-qerr")
+		f.addAccount(t, "acc-qerr", 10, "tok-qerr")
+
+		reqID := "req-compat-lyrics-qerr"
+		_, errResp := f.uc.SubmitCompatLyrics(ctx, SunoGatewayRequest{
+			RequestID:   reqID,
+			Method:      http.MethodPost,
+			Path:        "/v0/lyrics",
+			ClientPath:  "/suno/submit/LYRICS",
+			ContentType: "application/json",
+			Body:        []byte(`{"prompt":"qerr test"}`),
+			BearerToken: rawKey,
+		})
+		if errResp == nil || errResp.StatusCode != http.StatusInternalServerError {
+			t.Fatalf("expected 500 on enqueue error, got %+v", errResp)
+		}
+		logged, err := f.logRepo.GetByRequestID(ctx, reqID)
+		if err != nil || logged == nil || logged.Status != UsageStatusFailed {
+			t.Fatalf("expected failed usage log on enqueue error, got %+v err=%v", logged, err)
+		}
+		taskID, err := uuid.Parse(logged.TaskID)
+		if err != nil {
+			t.Fatalf("logged TaskID invalid: %q (%v)", logged.TaskID, err)
+		}
+		stored, err := taskRepo.Get(ctx, taskID)
+		if err != nil || stored.Status != ClipUpstreamError {
+			t.Fatalf("expected rolled-back task in error status, got %+v err=%v", stored, err)
+		}
+	})
 }

@@ -167,28 +167,46 @@ func buildSunoAPICases(st *probeState) []probeCase {
 			Suite: "sunoapi", Name: "sunoapi_lyrics_submit_and_fetch", Endpoint: "POST /suno/submit/{LYRICS,lyrics} + /suno/fetch",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				// 1. Uppercase /suno/submit/LYRICS (exact flymux plugin call).
+				t0 := time.Now()
 				taskID, err := sunoAPISubmit(ctx, c, "LYRICS", map[string]any{
 					"prompt":            "A warm acoustic folk song about autumn rain in Kyoto",
 					"make_instrumental": false,
 				})
+				submitElapsed := time.Since(t0).Round(time.Millisecond)
 				if err != nil {
 					return "", fmt.Errorf("submit LYRICS: %w", err)
 				}
 
-				// 2. Batch fetch via POST /suno/fetch (mixed with unknown ID to verify tolerance).
+				// 2. Poll via POST /suno/fetch until SUCCESS.
+				polled, states, err := pollSunoAPITask(ctx, c, taskID, st.taskTimeout)
+				if err != nil {
+					return "", fmt.Errorf("poll LYRICS: %w", err)
+				}
+				lyr, err := validateSunoAPILyricsTask(polled, taskID)
+				if err != nil {
+					return "", fmt.Errorf("polled lyrics payload: %w", err)
+				}
+
+				// 3. Batch fetch via POST /suno/fetch (mixed with unknown ID to verify tolerance).
+				// New API / flymux answer the whole batch with 404 task_not_found
+				// when any id is unknown; fall back to the known id alone there.
+				batchNote := "mixed-ids tolerated"
 				items, err := sunoAPIFetchBatch(ctx, c, []string{taskID, "nonexistent-id"})
+				if err != nil && strings.Contains(err.Error(), "task_not_found") {
+					batchNote = "mixed-ids rejected (404), known id only"
+					items, err = sunoAPIFetchBatch(ctx, c, []string{taskID})
+				}
 				if err != nil {
 					return "", fmt.Errorf("batch fetch lyrics: %w", err)
 				}
 				if len(items) != 1 {
 					return "", fmt.Errorf("batch fetch lyrics returned %d items; want 1", len(items))
 				}
-				lyr, err := validateSunoAPILyricsTask(&items[0], taskID)
-				if err != nil {
+				if _, err := validateSunoAPILyricsTask(&items[0], taskID); err != nil {
 					return "", fmt.Errorf("batch lyrics payload: %w", err)
 				}
 
-				// 3. Single fetch via GET /suno/fetch/{id}.
+				// 4. Single fetch via GET /suno/fetch/{id}.
 				one, err := sunoAPIFetchOne(ctx, c, taskID)
 				if err != nil {
 					return "", fmt.Errorf("single fetch lyrics: %w", err)
@@ -197,24 +215,25 @@ func buildSunoAPICases(st *probeState) []probeCase {
 					return "", fmt.Errorf("single fetch lyrics payload: %w", err)
 				}
 
-				// 4. Lowercase /suno/submit/lyrics (Suno-API Swagger path).
+				// 5. Lowercase /suno/submit/lyrics (Suno-API Swagger path).
 				taskID2, err := sunoAPISubmit(ctx, c, "lyrics", map[string]any{
 					"prompt": "一首关于海边日落的轻快流行歌",
 				})
 				if err != nil {
 					return "", fmt.Errorf("submit lowercase lyrics: %w", err)
 				}
-				one2, err := sunoAPIFetchOne(ctx, c, taskID2)
+				polled2, states2, err := pollSunoAPITask(ctx, c, taskID2, st.taskTimeout)
 				if err != nil {
-					return "", fmt.Errorf("fetch lowercase lyrics: %w", err)
+					return "", fmt.Errorf("poll lowercase lyrics: %w", err)
 				}
-				lyr2, err := validateSunoAPILyricsTask(one2, taskID2)
+				lyr2, err := validateSunoAPILyricsTask(polled2, taskID2)
 				if err != nil {
 					return "", fmt.Errorf("lowercase lyrics payload: %w", err)
 				}
 
-				return fmt.Sprintf("LYRICS=%s (%d chars, title=%q) + lyrics=%s (%d chars)",
-					shortProbeID(taskID), len(lyr.Text), lyr.Title, shortProbeID(taskID2), len(lyr2.Text)), nil
+				return fmt.Sprintf("LYRICS=%s submit=%s states=%s (%d chars, title=%q) + lyrics=%s states=%s (%d chars) batch=%s",
+					shortProbeID(taskID), submitElapsed, strings.Join(states, "->"), len(lyr.Text), lyr.Title,
+					shortProbeID(taskID2), strings.Join(states2, "->"), len(lyr2.Text), batchNote), nil
 			},
 		},
 		{
@@ -515,8 +534,12 @@ func validateSunoAPITimestamps(item *sunoAPITaskItem) error {
 	if _, err := checkNum("submit_time", item.SubmitTime); err != nil {
 		return err
 	}
-	if _, err := checkNum("start_time", item.StartTime); err != nil {
-		return err
+	// New API / flymux fetch results carry no start_time; check it only when
+	// the gateway returns one.
+	if strings.TrimSpace(string(item.StartTime)) != "" {
+		if _, err := checkNum("start_time", item.StartTime); err != nil {
+			return err
+		}
 	}
 	if _, err := checkNum("finish_time", item.FinishTime); err != nil {
 		return err
@@ -528,7 +551,9 @@ func validateSunoAPILyricsTask(item *sunoAPITaskItem, wantTaskID string) (*sunoA
 	if item.TaskID != wantTaskID {
 		return nil, fmt.Errorf("task_id=%q; want %q", item.TaskID, wantTaskID)
 	}
-	if item.Action != "LYRICS" {
+	// Callers know the action they submitted, and gateways such as New API /
+	// flymux omit it from fetch results, so only a present value is checked.
+	if item.Action != "" && item.Action != "LYRICS" {
 		return nil, fmt.Errorf("action=%q; want LYRICS", item.Action)
 	}
 	if item.Status != "SUCCESS" {
@@ -557,7 +582,9 @@ func validateSunoAPIMusicTask(ctx context.Context, c *probeClient, item *sunoAPI
 	if item.TaskID != wantTaskID {
 		return nil, "", fmt.Errorf("task_id=%q; want %q", item.TaskID, wantTaskID)
 	}
-	if item.Action != "MUSIC" {
+	// Callers know the action they submitted, and gateways such as New API /
+	// flymux omit it from fetch results, so only a present value is checked.
+	if item.Action != "" && item.Action != "MUSIC" {
 		return nil, "", fmt.Errorf("action=%q; want MUSIC", item.Action)
 	}
 	if item.Status != "SUCCESS" {
