@@ -382,6 +382,16 @@ export type StartOidcRequest = {
     redirect?: string;
 };
 
+export type SunoModelMappingSettings = {
+    /**
+     * Global pure-rewrite model mapping rules (source pattern -> target model).
+     * Trailing '*' wildcard is allowed in keys. Does not act as a whitelist.
+     */
+    modelMapping: {
+        [key: string]: string;
+    };
+};
+
 export type SunoTuningSettings = {
     /**
      * Accounts tried one after another for one request (at least 1; default 3).
@@ -430,6 +440,7 @@ export type SystemSettings = {
     mail: MailSettings;
     voice: VoiceSettings;
     sunoTuning: SunoTuningSettings;
+    sunoModelMapping: SunoModelMappingSettings;
 };
 
 export type TestMailSettingsRequest = {
@@ -522,6 +533,94 @@ export type VoiceTestResult = {
     provider: string;
     latencyMs: string;
     error: string;
+};
+
+export type SunoApiFetchBatchRequest = {
+    ids?: Array<string>;
+};
+
+export type SunoApiFetchBatchResponse = {
+    code: string;
+    message: string;
+    data: Array<SunoApiTaskData>;
+};
+
+export type SunoApiFetchOneResponse = {
+    code: string;
+    message: string;
+    data: SunoApiTaskData;
+};
+
+export type SunoApiSubmitRequest = {
+    /**
+     * Inspiration/simple-mode prompt for MUSIC generation.
+     */
+    gpt_description_prompt?: string;
+    /**
+     * Custom-mode lyrics for MUSIC, or topic prompt for LYRICS.
+     */
+    prompt?: string;
+    /**
+     * Model version label (e.g. "chirp-v3-0", "v6", "v6-mini").
+     */
+    mv?: string;
+    /**
+     * Song title.
+     */
+    title?: string;
+    /**
+     * Style/genre tags.
+     */
+    tags?: string;
+    /**
+     * Styles to exclude.
+     */
+    negative_tags?: string;
+    /**
+     * Seconds into continue_clip_id to extend from.
+     */
+    continue_at?: number;
+    /**
+     * Existing clip ID to extend.
+     */
+    continue_clip_id?: string;
+    /**
+     * Optional legacy task ID field (accepted for compatibility).
+     */
+    task_id?: string;
+    /**
+     * Whether to generate an instrumental track.
+     */
+    make_instrumental?: boolean;
+    /**
+     * Optional webhook URL (accepted for compatibility; ignored).
+     */
+    notify_hook?: string;
+};
+
+export type SunoApiSubmitResponse = {
+    code: string;
+    message: string;
+    data: string;
+};
+
+export type SunoApiTaskData = {
+    task_id: string;
+    action: string;
+    status: string;
+    fail_reason: string;
+    /**
+     * Unix timestamps in seconds. Typed as double so protojson emits JSON numbers
+     * (rather than quoted int64 strings) for compatibility with Suno-API clients.
+     */
+    submit_time: number;
+    start_time: number;
+    finish_time: number;
+    progress: string;
+    /**
+     * Array of clip objects for MUSIC tasks, or lyrics object for LYRICS tasks.
+     */
+    data: unknown;
 };
 
 /**
@@ -2825,6 +2924,7 @@ export type SystemSettingsWritable = {
     mail: MailSettingsWritable;
     voice: VoiceSettingsWritable;
     sunoTuning: SunoTuningSettings;
+    sunoModelMapping: SunoModelMappingSettings;
 };
 
 export type TestMailSettingsRequestWritable = {
@@ -3186,6 +3286,22 @@ export type TestOidcSettingsResponses = {
 };
 
 export type TestOidcSettingsResponse = TestOidcSettingsResponses[keyof TestOidcSettingsResponses];
+
+export type UpdateSunoModelMappingSettingsData = {
+    body: SunoModelMappingSettings;
+    path?: never;
+    query?: never;
+    url: '/api/admin/settings/suno-model-mapping';
+};
+
+export type UpdateSunoModelMappingSettingsResponses = {
+    /**
+     * OK
+     */
+    200: SunoModelMappingSettings;
+};
+
+export type UpdateSunoModelMappingSettingsResponse = UpdateSunoModelMappingSettingsResponses[keyof UpdateSunoModelMappingSettingsResponses];
 
 export type UpdateSunoTuningSettingsData = {
     body: SunoTuningSettings;
@@ -4041,6 +4157,61 @@ export type VerifyEmailResponses = {
      */
     200: unknown;
 };
+
+export type FetchBatchData = {
+    body: SunoApiFetchBatchRequest;
+    path?: never;
+    query?: never;
+    url: '/suno/fetch';
+};
+
+export type FetchBatchResponses = {
+    /**
+     * OK
+     */
+    200: SunoApiFetchBatchResponse;
+};
+
+export type FetchBatchResponse = FetchBatchResponses[keyof FetchBatchResponses];
+
+export type FetchOneData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/suno/fetch/{id}';
+};
+
+export type FetchOneResponses = {
+    /**
+     * OK
+     */
+    200: SunoApiFetchOneResponse;
+};
+
+export type FetchOneResponse = FetchOneResponses[keyof FetchOneResponses];
+
+export type SubmitData = {
+    body: SunoApiSubmitRequest;
+    path: {
+        /**
+         * Action path parameter ("MUSIC" or "LYRICS", case-insensitive).
+         */
+        action: string;
+    };
+    query?: never;
+    url: '/suno/submit/{action}';
+};
+
+export type SubmitResponses = {
+    /**
+     * OK
+     */
+    200: SunoApiSubmitResponse;
+};
+
+export type SubmitResponse = SubmitResponses[keyof SubmitResponses];
 
 export type V0CreateAudioData = {
     body: V0CreateAudioRequest;

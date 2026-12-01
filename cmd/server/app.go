@@ -52,6 +52,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	mailTester := data.NewMailTester()
 	voiceClonerFactory := data.NewVoiceClonerFactory()
 	tuningStore := biz.NewSunoTuningStore(settingRepo)
+	modelMappingStore := biz.NewSunoModelMappingStore(settingRepo)
 
 	sunoAccountRepo := data.NewSunoAccountRepo(d)
 	sunoAccountStateRepo := data.NewSunoAccountStateRepo(d)
@@ -74,6 +75,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	userUC := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo, adminAPIKeyRepo, settingRepo)
 	roleUC := biz.NewRoleUsecase(roleRepo, authStateRepo)
 	settingUC := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, captchaProvider, objectStorageTester, mailTester, voiceClonerFactory, tuningStore)
+	settingUC.SetModelMappingStore(modelMappingStore)
 	settingUC.SetOnAuthSettingsSaved(authUC.InvalidateAuthSettingsCache)
 	healthUC := biz.NewHealthUsecase(healthRepo)
 	captchaSolver := biz.NewCaptchaSolver(settingRepo, box, captchaProvider)
@@ -101,6 +103,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	audioConverter := data.NewAudioConverter()
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)
 	sunoGatewayUC.UseTuningSource(tuningStore)
+	sunoGatewayUC.UseModelMappingSource(modelMappingStore)
 	sunoGatewayUC.UseGroups(sunoGroupRepo)
 	sunoGatewayUC.UseAudioConverter(audioConverter)
 
@@ -126,6 +129,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	sunoGatewayUC.UseVoices(sunoVoiceUC)
 
 	// HTTP services & server.
+	sunoGatewaySvc := service.NewSunoGatewayService(sunoGatewayUC, ipResolver)
 	services := &server.Services{
 		Auth:          service.NewAuthService(authUC, cookies, ipResolver),
 		Account:       service.NewAccountService(accountUC, cookies, ipResolver),
@@ -138,7 +142,8 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 		SunoProxy:     service.NewSunoProxyService(sunoProxyUC),
 		SunoAPIKey:    service.NewSunoAPIKeyService(sunoAPIKeyUC),
 		SunoUsage:     service.NewSunoUsageService(sunoUsageUC),
-		SunoGateway:   service.NewSunoGatewayService(sunoGatewayUC, ipResolver),
+		SunoGateway:   sunoGatewaySvc,
+		SunoAPICompat: service.NewSunoAPICompatService(sunoGatewaySvc, sunoGatewayUC, ipResolver),
 		Docs:          service.NewDocsService(authUC, cookies),
 		Authenticator: service.NewAuthenticator(authUC, cookies).WithV0Keys(sunoAPIKeyUC),
 	}

@@ -366,6 +366,25 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/iam.v1.OidcTestResult'
+    /api/admin/settings/suno-model-mapping:
+        put:
+            tags:
+                - SettingService
+            description: UpdateSunoModelMappingSettings saves global gateway-wide model rewrite rules.
+            operationId: SettingService_UpdateSunoModelMappingSettings
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/iam.v1.SunoModelMappingSettings'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.SunoModelMappingSettings'
     /api/admin/settings/suno-tuning:
         put:
             tags:
@@ -1391,6 +1410,70 @@ paths:
                 "200":
                     description: OK
                     content: {}
+    /suno/fetch:
+        post:
+            tags:
+                - SunoAPICompatService
+            description: Batch-fetches task statuses and clip/lyrics payloads by task IDs.
+            operationId: SunoAPICompatService_FetchBatch
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.sunoapi.SunoAPIFetchBatchRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.sunoapi.SunoAPIFetchBatchResponse'
+    /suno/fetch/{id}:
+        get:
+            tags:
+                - SunoAPICompatService
+            description: Fetches a single task status and clip/lyrics payload by task ID.
+            operationId: SunoAPICompatService_FetchOne
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.sunoapi.SunoAPIFetchOneResponse'
+    /suno/submit/{action}:
+        post:
+            tags:
+                - SunoAPICompatService
+            description: Submits a MUSIC or LYRICS task. `:action` is case-insensitive (`MUSIC` or `LYRICS`).
+            operationId: SunoAPICompatService_Submit
+            parameters:
+                - name: action
+                  in: path
+                  description: Action path parameter ("MUSIC" or "LYRICS", case-insensitive).
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.sunoapi.SunoAPISubmitRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.sunoapi.SunoAPISubmitResponse'
     /v0/audio:
         post:
             tags:
@@ -2864,6 +2947,16 @@ components:
                 redirect:
                     type: string
                     description: Post-login path on this site to return to after the provider redirects back.
+        iam.v1.SunoModelMappingSettings:
+            type: object
+            properties:
+                modelMapping:
+                    type: object
+                    additionalProperties:
+                        type: string
+                    description: |-
+                        Global pure-rewrite model mapping rules (source pattern -> target model).
+                         Trailing '*' wildcard is allowed in keys. Does not act as a whitelist.
         iam.v1.SunoTuningSettings:
             type: object
             properties:
@@ -2947,6 +3040,8 @@ components:
                     $ref: '#/components/schemas/iam.v1.VoiceSettings'
                 sunoTuning:
                     $ref: '#/components/schemas/iam.v1.SunoTuningSettings'
+                sunoModelMapping:
+                    $ref: '#/components/schemas/iam.v1.SunoModelMappingSettings'
         iam.v1.TestMailSettingsRequest:
             type: object
             properties:
@@ -3075,6 +3170,111 @@ components:
                     type: string
                 error:
                     type: string
+        suno.sunoapi.SunoAPIFetchBatchRequest:
+            type: object
+            properties:
+                ids:
+                    type: array
+                    items:
+                        type: string
+        suno.sunoapi.SunoAPIFetchBatchResponse:
+            type: object
+            properties:
+                code:
+                    type: string
+                message:
+                    type: string
+                data:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/suno.sunoapi.SunoAPITaskData'
+        suno.sunoapi.SunoAPIFetchOneResponse:
+            type: object
+            properties:
+                code:
+                    type: string
+                message:
+                    type: string
+                data:
+                    $ref: '#/components/schemas/suno.sunoapi.SunoAPITaskData'
+        suno.sunoapi.SunoAPISubmitRequest:
+            type: object
+            properties:
+                action:
+                    type: string
+                    description: Action path parameter ("MUSIC" or "LYRICS", case-insensitive).
+                gpt_description_prompt:
+                    type: string
+                    description: Inspiration/simple-mode prompt for MUSIC generation.
+                prompt:
+                    type: string
+                    description: Custom-mode lyrics for MUSIC, or topic prompt for LYRICS.
+                mv:
+                    type: string
+                    description: Model version label (e.g. "chirp-v3-0", "v6", "v6-mini").
+                title:
+                    type: string
+                    description: Song title.
+                tags:
+                    type: string
+                    description: Style/genre tags.
+                negative_tags:
+                    type: string
+                    description: Styles to exclude.
+                continue_at:
+                    type: number
+                    description: Seconds into continue_clip_id to extend from.
+                    format: double
+                continue_clip_id:
+                    type: string
+                    description: Existing clip ID to extend.
+                task_id:
+                    type: string
+                    description: Optional legacy task ID field (accepted for compatibility).
+                make_instrumental:
+                    type: boolean
+                    description: Whether to generate an instrumental track.
+                notify_hook:
+                    type: string
+                    description: Optional webhook URL (accepted for compatibility; ignored).
+        suno.sunoapi.SunoAPISubmitResponse:
+            type: object
+            properties:
+                code:
+                    type: string
+                message:
+                    type: string
+                data:
+                    type: string
+        suno.sunoapi.SunoAPITaskData:
+            type: object
+            properties:
+                task_id:
+                    type: string
+                action:
+                    type: string
+                status:
+                    type: string
+                fail_reason:
+                    type: string
+                submit_time:
+                    type: number
+                    description: |-
+                        Unix timestamps in seconds. Typed as double so protojson emits JSON numbers
+                         (rather than quoted int64 strings) for compatibility with Suno-API clients.
+                    format: double
+                start_time:
+                    type: number
+                    format: double
+                finish_time:
+                    type: number
+                    format: double
+                progress:
+                    type: string
+                data:
+                    allOf:
+                        - $ref: '#/components/schemas/google.protobuf.Value'
+                    description: Array of clip objects for MUSIC tasks, or lyrics object for LYRICS tasks.
         suno.v0.V0AddInstrumentalRequest:
             required:
                 - id
@@ -5672,6 +5872,13 @@ tags:
       description: RoleService manages roles and their permissions. Needs role:*.
     - name: SettingService
       description: SettingService holds runtime-editable system settings. Needs setting:*.
+    - name: SunoAPICompatService
+      description: |-
+        Suno-API (https://github.com/Suno-API/Suno-API) compatible data-plane API.
+
+         Authenticated with `Authorization: Bearer <api_key>` using the same client
+         API keys as `/v0/`. Responses wrap payloads in `{"code", "message", "data"}`
+         where `code == "success"` indicates success.
     - name: SunoAPIKeyService
       description: |-
         SunoAPIKeyService manages client API keys used to authenticate against the

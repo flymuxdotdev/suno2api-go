@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getSystemSettingsOptions } from '@/client/@tanstack/react-query.gen'
 import {
+  ArrowLeftRight,
   HardDrive,
   KeyRound,
   Lock,
@@ -23,6 +24,7 @@ import { CaptchaSettingsForm } from './captcha-settings-form'
 import { MailSettingsForm } from './mail-settings-form'
 import { ObjectStorageSettingsForm } from './object-storage-settings-form'
 import { OidcSettingsForm } from './oidc-settings-form'
+import { SunoModelMappingSettingsForm } from './suno-model-mapping-settings-form'
 import { SunoTuningSettingsForm } from './suno-tuning-settings-form'
 import { VoiceSettingsForm } from './voice-settings-form'
 
@@ -276,18 +278,32 @@ export function SystemSettings() {
                 )}
 
                 {section === 'tuning' && (
-                  <TitledCard
-                    icon={<SlidersHorizontal />}
-                    title={t('Gateway settings')}
-                    description={t(
-                      'Adjust account failover, cooldown durations, clip pipeline timeouts, and background maintenance intervals. Changes apply live across all replicas.'
-                    )}
-                  >
-                    <SunoTuningSettingsForm
-                      settings={data.sunoTuning}
-                      readOnly={!can('setting:update')}
-                    />
-                  </TitledCard>
+                  <>
+                    <TitledCard
+                      icon={<ArrowLeftRight />}
+                      title={t('Global model mapping')}
+                      description={t(
+                        'Rewrite requested model names gateway-wide before group checks and account scheduling. Changes apply live across all replicas.'
+                      )}
+                    >
+                      <SunoModelMappingSettingsForm
+                        settings={data.sunoModelMapping}
+                        readOnly={!can('setting:update')}
+                      />
+                    </TitledCard>
+                    <TitledCard
+                      icon={<SlidersHorizontal />}
+                      title={t('Gateway settings')}
+                      description={t(
+                        'Adjust account failover, cooldown durations, clip pipeline timeouts, and background maintenance intervals. Changes apply live across all replicas.'
+                      )}
+                    >
+                      <SunoTuningSettingsForm
+                        settings={data.sunoTuning}
+                        readOnly={!can('setting:update')}
+                      />
+                    </TitledCard>
+                  </>
                 )}
               </>
             ) : (

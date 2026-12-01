@@ -314,6 +314,14 @@ service SettingService {
       body: "*"
     };
   }
+
+  // UpdateSunoModelMappingSettings saves global gateway-wide model rewrite rules.
+  rpc UpdateSunoModelMappingSettings(SunoModelMappingSettings) returns (SunoModelMappingSettings) {
+    option (google.api.http) = {
+      put: "/api/admin/settings/suno-model-mapping"
+      body: "*"
+    };
+  }
 }
 
 message AuthConfig {
@@ -711,6 +719,12 @@ message SunoTuningSettings {
   int32 maintenance_clip_sweep_interval_seconds = 20;
 }
 
+message SunoModelMappingSettings {
+  // Global pure-rewrite model mapping rules (source pattern -> target model).
+  // Trailing '*' wildcard is allowed in keys. Does not act as a whitelist.
+  map<string, string> model_mapping = 1;
+}
+
 message SystemSettings {
   AuthSettings auth = 1;
   OidcSettings oidc = 2;
@@ -719,6 +733,7 @@ message SystemSettings {
   MailSettings mail = 5;
   VoiceSettings voice = 6;
   SunoTuningSettings suno_tuning = 7;
+  SunoModelMappingSettings suno_model_mapping = 8;
 }
 
 message AdminApiKey {

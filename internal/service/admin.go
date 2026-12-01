@@ -340,14 +340,19 @@ func (s *SettingService) GetSystemSettings(ctx context.Context, _ *emptypb.Empty
 	if err != nil {
 		return nil, err
 	}
+	smm, err := s.uc.SunoModelMapping(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return &v1.SystemSettings{
-		Auth:          authSettingsReply(a),
-		Oidc:          s.oidcReply(ctx, o),
-		Captcha:       captchaSettingsReply(c),
-		ObjectStorage: objectStorageSettingsReply(os),
-		Mail:          mailSettingsReply(m),
-		Voice:         voiceSettingsReply(v),
-		SunoTuning:    sunoTuningSettingsReply(st),
+		Auth:             authSettingsReply(a),
+		Oidc:             s.oidcReply(ctx, o),
+		Captcha:          captchaSettingsReply(c),
+		ObjectStorage:    objectStorageSettingsReply(os),
+		Mail:             mailSettingsReply(m),
+		Voice:            voiceSettingsReply(v),
+		SunoTuning:       sunoTuningSettingsReply(st),
+		SunoModelMapping: sunoModelMappingSettingsReply(smm),
 	}, nil
 }
 
@@ -502,6 +507,21 @@ func (s *SettingService) UpdateSunoTuningSettings(ctx context.Context, req *v1.S
 		return nil, err
 	}
 	return sunoTuningSettingsReply(t), nil
+}
+
+func (s *SettingService) UpdateSunoModelMappingSettings(ctx context.Context, req *v1.SunoModelMappingSettings) (*v1.SunoModelMappingSettings, error) {
+	m, err := s.uc.SaveSunoModelMapping(ctx, req.GetModelMapping())
+	if err != nil {
+		return nil, err
+	}
+	return sunoModelMappingSettingsReply(m), nil
+}
+
+func sunoModelMappingSettingsReply(m map[string]string) *v1.SunoModelMappingSettings {
+	if m == nil {
+		m = map[string]string{}
+	}
+	return &v1.SunoModelMappingSettings{ModelMapping: m}
 }
 
 func convertVoiceSettings(req *v1.VoiceSettings) (biz.VoiceSettingsInput, error) {

@@ -1294,19 +1294,20 @@ var RoleService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	SettingService_GetSystemSettings_FullMethodName           = "/iam.v1.SettingService/GetSystemSettings"
-	SettingService_UpdateAuthSettings_FullMethodName          = "/iam.v1.SettingService/UpdateAuthSettings"
-	SettingService_UpdateOidcSettings_FullMethodName          = "/iam.v1.SettingService/UpdateOidcSettings"
-	SettingService_TestOidcSettings_FullMethodName            = "/iam.v1.SettingService/TestOidcSettings"
-	SettingService_UpdateCaptchaSettings_FullMethodName       = "/iam.v1.SettingService/UpdateCaptchaSettings"
-	SettingService_TestCaptchaSettings_FullMethodName         = "/iam.v1.SettingService/TestCaptchaSettings"
-	SettingService_UpdateObjectStorageSettings_FullMethodName = "/iam.v1.SettingService/UpdateObjectStorageSettings"
-	SettingService_TestObjectStorageSettings_FullMethodName   = "/iam.v1.SettingService/TestObjectStorageSettings"
-	SettingService_UpdateMailSettings_FullMethodName          = "/iam.v1.SettingService/UpdateMailSettings"
-	SettingService_TestMailSettings_FullMethodName            = "/iam.v1.SettingService/TestMailSettings"
-	SettingService_UpdateVoiceSettings_FullMethodName         = "/iam.v1.SettingService/UpdateVoiceSettings"
-	SettingService_TestVoiceSettings_FullMethodName           = "/iam.v1.SettingService/TestVoiceSettings"
-	SettingService_UpdateSunoTuningSettings_FullMethodName    = "/iam.v1.SettingService/UpdateSunoTuningSettings"
+	SettingService_GetSystemSettings_FullMethodName              = "/iam.v1.SettingService/GetSystemSettings"
+	SettingService_UpdateAuthSettings_FullMethodName             = "/iam.v1.SettingService/UpdateAuthSettings"
+	SettingService_UpdateOidcSettings_FullMethodName             = "/iam.v1.SettingService/UpdateOidcSettings"
+	SettingService_TestOidcSettings_FullMethodName               = "/iam.v1.SettingService/TestOidcSettings"
+	SettingService_UpdateCaptchaSettings_FullMethodName          = "/iam.v1.SettingService/UpdateCaptchaSettings"
+	SettingService_TestCaptchaSettings_FullMethodName            = "/iam.v1.SettingService/TestCaptchaSettings"
+	SettingService_UpdateObjectStorageSettings_FullMethodName    = "/iam.v1.SettingService/UpdateObjectStorageSettings"
+	SettingService_TestObjectStorageSettings_FullMethodName      = "/iam.v1.SettingService/TestObjectStorageSettings"
+	SettingService_UpdateMailSettings_FullMethodName             = "/iam.v1.SettingService/UpdateMailSettings"
+	SettingService_TestMailSettings_FullMethodName               = "/iam.v1.SettingService/TestMailSettings"
+	SettingService_UpdateVoiceSettings_FullMethodName            = "/iam.v1.SettingService/UpdateVoiceSettings"
+	SettingService_TestVoiceSettings_FullMethodName              = "/iam.v1.SettingService/TestVoiceSettings"
+	SettingService_UpdateSunoTuningSettings_FullMethodName       = "/iam.v1.SettingService/UpdateSunoTuningSettings"
+	SettingService_UpdateSunoModelMappingSettings_FullMethodName = "/iam.v1.SettingService/UpdateSunoModelMappingSettings"
 )
 
 // SettingServiceClient is the client API for SettingService service.
@@ -1349,6 +1350,8 @@ type SettingServiceClient interface {
 	TestVoiceSettings(ctx context.Context, in *VoiceSettings, opts ...grpc.CallOption) (*VoiceTestResult, error)
 	// UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
 	UpdateSunoTuningSettings(ctx context.Context, in *SunoTuningSettings, opts ...grpc.CallOption) (*SunoTuningSettings, error)
+	// UpdateSunoModelMappingSettings saves global gateway-wide model rewrite rules.
+	UpdateSunoModelMappingSettings(ctx context.Context, in *SunoModelMappingSettings, opts ...grpc.CallOption) (*SunoModelMappingSettings, error)
 }
 
 type settingServiceClient struct {
@@ -1489,6 +1492,16 @@ func (c *settingServiceClient) UpdateSunoTuningSettings(ctx context.Context, in 
 	return out, nil
 }
 
+func (c *settingServiceClient) UpdateSunoModelMappingSettings(ctx context.Context, in *SunoModelMappingSettings, opts ...grpc.CallOption) (*SunoModelMappingSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SunoModelMappingSettings)
+	err := c.cc.Invoke(ctx, SettingService_UpdateSunoModelMappingSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SettingServiceServer is the server API for SettingService service.
 // All implementations must embed UnimplementedSettingServiceServer
 // for forward compatibility.
@@ -1529,6 +1542,8 @@ type SettingServiceServer interface {
 	TestVoiceSettings(context.Context, *VoiceSettings) (*VoiceTestResult, error)
 	// UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
 	UpdateSunoTuningSettings(context.Context, *SunoTuningSettings) (*SunoTuningSettings, error)
+	// UpdateSunoModelMappingSettings saves global gateway-wide model rewrite rules.
+	UpdateSunoModelMappingSettings(context.Context, *SunoModelMappingSettings) (*SunoModelMappingSettings, error)
 	mustEmbedUnimplementedSettingServiceServer()
 }
 
@@ -1577,6 +1592,9 @@ func (UnimplementedSettingServiceServer) TestVoiceSettings(context.Context, *Voi
 }
 func (UnimplementedSettingServiceServer) UpdateSunoTuningSettings(context.Context, *SunoTuningSettings) (*SunoTuningSettings, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateSunoTuningSettings not implemented")
+}
+func (UnimplementedSettingServiceServer) UpdateSunoModelMappingSettings(context.Context, *SunoModelMappingSettings) (*SunoModelMappingSettings, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateSunoModelMappingSettings not implemented")
 }
 func (UnimplementedSettingServiceServer) mustEmbedUnimplementedSettingServiceServer() {}
 func (UnimplementedSettingServiceServer) testEmbeddedByValue()                        {}
@@ -1833,6 +1851,24 @@ func _SettingService_UpdateSunoTuningSettings_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SettingService_UpdateSunoModelMappingSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SunoModelMappingSettings)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SettingServiceServer).UpdateSunoModelMappingSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SettingService_UpdateSunoModelMappingSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SettingServiceServer).UpdateSunoModelMappingSettings(ctx, req.(*SunoModelMappingSettings))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SettingService_ServiceDesc is the grpc.ServiceDesc for SettingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1891,6 +1927,10 @@ var SettingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateSunoTuningSettings",
 			Handler:    _SettingService_UpdateSunoTuningSettings_Handler,
+		},
+		{
+			MethodName: "UpdateSunoModelMappingSettings",
+			Handler:    _SettingService_UpdateSunoModelMappingSettings_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

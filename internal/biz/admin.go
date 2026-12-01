@@ -384,7 +384,16 @@ type SettingUsecase struct {
 	mailTester          MailTester
 	voiceFactory        VoiceClonerFactory
 	tuningStore         *SunoTuningStore
+	modelMappingStore   *SunoModelMappingStore
 	onAuthSettingsSaved func()
+}
+
+// SetModelMappingStore attaches a live SunoModelMappingStore so saves
+// invalidate the local cache immediately.
+func (uc *SettingUsecase) SetModelMappingStore(store *SunoModelMappingStore) {
+	if uc != nil {
+		uc.modelMappingStore = store
+	}
 }
 
 // SetOnAuthSettingsSaved registers a hook called after SaveAuth persists new

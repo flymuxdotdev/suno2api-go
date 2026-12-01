@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   type PaginationState,
   type RowSelectionState,
@@ -27,6 +28,7 @@ import {
   ChevronDown,
   FileDown,
   FileUp,
+  Loader2,
   Plus,
   RefreshCw,
   Server,
@@ -34,6 +36,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { apiErrorMessage } from '@/lib/api-error'
 import { useNumbers, useRelativeTime } from '@/lib/format'
 import { useCan } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -58,7 +61,14 @@ import {
 import { DataTablePagination } from '@/components/data-table'
 import { AppHeader } from '@/components/layout/app-header'
 import { PageFooter, SectionPage } from '@/components/layout/section-page'
-import { useAccounts, useReorderAccounts } from './api'
+import {
+  deleteAccountsBatch,
+  patchAccountInCache,
+  refreshAccountsCache,
+  useAccounts,
+  useReorderAccounts,
+  verifyAccountLive,
+} from './api'
 import { AccountCard } from './components/account-card'
 import { AccountEditDialog } from './components/account-edit-dialog'
 import { getAccountColumns } from './components/accounts-columns'
@@ -68,6 +78,10 @@ import {
   AccountsToolbar,
 } from './components/accounts-toolbar'
 import { BatchImportDialog } from './components/batch-import-dialog'
+import {
+  BatchVerifyDialog,
+  type VerifyResult,
+} from './components/batch-verify-dialog'
 import { BulkBar } from './components/bulk-bar'
 import { ImportAccountDialog } from './components/import-account-dialog'
 import { StatusStrip } from './components/status-strip'
@@ -143,6 +157,7 @@ export function Accounts() {
   const canUpdate = can('account:update')
   const canDelete = can('account:delete')
   const canBulk = canUpdate || canDelete
+  const queryClient = useQueryClient()
   const { data, isPending, isFetching, refetch } = useAccounts()
   const now = useNow()
   const relative = useRelativeTime()
@@ -160,6 +175,12 @@ export function Accounts() {
   const [editing, setEditing] = useState<SunoAccount | null>(null)
   const [importing, setImporting] = useState(false)
   const [batchImporting, setBatchImporting] = useState(false)
+  const [verifyDialogOpen, setVerifyDialogOpen] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+  const [verifyDeleting, setVerifyDeleting] = useState(false)
+  const [verifyProgress, setVerifyProgress] = useState({ current: 0, total: 0 })
+  const [verifyResults, setVerifyResults] = useState<VerifyResult[]>([])
+  const cancelVerifyRef = useRef(false)
   const reorder = useReorderAccounts()
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -247,6 +268,143 @@ export function Accounts() {
   const selectedIds = Object.keys(rowSelection).filter(
     (id) => rowSelection[id] && accounts.some((a) => a.id === id)
   )
+
+  const handleBatchVerify = async () => {
+    if (verifying) {
+      setVerifyDialogOpen(true)
+      return
+    }
+    if (selectedIds.length === 0) return
+
+    const accountById = new Map(accounts.map((a) => [a.id, a]))
+    const ids = [...selectedIds]
+    cancelVerifyRef.current = false
+    setVerifying(true)
+    setVerifyProgress({ current: 0, total: ids.length })
+    setVerifyResults(
+      ids.map((id) => ({
+        id,
+        name: accountById.get(id)?.name ?? id,
+        status: 'pending',
+      }))
+    )
+    setVerifyDialogOpen(true)
+
+    const updateOne = (id: string, patch: Partial<VerifyResult>) => {
+      setVerifyResults((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+      )
+    }
+
+    let succeeded = 0
+    let finalized = 0
+    let next = 0
+    const CONCURRENCY = 6
+
+    const worker = async () => {
+      while (!cancelVerifyRef.current) {
+        const idx = next++
+        if (idx >= ids.length) return
+        const id = ids[idx]
+        updateOne(id, { status: 'verifying' })
+        try {
+          const updated = await verifyAccountLive(id)
+          patchAccountInCache(queryClient, updated)
+          succeeded++
+          updateOne(id, {
+            status: 'success',
+            name: updated.name,
+            tier: updated.tier,
+            credits: updated.billing?.credits,
+            error: undefined,
+          })
+        } catch (err) {
+          updateOne(id, {
+            status: 'failed',
+            error: apiErrorMessage(err),
+          })
+        }
+        finalized++
+        setVerifyProgress({ current: finalized, total: ids.length })
+      }
+    }
+
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, ids.length) }, () => worker())
+    )
+    setVerifying(false)
+    void refreshAccountsCache(queryClient)
+    if (!cancelVerifyRef.current) {
+      toast.success(
+        t('Verification finished: {{succeeded}}/{{total}} succeeded', {
+          succeeded,
+          total: ids.length,
+        })
+      )
+    }
+  }
+
+  const handleCancelVerify = () => {
+    cancelVerifyRef.current = true
+    setVerifying(false)
+  }
+
+  const removeDeletedFromSelection = (deletedIds: string[]) => {
+    const removed = new Set(deletedIds)
+    setVerifyResults((prev) => prev.filter((item) => !removed.has(item.id)))
+    setRowSelection((prev) => {
+      const next: RowSelectionState = {}
+      for (const [k, v] of Object.entries(prev)) {
+        if (!removed.has(k)) next[k] = v
+      }
+      return next
+    })
+  }
+
+  const handleDeleteVerifiedAccount = async (id: string) => {
+    setVerifyDeleting(true)
+    try {
+      const res = await deleteAccountsBatch([id])
+      await refreshAccountsCache(queryClient)
+      if (res.failed > 0 && res.succeeded === 0) {
+        toast.error(res.errors[0] || t('Something went wrong!'))
+        return
+      }
+      removeDeletedFromSelection([id])
+      toast.success(t('Deleted {{count}} account', { count: res.succeeded }))
+    } catch (err) {
+      toast.error(apiErrorMessage(err))
+    } finally {
+      setVerifyDeleting(false)
+    }
+  }
+
+  const handleDeleteAllFailed = async () => {
+    const failedIds = verifyResults
+      .filter((item) => item.status === 'failed')
+      .map((item) => item.id)
+    if (failedIds.length === 0) return
+    setVerifyDeleting(true)
+    try {
+      const res = await deleteAccountsBatch(failedIds)
+      await refreshAccountsCache(queryClient)
+      if (res.failed > 0 && res.succeeded === 0) {
+        toast.error(res.errors[0] || t('Something went wrong!'))
+        return
+      }
+      removeDeletedFromSelection(failedIds)
+      toast.success(
+        t('Deleted {{succeeded}}/{{total}} failed accounts', {
+          succeeded: res.succeeded,
+          total: failedIds.length,
+        })
+      )
+    } catch (err) {
+      toast.error(apiErrorMessage(err))
+    } finally {
+      setVerifyDeleting(false)
+    }
+  }
   const pageRows = table.getRowModel().rows
   // Cards can be dragged only in the manual order.
   const draggable = filters.sort === 'manual' && canUpdate
@@ -292,6 +450,19 @@ export function Accounts() {
               >
                 {allPageSelected ? <CheckSquare /> : <Square />}
                 {t('Select page')}
+              </Button>
+            )}
+            {verifying && !verifyDialogOpen && (
+              <Button
+                variant='secondary'
+                size='sm'
+                onClick={() => setVerifyDialogOpen(true)}
+              >
+                <Loader2 className='animate-spin' />
+                {t('Verifying {{current}}/{{total}}', {
+                  current: verifyProgress.current,
+                  total: verifyProgress.total,
+                })}
               </Button>
             )}
             <Button
@@ -532,7 +703,13 @@ export function Accounts() {
             </div>
           )}
 
-          <BulkBar ids={selectedIds} onClear={() => setRowSelection({})} />
+          <BulkBar
+            ids={selectedIds}
+            onClear={() => setRowSelection({})}
+            onVerify={canUpdate ? () => void handleBatchVerify() : undefined}
+            verifying={verifying}
+            verifyProgress={verifyProgress}
+          />
         </div>
         <PageFooter>
           <DataTablePagination table={table} rowCount={rows.length} />
@@ -551,7 +728,29 @@ export function Accounts() {
         </>
       )}
       {canUpdate && (
-        <AccountEditDialog account={editing} onClose={() => setEditing(null)} />
+        <>
+          <AccountEditDialog
+            account={editing}
+            onClose={() => setEditing(null)}
+          />
+          <BatchVerifyDialog
+            open={verifyDialogOpen}
+            onOpenChange={setVerifyDialogOpen}
+            verifying={verifying}
+            progress={verifyProgress}
+            results={verifyResults}
+            onCancel={handleCancelVerify}
+            onDelete={
+              canDelete
+                ? (id) => void handleDeleteVerifiedAccount(id)
+                : undefined
+            }
+            onDeleteFailed={
+              canDelete ? () => void handleDeleteAllFailed() : undefined
+            }
+            deleting={verifyDeleting}
+          />
+        </>
       )}
     </>
   )

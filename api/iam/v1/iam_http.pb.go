@@ -1189,6 +1189,7 @@ const OperationSettingServiceUpdateCaptchaSettings = "/iam.v1.SettingService/Upd
 const OperationSettingServiceUpdateMailSettings = "/iam.v1.SettingService/UpdateMailSettings"
 const OperationSettingServiceUpdateObjectStorageSettings = "/iam.v1.SettingService/UpdateObjectStorageSettings"
 const OperationSettingServiceUpdateOidcSettings = "/iam.v1.SettingService/UpdateOidcSettings"
+const OperationSettingServiceUpdateSunoModelMappingSettings = "/iam.v1.SettingService/UpdateSunoModelMappingSettings"
 const OperationSettingServiceUpdateSunoTuningSettings = "/iam.v1.SettingService/UpdateSunoTuningSettings"
 const OperationSettingServiceUpdateVoiceSettings = "/iam.v1.SettingService/UpdateVoiceSettings"
 
@@ -1222,6 +1223,8 @@ type SettingServiceHTTPServer interface {
 	// UpdateOidcSettings UpdateOidcSettings saves the single sign-on provider. An empty
 	// client_secret keeps the stored one.
 	UpdateOidcSettings(context.Context, *OidcSettings) (*OidcSettings, error)
+	// UpdateSunoModelMappingSettings UpdateSunoModelMappingSettings saves global gateway-wide model rewrite rules.
+	UpdateSunoModelMappingSettings(context.Context, *SunoModelMappingSettings) (*SunoModelMappingSettings, error)
 	// UpdateSunoTuningSettings UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
 	UpdateSunoTuningSettings(context.Context, *SunoTuningSettings) (*SunoTuningSettings, error)
 	// UpdateVoiceSettings UpdateVoiceSettings saves the voice cloning provider configuration.
@@ -1244,6 +1247,7 @@ func RegisterSettingServiceHTTPServer(s *http.Server, srv SettingServiceHTTPServ
 	r.Handle("PUT", "/api/admin/settings/voice", _SettingService_UpdateVoiceSettings0_HTTP_Handler(srv))
 	r.Handle("POST", "/api/admin/settings/voice/test", _SettingService_TestVoiceSettings0_HTTP_Handler(srv))
 	r.Handle("PUT", "/api/admin/settings/suno-tuning", _SettingService_UpdateSunoTuningSettings0_HTTP_Handler(srv))
+	r.Handle("PUT", "/api/admin/settings/suno-model-mapping", _SettingService_UpdateSunoModelMappingSettings0_HTTP_Handler(srv))
 }
 
 func _SettingService_GetSystemSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
@@ -1493,6 +1497,25 @@ func _SettingService_UpdateSunoTuningSettings0_HTTP_Handler(srv SettingServiceHT
 	}
 }
 
+func _SettingService_UpdateSunoModelMappingSettings0_HTTP_Handler(srv SettingServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in SunoModelMappingSettings
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSettingServiceUpdateSunoModelMappingSettings)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateSunoModelMappingSettings(ctx, req.(*SunoModelMappingSettings))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SunoModelMappingSettings)
+		return ctx.Result(200, reply)
+	}
+}
+
 type SettingServiceHTTPClient interface {
 	GetSystemSettings(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *SystemSettings, err error)
 	// TestCaptchaSettings TestCaptchaSettings checks connectivity and account balance with the
@@ -1523,6 +1546,8 @@ type SettingServiceHTTPClient interface {
 	// UpdateOidcSettings UpdateOidcSettings saves the single sign-on provider. An empty
 	// client_secret keeps the stored one.
 	UpdateOidcSettings(ctx context.Context, req *OidcSettings, opts ...http.CallOption) (rsp *OidcSettings, err error)
+	// UpdateSunoModelMappingSettings UpdateSunoModelMappingSettings saves global gateway-wide model rewrite rules.
+	UpdateSunoModelMappingSettings(ctx context.Context, req *SunoModelMappingSettings, opts ...http.CallOption) (rsp *SunoModelMappingSettings, err error)
 	// UpdateSunoTuningSettings UpdateSunoTuningSettings saves the Suno account pool and clip pipeline tuning parameters.
 	UpdateSunoTuningSettings(ctx context.Context, req *SunoTuningSettings, opts ...http.CallOption) (rsp *SunoTuningSettings, err error)
 	// UpdateVoiceSettings UpdateVoiceSettings saves the voice cloning provider configuration.
@@ -1733,6 +1758,24 @@ func (c *SettingServiceHTTPClientImpl) UpdateOidcSettings(ctx context.Context, i
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSettingServiceUpdateOidcSettings),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdateSunoModelMappingSettings UpdateSunoModelMappingSettings saves global gateway-wide model rewrite rules.
+func (c *SettingServiceHTTPClientImpl) UpdateSunoModelMappingSettings(ctx context.Context, in *SunoModelMappingSettings, opts ...http.CallOption) (*SunoModelMappingSettings, error) {
+	var out SunoModelMappingSettings
+	pattern := "/api/admin/settings/suno-model-mapping"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSettingServiceUpdateSunoModelMappingSettings),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "PUT", path, in, &out, opts...)

@@ -412,6 +412,42 @@ export function useFetchAccountModels() {
   })
 }
 
+/** Forces a live token refresh and billing/credits fetch for a single account. */
+export async function verifyAccountLive(id: string): Promise<SunoAccount> {
+  const { data } = await refreshSunoAccountBilling({
+    path: { id },
+    body: {},
+    throwOnError: true,
+  })
+  return toAccount(data)
+}
+
+/** Deletes one or more accounts and returns the backend action result. */
+export async function deleteAccountsBatch(ids: string[]) {
+  const { data } = await runSunoAccountAction({
+    body: { action: 'delete', ids },
+    throwOnError: true,
+  })
+  return data
+}
+
+/** Updates a single account in the local query cache. */
+export function patchAccountInCache(
+  queryClient: ReturnType<typeof useQueryClient>,
+  updated: SunoAccount
+) {
+  queryClient.setQueryData<SunoAccount[]>(KEY, (prev) =>
+    prev?.map((item) => (item.id === updated.id ? updated : item))
+  )
+}
+
+/** Refreshes the accounts list query cache. */
+export function refreshAccountsCache(
+  queryClient: ReturnType<typeof useQueryClient>
+) {
+  return invalidateAccounts(queryClient)
+}
+
 /** Fetches live billing info (credits, downloads) from Suno. */
 export function useRefreshBilling() {
   const queryClient = useQueryClient()

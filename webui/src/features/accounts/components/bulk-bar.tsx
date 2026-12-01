@@ -1,5 +1,13 @@
 import { useState } from 'react'
-import { Coins, KeyRound, Power, PowerOff, Trash2 } from 'lucide-react'
+import {
+  Coins,
+  KeyRound,
+  Loader2,
+  Power,
+  PowerOff,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useCan } from '@/lib/session'
 import { Button } from '@/components/ui/button'
@@ -11,10 +19,19 @@ import type { AccountAction } from '../lib/state'
 type BulkBarProps = {
   ids: string[]
   onClear: () => void
+  onVerify?: () => void
+  verifying?: boolean
+  verifyProgress?: { current: number; total: number }
 }
 
 /** Floats at the foot of the page while accounts are selected. */
-export function BulkBar({ ids, onClear }: BulkBarProps) {
+export function BulkBar({
+  ids,
+  onClear,
+  onVerify,
+  verifying = false,
+  verifyProgress,
+}: BulkBarProps) {
   const { t } = useTranslation()
   const can = useCan()
   const canUpdate = can('account:update')
@@ -71,6 +88,26 @@ export function BulkBar({ ids, onClear }: BulkBarProps) {
               <KeyRound />
               {t('Refresh token')}
             </Button>
+            {onVerify && (
+              <Button
+                variant='ghost'
+                size='sm'
+                disabled={run.isPending}
+                onClick={onVerify}
+              >
+                {verifying ? (
+                  <Loader2 className='animate-spin' />
+                ) : (
+                  <ShieldCheck />
+                )}
+                {verifying && verifyProgress
+                  ? t('Verifying {{current}}/{{total}}', {
+                      current: verifyProgress.current,
+                      total: verifyProgress.total,
+                    })
+                  : t('Verify')}
+              </Button>
+            )}
           </>
         )}
         {canDelete && (

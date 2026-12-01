@@ -202,23 +202,24 @@ const (
 // SunoGatewayUsecase authenticates client API keys, schedules upstream accounts
 // by capability and resource affinity, handles failover, and logs usage.
 type SunoGatewayUsecase struct {
-	keys         *SunoAPIKeyUsecase
-	keyRepo      SunoAPIKeyRepo
-	accounts     SunoAccountRepo
-	state        SunoAccountStateRepo
-	resources    SunoResourceRepo
-	logs         SunoUsageLogRepo
-	tokens       SunoTokenProvider
-	proxies      SunoProxyResolver
-	pipeline     *SunoClipPipelineUsecase
-	drivers      map[string]SunoDriver
-	voices       *SunoVoiceUsecase
-	groups       SunoGroupRepo
-	audio        AudioConverter
-	wavSem       chan struct{}
-	tuning       SunoTuning
-	tuningSource SunoTuningSource
-	now          func() time.Time
+	keys               *SunoAPIKeyUsecase
+	keyRepo            SunoAPIKeyRepo
+	accounts           SunoAccountRepo
+	state              SunoAccountStateRepo
+	resources          SunoResourceRepo
+	logs               SunoUsageLogRepo
+	tokens             SunoTokenProvider
+	proxies            SunoProxyResolver
+	pipeline           *SunoClipPipelineUsecase
+	drivers            map[string]SunoDriver
+	voices             *SunoVoiceUsecase
+	groups             SunoGroupRepo
+	audio              AudioConverter
+	wavSem             chan struct{}
+	tuning             SunoTuning
+	tuningSource       SunoTuningSource
+	modelMappingSource SunoModelMappingSource
+	now                func() time.Time
 }
 
 // NewSunoGatewayUsecase constructs the /v0/ data-plane usecase.
@@ -286,6 +287,19 @@ func (uc *SunoGatewayUsecase) UseTuning(t SunoTuning) {
 // UseTuningSource attaches a live SunoTuningSource read on each operation.
 func (uc *SunoGatewayUsecase) UseTuningSource(src SunoTuningSource) {
 	uc.tuningSource = src
+}
+
+// UseModelMappingSource attaches a live global SunoModelMappingSource applied
+// before group model checks and account scheduling.
+func (uc *SunoGatewayUsecase) UseModelMappingSource(src SunoModelMappingSource) {
+	uc.modelMappingSource = src
+}
+
+func (uc *SunoGatewayUsecase) currentModelMapping(ctx context.Context) map[string]string {
+	if uc.modelMappingSource != nil {
+		return uc.modelMappingSource.Current(ctx)
+	}
+	return nil
 }
 
 func (uc *SunoGatewayUsecase) currentTuning(ctx context.Context) SunoTuning {
@@ -390,7 +404,16 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		voiceState = state
 	}
 
-	// 4c. The key's group may limit the models it generates with. It is
+	// 4c. Apply global model mapping rules (pure rewrite, not a whitelist)
+	// before group model checks, voice resolution, and account scheduling.
+	if route.Model != "" || route.RequiredModel != "" {
+		if mapping := uc.currentModelMapping(ctx); len(mapping) > 0 {
+			route.Model, route.RequiredModel = ApplyGlobalModelMapping(mapping, route.Model, route.RequiredModel)
+			req.Route = &route
+		}
+	}
+
+	// 4d. The key's group may limit the models it generates with. It is
 	// the client's choice to change, so the refusal is final and says so.
 	if err := uc.checkGroupModel(ctx, key.GroupID, route); err != nil {
 		if !errors.Is(err, errModelNotAllowed) {

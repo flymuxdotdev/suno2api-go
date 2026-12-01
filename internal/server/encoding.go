@@ -43,6 +43,14 @@ func isV0Path(path string) bool {
 	return path == "/v0" || strings.HasPrefix(path, "/v0/")
 }
 
+func isSunoCompatPath(path string) bool {
+	return path == "/suno" || strings.HasPrefix(path, "/suno/")
+}
+
+func isDataPlanePath(path string) bool {
+	return isV0Path(path) || isSunoCompatPath(path)
+}
+
 // The control-plane (/api/) HTTP API speaks protojson: lowerCamelCase field
 // names (matching the generated OpenAPI document), every field present even at
 // its zero value, RFC 3339 timestamps, and unknown request fields ignored.
@@ -56,7 +64,7 @@ func isV0Path(path string) bool {
 // 32 MiB of multipart or JSON body.
 func requestDecoder(v0Auth func(ctx context.Context, authHeader string) (bool, error)) http.DecodeRequestFunc {
 	return func(r *stdhttp.Request, v any) error {
-		if isV0Path(r.URL.Path) && v0Auth != nil {
+		if isDataPlanePath(r.URL.Path) && v0Auth != nil {
 			ok, err := v0Auth(r.Context(), r.Header.Get("Authorization"))
 			if err != nil {
 				return err
@@ -74,7 +82,7 @@ func decodeRequest(r *stdhttp.Request, v any) error {
 	if !ok {
 		return http.DefaultRequestDecoder(r, v)
 	}
-	if isV0Path(r.URL.Path) {
+	if isDataPlanePath(r.URL.Path) {
 		return decodeV0Request(r, msg)
 	}
 	limited := io.LimitReader(r.Body, maxControlPlaneBodyBytes+1)
@@ -247,7 +255,7 @@ func encodeResponse(w stdhttp.ResponseWriter, r *stdhttp.Request, v any) error {
 		data []byte
 		err  error
 	)
-	if isV0Path(r.URL.Path) {
+	if isDataPlanePath(r.URL.Path) {
 		data, err = v0MarshalOpts.Marshal(msg)
 		if err != nil {
 			return err
@@ -303,11 +311,21 @@ type v0ErrorBody struct {
 	Code  string `json:"code"`
 }
 
+type sunoCompatErrorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data"`
+}
+
 func encodeError(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
 	se := kerrors.FromError(err)
 	status := int(se.Code)
 	if isV0Path(r.URL.Path) {
 		encodeV0Error(w, r, se, status, err)
+		return
+	}
+	if isSunoCompatPath(r.URL.Path) {
+		encodeSunoCompatError(w, r, se, status, err)
 		return
 	}
 	body := errorBody{Code: errorCode(se), Message: se.Message, Details: se.Metadata}
@@ -318,6 +336,32 @@ func encodeError(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
 		status = stdhttp.StatusInternalServerError
 	}
 	writeError(w, status, body)
+}
+
+func encodeSunoCompatError(w stdhttp.ResponseWriter, r *stdhttp.Request, se *kerrors.Error, status int, rawErr error) {
+	code := errorCode(se)
+	if se.Reason == "VALIDATOR" || se.Reason == "CODEC" {
+		code = "invalid_request"
+	}
+	msg := se.Message
+	if status >= 500 && status != 502 && status != 503 && status != 504 {
+		log.Error("suno compat request failed", "method", r.Method, "path", r.URL.Path, "err", rawErr)
+		code = "internal_error"
+		msg = "Internal server error"
+		status = stdhttp.StatusInternalServerError
+	}
+	data, err := json.Marshal(sunoCompatErrorBody{Code: code, Message: msg, Data: nil})
+	if err != nil {
+		w.WriteHeader(stdhttp.StatusInternalServerError)
+		return
+	}
+	if w.Header().Get("X-Request-Id") == "" {
+		w.Header().Set("X-Request-Id", uuid.NewString())
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
 }
 
 func encodeV0Error(w stdhttp.ResponseWriter, r *stdhttp.Request, se *kerrors.Error, status int, rawErr error) {

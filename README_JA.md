@@ -52,7 +52,7 @@ Suno2API は、セルフホスト可能でマルチレプリカ構成に対応�
 
 - **上流アカウントプール管理** — 複数の Suno アカウント（Web OAuth / Clerk セッション）を一元管理し、オンデマンド JWT 更新、5 分間のクレジット・請求キャッシュ、ヘルスチェックに対応。ワンクリックで Cookie をエクスポートできる Chrome 拡張機能（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）も同梱。
 - **スマートスケジューリング＆フェイルオーバー** — 優先度・バランス選択、アカウントごとのプロキシ設定（HTTP/HTTPS/SOCKS5）、3 次元クールダウン（障害/レート制限・クレジット・独立した WAV ダウンロード枠）、後続操作を元アカウントへルーティングするリソースアフィニティに対応。
-- **統一 `/v0/` データプレーン** — 音楽生成、カバー、延長（Extension）、フルソング、インフィル、マッシュアップ、ボーカル追加（Add Vocals）、伴奏追加（Add Instrumental）、ステム分離、MIDI 書き起こし、歌詞生成、スタイル拡張、波形取得・音声解析、歌詞アライメント、ロスレス/変換 WAV ダウンロード（移行済み外部 clip ID 対応）、効果音（Sounds）、音声（Speech）、オーディオ/MIDI アップロード、ボイスクローン（録音・生成クリップからの抽出に対応）を提供する `/v0/` スタイル REST API。
+- **統一 `/v0/` データプレーン＆ `Suno-API` 互換** — 音楽生成、カバー、延長（Extension）、フルソング、インフィル、マッシュアップ、ボーカル追加（Add Vocals）、伴奏追加（Add Instrumental）、ステム分離、MIDI 書き起こし、歌詞生成、スタイル拡張、波形取得・音声解析、歌詞アライメント、ロスレス/変換 WAV ダウンロード（移行済み外部 clip ID 対応）、効果音（Sounds）、音声（Speech）、オーディオ/MIDI アップロード、ボイスクローン（録音・生成クリップからの抽出に対応）を提供する `/v0/` スタイル REST API。さらに [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 互換レイヤー（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）とグローバルモデルマッピングも内蔵。
 - **非同期メディアパイプライン＆オブジェクトストレージ** — Asynq ワーカーによるノンブロッキング生成。生成された音声とカバー画像は S3 互換ストレージ（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等）に自動保存され、署名付き URL で配信。
 - **アカウント非依存ボイスクローン** — ゲートウェイ独自の `voice_id`（録音認証または `/v0/voices/from-audio` による生成クリップからの抽出）を管理し、元アカウントが利用できなくなった際も別の健全なアカウントへ自動でボイスを再構築。
 - **クライアント API キー管理** — API キーの発行、グループ化、ローテーション、有効/無効化に対応し、キーごとの呼び出し統計、リクエスト単位の使用量ログと試行トレースを提供。ゲートウェイはクライアントに課金せず、キーにクォータはありません。
@@ -120,6 +120,7 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 ```
 
 - **API 仕様と範囲**：パスおよびフィールド設計は Suno `/v0/` スタイルを参考にしていますが、公式 `/v0/` の 100% ドロップイン互換**ではありません**。正確な仕様は [`openapi.yaml`](openapi.yaml) を参照してください。長時間処理はすべて統一的に `task_id` を返して `GET /v0/tasks/{id}` でポーリングする設計となっており、`infill`、`vocals`、`instrumental`、`lyrics`、`styles/upsample`、`waveform`、`voices/from-audio` などの拡張エンドポイントを備える一方、単一アカウント依存の個人ライブラリ・ソーシャル系（`/v0/me`、`/v0/library`、いいね、プレイリスト、ワークスペース、`GET /v0/voices` 一覧）および `/v0/visuals/*` は意図的に非公開としています。
+- **`Suno-API/Suno-API` 互換エンドポイント**：同じ `Authorization: Bearer <api_key>` 認証で `POST /suno/submit/{action}`（`MUSIC` 生成・延長および `LYRICS` 歌詞生成）、`POST /suno/fetch`（バッチ取得）、`GET /suno/fetch/{id}` を提供しており、既存の [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) クライアントや中継基盤（New API / Flymux など）をそのまま接続できます。旧モデル名（例：`chirp-v3-0`）は管理画面の「システム設定 → ゲートウェイ設定 → グローバルモデルマッピング」で一括書き換え可能です。
 - **課金は呼び出し側で**：`/v0/` API はクレジットを通知しません（ヘッダーも追加のクレジット/使用量 JSON フィールドもなし）。各タスクの結果（操作の種類と完了したクリップ数）に基づいて課金してください。管理画面の使用量ログとダッシュボードには、各生成で消費された上流クレジットが引き続き表示されます。
 - **API ドキュメント**：完全な OpenAPI 仕様は [`openapi.yaml`](openapi.yaml) に生成されており、起動後は `/swagger` から参照できます（要ログイン）。
 

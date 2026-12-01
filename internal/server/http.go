@@ -7,6 +7,7 @@ import (
 	"time"
 
 	iamv1 "github.com/aapeli/suno2api-go/api/iam/v1"
+	sunoapi "github.com/aapeli/suno2api-go/api/suno/sunoapi"
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
 	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
 	"github.com/aapeli/suno2api-go/internal/conf"
@@ -21,7 +22,8 @@ import (
 )
 
 const (
-	sunoV0OperationPrefix = "/suno.v0.SunoV0GatewayService/"
+	sunoV0OperationPrefix     = "/suno.v0.SunoV0GatewayService/"
+	sunoCompatOperationPrefix = "/suno.sunoapi.SunoAPICompatService/"
 
 	httpReadHeaderTimeout = 10 * time.Second
 	httpIdleTimeout       = 60 * time.Second
@@ -41,7 +43,8 @@ const (
 )
 
 func isControlPlaneOperation(_ context.Context, operation string) bool {
-	return !strings.HasPrefix(operation, sunoV0OperationPrefix)
+	return !strings.HasPrefix(operation, sunoV0OperationPrefix) &&
+		!strings.HasPrefix(operation, sunoCompatOperationPrefix)
 }
 
 func securityHeaders(cookieSecure bool) http.FilterFunc {
@@ -51,7 +54,7 @@ func securityHeaders(cookieSecure bool) http.FilterFunc {
 			hdr.Set("X-Content-Type-Options", "nosniff")
 			hdr.Set("X-Frame-Options", "DENY")
 			hdr.Set("Referrer-Policy", "no-referrer")
-			if isV0Path(r.URL.Path) || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			if isDataPlanePath(r.URL.Path) || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
 				hdr.Set("Content-Security-Policy", apiCSP)
 			} else {
 				hdr.Set("Content-Security-Policy", spaCSP)
@@ -137,6 +140,9 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	sunov1.RegisterSunoAPIKeyServiceHTTPServer(srv, svc.SunoAPIKey)
 	sunov1.RegisterSunoUsageServiceHTTPServer(srv, svc.SunoUsage)
 	sunov0.RegisterSunoV0GatewayServiceHTTPServer(srv, svc.SunoGateway)
+	if svc.SunoAPICompat != nil {
+		sunoapi.RegisterSunoAPICompatServiceHTTPServer(srv, svc.SunoAPICompat)
+	}
 	if svc.Docs != nil {
 		srv.Handle("/swagger", svc.Docs)
 		srv.HandlePrefix("/swagger/", svc.Docs)
@@ -146,7 +152,7 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	return srv
 }
 
-// methodNotAllowed answers wrong-method requests in the /v0/ or /api/ error shape.
+// methodNotAllowed answers wrong-method requests in the /v0/, /suno/, or /api/ error shape.
 func methodNotAllowed() stdhttp.Handler {
 	api := apiStatus(stdhttp.StatusMethodNotAllowed, "Method not allowed")
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -157,11 +163,18 @@ func methodNotAllowed() stdhttp.Handler {
 			_, _ = w.Write([]byte(`{"error":"Method not allowed","code":"method_not_allowed"}`))
 			return
 		}
+		if isSunoCompatPath(r.URL.Path) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(stdhttp.StatusMethodNotAllowed)
+			_, _ = w.Write([]byte(`{"code":"method_not_allowed","message":"Method not allowed","data":null}`))
+			return
+		}
 		api.ServeHTTP(w, r)
 	})
 }
 
-// notFound answers unknown /api/ and /v0/ paths in their respective error shapes
+// notFound answers unknown /api/, /v0/, and /suno/ paths in their respective error shapes
 // and hands the rest to the SPA (or 404s when the binary has none).
 func notFound(spa stdhttp.Handler) stdhttp.Handler {
 	api := apiStatus(stdhttp.StatusNotFound, "Not found")
@@ -171,6 +184,13 @@ func notFound(spa stdhttp.Handler) stdhttp.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			w.WriteHeader(stdhttp.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"Not found","code":"not_found"}`))
+			return
+		}
+		if isSunoCompatPath(r.URL.Path) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(stdhttp.StatusNotFound)
+			_, _ = w.Write([]byte(`{"code":"not_found","message":"Not found","data":null}`))
 			return
 		}
 		if spa == nil || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {

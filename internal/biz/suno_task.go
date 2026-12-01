@@ -72,13 +72,22 @@ type SunoTaskMIDIResult struct {
 	Instruments    []SunoMIDIInstrument `json:"instruments,omitempty"`
 }
 
+// SunoTaskLyricsResult records the completed output of a Suno-API compat lyrics task.
+type SunoTaskLyricsResult struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Title  string `json:"title"`
+	Text   string `json:"text"`
+}
+
 // SunoTaskResult stores structured output payloads for async tasks
-// (voice_recording, stems, midi).
+// (voice_recording, stems, midi, lyrics).
 type SunoTaskResult struct {
 	VoiceRecording    *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
 	Voice             *SunoTaskVoiceResult          `json:"voice,omitempty"`
 	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
 	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
+	Lyrics            *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
 	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`
 }
 

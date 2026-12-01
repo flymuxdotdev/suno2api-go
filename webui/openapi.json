@@ -563,6 +563,37 @@
         }
       }
     },
+    "/api/admin/settings/suno-model-mapping": {
+      "put": {
+        "tags": [
+          "SettingService"
+        ],
+        "description": "UpdateSunoModelMappingSettings saves global gateway-wide model rewrite rules.",
+        "operationId": "UpdateSunoModelMappingSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SunoModelMappingSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunoModelMappingSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/settings/suno-tuning": {
       "put": {
         "tags": [
@@ -2196,6 +2227,110 @@
           "200": {
             "description": "OK",
             "content": {}
+          }
+        }
+      }
+    },
+    "/suno/fetch": {
+      "post": {
+        "tags": [
+          "SunoAPICompatService"
+        ],
+        "description": "Batch-fetches task statuses and clip/lyrics payloads by task IDs.",
+        "operationId": "FetchBatch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SunoAPIFetchBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunoAPIFetchBatchResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suno/fetch/{id}": {
+      "get": {
+        "tags": [
+          "SunoAPICompatService"
+        ],
+        "description": "Fetches a single task status and clip/lyrics payload by task ID.",
+        "operationId": "FetchOne",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunoAPIFetchOneResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suno/submit/{action}": {
+      "post": {
+        "tags": [
+          "SunoAPICompatService"
+        ],
+        "description": "Submits a MUSIC or LYRICS task. `:action` is case-insensitive (`MUSIC` or `LYRICS`).",
+        "operationId": "Submit",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "path",
+            "description": "Action path parameter (\"MUSIC\" or \"LYRICS\", case-insensitive).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SunoAPISubmitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SunoAPISubmitResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -4449,6 +4584,21 @@
           }
         }
       },
+      "SunoModelMappingSettings": {
+        "type": "object",
+        "properties": {
+          "modelMapping": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Global pure-rewrite model mapping rules (source pattern -> target model).\n Trailing '*' wildcard is allowed in keys. Does not act as a whitelist."
+          }
+        },
+        "required": [
+          "modelMapping"
+        ]
+      },
       "SunoTuningSettings": {
         "type": "object",
         "properties": {
@@ -4580,6 +4730,9 @@
           },
           "sunoTuning": {
             "$ref": "#/components/schemas/SunoTuningSettings"
+          },
+          "sunoModelMapping": {
+            "$ref": "#/components/schemas/SunoModelMappingSettings"
           }
         },
         "required": [
@@ -4589,7 +4742,8 @@
           "objectStorage",
           "mail",
           "voice",
-          "sunoTuning"
+          "sunoTuning",
+          "sunoModelMapping"
         ]
       },
       "TestMailSettingsRequest": {
@@ -4806,6 +4960,179 @@
           "provider",
           "latencyMs",
           "error"
+        ]
+      },
+      "SunoAPIFetchBatchRequest": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SunoAPIFetchBatchResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SunoAPITaskData"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "SunoAPIFetchOneResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SunoAPITaskData"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "SunoAPISubmitRequest": {
+        "type": "object",
+        "properties": {
+          "gpt_description_prompt": {
+            "type": "string",
+            "description": "Inspiration/simple-mode prompt for MUSIC generation."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Custom-mode lyrics for MUSIC, or topic prompt for LYRICS."
+          },
+          "mv": {
+            "type": "string",
+            "description": "Model version label (e.g. \"chirp-v3-0\", \"v6\", \"v6-mini\")."
+          },
+          "title": {
+            "type": "string",
+            "description": "Song title."
+          },
+          "tags": {
+            "type": "string",
+            "description": "Style/genre tags."
+          },
+          "negative_tags": {
+            "type": "string",
+            "description": "Styles to exclude."
+          },
+          "continue_at": {
+            "type": "number",
+            "description": "Seconds into continue_clip_id to extend from.",
+            "format": "double"
+          },
+          "continue_clip_id": {
+            "type": "string",
+            "description": "Existing clip ID to extend."
+          },
+          "task_id": {
+            "type": "string",
+            "description": "Optional legacy task ID field (accepted for compatibility)."
+          },
+          "make_instrumental": {
+            "type": "boolean",
+            "description": "Whether to generate an instrumental track."
+          },
+          "notify_hook": {
+            "type": "string",
+            "description": "Optional webhook URL (accepted for compatibility; ignored)."
+          }
+        }
+      },
+      "SunoAPISubmitResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "SunoAPITaskData": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "fail_reason": {
+            "type": "string"
+          },
+          "submit_time": {
+            "type": "number",
+            "description": "Unix timestamps in seconds. Typed as double so protojson emits JSON numbers\n (rather than quoted int64 strings) for compatibility with Suno-API clients.",
+            "format": "double"
+          },
+          "start_time": {
+            "type": "number",
+            "format": "double"
+          },
+          "finish_time": {
+            "type": "number",
+            "format": "double"
+          },
+          "progress": {
+            "type": "string"
+          },
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Value"
+              }
+            ],
+            "description": "Array of clip objects for MUSIC tasks, or lyrics object for LYRICS tasks."
+          }
+        },
+        "required": [
+          "task_id",
+          "action",
+          "status",
+          "fail_reason",
+          "submit_time",
+          "start_time",
+          "finish_time",
+          "progress",
+          "data"
         ]
       },
       "V0AddInstrumentalRequest": {
@@ -8795,6 +9122,10 @@
     {
       "name": "SettingService",
       "description": "SettingService holds runtime-editable system settings. Needs setting:*."
+    },
+    {
+      "name": "SunoAPICompatService",
+      "description": "Suno-API (https://github.com/Suno-API/Suno-API) compatible data-plane API.\n\n Authenticated with `Authorization: Bearer <api_key>` using the same client\n API keys as `/v0/`. Responses wrap payloads in `{\"code\", \"message\", \"data\"}`\n where `code == \"success\"` indicates success."
     },
     {
       "name": "SunoAPIKeyService",

@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+package suno.sunoapi;
+
+import "google/api/annotations.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/aapeli/suno2api-go/api/suno/sunoapi;sunoapi";
+
+// Suno-API (https://github.com/Suno-API/Suno-API) compatible data-plane API.
+//
+// Authenticated with `Authorization: Bearer <api_key>` using the same client
+// API keys as `/v0/`. Responses wrap payloads in `{"code", "message", "data"}`
+// where `code == "success"` indicates success.
+service SunoAPICompatService {
+  // Submits a MUSIC or LYRICS task. `:action` is case-insensitive (`MUSIC` or `LYRICS`).
+  rpc Submit(SunoAPISubmitRequest) returns (SunoAPISubmitResponse) {
+    option (google.api.http) = {
+      post: "/suno/submit/{action}"
+      body: "*"
+    };
+  }
+
+  // Batch-fetches task statuses and clip/lyrics payloads by task IDs.
+  rpc FetchBatch(SunoAPIFetchBatchRequest) returns (SunoAPIFetchBatchResponse) {
+    option (google.api.http) = {
+      post: "/suno/fetch"
+      body: "*"
+    };
+  }
+
+  // Fetches a single task status and clip/lyrics payload by task ID.
+  rpc FetchOne(SunoAPIFetchOneRequest) returns (SunoAPIFetchOneResponse) {
+    option (google.api.http) = {get: "/suno/fetch/{id}"};
+  }
+}
+
+message SunoAPISubmitRequest {
+  // Action path parameter ("MUSIC" or "LYRICS", case-insensitive).
+  string action = 1;
+  // Inspiration/simple-mode prompt for MUSIC generation.
+  string gpt_description_prompt = 2 [json_name = "gpt_description_prompt"];
+  // Custom-mode lyrics for MUSIC, or topic prompt for LYRICS.
+  string prompt = 3;
+  // Model version label (e.g. "chirp-v3-0", "v6", "v6-mini").
+  string mv = 4;
+  // Song title.
+  string title = 5;
+  // Style/genre tags.
+  string tags = 6;
+  // Styles to exclude.
+  string negative_tags = 7 [json_name = "negative_tags"];
+  // Seconds into continue_clip_id to extend from.
+  optional double continue_at = 8 [json_name = "continue_at"];
+  // Existing clip ID to extend.
+  string continue_clip_id = 9 [json_name = "continue_clip_id"];
+  // Optional legacy task ID field (accepted for compatibility).
+  string task_id = 10 [json_name = "task_id"];
+  // Whether to generate an instrumental track.
+  bool make_instrumental = 11 [json_name = "make_instrumental"];
+  // Optional webhook URL (accepted for compatibility; ignored).
+  string notify_hook = 12 [json_name = "notify_hook"];
+}
+
+message SunoAPISubmitResponse {
+  string code = 1;
+  string message = 2;
+  string data = 3;
+}
+
+message SunoAPIFetchBatchRequest {
+  repeated string ids = 1;
+}
+
+message SunoAPIFetchOneRequest {
+  string id = 1;
+}
+
+message SunoAPITaskData {
+  string task_id = 1 [json_name = "task_id"];
+  string action = 2;
+  string status = 3;
+  string fail_reason = 4 [json_name = "fail_reason"];
+  // Unix timestamps in seconds. Typed as double so protojson emits JSON numbers
+  // (rather than quoted int64 strings) for compatibility with Suno-API clients.
+  double submit_time = 5 [json_name = "submit_time"];
+  double start_time = 6 [json_name = "start_time"];
+  double finish_time = 7 [json_name = "finish_time"];
+  string progress = 8;
+  // Array of clip objects for MUSIC tasks, or lyrics object for LYRICS tasks.
+  google.protobuf.Value data = 9;
+}
+
+message SunoAPIFetchBatchResponse {
+  string code = 1;
+  string message = 2;
+  repeated SunoAPITaskData data = 3;
+}
+
+message SunoAPIFetchOneResponse {
+  string code = 1;
+  string message = 2;
+  SunoAPITaskData data = 3;
+}
