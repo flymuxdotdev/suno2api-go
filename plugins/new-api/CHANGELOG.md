@@ -1,0 +1,19 @@
+---
+changelogVersion: 1
+plugin: "suno2api"
+version: "1.0.0"
+locale: "en"
+translations:
+  zh-CN: CHANGELOG.zh-CN.md
+---
+# Changelog
+
+## [1.0.0]
+
+### Added
+
+- Support for `suno2api-go` `/v0/` asynchronous music, cover, extension, full-song, infill, mashup, add-vocals, add-instrumental, stems, MIDI, sounds, speech, and voice extraction endpoints with single-task polling on `GET /v0/tasks/{id}`.
+- Support for synchronous `/v0/` endpoints (`POST /v0/lyrics`, `POST /v0/styles/upsample`, `POST /v0/audio/{id}/download`, `POST /v0/voices/verifications`, and `POST /v0/voices`) using immediate completion without retained task payloads.
+- Artifact listing and credentialless content proxying for generated clip audio, cover images, separated stems, and MIDI files.
+- Operation-aware usage reporting with `clips`, `operation` (including `stems_two`, `stems_twelve`, `stems_extract`, `download_mp3`, and `download_wav`), and `max_mode` for flexible pricing and anti-abuse controls.
+- OpenAI Responses protocol support (`stream`, `sync`, and `background`) and `new_api` upstream cascading.
