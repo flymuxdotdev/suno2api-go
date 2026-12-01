@@ -84,8 +84,10 @@ export type UsageLog = {
   keyId: string
   keyName: string
   operation: SunoOperation
-  /** Public model alias, e.g. suno-v5. */
+  /** Effective target model after global/account mapping, e.g. v6-mini. */
   model: string
+  /** Original model requested by the client before mapping, when provided. */
+  requestedModel?: string
   /** The route the client called. */
   endpoint: string
   status: UsageStatus

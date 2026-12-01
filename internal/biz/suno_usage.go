@@ -86,26 +86,27 @@ type SunoUsageRequestParams struct {
 
 // SunoUsageLog is the domain object for one /v0/ gateway request trace.
 type SunoUsageLog struct {
-	ID            string
-	TaskID        string
-	At            time.Time
-	KeyID         uuid.UUID
-	KeyName       string
-	Operation     string
-	Model         string
-	Endpoint      string
-	Status        string
-	ErrorType     string
-	ErrorMessage  string
-	AccountID     *uuid.UUID
-	AccountName   string
-	Attempts      []SunoUsageAttempt
-	Clips         []SunoUsageClip
-	RequestParams *SunoUsageRequestParams
-	Credits       int
-	DurationMs    int64
-	ClientIP      string
-	UserAgent     string
+	ID             string
+	TaskID         string
+	At             time.Time
+	KeyID          uuid.UUID
+	KeyName        string
+	Operation      string
+	Model          string
+	RequestedModel string
+	Endpoint       string
+	Status         string
+	ErrorType      string
+	ErrorMessage   string
+	AccountID      *uuid.UUID
+	AccountName    string
+	Attempts       []SunoUsageAttempt
+	Clips          []SunoUsageClip
+	RequestParams  *SunoUsageRequestParams
+	Credits        int
+	DurationMs     int64
+	ClientIP       string
+	UserAgent      string
 }
 
 // SunoUsageFilter filters ListSunoUsageLogs queries.

@@ -640,6 +640,7 @@
     "Request a new link": "Request a new link",
     "Request model (e.g. v6 or ABC)": "Request model (e.g. v6 or ABC)",
     "Request parameters": "Request parameters",
+    "Requested {{from}}, routed to {{to}}": "Requested {{from}}, routed to {{to}}",
     "Require email verification": "Require email verification",
     "Resend verification email": "Resend verification email",
     "Reset": "Reset",

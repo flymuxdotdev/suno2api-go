@@ -66,6 +66,7 @@ func (SunoUsageLog) Fields() []ent.Field {
 		field.String("api_key_name"),
 		field.String("operation"),
 		field.String("model").Default(""),
+		field.String("requested_model").Default(""),
 		field.String("endpoint"),
 		field.String("status"),
 		field.String("error_type").Optional().Nillable(),

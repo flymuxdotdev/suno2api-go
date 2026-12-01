@@ -673,8 +673,11 @@ type SunoUsageLog struct {
 	ClientIp      string                  `protobuf:"bytes,18,opt,name=client_ip,json=clientIp,proto3" json:"client_ip,omitempty"`
 	UserAgent     string                  `protobuf:"bytes,19,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
 	RequestParams *SunoUsageRequestParams `protobuf:"bytes,20,opt,name=request_params,json=requestParams,proto3" json:"request_params,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Original model requested by the client before global or account-level
+	// model mapping was applied. Empty when the client omitted the model.
+	RequestedModel string `protobuf:"bytes,21,opt,name=requested_model,json=requestedModel,proto3" json:"requested_model,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SunoUsageLog) Reset() {
@@ -845,6 +848,13 @@ func (x *SunoUsageLog) GetRequestParams() *SunoUsageRequestParams {
 		return x.RequestParams
 	}
 	return nil
+}
+
+func (x *SunoUsageLog) GetRequestedModel() string {
+	if x != nil {
+		return x.RequestedModel
+	}
+	return ""
 }
 
 type ListSunoUsageLogsReply struct {
@@ -1811,7 +1821,7 @@ const file_suno_v1_usage_proto_rawDesc = "" +
 	"\n" +
 	"\b_varietyB\v\n" +
 	"\t_durationB\v\n" +
-	"\t_max_mode\"\xa7\x05\n" +
+	"\t_max_mode\"\xd0\x05\n" +
 	"\fSunoUsageLog\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12*\n" +
@@ -1837,7 +1847,8 @@ const file_suno_v1_usage_proto_rawDesc = "" +
 	"\tclient_ip\x18\x12 \x01(\tR\bclientIp\x12\x1d\n" +
 	"\n" +
 	"user_agent\x18\x13 \x01(\tR\tuserAgent\x12F\n" +
-	"\x0erequest_params\x18\x14 \x01(\v2\x1f.suno.v1.SunoUsageRequestParamsR\rrequestParams\"Y\n" +
+	"\x0erequest_params\x18\x14 \x01(\v2\x1f.suno.v1.SunoUsageRequestParamsR\rrequestParams\x12'\n" +
+	"\x0frequested_model\x18\x15 \x01(\tR\x0erequestedModel\"Y\n" +
 	"\x16ListSunoUsageLogsReply\x12)\n" +
 	"\x04logs\x18\x01 \x03(\v2\x15.suno.v1.SunoUsageLogR\x04logs\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\x03R\x05total\"7\n" +

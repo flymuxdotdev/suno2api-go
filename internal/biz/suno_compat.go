@@ -172,7 +172,28 @@ func (uc *SunoGatewayUsecase) FetchCompatTasks(
 }
 
 func buildSunoCompatTask(ctx context.Context, pipeline *SunoClipPipelineUsecase, task *SunoTask, clips []*SunoClip) *SunoCompatTask {
-	status, progress := sunoCompatStatusAndProgress(task.ClientVisibleStatus())
+	clientStatus := task.ClientVisibleStatus()
+	failReason := task.ErrorMessage
+	var clientClips []*V0AudioClipResponse
+	if len(clips) > 0 && pipeline != nil {
+		if view, err := pipeline.BuildClientTaskResponse(ctx, task, clips); err == nil && view != nil {
+			clientStatus = view.Status
+			clientClips = view.Clips
+			if view.Error != nil && *view.Error != "" {
+				failReason = *view.Error
+			}
+		} else {
+			clientClips = make([]*V0AudioClipResponse, 0, len(clips))
+			for _, c := range clips {
+				if c == nil {
+					continue
+				}
+				clientClips = append(clientClips, pipeline.BuildClientClipResponse(ctx, c))
+			}
+		}
+	}
+
+	status, progress := sunoCompatStatusAndProgress(clientStatus)
 	action := "MUSIC"
 	if strings.EqualFold(task.Operation, "lyrics") {
 		action = "LYRICS"
@@ -192,24 +213,16 @@ func buildSunoCompatTask(ctx context.Context, pipeline *SunoClipPipelineUsecase,
 		TaskID:     task.ID.String(),
 		Action:     action,
 		Status:     status,
-		FailReason: task.ErrorMessage,
+		FailReason: failReason,
 		Progress:   progress,
 		SubmitTime: submitTime,
 		StartTime:  startTime,
 		FinishTime: finishTime,
+		Clips:      clientClips,
 	}
 	if task.Result != nil && task.Result.Lyrics != nil {
 		cp := *task.Result.Lyrics
 		item.Lyrics = &cp
-	}
-	if len(clips) > 0 {
-		item.Clips = make([]*V0AudioClipResponse, 0, len(clips))
-		for _, c := range clips {
-			if c == nil {
-				continue
-			}
-			item.Clips = append(item.Clips, pipeline.BuildClientClipResponse(ctx, c))
-		}
 	}
 	return item
 }

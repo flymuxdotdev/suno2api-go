@@ -10204,38 +10204,39 @@ func (m *SunoTaskMutation) ResetEdge(name string) error {
 // SunoUsageLogMutation represents an operation that mutates the SunoUsageLog nodes in the graph.
 type SunoUsageLogMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *uuid.UUID
-	created_at     *time.Time
-	updated_at     *time.Time
-	request_id     *string
-	task_id        *string
-	api_key_id     *uuid.UUID
-	api_key_name   *string
-	operation      *string
-	model          *string
-	endpoint       *string
-	status         *string
-	error_type     *string
-	error_message  *string
-	account_id     *uuid.UUID
-	account_name   *string
-	attempts       *[]schema.SunoUsageLogAttempt
-	appendattempts []schema.SunoUsageLogAttempt
-	clips          *[]schema.SunoUsageLogClip
-	appendclips    []schema.SunoUsageLogClip
-	request_params **schema.SunoUsageLogRequestParams
-	credits        *int
-	addcredits     *int
-	duration_ms    *int64
-	addduration_ms *int64
-	client_ip      *string
-	user_agent     *string
-	clearedFields  map[string]struct{}
-	done           bool
-	oldValue       func(context.Context) (*SunoUsageLog, error)
-	predicates     []predicate.SunoUsageLog
+	op              Op
+	typ             string
+	id              *uuid.UUID
+	created_at      *time.Time
+	updated_at      *time.Time
+	request_id      *string
+	task_id         *string
+	api_key_id      *uuid.UUID
+	api_key_name    *string
+	operation       *string
+	model           *string
+	requested_model *string
+	endpoint        *string
+	status          *string
+	error_type      *string
+	error_message   *string
+	account_id      *uuid.UUID
+	account_name    *string
+	attempts        *[]schema.SunoUsageLogAttempt
+	appendattempts  []schema.SunoUsageLogAttempt
+	clips           *[]schema.SunoUsageLogClip
+	appendclips     []schema.SunoUsageLogClip
+	request_params  **schema.SunoUsageLogRequestParams
+	credits         *int
+	addcredits      *int
+	duration_ms     *int64
+	addduration_ms  *int64
+	client_ip       *string
+	user_agent      *string
+	clearedFields   map[string]struct{}
+	done            bool
+	oldValue        func(context.Context) (*SunoUsageLog, error)
+	predicates      []predicate.SunoUsageLog
 }
 
 var _ ent.Mutation = (*SunoUsageLogMutation)(nil)
@@ -10641,6 +10642,42 @@ func (m *SunoUsageLogMutation) OldModel(ctx context.Context) (v string, err erro
 // ResetModel resets all changes to the "model" field.
 func (m *SunoUsageLogMutation) ResetModel() {
 	m.model = nil
+}
+
+// SetRequestedModel sets the "requested_model" field.
+func (m *SunoUsageLogMutation) SetRequestedModel(s string) {
+	m.requested_model = &s
+}
+
+// RequestedModel returns the value of the "requested_model" field in the mutation.
+func (m *SunoUsageLogMutation) RequestedModel() (r string, exists bool) {
+	v := m.requested_model
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestedModel returns the old "requested_model" field's value of the SunoUsageLog entity.
+// If the SunoUsageLog object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoUsageLogMutation) OldRequestedModel(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestedModel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestedModel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestedModel: %w", err)
+	}
+	return oldValue.RequestedModel, nil
+}
+
+// ResetRequestedModel resets all changes to the "requested_model" field.
+func (m *SunoUsageLogMutation) ResetRequestedModel() {
+	m.requested_model = nil
 }
 
 // SetEndpoint sets the "endpoint" field.
@@ -11308,7 +11345,7 @@ func (m *SunoUsageLogMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoUsageLogMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 22)
 	if m.created_at != nil {
 		fields = append(fields, sunousagelog.FieldCreatedAt)
 	}
@@ -11332,6 +11369,9 @@ func (m *SunoUsageLogMutation) Fields() []string {
 	}
 	if m.model != nil {
 		fields = append(fields, sunousagelog.FieldModel)
+	}
+	if m.requested_model != nil {
+		fields = append(fields, sunousagelog.FieldRequestedModel)
 	}
 	if m.endpoint != nil {
 		fields = append(fields, sunousagelog.FieldEndpoint)
@@ -11396,6 +11436,8 @@ func (m *SunoUsageLogMutation) Field(name string) (ent.Value, bool) {
 		return m.Operation()
 	case sunousagelog.FieldModel:
 		return m.Model()
+	case sunousagelog.FieldRequestedModel:
+		return m.RequestedModel()
 	case sunousagelog.FieldEndpoint:
 		return m.Endpoint()
 	case sunousagelog.FieldStatus:
@@ -11447,6 +11489,8 @@ func (m *SunoUsageLogMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldOperation(ctx)
 	case sunousagelog.FieldModel:
 		return m.OldModel(ctx)
+	case sunousagelog.FieldRequestedModel:
+		return m.OldRequestedModel(ctx)
 	case sunousagelog.FieldEndpoint:
 		return m.OldEndpoint(ctx)
 	case sunousagelog.FieldStatus:
@@ -11537,6 +11581,13 @@ func (m *SunoUsageLogMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetModel(v)
+		return nil
+	case sunousagelog.FieldRequestedModel:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestedModel(v)
 		return nil
 	case sunousagelog.FieldEndpoint:
 		v, ok := value.(string)
@@ -11779,6 +11830,9 @@ func (m *SunoUsageLogMutation) ResetField(name string) error {
 		return nil
 	case sunousagelog.FieldModel:
 		m.ResetModel()
+		return nil
+	case sunousagelog.FieldRequestedModel:
+		m.ResetRequestedModel()
 		return nil
 	case sunousagelog.FieldEndpoint:
 		m.ResetEndpoint()

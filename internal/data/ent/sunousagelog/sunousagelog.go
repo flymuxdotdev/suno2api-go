@@ -30,6 +30,8 @@ const (
 	FieldOperation = "operation"
 	// FieldModel holds the string denoting the model field in the database.
 	FieldModel = "model"
+	// FieldRequestedModel holds the string denoting the requested_model field in the database.
+	FieldRequestedModel = "requested_model"
 	// FieldEndpoint holds the string denoting the endpoint field in the database.
 	FieldEndpoint = "endpoint"
 	// FieldStatus holds the string denoting the status field in the database.
@@ -71,6 +73,7 @@ var Columns = []string{
 	FieldAPIKeyName,
 	FieldOperation,
 	FieldModel,
+	FieldRequestedModel,
 	FieldEndpoint,
 	FieldStatus,
 	FieldErrorType,
@@ -105,6 +108,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultModel holds the default value on creation for the "model" field.
 	DefaultModel string
+	// DefaultRequestedModel holds the default value on creation for the "requested_model" field.
+	DefaultRequestedModel string
 	// DefaultCredits holds the default value on creation for the "credits" field.
 	DefaultCredits int
 	// DefaultDurationMs holds the default value on creation for the "duration_ms" field.
@@ -163,6 +168,11 @@ func ByOperation(opts ...sql.OrderTermOption) OrderOption {
 // ByModel orders the results by the model field.
 func ByModel(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldModel, opts...).ToFunc()
+}
+
+// ByRequestedModel orders the results by the requested_model field.
+func ByRequestedModel(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRequestedModel, opts...).ToFunc()
 }
 
 // ByEndpoint orders the results by the endpoint field.

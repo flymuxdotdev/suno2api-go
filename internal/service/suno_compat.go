@@ -40,8 +40,9 @@ func (s *SunoAPICompatService) Submit(ctx context.Context, req *sunoapi.SunoAPIS
 			sub *sunov0.V0SubmissionResponse
 			err error
 		)
+		musicCtx := withGatewayClientPath(ctx, "/suno/submit/MUSIC")
 		if clipID := strings.TrimSpace(req.GetContinueClipId()); clipID != "" {
-			sub, err = s.v0.V0CreateExtension(ctx, &sunov0.V0ExtendAudioRequest{
+			sub, err = s.v0.V0CreateExtension(musicCtx, &sunov0.V0ExtendAudioRequest{
 				Id:            clipID,
 				ContinueAt:    req.ContinueAt,
 				Style:         req.GetTags(),
@@ -52,7 +53,7 @@ func (s *SunoAPICompatService) Submit(ctx context.Context, req *sunoapi.SunoAPIS
 				Instrumental:  req.GetMakeInstrumental(),
 			})
 		} else {
-			sub, err = s.v0.V0CreateAudio(ctx, &sunov0.V0CreateAudioRequest{
+			sub, err = s.v0.V0CreateAudio(musicCtx, &sunov0.V0CreateAudioRequest{
 				Description:   req.GetGptDescriptionPrompt(),
 				Style:         req.GetTags(),
 				NegativeStyle: req.GetNegativeTags(),
@@ -86,6 +87,7 @@ func (s *SunoAPICompatService) Submit(ctx context.Context, req *sunoapi.SunoAPIS
 			RequestID:   reqID,
 			Method:      stdhttp.MethodPost,
 			Path:        "/v0/lyrics",
+			ClientPath:  "/suno/submit/LYRICS",
 			ContentType: "application/json",
 			Body:        body,
 			BearerToken: bearer,

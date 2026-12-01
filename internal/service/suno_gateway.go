@@ -872,6 +872,19 @@ func (s *SunoGatewayService) executeJSON(ctx context.Context, route *biz.SunoGat
 	return s.executeRaw(ctx, route, method, path, ct, body, respMsg)
 }
 
+type gatewayClientPathKey struct{}
+
+func withGatewayClientPath(ctx context.Context, path string) context.Context {
+	return context.WithValue(ctx, gatewayClientPathKey{}, path)
+}
+
+func gatewayClientPathFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(gatewayClientPathKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
 func (s *SunoGatewayService) executeRaw(ctx context.Context, route *biz.SunoGatewayRoute, method, path, contentType string, body []byte, respMsg proto.Message) error {
 	var (
 		rawQuery    string
@@ -895,6 +908,7 @@ func (s *SunoGatewayService) executeRaw(ctx context.Context, route *biz.SunoGate
 		RequestID:   reqID,
 		Method:      method,
 		Path:        path,
+		ClientPath:  gatewayClientPathFromContext(ctx),
 		RawQuery:    rawQuery,
 		ContentType: contentType,
 		Body:        body,

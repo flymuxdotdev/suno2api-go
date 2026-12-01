@@ -630,6 +630,7 @@
     "Request a new link": "重新申请链接",
     "Request model (e.g. v6 or ABC)": "请求模型（如 v6 或 ABC）",
     "Request parameters": "请求参数",
+    "Requested {{from}}, routed to {{to}}": "请求模型 {{from}}，实际路由至 {{to}}",
     "Require email verification": "要求验证邮箱",
     "Resend verification email": "重新发送验证邮件",
     "Reset": "重置",

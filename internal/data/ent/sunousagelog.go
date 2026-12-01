@@ -36,6 +36,8 @@ type SunoUsageLog struct {
 	Operation string `json:"operation,omitempty"`
 	// Model holds the value of the "model" field.
 	Model string `json:"model,omitempty"`
+	// RequestedModel holds the value of the "requested_model" field.
+	RequestedModel string `json:"requested_model,omitempty"`
 	// Endpoint holds the value of the "endpoint" field.
 	Endpoint string `json:"endpoint,omitempty"`
 	// Status holds the value of the "status" field.
@@ -76,7 +78,7 @@ func (*SunoUsageLog) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case sunousagelog.FieldCredits, sunousagelog.FieldDurationMs:
 			values[i] = new(sql.NullInt64)
-		case sunousagelog.FieldRequestID, sunousagelog.FieldTaskID, sunousagelog.FieldAPIKeyName, sunousagelog.FieldOperation, sunousagelog.FieldModel, sunousagelog.FieldEndpoint, sunousagelog.FieldStatus, sunousagelog.FieldErrorType, sunousagelog.FieldErrorMessage, sunousagelog.FieldAccountName, sunousagelog.FieldClientIP, sunousagelog.FieldUserAgent:
+		case sunousagelog.FieldRequestID, sunousagelog.FieldTaskID, sunousagelog.FieldAPIKeyName, sunousagelog.FieldOperation, sunousagelog.FieldModel, sunousagelog.FieldRequestedModel, sunousagelog.FieldEndpoint, sunousagelog.FieldStatus, sunousagelog.FieldErrorType, sunousagelog.FieldErrorMessage, sunousagelog.FieldAccountName, sunousagelog.FieldClientIP, sunousagelog.FieldUserAgent:
 			values[i] = new(sql.NullString)
 		case sunousagelog.FieldCreatedAt, sunousagelog.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -151,6 +153,12 @@ func (_m *SunoUsageLog) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field model", values[i])
 			} else if value.Valid {
 				_m.Model = value.String
+			}
+		case sunousagelog.FieldRequestedModel:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field requested_model", values[i])
+			} else if value.Valid {
+				_m.RequestedModel = value.String
 			}
 		case sunousagelog.FieldEndpoint:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -301,6 +309,9 @@ func (_m *SunoUsageLog) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("model=")
 	builder.WriteString(_m.Model)
+	builder.WriteString(", ")
+	builder.WriteString("requested_model=")
+	builder.WriteString(_m.RequestedModel)
 	builder.WriteString(", ")
 	builder.WriteString("endpoint=")
 	builder.WriteString(_m.Endpoint)

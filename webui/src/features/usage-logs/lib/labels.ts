@@ -50,6 +50,29 @@ const ACCOUNT_FAULTS = new Set<UsageErrorType>([
   'network',
 ])
 
+/** Formats the model display for a usage log, highlighting rewrites as `from → to`. */
+export function formatUsageModel(
+  model: string,
+  requestedModel?: string
+): { text: string; mapped: boolean; requested: string; target: string } {
+  const requested = (requestedModel ?? '').trim()
+  const target = (model ?? '').trim()
+  if (requested && target && requested.toLowerCase() !== target.toLowerCase()) {
+    return {
+      text: `${requested} → ${target}`,
+      mapped: true,
+      requested,
+      target,
+    }
+  }
+  return {
+    text: target || requested,
+    mapped: false,
+    requested,
+    target,
+  }
+}
+
 /** 850 ms, 12.4 s, 2 min 5 s, in the UI language. */
 export function useFormatDuration() {
   const { t } = useTranslation()

@@ -335,6 +335,24 @@ func (c *probeClient) verifyAudioURL(ctx context.Context, audioURL string) (stri
 	return fmt.Sprintf("%s (ct=%s)", kind, ct), nil
 }
 
+func (c *probeClient) verifyImageURL(ctx context.Context, imageURL string) (string, error) {
+	if strings.TrimSpace(imageURL) == "" {
+		return "", fmt.Errorf("empty image_url")
+	}
+	raw, ct, err := c.fetchMedia(ctx, imageURL, 64<<10)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) < 12 {
+		return "", fmt.Errorf("image payload too small (%d bytes)", len(raw))
+	}
+	kind := detectMediaMagic(raw)
+	if kind != "jpeg" && kind != "png" && kind != "webp" {
+		return "", fmt.Errorf("unrecognized image header (ct=%q, first8=%x)", ct, raw[:8])
+	}
+	return fmt.Sprintf("%s (ct=%s)", kind, ct), nil
+}
+
 func verifyWAVHeader(raw []byte) (string, error) {
 	if len(raw) < 44 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
 		return "", fmt.Errorf("invalid RIFF/WAVE header (len=%d)", len(raw))
@@ -369,6 +387,8 @@ func detectMediaMagic(b []byte) string {
 		return "jpeg"
 	case len(b) >= 4 && string(b[0:4]) == "\x89PNG":
 		return "png"
+	case len(b) >= 12 && string(b[0:4]) == "RIFF" && string(b[8:12]) == "WEBP":
+		return "webp"
 	default:
 		return "unknown"
 	}

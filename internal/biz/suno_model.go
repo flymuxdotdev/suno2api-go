@@ -221,6 +221,30 @@ func ResolveAccountModel(acc *SunoAccount, requestedModel, defaultStudioMV strin
 	return "", false
 }
 
+// EffectiveAccountDisplayModel returns the user-facing target model name after
+// applying any account-level model_mapping rule on acc. When no account-level
+// rewrite matches, it returns routeModel unchanged (never replacing a /v0/
+// alias such as "v6" with its internal Studio MV "chirp-hawk").
+func EffectiveAccountDisplayModel(acc *SunoAccount, routeModel, requiredStudioMV string) string {
+	base := strings.TrimSpace(routeModel)
+	if acc == nil || len(acc.ModelMapping) == 0 {
+		return base
+	}
+	defMV := strings.TrimSpace(requiredStudioMV)
+	if defMV == "" && base != "" {
+		defMV = StudioModelFor(base)
+	}
+	for _, cand := range mappingLookupCandidates(base, defMV) {
+		if target, ok := matchModelMapping(acc.ModelMapping, cand); ok {
+			if alias := v0AliasForStudioModel(target); alias != "" {
+				return alias
+			}
+			return strings.TrimSpace(target)
+		}
+	}
+	return base
+}
+
 // ResolveUpstreamMV returns the Studio MV to submit upstream for acc given
 // the client's requested model name, honoring account-level model_mapping and
 // custom whitelist entries.

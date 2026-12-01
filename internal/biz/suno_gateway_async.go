@@ -86,19 +86,20 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 	}
 
 	uc.recordLog(ctx, &SunoUsageLog{
-		ID:            reqID,
-		TaskID:        taskID.String(),
-		At:            started,
-		KeyID:         key.ID,
-		KeyName:       key.Name,
-		Operation:     route.Operation,
-		Model:         route.Model,
-		Endpoint:      req.Method + " " + req.Path,
-		Status:        UsageStatusRunning,
-		RequestParams: extractUsageRequestParams(req.Body),
-		DurationMs:    uc.now().Sub(started).Milliseconds(),
-		ClientIP:      req.ClientIP,
-		UserAgent:     req.UserAgent,
+		ID:             reqID,
+		TaskID:         taskID.String(),
+		At:             started,
+		KeyID:          key.ID,
+		KeyName:        key.Name,
+		Operation:      route.Operation,
+		Model:          route.Model,
+		RequestedModel: route.RequestedModel,
+		Endpoint:       req.logEndpoint(),
+		Status:         UsageStatusRunning,
+		RequestParams:  extractUsageRequestParams(req.Body),
+		DurationMs:     uc.now().Sub(started).Milliseconds(),
+		ClientIP:       req.ClientIP,
+		UserAgent:      req.UserAgent,
 	})
 
 	payload := SunoSubmitClipPayload{
@@ -335,6 +336,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 
 		uc.recordSuccess(sctx, acc.ID)
 
+		effectiveModel := EffectiveAccountDisplayModel(acc, route.Model, route.RequiredModel)
 		taskID := payload.TaskID
 		resources := make([]SunoResource, 0, len(upstreamClips))
 		finalClips := make([]SunoUsageClip, 0, len(upstreamClips))
@@ -364,7 +366,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 					UpstreamStatus: ClipUpstreamSubmitted,
 					MediaStatus:    ClipMediaPending,
 					Title:          upClip.Title,
-					Model:          route.Model,
+					Model:          effectiveModel,
 					CreditsUsed:    clipCredits,
 				})
 			}); terr != nil {
@@ -403,11 +405,17 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			}
 			return nil
 		}
-		if markErr == nil && trackedCredits != credits {
-			tc := trackedCredits
-			_, _, _ = uc.pipeline.UpdateTaskStatus(sctx, payload.TaskID, SunoTaskUpdate{
-				CreditsUsed: &tc,
-			})
+		if markErr == nil && (trackedCredits != credits || (effectiveModel != "" && effectiveModel != route.Model)) {
+			taskUpd := SunoTaskUpdate{}
+			if trackedCredits != credits {
+				tc := trackedCredits
+				taskUpd.CreditsUsed = &tc
+			}
+			if effectiveModel != "" && effectiveModel != route.Model {
+				em := effectiveModel
+				taskUpd.Model = &em
+			}
+			_, _, _ = uc.pipeline.UpdateTaskStatus(sctx, payload.TaskID, taskUpd)
 		}
 		if stemsRes := extractV0StemsResult(route, resp.Body); stemsRes != nil {
 			_, _, _ = uc.pipeline.UpdateTaskStatus(sctx, payload.TaskID, SunoTaskUpdate{
@@ -428,7 +436,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			accName := acc.Name
 			totalMs := uc.now().Sub(payload.StartedAt).Milliseconds()
 			tc := trackedCredits
-			_ = uc.logs.UpdateByRequestID(sctx, payload.RequestID, SunoUsageLogUpdate{
+			logUpd := SunoUsageLogUpdate{
 				AccountID:   &accID,
 				AccountName: &accName,
 				Attempts:    attempts,
@@ -437,7 +445,12 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 				HasClips:    true,
 				Credits:     &tc,
 				DurationMs:  &totalMs,
-			})
+			}
+			if effectiveModel != "" && effectiveModel != route.Model {
+				em := effectiveModel
+				logUpd.Model = &em
+			}
+			_ = uc.logs.UpdateByRequestID(sctx, payload.RequestID, logUpd)
 		}
 		for _, fc := range finalClips {
 			if perr := uc.pipeline.EnqueueInitialPoll(sctx, fc.ID); perr != nil {
@@ -661,7 +674,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncMIDI(
 		AccountID:   &accID,
 		AccountName: acc.Name,
 		Operation:   "midi",
-		Endpoint:    req.Method + " " + req.Path,
+		Endpoint:    req.logEndpoint(),
 		Status:      UsageStatusRunning,
 		DurationMs:  uc.now().Sub(started).Milliseconds(),
 		ClientIP:    req.ClientIP,

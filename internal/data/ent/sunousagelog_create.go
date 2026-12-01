@@ -105,6 +105,20 @@ func (_c *SunoUsageLogCreate) SetNillableModel(v *string) *SunoUsageLogCreate {
 	return _c
 }
 
+// SetRequestedModel sets the "requested_model" field.
+func (_c *SunoUsageLogCreate) SetRequestedModel(v string) *SunoUsageLogCreate {
+	_c.mutation.SetRequestedModel(v)
+	return _c
+}
+
+// SetNillableRequestedModel sets the "requested_model" field if the given value is not nil.
+func (_c *SunoUsageLogCreate) SetNillableRequestedModel(v *string) *SunoUsageLogCreate {
+	if v != nil {
+		_c.SetRequestedModel(*v)
+	}
+	return _c
+}
+
 // SetEndpoint sets the "endpoint" field.
 func (_c *SunoUsageLogCreate) SetEndpoint(v string) *SunoUsageLogCreate {
 	_c.mutation.SetEndpoint(v)
@@ -308,6 +322,10 @@ func (_c *SunoUsageLogCreate) defaults() {
 		v := sunousagelog.DefaultModel
 		_c.mutation.SetModel(v)
 	}
+	if _, ok := _c.mutation.RequestedModel(); !ok {
+		v := sunousagelog.DefaultRequestedModel
+		_c.mutation.SetRequestedModel(v)
+	}
 	if _, ok := _c.mutation.Credits(); !ok {
 		v := sunousagelog.DefaultCredits
 		_c.mutation.SetCredits(v)
@@ -352,6 +370,9 @@ func (_c *SunoUsageLogCreate) check() error {
 	}
 	if _, ok := _c.mutation.Model(); !ok {
 		return &ValidationError{Name: "model", err: errors.New(`ent: missing required field "SunoUsageLog.model"`)}
+	}
+	if _, ok := _c.mutation.RequestedModel(); !ok {
+		return &ValidationError{Name: "requested_model", err: errors.New(`ent: missing required field "SunoUsageLog.requested_model"`)}
 	}
 	if _, ok := _c.mutation.Endpoint(); !ok {
 		return &ValidationError{Name: "endpoint", err: errors.New(`ent: missing required field "SunoUsageLog.endpoint"`)}
@@ -438,6 +459,10 @@ func (_c *SunoUsageLogCreate) createSpec() (*SunoUsageLog, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.Model(); ok {
 		_spec.SetField(sunousagelog.FieldModel, field.TypeString, value)
 		_node.Model = value
+	}
+	if value, ok := _c.mutation.RequestedModel(); ok {
+		_spec.SetField(sunousagelog.FieldRequestedModel, field.TypeString, value)
+		_node.RequestedModel = value
 	}
 	if value, ok := _c.mutation.Endpoint(); ok {
 		_spec.SetField(sunousagelog.FieldEndpoint, field.TypeString, value)
@@ -630,6 +655,18 @@ func (u *SunoUsageLogUpsert) SetModel(v string) *SunoUsageLogUpsert {
 // UpdateModel sets the "model" field to the value that was provided on create.
 func (u *SunoUsageLogUpsert) UpdateModel() *SunoUsageLogUpsert {
 	u.SetExcluded(sunousagelog.FieldModel)
+	return u
+}
+
+// SetRequestedModel sets the "requested_model" field.
+func (u *SunoUsageLogUpsert) SetRequestedModel(v string) *SunoUsageLogUpsert {
+	u.Set(sunousagelog.FieldRequestedModel, v)
+	return u
+}
+
+// UpdateRequestedModel sets the "requested_model" field to the value that was provided on create.
+func (u *SunoUsageLogUpsert) UpdateRequestedModel() *SunoUsageLogUpsert {
+	u.SetExcluded(sunousagelog.FieldRequestedModel)
 	return u
 }
 
@@ -996,6 +1033,20 @@ func (u *SunoUsageLogUpsertOne) SetModel(v string) *SunoUsageLogUpsertOne {
 func (u *SunoUsageLogUpsertOne) UpdateModel() *SunoUsageLogUpsertOne {
 	return u.Update(func(s *SunoUsageLogUpsert) {
 		s.UpdateModel()
+	})
+}
+
+// SetRequestedModel sets the "requested_model" field.
+func (u *SunoUsageLogUpsertOne) SetRequestedModel(v string) *SunoUsageLogUpsertOne {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.SetRequestedModel(v)
+	})
+}
+
+// UpdateRequestedModel sets the "requested_model" field to the value that was provided on create.
+func (u *SunoUsageLogUpsertOne) UpdateRequestedModel() *SunoUsageLogUpsertOne {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.UpdateRequestedModel()
 	})
 }
 
@@ -1564,6 +1615,20 @@ func (u *SunoUsageLogUpsertBulk) SetModel(v string) *SunoUsageLogUpsertBulk {
 func (u *SunoUsageLogUpsertBulk) UpdateModel() *SunoUsageLogUpsertBulk {
 	return u.Update(func(s *SunoUsageLogUpsert) {
 		s.UpdateModel()
+	})
+}
+
+// SetRequestedModel sets the "requested_model" field.
+func (u *SunoUsageLogUpsertBulk) SetRequestedModel(v string) *SunoUsageLogUpsertBulk {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.SetRequestedModel(v)
+	})
+}
+
+// UpdateRequestedModel sets the "requested_model" field to the value that was provided on create.
+func (u *SunoUsageLogUpsertBulk) UpdateRequestedModel() *SunoUsageLogUpsertBulk {
+	return u.Update(func(s *SunoUsageLogUpsert) {
+		s.UpdateRequestedModel()
 	})
 }
 

@@ -52,6 +52,7 @@ func (r *sunoUsageLogRepo) Create(ctx context.Context, entry *biz.SunoUsageLog) 
 		SetAPIKeyName(entry.KeyName).
 		SetOperation(entry.Operation).
 		SetModel(entry.Model).
+		SetRequestedModel(entry.RequestedModel).
 		SetEndpoint(entry.Endpoint).
 		SetStatus(entry.Status).
 		SetAttempts(attempts).
@@ -274,7 +275,10 @@ func (r *sunoUsageLogRepo) List(ctx context.Context, filter biz.SunoUsageFilter)
 		q = q.Where(sunousagelog.OperationEQ(filter.Operation))
 	}
 	if filter.Model != "" && filter.Model != "all" {
-		q = q.Where(sunousagelog.ModelEQ(filter.Model))
+		q = q.Where(sunousagelog.Or(
+			sunousagelog.ModelEQ(filter.Model),
+			sunousagelog.RequestedModelEQ(filter.Model),
+		))
 	}
 	if filter.KeyID != nil {
 		q = q.Where(sunousagelog.APIKeyIDEQ(*filter.KeyID))
@@ -361,8 +365,27 @@ func (r *sunoUsageLogRepo) DistinctModels(ctx context.Context) ([]string, error)
 	if err != nil {
 		return nil, err
 	}
-	slices.Sort(models)
-	return models, nil
+	requested, err := r.data.db.SunoUsageLog.Query().
+		Where(sunousagelog.RequestedModelNEQ("")).
+		GroupBy(sunousagelog.FieldRequestedModel).
+		Strings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(models)+len(requested))
+	out := make([]string, 0, len(models)+len(requested))
+	for _, m := range append(models, requested...) {
+		if m == "" {
+			continue
+		}
+		if _, ok := seen[m]; ok {
+			continue
+		}
+		seen[m] = struct{}{}
+		out = append(out, m)
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 func sunoUsageLogToBiz(row *ent.SunoUsageLog) *biz.SunoUsageLog {
@@ -390,21 +413,22 @@ func sunoUsageLogToBiz(row *ent.SunoUsageLog) *biz.SunoUsageLog {
 		})
 	}
 	out := &biz.SunoUsageLog{
-		ID:         row.RequestID,
-		At:         row.CreatedAt,
-		KeyID:      row.APIKeyID,
-		KeyName:    row.APIKeyName,
-		Operation:  row.Operation,
-		Model:      row.Model,
-		Endpoint:   row.Endpoint,
-		Status:     row.Status,
-		AccountID:  row.AccountID,
-		Attempts:   attempts,
-		Clips:      clips,
-		Credits:    row.Credits,
-		DurationMs: row.DurationMs,
-		ClientIP:   row.ClientIP,
-		UserAgent:  row.UserAgent,
+		ID:             row.RequestID,
+		At:             row.CreatedAt,
+		KeyID:          row.APIKeyID,
+		KeyName:        row.APIKeyName,
+		Operation:      row.Operation,
+		Model:          row.Model,
+		RequestedModel: row.RequestedModel,
+		Endpoint:       row.Endpoint,
+		Status:         row.Status,
+		AccountID:      row.AccountID,
+		Attempts:       attempts,
+		Clips:          clips,
+		Credits:        row.Credits,
+		DurationMs:     row.DurationMs,
+		ClientIP:       row.ClientIP,
+		UserAgent:      row.UserAgent,
 	}
 	if row.TaskID != nil {
 		out.TaskID = *row.TaskID
@@ -474,6 +498,8 @@ func usageLogMatchesQuery(entry *biz.SunoUsageLog, needle string) bool {
 		strings.Contains(strings.ToLower(entry.ClientIP), needle) ||
 		strings.Contains(strings.ToLower(entry.ErrorMessage), needle) ||
 		strings.Contains(strings.ToLower(entry.Endpoint), needle) ||
+		strings.Contains(strings.ToLower(entry.Model), needle) ||
+		strings.Contains(strings.ToLower(entry.RequestedModel), needle) ||
 		strings.Contains(strings.ToLower(entry.KeyName), needle) ||
 		strings.Contains(strings.ToLower(entry.AccountName), needle) {
 		return true

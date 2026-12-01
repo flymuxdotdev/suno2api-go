@@ -64,13 +64,23 @@ type SunoTaskVoiceResult struct {
 	Language    string `json:"language"`
 }
 
+// SunoTaskLyricsResult is persisted in SunoTask.result for Suno-API compat
+// lyrics tasks retrieved via /suno/fetch.
+type SunoTaskLyricsResult struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Title  string `json:"title"`
+	Text   string `json:"text"`
+}
+
 // SunoTaskResult stores typed output payloads for async tasks (voice_recording,
-// voice_from_audio, stems, midi) in the JSONB result column of SunoTask.
+// voice_from_audio, stems, midi, lyrics) in the JSONB result column of SunoTask.
 type SunoTaskResult struct {
 	VoiceRecording    *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
 	Voice             *SunoTaskVoiceResult          `json:"voice,omitempty"`
 	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
 	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
+	Lyrics            *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
 	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`
 }
 

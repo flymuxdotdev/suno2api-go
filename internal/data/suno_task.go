@@ -295,6 +295,14 @@ func toSchemaTaskResult(r *biz.SunoTaskResult) *schema.SunoTaskResult {
 			Instruments:    insts,
 		}
 	}
+	if r.Lyrics != nil {
+		out.Lyrics = &schema.SunoTaskLyricsResult{
+			ID:     r.Lyrics.ID,
+			Status: r.Lyrics.Status,
+			Title:  r.Lyrics.Title,
+			Text:   r.Lyrics.Text,
+		}
+	}
 	if len(r.PendingObjectKeys) > 0 {
 		out.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
 	}
@@ -359,6 +367,14 @@ func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
 			ObjectKey:      r.MIDI.ObjectKey,
 			NotesObjectKey: r.MIDI.NotesObjectKey,
 			Instruments:    insts,
+		}
+	}
+	if r.Lyrics != nil {
+		out.Lyrics = &biz.SunoTaskLyricsResult{
+			ID:     r.Lyrics.ID,
+			Status: r.Lyrics.Status,
+			Title:  r.Lyrics.Title,
+			Text:   r.Lyrics.Text,
 		}
 	}
 	if len(r.PendingObjectKeys) > 0 {

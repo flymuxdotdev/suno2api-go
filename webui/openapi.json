@@ -8839,6 +8839,10 @@
           },
           "requestParams": {
             "$ref": "#/components/schemas/SunoUsageRequestParams"
+          },
+          "requestedModel": {
+            "type": "string",
+            "description": "Original model requested by the client before global or account-level\n model mapping was applied. Empty when the client omitted the model."
           }
         },
         "required": [
@@ -8861,7 +8865,8 @@
           "durationMs",
           "clientIp",
           "userAgent",
-          "requestParams"
+          "requestParams",
+          "requestedModel"
         ]
       },
       "SunoUsageRequestParams": {

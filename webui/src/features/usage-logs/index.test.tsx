@@ -5,6 +5,7 @@ import { userEvent } from 'vitest/browser'
 import { UsageLogs } from '.'
 import { mockUsageFacets, mockUsageLogs } from './data/mock'
 import type { UsageFilters } from './data/types'
+import { formatUsageModel } from './lib/labels'
 
 const useUsageLogsSpy = vi.hoisted(() => vi.fn())
 
@@ -34,6 +35,29 @@ vi.mock('./api', () => ({
   }),
   useUsageClipMedia: () => ({ data: undefined, isLoading: false }),
 }))
+
+describe('formatUsageModel', () => {
+  it('shows original -> target when mapped and single model otherwise', () => {
+    expect(formatUsageModel('v6-mini', 'chirp-v3-0')).toEqual({
+      text: 'chirp-v3-0 → v6-mini',
+      mapped: true,
+      requested: 'chirp-v3-0',
+      target: 'v6-mini',
+    })
+    expect(formatUsageModel('v6', 'v6')).toEqual({
+      text: 'v6',
+      mapped: false,
+      requested: 'v6',
+      target: 'v6',
+    })
+    expect(formatUsageModel('v6', '')).toEqual({
+      text: 'v6',
+      mapped: false,
+      requested: '',
+      target: 'v6',
+    })
+  })
+})
 
 describe('UsageLogs', () => {
   it('opens a call with its attempt trail', async () => {

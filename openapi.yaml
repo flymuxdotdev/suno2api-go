@@ -5708,6 +5708,11 @@ components:
                     type: string
                 requestParams:
                     $ref: '#/components/schemas/suno.v1.SunoUsageRequestParams'
+                requestedModel:
+                    type: string
+                    description: |-
+                        Original model requested by the client before global or account-level
+                         model mapping was applied. Empty when the client omitted the model.
         suno.v1.SunoUsageRequestParams:
             type: object
             properties:

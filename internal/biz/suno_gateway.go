@@ -135,6 +135,9 @@ type SunoGatewayRoute struct {
 	TracksAsyncMIDI bool
 	FreeCredits     bool
 	Model           string
+	// RequestedModel preserves the original model requested by the client
+	// before global or account-level model mapping is applied.
+	RequestedModel string
 	// RequiredModel is the Studio model a generation is made with
 	// (StudioModelFor its Model). Only accounts whose plan has it are
 	// scheduled. Empty for a route that makes nothing with a model.
@@ -167,9 +170,13 @@ type SunoGatewayRoute struct {
 
 // SunoGatewayRequest represents an incoming /v0/ HTTP request from a client.
 type SunoGatewayRequest struct {
-	RequestID   string
-	Method      string
-	Path        string
+	RequestID string
+	Method    string
+	Path      string
+	// ClientPath, when non-empty, is the external HTTP path the caller invoked
+	// (e.g. "/suno/submit/MUSIC" via a compatibility adapter) and is recorded in
+	// usage logs while Path continues to carry the internal /v0/ route path.
+	ClientPath  string
 	RawQuery    string
 	ContentType string
 	Body        []byte
@@ -180,6 +187,14 @@ type SunoGatewayRequest struct {
 	// NativePersonaID is the upstream persona a generation with a voice_id
 	// sings with, resolved by the voice usecase.
 	NativePersonaID string
+}
+
+func (r SunoGatewayRequest) logEndpoint() string {
+	p := strings.TrimSpace(r.ClientPath)
+	if p == "" {
+		p = r.Path
+	}
+	return r.Method + " " + p
 }
 
 // SunoGatewayResponse is written directly to the /v0/ HTTP client.
@@ -406,12 +421,15 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 
 	// 4c. Apply global model mapping rules (pure rewrite, not a whitelist)
 	// before group model checks, voice resolution, and account scheduling.
+	if route.RequestedModel == "" {
+		route.RequestedModel = strings.TrimSpace(route.Model)
+	}
 	if route.Model != "" || route.RequiredModel != "" {
 		if mapping := uc.currentModelMapping(ctx); len(mapping) > 0 {
 			route.Model, route.RequiredModel = ApplyGlobalModelMapping(mapping, route.Model, route.RequiredModel)
-			req.Route = &route
 		}
 	}
+	req.Route = &route
 
 	// 4d. The key's group may limit the models it generates with. It is
 	// the client's choice to change, so the refusal is final and says so.
@@ -422,20 +440,21 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 		msg := "The API key's group does not allow model " + route.RequiredModel
 		uc.recordLog(ctx, &SunoUsageLog{
-			ID:            reqID,
-			At:            started,
-			KeyID:         key.ID,
-			KeyName:       key.Name,
-			Operation:     route.Operation,
-			Model:         route.Model,
-			Endpoint:      req.Method + " " + req.Path,
-			Status:        UsageStatusFailed,
-			ErrorType:     UsageErrBadRequest,
-			ErrorMessage:  msg,
-			RequestParams: reqParams,
-			DurationMs:    uc.now().Sub(started).Milliseconds(),
-			ClientIP:      req.ClientIP,
-			UserAgent:     req.UserAgent,
+			ID:             reqID,
+			At:             started,
+			KeyID:          key.ID,
+			KeyName:        key.Name,
+			Operation:      route.Operation,
+			Model:          route.Model,
+			RequestedModel: route.RequestedModel,
+			Endpoint:       req.logEndpoint(),
+			Status:         UsageStatusFailed,
+			ErrorType:      UsageErrBadRequest,
+			ErrorMessage:   msg,
+			RequestParams:  reqParams,
+			DurationMs:     uc.now().Sub(started).Milliseconds(),
+			ClientIP:       req.ClientIP,
+			UserAgent:      req.UserAgent,
 		})
 		return v0ErrorResponse(reqID, http.StatusForbidden, "model_not_allowed", msg)
 	}
@@ -476,20 +495,21 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				msg = "The voice is being rebuilt on another account; retry shortly"
 			}
 			uc.recordLog(ctx, &SunoUsageLog{
-				ID:            reqID,
-				At:            started,
-				KeyID:         key.ID,
-				KeyName:       key.Name,
-				Operation:     route.Operation,
-				Model:         route.Model,
-				Endpoint:      req.Method + " " + req.Path,
-				Status:        UsageStatusFailed,
-				ErrorType:     UsageErrNoAccount,
-				ErrorMessage:  msg,
-				RequestParams: reqParams,
-				DurationMs:    uc.now().Sub(started).Milliseconds(),
-				ClientIP:      req.ClientIP,
-				UserAgent:     req.UserAgent,
+				ID:             reqID,
+				At:             started,
+				KeyID:          key.ID,
+				KeyName:        key.Name,
+				Operation:      route.Operation,
+				Model:          route.Model,
+				RequestedModel: route.RequestedModel,
+				Endpoint:       req.logEndpoint(),
+				Status:         UsageStatusFailed,
+				ErrorType:      UsageErrNoAccount,
+				ErrorMessage:   msg,
+				RequestParams:  reqParams,
+				DurationMs:     uc.now().Sub(started).Milliseconds(),
+				ClientIP:       req.ClientIP,
+				UserAgent:      req.UserAgent,
 			})
 			return v0ErrorResponse(reqID, status, code, msg)
 		}
@@ -501,20 +521,21 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		if len(res.Candidates) == 0 {
 			if res.Code == "no_eligible_account" {
 				uc.recordLog(ctx, &SunoUsageLog{
-					ID:            reqID,
-					At:            started,
-					KeyID:         key.ID,
-					KeyName:       key.Name,
-					Operation:     route.Operation,
-					Model:         route.Model,
-					Endpoint:      req.Method + " " + req.Path,
-					Status:        UsageStatusFailed,
-					ErrorType:     UsageErrNoAccount,
-					ErrorMessage:  res.ErrMsg,
-					RequestParams: reqParams,
-					DurationMs:    uc.now().Sub(started).Milliseconds(),
-					ClientIP:      req.ClientIP,
-					UserAgent:     req.UserAgent,
+					ID:             reqID,
+					At:             started,
+					KeyID:          key.ID,
+					KeyName:        key.Name,
+					Operation:      route.Operation,
+					Model:          route.Model,
+					RequestedModel: route.RequestedModel,
+					Endpoint:       req.logEndpoint(),
+					Status:         UsageStatusFailed,
+					ErrorType:      UsageErrNoAccount,
+					ErrorMessage:   res.ErrMsg,
+					RequestParams:  reqParams,
+					DurationMs:     uc.now().Sub(started).Milliseconds(),
+					ClientIP:       req.ClientIP,
+					UserAgent:      req.UserAgent,
 				})
 			}
 			msg := res.ErrMsg
@@ -577,6 +598,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			}
 		}
 		credits := estimateCredits(route, resp.Body, len(clips))
+		effectiveModel := EffectiveAccountDisplayModel(acc, route.Model, route.RequiredModel)
 		trackUploadedClip := route.Operation == "export" && route.EmitsType == SunoResourceClip
 		if uc.pipeline != nil && (route.TracksAsyncClip || route.EmitsType == SunoResourceStemGroup || trackUploadedClip) && len(clips) > 0 {
 			op := route.Operation
@@ -599,7 +621,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					UpstreamStatus: ClipUpstreamSubmitted,
 					MediaStatus:    ClipMediaPending,
 					Title:          c.Title,
-					Model:          route.Model,
+					Model:          effectiveModel,
 					CreditsUsed:    clipCredits,
 				}); terr != nil {
 					log.Warn("suno gateway track submitted clip failed", "clip_id", c.ID, "err", terr)
@@ -611,23 +633,24 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 
 		accID := acc.ID
 		uc.recordLog(ctx, &SunoUsageLog{
-			ID:            reqID,
-			At:            started,
-			KeyID:         key.ID,
-			KeyName:       key.Name,
-			Operation:     route.Operation,
-			Model:         route.Model,
-			Endpoint:      req.Method + " " + req.Path,
-			Status:        UsageStatusSuccess,
-			AccountID:     &accID,
-			AccountName:   acc.Name,
-			Attempts:      run.Attempts,
-			Clips:         clips,
-			RequestParams: reqParams,
-			Credits:       credits,
-			DurationMs:    uc.now().Sub(started).Milliseconds(),
-			ClientIP:      req.ClientIP,
-			UserAgent:     req.UserAgent,
+			ID:             reqID,
+			At:             started,
+			KeyID:          key.ID,
+			KeyName:        key.Name,
+			Operation:      route.Operation,
+			Model:          effectiveModel,
+			RequestedModel: route.RequestedModel,
+			Endpoint:       req.logEndpoint(),
+			Status:         UsageStatusSuccess,
+			AccountID:      &accID,
+			AccountName:    acc.Name,
+			Attempts:       run.Attempts,
+			Clips:          clips,
+			RequestParams:  reqParams,
+			Credits:        credits,
+			DurationMs:     uc.now().Sub(started).Milliseconds(),
+			ClientIP:       req.ClientIP,
+			UserAgent:      req.UserAgent,
 		})
 		ct := resp.ContentType
 		if ct == "" {
@@ -660,23 +683,24 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		lastAccName = run.Account.Name
 	}
 	uc.recordLog(ctx, &SunoUsageLog{
-		ID:            reqID,
-		At:            started,
-		KeyID:         key.ID,
-		KeyName:       key.Name,
-		Operation:     route.Operation,
-		Model:         route.Model,
-		Endpoint:      req.Method + " " + req.Path,
-		Status:        UsageStatusFailed,
-		ErrorType:     lastErrType,
-		ErrorMessage:  trimErr(lastErrMsg),
-		AccountID:     lastAccID,
-		AccountName:   lastAccName,
-		Attempts:      run.Attempts,
-		RequestParams: reqParams,
-		DurationMs:    uc.now().Sub(started).Milliseconds(),
-		ClientIP:      req.ClientIP,
-		UserAgent:     req.UserAgent,
+		ID:             reqID,
+		At:             started,
+		KeyID:          key.ID,
+		KeyName:        key.Name,
+		Operation:      route.Operation,
+		Model:          EffectiveAccountDisplayModel(run.Account, route.Model, route.RequiredModel),
+		RequestedModel: route.RequestedModel,
+		Endpoint:       req.logEndpoint(),
+		Status:         UsageStatusFailed,
+		ErrorType:      lastErrType,
+		ErrorMessage:   trimErr(lastErrMsg),
+		AccountID:      lastAccID,
+		AccountName:    lastAccName,
+		Attempts:       run.Attempts,
+		RequestParams:  reqParams,
+		DurationMs:     uc.now().Sub(started).Milliseconds(),
+		ClientIP:       req.ClientIP,
+		UserAgent:      req.UserAgent,
 	})
 
 	if lastResp != nil && lastResp.StatusCode > 0 {

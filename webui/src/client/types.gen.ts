@@ -2710,6 +2710,11 @@ export type SunoUsageLog = {
     clientIp: string;
     userAgent: string;
     requestParams: SunoUsageRequestParams;
+    /**
+     * Original model requested by the client before global or account-level
+     * model mapping was applied. Empty when the client omitted the model.
+     */
+    requestedModel: string;
 };
 
 export type SunoUsageRequestParams = {

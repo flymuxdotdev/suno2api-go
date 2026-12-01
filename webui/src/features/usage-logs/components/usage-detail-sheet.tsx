@@ -29,6 +29,7 @@ import {
   ERROR_LABELS,
   STATUS_LABELS,
   STATUS_TONES,
+  formatUsageModel,
   useFormatDuration,
   outcomeTone,
 } from '../lib/labels'
@@ -58,6 +59,7 @@ function Detail({ log }: { log: UsageLog }) {
   const formatDuration = useFormatDuration()
   const formatDateTime = useFormatDateTime()
   const retries = log.attempts.length - 1
+  const modelInfo = formatUsageModel(log.model, log.requestedModel)
   const [playingClipId, setPlayingClipId] = useState<string | null>(null)
 
   return (
@@ -65,9 +67,11 @@ function Detail({ log }: { log: UsageLog }) {
       <SheetHeader className='border-b px-5 py-4'>
         <SheetTitle className='flex flex-wrap items-center gap-2'>
           {t(OPERATION_LABELS[log.operation] ?? log.operation)}
-          <span className='font-mono text-sm font-normal text-muted-foreground'>
-            {log.model}
-          </span>
+          {modelInfo.text && (
+            <span className='font-mono text-sm font-normal text-muted-foreground'>
+              {modelInfo.text}
+            </span>
+          )}
           <Badge variant='outline' className={STATUS_TONES[log.status]}>
             {t(STATUS_LABELS[log.status] ?? log.status)}
           </Badge>
@@ -104,6 +108,23 @@ function Detail({ log }: { log: UsageLog }) {
             </Field>
           )}
           <Field label={t('API key')}>{log.keyName}</Field>
+          {modelInfo.text && (
+            <Field label={t('Model')}>
+              {modelInfo.mapped ? (
+                <span className='inline-flex flex-wrap items-center gap-1.5 font-mono text-xs'>
+                  <span className='text-muted-foreground'>
+                    {modelInfo.requested}
+                  </span>
+                  <span className='text-muted-foreground/70'>→</span>
+                  <span className='font-medium text-foreground'>
+                    {modelInfo.target}
+                  </span>
+                </span>
+              ) : (
+                <span className='font-mono text-xs'>{modelInfo.text}</span>
+              )}
+            </Field>
+          )}
           <Field label={t('Endpoint')}>
             <span className='font-mono text-xs'>{log.endpoint}</span>
           </Field>

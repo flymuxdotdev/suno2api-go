@@ -95,6 +95,11 @@ func Model(v string) predicate.SunoUsageLog {
 	return predicate.SunoUsageLog(sql.FieldEQ(FieldModel, v))
 }
 
+// RequestedModel applies equality check predicate on the "requested_model" field. It's identical to RequestedModelEQ.
+func RequestedModel(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldEQ(FieldRequestedModel, v))
+}
+
 // Endpoint applies equality check predicate on the "endpoint" field. It's identical to EndpointEQ.
 func Endpoint(v string) predicate.SunoUsageLog {
 	return predicate.SunoUsageLog(sql.FieldEQ(FieldEndpoint, v))
@@ -598,6 +603,71 @@ func ModelEqualFold(v string) predicate.SunoUsageLog {
 // ModelContainsFold applies the ContainsFold predicate on the "model" field.
 func ModelContainsFold(v string) predicate.SunoUsageLog {
 	return predicate.SunoUsageLog(sql.FieldContainsFold(FieldModel, v))
+}
+
+// RequestedModelEQ applies the EQ predicate on the "requested_model" field.
+func RequestedModelEQ(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldEQ(FieldRequestedModel, v))
+}
+
+// RequestedModelNEQ applies the NEQ predicate on the "requested_model" field.
+func RequestedModelNEQ(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldNEQ(FieldRequestedModel, v))
+}
+
+// RequestedModelIn applies the In predicate on the "requested_model" field.
+func RequestedModelIn(vs ...string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldIn(FieldRequestedModel, vs...))
+}
+
+// RequestedModelNotIn applies the NotIn predicate on the "requested_model" field.
+func RequestedModelNotIn(vs ...string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldNotIn(FieldRequestedModel, vs...))
+}
+
+// RequestedModelGT applies the GT predicate on the "requested_model" field.
+func RequestedModelGT(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldGT(FieldRequestedModel, v))
+}
+
+// RequestedModelGTE applies the GTE predicate on the "requested_model" field.
+func RequestedModelGTE(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldGTE(FieldRequestedModel, v))
+}
+
+// RequestedModelLT applies the LT predicate on the "requested_model" field.
+func RequestedModelLT(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldLT(FieldRequestedModel, v))
+}
+
+// RequestedModelLTE applies the LTE predicate on the "requested_model" field.
+func RequestedModelLTE(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldLTE(FieldRequestedModel, v))
+}
+
+// RequestedModelContains applies the Contains predicate on the "requested_model" field.
+func RequestedModelContains(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldContains(FieldRequestedModel, v))
+}
+
+// RequestedModelHasPrefix applies the HasPrefix predicate on the "requested_model" field.
+func RequestedModelHasPrefix(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldHasPrefix(FieldRequestedModel, v))
+}
+
+// RequestedModelHasSuffix applies the HasSuffix predicate on the "requested_model" field.
+func RequestedModelHasSuffix(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldHasSuffix(FieldRequestedModel, v))
+}
+
+// RequestedModelEqualFold applies the EqualFold predicate on the "requested_model" field.
+func RequestedModelEqualFold(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldEqualFold(FieldRequestedModel, v))
+}
+
+// RequestedModelContainsFold applies the ContainsFold predicate on the "requested_model" field.
+func RequestedModelContainsFold(v string) predicate.SunoUsageLog {
+	return predicate.SunoUsageLog(sql.FieldContainsFold(FieldRequestedModel, v))
 }
 
 // EndpointEQ applies the EQ predicate on the "endpoint" field.

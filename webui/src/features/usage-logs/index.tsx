@@ -35,6 +35,7 @@ import {
   ERROR_LABELS,
   STATUS_LABELS,
   STATUS_TONES,
+  formatUsageModel,
   useFormatDuration,
 } from './lib/labels'
 
@@ -285,6 +286,7 @@ function LogRow({ log, onOpen }: { log: UsageLog; onOpen: () => void }) {
   const formatDuration = useFormatDuration()
   const relative = useRelativeTime()
   const fmt = useNumbers()
+  const modelInfo = formatUsageModel(log.model, log.requestedModel)
   const songs = log.clips.filter((c) => c.status === 'complete').length
   const failedClips = log.clips.filter(
     (c) => c.status === 'error' || c.status === 'unknown'
@@ -317,9 +319,29 @@ function LogRow({ log, onOpen }: { log: UsageLog; onOpen: () => void }) {
           <span className='text-sm'>
             {t(OPERATION_LABELS[log.operation] ?? log.operation)}
           </span>
-          <span className='font-mono text-[11px] text-muted-foreground'>
-            {log.model}
-          </span>
+          {modelInfo.text && (
+            <span
+              className='font-mono text-[11px] text-muted-foreground'
+              title={
+                modelInfo.mapped
+                  ? t('Requested {{from}}, routed to {{to}}', {
+                      from: modelInfo.requested,
+                      to: modelInfo.target,
+                    })
+                  : undefined
+              }
+            >
+              {modelInfo.mapped ? (
+                <>
+                  <span>{modelInfo.requested}</span>
+                  <span className='mx-1 text-muted-foreground/70'>→</span>
+                  <span className='text-foreground/80'>{modelInfo.target}</span>
+                </>
+              ) : (
+                modelInfo.text
+              )}
+            </span>
+          )}
         </div>
       </TableCell>
       <TableCell>

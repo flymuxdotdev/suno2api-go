@@ -40,6 +40,8 @@ type probeState struct {
 	voiceID            string
 	voiceEnroll        bool
 	voiceSamplePath    string
+	sunoAPIClipID      string
+	sunoAPITaskID      string
 }
 
 func (s *probeState) primaryClipID() string {
@@ -73,7 +75,7 @@ func main() {
 	var (
 		baseURL        = flag.String("base-url", envOr("SUNO2API_BASE_URL", "http://127.0.0.1:8000"), "Gateway base URL")
 		apiKey         = flag.String("api-key", os.Getenv("SUNO2API_API_KEY"), "Client Bearer API key (or SUNO2API_API_KEY)")
-		suiteFlag      = flag.String("suite", "free", "Comma-separated suites: free, core, derivatives, voice, all")
+		suiteFlag      = flag.String("suite", "free", "Comma-separated suites: free, core, derivatives, voice, sunoapi, all")
 		onlyFlag       = flag.String("only", "", "Comma-separated case names to run (overrides suite filtering)")
 		skipFlag       = flag.String("skip", "", "Comma-separated case names to skip")
 		modelFlag      = flag.String("model", "", "Optional model label for generation routes (e.g. v5.5, v6, v6-mini)")
@@ -112,6 +114,7 @@ func main() {
 	allCases = append(allCases, buildFreeReadOnlyCases(st)...)
 	allCases = append(allCases, buildDerivativeCases(st)...)
 	allCases = append(allCases, buildVoiceCases(st)...)
+	allCases = append(allCases, buildSunoAPICases(st)...)
 
 	if *listCases {
 		for _, tc := range allCases {
@@ -131,6 +134,7 @@ func main() {
 		selectedSuites["core"] = true
 		selectedSuites["derivatives"] = true
 		selectedSuites["voice"] = true
+		selectedSuites["sunoapi"] = true
 	}
 	onlySet := parseCSVSet(*onlyFlag)
 	skipSet := parseCSVSet(*skipFlag)

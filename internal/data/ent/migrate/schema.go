@@ -411,6 +411,7 @@ var (
 		{Name: "api_key_name", Type: field.TypeString},
 		{Name: "operation", Type: field.TypeString},
 		{Name: "model", Type: field.TypeString, Default: ""},
+		{Name: "requested_model", Type: field.TypeString, Default: ""},
 		{Name: "endpoint", Type: field.TypeString},
 		{Name: "status", Type: field.TypeString},
 		{Name: "error_type", Type: field.TypeString, Nullable: true},
@@ -449,12 +450,12 @@ var (
 			{
 				Name:    "sunousagelog_account_id_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoUsageLogsColumns[13], SunoUsageLogsColumns[1]},
+				Columns: []*schema.Column{SunoUsageLogsColumns[14], SunoUsageLogsColumns[1]},
 			},
 			{
 				Name:    "sunousagelog_status_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoUsageLogsColumns[10], SunoUsageLogsColumns[1]},
+				Columns: []*schema.Column{SunoUsageLogsColumns[11], SunoUsageLogsColumns[1]},
 			},
 		},
 	}

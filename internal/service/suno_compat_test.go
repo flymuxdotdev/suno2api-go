@@ -46,8 +46,8 @@ func TestSunoAPICompatServiceSubmitMusic(t *testing.T) {
 		if resp.GetCode() != "success" || resp.GetData() != "task-abc" {
 			t.Fatalf("unexpected response: %+v", resp)
 		}
-		if stub.lastReq.Path != "/v0/audio" || stub.lastReq.Route.Model != "chirp-v3-0" {
-			t.Fatalf("unexpected forwarded request: path=%q route=%+v", stub.lastReq.Path, stub.lastReq.Route)
+		if stub.lastReq.Path != "/v0/audio" || stub.lastReq.ClientPath != "/suno/submit/MUSIC" || stub.lastReq.Route.Model != "chirp-v3-0" {
+			t.Fatalf("unexpected forwarded request: path=%q clientPath=%q route=%+v", stub.lastReq.Path, stub.lastReq.ClientPath, stub.lastReq.Route)
 		}
 		var body map[string]any
 		if err := json.Unmarshal(stub.lastReq.Body, &body); err != nil {
@@ -74,8 +74,8 @@ func TestSunoAPICompatServiceSubmitMusic(t *testing.T) {
 		if resp.GetCode() != "success" || resp.GetData() != "task-abc" {
 			t.Fatalf("unexpected response: %+v", resp)
 		}
-		if stub.lastReq.Path != "/v0/audio/clip-99/extensions" || stub.lastReq.Route.Model != "v6-mini" {
-			t.Fatalf("unexpected forwarded extend request: path=%q route=%+v", stub.lastReq.Path, stub.lastReq.Route)
+		if stub.lastReq.Path != "/v0/audio/clip-99/extensions" || stub.lastReq.ClientPath != "/suno/submit/MUSIC" || stub.lastReq.Route.Model != "v6-mini" {
+			t.Fatalf("unexpected forwarded extend request: path=%q clientPath=%q route=%+v", stub.lastReq.Path, stub.lastReq.ClientPath, stub.lastReq.Route)
 		}
 	})
 

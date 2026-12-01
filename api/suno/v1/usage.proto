@@ -126,6 +126,9 @@ message SunoUsageLog {
   string client_ip = 18;
   string user_agent = 19;
   SunoUsageRequestParams request_params = 20;
+  // Original model requested by the client before global or account-level
+  // model mapping was applied. Empty when the client omitted the model.
+  string requested_model = 21;
 }
 
 message ListSunoUsageLogsReply {

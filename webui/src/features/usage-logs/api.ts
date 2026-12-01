@@ -24,6 +24,7 @@ function toUsageLog(dto: SunoUsageLogDto): UsageLog {
     keyName: dto.keyName,
     operation: (dto.operation || 'generate') as SunoOperation,
     model: dto.model,
+    requestedModel: dto.requestedModel || '',
     endpoint: dto.endpoint,
     status: (dto.status || 'failed') as UsageStatus,
     errorType: (dto.errorType || null) as UsageErrorType | null,

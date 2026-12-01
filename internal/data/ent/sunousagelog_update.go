@@ -128,6 +128,20 @@ func (_u *SunoUsageLogUpdate) SetNillableModel(v *string) *SunoUsageLogUpdate {
 	return _u
 }
 
+// SetRequestedModel sets the "requested_model" field.
+func (_u *SunoUsageLogUpdate) SetRequestedModel(v string) *SunoUsageLogUpdate {
+	_u.mutation.SetRequestedModel(v)
+	return _u
+}
+
+// SetNillableRequestedModel sets the "requested_model" field if the given value is not nil.
+func (_u *SunoUsageLogUpdate) SetNillableRequestedModel(v *string) *SunoUsageLogUpdate {
+	if v != nil {
+		_u.SetRequestedModel(*v)
+	}
+	return _u
+}
+
 // SetEndpoint sets the "endpoint" field.
 func (_u *SunoUsageLogUpdate) SetEndpoint(v string) *SunoUsageLogUpdate {
 	_u.mutation.SetEndpoint(v)
@@ -434,6 +448,9 @@ func (_u *SunoUsageLogUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if value, ok := _u.mutation.Model(); ok {
 		_spec.SetField(sunousagelog.FieldModel, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.RequestedModel(); ok {
+		_spec.SetField(sunousagelog.FieldRequestedModel, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.Endpoint(); ok {
 		_spec.SetField(sunousagelog.FieldEndpoint, field.TypeString, value)
 	}
@@ -624,6 +641,20 @@ func (_u *SunoUsageLogUpdateOne) SetModel(v string) *SunoUsageLogUpdateOne {
 func (_u *SunoUsageLogUpdateOne) SetNillableModel(v *string) *SunoUsageLogUpdateOne {
 	if v != nil {
 		_u.SetModel(*v)
+	}
+	return _u
+}
+
+// SetRequestedModel sets the "requested_model" field.
+func (_u *SunoUsageLogUpdateOne) SetRequestedModel(v string) *SunoUsageLogUpdateOne {
+	_u.mutation.SetRequestedModel(v)
+	return _u
+}
+
+// SetNillableRequestedModel sets the "requested_model" field if the given value is not nil.
+func (_u *SunoUsageLogUpdateOne) SetNillableRequestedModel(v *string) *SunoUsageLogUpdateOne {
+	if v != nil {
+		_u.SetRequestedModel(*v)
 	}
 	return _u
 }
@@ -963,6 +994,9 @@ func (_u *SunoUsageLogUpdateOne) sqlSave(ctx context.Context) (_node *SunoUsageL
 	}
 	if value, ok := _u.mutation.Model(); ok {
 		_spec.SetField(sunousagelog.FieldModel, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.RequestedModel(); ok {
+		_spec.SetField(sunousagelog.FieldRequestedModel, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Endpoint(); ok {
 		_spec.SetField(sunousagelog.FieldEndpoint, field.TypeString, value)
