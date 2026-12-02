@@ -17,3 +17,4 @@ translations:
 - Artifact listing and credentialless content proxying for generated clip audio, cover images, separated stems, and MIDI files.
 - Operation-aware usage reporting with `clips`, `operation` (including `stems_two`, `stems_twelve`, `stems_extract`, `download_mp3`, and `download_wav`), and `max_mode` for flexible pricing and anti-abuse controls.
 - OpenAI Responses protocol support (`stream`, `sync`, and `background`) and `new_api` upstream cascading.
+- `POST /v0/audio/imports` (operation `import`): import an audio file from a public `url`, which the gateway downloads and uploads; the uploaded clip is returned through `GET /v0/tasks/{id}`.

@@ -399,6 +399,7 @@
     "If an account exists for {{email}}, we sent it a link to reset the password. The link expires soon.": "If an account exists for {{email}}, we sent it a link to reset the password. The link expires soon.",
     "If the account needs it, a new verification email is on its way.": "If the account needs it, a new verification email is on its way.",
     "Implicit TLS / SSL (port 465)": "Implicit TLS / SSL (port 465)",
+    "Import": "Import",
     "Import / export": "Import / export",
     "Import a Suno OAuth web session, and set its group, weight and proxy.": "Import a Suno OAuth web session, and set its group, weight and proxy.",
     "Import and add upstream Suno accounts": "Import and add upstream Suno accounts",

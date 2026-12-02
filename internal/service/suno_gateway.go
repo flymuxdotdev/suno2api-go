@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"mime/multipart"
 	stdhttp "net/http"
+	"net/url"
 	"path"
 	"strings"
 
@@ -511,25 +511,8 @@ func (s *SunoGatewayService) V0UploadAudio(ctx context.Context, req *sunov0.V0Up
 	if len(req.GetFile()) == 0 {
 		return nil, v0InvalidRequest(`multipart field "file" is required`)
 	}
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	filename := strings.TrimSpace(req.GetFilename())
-	if filename == "" {
-		filename = "upload.mp3"
-	}
-	part, err := mw.CreateFormFile("file", filename)
+	contentType, form, err := biz.EncodeAudioUploadForm(req.GetFile(), req.GetFilename(), req.GetTitle())
 	if err != nil {
-		return nil, kerrors.InternalServer("INTERNAL_ERROR", "failed to encode multipart upload")
-	}
-	if _, err := part.Write(req.GetFile()); err != nil {
-		return nil, kerrors.InternalServer("INTERNAL_ERROR", "failed to encode multipart upload")
-	}
-	if title := strings.TrimSpace(req.GetTitle()); title != "" {
-		if err := mw.WriteField("title", title); err != nil {
-			return nil, kerrors.InternalServer("INTERNAL_ERROR", "failed to encode multipart upload")
-		}
-	}
-	if err := mw.Close(); err != nil {
 		return nil, kerrors.InternalServer("INTERNAL_ERROR", "failed to encode multipart upload")
 	}
 
@@ -541,10 +524,63 @@ func (s *SunoGatewayService) V0UploadAudio(ctx context.Context, req *sunov0.V0Up
 		FreeCredits:  true,
 	}
 	out := &sunov0.V0UploadClipResponse{}
-	if err := s.executeRaw(ctx, route, stdhttp.MethodPost, "/v0/audio/uploads", mw.FormDataContentType(), buf.Bytes(), out); err != nil {
+	if err := s.executeRaw(ctx, route, stdhttp.MethodPost, "/v0/audio/uploads", contentType, form, out); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// maxImportURLLength caps the link of POST /v0/audio/imports.
+const maxImportURLLength = 2048
+
+// V0ImportAudio queues an upload whose file the gateway fetches from a
+// public link. Only the link's shape is checked here; whether its address
+// may be fetched is decided when it is dialled.
+func (s *SunoGatewayService) V0ImportAudio(ctx context.Context, req *sunov0.V0ImportAudioRequest) (*sunov0.V0SubmissionResponse, error) {
+	if msg := validateImportURL(req.GetUrl()); msg != "" {
+		return nil, v0InvalidRequest(msg)
+	}
+	route := &biz.SunoGatewayRoute{
+		Operation:       biz.SunoOperationImport,
+		Capability:      biz.SunoCapUpload,
+		AffinityMode:    biz.AffinityNone,
+		EmitsType:       biz.SunoResourceClip,
+		FreeCredits:     true,
+		TracksAsyncClip: true,
+	}
+	body := proto.Clone(req).(*sunov0.V0ImportAudioRequest)
+	body.Url = strings.TrimSpace(body.GetUrl())
+	body.Title = strings.TrimSpace(body.GetTitle())
+	out := &sunov0.V0SubmissionResponse{}
+	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/imports", body, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// validateImportURL returns why rawURL cannot be imported, or "".
+func validateImportURL(rawURL string) string {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return "url is required"
+	}
+	if len(rawURL) > maxImportURLLength {
+		return fmt.Sprintf("url must be at most %d characters", maxImportURLLength)
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "url is not a valid URL"
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "url must use http or https"
+	}
+	if u.Hostname() == "" {
+		return "url must name a host"
+	}
+	if u.User != nil {
+		return "url must not carry a user name or password"
+	}
+	return ""
 }
 
 func (s *SunoGatewayService) V0CreateUploadSession(ctx context.Context, req *sunov0.V0UploadSessionRequest) (*sunov0.V0UploadSessionResponse, error) {

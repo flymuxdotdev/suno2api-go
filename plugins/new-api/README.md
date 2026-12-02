@@ -33,6 +33,7 @@ Declared models: `v6` (default), `v6-mini` (default for speech), `v6-wild`, `chi
 | `POST /v0/speech` | Generate spoken-word audio |
 | `POST /v0/voices/recordings` | Upload a voice recording (`multipart/form-data`) |
 | `POST /v0/voices/from-audio` | Extract a reusable voice from a clip |
+| `POST /v0/audio/imports` | Import an audio file from a public `url` (the gateway downloads it, at most 80 MiB) |
 | `GET /v0/tasks/{id}` | Poll an asynchronous task (`submitted`, `queued`, `streaming`, `complete`, `error`) |
 | `POST /v0/lyrics` | Synchronous lyrics generation |
 | `POST /v0/styles/upsample` | Synchronous style tag refinement |
@@ -65,4 +66,4 @@ Poll `GET /v0/tasks/{task_id}` until `status` is `complete`. Returned `clips[].i
 
 - Routes that accept an empty body on `suno2api-go` (`covers`, `full-song`, `midi`) must send `{}` with `Content-Type: application/json` through New API native routes.
 - Do not send `duration_guidance` or `duration_strict`; `suno2api-go` rejects both with 400.
-- Live `GET` resource lookups (`GET /v0/audio/{id}`, `analysis`, `lyrics-alignment`, `waveform`, `GET /v0/voices/*`) and `/v0/audio/uploads*` are not exposed by this task plugin due to gateway routing constraints; call `suno2api-go` directly when those endpoints are required.
+- Live `GET` resource lookups (`GET /v0/audio/{id}`, `analysis`, `lyrics-alignment`, `waveform`, `GET /v0/voices/*`) and file uploads (`/v0/audio/uploads*`) are not exposed by this task plugin due to gateway routing constraints; call `suno2api-go` directly when those endpoints are required. To bring in an audio file through the plugin, put it at a public link and use `POST /v0/audio/imports`.

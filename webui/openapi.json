@@ -2371,6 +2371,42 @@
         ]
       }
     },
+    "/v0/audio/imports": {
+      "post": {
+        "tags": [
+          "SunoV0GatewayService"
+        ],
+        "description": "**Gateway extension.** Imports an audio file from a public link: the\n gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`\n would. Only public `http` and `https` addresses are fetched (never a\n private, loopback or link-local one, nor through a redirect to one), and\n the file may be at most 80 MiB.\n\n Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On\n success its single clip is the uploaded audio, whose `id` is a real Suno\n clip ID usable like any other. A link that cannot be fetched or is not\n audio ends the task with `status: \"error\"` and an `error` that starts\n with why, e.g. `source_not_found`, `source_too_large`,\n `source_not_audio` or `source_blocked_address`. Costs no credits.",
+        "operationId": "V0ImportAudio",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V0ImportAudioRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V0SubmissionResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v0/audio/upload-sessions": {
       "post": {
         "tags": [
@@ -6165,6 +6201,22 @@
           }
         },
         "description": "Generation-control sliders. Omit a slider to leave the model's default alone:\n there is no value that means \"no change\", so `0` is a real setting."
+      },
+      "V0ImportAudioRequest": {
+        "required": [
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Public http(s) URL of the audio file to fetch, at most 2048 characters."
+          },
+          "title": {
+            "type": "string",
+            "description": "Optional display title for the uploaded audio clip."
+          }
+        }
       },
       "V0InfillAudioRequest": {
         "required": [

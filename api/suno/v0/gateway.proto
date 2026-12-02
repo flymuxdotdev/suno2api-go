@@ -306,6 +306,25 @@ service SunoV0GatewayService {
     };
   }
 
+  // **Gateway extension.** Imports an audio file from a public link: the
+  // gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`
+  // would. Only public `http` and `https` addresses are fetched (never a
+  // private, loopback or link-local one, nor through a redirect to one), and
+  // the file may be at most 80 MiB.
+  //
+  // Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On
+  // success its single clip is the uploaded audio, whose `id` is a real Suno
+  // clip ID usable like any other. A link that cannot be fetched or is not
+  // audio ends the task with `status: "error"` and an `error` that starts
+  // with why, e.g. `source_not_found`, `source_too_large`,
+  // `source_not_audio` or `source_blocked_address`. Costs no credits.
+  rpc V0ImportAudio(V0ImportAudioRequest) returns (V0SubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v0/audio/imports"
+      body: "*"
+    };
+  }
+
   // Starts uploading a MIDI file (.mid or .midi, at most `max_bytes`) that a
   // song can play from.
   //
@@ -782,6 +801,13 @@ message V0UploadAudioRequest {
 message V0UploadSessionRequest {
   // Optional display title for the clip. Pass the file's name if you know it.
   string title = 1;
+}
+
+message V0ImportAudioRequest {
+  // Public http(s) URL of the audio file to fetch, at most 2048 characters.
+  string url = 1 [(google.api.field_behavior) = REQUIRED];
+  // Optional display title for the uploaded audio clip.
+  string title = 2;
 }
 
 message V0UploadSessionCompleteRequest {

@@ -73,8 +73,8 @@ func TestProfileToolCountsAndSchemas(t *testing.T) {
 		profile   Profile
 		wantTools int
 	}{
-		{profile: ProfileGateway, wantTools: 18},
-		{profile: ProfileDirect, wantTools: 29},
+		{profile: ProfileGateway, wantTools: 19},
+		{profile: ProfileDirect, wantTools: 30},
 	} {
 		t.Run(string(tc.profile), func(t *testing.T) {
 			cfg := DefaultConfig()

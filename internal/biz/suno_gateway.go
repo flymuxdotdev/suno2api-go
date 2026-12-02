@@ -227,6 +227,7 @@ type SunoGatewayUsecase struct {
 	voices             *SunoVoiceUsecase
 	groups             SunoGroupRepo
 	audio              AudioConverter
+	fetcher            SunoRemoteAudioFetcher
 	wavSem             chan struct{}
 	tuning             SunoTuning
 	tuningSource       SunoTuningSource
@@ -556,6 +557,10 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			usageCounted = true
 		}
 		return resp
+	}
+	if route.Operation == SunoOperationImport {
+		// An import only runs in the background, where its file is fetched.
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "import_unavailable", "Audio import needs the task queue, which is not configured")
 	}
 	if route.TracksAsyncMIDI && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
 		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, candidates[0], route, req)

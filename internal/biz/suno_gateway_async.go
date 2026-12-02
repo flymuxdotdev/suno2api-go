@@ -90,6 +90,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		Operation:        route.Operation,
 		Model:            route.Model,
 		Status:           ClipUpstreamSubmitted,
+		Result:           importTaskResult(route, taskID),
 	}); err != nil {
 		log.Error("suno gateway persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue generation"), false
@@ -258,6 +259,16 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		Route:       &route,
 	}
 
+	// An import first fetches its file and becomes the upload it stands
+	// for, before any account is chosen: a link that fails is the client's.
+	if route.Operation == SunoOperationImport {
+		handled, ierr := uc.prepareImport(ctx, payload, &req, attempts)
+		defer uc.cleanupImportSource(ctx, payload)
+		if handled {
+			return ierr
+		}
+	}
+
 	// A voice_id names a gateway voice, not an upstream resource: the
 	// voice usecase knows which account implements it now, and starts a
 	// rebuild when that account can no longer be used.
@@ -358,6 +369,11 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		uc.recordSuccess(sctx, acc.ID)
 
 		effectiveModel := EffectiveAccountDisplayModel(acc, route.Model, route.RequiredModel)
+		clipOperation := route.Operation
+		if clipOperation == SunoOperationImport {
+			// Its clip is an uploaded one, as from POST /v0/audio/uploads.
+			clipOperation = "upload"
+		}
 		taskID := payload.TaskID
 		resources := make([]SunoResource, 0, len(upstreamClips))
 		finalClips := make([]SunoUsageClip, 0, len(upstreamClips))
@@ -383,7 +399,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 					AccountID:      acc.ID,
 					APIKeyID:       payload.APIKeyID,
 					RequestID:      payload.RequestID,
-					Operation:      route.Operation,
+					Operation:      clipOperation,
 					UpstreamStatus: ClipUpstreamSubmitted,
 					MediaStatus:    ClipMediaPending,
 					Title:          upClip.Title,

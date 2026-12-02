@@ -75,6 +75,7 @@ export const meta = {
         "speech",
         "voice_recording",
         "voice_from_audio",
+        "import",
         "lyrics",
         "upsample_style",
         "download_mp3",
@@ -99,6 +100,7 @@ export const meta = {
         speech: { en: "Generate speech", zh: "生成语音" },
         voice_recording: { en: "Extract voice recording", zh: "提取音色录音" },
         voice_from_audio: { en: "Create voice from audio", zh: "从歌曲创建音色" },
+        import: { en: "Import audio from a link", zh: "从链接导入音频" },
         lyrics: { en: "Generate lyrics", zh: "生成歌词" },
         upsample_style: { en: "Upsample style tags", zh: "润色风格标签" },
         download_mp3: { en: "Download MP3", zh: "下载 MP3" },
@@ -131,6 +133,7 @@ export const meta = {
     { method: "POST", path: "/v0/speech", type: "submit", action: "speech", decode: "decodeSpeech", render: "renderSubmit" },
     { method: "POST", path: "/v0/voices/recordings", type: "submit", action: "voice_recording", decode: "decodeVoiceRecording", render: "renderSubmit" },
     { method: "POST", path: "/v0/voices/from-audio", type: "submit", action: "voice_from_audio", decode: "decodeVoiceFromAudio", render: "renderSubmit" },
+    { method: "POST", path: "/v0/audio/imports", type: "submit", action: "import", decode: "decodeImport", render: "renderSubmit" },
 
     // Task query route
     { method: "GET", path: "/v0/tasks/:id", type: "query", taskIdParam: "id", render: "renderTask" },
@@ -262,6 +265,12 @@ function validateOperationBody(action, body) {
     if (!trimmed(body.name)) throw new Error("name is required");
     return;
   }
+  if (action === "import") {
+    const link = trimmed(body.url);
+    if (!link) throw new Error("url is required");
+    if (!/^https?:\/\//i.test(link)) throw new Error("url must be an http or https link");
+    return;
+  }
   if (action === "upsample_style") {
     if (!trimmed(body.style)) throw new Error("style is required");
     return;
@@ -312,6 +321,8 @@ function routePathForAction(action, clipId) {
       return "/v0/voices/recordings";
     case "voice_from_audio":
       return "/v0/voices/from-audio";
+    case "import":
+      return "/v0/audio/imports";
     case "lyrics":
       return "/v0/lyrics";
     case "upsample_style":
@@ -771,6 +782,11 @@ export const native = {
     const body = requireJsonObject(ctx);
     validateOperationBody("voice_from_audio", body);
     return { kind: "submit", model: "v6", action: "voice_from_audio", requestBody: body };
+  },
+  decodeImport: function (ctx) {
+    const body = requireJsonObject(ctx);
+    validateOperationBody("import", body);
+    return { kind: "submit", model: "v6", action: "import", requestBody: body };
   },
   decodeDownload: function (ctx) {
     const body = requireJsonObject(ctx);

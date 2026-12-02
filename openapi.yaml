@@ -1501,6 +1501,37 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
+    /v0/audio/imports:
+        post:
+            tags:
+                - SunoV0GatewayService
+            description: |-
+                **Gateway extension.** Imports an audio file from a public link: the
+                 gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`
+                 would. Only public `http` and `https` addresses are fetched (never a
+                 private, loopback or link-local one, nor through a redirect to one), and
+                 the file may be at most 80 MiB.
+
+                 Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On
+                 success its single clip is the uploaded audio, whose `id` is a real Suno
+                 clip ID usable like any other. A link that cannot be fetched or is not
+                 audio ends the task with `status: "error"` and an `error` that starts
+                 with why, e.g. `source_not_found`, `source_too_large`,
+                 `source_not_audio` or `source_blocked_address`. Costs no credits.
+            operationId: SunoV0GatewayService_V0ImportAudio
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/suno.v0.V0ImportAudioRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/suno.v0.V0SubmissionResponse'
     /v0/audio/upload-sessions:
         post:
             tags:
@@ -4092,6 +4123,17 @@ components:
             description: |-
                 Generation-control sliders. Omit a slider to leave the model's default alone:
                  there is no value that means "no change", so `0` is a real setting.
+        suno.v0.V0ImportAudioRequest:
+            required:
+                - url
+            type: object
+            properties:
+                url:
+                    type: string
+                    description: Public http(s) URL of the audio file to fetch, at most 2048 characters.
+                title:
+                    type: string
+                    description: Optional display title for the uploaded audio clip.
         suno.v0.V0InfillAudioRequest:
             required:
                 - id

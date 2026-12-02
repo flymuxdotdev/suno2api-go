@@ -15,3 +15,4 @@ locale: "zh-CN"
 - 支持生成音频、封面图、分轨音频与 MIDI 文件的 Artifacts 列表及免鉴权下载代理。
 - 提供基于 `clips`、`operation`（细分 `stems_two`、`stems_twelve`、`stems_extract`、`download_mp3`、`download_wav`）与 `max_mode` 的计费事实，支持灵活定价及防滥用收费。
 - 支持 OpenAI Responses 协议（`stream`、`sync`、`background`）与 `new_api` 级联上游。
+- 支持 `POST /v0/audio/imports`（操作 `import`）：从公网链接 `url` 导入音频，由网关下载并上传，上传得到的 clip 通过 `GET /v0/tasks/{id}` 返回。
