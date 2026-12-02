@@ -409,11 +409,13 @@ func (uc *SunoGatewayUsecase) applyAccountEffect(ctx context.Context, acc *SunoA
 	)
 }
 
-func (uc *SunoGatewayUsecase) isModelBlockedAtRuntime(ctx context.Context, accID uuid.UUID, studioModel string) bool {
-	if uc.state == nil || strings.TrimSpace(studioModel) == "" {
+// modelBlockedAtRuntime reports whether Suno has refused the Studio model on
+// the account within the block window (suno_unsupported_model:{accountID}).
+func modelBlockedAtRuntime(ctx context.Context, state SunoAccountStateRepo, accID uuid.UUID, studioModel string) bool {
+	if state == nil || strings.TrimSpace(studioModel) == "" {
 		return false
 	}
-	blocked, err := uc.state.UnsupportedModels(ctx, accID)
+	blocked, err := state.UnsupportedModels(ctx, accID)
 	if err != nil || len(blocked) == 0 {
 		return false
 	}

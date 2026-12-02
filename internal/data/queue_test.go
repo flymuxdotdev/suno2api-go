@@ -9,6 +9,7 @@ import (
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 
+	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 )
 
@@ -21,6 +22,24 @@ func (quietLogger) Info(...any)  {}
 func (quietLogger) Warn(...any)  {}
 func (quietLogger) Error(...any) {}
 func (quietLogger) Fatal(...any) {}
+
+// Rebuilds of one voice in one cycle are told apart by the group and model
+// they are limited to, so a move for one model never drops one for another.
+func TestVoiceBindTaskIDNamesGroupAndModel(t *testing.T) {
+	voice, group := uuid.New(), uuid.New()
+	deadline := time.Unix(1_700_000_000, 0)
+	plain := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, DeadlineAt: deadline})
+	v6 := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, DeadlineAt: deadline, RequiredModel: biz.StudioModelV6, Model: "v6"})
+	wild := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, DeadlineAt: deadline, RequiredModel: biz.StudioModelV6Wild, Model: "v6-wild"})
+	grouped := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, GroupID: &group, DeadlineAt: deadline, RequiredModel: biz.StudioModelV6, Model: "v6"})
+	ids := map[string]bool{plain: true, v6: true, wild: true, grouped: true}
+	if len(ids) != 4 {
+		t.Fatalf("task IDs collide: %q %q %q %q", plain, v6, wild, grouped)
+	}
+	if again := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, DeadlineAt: deadline, RequiredModel: biz.StudioModelV6, Model: "v6"}); again != v6 {
+		t.Fatalf("the same rebuild got %q, then %q", v6, again)
+	}
+}
 
 // A poll that waits puts the next attempt of the same clip in the queue
 // itself. Against asynq itself: the task of an attempt is delivered once

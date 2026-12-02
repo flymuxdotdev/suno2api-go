@@ -654,6 +654,11 @@ func (uc *SunoVoiceUsecase) fetchVerification(ctx context.Context, accountID uui
 // cools down: nothing is rebuilt, the generation waits.
 const voiceReasonCoolingDown = "account_cooling_down"
 
+// voiceReasonModelUnsupported is why a voice cannot sing with the model a
+// generation asks for on its account: the voice moves to an account that
+// serves the model, and its instance stays for the models its account serves.
+const voiceReasonModelUnsupported = "model_unsupported"
+
 // VoiceResolution is the outcome of resolving a voice_id for a generation.
 type VoiceResolution struct {
 	Instance *SunoVoiceInstance
@@ -668,8 +673,10 @@ type VoiceResolution struct {
 // ResolveVoice finds the account and persona a generation with voice_id
 // uses. When the voice's account has permanently failed (disabled, error,
 // deleted) or exhausted credits, it marks the instance unavailable and starts
-// a rebuild. Transient cooldowns, group mismatches, and model mismatches leave
-// the healthy ready instance intact.
+// a rebuild. When the account does not serve the model asked for, it starts a
+// rebuild on an account that does, if the pool has one. Transient cooldowns,
+// group mismatches, and model mismatches leave the healthy ready instance
+// intact.
 func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID, voiceID string, requiredModel ...string) (*VoiceResolution, error) {
 	id, err := uuid.Parse(strings.TrimSpace(voiceID))
 	if err != nil {
@@ -706,23 +713,46 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 		switch reason {
 		case voiceReasonCoolingDown:
 			return &VoiceResolution{Waiting: true, Reason: reason}, nil
-		case "group_mismatch", "model_unsupported":
+		case "group_mismatch":
 			return &VoiceResolution{Waiting: false, Reason: reason}, nil
+		case voiceReasonModelUnsupported:
+			// The instance keeps serving the models its account has until
+			// a rebuild publishes one that supersedes it.
+		default:
+			_ = uc.voices.MarkVoiceInstanceUnavailable(ctx, instance.ID, reason, uc.now())
 		}
-		_ = uc.voices.MarkVoiceInstanceUnavailable(ctx, instance.ID, reason, uc.now())
 	}
 
 	if !uc.Rebuildable(ctx) {
 		return &VoiceResolution{Waiting: false, Reason: reason}, nil
 	}
+	exclude := []uuid.UUID{}
+	if instance != nil {
+		exclude = append(exclude, instance.AccountID)
+	}
+	// A rebuild goes where the generation's model is served, so it does not
+	// have to move again. When nothing else serves the model, a voice that
+	// only lacks the model is refused for good, and one that lost its
+	// account is rebuilt wherever it can be. This comes before the lease:
+	// a rebuild already running picks from the same accounts, so it cannot
+	// bring the voice to the model either.
+	var bindModels []string
+	if studio, model := voiceModelHint(requiredModel); studio != "" || model != "" {
+		served, serr := uc.modelServedElsewhere(ctx, groupID, exclude, requiredModel...)
+		if serr != nil {
+			return nil, serr
+		}
+		switch {
+		case served:
+			bindModels = []string{studio, model}
+		case reason == voiceReasonModelUnsupported:
+			return &VoiceResolution{Waiting: false, Reason: reason}, nil
+		}
+	}
 	// If another replica already holds an active rebuild lease, wait without
 	// enqueuing a duplicate task.
 	if voice.BindLeaseUntil != nil && voice.BindLeaseUntil.After(uc.now()) {
 		return &VoiceResolution{Waiting: true, Reason: reason}, nil
-	}
-	exclude := []uuid.UUID{}
-	if instance != nil {
-		exclude = append(exclude, instance.AccountID)
 	}
 	// Deduplicate burst requests over a short window (and offset by instance
 	// generation) so an archived or completed task ID cannot black out the
@@ -732,12 +762,16 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 	if instance != nil && instance.Generation > 0 {
 		deadline = deadline.Add(time.Duration(instance.Generation%int(voiceBindDedupeWindow/time.Second)) * time.Second)
 	}
-	if qerr := uc.queue.EnqueueVoiceBind(ctx, SunoVoiceBindPayload{
+	payload := SunoVoiceBindPayload{
 		VoiceID:    voice.ID,
 		GroupID:    groupID,
 		Exclude:    exclude,
 		DeadlineAt: deadline,
-	}, 0); qerr != nil {
+	}
+	if len(bindModels) == 2 {
+		payload.RequiredModel, payload.Model = bindModels[0], bindModels[1]
+	}
+	if qerr := uc.queue.EnqueueVoiceBind(ctx, payload, 0); qerr != nil {
 		return nil, qerr
 	}
 	return &VoiceResolution{Waiting: true, Reason: reason}, nil
@@ -777,11 +811,16 @@ func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.
 			return nil, UsageErrUpstreamError, trimErr(err.Error()), true
 		}
 	case resolution.Instance == nil:
-		if resolution.Waiting {
-			if resolution.Reason == voiceReasonCoolingDown {
-				return nil, UsageErrNoAccount, "the voice account is cooling down", true
-			}
+		model := firstNonEmpty(requestedModel, requiredModel)
+		switch {
+		case resolution.Waiting && resolution.Reason == voiceReasonCoolingDown:
+			return nil, UsageErrNoAccount, "the voice account is cooling down", true
+		case resolution.Waiting && resolution.Reason == voiceReasonModelUnsupported:
+			return nil, UsageErrNoAccount, "the voice is being moved to an account that supports model " + model, true
+		case resolution.Waiting:
 			return nil, UsageErrNoAccount, "the voice is being rebuilt on another account", true
+		case resolution.Reason == voiceReasonModelUnsupported:
+			return nil, UsageErrNoAccount, "voice_unavailable: model_unsupported: no account that can hold this voice supports model " + model, false
 		}
 		return nil, UsageErrNoAccount, "voice_unavailable: " + resolution.Reason, false
 	}
@@ -804,19 +843,64 @@ func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount,
 		}
 		return false, voiceReasonCoolingDown
 	}
-	var reqStudio, reqModel string
-	if len(modelHint) > 0 {
-		reqStudio = modelHint[0]
-	}
-	if len(modelHint) > 1 {
-		reqModel = modelHint[1]
-	}
-	if reqStudio != "" || reqModel != "" {
-		if _, allowed := ResolveAccountModel(acc, reqModel, reqStudio); !allowed {
-			return false, "model_unsupported"
-		}
+	if !uc.accountServesModel(ctx, acc, modelHint...) {
+		return false, voiceReasonModelUnsupported
 	}
 	return true, "active"
+}
+
+// accountServesModel reports whether acc serves the model named by modelHint
+// (Studio MV, then the /v0/ alias); no hint is served by every account. A
+// model Suno lately refused on the account (a lapsed plan whose configured
+// models still list it) is as unserved as an unlisted one.
+func (uc *SunoVoiceUsecase) accountServesModel(ctx context.Context, acc *SunoAccount, modelHint ...string) bool {
+	reqStudio, reqModel := voiceModelHint(modelHint)
+	if reqStudio == "" && reqModel == "" {
+		return true
+	}
+	actualMV, allowed := ResolveAccountModel(acc, reqModel, reqStudio)
+	return allowed && !modelBlockedAtRuntime(ctx, uc.state, acc.ID, actualMV)
+}
+
+// voiceModelHint splits a model hint into the Studio MV and the /v0/ alias.
+func voiceModelHint(modelHint []string) (studio, model string) {
+	if len(modelHint) > 0 {
+		studio = strings.TrimSpace(modelHint[0])
+	}
+	if len(modelHint) > 1 {
+		model = strings.TrimSpace(modelHint[1])
+	}
+	return studio, model
+}
+
+// modelServedElsewhere reports whether an account outside exclude could take
+// the voice with the model asked for: active, in the key's group, able to
+// enrol voices, and serving the model. A fault cooldown does not count
+// against it, since it passes soon; a rebuild waits for it. An account
+// cooling down for want of credits (out_of_credits, past_due) does count:
+// it is out until its next billing cycle, far past any generation's wait.
+func (uc *SunoVoiceUsecase) modelServedElsewhere(ctx context.Context, groupID *uuid.UUID, exclude []uuid.UUID, modelHint ...string) (bool, error) {
+	all, err := uc.accounts.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	now := uc.now()
+	for _, acc := range all {
+		if voiceExcluded(exclude, acc.ID) || acc.Status != SunoAccountStatusActive {
+			continue
+		}
+		if acc.CooldownUntil != nil && acc.CooldownUntil.After(now) &&
+			(acc.CooldownReason == cooldownOutOfCredits || acc.CooldownReason == cooldownPastDue) {
+			continue
+		}
+		if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
+			continue
+		}
+		if uc.voiceClient(acc) != nil && uc.accountServesModel(ctx, acc, modelHint...) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // tokenRefresher returns a callback that keeps an account's short-lived Clerk

@@ -214,9 +214,20 @@ func NewSunoVoiceQueue(data *Data, tuning biz.SunoTuningSource) biz.SunoVoiceQue
 	}
 }
 
+// voiceBindTaskID names a rebuild by its voice, the group and model it is
+// limited to, and its cycle: one asked for another model or group in the
+// same cycle is a rebuild of its own, not a duplicate to drop.
+func voiceBindTaskID(p biz.SunoVoiceBindPayload) string {
+	group := "-"
+	if p.GroupID != nil {
+		group = p.GroupID.String()
+	}
+	return fmt.Sprintf("suno:voice_bind:%s:%s:%s:%s:%d", p.VoiceID, group, p.RequiredModel, p.Model, p.DeadlineAt.Unix())
+}
+
 // EnqueueVoiceBind queues the rebuild of a voice. A rebuild of the same
-// voice in the same cycle that is already queued or running makes it a
-// no-op.
+// voice, group and model in the same cycle that is already queued or
+// running makes it a no-op.
 //
 // The cycle is part of the task ID on purpose. asynq keeps the ID of a task
 // that failed its last retry, so an ID without the cycle would keep the
@@ -227,7 +238,7 @@ func (q *sunoClipQueue) EnqueueVoiceBind(ctx context.Context, p biz.SunoVoiceBin
 		return err
 	}
 	opts := []asynq.Option{
-		asynq.TaskID(fmt.Sprintf("suno:voice_bind:%s:%d", p.VoiceID, p.DeadlineAt.Unix())),
+		asynq.TaskID(voiceBindTaskID(p)),
 		asynq.MaxRetry(sunoVoiceBindMaxRetry),
 		asynq.Timeout(sunoVoiceBindAttemptTime),
 	}

@@ -19,6 +19,7 @@ type memSunoAccountRepo struct {
 	mu                sync.Mutex
 	accounts          map[uuid.UUID]*SunoAccount
 	updateTokensCalls int
+	listErr           error // makes List fail, as an unreachable database would
 }
 
 func newMemSunoAccountRepo() *memSunoAccountRepo {
@@ -47,6 +48,9 @@ func cloneSunoAccount(a *SunoAccount) *SunoAccount {
 func (r *memSunoAccountRepo) List(_ context.Context) ([]*SunoAccount, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
 	out := make([]*SunoAccount, 0, len(r.accounts))
 	for _, a := range r.accounts {
 		out = append(out, cloneSunoAccount(a))

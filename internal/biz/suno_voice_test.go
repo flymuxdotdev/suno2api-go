@@ -629,7 +629,8 @@ type fakeVoiceDriver struct {
 	clipMediaErr error
 	clipPersona  *SunoPersona
 	clipCreateFn func(in SunoUpstreamRequest, req SunoCreateClipVoiceRequest) (*SunoPersona, error)
-	uploadStatus string // status returned by UploadVoiceRecording (defaults to "complete")
+	uploadStatus string                // status returned by UploadVoiceRecording (defaults to "complete")
+	generateResp *SunoUpstreamResponse // Suno's answer to a forwarded generation (any non-voice path)
 
 	mu            sync.Mutex
 	calls         []string
@@ -694,6 +695,9 @@ func (d *fakeVoiceDriver) Forward(ctx context.Context, req SunoUpstreamRequest) 
 
 	segs := strings.Split(strings.Trim(req.Path, "/"), "/")
 	if len(segs) < 2 || segs[0] != "v0" || segs[1] != "voices" {
+		if d.generateResp != nil {
+			return d.generateResp, nil
+		}
 		return &SunoUpstreamResponse{StatusCode: http.StatusOK, ContentType: "application/json", Body: []byte(`{"id":"clip-1","status":"submitted"}`)}, nil
 	}
 	q, _ := url.ParseQuery(req.RawQuery)
@@ -1431,6 +1435,28 @@ func TestVoiceEnrolmentFullSlotsTryNextAccount(t *testing.T) {
 	}
 }
 
+// A new voice goes to an account that serves the default model before a
+// free one, whatever their priorities, and to a free one only when the
+// others have no room.
+func TestVoiceEnrolmentPrefersAccountsWithTheDefaultModel(t *testing.T) {
+	f := newVoiceFixture(t)
+	rawKey, _ := f.addKey(t, "keyA")
+	free := f.addAccount(t, "acc-free", 1, "tok1")
+	f.addAccount(t, "acc-paid", 2, "tok2")
+	f.serveOnly(t, free, StudioModelV6Mini)
+
+	f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Ext: ".mp3"}, []byte("mp3 bytes"))
+	if tokens := f.driver.tokensFor("upload"); len(tokens) != 1 || tokens[0] != "tok2" {
+		t.Fatalf("upload tokens = %v; want the paid account's", tokens)
+	}
+
+	f.driver.fullSlots["tok2"] = true
+	f.runVoiceRecording(t, rawKey, SunoVoiceRecordingParams{Ext: ".mp3"}, []byte("mp3 bytes"))
+	if tokens := f.driver.tokensFor("upload"); len(tokens) != 2 || tokens[1] != "tok1" {
+		t.Fatalf("upload tokens = %v; want the free account's once the paid one is full", tokens)
+	}
+}
+
 // A finished enrolment does not hold the key to its account: the next one
 // may go wherever there is room.
 func TestVoiceEnrolmentStartsFreshAfterAVoice(t *testing.T) {
@@ -1794,6 +1820,18 @@ func (f *voiceFixture) seedVoice(t *testing.T, key *SunoAPIKey, account *SunoAcc
 
 // lose marks the voice's instance on the account unavailable, as resolving
 // the voice does once the account can no longer be used.
+// serveOnly limits the models an account serves, as a free account's are.
+func (f *voiceFixture) serveOnly(t *testing.T, acc *SunoAccount, mvs ...string) {
+	t.Helper()
+	models := make([]SunoAccountModel, 0, len(mvs))
+	for _, mv := range mvs {
+		models = append(models, SunoAccountModel{MV: mv})
+	}
+	if _, err := f.accRepo.Update(context.Background(), acc.ID, SunoAccountUpdateInput{Name: acc.Name, Priority: acc.Priority, Weight: acc.Weight, Models: models}); err != nil {
+		t.Fatalf("limit models of %s: %v", acc.Name, err)
+	}
+}
+
 func (f *voiceFixture) lose(t *testing.T, voice *SunoVoice, accountID uuid.UUID) {
 	t.Helper()
 	inst := f.voices.instance(voice.ID, accountID)
@@ -1873,15 +1911,56 @@ func TestVoiceGenerationFollowsTheVoice(t *testing.T) {
 	if len(candidates) != 0 || !retryable || !strings.Contains(errMsg, "rebuilt") {
 		t.Fatalf("waiting: %+v, %q, retryable=%v", candidates, errMsg, retryable)
 	}
-	// A synchronous caller is told the voice is unavailable for now.
+	// An async generation is taken while the voice is rebuilt: its submit
+	// task waits for the voice within its deadline.
 	resp = f.call(t, rawKey, generateWithVoiceRoute(voiceID), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
-	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusConflict || body["code"] != "voice_unavailable" {
-		t.Fatalf("generation while rebuilding: %d %s; want 409 voice_unavailable", resp.StatusCode, resp.Body)
+	if resp.StatusCode != http.StatusOK || len(f.clipQueue.submits) != 2 {
+		t.Fatalf("generation while rebuilding: %d %s, queued submits = %d; want it queued", resp.StatusCode, resp.Body, len(f.clipQueue.submits))
 	}
 	for _, l := range f.logRepo.logs {
 		if l.Operation != "generate" {
 			t.Errorf("usage log operation = %q, want generate", l.Operation)
 		}
+	}
+}
+
+// Suno refusing the model on the voice's account (a lapsed plan) leaves the
+// queued generation waiting, and the next try moves the voice.
+func TestVoiceGenerationWaitsWhenSunoRefusesTheModel(t *testing.T) {
+	f := newVoiceFixture(t)
+	rawKey, key := f.addKey(t, "keyA")
+	lapsed := f.addAccount(t, "acc-lapsed", 1, "tok1")
+	f.addAccount(t, "acc-paid", 2, "tok2")
+	ctx := context.Background()
+	voice := f.seedVoice(t, key, lapsed, "en")
+
+	route := generateWithVoiceRoute(voice.ID.String())
+	route.Model, route.RequestedModel, route.RequiredModel = "v6", "v6", StudioModelV6
+	resp := f.call(t, rawKey, route, http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la","model":"v6"}`))
+	if resp.StatusCode != http.StatusOK || len(f.clipQueue.submits) != 1 {
+		t.Fatalf("generation: %d %s", resp.StatusCode, resp.Body)
+	}
+	f.driver.generateResp = &SunoUpstreamResponse{
+		StatusCode:  http.StatusForbidden,
+		ContentType: "application/json",
+		Body:        []byte(`{"error":"You don't have access to this model. Upgrade your plan to use it.","code":"forbidden"}`),
+	}
+	if err := f.uc.SubmitClip(ctx, f.clipQueue.submits[0]); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	if len(f.clipQueue.submits) != 2 {
+		t.Fatalf("queued submits = %d; want the refused one queued again", len(f.clipQueue.submits))
+	}
+	if task, err := f.tasks.Get(ctx, f.clipQueue.submits[0].TaskID); err != nil || task.IsTerminal() {
+		t.Fatalf("task = %+v, %v; want it still waiting", task, err)
+	}
+
+	f.driver.generateResp = nil
+	if err := f.uc.SubmitClip(ctx, f.clipQueue.submits[1]); err != nil {
+		t.Fatalf("second SubmitClip: %v", err)
+	}
+	if len(f.queue.binds) != 1 || f.queue.binds[0].RequiredModel != StudioModelV6 || f.queue.binds[0].Exclude[0] != lapsed.ID {
+		t.Fatalf("queued rebuilds = %+v; want the voice moved off the lapsed account for v6", f.queue.binds)
 	}
 }
 
@@ -1947,6 +2026,201 @@ func TestResolveVoiceReasons(t *testing.T) {
 		_, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{})
 		if retryable || !strings.Contains(errMsg, "voice_unavailable") {
 			t.Fatalf("submit candidates report %q retryable=%v; want a final failure", errMsg, retryable)
+		}
+	})
+
+	t.Run("model unsupported moves the voice", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		free := f.addAccount(t, "acc-free", 1, "tok1")
+		otherFree := f.addAccount(t, "acc-free-2", 1, "tok3")
+		paid := f.addAccount(t, "acc-paid", 2, "tok2")
+		f.serveOnly(t, free, StudioModelV6Mini)
+		f.serveOnly(t, otherFree, StudioModelV6Mini)
+		voice := f.seedVoice(t, key, free, "en")
+
+		cands, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{
+			Route: &SunoGatewayRoute{RequiredModel: StudioModelV6, Model: "v6"},
+		})
+		if len(cands) != 0 || !retryable || !strings.Contains(errMsg, "moved") {
+			t.Fatalf("SubmitCandidates(v6) = cands=%d retryable=%v err=%q; want a wait for the move", len(cands), retryable, errMsg)
+		}
+		if len(f.queue.binds) != 1 {
+			t.Fatalf("queued rebuilds = %+v; want one", f.queue.binds)
+		}
+		bind := f.queue.binds[0]
+		if bind.RequiredModel != StudioModelV6 || bind.Model != "v6" || len(bind.Exclude) != 1 || bind.Exclude[0] != free.ID {
+			t.Fatalf("rebuild = %+v; want v6 away from the free account", bind)
+		}
+		// Until the move, the voice still sings with the models its account serves.
+		if inst := f.voices.instance(voice.ID, free.ID); inst == nil || inst.Status != VoiceInstanceReady {
+			t.Fatalf("instance = %+v; want it ready", inst)
+		}
+		cands, _, _, _ = f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{Body: []byte(`{"model":"v6-mini"}`)})
+		if len(cands) != 1 || cands[0].ID != free.ID {
+			t.Fatalf("SubmitCandidates(v6-mini) = %+v; want the free account", cands)
+		}
+
+		// The rebuild passes over the other free account for the paid one.
+		if err := f.voiceUC.Rebuild(ctx, bind); err != nil {
+			t.Fatalf("rebuild: %v", err)
+		}
+		for i, name := range f.driver.calls {
+			if f.driver.tokens[i] != "tok2" {
+				t.Fatalf("call %d (%s) used token %q; want the paid account's", i, name, f.driver.tokens[i])
+			}
+		}
+		if old := f.voices.instance(voice.ID, free.ID); old.Status != VoiceInstanceUnavailable || old.UnavailableReason != "superseded" {
+			t.Fatalf("old instance = %+v; want it superseded", old)
+		}
+		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
+		if err != nil || resolution.Account == nil || resolution.Account.ID != paid.ID {
+			t.Fatalf("resolved = %+v, %v; want the paid account", resolution, err)
+		}
+	})
+
+	t.Run("model unsupported anywhere is final", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		free := f.addAccount(t, "acc-free", 1, "tok1")
+		otherFree := f.addAccount(t, "acc-free-2", 2, "tok2")
+		f.serveOnly(t, free, StudioModelV6Mini)
+		f.serveOnly(t, otherFree, StudioModelV6Mini)
+		voice := f.seedVoice(t, key, free, "en")
+		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
+		if err != nil || resolution.Waiting || resolution.Reason != "model_unsupported" || resolution.Instance != nil {
+			t.Fatalf("resolution = %+v, %v; want a final model_unsupported", resolution, err)
+		}
+		if len(f.queue.binds) != 0 {
+			t.Fatalf("queued rebuilds = %+v; nothing serves the model", f.queue.binds)
+		}
+	})
+
+	t.Run("model served only by a cooling account waits", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		free := f.addAccount(t, "acc-free", 1, "tok1")
+		paid := f.addAccount(t, "acc-paid", 2, "tok2")
+		f.serveOnly(t, free, StudioModelV6Mini)
+		voice := f.seedVoice(t, key, free, "en")
+		_ = f.accRepo.SetCooldown(ctx, paid.ID, time.Now().Add(time.Minute), "rate_limited")
+		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
+		if err != nil || !resolution.Waiting || resolution.Reason != "model_unsupported" {
+			t.Fatalf("resolution = %+v, %v; want a wait, not a final refusal", resolution, err)
+		}
+		if len(f.queue.binds) != 1 || f.queue.binds[0].RequiredModel != StudioModelV6 {
+			t.Fatalf("queued rebuilds = %+v; want one for v6", f.queue.binds)
+		}
+	})
+
+	t.Run("model served only by an account out of credits is final", func(t *testing.T) {
+		for _, reason := range []string{cooldownOutOfCredits, cooldownPastDue} {
+			f := newVoiceFixture(t)
+			_, key := f.addKey(t, "keyA")
+			free := f.addAccount(t, "acc-free", 1, "tok1")
+			paid := f.addAccount(t, "acc-paid", 2, "tok2")
+			f.serveOnly(t, free, StudioModelV6Mini)
+			voice := f.seedVoice(t, key, free, "en")
+			_ = f.accRepo.SetCooldown(ctx, paid.ID, time.Now().Add(time.Hour), reason)
+			resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
+			if err != nil || resolution.Waiting || resolution.Reason != "model_unsupported" {
+				t.Fatalf("%s: resolution = %+v, %v; want a final refusal", reason, resolution, err)
+			}
+			if len(f.queue.binds) != 0 {
+				t.Fatalf("%s: queued rebuilds = %+v; want none", reason, f.queue.binds)
+			}
+		}
+	})
+
+	t.Run("a running rebuild does not hold up a final refusal", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		free := f.addAccount(t, "acc-free", 1, "tok1")
+		f.serveOnly(t, free, StudioModelV6Mini)
+		voice := f.seedVoice(t, key, free, "en")
+		// Another replica holds the voice's rebuild lease. It picks from
+		// the same accounts, none of which serves v6.
+		until := time.Now().Add(time.Minute)
+		f.voices.mu.Lock()
+		f.voices.voices[voice.ID].BindLeaseUntil = &until
+		f.voices.mu.Unlock()
+		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
+		if err != nil || resolution.Waiting || resolution.Reason != "model_unsupported" {
+			t.Fatalf("resolution = %+v, %v; want a final model_unsupported", resolution, err)
+		}
+		if len(f.queue.binds) != 0 {
+			t.Fatalf("queued rebuilds = %+v; want none", f.queue.binds)
+		}
+	})
+
+	t.Run("a running rebuild is waited for when the model is served elsewhere", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		free := f.addAccount(t, "acc-free", 1, "tok1")
+		f.addAccount(t, "acc-paid", 2, "tok2")
+		f.serveOnly(t, free, StudioModelV6Mini)
+		voice := f.seedVoice(t, key, free, "en")
+		until := time.Now().Add(time.Minute)
+		f.voices.mu.Lock()
+		f.voices.voices[voice.ID].BindLeaseUntil = &until
+		f.voices.mu.Unlock()
+		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
+		if err != nil || !resolution.Waiting || resolution.Reason != "model_unsupported" {
+			t.Fatalf("resolution = %+v, %v; want a wait for the running rebuild", resolution, err)
+		}
+		if len(f.queue.binds) != 0 {
+			t.Fatalf("queued rebuilds = %+v; want none while the lease is held", f.queue.binds)
+		}
+	})
+
+	t.Run("an unreadable pool is an error, not a refusal", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		free := f.addAccount(t, "acc-free", 1, "tok1")
+		f.addAccount(t, "acc-paid", 2, "tok2")
+		f.serveOnly(t, free, StudioModelV6Mini)
+		voice := f.seedVoice(t, key, free, "en")
+		f.accRepo.listErr = errors.New("db down")
+		_, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{
+			Route: &SunoGatewayRoute{RequiredModel: StudioModelV6, Model: "v6"},
+		})
+		if !retryable || !strings.Contains(errMsg, "db down") {
+			t.Fatalf("SubmitCandidates = %q retryable=%v; want a retryable error", errMsg, retryable)
+		}
+	})
+
+	t.Run("a lost account is rebuilt where the model is served", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		gone := f.addAccount(t, "acc-gone", 1, "tok1")
+		v6Only := f.addAccount(t, "acc-v6", 2, "tok2")
+		f.addAccount(t, "acc-wild", 3, "tok3")
+		voice := f.seedVoice(t, key, gone, "en")
+		f.serveOnly(t, v6Only, StudioModelV6)
+		_ = f.accRepo.SetCooldown(ctx, gone.ID, time.Now().Add(time.Hour), cooldownOutOfCredits)
+		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6Wild, "v6-wild")
+		if err != nil || !resolution.Waiting || resolution.Reason != "account_exhausted" {
+			t.Fatalf("resolution = %+v, %v", resolution, err)
+		}
+		if len(f.queue.binds) != 1 || f.queue.binds[0].RequiredModel != StudioModelV6Wild {
+			t.Fatalf("queued rebuilds = %+v; want one limited to v6-wild", f.queue.binds)
+		}
+	})
+
+	t.Run("model refused at runtime moves the voice", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		lapsed := f.addAccount(t, "acc-lapsed", 1, "tok1")
+		f.addAccount(t, "acc-paid", 2, "tok2")
+		voice := f.seedVoice(t, key, lapsed, "en")
+		// The plan lapsed: the configured models still allow v6, Suno does not.
+		_ = f.stateRepo.MarkModelUnsupported(ctx, lapsed.ID, StudioModelV6)
+		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
+		if err != nil || !resolution.Waiting || resolution.Reason != "model_unsupported" {
+			t.Fatalf("resolution = %+v, %v; want a wait for the move", resolution, err)
+		}
+		if len(f.queue.binds) != 1 || f.queue.binds[0].RequiredModel != StudioModelV6 {
+			t.Fatalf("queued rebuilds = %+v; want one for v6", f.queue.binds)
 		}
 	})
 
@@ -2062,6 +2336,72 @@ func TestRebuildVoice(t *testing.T) {
 	}
 	if f.driver.callCount() != calls {
 		t.Errorf("the second rebuild called Suno again: %v", f.driver.calls[calls:])
+	}
+}
+
+// A move for a model is not done by an instance another rebuild left on an
+// account that does not serve the model.
+func TestRebuildVoiceForAModelIgnoresAnInstanceWithoutIt(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	first := f.addAccount(t, "acc-first", 1, "tok1")
+	free := f.addAccount(t, "acc-free", 2, "tok3")
+	paid := f.addAccount(t, "acc-paid", 3, "tok2")
+	ctx := context.Background()
+	f.serveOnly(t, free, StudioModelV6Mini)
+	voice := f.seedVoice(t, key, first, "en")
+	// Another rebuild moved the voice to the free account meanwhile.
+	if _, err := f.voices.PublishVoiceInstance(ctx, voice.ID, free.ID, "persona-free", "rec-free", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
+		VoiceID: voice.ID, Exclude: []uuid.UUID{first.ID}, DeadlineAt: time.Now().Add(10 * time.Minute),
+		RequiredModel: StudioModelV6, Model: "v6",
+	})
+	if err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if ready, _ := f.voices.ReadyVoiceInstance(ctx, voice.ID); ready == nil || ready.AccountID != paid.ID {
+		t.Fatalf("ready instance = %+v; want it on the paid account", ready)
+	}
+
+	// Once the voice is where the model is served, another move is a no-op.
+	calls := f.driver.callCount()
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
+		VoiceID: voice.ID, Exclude: []uuid.UUID{free.ID}, DeadlineAt: time.Now().Add(10 * time.Minute),
+		RequiredModel: StudioModelV6, Model: "v6",
+	}); err != nil {
+		t.Fatalf("second rebuild: %v", err)
+	}
+	if f.driver.callCount() != calls {
+		t.Errorf("the second rebuild called Suno again: %v", f.driver.calls[calls:])
+	}
+}
+
+// An instance another rebuild left on an account that has since been
+// disabled does not satisfy a rebuild.
+func TestRebuildVoiceIgnoresAnInstanceOnAnInactiveAccount(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	first := f.addAccount(t, "acc-first", 1, "tok1")
+	moved := f.addAccount(t, "acc-moved", 2, "tok3")
+	spare := f.addAccount(t, "acc-spare", 3, "tok2")
+	ctx := context.Background()
+	voice := f.seedVoice(t, key, first, "en")
+	if _, err := f.voices.PublishVoiceInstance(ctx, voice.ID, moved.ID, "persona-moved", "rec-moved", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.accRepo.SetStatus(ctx, moved.ID, SunoAccountStatusDisabled, "")
+
+	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
+		VoiceID: voice.ID, Exclude: []uuid.UUID{first.ID}, DeadlineAt: time.Now().Add(10 * time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if ready, _ := f.voices.ReadyVoiceInstance(ctx, voice.ID); ready == nil || ready.AccountID != spare.ID {
+		t.Fatalf("ready instance = %+v; want it on the spare account", ready)
 	}
 }
 

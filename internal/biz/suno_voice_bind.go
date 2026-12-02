@@ -66,13 +66,24 @@ func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload)
 		return nil
 	}
 
-	// Another run may have rebuilt the voice while this task waited.
+	// Another run may have rebuilt the voice while this task waited. Its
+	// instance only does when it is on an account this rebuild could have
+	// chosen: active, in the group, and serving the model asked for. A
+	// cooldown on that account does not matter here; it passes.
 	instance, err := uc.voices.ReadyVoiceInstance(ctx, voice.ID)
 	if err != nil {
 		return err
 	}
 	if instance != nil && !voiceExcluded(p.Exclude, instance.AccountID) {
-		return nil
+		acc, aerr := uc.accounts.Get(ctx, instance.AccountID)
+		if aerr != nil && !errors.Is(aerr, ErrSunoAccountNotFound) {
+			return aerr
+		}
+		if acc != nil && acc.Status == SunoAccountStatusActive &&
+			(p.GroupID == nil || (acc.GroupID != nil && *acc.GroupID == *p.GroupID)) &&
+			uc.accountServesModel(ctx, acc, p.RequiredModel, p.Model) {
+			return nil
+		}
 	}
 
 	now := uc.now()
@@ -182,7 +193,7 @@ func (uc *SunoVoiceUsecase) bind(ctx context.Context, voice *SunoVoice, p SunoVo
 	if err != nil {
 		return nil, nil, err
 	}
-	candidates := uc.selectVoiceCandidates(ctx, p.GroupID, p.Exclude)
+	candidates := uc.selectVoiceCandidates(ctx, p.GroupID, p.Exclude, p.RequiredModel, p.Model)
 	if len(candidates) == 0 {
 		return nil, nil, ErrVoiceNoAccount
 	}
@@ -428,7 +439,12 @@ func (uc *SunoVoiceUsecase) loadSample(ctx context.Context, voice *SunoVoice) ([
 
 // selectVoiceCandidates returns all eligible voice-capable accounts ordered by
 // the group's dispatch policy (balanced or priority_order + account weights).
-func (uc *SunoVoiceUsecase) selectVoiceCandidates(ctx context.Context, groupID *uuid.UUID, exclude []uuid.UUID) []*SunoAccount {
+//
+// modelHint (Studio MV, then the /v0/ alias) keeps only accounts that serve
+// that model. Without it, accounts that serve the default model come first,
+// so a voice lands where every generation model is likely to work and a
+// free account only takes it when those cannot.
+func (uc *SunoVoiceUsecase) selectVoiceCandidates(ctx context.Context, groupID *uuid.UUID, exclude []uuid.UUID, modelHint ...string) []*SunoAccount {
 	all, err := uc.accounts.List(ctx)
 	if err != nil {
 		return nil
@@ -438,7 +454,7 @@ func (uc *SunoVoiceUsecase) selectVoiceCandidates(ctx context.Context, groupID *
 		if voiceExcluded(exclude, acc.ID) {
 			continue
 		}
-		if ok, _ := uc.accountUsable(ctx, acc, groupID); !ok {
+		if ok, _ := uc.accountUsable(ctx, acc, groupID, modelHint...); !ok {
 			continue
 		}
 		if uc.voiceClient(acc) == nil {
@@ -446,7 +462,20 @@ func (uc *SunoVoiceUsecase) selectVoiceCandidates(ctx context.Context, groupID *
 		}
 		eligible = append(eligible, acc)
 	}
-	return orderAccountsByGroup(ctx, uc.groups, groupID, eligible)
+	ordered := orderAccountsByGroup(ctx, uc.groups, groupID, eligible)
+	if studio, model := voiceModelHint(modelHint); studio != "" || model != "" {
+		return ordered
+	}
+	full := make([]*SunoAccount, 0, len(ordered))
+	limited := make([]*SunoAccount, 0, len(ordered))
+	for _, acc := range ordered {
+		if uc.accountServesModel(ctx, acc, StudioModelV6, "v6") {
+			full = append(full, acc)
+		} else {
+			limited = append(limited, acc)
+		}
+	}
+	return append(full, limited...)
 }
 
 // voiceBindAttempt is one account's line in the rebuild's usage log.

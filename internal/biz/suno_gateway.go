@@ -473,7 +473,10 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
 		resolution, verr := uc.voices.ResolveVoice(ctx, key.GroupID, route.AffinityID, route.RequiredModel, route.Model)
-		if verr == nil && resolution.Instance == nil && resolution.Reason == voiceReasonCoolingDown &&
+		// A voice that is waiting (its account cooling down, or a rebuild
+		// queued) does not hold up an async generation: the submit task
+		// waits for it, within its deadline.
+		if verr == nil && resolution.Instance == nil && resolution.Waiting &&
 			route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
 			break
 		}
@@ -491,8 +494,12 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				msg = failed.Error()
 			case resolution.Reason == voiceReasonCoolingDown:
 				status, code, msg = http.StatusServiceUnavailable, "account_unavailable", "The voice's upstream account is cooling down; retry shortly"
+			case resolution.Waiting && resolution.Reason == voiceReasonModelUnsupported:
+				msg = "The voice is being moved to an account that supports model " + firstNonEmpty(route.Model, route.RequiredModel) + "; retry shortly"
 			case resolution.Waiting:
 				msg = "The voice is being rebuilt on another account; retry shortly"
+			case resolution.Reason == voiceReasonModelUnsupported:
+				msg = "No account that can hold this voice supports model " + firstNonEmpty(route.Model, route.RequiredModel)
 			}
 			uc.recordLog(ctx, &SunoUsageLog{
 				ID:             reqID,
@@ -1012,7 +1019,7 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 				continue
 			}
 			actualMV, _ := ResolveAccountModel(a, route.Model, route.RequiredModel)
-			if uc.isModelBlockedAtRuntime(ctx, a.ID, actualMV) {
+			if modelBlockedAtRuntime(ctx, uc.state, a.ID, actualMV) {
 				continue
 			}
 		}
@@ -1244,7 +1251,7 @@ func (uc *SunoGatewayUsecase) ownerState(ctx context.Context, acc *SunoAccount, 
 	if !allowed {
 		return false, "The owning upstream account does not have access to model " + route.RequiredModel
 	}
-	if uc.isModelBlockedAtRuntime(ctx, acc.ID, actualMV) {
+	if modelBlockedAtRuntime(ctx, uc.state, acc.ID, actualMV) {
 		return false, ""
 	}
 	return acc.Status == SunoAccountStatusActive, ""

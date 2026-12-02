@@ -410,6 +410,11 @@ type SunoVoiceBindPayload struct {
 	// Exclude lists accounts the voice must not be rebuilt on.
 	Exclude    []uuid.UUID `json:"exclude,omitempty"`
 	DeadlineAt time.Time   `json:"deadline_at"`
+	// RequiredModel (Studio MV) and Model (the /v0/ alias asked for) limit
+	// the rebuild to accounts that serve the model a generation needed and
+	// the voice's account did not.
+	RequiredModel string `json:"required_model,omitempty"`
+	Model         string `json:"model,omitempty"`
 }
 
 // SunoVoiceQueue queues voice tasks.

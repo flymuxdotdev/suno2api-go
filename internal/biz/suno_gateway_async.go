@@ -491,6 +491,13 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	if run.LastErr != nil && run.LastErr.Action == ActionRequeue && !run.SawChargedFailure {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
+	// Suno refused the model on the voice's account, which is now blocked
+	// for it: the next try resolves the voice again and moves it to an
+	// account that serves the model.
+	if route.AffinityType == SunoResourceVoice && run.LastErr != nil && run.LastErr.Effect == EffectBlockModel &&
+		!run.SawChargedFailure && !payload.DeadlineAt.IsZero() {
+		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the voice to move (%s): %s", lastErrType, trimErr(lastErrMsg)))
+	}
 	if run.AnyRetryable && !run.SawChargedFailure && !payload.DeadlineAt.IsZero() {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit transient failure (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
