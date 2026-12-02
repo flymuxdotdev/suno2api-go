@@ -387,6 +387,7 @@
     "If an account exists for {{email}}, we sent it a link to reset the password. The link expires soon.": "如果 {{email}} 已注册，我们已向其发送重置密码的链接，链接很快会过期。",
     "If the account needs it, a new verification email is on its way.": "如果该账号需要验证，新的验证邮件已在发送途中。",
     "Implicit TLS / SSL (port 465)": "隐式 TLS / SSL（465 端口）",
+    "Import": "导入",
     "Import / export": "导入 / 导出",
     "Import a Suno OAuth web session, and set its group, weight and proxy.": "导入 Suno OAuth 网页会话，并设置分组、权重与代理。",
     "Import and add upstream Suno accounts": "导入和添加上游 Suno 账号",

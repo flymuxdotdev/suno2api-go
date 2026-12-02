@@ -1441,6 +1441,17 @@ export type V0GenerationControls = {
     weirdness?: number;
 };
 
+export type V0ImportAudioRequest = {
+    /**
+     * Public http(s) URL of the audio file to fetch, at most 2048 characters.
+     */
+    url: string;
+    /**
+     * Optional display title for the uploaded audio clip.
+     */
+    title?: string;
+};
+
 export type V0InfillAudioRequest = {
     /**
      * Start of the section to replace, in seconds (>= 0).
@@ -4234,6 +4245,22 @@ export type V0CreateAudioResponses = {
 };
 
 export type V0CreateAudioResponse = V0CreateAudioResponses[keyof V0CreateAudioResponses];
+
+export type V0ImportAudioData = {
+    body: V0ImportAudioRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/audio/imports';
+};
+
+export type V0ImportAudioResponses = {
+    /**
+     * OK
+     */
+    200: V0SubmissionResponse;
+};
+
+export type V0ImportAudioResponse = V0ImportAudioResponses[keyof V0ImportAudioResponses];
 
 export type V0CreateUploadSessionData = {
     body: V0UploadSessionRequest;

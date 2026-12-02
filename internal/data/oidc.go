@@ -27,11 +27,6 @@ const (
 	maxCachedOIDCProviders = 16
 )
 
-var (
-	cgnatPrefix     = netip.MustParsePrefix("100.64.0.0/10")
-	benchmarkPrefix = netip.MustParsePrefix("198.18.0.0/15")
-)
-
 type oidcProvider struct {
 	client            *http.Client
 	allowLoopbackHTTP bool
@@ -91,74 +86,6 @@ func newHardenedOIDCHTTPClient() *http.Client {
 		Transport:     transport,
 		CheckRedirect: noRedirects,
 	}
-}
-
-// safePublicDialContext resolves host and refuses any non-public IP address
-// (loopback, RFC 1918/ULA private, link-local including cloud metadata
-// 169.254.169.254, CGNAT, multicast, unspecified) before connecting to the
-// validated IP directly (preventing DNS rebinding).
-func safePublicDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, fmt.Errorf("oidc: invalid dial address: %w", err)
-		}
-		if ip, err := netip.ParseAddr(host); err == nil {
-			if isBlockedSSRFIP(ip) {
-				return nil, fmt.Errorf("oidc: blocked target IP %s", ip.Unmap())
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
-		}
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-		if err != nil {
-			return nil, err
-		}
-		if len(ips) == 0 {
-			return nil, fmt.Errorf("oidc: host %q resolved to no addresses", host)
-		}
-		var allowed []netip.Addr
-		for _, ipAddr := range ips {
-			addr, ok := netip.AddrFromSlice(ipAddr.IP)
-			if !ok {
-				continue
-			}
-			addr = addr.Unmap()
-			if isBlockedSSRFIP(addr) {
-				return nil, fmt.Errorf("oidc: host %q resolved to blocked IP %s", host, addr)
-			}
-			allowed = append(allowed, addr)
-		}
-		if len(allowed) == 0 {
-			return nil, fmt.Errorf("oidc: host %q resolved to no usable addresses", host)
-		}
-		var lastErr error
-		for _, ip := range allowed {
-			conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-			if err == nil {
-				return conn, nil
-			}
-			lastErr = err
-		}
-		return nil, lastErr
-	}
-}
-
-func isBlockedSSRFIP(addr netip.Addr) bool {
-	addr = addr.Unmap()
-	if !addr.IsValid() ||
-		addr.IsLoopback() ||
-		addr.IsPrivate() ||
-		addr.IsLinkLocalUnicast() ||
-		addr.IsLinkLocalMulticast() ||
-		addr.IsInterfaceLocalMulticast() ||
-		addr.IsMulticast() ||
-		addr.IsUnspecified() {
-		return true
-	}
-	if cgnatPrefix.Contains(addr) || benchmarkPrefix.Contains(addr) {
-		return true
-	}
-	return false
 }
 
 // NewOIDCProvider creates a biz.OIDCProvider backed by go-oidc with SSRF

@@ -46,6 +46,7 @@ const OperationSunoV0GatewayServiceV0GetTask = "/suno.v0.SunoV0GatewayService/V0
 const OperationSunoV0GatewayServiceV0GetVoice = "/suno.v0.SunoV0GatewayService/V0GetVoice"
 const OperationSunoV0GatewayServiceV0GetVoicePhrase = "/suno.v0.SunoV0GatewayService/V0GetVoicePhrase"
 const OperationSunoV0GatewayServiceV0GetVoiceVerification = "/suno.v0.SunoV0GatewayService/V0GetVoiceVerification"
+const OperationSunoV0GatewayServiceV0ImportAudio = "/suno.v0.SunoV0GatewayService/V0ImportAudio"
 const OperationSunoV0GatewayServiceV0UploadAudio = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
 const OperationSunoV0GatewayServiceV0UploadVoiceRecording = "/suno.v0.SunoV0GatewayService/V0UploadVoiceRecording"
 const OperationSunoV0GatewayServiceV0UpsampleStyle = "/suno.v0.SunoV0GatewayService/V0UpsampleStyle"
@@ -307,6 +308,19 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// V0GetVoiceVerification **Gateway extension.** Retrieves a single voice verification by ID,
 	// refreshing its status from Suno while it is still `pending`.
 	V0GetVoiceVerification(context.Context, *V0VoiceVerificationIDRequest) (*V0VoiceVerification, error)
+	// V0ImportAudio **Gateway extension.** Imports an audio file from a public link: the
+	// gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`
+	// would. Only public `http` and `https` addresses are fetched (never a
+	// private, loopback or link-local one, nor through a redirect to one), and
+	// the file may be at most 80 MiB.
+	//
+	// Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On
+	// success its single clip is the uploaded audio, whose `id` is a real Suno
+	// clip ID usable like any other. A link that cannot be fetched or is not
+	// audio ends the task with `status: "error"` and an `error` that starts
+	// with why, e.g. `source_not_found`, `source_too_large`,
+	// `source_not_audio` or `source_blocked_address`. Costs no credits.
+	V0ImportAudio(context.Context, *V0ImportAudioRequest) (*V0SubmissionResponse, error)
 	// V0UploadAudio Uploads an audio file as `multipart/form-data`: the `file` part with the
 	// binary content, plus an optional `title`. Returns a submission receipt;
 	// poll `GET /v0/audio/{id}`.
@@ -353,6 +367,7 @@ func RegisterSunoV0GatewayServiceHTTPServer(s *http.Server, srv SunoV0GatewaySer
 	r.Handle("POST", "/v0/audio/uploads", _SunoV0GatewayService_V0UploadAudio0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/upload-sessions", _SunoV0GatewayService_V0CreateUploadSession0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/upload-sessions/{id}/complete", _SunoV0GatewayService_V0CompleteUploadSession0_HTTP_Handler(srv))
+	r.Handle("POST", "/v0/audio/imports", _SunoV0GatewayService_V0ImportAudio0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/midi/uploads", _SunoV0GatewayService_V0CreateMIDIUpload0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/midi/uploads/{id}/complete", _SunoV0GatewayService_V0CompleteMIDIUpload0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/sounds", _SunoV0GatewayService_V0CreateSounds0_HTTP_Handler(srv))
@@ -773,6 +788,25 @@ func _SunoV0GatewayService_V0CompleteUploadSession0_HTTP_Handler(srv SunoV0Gatew
 			return err
 		}
 		reply := out.(*V0UploadClipResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SunoV0GatewayService_V0ImportAudio0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in V0ImportAudioRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0ImportAudio)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.V0ImportAudio(ctx, req.(*V0ImportAudioRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*V0SubmissionResponse)
 		return ctx.Result(200, reply)
 	}
 }
@@ -1290,6 +1324,19 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// V0GetVoiceVerification **Gateway extension.** Retrieves a single voice verification by ID,
 	// refreshing its status from Suno while it is still `pending`.
 	V0GetVoiceVerification(ctx context.Context, req *V0VoiceVerificationIDRequest, opts ...http.CallOption) (rsp *V0VoiceVerification, err error)
+	// V0ImportAudio **Gateway extension.** Imports an audio file from a public link: the
+	// gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`
+	// would. Only public `http` and `https` addresses are fetched (never a
+	// private, loopback or link-local one, nor through a redirect to one), and
+	// the file may be at most 80 MiB.
+	//
+	// Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On
+	// success its single clip is the uploaded audio, whose `id` is a real Suno
+	// clip ID usable like any other. A link that cannot be fetched or is not
+	// audio ends the task with `status: "error"` and an `error` that starts
+	// with why, e.g. `source_not_found`, `source_too_large`,
+	// `source_not_audio` or `source_blocked_address`. Costs no credits.
+	V0ImportAudio(ctx context.Context, req *V0ImportAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0UploadAudio Uploads an audio file as `multipart/form-data`: the `file` part with the
 	// binary content, plus an optional `title`. Returns a submission receipt;
 	// poll `GET /v0/audio/{id}`.
@@ -2027,6 +2074,35 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoiceVerification(ctx context.
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// V0ImportAudio **Gateway extension.** Imports an audio file from a public link: the
+// gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`
+// would. Only public `http` and `https` addresses are fetched (never a
+// private, loopback or link-local one, nor through a redirect to one), and
+// the file may be at most 80 MiB.
+//
+// Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On
+// success its single clip is the uploaded audio, whose `id` is a real Suno
+// clip ID usable like any other. A link that cannot be fetched or is not
+// audio ends the task with `status: "error"` and an `error` that starts
+// with why, e.g. `source_not_found`, `source_too_large`,
+// `source_not_audio` or `source_blocked_address`. Costs no credits.
+func (c *SunoV0GatewayServiceHTTPClientImpl) V0ImportAudio(ctx context.Context, in *V0ImportAudioRequest, opts ...http.CallOption) (*V0SubmissionResponse, error) {
+	var out V0SubmissionResponse
+	pattern := "/v0/audio/imports"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSunoV0GatewayServiceV0ImportAudio),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

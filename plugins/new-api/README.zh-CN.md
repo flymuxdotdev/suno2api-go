@@ -31,6 +31,7 @@ locale: zh-CN
 | `POST /v0/speech` | 生成语音 |
 | `POST /v0/voices/recordings` | 上传音色录音（`multipart/form-data`） |
 | `POST /v0/voices/from-audio` | 从已有歌曲提取音色 |
+| `POST /v0/audio/imports` | 从公网链接 `url` 导入音频（由网关下载，最大 80 MiB） |
 | `GET /v0/tasks/{id}` | 轮询异步任务（`submitted`、`queued`、`streaming`、`complete`、`error`） |
 | `POST /v0/lyrics` | 同步生成歌词 |
 | `POST /v0/styles/upsample` | 同步润色风格标签 |
@@ -63,4 +64,4 @@ curl https://gateway.example.com/v0/audio \
 
 - 在 `suno2api-go` 上允许空请求体的 POST 接口（`covers`、`full-song`、`midi`），通过 New API 原生路由调用时需发送空对象 `{}` 并携带 `Content-Type: application/json`。
 - 请勿传入 `duration_guidance` 或 `duration_strict`，上游网关会直接返回 400。
-- 受限于网关任务插件路由机制，实时 `GET` 查询接口（`GET /v0/audio/{id}`、`analysis`、`lyrics-alignment`、`waveform`、`GET /v0/voices/*`）及 `/v0/audio/uploads*` 未包含在本插件中，需直接访问 `suno2api-go`。
+- 受限于网关任务插件路由机制，实时 `GET` 查询接口（`GET /v0/audio/{id}`、`analysis`、`lyrics-alignment`、`waveform`、`GET /v0/voices/*`）及文件上传（`/v0/audio/uploads*`）未包含在本插件中，需直接访问 `suno2api-go`。要通过插件传入音频文件，可以把文件放到公网链接上，再调用 `POST /v0/audio/imports`。

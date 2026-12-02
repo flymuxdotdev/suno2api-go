@@ -13,6 +13,7 @@ export type SunoOperation =
   | 'midi'
   | 'lyrics'
   | 'export'
+  | 'import'
   | 'sounds'
   | 'speech'
   | 'test_generate'
@@ -31,6 +32,7 @@ export const SUNO_OPERATIONS: SunoOperation[] = [
   'midi',
   'lyrics',
   'export',
+  'import',
   'sounds',
   'speech',
   'test_generate',
@@ -51,6 +53,7 @@ export const OPERATION_LABELS: Record<SunoOperation, string> = {
   midi: msg('MIDI'),
   lyrics: msg('Lyrics'),
   export: msg('Export'),
+  import: msg('Import'),
   sounds: msg('Sounds'),
   speech: msg('Speech'),
   test_generate: msg('Live test'),

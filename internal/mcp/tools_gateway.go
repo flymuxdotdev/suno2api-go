@@ -180,6 +180,11 @@ type SpeechCreateInput struct {
 	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
 }
 
+type AudioImportInput struct {
+	URL   string `json:"url" jsonschema:"Public http(s) link to the audio file (at most 80 MiB). It is downloaded from there."`
+	Title string `json:"title,omitempty" jsonschema:"Optional display title for the uploaded audio clip."`
+}
+
 type VoiceFromAudioInput struct {
 	AudioID     string   `json:"audio_id" jsonschema:"Completed clip ID to extract the voice from."`
 	Name        string   `json:"name" jsonschema:"Display name of the reusable voice."`
@@ -527,6 +532,15 @@ func registerGatewayTools(srv *mcp.Server, client *upstreamClient) {
 		Annotations: createAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in VoiceFromAudioInput) (*mcp.CallToolResult, any, error) {
 		return client.callTool(ctx, req, http.MethodPost, "/v0/voices/from-audio", "", in)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "audio-import",
+		Title:       "Import audio from a link",
+		Description: "Import an audio file from a public http(s) link: it is downloaded and uploaded to Suno, with no file to send. Returns an async task_id; call task-wait to get the uploaded clip, whose id can be used to cover, extend or remix it.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioImportInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/audio/imports", "", in)
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{

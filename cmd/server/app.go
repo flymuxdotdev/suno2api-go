@@ -106,6 +106,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	sunoGatewayUC.UseModelMappingSource(modelMappingStore)
 	sunoGatewayUC.UseGroups(sunoGroupRepo)
 	sunoGatewayUC.UseAudioConverter(audioConverter)
+	sunoGatewayUC.UseRemoteAudioFetcher(data.NewRemoteAudioFetcher())
 
 	sunoVoiceUC := biz.NewSunoVoiceUsecase(
 		data.NewSunoVoiceRepo(d),

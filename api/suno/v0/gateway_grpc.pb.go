@@ -38,6 +38,7 @@ const (
 	SunoV0GatewayService_V0UploadAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
 	SunoV0GatewayService_V0CreateUploadSession_FullMethodName     = "/suno.v0.SunoV0GatewayService/V0CreateUploadSession"
 	SunoV0GatewayService_V0CompleteUploadSession_FullMethodName   = "/suno.v0.SunoV0GatewayService/V0CompleteUploadSession"
+	SunoV0GatewayService_V0ImportAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0ImportAudio"
 	SunoV0GatewayService_V0CreateMIDIUpload_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0CreateMIDIUpload"
 	SunoV0GatewayService_V0CompleteMIDIUpload_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0CompleteMIDIUpload"
 	SunoV0GatewayService_V0CreateSounds_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateSounds"
@@ -259,6 +260,19 @@ type SunoV0GatewayServiceClient interface {
 	// `POST /v0/audio/uploads` would. Returns `409` while no file has arrived or
 	// the first call is still running. Poll `GET /v0/audio/{id}`.
 	V0CompleteUploadSession(ctx context.Context, in *V0UploadSessionCompleteRequest, opts ...grpc.CallOption) (*V0UploadClipResponse, error)
+	// **Gateway extension.** Imports an audio file from a public link: the
+	// gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`
+	// would. Only public `http` and `https` addresses are fetched (never a
+	// private, loopback or link-local one, nor through a redirect to one), and
+	// the file may be at most 80 MiB.
+	//
+	// Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On
+	// success its single clip is the uploaded audio, whose `id` is a real Suno
+	// clip ID usable like any other. A link that cannot be fetched or is not
+	// audio ends the task with `status: "error"` and an `error` that starts
+	// with why, e.g. `source_not_found`, `source_too_large`,
+	// `source_not_audio` or `source_blocked_address`. Costs no credits.
+	V0ImportAudio(ctx context.Context, in *V0ImportAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
 	// Starts uploading a MIDI file (.mid or .midi, at most `max_bytes`) that a
 	// song can play from.
 	//
@@ -560,6 +574,16 @@ func (c *sunoV0GatewayServiceClient) V0CompleteUploadSession(ctx context.Context
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0UploadClipResponse)
 	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CompleteUploadSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0ImportAudio(ctx context.Context, in *V0ImportAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0SubmissionResponse)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0ImportAudio_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -902,6 +926,19 @@ type SunoV0GatewayServiceServer interface {
 	// `POST /v0/audio/uploads` would. Returns `409` while no file has arrived or
 	// the first call is still running. Poll `GET /v0/audio/{id}`.
 	V0CompleteUploadSession(context.Context, *V0UploadSessionCompleteRequest) (*V0UploadClipResponse, error)
+	// **Gateway extension.** Imports an audio file from a public link: the
+	// gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`
+	// would. Only public `http` and `https` addresses are fetched (never a
+	// private, loopback or link-local one, nor through a redirect to one), and
+	// the file may be at most 80 MiB.
+	//
+	// Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On
+	// success its single clip is the uploaded audio, whose `id` is a real Suno
+	// clip ID usable like any other. A link that cannot be fetched or is not
+	// audio ends the task with `status: "error"` and an `error` that starts
+	// with why, e.g. `source_not_found`, `source_too_large`,
+	// `source_not_audio` or `source_blocked_address`. Costs no credits.
+	V0ImportAudio(context.Context, *V0ImportAudioRequest) (*V0SubmissionResponse, error)
 	// Starts uploading a MIDI file (.mid or .midi, at most `max_bytes`) that a
 	// song can play from.
 	//
@@ -1075,6 +1112,9 @@ func (UnimplementedSunoV0GatewayServiceServer) V0CreateUploadSession(context.Con
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0CompleteUploadSession(context.Context, *V0UploadSessionCompleteRequest) (*V0UploadClipResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CompleteUploadSession not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0ImportAudio(context.Context, *V0ImportAudioRequest) (*V0SubmissionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0ImportAudio not implemented")
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateMIDIUpload(context.Context, *V0MIDIUploadRequest) (*V0MIDIUploadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateMIDIUpload not implemented")
@@ -1478,6 +1518,24 @@ func _SunoV0GatewayService_V0CompleteUploadSession_Handler(srv interface{}, ctx 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SunoV0GatewayService_V0ImportAudio_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0ImportAudioRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0ImportAudio(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0ImportAudio_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0ImportAudio(ctx, req.(*V0ImportAudioRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _SunoV0GatewayService_V0CreateMIDIUpload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(V0MIDIUploadRequest)
 	if err := dec(in); err != nil {
@@ -1794,6 +1852,10 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "V0CompleteUploadSession",
 			Handler:    _SunoV0GatewayService_V0CompleteUploadSession_Handler,
+		},
+		{
+			MethodName: "V0ImportAudio",
+			Handler:    _SunoV0GatewayService_V0ImportAudio_Handler,
 		},
 		{
 			MethodName: "V0CreateMIDIUpload",
