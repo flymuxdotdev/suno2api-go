@@ -1,0 +1,36 @@
+FROM --platform=$BUILDPLATFORM golang:1.26 AS builder
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+ARG GOPROXY=https://proxy.golang.org,direct
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN GOPROXY=$GOPROXY go mod download
+COPY cmd/mcp ./cmd/mcp
+COPY internal/mcp ./internal/mcp
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
+    -trimpath \
+    -ldflags "-s -w -X main.Version=$VERSION" \
+    -o /out/suno2api-mcp ./cmd/mcp
+
+FROM debian:stable-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        netbase \
+    && rm -rf /var/lib/apt/lists/ \
+    && apt-get autoremove -y && apt-get autoclean -y \
+    && groupadd --system --gid 10001 suno2api \
+    && useradd --system --uid 10001 --gid suno2api --no-create-home --shell /usr/sbin/nologin suno2api
+
+COPY --from=builder --chown=suno2api:suno2api /out/suno2api-mcp /app/suno2api-mcp
+COPY --chown=suno2api:suno2api LICENSE NOTICE /app/
+
+WORKDIR /app
+USER suno2api:suno2api
+
+EXPOSE 8090
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD ["/app/suno2api-mcp", "healthcheck"]
+
+CMD ["./suno2api-mcp"]

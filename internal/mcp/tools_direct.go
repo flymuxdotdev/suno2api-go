@@ -1,0 +1,372 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const maxAudioWaitIDs = 12
+
+type ClipIDInput struct {
+	ID string `json:"id" jsonschema:"Audio clip ID."`
+}
+
+type AudioWaitInput struct {
+	ID    string   `json:"id,omitempty" jsonschema:"Single audio clip ID to wait for."`
+	IDs   []string `json:"ids,omitempty" jsonschema:"List of audio clip IDs to wait for together (at most 12)."`
+	Until string   `json:"until,omitempty" jsonschema:"Stop condition: 'playable' (default, returns once streaming or complete) or 'complete' (waits for finished files)."`
+}
+
+type AudioUploadCreateInput struct {
+	Title string `json:"title,omitempty" jsonschema:"Optional display title for the uploaded audio clip."`
+}
+
+type AudioUploadCompleteInput struct {
+	ID    string `json:"id" jsonschema:"Upload session ID returned by audio-upload-create."`
+	Title string `json:"title,omitempty" jsonschema:"Optional display title replacing the initial session title."`
+}
+
+type MIDIUploadCreateInput struct {
+	Filename string `json:"filename,omitempty" jsonschema:"MIDI file name such as 'melody.mid'."`
+}
+
+type MIDIUploadCompleteInput struct {
+	ID string `json:"id" jsonschema:"MIDI upload session ID returned by midi-upload-create."`
+}
+
+type VoiceRetrieveInput struct {
+	ID string `json:"id" jsonschema:"Voice ID."`
+}
+
+type VoicePhraseInput struct {
+	VoiceRecordingID string `json:"voice_recording_id" jsonschema:"Source voice recording ID to verify."`
+	Language         string `json:"language,omitempty" jsonschema:"Short lowercase language code such as 'zh' or 'en' (defaults to 'zh')."`
+}
+
+func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "audio-retrieve",
+		Title:       "Retrieve audio clip",
+		Description: "Fetch a single audio clip and its metadata by clip ID.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ClipIDInput) (*mcp.CallToolResult, any, error) {
+		id, err := requirePathID("id", in.ID)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		return client.callTool(ctx, req, http.MethodGet, "/v0/audio/"+id, "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "audio-wait",
+		Title:       "Wait for audio clip(s)",
+		Description: "Wait for one clip (id) or up to 12 clips (ids) until playable ('streaming'/'complete') or 'complete'/'error', or until the ~50s wait window elapses. With ids, returns {status, clips}: status is the least advanced pending clip's status while any is pending, else 'complete', 'streaming', 'partial' (some clips failed) or 'error' (all failed).",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioWaitInput) (*mcp.CallToolResult, any, error) {
+		return handleAudioWait(ctx, req, client, in)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "audio-analysis",
+		Title:       "Analyze audio clip",
+		Description: "Get musical analysis (BPM, key, beats, sections, labels, terms) for an audio clip.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ClipIDInput) (*mcp.CallToolResult, any, error) {
+		id, err := requirePathID("id", in.ID)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		return client.callTool(ctx, req, http.MethodGet, "/v0/audio/"+id+"/analysis", "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "audio-lyrics-alignment",
+		Title:       "Get lyrics alignment",
+		Description: "Get word-level lyrics timestamps for an audio clip.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ClipIDInput) (*mcp.CallToolResult, any, error) {
+		id, err := requirePathID("id", in.ID)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		return client.callTool(ctx, req, http.MethodGet, "/v0/audio/"+id+"/lyrics-alignment", "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "audio-waveform",
+		Title:       "Get audio waveform",
+		Description: "Get normalized waveform amplitude samples for an audio clip.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in ClipIDInput) (*mcp.CallToolResult, any, error) {
+		id, err := requirePathID("id", in.ID)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		return client.callTool(ctx, req, http.MethodGet, "/v0/audio/"+id+"/waveform", "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "audio-upload-create",
+		Title:       "Create audio upload session",
+		Description: "Create a one-time audio upload URL. HTTP PUT the audio file bytes to upload_url, then call audio-upload-complete.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioUploadCreateInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/audio/upload-sessions", "", in)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "audio-upload-complete",
+		Title:       "Complete audio upload session",
+		Description: "Finalize an uploaded audio file and obtain its clip ID.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioUploadCompleteInput) (*mcp.CallToolResult, any, error) {
+		id, err := requirePathID("id", in.ID)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		payload := struct {
+			Title string `json:"title,omitempty"`
+		}{Title: in.Title}
+		return client.callTool(ctx, req, http.MethodPost, "/v0/audio/upload-sessions/"+id+"/complete", "", payload)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "midi-upload-create",
+		Title:       "Create MIDI upload session",
+		Description: "Create a one-time MIDI upload URL. HTTP PUT the .mid file bytes to upload_url, then call midi-upload-complete.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in MIDIUploadCreateInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/midi/uploads", "", in)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "midi-upload-complete",
+		Title:       "Complete MIDI upload session",
+		Description: "Finalize an uploaded MIDI file to obtain midi_upload_id for audio-create.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in MIDIUploadCompleteInput) (*mcp.CallToolResult, any, error) {
+		id, err := requirePathID("id", in.ID)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		return client.callTool(ctx, req, http.MethodPost, "/v0/midi/uploads/"+id+"/complete", "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "voice-retrieve",
+		Title:       "Retrieve voice",
+		Description: "Look up a voice by ID.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in VoiceRetrieveInput) (*mcp.CallToolResult, any, error) {
+		id, err := requirePathID("id", in.ID)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		return client.callTool(ctx, req, http.MethodGet, "/v0/voices/"+id, "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "voice-phrase",
+		Title:       "Get voice verification phrase",
+		Description: "Fetch a voice verification phrase to read aloud for voice verification.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in VoicePhraseInput) (*mcp.CallToolResult, any, error) {
+		recID := strings.TrimSpace(in.VoiceRecordingID)
+		if recID == "" {
+			return toolErrorResult("voice_recording_id is required"), nil, nil
+		}
+		q := url.Values{}
+		q.Set("voice_recording_id", recID)
+		if lang := strings.TrimSpace(in.Language); lang != "" {
+			q.Set("language", lang)
+		}
+		return client.callTool(ctx, req, http.MethodGet, "/v0/voices/phrase?"+q.Encode(), "", nil)
+	})
+}
+
+func handleAudioWait(ctx context.Context, req *mcp.CallToolRequest, client *upstreamClient, in AudioWaitInput) (*mcp.CallToolResult, any, error) {
+	authHeader, err := extractBearerAuth(req)
+	if err != nil {
+		return toolErrorResult(err.Error()), nil, nil
+	}
+
+	batchMode := len(in.IDs) > 0
+	var rawIDs []string
+	if batchMode {
+		if strings.TrimSpace(in.ID) != "" {
+			return toolErrorResult("provide either id or ids, not both"), nil, nil
+		}
+		if len(in.IDs) > maxAudioWaitIDs {
+			return toolErrorResult(fmt.Sprintf("ids accepts at most %d clip IDs per call", maxAudioWaitIDs)), nil, nil
+		}
+		rawIDs = in.IDs
+	} else {
+		if strings.TrimSpace(in.ID) == "" {
+			return toolErrorResult("either id or ids is required"), nil, nil
+		}
+		rawIDs = []string{in.ID}
+	}
+
+	escapedIDs := make([]string, len(rawIDs))
+	for i, raw := range rawIDs {
+		escaped, err := requirePathID("id", raw)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		escapedIDs[i] = escaped
+	}
+
+	until := strings.ToLower(strings.TrimSpace(in.Until))
+	if until == "" {
+		until = "playable"
+	}
+	if until != "playable" && until != "complete" {
+		return toolErrorResult(fmt.Sprintf("invalid until %q: must be 'playable' or 'complete'", in.Until)), nil, nil
+	}
+
+	type clipWait struct {
+		id       string
+		snapshot map[string]any // last 2xx body, nil before the first
+		failure  string         // a final refusal, or the last transient error
+		settled  bool
+	}
+	waits := make([]*clipWait, len(rawIDs))
+	for i, raw := range rawIDs {
+		waits[i] = &clipWait{id: strings.TrimSpace(raw)}
+	}
+
+	deadline := time.Now().Add(client.waitTimeout)
+	for {
+		for i, w := range waits {
+			if w.settled {
+				continue
+			}
+			statusCode, body, err := client.pollOnce(ctx, deadline, "/v0/audio/"+escapedIDs[i], authHeader)
+			if ctx.Err() != nil {
+				return waitCancelled(ctx), nil, nil
+			}
+			switch {
+			case err != nil:
+				// Transient: keep the last snapshot and try again.
+				w.failure = err.Error()
+			case transientUpstreamStatus(statusCode):
+				w.failure = formatUpstreamError(statusCode, body)
+			case statusCode < 200 || statusCode >= 300:
+				msg := formatUpstreamError(statusCode, body)
+				if !batchMode {
+					return toolErrorResult(msg), nil, nil
+				}
+				w.snapshot, w.failure, w.settled = nil, msg, true
+			default:
+				var obj map[string]any
+				if err := json.Unmarshal(body, &obj); err != nil {
+					if !batchMode {
+						return textResult(body), nil, nil
+					}
+					w.snapshot, w.failure, w.settled = nil, "invalid JSON response", true
+					continue
+				}
+				w.snapshot, w.failure = obj, ""
+				w.settled = isTaskSettled(body, until)
+			}
+		}
+
+		allSettled := true
+		for _, w := range waits {
+			allSettled = allSettled && w.settled
+		}
+		if allSettled || !waitNextPoll(ctx, deadline, client.pollInterval) {
+			break
+		}
+	}
+	if ctx.Err() != nil {
+		return waitCancelled(ctx), nil, nil
+	}
+
+	if !batchMode {
+		w := waits[0]
+		if w.snapshot == nil {
+			return toolErrorResult(w.failure), nil, nil
+		}
+		return jsonResult(w.snapshot), nil, nil
+	}
+
+	clips := make([]map[string]any, len(waits))
+	settled := make([]bool, len(waits))
+	for i, w := range waits {
+		if w.snapshot != nil {
+			clips[i] = w.snapshot
+		} else {
+			clips[i] = map[string]any{"id": w.id, "error": w.failure}
+		}
+		settled[i] = w.settled
+	}
+	return jsonResult(map[string]any{
+		"status": audioWaitBatchStatus(clips, settled),
+		"clips":  clips,
+	}), nil, nil
+}
+
+// audioWaitBatchStatus sums up a batch so its top-level status never claims
+// more than every clip reached. While a clip is still pending it is the
+// least advanced pending status ("unknown" for a clip never read). Once all
+// have settled it is "complete" (or "streaming" when some only became
+// playable), "error" when every clip failed, and "partial" when some did.
+func audioWaitBatchStatus(clips []map[string]any, settled []bool) string {
+	clipStatus := func(c map[string]any) string {
+		// A clip body always carries "error", null unless the clip failed.
+		if e, ok := c["error"]; ok && e != nil {
+			return "error"
+		}
+		if st, ok := c["status"].(string); ok && strings.TrimSpace(st) != "" {
+			return strings.ToLower(strings.TrimSpace(st))
+		}
+		return "unknown"
+	}
+
+	// How far a pending clip has come; a status not listed counts as unknown.
+	progress := map[string]int{"unknown": 0, "submitted": 1, "queued": 2, "streaming": 3}
+	pending := ""
+	for i, c := range clips {
+		if settled[i] {
+			continue
+		}
+		st := clipStatus(c)
+		if st == "error" {
+			st = "unknown" // a transient failure: still being waited for
+		}
+		if pending == "" || progress[st] < progress[pending] {
+			pending = st
+		}
+	}
+	if pending != "" {
+		return pending
+	}
+
+	failed, streaming := 0, false
+	for _, c := range clips {
+		switch clipStatus(c) {
+		case "error":
+			failed++
+		case "streaming":
+			streaming = true
+		}
+	}
+	switch {
+	case failed == len(clips):
+		return "error"
+	case failed > 0:
+		return "partial"
+	case streaming:
+		return "streaming"
+	default:
+		return "complete"
+	}
+}

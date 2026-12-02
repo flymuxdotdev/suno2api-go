@@ -1,0 +1,548 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type headerRoundTripper struct {
+	base    http.RoundTripper
+	headers map[string]string
+}
+
+func (rt *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	for k, v := range rt.headers {
+		clone.Header.Set(k, v)
+	}
+	base := rt.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(clone)
+}
+
+func connectTestClient(t *testing.T, mcpURL string, headers map[string]string) (*mcp.ClientSession, func()) {
+	t.Helper()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0.1"}, nil)
+	httpClient := &http.Client{
+		Transport: &headerRoundTripper{
+			headers: headers,
+		},
+	}
+	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint:   mcpURL,
+		HTTPClient: httpClient,
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect MCP client: %v", err)
+	}
+	return session, func() { _ = session.Close() }
+}
+
+func firstTextContent(t *testing.T, res *mcp.CallToolResult) string {
+	t.Helper()
+	if res == nil || len(res.Content) == 0 {
+		t.Fatalf("expected non-empty content, got %#v", res)
+	}
+	tc, ok := res.Content[0].(*mcp.TextContent)
+	if !ok {
+		t.Fatalf("expected TextContent, got %T", res.Content[0])
+	}
+	return tc.Text
+}
+
+func TestProfileToolCountsAndSchemas(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer upstream.Close()
+
+	for _, tc := range []struct {
+		profile   Profile
+		wantTools int
+	}{
+		{profile: ProfileGateway, wantTools: 18},
+		{profile: ProfileDirect, wantTools: 29},
+	} {
+		t.Run(string(tc.profile), func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.UpstreamURL = upstream.URL
+			cfg.Profile = tc.profile
+			handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatalf("NewHTTPHandler: %v", err)
+			}
+			ts := httptest.NewServer(handler)
+			defer ts.Close()
+
+			session, closeClient := connectTestClient(t, ts.URL+"/mcp", nil)
+			defer closeClient()
+
+			toolsRes, err := session.ListTools(context.Background(), nil)
+			if err != nil {
+				t.Fatalf("ListTools: %v", err)
+			}
+			if len(toolsRes.Tools) != tc.wantTools {
+				t.Fatalf("got %d tools, want %d", len(toolsRes.Tools), tc.wantTools)
+			}
+
+			for _, tool := range toolsRes.Tools {
+				rawSchema, err := json.Marshal(tool.InputSchema)
+				if err != nil {
+					t.Fatalf("marshal schema for %s: %v", tool.Name, err)
+				}
+				combined := strings.ToLower(tool.Name + " " + tool.Title + " " + tool.Description + " " + string(rawSchema))
+				if strings.Contains(combined, "duration_guidance") || strings.Contains(combined, "duration_strict") {
+					t.Errorf("tool %s schema must not expose unsupported duration flags: %s", tool.Name, string(rawSchema))
+				}
+				for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
+					if strings.Contains(combined, forbidden) {
+						t.Errorf("tool %s leaks internal term %q: %s", tool.Name, forbidden, combined)
+					}
+				}
+			}
+
+			promptsRes, err := session.ListPrompts(context.Background(), nil)
+			if err != nil {
+				t.Fatalf("ListPrompts: %v", err)
+			}
+			if len(promptsRes.Prompts) != 1 || promptsRes.Prompts[0].Name != "getting-started" {
+				t.Fatalf("unexpected prompts: %#v", promptsRes.Prompts)
+			}
+			promptRes, err := session.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "getting-started"})
+			if err != nil {
+				t.Fatalf("GetPrompt: %v", err)
+			}
+			if len(promptRes.Messages) == 0 {
+				t.Fatalf("expected getting-started prompt message")
+			}
+			promptText := strings.ToLower(promptsRes.Prompts[0].Title + " " + promptsRes.Prompts[0].Description + " " + promptRes.Description + " " + promptRes.Messages[0].Content.(*mcp.TextContent).Text)
+			for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
+				if strings.Contains(promptText, forbidden) {
+					t.Errorf("prompt leaks internal term %q: %s", forbidden, promptText)
+				}
+			}
+		})
+	}
+}
+
+func TestBearerPassthroughAndFlymuxCompatibility(t *testing.T) {
+	type capturedRequest struct {
+		Method      string
+		Path        string
+		Auth        string
+		ContentType string
+		IdempKey    string
+		Body        string
+	}
+	var last capturedRequest
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		last = capturedRequest{
+			Method:      r.Method,
+			Path:        r.URL.Path,
+			Auth:        r.Header.Get("Authorization"),
+			ContentType: r.Header.Get("Content-Type"),
+			IdempKey:    r.Header.Get("Idempotency-Key"),
+			Body:        string(raw),
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"task_id":"task-1","status":"submitted","created_at":"2026-12-02T00:00:00Z"}`))
+	}))
+	defer upstream.Close()
+
+	cfg := DefaultConfig()
+	// Include Flymux's /suno2api prefix to ensure base paths are preserved.
+	cfg.UpstreamURL = upstream.URL + "/suno2api"
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	session, closeClient := connectTestClient(t, ts.URL+"/mcp", map[string]string{
+		"Authorization": "Bearer sk-flymux-secret",
+	})
+	defer closeClient()
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "audio-create",
+		Arguments: map[string]any{
+			"description":     "upbeat synthwave",
+			"model":           "v6",
+			"instrumental":    true,
+			"idempotency_key": "idem-abc",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool audio-create: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("unexpected tool error: %s", firstTextContent(t, res))
+	}
+	if last.Method != http.MethodPost || last.Path != "/suno2api/v0/audio" {
+		t.Fatalf("unexpected upstream route: %s %s", last.Method, last.Path)
+	}
+	if last.Auth != "Bearer sk-flymux-secret" {
+		t.Fatalf("auth not forwarded: %q", last.Auth)
+	}
+	if last.IdempKey != "idem-abc" {
+		t.Fatalf("idempotency key not forwarded: %q", last.IdempKey)
+	}
+	if !strings.HasPrefix(last.ContentType, "application/json") {
+		t.Fatalf("expected application/json Content-Type, got %q", last.ContentType)
+	}
+
+	// Empty-body POST routes must send "{}" + application/json and strip path "id".
+	for _, tc := range []struct {
+		tool     string
+		wantPath string
+	}{
+		{tool: "audio-covers-create", wantPath: "/suno2api/v0/audio/clip-42/covers"},
+		{tool: "audio-full-song", wantPath: "/suno2api/v0/audio/clip-42/full-song"},
+		{tool: "audio-midi", wantPath: "/suno2api/v0/audio/clip-42/midi"},
+		{tool: "audio-download", wantPath: "/suno2api/v0/audio/clip-42/download"},
+	} {
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      tc.tool,
+			Arguments: map[string]any{"id": "clip-42"},
+		})
+		if err != nil {
+			t.Fatalf("CallTool %s: %v", tc.tool, err)
+		}
+		if res.IsError {
+			t.Fatalf("unexpected tool error for %s: %s", tc.tool, firstTextContent(t, res))
+		}
+		if last.Path != tc.wantPath {
+			t.Fatalf("%s path = %q, want %q", tc.tool, last.Path, tc.wantPath)
+		}
+		if last.Body != "{}" {
+			t.Fatalf("%s body = %q, want %q", tc.tool, last.Body, "{}")
+		}
+		if !strings.HasPrefix(last.ContentType, "application/json") {
+			t.Fatalf("%s content-type = %q, want application/json", tc.tool, last.ContentType)
+		}
+	}
+}
+
+func TestAuthHandlingAndUpstreamErrors(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = w.Write([]byte(`{"error":"insufficient balance","code":"insufficient_credits"}`))
+	}))
+	defer upstream.Close()
+
+	t.Run("default allows initialize but rejects missing auth on tools/call", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.UpstreamURL = upstream.URL
+		handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatalf("NewHTTPHandler: %v", err)
+		}
+		ts := httptest.NewServer(handler)
+		defer ts.Close()
+
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp", nil)
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "rain"},
+		})
+		if err != nil {
+			t.Fatalf("CallTool: %v", err)
+		}
+		if !res.IsError || !strings.Contains(firstTextContent(t, res), "Authorization") {
+			t.Fatalf("expected missing Authorization tool error, got %#v", res)
+		}
+	})
+
+	t.Run("upstream error formatted cleanly", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.UpstreamURL = upstream.URL
+		handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatalf("NewHTTPHandler: %v", err)
+		}
+		ts := httptest.NewServer(handler)
+		defer ts.Close()
+
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp", map[string]string{
+			"Authorization": "Bearer sk-valid",
+		})
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "rain"},
+		})
+		if err != nil {
+			t.Fatalf("CallTool: %v", err)
+		}
+		got := firstTextContent(t, res)
+		if !res.IsError || got != "API error (402 insufficient_credits): insufficient balance" {
+			t.Fatalf("unexpected error result: isError=%v text=%q", res.IsError, got)
+		}
+	})
+
+	t.Run("strict require-auth-header returns 401 before MCP", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.UpstreamURL = upstream.URL
+		cfg.RequireAuthHeader = true
+		handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatalf("NewHTTPHandler: %v", err)
+		}
+		ts := httptest.NewServer(handler)
+		defer ts.Close()
+
+		resp, err := http.Post(ts.URL+"/mcp", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+		if err != nil {
+			t.Fatalf("POST /mcp: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401", resp.StatusCode)
+		}
+	})
+}
+
+func TestTaskWaitPolling(t *testing.T) {
+	var calls atomic.Int32
+	statuses := []string{"submitted", "streaming", "complete"}
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v0/tasks/task-99" {
+			http.NotFound(w, r)
+			return
+		}
+		idx := int(calls.Add(1)) - 1
+		if idx >= len(statuses) {
+			idx = len(statuses) - 1
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":     "task-99",
+			"status": statuses[idx],
+			"clips":  []map[string]any{{"id": "clip-1", "status": statuses[idx]}},
+		})
+	}))
+	defer upstream.Close()
+
+	cfg := DefaultConfig()
+	cfg.UpstreamURL = upstream.URL
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.WaitTimeout = 2 * time.Second
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	session, closeClient := connectTestClient(t, ts.URL+"/mcp", map[string]string{
+		"Authorization": "Bearer sk-poll",
+	})
+	defer closeClient()
+
+	// 1. until=playable stops at streaming (2 polls).
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "task-wait",
+		Arguments: map[string]any{"id": "task-99", "until": "playable"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool task-wait playable: %v", err)
+	}
+	if res.IsError || !strings.Contains(firstTextContent(t, res), `"status":"streaming"`) {
+		t.Fatalf("expected streaming status, got isError=%v text=%s", res.IsError, firstTextContent(t, res))
+	}
+
+	// 2. default until=complete polls through to complete.
+	calls.Store(0)
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "task-wait",
+		Arguments: map[string]any{"id": "task-99"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool task-wait complete: %v", err)
+	}
+	if res.IsError || !strings.Contains(firstTextContent(t, res), `"status":"complete"`) {
+		t.Fatalf("expected complete status, got isError=%v text=%s", res.IsError, firstTextContent(t, res))
+	}
+
+	// 3. timeout returns latest pending snapshot without IsError.
+	pendingUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"task-slow","status":"queued","clips":[]}`))
+	}))
+	defer pendingUpstream.Close()
+
+	slowCfg := DefaultConfig()
+	slowCfg.UpstreamURL = pendingUpstream.URL
+	slowCfg.PollInterval = 10 * time.Millisecond
+	slowCfg.WaitTimeout = 35 * time.Millisecond
+	slowHandler, err := NewHTTPHandler(slowCfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewHTTPHandler slow: %v", err)
+	}
+	slowTS := httptest.NewServer(slowHandler)
+	defer slowTS.Close()
+
+	slowSession, closeSlow := connectTestClient(t, slowTS.URL+"/mcp", map[string]string{
+		"Authorization": "Bearer sk-poll",
+	})
+	defer closeSlow()
+
+	res, err = slowSession.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "task-wait",
+		Arguments: map[string]any{"id": "task-slow"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool task-wait timeout: %v", err)
+	}
+	if res.IsError || !strings.Contains(firstTextContent(t, res), `"status":"queued"`) {
+		t.Fatalf("expected non-error queued snapshot on timeout, got isError=%v text=%s", res.IsError, firstTextContent(t, res))
+	}
+}
+
+func TestAudioWaitDirectProfile(t *testing.T) {
+	var c2Calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v0/audio/c1":
+			_, _ = w.Write([]byte(`{"id":"c1","title":"Song 1","status":"complete"}`))
+		case "/v0/audio/c2":
+			status := "queued"
+			if c2Calls.Add(1) >= 2 {
+				status = "complete"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "c2", "title": "Song 2", "status": status})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	cfg := DefaultConfig()
+	cfg.UpstreamURL = upstream.URL
+	cfg.Profile = ProfileDirect
+	cfg.PollInterval = 10 * time.Millisecond
+	cfg.WaitTimeout = 2 * time.Second
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	session, closeClient := connectTestClient(t, ts.URL+"/mcp", map[string]string{
+		"Authorization": "Bearer sk-direct",
+	})
+	defer closeClient()
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "audio-wait",
+		Arguments: map[string]any{"ids": []string{"c1", "c2"}, "until": "complete"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool audio-wait: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("unexpected error: %s", firstTextContent(t, res))
+	}
+	var parsed struct {
+		ID     string           `json:"id"`
+		Status string           `json:"status"`
+		Clips  []map[string]any `json:"clips"`
+	}
+	if err := json.Unmarshal([]byte(firstTextContent(t, res)), &parsed); err != nil {
+		t.Fatalf("unmarshal audio-wait response: %v", err)
+	}
+	if parsed.ID != "" || parsed.Status != "complete" || len(parsed.Clips) != 2 || parsed.Clips[1]["status"] != "complete" {
+		t.Fatalf("unexpected batch audio-wait payload: %+v", parsed)
+	}
+
+	tooMany := make([]string, 13)
+	for i := range tooMany {
+		tooMany[i] = "clip"
+	}
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "audio-wait",
+		Arguments: map[string]any{"ids": tooMany},
+	})
+	if err != nil {
+		t.Fatalf("CallTool audio-wait >12: %v", err)
+	}
+	if !res.IsError {
+		t.Fatalf("expected error for >12 clip IDs")
+	}
+}
+
+func TestReverseProxyHostCORSAndHealth(t *testing.T) {
+	cfg := DefaultConfig()
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	// 1. Health check.
+	healthResp, err := http.Get(ts.URL + "/health")
+	if err != nil {
+		t.Fatalf("GET /health: %v", err)
+	}
+	defer healthResp.Body.Close()
+	if healthResp.StatusCode != http.StatusOK {
+		t.Fatalf("health status = %d, want 200", healthResp.StatusCode)
+	}
+
+	// 2. CORS preflight.
+	optReq, _ := http.NewRequest(http.MethodOptions, ts.URL+"/mcp", nil)
+	optReq.Header.Set("Origin", "https://inspector.example.com")
+	optResp, err := http.DefaultClient.Do(optReq)
+	if err != nil {
+		t.Fatalf("OPTIONS /mcp: %v", err)
+	}
+	defer optResp.Body.Close()
+	if optResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("OPTIONS status = %d, want 204", optResp.StatusCode)
+	}
+	if optResp.Header.Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("missing CORS allow-origin header: %q", optResp.Header.Get("Access-Control-Allow-Origin"))
+	}
+
+	// 3. Reverse-proxied Host header on 127.0.0.1 must succeed (DisableLocalhostProtection=true).
+	initBody := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"proxy-test","version":"0.1"}}}`
+	postReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(initBody))
+	postReq.Host = "mcp.example.com"
+	postReq.Header.Set("Content-Type", "application/json")
+	postReq.Header.Set("Accept", "application/json, text/event-stream")
+	postReq.Header.Set("Origin", "https://inspector.example.com")
+	postResp, err := http.DefaultClient.Do(postReq)
+	if err != nil {
+		t.Fatalf("POST /mcp with proxied Host: %v", err)
+	}
+	defer postResp.Body.Close()
+	if postResp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(postResp.Body)
+		t.Fatalf("proxied POST /mcp status = %d, want 200; body=%s", postResp.StatusCode, string(raw))
+	}
+}

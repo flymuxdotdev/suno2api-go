@@ -144,6 +144,16 @@ build: webui
 build-api:
 	mkdir -p bin/ && go build -tags $(GO_TAG) -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./cmd/server
 
+.PHONY: build-mcp
+# build the standalone Streamable HTTP MCP server
+build-mcp:
+	mkdir -p bin/ && go build -ldflags "-X main.Version=$(VERSION)" -o ./bin/suno2api-mcp ./cmd/mcp
+
+.PHONY: run-mcp
+# run the standalone Streamable HTTP MCP server
+run-mcp:
+	go run ./cmd/mcp
+
 # show help
 help:
 	@echo ''
