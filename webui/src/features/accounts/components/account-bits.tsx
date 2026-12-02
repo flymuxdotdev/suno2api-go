@@ -10,6 +10,12 @@ const TIER: Record<
   AccountTier,
   { label: string; className: string; crown: boolean }
 > = {
+  platinum: {
+    label: 'PLATINUM',
+    className:
+      'border-transparent bg-linear-to-r from-slate-400 to-zinc-600 text-white shadow-sm shadow-zinc-500/30',
+    crown: true,
+  },
   premier: {
     label: 'PREMIER',
     className:
@@ -20,6 +26,12 @@ const TIER: Record<
     label: 'PRO',
     className:
       'border-transparent bg-linear-to-r from-sky-400 to-blue-500 text-white shadow-sm shadow-blue-500/30',
+    crown: true,
+  },
+  paid: {
+    label: msg('Paid'),
+    className:
+      'border-transparent bg-linear-to-r from-violet-400 to-purple-500 text-white shadow-sm shadow-purple-500/30',
     crown: true,
   },
   free: {

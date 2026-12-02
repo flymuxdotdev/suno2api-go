@@ -1217,3 +1217,28 @@ func TestListAccountsPopulatesHealthTodayTasksAndRPM(t *testing.T) {
 		t.Fatalf("acc-b Health[17] should ignore client-only content_rejected error, got %+v", gotB.Health[17])
 	}
 }
+
+// Plans as Suno's billing names them (GET /api/billing/usage-plans/,
+// 2026-12-02): Platinum's key is "artist", and a plan not known by name is
+// paid, never free.
+func TestNormalizeTier(t *testing.T) {
+	cases := map[string]string{
+		"":              SunoTierFree,
+		"free":          SunoTierFree,
+		"Free Plan":     SunoTierFree,
+		"pro":           SunoTierPro,
+		"pro_monthly":   SunoTierPro,
+		"Pro Plan":      SunoTierPro,
+		"premier":       SunoTierPremier,
+		"Premier Plan":  SunoTierPremier,
+		"artist":        SunoTierPlatinum,
+		"Platinum Plan": SunoTierPlatinum,
+		"active":        SunoTierPaid,
+		"studio_max":    SunoTierPaid,
+	}
+	for raw, want := range cases {
+		if got := normalizeTier(raw); got != want {
+			t.Errorf("normalizeTier(%q) = %q; want %q", raw, got, want)
+		}
+	}
+}

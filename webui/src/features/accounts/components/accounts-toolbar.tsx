@@ -43,8 +43,10 @@ const SORTS: { value: AccountSort; label: string }[] = [
 
 const TIERS: { value: AccountTier | 'all'; label: string }[] = [
   { value: 'all', label: msg('All plans') },
+  { value: 'platinum', label: 'Platinum' },
   { value: 'premier', label: 'Premier' },
   { value: 'pro', label: 'Pro' },
+  { value: 'paid', label: msg('Other paid plans') },
   { value: 'free', label: msg('Free') },
 ]
 

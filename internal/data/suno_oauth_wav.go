@@ -312,6 +312,7 @@ func isWAVPlanMessage(lower string) bool {
 		"wav not available",
 		"pro plan",
 		"premier plan",
+		"platinum plan",
 		"paid plan",
 		"free plan",
 	} {

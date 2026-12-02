@@ -447,7 +447,8 @@ type SunoAccount struct {
 	// Null when not cooling down.
 	CooldownUntil  *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=cooldown_until,json=cooldownUntil,proto3" json:"cooldown_until,omitempty"`
 	CooldownReason string                 `protobuf:"bytes,9,opt,name=cooldown_reason,json=cooldownReason,proto3" json:"cooldown_reason,omitempty"`
-	// "free", "pro" or "premier".
+	// "free", "pro", "premier", "platinum" or "paid". "paid" is a subscription
+	// the gateway does not know by name yet.
 	Tier         string           `protobuf:"bytes,10,opt,name=tier,proto3" json:"tier,omitempty"`
 	Billing      *AccountBilling  `protobuf:"bytes,11,opt,name=billing,proto3" json:"billing,omitempty"`
 	BillingError string           `protobuf:"bytes,12,opt,name=billing_error,json=billingError,proto3" json:"billing_error,omitempty"`

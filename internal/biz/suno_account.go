@@ -28,9 +28,13 @@ const (
 	SunoAccountStatusDisabled = "disabled"
 	SunoAccountStatusError    = "error"
 
-	SunoTierFree    = "free"
-	SunoTierPro     = "pro"
-	SunoTierPremier = "premier"
+	SunoTierFree     = "free"
+	SunoTierPro      = "pro"
+	SunoTierPremier  = "premier"
+	SunoTierPlatinum = "platinum"
+	// SunoTierPaid is a subscription the gateway does not know by name yet:
+	// a plan Suno added since. It is never taken for free.
+	SunoTierPaid = "paid"
 
 	sunoOAuthSafetyWin = 15 * time.Second
 
@@ -1795,15 +1799,23 @@ func oauthJWTCacheTTL(expiresAt time.Time) time.Duration {
 	return rem
 }
 
+// normalizeTier names the plan from what billing says: the subscription
+// type, or the plan's key or name. Platinum's plan key is "artist"
+// (GET /api/billing/usage-plans/, 2026-12-02), so it is matched before the
+// others. No subscription at all is free; one not known by name is paid.
 func normalizeTier(raw string) string {
 	s := strings.ToLower(strings.TrimSpace(raw))
 	switch {
+	case s == "" || strings.Contains(s, "free"):
+		return SunoTierFree
+	case strings.Contains(s, "platinum") || strings.Contains(s, "artist"):
+		return SunoTierPlatinum
 	case strings.Contains(s, "premier"):
 		return SunoTierPremier
 	case strings.Contains(s, "pro"):
 		return SunoTierPro
 	default:
-		return SunoTierFree
+		return SunoTierPaid
 	}
 }
 

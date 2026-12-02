@@ -7846,11 +7846,13 @@
           },
           "tier": {
             "type": "string",
-            "description": "\"free\", \"pro\" or \"premier\".",
+            "description": "\"free\", \"pro\", \"premier\", \"platinum\" or \"paid\". \"paid\" is a subscription\n the gateway does not know by name yet.",
             "enum": [
               "free",
               "pro",
-              "premier"
+              "premier",
+              "platinum",
+              "paid"
             ]
           },
           "billing": {

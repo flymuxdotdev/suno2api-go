@@ -2410,9 +2410,10 @@ export type SunoAccount = {
     cooldownUntil: string | null;
     cooldownReason: string;
     /**
-     * "free", "pro" or "premier".
+     * "free", "pro", "premier", "platinum" or "paid". "paid" is a subscription
+     * the gateway does not know by name yet.
      */
-    tier: 'free' | 'pro' | 'premier';
+    tier: 'free' | 'pro' | 'premier' | 'platinum' | 'paid';
     billing: AccountBilling;
     billingError: string;
     priority: number;

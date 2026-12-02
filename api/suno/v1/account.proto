@@ -166,7 +166,8 @@ message SunoAccount {
   // Null when not cooling down.
   google.protobuf.Timestamp cooldown_until = 8;
   string cooldown_reason = 9;
-  // "free", "pro" or "premier".
+  // "free", "pro", "premier", "platinum" or "paid". "paid" is a subscription
+  // the gateway does not know by name yet.
   string tier = 10;
   AccountBilling billing = 11;
   string billing_error = 12;

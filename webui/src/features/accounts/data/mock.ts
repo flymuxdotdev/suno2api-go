@@ -25,6 +25,8 @@ const PLAN: Record<AccountTier, { limit: number }> = {
   free: { limit: 50 },
   pro: { limit: 2_500 },
   premier: { limit: 10_000 },
+  platinum: { limit: 15_000 },
+  paid: { limit: 2_500 },
 }
 
 const NOTES = [
@@ -85,7 +87,13 @@ const MODELS: CatalogModel[] = [
     from: 'free',
   },
 ]
-const RANK: Record<AccountTier, number> = { free: 0, pro: 1, premier: 2 }
+const RANK: Record<AccountTier, number> = {
+  free: 0,
+  paid: 1,
+  pro: 1,
+  premier: 2,
+  platinum: 2,
+}
 
 function modelsFor(tier: AccountTier): AccountModel[] {
   return MODELS.filter((m) => RANK[m.from] <= RANK[tier]).map(

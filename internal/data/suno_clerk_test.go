@@ -246,6 +246,15 @@ func TestSunoOAuthClientGetBilling(t *testing.T) {
 	if stripePlan.Tier != "pro_monthly" {
 		t.Fatalf("stripePlan.Tier = %q, want pro_monthly", stripePlan.Tier)
 	}
+
+	// Platinum's plan key is "artist" (GET /api/billing/usage-plans/, 2026-12-02).
+	platinum, err := parseStudioBilling([]byte(`{"subscription_type":"artist","total_credits_left":15000,"plan":{"id":"7f842796-f99b-44e7-92d3-376c3dc95b43","name":"Platinum Plan","plan_key":"artist"}}`))
+	if err != nil {
+		t.Fatalf("parse platinum billing: %v", err)
+	}
+	if platinum.Tier != "artist" || platinum.Billing.PlanID != "7f842796-f99b-44e7-92d3-376c3dc95b43" {
+		t.Fatalf("platinum = tier %q plan %q; want artist and the plan id", platinum.Tier, platinum.Billing.PlanID)
+	}
 }
 
 func TestSunoOAuthClientRefreshSessionFallbackAndGeneric400NotRevoked(t *testing.T) {

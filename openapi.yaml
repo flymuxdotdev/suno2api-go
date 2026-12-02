@@ -5209,7 +5209,9 @@ components:
                     type: string
                 tier:
                     type: string
-                    description: '"free", "pro" or "premier".'
+                    description: |-
+                        "free", "pro", "premier", "platinum" or "paid". "paid" is a subscription
+                         the gateway does not know by name yet.
                 billing:
                     $ref: '#/components/schemas/suno.v1.AccountBilling'
                 billingError:

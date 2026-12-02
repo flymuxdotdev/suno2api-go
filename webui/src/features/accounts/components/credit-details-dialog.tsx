@@ -19,8 +19,10 @@ import { useLongDate } from '../lib/hooks'
 import { UsageBar } from './account-bits'
 
 const PLAN_NAMES: Record<AccountTier, string> = {
+  platinum: msg('Platinum plan'),
   premier: msg('Premier plan'),
   pro: msg('Pro plan'),
+  paid: msg('Paid plan'),
   free: msg('Free plan'),
 }
 

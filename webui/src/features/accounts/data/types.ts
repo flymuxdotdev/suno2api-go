@@ -8,7 +8,8 @@
 /** Set by an operator (active/disabled) or the system (error). */
 export type AccountStatus = 'active' | 'disabled' | 'error'
 
-export type AccountTier = 'free' | 'pro' | 'premier'
+/** `paid` is a subscription the gateway does not know by name yet. */
+export type AccountTier = 'free' | 'pro' | 'premier' | 'platinum' | 'paid'
 
 /**
  * How the gateway reaches Suno for this account:
