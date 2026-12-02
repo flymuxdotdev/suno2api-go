@@ -2991,8 +2991,29 @@ type SunoTuningSettings struct {
 	ClipStaleAfterSeconds           int32 `protobuf:"varint,18,opt,name=clip_stale_after_seconds,json=clipStaleAfterSeconds,proto3" json:"clip_stale_after_seconds,omitempty"`
 	// Background clip sweep interval in seconds (>= 60).
 	MaintenanceClipSweepIntervalSeconds int32 `protobuf:"varint,20,opt,name=maintenance_clip_sweep_interval_seconds,json=maintenanceClipSweepIntervalSeconds,proto3" json:"maintenance_clip_sweep_interval_seconds,omitempty"`
-	unknownFields                       protoimpl.UnknownFields
-	sizeCache                           protoimpl.SizeCache
+	// Upstream accounts in each key group that keep a ready copy (persona) of a
+	// gateway voice, so a generation can fail over between them (1..10; default 2).
+	VoiceInstancesPerGroup int32 `protobuf:"varint,21,opt,name=voice_instances_per_group,json=voiceInstancesPerGroup,proto3" json:"voice_instances_per_group,omitempty"`
+	// A voice unused this long is idle: its copies are no longer refilled
+	// (seconds, >= 86400; default 604800).
+	VoiceIdleAfterSeconds int32 `protobuf:"varint,22,opt,name=voice_idle_after_seconds,json=voiceIdleAfterSeconds,proto3" json:"voice_idle_after_seconds,omitempty"`
+	// A voice unused this long is dormant: its Suno personas may be moved to the
+	// Suno trash to free voice slots, and are restored on next use
+	// (seconds, > voice_idle_after_seconds; default 2592000).
+	VoiceDormantAfterSeconds int32 `protobuf:"varint,23,opt,name=voice_dormant_after_seconds,json=voiceDormantAfterSeconds,proto3" json:"voice_dormant_after_seconds,omitempty"`
+	// An account whose voice persona slots are fuller than this percentage has
+	// slots freed from its least recently used idle and dormant voices
+	// (50..100; default 90).
+	VoiceSlotReleaseThresholdPercent int32 `protobuf:"varint,24,opt,name=voice_slot_release_threshold_percent,json=voiceSlotReleaseThresholdPercent,proto3" json:"voice_slot_release_threshold_percent,omitempty"`
+	// How often dormant voices' personas are moved to the trash proactively
+	// (seconds; 0 = off, the default, otherwise >= 3600).
+	VoiceDormantSweepIntervalSeconds int32 `protobuf:"varint,25,opt,name=voice_dormant_sweep_interval_seconds,json=voiceDormantSweepIntervalSeconds,proto3" json:"voice_dormant_sweep_interval_seconds,omitempty"`
+	// How long a generation that uses a voice may wait for the voice to become
+	// usable before it ends as submit_timeout (seconds,
+	// >= clip_submit_timeout_seconds and <= 3600; default 900).
+	VoiceWaitTimeoutSeconds int32 `protobuf:"varint,26,opt,name=voice_wait_timeout_seconds,json=voiceWaitTimeoutSeconds,proto3" json:"voice_wait_timeout_seconds,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *SunoTuningSettings) Reset() {
@@ -3154,6 +3175,48 @@ func (x *SunoTuningSettings) GetClipStaleAfterSeconds() int32 {
 func (x *SunoTuningSettings) GetMaintenanceClipSweepIntervalSeconds() int32 {
 	if x != nil {
 		return x.MaintenanceClipSweepIntervalSeconds
+	}
+	return 0
+}
+
+func (x *SunoTuningSettings) GetVoiceInstancesPerGroup() int32 {
+	if x != nil {
+		return x.VoiceInstancesPerGroup
+	}
+	return 0
+}
+
+func (x *SunoTuningSettings) GetVoiceIdleAfterSeconds() int32 {
+	if x != nil {
+		return x.VoiceIdleAfterSeconds
+	}
+	return 0
+}
+
+func (x *SunoTuningSettings) GetVoiceDormantAfterSeconds() int32 {
+	if x != nil {
+		return x.VoiceDormantAfterSeconds
+	}
+	return 0
+}
+
+func (x *SunoTuningSettings) GetVoiceSlotReleaseThresholdPercent() int32 {
+	if x != nil {
+		return x.VoiceSlotReleaseThresholdPercent
+	}
+	return 0
+}
+
+func (x *SunoTuningSettings) GetVoiceDormantSweepIntervalSeconds() int32 {
+	if x != nil {
+		return x.VoiceDormantSweepIntervalSeconds
+	}
+	return 0
+}
+
+func (x *SunoTuningSettings) GetVoiceWaitTimeoutSeconds() int32 {
+	if x != nil {
+		return x.VoiceWaitTimeoutSeconds
 	}
 	return 0
 }
@@ -3830,8 +3893,7 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x1d\n" +
 	"\n" +
 	"latency_ms\x18\x03 \x01(\x03R\tlatencyMs\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\x82\n" +
-	"\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\x92\r\n" +
 	"\x12SunoTuningSettings\x12+\n" +
 	"\x11failover_attempts\x18\x01 \x01(\x05R\x10failoverAttempts\x12A\n" +
 	"\x1dcooldown_rate_limited_seconds\x18\x02 \x01(\x05R\x1acooldownRateLimitedSeconds\x12D\n" +
@@ -3852,7 +3914,13 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"!clip_poll_attempt_timeout_seconds\x18\x10 \x01(\x05R\x1dclipPollAttemptTimeoutSeconds\x12L\n" +
 	"#clip_ingest_attempt_timeout_seconds\x18\x11 \x01(\x05R\x1fclipIngestAttemptTimeoutSeconds\x127\n" +
 	"\x18clip_stale_after_seconds\x18\x12 \x01(\x05R\x15clipStaleAfterSeconds\x12T\n" +
-	"'maintenance_clip_sweep_interval_seconds\x18\x14 \x01(\x05R#maintenanceClipSweepIntervalSeconds\"\xb4\x01\n" +
+	"'maintenance_clip_sweep_interval_seconds\x18\x14 \x01(\x05R#maintenanceClipSweepIntervalSeconds\x129\n" +
+	"\x19voice_instances_per_group\x18\x15 \x01(\x05R\x16voiceInstancesPerGroup\x127\n" +
+	"\x18voice_idle_after_seconds\x18\x16 \x01(\x05R\x15voiceIdleAfterSeconds\x12=\n" +
+	"\x1bvoice_dormant_after_seconds\x18\x17 \x01(\x05R\x18voiceDormantAfterSeconds\x12N\n" +
+	"$voice_slot_release_threshold_percent\x18\x18 \x01(\x05R voiceSlotReleaseThresholdPercent\x12N\n" +
+	"$voice_dormant_sweep_interval_seconds\x18\x19 \x01(\x05R voiceDormantSweepIntervalSeconds\x12;\n" +
+	"\x1avoice_wait_timeout_seconds\x18\x1a \x01(\x05R\x17voiceWaitTimeoutSeconds\"\xb4\x01\n" +
 	"\x18SunoModelMappingSettings\x12W\n" +
 	"\rmodel_mapping\x18\x01 \x03(\v22.iam.v1.SunoModelMappingSettings.ModelMappingEntryR\fmodelMapping\x1a?\n" +
 	"\x11ModelMappingEntry\x12\x10\n" +

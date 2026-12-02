@@ -226,7 +226,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 	if existingVoice, verr := uc.voices.GetVoice(ctx, voiceID); verr != nil && !errors.Is(verr, ErrSunoVoiceNotFound) {
 		return verr
 	} else if existingVoice != nil {
-		readyInst, rerr := uc.voices.ReadyVoiceInstance(ctx, existingVoice.ID)
+		readyInst, rerr := uc.firstReadyInstance(ctx, existingVoice.ID)
 		if rerr != nil {
 			return rerr
 		}
@@ -241,9 +241,9 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			boundInst, bindAttempts, bindErr := uc.bind(ctx, existingVoice, SunoVoiceBindPayload{
 				VoiceID:    existingVoice.ID,
 				GroupID:    p.GroupID,
-				Exclude:    []uuid.UUID{p.AccountID},
+				Kind:       VoiceBindNeed,
 				DeadlineAt: p.DeadlineAt,
-			})
+			}, p.AccountID)
 			for _, ba := range bindAttempts {
 				ba.N = len(attempts) + 1
 				attempts = append(attempts, ba)
@@ -458,7 +458,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		if eerr := uc.voices.EnrolClipVoice(sctx, voice, inst); eerr != nil {
 			cleanupSample()
 			if existing, gerr := uc.voices.GetVoice(sctx, voiceID); gerr == nil && existing != nil {
-				if readyInst, rerr := uc.voices.ReadyVoiceInstance(sctx, existing.ID); rerr == nil && readyInst != nil {
+				if readyInst, rerr := uc.firstReadyInstance(sctx, existing.ID); rerr == nil && readyInst != nil {
 					var existingAcc *SunoAccount
 					if ba, aerr := uc.accounts.Get(sctx, readyInst.AccountID); aerr == nil && ba != nil {
 						existingAcc = ba
@@ -478,7 +478,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		if eerr := uc.voices.EnrolClipVoice(sctx, voice, nil); eerr != nil {
 			cleanupSample()
 			if existing, gerr := uc.voices.GetVoice(sctx, voiceID); gerr == nil && existing != nil {
-				if readyInst, rerr := uc.voices.ReadyVoiceInstance(sctx, existing.ID); rerr == nil && readyInst != nil {
+				if readyInst, rerr := uc.firstReadyInstance(sctx, existing.ID); rerr == nil && readyInst != nil {
 					var existingAcc *SunoAccount
 					if ba, aerr := uc.accounts.Get(sctx, readyInst.AccountID); aerr == nil && ba != nil {
 						existingAcc = ba
@@ -492,9 +492,9 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		boundInst, bindAttempts, bindErr := uc.bind(ctx, voice, SunoVoiceBindPayload{
 			VoiceID:    voice.ID,
 			GroupID:    p.GroupID,
-			Exclude:    []uuid.UUID{acc.ID},
+			Kind:       VoiceBindNeed,
 			DeadlineAt: p.DeadlineAt,
-		})
+		}, acc.ID)
 		for _, ba := range bindAttempts {
 			ba.N = len(attempts) + 1
 			attempts = append(attempts, ba)
@@ -566,6 +566,10 @@ func (uc *SunoVoiceUsecase) settleVoiceFromAudioSuccess(
 	}
 	if !applied {
 		return nil
+	}
+	// A new voice is active: copy it to the other accounts of the group.
+	if stored, gerr := uc.voices.GetVoice(sctx, voice.ID); gerr == nil {
+		uc.topUp(sctx, stored, p.GroupID, 1)
 	}
 	uc.countOnKey(sctx, p.APIKeyID, true)
 	if uc.logs != nil && p.RequestID != "" {

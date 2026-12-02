@@ -48,7 +48,9 @@ type SunoVoice struct {
 	ErrorMessage string `json:"error_message,omitempty"`
 	// BindLeaseUntil holds the value of the "bind_lease_until" field.
 	BindLeaseUntil *time.Time `json:"bind_lease_until,omitempty"`
-	selectValues   sql.SelectValues
+	// LastUsedAt holds the value of the "last_used_at" field.
+	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+	selectValues sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -60,7 +62,7 @@ func (*SunoVoice) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullFloat64)
 		case sunovoice.FieldSource, sunovoice.FieldRootClipID, sunovoice.FieldSourceRecordingID, sunovoice.FieldSampleObjectKey, sunovoice.FieldImageURL, sunovoice.FieldName, sunovoice.FieldDescription, sunovoice.FieldLanguage, sunovoice.FieldState, sunovoice.FieldErrorMessage:
 			values[i] = new(sql.NullString)
-		case sunovoice.FieldCreatedAt, sunovoice.FieldUpdatedAt, sunovoice.FieldBindLeaseUntil:
+		case sunovoice.FieldCreatedAt, sunovoice.FieldUpdatedAt, sunovoice.FieldBindLeaseUntil, sunovoice.FieldLastUsedAt:
 			values[i] = new(sql.NullTime)
 		case sunovoice.FieldID, sunovoice.FieldAPIKeyID:
 			values[i] = new(uuid.UUID)
@@ -176,6 +178,13 @@ func (_m *SunoVoice) assignValues(columns []string, values []any) error {
 				_m.BindLeaseUntil = new(time.Time)
 				*_m.BindLeaseUntil = value.Time
 			}
+		case sunovoice.FieldLastUsedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field last_used_at", values[i])
+			} else if value.Valid {
+				_m.LastUsedAt = new(time.Time)
+				*_m.LastUsedAt = value.Time
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -256,6 +265,11 @@ func (_m *SunoVoice) String() string {
 	builder.WriteString(", ")
 	if v := _m.BindLeaseUntil; v != nil {
 		builder.WriteString("bind_lease_until=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.LastUsedAt; v != nil {
+		builder.WriteString("last_used_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteByte(')')

@@ -430,6 +430,39 @@ export type SunoTuningSettings = {
      * Background clip sweep interval in seconds (>= 60).
      */
     maintenanceClipSweepIntervalSeconds: number;
+    /**
+     * Upstream accounts in each key group that keep a ready copy (persona) of a
+     * gateway voice, so a generation can fail over between them (1..10; default 2).
+     */
+    voiceInstancesPerGroup: number;
+    /**
+     * A voice unused this long is idle: its copies are no longer refilled
+     * (seconds, >= 86400; default 604800).
+     */
+    voiceIdleAfterSeconds: number;
+    /**
+     * A voice unused this long is dormant: its Suno personas may be moved to the
+     * Suno trash to free voice slots, and are restored on next use
+     * (seconds, > voice_idle_after_seconds; default 2592000).
+     */
+    voiceDormantAfterSeconds: number;
+    /**
+     * An account whose voice persona slots are fuller than this percentage has
+     * slots freed from its least recently used idle and dormant voices
+     * (50..100; default 90).
+     */
+    voiceSlotReleaseThresholdPercent: number;
+    /**
+     * How often dormant voices' personas are moved to the trash proactively
+     * (seconds; 0 = off, the default, otherwise >= 3600).
+     */
+    voiceDormantSweepIntervalSeconds: number;
+    /**
+     * How long a generation that uses a voice may wait for the voice to become
+     * usable before it ends as submit_timeout (seconds,
+     * >= clip_submit_timeout_seconds and <= 3600; default 900).
+     */
+    voiceWaitTimeoutSeconds: number;
 };
 
 export type SystemSettings = {

@@ -376,6 +376,7 @@ var (
 		{Name: "error_message", Type: field.TypeString, Default: ""},
 		{Name: "credits_used", Type: field.TypeInt, Default: 0},
 		{Name: "result", Type: field.TypeJSON, Nullable: true},
+		{Name: "submit_deadline_at", Type: field.TypeTime, Nullable: true},
 	}
 	// SunoTasksTable holds the schema information for the "suno_tasks" table.
 	SunoTasksTable = &schema.Table{
@@ -397,6 +398,11 @@ var (
 				Name:    "sunotask_status_updated_at",
 				Unique:  false,
 				Columns: []*schema.Column{SunoTasksColumns[8], SunoTasksColumns[2]},
+			},
+			{
+				Name:    "sunotask_status_submit_deadline_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoTasksColumns[8], SunoTasksColumns[13]},
 			},
 		},
 	}
@@ -477,6 +483,7 @@ var (
 		{Name: "state", Type: field.TypeString, Default: "ready"},
 		{Name: "error_message", Type: field.TypeString, Size: 2147483647, Default: ""},
 		{Name: "bind_lease_until", Type: field.TypeTime, Nullable: true},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
 	}
 	// SunoVoicesTable holds the schema information for the "suno_voices" table.
 	SunoVoicesTable = &schema.Table{
@@ -498,6 +505,11 @@ var (
 				Name:    "sunovoice_state",
 				Unique:  false,
 				Columns: []*schema.Column{SunoVoicesColumns[13]},
+			},
+			{
+				Name:    "sunovoice_last_used_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoicesColumns[16]},
 			},
 		},
 	}
@@ -537,12 +549,17 @@ var (
 				Columns: []*schema.Column{SunoVoiceInstancesColumns[3], SunoVoiceInstancesColumns[7]},
 			},
 			{
-				Name:    "sunovoiceinstance_voice_id",
+				Name:    "sunovoiceinstance_voice_id_account_id",
 				Unique:  true,
-				Columns: []*schema.Column{SunoVoiceInstancesColumns[3]},
+				Columns: []*schema.Column{SunoVoiceInstancesColumns[3], SunoVoiceInstancesColumns[4]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "status = 'ready'",
 				},
+			},
+			{
+				Name:    "sunovoiceinstance_account_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{SunoVoiceInstancesColumns[4], SunoVoiceInstancesColumns[7]},
 			},
 		},
 	}

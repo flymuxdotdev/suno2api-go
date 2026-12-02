@@ -361,15 +361,22 @@ func (r *memSunoTaskRepo) ListUnsettled(_ context.Context, before time.Time, lim
 	return out, nil
 }
 
-func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before time.Time, limit int) ([]*SunoTask, error) {
+func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before, deadlineBefore time.Time, limit int) ([]*SunoTask, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []*SunoTask
 	for _, t := range r.tasks {
-		if !t.UpdatedAt.Before(before) || t.IsTerminal() {
+		if t.IsTerminal() {
 			continue
 		}
+		stale := t.UpdatedAt.Before(before)
 		isUnsubmitted := t.Status == ClipUpstreamSubmitted && t.AccountID == nil
+		if isUnsubmitted && t.SubmitDeadlineAt != nil {
+			stale = t.SubmitDeadlineAt.Before(deadlineBefore)
+		}
+		if !stale {
+			continue
+		}
 		isStaleAsyncOp := t.Operation == "midi" || t.Operation == "lyrics"
 		isStaleQueued := t.Status == ClipUpstreamQueued
 		if !isUnsubmitted && !isStaleAsyncOp && !isStaleQueued {

@@ -169,6 +169,20 @@ func (_c *SunoTaskCreate) SetResult(v *schema.SunoTaskResult) *SunoTaskCreate {
 	return _c
 }
 
+// SetSubmitDeadlineAt sets the "submit_deadline_at" field.
+func (_c *SunoTaskCreate) SetSubmitDeadlineAt(v time.Time) *SunoTaskCreate {
+	_c.mutation.SetSubmitDeadlineAt(v)
+	return _c
+}
+
+// SetNillableSubmitDeadlineAt sets the "submit_deadline_at" field if the given value is not nil.
+func (_c *SunoTaskCreate) SetNillableSubmitDeadlineAt(v *time.Time) *SunoTaskCreate {
+	if v != nil {
+		_c.SetSubmitDeadlineAt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *SunoTaskCreate) SetID(v uuid.UUID) *SunoTaskCreate {
 	_c.mutation.SetID(v)
@@ -372,6 +386,10 @@ func (_c *SunoTaskCreate) createSpec() (*SunoTask, *sqlgraph.CreateSpec) {
 		_spec.SetField(sunotask.FieldResult, field.TypeJSON, value)
 		_node.Result = value
 	}
+	if value, ok := _c.mutation.SubmitDeadlineAt(); ok {
+		_spec.SetField(sunotask.FieldSubmitDeadlineAt, field.TypeTime, value)
+		_node.SubmitDeadlineAt = &value
+	}
 	return _node, _spec
 }
 
@@ -571,6 +589,24 @@ func (u *SunoTaskUpsert) UpdateResult() *SunoTaskUpsert {
 // ClearResult clears the value of the "result" field.
 func (u *SunoTaskUpsert) ClearResult() *SunoTaskUpsert {
 	u.SetNull(sunotask.FieldResult)
+	return u
+}
+
+// SetSubmitDeadlineAt sets the "submit_deadline_at" field.
+func (u *SunoTaskUpsert) SetSubmitDeadlineAt(v time.Time) *SunoTaskUpsert {
+	u.Set(sunotask.FieldSubmitDeadlineAt, v)
+	return u
+}
+
+// UpdateSubmitDeadlineAt sets the "submit_deadline_at" field to the value that was provided on create.
+func (u *SunoTaskUpsert) UpdateSubmitDeadlineAt() *SunoTaskUpsert {
+	u.SetExcluded(sunotask.FieldSubmitDeadlineAt)
+	return u
+}
+
+// ClearSubmitDeadlineAt clears the value of the "submit_deadline_at" field.
+func (u *SunoTaskUpsert) ClearSubmitDeadlineAt() *SunoTaskUpsert {
+	u.SetNull(sunotask.FieldSubmitDeadlineAt)
 	return u
 }
 
@@ -797,6 +833,27 @@ func (u *SunoTaskUpsertOne) UpdateResult() *SunoTaskUpsertOne {
 func (u *SunoTaskUpsertOne) ClearResult() *SunoTaskUpsertOne {
 	return u.Update(func(s *SunoTaskUpsert) {
 		s.ClearResult()
+	})
+}
+
+// SetSubmitDeadlineAt sets the "submit_deadline_at" field.
+func (u *SunoTaskUpsertOne) SetSubmitDeadlineAt(v time.Time) *SunoTaskUpsertOne {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.SetSubmitDeadlineAt(v)
+	})
+}
+
+// UpdateSubmitDeadlineAt sets the "submit_deadline_at" field to the value that was provided on create.
+func (u *SunoTaskUpsertOne) UpdateSubmitDeadlineAt() *SunoTaskUpsertOne {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.UpdateSubmitDeadlineAt()
+	})
+}
+
+// ClearSubmitDeadlineAt clears the value of the "submit_deadline_at" field.
+func (u *SunoTaskUpsertOne) ClearSubmitDeadlineAt() *SunoTaskUpsertOne {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.ClearSubmitDeadlineAt()
 	})
 }
 
@@ -1190,6 +1247,27 @@ func (u *SunoTaskUpsertBulk) UpdateResult() *SunoTaskUpsertBulk {
 func (u *SunoTaskUpsertBulk) ClearResult() *SunoTaskUpsertBulk {
 	return u.Update(func(s *SunoTaskUpsert) {
 		s.ClearResult()
+	})
+}
+
+// SetSubmitDeadlineAt sets the "submit_deadline_at" field.
+func (u *SunoTaskUpsertBulk) SetSubmitDeadlineAt(v time.Time) *SunoTaskUpsertBulk {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.SetSubmitDeadlineAt(v)
+	})
+}
+
+// UpdateSubmitDeadlineAt sets the "submit_deadline_at" field to the value that was provided on create.
+func (u *SunoTaskUpsertBulk) UpdateSubmitDeadlineAt() *SunoTaskUpsertBulk {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.UpdateSubmitDeadlineAt()
+	})
+}
+
+// ClearSubmitDeadlineAt clears the value of the "submit_deadline_at" field.
+func (u *SunoTaskUpsertBulk) ClearSubmitDeadlineAt() *SunoTaskUpsertBulk {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.ClearSubmitDeadlineAt()
 	})
 }
 

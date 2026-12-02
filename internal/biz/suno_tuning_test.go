@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -61,6 +62,13 @@ func TestSunoTuningSettingsStoreAndCacheInvalidation(t *testing.T) {
 		IngestAttemptTimeout:  210 * time.Second,
 		StaleAfter:            400 * time.Second,
 		ClipSweepInterval:     120 * time.Second,
+
+		VoiceInstancesPerGroup:    4,
+		VoiceIdleAfter:            3 * 24 * time.Hour,
+		VoiceDormantAfter:         10 * 24 * time.Hour,
+		VoiceSlotReleaseThreshold: 75,
+		VoiceDormantSweepInterval: 6 * time.Hour,
+		VoiceWaitTimeout:          20 * time.Minute,
 	}
 	saved, err := uc.SaveSunoTuning(ctx, want)
 	if err != nil {
@@ -125,6 +133,32 @@ func TestValidateSunoTuningRefusesWhatBreaksItsRules(t *testing.T) {
 			"suno.clip.stale_after: 3m0s does not exceed the longest attempt timeout, 3m0s"},
 		{"the clips swept too often", func(c *SunoTuning) { c.ClipSweepInterval = 30 * time.Second },
 			"suno.maintenance.clip_sweep_interval: 30s is shorter than the 1m0s a maintenance job may be run at"},
+		{"a negative count of voice copies", func(c *SunoTuning) { c.VoiceInstancesPerGroup = -1 },
+			"suno.voice.instances_per_group: must not be negative, got -1"},
+		{"too many voice copies", func(c *SunoTuning) { c.VoiceInstancesPerGroup = 11 },
+			"suno.voice.instances_per_group: 11 is outside 1..10"},
+		{"a voice idle in less than a day", func(c *SunoTuning) { c.VoiceIdleAfter = 23 * time.Hour },
+			"suno.voice.idle_after: 23h0m0s is shorter than 24h0m0s"},
+		{"a negative idle time", func(c *SunoTuning) { c.VoiceIdleAfter = -time.Hour },
+			"suno.voice.idle_after: must not be negative, got -1h0m0s"},
+		{"a voice dormant as soon as it is idle", func(c *SunoTuning) { c.VoiceIdleAfter = 48 * time.Hour; c.VoiceDormantAfter = 48 * time.Hour },
+			"suno.voice.dormant_after: 48h0m0s is not longer than suno.voice.idle_after: 48h0m0s"},
+		{"a voice dormant before it is idle", func(c *SunoTuning) { c.VoiceDormantAfter = 3 * 24 * time.Hour },
+			"suno.voice.dormant_after: 72h0m0s is not longer than suno.voice.idle_after: 168h0m0s"},
+		{"a slot threshold under half", func(c *SunoTuning) { c.VoiceSlotReleaseThreshold = 49 },
+			"suno.voice.slot_release_threshold: 49% is outside 50..100%"},
+		{"a slot threshold over full", func(c *SunoTuning) { c.VoiceSlotReleaseThreshold = 101 },
+			"suno.voice.slot_release_threshold: 101% is outside 50..100%"},
+		{"a negative slot threshold", func(c *SunoTuning) { c.VoiceSlotReleaseThreshold = -5 },
+			"suno.voice.slot_release_threshold: must not be negative, got -5"},
+		{"a negative dormant sweep", func(c *SunoTuning) { c.VoiceDormantSweepInterval = -time.Hour },
+			"suno.voice.dormant_sweep_interval: must not be negative, got -1h0m0s"},
+		{"dormant voices swept too often", func(c *SunoTuning) { c.VoiceDormantSweepInterval = 59 * time.Minute },
+			"suno.voice.dormant_sweep_interval: 59m0s is shorter than 1h0m0s (0 turns the sweep off)"},
+		{"a voice waited for less than a submission", func(c *SunoTuning) { c.SubmitTimeout = 20 * time.Minute },
+			"suno.voice.wait_timeout: 15m0s is shorter than suno.clip.submit_timeout: 20m0s"},
+		{"a voice waited for more than an hour", func(c *SunoTuning) { c.VoiceWaitTimeout = 61 * time.Minute },
+			"suno.voice.wait_timeout: 1h1m0s is longer than 1h0m0s"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -148,12 +182,97 @@ func TestValidateSunoTuningRefusesWhatBreaksItsRules(t *testing.T) {
 		PollAttemptTimeout:    600 * time.Second,
 		StaleAfter:            601 * time.Second,
 		ClipSweepInterval:     60 * time.Second,
+
+		VoiceInstancesPerGroup:    10,
+		VoiceIdleAfter:            24 * time.Hour,
+		VoiceDormantAfter:         24*time.Hour + time.Second,
+		VoiceSlotReleaseThreshold: 100,
+		VoiceDormantSweepInterval: time.Hour,
+		VoiceWaitTimeout:          time.Hour,
 	})
 	if err != nil {
 		t.Fatalf("a tuning at the edge of the rules was refused: %v", err)
 	}
+	for _, voice := range []SunoTuning{
+		{VoiceInstancesPerGroup: 1, VoiceSlotReleaseThreshold: 50},
+		{SubmitTimeout: 10 * time.Minute, VoiceWaitTimeout: 10 * time.Minute},
+	} {
+		if _, err := ValidateSunoTuning(voice); err != nil {
+			t.Fatalf("a voice tuning at the edge of the rules was refused: %v", err)
+		}
+	}
 	if edge.PollAttemptTimeout != edge.PollTimeout {
 		t.Fatalf("poll attempt = %s, polling = %s; an attempt may take as long as the whole", edge.PollAttemptTimeout, edge.PollTimeout)
+	}
+}
+
+// The voice tuning is stored under its own keys; a stored tuning that says
+// nothing about voices gets their defaults, and the dormant sweep stays off.
+func TestSunoTuningVoiceStoredKeys(t *testing.T) {
+	want := DefaultSunoTuning()
+	want.VoiceInstancesPerGroup = 3
+	want.VoiceIdleAfter = 2 * 24 * time.Hour
+	want.VoiceDormantAfter = 5 * 24 * time.Hour
+	want.VoiceSlotReleaseThreshold = 80
+	want.VoiceDormantSweepInterval = 2 * time.Hour
+	want.VoiceWaitTimeout = 30 * time.Minute
+
+	raw, err := json.Marshal(sunoTuningToStored(want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]any
+	if err := json.Unmarshal(raw, &keys); err != nil {
+		t.Fatal(err)
+	}
+	for key, v := range map[string]float64{
+		"voice_instances_per_group":            3,
+		"voice_idle_after_seconds":             172800,
+		"voice_dormant_after_seconds":          432000,
+		"voice_slot_release_threshold_percent": 80,
+		"voice_dormant_sweep_interval_seconds": 7200,
+		"voice_wait_timeout_seconds":           1800,
+	} {
+		if keys[key] != v {
+			t.Errorf("stored %s = %v; want %v", key, keys[key], v)
+		}
+	}
+	var stored storedSunoTuning
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatal(err)
+	}
+	got, err := sunoTuningFromStored(stored)
+	if err != nil || got != want {
+		t.Fatalf("round trip = %+v, %v; want %+v", got, err, want)
+	}
+
+	// Saved before there were voice keys.
+	var old storedSunoTuning
+	if err := json.Unmarshal([]byte(`{"failover_attempts":5}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	got, err = sunoTuningFromStored(old)
+	if err != nil {
+		t.Fatalf("a tuning without voice keys was refused: %v", err)
+	}
+	d := DefaultSunoTuning()
+	if got.VoiceInstancesPerGroup != 2 || got.VoiceIdleAfter != 7*24*time.Hour ||
+		got.VoiceDormantAfter != 30*24*time.Hour || got.VoiceSlotReleaseThreshold != 90 ||
+		got.VoiceDormantSweepInterval != 0 || got.VoiceWaitTimeout != 15*time.Minute {
+		t.Fatalf("voice tuning = %+v; want the defaults %+v", got, d)
+	}
+	if d.VoiceDormantSweepInterval != 0 {
+		t.Fatalf("default dormant sweep = %s; want off", d.VoiceDormantSweepInterval)
+	}
+
+	// 0 keeps the dormant sweep off rather than filling in a period.
+	off, err := ValidateSunoTuning(SunoTuning{VoiceDormantSweepInterval: 0, VoiceIdleAfter: 48 * time.Hour})
+	if err != nil || off.VoiceDormantSweepInterval != 0 {
+		t.Fatalf("dormant sweep = %s, %v; want 0 (off)", off.VoiceDormantSweepInterval, err)
+	}
+	// A negative one is refused by a usecase told it too, not taken as off.
+	if _, ok := (SunoTuning{VoiceDormantSweepInterval: -time.Hour}).applied(); ok {
+		t.Fatal("a negative dormant sweep was applied")
 	}
 }
 

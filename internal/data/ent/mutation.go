@@ -9201,26 +9201,27 @@ func (m *SunoResourceMutation) ResetEdge(name string) error {
 // SunoTaskMutation represents an operation that mutates the SunoTask nodes in the graph.
 type SunoTaskMutation struct {
 	config
-	op              Op
-	typ             string
-	id              *uuid.UUID
-	created_at      *time.Time
-	updated_at      *time.Time
-	request_id      *string
-	api_key_id      *uuid.UUID
-	account_id      *uuid.UUID
-	operation       *string
-	model           *string
-	status          *string
-	error_stage     *string
-	error_message   *string
-	credits_used    *int
-	addcredits_used *int
-	result          **schema.SunoTaskResult
-	clearedFields   map[string]struct{}
-	done            bool
-	oldValue        func(context.Context) (*SunoTask, error)
-	predicates      []predicate.SunoTask
+	op                 Op
+	typ                string
+	id                 *uuid.UUID
+	created_at         *time.Time
+	updated_at         *time.Time
+	request_id         *string
+	api_key_id         *uuid.UUID
+	account_id         *uuid.UUID
+	operation          *string
+	model              *string
+	status             *string
+	error_stage        *string
+	error_message      *string
+	credits_used       *int
+	addcredits_used    *int
+	result             **schema.SunoTaskResult
+	submit_deadline_at *time.Time
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*SunoTask, error)
+	predicates         []predicate.SunoTask
 }
 
 var _ ent.Mutation = (*SunoTaskMutation)(nil)
@@ -9805,6 +9806,55 @@ func (m *SunoTaskMutation) ResetResult() {
 	delete(m.clearedFields, sunotask.FieldResult)
 }
 
+// SetSubmitDeadlineAt sets the "submit_deadline_at" field.
+func (m *SunoTaskMutation) SetSubmitDeadlineAt(t time.Time) {
+	m.submit_deadline_at = &t
+}
+
+// SubmitDeadlineAt returns the value of the "submit_deadline_at" field in the mutation.
+func (m *SunoTaskMutation) SubmitDeadlineAt() (r time.Time, exists bool) {
+	v := m.submit_deadline_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubmitDeadlineAt returns the old "submit_deadline_at" field's value of the SunoTask entity.
+// If the SunoTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoTaskMutation) OldSubmitDeadlineAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubmitDeadlineAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubmitDeadlineAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubmitDeadlineAt: %w", err)
+	}
+	return oldValue.SubmitDeadlineAt, nil
+}
+
+// ClearSubmitDeadlineAt clears the value of the "submit_deadline_at" field.
+func (m *SunoTaskMutation) ClearSubmitDeadlineAt() {
+	m.submit_deadline_at = nil
+	m.clearedFields[sunotask.FieldSubmitDeadlineAt] = struct{}{}
+}
+
+// SubmitDeadlineAtCleared returns if the "submit_deadline_at" field was cleared in this mutation.
+func (m *SunoTaskMutation) SubmitDeadlineAtCleared() bool {
+	_, ok := m.clearedFields[sunotask.FieldSubmitDeadlineAt]
+	return ok
+}
+
+// ResetSubmitDeadlineAt resets all changes to the "submit_deadline_at" field.
+func (m *SunoTaskMutation) ResetSubmitDeadlineAt() {
+	m.submit_deadline_at = nil
+	delete(m.clearedFields, sunotask.FieldSubmitDeadlineAt)
+}
+
 // Where appends a list predicates to the SunoTaskMutation builder.
 func (m *SunoTaskMutation) Where(ps ...predicate.SunoTask) {
 	m.predicates = append(m.predicates, ps...)
@@ -9839,7 +9889,7 @@ func (m *SunoTaskMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoTaskMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.created_at != nil {
 		fields = append(fields, sunotask.FieldCreatedAt)
 	}
@@ -9876,6 +9926,9 @@ func (m *SunoTaskMutation) Fields() []string {
 	if m.result != nil {
 		fields = append(fields, sunotask.FieldResult)
 	}
+	if m.submit_deadline_at != nil {
+		fields = append(fields, sunotask.FieldSubmitDeadlineAt)
+	}
 	return fields
 }
 
@@ -9908,6 +9961,8 @@ func (m *SunoTaskMutation) Field(name string) (ent.Value, bool) {
 		return m.CreditsUsed()
 	case sunotask.FieldResult:
 		return m.Result()
+	case sunotask.FieldSubmitDeadlineAt:
+		return m.SubmitDeadlineAt()
 	}
 	return nil, false
 }
@@ -9941,6 +9996,8 @@ func (m *SunoTaskMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldCreditsUsed(ctx)
 	case sunotask.FieldResult:
 		return m.OldResult(ctx)
+	case sunotask.FieldSubmitDeadlineAt:
+		return m.OldSubmitDeadlineAt(ctx)
 	}
 	return nil, fmt.Errorf("unknown SunoTask field %s", name)
 }
@@ -10034,6 +10091,13 @@ func (m *SunoTaskMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetResult(v)
 		return nil
+	case sunotask.FieldSubmitDeadlineAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubmitDeadlineAt(v)
+		return nil
 	}
 	return fmt.Errorf("unknown SunoTask field %s", name)
 }
@@ -10085,6 +10149,9 @@ func (m *SunoTaskMutation) ClearedFields() []string {
 	if m.FieldCleared(sunotask.FieldResult) {
 		fields = append(fields, sunotask.FieldResult)
 	}
+	if m.FieldCleared(sunotask.FieldSubmitDeadlineAt) {
+		fields = append(fields, sunotask.FieldSubmitDeadlineAt)
+	}
 	return fields
 }
 
@@ -10104,6 +10171,9 @@ func (m *SunoTaskMutation) ClearField(name string) error {
 		return nil
 	case sunotask.FieldResult:
 		m.ClearResult()
+		return nil
+	case sunotask.FieldSubmitDeadlineAt:
+		m.ClearSubmitDeadlineAt()
 		return nil
 	}
 	return fmt.Errorf("unknown SunoTask nullable field %s", name)
@@ -10148,6 +10218,9 @@ func (m *SunoTaskMutation) ResetField(name string) error {
 		return nil
 	case sunotask.FieldResult:
 		m.ResetResult()
+		return nil
+	case sunotask.FieldSubmitDeadlineAt:
+		m.ResetSubmitDeadlineAt()
 		return nil
 	}
 	return fmt.Errorf("unknown SunoTask field %s", name)
@@ -11947,6 +12020,7 @@ type SunoVoiceMutation struct {
 	state                *string
 	error_message        *string
 	bind_lease_until     *time.Time
+	last_used_at         *time.Time
 	clearedFields        map[string]struct{}
 	done                 bool
 	oldValue             func(context.Context) (*SunoVoice, error)
@@ -12630,6 +12704,55 @@ func (m *SunoVoiceMutation) ResetBindLeaseUntil() {
 	delete(m.clearedFields, sunovoice.FieldBindLeaseUntil)
 }
 
+// SetLastUsedAt sets the "last_used_at" field.
+func (m *SunoVoiceMutation) SetLastUsedAt(t time.Time) {
+	m.last_used_at = &t
+}
+
+// LastUsedAt returns the value of the "last_used_at" field in the mutation.
+func (m *SunoVoiceMutation) LastUsedAt() (r time.Time, exists bool) {
+	v := m.last_used_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastUsedAt returns the old "last_used_at" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldLastUsedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastUsedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastUsedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastUsedAt: %w", err)
+	}
+	return oldValue.LastUsedAt, nil
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (m *SunoVoiceMutation) ClearLastUsedAt() {
+	m.last_used_at = nil
+	m.clearedFields[sunovoice.FieldLastUsedAt] = struct{}{}
+}
+
+// LastUsedAtCleared returns if the "last_used_at" field was cleared in this mutation.
+func (m *SunoVoiceMutation) LastUsedAtCleared() bool {
+	_, ok := m.clearedFields[sunovoice.FieldLastUsedAt]
+	return ok
+}
+
+// ResetLastUsedAt resets all changes to the "last_used_at" field.
+func (m *SunoVoiceMutation) ResetLastUsedAt() {
+	m.last_used_at = nil
+	delete(m.clearedFields, sunovoice.FieldLastUsedAt)
+}
+
 // Where appends a list predicates to the SunoVoiceMutation builder.
 func (m *SunoVoiceMutation) Where(ps ...predicate.SunoVoice) {
 	m.predicates = append(m.predicates, ps...)
@@ -12664,7 +12787,7 @@ func (m *SunoVoiceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoVoiceMutation) Fields() []string {
-	fields := make([]string, 0, 15)
+	fields := make([]string, 0, 16)
 	if m.created_at != nil {
 		fields = append(fields, sunovoice.FieldCreatedAt)
 	}
@@ -12710,6 +12833,9 @@ func (m *SunoVoiceMutation) Fields() []string {
 	if m.bind_lease_until != nil {
 		fields = append(fields, sunovoice.FieldBindLeaseUntil)
 	}
+	if m.last_used_at != nil {
+		fields = append(fields, sunovoice.FieldLastUsedAt)
+	}
 	return fields
 }
 
@@ -12748,6 +12874,8 @@ func (m *SunoVoiceMutation) Field(name string) (ent.Value, bool) {
 		return m.ErrorMessage()
 	case sunovoice.FieldBindLeaseUntil:
 		return m.BindLeaseUntil()
+	case sunovoice.FieldLastUsedAt:
+		return m.LastUsedAt()
 	}
 	return nil, false
 }
@@ -12787,6 +12915,8 @@ func (m *SunoVoiceMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldErrorMessage(ctx)
 	case sunovoice.FieldBindLeaseUntil:
 		return m.OldBindLeaseUntil(ctx)
+	case sunovoice.FieldLastUsedAt:
+		return m.OldLastUsedAt(ctx)
 	}
 	return nil, fmt.Errorf("unknown SunoVoice field %s", name)
 }
@@ -12901,6 +13031,13 @@ func (m *SunoVoiceMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetBindLeaseUntil(v)
 		return nil
+	case sunovoice.FieldLastUsedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastUsedAt(v)
+		return nil
 	}
 	return fmt.Errorf("unknown SunoVoice field %s", name)
 }
@@ -12949,6 +13086,9 @@ func (m *SunoVoiceMutation) ClearedFields() []string {
 	if m.FieldCleared(sunovoice.FieldBindLeaseUntil) {
 		fields = append(fields, sunovoice.FieldBindLeaseUntil)
 	}
+	if m.FieldCleared(sunovoice.FieldLastUsedAt) {
+		fields = append(fields, sunovoice.FieldLastUsedAt)
+	}
 	return fields
 }
 
@@ -12965,6 +13105,9 @@ func (m *SunoVoiceMutation) ClearField(name string) error {
 	switch name {
 	case sunovoice.FieldBindLeaseUntil:
 		m.ClearBindLeaseUntil()
+		return nil
+	case sunovoice.FieldLastUsedAt:
+		m.ClearLastUsedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown SunoVoice nullable field %s", name)
@@ -13018,6 +13161,9 @@ func (m *SunoVoiceMutation) ResetField(name string) error {
 		return nil
 	case sunovoice.FieldBindLeaseUntil:
 		m.ResetBindLeaseUntil()
+		return nil
+	case sunovoice.FieldLastUsedAt:
+		m.ResetLastUsedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown SunoVoice field %s", name)

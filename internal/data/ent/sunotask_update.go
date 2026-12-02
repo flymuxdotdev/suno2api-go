@@ -188,6 +188,26 @@ func (_u *SunoTaskUpdate) ClearResult() *SunoTaskUpdate {
 	return _u
 }
 
+// SetSubmitDeadlineAt sets the "submit_deadline_at" field.
+func (_u *SunoTaskUpdate) SetSubmitDeadlineAt(v time.Time) *SunoTaskUpdate {
+	_u.mutation.SetSubmitDeadlineAt(v)
+	return _u
+}
+
+// SetNillableSubmitDeadlineAt sets the "submit_deadline_at" field if the given value is not nil.
+func (_u *SunoTaskUpdate) SetNillableSubmitDeadlineAt(v *time.Time) *SunoTaskUpdate {
+	if v != nil {
+		_u.SetSubmitDeadlineAt(*v)
+	}
+	return _u
+}
+
+// ClearSubmitDeadlineAt clears the value of the "submit_deadline_at" field.
+func (_u *SunoTaskUpdate) ClearSubmitDeadlineAt() *SunoTaskUpdate {
+	_u.mutation.ClearSubmitDeadlineAt()
+	return _u
+}
+
 // Mutation returns the SunoTaskMutation object of the builder.
 func (_u *SunoTaskUpdate) Mutation() *SunoTaskMutation {
 	return _u.mutation
@@ -285,6 +305,12 @@ func (_u *SunoTaskUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.ResultCleared() {
 		_spec.ClearField(sunotask.FieldResult, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.SubmitDeadlineAt(); ok {
+		_spec.SetField(sunotask.FieldSubmitDeadlineAt, field.TypeTime, value)
+	}
+	if _u.mutation.SubmitDeadlineAtCleared() {
+		_spec.ClearField(sunotask.FieldSubmitDeadlineAt, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -465,6 +491,26 @@ func (_u *SunoTaskUpdateOne) ClearResult() *SunoTaskUpdateOne {
 	return _u
 }
 
+// SetSubmitDeadlineAt sets the "submit_deadline_at" field.
+func (_u *SunoTaskUpdateOne) SetSubmitDeadlineAt(v time.Time) *SunoTaskUpdateOne {
+	_u.mutation.SetSubmitDeadlineAt(v)
+	return _u
+}
+
+// SetNillableSubmitDeadlineAt sets the "submit_deadline_at" field if the given value is not nil.
+func (_u *SunoTaskUpdateOne) SetNillableSubmitDeadlineAt(v *time.Time) *SunoTaskUpdateOne {
+	if v != nil {
+		_u.SetSubmitDeadlineAt(*v)
+	}
+	return _u
+}
+
+// ClearSubmitDeadlineAt clears the value of the "submit_deadline_at" field.
+func (_u *SunoTaskUpdateOne) ClearSubmitDeadlineAt() *SunoTaskUpdateOne {
+	_u.mutation.ClearSubmitDeadlineAt()
+	return _u
+}
+
 // Mutation returns the SunoTaskMutation object of the builder.
 func (_u *SunoTaskUpdateOne) Mutation() *SunoTaskMutation {
 	return _u.mutation
@@ -592,6 +638,12 @@ func (_u *SunoTaskUpdateOne) sqlSave(ctx context.Context) (_node *SunoTask, err 
 	}
 	if _u.mutation.ResultCleared() {
 		_spec.ClearField(sunotask.FieldResult, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.SubmitDeadlineAt(); ok {
+		_spec.SetField(sunotask.FieldSubmitDeadlineAt, field.TypeTime, value)
+	}
+	if _u.mutation.SubmitDeadlineAtCleared() {
+		_spec.ClearField(sunotask.FieldSubmitDeadlineAt, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &SunoTask{config: _u.config}

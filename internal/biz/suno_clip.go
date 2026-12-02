@@ -1396,7 +1396,9 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 	// 1. Give up unsubmitted tasks whose submit worker never recorded Suno's
 	// answer within the submission deadline.
 	if uc.tasks != nil {
-		staleTasks, terr := uc.tasks.ListStaleSubmitted(ctx, now.Add(-(t.SubmitTimeout + t.StaleAfter)), sunoSweepBatch)
+		// A task knows its own deadline (a generation with a voice waits
+		// longer); one without falls back to the clip submit timeout.
+		staleTasks, terr := uc.tasks.ListStaleSubmitted(ctx, now.Add(-(t.SubmitTimeout + t.StaleAfter)), now.Add(-t.StaleAfter), sunoSweepBatch)
 		if terr != nil {
 			return res, terr
 		}

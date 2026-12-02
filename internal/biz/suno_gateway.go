@@ -163,9 +163,6 @@ type SunoGatewayRoute struct {
 	// VoiceSourceRecordingID is the source recording GET /v0/voices/phrase
 	// names through voice_recording_id, when it does.
 	VoiceSourceRecordingID string
-	// NativePersonaID is filled in for a generation with a voice_id: the
-	// account's own persona ID that implements the voice.
-	NativePersonaID string
 }
 
 // SunoGatewayRequest represents an incoming /v0/ HTTP request from a client.
@@ -184,9 +181,9 @@ type SunoGatewayRequest struct {
 	ClientIP    string
 	UserAgent   string
 	Route       *SunoGatewayRoute
-	// NativePersonaID is the upstream persona a generation with a voice_id
-	// sings with, resolved by the voice usecase.
-	NativePersonaID string
+	// VoicePersonas maps each account a generation with a voice_id may run
+	// on to the persona of the voice there, resolved by the voice usecase.
+	VoicePersonas map[uuid.UUID]string
 }
 
 func (r SunoGatewayRequest) logEndpoint() string {
@@ -473,14 +470,13 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
 		resolution, verr := uc.voices.ResolveVoice(ctx, key.GroupID, route.AffinityID, route.RequiredModel, route.Model)
-		// A voice that is waiting (its account cooling down, or a rebuild
-		// queued) does not hold up an async generation: the submit task
-		// waits for it, within its deadline.
-		if verr == nil && resolution.Instance == nil && resolution.Waiting &&
+		// A voice with no usable copy does not hold up an async generation:
+		// the submit task waits for one, up to the voice wait timeout.
+		if verr == nil && len(resolution.Candidates) == 0 &&
 			route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
 			break
 		}
-		if verr != nil || resolution.Instance == nil {
+		if verr != nil || len(resolution.Candidates) == 0 {
 			status, code, msg := http.StatusConflict, "voice_unavailable", "Voice is not available on this gateway"
 			switch {
 			case errors.Is(verr, ErrSunoVoiceNotFound):
@@ -492,14 +488,10 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 				}
 				msg = failed.Error()
-			case resolution.Reason == voiceReasonCoolingDown:
-				status, code, msg = http.StatusServiceUnavailable, "account_unavailable", "The voice's upstream account is cooling down; retry shortly"
-			case resolution.Waiting && resolution.Reason == voiceReasonModelUnsupported:
-				msg = "The voice is being moved to an account that supports model " + firstNonEmpty(route.Model, route.RequiredModel) + "; retry shortly"
-			case resolution.Waiting:
-				msg = "The voice is being rebuilt on another account; retry shortly"
-			case resolution.Reason == voiceReasonModelUnsupported:
-				msg = "No account that can hold this voice supports model " + firstNonEmpty(route.Model, route.RequiredModel)
+			default:
+				// Only without the async pipeline: the client retries.
+				status, code = http.StatusServiceUnavailable, "account_unavailable"
+				msg = voiceWaitMessage(resolution.Reason, firstNonEmpty(route.Model, route.RequiredModel)) + "; retry shortly"
 			}
 			uc.recordLog(ctx, &SunoUsageLog{
 				ID:             reqID,
@@ -520,9 +512,11 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			})
 			return v0ErrorResponse(reqID, status, code, msg)
 		}
-		route.NativePersonaID = resolution.Instance.NativePersonaID
-		req.NativePersonaID = route.NativePersonaID
-		candidates = []*SunoAccount{resolution.Account}
+		req.VoicePersonas = resolution.Personas()
+		candidates = make([]*SunoAccount, len(resolution.Candidates))
+		for i, c := range resolution.Candidates {
+			candidates[i] = c.Account
+		}
 	default:
 		res := uc.resolveRouteCandidates(ctx, key.GroupID, route, uc.queuesRoute(route))
 		if len(res.Candidates) == 0 {
@@ -589,6 +583,9 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			resp = completed
 		}
 		uc.recordSuccess(ctx, acc.ID)
+		if route.AffinityType == SunoResourceVoice && uc.voices != nil {
+			uc.voices.TouchVoice(ctx, route.AffinityID)
+		}
 		extracted, clips := extractV0ResourcesAndClips(route, resp.Body)
 		if len(extracted) > 0 {
 			items := make([]SunoResource, 0, len(extracted))
@@ -892,7 +889,7 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		AccessToken:   token,
 		Account:       acc,
 		ResolvedModel: resolvedModel,
-		PersonaID:     req.NativePersonaID,
+		PersonaID:     req.VoicePersonas[acc.ID],
 		FreshToken:    freshTokenFor(uc.tokens, acc.ID),
 	}
 

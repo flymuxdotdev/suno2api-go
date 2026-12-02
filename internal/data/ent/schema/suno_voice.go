@@ -46,6 +46,9 @@ func (SunoVoice) Fields() []ent.Field {
 		field.Text("error_message").Default(""),
 		// Held by the replica that is rebuilding the voice; NULL when free.
 		field.Time("bind_lease_until").Optional().Nillable(),
+		// When a generation last used the voice, written at most hourly. It
+		// says whether the voice is active, idle or dormant.
+		field.Time("last_used_at").Optional().Nillable(),
 	}
 }
 
@@ -53,6 +56,7 @@ func (SunoVoice) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("api_key_id", "created_at"),
 		index.Fields("state"),
+		index.Fields("last_used_at"),
 	}
 }
 

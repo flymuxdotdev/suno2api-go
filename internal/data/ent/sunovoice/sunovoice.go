@@ -44,6 +44,8 @@ const (
 	FieldErrorMessage = "error_message"
 	// FieldBindLeaseUntil holds the string denoting the bind_lease_until field in the database.
 	FieldBindLeaseUntil = "bind_lease_until"
+	// FieldLastUsedAt holds the string denoting the last_used_at field in the database.
+	FieldLastUsedAt = "last_used_at"
 	// Table holds the table name of the sunovoice in the database.
 	Table = "suno_voices"
 )
@@ -66,6 +68,7 @@ var Columns = []string{
 	FieldState,
 	FieldErrorMessage,
 	FieldBindLeaseUntil,
+	FieldLastUsedAt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -194,4 +197,9 @@ func ByErrorMessage(opts ...sql.OrderTermOption) OrderOption {
 // ByBindLeaseUntil orders the results by the bind_lease_until field.
 func ByBindLeaseUntil(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBindLeaseUntil, opts...).ToFunc()
+}
+
+// ByLastUsedAt orders the results by the last_used_at field.
+func ByLastUsedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLastUsedAt, opts...).ToFunc()
 }

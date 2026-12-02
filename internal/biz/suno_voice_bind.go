@@ -43,10 +43,12 @@ const (
 	voicePruneBatch  = 200
 )
 
-// Rebuild is the suno:voice_bind task. It gives the voice an instance on an
-// account outside p.Exclude. The error it returns is for asynq to retry,
-// so it is nil once another attempt cannot help: a failure for good is
-// recorded here and then, and never handed on as an error.
+// Rebuild is the suno:voice_bind task. It gives the voice one more copy in
+// the group, on an account that holds none: restored from Suno's trash when
+// the account still has the evicted persona, enrolled again otherwise. The
+// error it returns is for asynq to retry, so it is nil once another attempt
+// cannot help: a failure for good is recorded here and then, and never
+// handed on as an error.
 func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload) error {
 	voice, err := uc.voices.GetVoice(ctx, p.VoiceID)
 	if err != nil {
@@ -66,24 +68,14 @@ func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload)
 		return nil
 	}
 
-	// Another run may have rebuilt the voice while this task waited. Its
-	// instance only does when it is on an account this rebuild could have
-	// chosen: active, in the group, and serving the model asked for. A
-	// cooldown on that account does not matter here; it passes.
-	instance, err := uc.voices.ReadyVoiceInstance(ctx, voice.ID)
+	// Another run may have given the group what this one is for while it
+	// waited.
+	done, err := uc.bindSatisfied(ctx, voice, p)
 	if err != nil {
 		return err
 	}
-	if instance != nil && !voiceExcluded(p.Exclude, instance.AccountID) {
-		acc, aerr := uc.accounts.Get(ctx, instance.AccountID)
-		if aerr != nil && !errors.Is(aerr, ErrSunoAccountNotFound) {
-			return aerr
-		}
-		if acc != nil && acc.Status == SunoAccountStatusActive &&
-			(p.GroupID == nil || (acc.GroupID != nil && *acc.GroupID == *p.GroupID)) &&
-			uc.accountServesModel(ctx, acc, p.RequiredModel, p.Model) {
-			return nil
-		}
+	if done {
+		return nil
 	}
 
 	now := uc.now()
@@ -105,10 +97,23 @@ func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload)
 	bound, attempts, err := uc.bind(ctx, voice, p)
 	uc.recordRebuild(ctx, voice, bound, attempts, err)
 	if err == nil {
+		// One copy a task: a group still short of copies gets the next one.
+		// The lease is still held, so it is queued once this run is over.
+		step := p.Step + 1
+		if bound != nil {
+			step = bound.Generation
+		}
+		uc.topUpAfter(ctx, voice.ID, p.GroupID, step)
 		return nil
 	}
 	if voiceBindPermanent(err) {
 		return uc.MarkBindFailed(ctx, voice, err)
+	}
+	// A group with no account to take another copy only gets one once its
+	// accounts change, and then the next generation or account check queues
+	// it again. Only a generation that waits for this copy keeps trying.
+	if errors.Is(err, ErrVoiceNoAccount) && p.Kind != VoiceBindNeed {
+		return nil
 	}
 	return err
 }
@@ -188,15 +193,26 @@ func (uc *SunoVoiceUsecase) failoverDeps() failoverDeps {
 
 // bind rebuilds voice on the first account that takes it using the shared
 // failover engine (tuning.FailoverAttempts, group dispatch, unified classifier).
-func (uc *SunoVoiceUsecase) bind(ctx context.Context, voice *SunoVoice, p SunoVoiceBindPayload) (*SunoVoiceInstance, []SunoUsageAttempt, error) {
+//
+// exclude names further accounts not to use: the clip's own account when a
+// voice made from a clip could not be created there.
+func (uc *SunoVoiceUsecase) bind(ctx context.Context, voice *SunoVoice, p SunoVoiceBindPayload, exclude ...uuid.UUID) (*SunoVoiceInstance, []SunoUsageAttempt, error) {
 	sample, vocalEnd, err := uc.loadSample(ctx, voice)
 	if err != nil {
 		return nil, nil, err
 	}
-	candidates := uc.selectVoiceCandidates(ctx, p.GroupID, p.Exclude, p.RequiredModel, p.Model)
+	holders, err := uc.voices.ReadyVoiceInstances(ctx, voice.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, h := range holders {
+		exclude = append(exclude, h.AccountID)
+	}
+	candidates := uc.selectVoiceCandidates(ctx, p.GroupID, exclude, p.RequiredModel, p.Model)
 	if len(candidates) == 0 {
 		return nil, nil, ErrVoiceNoAccount
 	}
+	candidates = uc.evictedFirst(ctx, voice.ID, candidates)
 	// Every account whose speaker match refuses the voice has cost a phrase
 	// read by the cloning provider on each try. A full account costs nothing
 	// and is passed over freely, but refusals stop the run once there have
@@ -249,15 +265,27 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 	if err != nil {
 		return nil, err
 	}
+	uc.releaseSlots(ctx, acc, client, call, personas)
 	if personas.SlotsFull() {
 		return nil, ErrVoiceSlotsFull
 	}
 
+	known, kerr := uc.voices.VoiceInstanceOnAccount(ctx, voice.ID, acc.ID)
+	if kerr != nil {
+		return nil, wrapVoiceGatewayError(kerr)
+	}
+	// The gateway moved the voice's persona on this account to Suno's
+	// trash to free its slot: bringing it back is one call, no clone.
+	if known != nil && known.Status == VoiceInstanceUnavailable && known.UnavailableReason == VoiceInstanceEvicted {
+		inst, rerr := uc.restoreEvicted(ctx, acc, client, call, known)
+		if rerr != nil || inst != nil {
+			return inst, rerr
+		}
+		known = nil
+	}
 	// An earlier rebuild may have created the persona on this account and
 	// run out of time before recording it.
-	if known, kerr := uc.voices.VoiceInstanceOnAccount(ctx, voice.ID, acc.ID); kerr != nil {
-		return nil, wrapVoiceGatewayError(kerr)
-	} else if known != nil && known.NativePersonaID != "" {
+	if known != nil && known.NativePersonaID != "" && known.UnavailableReason != VoiceInstancePersonaMissing {
 		persona, perr := voiceCall1(call, func(in SunoUpstreamRequest) (*SunoPersona, error) {
 			return client.GetVoicePersona(ctx, in, known.NativePersonaID)
 		})

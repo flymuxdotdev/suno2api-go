@@ -231,6 +231,26 @@ func (_u *SunoVoiceUpdate) ClearBindLeaseUntil() *SunoVoiceUpdate {
 	return _u
 }
 
+// SetLastUsedAt sets the "last_used_at" field.
+func (_u *SunoVoiceUpdate) SetLastUsedAt(v time.Time) *SunoVoiceUpdate {
+	_u.mutation.SetLastUsedAt(v)
+	return _u
+}
+
+// SetNillableLastUsedAt sets the "last_used_at" field if the given value is not nil.
+func (_u *SunoVoiceUpdate) SetNillableLastUsedAt(v *time.Time) *SunoVoiceUpdate {
+	if v != nil {
+		_u.SetLastUsedAt(*v)
+	}
+	return _u
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (_u *SunoVoiceUpdate) ClearLastUsedAt() *SunoVoiceUpdate {
+	_u.mutation.ClearLastUsedAt()
+	return _u
+}
+
 // Mutation returns the SunoVoiceMutation object of the builder.
 func (_u *SunoVoiceUpdate) Mutation() *SunoVoiceMutation {
 	return _u.mutation
@@ -347,6 +367,12 @@ func (_u *SunoVoiceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.BindLeaseUntilCleared() {
 		_spec.ClearField(sunovoice.FieldBindLeaseUntil, field.TypeTime)
+	}
+	if value, ok := _u.mutation.LastUsedAt(); ok {
+		_spec.SetField(sunovoice.FieldLastUsedAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastUsedAtCleared() {
+		_spec.ClearField(sunovoice.FieldLastUsedAt, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -571,6 +597,26 @@ func (_u *SunoVoiceUpdateOne) ClearBindLeaseUntil() *SunoVoiceUpdateOne {
 	return _u
 }
 
+// SetLastUsedAt sets the "last_used_at" field.
+func (_u *SunoVoiceUpdateOne) SetLastUsedAt(v time.Time) *SunoVoiceUpdateOne {
+	_u.mutation.SetLastUsedAt(v)
+	return _u
+}
+
+// SetNillableLastUsedAt sets the "last_used_at" field if the given value is not nil.
+func (_u *SunoVoiceUpdateOne) SetNillableLastUsedAt(v *time.Time) *SunoVoiceUpdateOne {
+	if v != nil {
+		_u.SetLastUsedAt(*v)
+	}
+	return _u
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (_u *SunoVoiceUpdateOne) ClearLastUsedAt() *SunoVoiceUpdateOne {
+	_u.mutation.ClearLastUsedAt()
+	return _u
+}
+
 // Mutation returns the SunoVoiceMutation object of the builder.
 func (_u *SunoVoiceUpdateOne) Mutation() *SunoVoiceMutation {
 	return _u.mutation
@@ -717,6 +763,12 @@ func (_u *SunoVoiceUpdateOne) sqlSave(ctx context.Context) (_node *SunoVoice, er
 	}
 	if _u.mutation.BindLeaseUntilCleared() {
 		_spec.ClearField(sunovoice.FieldBindLeaseUntil, field.TypeTime)
+	}
+	if value, ok := _u.mutation.LastUsedAt(); ok {
+		_spec.SetField(sunovoice.FieldLastUsedAt, field.TypeTime, value)
+	}
+	if _u.mutation.LastUsedAtCleared() {
+		_spec.ClearField(sunovoice.FieldLastUsedAt, field.TypeTime)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &SunoVoice{config: _u.config}

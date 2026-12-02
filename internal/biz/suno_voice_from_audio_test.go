@@ -171,12 +171,12 @@ func TestVoiceFromAudioLifecycleAndCrossAccountRebuild(t *testing.T) {
 		t.Fatalf("GET /v0/voices/{id} = %#v", gotVoice)
 	}
 
-	// 6. CROSS-ACCOUNT REBUILD: original account accA runs out of credits (or fails) ->
-	// ResolveVoice marks accA instance unavailable and queues Rebuild ->
-	// Rebuild reads voices/{id}/sample.wav from S3 and binds Generation 2 on accB via VoiceCloner!
+	// 6. CROSS-ACCOUNT REBUILD: original account accA fails -> its copy no
+	// longer counts and ResolveVoice queues a rebuild -> Rebuild reads
+	// voices/{id}/sample.wav from S3 and binds Generation 2 on accB via VoiceCloner!
 	_, _ = f.accRepo.MarkError(ctx, accA.ID, "banned")
 	res, err := f.voiceUC.ResolveVoice(ctx, &groupID, voiceID, StudioModelV6)
-	if err != nil || !res.Waiting || res.Instance != nil {
+	if err != nil || !res.Waiting || len(res.Candidates) != 0 {
 		t.Fatalf("ResolveVoice after accA error = %+v err=%v; want Waiting=true", res, err)
 	}
 	if len(f.queue.binds) != 1 || f.queue.binds[0].VoiceID != vid {
@@ -187,7 +187,7 @@ func TestVoiceFromAudioLifecycleAndCrossAccountRebuild(t *testing.T) {
 		t.Fatalf("Rebuild on accB failed: %v", err)
 	}
 	resAfter, err := f.voiceUC.ResolveVoice(ctx, &groupID, voiceID, StudioModelV6)
-	if err != nil || resAfter.Account == nil || resAfter.Account.ID != accB.ID || resAfter.Instance == nil || resAfter.Instance.Generation != 2 {
+	if err != nil || len(resAfter.Candidates) != 1 || resAfter.Candidates[0].Account.ID != accB.ID || resAfter.Candidates[0].Instance.Generation != 2 {
 		t.Fatalf("ResolveVoice after Rebuild = %+v err=%v; want accB generation=2", resAfter, err)
 	}
 	if len(f.cloner.calls) == 0 || f.cloner.calls[0].Language != "en" {
@@ -259,7 +259,7 @@ func TestVoiceFromAudioOwnerAlreadyExistsFallsBackToCrossAccountBind(t *testing.
 	if task.AccountID == nil || *task.AccountID != accB.ID {
 		t.Fatalf("task.AccountID = %v, want accB (%s)", task.AccountID, accB.ID)
 	}
-	inst, err := f.voices.ReadyVoiceInstance(ctx, uuid.MustParse(task.Result.Voice.ID))
+	inst, err := f.voices.newestReady(uuid.MustParse(task.Result.Voice.ID))
 	if err != nil || inst == nil || inst.AccountID != accB.ID {
 		t.Fatalf("ready instance = %+v err=%v, want accB", inst, err)
 	}

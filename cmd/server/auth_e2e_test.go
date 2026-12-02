@@ -665,9 +665,16 @@ func TestRuntimeSystemSettingsE2E(t *testing.T) {
 		"failoverAttempts":                    5,
 		"cooldownRateLimitedSeconds":          180,
 		"maintenanceClipSweepIntervalSeconds": 90,
+		"voiceInstancesPerGroup":              3,
 	})
 	expect(t, goodTuning, 200, "")
-	if goodTuning.body["failoverAttempts"] != float64(5) || goodTuning.body["maintenanceClipSweepIntervalSeconds"] != float64(90) {
+	if goodTuning.body["failoverAttempts"] != float64(5) || goodTuning.body["maintenanceClipSweepIntervalSeconds"] != float64(90) ||
+		goodTuning.body["voiceInstancesPerGroup"] != float64(3) || goodTuning.body["voiceDormantSweepIntervalSeconds"] != float64(0) ||
+		goodTuning.body["voiceWaitTimeoutSeconds"] != float64(900) {
 		t.Fatalf("updated sunoTuning = %v", goodTuning.body)
 	}
+	badVoiceTuning := admin.put("/api/admin/settings/suno-tuning", map[string]any{
+		"voiceSlotReleaseThresholdPercent": 40,
+	})
+	expect(t, badVoiceTuning, 400, "validation_error")
 }

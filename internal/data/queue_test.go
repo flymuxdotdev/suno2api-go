@@ -23,21 +23,87 @@ func (quietLogger) Warn(...any)  {}
 func (quietLogger) Error(...any) {}
 func (quietLogger) Fatal(...any) {}
 
-// Rebuilds of one voice in one cycle are told apart by the group and model
-// they are limited to, so a move for one model never drops one for another.
-func TestVoiceBindTaskIDNamesGroupAndModel(t *testing.T) {
+// Rebuilds of one voice in one cycle are told apart by the group, what they
+// are for, the model they are limited to and the step of a fill, so one
+// never drops another.
+func TestVoiceBindTaskIDNamesGroupKindModelAndStep(t *testing.T) {
 	voice, group := uuid.New(), uuid.New()
 	deadline := time.Unix(1_700_000_000, 0)
-	plain := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, DeadlineAt: deadline})
-	v6 := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, DeadlineAt: deadline, RequiredModel: biz.StudioModelV6, Model: "v6"})
-	wild := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, DeadlineAt: deadline, RequiredModel: biz.StudioModelV6Wild, Model: "v6-wild"})
-	grouped := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, GroupID: &group, DeadlineAt: deadline, RequiredModel: biz.StudioModelV6, Model: "v6"})
-	ids := map[string]bool{plain: true, v6: true, wild: true, grouped: true}
-	if len(ids) != 4 {
-		t.Fatalf("task IDs collide: %q %q %q %q", plain, v6, wild, grouped)
+	id := func(p biz.SunoVoiceBindPayload) string {
+		p.VoiceID, p.DeadlineAt = voice, deadline
+		return voiceBindTaskID(p)
 	}
-	if again := voiceBindTaskID(biz.SunoVoiceBindPayload{VoiceID: voice, DeadlineAt: deadline, RequiredModel: biz.StudioModelV6, Model: "v6"}); again != v6 {
-		t.Fatalf("the same rebuild got %q, then %q", v6, again)
+	payloads := []biz.SunoVoiceBindPayload{
+		{Kind: biz.VoiceBindFill},
+		{Kind: biz.VoiceBindFill, Step: 2},
+		{Kind: biz.VoiceBindNeed},
+		{Kind: biz.VoiceBindExtra},
+		{Kind: biz.VoiceBindNeed, RequiredModel: biz.StudioModelV6, Model: "v6"},
+		{Kind: biz.VoiceBindNeed, RequiredModel: biz.StudioModelV6Wild, Model: "v6-wild"},
+		{Kind: biz.VoiceBindNeed, GroupID: &group, RequiredModel: biz.StudioModelV6, Model: "v6"},
+	}
+	ids := map[string]bool{}
+	for _, p := range payloads {
+		ids[id(p)] = true
+	}
+	if len(ids) != len(payloads) {
+		t.Fatalf("task IDs collide: %v", ids)
+	}
+	if id(payloads[4]) != id(biz.SunoVoiceBindPayload{Kind: biz.VoiceBindNeed, RequiredModel: biz.StudioModelV6, Model: "v6"}) {
+		t.Fatal("the same rebuild got two IDs")
+	}
+}
+
+// Two replicas noticing the same account go out of service in the same
+// period queue one look at its voices; another kind, or the next period,
+// is a look of its own.
+func TestVoiceAccountCheckIsQueuedOnceAcrossReplicasIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	tuning := biz.StaticSunoTuning{Tuning: biz.DefaultSunoTuning()}
+	first, second := NewSunoVoiceQueue(d, tuning), NewSunoVoiceQueue(d, tuning)
+	insp := asynq.NewInspectorFromRedisClient(d.rdb)
+	t.Cleanup(func() { _ = insp.Close() })
+	acc := uuid.New()
+	check := biz.SunoVoiceAccountCheckPayload{AccountID: acc, Kind: biz.VoiceAccountUnusable, Groups: []*uuid.UUID{nil}, Bucket: 100}
+
+	for _, q := range []biz.SunoVoiceQueue{first, second, first} {
+		if err := q.EnqueueVoiceAccountCheck(ctx, check); err != nil {
+			t.Fatalf("EnqueueVoiceAccountCheck: %v", err)
+		}
+	}
+	pending := func() int {
+		info, err := insp.GetQueueInfo("default")
+		if err != nil {
+			t.Fatalf("queue info: %v", err)
+		}
+		return info.Pending
+	}
+	if n := pending(); n != 1 {
+		t.Fatalf("pending = %d; want one look", n)
+	}
+	deleted := check
+	deleted.Kind = biz.VoiceAccountDeleted
+	later := check
+	later.Bucket = 101
+	for _, p := range []biz.SunoVoiceAccountCheckPayload{deleted, later} {
+		if err := second.EnqueueVoiceAccountCheck(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := pending(); n != 3 {
+		t.Fatalf("pending = %d; want three looks", n)
+	}
+
+	// The same rebuild queued by both replicas is one task as well.
+	bind := biz.SunoVoiceBindPayload{VoiceID: uuid.New(), Kind: biz.VoiceBindFill, DeadlineAt: time.Now().Add(time.Minute)}
+	for _, q := range []biz.SunoVoiceQueue{first, second} {
+		if err := q.EnqueueVoiceBind(ctx, bind, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := pending(); n != 4 {
+		t.Fatalf("pending = %d; want the rebuild once", n)
 	}
 }
 

@@ -576,6 +576,13 @@ func convertSunoTuningSettings(req *v1.SunoTuningSettings) biz.SunoTuning {
 		IngestAttemptTimeout:  dur(req.GetClipIngestAttemptTimeoutSeconds()),
 		StaleAfter:            dur(req.GetClipStaleAfterSeconds()),
 		ClipSweepInterval:     dur(req.GetMaintenanceClipSweepIntervalSeconds()),
+
+		VoiceInstancesPerGroup:    int(req.GetVoiceInstancesPerGroup()),
+		VoiceIdleAfter:            dur(req.GetVoiceIdleAfterSeconds()),
+		VoiceDormantAfter:         dur(req.GetVoiceDormantAfterSeconds()),
+		VoiceSlotReleaseThreshold: int(req.GetVoiceSlotReleaseThresholdPercent()),
+		VoiceDormantSweepInterval: dur(req.GetVoiceDormantSweepIntervalSeconds()),
+		VoiceWaitTimeout:          dur(req.GetVoiceWaitTimeoutSeconds()),
 	}
 }
 
@@ -601,6 +608,12 @@ func sunoTuningSettingsReply(t biz.SunoTuning) *v1.SunoTuningSettings {
 		ClipIngestAttemptTimeoutSeconds:     sec(t.IngestAttemptTimeout),
 		ClipStaleAfterSeconds:               sec(t.StaleAfter),
 		MaintenanceClipSweepIntervalSeconds: sec(t.ClipSweepInterval),
+		VoiceInstancesPerGroup:              int32(t.VoiceInstancesPerGroup),
+		VoiceIdleAfterSeconds:               sec(t.VoiceIdleAfter),
+		VoiceDormantAfterSeconds:            sec(t.VoiceDormantAfter),
+		VoiceSlotReleaseThresholdPercent:    int32(t.VoiceSlotReleaseThreshold),
+		VoiceDormantSweepIntervalSeconds:    sec(t.VoiceDormantSweepInterval),
+		VoiceWaitTimeoutSeconds:             sec(t.VoiceWaitTimeout),
 	}
 }
 

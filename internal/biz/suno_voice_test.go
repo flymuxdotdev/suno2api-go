@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -44,6 +45,8 @@ func (r *memVoiceRepo) EnrolVoice(_ context.Context, v *SunoVoice, inst *SunoVoi
 	if voice.CreatedAt.IsZero() {
 		voice.CreatedAt = time.Now()
 	}
+	used := time.Now()
+	voice.LastUsedAt = &used
 	r.voices[voice.ID] = &voice
 	r.order = append(r.order, voice.ID)
 	created := *inst
@@ -85,6 +88,8 @@ func (r *memVoiceRepo) EnrolClipVoice(_ context.Context, v *SunoVoice, inst *Sun
 	if voice.CreatedAt.IsZero() {
 		voice.CreatedAt = time.Now()
 	}
+	used := time.Now()
+	voice.LastUsedAt = &used
 	r.voices[voice.ID] = &voice
 	r.order = append(r.order, voice.ID)
 	if inst != nil {
@@ -107,9 +112,15 @@ func (r *memVoiceRepo) GetVoice(_ context.Context, id uuid.UUID) (*SunoVoice, er
 		return nil, ErrSunoVoiceNotFound
 	}
 	cp := *v
-	if v.BindLeaseUntil != nil {
+	if held, ok := r.leases[id]; ok {
+		cp.BindLeaseUntil = &held
+	} else if v.BindLeaseUntil != nil {
 		until := *v.BindLeaseUntil
 		cp.BindLeaseUntil = &until
+	}
+	if v.LastUsedAt != nil {
+		used := *v.LastUsedAt
+		cp.LastUsedAt = &used
 	}
 	return &cp, nil
 }
@@ -156,15 +167,41 @@ func (r *memVoiceRepo) ReleaseBindLease(_ context.Context, id uuid.UUID, until t
 	return nil
 }
 
-func (r *memVoiceRepo) ReadyVoiceInstance(_ context.Context, voiceID uuid.UUID) (*SunoVoiceInstance, error) {
+func (r *memVoiceRepo) ReadyVoiceInstances(_ context.Context, voiceID uuid.UUID) ([]*SunoVoiceInstance, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i := len(r.instances) - 1; i >= 0; i-- {
-		if inst := r.instances[i]; inst.VoiceID == voiceID && inst.Status == VoiceInstanceReady {
-			return r.copy(inst), nil
+	var out []*SunoVoiceInstance
+	for _, inst := range r.instances {
+		if inst.VoiceID == voiceID && inst.Status == VoiceInstanceReady {
+			out = append(out, r.copy(inst))
 		}
 	}
-	return nil, nil
+	return out, nil
+}
+
+func (r *memVoiceRepo) ReadyVoiceInstancesOnAccount(_ context.Context, accountID uuid.UUID) ([]*SunoVoiceInstance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*SunoVoiceInstance
+	for _, inst := range r.instances {
+		if inst.AccountID == accountID && inst.Status == VoiceInstanceReady {
+			out = append(out, r.copy(inst))
+		}
+	}
+	return out, nil
+}
+
+func (r *memVoiceRepo) VoiceInstances(_ context.Context, voiceID uuid.UUID) ([]*SunoVoiceInstance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*SunoVoiceInstance
+	for i := len(r.instances) - 1; i >= 0; i-- {
+		if inst := r.instances[i]; inst.VoiceID == voiceID {
+			out = append(out, r.copy(inst))
+		}
+	}
+	slices.SortStableFunc(out, func(a, b *SunoVoiceInstance) int { return b.Generation - a.Generation })
+	return out, nil
 }
 
 func (r *memVoiceRepo) VoiceInstanceOnAccount(_ context.Context, voiceID, accountID uuid.UUID) (*SunoVoiceInstance, error) {
@@ -179,7 +216,7 @@ func (r *memVoiceRepo) VoiceInstanceOnAccount(_ context.Context, voiceID, accoun
 	return r.copy(best), nil
 }
 
-func (r *memVoiceRepo) MarkVoiceInstanceUnavailable(_ context.Context, instanceID uuid.UUID, reason string, at time.Time) error {
+func (r *memVoiceRepo) MarkVoiceInstanceUnavailable(_ context.Context, instanceID uuid.UUID, reason string, at time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, inst := range r.instances {
@@ -187,6 +224,41 @@ func (r *memVoiceRepo) MarkVoiceInstanceUnavailable(_ context.Context, instanceI
 			inst.Status, inst.UnavailableReason = VoiceInstanceUnavailable, reason
 			checked := at
 			inst.LastCheckedAt = &checked
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *memVoiceRepo) RestoreEvictedVoiceInstance(_ context.Context, instanceID uuid.UUID, at time.Time) (*SunoVoiceInstance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var target *SunoVoiceInstance
+	for _, inst := range r.instances {
+		if inst.ID == instanceID && inst.Status == VoiceInstanceUnavailable && inst.UnavailableReason == VoiceInstanceEvicted {
+			target = inst
+		}
+	}
+	if target == nil {
+		return nil, nil
+	}
+	for _, inst := range r.instances {
+		if inst.VoiceID == target.VoiceID && inst.AccountID == target.AccountID && inst.Status == VoiceInstanceReady {
+			return nil, nil
+		}
+	}
+	target.Status, target.UnavailableReason = VoiceInstanceReady, ""
+	checked := at
+	target.LastCheckedAt = &checked
+	return r.copy(target), nil
+}
+
+func (r *memVoiceRepo) ForgetEvictedVoiceInstance(_ context.Context, instanceID uuid.UUID, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, inst := range r.instances {
+		if inst.ID == instanceID && inst.Status == VoiceInstanceUnavailable && inst.UnavailableReason == VoiceInstanceEvicted {
+			inst.UnavailableReason = VoiceInstancePersonaMissing
 		}
 	}
 	return nil
@@ -201,8 +273,8 @@ func (r *memVoiceRepo) PublishVoiceInstance(_ context.Context, voiceID, accountI
 	generation := 1
 	for _, inst := range r.instances {
 		if inst.VoiceID == voiceID {
-			if inst.Status == VoiceInstanceReady {
-				inst.Status, inst.UnavailableReason = VoiceInstanceUnavailable, "superseded"
+			if inst.Status == VoiceInstanceReady && inst.AccountID == accountID && inst.NativePersonaID != nativePersonaID {
+				inst.Status, inst.UnavailableReason = VoiceInstanceUnavailable, VoiceInstanceSuperseded
 			}
 			if inst.Generation >= generation {
 				generation = inst.Generation + 1
@@ -224,6 +296,74 @@ func (r *memVoiceRepo) PublishVoiceInstance(_ context.Context, voiceID, accountI
 	checked := at
 	published.LastCheckedAt = &checked
 	return r.copy(published), nil
+}
+
+func (r *memVoiceRepo) TouchVoiceUsed(_ context.Context, voiceID uuid.UUID, at time.Time, minInterval time.Duration) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if v, ok := r.voices[voiceID]; ok && (v.LastUsedAt == nil || v.LastUsedAt.Before(at.Add(-minInterval))) {
+		used := at
+		v.LastUsedAt = &used
+	}
+	return nil
+}
+
+// leastRecentlyUsed returns the ready instances (on the account, when one is
+// named) of voices last used before before, least recently used first.
+func (r *memVoiceRepo) leastRecentlyUsed(before time.Time, accountID *uuid.UUID, limit int) []*SunoVoiceInstance {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []*SunoVoiceInstance
+	for _, inst := range r.instances {
+		if inst.Status != VoiceInstanceReady || (accountID != nil && inst.AccountID != *accountID) {
+			continue
+		}
+		v := r.voices[inst.VoiceID]
+		if v == nil || (v.LastUsedAt != nil && !v.LastUsedAt.Before(before)) {
+			continue
+		}
+		out = append(out, r.copy(inst))
+	}
+	used := func(inst *SunoVoiceInstance) time.Time {
+		if v := r.voices[inst.VoiceID]; v.LastUsedAt != nil {
+			return *v.LastUsedAt
+		}
+		return time.Time{}
+	}
+	slices.SortStableFunc(out, func(a, b *SunoVoiceInstance) int { return used(a).Compare(used(b)) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+func (r *memVoiceRepo) EvictionCandidatesOnAccount(_ context.Context, accountID uuid.UUID, idleBefore time.Time, limit int) ([]*SunoVoiceInstance, error) {
+	return r.leastRecentlyUsed(idleBefore, &accountID, limit), nil
+}
+
+func (r *memVoiceRepo) DormantVoiceInstances(_ context.Context, dormantBefore time.Time, limit int) ([]*SunoVoiceInstance, error) {
+	return r.leastRecentlyUsed(dormantBefore, nil, limit), nil
+}
+
+// lastUsed backdates when the voice was last used (and made, when that was
+// later).
+func (r *memVoiceRepo) lastUsed(id uuid.UUID, at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.voices[id].LastUsedAt = &at
+	if r.voices[id].CreatedAt.After(at) {
+		r.voices[id].CreatedAt = at
+	}
+}
+
+// readyOn returns the voice's ready instances' accounts.
+func (r *memVoiceRepo) readyAccounts(voiceID uuid.UUID) []uuid.UUID {
+	instances, _ := r.ReadyVoiceInstances(context.Background(), voiceID)
+	out := make([]uuid.UUID, len(instances))
+	for i, inst := range instances {
+		out[i] = inst.AccountID
+	}
+	return out
 }
 
 func (r *memVoiceRepo) copy(inst *SunoVoiceInstance) *SunoVoiceInstance {
@@ -404,10 +544,27 @@ func (r *memVoiceEnrolmentRepo) RefreshVoiceVerification(_ context.Context, id, 
 }
 
 type memVoiceQueue struct {
-	mu         sync.Mutex
-	binds      []SunoVoiceBindPayload
-	recordings []SunoVoiceRecordingPayload
-	fromAudio  []SunoVoiceFromAudioPayload
+	mu            sync.Mutex
+	binds         []SunoVoiceBindPayload
+	recordings    []SunoVoiceRecordingPayload
+	fromAudio     []SunoVoiceFromAudioPayload
+	accountChecks []SunoVoiceAccountCheckPayload
+}
+
+func (q *memVoiceQueue) EnqueueVoiceAccountCheck(_ context.Context, p SunoVoiceAccountCheckPayload) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.accountChecks = append(q.accountChecks, p)
+	return nil
+}
+
+// popBinds returns the rebuilds queued so far and forgets them.
+func (q *memVoiceQueue) popBinds() []SunoVoiceBindPayload {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := q.binds
+	q.binds = nil
+	return out
 }
 
 func (q *memVoiceQueue) EnqueueVoiceBind(_ context.Context, p SunoVoiceBindPayload, _ time.Duration) error {
@@ -630,7 +787,12 @@ type fakeVoiceDriver struct {
 	clipPersona  *SunoPersona
 	clipCreateFn func(in SunoUpstreamRequest, req SunoCreateClipVoiceRequest) (*SunoPersona, error)
 	uploadStatus string                // status returned by UploadVoiceRecording (defaults to "complete")
+	trashErr     error                 // error from moving a persona to the trash
+	undoErr      error                 // error from bringing a persona back from the trash
+	trashed      map[string]bool       // persona -> in the trash
 	generateResp *SunoUpstreamResponse // Suno's answer to a forwarded generation (any non-voice path)
+	// generateFor answers a forwarded generation on one account (by token).
+	generateFor map[string]*SunoUpstreamResponse
 
 	mu            sync.Mutex
 	calls         []string
@@ -649,6 +811,7 @@ func newFakeVoiceDriver() *fakeVoiceDriver {
 		},
 		fullSlots: map[string]bool{},
 		listErr:   map[string]error{},
+		trashed:   map[string]bool{},
 		phrase:    &SunoVoicePhrase{PhraseID: "phrase-1", PhraseText: "read this phrase aloud"},
 		match:     func(string, int) *SunoVoiceVerificationResult { return approvedMatch("ver-1") },
 	}
@@ -695,6 +858,9 @@ func (d *fakeVoiceDriver) Forward(ctx context.Context, req SunoUpstreamRequest) 
 
 	segs := strings.Split(strings.Trim(req.Path, "/"), "/")
 	if len(segs) < 2 || segs[0] != "v0" || segs[1] != "voices" {
+		if resp := d.generateFor[req.AccessToken]; resp != nil {
+			return resp, nil
+		}
 		if d.generateResp != nil {
 			return d.generateResp, nil
 		}
@@ -826,6 +992,24 @@ func (d *fakeVoiceDriver) GetVoicePersona(_ context.Context, in SunoUpstreamRequ
 		return d.persona, nil
 	}
 	return nil, &SunoUpstreamError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "persona not found"}
+}
+
+func (d *fakeVoiceDriver) TrashVoicePersona(_ context.Context, in SunoUpstreamRequest, personaID string, undo bool) error {
+	if undo {
+		d.record("undo-trash", in)
+		if d.undoErr != nil {
+			return d.undoErr
+		}
+	} else {
+		d.record("trash", in)
+		if d.trashErr != nil {
+			return d.trashErr
+		}
+	}
+	d.mu.Lock()
+	d.trashed[personaID] = !undo
+	d.mu.Unlock()
+	return nil
 }
 
 func (d *fakeVoiceDriver) GetVoiceVerificationPhrase(_ context.Context, in SunoUpstreamRequest, language string) (*SunoVoicePhrase, error) {
@@ -972,6 +1156,11 @@ func newVoiceFixture(t *testing.T) *voiceFixture {
 	uc := NewSunoGatewayUsecase(g.keyUC, g.keyRepo, g.accRepo, g.stateRepo, g.resRepo, g.logRepo, g.tokens, nil, pipeline, []SunoDriver{driver})
 	voiceUC := NewSunoVoiceUsecase(voices, enrol, tasks, g.keyRepo, g.accRepo, g.stateRepo, g.tokens, nil, store, []SunoDriver{driver}, cloner, audio, queue, g.logRepo)
 	voiceUC.UseClipSources(g.resRepo, pipeline.clips)
+	// One copy a group unless a test asks for more.
+	tuning := DefaultSunoTuning()
+	tuning.VoiceInstancesPerGroup = 1
+	voiceUC.UseTuning(tuning)
+	uc.UseTuning(tuning)
 	uc.UseVoices(voiceUC)
 	return &voiceFixture{
 		gatewayFixture: &gatewayFixture{
@@ -1781,7 +1970,8 @@ func TestVoiceRoutesRefusedWhenDisabled(t *testing.T) {
 	refuse(generateWithVoiceRoute("some-voice"), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
 
 	// Enabled for enrolment but without a cloner, a generation whose voice
-	// has no usable account fails for that reason, not with a bare 503.
+	// has no usable account is taken and waits: an operator may configure
+	// cloning, or the account may come back, before it times out.
 	f := newVoiceFixture(t)
 	f.voiceUC.cloner = nil
 	rawKey2, key := f.addKey(t, "keyB")
@@ -1789,8 +1979,8 @@ func TestVoiceRoutesRefusedWhenDisabled(t *testing.T) {
 	voice := f.seedVoice(t, key, a1, "en")
 	_ = f.accRepo.SetCooldown(context.Background(), a1.ID, time.Now().Add(time.Hour), cooldownOutOfCredits)
 	resp := f.call(t, rawKey2, generateWithVoiceRoute(voice.ID.String()), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
-	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusConflict || body["code"] != "voice_unavailable" {
-		t.Fatalf("generation: %d %s; want 409 voice_unavailable", resp.StatusCode, resp.Body)
+	if resp.StatusCode != http.StatusOK || len(f.clipQueue.submits) != 1 {
+		t.Fatalf("generation: %d %s; want it taken to wait", resp.StatusCode, resp.Body)
 	}
 }
 
@@ -1838,7 +2028,38 @@ func (f *voiceFixture) lose(t *testing.T, voice *SunoVoice, accountID uuid.UUID)
 	if inst == nil {
 		t.Fatalf("the voice has no instance on %s", accountID)
 	}
-	_ = f.voices.MarkVoiceInstanceUnavailable(context.Background(), inst.ID, "account_unavailable", time.Now())
+	// A copy is out of service with its account: the account is disabled.
+	if err := f.accRepo.SetStatus(context.Background(), accountID, SunoAccountStatusDisabled, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newestReady returns the voice's most recently published ready instance.
+func (r *memVoiceRepo) newestReady(voiceID uuid.UUID) (*SunoVoiceInstance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var best *SunoVoiceInstance
+	for _, inst := range r.instances {
+		if inst.VoiceID == voiceID && inst.Status == VoiceInstanceReady && (best == nil || inst.Generation >= best.Generation) {
+			best = inst
+		}
+	}
+	return r.copy(best), nil
+}
+
+// instance and account name the first copy a resolution offers, if any.
+func (r *VoiceResolution) instance() *SunoVoiceInstance {
+	if r == nil || len(r.Candidates) == 0 {
+		return nil
+	}
+	return r.Candidates[0].Instance
+}
+
+func (r *VoiceResolution) account() *SunoAccount {
+	if r == nil || len(r.Candidates) == 0 {
+		return nil
+	}
+	return r.Candidates[0].Account
 }
 
 func TestResolveVoice(t *testing.T) {
@@ -1853,7 +2074,7 @@ func TestResolveVoice(t *testing.T) {
 
 	voice := f.seedVoice(t, key, a1, "en")
 	resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String())
-	if err != nil || resolution.Instance == nil || resolution.Account.ID != a1.ID || resolution.Waiting {
+	if err != nil || resolution.instance() == nil || resolution.account().ID != a1.ID || resolution.Waiting {
 		t.Fatalf("usable voice: %+v, %v", resolution, err)
 	}
 	// Nothing was queued for a voice that needs nothing.
@@ -1892,15 +2113,15 @@ func TestVoiceGenerationFollowsTheVoice(t *testing.T) {
 	// The account runs out of credits and enters out_of_credits cooldown.
 	_ = f.accRepo.SetCooldown(ctx, a1.ID, time.Now().Add(time.Hour), cooldownOutOfCredits)
 	resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voiceID)
-	if err != nil || !resolution.Waiting || resolution.Reason != "account_exhausted" || resolution.Instance != nil {
+	if err != nil || !resolution.Waiting || resolution.Reason != voiceReasonNoCopy || resolution.instance() != nil {
 		t.Fatalf("exhausted: %+v, %v", resolution, err)
 	}
-	if inst := f.voices.instance(voice.ID, a1.ID); inst == nil || inst.Status != VoiceInstanceUnavailable || inst.UnavailableReason != "account_exhausted" {
-		t.Fatalf("instance = %+v; want it unavailable", inst)
+	// The copy is kept: it counts again once the account has credits.
+	if inst := f.voices.instance(voice.ID, a1.ID); inst == nil || inst.Status != VoiceInstanceReady {
+		t.Fatalf("instance = %+v; want it kept ready", inst)
 	}
-	if len(f.queue.binds) != 1 || f.queue.binds[0].VoiceID != voice.ID ||
-		len(f.queue.binds[0].Exclude) != 1 || f.queue.binds[0].Exclude[0] != a1.ID {
-		t.Fatalf("queued rebuilds = %+v; want one rebuild away from the exhausted account", f.queue.binds)
+	if len(f.queue.binds) != 1 || f.queue.binds[0].VoiceID != voice.ID || f.queue.binds[0].Kind != VoiceBindNeed {
+		t.Fatalf("queued rebuilds = %+v; want one rebuild for the waiting generation", f.queue.binds)
 	}
 	if !f.queue.binds[0].DeadlineAt.After(time.Now()) {
 		t.Errorf("rebuild deadline %v is in the past", f.queue.binds[0].DeadlineAt)
@@ -1908,7 +2129,7 @@ func TestVoiceGenerationFollowsTheVoice(t *testing.T) {
 	// The queued submit task waits for it instead of failing.
 	var waiting SunoGatewayRequest
 	candidates, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voiceID, &waiting)
-	if len(candidates) != 0 || !retryable || !strings.Contains(errMsg, "rebuilt") {
+	if len(candidates) != 0 || !retryable || !strings.Contains(errMsg, "restored") {
 		t.Fatalf("waiting: %+v, %q, retryable=%v", candidates, errMsg, retryable)
 	}
 	// An async generation is taken while the voice is rebuilt: its submit
@@ -1959,8 +2180,15 @@ func TestVoiceGenerationWaitsWhenSunoRefusesTheModel(t *testing.T) {
 	if err := f.uc.SubmitClip(ctx, f.clipQueue.submits[1]); err != nil {
 		t.Fatalf("second SubmitClip: %v", err)
 	}
-	if len(f.queue.binds) != 1 || f.queue.binds[0].RequiredModel != StudioModelV6 || f.queue.binds[0].Exclude[0] != lapsed.ID {
-		t.Fatalf("queued rebuilds = %+v; want the voice moved off the lapsed account for v6", f.queue.binds)
+	if len(f.queue.binds) != 1 || f.queue.binds[0].RequiredModel != StudioModelV6 || f.queue.binds[0].Kind != VoiceBindNeed {
+		t.Fatalf("queued rebuilds = %+v; want a copy for v6 off the lapsed account", f.queue.binds)
+	}
+	// The lapsed account holds the voice already, so the rebuild goes elsewhere.
+	if err := f.voiceUC.Rebuild(ctx, f.queue.binds[0]); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	if ready := f.voices.readyAccounts(voice.ID); len(ready) != 2 {
+		t.Fatalf("ready copies on %v; want the lapsed one kept and a new one", ready)
 	}
 }
 
@@ -1974,7 +2202,7 @@ func TestResolveVoiceReasons(t *testing.T) {
 		voice := f.seedVoice(t, key, a1, "en")
 		_ = f.accRepo.SetCooldown(ctx, a1.ID, time.Now().Add(time.Minute), "rate_limited")
 		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String())
-		if err != nil || !resolution.Waiting || resolution.Reason != "account_cooling_down" || resolution.Instance != nil {
+		if err != nil || !resolution.Waiting || resolution.Reason != "account_cooling_down" || resolution.instance() != nil {
 			t.Fatalf("cooling: %+v, %v", resolution, err)
 		}
 		// Transient cooldown must NOT destroy the healthy ready instance or queue a rebuild.
@@ -1990,22 +2218,22 @@ func TestResolveVoiceReasons(t *testing.T) {
 		}
 	})
 
-	t.Run("another group", func(t *testing.T) {
+	t.Run("another group gets a copy of its own", func(t *testing.T) {
 		f := newVoiceFixture(t)
 		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		voice := f.seedVoice(t, key, a1, "en")
 		other := uuid.New()
 		resolution, err := f.voiceUC.ResolveVoice(ctx, &other, voice.ID.String())
-		if err != nil || resolution.Waiting || resolution.Reason != "group_mismatch" || resolution.Instance != nil {
+		if err != nil || !resolution.Waiting || resolution.Reason != voiceReasonNoCopy || resolution.instance() != nil {
 			t.Fatalf("group: %+v, %v", resolution, err)
 		}
-		// Group mismatch must NOT destroy the healthy ready instance or queue a rebuild.
+		// The first group's copy stays; the other group gets one.
 		if inst := f.voices.instance(voice.ID, a1.ID); inst == nil || inst.Status != VoiceInstanceReady {
 			t.Fatalf("instance after group mismatch = %+v; want ready instance preserved", inst)
 		}
-		if len(f.queue.binds) != 0 {
-			t.Fatalf("queued rebuilds = %+v; group mismatch must not queue rebuild", f.queue.binds)
+		if len(f.queue.binds) != 1 || f.queue.binds[0].GroupID == nil || *f.queue.binds[0].GroupID != other {
+			t.Fatalf("queued rebuilds = %+v; want one for the other group", f.queue.binds)
 		}
 	})
 
@@ -2017,15 +2245,16 @@ func TestResolveVoiceReasons(t *testing.T) {
 		f.voiceUC.cloner = nil
 		_ = f.accRepo.SetStatus(ctx, a1.ID, SunoAccountStatusDisabled, "")
 		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String())
-		if err != nil || resolution.Waiting || resolution.Instance != nil || resolution.Reason != "account_unavailable" {
+		if err != nil || !resolution.Waiting || resolution.instance() != nil || resolution.Reason != voiceReasonNotRebuildable {
 			t.Fatalf("no cloner: %+v, %v", resolution, err)
 		}
 		if len(f.queue.binds) != 0 {
 			t.Fatalf("queued rebuilds = %+v; voice cloning is off", f.queue.binds)
 		}
+		// The generation waits: an operator may configure cloning meanwhile.
 		_, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{})
-		if retryable || !strings.Contains(errMsg, "voice_unavailable") {
-			t.Fatalf("submit candidates report %q retryable=%v; want a final failure", errMsg, retryable)
+		if !retryable || !strings.Contains(errMsg, "not configured") {
+			t.Fatalf("submit candidates report %q retryable=%v; want a wait", errMsg, retryable)
 		}
 	})
 
@@ -2049,8 +2278,8 @@ func TestResolveVoiceReasons(t *testing.T) {
 			t.Fatalf("queued rebuilds = %+v; want one", f.queue.binds)
 		}
 		bind := f.queue.binds[0]
-		if bind.RequiredModel != StudioModelV6 || bind.Model != "v6" || len(bind.Exclude) != 1 || bind.Exclude[0] != free.ID {
-			t.Fatalf("rebuild = %+v; want v6 away from the free account", bind)
+		if bind.RequiredModel != StudioModelV6 || bind.Model != "v6" || bind.Kind != VoiceBindNeed {
+			t.Fatalf("rebuild = %+v; want a copy for v6", bind)
 		}
 		// Until the move, the voice still sings with the models its account serves.
 		if inst := f.voices.instance(voice.ID, free.ID); inst == nil || inst.Status != VoiceInstanceReady {
@@ -2070,16 +2299,17 @@ func TestResolveVoiceReasons(t *testing.T) {
 				t.Fatalf("call %d (%s) used token %q; want the paid account's", i, name, f.driver.tokens[i])
 			}
 		}
-		if old := f.voices.instance(voice.ID, free.ID); old.Status != VoiceInstanceUnavailable || old.UnavailableReason != "superseded" {
-			t.Fatalf("old instance = %+v; want it superseded", old)
+		// The free account's copy stays for v6-mini: nothing moves back.
+		if old := f.voices.instance(voice.ID, free.ID); old.Status != VoiceInstanceReady {
+			t.Fatalf("old instance = %+v; want it kept", old)
 		}
 		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
-		if err != nil || resolution.Account == nil || resolution.Account.ID != paid.ID {
+		if err != nil || resolution.account() == nil || resolution.account().ID != paid.ID {
 			t.Fatalf("resolved = %+v, %v; want the paid account", resolution, err)
 		}
 	})
 
-	t.Run("model unsupported anywhere is final", func(t *testing.T) {
+	t.Run("model unsupported anywhere waits", func(t *testing.T) {
 		f := newVoiceFixture(t)
 		_, key := f.addKey(t, "keyA")
 		free := f.addAccount(t, "acc-free", 1, "tok1")
@@ -2088,11 +2318,18 @@ func TestResolveVoiceReasons(t *testing.T) {
 		f.serveOnly(t, otherFree, StudioModelV6Mini)
 		voice := f.seedVoice(t, key, free, "en")
 		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
-		if err != nil || resolution.Waiting || resolution.Reason != "model_unsupported" || resolution.Instance != nil {
-			t.Fatalf("resolution = %+v, %v; want a final model_unsupported", resolution, err)
+		if err != nil || !resolution.Waiting || resolution.Reason != "model_unsupported" || resolution.instance() != nil {
+			t.Fatalf("resolution = %+v, %v; want a wait: an operator may add an account", resolution, err)
 		}
-		if len(f.queue.binds) != 0 {
-			t.Fatalf("queued rebuilds = %+v; nothing serves the model", f.queue.binds)
+		if len(f.queue.binds) != 1 {
+			t.Fatalf("queued rebuilds = %+v; want one, tried until the wait ends", f.queue.binds)
+		}
+		// Without an account to take it, the rebuild fails fast, asking Suno nothing.
+		if err := f.voiceUC.Rebuild(ctx, f.queue.binds[0]); !errors.Is(err, ErrVoiceNoAccount) {
+			t.Fatalf("Rebuild = %v; want ErrVoiceNoAccount", err)
+		}
+		if f.driver.callCount() != 0 {
+			t.Fatalf("driver calls = %v; want none", f.driver.calls)
 		}
 	})
 
@@ -2113,7 +2350,7 @@ func TestResolveVoiceReasons(t *testing.T) {
 		}
 	})
 
-	t.Run("model served only by an account out of credits is final", func(t *testing.T) {
+	t.Run("model served only by an account out of credits waits", func(t *testing.T) {
 		for _, reason := range []string{cooldownOutOfCredits, cooldownPastDue} {
 			f := newVoiceFixture(t)
 			_, key := f.addKey(t, "keyA")
@@ -2123,16 +2360,13 @@ func TestResolveVoiceReasons(t *testing.T) {
 			voice := f.seedVoice(t, key, free, "en")
 			_ = f.accRepo.SetCooldown(ctx, paid.ID, time.Now().Add(time.Hour), reason)
 			resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
-			if err != nil || resolution.Waiting || resolution.Reason != "model_unsupported" {
-				t.Fatalf("%s: resolution = %+v, %v; want a final refusal", reason, resolution, err)
-			}
-			if len(f.queue.binds) != 0 {
-				t.Fatalf("%s: queued rebuilds = %+v; want none", reason, f.queue.binds)
+			if err != nil || !resolution.Waiting || resolution.Reason != "model_unsupported" {
+				t.Fatalf("%s: resolution = %+v, %v; want a wait", reason, resolution, err)
 			}
 		}
 	})
 
-	t.Run("a running rebuild does not hold up a final refusal", func(t *testing.T) {
+	t.Run("a running rebuild is waited for when nothing serves the model", func(t *testing.T) {
 		f := newVoiceFixture(t)
 		_, key := f.addKey(t, "keyA")
 		free := f.addAccount(t, "acc-free", 1, "tok1")
@@ -2145,11 +2379,11 @@ func TestResolveVoiceReasons(t *testing.T) {
 		f.voices.voices[voice.ID].BindLeaseUntil = &until
 		f.voices.mu.Unlock()
 		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6, "v6")
-		if err != nil || resolution.Waiting || resolution.Reason != "model_unsupported" {
-			t.Fatalf("resolution = %+v, %v; want a final model_unsupported", resolution, err)
+		if err != nil || !resolution.Waiting || resolution.Reason != "model_unsupported" {
+			t.Fatalf("resolution = %+v, %v; want a wait", resolution, err)
 		}
 		if len(f.queue.binds) != 0 {
-			t.Fatalf("queued rebuilds = %+v; want none", f.queue.binds)
+			t.Fatalf("queued rebuilds = %+v; want none while the lease is held", f.queue.binds)
 		}
 	})
 
@@ -2199,7 +2433,7 @@ func TestResolveVoiceReasons(t *testing.T) {
 		f.serveOnly(t, v6Only, StudioModelV6)
 		_ = f.accRepo.SetCooldown(ctx, gone.ID, time.Now().Add(time.Hour), cooldownOutOfCredits)
 		resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String(), StudioModelV6Wild, "v6-wild")
-		if err != nil || !resolution.Waiting || resolution.Reason != "account_exhausted" {
+		if err != nil || !resolution.Waiting || resolution.Reason != voiceReasonNoCopy {
 			t.Fatalf("resolution = %+v, %v", resolution, err)
 		}
 		if len(f.queue.binds) != 1 || f.queue.binds[0].RequiredModel != StudioModelV6Wild {
@@ -2254,9 +2488,10 @@ func TestRebuildVoice(t *testing.T) {
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
 	voice := f.seedVoice(t, key, a1, "en")
+	f.lose(t, voice, a1.ID)
 	logsBefore := len(f.logRepo.logs)
 
-	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{a1.ID}, DeadlineAt: time.Now().Add(10 * time.Minute)})
+	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)})
 	if err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
@@ -2297,15 +2532,16 @@ func TestRebuildVoice(t *testing.T) {
 		t.Errorf("persona request = %+v", created)
 	}
 
-	// The voice now lives on the new account; the old instance is history.
+	// The voice has a copy on the new account; the old one stays, for when
+	// its account is back.
 	inst := f.voices.instance(voice.ID, a2.ID)
 	if inst == nil || inst.Status != VoiceInstanceReady || inst.Generation != 2 || inst.NativePersonaID != "persona-1" || inst.SourceRecordingID != "rec-1" {
 		t.Fatalf("new instance = %+v; want persona-1 ready on the second account, generation 2", inst)
 	}
-	if old := f.voices.instance(voice.ID, a1.ID); old.Status != VoiceInstanceUnavailable || old.UnavailableReason != "superseded" || old.Generation != 1 {
-		t.Fatalf("old instance = %+v; want it superseded", old)
+	if old := f.voices.instance(voice.ID, a1.ID); old.Status != VoiceInstanceReady || old.Generation != 1 {
+		t.Fatalf("old instance = %+v; want it kept", old)
 	}
-	if ready, _ := f.voices.ReadyVoiceInstance(ctx, voice.ID); ready == nil || ready.AccountID != a2.ID {
+	if ready, _ := f.voices.newestReady(voice.ID); ready == nil || ready.AccountID != a2.ID {
 		t.Fatalf("ready instance = %+v", ready)
 	}
 	if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.State != VoiceStateReady || stored.BindLeaseUntil != nil {
@@ -2327,11 +2563,11 @@ func TestRebuildVoice(t *testing.T) {
 	// The voice resolves to the new account, and a second rebuild has
 	// nothing left to do.
 	resolution, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String())
-	if err != nil || resolution.Instance == nil || resolution.Account == nil || resolution.Account.ID != a2.ID {
+	if err != nil || resolution.instance() == nil || resolution.account() == nil || resolution.account().ID != a2.ID {
 		t.Fatalf("resolved = %+v, %v", resolution, err)
 	}
 	calls := f.driver.callCount()
-	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{a1.ID}, DeadlineAt: time.Now().Add(10 * time.Minute)}); err != nil {
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}); err != nil {
 		t.Fatalf("second rebuild: %v", err)
 	}
 	if f.driver.callCount() != calls {
@@ -2350,26 +2586,27 @@ func TestRebuildVoiceForAModelIgnoresAnInstanceWithoutIt(t *testing.T) {
 	ctx := context.Background()
 	f.serveOnly(t, free, StudioModelV6Mini)
 	voice := f.seedVoice(t, key, first, "en")
+	f.lose(t, voice, first.ID)
 	// Another rebuild moved the voice to the free account meanwhile.
 	if _, err := f.voices.PublishVoiceInstance(ctx, voice.ID, free.ID, "persona-free", "rec-free", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
 	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
-		VoiceID: voice.ID, Exclude: []uuid.UUID{first.ID}, DeadlineAt: time.Now().Add(10 * time.Minute),
+		VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute),
 		RequiredModel: StudioModelV6, Model: "v6",
 	})
 	if err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
-	if ready, _ := f.voices.ReadyVoiceInstance(ctx, voice.ID); ready == nil || ready.AccountID != paid.ID {
+	if ready, _ := f.voices.newestReady(voice.ID); ready == nil || ready.AccountID != paid.ID {
 		t.Fatalf("ready instance = %+v; want it on the paid account", ready)
 	}
 
 	// Once the voice is where the model is served, another move is a no-op.
 	calls := f.driver.callCount()
 	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
-		VoiceID: voice.ID, Exclude: []uuid.UUID{free.ID}, DeadlineAt: time.Now().Add(10 * time.Minute),
+		VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute),
 		RequiredModel: StudioModelV6, Model: "v6",
 	}); err != nil {
 		t.Fatalf("second rebuild: %v", err)
@@ -2389,18 +2626,19 @@ func TestRebuildVoiceIgnoresAnInstanceOnAnInactiveAccount(t *testing.T) {
 	spare := f.addAccount(t, "acc-spare", 3, "tok2")
 	ctx := context.Background()
 	voice := f.seedVoice(t, key, first, "en")
+	f.lose(t, voice, first.ID)
 	if _, err := f.voices.PublishVoiceInstance(ctx, voice.ID, moved.ID, "persona-moved", "rec-moved", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	_ = f.accRepo.SetStatus(ctx, moved.ID, SunoAccountStatusDisabled, "")
 
 	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
-		VoiceID: voice.ID, Exclude: []uuid.UUID{first.ID}, DeadlineAt: time.Now().Add(10 * time.Minute),
+		VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute),
 	})
 	if err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
-	if ready, _ := f.voices.ReadyVoiceInstance(ctx, voice.ID); ready == nil || ready.AccountID != spare.ID {
+	if ready, _ := f.voices.newestReady(voice.ID); ready == nil || ready.AccountID != spare.ID {
 		t.Fatalf("ready instance = %+v; want it on the spare account", ready)
 	}
 }
@@ -2415,6 +2653,7 @@ func TestRebuildVoiceReadsThePhraseAgain(t *testing.T) {
 	a3 := f.addAccount(t, "acc3", 3, "tok3")
 	ctx := context.Background()
 	voice := f.seedVoice(t, key, a1, "en")
+	f.lose(t, voice, a1.ID)
 	f.driver.match = func(token string, n int) *SunoVoiceVerificationResult {
 		if token == "tok2" {
 			return &SunoVoiceVerificationResult{ID: fmt.Sprintf("ver-r%d", n), Status: "rejected", RejectionReason: "voices_sound_different"}
@@ -2422,7 +2661,7 @@ func TestRebuildVoiceReadsThePhraseAgain(t *testing.T) {
 		return approvedMatch("ver-ok")
 	}
 
-	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{a1.ID}, DeadlineAt: time.Now().Add(10 * time.Minute)})
+	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)})
 	if err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
@@ -2458,9 +2697,10 @@ func TestRebuildVoiceSkipsFullAccounts(t *testing.T) {
 	a3 := f.addAccount(t, "acc3", 3, "tok3")
 	ctx := context.Background()
 	voice := f.seedVoice(t, key, a1, "en")
+	f.lose(t, voice, a1.ID)
 	f.driver.fullSlots["tok2"] = true
 
-	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{a1.ID}, DeadlineAt: time.Now().Add(10 * time.Minute)}); err != nil {
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}); err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
 	if tokens := f.driver.tokensFor("upload"); len(tokens) != 2 || tokens[0] != "tok3" || tokens[1] != "tok3" {
@@ -2487,6 +2727,7 @@ func TestRebuildVoiceCapsSpeakerRefusalsButNotFullAccounts(t *testing.T) {
 	origin := f.addAccount(t, "origin", 0, "tok-origin")
 	ctx := context.Background()
 	voice := f.seedVoice(t, key, origin, "en")
+	f.lose(t, voice, origin.ID)
 	tuning := DefaultSunoTuning()
 	tuning.FailoverAttempts = 2
 	f.voiceUC.UseTuning(tuning)
@@ -2506,7 +2747,7 @@ func TestRebuildVoiceCapsSpeakerRefusalsButNotFullAccounts(t *testing.T) {
 		return &SunoVoiceVerificationResult{ID: fmt.Sprintf("ver-r%d", n), Status: "rejected", RejectionReason: "voices_sound_different"}
 	}
 
-	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{origin.ID}, DeadlineAt: time.Now().Add(10 * time.Minute)})
+	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)})
 	if err == nil || !errors.Is(err, ErrVoiceVerificationRejected) {
 		t.Fatalf("rebuild = %v; want the speaker refusal", err)
 	}
@@ -2555,8 +2796,8 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 		if stored.State != VoiceStateError || !strings.Contains(stored.ErrorMessage, "voiceprint") {
 			t.Fatalf("voice = %+v; want it in error with the provider's reason", stored)
 		}
-		if ready, _ := f.voices.ReadyVoiceInstance(ctx, voice.ID); ready != nil {
-			t.Errorf("instance = %+v; want none", ready)
+		if ready := f.voices.readyAccounts(voice.ID); len(ready) != 1 || ready[0] != a1.ID {
+			t.Errorf("ready copies on %v; want only the lost account's", ready)
 		}
 		entry := f.logRepo.logs[len(f.logRepo.logs)-1]
 		if entry.Status != UsageStatusFailed || entry.ErrorType != UsageErrBadRequest {
@@ -2641,7 +2882,7 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 			f.cloner.err = tc.err
 
 			// Another attempt may pass once the provider is itself again.
-			if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{a1.ID}}); err == nil {
+			if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed}); err == nil {
 				t.Fatal("the rebuild was given up on")
 			}
 			if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.State != VoiceStateReady || stored.ErrorMessage != "" {
@@ -2655,9 +2896,10 @@ func TestRebuildVoicePermanentFailures(t *testing.T) {
 		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		voice := f.seedVoice(t, key, a1, "en")
+		f.lose(t, voice, a1.ID)
 		f.driver.caps[SunoCapVoiceEnroll] = false
 		// With no account able to take it the rebuild is retried later.
-		if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{a1.ID}}); !errors.Is(err, ErrVoiceNoAccount) {
+		if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed}); !errors.Is(err, ErrVoiceNoAccount) {
 			t.Fatalf("rebuild: %v; want ErrVoiceNoAccount", err)
 		}
 	})
@@ -2670,7 +2912,8 @@ func TestRebuildVoiceTransientFailureIsRetried(t *testing.T) {
 	a2 := f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
 	voice := f.seedVoice(t, key, a1, "en")
-	payload := SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{a1.ID}, DeadlineAt: time.Now().Add(10 * time.Minute)}
+	f.lose(t, voice, a1.ID)
+	payload := SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}
 
 	f.cloner.errs = []error{errors.New("volcengine code 55001307: try again")}
 	if err := f.voiceUC.Rebuild(ctx, payload); err == nil {
@@ -2691,7 +2934,7 @@ func TestRebuildVoiceTransientFailureIsRetried(t *testing.T) {
 	if err := f.voiceUC.Rebuild(ctx, payload); err != nil {
 		t.Fatalf("second rebuild: %v", err)
 	}
-	if ready, _ := f.voices.ReadyVoiceInstance(ctx, voice.ID); ready == nil || ready.AccountID != a2.ID {
+	if ready, _ := f.voices.newestReady(voice.ID); ready == nil || ready.AccountID != a2.ID {
 		t.Fatalf("ready instance = %+v", ready)
 	}
 }
@@ -2730,12 +2973,12 @@ func TestRebuildVoiceReusesPersonaOnAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = f.voices.MarkVoiceInstanceUnavailable(ctx, earlier.ID, "account_unavailable", time.Now())
-	_ = f.voices.MarkVoiceInstanceUnavailable(ctx, f.voices.instance(voice.ID, a1.ID).ID, "account_unavailable", time.Now())
+	_, _ = f.voices.MarkVoiceInstanceUnavailable(ctx, earlier.ID, VoiceInstanceSuperseded, time.Now())
+	f.lose(t, voice, a1.ID)
 	f.driver.persona = &SunoPersona{ID: "persona-earlier"}
 
 	// The rebuild is asked for by a key that can no longer use a1.
-	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Exclude: []uuid.UUID{a1.ID}, DeadlineAt: time.Now().Add(time.Minute)}); err != nil {
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(time.Minute)}); err != nil {
 		t.Fatalf("rebuild: %v", err)
 	}
 	if want := []string{"personas", "get-persona"}; !reflect.DeepEqual(f.driver.calls, want) {
@@ -2744,7 +2987,7 @@ func TestRebuildVoiceReusesPersonaOnAccount(t *testing.T) {
 	if f.cloner.callCount() != 0 {
 		t.Errorf("the cloner ran %d times; the persona already existed", f.cloner.callCount())
 	}
-	ready, _ := f.voices.ReadyVoiceInstance(ctx, voice.ID)
+	ready, _ := f.voices.newestReady(voice.ID)
 	if ready == nil || ready.AccountID != a2.ID || ready.NativePersonaID != "persona-earlier" || ready.Generation != 3 {
 		t.Fatalf("ready instance = %+v; want the earlier persona ready again, generation 3", ready)
 	}
@@ -2884,10 +3127,11 @@ func TestVoiceSourcePassthroughAndOffsetRebuild(t *testing.T) {
 	}
 
 	// Rebuild on acc2 should upload the stored sliced WAV with range 0..30.
+	f.lose(t, voice, a1.ID)
 	f.driver.uploads = nil
 	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
 		VoiceID:    voice.ID,
-		Exclude:    []uuid.UUID{a1.ID},
+		Kind:       VoiceBindNeed,
 		DeadlineAt: time.Now().Add(10 * time.Minute),
 	}); err != nil {
 		t.Fatalf("rebuild: %v", err)
@@ -3082,12 +3326,13 @@ func TestVoiceAuditRegressions(t *testing.T) {
 		voice := f.seedVoice(t, key, a1, "en")
 		_, _ = f.accRepo.Update(ctx, a1.ID, SunoAccountUpdateInput{Name: a1.Name, Priority: a1.Priority, Weight: a1.Weight, Models: []SunoAccountModel{{MV: StudioModelV6Mini}}})
 
-		// Requesting v6 on a v6-mini-only account is rejected without destroying the ready instance.
+		// Requesting v6 on a v6-mini-only account waits for a copy that
+		// serves it, without destroying the ready instance.
 		cands, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{
 			Route: &SunoGatewayRoute{RequiredModel: StudioModelV6},
 		})
-		if len(cands) != 0 || retryable || !strings.Contains(errMsg, "model_unsupported") {
-			t.Fatalf("SubmitCandidates(v6) = cands=%d retryable=%v err=%q; want model_unsupported", len(cands), retryable, errMsg)
+		if len(cands) != 0 || !retryable || !strings.Contains(errMsg, "moved") {
+			t.Fatalf("SubmitCandidates(v6) = cands=%d retryable=%v err=%q; want a wait for a v6 copy", len(cands), retryable, errMsg)
 		}
 		if inst := f.voices.instance(voice.ID, a1.ID); inst == nil || inst.Status != VoiceInstanceReady {
 			t.Fatalf("instance after model mismatch = %+v; want ready instance preserved", inst)
@@ -3329,11 +3574,12 @@ func TestRebuildVoiceFailsOverAndCoolsDownOn429And502(t *testing.T) {
 			a3 := f.addAccount(t, "acc3", 3, "tok3")
 			ctx := context.Background()
 			voice := f.seedVoice(t, key, a1, "en")
+			f.lose(t, voice, a1.ID)
 			f.driver.listErr["tok2"] = &SunoUpstreamError{StatusCode: tc.status, Message: "upstream transient fault"}
 
 			if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
 				VoiceID:    voice.ID,
-				Exclude:    []uuid.UUID{a1.ID},
+				Kind:       VoiceBindNeed,
 				DeadlineAt: time.Now().Add(10 * time.Minute),
 			}); err != nil {
 				t.Fatalf("Rebuild failed instead of switching to healthy acc3: %v", err)
@@ -3363,11 +3609,12 @@ func TestRebuildVoiceClonerTransientErrorDoesNotSwitchOrCoolAccount(t *testing.T
 	a3 := f.addAccount(t, "acc3", 3, "tok3")
 	ctx := context.Background()
 	voice := f.seedVoice(t, key, a1, "en")
+	f.lose(t, voice, a1.ID)
 	f.cloner.errs = []error{errors.New("volcengine temporary 503")}
 
 	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
 		VoiceID:    voice.ID,
-		Exclude:    []uuid.UUID{a1.ID},
+		Kind:       VoiceBindNeed,
 		DeadlineAt: time.Now().Add(10 * time.Minute),
 	}); err == nil {
 		t.Fatal("expected transient cloner error to be returned for retry")
@@ -3455,11 +3702,12 @@ func TestRebuildVoiceUsesTuningFailoverAttemptsAndGroupDispatch(t *testing.T) {
 		}
 	}
 	voice := f.seedVoice(t, key, aOrigin, "en")
+	f.lose(t, voice, aOrigin.ID)
 
 	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
 		VoiceID:    voice.ID,
 		GroupID:    &groupID,
-		Exclude:    []uuid.UUID{aOrigin.ID},
+		Kind:       VoiceBindNeed,
 		DeadlineAt: time.Now().Add(10 * time.Minute),
 	}); err != nil {
 		t.Fatalf("Rebuild with FailoverAttempts=5 failed: %v", err)
@@ -3483,7 +3731,7 @@ func TestRebuildVoiceUsesTuningFailoverAttemptsAndGroupDispatch(t *testing.T) {
 	f.driver.listErr["tok-403-1"] = &SunoUpstreamError{StatusCode: http.StatusForbidden, Message: "generic forbidden"}
 	err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
 		VoiceID:    voice2.ID,
-		Exclude:    []uuid.UUID{aOrigin.ID, accs[0].ID, accs[1].ID, accs[2].ID, accs[3].ID, accs[4].ID},
+		Kind:       VoiceBindNeed,
 		DeadlineAt: time.Now().Add(10 * time.Minute),
 	})
 	if err == nil {

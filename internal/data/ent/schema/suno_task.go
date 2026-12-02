@@ -107,6 +107,10 @@ func (SunoTask) Fields() []ent.Field {
 		field.String("error_message").Default(""),
 		field.Int("credits_used").Default(0),
 		field.JSON("result", &SunoTaskResult{}).Optional(),
+		// When a submission that has not reached Suno is given up: the
+		// clip submit timeout, or the voice wait timeout for a generation
+		// with a voice. NULL for tasks without a submission deadline.
+		field.Time("submit_deadline_at").Optional().Nillable(),
 	}
 }
 
@@ -114,6 +118,7 @@ func (SunoTask) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("api_key_id", "created_at"),
 		index.Fields("status", "updated_at"),
+		index.Fields("status", "submit_deadline_at"),
 	}
 }
 

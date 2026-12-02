@@ -110,6 +110,11 @@ func CreditsUsed(v int) predicate.SunoTask {
 	return predicate.SunoTask(sql.FieldEQ(FieldCreditsUsed, v))
 }
 
+// SubmitDeadlineAt applies equality check predicate on the "submit_deadline_at" field. It's identical to SubmitDeadlineAtEQ.
+func SubmitDeadlineAt(v time.Time) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldEQ(FieldSubmitDeadlineAt, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.SunoTask {
 	return predicate.SunoTask(sql.FieldEQ(FieldCreatedAt, v))
@@ -718,6 +723,56 @@ func ResultIsNil() predicate.SunoTask {
 // ResultNotNil applies the NotNil predicate on the "result" field.
 func ResultNotNil() predicate.SunoTask {
 	return predicate.SunoTask(sql.FieldNotNull(FieldResult))
+}
+
+// SubmitDeadlineAtEQ applies the EQ predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtEQ(v time.Time) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldEQ(FieldSubmitDeadlineAt, v))
+}
+
+// SubmitDeadlineAtNEQ applies the NEQ predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtNEQ(v time.Time) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldNEQ(FieldSubmitDeadlineAt, v))
+}
+
+// SubmitDeadlineAtIn applies the In predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtIn(vs ...time.Time) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldIn(FieldSubmitDeadlineAt, vs...))
+}
+
+// SubmitDeadlineAtNotIn applies the NotIn predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtNotIn(vs ...time.Time) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldNotIn(FieldSubmitDeadlineAt, vs...))
+}
+
+// SubmitDeadlineAtGT applies the GT predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtGT(v time.Time) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldGT(FieldSubmitDeadlineAt, v))
+}
+
+// SubmitDeadlineAtGTE applies the GTE predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtGTE(v time.Time) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldGTE(FieldSubmitDeadlineAt, v))
+}
+
+// SubmitDeadlineAtLT applies the LT predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtLT(v time.Time) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldLT(FieldSubmitDeadlineAt, v))
+}
+
+// SubmitDeadlineAtLTE applies the LTE predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtLTE(v time.Time) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldLTE(FieldSubmitDeadlineAt, v))
+}
+
+// SubmitDeadlineAtIsNil applies the IsNil predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtIsNil() predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldIsNull(FieldSubmitDeadlineAt))
+}
+
+// SubmitDeadlineAtNotNil applies the NotNil predicate on the "submit_deadline_at" field.
+func SubmitDeadlineAtNotNil() predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldNotNull(FieldSubmitDeadlineAt))
 }
 
 // And groups predicates with the AND operator between them.

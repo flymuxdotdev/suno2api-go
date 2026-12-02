@@ -72,14 +72,24 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		}
 	}
 
+	// A generation with a voice may wait for one of its copies to come back
+	// or be rebuilt, longer than a submission otherwise waits for an account.
+	t := uc.currentTuning(ctx)
+	submitWait := t.SubmitTimeout
+	if route.AffinityType == SunoResourceVoice && t.VoiceWaitTimeout > submitWait {
+		submitWait = t.VoiceWaitTimeout
+	}
+	submitDeadline := started.Add(submitWait)
+
 	taskID := uuid.New()
 	if err := uc.pipeline.CreateTask(ctx, &SunoTask{
-		ID:        taskID,
-		RequestID: reqID,
-		APIKeyID:  key.ID,
-		Operation: route.Operation,
-		Model:     route.Model,
-		Status:    ClipUpstreamSubmitted,
+		ID:               taskID,
+		SubmitDeadlineAt: &submitDeadline,
+		RequestID:        reqID,
+		APIKeyID:         key.ID,
+		Operation:        route.Operation,
+		Model:            route.Model,
+		Status:           ClipUpstreamSubmitted,
 	}); err != nil {
 		log.Error("suno gateway persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue generation"), false
@@ -116,7 +126,7 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		Body:        req.Body,
 		StartedAt:   started,
 		Attempt:     1,
-		DeadlineAt:  started.Add(uc.currentTuning(ctx).SubmitTimeout),
+		DeadlineAt:  submitDeadline,
 	}
 	if err := uc.pipeline.EnqueueSubmit(ctx, payload, 0); err != nil {
 		log.Error("suno gateway enqueue submit failed", "request_id", reqID, "task_id", taskID, "err", err)
@@ -218,7 +228,15 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	}
 
 	if !payload.DeadlineAt.IsZero() && now.After(payload.DeadlineAt) {
-		uc.failSubmittedTask(ctx, payload, nil, nil, UsageErrUpstreamError, "submission timed out before upstream accepted the task", ClipErrStageSubmitTimeout)
+		msg := "submission timed out before upstream accepted the task"
+		if payload.Route.AffinityType == SunoResourceVoice && uc.voices != nil {
+			// Say what the voice was waiting for.
+			req := SunoGatewayRequest{Body: payload.Body, Route: &payload.Route}
+			if _, _, why, waiting := uc.voices.SubmitCandidates(ctx, payload.GroupID, payload.Route.AffinityID, &req); waiting && why != "" {
+				msg = "submission timed out waiting for the voice: " + why
+			}
+		}
+		uc.failSubmittedTask(ctx, payload, nil, nil, UsageErrUpstreamError, msg, ClipErrStageSubmitTimeout)
 		return nil
 	}
 
@@ -332,6 +350,9 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		}
 		if markErr != nil {
 			log.Warn("suno submit mark task submitted failed; continuing to persist clips", "task_id", payload.TaskID, "err", markErr)
+		}
+		if route.AffinityType == SunoResourceVoice && uc.voices != nil {
+			uc.voices.TouchVoice(sctx, route.AffinityID)
 		}
 
 		uc.recordSuccess(sctx, acc.ID)

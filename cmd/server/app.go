@@ -54,7 +54,10 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	tuningStore := biz.NewSunoTuningStore(settingRepo)
 	modelMappingStore := biz.NewSunoModelMappingStore(settingRepo)
 
-	sunoAccountRepo := data.NewSunoAccountRepo(d)
+	// Every change that takes an account out of service queues a look at
+	// the voices on it, whoever writes the change.
+	sunoVoiceQueue := data.NewSunoVoiceQueue(d, tuningStore)
+	sunoAccountRepo := biz.ObserveSunoAccountRepo(data.NewSunoAccountRepo(d), sunoVoiceQueue, tuningStore)
 	sunoAccountStateRepo := data.NewSunoAccountStateRepo(d)
 	sunoOAuthClient := data.NewSunoOAuthClient()
 	sunoGroupRepo := data.NewSunoGroupRepo(d)
@@ -120,7 +123,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 		sunoDrivers,
 		biz.NewDynamicVoiceCloner(settingRepo, box, voiceClonerFactory),
 		audioConverter,
-		data.NewSunoVoiceQueue(d, tuningStore),
+		sunoVoiceQueue,
 		sunoUsageLogRepo,
 	)
 	sunoVoiceUC.UseTuningSource(tuningStore)

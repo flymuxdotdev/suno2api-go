@@ -4683,6 +4683,36 @@
             "type": "integer",
             "description": "Background clip sweep interval in seconds (>= 60).",
             "format": "int32"
+          },
+          "voiceInstancesPerGroup": {
+            "type": "integer",
+            "description": "Upstream accounts in each key group that keep a ready copy (persona) of a\n gateway voice, so a generation can fail over between them (1..10; default 2).",
+            "format": "int32"
+          },
+          "voiceIdleAfterSeconds": {
+            "type": "integer",
+            "description": "A voice unused this long is idle: its copies are no longer refilled\n (seconds, >= 86400; default 604800).",
+            "format": "int32"
+          },
+          "voiceDormantAfterSeconds": {
+            "type": "integer",
+            "description": "A voice unused this long is dormant: its Suno personas may be moved to the\n Suno trash to free voice slots, and are restored on next use\n (seconds, > voice_idle_after_seconds; default 2592000).",
+            "format": "int32"
+          },
+          "voiceSlotReleaseThresholdPercent": {
+            "type": "integer",
+            "description": "An account whose voice persona slots are fuller than this percentage has\n slots freed from its least recently used idle and dormant voices\n (50..100; default 90).",
+            "format": "int32"
+          },
+          "voiceDormantSweepIntervalSeconds": {
+            "type": "integer",
+            "description": "How often dormant voices' personas are moved to the trash proactively\n (seconds; 0 = off, the default, otherwise >= 3600).",
+            "format": "int32"
+          },
+          "voiceWaitTimeoutSeconds": {
+            "type": "integer",
+            "description": "How long a generation that uses a voice may wait for the voice to become\n usable before it ends as submit_timeout (seconds,\n >= clip_submit_timeout_seconds and <= 3600; default 900).",
+            "format": "int32"
           }
         },
         "required": [
@@ -4704,7 +4734,13 @@
           "clipPollAttemptTimeoutSeconds",
           "clipIngestAttemptTimeoutSeconds",
           "clipStaleAfterSeconds",
-          "maintenanceClipSweepIntervalSeconds"
+          "maintenanceClipSweepIntervalSeconds",
+          "voiceInstancesPerGroup",
+          "voiceIdleAfterSeconds",
+          "voiceDormantAfterSeconds",
+          "voiceSlotReleaseThresholdPercent",
+          "voiceDormantSweepIntervalSeconds",
+          "voiceWaitTimeoutSeconds"
         ]
       },
       "SystemSettings": {

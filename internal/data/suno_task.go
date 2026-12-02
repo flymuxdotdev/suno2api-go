@@ -49,7 +49,8 @@ func (r *sunoTaskRepo) Create(ctx context.Context, t *biz.SunoTask) error {
 		SetStatus(status).
 		SetErrorStage(t.ErrorStage).
 		SetErrorMessage(t.ErrorMessage).
-		SetCreditsUsed(t.CreditsUsed)
+		SetCreditsUsed(t.CreditsUsed).
+		SetNillableSubmitDeadlineAt(t.SubmitDeadlineAt)
 	if res := toSchemaTaskResult(t.Result); res != nil {
 		q.SetResult(res)
 	}
@@ -168,7 +169,7 @@ func (r *sunoTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd biz.S
 	return task, applied, nil
 }
 
-func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before time.Time, limit int) ([]*biz.SunoTask, error) {
+func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before, deadlineBefore time.Time, limit int) ([]*biz.SunoTask, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -181,13 +182,20 @@ func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before time.Time,
 	})
 	rows, err := r.data.db.SunoTask.Query().
 		Where(
-			sunotask.UpdatedAtLT(before),
 			sunotask.Or(
+				// An unsubmitted task is stale once its own submission
+				// deadline has passed by the grace, or, without one, once
+				// nothing was written to it for the clip submit timeout.
 				sunotask.And(
 					sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
 					sunotask.AccountIDIsNil(),
+					sunotask.Or(
+						sunotask.SubmitDeadlineAtLT(deadlineBefore),
+						sunotask.And(sunotask.SubmitDeadlineAtIsNil(), sunotask.UpdatedAtLT(before)),
+					),
 				),
 				sunotask.And(
+					sunotask.UpdatedAtLT(before),
 					sunotask.OperationIn("midi", "lyrics"),
 					sunotask.StatusNotIn(
 						biz.ClipUpstreamComplete,
@@ -196,6 +204,7 @@ func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before time.Time,
 					),
 				),
 				sunotask.And(
+					sunotask.UpdatedAtLT(before),
 					sunotask.StatusEQ(biz.ClipUpstreamQueued),
 					noClips,
 				),
@@ -219,19 +228,20 @@ func sunoTaskToBiz(row *ent.SunoTask) *biz.SunoTask {
 		return nil
 	}
 	return &biz.SunoTask{
-		ID:           row.ID,
-		RequestID:    row.RequestID,
-		APIKeyID:     row.APIKeyID,
-		AccountID:    row.AccountID,
-		Operation:    row.Operation,
-		Model:        row.Model,
-		Status:       row.Status,
-		ErrorStage:   row.ErrorStage,
-		ErrorMessage: row.ErrorMessage,
-		CreditsUsed:  row.CreditsUsed,
-		Result:       fromSchemaTaskResult(row.Result),
-		CreatedAt:    row.CreatedAt,
-		UpdatedAt:    row.UpdatedAt,
+		ID:               row.ID,
+		RequestID:        row.RequestID,
+		APIKeyID:         row.APIKeyID,
+		AccountID:        row.AccountID,
+		Operation:        row.Operation,
+		Model:            row.Model,
+		Status:           row.Status,
+		ErrorStage:       row.ErrorStage,
+		ErrorMessage:     row.ErrorMessage,
+		CreditsUsed:      row.CreditsUsed,
+		Result:           fromSchemaTaskResult(row.Result),
+		SubmitDeadlineAt: row.SubmitDeadlineAt,
+		CreatedAt:        row.CreatedAt,
+		UpdatedAt:        row.UpdatedAt,
 	}
 }
 

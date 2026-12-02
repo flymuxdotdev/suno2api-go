@@ -130,6 +130,11 @@ func BindLeaseUntil(v time.Time) predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldEQ(FieldBindLeaseUntil, v))
 }
 
+// LastUsedAt applies equality check predicate on the "last_used_at" field. It's identical to LastUsedAtEQ.
+func LastUsedAt(v time.Time) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldLastUsedAt, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldEQ(FieldCreatedAt, v))
@@ -988,6 +993,56 @@ func BindLeaseUntilIsNil() predicate.SunoVoice {
 // BindLeaseUntilNotNil applies the NotNil predicate on the "bind_lease_until" field.
 func BindLeaseUntilNotNil() predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldNotNull(FieldBindLeaseUntil))
+}
+
+// LastUsedAtEQ applies the EQ predicate on the "last_used_at" field.
+func LastUsedAtEQ(v time.Time) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldLastUsedAt, v))
+}
+
+// LastUsedAtNEQ applies the NEQ predicate on the "last_used_at" field.
+func LastUsedAtNEQ(v time.Time) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNEQ(FieldLastUsedAt, v))
+}
+
+// LastUsedAtIn applies the In predicate on the "last_used_at" field.
+func LastUsedAtIn(vs ...time.Time) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldIn(FieldLastUsedAt, vs...))
+}
+
+// LastUsedAtNotIn applies the NotIn predicate on the "last_used_at" field.
+func LastUsedAtNotIn(vs ...time.Time) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNotIn(FieldLastUsedAt, vs...))
+}
+
+// LastUsedAtGT applies the GT predicate on the "last_used_at" field.
+func LastUsedAtGT(v time.Time) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGT(FieldLastUsedAt, v))
+}
+
+// LastUsedAtGTE applies the GTE predicate on the "last_used_at" field.
+func LastUsedAtGTE(v time.Time) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGTE(FieldLastUsedAt, v))
+}
+
+// LastUsedAtLT applies the LT predicate on the "last_used_at" field.
+func LastUsedAtLT(v time.Time) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLT(FieldLastUsedAt, v))
+}
+
+// LastUsedAtLTE applies the LTE predicate on the "last_used_at" field.
+func LastUsedAtLTE(v time.Time) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLTE(FieldLastUsedAt, v))
+}
+
+// LastUsedAtIsNil applies the IsNil predicate on the "last_used_at" field.
+func LastUsedAtIsNil() predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldIsNull(FieldLastUsedAt))
+}
+
+// LastUsedAtNotNil applies the NotNil predicate on the "last_used_at" field.
+func LastUsedAtNotNil() predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNotNull(FieldLastUsedAt))
 }
 
 // And groups predicates with the AND operator between them.

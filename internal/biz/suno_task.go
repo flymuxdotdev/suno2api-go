@@ -105,8 +105,11 @@ type SunoTask struct {
 	ErrorMessage string
 	CreditsUsed  int
 	Result       *SunoTaskResult
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// SubmitDeadlineAt is when a submission that has not reached Suno is
+	// given up; nil for tasks without one.
+	SubmitDeadlineAt *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // IsTerminal reports whether the task has reached a final status.
@@ -165,11 +168,13 @@ type SunoTaskRepo interface {
 	// task is already terminal (complete/error/unknown) or violates
 	// OnlyUnsubmitted.
 	UpdateStatus(ctx context.Context, id uuid.UUID, upd SunoTaskUpdate) (*SunoTask, bool, error)
-	// ListStaleSubmitted returns non-terminal tasks needing sweep recovery
-	// last updated before `before`, oldest first, up to limit:
-	// unsubmitted tasks (status=submitted, account_id IS NULL), queued
-	// generation tasks with zero persisted clips, and non-terminal MIDI tasks.
-	ListStaleSubmitted(ctx context.Context, before time.Time, limit int) ([]*SunoTask, error)
+	// ListStaleSubmitted returns non-terminal tasks needing sweep recovery,
+	// oldest first, up to limit: unsubmitted tasks (status=submitted,
+	// account_id IS NULL) whose submit deadline is before deadlineBefore
+	// (or, without one, last updated before `before`), and, last updated
+	// before `before`, queued generation tasks with zero persisted clips and
+	// non-terminal MIDI tasks.
+	ListStaleSubmitted(ctx context.Context, before, deadlineBefore time.Time, limit int) ([]*SunoTask, error)
 	// ListUnsettled returns submitted, non-terminal tasks last updated
 	// before `before` whose clips have all reached a terminal upstream
 	// status: the event that should have closed them was lost. Oldest

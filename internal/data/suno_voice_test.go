@@ -44,10 +44,13 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		if stored.State != biz.VoiceStateReady || stored.Language != "en" || stored.Name != "My voice" {
 			t.Errorf("voice = %+v", stored)
 		}
-		ready, err := repo.ReadyVoiceInstance(ctx, voice.ID)
+		ready, err := repo.ReadyVoiceInstances(ctx, voice.ID)
 		must(t, err)
-		if ready == nil || ready.AccountID != acc1 || ready.Generation != 1 || ready.NativePersonaID != "persona-1" {
-			t.Errorf("instance = %+v; want the first one ready", ready)
+		if len(ready) != 1 || ready[0].AccountID != acc1 || ready[0].Generation != 1 || ready[0].NativePersonaID != "persona-1" {
+			t.Errorf("instances = %+v; want the first one ready", ready)
+		}
+		if stored.LastUsedAt == nil {
+			t.Errorf("voice = %+v; want it used as it is enrolled", stored)
 		}
 		rec, err := enrolments.GetVoiceRecording(ctx, "rec-1")
 		must(t, err)
@@ -72,8 +75,9 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		must(t, enrolments.CreateVoiceVerification(ctx, &biz.SunoVoiceVerification{
 			ID: "ver-2", AccountID: acc1, APIKeyID: keyID, VoiceRecordingID: "rec-2", PhraseID: "phrase-2",
 		}))
-		taken, err := repo.ReadyVoiceInstance(ctx, firstVoiceID)
+		takenAll, err := repo.ReadyVoiceInstances(ctx, firstVoiceID)
 		must(t, err)
+		taken := takenAll[0]
 
 		// The voice is stored and then its instance is not: the instance's
 		// ID is the first voice's.
@@ -104,7 +108,7 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("a voice has one ready instance", func(t *testing.T) {
+	t.Run("a voice keeps one ready instance per account", func(t *testing.T) {
 		now := time.Now().UTC()
 		voiceID := uuid.New()
 		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
@@ -114,7 +118,7 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 			&biz.SunoVoice{ID: voiceID, APIKeyID: keyID, SourceRecordingID: "rec-3", Name: "Third", Language: "en"},
 			&biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc1, NativePersonaID: "persona-3", SourceRecordingID: "rec-3"}, ""))
 
-		// Rebuilt on the other account, by the other replica.
+		// Copied to the other account, by the other replica: both stay ready.
 		second, err := other.PublishVoiceInstance(ctx, voiceID, acc2, "persona-4", "rec-4", now)
 		must(t, err)
 		if second.Status != biz.VoiceInstanceReady || second.Generation != 2 {
@@ -122,28 +126,45 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		}
 		first, err := repo.VoiceInstanceOnAccount(ctx, voiceID, acc1)
 		must(t, err)
-		if first.Status != biz.VoiceInstanceUnavailable || first.UnavailableReason != "superseded" {
-			t.Errorf("the first instance = %+v; want it superseded", first)
+		if first.Status != biz.VoiceInstanceReady {
+			t.Errorf("the first instance = %+v; want it kept", first)
+		}
+		ready, err := other.ReadyVoiceInstances(ctx, voiceID)
+		must(t, err)
+		if len(ready) != 2 {
+			t.Fatalf("ready instances = %+v; want one on each account", ready)
 		}
 
-		// Back on the first account: its persona is on record, so no new
-		// instance is made.
+		// A new persona on the same account takes the place of the old one.
+		replaced, err := repo.PublishVoiceInstance(ctx, voiceID, acc2, "persona-4b", "rec-4b", now)
+		must(t, err)
+		if replaced.Generation != 3 {
+			t.Errorf("replaced = %+v; want generation 3", replaced)
+		}
+		all, err := repo.VoiceInstances(ctx, voiceID)
+		must(t, err)
+		superseded := 0
+		for _, inst := range all {
+			if inst.NativePersonaID == "persona-4" && inst.UnavailableReason == biz.VoiceInstanceSuperseded {
+				superseded++
+			}
+		}
+		if superseded != 1 || len(all) != 3 {
+			t.Errorf("instances = %+v; want persona-4 superseded", all)
+		}
+
+		// The same persona published again on its account is the same row.
 		again, err := repo.PublishVoiceInstance(ctx, voiceID, acc1, "persona-3", "rec-5", now)
 		must(t, err)
-		if again.ID != first.ID || again.Generation != 3 || again.SourceRecordingID != "rec-5" {
-			t.Errorf("published again = %+v; want the first instance back, generation 3", again)
+		if again.ID != first.ID || again.Generation != 4 || again.SourceRecordingID != "rec-5" {
+			t.Errorf("published again = %+v; want the first instance, generation 4", again)
 		}
-		ready, err := other.ReadyVoiceInstance(ctx, voiceID)
-		must(t, err)
-		if ready == nil || ready.AccountID != acc1 {
-			t.Errorf("ready instance = %+v; want the first account's", ready)
-		}
-		// The database itself refuses a second ready instance.
+		// The database itself refuses a second ready instance on an account.
 		_, err = d.db.SunoVoiceInstance.Create().
-			SetID(uuid.New()).SetVoiceID(voiceID).SetAccountID(uuid.New()).SetNativePersonaID("persona-x").
+			SetID(uuid.New()).SetVoiceID(voiceID).SetAccountID(acc1).SetNativePersonaID("persona-x").
 			SetSourceRecordingID("rec-x").SetStatus(biz.VoiceInstanceReady).Save(ctx)
 		if err == nil {
-			t.Error("the database took a second ready instance")
+			t.Error("the database took a second ready instance on one account")
 		}
 		// A persona on record for another voice is not taken over.
 		otherVoice := uuid.New()
@@ -156,10 +177,114 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		if _, err := repo.PublishVoiceInstance(ctx, otherVoice, acc1, "persona-3", "rec-6", now); err == nil {
 			t.Error("a voice was published with another voice's persona")
 		}
-		ready, err = repo.ReadyVoiceInstance(ctx, voiceID)
+		onAcc1, err := repo.ReadyVoiceInstancesOnAccount(ctx, acc1)
 		must(t, err)
-		if ready == nil || ready.AccountID != acc1 {
-			t.Errorf("ready instance = %+v; the failed publish must change nothing", ready)
+		found := false
+		for _, inst := range onAcc1 {
+			found = found || (inst.VoiceID == voiceID && inst.NativePersonaID == "persona-3")
+			if inst.VoiceID == otherVoice {
+				t.Errorf("the failed publish left %+v on the first account", inst)
+			}
+		}
+		if !found {
+			t.Errorf("instances on the first account = %+v; want persona-3", onAcc1)
+		}
+	})
+
+	t.Run("an evicted instance is restored, or forgotten", func(t *testing.T) {
+		now := time.Now().UTC()
+		voiceID := uuid.New()
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+			ID: "rec-ev", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-ev", VocalEndS: 12,
+		}))
+		instID := uuid.New()
+		must(t, repo.EnrolVoice(ctx,
+			&biz.SunoVoice{ID: voiceID, APIKeyID: keyID, SourceRecordingID: "rec-ev", Name: "Evicted", Language: "en"},
+			&biz.SunoVoiceInstance{ID: instID, AccountID: acc1, NativePersonaID: "persona-ev", SourceRecordingID: "rec-ev"}, ""))
+
+		taken, err := repo.MarkVoiceInstanceUnavailable(ctx, instID, biz.VoiceInstanceEvicted, now)
+		must(t, err)
+		again, err := other.MarkVoiceInstanceUnavailable(ctx, instID, biz.VoiceInstanceEvicted, now)
+		must(t, err)
+		if !taken || again {
+			t.Fatalf("marked = %v then %v; want only the first replica to take it", taken, again)
+		}
+		restored, err := repo.RestoreEvictedVoiceInstance(ctx, instID, now)
+		must(t, err)
+		if restored == nil || restored.Status != biz.VoiceInstanceReady || restored.UnavailableReason != "" {
+			t.Fatalf("restored = %+v; want it ready", restored)
+		}
+		if twice, err := other.RestoreEvictedVoiceInstance(ctx, instID, now); err != nil || twice != nil {
+			t.Fatalf("restored twice = %+v, %v; want nothing the second time", twice, err)
+		}
+
+		_, err = repo.MarkVoiceInstanceUnavailable(ctx, instID, biz.VoiceInstanceEvicted, now)
+		must(t, err)
+		// Another persona of the voice was published on the account meanwhile:
+		// the evicted one is not brought back next to it.
+		_, err = repo.PublishVoiceInstance(ctx, voiceID, acc1, "persona-ev2", "rec-ev", now)
+		must(t, err)
+		if restored, err := repo.RestoreEvictedVoiceInstance(ctx, instID, now); err != nil || restored != nil {
+			t.Fatalf("restored = %+v, %v; want nothing while the account has a ready one", restored, err)
+		}
+		must(t, repo.ForgetEvictedVoiceInstance(ctx, instID, now))
+		inst, err := d.db.SunoVoiceInstance.Get(ctx, instID)
+		must(t, err)
+		if inst.UnavailableReason != biz.VoiceInstancePersonaMissing {
+			t.Errorf("forgotten = %+v; want persona_missing", inst)
+		}
+	})
+
+	t.Run("idle voices are evicted least recently used first", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		acc := uuid.New()
+		mk := func(name string, used time.Time) uuid.UUID {
+			id := uuid.New()
+			must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+				ID: "rec-lru-" + name, AccountID: acc, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-lru-" + name, VocalEndS: 12,
+			}))
+			must(t, repo.EnrolVoice(ctx,
+				&biz.SunoVoice{ID: id, APIKeyID: keyID, SourceRecordingID: "rec-lru-" + name, Name: name, Language: "en"},
+				&biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc, NativePersonaID: "persona-lru-" + name, SourceRecordingID: "rec-lru-" + name}, ""))
+			_, err := d.db.SunoVoice.UpdateOneID(id).SetLastUsedAt(used).Save(ctx)
+			must(t, err)
+			return id
+		}
+		oldest := mk("oldest", now.Add(-60*24*time.Hour))
+		older := mk("older", now.Add(-10*24*time.Hour))
+		active := mk("active", now.Add(-time.Hour))
+
+		got, err := repo.EvictionCandidatesOnAccount(ctx, acc, now.Add(-7*24*time.Hour), 10)
+		must(t, err)
+		if len(got) != 2 || got[0].VoiceID != oldest || got[1].VoiceID != older {
+			t.Fatalf("eviction candidates = %+v; want the two idle voices, oldest first", got)
+		}
+		dormant, err := repo.DormantVoiceInstances(ctx, now.Add(-30*24*time.Hour), 10)
+		must(t, err)
+		for _, inst := range dormant {
+			if inst.VoiceID == older || inst.VoiceID == active {
+				t.Errorf("dormant = %+v; only voices unused for 30 days are dormant", dormant)
+			}
+		}
+
+		// A use is written at most once an interval.
+		must(t, repo.TouchVoiceUsed(ctx, active, now, time.Hour))
+		v, err := repo.GetVoice(ctx, active)
+		must(t, err)
+		if !v.LastUsedAt.Equal(now.Add(-time.Hour)) && !v.LastUsedAt.Equal(now) {
+			t.Fatalf("last used = %v", v.LastUsedAt)
+		}
+		must(t, repo.TouchVoiceUsed(ctx, older, now, time.Hour))
+		v, err = repo.GetVoice(ctx, older)
+		must(t, err)
+		if v.LastUsedAt == nil || !v.LastUsedAt.Equal(now) {
+			t.Fatalf("last used = %v; want it touched", v.LastUsedAt)
+		}
+		must(t, repo.TouchVoiceUsed(ctx, older, now.Add(time.Minute), time.Hour))
+		v, err = repo.GetVoice(ctx, older)
+		must(t, err)
+		if !v.LastUsedAt.Equal(now) {
+			t.Fatalf("last used = %v; want it left within the interval", v.LastUsedAt)
 		}
 	})
 
@@ -273,10 +398,10 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 			got.ImageURL != "https://cdn2.suno.ai/image_clip-root-99.jpeg" {
 			t.Fatalf("GetVoice clip voice = %+v", got)
 		}
-		ready, err := repo.ReadyVoiceInstance(ctx, clipVoiceID)
+		ready, err := repo.ReadyVoiceInstances(ctx, clipVoiceID)
 		must(t, err)
-		if ready == nil || ready.AccountID != acc1 || ready.NativePersonaID != "native-clip-vox-99" {
-			t.Fatalf("ReadyVoiceInstance = %+v", ready)
+		if len(ready) != 1 || ready[0].AccountID != acc1 || ready[0].NativePersonaID != "native-clip-vox-99" {
+			t.Fatalf("ReadyVoiceInstances = %+v", ready)
 		}
 	})
 

@@ -43,8 +43,10 @@ type SunoTask struct {
 	// CreditsUsed holds the value of the "credits_used" field.
 	CreditsUsed int `json:"credits_used,omitempty"`
 	// Result holds the value of the "result" field.
-	Result       *schema.SunoTaskResult `json:"result,omitempty"`
-	selectValues sql.SelectValues
+	Result *schema.SunoTaskResult `json:"result,omitempty"`
+	// SubmitDeadlineAt holds the value of the "submit_deadline_at" field.
+	SubmitDeadlineAt *time.Time `json:"submit_deadline_at,omitempty"`
+	selectValues     sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -60,7 +62,7 @@ func (*SunoTask) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case sunotask.FieldRequestID, sunotask.FieldOperation, sunotask.FieldModel, sunotask.FieldStatus, sunotask.FieldErrorStage, sunotask.FieldErrorMessage:
 			values[i] = new(sql.NullString)
-		case sunotask.FieldCreatedAt, sunotask.FieldUpdatedAt:
+		case sunotask.FieldCreatedAt, sunotask.FieldUpdatedAt, sunotask.FieldSubmitDeadlineAt:
 			values[i] = new(sql.NullTime)
 		case sunotask.FieldID, sunotask.FieldAPIKeyID:
 			values[i] = new(uuid.UUID)
@@ -160,6 +162,13 @@ func (_m *SunoTask) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field result: %w", err)
 				}
 			}
+		case sunotask.FieldSubmitDeadlineAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field submit_deadline_at", values[i])
+			} else if value.Valid {
+				_m.SubmitDeadlineAt = new(time.Time)
+				*_m.SubmitDeadlineAt = value.Time
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -233,6 +242,11 @@ func (_m *SunoTask) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("result=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Result))
+	builder.WriteString(", ")
+	if v := _m.SubmitDeadlineAt; v != nil {
+		builder.WriteString("submit_deadline_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

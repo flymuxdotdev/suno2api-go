@@ -65,6 +65,23 @@ const (
 	VoiceInstanceUnavailable = "unavailable"
 )
 
+// Why an instance is unavailable (suno_voice_instances.unavailable_reason).
+// Nothing else takes an instance out of service: whether its account can be
+// used is read from the account each time, so an instance comes back by
+// itself once its account does.
+const (
+	// VoiceInstanceAccountDeleted: its account was deleted.
+	VoiceInstanceAccountDeleted = "account_deleted"
+	// VoiceInstancePersonaMissing: Suno no longer has its persona.
+	VoiceInstancePersonaMissing = "persona_missing"
+	// VoiceInstanceEvicted: the gateway moved its persona to Suno's trash
+	// to free a voice slot; undoing that restores it.
+	VoiceInstanceEvicted = "evicted"
+	// VoiceInstanceSuperseded: a newer persona of the voice took its place
+	// on the same account.
+	VoiceInstanceSuperseded = "superseded"
+)
+
 // Verification statuses (suno_voice_verifications.status).
 const (
 	VoiceVerificationPending  = "pending"
@@ -172,8 +189,19 @@ type SunoVoice struct {
 	State             string
 	ErrorMessage      string
 	BindLeaseUntil    *time.Time
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// LastUsedAt is when a generation last used the voice (written at most
+	// hourly); nil until the first one.
+	LastUsedAt *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// lastActivity is when the voice was last used, or created when it never was.
+func (v *SunoVoice) lastActivity() time.Time {
+	if v.LastUsedAt != nil && v.LastUsedAt.After(v.CreatedAt) {
+		return *v.LastUsedAt
+	}
+	return v.CreatedAt
 }
 
 // SunoVoiceInstance is one upstream persona implementing a SunoVoice.
@@ -246,16 +274,42 @@ type SunoVoiceRepo interface {
 	AcquireBindLease(ctx context.Context, id uuid.UUID, now, until time.Time) (bool, error)
 	// ReleaseBindLease drops a lease that runs out at until.
 	ReleaseBindLease(ctx context.Context, id uuid.UUID, until time.Time) error
-	// ReadyVoiceInstance returns the instance currently implementing the
-	// voice, or nil when there is none.
-	ReadyVoiceInstance(ctx context.Context, voiceID uuid.UUID) (*SunoVoiceInstance, error)
+	// ReadyVoiceInstances returns the voice's ready instances, at most one
+	// per account, oldest first.
+	ReadyVoiceInstances(ctx context.Context, voiceID uuid.UUID) ([]*SunoVoiceInstance, error)
+	// ReadyVoiceInstancesOnAccount returns every voice's ready instance on
+	// the account.
+	ReadyVoiceInstancesOnAccount(ctx context.Context, accountID uuid.UUID) ([]*SunoVoiceInstance, error)
 	// VoiceInstanceOnAccount returns the voice's newest instance on the
 	// account, whatever its status, or nil when there is none.
 	VoiceInstanceOnAccount(ctx context.Context, voiceID, accountID uuid.UUID) (*SunoVoiceInstance, error)
-	MarkVoiceInstanceUnavailable(ctx context.Context, instanceID uuid.UUID, reason string, at time.Time) error
-	// PublishVoiceInstance makes the instance the ready one: any instance
-	// that was ready becomes unavailable, and the voice becomes ready again.
+	// MarkVoiceInstanceUnavailable takes a ready instance out of service
+	// for reason. False when it was no longer ready.
+	MarkVoiceInstanceUnavailable(ctx context.Context, instanceID uuid.UUID, reason string, at time.Time) (bool, error)
+	// VoiceInstances returns all the voice's instances, whatever their
+	// status, newest first.
+	VoiceInstances(ctx context.Context, voiceID uuid.UUID) ([]*SunoVoiceInstance, error)
+	// RestoreEvictedVoiceInstance puts an evicted instance back in service,
+	// when its account holds no other ready instance of the voice. Nil when
+	// it was not evicted any more or the account has one.
+	RestoreEvictedVoiceInstance(ctx context.Context, instanceID uuid.UUID, at time.Time) (*SunoVoiceInstance, error)
+	// ForgetEvictedVoiceInstance records that an evicted instance's persona
+	// is gone for good (VoiceInstancePersonaMissing).
+	ForgetEvictedVoiceInstance(ctx context.Context, instanceID uuid.UUID, at time.Time) error
+	// PublishVoiceInstance makes the persona a ready instance of the voice
+	// on the account: an instance of the voice that was ready on the same
+	// account is superseded, those on other accounts are left alone, and
+	// the voice becomes ready again.
 	PublishVoiceInstance(ctx context.Context, voiceID, accountID uuid.UUID, nativePersonaID, sourceRecordingID string, at time.Time) (*SunoVoiceInstance, error)
+	// TouchVoiceUsed records that a generation used the voice at at, unless
+	// that was already recorded less than minInterval before.
+	TouchVoiceUsed(ctx context.Context, voiceID uuid.UUID, at time.Time, minInterval time.Duration) error
+	// EvictionCandidatesOnAccount returns ready instances on the account of
+	// voices last active before idleBefore, least recently active first.
+	EvictionCandidatesOnAccount(ctx context.Context, accountID uuid.UUID, idleBefore time.Time, limit int) ([]*SunoVoiceInstance, error)
+	// DormantVoiceInstances returns ready instances of voices last active
+	// before dormantBefore, least recently active first.
+	DormantVoiceInstances(ctx context.Context, dormantBefore time.Time, limit int) ([]*SunoVoiceInstance, error)
 }
 
 // SunoVoiceEnrolmentRepo stores what the enrolment steps produce.
@@ -331,6 +385,11 @@ const (
 	TaskSunoVoiceFromAudio = "suno:voice_from_audio"
 	// TaskSunoVoiceBind rebuilds a voice on another upstream account.
 	TaskSunoVoiceBind = "suno:voice_bind"
+	// TaskSunoVoiceAccountCheck looks at the voices of an account that can
+	// no longer be used, and tops their copies up elsewhere.
+	TaskSunoVoiceAccountCheck = "suno:voice_account_check"
+	// TaskSunoVoiceDormantSweep frees the voice slots of dormant voices.
+	TaskSunoVoiceDormantSweep = "suno:voice_dormant_sweep"
 	// TaskSunoPruneVoiceRecordings deletes the samples of recordings that
 	// never became a voice.
 	TaskSunoPruneVoiceRecordings = "suno:prune_voice_recordings"
@@ -402,19 +461,59 @@ func VoicePendingSampleKey(taskID uuid.UUID) string {
 	return "voices/pending/" + taskID.String() + "/sample.wav"
 }
 
-// SunoVoiceBindPayload asks for one rebuild of a voice.
+// What a rebuild is for (SunoVoiceBindPayload.Kind).
+const (
+	// VoiceBindFill tops an active voice's copies in a group up to
+	// SunoTuning.VoiceInstancesPerGroup, one copy a task.
+	VoiceBindFill = "fill"
+	// VoiceBindNeed gives a group the copy a waiting generation needs: one
+	// on an account of the group serving the model asked for.
+	VoiceBindNeed = "need"
+	// VoiceBindExtra adds a copy while every copy in the group is cooling
+	// down for longer than a submission can wait, up to twice the copies.
+	VoiceBindExtra = "extra"
+)
+
+// SunoVoiceBindPayload asks for one rebuild of a voice. Accounts that hold a
+// ready instance of the voice are never chosen.
 type SunoVoiceBindPayload struct {
 	VoiceID uuid.UUID `json:"voice_id"`
 	// GroupID restricts the accounts to those of the client key's group.
 	GroupID *uuid.UUID `json:"group_id,omitempty"`
-	// Exclude lists accounts the voice must not be rebuilt on.
-	Exclude    []uuid.UUID `json:"exclude,omitempty"`
-	DeadlineAt time.Time   `json:"deadline_at"`
+	Kind    string     `json:"kind"`
+	// Step tells apart the rebuilds a fill queues one after another.
+	Step       int       `json:"step,omitempty"`
+	DeadlineAt time.Time `json:"deadline_at"`
 	// RequiredModel (Studio MV) and Model (the /v0/ alias asked for) limit
-	// the rebuild to accounts that serve the model a generation needed and
-	// the voice's account did not.
+	// the rebuild to accounts that serve the model a generation needs.
 	RequiredModel string `json:"required_model,omitempty"`
 	Model         string `json:"model,omitempty"`
+}
+
+// What happened to an account that makes its voices looked at
+// (SunoVoiceAccountCheckPayload.Kind).
+const (
+	// VoiceAccountDeleted: the account was deleted.
+	VoiceAccountDeleted = "deleted"
+	// VoiceAccountUnusable: the account went into error, was disabled, ran
+	// out of credits or cools down for longer than a submission waits.
+	VoiceAccountUnusable = "unusable"
+	// VoiceAccountRegrouped: the account left a group.
+	VoiceAccountRegrouped = "regrouped"
+	// VoiceAccountReimported: the account's session was replaced, maybe by
+	// another Suno user's: its personas are checked with Suno.
+	VoiceAccountReimported = "reimported"
+)
+
+// SunoVoiceAccountCheckPayload asks to look at the voices on one account.
+type SunoVoiceAccountCheckPayload struct {
+	AccountID uuid.UUID `json:"account_id"`
+	Kind      string    `json:"kind"`
+	// Groups are the key groups whose copies may have dropped (nil names
+	// keys without a group).
+	Groups []*uuid.UUID `json:"groups"`
+	// Bucket tells apart checks of one account in different periods.
+	Bucket int64 `json:"bucket"`
 }
 
 // SunoVoiceQueue queues voice tasks.
@@ -424,8 +523,11 @@ type SunoVoiceQueue interface {
 	// EnqueueVoiceFromAudio queues asynchronous vocal extraction & voice creation from a clip.
 	EnqueueVoiceFromAudio(ctx context.Context, p SunoVoiceFromAudioPayload, delay time.Duration) error
 	// EnqueueVoiceBind queues a rebuild; a queued or running rebuild of the
-	// same voice makes it a no-op.
+	// same voice, group, kind, model and cycle makes it a no-op.
 	EnqueueVoiceBind(ctx context.Context, p SunoVoiceBindPayload, delay time.Duration) error
+	// EnqueueVoiceAccountCheck queues a look at an account's voices; one
+	// queued for the same account, kind and bucket makes it a no-op.
+	EnqueueVoiceAccountCheck(ctx context.Context, p SunoVoiceAccountCheckPayload) error
 }
 
 // SunoClipVocalRequest extracts dry vocals from a completed Suno clip via
@@ -458,6 +560,10 @@ type SunoVoiceClient interface {
 	// personas it may hold.
 	ListVoicePersonas(ctx context.Context, in SunoUpstreamRequest) (*SunoPersonaList, error)
 	GetVoicePersona(ctx context.Context, in SunoUpstreamRequest, personaID string) (*SunoPersona, error)
+	// TrashVoicePersona moves a persona to Suno's trash, which frees its
+	// voice slot at once, or with undo brings it back (0 credits either way;
+	// live-verified 2026-12-02). A trashed persona reads as 404.
+	TrashVoicePersona(ctx context.Context, in SunoUpstreamRequest, personaID string, undo bool) error
 	// GetVoiceVerificationPhrase returns the short-lived phrase a customer
 	// reads aloud to verify a recording.
 	GetVoiceVerificationPhrase(ctx context.Context, in SunoUpstreamRequest, language string) (*SunoVoicePhrase, error)

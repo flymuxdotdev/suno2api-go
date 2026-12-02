@@ -3,10 +3,14 @@ package data
 import (
 	"context"
 	"errors"
+	"sort"
 	"time"
+
+	"entgo.io/ent/dialect/sql"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
+	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
@@ -46,6 +50,7 @@ func (r *sunoVoiceRepo) EnrolVoice(ctx context.Context, v *biz.SunoVoice, inst *
 		SetDescription(v.Description).
 		SetLanguage(v.Language).
 		SetState(biz.VoiceStateReady).
+		SetLastUsedAt(time.Now()).
 		Exec(ctx); err != nil {
 		return err
 	}
@@ -139,6 +144,7 @@ func (r *sunoVoiceRepo) EnrolClipVoice(ctx context.Context, v *biz.SunoVoice, in
 		SetDescription(v.Description).
 		SetLanguage(v.Language).
 		SetState(state).
+		SetLastUsedAt(time.Now()).
 		Exec(ctx); err != nil {
 		return err
 	}
@@ -208,20 +214,34 @@ func (r *sunoVoiceRepo) ReleaseBindLease(ctx context.Context, id uuid.UUID, unti
 	return err
 }
 
-func (r *sunoVoiceRepo) ReadyVoiceInstance(ctx context.Context, voiceID uuid.UUID) (*biz.SunoVoiceInstance, error) {
-	row, err := r.data.db.SunoVoiceInstance.Query().
+func (r *sunoVoiceRepo) ReadyVoiceInstances(ctx context.Context, voiceID uuid.UUID) ([]*biz.SunoVoiceInstance, error) {
+	rows, err := r.data.db.SunoVoiceInstance.Query().
 		Where(
 			sunovoiceinstance.VoiceIDEQ(voiceID),
 			sunovoiceinstance.StatusEQ(biz.VoiceInstanceReady),
 		).
-		Only(ctx)
-	if ent.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return sunoVoiceInstanceToBiz(row), nil
+		Order(ent.Asc(sunovoiceinstance.FieldCreatedAt), ent.Asc(sunovoiceinstance.FieldID)).
+		All(ctx)
+	return sunoVoiceInstancesToBiz(rows), err
+}
+
+func (r *sunoVoiceRepo) ReadyVoiceInstancesOnAccount(ctx context.Context, accountID uuid.UUID) ([]*biz.SunoVoiceInstance, error) {
+	rows, err := r.data.db.SunoVoiceInstance.Query().
+		Where(
+			sunovoiceinstance.AccountIDEQ(accountID),
+			sunovoiceinstance.StatusEQ(biz.VoiceInstanceReady),
+		).
+		Order(ent.Asc(sunovoiceinstance.FieldCreatedAt), ent.Asc(sunovoiceinstance.FieldID)).
+		All(ctx)
+	return sunoVoiceInstancesToBiz(rows), err
+}
+
+func (r *sunoVoiceRepo) VoiceInstances(ctx context.Context, voiceID uuid.UUID) ([]*biz.SunoVoiceInstance, error) {
+	rows, err := r.data.db.SunoVoiceInstance.Query().
+		Where(sunovoiceinstance.VoiceIDEQ(voiceID)).
+		Order(ent.Desc(sunovoiceinstance.FieldGeneration), ent.Desc(sunovoiceinstance.FieldUpdatedAt)).
+		All(ctx)
+	return sunoVoiceInstancesToBiz(rows), err
 }
 
 func (r *sunoVoiceRepo) VoiceInstanceOnAccount(ctx context.Context, voiceID, accountID uuid.UUID) (*biz.SunoVoiceInstance, error) {
@@ -241,8 +261,8 @@ func (r *sunoVoiceRepo) VoiceInstanceOnAccount(ctx context.Context, voiceID, acc
 	return sunoVoiceInstanceToBiz(row), nil
 }
 
-func (r *sunoVoiceRepo) MarkVoiceInstanceUnavailable(ctx context.Context, instanceID uuid.UUID, reason string, at time.Time) error {
-	_, err := r.data.db.SunoVoiceInstance.Update().
+func (r *sunoVoiceRepo) MarkVoiceInstanceUnavailable(ctx context.Context, instanceID uuid.UUID, reason string, at time.Time) (bool, error) {
+	n, err := r.data.db.SunoVoiceInstance.Update().
 		Where(
 			sunovoiceinstance.IDEQ(instanceID),
 			sunovoiceinstance.StatusEQ(biz.VoiceInstanceReady),
@@ -251,7 +271,158 @@ func (r *sunoVoiceRepo) MarkVoiceInstanceUnavailable(ctx context.Context, instan
 		SetUnavailableReason(reason).
 		SetLastCheckedAt(at).
 		Save(ctx)
+	return n == 1, err
+}
+
+func (r *sunoVoiceRepo) RestoreEvictedVoiceInstance(ctx context.Context, instanceID uuid.UUID, at time.Time) (*biz.SunoVoiceInstance, error) {
+	var out *biz.SunoVoiceInstance
+	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
+		row, err := tx.SunoVoiceInstance.Query().
+			Where(
+				sunovoiceinstance.IDEQ(instanceID),
+				sunovoiceinstance.StatusEQ(biz.VoiceInstanceUnavailable),
+				sunovoiceinstance.UnavailableReasonEQ(biz.VoiceInstanceEvicted),
+			).
+			ForUpdate().
+			Only(ctx)
+		if ent.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// Lock the voice row: publishes of one voice go one at a time.
+		if _, err := tx.SunoVoice.Update().Where(sunovoice.IDEQ(row.VoiceID)).SetState(biz.VoiceStateReady).Save(ctx); err != nil {
+			return err
+		}
+		taken, err := tx.SunoVoiceInstance.Query().
+			Where(
+				sunovoiceinstance.VoiceIDEQ(row.VoiceID),
+				sunovoiceinstance.AccountIDEQ(row.AccountID),
+				sunovoiceinstance.StatusEQ(biz.VoiceInstanceReady),
+			).
+			Exist(ctx)
+		if err != nil || taken {
+			return err
+		}
+		row, err = tx.SunoVoiceInstance.UpdateOne(row).
+			SetStatus(biz.VoiceInstanceReady).
+			SetUnavailableReason("").
+			SetLastCheckedAt(at).
+			Save(ctx)
+		if err != nil {
+			return err
+		}
+		out = sunoVoiceInstanceToBiz(row)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (r *sunoVoiceRepo) ForgetEvictedVoiceInstance(ctx context.Context, instanceID uuid.UUID, at time.Time) error {
+	_, err := r.data.db.SunoVoiceInstance.Update().
+		Where(
+			sunovoiceinstance.IDEQ(instanceID),
+			sunovoiceinstance.StatusEQ(biz.VoiceInstanceUnavailable),
+			sunovoiceinstance.UnavailableReasonEQ(biz.VoiceInstanceEvicted),
+		).
+		SetUnavailableReason(biz.VoiceInstancePersonaMissing).
+		SetLastCheckedAt(at).
+		Save(ctx)
 	return err
+}
+
+func (r *sunoVoiceRepo) TouchVoiceUsed(ctx context.Context, voiceID uuid.UUID, at time.Time, minInterval time.Duration) error {
+	_, err := r.data.db.SunoVoice.Update().
+		Where(
+			sunovoice.IDEQ(voiceID),
+			sunovoice.Or(sunovoice.LastUsedAtIsNil(), sunovoice.LastUsedAtLT(at.Add(-minInterval))),
+		).
+		SetLastUsedAt(at).
+		Save(ctx)
+	return err
+}
+
+// readyOn matches voices with a ready instance (on the account, when one is
+// named).
+func readyOn(accountID *uuid.UUID) predicate.SunoVoice {
+	return predicate.SunoVoice(func(s *sql.Selector) {
+		t := sql.Table(sunovoiceinstance.Table)
+		sub := sql.Select(t.C(sunovoiceinstance.FieldID)).From(t).Where(sql.And(
+			sql.ColumnsEQ(t.C(sunovoiceinstance.FieldVoiceID), s.C(sunovoice.FieldID)),
+			sql.EQ(t.C(sunovoiceinstance.FieldStatus), biz.VoiceInstanceReady),
+		))
+		if accountID != nil {
+			sub.Where(sql.EQ(t.C(sunovoiceinstance.FieldAccountID), *accountID))
+		}
+		s.Where(sql.Exists(sub))
+	})
+}
+
+// leastRecentlyUsed returns up to limit voices last used before before (or
+// never) that have a ready instance, least recently used first.
+func (r *sunoVoiceRepo) leastRecentlyUsed(ctx context.Context, before time.Time, accountID *uuid.UUID, limit int) ([]uuid.UUID, error) {
+	return r.data.db.SunoVoice.Query().
+		Where(
+			sunovoice.Or(sunovoice.LastUsedAtIsNil(), sunovoice.LastUsedAtLT(before)),
+			readyOn(accountID),
+		).
+		Order(sunovoice.ByLastUsedAt(sql.OrderNullsFirst()), sunovoice.ByID()).
+		Limit(limit).
+		IDs(ctx)
+}
+
+// readyInstancesOf returns the ready instances of the voices (on the
+// account, when one is named) in the voices' order.
+func (r *sunoVoiceRepo) readyInstancesOf(ctx context.Context, voiceIDs []uuid.UUID, accountID *uuid.UUID, limit int) ([]*biz.SunoVoiceInstance, error) {
+	if len(voiceIDs) == 0 {
+		return nil, nil
+	}
+	q := r.data.db.SunoVoiceInstance.Query().Where(
+		sunovoiceinstance.VoiceIDIn(voiceIDs...),
+		sunovoiceinstance.StatusEQ(biz.VoiceInstanceReady),
+	)
+	if accountID != nil {
+		q = q.Where(sunovoiceinstance.AccountIDEQ(*accountID))
+	}
+	rows, err := q.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rank := make(map[uuid.UUID]int, len(voiceIDs))
+	for i, id := range voiceIDs {
+		rank[id] = i
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rank[rows[i].VoiceID] < rank[rows[j].VoiceID] })
+	if len(rows) > limit {
+		rows = rows[:limit]
+	}
+	return sunoVoiceInstancesToBiz(rows), nil
+}
+
+func (r *sunoVoiceRepo) EvictionCandidatesOnAccount(ctx context.Context, accountID uuid.UUID, idleBefore time.Time, limit int) ([]*biz.SunoVoiceInstance, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	ids, err := r.leastRecentlyUsed(ctx, idleBefore, &accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return r.readyInstancesOf(ctx, ids, &accountID, limit)
+}
+
+func (r *sunoVoiceRepo) DormantVoiceInstances(ctx context.Context, dormantBefore time.Time, limit int) ([]*biz.SunoVoiceInstance, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	ids, err := r.leastRecentlyUsed(ctx, dormantBefore, nil, limit)
+	if err != nil {
+		return nil, err
+	}
+	return r.readyInstancesOf(ctx, ids, nil, limit)
 }
 
 func (r *sunoVoiceRepo) PublishVoiceInstance(ctx context.Context, voiceID, accountID uuid.UUID, nativePersonaID, sourceRecordingID string, at time.Time) (*biz.SunoVoiceInstance, error) {
@@ -265,13 +436,17 @@ func (r *sunoVoiceRepo) PublishVoiceInstance(ctx context.Context, voiceID, accou
 			Save(ctx); err != nil {
 			return err
 		}
+		// The voice keeps its copies on other accounts; one on this account
+		// gives way to the new persona.
 		if _, err := tx.SunoVoiceInstance.Update().
 			Where(
 				sunovoiceinstance.VoiceIDEQ(voiceID),
+				sunovoiceinstance.AccountIDEQ(accountID),
 				sunovoiceinstance.StatusEQ(biz.VoiceInstanceReady),
+				sunovoiceinstance.NativePersonaIDNEQ(nativePersonaID),
 			).
 			SetStatus(biz.VoiceInstanceUnavailable).
-			SetUnavailableReason("superseded").
+			SetUnavailableReason(biz.VoiceInstanceSuperseded).
 			Save(ctx); err != nil {
 			return err
 		}
@@ -344,6 +519,7 @@ func sunoVoiceToBiz(row *ent.SunoVoice) *biz.SunoVoice {
 		State:             row.State,
 		ErrorMessage:      row.ErrorMessage,
 		BindLeaseUntil:    row.BindLeaseUntil,
+		LastUsedAt:        row.LastUsedAt,
 		CreatedAt:         row.CreatedAt,
 		UpdatedAt:         row.UpdatedAt,
 	}
@@ -363,4 +539,12 @@ func sunoVoiceInstanceToBiz(row *ent.SunoVoiceInstance) *biz.SunoVoiceInstance {
 		CreatedAt:         row.CreatedAt,
 		UpdatedAt:         row.UpdatedAt,
 	}
+}
+
+func sunoVoiceInstancesToBiz(rows []*ent.SunoVoiceInstance) []*biz.SunoVoiceInstance {
+	out := make([]*biz.SunoVoiceInstance, len(rows))
+	for i, row := range rows {
+		out[i] = sunoVoiceInstanceToBiz(row)
+	}
+	return out
 }

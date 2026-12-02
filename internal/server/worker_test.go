@@ -34,6 +34,11 @@ func TestSunoSchedulesFollowTheTuning(t *testing.T) {
 		{"nothing set", biz.SunoTuning{}, []scheduledTask{
 			{"@every 1m0s", biz.TaskSunoSweepClips, 50 * time.Second},
 		}},
+		// The dormant voice sweep runs only when an operator sets its period.
+		{"dormant voice sweep on", biz.SunoTuning{VoiceDormantSweepInterval: 6 * time.Hour}, []scheduledTask{
+			{"@every 1m0s", biz.TaskSunoSweepClips, 50 * time.Second},
+			{"@every 6h0m0s", biz.TaskSunoVoiceDormantSweep, 6*time.Hour - 10*time.Second},
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

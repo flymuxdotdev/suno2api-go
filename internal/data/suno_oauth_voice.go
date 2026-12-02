@@ -302,6 +302,26 @@ func (d *sunoOAuthDriver) GetVoicePersona(ctx context.Context, in biz.SunoUpstre
 	return out.normalize().toBiz(), nil
 }
 
+// TrashVoicePersona moves a persona to Studio's trash, or with undo brings
+// it back: PUT /api/persona/trash-persona/{id}/. Trashing frees the voice
+// slot at once and the persona then reads as 404 (live-verified 2026-12-02).
+func (d *sunoOAuthDriver) TrashVoicePersona(ctx context.Context, in biz.SunoUpstreamRequest, personaID string, undo bool) error {
+	personaID = strings.TrimSpace(personaID)
+	if personaID == "" {
+		return &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "persona id is required"}
+	}
+	doer, err := d.doerFor(in.ProxyURL)
+	if err != nil {
+		return err
+	}
+	query := "?undo=false&hide=true"
+	if undo {
+		query = "?undo=true&hide=false"
+	}
+	var out json.RawMessage
+	return d.voiceCall(ctx, doer, fhttp.MethodPut, "/api/persona/trash-persona/"+url.PathEscape(personaID)+"/"+query, in.AccessToken, nil, &out)
+}
+
 func (d *sunoOAuthDriver) GetVoiceVerificationPhrase(ctx context.Context, in biz.SunoUpstreamRequest, language string) (*biz.SunoVoicePhrase, error) {
 	language = strings.TrimSpace(language)
 	if language == "" {

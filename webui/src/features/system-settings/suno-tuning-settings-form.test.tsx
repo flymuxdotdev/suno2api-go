@@ -32,6 +32,12 @@ const SETTINGS = {
   clipIngestAttemptTimeoutSeconds: 180,
   clipStaleAfterSeconds: 300,
   maintenanceClipSweepIntervalSeconds: 60,
+  voiceInstancesPerGroup: 2,
+  voiceIdleAfterSeconds: 604800,
+  voiceDormantAfterSeconds: 2592000,
+  voiceSlotReleaseThresholdPercent: 90,
+  voiceDormantSweepIntervalSeconds: 0,
+  voiceWaitTimeoutSeconds: 900,
 }
 
 describe('SunoTuningSettingsForm', () => {
@@ -65,5 +71,41 @@ describe('SunoTuningSettingsForm', () => {
       sdk.updateSunoTuningSettings.mock.calls[0][0].body
         .clipSubmitAttemptTimeoutSeconds
     ).toBe(170)
+  })
+  it('shows voice times in days and hours and saves them in seconds', async () => {
+    const screen = await render(
+      withQueryClient(
+        <SunoTuningSettingsForm settings={SETTINGS} readOnly={false} />
+      )
+    )
+
+    const idle = screen.getByLabelText('Voice idle after (days)')
+    const dormant = screen.getByLabelText('Voice dormant after (days)')
+    const sweep = screen.getByLabelText('Dormant voice sweep interval (h)')
+    await expect.element(idle).toHaveValue('7')
+    await expect.element(dormant).toHaveValue('30')
+    await expect.element(sweep).toHaveValue('0')
+
+    await userEvent.clear(idle)
+    await userEvent.type(idle, '3')
+    await userEvent.clear(dormant)
+    await userEvent.type(dormant, '10.5')
+    await userEvent.clear(sweep)
+    await userEvent.type(sweep, '6')
+    const copies = screen.getByLabelText('Voice copies per group')
+    await userEvent.clear(copies)
+    await userEvent.type(copies, '4')
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await vi.waitFor(() =>
+      expect(sdk.updateSunoTuningSettings).toHaveBeenCalledOnce()
+    )
+    const body = sdk.updateSunoTuningSettings.mock.calls[0][0].body
+    expect(body.voiceIdleAfterSeconds).toBe(3 * 86400)
+    expect(body.voiceDormantAfterSeconds).toBe(10.5 * 86400)
+    expect(body.voiceDormantSweepIntervalSeconds).toBe(6 * 3600)
+    expect(body.voiceInstancesPerGroup).toBe(4)
+    expect(body.voiceSlotReleaseThresholdPercent).toBe(90)
+    expect(body.voiceWaitTimeoutSeconds).toBe(900)
   })
 })

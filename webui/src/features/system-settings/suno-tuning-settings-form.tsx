@@ -35,6 +35,21 @@ const DEFAULT_TUNING: SunoTuningSettings = {
   clipIngestAttemptTimeoutSeconds: 180,
   clipStaleAfterSeconds: 300,
   maintenanceClipSweepIntervalSeconds: 60,
+  voiceInstancesPerGroup: 2,
+  voiceIdleAfterSeconds: 7 * 86400,
+  voiceDormantAfterSeconds: 30 * 86400,
+  voiceSlotReleaseThresholdPercent: 90,
+  voiceDormantSweepIntervalSeconds: 0,
+  voiceWaitTimeoutSeconds: 900,
+}
+
+// Voice idle and dormant times are days long and shown in days; the dormant
+// sweep is shown in hours. The API speaks seconds.
+const DAY_SECONDS = 86400
+const HOUR_SECONDS = 3600
+
+function inUnit(seconds: number, unit: number): string {
+  return String(seconds / unit)
 }
 
 function toValues(s: SunoTuningSettings): TuningValues {
@@ -60,6 +75,17 @@ function toValues(s: SunoTuningSettings): TuningValues {
     maintenanceClipSweepIntervalSeconds: String(
       s.maintenanceClipSweepIntervalSeconds
     ),
+    voiceInstancesPerGroup: String(s.voiceInstancesPerGroup),
+    voiceIdleAfterSeconds: inUnit(s.voiceIdleAfterSeconds, DAY_SECONDS),
+    voiceDormantAfterSeconds: inUnit(s.voiceDormantAfterSeconds, DAY_SECONDS),
+    voiceSlotReleaseThresholdPercent: String(
+      s.voiceSlotReleaseThresholdPercent
+    ),
+    voiceDormantSweepIntervalSeconds: inUnit(
+      s.voiceDormantSweepIntervalSeconds,
+      HOUR_SECONDS
+    ),
+    voiceWaitTimeoutSeconds: String(s.voiceWaitTimeoutSeconds),
   }
 }
 
@@ -71,6 +97,13 @@ const MAX_SUBMIT_ATTEMPT_SECONDS = 180
 function parseIntOr(v: string, fallback: number): number {
   const n = Number.parseInt(v, 10)
   return Number.isFinite(n) ? n : fallback
+}
+
+// Seconds from a value written in unit (days or hours), which may be
+// fractional.
+function secondsOr(v: string, unit: number, fallback: number): number {
+  const n = Number.parseFloat(v)
+  return Number.isFinite(n) ? Math.round(n * unit) : fallback
 }
 
 function toBody(v: TuningValues): SunoTuningSettings {
@@ -150,6 +183,33 @@ function toBody(v: TuningValues): SunoTuningSettings {
     maintenanceClipSweepIntervalSeconds: parseIntOr(
       v.maintenanceClipSweepIntervalSeconds,
       DEFAULT_TUNING.maintenanceClipSweepIntervalSeconds
+    ),
+    voiceInstancesPerGroup: parseIntOr(
+      v.voiceInstancesPerGroup,
+      DEFAULT_TUNING.voiceInstancesPerGroup
+    ),
+    voiceIdleAfterSeconds: secondsOr(
+      v.voiceIdleAfterSeconds,
+      DAY_SECONDS,
+      DEFAULT_TUNING.voiceIdleAfterSeconds
+    ),
+    voiceDormantAfterSeconds: secondsOr(
+      v.voiceDormantAfterSeconds,
+      DAY_SECONDS,
+      DEFAULT_TUNING.voiceDormantAfterSeconds
+    ),
+    voiceSlotReleaseThresholdPercent: parseIntOr(
+      v.voiceSlotReleaseThresholdPercent,
+      DEFAULT_TUNING.voiceSlotReleaseThresholdPercent
+    ),
+    voiceDormantSweepIntervalSeconds: secondsOr(
+      v.voiceDormantSweepIntervalSeconds,
+      HOUR_SECONDS,
+      DEFAULT_TUNING.voiceDormantSweepIntervalSeconds
+    ),
+    voiceWaitTimeoutSeconds: parseIntOr(
+      v.voiceWaitTimeoutSeconds,
+      DEFAULT_TUNING.voiceWaitTimeoutSeconds
     ),
   }
 }
@@ -379,6 +439,69 @@ export function SunoTuningSettingsForm({
           placeholder='60'
           mono
           hint={t('How often stalled clips & tasks are recovered (>= 60 s).')}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title={t('Voice')}>
+        <TextField
+          control={form.control}
+          name='voiceInstancesPerGroup'
+          label={t('Voice copies per group')}
+          placeholder='2'
+          mono
+          hint={t(
+            'Upstream accounts in each group that keep a ready copy of a voice, so generations can fail over between them; missing copies are rebuilt (1–10, 1 = a single copy).'
+          )}
+        />
+        <TextField
+          control={form.control}
+          name='voiceIdleAfterSeconds'
+          label={t('Voice idle after (days)')}
+          placeholder='7'
+          mono
+          hint={t(
+            'A voice unused this long is idle: its copies are no longer refilled (>= 1 day).'
+          )}
+        />
+        <TextField
+          control={form.control}
+          name='voiceDormantAfterSeconds'
+          label={t('Voice dormant after (days)')}
+          placeholder='30'
+          mono
+          hint={t(
+            'A voice unused this long is dormant: its Suno personas may be moved to the Suno trash to free voice slots, and are restored on next use (longer than idle).'
+          )}
+        />
+        <TextField
+          control={form.control}
+          name='voiceSlotReleaseThresholdPercent'
+          label={t('Voice slot release threshold (%)')}
+          placeholder='90'
+          mono
+          hint={t(
+            'When an account’s voice slots are fuller than this, slots are freed from its least recently used idle and dormant voices (50–100).'
+          )}
+        />
+        <TextField
+          control={form.control}
+          name='voiceDormantSweepIntervalSeconds'
+          label={t('Dormant voice sweep interval (h)')}
+          placeholder='0'
+          mono
+          hint={t(
+            'How often dormant voices’ personas are moved to the trash ahead of need. 0 turns it off, and slots are freed only on demand (otherwise >= 1 h).'
+          )}
+        />
+        <TextField
+          control={form.control}
+          name='voiceWaitTimeoutSeconds'
+          label={t('Voice wait timeout (s)')}
+          placeholder='900'
+          mono
+          hint={t(
+            'How long a generation with a voice may wait for the voice to be rebuilt or restored before it ends as submit_timeout (>= submit timeout, at most 3600 s).'
+          )}
         />
       </SettingsGroup>
     </SettingsForm>

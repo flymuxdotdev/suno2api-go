@@ -282,7 +282,7 @@ func TestSunoTaskRepoListStaleSubmittedIncludesQueuedZeroClipAndMIDIIntegration(
 	midiID := uuid.New()
 	makeTask(midiID, "req-midi-stale", "midi", biz.ClipUpstreamQueued, &accID)
 
-	stale, err := tasks.ListStaleSubmitted(ctx, now.Add(-10*time.Minute), 100)
+	stale, err := tasks.ListStaleSubmitted(ctx, now.Add(-10*time.Minute), now.Add(-10*time.Minute), 100)
 	if err != nil {
 		t.Fatalf("ListStaleSubmitted: %v", err)
 	}
@@ -292,6 +292,49 @@ func TestSunoTaskRepoListStaleSubmittedIncludesQueuedZeroClipAndMIDIIntegration(
 	}
 	if !gotIDs[unsubID] || !gotIDs[queuedEmptyID] || !gotIDs[midiID] || gotIDs[queuedWithClipID] {
 		t.Fatalf("stale task IDs = %v; want unsub+queuedEmpty+midi and NOT queuedWithClip", gotIDs)
+	}
+}
+
+// An unsubmitted task with a submission deadline of its own (a generation
+// waiting for its voice) is stale only past that deadline, however long ago
+// it was last written.
+func TestSunoTaskRepoListStaleSubmittedHonoursTheTaskDeadlineIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	tasks := NewSunoTaskRepo(d)
+	now := time.Now().UTC()
+	old := now.Add(-20 * time.Minute)
+	keyID := uuid.New()
+
+	makeTask := func(reqID string, deadline time.Time) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		if err := tasks.Create(ctx, &biz.SunoTask{
+			ID: id, RequestID: reqID, APIKeyID: keyID, Operation: "generate", Status: biz.ClipUpstreamSubmitted, SubmitDeadlineAt: &deadline,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.db.SunoTask.Update().Where(sunotask.IDEQ(id)).SetUpdatedAt(old).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	waiting := makeTask("req-voice-waiting", now.Add(5*time.Minute))
+	overdue := makeTask("req-voice-overdue", now.Add(-10*time.Minute))
+
+	stale, err := tasks.ListStaleSubmitted(ctx, now.Add(-10*time.Minute), now.Add(-5*time.Minute), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[uuid.UUID]bool{}
+	for _, st := range stale {
+		got[st.ID] = true
+		if st.ID == overdue && (st.SubmitDeadlineAt == nil || st.SubmitDeadlineAt.IsZero()) {
+			t.Errorf("task = %+v; want its deadline read back", st)
+		}
+	}
+	if got[waiting] || !got[overdue] {
+		t.Fatalf("stale = %v; want only the task past its own deadline", got)
 	}
 }
 

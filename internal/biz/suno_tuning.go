@@ -23,6 +23,14 @@ const (
 	sunoMinMaintenanceInterval = time.Minute
 
 	sunoTuningCacheTTL = 5 * time.Second
+
+	// Bounds of the voice tuning.
+	sunoVoiceInstancesPerGroupMax  = 10
+	sunoVoiceIdleAfterMin          = 24 * time.Hour
+	sunoVoiceSlotReleaseMinPercent = 50
+	sunoVoiceSlotReleaseMaxPercent = 100
+	sunoVoiceDormantSweepMin       = time.Hour
+	sunoVoiceWaitTimeoutMax        = time.Hour
 )
 
 // MaxSunoSubmitAttemptTimeout bounds clip.submit_attempt_timeout. A stopping
@@ -74,6 +82,30 @@ type SunoTuning struct {
 	// slots) do not burn this budget and are bounded separately by
 	// max(2*FailoverAttempts, 10).
 	FailoverAttempts int
+	// VoiceInstancesPerGroup is how many upstream accounts in each key
+	// group keep a ready copy (persona) of a gateway voice, so that a
+	// generation can fail over between them; rebuilds are queued when
+	// fewer are usable. 1 keeps a single copy.
+	VoiceInstancesPerGroup int
+	// VoiceIdleAfter: a voice unused for this long is idle, and its copies
+	// are no longer refilled.
+	VoiceIdleAfter time.Duration
+	// VoiceDormantAfter: a voice unused for this long is dormant, and its
+	// Suno personas may be moved to the Suno trash to free voice slots.
+	// They are restored on its next use.
+	VoiceDormantAfter time.Duration
+	// VoiceSlotReleaseThreshold is a percentage: when an account's voice
+	// persona slots are fuller than this, the gateway frees slots on it
+	// from its least recently used idle and dormant voices.
+	VoiceSlotReleaseThreshold int
+	// VoiceDormantSweepInterval is how often dormant voices' personas are
+	// moved to the trash before anything asks for their slots. 0 turns the
+	// sweep off: slots are then freed only on demand.
+	VoiceDormantSweepInterval time.Duration
+	// VoiceWaitTimeout is how long a generation that uses a voice may wait
+	// for the voice to become usable (rebuilt or restored) before it ends
+	// as submit_timeout. It is at least SubmitTimeout.
+	VoiceWaitTimeout time.Duration
 }
 
 // DefaultSunoTuning is the tuning of a deployment that says nothing about it.
@@ -98,6 +130,13 @@ func DefaultSunoTuning() SunoTuning {
 		StaleAfter:            5 * time.Minute,
 		ClipSweepInterval:     time.Minute,
 		FailoverAttempts:      3,
+
+		VoiceInstancesPerGroup:    2,
+		VoiceIdleAfter:            7 * 24 * time.Hour,
+		VoiceDormantAfter:         30 * 24 * time.Hour,
+		VoiceSlotReleaseThreshold: 90,
+		VoiceDormantSweepInterval: 0,
+		VoiceWaitTimeout:          15 * time.Minute,
 	}
 }
 
@@ -214,6 +253,12 @@ type storedSunoTuning struct {
 	ClipIngestAttemptTimeoutSeconds  int32 `json:"clip_ingest_attempt_timeout_seconds"`
 	ClipStaleAfterSeconds            int32 `json:"clip_stale_after_seconds"`
 	MaintenanceClipSweepIntervalSecs int32 `json:"maintenance_clip_sweep_interval_seconds"`
+	VoiceInstancesPerGroup           int32 `json:"voice_instances_per_group"`
+	VoiceIdleAfterSeconds            int32 `json:"voice_idle_after_seconds"`
+	VoiceDormantAfterSeconds         int32 `json:"voice_dormant_after_seconds"`
+	VoiceSlotReleaseThresholdPercent int32 `json:"voice_slot_release_threshold_percent"`
+	VoiceDormantSweepIntervalSeconds int32 `json:"voice_dormant_sweep_interval_seconds"`
+	VoiceWaitTimeoutSeconds          int32 `json:"voice_wait_timeout_seconds"`
 }
 
 func sunoTuningToStored(t SunoTuning) storedSunoTuning {
@@ -238,6 +283,12 @@ func sunoTuningToStored(t SunoTuning) storedSunoTuning {
 		ClipIngestAttemptTimeoutSeconds:  sec(t.IngestAttemptTimeout),
 		ClipStaleAfterSeconds:            sec(t.StaleAfter),
 		MaintenanceClipSweepIntervalSecs: sec(t.ClipSweepInterval),
+		VoiceInstancesPerGroup:           int32(t.VoiceInstancesPerGroup),
+		VoiceIdleAfterSeconds:            sec(t.VoiceIdleAfter),
+		VoiceDormantAfterSeconds:         sec(t.VoiceDormantAfter),
+		VoiceSlotReleaseThresholdPercent: int32(t.VoiceSlotReleaseThreshold),
+		VoiceDormantSweepIntervalSeconds: sec(t.VoiceDormantSweepInterval),
+		VoiceWaitTimeoutSeconds:          sec(t.VoiceWaitTimeout),
 	}
 }
 
@@ -263,6 +314,13 @@ func sunoTuningFromStored(s storedSunoTuning) (SunoTuning, error) {
 		IngestAttemptTimeout:  dur(s.ClipIngestAttemptTimeoutSeconds),
 		StaleAfter:            dur(s.ClipStaleAfterSeconds),
 		ClipSweepInterval:     dur(s.MaintenanceClipSweepIntervalSecs),
+
+		VoiceInstancesPerGroup:    int(s.VoiceInstancesPerGroup),
+		VoiceIdleAfter:            dur(s.VoiceIdleAfterSeconds),
+		VoiceDormantAfter:         dur(s.VoiceDormantAfterSeconds),
+		VoiceSlotReleaseThreshold: int(s.VoiceSlotReleaseThresholdPercent),
+		VoiceDormantSweepInterval: dur(s.VoiceDormantSweepIntervalSeconds),
+		VoiceWaitTimeout:          dur(s.VoiceWaitTimeoutSeconds),
 	}
 	return ValidateSunoTuning(t)
 }
@@ -311,6 +369,10 @@ func ValidateSunoTuning(t SunoTuning) (SunoTuning, error) {
 		{"clip.ingest_attempt_timeout", t.IngestAttemptTimeout},
 		{"clip.stale_after", t.StaleAfter},
 		{"maintenance.clip_sweep_interval", t.ClipSweepInterval},
+		{"voice.idle_after", t.VoiceIdleAfter},
+		{"voice.dormant_after", t.VoiceDormantAfter},
+		{"voice.dormant_sweep_interval", t.VoiceDormantSweepInterval},
+		{"voice.wait_timeout", t.VoiceWaitTimeout},
 	} {
 		if d.v < 0 {
 			return SunoTuning{}, fmt.Errorf("suno.%s: must not be negative, got %s", d.key, d.v)
@@ -322,6 +384,8 @@ func ValidateSunoTuning(t SunoTuning) (SunoTuning, error) {
 	}{
 		{"token_refusal.threshold", t.TokenRefusalThreshold},
 		{"failover_attempts", t.FailoverAttempts},
+		{"voice.instances_per_group", t.VoiceInstancesPerGroup},
+		{"voice.slot_release_threshold", t.VoiceSlotReleaseThreshold},
 	} {
 		if n.v < 0 {
 			return SunoTuning{}, fmt.Errorf("suno.%s: must not be negative, got %d", n.key, n.v)
@@ -355,6 +419,9 @@ func (t SunoTuning) withDefaults() (SunoTuning, error) {
 		{&t.IngestAttemptTimeout, d.IngestAttemptTimeout},
 		{&t.StaleAfter, d.StaleAfter},
 		{&t.ClipSweepInterval, d.ClipSweepInterval},
+		{&t.VoiceIdleAfter, d.VoiceIdleAfter},
+		{&t.VoiceDormantAfter, d.VoiceDormantAfter},
+		{&t.VoiceWaitTimeout, d.VoiceWaitTimeout},
 	} {
 		if *f.dst <= 0 {
 			*f.dst = f.def
@@ -366,6 +433,13 @@ func (t SunoTuning) withDefaults() (SunoTuning, error) {
 	if t.FailoverAttempts <= 0 {
 		t.FailoverAttempts = d.FailoverAttempts
 	}
+	if t.VoiceInstancesPerGroup <= 0 {
+		t.VoiceInstancesPerGroup = d.VoiceInstancesPerGroup
+	}
+	if t.VoiceSlotReleaseThreshold <= 0 {
+		t.VoiceSlotReleaseThreshold = d.VoiceSlotReleaseThreshold
+	}
+	// VoiceDormantSweepInterval is not filled in: its default, 0, is off.
 
 	for _, c := range []struct {
 		key string
@@ -420,7 +494,39 @@ func (t SunoTuning) withDefaults() (SunoTuning, error) {
 	if t.ClipSweepInterval < sunoMinMaintenanceInterval {
 		return SunoTuning{}, fmt.Errorf("suno.maintenance.clip_sweep_interval: %s is shorter than the %s a maintenance job may be run at", t.ClipSweepInterval, sunoMinMaintenanceInterval)
 	}
+	if err := t.validateVoice(); err != nil {
+		return SunoTuning{}, err
+	}
 	return t, nil
+}
+
+// validateVoice holds the voice tuning, defaults filled in, to its rules.
+func (t SunoTuning) validateVoice() error {
+	if t.VoiceInstancesPerGroup < 1 || t.VoiceInstancesPerGroup > sunoVoiceInstancesPerGroupMax {
+		return fmt.Errorf("suno.voice.instances_per_group: %d is outside 1..%d", t.VoiceInstancesPerGroup, sunoVoiceInstancesPerGroupMax)
+	}
+	if t.VoiceIdleAfter < sunoVoiceIdleAfterMin {
+		return fmt.Errorf("suno.voice.idle_after: %s is shorter than %s", t.VoiceIdleAfter, sunoVoiceIdleAfterMin)
+	}
+	if t.VoiceDormantAfter <= t.VoiceIdleAfter {
+		return fmt.Errorf("suno.voice.dormant_after: %s is not longer than suno.voice.idle_after: %s", t.VoiceDormantAfter, t.VoiceIdleAfter)
+	}
+	if t.VoiceSlotReleaseThreshold < sunoVoiceSlotReleaseMinPercent || t.VoiceSlotReleaseThreshold > sunoVoiceSlotReleaseMaxPercent {
+		return fmt.Errorf("suno.voice.slot_release_threshold: %d%% is outside %d..%d%%", t.VoiceSlotReleaseThreshold, sunoVoiceSlotReleaseMinPercent, sunoVoiceSlotReleaseMaxPercent)
+	}
+	// 0 is off; anything else, a negative value included, is a period.
+	if t.VoiceDormantSweepInterval != 0 && t.VoiceDormantSweepInterval < sunoVoiceDormantSweepMin {
+		return fmt.Errorf("suno.voice.dormant_sweep_interval: %s is shorter than %s (0 turns the sweep off)", t.VoiceDormantSweepInterval, sunoVoiceDormantSweepMin)
+	}
+	// A generation that waits for its voice is a submission still waiting:
+	// it may wait at least as long as any submission does.
+	if t.VoiceWaitTimeout < t.SubmitTimeout {
+		return fmt.Errorf("suno.voice.wait_timeout: %s is shorter than suno.clip.submit_timeout: %s", t.VoiceWaitTimeout, t.SubmitTimeout)
+	}
+	if t.VoiceWaitTimeout > sunoVoiceWaitTimeoutMax {
+		return fmt.Errorf("suno.voice.wait_timeout: %s is longer than %s", t.VoiceWaitTimeout, sunoVoiceWaitTimeoutMax)
+	}
+	return nil
 }
 
 // applied is the tuning a usecase takes when told to: what it leaves out

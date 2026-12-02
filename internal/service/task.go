@@ -41,6 +41,8 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoExportWAV, s.exportSunoWAV)
 	mux.HandleFunc(biz.TaskSunoCompatLyrics, s.processSunoCompatLyrics)
 	mux.HandleFunc(biz.TaskSunoVoiceBind, s.rebuildSunoVoice)
+	mux.HandleFunc(biz.TaskSunoVoiceAccountCheck, s.checkSunoAccountVoices)
+	mux.HandleFunc(biz.TaskSunoVoiceDormantSweep, s.sweepDormantSunoVoices)
 	mux.HandleFunc(biz.TaskSunoVoiceRecording, s.processSunoVoiceRecording)
 	mux.HandleFunc(biz.TaskSunoVoiceFromAudio, s.processSunoVoiceFromAudio)
 	mux.HandleFunc(biz.TaskSunoSweepClips, s.sweepSunoClips)
@@ -162,6 +164,28 @@ func (s *TaskService) rebuildSunoVoice(ctx context.Context, t *asynq.Task) error
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
 	return s.voices.Rebuild(ctx, p)
+}
+
+func (s *TaskService) checkSunoAccountVoices(ctx context.Context, t *asynq.Task) error {
+	if s.voices == nil {
+		return nil
+	}
+	var p biz.SunoVoiceAccountCheckPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.voices.CheckAccountVoices(ctx, p)
+}
+
+func (s *TaskService) sweepDormantSunoVoices(ctx context.Context, _ *asynq.Task) error {
+	if s.voices == nil {
+		return nil
+	}
+	n, err := s.voices.SweepDormantVoices(ctx)
+	if n > 0 {
+		log.Info("freed the voice slots of dormant voices", "evicted", n)
+	}
+	return err
 }
 
 func (s *TaskService) processSunoVoiceRecording(ctx context.Context, t *asynq.Task) error {

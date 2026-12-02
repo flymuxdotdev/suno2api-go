@@ -226,6 +226,20 @@ func (_c *SunoVoiceCreate) SetNillableBindLeaseUntil(v *time.Time) *SunoVoiceCre
 	return _c
 }
 
+// SetLastUsedAt sets the "last_used_at" field.
+func (_c *SunoVoiceCreate) SetLastUsedAt(v time.Time) *SunoVoiceCreate {
+	_c.mutation.SetLastUsedAt(v)
+	return _c
+}
+
+// SetNillableLastUsedAt sets the "last_used_at" field if the given value is not nil.
+func (_c *SunoVoiceCreate) SetNillableLastUsedAt(v *time.Time) *SunoVoiceCreate {
+	if v != nil {
+		_c.SetLastUsedAt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *SunoVoiceCreate) SetID(v uuid.UUID) *SunoVoiceCreate {
 	_c.mutation.SetID(v)
@@ -478,6 +492,10 @@ func (_c *SunoVoiceCreate) createSpec() (*SunoVoice, *sqlgraph.CreateSpec) {
 		_spec.SetField(sunovoice.FieldBindLeaseUntil, field.TypeTime, value)
 		_node.BindLeaseUntil = &value
 	}
+	if value, ok := _c.mutation.LastUsedAt(); ok {
+		_spec.SetField(sunovoice.FieldLastUsedAt, field.TypeTime, value)
+		_node.LastUsedAt = &value
+	}
 	return _node, _spec
 }
 
@@ -707,6 +725,24 @@ func (u *SunoVoiceUpsert) UpdateBindLeaseUntil() *SunoVoiceUpsert {
 // ClearBindLeaseUntil clears the value of the "bind_lease_until" field.
 func (u *SunoVoiceUpsert) ClearBindLeaseUntil() *SunoVoiceUpsert {
 	u.SetNull(sunovoice.FieldBindLeaseUntil)
+	return u
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (u *SunoVoiceUpsert) SetLastUsedAt(v time.Time) *SunoVoiceUpsert {
+	u.Set(sunovoice.FieldLastUsedAt, v)
+	return u
+}
+
+// UpdateLastUsedAt sets the "last_used_at" field to the value that was provided on create.
+func (u *SunoVoiceUpsert) UpdateLastUsedAt() *SunoVoiceUpsert {
+	u.SetExcluded(sunovoice.FieldLastUsedAt)
+	return u
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (u *SunoVoiceUpsert) ClearLastUsedAt() *SunoVoiceUpsert {
+	u.SetNull(sunovoice.FieldLastUsedAt)
 	return u
 }
 
@@ -968,6 +1004,27 @@ func (u *SunoVoiceUpsertOne) UpdateBindLeaseUntil() *SunoVoiceUpsertOne {
 func (u *SunoVoiceUpsertOne) ClearBindLeaseUntil() *SunoVoiceUpsertOne {
 	return u.Update(func(s *SunoVoiceUpsert) {
 		s.ClearBindLeaseUntil()
+	})
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (u *SunoVoiceUpsertOne) SetLastUsedAt(v time.Time) *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetLastUsedAt(v)
+	})
+}
+
+// UpdateLastUsedAt sets the "last_used_at" field to the value that was provided on create.
+func (u *SunoVoiceUpsertOne) UpdateLastUsedAt() *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateLastUsedAt()
+	})
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (u *SunoVoiceUpsertOne) ClearLastUsedAt() *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.ClearLastUsedAt()
 	})
 }
 
@@ -1396,6 +1453,27 @@ func (u *SunoVoiceUpsertBulk) UpdateBindLeaseUntil() *SunoVoiceUpsertBulk {
 func (u *SunoVoiceUpsertBulk) ClearBindLeaseUntil() *SunoVoiceUpsertBulk {
 	return u.Update(func(s *SunoVoiceUpsert) {
 		s.ClearBindLeaseUntil()
+	})
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (u *SunoVoiceUpsertBulk) SetLastUsedAt(v time.Time) *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetLastUsedAt(v)
+	})
+}
+
+// UpdateLastUsedAt sets the "last_used_at" field to the value that was provided on create.
+func (u *SunoVoiceUpsertBulk) UpdateLastUsedAt() *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateLastUsedAt()
+	})
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (u *SunoVoiceUpsertBulk) ClearLastUsedAt() *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.ClearLastUsedAt()
 	})
 }
 

@@ -448,3 +448,53 @@ func TestOAuthDriverExtractClipVocalAndCreateClipVoicePersona(t *testing.T) {
 		t.Fatalf("persona = %+v", persona)
 	}
 }
+
+// Moving a persona to the trash and back is one PUT on the persona, the
+// query saying which (live-verified 2026-12-02); a 404 is passed on.
+func TestOAuthDriverTrashVoicePersona(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		calls []string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery+" "+r.Header.Get("Authorization"))
+		mu.Unlock()
+		if strings.Contains(r.URL.Path, "gone") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"detail":"Persona not found"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"p-1","is_trashed":true}`))
+	}))
+	t.Cleanup(srv.Close)
+	drv := newTestOAuthDriver(srv.URL, nil)
+	ctx := context.Background()
+	in := biz.SunoUpstreamRequest{AccessToken: "jwt"}
+
+	if err := drv.TrashVoicePersona(ctx, in, "p-1", false); err != nil {
+		t.Fatalf("trash: %v", err)
+	}
+	if err := drv.TrashVoicePersona(ctx, in, "p-1", true); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	err := drv.TrashVoicePersona(ctx, in, "gone", true)
+	if biz.SunoUpstreamStatus(err) != http.StatusNotFound {
+		t.Fatalf("undo of a missing persona = %v; want a 404", err)
+	}
+	if err := drv.TrashVoicePersona(ctx, in, " ", false); err == nil {
+		t.Fatal("a persona ID is required")
+	}
+	want := []string{
+		"PUT /api/persona/trash-persona/p-1/?undo=false&hide=true Bearer jwt",
+		"PUT /api/persona/trash-persona/p-1/?undo=true&hide=false Bearer jwt",
+		"PUT /api/persona/trash-persona/gone/?undo=true&hide=false Bearer jwt",
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("calls =\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+}

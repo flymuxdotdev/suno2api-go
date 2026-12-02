@@ -31,7 +31,11 @@ const (
 	sunoCompatLyricsAttemptTime = 90 * time.Second
 	sunoVoiceBindMaxRetry       = 4
 	sunoVoiceBindAttemptTime    = 6 * time.Minute
-	sunoVoiceRecordingMaxRetry  = 3
+	// A look at an account's voices reads Postgres, and asks Suno once per
+	// persona only after the account's session was replaced.
+	sunoVoiceAccountCheckMaxRetry    = 5
+	sunoVoiceAccountCheckAttemptTime = 2 * time.Minute
+	sunoVoiceRecordingMaxRetry       = 3
 )
 
 type mailQueue struct {
@@ -214,20 +218,45 @@ func NewSunoVoiceQueue(data *Data, tuning biz.SunoTuningSource) biz.SunoVoiceQue
 	}
 }
 
-// voiceBindTaskID names a rebuild by its voice, the group and model it is
-// limited to, and its cycle: one asked for another model or group in the
-// same cycle is a rebuild of its own, not a duplicate to drop.
+// voiceBindTaskID names a rebuild by its voice, the group, what it is for
+// and the model it is limited to, the step of a fill, and its cycle: one
+// asked for another group, purpose or model in the same cycle is a rebuild
+// of its own, not a duplicate to drop.
 func voiceBindTaskID(p biz.SunoVoiceBindPayload) string {
 	group := "-"
 	if p.GroupID != nil {
 		group = p.GroupID.String()
 	}
-	return fmt.Sprintf("suno:voice_bind:%s:%s:%s:%s:%d", p.VoiceID, group, p.RequiredModel, p.Model, p.DeadlineAt.Unix())
+	return fmt.Sprintf("suno:voice_bind:%s:%s:%s:%d:%s:%s:%d", p.VoiceID, group, p.Kind, p.Step, p.RequiredModel, p.Model, p.DeadlineAt.Unix())
+}
+
+// voiceAccountCheckTaskID names a look at an account's voices by account,
+// what happened to it and the period.
+func voiceAccountCheckTaskID(p biz.SunoVoiceAccountCheckPayload) string {
+	return fmt.Sprintf("suno:voice_account_check:%s:%s:%d", p.AccountID, p.Kind, p.Bucket)
+}
+
+// EnqueueVoiceAccountCheck queues a look at an account's voices. One of the
+// same account, kind and period already queued makes it a no-op.
+func (q *sunoClipQueue) EnqueueVoiceAccountCheck(ctx context.Context, p biz.SunoVoiceAccountCheckPayload) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoVoiceAccountCheck, raw),
+		asynq.TaskID(voiceAccountCheckTaskID(p)),
+		asynq.MaxRetry(sunoVoiceAccountCheckMaxRetry),
+		asynq.Timeout(sunoVoiceAccountCheckAttemptTime),
+	)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
 }
 
 // EnqueueVoiceBind queues the rebuild of a voice. A rebuild of the same
-// voice, group and model in the same cycle that is already queued or
-// running makes it a no-op.
+// voice, group, purpose, model and step in the same cycle that is already
+// queued or running makes it a no-op.
 //
 // The cycle is part of the task ID on purpose. asynq keeps the ID of a task
 // that failed its last retry, so an ID without the cycle would keep the

@@ -38,6 +38,8 @@ const (
 	FieldCreditsUsed = "credits_used"
 	// FieldResult holds the string denoting the result field in the database.
 	FieldResult = "result"
+	// FieldSubmitDeadlineAt holds the string denoting the submit_deadline_at field in the database.
+	FieldSubmitDeadlineAt = "submit_deadline_at"
 	// Table holds the table name of the sunotask in the database.
 	Table = "suno_tasks"
 )
@@ -57,6 +59,7 @@ var Columns = []string{
 	FieldErrorMessage,
 	FieldCreditsUsed,
 	FieldResult,
+	FieldSubmitDeadlineAt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -153,4 +156,9 @@ func ByErrorMessage(opts ...sql.OrderTermOption) OrderOption {
 // ByCreditsUsed orders the results by the credits_used field.
 func ByCreditsUsed(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreditsUsed, opts...).ToFunc()
+}
+
+// BySubmitDeadlineAt orders the results by the submit_deadline_at field.
+func BySubmitDeadlineAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSubmitDeadlineAt, opts...).ToFunc()
 }

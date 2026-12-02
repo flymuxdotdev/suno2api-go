@@ -29,16 +29,18 @@ const (
 // sunoTasks are retried on the short, capped backoff below: their work is
 // waiting on them.
 var sunoTasks = map[string]bool{
-	biz.TaskSunoSubmitClip:     true,
-	biz.TaskSunoPollClip:       true,
-	biz.TaskSunoMediaIngest:    true,
-	biz.TaskSunoMIDI:           true,
-	biz.TaskSunoExportWAV:      true,
-	biz.TaskSunoCompatLyrics:   true,
-	biz.TaskSunoVoiceRecording: true,
-	biz.TaskSunoVoiceFromAudio: true,
-	biz.TaskSunoVoiceBind:      true,
-	biz.TaskSunoSweepClips:     true,
+	biz.TaskSunoSubmitClip:        true,
+	biz.TaskSunoPollClip:          true,
+	biz.TaskSunoMediaIngest:       true,
+	biz.TaskSunoMIDI:              true,
+	biz.TaskSunoExportWAV:         true,
+	biz.TaskSunoCompatLyrics:      true,
+	biz.TaskSunoVoiceRecording:    true,
+	biz.TaskSunoVoiceFromAudio:    true,
+	biz.TaskSunoVoiceBind:         true,
+	biz.TaskSunoVoiceAccountCheck: true,
+	biz.TaskSunoVoiceDormantSweep: true,
+	biz.TaskSunoSweepClips:        true,
 }
 
 var wavExportRetryBackoff = []time.Duration{
@@ -77,14 +79,20 @@ func sunoSchedules(t biz.SunoTuning) []scheduledTask {
 	if t.ClipSweepInterval <= 0 {
 		t.ClipSweepInterval = d.ClipSweepInterval
 	}
-	return []scheduledTask{
+	out := []scheduledTask{
 		{"@every " + t.ClipSweepInterval.String(), biz.TaskSunoSweepClips, t.ClipSweepInterval - scheduleUniqueSlack},
 	}
+	// The dormant voice sweep is off unless an operator sets its period;
+	// voice slots are otherwise freed only when an account runs short.
+	if t.VoiceDormantSweepInterval > 0 {
+		out = append(out, scheduledTask{"@every " + t.VoiceDormantSweepInterval.String(), biz.TaskSunoVoiceDormantSweep, t.VoiceDormantSweepInterval - scheduleUniqueSlack})
+	}
+	return out
 }
 
 // allSchedules are the tasks this worker runs on its own.
 func allSchedules(t biz.SunoTuning) []scheduledTask {
-	all := make([]scheduledTask, 0, len(schedule)+1)
+	all := make([]scheduledTask, 0, len(schedule)+2)
 	all = append(all, schedule...)
 	return append(all, sunoSchedules(t)...)
 }

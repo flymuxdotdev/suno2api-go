@@ -9,9 +9,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// SunoVoiceInstance binds a SunoVoice to the upstream account that currently
-// implements it. At most one instance per voice is ready; the others are kept
-// as the record of where the voice used to live.
+// SunoVoiceInstance binds a SunoVoice to one upstream account that implements
+// it. A voice keeps several ready instances, at most one per account; the
+// unavailable ones are the record of where it used to live, and an evicted
+// one (its persona moved to Suno's trash) can be restored on its account.
 type SunoVoiceInstance struct {
 	ent.Schema
 }
@@ -41,7 +42,8 @@ func (SunoVoiceInstance) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("account_id", "native_persona_id").Unique(),
 		index.Fields("voice_id", "status"),
-		index.Fields("voice_id").Unique().Annotations(entsql.IndexWhere("status = 'ready'")),
+		index.Fields("voice_id", "account_id").Unique().Annotations(entsql.IndexWhere("status = 'ready'")),
+		index.Fields("account_id", "status"),
 	}
 }
 
