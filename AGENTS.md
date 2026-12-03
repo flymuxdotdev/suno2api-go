@@ -194,7 +194,7 @@ design rather than add the import.
     `Authorization: Bearer <api_key>` (bypassing session-cookie auth via
     `selector.Server` and CSRF via path prefix). Bodies use `snake_case`
     `protojson` (`UseProtoNames: true, EmitUnpopulated: true`, plus
-    `multipart/form-data` decoding for `/v0/audio/uploads`) and errors use
+    `multipart/form-data` decoding for `POST /v0/files`) and errors use
     `{"error", "code"}` via path-split codecs in `internal/server/encoding.go`.
 - **Web UI**: `webui/` (commands in `webui/README.md`; any UI text change
   follows the `i18n` skill in `.claude/skills/i18n`). `make build` embeds
@@ -219,6 +219,11 @@ design rather than add the import.
   a hard deadline and storage-backed idempotency across replicas.
 - Keep recording enrolment on its issuing account and require Suno's
   verification. Gateway voice IDs outlive individual upstream personas.
+- Client files enter only through `/v0/files` (multipart, `file_url` or a
+  presigned `upload_url`) and land in `biz.ObjectStore`; operations that
+  consume a file take only its `file_id` and run as async tasks. A file
+  belongs to no API key. Storage keys are server-generated IDs
+  (`files/{id}`): never put a client filename or extension in a path.
 
 ### Multiple replicas
 

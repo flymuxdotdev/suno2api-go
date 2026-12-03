@@ -156,128 +156,71 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 			},
 		},
 		{
-			Suite: "free", Name: "audio_upload_multipart", Endpoint: "POST /v0/audio/uploads",
+			Suite: "free", Name: "audio_upload_multipart", Endpoint: "POST /v0/files (multipart) + POST /v0/audio/uploads",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
-				wav := makeSyntheticWAV(4.0)
-				resp, err := c.doMultipart(ctx, "/v0/audio/uploads", "file", "probe-tone.wav", wav, map[string]string{
-					"title": "Probe Multipart Upload",
-				})
+				f, err := c.uploadFile(ctx, "probe-tone.wav", makeSyntheticWAV(4.0))
 				if err != nil {
 					return "", err
 				}
-				if resp.Status != http.StatusOK && resp.Status != http.StatusCreated {
-					return "", fmt.Errorf("HTTP %d: %s", resp.Status, compactBody(resp.Body))
+				if f.Status != "ready" {
+					return "", fmt.Errorf("multipart file status=%s; want ready", f.Status)
 				}
-				var out v0SubmissionResp
-				if err := json.Unmarshal(resp.Body, &out); err != nil {
+				task, err := submitAndPoll(ctx, c, "/v0/audio/uploads", map[string]any{
+					"file_id": f.ID,
+					"title":   "Probe Multipart Upload",
+				}, st.taskTimeout)
+				if err != nil {
 					return "", err
 				}
-				if out.ID == "" {
-					return "", fmt.Errorf("empty upload clip id: %s", compactBody(resp.Body))
+				if len(task.Clips) == 0 || task.Clips[0].ID == "" {
+					return "", fmt.Errorf("upload task %s returned no clip", task.ID)
 				}
-				st.uploadedClipID = out.ID
-				return "clip_id=" + out.ID, nil
+				st.uploadedClipID = task.Clips[0].ID
+				return "file=" + f.ID[:8] + " clip_id=" + st.uploadedClipID + " title=" + task.Clips[0].Title, nil
 			},
 		},
 		{
-			Suite: "free", Name: "audio_upload_session", Endpoint: "POST /v0/audio/upload-sessions + complete",
+			Suite: "free", Name: "audio_upload_presigned", Endpoint: "POST /v0/files {} + PUT upload_url + POST /v0/audio/uploads",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
-				resp, err := c.do(ctx, http.MethodPost, "/v0/audio/upload-sessions", map[string]any{
-					"title": "Probe Session Upload",
-				}, nil)
+				f, err := c.putFile(ctx, "audio/wav", makeSyntheticWAV(4.0))
 				if err != nil {
 					return "", err
 				}
-				if resp.Status != http.StatusOK && resp.Status != http.StatusCreated {
-					return "", fmt.Errorf("create session HTTP %d: %s", resp.Status, compactBody(resp.Body))
-				}
-				var sess struct {
-					ID        string `json:"id"`
-					UploadURL string `json:"upload_url"`
-					ExpiresAt string `json:"expires_at"`
-				}
-				if err := json.Unmarshal(resp.Body, &sess); err != nil {
+				if _, err := c.waitFileReady(ctx, f.ID, 2*time.Minute); err != nil {
 					return "", err
 				}
-				if sess.ID == "" || sess.UploadURL == "" {
-					return "", fmt.Errorf("missing id/upload_url: %s", compactBody(resp.Body))
-				}
-				wav := makeSyntheticWAV(4.0)
-				putResp, err := c.putRawURL(ctx, sess.UploadURL, "audio/wav", wav)
-				if err != nil {
-					return "", fmt.Errorf("PUT upload_url: %w", err)
-				}
-				if putResp.Status < 200 || putResp.Status >= 300 {
-					return "", fmt.Errorf("PUT upload_url HTTP %d: %s", putResp.Status, compactBody(putResp.Body))
-				}
-				compResp, err := c.do(ctx, http.MethodPost, "/v0/audio/upload-sessions/"+sess.ID+"/complete", map[string]any{
-					"title": "Probe Session Completed",
-				}, nil)
+				task, err := submitAndPoll(ctx, c, "/v0/audio/uploads", map[string]any{
+					"file_id": f.ID,
+					"title":   "Probe Presigned Upload",
+				}, st.taskTimeout)
 				if err != nil {
 					return "", err
 				}
-				if compResp.Status != http.StatusOK && compResp.Status != http.StatusCreated {
-					return "", fmt.Errorf("complete HTTP %d: %s", compResp.Status, compactBody(compResp.Body))
+				if len(task.Clips) == 0 || task.Clips[0].ID == "" {
+					return "", fmt.Errorf("upload task %s returned no clip", task.ID)
 				}
-				var done v0SubmissionResp
-				if err := json.Unmarshal(compResp.Body, &done); err != nil {
-					return "", err
-				}
-				if done.ID == "" {
-					return "", fmt.Errorf("empty completed clip id: %s", compactBody(compResp.Body))
-				}
-				return "session_clip_id=" + done.ID, nil
+				return "file=" + f.ID[:8] + " clip_id=" + task.Clips[0].ID, nil
 			},
 		},
 		{
-			Suite: "free", Name: "midi_upload_session", Endpoint: "POST /v0/midi/uploads + complete",
+			Suite: "free", Name: "midi_upload", Endpoint: "POST /v0/files {} + PUT upload_url + POST /v0/midi/uploads",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
-				resp, err := c.do(ctx, http.MethodPost, "/v0/midi/uploads", map[string]any{
-					"filename": "probe-melody.mid",
-				}, nil)
+				f, err := c.putFile(ctx, "audio/midi", makeSyntheticMIDI())
 				if err != nil {
 					return "", err
 				}
-				if resp.Status != http.StatusOK && resp.Status != http.StatusCreated {
-					return "", fmt.Errorf("create midi upload HTTP %d: %s", resp.Status, compactBody(resp.Body))
-				}
-				var sess struct {
-					MIDIUploadID string `json:"midi_upload_id"`
-					UploadURL    string `json:"upload_url"`
-					MaxBytes     int    `json:"max_bytes"`
-				}
-				if err := json.Unmarshal(resp.Body, &sess); err != nil {
+				if _, err := c.waitFileReady(ctx, f.ID, 2*time.Minute); err != nil {
 					return "", err
 				}
-				if sess.MIDIUploadID == "" || sess.UploadURL == "" {
-					return "", fmt.Errorf("missing midi_upload_id/upload_url: %s", compactBody(resp.Body))
-				}
-				mid := makeSyntheticMIDI()
-				putResp, err := c.putRawURL(ctx, sess.UploadURL, "audio/midi", mid)
-				if err != nil {
-					return "", fmt.Errorf("PUT midi upload_url: %w", err)
-				}
-				if putResp.Status < 200 || putResp.Status >= 300 {
-					return "", fmt.Errorf("PUT midi HTTP %d: %s", putResp.Status, compactBody(putResp.Body))
-				}
-				compResp, err := c.do(ctx, http.MethodPost, "/v0/midi/uploads/"+sess.MIDIUploadID+"/complete", map[string]any{}, nil)
+				task, err := submitAndPoll(ctx, c, "/v0/midi/uploads", map[string]any{"file_id": f.ID}, st.taskTimeout)
 				if err != nil {
 					return "", err
 				}
-				if compResp.Status != http.StatusOK && compResp.Status != http.StatusCreated {
-					return "", fmt.Errorf("complete midi HTTP %d: %s", compResp.Status, compactBody(compResp.Body))
+				if task.MIDIUpload == nil || task.MIDIUpload.MIDIUploadID == "" {
+					return "", fmt.Errorf("midi upload task %s missing midi_upload_id", task.ID)
 				}
-				var done struct {
-					MIDIUploadID string `json:"midi_upload_id"`
-				}
-				if err := json.Unmarshal(compResp.Body, &done); err != nil {
-					return "", err
-				}
-				if done.MIDIUploadID == "" {
-					return "", fmt.Errorf("empty midi_upload_id: %s", compactBody(compResp.Body))
-				}
-				st.uploadedMIDIID = done.MIDIUploadID
-				return "midi_upload_id=" + done.MIDIUploadID, nil
+				st.uploadedMIDIID = task.MIDIUpload.MIDIUploadID
+				return "file=" + f.ID[:8] + " midi_upload_id=" + st.uploadedMIDIID, nil
 			},
 		},
 		{

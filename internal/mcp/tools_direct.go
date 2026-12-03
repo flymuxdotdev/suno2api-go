@@ -24,21 +24,21 @@ type AudioWaitInput struct {
 	Until string   `json:"until,omitempty" jsonschema:"Stop condition: 'playable' (default, returns once streaming or complete) or 'complete' (waits for finished files)."`
 }
 
-type AudioUploadCreateInput struct {
-	Title string `json:"title,omitempty" jsonschema:"Optional display title for the uploaded audio clip."`
+type FileCreateInput struct {
+	FileURL string `json:"file_url,omitempty" jsonschema:"Public http(s) link to download the file from (at most 80 MiB). Omit to get an upload_url to PUT the file's bytes to instead."`
 }
 
-type AudioUploadCompleteInput struct {
-	ID    string `json:"id" jsonschema:"Upload session ID returned by audio-upload-create."`
-	Title string `json:"title,omitempty" jsonschema:"Optional display title replacing the initial session title."`
+type FileIDInput struct {
+	ID string `json:"id" jsonschema:"File ID returned by file-create."`
 }
 
-type MIDIUploadCreateInput struct {
-	Filename string `json:"filename,omitempty" jsonschema:"MIDI file name such as 'melody.mid'."`
+type AudioUploadInput struct {
+	FileID string `json:"file_id" jsonschema:"A ready file's ID, from file-create."`
+	Title  string `json:"title,omitempty" jsonschema:"Title of the uploaded clip. Everything from the first dot on is dropped."`
 }
 
-type MIDIUploadCompleteInput struct {
-	ID string `json:"id" jsonschema:"MIDI upload session ID returned by midi-upload-create."`
+type MIDIUploadInput struct {
+	FileID string `json:"file_id" jsonschema:"A ready file's ID holding a MIDI score (at most 256 KiB), from file-create."`
 }
 
 type VoiceRetrieveInput struct {
@@ -113,50 +113,43 @@ func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "audio-upload-create",
-		Title:       "Create audio upload session",
-		Description: "Create a one-time audio upload URL. HTTP PUT the audio file bytes to upload_url, then call audio-upload-complete.",
+		Name:        "file-create",
+		Title:       "Store a file",
+		Description: "Store a file for audio-upload and midi-upload, which take its id as file_id. With file_url the server downloads it at once (status processing until ready or error). Without it, the reply holds an upload_url: HTTP PUT the raw file bytes to it within an hour, then file-retrieve until status is ready.",
 		Annotations: createAnnotations(),
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioUploadCreateInput) (*mcp.CallToolResult, any, error) {
-		return client.callTool(ctx, req, http.MethodPost, "/v0/audio/upload-sessions", "", in)
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in FileCreateInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/files", "", in)
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "audio-upload-complete",
-		Title:       "Complete audio upload session",
-		Description: "Finalize an uploaded audio file and obtain its clip ID.",
-		Annotations: createAnnotations(),
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioUploadCompleteInput) (*mcp.CallToolResult, any, error) {
+		Name:        "file-retrieve",
+		Title:       "Retrieve file",
+		Description: "Get a stored file's status: awaiting_upload, processing, ready (usable) or error.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in FileIDInput) (*mcp.CallToolResult, any, error) {
 		id, err := requirePathID("id", in.ID)
 		if err != nil {
 			return toolErrorResult(err.Error()), nil, nil
 		}
-		payload := struct {
-			Title string `json:"title,omitempty"`
-		}{Title: in.Title}
-		return client.callTool(ctx, req, http.MethodPost, "/v0/audio/upload-sessions/"+id+"/complete", "", payload)
+		return client.callTool(ctx, req, http.MethodGet, "/v0/files/"+id, "", nil)
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "midi-upload-create",
-		Title:       "Create MIDI upload session",
-		Description: "Create a one-time MIDI upload URL. HTTP PUT the .mid file bytes to upload_url, then call midi-upload-complete.",
+		Name:        "audio-upload",
+		Title:       "Upload audio to Suno",
+		Description: "Upload a ready file (file-create) to Suno as a clip. Returns an async task_id; call task-wait to get the uploaded clip, whose id can be used to cover, extend or remix it.",
 		Annotations: createAnnotations(),
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in MIDIUploadCreateInput) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioUploadInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/audio/uploads", "", in)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "midi-upload",
+		Title:       "Upload a MIDI score to Suno",
+		Description: "Upload a ready file (file-create) holding a MIDI score to Suno. Returns an async task_id; call task-wait and pass its midi_upload.midi_upload_id to audio-create.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in MIDIUploadInput) (*mcp.CallToolResult, any, error) {
 		return client.callTool(ctx, req, http.MethodPost, "/v0/midi/uploads", "", in)
-	})
-
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "midi-upload-complete",
-		Title:       "Complete MIDI upload session",
-		Description: "Finalize an uploaded MIDI file to obtain midi_upload_id for audio-create.",
-		Annotations: createAnnotations(),
-	}, func(ctx context.Context, req *mcp.CallToolRequest, in MIDIUploadCompleteInput) (*mcp.CallToolResult, any, error) {
-		id, err := requirePathID("id", in.ID)
-		if err != nil {
-			return toolErrorResult(err.Error()), nil, nil
-		}
-		return client.callTool(ctx, req, http.MethodPost, "/v0/midi/uploads/"+id+"/complete", "", nil)
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{

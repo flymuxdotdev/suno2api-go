@@ -33,12 +33,16 @@ const SYNC_OPERATIONS = {
   voice_verification_get: true,
   voice_create: true,
   voice_get: true,
+  file_create: true,
+  file_get: true,
 };
 
 const FREE_SYNC_OPERATIONS = {
   voice_phrase: true,
   voice_verification_get: true,
   voice_get: true,
+  file_create: true,
+  file_get: true,
 };
 
 const MAX_CLIP_COUNT = 128;
@@ -84,7 +88,8 @@ export const meta = {
         "speech",
         "voice_recording",
         "voice_from_audio",
-        "import",
+        "upload",
+        "midi_upload",
         "lyrics",
         "upsample_style",
         "download_mp3",
@@ -112,7 +117,8 @@ export const meta = {
         speech: { en: "Generate speech", zh: "生成语音" },
         voice_recording: { en: "Extract voice recording", zh: "提取音色录音" },
         voice_from_audio: { en: "Create voice from audio", zh: "从歌曲创建音色" },
-        import: { en: "Import audio from a link", zh: "从链接导入音频" },
+        upload: { en: "Upload audio", zh: "上传音频" },
+        midi_upload: { en: "Upload MIDI", zh: "上传 MIDI" },
         lyrics: { en: "Generate lyrics", zh: "生成歌词" },
         upsample_style: { en: "Upsample style tags", zh: "润色风格标签" },
         download_mp3: { en: "Download MP3", zh: "下载 MP3" },
@@ -122,6 +128,8 @@ export const meta = {
         voice_verification_get: { en: "Get voice verification status", zh: "查询音色验证状态" },
         voice_create: { en: "Create voice", zh: "创建音色" },
         voice_get: { en: "Get voice", zh: "查询音色" },
+        file_create: { en: "Store a file", zh: "存储文件" },
+        file_get: { en: "Get file", zh: "查询文件" },
       },
       description: { en: "Suno operation type", zh: "Suno 操作类型" },
     },
@@ -146,9 +154,10 @@ export const meta = {
     { method: "POST", path: "/v0/audio/:id/midi", type: "submit", action: "midi", decode: "decodeClipOperation", render: "renderSubmit" },
     { method: "POST", path: "/v0/sounds", type: "submit", action: "sounds", decode: "decodeSounds", render: "renderSubmit" },
     { method: "POST", path: "/v0/speech", type: "submit", action: "speech", decode: "decodeSpeech", render: "renderSubmit" },
-    { method: "POST", path: "/v0/voices/recordings", type: "submit", action: "voice_recording", decode: "decodeVoiceRecording", render: "renderSubmit" },
+    { method: "POST", path: "/v0/voices/recordings", type: "submit", action: "voice_recording", decode: "decodeFileOperation", render: "renderSubmit" },
     { method: "POST", path: "/v0/voices/from-audio", type: "submit", action: "voice_from_audio", decode: "decodeVoiceFromAudio", render: "renderSubmit" },
-    { method: "POST", path: "/v0/audio/imports", type: "submit", action: "import", decode: "decodeImport", render: "renderSubmit" },
+    { method: "POST", path: "/v0/audio/uploads", type: "submit", action: "upload", decode: "decodeFileOperation", render: "renderSubmit" },
+    { method: "POST", path: "/v0/midi/uploads", type: "submit", action: "midi_upload", decode: "decodeFileOperation", render: "renderSubmit" },
 
     // Task query route
     { method: "GET", path: "/v0/tasks/:id", type: "query", taskIdParam: "id", render: "renderTask" },
@@ -162,6 +171,8 @@ export const meta = {
     { method: "GET", path: "/v0/voices/verifications/:id", type: "submit", action: "voice_verification_get", decode: "decodeVoiceVerificationGet", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/voices", type: "submit", action: "voice_create", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
     { method: "GET", path: "/v0/voices/:id", type: "submit", action: "voice_get", decode: "decodeVoiceGet", render: "renderSync", retainResult: false },
+    { method: "POST", path: "/v0/files", type: "submit", action: "file_create", decode: "decodeFileCreate", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/files/:id", type: "submit", action: "file_get", decode: "decodeFileGet", render: "renderSync", retainResult: false },
   ],
 };
 
@@ -207,7 +218,8 @@ function stripInternalFields(req) {
   for (const key of Object.keys(req || {})) {
     if (
       key === "_clipId" ||
-      key === "_multipartFields" ||
+      key === "_fileId" ||
+      key === "_multipart" ||
       key === "_modelExplicit" ||
       key === "_verificationId" ||
       key === "_voiceId" ||
@@ -390,10 +402,21 @@ function validateOperationBody(action, body) {
     if (!trimmed(body.name)) throw new Error("name is required");
     return;
   }
-  if (action === "import") {
-    const link = trimmed(body.url);
-    if (!link) throw new Error("url is required");
-    if (!/^https?:\/\//i.test(link)) throw new Error("url must be an http or https link");
+  if (action === "upload" || action === "midi_upload") {
+    if (!trimmed(body.file_id)) throw new Error("file_id is required");
+    return;
+  }
+  if (action === "voice_recording") {
+    if (!trimmed(body.file_id)) throw new Error("file_id is required");
+    const recType = trimmed(body.recording_type) || "source";
+    if (recType !== "source" && recType !== "verification") {
+      throw new Error("recording_type must be source or verification");
+    }
+    return;
+  }
+  if (action === "file_create") {
+    const link = trimmed(body.file_url);
+    if (link && !/^https?:\/\//i.test(link)) throw new Error("file_url must be an http or https link");
     return;
   }
   if (action === "upsample_style") {
@@ -446,8 +469,14 @@ function routePathForAction(action, clipId) {
       return "/v0/voices/recordings";
     case "voice_from_audio":
       return "/v0/voices/from-audio";
-    case "import":
-      return "/v0/audio/imports";
+    case "upload":
+      return "/v0/audio/uploads";
+    case "midi_upload":
+      return "/v0/midi/uploads";
+    case "file_create":
+      return "/v0/files";
+    case "file_get":
+      return "/v0/files/" + encodedId;
     case "lyrics":
       return "/v0/lyrics";
     case "upsample_style":
@@ -468,12 +497,6 @@ function routePathForAction(action, clipId) {
     default:
       throw new Error("unsupported operation: " + action);
   }
-}
-
-function firstField(fields, name) {
-  const values = fields && fields[name];
-  if (Array.isArray(values) && values.length > 0) return trimmed(values[0]);
-  return "";
 }
 
 function operationFromContext(ctx) {
@@ -660,24 +683,24 @@ export function buildSubmitRequest(ctx) {
     return { url: url, method: "GET", headers: headers, action: action };
   }
 
+  if (action === "file_get") {
+    const fileId = trimmed(req._fileId);
+    if (!fileId) throw new Error("file id path parameter is required");
+    const url = ctx.baseUrl + upstreamPrefix(ctx) + routePathForAction(action, fileId);
+    return { url: url, method: "GET", headers: headers, action: action };
+  }
+
   const clipId = trimmed(req._clipId);
   const path = routePathForAction(action, clipId);
   const url = ctx.baseUrl + upstreamPrefix(ctx) + path;
 
-  if (action === "voice_recording") {
+  if (action === "file_create" && req._multipart === true) {
     const files = Array.isArray(ctx.files) ? ctx.files : [];
     const filePart = files.find(function (f) {
       return f && f.field === "file";
     });
     if (!filePart) throw new Error("file multipart part is required");
-    const parts = [];
-    const fields = isPlainObject(req._multipartFields) ? req._multipartFields : {};
-    for (const key of ["recording_type", "vocal_start_s", "vocal_end_s", "voice_recording_id"]) {
-      if (fields[key] !== undefined && fields[key] !== "") {
-        parts.push({ name: key, value: String(fields[key]) });
-      }
-    }
-    parts.push({ name: "file", fileRef: filePart.ref, filename: filePart.filename || "audio.wav" });
+    const parts = [{ name: "file", fileRef: filePart.ref, filename: filePart.filename || "file" }];
     return { url: url, method: "POST", headers: headers, bodyType: "multipart", parts: parts, action: action };
   }
 
@@ -881,6 +904,14 @@ function decodeActionFromPath(ctx) {
   return "generate";
 }
 
+function fileActionFromPath(ctx) {
+  const path = trimmed(ctx && ctx.path);
+  if (path.endsWith("/audio/uploads")) return "upload";
+  if (path.endsWith("/midi/uploads")) return "midi_upload";
+  if (path.endsWith("/voices/recordings")) return "voice_recording";
+  throw new Error("unsupported file operation path: " + path);
+}
+
 export const native = {
   decodeAudio: function (ctx) {
     const body = requireJsonObject(ctx);
@@ -923,34 +954,34 @@ export const native = {
     validateSpeechBody(body);
     return { kind: "submit", model: "v6-mini", action: "speech", requestBody: body };
   },
-  decodeVoiceRecording: function (ctx) {
-    if (!ctx.body || ctx.body.kind !== "multipart") throw new Error("multipart/form-data body required");
-    const files = Array.isArray(ctx.body.files) ? ctx.body.files : [];
-    const hasFile = files.some(function (f) {
-      return f && f.field === "file";
-    });
-    if (!hasFile) throw new Error("file part is required");
-    const fields = ctx.body.fields || {};
-    const recType = firstField(fields, "recording_type") || "source";
-    if (recType !== "source" && recType !== "verification") {
-      throw new Error("recording_type must be source or verification");
-    }
-    const multipartFields = {};
-    for (const key of ["recording_type", "vocal_start_s", "vocal_end_s", "voice_recording_id"]) {
-      const value = firstField(fields, key);
-      if (value) multipartFields[key] = value;
-    }
-    return { kind: "submit", model: "v6", action: "voice_recording", requestBody: { _multipartFields: multipartFields } };
+  decodeFileOperation: function (ctx) {
+    const body = requireJsonObject(ctx);
+    const action = fileActionFromPath(ctx);
+    validateOperationBody(action, body);
+    return { kind: "submit", model: "v6", action: action, requestBody: body };
   },
   decodeVoiceFromAudio: function (ctx) {
     const body = requireJsonObject(ctx);
     validateOperationBody("voice_from_audio", body);
     return { kind: "submit", model: "v6", action: "voice_from_audio", requestBody: body };
   },
-  decodeImport: function (ctx) {
+  decodeFileCreate: function (ctx) {
+    if (ctx.body && ctx.body.kind === "multipart") {
+      const files = Array.isArray(ctx.body.files) ? ctx.body.files : [];
+      const hasFile = files.some(function (f) {
+        return f && f.field === "file";
+      });
+      if (!hasFile) throw new Error("file part is required");
+      return { kind: "submit", model: "v6", action: "file_create", requestBody: { _multipart: true } };
+    }
     const body = requireJsonObject(ctx);
-    validateOperationBody("import", body);
-    return { kind: "submit", model: "v6", action: "import", requestBody: body };
+    validateOperationBody("file_create", body);
+    return { kind: "submit", model: "v6", action: "file_create", requestBody: body };
+  },
+  decodeFileGet: function (ctx) {
+    const id = trimmed((ctx.params || {}).id);
+    if (!id) throw new Error("file id path parameter is required");
+    return { kind: "submit", model: "v6", action: "file_get", requestBody: { _fileId: id } };
   },
   decodeDownload: function (ctx) {
     const body = requireJsonObject(ctx);

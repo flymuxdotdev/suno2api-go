@@ -202,10 +202,14 @@ func buildVoiceCases(st *probeState) []probeCase {
 					return "", fmt.Errorf("read --voice-sample: %w", err)
 				}
 				// Step 1: Upload source recording
-				recResp, err := c.doMultipart(ctx, "/v0/voices/recordings", "file", filepath.Base(st.voiceSamplePath), rawSample, map[string]string{
-					"kind":     "source",
-					"language": "en",
-				})
+				recFile, err := c.uploadFile(ctx, filepath.Base(st.voiceSamplePath), rawSample)
+				if err != nil {
+					return "", fmt.Errorf("store recording: %w", err)
+				}
+				recResp, err := c.do(ctx, http.MethodPost, "/v0/voices/recordings", map[string]any{
+					"file_id":        recFile.ID,
+					"recording_type": "source",
+				}, nil)
 				if err != nil {
 					return "", err
 				}

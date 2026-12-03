@@ -17,6 +17,6 @@ translations:
 - Artifact listing and credentialless content proxying for generated clip audio, cover images, separated stems, and MIDI files.
 - Operation-aware usage reporting with `clips`, `operation` (including `stems_two`, `stems_twelve`, `stems_extract`, `download_mp3`, and `download_wav`), and `max_mode` for flexible pricing and anti-abuse controls.
 - OpenAI Responses protocol support (`stream`, `sync`, and `background`) and `new_api` upstream cascading.
-- `POST /v0/audio/imports` (operation `import`): import an audio file from a public `url`, which the gateway downloads and uploads; the uploaded clip is returned through `GET /v0/tasks/{id}`.
+- File storage routes `POST /v0/files` (multipart `file`, JSON `file_url`, or `{}` for an `upload_url`) and `GET /v0/files/{id}` with zero-clip usage reporting, and asynchronous `POST /v0/audio/uploads` (operation `upload`), `POST /v0/midi/uploads` (operation `midi_upload`) and `POST /v0/voices/recordings` that take a stored `file_id`.
 - Complete voice enrolment routes (`GET /v0/voices/phrase`, `GET /v0/voices/verifications/{id}`, `GET /v0/voices/{id}`) with zero-clip usage reporting, and OpenAI Responses `instrumental` prompt preservation plus string-typed `metadata` coercion (`"true"`, `"120"`, JSON `controls`).
 - Task queries report New API's own `FAILURE` (timeouts, polling errors) as `status: "error"` instead of the last upstream answer it kept, and empty or blank numeric `metadata` values are treated as unset instead of being forwarded or coerced to `0`.

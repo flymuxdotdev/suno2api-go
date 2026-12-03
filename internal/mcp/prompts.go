@@ -21,7 +21,7 @@ func registerPrompts(srv *mcp.Server, profile Profile) {
 		b.WriteString("3. Use returned clip `id` values for follow-up operations: `audio-covers-create`, `audio-extensions-create`, `audio-infill-create`, `audio-full-song`, `audio-mashups-create`, `audio-vocals-create`, `audio-instrumental-create`, `audio-stems-create`, `audio-midi`, `voice-from-audio`, or `audio-download`.\n")
 		b.WriteString("4. Standalone synchronous helpers: `lyrics-create` and `styles-upsample`, plus `sounds-create` and `speech-create` for SFX and spoken word.\n")
 		if profile == ProfileDirect {
-			b.WriteString("\nAdditional tools available: `audio-retrieve`, `audio-wait`, `audio-analysis`, `audio-lyrics-alignment`, `audio-waveform`, `audio-upload-create`/`complete`, `midi-upload-create`/`complete`, `voice-retrieve`, and `voice-phrase`.\n")
+			b.WriteString("\nAdditional tools available: `audio-retrieve`, `audio-wait`, `audio-analysis`, `audio-lyrics-alignment`, `audio-waveform`, `file-create`, `file-retrieve`, `audio-upload`, `midi-upload`, `task-retrieve`, `voice-retrieve`, and `voice-phrase`.\n")
 		}
 		return &mcp.GetPromptResult{
 			Description: "Suno MCP workflow guide",
