@@ -41,13 +41,13 @@ var (
 	// Special-purpose / tunneling sub-ranges inside 2000::/3 that must never
 	// be dialled (including 6to4 and Teredo which embed IPv4 addresses).
 	blockedIPv6GlobalSubPrefixes = []netip.Prefix{
-		netip.MustParsePrefix("2001::/32"),    // Teredo (RFC 4380)
-		netip.MustParsePrefix("2001:2::/48"),  // Benchmarking (RFC 5180)
-		netip.MustParsePrefix("2001:10::/28"), // ORCHID (RFC 4843)
-		netip.MustParsePrefix("2001:20::/28"), // ORCHIDv2 (RFC 7343)
+		netip.MustParsePrefix("2001::/32"),     // Teredo (RFC 4380)
+		netip.MustParsePrefix("2001:2::/48"),   // Benchmarking (RFC 5180)
+		netip.MustParsePrefix("2001:10::/28"),  // ORCHID (RFC 4843)
+		netip.MustParsePrefix("2001:20::/28"),  // ORCHIDv2 (RFC 7343)
 		netip.MustParsePrefix("2001:db8::/32"), // Documentation (RFC 3849)
-		netip.MustParsePrefix("2002::/16"),    // 6to4 (RFC 3056)
-		netip.MustParsePrefix("3fff::/20"),    // Documentation (RFC 9637)
+		netip.MustParsePrefix("2002::/16"),     // 6to4 (RFC 3056)
+		netip.MustParsePrefix("3fff::/20"),     // Documentation (RFC 9637)
 	}
 )
 
