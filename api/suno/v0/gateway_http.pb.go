@@ -342,17 +342,17 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
 	// asynchronously. This endpoint is called **twice** per enrolment:
 	//
-	//  - **Step 1 — Source sample** (`recording_type: "source"`, the default):
-	//    send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
-	//    **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
-	//    `complete` and save **`voice_recording.voice_recording_id`** (not
-	//    `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
-	//    subsequent steps.
-	//  - **Step 3 — Verification reading** (`recording_type: "verification"`):
-	//    send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
-	//    Poll `GET /v0/tasks/{task_id}` until `complete` and save
-	//    **`voice_recording.voice_recording_id`** as `verification_recording_id`
-	//    for `POST /v0/voices/verifications`.
+	//   - **Step 1 — Source sample** (`recording_type: "source"`, the default):
+	//     send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
+	//     **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
+	//     `complete` and save **`voice_recording.voice_recording_id`** (not
+	//     `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
+	//     subsequent steps.
+	//   - **Step 3 — Verification reading** (`recording_type: "verification"`):
+	//     send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
+	//     Poll `GET /v0/tasks/{task_id}` until `complete` and save
+	//     **`voice_recording.voice_recording_id`** as `verification_recording_id`
+	//     for `POST /v0/voices/verifications`.
 	//
 	// A source recording's WAV sample is archived so the voice can later be
 	// rebuilt on another account; a verification recording is not kept.
@@ -1355,17 +1355,17 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
 	// asynchronously. This endpoint is called **twice** per enrolment:
 	//
-	//  - **Step 1 — Source sample** (`recording_type: "source"`, the default):
-	//    send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
-	//    **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
-	//    `complete` and save **`voice_recording.voice_recording_id`** (not
-	//    `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
-	//    subsequent steps.
-	//  - **Step 3 — Verification reading** (`recording_type: "verification"`):
-	//    send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
-	//    Poll `GET /v0/tasks/{task_id}` until `complete` and save
-	//    **`voice_recording.voice_recording_id`** as `verification_recording_id`
-	//    for `POST /v0/voices/verifications`.
+	//   - **Step 1 — Source sample** (`recording_type: "source"`, the default):
+	//     send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
+	//     **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
+	//     `complete` and save **`voice_recording.voice_recording_id`** (not
+	//     `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
+	//     subsequent steps.
+	//   - **Step 3 — Verification reading** (`recording_type: "verification"`):
+	//     send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
+	//     Poll `GET /v0/tasks/{task_id}` until `complete` and save
+	//     **`voice_recording.voice_recording_id`** as `verification_recording_id`
+	//     for `POST /v0/voices/verifications`.
 	//
 	// A source recording's WAV sample is archived so the voice can later be
 	// rebuilt on another account; a verification recording is not kept.
@@ -2143,17 +2143,17 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0UploadAudio(ctx context.Context, 
 // a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
 // asynchronously. This endpoint is called **twice** per enrolment:
 //
-//  - **Step 1 — Source sample** (`recording_type: "source"`, the default):
-//    send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
-//    **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
-//    `complete` and save **`voice_recording.voice_recording_id`** (not
-//    `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
-//    subsequent steps.
-//  - **Step 3 — Verification reading** (`recording_type: "verification"`):
-//    send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
-//    Poll `GET /v0/tasks/{task_id}` until `complete` and save
-//    **`voice_recording.voice_recording_id`** as `verification_recording_id`
-//    for `POST /v0/voices/verifications`.
+//   - **Step 1 — Source sample** (`recording_type: "source"`, the default):
+//     send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
+//     **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
+//     `complete` and save **`voice_recording.voice_recording_id`** (not
+//     `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
+//     subsequent steps.
+//   - **Step 3 — Verification reading** (`recording_type: "verification"`):
+//     send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
+//     Poll `GET /v0/tasks/{task_id}` until `complete` and save
+//     **`voice_recording.voice_recording_id`** as `verification_recording_id`
+//     for `POST /v0/voices/verifications`.
 //
 // A source recording's WAV sample is archived so the voice can later be
 // rebuilt on another account; a verification recording is not kept.
