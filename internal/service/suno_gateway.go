@@ -638,6 +638,7 @@ func (s *SunoGatewayService) V0CompleteMIDIUpload(ctx context.Context, req *suno
 		Operation:     "export",
 		Capability:    biz.SunoCapUpload,
 		RequiredModel: biz.StudioModelV6Wild,
+		FixedModel:    true,
 		AffinityMode:  biz.AffinityNone,
 		EmitsType:     biz.SunoResourceMIDIUpload,
 	}
@@ -685,6 +686,7 @@ func (s *SunoGatewayService) V0CreateSpeech(ctx context.Context, req *sunov0.V0C
 		Operation:       "speech",
 		Capability:      biz.SunoCapSpeech,
 		RequiredModel:   biz.StudioModelV6Mini,
+		FixedModel:      true,
 		AffinityMode:    biz.AffinityNone,
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,

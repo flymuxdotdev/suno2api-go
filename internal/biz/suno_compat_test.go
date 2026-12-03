@@ -160,6 +160,46 @@ func TestGatewayUsageLogRecordsClientPathAndModelMapping(t *testing.T) {
 	}
 }
 
+// A wildcard mapping rewrites the default model of a generation that names
+// none, but never the model of an operation Suno serves with one model only.
+func TestGlobalModelMappingSkipsFixedModelRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		route SunoGatewayRoute
+		want  string
+	}{
+		{"generation without a model", SunoGatewayRoute{
+			Operation: "generate", Capability: SunoCapAudio, RequiredModel: StudioModelFor(""),
+		}, StudioModelV6Mini},
+		{"MIDI transcription", SunoGatewayRoute{
+			Operation: "export", Capability: SunoCapUpload, RequiredModel: StudioModelV6Wild, FixedModel: true,
+		}, StudioModelV6Wild},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGatewayFixture()
+			f.uc.UseModelMappingSource(StaticSunoModelMapping{Mapping: map[string]string{"*": "v6-mini"}})
+			rawKey, _ := f.addKey(t, "k1")
+			f.addAccount(t, "acc-1", 10, "tok-1")
+			var got string
+			f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+				got = req.ResolvedModel
+				return &SunoUpstreamResponse{StatusCode: http.StatusOK, ContentType: "application/json", Body: []byte(`{}`)}, nil
+			}
+			route := tc.route
+			resp := f.uc.Handle(context.Background(), SunoGatewayRequest{
+				Method: http.MethodPost, Path: "/v0/x", ContentType: "application/json",
+				Body: []byte(`{}`), BearerToken: rawKey, Route: &route,
+			})
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("Handle status=%d body=%s", resp.StatusCode, resp.Body)
+			}
+			if got != tc.want {
+				t.Fatalf("driver ResolvedModel = %q; want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func newAsyncCompatFixture(t *testing.T) (*gatewayFixture, *memSunoTaskRepo, *memSunoClipQueue) {
 	t.Helper()
 	f := newGatewayFixture()
@@ -292,15 +332,15 @@ func TestSubmitCompatLyricsAsyncAndProcess(t *testing.T) {
 func TestSubmitCompatLyricsFailureAbandonAndEnqueueError(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("upstream failure marks task FAILURE and settles usage log", func(t *testing.T) {
+	t.Run("a refused request marks task FAILURE and settles usage log", func(t *testing.T) {
 		f, _, queue := newAsyncCompatFixture(t)
 		rawKey, _ := f.addKey(t, "k-fail")
 		f.addAccount(t, "acc-fail", 10, "tok-fail")
 		f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 			return &SunoUpstreamResponse{
-				StatusCode:  http.StatusBadGateway,
+				StatusCode:  http.StatusBadRequest,
 				ContentType: "application/json",
-				Body:        []byte(`{"error":"upstream lyrics down","code":"upstream_error"}`),
+				Body:        []byte(`{"error":"prompt rejected","code":"invalid_request"}`),
 			}, nil
 		}
 
@@ -331,6 +371,97 @@ func TestSubmitCompatLyricsFailureAbandonAndEnqueueError(t *testing.T) {
 		logged, err := f.logRepo.GetByRequestID(ctx, reqID)
 		if err != nil || logged == nil || logged.Status != UsageStatusFailed {
 			t.Fatalf("expected failed usage log, got %+v err=%v", logged, err)
+		}
+	})
+
+	t.Run("a failure for the moment leaves the task open for asynq", func(t *testing.T) {
+		f, _, queue := newAsyncCompatFixture(t)
+		rawKey, _ := f.addKey(t, "k-later")
+		f.addAccount(t, "acc-later", 10, "tok-later")
+		f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+			return &SunoUpstreamResponse{
+				StatusCode:  http.StatusBadGateway,
+				ContentType: "application/json",
+				Body:        []byte(`{"error":"upstream lyrics down","code":"upstream_error"}`),
+			}, nil
+		}
+		reqID := "req-compat-lyrics-later"
+		taskIDStr, errResp := f.uc.SubmitCompatLyrics(ctx, SunoGatewayRequest{
+			RequestID: reqID, Method: http.MethodPost, Path: "/v0/lyrics", ClientPath: "/suno/submit/LYRICS",
+			ContentType: "application/json", Body: []byte(`{"prompt":"later test"}`), BearerToken: rawKey,
+		})
+		if errResp != nil {
+			t.Fatalf("SubmitCompatLyrics returned error: %+v", errResp)
+		}
+		err := f.uc.ProcessCompatLyrics(ctx, queue.compatLyrics[0])
+		var retry *compatLyricsRetryError
+		if !errors.As(err, &retry) {
+			t.Fatalf("ProcessCompatLyrics err = %v; want a retry for asynq", err)
+		}
+		items, _ := f.uc.FetchCompatTasks(ctx, rawKey, []string{taskIDStr}, true)
+		if len(items) != 1 || items[0].Status == "FAILURE" || items[0].Status == "SUCCESS" {
+			t.Fatalf("task = %+v; want it still open", items)
+		}
+
+		// Once asynq runs out of attempts the task is failed with that cause.
+		f.uc.AbandonCompatLyrics(ctx, queue.compatLyrics[0], err)
+		items, _ = f.uc.FetchCompatTasks(ctx, rawKey, []string{taskIDStr}, true)
+		if len(items) != 1 || items[0].Status != "FAILURE" || items[0].FailReason == "" {
+			t.Fatalf("task = %+v; want FAILURE after the last attempt", items)
+		}
+		logged, lerr := f.logRepo.GetByRequestID(ctx, reqID)
+		if lerr != nil || logged == nil || logged.Status != UsageStatusFailed || logged.ErrorType != retry.ErrType {
+			t.Fatalf("usage log = %+v, %v; want failed as %q", logged, lerr, retry.ErrType)
+		}
+	})
+
+	t.Run("no account free for the moment leaves the task open for asynq", func(t *testing.T) {
+		f, _, queue := newAsyncCompatFixture(t)
+		rawKey, _ := f.addKey(t, "k-cool")
+		acc := f.addAccount(t, "acc-cool", 10, "tok-cool")
+		taskIDStr, errResp := f.uc.SubmitCompatLyrics(ctx, SunoGatewayRequest{
+			RequestID: "req-compat-lyrics-cool", Method: http.MethodPost, Path: "/v0/lyrics", ClientPath: "/suno/submit/LYRICS",
+			ContentType: "application/json", Body: []byte(`{"prompt":"cool test"}`), BearerToken: rawKey,
+		})
+		if errResp != nil {
+			t.Fatalf("SubmitCompatLyrics returned error: %+v", errResp)
+		}
+		_ = f.accRepo.SetCooldown(ctx, acc.ID, time.Now().Add(time.Hour), cooldownRateLimited)
+		var retry *compatLyricsRetryError
+		if err := f.uc.ProcessCompatLyrics(ctx, queue.compatLyrics[0]); !errors.As(err, &retry) {
+			t.Fatalf("ProcessCompatLyrics err = %v; want a retry for asynq", err)
+		}
+		items, _ := f.uc.FetchCompatTasks(ctx, rawKey, []string{taskIDStr}, true)
+		if len(items) != 1 || items[0].Status == "FAILURE" {
+			t.Fatalf("task = %+v; want it still open", items)
+		}
+	})
+
+	t.Run("a task settled meanwhile is not counted as a success", func(t *testing.T) {
+		f, taskRepo, queue := newAsyncCompatFixture(t)
+		rawKey, key := f.addKey(t, "k-settled")
+		f.addAccount(t, "acc-settled", 10, "tok-settled")
+		f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+			// The sweep gives the task up while Suno answers.
+			stage, msg := ClipErrStagePollTimeout, "Lyrics generation timed out"
+			_, _, _ = taskRepo.UpdateStatus(ctx, queue.compatLyrics[0].TaskID, SunoTaskUpdate{Status: ClipUpstreamUnknown, ErrorStage: &stage, ErrorMessage: &msg})
+			return &SunoUpstreamResponse{StatusCode: http.StatusOK, ContentType: "application/json", Body: []byte(`{"title":"t","text":"x"}`)}, nil
+		}
+		_, errResp := f.uc.SubmitCompatLyrics(ctx, SunoGatewayRequest{
+			RequestID: "req-compat-lyrics-settled", Method: http.MethodPost, Path: "/v0/lyrics", ClientPath: "/suno/submit/LYRICS",
+			ContentType: "application/json", Body: []byte(`{"prompt":"settled test"}`), BearerToken: rawKey,
+		})
+		if errResp != nil {
+			t.Fatalf("SubmitCompatLyrics returned error: %+v", errResp)
+		}
+		if err := f.uc.ProcessCompatLyrics(ctx, queue.compatLyrics[0]); err != nil {
+			t.Fatalf("ProcessCompatLyrics: %v", err)
+		}
+		if k, _ := f.keyRepo.Get(ctx, key.ID); k != nil && k.SuccessfulCalls != 0 {
+			t.Fatalf("key successes = %d; want none for a task already given up", k.SuccessfulCalls)
+		}
+		if logged, _ := f.logRepo.GetByRequestID(ctx, "req-compat-lyrics-settled"); logged != nil && logged.Status == UsageStatusSuccess {
+			t.Fatalf("usage log = %+v; want it not marked a success", logged)
 		}
 	})
 
@@ -406,9 +537,9 @@ func TestSubmitCompatLyricsFailureAbandonAndEnqueueError(t *testing.T) {
 		f.addAccount(t, "acc-write-err", 10, "tok-write-err")
 		f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 			return &SunoUpstreamResponse{
-				StatusCode:  http.StatusBadGateway,
+				StatusCode:  http.StatusBadRequest,
 				ContentType: "application/json",
-				Body:        []byte(`{"error":"upstream lyrics down","code":"upstream_error"}`),
+				Body:        []byte(`{"error":"prompt rejected","code":"invalid_request"}`),
 			}, nil
 		}
 

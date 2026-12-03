@@ -72,6 +72,23 @@ func TestOIDCProviderDefaultBlocksLoopbackSSRF(t *testing.T) {
 	}
 }
 
+// The provider never goes through an environment proxy, which would leave
+// the dial-time address check looking at the proxy instead of the IdP.
+func TestOIDCClientIgnoresEnvironmentProxy(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://10.0.0.1:3128")
+	t.Setenv("HTTP_PROXY", "http://10.0.0.1:3128")
+	tr, ok := newHardenedOIDCHTTPClient().Transport.(*http.Transport)
+	if !ok {
+		t.Fatal("transport is not an *http.Transport")
+	}
+	if tr.Proxy != nil {
+		req, _ := http.NewRequest(http.MethodGet, "https://idp.example.com/.well-known/openid-configuration", nil)
+		if u, _ := tr.Proxy(req); u != nil {
+			t.Fatalf("proxy = %v; want a direct connection", u)
+		}
+	}
+}
+
 func TestOIDCProviderBlocksRedirects(t *testing.T) {
 	var targetHit bool
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -264,6 +264,42 @@ func TestImportPastItsDeadlineDeletesTheStoredFile(t *testing.T) {
 	}
 }
 
+// An import the queue gave up on leaves no stored file behind.
+func TestImportAbandonedByTheQueueDeletesTheStoredFile(t *testing.T) {
+	f, rawKey, _, _, taskRepo, queue, store, _ := importFixture(t)
+	ctx := context.Background()
+	payload := enqueueImport(t, f, rawKey, queue)
+	store.objects[importSourceKey(payload.TaskID)] = []byte("stored-bytes")
+
+	f.uc.AbandonSubmission(ctx, payload, context.DeadlineExceeded)
+
+	if task, _ := taskRepo.Get(ctx, payload.TaskID); !task.IsTerminal() {
+		t.Fatalf("task = %+v; want it failed", task)
+	}
+	if _, ok := store.objects[importSourceKey(payload.TaskID)]; ok {
+		t.Fatal("the stored file was left behind")
+	}
+}
+
+// An import the sweep gives up on leaves no stored file behind either.
+func TestImportGivenUpBySweepDeletesTheStoredFile(t *testing.T) {
+	f, rawKey, _, _, taskRepo, queue, store, _ := importFixture(t)
+	ctx := context.Background()
+	payload := enqueueImport(t, f, rawKey, queue)
+	store.objects[importSourceKey(payload.TaskID)] = []byte("stored-bytes")
+	task, err := taskRepo.Get(ctx, payload.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !f.uc.pipeline.giveUpUnrecordedTask(ctx, task) {
+		t.Fatal("the sweep did not give the import up")
+	}
+	if _, ok := store.objects[importSourceKey(payload.TaskID)]; ok {
+		t.Fatal("the stored file was left behind")
+	}
+}
+
 // A redelivery reuses the file an earlier delivery stored.
 func TestImportReusesTheStoredFile(t *testing.T) {
 	f, rawKey, _, clipRepo, _, queue, store, fetcher := importFixture(t)

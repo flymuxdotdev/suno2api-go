@@ -73,7 +73,9 @@ func newHardenedOIDCHTTPClient() *http.Client {
 		KeepAlive: 30 * time.Second,
 	}
 	transport := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		// Never a proxy: the dial check would then only see the proxy, so a
+		// private one would break sign-in and a public one would skip it.
+		Proxy:                 nil,
 		DialContext:           safePublicDialContext(dialer),
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          10,

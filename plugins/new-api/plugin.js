@@ -274,8 +274,13 @@ function coerceBooleanField(obj, key) {
 }
 
 function coerceNumberField(obj, key, integerOnly) {
-  if (!Object.prototype.hasOwnProperty.call(obj, key) || obj[key] === undefined || obj[key] === null || obj[key] === "") return;
+  if (!Object.prototype.hasOwnProperty.call(obj, key) || obj[key] === undefined || obj[key] === null) return;
   const val = obj[key];
+  if (typeof val === "string" && trimmed(val) === "") {
+    // An empty metadata value means "not set", never 0.
+    delete obj[key];
+    return;
+  }
   const n = typeof val === "number" ? val : typeof val === "string" ? Number(trimmed(val)) : NaN;
   if (!Number.isFinite(n) || (integerOnly && !Number.isInteger(n))) {
     throw new Error(key + (integerOnly ? " must be an integer" : " must be a number"));
@@ -992,7 +997,16 @@ export const native = {
   },
   renderTask: function (ctx, task) {
     const data = isPlainObject(task && task.data) ? task.data : {};
+    const failed = String((task && task.status) || "").toUpperCase() === "FAILURE";
     if (trimmed(data.id)) {
+      if (failed && trimmed(data.status).toLowerCase() !== "error") {
+        // New API failed the task itself (timeout, polling errors) after the
+        // last answer it kept: report the failure, not that stale answer.
+        return Object.assign({}, data, {
+          status: "error",
+          error: trimmed(task && task.fail_reason) || trimmed(data.error) || "task failed",
+        });
+      }
       return data;
     }
     const statusMap = {

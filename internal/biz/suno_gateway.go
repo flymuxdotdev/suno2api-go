@@ -148,7 +148,11 @@ type SunoGatewayRoute struct {
 	// (StudioModelFor its Model). Only accounts whose plan has it are
 	// scheduled. Empty for a route that makes nothing with a model.
 	RequiredModel string
-	EmitsType     string
+	// FixedModel marks an operation Suno serves with RequiredModel only
+	// (MIDI transcription, speech): the client does not choose the model,
+	// so global model mapping never rewrites it.
+	FixedModel bool
+	EmitsType  string
 	// StemMode records the validated stem split mode ("two", "twelve", "extract")
 	// for credit estimation and task result metadata.
 	StemMode string
@@ -433,7 +437,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	if route.RequestedModel == "" {
 		route.RequestedModel = strings.TrimSpace(route.Model)
 	}
-	if route.Model != "" || route.RequiredModel != "" {
+	if !route.FixedModel && (route.Model != "" || route.RequiredModel != "") {
 		if mapping := uc.currentModelMapping(ctx); len(mapping) > 0 {
 			route.Model, route.RequiredModel = ApplyGlobalModelMapping(mapping, route.Model, route.RequiredModel)
 		}
@@ -896,14 +900,14 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		resolvedModel, _ = ResolveAccountModel(acc, req.Route.Model, req.Route.RequiredModel)
 	}
 	upReq := SunoUpstreamRequest{
-		Method:        req.Method,
-		Path:          req.Path,
-		RawQuery:      req.RawQuery,
-		ContentType:   req.ContentType,
-		Body:          req.Body,
-		ProxyURL:      proxyURL,
-		AccessToken:   token,
-		Account:       acc,
+		Method:          req.Method,
+		Path:            req.Path,
+		RawQuery:        req.RawQuery,
+		ContentType:     req.ContentType,
+		Body:            req.Body,
+		ProxyURL:        proxyURL,
+		AccessToken:     token,
+		Account:         acc,
 		ResolvedModel:   resolvedModel,
 		PersonaID:       req.VoicePersonas[acc.ID],
 		UploadObjectKey: req.UploadObjectKey,

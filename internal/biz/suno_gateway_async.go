@@ -1091,6 +1091,11 @@ func (uc *SunoGatewayUsecase) AbandonSubmission(ctx context.Context, payload Sun
 	if uc == nil || uc.pipeline == nil || payload.TaskID == uuid.Nil {
 		return
 	}
+	if payload.Route.Operation == SunoOperationImport {
+		// Runs after the task is settled below, whichever way: the file
+		// fetched for the import goes once the task no longer needs it.
+		defer uc.cleanupImportSource(ctx, payload)
+	}
 	// The submission went through after all: a task accepted by Suno, or
 	// already closed, is left as it is.
 	if task, err := uc.pipeline.GetTask(ctx, payload.TaskID); err == nil &&

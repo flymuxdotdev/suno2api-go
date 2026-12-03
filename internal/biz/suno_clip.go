@@ -188,17 +188,17 @@ type SunoClipRepo interface {
 
 // SunoSubmitClipPayload is the Asynq payload for TaskSunoSubmitClip.
 type SunoSubmitClipPayload struct {
-	RequestID   string           `json:"request_id"`
-	TaskID      uuid.UUID        `json:"task_id"`
-	APIKeyID    uuid.UUID        `json:"api_key_id"`
-	APIKeyName  string           `json:"api_key_name"`
-	GroupID     *uuid.UUID       `json:"group_id,omitempty"`
-	Route       SunoGatewayRoute `json:"route"`
-	Method      string           `json:"method"`
-	Path        string           `json:"path"`
-	RawQuery    string           `json:"raw_query,omitempty"`
-	ContentType string           `json:"content_type"`
-	Body        []byte           `json:"body"`
+	RequestID      string           `json:"request_id"`
+	TaskID         uuid.UUID        `json:"task_id"`
+	APIKeyID       uuid.UUID        `json:"api_key_id"`
+	APIKeyName     string           `json:"api_key_name"`
+	GroupID        *uuid.UUID       `json:"group_id,omitempty"`
+	Route          SunoGatewayRoute `json:"route"`
+	Method         string           `json:"method"`
+	Path           string           `json:"path"`
+	RawQuery       string           `json:"raw_query,omitempty"`
+	ContentType    string           `json:"content_type"`
+	Body           []byte           `json:"body"`
 	StartedAt      time.Time        `json:"started_at"`
 	Attempt        int              `json:"attempt"`
 	DeadlineAt     time.Time        `json:"deadline_at"`
@@ -1553,6 +1553,10 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	if task.Result != nil && len(task.Result.PendingObjectKeys) > 0 {
 		pendingKeys = append([]string(nil), task.Result.PendingObjectKeys...)
 		upd.Result = &SunoTaskResult{}
+	}
+	if task.Operation == SunoOperationImport {
+		// The file fetched for the import is no longer needed by anyone.
+		pendingKeys = append(pendingKeys, importSourceKey(task.ID))
 	}
 	_, applied, err := uc.tasks.UpdateStatus(ctx, task.ID, upd)
 	if err != nil {

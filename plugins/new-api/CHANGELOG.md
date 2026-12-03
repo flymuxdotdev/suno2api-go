@@ -19,3 +19,4 @@ translations:
 - OpenAI Responses protocol support (`stream`, `sync`, and `background`) and `new_api` upstream cascading.
 - `POST /v0/audio/imports` (operation `import`): import an audio file from a public `url`, which the gateway downloads and uploads; the uploaded clip is returned through `GET /v0/tasks/{id}`.
 - Complete voice enrolment routes (`GET /v0/voices/phrase`, `GET /v0/voices/verifications/{id}`, `GET /v0/voices/{id}`) with zero-clip usage reporting, and OpenAI Responses `instrumental` prompt preservation plus string-typed `metadata` coercion (`"true"`, `"120"`, JSON `controls`).
+- Task queries report New API's own `FAILURE` (timeouts, polling errors) as `status: "error"` instead of the last upstream answer it kept, and empty or blank numeric `metadata` values are treated as unset instead of being forwarded or coerced to `0`.

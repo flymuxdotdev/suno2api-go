@@ -27,7 +27,7 @@ const (
 	sunoMIDIMaxRetry            = 3
 	sunoExportWAVMaxRetry       = 8
 	sunoExportWAVAttemptTime    = 90 * time.Second
-	sunoCompatLyricsMaxRetry    = 2
+	sunoCompatLyricsMaxRetry    = 4
 	sunoCompatLyricsAttemptTime = 90 * time.Second
 	sunoVoiceBindMaxRetry       = 4
 	sunoVoiceBindAttemptTime    = 6 * time.Minute
