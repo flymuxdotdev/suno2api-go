@@ -40,6 +40,7 @@ type probeState struct {
 	voiceID            string
 	voiceEnroll        bool
 	voiceSamplePath    string
+	fileURL            string
 	sunoAPIClipID      string
 	sunoAPITaskID      string
 }
@@ -86,6 +87,7 @@ func main() {
 		voiceID        = flag.String("voice-id", "", "Existing ready voice ID for voice suite")
 		voiceEnroll    = flag.Bool("voice-enroll", false, "Enable voice enrolment probe (uploads source recording + fetches phrase)")
 		voiceSample    = flag.String("voice-sample", "", "Path to real vocal WAV sample when --voice-enroll is set")
+		fileURL        = flag.String("file-url", os.Getenv("SUNO2API_PROBE_FILE_URL"), "Public http(s) link for POST /v0/files file_url (or SUNO2API_PROBE_FILE_URL); the case is skipped without one")
 		taskTimeout    = flag.Duration("timeout", 180*time.Second, "Per-task async polling timeout")
 		httpTimeout    = flag.Duration("http-timeout", 60*time.Second, "Per-HTTP request timeout")
 		reportJSON     = flag.String("report-json", "", "Optional path to write JSON probe report")
@@ -104,6 +106,7 @@ func main() {
 		voiceID:         strings.TrimSpace(*voiceID),
 		voiceEnroll:     *voiceEnroll,
 		voiceSamplePath: strings.TrimSpace(*voiceSample),
+		fileURL:         strings.TrimSpace(*fileURL),
 	}
 
 	// Build cases in DAG order so core's generated clips flow cleanly into

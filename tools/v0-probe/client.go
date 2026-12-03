@@ -264,8 +264,11 @@ type v0TaskResp struct {
 	Stems     *v0StemGroupResp `json:"stems"`
 	MIDI      *v0MIDIResp      `json:"midi"`
 	VoiceRec  *struct {
-		ID     string `json:"id"`
-		Status string `json:"status"`
+		// ID is the processed recording clip; VoiceRecordingID is what the
+		// phrase, verification and voice routes take.
+		ID               string `json:"id"`
+		Status           string `json:"status"`
+		VoiceRecordingID string `json:"voice_recording_id"`
 	} `json:"voice_recording"`
 	Voice      *v0VoiceResp      `json:"voice"`
 	MIDIUpload *v0MIDIUploadResp `json:"midi_upload"`
@@ -508,4 +511,40 @@ func (c *probeClient) waitFileReady(ctx context.Context, id string, timeout time
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// deleteFile deletes a file and checks it is gone: DELETE answers 200 and a
+// GET after it answers 404 file_not_found.
+func (c *probeClient) deleteFile(ctx context.Context, id string) error {
+	resp, err := c.do(ctx, http.MethodDelete, "/v0/files/"+id, nil, nil)
+	if err != nil {
+		return err
+	}
+	if resp.Status != http.StatusOK {
+		return fmt.Errorf("DELETE file %s HTTP %d: %s", id, resp.Status, compactBody(resp.Body))
+	}
+	resp, err = c.do(ctx, http.MethodGet, "/v0/files/"+id, nil, nil)
+	if err != nil {
+		return err
+	}
+	if resp.Status != http.StatusNotFound {
+		return fmt.Errorf("GET deleted file %s HTTP %d; want 404 (%s)", id, resp.Status, compactBody(resp.Body))
+	}
+	return checkErrorShape(resp.Body, "file_not_found")
+}
+
+// dropFile deletes a probe file on the way out of a case that failed
+// before it could delete it, ignoring errors.
+func (c *probeClient) dropFile(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, _ = c.do(ctx, http.MethodDelete, "/v0/files/"+id, nil, nil)
+}
+
+// expectError checks a refusal's HTTP status and error code.
+func expectError(resp *rawResp, status int, code string) error {
+	if resp.Status != status {
+		return fmt.Errorf("HTTP %d; want %d %s (%s)", resp.Status, status, code, compactBody(resp.Body))
+	}
+	return checkErrorShape(resp.Body, code)
 }

@@ -206,6 +206,7 @@ func buildVoiceCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", fmt.Errorf("store recording: %w", err)
 				}
+				defer c.dropFile(recFile.ID)
 				recResp, err := c.do(ctx, http.MethodPost, "/v0/voices/recordings", map[string]any{
 					"file_id":        recFile.ID,
 					"recording_type": "source",
@@ -224,10 +225,13 @@ func buildVoiceCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", fmt.Errorf("poll recording task: %w", err)
 				}
-				if recTask.VoiceRec == nil || recTask.VoiceRec.ID == "" {
-					return "", fmt.Errorf("recording task completed without voice_recording.id")
+				if recTask.VoiceRec == nil || recTask.VoiceRec.VoiceRecordingID == "" {
+					return "", fmt.Errorf("recording task completed without voice_recording.voice_recording_id")
 				}
-				recID := recTask.VoiceRec.ID
+				recID := recTask.VoiceRec.VoiceRecordingID
+				if err := c.deleteFile(ctx, recFile.ID); err != nil {
+					return "", err
+				}
 
 				// Step 2: Get verification phrase bound to recording
 				phraseResp, err := c.do(ctx, http.MethodGet, "/v0/voices/phrase?voice_recording_id="+recID+"&language=en", nil, nil)
