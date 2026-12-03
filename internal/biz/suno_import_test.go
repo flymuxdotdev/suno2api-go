@@ -230,6 +230,31 @@ func TestImportGivesUpOnATemporaryFailureAtTheDeadline(t *testing.T) {
 	}
 }
 
+// A delivery that finds the deadline passed ends the task and deletes the
+// file an earlier delivery stored.
+func TestImportPastItsDeadlineDeletesTheStoredFile(t *testing.T) {
+	f, rawKey, _, _, taskRepo, queue, store, fetcher := importFixture(t)
+	fetcher.fn = func(string) (*SunoRemoteAudio, error) {
+		t.Fatal("the file was fetched past the deadline")
+		return nil, nil
+	}
+	ctx := context.Background()
+	payload := enqueueImport(t, f, rawKey, queue)
+	store.objects[importSourceKey(payload.TaskID)] = []byte("stored-bytes")
+	payload.DeadlineAt = time.Now().Add(-time.Second)
+
+	if err := f.uc.SubmitClip(ctx, payload); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	task, _ := taskRepo.Get(ctx, payload.TaskID)
+	if !task.IsTerminal() || task.ErrorStage != ClipErrStageSubmitTimeout {
+		t.Fatalf("task = %+v; want it ended as submit_timeout", task)
+	}
+	if _, ok := store.objects[importSourceKey(payload.TaskID)]; ok {
+		t.Fatal("the stored file was left behind")
+	}
+}
+
 // A redelivery reuses the file an earlier delivery stored.
 func TestImportReusesTheStoredFile(t *testing.T) {
 	f, rawKey, _, clipRepo, _, queue, store, fetcher := importFixture(t)

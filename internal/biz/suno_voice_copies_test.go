@@ -494,35 +494,140 @@ func TestEvictedVoiceIsRestoredFromTheTrash(t *testing.T) {
 	}
 }
 
-// A persona Suno no longer has in its trash is enrolled again.
+// A persona Suno no longer has in its trash is enrolled again, whatever
+// client error Suno refuses to bring it back with, or when it says it is
+// back but the persona is still trashed.
 func TestEvictedVoiceGoneFromTheTrashIsRebuilt(t *testing.T) {
+	cases := []struct {
+		name         string
+		undoErr      error
+		stillTrashed bool
+	}{
+		{"not found", &SunoUpstreamError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Persona not found"}, false},
+		{"bad request", &SunoUpstreamError{StatusCode: http.StatusBadRequest, Message: "Persona is not in the trash"}, false},
+		{"gone", &SunoUpstreamError{StatusCode: http.StatusGone, Message: "gone"}, false},
+		{"still trashed", nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVoiceFixture(t)
+			_, key := f.addKey(t, "keyA")
+			a1 := f.addAccount(t, "acc1", 1, "tok1")
+			ctx := context.Background()
+			voice := f.seedVoice(t, key, a1, "en")
+			inst := f.voices.instance(voice.ID, a1.ID)
+			_, _ = f.voices.MarkVoiceInstanceUnavailable(ctx, inst.ID, VoiceInstanceEvicted, time.Now())
+			f.driver.undoErr, f.driver.stillTrashed = tc.undoErr, tc.stillTrashed
+
+			if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(time.Minute)}); err != nil {
+				t.Fatalf("Rebuild: %v", err)
+			}
+			if f.cloner.callCount() == 0 {
+				t.Fatal("the voice was not enrolled again")
+			}
+			all, _ := f.voices.VoiceInstances(ctx, voice.ID)
+			var missing, ready int
+			for _, i := range all {
+				if i.UnavailableReason == VoiceInstancePersonaMissing {
+					missing++
+				}
+				if i.Status == VoiceInstanceReady {
+					ready++
+				}
+			}
+			if missing != 1 || ready != 1 {
+				t.Fatalf("instances = %+v; want the trashed one forgotten and a new one ready", all)
+			}
+		})
+	}
+}
+
+// A rebuild that meets a copy whose persona is on its way to the trash
+// neither brings it back nor enrols the voice again on that account: the
+// trash call may land after its own. Once the eviction ends, the copy is
+// restored.
+func TestVoiceCopyBeingEvictedIsNotRestored(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	ctx := context.Background()
+	voice := f.seedVoice(t, key, a1, "en")
+	f.voices.lastUsed(voice.ID, time.Now().Add(-40*24*time.Hour))
+	tuning := DefaultSunoTuning()
+	tuning.VoiceDormantSweepInterval = time.Hour
+	f.voiceUC.UseTuning(tuning)
+
+	var during []string
+	f.driver.trashHook = func() {
+		f.driver.trashHook = nil
+		// Another replica rebuilds the voice while the trash call is out.
+		if inst := f.voices.instance(voice.ID, a1.ID); inst.UnavailableReason != VoiceInstanceEvicting {
+			t.Errorf("instance during the trash call = %+v; want it evicting", inst)
+		}
+		before := len(f.driver.calls)
+		_ = f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(time.Minute)})
+		during = append(during, f.driver.calls[before:]...)
+	}
+
+	if n, err := f.voiceUC.SweepDormantVoices(ctx); err != nil || n != 1 {
+		t.Fatalf("sweep = %d, %v; want the copy evicted", n, err)
+	}
+	if !slices.Contains(during, "personas") || slices.Contains(during, "undo-trash") || f.cloner.callCount() != 0 {
+		t.Fatalf("calls during the eviction = %v, clones = %d; want the account tried, nothing restored or enrolled", during, f.cloner.callCount())
+	}
+	inst := f.voices.instance(voice.ID, a1.ID)
+	if inst.UnavailableReason != VoiceInstanceEvicted || !f.driver.trashed[inst.NativePersonaID] {
+		t.Fatalf("instance = %+v; want it evicted, its persona in the trash", inst)
+	}
+
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(time.Minute)}); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	if back := f.voices.instance(voice.ID, a1.ID); back.ID != inst.ID || back.Status != VoiceInstanceReady || f.driver.trashed[inst.NativePersonaID] {
+		t.Fatalf("instance = %+v; want the same copy restored", back)
+	}
+}
+
+// A copy left evicting long after its trash call could have ended (its
+// replica stopped) is taken over by a rebuild and restored.
+func TestStaleEvictionIsTakenOver(t *testing.T) {
 	f := newVoiceFixture(t)
 	_, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	ctx := context.Background()
 	voice := f.seedVoice(t, key, a1, "en")
 	inst := f.voices.instance(voice.ID, a1.ID)
-	_, _ = f.voices.MarkVoiceInstanceUnavailable(ctx, inst.ID, VoiceInstanceEvicted, time.Now())
-	f.driver.undoErr = &SunoUpstreamError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Persona not found"}
+	_, _ = f.voices.MarkVoiceInstanceUnavailable(ctx, inst.ID, VoiceInstanceEvicting, time.Now().Add(-voiceEvictingStaleAfter-time.Minute))
 
 	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(time.Minute)}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	if f.cloner.callCount() == 0 {
-		t.Fatal("the voice was not enrolled again")
+	if !slices.Contains(f.driver.calls, "undo-trash") || f.cloner.callCount() != 0 {
+		t.Fatalf("calls = %v, clones = %d; want the persona brought back and nothing cloned", f.driver.calls, f.cloner.callCount())
 	}
-	all, _ := f.voices.VoiceInstances(ctx, voice.ID)
-	var missing, ready int
-	for _, i := range all {
-		if i.UnavailableReason == VoiceInstancePersonaMissing {
-			missing++
-		}
-		if i.Status == VoiceInstanceReady {
-			ready++
-		}
+	if back := f.voices.instance(voice.ID, a1.ID); back.ID != inst.ID || back.Status != VoiceInstanceReady {
+		t.Fatalf("instance = %+v; want the same copy back", back)
 	}
-	if missing != 1 || ready != 1 {
-		t.Fatalf("instances = %+v; want the trashed one forgotten and a new one ready", all)
+}
+
+// A persona Suno no longer has when it is to be trashed held no slot: its
+// copy is forgotten, not restored.
+func TestVoiceEvictionOfAMissingPersonaForgetsIt(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	voice := f.seedVoice(t, key, a1, "en")
+	f.voices.lastUsed(voice.ID, time.Now().Add(-40*24*time.Hour))
+	f.driver.trashErr = &SunoUpstreamError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Persona not found"}
+	tuning := DefaultSunoTuning()
+	tuning.VoiceDormantSweepInterval = time.Hour
+	f.voiceUC.UseTuning(tuning)
+
+	if n, err := f.voiceUC.SweepDormantVoices(context.Background()); err != nil || n != 0 {
+		t.Fatalf("sweep = %d, %v; want nothing counted as evicted", n, err)
+	}
+	if inst := f.voices.instance(voice.ID, a1.ID); inst.Status != VoiceInstanceUnavailable || inst.UnavailableReason != VoiceInstancePersonaMissing {
+		t.Fatalf("instance = %+v; want persona_missing", inst)
 	}
 }
 

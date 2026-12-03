@@ -19,8 +19,17 @@ import (
 // A voice used again is restored from the trash on the account first, one
 // call and no clone, and enrolled again only when that fails.
 
-// voiceEvictBatch caps how many copies one pass moves to the trash.
-const voiceEvictBatch = 20
+const (
+	// voiceEvictBatch caps how many copies one pass moves to the trash.
+	voiceEvictBatch = 20
+	// voiceTrashCallTimeout bounds the call that moves a persona to the
+	// trash, counted from before its copy is marked evicting.
+	voiceTrashCallTimeout = 30 * time.Second
+	// voiceEvictingStaleAfter is how long a copy may stay evicting before
+	// a rebuild takes it over as evicted: well past voiceTrashCallTimeout,
+	// so the eviction can no longer reach Suno.
+	voiceEvictingStaleAfter = 5 * time.Minute
+)
 
 // bindSatisfied reports whether the group already has what the rebuild is
 // for, so it has nothing to do.
@@ -118,27 +127,40 @@ func (uc *SunoVoiceUsecase) releaseSlots(ctx context.Context, acc *SunoAccount, 
 }
 
 // evictInstance moves a copy's persona to Suno's trash. The copy is taken
-// out of service first, so no generation picks a persona that is going; if
+// out of service first, as evicting, so no generation picks a persona that
+// is going and no rebuild restores one whose trash call may still land; if
 // Suno does not take it, the copy is put back.
 func (uc *SunoVoiceUsecase) evictInstance(ctx context.Context, client SunoVoiceClient, call func(func(SunoUpstreamRequest) error) error, inst *SunoVoiceInstance) bool {
-	taken, err := uc.voices.MarkVoiceInstanceUnavailable(ctx, inst.ID, VoiceInstanceEvicted, uc.now())
+	// The trash call is bounded from before the mark, so a copy left
+	// evicting for voiceEvictingStaleAfter has no call still on its way.
+	deadline := time.Now().Add(voiceTrashCallTimeout)
+	taken, err := uc.voices.MarkVoiceInstanceUnavailable(ctx, inst.ID, VoiceInstanceEvicting, uc.now())
 	if err != nil || !taken {
 		return false
 	}
+	tctx, tcancel := context.WithDeadline(ctx, deadline)
 	terr := call(func(in SunoUpstreamRequest) error {
-		return client.TrashVoicePersona(ctx, in, inst.NativePersonaID, false)
+		_, err := client.TrashVoicePersona(tctx, in, inst.NativePersonaID, false)
+		return err
 	})
+	tcancel()
+	// Whatever happens to ctx, the copy must not stay evicting.
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	switch {
 	case terr == nil:
+		// False when a rebuild took over a copy left evicting too long: it
+		// restores the persona after this call, so both agree.
+		if _, err := uc.voices.RetagVoiceInstance(sctx, inst.ID, VoiceInstanceEvicting, VoiceInstanceEvicted, uc.now()); err != nil {
+			log.Warn("suno voice eviction could not be recorded", "instance_id", inst.ID, "err", err)
+		}
 		return true
 	case SunoUpstreamStatus(terr) == http.StatusNotFound:
 		// Already gone: it held no slot, and there is nothing to restore.
-		_ = uc.voices.ForgetEvictedVoiceInstance(context.WithoutCancel(ctx), inst.ID, uc.now())
+		_, _ = uc.voices.RetagVoiceInstance(sctx, inst.ID, VoiceInstanceEvicting, VoiceInstancePersonaMissing, uc.now())
 		return false
 	default:
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		if _, rerr := uc.voices.RestoreEvictedVoiceInstance(rctx, inst.ID, uc.now()); rerr != nil {
+		if _, rerr := uc.voices.RestoreVoiceInstance(sctx, inst.ID, VoiceInstanceEvicting, uc.now()); rerr != nil {
 			log.Warn("suno voice eviction could not be undone", "instance_id", inst.ID, "err", rerr)
 		}
 		log.Warn("suno voice persona could not be moved to the trash", "instance_id", inst.ID, "err", terr)
@@ -146,15 +168,53 @@ func (uc *SunoVoiceUsecase) evictInstance(ctx context.Context, client SunoVoiceC
 	}
 }
 
+// claimStaleEviction lets a rebuild take over a copy left evicting for
+// voiceEvictingStaleAfter, whose eviction can no longer reach Suno: it is
+// then evicted, and restored as one. It returns the copy as it now stands,
+// or ErrVoiceCopyEvicting while the eviction may still be under way.
+func (uc *SunoVoiceUsecase) claimStaleEviction(ctx context.Context, known *SunoVoiceInstance) (*SunoVoiceInstance, error) {
+	before := uc.now().Add(-voiceEvictingStaleAfter)
+	if known.LastCheckedAt == nil || !known.LastCheckedAt.Before(before) {
+		return nil, ErrVoiceCopyEvicting
+	}
+	claimed, err := uc.voices.ClaimStaleEviction(ctx, known.ID, before, uc.now())
+	if err != nil {
+		return nil, wrapVoiceGatewayError(err)
+	}
+	if !claimed {
+		// The eviction ended meanwhile, one way or the other.
+		return uc.voices.VoiceInstanceOnAccount(ctx, known.VoiceID, known.AccountID)
+	}
+	out := *known
+	out.UnavailableReason = VoiceInstanceEvicted
+	return &out, nil
+}
+
+// untrashRefused reports whether Suno's refusal to bring a persona back
+// from the trash means it is no longer there to bring back: any client
+// error but the ones about the account or the moment. Only 404 has been
+// seen; what Suno answers once it purges its trash is not known.
+func untrashRefused(err error) bool {
+	switch status := SunoUpstreamStatus(err); status {
+	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusRequestTimeout, http.StatusTooManyRequests:
+		return false
+	default:
+		return status >= 400 && status < 500
+	}
+}
+
 // restoreEvicted brings an evicted persona back from Suno's trash and puts
 // its copy back in service. Nil without an error when Suno no longer has
 // the persona: the caller enrols the voice again.
 func (uc *SunoVoiceUsecase) restoreEvicted(ctx context.Context, acc *SunoAccount, client SunoVoiceClient, call func(func(SunoUpstreamRequest) error) error, known *SunoVoiceInstance) (*SunoVoiceInstance, error) {
+	var persona *SunoPersona
 	err := call(func(in SunoUpstreamRequest) error {
-		return client.TrashVoicePersona(ctx, in, known.NativePersonaID, true)
+		var terr error
+		persona, terr = client.TrashVoicePersona(ctx, in, known.NativePersonaID, true)
+		return terr
 	})
-	if SunoUpstreamStatus(err) == http.StatusNotFound {
-		_ = uc.voices.ForgetEvictedVoiceInstance(context.WithoutCancel(ctx), known.ID, uc.now())
+	if untrashRefused(err) || (err == nil && persona != nil && persona.IsTrashed) {
+		_, _ = uc.voices.RetagVoiceInstance(context.WithoutCancel(ctx), known.ID, VoiceInstanceEvicted, VoiceInstancePersonaMissing, uc.now())
 		return nil, nil
 	}
 	if err != nil {
@@ -163,7 +223,7 @@ func (uc *SunoVoiceUsecase) restoreEvicted(ctx context.Context, acc *SunoAccount
 	// Suno has the persona back: record it whatever happens to ctx.
 	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	inst, rerr := uc.voices.RestoreEvictedVoiceInstance(pctx, known.ID, uc.now())
+	inst, rerr := uc.voices.RestoreVoiceInstance(pctx, known.ID, VoiceInstanceEvicted, uc.now())
 	if rerr != nil {
 		return nil, wrapVoiceGatewayError(rerr)
 	}

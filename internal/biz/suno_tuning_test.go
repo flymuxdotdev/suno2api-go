@@ -155,7 +155,9 @@ func TestValidateSunoTuningRefusesWhatBreaksItsRules(t *testing.T) {
 			"suno.voice.dormant_sweep_interval: must not be negative, got -1h0m0s"},
 		{"dormant voices swept too often", func(c *SunoTuning) { c.VoiceDormantSweepInterval = 59 * time.Minute },
 			"suno.voice.dormant_sweep_interval: 59m0s is shorter than 1h0m0s (0 turns the sweep off)"},
-		{"a voice waited for less than a submission", func(c *SunoTuning) { c.SubmitTimeout = 20 * time.Minute },
+		{"a voice waited for less than a submission", func(c *SunoTuning) {
+			c.SubmitTimeout, c.VoiceWaitTimeout = 20*time.Minute, 15*time.Minute
+		},
 			"suno.voice.wait_timeout: 15m0s is shorter than suno.clip.submit_timeout: 20m0s"},
 		{"a voice waited for more than an hour", func(c *SunoTuning) { c.VoiceWaitTimeout = 61 * time.Minute },
 			"suno.voice.wait_timeout: 1h1m0s is longer than 1h0m0s"},
@@ -263,6 +265,20 @@ func TestSunoTuningVoiceStoredKeys(t *testing.T) {
 	}
 	if d.VoiceDormantSweepInterval != 0 {
 		t.Fatalf("default dormant sweep = %s; want off", d.VoiceDormantSweepInterval)
+	}
+
+	// Saved with a submit timeout above the voice wait's default: the
+	// wait follows it, and the rest of what was saved still applies.
+	var long storedSunoTuning
+	if err := json.Unmarshal([]byte(`{"failover_attempts":7,"clip_submit_timeout_seconds":1200}`), &long); err != nil {
+		t.Fatal(err)
+	}
+	got, err = sunoTuningFromStored(long)
+	if err != nil {
+		t.Fatalf("a tuning with a 20m submit timeout and no voice keys was refused: %v", err)
+	}
+	if got.SubmitTimeout != 20*time.Minute || got.FailoverAttempts != 7 || got.VoiceWaitTimeout != 20*time.Minute {
+		t.Fatalf("tuning = submit %s, failover %d, voice wait %s; want 20m, 7, 20m", got.SubmitTimeout, got.FailoverAttempts, got.VoiceWaitTimeout)
 	}
 
 	// 0 keeps the dormant sweep off rather than filling in a period.

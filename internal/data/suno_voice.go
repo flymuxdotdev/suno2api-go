@@ -274,25 +274,29 @@ func (r *sunoVoiceRepo) MarkVoiceInstanceUnavailable(ctx context.Context, instan
 	return n == 1, err
 }
 
-func (r *sunoVoiceRepo) RestoreEvictedVoiceInstance(ctx context.Context, instanceID uuid.UUID, at time.Time) (*biz.SunoVoiceInstance, error) {
+func (r *sunoVoiceRepo) RestoreVoiceInstance(ctx context.Context, instanceID uuid.UUID, from string, at time.Time) (*biz.SunoVoiceInstance, error) {
+	unavailable := []predicate.SunoVoiceInstance{
+		sunovoiceinstance.IDEQ(instanceID),
+		sunovoiceinstance.StatusEQ(biz.VoiceInstanceUnavailable),
+		sunovoiceinstance.UnavailableReasonEQ(from),
+	}
+	// An instance never changes voice or account: they are read unlocked,
+	// so that the voice row is locked before the instance, as a publish
+	// does, and the two never wait on each other.
+	row, err := r.data.db.SunoVoiceInstance.Query().Where(unavailable...).Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	var out *biz.SunoVoiceInstance
-	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
-		row, err := tx.SunoVoiceInstance.Query().
-			Where(
-				sunovoiceinstance.IDEQ(instanceID),
-				sunovoiceinstance.StatusEQ(biz.VoiceInstanceUnavailable),
-				sunovoiceinstance.UnavailableReasonEQ(biz.VoiceInstanceEvicted),
-			).
-			ForUpdate().
-			Only(ctx)
-		if ent.IsNotFound(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+	err = withTx(ctx, r.data.db, func(tx *ent.Tx) error {
 		// Lock the voice row: publishes of one voice go one at a time.
-		if _, err := tx.SunoVoice.Update().Where(sunovoice.IDEQ(row.VoiceID)).SetState(biz.VoiceStateReady).Save(ctx); err != nil {
+		if _, err := tx.SunoVoice.Query().Where(sunovoice.IDEQ(row.VoiceID)).ForUpdate().Only(ctx); err != nil {
+			if ent.IsNotFound(err) {
+				return nil
+			}
 			return err
 		}
 		taken, err := tx.SunoVoiceInstance.Query().
@@ -305,15 +309,23 @@ func (r *sunoVoiceRepo) RestoreEvictedVoiceInstance(ctx context.Context, instanc
 		if err != nil || taken {
 			return err
 		}
-		row, err = tx.SunoVoiceInstance.UpdateOne(row).
+		n, err := tx.SunoVoiceInstance.Update().
+			Where(unavailable...).
 			SetStatus(biz.VoiceInstanceReady).
 			SetUnavailableReason("").
 			SetLastCheckedAt(at).
 			Save(ctx)
+		if err != nil || n == 0 {
+			return err
+		}
+		if _, err := tx.SunoVoice.UpdateOneID(row.VoiceID).SetState(biz.VoiceStateReady).Save(ctx); err != nil {
+			return err
+		}
+		restored, err := tx.SunoVoiceInstance.Get(ctx, instanceID)
 		if err != nil {
 			return err
 		}
-		out = sunoVoiceInstanceToBiz(row)
+		out = sunoVoiceInstanceToBiz(restored)
 		return nil
 	})
 	if err != nil {
@@ -322,17 +334,31 @@ func (r *sunoVoiceRepo) RestoreEvictedVoiceInstance(ctx context.Context, instanc
 	return out, nil
 }
 
-func (r *sunoVoiceRepo) ForgetEvictedVoiceInstance(ctx context.Context, instanceID uuid.UUID, at time.Time) error {
-	_, err := r.data.db.SunoVoiceInstance.Update().
+func (r *sunoVoiceRepo) RetagVoiceInstance(ctx context.Context, instanceID uuid.UUID, from, to string, at time.Time) (bool, error) {
+	n, err := r.data.db.SunoVoiceInstance.Update().
 		Where(
 			sunovoiceinstance.IDEQ(instanceID),
 			sunovoiceinstance.StatusEQ(biz.VoiceInstanceUnavailable),
-			sunovoiceinstance.UnavailableReasonEQ(biz.VoiceInstanceEvicted),
+			sunovoiceinstance.UnavailableReasonEQ(from),
 		).
-		SetUnavailableReason(biz.VoiceInstancePersonaMissing).
+		SetUnavailableReason(to).
 		SetLastCheckedAt(at).
 		Save(ctx)
-	return err
+	return n == 1, err
+}
+
+func (r *sunoVoiceRepo) ClaimStaleEviction(ctx context.Context, instanceID uuid.UUID, before, at time.Time) (bool, error) {
+	n, err := r.data.db.SunoVoiceInstance.Update().
+		Where(
+			sunovoiceinstance.IDEQ(instanceID),
+			sunovoiceinstance.StatusEQ(biz.VoiceInstanceUnavailable),
+			sunovoiceinstance.UnavailableReasonEQ(biz.VoiceInstanceEvicting),
+			sunovoiceinstance.LastCheckedAtLT(before),
+		).
+		SetUnavailableReason(biz.VoiceInstanceEvicted).
+		SetLastCheckedAt(at).
+		Save(ctx)
+	return n == 1, err
 }
 
 func (r *sunoVoiceRepo) TouchVoiceUsed(ctx context.Context, voiceID uuid.UUID, at time.Time, minInterval time.Duration) error {

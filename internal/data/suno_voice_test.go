@@ -191,7 +191,7 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("an evicted instance is restored, or forgotten", func(t *testing.T) {
+	t.Run("an evicting instance becomes evicted, then is restored, or forgotten", func(t *testing.T) {
 		now := time.Now().UTC()
 		voiceID := uuid.New()
 		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
@@ -202,19 +202,31 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 			&biz.SunoVoice{ID: voiceID, APIKeyID: keyID, SourceRecordingID: "rec-ev", Name: "Evicted", Language: "en"},
 			&biz.SunoVoiceInstance{ID: instID, AccountID: acc1, NativePersonaID: "persona-ev", SourceRecordingID: "rec-ev"}, ""))
 
-		taken, err := repo.MarkVoiceInstanceUnavailable(ctx, instID, biz.VoiceInstanceEvicted, now)
+		taken, err := repo.MarkVoiceInstanceUnavailable(ctx, instID, biz.VoiceInstanceEvicting, now)
 		must(t, err)
-		again, err := other.MarkVoiceInstanceUnavailable(ctx, instID, biz.VoiceInstanceEvicted, now)
+		again, err := other.MarkVoiceInstanceUnavailable(ctx, instID, biz.VoiceInstanceEvicting, now)
 		must(t, err)
 		if !taken || again {
 			t.Fatalf("marked = %v then %v; want only the first replica to take it", taken, again)
 		}
-		restored, err := repo.RestoreEvictedVoiceInstance(ctx, instID, now)
+		// While it is evicting, nothing restores it as evicted.
+		if restored, err := other.RestoreVoiceInstance(ctx, instID, biz.VoiceInstanceEvicted, now); err != nil || restored != nil {
+			t.Fatalf("restored while evicting = %+v, %v; want nothing", restored, err)
+		}
+		ok, err := repo.RetagVoiceInstance(ctx, instID, biz.VoiceInstanceEvicting, biz.VoiceInstanceEvicted, now)
+		must(t, err)
+		if !ok {
+			t.Fatal("the eviction was not recorded")
+		}
+		if ok, err := other.RetagVoiceInstance(ctx, instID, biz.VoiceInstanceEvicting, biz.VoiceInstanceEvicted, now); err != nil || ok {
+			t.Fatalf("retagged twice = %v, %v; want only once", ok, err)
+		}
+		restored, err := repo.RestoreVoiceInstance(ctx, instID, biz.VoiceInstanceEvicted, now)
 		must(t, err)
 		if restored == nil || restored.Status != biz.VoiceInstanceReady || restored.UnavailableReason != "" {
 			t.Fatalf("restored = %+v; want it ready", restored)
 		}
-		if twice, err := other.RestoreEvictedVoiceInstance(ctx, instID, now); err != nil || twice != nil {
+		if twice, err := other.RestoreVoiceInstance(ctx, instID, biz.VoiceInstanceEvicted, now); err != nil || twice != nil {
 			t.Fatalf("restored twice = %+v, %v; want nothing the second time", twice, err)
 		}
 
@@ -224,14 +236,84 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		// the evicted one is not brought back next to it.
 		_, err = repo.PublishVoiceInstance(ctx, voiceID, acc1, "persona-ev2", "rec-ev", now)
 		must(t, err)
-		if restored, err := repo.RestoreEvictedVoiceInstance(ctx, instID, now); err != nil || restored != nil {
+		if restored, err := repo.RestoreVoiceInstance(ctx, instID, biz.VoiceInstanceEvicted, now); err != nil || restored != nil {
 			t.Fatalf("restored = %+v, %v; want nothing while the account has a ready one", restored, err)
 		}
-		must(t, repo.ForgetEvictedVoiceInstance(ctx, instID, now))
+		ok, err = repo.RetagVoiceInstance(ctx, instID, biz.VoiceInstanceEvicted, biz.VoiceInstancePersonaMissing, now)
+		must(t, err)
 		inst, err := d.db.SunoVoiceInstance.Get(ctx, instID)
 		must(t, err)
-		if inst.UnavailableReason != biz.VoiceInstancePersonaMissing {
-			t.Errorf("forgotten = %+v; want persona_missing", inst)
+		if !ok || inst.UnavailableReason != biz.VoiceInstancePersonaMissing {
+			t.Errorf("forgotten = %v, %+v; want persona_missing", ok, inst)
+		}
+	})
+
+	t.Run("only an eviction left long enough is claimed", func(t *testing.T) {
+		now := time.Now().UTC()
+		voiceID, instID := uuid.New(), uuid.New()
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+			ID: "rec-stale", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-stale", VocalEndS: 12,
+		}))
+		must(t, repo.EnrolVoice(ctx,
+			&biz.SunoVoice{ID: voiceID, APIKeyID: keyID, SourceRecordingID: "rec-stale", Name: "Stale", Language: "en"},
+			&biz.SunoVoiceInstance{ID: instID, AccountID: acc1, NativePersonaID: "persona-stale", SourceRecordingID: "rec-stale"}, ""))
+		marked := now.Add(-10 * time.Minute)
+		_, err := repo.MarkVoiceInstanceUnavailable(ctx, instID, biz.VoiceInstanceEvicting, marked)
+		must(t, err)
+
+		if ok, err := repo.ClaimStaleEviction(ctx, instID, marked.Add(-time.Minute), now); err != nil || ok {
+			t.Fatalf("claimed = %v, %v; want an eviction younger than the cutoff left alone", ok, err)
+		}
+		ok, err := repo.ClaimStaleEviction(ctx, instID, now.Add(-5*time.Minute), now)
+		must(t, err)
+		if again, err := other.ClaimStaleEviction(ctx, instID, now.Add(-5*time.Minute), now); err != nil || !ok || again {
+			t.Fatalf("claimed = %v then %v, %v; want it claimed once", ok, again, err)
+		}
+		inst, err := d.db.SunoVoiceInstance.Get(ctx, instID)
+		must(t, err)
+		if inst.UnavailableReason != biz.VoiceInstanceEvicted {
+			t.Fatalf("instance = %+v; want it evicted", inst)
+		}
+	})
+
+	t.Run("restores and publishes of one voice do not deadlock", func(t *testing.T) {
+		now := time.Now().UTC()
+		voiceID := uuid.New()
+		must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+			ID: "rec-race", AccountID: acc1, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-race", VocalEndS: 12,
+		}))
+		instID := uuid.New()
+		must(t, repo.EnrolVoice(ctx,
+			&biz.SunoVoice{ID: voiceID, APIKeyID: keyID, SourceRecordingID: "rec-race", Name: "Race", Language: "en"},
+			&biz.SunoVoiceInstance{ID: instID, AccountID: acc1, NativePersonaID: "persona-race", SourceRecordingID: "rec-race"}, ""))
+		for i := 0; i < 20; i++ {
+			// Put the one persona out of service, then bring it back from two
+			// replicas at once: one restores it, the other publishes it.
+			_, err := d.db.SunoVoiceInstance.UpdateOneID(instID).
+				SetStatus(biz.VoiceInstanceUnavailable).SetUnavailableReason(biz.VoiceInstanceEvicted).Save(ctx)
+			must(t, err)
+			var wg sync.WaitGroup
+			errs := make([]error, 2)
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				_, errs[0] = repo.RestoreVoiceInstance(ctx, instID, biz.VoiceInstanceEvicted, now)
+			}()
+			go func() {
+				defer wg.Done()
+				_, errs[1] = other.PublishVoiceInstance(ctx, voiceID, acc1, "persona-race", "rec-race", now)
+			}()
+			wg.Wait()
+			for _, err := range errs {
+				if err != nil {
+					t.Fatalf("round %d: %v", i, err)
+				}
+			}
+			ready, err := repo.ReadyVoiceInstances(ctx, voiceID)
+			must(t, err)
+			if len(ready) != 1 || ready[0].ID != instID {
+				t.Fatalf("round %d: ready = %+v; want the one persona back", i, ready)
+			}
 		}
 	})
 

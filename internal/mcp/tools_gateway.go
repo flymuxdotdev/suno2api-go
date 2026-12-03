@@ -55,7 +55,7 @@ type AudioCreateInput struct {
 	VoiceID        string              `json:"voice_id,omitempty" jsonschema:"Reusable voice ID to sing the lyrics. Always sings and overrides instrumental."`
 	MIDIUploadID   string              `json:"midi_upload_id,omitempty" jsonschema:"Uploaded MIDI score ID (Simple mode, requires model 'v6-wild')."`
 	Controls       *GenerationControls `json:"controls,omitempty" jsonschema:"Optional generation-control sliders."`
-	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key to avoid duplicate charges on retry."`
+	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type AudioCoverInput struct {
@@ -71,7 +71,7 @@ type AudioCoverInput struct {
 	Instrumental   *bool               `json:"instrumental,omitempty" jsonschema:"Force an instrumental cover or explicitly keep vocals."`
 	VocalGender    string              `json:"vocal_gender,omitempty" jsonschema:"Preferred vocal gender: 'male' or 'female'."`
 	Controls       *GenerationControls `json:"controls,omitempty" jsonschema:"Optional generation-control sliders."`
-	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type AudioExtendInput struct {
@@ -88,13 +88,13 @@ type AudioExtendInput struct {
 	VoiceID        string              `json:"voice_id,omitempty" jsonschema:"Reusable voice ID to sing the continuation."`
 	VocalGender    string              `json:"vocal_gender,omitempty" jsonschema:"Preferred vocal gender: 'male' or 'female'."`
 	Controls       *GenerationControls `json:"controls,omitempty" jsonschema:"Optional generation-control sliders."`
-	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type AudioFullSongInput struct {
 	ID             string `json:"id" jsonschema:"Audio clip ID of the last extension or infill candidate in the chain."`
 	IsInfill       *bool  `json:"is_infill,omitempty" jsonschema:"Set true when joining an infill candidate back into the song (auto-detected when omitted)."`
-	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type AudioInfillInput struct {
@@ -112,7 +112,7 @@ type AudioInfillInput struct {
 	ContextEndS    *float64            `json:"context_end_s,omitempty" jsonschema:"End of the context window in seconds."`
 	VocalGender    string              `json:"vocal_gender,omitempty" jsonschema:"Preferred vocal gender: 'male' or 'female'."`
 	Controls       *GenerationControls `json:"controls,omitempty" jsonschema:"Optional generation-control sliders."`
-	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type AudioMashupInput struct {
@@ -128,7 +128,7 @@ type AudioMashupInput struct {
 	Instrumental      *bool               `json:"instrumental,omitempty" jsonschema:"Force an instrumental mashup."`
 	VocalGender       string              `json:"vocal_gender,omitempty" jsonschema:"Preferred vocal gender: 'male' or 'female'."`
 	Controls          *GenerationControls `json:"controls,omitempty" jsonschema:"Optional generation-control sliders."`
-	IdempotencyKey    string              `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey    string              `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type AudioPaintInput struct {
@@ -142,19 +142,19 @@ type AudioPaintInput struct {
 	Controls       *GenerationControls `json:"controls,omitempty" jsonschema:"Optional generation-control sliders."`
 	StartS         *float64            `json:"start_s,omitempty" jsonschema:"Optional start of the source clip window in seconds (>= 0)."`
 	EndS           *float64            `json:"end_s,omitempty" jsonschema:"Optional end of the source clip window in seconds (> start_s)."`
-	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type AudioStemsInput struct {
 	ID             string `json:"id" jsonschema:"Audio clip ID of the finished clip to split."`
 	Mode           string `json:"mode" jsonschema:"Split mode: 'two' (vocals + instrumental), 'twelve' (12 core instrument groups), or 'extract' (single track named by stem_name)."`
 	StemName       string `json:"stem_name,omitempty" jsonschema:"Exact instrument or stem name to extract when mode is 'extract' (e.g. 'Lead Vocal', 'Drum Kit', 'Electric Guitar')."`
-	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type AudioMIDIInput struct {
 	ID             string `json:"id" jsonschema:"Audio clip ID of the finished clip to transcribe to MIDI."`
-	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type SoundsCreateInput struct {
@@ -163,7 +163,7 @@ type SoundsCreateInput struct {
 	Key            string `json:"key,omitempty" jsonschema:"Musical key (major or minor). Omit to let the model choose."`
 	Tempo          *int   `json:"tempo,omitempty" jsonschema:"Tempo in beats per minute (BPM)."`
 	Loop           bool   `json:"loop,omitempty" jsonschema:"Generate a seamless loop rather than a one-shot."`
-	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type SpeechCreateInput struct {
@@ -177,7 +177,7 @@ type SpeechCreateInput struct {
 	VocalGender    string              `json:"vocal_gender,omitempty" jsonschema:"Preferred vocal gender: 'male' or 'female'."`
 	VoiceID        string              `json:"voice_id,omitempty" jsonschema:"Reusable voice ID to speak in."`
 	Controls       *GenerationControls `json:"controls,omitempty" jsonschema:"Optional generation-control sliders (e.g. variety 0 to 4)."`
-	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional idempotency key."`
+	IdempotencyKey string              `json:"idempotency_key,omitempty" jsonschema:"Optional. Sent as the Idempotency-Key header. Requests are not deduplicated yet: a retry submits the request again."`
 }
 
 type AudioImportInput struct {

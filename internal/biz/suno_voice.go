@@ -74,6 +74,10 @@ const (
 	VoiceInstanceAccountDeleted = "account_deleted"
 	// VoiceInstancePersonaMissing: Suno no longer has its persona.
 	VoiceInstancePersonaMissing = "persona_missing"
+	// VoiceInstanceEvicting: the gateway is moving its persona to Suno's
+	// trash and does not know yet whether Suno took it. Nothing restores it
+	// until the eviction ends, or has been left for voiceEvictingStaleAfter.
+	VoiceInstanceEvicting = "evicting"
 	// VoiceInstanceEvicted: the gateway moved its persona to Suno's trash
 	// to free a voice slot; undoing that restores it.
 	VoiceInstanceEvicted = "evicted"
@@ -134,6 +138,10 @@ var (
 	ErrVoiceUnavailable = errors.New("voice cloning is disabled")
 	// ErrVoiceSlotsFull means the account cannot hold another voice persona.
 	ErrVoiceSlotsFull = errors.New("the upstream account's voice slots are full")
+	// ErrVoiceCopyEvicting means the account is moving the voice's persona
+	// to Suno's trash just now: it cannot be restored or replaced there
+	// until that ends.
+	ErrVoiceCopyEvicting = errors.New("the voice's persona on the upstream account is being moved to the trash")
 	// ErrVoiceAccountUnavailable means the account holding a source
 	// recording the client named can no longer enrol voices.
 	ErrVoiceAccountUnavailable = errors.New("the upstream account holding the voice recording is unavailable")
@@ -289,13 +297,18 @@ type SunoVoiceRepo interface {
 	// VoiceInstances returns all the voice's instances, whatever their
 	// status, newest first.
 	VoiceInstances(ctx context.Context, voiceID uuid.UUID) ([]*SunoVoiceInstance, error)
-	// RestoreEvictedVoiceInstance puts an evicted instance back in service,
-	// when its account holds no other ready instance of the voice. Nil when
-	// it was not evicted any more or the account has one.
-	RestoreEvictedVoiceInstance(ctx context.Context, instanceID uuid.UUID, at time.Time) (*SunoVoiceInstance, error)
-	// ForgetEvictedVoiceInstance records that an evicted instance's persona
-	// is gone for good (VoiceInstancePersonaMissing).
-	ForgetEvictedVoiceInstance(ctx context.Context, instanceID uuid.UUID, at time.Time) error
+	// RestoreVoiceInstance puts an instance unavailable for reason from back
+	// in service, when its account holds no other ready instance of the
+	// voice. Nil when it is no longer unavailable for that reason or the
+	// account has one.
+	RestoreVoiceInstance(ctx context.Context, instanceID uuid.UUID, from string, at time.Time) (*SunoVoiceInstance, error)
+	// RetagVoiceInstance changes why an instance is unavailable, from one
+	// reason to another. False when it was not unavailable for from.
+	RetagVoiceInstance(ctx context.Context, instanceID uuid.UUID, from, to string, at time.Time) (bool, error)
+	// ClaimStaleEviction marks evicted an instance left evicting since
+	// before before, whose eviction can no longer reach Suno. False when it
+	// is not such an instance.
+	ClaimStaleEviction(ctx context.Context, instanceID uuid.UUID, before, at time.Time) (bool, error)
 	// PublishVoiceInstance makes the persona a ready instance of the voice
 	// on the account: an instance of the voice that was ready on the same
 	// account is superseded, those on other accounts are left alone, and
@@ -562,8 +575,9 @@ type SunoVoiceClient interface {
 	GetVoicePersona(ctx context.Context, in SunoUpstreamRequest, personaID string) (*SunoPersona, error)
 	// TrashVoicePersona moves a persona to Suno's trash, which frees its
 	// voice slot at once, or with undo brings it back (0 credits either way;
-	// live-verified 2026-12-02). A trashed persona reads as 404.
-	TrashVoicePersona(ctx context.Context, in SunoUpstreamRequest, personaID string, undo bool) error
+	// live-verified 2026-12-02). A trashed persona reads as 404. It returns
+	// the persona as Suno now has it, or nil when Suno's answer was not one.
+	TrashVoicePersona(ctx context.Context, in SunoUpstreamRequest, personaID string, undo bool) (*SunoPersona, error)
 	// GetVoiceVerificationPhrase returns the short-lived phrase a customer
 	// reads aloud to verify a recording.
 	GetVoiceVerificationPhrase(ctx context.Context, in SunoUpstreamRequest, language string) (*SunoVoicePhrase, error)

@@ -305,21 +305,29 @@ func (d *sunoOAuthDriver) GetVoicePersona(ctx context.Context, in biz.SunoUpstre
 // TrashVoicePersona moves a persona to Studio's trash, or with undo brings
 // it back: PUT /api/persona/trash-persona/{id}/. Trashing frees the voice
 // slot at once and the persona then reads as 404 (live-verified 2026-12-02).
-func (d *sunoOAuthDriver) TrashVoicePersona(ctx context.Context, in biz.SunoUpstreamRequest, personaID string, undo bool) error {
+// Suno answers with the persona as it now is; nil when the body is not one.
+func (d *sunoOAuthDriver) TrashVoicePersona(ctx context.Context, in biz.SunoUpstreamRequest, personaID string, undo bool) (*biz.SunoPersona, error) {
 	personaID = strings.TrimSpace(personaID)
 	if personaID == "" {
-		return &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "persona id is required"}
+		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "persona id is required"}
 	}
 	doer, err := d.doerFor(in.ProxyURL)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	query := "?undo=false&hide=true"
 	if undo {
 		query = "?undo=true&hide=false"
 	}
 	var out json.RawMessage
-	return d.voiceCall(ctx, doer, fhttp.MethodPut, "/api/persona/trash-persona/"+url.PathEscape(personaID)+"/"+query, in.AccessToken, nil, &out)
+	if err := d.voiceCall(ctx, doer, fhttp.MethodPut, "/api/persona/trash-persona/"+url.PathEscape(personaID)+"/"+query, in.AccessToken, nil, &out); err != nil {
+		return nil, err
+	}
+	var persona studioPersona
+	if json.Unmarshal(out, &persona) != nil || persona.ID == "" {
+		return nil, nil
+	}
+	return persona.normalize().toBiz(), nil
 }
 
 func (d *sunoOAuthDriver) GetVoiceVerificationPhrase(ctx context.Context, in biz.SunoUpstreamRequest, language string) (*biz.SunoVoicePhrase, error) {

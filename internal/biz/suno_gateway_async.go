@@ -180,6 +180,11 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	if err != nil {
 		return err
 	}
+	// An import's downloaded file goes once the task no longer needs it,
+	// whichever way this delivery ends, a task already over included.
+	if payload.Route.Operation == SunoOperationImport {
+		defer uc.cleanupImportSource(ctx, payload)
+	}
 	if task.IsTerminal() {
 		return nil
 	}
@@ -263,7 +268,6 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	// for, before any account is chosen: a link that fails is the client's.
 	if route.Operation == SunoOperationImport {
 		handled, ierr := uc.prepareImport(ctx, payload, &req, attempts)
-		defer uc.cleanupImportSource(ctx, payload)
 		if handled {
 			return ierr
 		}

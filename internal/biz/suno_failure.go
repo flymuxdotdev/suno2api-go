@@ -389,7 +389,7 @@ func classifySunoError(err error) *SunoFailoverError {
 		return existing
 	}
 	switch {
-	case errors.Is(err, ErrVoiceSlotsFull):
+	case errors.Is(err, ErrVoiceSlotsFull), errors.Is(err, ErrVoiceCopyEvicting):
 		return &SunoFailoverError{
 			Stage:          StageUpstream,
 			Scope:          ScopeAccountCapability,

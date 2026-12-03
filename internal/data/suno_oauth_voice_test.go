@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -467,24 +468,24 @@ func TestOAuthDriverTrashVoicePersona(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"p-1","is_trashed":true}`))
+		_, _ = fmt.Fprintf(w, `{"id":"p-1","is_trashed":%t}`, r.URL.Query().Get("undo") == "false")
 	}))
 	t.Cleanup(srv.Close)
 	drv := newTestOAuthDriver(srv.URL, nil)
 	ctx := context.Background()
 	in := biz.SunoUpstreamRequest{AccessToken: "jwt"}
 
-	if err := drv.TrashVoicePersona(ctx, in, "p-1", false); err != nil {
-		t.Fatalf("trash: %v", err)
+	if p, err := drv.TrashVoicePersona(ctx, in, "p-1", false); err != nil || p == nil || !p.IsTrashed {
+		t.Fatalf("trash = %+v, %v; want the persona, trashed", p, err)
 	}
-	if err := drv.TrashVoicePersona(ctx, in, "p-1", true); err != nil {
-		t.Fatalf("undo: %v", err)
+	if p, err := drv.TrashVoicePersona(ctx, in, "p-1", true); err != nil || p == nil || p.ID != "p-1" || p.IsTrashed {
+		t.Fatalf("undo = %+v, %v; want the persona back", p, err)
 	}
-	err := drv.TrashVoicePersona(ctx, in, "gone", true)
+	_, err := drv.TrashVoicePersona(ctx, in, "gone", true)
 	if biz.SunoUpstreamStatus(err) != http.StatusNotFound {
 		t.Fatalf("undo of a missing persona = %v; want a 404", err)
 	}
-	if err := drv.TrashVoicePersona(ctx, in, " ", false); err == nil {
+	if _, err := drv.TrashVoicePersona(ctx, in, " ", false); err == nil {
 		t.Fatal("a persona ID is required")
 	}
 	want := []string{

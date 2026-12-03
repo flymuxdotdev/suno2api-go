@@ -274,6 +274,16 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 	if kerr != nil {
 		return nil, wrapVoiceGatewayError(kerr)
 	}
+	// A persona on its way to the trash is neither restored nor replaced
+	// here until its eviction ends: its trash call may land after ours.
+	if known != nil && known.Status == VoiceInstanceUnavailable && known.UnavailableReason == VoiceInstanceEvicting {
+		if known, kerr = uc.claimStaleEviction(ctx, known); kerr != nil {
+			return nil, kerr
+		}
+		if known != nil && known.Status == VoiceInstanceUnavailable && known.UnavailableReason == VoiceInstanceEvicting {
+			return nil, ErrVoiceCopyEvicting
+		}
+	}
 	// The gateway moved the voice's persona on this account to Suno's
 	// trash to free its slot: bringing it back is one call, no clone.
 	if known != nil && known.Status == VoiceInstanceUnavailable && known.UnavailableReason == VoiceInstanceEvicted {
@@ -528,7 +538,7 @@ func voiceBindAttempt(n int, acc *SunoAccount, started, ended time.Time, err err
 // voiceBindOutcome names a failed account attempt for the usage log.
 func voiceBindOutcome(err error) string {
 	switch {
-	case errors.Is(err, ErrVoiceSlotsFull), errors.Is(err, ErrVoiceNoAccount), errors.Is(err, ErrVoiceDriverUnsupported):
+	case errors.Is(err, ErrVoiceSlotsFull), errors.Is(err, ErrVoiceCopyEvicting), errors.Is(err, ErrVoiceNoAccount), errors.Is(err, ErrVoiceDriverUnsupported):
 		return UsageErrNoAccount
 	case errors.Is(err, ErrVoiceVerificationRejected):
 		return UsageErrContentRejected

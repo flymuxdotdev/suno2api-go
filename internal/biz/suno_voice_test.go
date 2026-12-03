@@ -230,12 +230,12 @@ func (r *memVoiceRepo) MarkVoiceInstanceUnavailable(_ context.Context, instanceI
 	return false, nil
 }
 
-func (r *memVoiceRepo) RestoreEvictedVoiceInstance(_ context.Context, instanceID uuid.UUID, at time.Time) (*SunoVoiceInstance, error) {
+func (r *memVoiceRepo) RestoreVoiceInstance(_ context.Context, instanceID uuid.UUID, from string, at time.Time) (*SunoVoiceInstance, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var target *SunoVoiceInstance
 	for _, inst := range r.instances {
-		if inst.ID == instanceID && inst.Status == VoiceInstanceUnavailable && inst.UnavailableReason == VoiceInstanceEvicted {
+		if inst.ID == instanceID && inst.Status == VoiceInstanceUnavailable && inst.UnavailableReason == from {
 			target = inst
 		}
 	}
@@ -253,15 +253,33 @@ func (r *memVoiceRepo) RestoreEvictedVoiceInstance(_ context.Context, instanceID
 	return r.copy(target), nil
 }
 
-func (r *memVoiceRepo) ForgetEvictedVoiceInstance(_ context.Context, instanceID uuid.UUID, at time.Time) error {
+func (r *memVoiceRepo) RetagVoiceInstance(_ context.Context, instanceID uuid.UUID, from, to string, at time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, inst := range r.instances {
-		if inst.ID == instanceID && inst.Status == VoiceInstanceUnavailable && inst.UnavailableReason == VoiceInstanceEvicted {
-			inst.UnavailableReason = VoiceInstancePersonaMissing
+		if inst.ID == instanceID && inst.Status == VoiceInstanceUnavailable && inst.UnavailableReason == from {
+			inst.UnavailableReason = to
+			checked := at
+			inst.LastCheckedAt = &checked
+			return true, nil
 		}
 	}
-	return nil
+	return false, nil
+}
+
+func (r *memVoiceRepo) ClaimStaleEviction(_ context.Context, instanceID uuid.UUID, before, at time.Time) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, inst := range r.instances {
+		if inst.ID == instanceID && inst.Status == VoiceInstanceUnavailable && inst.UnavailableReason == VoiceInstanceEvicting &&
+			inst.LastCheckedAt != nil && inst.LastCheckedAt.Before(before) {
+			inst.UnavailableReason = VoiceInstanceEvicted
+			checked := at
+			inst.LastCheckedAt = &checked
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (r *memVoiceRepo) PublishVoiceInstance(_ context.Context, voiceID, accountID uuid.UUID, nativePersonaID, sourceRecordingID string, at time.Time) (*SunoVoiceInstance, error) {
@@ -789,6 +807,8 @@ type fakeVoiceDriver struct {
 	uploadStatus string                // status returned by UploadVoiceRecording (defaults to "complete")
 	trashErr     error                 // error from moving a persona to the trash
 	undoErr      error                 // error from bringing a persona back from the trash
+	stillTrashed bool                  // an undo answers 200 with the persona still trashed
+	trashHook    func()                // runs as a persona is moved to the trash
 	trashed      map[string]bool       // persona -> in the trash
 	generateResp *SunoUpstreamResponse // Suno's answer to a forwarded generation (any non-voice path)
 	// generateFor answers a forwarded generation on one account (by token).
@@ -994,22 +1014,29 @@ func (d *fakeVoiceDriver) GetVoicePersona(_ context.Context, in SunoUpstreamRequ
 	return nil, &SunoUpstreamError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "persona not found"}
 }
 
-func (d *fakeVoiceDriver) TrashVoicePersona(_ context.Context, in SunoUpstreamRequest, personaID string, undo bool) error {
+func (d *fakeVoiceDriver) TrashVoicePersona(_ context.Context, in SunoUpstreamRequest, personaID string, undo bool) (*SunoPersona, error) {
 	if undo {
 		d.record("undo-trash", in)
 		if d.undoErr != nil {
-			return d.undoErr
+			return nil, d.undoErr
 		}
 	} else {
 		d.record("trash", in)
+		if d.trashHook != nil {
+			d.trashHook()
+		}
 		if d.trashErr != nil {
-			return d.trashErr
+			return nil, d.trashErr
 		}
 	}
 	d.mu.Lock()
-	d.trashed[personaID] = !undo
-	d.mu.Unlock()
-	return nil
+	defer d.mu.Unlock()
+	trashed := !undo
+	if undo && d.stillTrashed {
+		trashed = true
+	}
+	d.trashed[personaID] = trashed
+	return &SunoPersona{ID: personaID, IsTrashed: trashed}, nil
 }
 
 func (d *fakeVoiceDriver) GetVoiceVerificationPhrase(_ context.Context, in SunoUpstreamRequest, language string) (*SunoVoicePhrase, error) {

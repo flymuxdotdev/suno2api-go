@@ -421,11 +421,15 @@ func (t SunoTuning) withDefaults() (SunoTuning, error) {
 		{&t.ClipSweepInterval, d.ClipSweepInterval},
 		{&t.VoiceIdleAfter, d.VoiceIdleAfter},
 		{&t.VoiceDormantAfter, d.VoiceDormantAfter},
-		{&t.VoiceWaitTimeout, d.VoiceWaitTimeout},
 	} {
 		if *f.dst <= 0 {
 			*f.dst = f.def
 		}
+	}
+	// A voice may wait at least as long as any submission: left out, it
+	// follows a submit_timeout set above its own default.
+	if t.VoiceWaitTimeout <= 0 {
+		t.VoiceWaitTimeout = max(d.VoiceWaitTimeout, t.SubmitTimeout)
 	}
 	if t.TokenRefusalThreshold <= 0 {
 		t.TokenRefusalThreshold = d.TokenRefusalThreshold
