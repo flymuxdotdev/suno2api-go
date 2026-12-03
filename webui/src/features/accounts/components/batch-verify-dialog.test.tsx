@@ -46,9 +46,7 @@ describe('BatchVerifyDialog', () => {
     await deleteAllBtn.click()
     // Clicking "Delete all failed" must require explicit confirmation first.
     expect(onDeleteFailed).not.toHaveBeenCalled()
-    await expect
-      .element(screen.getByRole('alertdialog'))
-      .toBeVisible()
+    await expect.element(screen.getByRole('alertdialog')).toBeVisible()
     await screen.getByRole('button', { name: /^(Delete|删除)$/ }).click()
     expect(onDeleteFailed).toHaveBeenCalledTimes(1)
 
@@ -57,9 +55,7 @@ describe('BatchVerifyDialog', () => {
     })
     await deleteOneBtn.click()
     expect(onDelete).not.toHaveBeenCalled()
-    await expect
-      .element(screen.getByRole('alertdialog'))
-      .toBeVisible()
+    await expect.element(screen.getByRole('alertdialog')).toBeVisible()
     await screen.getByRole('button', { name: /^(Delete|删除)$/ }).click()
     expect(onDelete).toHaveBeenCalledWith('a2')
   })
