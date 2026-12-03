@@ -1145,7 +1145,7 @@ export type V0CreateLyricsRequest = {
     /**
      * Theme, idea, or topic for the generated lyrics.
      */
-    prompt?: string;
+    prompt: string;
     /**
      * Optional musical style tags passed to Suno as `tags`.
      */
@@ -1299,8 +1299,9 @@ export type V0CreateVoiceFromAudioRequest = {
  */
 export type V0CreateVoiceRequest = {
     /**
-     * The source recording the voice is built from: `voice_recording_id` of
-     * a POST /v0/voices/recordings upload.
+     * The source recording the voice is built from: `voice_recording.voice_recording_id`
+     * returned by Step 1's `POST /v0/voices/recordings` (`source`) task
+     * (not `file_id` and not `voice_recording.id`).
      */
     voice_recording_id: string;
     /**
@@ -1384,15 +1385,17 @@ export type V0CreateVoiceRequest = {
  */
 export type V0CreateVoiceVerificationRequest = {
     /**
-     * ID of the voice recording being verified, from POST /v0/voices/recordings.
+     * Source recording ID: `voice_recording.voice_recording_id` from Step 1's
+     * `POST /v0/voices/recordings` (`source`) task (not `file_id` or `voice_recording.id`).
      */
     voice_recording_id: string;
     /**
-     * ID of the uploaded recording of the phrase.
+     * Verification recording ID: `voice_recording.voice_recording_id` from Step 3's
+     * `POST /v0/voices/recordings` (`verification`) task.
      */
     verification_recording_id: string;
     /**
-     * ID of the phrase that was read, from GET /v0/voices/phrase.
+     * ID of the phrase that was read, from Step 2 (`GET /v0/voices/phrase`).
      */
     phrase_id: string;
 };
@@ -1936,8 +1939,9 @@ export type V0UploadVoiceRecordingRequest = {
      */
     file_id: string;
     /**
-     * "source" or "verification". The customer's voice sample by default, or
-     * the recording of the verification phrase.
+     * "source" or "verification". Defaults to "source" (Step 1 — omit
+     * `voice_recording_id`). Set to "verification" for Step 3 (requires
+     * `voice_recording_id` from Step 1).
      */
     recording_type?: 'source' | 'verification';
     /**
@@ -1951,9 +1955,10 @@ export type V0UploadVoiceRecordingRequest = {
      */
     vocal_end_s?: number;
     /**
-     * For a verification recording: the source recording it belongs to, as
-     * `voice_recording_id`. It then goes to that recording's account. Omit
-     * when no source recording has been uploaded yet.
+     * **Only for `recording_type: "verification"` (Step 3); OMIT for `"source"`
+     * (Step 1).** Pass the source recording's `voice_recording.voice_recording_id`
+     * returned by Step 1's task (not `file_id` and not `voice_recording.id`) so
+     * the verification recording is routed to the same upstream account.
      */
     voice_recording_id?: string;
 };
@@ -2053,7 +2058,9 @@ export type V0VoicePhraseResponse = {
  */
 export type V0VoiceRecordingResponse = {
     /**
-     * ID of the processed clip that holds the extracted vocals.
+     * ID of the processed clip that holds the extracted vocals. Do NOT pass this
+     * as `voice_recording_id` to subsequent endpoints; use `voice_recording_id`
+     * below instead.
      */
     id?: string;
     /**
@@ -2065,7 +2072,9 @@ export type V0VoiceRecordingResponse = {
      */
     source_clip_id?: string;
     /**
-     * ID to pass as `voice_recording_id` once processing is complete.
+     * The recording ID to pass to subsequent steps (`GET /v0/voices/phrase`,
+     * `POST /v0/voices/recordings` with `recording_type: "verification"`,
+     * `POST /v0/voices/verifications`, and `POST /v0/voices`).
      */
     voice_recording_id?: string;
     /**
@@ -4265,21 +4274,7 @@ export type V0CreateAudioResponses = {
 export type V0CreateAudioResponse = V0CreateAudioResponses[keyof V0CreateAudioResponses];
 
 export type V0UploadAudioData = {
-    body: {
-        /**
-         * Audio file to upload (e.g. mp3, wav, m4a).
-         */
-        file: Blob | File;
-        /**
-         * A `ready` file, from POST /v0/files.
-         */
-        file_id?: string;
-        /**
-         * Title of the uploaded clip. Defaults to the file ID. Suno drops
-         * everything from the first `.` on, so `My.Song` becomes `My`.
-         */
-        title?: string;
-    };
+    body: V0UploadAudioRequest;
     path?: never;
     query?: never;
     url: '/v0/audio/uploads';
@@ -4589,7 +4584,7 @@ export type V0GetAudioWaveformResponses = {
 export type V0GetAudioWaveformResponse = V0GetAudioWaveformResponses[keyof V0GetAudioWaveformResponses];
 
 export type V0CreateFileData = {
-    body: V0CreateFileRequest;
+    body?: V0CreateFileRequest;
     path?: never;
     query?: never;
     url: '/v0/files';
@@ -4782,7 +4777,7 @@ export type V0CreateVoiceFromAudioResponse = V0CreateVoiceFromAudioResponses[key
 export type V0GetVoicePhraseData = {
     body?: never;
     path?: never;
-    query?: {
+    query: {
         /**
          * Language of the phrase, as a short lowercase code such as "zh" or "en".
          * It is also the language of the voice made with it. Which languages have
@@ -4790,10 +4785,13 @@ export type V0GetVoicePhraseData = {
          */
         language?: string;
         /**
-         * The source recording the phrase will verify, as `voice_recording_id`.
-         * Required: the phrase is issued by that recording's upstream account.
+         * Required (call AFTER Step 1). The source recording's
+         * `voice_recording.voice_recording_id` returned by Step 1's
+         * `POST /v0/voices/recordings` (`source`) task — not `file_id` and not
+         * `voice_recording.id`. The phrase is issued by that recording's upstream
+         * account.
          */
-        voice_recording_id?: string;
+        voice_recording_id: string;
     };
     url: '/v0/voices/phrase';
 };
@@ -4808,41 +4806,7 @@ export type V0GetVoicePhraseResponses = {
 export type V0GetVoicePhraseResponse = V0GetVoicePhraseResponses[keyof V0GetVoicePhraseResponses];
 
 export type V0UploadVoiceRecordingData = {
-    body: {
-        /**
-         * Voice recording to upload (e.g. wav, mp3, m4a).
-         */
-        file: Blob | File;
-        /**
-         * A `ready` file (POST /v0/files) holding the audio. At least 10 seconds
-         * and at most 10 MB; only the first 30 seconds are used. The gateway
-         * decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC), ADTS (AAC), Ogg (Vorbis
-         * and Opus) and WebM (Opus), knowing a file by its content; anything else
-         * is an `invalid_request`.
-         */
-        file_id?: string;
-        /**
-         * "source" or "verification". The customer's voice sample by default, or
-         * the recording of the verification phrase.
-         */
-        recording_type?: 'source' | 'verification';
-        /**
-         * Start of the span of a source recording to use, in seconds. Omit to
-         * start at the beginning.
-         */
-        vocal_start_s?: number;
-        /**
-         * End of the span of a source recording to use, in seconds. Omit to use
-         * up to 30 seconds.
-         */
-        vocal_end_s?: number;
-        /**
-         * For a verification recording: the source recording it belongs to, as
-         * `voice_recording_id`. It then goes to that recording's account. Omit
-         * when no source recording has been uploaded yet.
-         */
-        voice_recording_id?: string;
-    };
+    body: V0UploadVoiceRecordingRequest;
     path?: never;
     query?: never;
     url: '/v0/voices/recordings';

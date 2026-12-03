@@ -184,20 +184,31 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// V0CreateVoice **Gateway extension.** Creates a voice from a source recording that the
 	// customer verified by reading a phrase aloud.
 	//
-	// A voice is enrolled in these steps. Upload the source recording (1) first
-	// to obtain its `voice_recording_id`, then pass that ID explicitly to every
-	// subsequent step so concurrent enrolments sharing an API key never collide:
+	// **Exact enrolment order** (upload the source recording FIRST so the gateway
+	// picks an upstream Suno account and anchors every subsequent step to it via
+	// `voice_recording_id` — do not call `GET /v0/voices/phrase` before Step 1):
 	//
-	//  1. `POST /v0/voices/recordings` with the source audio; poll `GET /v0/tasks/{id}`
-	//     until `status` is `complete` to obtain `voice_recording.voice_recording_id`.
-	//  2. `GET /v0/voices/phrase?voice_recording_id=<id>` for the text to read.
-	//  3. `POST /v0/voices/recordings` with a recording of that phrase, its
-	//     `recording_type` set to `verification` and `voice_recording_id` set to
-	//     the source recording ID; poll `GET /v0/tasks/{id}` for the verification
-	//     recording ID.
-	//  4. `POST /v0/voices/verifications`, followed through
-	//     `GET /v0/voices/verifications/{id}` until the verification is `approved`.
-	//  5. This call, naming the source recording and the approved verification.
+	//  1. **Source recording**: store the 10–30 s dry vocal sample via
+	//     `POST /v0/files` (`file_id`), then call `POST /v0/voices/recordings`
+	//     with `{"file_id": "<src_file_id>", "recording_type": "source"}`
+	//     (**omit `voice_recording_id`**). Poll `GET /v0/tasks/{task_id}` until
+	//     `status` is `complete` and read **`voice_recording.voice_recording_id`**
+	//     (not `voice_recording.id` and not `file_id`). Call this `src_rec_id`.
+	//  2. **Verification phrase**: call
+	//     `GET /v0/voices/phrase?voice_recording_id=<src_rec_id>&language=zh`
+	//     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
+	//  3. **Verification recording**: store the customer's recording of
+	//     `phrase_text` via `POST /v0/files` (`file_id`), then call
+	//     `POST /v0/voices/recordings` with
+	//     `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<src_rec_id>"}`.
+	//     Poll `GET /v0/tasks/{task_id}` until `status` is `complete` and read
+	//     **`voice_recording.voice_recording_id`**. Call this `ver_rec_id`.
+	//  4. **Speaker verification**: call `POST /v0/voices/verifications` with
+	//     `{"voice_recording_id": "<src_rec_id>", "verification_recording_id": "<ver_rec_id>", "phrase_id": "<phrase_id>"}`,
+	//     then poll `GET /v0/voices/verifications/{id}` until `status` is
+	//     `approved`.
+	//  5. **Create voice (this call)**: pass `voice_recording_id: "<src_rec_id>"`,
+	//     `verification_id`, and `name`.
 	//
 	// All steps run on the upstream account that holds the source recording.
 	// The customer reads the phrase personally: the gateway offers no way to
@@ -307,11 +318,14 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// the `{id}` parameter.
 	V0GetVoice(context.Context, *V0VoiceIDRequest) (*V0VoiceItem, error)
 	// V0GetVoicePhrase **Gateway extension.** Returns the phrase a customer reads aloud to
-	// verify a voice recording. It expires within about a minute, so read and
-	// submit it at once; an expired phrase gets `422`.
+	// verify a voice recording (**Step 2**, after uploading the source recording
+	// in Step 1). It expires within about a minute, so read and submit it at
+	// once; an expired phrase gets `422`.
 	//
-	// `voice_recording_id` is required: the phrase is issued on the upstream
-	// account that holds that source recording.
+	// `voice_recording_id` is required and must be the
+	// `voice_recording.voice_recording_id` returned by Step 1's source recording
+	// task (not `file_id` and not `voice_recording.id`), so the phrase is issued
+	// on the exact upstream account holding that source recording.
 	V0GetVoicePhrase(context.Context, *V0VoicePhraseRequest) (*V0VoicePhraseResponse, error)
 	// V0GetVoiceVerification **Gateway extension.** Retrieves a single voice verification by ID,
 	// refreshing its status from Suno while it is still `pending`.
@@ -324,18 +338,24 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// Suno checks the audio: an unsupported file ends the task with
 	// `status: "error"` and the reason in `error`. Costs no credits.
 	V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0SubmissionResponse, error)
-	// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files and
-	// queues vocal extraction asynchronously: the customer's voice sample
-	// (`recording_type` `source`, the default), or the recording of the
-	// verification phrase (`recording_type` `verification`, which requires
-	// `voice_recording_id` naming the source recording). The audio is a
-	// `ready` file (`POST /v0/files`), named by `file_id`.
+	// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files (from
+	// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
+	// asynchronously. This endpoint is called **twice** per enrolment:
 	//
-	// Returns a `task_id` immediately after validating the audio; poll
-	// `GET /v0/tasks/{id}` until `status` is `complete` and read
-	// `voice_recording.voice_recording_id`. A source recording's WAV sample is
-	// kept so the voice can later be rebuilt on another account; a verification
-	// recording is not kept.
+	//  - **Step 1 — Source sample** (`recording_type: "source"`, the default):
+	//    send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
+	//    **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
+	//    `complete` and save **`voice_recording.voice_recording_id`** (not
+	//    `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
+	//    subsequent steps.
+	//  - **Step 3 — Verification reading** (`recording_type: "verification"`):
+	//    send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
+	//    Poll `GET /v0/tasks/{task_id}` until `complete` and save
+	//    **`voice_recording.voice_recording_id`** as `verification_recording_id`
+	//    for `POST /v0/voices/verifications`.
+	//
+	// A source recording's WAV sample is archived so the voice can later be
+	// rebuilt on another account; a verification recording is not kept.
 	V0UploadVoiceRecording(context.Context, *V0UploadVoiceRecordingRequest) (*V0SubmissionResponse, error)
 	// V0UpsampleStyle **Gateway extension.** Expands and refines short style tags into detailed
 	// Suno production/style tags synchronously (0 Suno credits).
@@ -1177,20 +1197,31 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// V0CreateVoice **Gateway extension.** Creates a voice from a source recording that the
 	// customer verified by reading a phrase aloud.
 	//
-	// A voice is enrolled in these steps. Upload the source recording (1) first
-	// to obtain its `voice_recording_id`, then pass that ID explicitly to every
-	// subsequent step so concurrent enrolments sharing an API key never collide:
+	// **Exact enrolment order** (upload the source recording FIRST so the gateway
+	// picks an upstream Suno account and anchors every subsequent step to it via
+	// `voice_recording_id` — do not call `GET /v0/voices/phrase` before Step 1):
 	//
-	//  1. `POST /v0/voices/recordings` with the source audio; poll `GET /v0/tasks/{id}`
-	//     until `status` is `complete` to obtain `voice_recording.voice_recording_id`.
-	//  2. `GET /v0/voices/phrase?voice_recording_id=<id>` for the text to read.
-	//  3. `POST /v0/voices/recordings` with a recording of that phrase, its
-	//     `recording_type` set to `verification` and `voice_recording_id` set to
-	//     the source recording ID; poll `GET /v0/tasks/{id}` for the verification
-	//     recording ID.
-	//  4. `POST /v0/voices/verifications`, followed through
-	//     `GET /v0/voices/verifications/{id}` until the verification is `approved`.
-	//  5. This call, naming the source recording and the approved verification.
+	//  1. **Source recording**: store the 10–30 s dry vocal sample via
+	//     `POST /v0/files` (`file_id`), then call `POST /v0/voices/recordings`
+	//     with `{"file_id": "<src_file_id>", "recording_type": "source"}`
+	//     (**omit `voice_recording_id`**). Poll `GET /v0/tasks/{task_id}` until
+	//     `status` is `complete` and read **`voice_recording.voice_recording_id`**
+	//     (not `voice_recording.id` and not `file_id`). Call this `src_rec_id`.
+	//  2. **Verification phrase**: call
+	//     `GET /v0/voices/phrase?voice_recording_id=<src_rec_id>&language=zh`
+	//     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
+	//  3. **Verification recording**: store the customer's recording of
+	//     `phrase_text` via `POST /v0/files` (`file_id`), then call
+	//     `POST /v0/voices/recordings` with
+	//     `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<src_rec_id>"}`.
+	//     Poll `GET /v0/tasks/{task_id}` until `status` is `complete` and read
+	//     **`voice_recording.voice_recording_id`**. Call this `ver_rec_id`.
+	//  4. **Speaker verification**: call `POST /v0/voices/verifications` with
+	//     `{"voice_recording_id": "<src_rec_id>", "verification_recording_id": "<ver_rec_id>", "phrase_id": "<phrase_id>"}`,
+	//     then poll `GET /v0/voices/verifications/{id}` until `status` is
+	//     `approved`.
+	//  5. **Create voice (this call)**: pass `voice_recording_id: "<src_rec_id>"`,
+	//     `verification_id`, and `name`.
 	//
 	// All steps run on the upstream account that holds the source recording.
 	// The customer reads the phrase personally: the gateway offers no way to
@@ -1300,11 +1331,14 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// the `{id}` parameter.
 	V0GetVoice(ctx context.Context, req *V0VoiceIDRequest, opts ...http.CallOption) (rsp *V0VoiceItem, err error)
 	// V0GetVoicePhrase **Gateway extension.** Returns the phrase a customer reads aloud to
-	// verify a voice recording. It expires within about a minute, so read and
-	// submit it at once; an expired phrase gets `422`.
+	// verify a voice recording (**Step 2**, after uploading the source recording
+	// in Step 1). It expires within about a minute, so read and submit it at
+	// once; an expired phrase gets `422`.
 	//
-	// `voice_recording_id` is required: the phrase is issued on the upstream
-	// account that holds that source recording.
+	// `voice_recording_id` is required and must be the
+	// `voice_recording.voice_recording_id` returned by Step 1's source recording
+	// task (not `file_id` and not `voice_recording.id`), so the phrase is issued
+	// on the exact upstream account holding that source recording.
 	V0GetVoicePhrase(ctx context.Context, req *V0VoicePhraseRequest, opts ...http.CallOption) (rsp *V0VoicePhraseResponse, err error)
 	// V0GetVoiceVerification **Gateway extension.** Retrieves a single voice verification by ID,
 	// refreshing its status from Suno while it is still `pending`.
@@ -1317,18 +1351,24 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// Suno checks the audio: an unsupported file ends the task with
 	// `status: "error"` and the reason in `error`. Costs no credits.
 	V0UploadAudio(ctx context.Context, req *V0UploadAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
-	// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files and
-	// queues vocal extraction asynchronously: the customer's voice sample
-	// (`recording_type` `source`, the default), or the recording of the
-	// verification phrase (`recording_type` `verification`, which requires
-	// `voice_recording_id` naming the source recording). The audio is a
-	// `ready` file (`POST /v0/files`), named by `file_id`.
+	// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files (from
+	// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
+	// asynchronously. This endpoint is called **twice** per enrolment:
 	//
-	// Returns a `task_id` immediately after validating the audio; poll
-	// `GET /v0/tasks/{id}` until `status` is `complete` and read
-	// `voice_recording.voice_recording_id`. A source recording's WAV sample is
-	// kept so the voice can later be rebuilt on another account; a verification
-	// recording is not kept.
+	//  - **Step 1 — Source sample** (`recording_type: "source"`, the default):
+	//    send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
+	//    **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
+	//    `complete` and save **`voice_recording.voice_recording_id`** (not
+	//    `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
+	//    subsequent steps.
+	//  - **Step 3 — Verification reading** (`recording_type: "verification"`):
+	//    send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
+	//    Poll `GET /v0/tasks/{task_id}` until `complete` and save
+	//    **`voice_recording.voice_recording_id`** as `verification_recording_id`
+	//    for `POST /v0/voices/verifications`.
+	//
+	// A source recording's WAV sample is archived so the voice can later be
+	// rebuilt on another account; a verification recording is not kept.
 	V0UploadVoiceRecording(ctx context.Context, req *V0UploadVoiceRecordingRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0UpsampleStyle **Gateway extension.** Expands and refines short style tags into detailed
 	// Suno production/style tags synchronously (0 Suno credits).
@@ -1715,20 +1755,31 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateStems(ctx context.Context, 
 // V0CreateVoice **Gateway extension.** Creates a voice from a source recording that the
 // customer verified by reading a phrase aloud.
 //
-// A voice is enrolled in these steps. Upload the source recording (1) first
-// to obtain its `voice_recording_id`, then pass that ID explicitly to every
-// subsequent step so concurrent enrolments sharing an API key never collide:
+// **Exact enrolment order** (upload the source recording FIRST so the gateway
+// picks an upstream Suno account and anchors every subsequent step to it via
+// `voice_recording_id` — do not call `GET /v0/voices/phrase` before Step 1):
 //
-//  1. `POST /v0/voices/recordings` with the source audio; poll `GET /v0/tasks/{id}`
-//     until `status` is `complete` to obtain `voice_recording.voice_recording_id`.
-//  2. `GET /v0/voices/phrase?voice_recording_id=<id>` for the text to read.
-//  3. `POST /v0/voices/recordings` with a recording of that phrase, its
-//     `recording_type` set to `verification` and `voice_recording_id` set to
-//     the source recording ID; poll `GET /v0/tasks/{id}` for the verification
-//     recording ID.
-//  4. `POST /v0/voices/verifications`, followed through
-//     `GET /v0/voices/verifications/{id}` until the verification is `approved`.
-//  5. This call, naming the source recording and the approved verification.
+//  1. **Source recording**: store the 10–30 s dry vocal sample via
+//     `POST /v0/files` (`file_id`), then call `POST /v0/voices/recordings`
+//     with `{"file_id": "<src_file_id>", "recording_type": "source"}`
+//     (**omit `voice_recording_id`**). Poll `GET /v0/tasks/{task_id}` until
+//     `status` is `complete` and read **`voice_recording.voice_recording_id`**
+//     (not `voice_recording.id` and not `file_id`). Call this `src_rec_id`.
+//  2. **Verification phrase**: call
+//     `GET /v0/voices/phrase?voice_recording_id=<src_rec_id>&language=zh`
+//     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
+//  3. **Verification recording**: store the customer's recording of
+//     `phrase_text` via `POST /v0/files` (`file_id`), then call
+//     `POST /v0/voices/recordings` with
+//     `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<src_rec_id>"}`.
+//     Poll `GET /v0/tasks/{task_id}` until `status` is `complete` and read
+//     **`voice_recording.voice_recording_id`**. Call this `ver_rec_id`.
+//  4. **Speaker verification**: call `POST /v0/voices/verifications` with
+//     `{"voice_recording_id": "<src_rec_id>", "verification_recording_id": "<ver_rec_id>", "phrase_id": "<phrase_id>"}`,
+//     then poll `GET /v0/voices/verifications/{id}` until `status` is
+//     `approved`.
+//  5. **Create voice (this call)**: pass `voice_recording_id: "<src_rec_id>"`,
+//     `verification_id`, and `name`.
 //
 // All steps run on the upstream account that holds the source recording.
 // The customer reads the phrase personally: the gateway offers no way to
@@ -2022,11 +2073,14 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoice(ctx context.Context, in 
 }
 
 // V0GetVoicePhrase **Gateway extension.** Returns the phrase a customer reads aloud to
-// verify a voice recording. It expires within about a minute, so read and
-// submit it at once; an expired phrase gets `422`.
+// verify a voice recording (**Step 2**, after uploading the source recording
+// in Step 1). It expires within about a minute, so read and submit it at
+// once; an expired phrase gets `422`.
 //
-// `voice_recording_id` is required: the phrase is issued on the upstream
-// account that holds that source recording.
+// `voice_recording_id` is required and must be the
+// `voice_recording.voice_recording_id` returned by Step 1's source recording
+// task (not `file_id` and not `voice_recording.id`), so the phrase is issued
+// on the exact upstream account holding that source recording.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoicePhrase(ctx context.Context, in *V0VoicePhraseRequest, opts ...http.CallOption) (*V0VoicePhraseResponse, error) {
 	var out V0VoicePhraseResponse
 	pattern := "/v0/voices/phrase"
@@ -2085,18 +2139,24 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0UploadAudio(ctx context.Context, 
 	return &out, nil
 }
 
-// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files and
-// queues vocal extraction asynchronously: the customer's voice sample
-// (`recording_type` `source`, the default), or the recording of the
-// verification phrase (`recording_type` `verification`, which requires
-// `voice_recording_id` naming the source recording). The audio is a
-// `ready` file (`POST /v0/files`), named by `file_id`.
+// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files (from
+// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
+// asynchronously. This endpoint is called **twice** per enrolment:
 //
-// Returns a `task_id` immediately after validating the audio; poll
-// `GET /v0/tasks/{id}` until `status` is `complete` and read
-// `voice_recording.voice_recording_id`. A source recording's WAV sample is
-// kept so the voice can later be rebuilt on another account; a verification
-// recording is not kept.
+//  - **Step 1 — Source sample** (`recording_type: "source"`, the default):
+//    send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
+//    **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
+//    `complete` and save **`voice_recording.voice_recording_id`** (not
+//    `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
+//    subsequent steps.
+//  - **Step 3 — Verification reading** (`recording_type: "verification"`):
+//    send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
+//    Poll `GET /v0/tasks/{task_id}` until `complete` and save
+//    **`voice_recording.voice_recording_id`** as `verification_recording_id`
+//    for `POST /v0/voices/verifications`.
+//
+// A source recording's WAV sample is archived so the voice can later be
+// rebuilt on another account; a verification recording is not kept.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0UploadVoiceRecording(ctx context.Context, in *V0UploadVoiceRecordingRequest, opts ...http.CallOption) (*V0SubmissionResponse, error) {
 	var out V0SubmissionResponse
 	pattern := "/v0/voices/recordings"

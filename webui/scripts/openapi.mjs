@@ -27,13 +27,19 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const source = path.resolve(here, '../../openapi.yaml')
 const target = path.resolve(here, '../openapi.json')
 
-// Routes whose body is sent as multipart/form-data instead of the JSON the
-// document describes.
-const MULTIPART_UPLOADS = {
-  '/v0/audio/uploads': { fileDescription: 'Audio file to upload (e.g. mp3, wav, m4a).' },
-  '/v0/voices/recordings': {
-    fileDescription: 'Voice recording to upload (e.g. wav, mp3, m4a).',
+// Routes that also accept a multipart/form-data file upload alongside their
+// JSON body (Swagger UI lets callers switch between the two media types).
+const MULTIPART_ALTERNATIVES = {
+  '/v0/files': {
+    fileDescription:
+      'File bytes to store inline (at most 32 MiB; returns status "ready" immediately). Omit this media type and send JSON {"file_url": "..."} or {} instead for a link download or presigned upload_url.',
   },
+}
+
+// Query parameters that protoc-gen-openapi emits without `required: true` even
+// when marked REQUIRED in the proto.
+const REQUIRED_QUERY_PARAMS = {
+  'get /v0/voices/phrase': new Set(['voice_recording_id']),
 }
 
 const doc = parse(readFileSync(source, 'utf8'))
@@ -91,27 +97,37 @@ for (const [route, item] of Object.entries(doc.paths ?? {})) {
     if (route.startsWith('/v0/')) {
       op.security = [{ BearerAuth: [] }]
     }
-    // Multipart form-data uploads: protoc-gen-openapi emits application/json
-    // for body: "*", so rewrite them to multipart/form-data with a binary
-    // file input for Swagger UI. The request's other properties are the
-    // form's text fields.
-    const multipart = method === 'post' && MULTIPART_UPLOADS[route]
-    if (multipart) {
-      const bodyRef = op.requestBody?.content?.['application/json']?.schema?.$ref
-      const schema = bodyRef && schemas[bodyRef.replace('#/components/schemas/', '')]
-      const properties = {
-        file: { type: 'string', format: 'binary', description: multipart.fileDescription },
-      }
-      for (const [name, prop] of Object.entries(schema?.properties ?? {})) {
-        if (name !== 'file' && name !== 'filename') properties[name] = prop
-      }
+    // Routes that accept either JSON or multipart/form-data (POST /v0/files):
+    // protoc-gen-openapi emits only application/json for body: "*", so add
+    // multipart/form-data alongside it for Swagger UI.
+    const multipartAlt = method === 'post' && MULTIPART_ALTERNATIVES[route]
+    if (multipartAlt && op.requestBody?.content) {
       op.requestBody = {
-        required: true,
+        required: false,
         content: {
+          ...op.requestBody.content,
           'multipart/form-data': {
-            schema: { type: 'object', required: ['file'], properties },
+            schema: {
+              type: 'object',
+              required: ['file'],
+              properties: {
+                file: {
+                  type: 'string',
+                  format: 'binary',
+                  description: multipartAlt.fileDescription,
+                },
+              },
+            },
           },
         },
+      }
+    }
+    const reqQuery = REQUIRED_QUERY_PARAMS[`${method} ${route}`]
+    if (reqQuery) {
+      for (const param of op.parameters ?? []) {
+        if (param.in === 'query' && reqQuery.has(param.name)) {
+          param.required = true
+        }
       }
     }
     // google.protobuf.Empty bodies (`body: "*"` on an argument-less RPC) are

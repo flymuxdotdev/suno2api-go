@@ -2301,8 +2301,9 @@ func (x *V0UpsampleStyleResponse) GetStyle() string {
 // are inferred from its model.
 type V0CreateVoiceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The source recording the voice is built from: `voice_recording_id` of
-	// a POST /v0/voices/recordings upload.
+	// The source recording the voice is built from: `voice_recording.voice_recording_id`
+	// returned by Step 1's `POST /v0/voices/recordings` (`source`) task
+	// (not `file_id` and not `voice_recording.id`).
 	VoiceRecordingId string `protobuf:"bytes,1,opt,name=voice_recording_id,proto3" json:"voice_recording_id,omitempty"`
 	// The approved verification of that recording, from POST /v0/voices/verifications.
 	VerificationId string `protobuf:"bytes,2,opt,name=verification_id,proto3" json:"verification_id,omitempty"`
@@ -2516,8 +2517,9 @@ type V0UploadVoiceRecordingRequest struct {
 	// and Opus) and WebM (Opus), knowing a file by its content; anything else
 	// is an `invalid_request`.
 	FileId string `protobuf:"bytes,1,opt,name=file_id,proto3" json:"file_id,omitempty"`
-	// "source" or "verification". The customer's voice sample by default, or
-	// the recording of the verification phrase.
+	// "source" or "verification". Defaults to "source" (Step 1 — omit
+	// `voice_recording_id`). Set to "verification" for Step 3 (requires
+	// `voice_recording_id` from Step 1).
 	RecordingType string `protobuf:"bytes,2,opt,name=recording_type,proto3" json:"recording_type,omitempty"`
 	// Start of the span of a source recording to use, in seconds. Omit to
 	// start at the beginning.
@@ -2525,9 +2527,10 @@ type V0UploadVoiceRecordingRequest struct {
 	// End of the span of a source recording to use, in seconds. Omit to use
 	// up to 30 seconds.
 	VocalEndS *float64 `protobuf:"fixed64,4,opt,name=vocal_end_s,proto3,oneof" json:"vocal_end_s,omitempty"`
-	// For a verification recording: the source recording it belongs to, as
-	// `voice_recording_id`. It then goes to that recording's account. Omit
-	// when no source recording has been uploaded yet.
+	// **Only for `recording_type: "verification"` (Step 3); OMIT for `"source"`
+	// (Step 1).** Pass the source recording's `voice_recording.voice_recording_id`
+	// returned by Step 1's task (not `file_id` and not `voice_recording.id`) so
+	// the verification recording is routed to the same upstream account.
 	VoiceRecordingId string `protobuf:"bytes,5,opt,name=voice_recording_id,proto3" json:"voice_recording_id,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -2602,11 +2605,13 @@ func (x *V0UploadVoiceRecordingRequest) GetVoiceRecordingId() string {
 // app.
 type V0CreateVoiceVerificationRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// ID of the voice recording being verified, from POST /v0/voices/recordings.
+	// Source recording ID: `voice_recording.voice_recording_id` from Step 1's
+	// `POST /v0/voices/recordings` (`source`) task (not `file_id` or `voice_recording.id`).
 	VoiceRecordingId string `protobuf:"bytes,1,opt,name=voice_recording_id,proto3" json:"voice_recording_id,omitempty"`
-	// ID of the uploaded recording of the phrase.
+	// Verification recording ID: `voice_recording.voice_recording_id` from Step 3's
+	// `POST /v0/voices/recordings` (`verification`) task.
 	VerificationRecordingId string `protobuf:"bytes,2,opt,name=verification_recording_id,proto3" json:"verification_recording_id,omitempty"`
-	// ID of the phrase that was read, from GET /v0/voices/phrase.
+	// ID of the phrase that was read, from Step 2 (`GET /v0/voices/phrase`).
 	PhraseId      string `protobuf:"bytes,3,opt,name=phrase_id,proto3" json:"phrase_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2670,8 +2675,11 @@ type V0VoicePhraseRequest struct {
 	// It is also the language of the voice made with it. Which languages have
 	// a phrase is Suno's to say. Defaults to "zh".
 	Language string `protobuf:"bytes,1,opt,name=language,proto3" json:"language,omitempty"`
-	// The source recording the phrase will verify, as `voice_recording_id`.
-	// Required: the phrase is issued by that recording's upstream account.
+	// Required (call AFTER Step 1). The source recording's
+	// `voice_recording.voice_recording_id` returned by Step 1's
+	// `POST /v0/voices/recordings` (`source`) task — not `file_id` and not
+	// `voice_recording.id`. The phrase is issued by that recording's upstream
+	// account.
 	VoiceRecordingId string `protobuf:"bytes,2,opt,name=voice_recording_id,proto3" json:"voice_recording_id,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -4507,13 +4515,17 @@ func (x *V0VoicePhraseResponse) GetPhraseText() string {
 // A voice recording made from uploaded audio. Modelled on the Suno Android app.
 type V0VoiceRecordingResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// ID of the processed clip that holds the extracted vocals.
+	// ID of the processed clip that holds the extracted vocals. Do NOT pass this
+	// as `voice_recording_id` to subsequent endpoints; use `voice_recording_id`
+	// below instead.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Processing status of the extracted vocals.
 	Status string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
 	// ID of the uploaded audio it was made from.
 	SourceClipId *string `protobuf:"bytes,3,opt,name=source_clip_id,proto3,oneof" json:"source_clip_id,omitempty"`
-	// ID to pass as `voice_recording_id` once processing is complete.
+	// The recording ID to pass to subsequent steps (`GET /v0/voices/phrase`,
+	// `POST /v0/voices/recordings` with `recording_type: "verification"`,
+	// `POST /v0/voices/verifications`, and `POST /v0/voices`).
 	VoiceRecordingId *string `protobuf:"bytes,4,opt,name=voice_recording_id,proto3,oneof" json:"voice_recording_id,omitempty"`
 	// Start of the span of the audio used, in seconds.
 	VocalStartS *float64 `protobuf:"fixed64,5,opt,name=vocal_start_s,proto3,oneof" json:"vocal_start_s,omitempty"`
@@ -5002,9 +5014,9 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\bcontrols\x18\x0e \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrolsB\v\n" +
 	"\t_durationB\x14\n" +
 	"\x12_duration_guidanceB\x12\n" +
-	"\x10_duration_strict\"\x85\x01\n" +
-	"\x15V0CreateLyricsRequest\x12\x16\n" +
-	"\x06prompt\x18\x01 \x01(\tR\x06prompt\x12\x14\n" +
+	"\x10_duration_strict\"\x8a\x01\n" +
+	"\x15V0CreateLyricsRequest\x12\x1b\n" +
+	"\x06prompt\x18\x01 \x01(\tB\x03\xe0A\x02R\x06prompt\x12\x14\n" +
 	"\x05style\x18\x02 \x01(\tR\x05style\x12\x1a\n" +
 	"\bgen_type\x18\x03 \x01(\tR\bgen_type\x12\"\n" +
 	"\finstrumental\x18\x04 \x01(\bR\finstrumental\"F\n" +
