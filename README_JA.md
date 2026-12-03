@@ -258,22 +258,31 @@ make build-api
 
 ```text
 suno2api-go/
-├── api/                         # Protobuf 定義（iam/v1, suno/v1, suno/v0）と生成スタブ
+├── api/                         # Protobuf 定義（iam/v1, suno/v1, suno/v0, suno/sunoapi）と生成スタブ
 ├── cmd/
-│   ├── server/                  # サーバーエントリポイント、CLI（migrate, create-superuser）
+│   ├── server/                  # サーバーエントリポイント、CLI（migrate, create-superuser, healthcheck）
+│   ├── mcp/                     # /v0/ 前段のスタンドアロン Streamable HTTP MCP サーバー
 │   └── migration/               # Atlas スキーマ差分・マイグレーション検証ツール
 ├── configs/                     # デフォルト config.yaml（${ENV:default} プレースホルダー）
-├── docs/                        # 管理コンソールのスクリーンショット
+├── docs/screenshots/            # 管理コンソールのスクリーンショット
 ├── internal/
 │   ├── biz/                     # ドメインモデル、ユースケース、リポジトリ・ドライバー IF
 │   ├── conf/                    # 設定用 Protobuf
 │   ├── data/                    # Ent/Postgres、Redis、S3、SMTP、Suno 上流・音声ドライバー実装
+│   ├── mcp/                     # MCP ツール・プロンプトと /v0/ ゲートウェイクライアント
+│   ├── pkg/                     # 共通ヘルパー（セキュアトークン、クライアント IP）
 │   ├── server/                  # Kratos HTTP サーバー、コーデック、Asynq ワーカー、メトリクス
 │   └── service/                 # コントロールプレーン (/api/)・データプレーン (/v0/) アダプター
+├── plugins/
+│   └── new-api/                 # /v0/ ゲートウェイ向け New API タスクプラグイン
 ├── tools/
 │   ├── suno-cookie-exporter/    # Suno セッションエクスポート用 Chrome 拡張機能
 │   └── v0-probe/                # ブラックボックス /v0/ 合成プローブ CLI スイート
 ├── webui/                       # React 19 + Vite + shadcn/ui 管理コンソール
+├── docker-compose.yml           # ローカル開発用 Postgres、Redis（単体/Sentinel/Cluster）、S3、Mailpit
+├── Dockerfile                   # サーバーイメージ（Web UI 埋め込み）
+├── Dockerfile.mcp               # MCP サーバーイメージ
+├── openapi.yaml                 # Protobuf から生成した OpenAPI 仕様
 ├── LICENSES/                    # サードパーティライセンス全文
 ├── LICENSE                      # Apache License 2.0
 └── NOTICE                       # サードパーティ帰属・著作権表示

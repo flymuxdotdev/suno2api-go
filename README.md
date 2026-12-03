@@ -258,22 +258,31 @@ make build-api
 
 ```text
 suno2api-go/
-├── api/                         # Protobuf contracts (iam/v1, suno/v1, suno/v0) & generated stubs
+├── api/                         # Protobuf contracts (iam/v1, suno/v1, suno/v0, suno/sunoapi) & generated stubs
 ├── cmd/
-│   ├── server/                  # Main server entrypoint, CLI commands (migrate, create-superuser)
+│   ├── server/                  # Main server entrypoint, CLI commands (migrate, create-superuser, healthcheck)
+│   ├── mcp/                     # Standalone Streamable HTTP MCP server in front of /v0/
 │   └── migration/               # Atlas schema diff & migration drift checker
 ├── configs/                     # Default config.yaml with ${ENV:default} placeholders
-├── docs/                        # Admin console screenshots
+├── docs/screenshots/            # Admin console screenshots
 ├── internal/
 │   ├── biz/                     # Domain models, usecases, repository & driver interfaces
 │   ├── conf/                    # Typed configuration protobuf
 │   ├── data/                    # Ent/Postgres, Redis, S3, SMTP, Suno upstream & audio drivers
+│   ├── mcp/                     # MCP tools, prompts & /v0/ gateway client
+│   ├── pkg/                     # Shared helpers (secure tokens, client IP)
 │   ├── server/                  # Kratos HTTP server, dual-plane codecs, Asynq worker, metrics
 │   └── service/                 # Control-plane (/api/) and data-plane (/v0/) transport adapters
+├── plugins/
+│   └── new-api/                 # New API task plugin for the /v0/ gateway
 ├── tools/
 │   ├── suno-cookie-exporter/    # Companion Chrome extension for exporting Suno sessions
 │   └── v0-probe/                # Black-box /v0/ synthetic probe CLI suite
 ├── webui/                       # React 19 + Vite + shadcn/ui admin console
+├── docker-compose.yml           # Local Postgres, Redis (standalone/sentinel/cluster), S3 & Mailpit
+├── Dockerfile                   # Server image (embedded Web UI)
+├── Dockerfile.mcp               # MCP server image
+├── openapi.yaml                 # OpenAPI spec generated from the protos
 ├── LICENSES/                    # Third-party license texts
 ├── LICENSE                      # Apache License 2.0
 └── NOTICE                       # Third-party attributions & copyright notices

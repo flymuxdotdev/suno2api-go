@@ -258,22 +258,31 @@ make build-api
 
 ```text
 suno2api-go/
-├── api/                         # Protobuf 接口定义（iam/v1, suno/v1, suno/v0）与生成代码
+├── api/                         # Protobuf 接口定义（iam/v1, suno/v1, suno/v0, suno/sunoapi）与生成代码
 ├── cmd/
-│   ├── server/                  # 服务端入口及 CLI 子命令（migrate, create-superuser）
+│   ├── server/                  # 服务端入口及 CLI 子命令（migrate, create-superuser, healthcheck）
+│   ├── mcp/                     # 独立的 Streamable HTTP MCP 服务入口（对接 /v0/）
 │   └── migration/               # Atlas 数据库迁移生成与漂移检查工具
 ├── configs/                     # 默认 config.yaml（支持 ${ENV:default} 环境变量覆盖）
-├── docs/                        # 管理后台截图
+├── docs/screenshots/            # 管理后台截图
 ├── internal/
 │   ├── biz/                     # 领域模型、核心用例、仓储与上游驱动接口
 │   ├── conf/                    # 配置结构 Protobuf 定义
 │   ├── data/                    # Ent/Postgres、Redis、S3、SMTP、Suno 上游与音频解码实现
+│   ├── mcp/                     # MCP 工具、提示词与 /v0/ 网关客户端
+│   ├── pkg/                     # 通用工具（安全令牌、客户端 IP）
 │   ├── server/                  # Kratos HTTP 服务、双平面编解码器、Asynq Worker 与监控指标
 │   └── service/                 # 控制面（/api/）与数据面（/v0/）传输适配层
+├── plugins/
+│   └── new-api/                 # New API 任务插件（对接 /v0/ 网关）
 ├── tools/
 │   ├── suno-cookie-exporter/    # 配套 Chrome 扩展，用于一键导出 Suno 会话
 │   └── v0-probe/                # 黑盒 /v0/ 合成拨测工具套件
 ├── webui/                       # React 19 + Vite + shadcn/ui 管理控制台
+├── docker-compose.yml           # 本地开发依赖：Postgres、Redis（单机/哨兵/集群）、S3 与 Mailpit
+├── Dockerfile                   # 服务端镜像（内嵌 Web UI）
+├── Dockerfile.mcp               # MCP 服务镜像
+├── openapi.yaml                 # 由 Protobuf 生成的 OpenAPI 文档
 ├── LICENSES/                    # 第三方开源许可文本
 ├── LICENSE                      # Apache License 2.0
 └── NOTICE                       # 第三方署名与版权声明
