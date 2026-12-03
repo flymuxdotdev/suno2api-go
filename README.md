@@ -120,7 +120,8 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 ```
 
 - **Contract & Scope**: Routes and payload naming follow a Suno `/v0/`-inspired style, **not** strict drop-in compatibility with Suno's official `/v0/` API — treat [`openapi.yaml`](openapi.yaml) as the authoritative contract. Long-running operations uniformly return a `task_id` polled via `GET /v0/tasks/{id}`, the gateway adds extended endpoints (`infill`, `vocals`, `instrumental`, `lyrics`, `styles/upsample`, `waveform`, `voices/from-audio`), and single-account library/social routes (`/v0/me`, `/v0/library`, likes, playlists, workspaces, `GET /v0/voices` list) and `/v0/visuals/*` are intentionally omitted.
-- **`Suno-API/Suno-API` Compatible Endpoints**: Also exposes `POST /suno/submit/{action}` (`MUSIC` for generation/extension, `LYRICS` for lyrics), `POST /suno/fetch` (batch), and `GET /suno/fetch/{id}` using the same `Authorization: Bearer <api_key>` client keys so existing [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) clients and relays (such as New API / Flymux) can connect directly. Legacy model names (e.g. `chirp-v3-0`) can be rewritten gateway-wide via **System Settings → Gateway settings → Global model mapping**.
+- **`Suno-API/Suno-API` Compatible Endpoints**: Also exposes `POST /suno/submit/{action}` (`MUSIC` for generation/extension, `LYRICS` for lyrics), `POST /suno/fetch` (batch), and `GET /suno/fetch/{id}` using the same `Authorization: Bearer <api_key>` client keys so existing [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) clients and relays (such as New API) can connect directly. Legacy model names (e.g. `chirp-v3-0`) can be rewritten gateway-wide via **System Settings → Gateway settings → Global model mapping**.
+- **New API Task Plugin**: Ships an official New API task plugin ([`plugins/new-api/`](plugins/new-api/README.md), also published on [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases)) exposing the full `/v0/` API, OpenAI Responses protocol, operation-aware billing facts, and `new_api` upstream cascading.
 - **Billing Is Yours**: The `/v0/` API reports no credits (no header, no extra credit/usage JSON fields). Bill from the outcome of each task: the operation and the clips that completed. The admin usage logs and dashboard still show the upstream credits each generation cost.
 - **API Documentation**: Full OpenAPI documentation is generated in [`openapi.yaml`](openapi.yaml) and served interactively at `/swagger` (requires an authenticated admin session).
 
@@ -174,7 +175,7 @@ docker run -d --name suno2api \
 
 ### Method 2: Pre-built Binaries
 
-Download the archive for your platform (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`) along with the companion Chrome Cookie Exporter extension (`.crx` / `.zip`) from [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases).
+Download the archive for your platform (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`), the companion Chrome Cookie Exporter extension (`.crx` / `.zip`), and the New API task plugin (`.js` / `.zip`) from [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases).
 
 ```bash
 tar -xzf suno2api_<version>_linux_amd64.tar.gz

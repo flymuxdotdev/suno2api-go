@@ -120,7 +120,8 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 ```
 
 - **API 仕様と範囲**：パスおよびフィールド設計は Suno `/v0/` スタイルを参考にしていますが、公式 `/v0/` の 100% ドロップイン互換**ではありません**。正確な仕様は [`openapi.yaml`](openapi.yaml) を参照してください。長時間処理はすべて統一的に `task_id` を返して `GET /v0/tasks/{id}` でポーリングする設計となっており、`infill`、`vocals`、`instrumental`、`lyrics`、`styles/upsample`、`waveform`、`voices/from-audio` などの拡張エンドポイントを備える一方、単一アカウント依存の個人ライブラリ・ソーシャル系（`/v0/me`、`/v0/library`、いいね、プレイリスト、ワークスペース、`GET /v0/voices` 一覧）および `/v0/visuals/*` は意図的に非公開としています。
-- **`Suno-API/Suno-API` 互換エンドポイント**：同じ `Authorization: Bearer <api_key>` 認証で `POST /suno/submit/{action}`（`MUSIC` 生成・延長および `LYRICS` 歌詞生成）、`POST /suno/fetch`（バッチ取得）、`GET /suno/fetch/{id}` を提供しており、既存の [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) クライアントや中継基盤（New API / Flymux など）をそのまま接続できます。旧モデル名（例：`chirp-v3-0`）は管理画面の「システム設定 → ゲートウェイ設定 → グローバルモデルマッピング」で一括書き換え可能です。
+- **`Suno-API/Suno-API` 互換エンドポイント**：同じ `Authorization: Bearer <api_key>` 認証で `POST /suno/submit/{action}`（`MUSIC` 生成・延長および `LYRICS` 歌詞生成）、`POST /suno/fetch`（バッチ取得）、`GET /suno/fetch/{id}` を提供しており、既存の [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) クライアントや中継基盤（New API など）をそのまま接続できます。旧モデル名（例：`chirp-v3-0`）は管理画面の「システム設定 → ゲートウェイ設定 → グローバルモデルマッピング」で一括書き換え可能です。
+- **New API タスクプラグイン**：公式の New API タスクプラグイン（[`plugins/new-api/`](plugins/new-api/README.md)、[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) でも配布）を同梱しており、`/v0/` API 全機能、OpenAI Responses プロトコル、操作別の課金連携、`new_api` カスケード転送に対応しています。
 - **課金は呼び出し側で**：`/v0/` API はクレジットを通知しません（ヘッダーも追加のクレジット/使用量 JSON フィールドもなし）。各タスクの結果（操作の種類と完了したクリップ数）に基づいて課金してください。管理画面の使用量ログとダッシュボードには、各生成で消費された上流クレジットが引き続き表示されます。
 - **API ドキュメント**：完全な OpenAPI 仕様は [`openapi.yaml`](openapi.yaml) に生成されており、起動後は `/swagger` から参照できます（要ログイン）。
 
@@ -174,7 +175,7 @@ docker run -d --name suno2api \
 
 ### 方法 2：ビルド済みバイナリ
 
-[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) から対象プラットフォームのアーカイブ（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）および Chrome Cookie エクスポート拡張機能（`.crx` / `.zip`）をダウンロードできます。
+[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) から対象プラットフォームのアーカイブ（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）、Chrome Cookie エクスポート拡張機能（`.crx` / `.zip`）、および New API タスクプラグイン（`.js` / `.zip`）をダウンロードできます。
 
 ```bash
 tar -xzf suno2api_<version>_linux_amd64.tar.gz

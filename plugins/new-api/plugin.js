@@ -1,5 +1,5 @@
-// Suno2API /v0/ Task Plugin for New API / Flymux
-// Contract: https://github.com/aapeli/suno2api-go (api/suno/v0/gateway.proto)
+// Suno2API /v0/ Task Plugin for New API
+// Contract: https://github.com/flymuxdotdev/suno2api-go (api/suno/v0/gateway.proto)
 
 const MODEL_ENDPOINTS = {
   generate: true,
@@ -33,17 +33,16 @@ const SYNC_OPERATIONS = {
   voice_verification_get: true,
   voice_create: true,
   voice_get: true,
-  file_create: true,
-  file_get: true,
 };
 
-const FREE_SYNC_OPERATIONS = {
+const FREE_OPERATIONS = {
   voice_phrase: true,
   voice_verification_get: true,
   voice_get: true,
   file_create: true,
-  file_get: true,
 };
+
+const FILE_TASK_PREFIX = "file:";
 
 const MAX_CLIP_COUNT = 128;
 
@@ -56,7 +55,7 @@ export const meta = {
     en: "Suno2API /v0/ music, stems, MIDI, speech and sound generation",
     zh: "Suno2API /v0/ 音乐、分轨、MIDI、语音与音效生成",
   },
-  version: "1.0.0",
+  version: "1.1.1",
   author: { name: "suno2api-go" },
   models: ["v6", "v6-mini", "v6-wild", "chirp-v5", "chirp-v4-5", "chirp-v4", "chirp-v3-5"],
   fetchMode: "per_task",
@@ -99,6 +98,7 @@ export const meta = {
         "voice_verification_get",
         "voice_create",
         "voice_get",
+        "file_create",
       ],
       enumLabels: {
         generate: { en: "Generate music", zh: "生成音乐" },
@@ -129,7 +129,6 @@ export const meta = {
         voice_create: { en: "Create voice", zh: "创建音色" },
         voice_get: { en: "Get voice", zh: "查询音色" },
         file_create: { en: "Store a file", zh: "存储文件" },
-        file_get: { en: "Get file", zh: "查询文件" },
       },
       description: { en: "Suno operation type", zh: "Suno 操作类型" },
     },
@@ -159,8 +158,13 @@ export const meta = {
     { method: "POST", path: "/v0/audio/uploads", type: "submit", action: "upload", decode: "decodeFileOperation", render: "renderSubmit" },
     { method: "POST", path: "/v0/midi/uploads", type: "submit", action: "midi_upload", decode: "decodeFileOperation", render: "renderSubmit" },
 
-    // Task query route
+    // Task & file query routes
     { method: "GET", path: "/v0/tasks/:id", type: "query", taskIdParam: "id", render: "renderTask" },
+    { method: "GET", path: "/v0/files/:id", type: "query", taskIdParam: "id", render: "renderTask" },
+
+    // File storage route (multipart completes immediately; file_url / upload_url
+    // are tracked asynchronously and polled via GET /v0/files/:id or /v0/tasks/:id)
+    { method: "POST", path: "/v0/files", type: "submit", action: "file_create", decode: "decodeFileCreate", render: "renderFileCreate" },
 
     // Synchronous direct-return routes (immediate completion, retainResult: false)
     { method: "POST", path: "/v0/lyrics", type: "submit", action: "lyrics", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
@@ -171,8 +175,6 @@ export const meta = {
     { method: "GET", path: "/v0/voices/verifications/:id", type: "submit", action: "voice_verification_get", decode: "decodeVoiceVerificationGet", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/voices", type: "submit", action: "voice_create", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
     { method: "GET", path: "/v0/voices/:id", type: "submit", action: "voice_get", decode: "decodeVoiceGet", render: "renderSync", retainResult: false },
-    { method: "POST", path: "/v0/files", type: "submit", action: "file_create", decode: "decodeFileCreate", render: "renderSync", retainResult: false },
-    { method: "GET", path: "/v0/files/:id", type: "submit", action: "file_get", decode: "decodeFileGet", render: "renderSync", retainResult: false },
   ],
 };
 
@@ -475,8 +477,6 @@ function routePathForAction(action, clipId) {
       return "/v0/midi/uploads";
     case "file_create":
       return "/v0/files";
-    case "file_get":
-      return "/v0/files/" + encodedId;
     case "lyrics":
       return "/v0/lyrics";
     case "upsample_style":
@@ -514,6 +514,21 @@ function countCompletedClips(body) {
     }
   }
   return Math.min(count, MAX_CLIP_COUNT);
+}
+
+function mapFileStatus(status) {
+  switch (trimmed(status).toLowerCase()) {
+    case "awaiting_upload":
+      return { status: "IN_PROGRESS", progress: "10%" };
+    case "processing":
+      return { status: "IN_PROGRESS", progress: "50%" };
+    case "ready":
+      return { status: "SUCCESS", progress: "100%" };
+    case "error":
+      return { status: "FAILURE", progress: "100%" };
+    default:
+      return { status: "UNKNOWN", progress: "" };
+  }
 }
 
 function mapV0Status(status) {
@@ -683,13 +698,6 @@ export function buildSubmitRequest(ctx) {
     return { url: url, method: "GET", headers: headers, action: action };
   }
 
-  if (action === "file_get") {
-    const fileId = trimmed(req._fileId);
-    if (!fileId) throw new Error("file id path parameter is required");
-    const url = ctx.baseUrl + upstreamPrefix(ctx) + routePathForAction(action, fileId);
-    return { url: url, method: "GET", headers: headers, action: action };
-  }
-
   const clipId = trimmed(req._clipId);
   const path = routePathForAction(action, clipId);
   const url = ctx.baseUrl + upstreamPrefix(ctx) + path;
@@ -722,6 +730,36 @@ export function parseSubmitResponse(ctx, resp) {
   const req = isPlainObject(ctx.requestBody) ? ctx.requestBody : {};
   const state = { operation: action, max_mode: req.max_mode === true };
 
+  if (action === "file_create") {
+    const publicId = trimmed(ctx.publicTaskId);
+    if (!publicId) throw new Error("missing gateway task id");
+    const fileStatus = trimmed(body.status).toLowerCase();
+    if (fileStatus === "ready") {
+      return {
+        taskId: publicId,
+        taskData: body,
+        immediate: { status: "SUCCESS", progress: "100%" },
+        state: state,
+      };
+    }
+    if (fileStatus === "error") {
+      return {
+        taskId: publicId,
+        taskData: body,
+        immediate: { status: "FAILURE", progress: "100%", reason: trimmed(body.error) || "file failed" },
+        state: state,
+      };
+    }
+    const isCascadedNewAPI = Boolean(ctx && ctx.upstream && ctx.upstream.kind === "new_api");
+    const upstreamFileId = isCascadedNewAPI ? trimmed(body.task_id) || trimmed(body.id) : trimmed(body.id);
+    if (!upstreamFileId) throw new Error("file id is empty");
+    return {
+      taskId: FILE_TASK_PREFIX + upstreamFileId,
+      taskData: body,
+      state: state,
+    };
+  }
+
   if (SYNC_OPERATIONS[action]) {
     const publicId = trimmed(ctx.publicTaskId);
     if (!publicId) throw new Error("missing gateway task id");
@@ -751,8 +789,17 @@ export function parseSubmitResponse(ctx, resp) {
 }
 
 export function buildQueryRequest(ctx) {
+  const rawTaskId = trimmed(ctx && ctx.taskId);
+  if (rawTaskId.startsWith(FILE_TASK_PREFIX)) {
+    const fileId = rawTaskId.slice(FILE_TASK_PREFIX.length);
+    return {
+      url: ctx.baseUrl + upstreamPrefix(ctx) + "/v0/files/" + encodeURIComponent(fileId),
+      method: "GET",
+      headers: { Authorization: "Bearer " + ctx.apiKey },
+    };
+  }
   return {
-    url: ctx.baseUrl + upstreamPrefix(ctx) + "/v0/tasks/" + encodeURIComponent(ctx.taskId),
+    url: ctx.baseUrl + upstreamPrefix(ctx) + "/v0/tasks/" + encodeURIComponent(rawTaskId),
     method: "GET",
     headers: { Authorization: "Bearer " + ctx.apiKey },
   };
@@ -760,6 +807,17 @@ export function buildQueryRequest(ctx) {
 
 export function parseTaskResult(ctx, body) {
   if (!isPlainObject(body)) return { status: "UNKNOWN" };
+  const rawTaskId = trimmed(ctx && ctx.taskId);
+  if (rawTaskId.startsWith(FILE_TASK_PREFIX)) {
+    const mapped = mapFileStatus(body.status);
+    return {
+      taskId: rawTaskId,
+      status: mapped.status,
+      progress: mapped.progress,
+      reason: mapped.status === "FAILURE" ? trimmed(body.error) || "file failed" : "",
+      data: body,
+    };
+  }
   const mapped = mapV0Status(body.status);
   const result = {
     taskId: trimmed(body.id) || ctx.taskId,
@@ -781,7 +839,7 @@ export function extractUsage(ctx) {
   const req = isPlainObject(ctx.requestBody) ? ctx.requestBody : {};
   const maxMode = req.max_mode === true;
 
-  if (FREE_SYNC_OPERATIONS[action]) {
+  if (FREE_OPERATIONS[action]) {
     return { clips: 0, operation: action, max_mode: false };
   }
   if (action === "download_mp3" || action === "download_wav") {
@@ -798,7 +856,7 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const operation = trimmed(state.operation) || trimmed(task && task.action) || "generate";
   const maxMode = state.max_mode === true;
 
-  if (FREE_SYNC_OPERATIONS[operation]) {
+  if (FREE_OPERATIONS[operation]) {
     return { clips: 0, operation: operation, max_mode: false };
   }
 
@@ -978,11 +1036,6 @@ export const native = {
     validateOperationBody("file_create", body);
     return { kind: "submit", model: "v6", action: "file_create", requestBody: body };
   },
-  decodeFileGet: function (ctx) {
-    const id = trimmed((ctx.params || {}).id);
-    if (!id) throw new Error("file id path parameter is required");
-    return { kind: "submit", model: "v6", action: "file_get", requestBody: { _fileId: id } };
-  },
   decodeDownload: function (ctx) {
     const body = requireJsonObject(ctx);
     const clipId = requireClipId(ctx);
@@ -1057,6 +1110,14 @@ export const native = {
       error: status === "error" ? trimmed(task && task.fail_reason) || "task failed" : null,
       clips: [],
     };
+  },
+  renderFileCreate: function (ctx, task) {
+    const data = isPlainObject(task && task.data) ? Object.assign({}, task.data) : {};
+    const taskId = trimmed(task && task.task_id);
+    if (taskId) {
+      data.task_id = taskId;
+    }
+    return data;
   },
   renderSync: function (ctx, task) {
     return isPlainObject(task && task.data) ? task.data : {};

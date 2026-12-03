@@ -3,7 +3,7 @@ locale: zh-CN
 ---
 # Suno2API
 
-将 New API / Flymux 接入 `suno2api-go` 网关的 `/v0/` 协议，支持音乐生成、翻唱、续写、局部重绘、混音、分轨、MIDI 转录、音效、语音及音色流程。
+将 New API 接入 `suno2api-go` 网关的 `/v0/` 协议，支持音乐生成、翻唱、续写、局部重绘、混音、分轨、MIDI 转录、音效、语音及音色流程。
 
 ## 渠道设置
 
@@ -42,8 +42,8 @@ locale: zh-CN
 | `GET /v0/voices/verifications/{id}` | 轮询音色验证状态（`pending`、`approved`、`rejected`） |
 | `POST /v0/voices` | 同步创建音色 |
 | `GET /v0/voices/{id}` | 查询音色及其状态 |
-| `POST /v0/files` | 存储文件：`multipart/form-data` 的 `file`（立即可用）、JSON `file_url`（立即下载），或 `{}` 获取 `upload_url` 再 `PUT` 文件内容 |
-| `GET /v0/files/{id}` | 查询已存储的文件，直到 `status` 为 `ready` |
+| `POST /v0/files` | 存储文件：`multipart/form-data` 的 `file`（直接返回 `status: "ready"`）、JSON `file_url`（异步下载），或 `{}` 获取 `upload_url` 再 `PUT` 文件内容；响应附带 `task_id` 用于轮询异步文件状态 |
+| `GET /v0/files/{task_id}` | 用 `POST /v0/files` 返回的 `task_id` 轮询 `file_url` / `upload_url` 文件状态（也可查 `GET /v0/tasks/{task_id}`），直到 `status` 为 `ready`，随后将响应中的 `id` 作为 `file_id` 传给上传接口 |
 
 所有路由同时在 `/suno2api` 前缀下可用（如 `POST /suno2api/v0/audio`）。同时支持标准 OpenAI Responses 协议（`POST /v1/responses` 的 `stream`、`sync`、`background` 模式）。
 
@@ -51,7 +51,7 @@ locale: zh-CN
 
 `suno2api-go` 的 `/v0/` 响应不上报积分，网关侧通过以下三个计费维度定价：
 
-- `clips`：可计费生成条数或操作次数。音乐、音效、语音等双轨生成任务提交时预扣 2，完成后按实际 `status: "complete"` 的 clip 数结算；分轨、MIDI、音色及可计费同步操作上报 1，管理员可按需设为 0（免费）或配置极小单价防滥用；只读轮询辅助接口（`voice_phrase`、`voice_verification_get`、`voice_get`）和文件存储（`file_create`、`file_get`）上报 0；下载接口仅在返回 `status: "ok"` 时结算 1，避免轮询 `processing` 时重复扣费。
+- `clips`：可计费生成条数或操作次数。音乐、音效、语音等双轨生成任务提交时预扣 2，完成后按实际 `status: "complete"` 的 clip 数结算；分轨、MIDI、音色及可计费同步操作上报 1，管理员可按需设为 0（免费）或配置极小单价防滥用；只读轮询辅助接口（`voice_phrase`、`voice_verification_get`、`voice_get`）和文件存储（`file_create`）上报 0；下载接口仅在返回 `status: "ok"` 时结算 1，避免轮询 `processing` 时重复扣费。
 - `operation`：操作类型，已细分 `stems_two`、`stems_twelve`、`stems_extract`、`download_mp3`、`download_wav` 等。
 - `max_mode`：布尔值，标识是否启用 Suno Max Mode。
 

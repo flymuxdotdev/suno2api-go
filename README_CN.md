@@ -120,7 +120,8 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 ```
 
 - **协议定位与范围**：路径与字段设计参考 Suno `/v0/` 风格，但**并非**官方 `/v0/` 的 100% drop-in 兼容，请以 [`openapi.yaml`](openapi.yaml) 为权威契约。所有耗时操作统一返回 `task_id` 并通过 `GET /v0/tasks/{id}` 轮询；网关额外提供 `infill`、`vocals`、`instrumental`、`lyrics`、`styles/upsample`、`waveform`、`voices/from-audio` 等扩展能力；刻意不暴露与单账号绑定的个人库/社交接口（`/v0/me`、`/v0/library`、点赞、歌单、工作区、`GET /v0/voices` 列表）及 `/v0/visuals/*`。
-- **`Suno-API/Suno-API` 协议兼容**：同时提供 `POST /suno/submit/{action}`（支持 `MUSIC` 生成/续写与 `LYRICS` 歌词生成）、`POST /suno/fetch`（批量查询）和 `GET /suno/fetch/{id}`（单条查询），沿用相同的 `Authorization: Bearer <api_key>` 鉴权，可直接接入现有 [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 客户端及中转平台（如 New API / Flymux）。旧模型名（例如 `chirp-v3-0`）可在管理后台「系统设置 → 网关设置 → 全局模型映射」中统一改写。
+- **`Suno-API/Suno-API` 协议兼容**：同时提供 `POST /suno/submit/{action}`（支持 `MUSIC` 生成/续写与 `LYRICS` 歌词生成）、`POST /suno/fetch`（批量查询）和 `GET /suno/fetch/{id}`（单条查询），沿用相同的 `Authorization: Bearer <api_key>` 鉴权，可直接接入现有 [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 客户端及中转平台（如 New API）。旧模型名（例如 `chirp-v3-0`）可在管理后台「系统设置 → 网关设置 → 全局模型映射」中统一改写。
+- **New API 任务插件**：官方提供开箱即用的 New API 任务插件（详见 [`plugins/new-api/`](plugins/new-api/README.zh-CN.md)，同时随 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 发布），完整支持 `/v0/` 协议、OpenAI Responses 协议、按操作维度计费以及 `new_api` 级联上游转发。
 - **计费由调用方负责**：`/v0/` 接口不上报积分（没有响应头，也不加额外的积分/额度 JSON 字段）。请按每个任务的结果计费：是什么操作、完成了几条 clip。管理后台的用量日志和看板仍会显示每次生成消耗的上游积分。
 - **接口文档**：完整 OpenAPI 文档位于 [`openapi.yaml`](openapi.yaml)，服务运行后可通过 `/swagger` 在线查看（需登录管理后台）。
 
@@ -174,7 +175,7 @@ docker run -d --name suno2api \
 
 ### 方式二：预编译二进制包
 
-前往 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 下载对应平台的预编译包（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）以及配套 Chrome Cookie 导出扩展（`.crx` / `.zip`）。
+前往 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 下载对应平台的预编译包（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）、配套 Chrome Cookie 导出扩展（`.crx` / `.zip`）以及 New API 任务插件（`.js` / `.zip`）。
 
 ```bash
 tar -xzf suno2api_<version>_linux_amd64.tar.gz

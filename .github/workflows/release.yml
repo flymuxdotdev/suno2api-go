@@ -62,7 +62,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   artifacts:
-    name: Binaries (Linux/macOS/Windows) & Chrome extension (CRX/ZIP)
+    name: Binaries, Chrome extension & New API plugin
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -145,9 +145,25 @@ jobs:
           fi
           npx --yes crx3 -p "$KEY_PATH" -o "dist/suno2api-cookie-exporter_${TAG}.crx" tools/suno-cookie-exporter
 
+      - name: Package New API plugin (JS + ZIP)
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module -e '
+            import * as p from "./plugins/new-api/plugin.js";
+            const op = p.meta.usageSchema.operation;
+            const enums = new Set(op.enum);
+            const labels = new Set(Object.keys(op.enumLabels));
+            for (const k of labels) if (!enums.has(k)) throw new Error("undeclared enumLabel: " + k);
+            for (const k of enums) if (!labels.has(k)) throw new Error("missing enumLabel: " + k);
+          '
+          mkdir -p dist
+          cp plugins/new-api/plugin.js "dist/suno2api-new-api-plugin_${TAG}.js"
+          (cd plugins/new-api && zip -r "../../dist/suno2api-new-api-plugin_${TAG}.zip" .)
+
       - name: Generate SHA256 checksums
         working-directory: dist
-        run: sha256sum suno2api_* suno2api-cookie-exporter_* > SHA256SUMS.txt
+        run: sha256sum suno2api_* suno2api-cookie-exporter_* suno2api-new-api-plugin_* > SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -165,4 +181,6 @@ jobs:
             dist/suno2api_*.zip
             dist/suno2api-cookie-exporter_*.crx
             dist/suno2api-cookie-exporter_*.zip
+            dist/suno2api-new-api-plugin_*.js
+            dist/suno2api-new-api-plugin_*.zip
             dist/SHA256SUMS.txt
