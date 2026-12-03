@@ -70,13 +70,6 @@ export const PRESET_MODEL_MAPPINGS: PresetModelMapping[] = [
     color:
       'bg-purple-100 text-purple-700 hover:bg-purple-200 dark:bg-purple-900/30 dark:text-purple-300 dark:hover:bg-purple-900/50',
   },
-  {
-    label: 'v6* → chirp-goose',
-    from: 'v6*',
-    to: 'chirp-goose',
-    color:
-      'bg-rose-100 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/30 dark:text-rose-300 dark:hover:bg-rose-900/50',
-  },
 ]
 
 let nextMappingEntryId = 1
@@ -98,17 +91,9 @@ export function entriesFromModelMapping(
   )
 }
 
-/** Wildcard '*' is allowed at most once and only at the end of a source pattern. */
-export function isValidWildcardPattern(pattern: string): boolean {
-  const idx = pattern.indexOf('*')
-  if (idx === -1) return true
-  return idx === pattern.length - 1 && pattern.lastIndexOf('*') === idx
-}
-
 export type ModelMappingValidationError =
   | { code: 'incomplete'; entryId: string }
-  | { code: 'wildcard_position'; entryId: string; value: string }
-  | { code: 'target_wildcard'; entryId: string; value: string }
+  | { code: 'wildcard'; entryId: string; value: string }
   | { code: 'duplicate'; entryId: string; value: string }
 
 /**
@@ -132,23 +117,14 @@ export function validateModelMappingEntries(entries: ModelMappingEntry[]): {
         error: { code: 'incomplete', entryId: entry.id },
       }
     }
-    if (!isValidWildcardPattern(from)) {
+    // Model names match exactly; the server refuses '*' anywhere.
+    if (from.includes('*') || to.includes('*')) {
       return {
         mapping: {},
         error: {
-          code: 'wildcard_position',
+          code: 'wildcard',
           entryId: entry.id,
-          value: from,
-        },
-      }
-    }
-    if (to.includes('*')) {
-      return {
-        mapping: {},
-        error: {
-          code: 'target_wildcard',
-          entryId: entry.id,
-          value: to,
+          value: from.includes('*') ? from : to,
         },
       }
     }

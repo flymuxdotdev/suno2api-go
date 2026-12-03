@@ -101,18 +101,9 @@ func mappingLookupCandidates(req, defMV string) []string {
 	return out
 }
 
-// IsValidModelWildcard reports whether pattern has at most one '*' and only at
-// the end.
-func IsValidModelWildcard(pattern string) bool {
-	idx := strings.IndexByte(pattern, '*')
-	if idx == -1 {
-		return true
-	}
-	return idx == len(pattern)-1 && strings.LastIndexByte(pattern, '*') == idx
-}
-
-// ValidateAndNormalizeModelMapping trims keys/values, rejects invalid wildcard
-// patterns or duplicate case-insensitive sources, and returns nil for empty maps.
+// ValidateAndNormalizeModelMapping trims keys/values, rejects '*' (model names
+// match exactly) and duplicate case-insensitive sources, and returns nil for
+// empty maps.
 func ValidateAndNormalizeModelMapping(in map[string]string) (map[string]string, error) {
 	if len(in) == 0 {
 		return nil, nil
@@ -135,11 +126,8 @@ func ValidateAndNormalizeModelMapping(in map[string]string) (map[string]string, 
 		if from == "" || to == "" {
 			return nil, Invalid("model_mapping entry must specify both source and target model")
 		}
-		if !IsValidModelWildcard(from) {
-			return nil, Invalid(fmt.Sprintf("invalid model_mapping pattern %q: wildcard * is only allowed at the end", from))
-		}
-		if strings.ContainsRune(to, '*') {
-			return nil, Invalid(fmt.Sprintf("invalid model_mapping target %q: wildcard * is not allowed in target", to))
+		if strings.ContainsRune(from, '*') || strings.ContainsRune(to, '*') {
+			return nil, Invalid(fmt.Sprintf("invalid model_mapping entry %q -> %q: model names must be exact, '*' is not supported", from, to))
 		}
 		lower := strings.ToLower(from)
 		if prev, dup := seenLower[lower]; dup {
@@ -154,38 +142,17 @@ func ValidateAndNormalizeModelMapping(in map[string]string) (map[string]string, 
 	return out, nil
 }
 
-// matchModelMapping finds the target for candidate in mapping: exact
-// case-insensitive match first, then longest prefix wildcard ("prefix*").
+// matchModelMapping finds the target for candidate in mapping by exact,
+// case-insensitive model name.
 func matchModelMapping(mapping map[string]string, candidate string) (string, bool) {
-	cand := strings.ToLower(strings.TrimSpace(candidate))
+	cand := strings.TrimSpace(candidate)
 	if cand == "" || len(mapping) == 0 {
 		return "", false
 	}
-	var bestFrom string
-	var bestTo string
-	bestPrefixLen := -1
 	for from, to := range mapping {
-		f := strings.ToLower(strings.TrimSpace(from))
-		if f == "" {
-			continue
+		if strings.EqualFold(strings.TrimSpace(from), cand) {
+			return to, true
 		}
-		if !strings.HasSuffix(f, "*") {
-			if f == cand {
-				return to, true
-			}
-			continue
-		}
-		prefix := strings.TrimSuffix(f, "*")
-		if strings.HasPrefix(cand, prefix) {
-			if len(prefix) > bestPrefixLen || (len(prefix) == bestPrefixLen && f < bestFrom) {
-				bestPrefixLen = len(prefix)
-				bestFrom = f
-				bestTo = to
-			}
-		}
-	}
-	if bestPrefixLen >= 0 {
-		return bestTo, true
 	}
 	return "", false
 }

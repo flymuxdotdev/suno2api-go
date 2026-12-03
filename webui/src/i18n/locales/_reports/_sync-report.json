@@ -3,13 +3,13 @@
   "locales": {
     "en": {
       "file": "en.json",
-      "keys": 1078,
+      "keys": 1075,
       "extrasCount": 77,
       "untranslatedCount": 0
     },
     "zh": {
       "file": "zh.json",
-      "keys": 1047,
+      "keys": 1044,
       "extrasCount": 77,
       "untranslatedCount": 0
     }

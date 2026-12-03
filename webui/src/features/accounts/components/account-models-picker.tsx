@@ -64,7 +64,7 @@ type AccountModelsPickerProps = {
  *   ID buttons, and colored quick actions (fill presets, fetch latest models
  *   to reset & override selection, clear all).
  * - Mapping tab: request model -> actual upstream model rewrite rules (with
- *   trailing `*` wildcard support and same-name custom models like ABC -> ABC).
+ *   exact model names and same-name custom models like ABC -> ABC).
  */
 export function AccountModelsPicker({
   models,
@@ -479,7 +479,7 @@ export function AccountModelsPicker({
             <Info className='mt-0.5 size-3.5 shrink-0' />
             <p>
               {t(
-                'Map requested models to actual upstream Suno models. Left side supports a trailing * wildcard; use the same name on both sides (e.g. ABC → ABC) to allow a custom model.'
+                'Map requested models to actual upstream Suno models by exact name; use the same name on both sides (e.g. ABC → ABC) to allow a custom model.'
               )}
             </p>
           </div>
@@ -568,10 +568,8 @@ function formatMappingError(
   switch (error.code) {
     case 'incomplete':
       return t('Each mapping row must fill in both request and actual models.')
-    case 'wildcard_position':
-      return t('Wildcard * is only allowed at the end of a request model.')
-    case 'target_wildcard':
-      return t('Actual model cannot contain wildcard *.')
+    case 'wildcard':
+      return t('Model names must match exactly; "*" is not supported.')
     case 'duplicate':
       return t('Duplicate request model: {{model}}.', { model: error.value })
   }

@@ -76,10 +76,8 @@ export function SunoModelMappingSettingsForm({ settings, readOnly }: Props) {
     switch (err.code) {
       case 'incomplete':
         return t('Each mapping rule needs both a source and a target model.')
-      case 'wildcard_position':
-        return t('Wildcard "*" is only allowed at the end of a source pattern.')
-      case 'target_wildcard':
-        return t('Target model cannot contain "*".')
+      case 'wildcard':
+        return t('Model names must match exactly; "*" is not supported.')
       case 'duplicate':
         return t('Duplicate source model "{{value}}".', { value: err.value })
     }
@@ -120,7 +118,7 @@ export function SunoModelMappingSettingsForm({ settings, readOnly }: Props) {
       )}
       <p className='text-xs text-muted-foreground'>
         {t(
-          'Pure rewrite only: unmatched models pass through unchanged, and account-level mappings still apply afterwards. Use trailing "*" for prefix matching (for example, chirp-v3* -> v6-mini).'
+          'Pure rewrite only: model names match exactly (for example, chirp-v3-0 -> v6-mini), unmatched models pass through unchanged, and account-level mappings still apply afterwards.'
         )}
       </p>
 

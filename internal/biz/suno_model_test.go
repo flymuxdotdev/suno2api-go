@@ -144,19 +144,21 @@ func TestSunoGatewayUnresolvedSamplesFailOverWithoutPenalty(t *testing.T) {
 func TestValidateAndNormalizeModelMapping(t *testing.T) {
 	got, err := ValidateAndNormalizeModelMapping(map[string]string{
 		" ABC ":   " ABC ",
-		"v6*":     "chirp-goose",
+		"v6":      "chirp-goose",
 		"v6-mini": "v6-mini",
 		" ":       " ",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(got) != 3 || got["ABC"] != "ABC" || got["v6*"] != "chirp-goose" || got["v6-mini"] != "v6-mini" {
+	if len(got) != 3 || got["ABC"] != "ABC" || got["v6"] != "chirp-goose" || got["v6-mini"] != "v6-mini" {
 		t.Fatalf("unexpected normalized mapping: %+v", got)
 	}
 
 	invalidCases := []map[string]string{
-		{"v6*mini": "chirp-goose"},
+		// Model names match exactly: '*' is refused anywhere.
+		{"*": "chirp-goose"},
+		{"v6*": "chirp-goose"},
 		{"*v6": "chirp-goose"},
 		{"v6": "chirp-*"},
 		{"v6": ""},
@@ -196,17 +198,13 @@ func TestResolveAccountModelAndUpstreamMV(t *testing.T) {
 		t.Fatalf("custom ABC must not falsely match v6 mapping via StudioModelFor fallback")
 	}
 
-	wildcard := &SunoAccount{
-		ModelMapping: map[string]string{
-			"*":   "chirp-hawk",
-			"v6*": "chirp-goose",
-		},
+	// A '*' left in a stored mapping is a model name like any other: it
+	// matches nothing but itself.
+	literal := &SunoAccount{
+		ModelMapping: map[string]string{"v6*": "chirp-goose"},
 	}
-	if mv, ok := ResolveAccountModel(wildcard, "v6-wild", StudioModelV6Wild); !ok || mv != StudioModelV6Mini {
-		t.Fatalf("longest wildcard v6* -> (%q, %v), want (%q, true)", mv, ok, StudioModelV6Mini)
-	}
-	if mv, ok := ResolveAccountModel(wildcard, "v7", StudioModelV6); !ok || mv != StudioModelV6 {
-		t.Fatalf("catch-all wildcard * -> (%q, %v), want (%q, true)", mv, ok, StudioModelV6)
+	if _, ok := ResolveAccountModel(literal, "v6-wild", StudioModelV6Wild); ok {
+		t.Fatalf("v6* must not match v6-wild as a prefix")
 	}
 }
 

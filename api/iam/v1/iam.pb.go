@@ -3223,8 +3223,9 @@ func (x *SunoTuningSettings) GetVoiceWaitTimeoutSeconds() int32 {
 
 type SunoModelMappingSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Global pure-rewrite model mapping rules (source pattern -> target model).
-	// Trailing '*' wildcard is allowed in keys. Does not act as a whitelist.
+	// Global pure-rewrite model mapping rules (source model -> target model).
+	// Model names match exactly (case-insensitive); '*' is refused. Does not
+	// act as a whitelist.
 	ModelMapping  map[string]string `protobuf:"bytes,1,rep,name=model_mapping,json=modelMapping,proto3" json:"model_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

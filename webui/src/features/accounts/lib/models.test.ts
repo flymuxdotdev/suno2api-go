@@ -5,7 +5,6 @@ import {
   createMappingEntry,
   effectiveAccountModels,
   entriesFromModelMapping,
-  isValidWildcardPattern,
   mergeAccountModels,
   modelKey,
   validateModelMappingEntries,
@@ -44,45 +43,40 @@ describe('accounts/lib/models', () => {
     expect(merged.filter((m) => m.mv === 'chirp-hawk')).toHaveLength(1)
   })
 
-  it('validates wildcard patterns (at most one trailing *)', () => {
-    expect(isValidWildcardPattern('v6')).toBe(true)
-    expect(isValidWildcardPattern('v6*')).toBe(true)
-    expect(isValidWildcardPattern('*')).toBe(true)
-    expect(isValidWildcardPattern('v6*mini')).toBe(false)
-    expect(isValidWildcardPattern('*v6')).toBe(false)
-    expect(isValidWildcardPattern('v6**')).toBe(false)
-  })
-
   it('validates and builds model mappings including ABC -> ABC and rejects invalid rows', () => {
     const valid = validateModelMappingEntries([
       createMappingEntry(' ABC ', ' ABC '),
-      createMappingEntry('v6*', 'chirp-goose'),
+      createMappingEntry('v6', 'chirp-goose'),
       createMappingEntry('   ', '   '),
     ])
     expect(valid.error).toBeNull()
     expect(valid.mapping).toEqual({
       ABC: 'ABC',
-      'v6*': 'chirp-goose',
+      v6: 'chirp-goose',
     })
 
     const roundtrip = entriesFromModelMapping(valid.mapping)
     expect(roundtrip.map((e) => [e.from, e.to])).toEqual([
       ['ABC', 'ABC'],
-      ['v6*', 'chirp-goose'],
+      ['v6', 'chirp-goose'],
     ])
 
     expect(
       validateModelMappingEntries([createMappingEntry('v6', '')]).error?.code
     ).toBe('incomplete')
-    expect(
-      validateModelMappingEntries([
-        createMappingEntry('v6*mini', 'chirp-goose'),
-      ]).error?.code
-    ).toBe('wildcard_position')
-    expect(
-      validateModelMappingEntries([createMappingEntry('v6', 'chirp-*')]).error
-        ?.code
-    ).toBe('target_wildcard')
+    // Model names match exactly: '*' is refused on either side.
+    for (const [from, to] of [
+      ['*', 'chirp-goose'],
+      ['v6*', 'chirp-goose'],
+      ['v6', 'chirp-*'],
+    ]) {
+      expect(
+        validateModelMappingEntries([createMappingEntry(from, to)]).error
+      ).toMatchObject({
+        code: 'wildcard',
+        value: from.includes('*') ? from : to,
+      })
+    }
     expect(
       validateModelMappingEntries([
         createMappingEntry('V6', 'chirp-hawk'),

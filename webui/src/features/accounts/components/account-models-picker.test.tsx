@@ -94,10 +94,14 @@ describe('AccountModelsPicker', () => {
     await expect.element(fromInput).toHaveValue('ABC')
     await expect.element(toInput).toHaveValue('ABC')
 
-    // Invalid wildcard in target surfaces an error message.
+    // '*' is refused: model names match exactly.
     await toInput.fill('ABC*')
     await expect
-      .element(screen.getByText('Actual model cannot contain wildcard *.'))
+      .element(
+        screen.getByText(
+          'Model names must match exactly; "*" is not supported.'
+        )
+      )
       .toBeVisible()
   })
 })

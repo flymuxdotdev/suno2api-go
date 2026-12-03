@@ -2986,8 +2986,9 @@ components:
                     additionalProperties:
                         type: string
                     description: |-
-                        Global pure-rewrite model mapping rules (source pattern -> target model).
-                         Trailing '*' wildcard is allowed in keys. Does not act as a whitelist.
+                        Global pure-rewrite model mapping rules (source model -> target model).
+                         Model names match exactly (case-insensitive); '*' is refused. Does not
+                         act as a whitelist.
         iam.v1.SunoTuningSettings:
             type: object
             properties:

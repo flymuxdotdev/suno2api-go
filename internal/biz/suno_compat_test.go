@@ -100,7 +100,7 @@ func TestGatewayUsageLogRecordsClientPathAndModelMapping(t *testing.T) {
 	f := newGatewayFixture()
 	f.uc.UseModelMappingSource(StaticSunoModelMapping{
 		Mapping: map[string]string{
-			"chirp-v3*": "v6-mini",
+			"chirp-v3-0": "v6-mini",
 		},
 	})
 	rawKey, _ := f.addKey(t, "k1")
@@ -160,8 +160,9 @@ func TestGatewayUsageLogRecordsClientPathAndModelMapping(t *testing.T) {
 	}
 }
 
-// A wildcard mapping rewrites the default model of a generation that names
-// none, but never the model of an operation Suno serves with one model only.
+// A mapping of the default model rewrites a generation that names none, but a
+// mapping that names a fixed model never rewrites an operation Suno serves
+// with that model only.
 func TestGlobalModelMappingSkipsFixedModelRoutes(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -177,7 +178,10 @@ func TestGlobalModelMappingSkipsFixedModelRoutes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGatewayFixture()
-			f.uc.UseModelMappingSource(StaticSunoModelMapping{Mapping: map[string]string{"*": "v6-mini"}})
+			f.uc.UseModelMappingSource(StaticSunoModelMapping{Mapping: map[string]string{
+				"v6":      "v6-mini",
+				"v6-wild": "v6-mini",
+			}})
 			rawKey, _ := f.addKey(t, "k1")
 			f.addAccount(t, "acc-1", 10, "tok-1")
 			var got string

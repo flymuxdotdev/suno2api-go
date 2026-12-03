@@ -384,8 +384,9 @@ export type StartOidcRequest = {
 
 export type SunoModelMappingSettings = {
     /**
-     * Global pure-rewrite model mapping rules (source pattern -> target model).
-     * Trailing '*' wildcard is allowed in keys. Does not act as a whitelist.
+     * Global pure-rewrite model mapping rules (source model -> target model).
+     * Model names match exactly (case-insensitive); '*' is refused. Does not
+     * act as a whitelist.
      */
     modelMapping: {
         [key: string]: string;

@@ -9,7 +9,7 @@ import (
 func TestApplyGlobalModelMapping(t *testing.T) {
 	mapping := map[string]string{
 		"chirp-v3-0": "v6-mini",
-		"chirp-v3*":  "v6",
+		"chirp-v3-5": "v6",
 		"custom-in":  "chirp-crow",
 	}
 
@@ -21,7 +21,7 @@ func TestApplyGlobalModelMapping(t *testing.T) {
 		wantStudioMV  string
 	}{
 		{
-			name:          "exact match beats wildcard",
+			name:          "exact match",
 			reqModel:      "chirp-v3-0",
 			defaultStudio: "chirp-v3-0",
 			wantModel:     "v6-mini",
@@ -35,11 +35,18 @@ func TestApplyGlobalModelMapping(t *testing.T) {
 			wantStudioMV:  StudioModelV6Mini,
 		},
 		{
-			name:          "wildcard prefix match",
+			name:          "another exact match",
 			reqModel:      "chirp-v3-5",
 			defaultStudio: "chirp-v3-5",
 			wantModel:     "v6",
 			wantStudioMV:  StudioModelV6,
+		},
+		{
+			name:          "no prefix matching",
+			reqModel:      "chirp-v3-0-beta",
+			defaultStudio: "chirp-v3-0-beta",
+			wantModel:     "chirp-v3-0-beta",
+			wantStudioMV:  "chirp-v3-0-beta",
 		},
 		{
 			name:          "custom target passes through verbatim",
@@ -108,9 +115,11 @@ func TestSunoModelMappingStoreAndSettingUsecase(t *testing.T) {
 		t.Fatalf("live mapping = %v; want chirp-v3-0 -> v6-mini", live)
 	}
 
-	// Invalid wildcard is rejected.
-	if _, err := uc.SaveSunoModelMapping(ctx, map[string]string{"*chirp": "v6-mini"}); err == nil {
-		t.Fatal("expected error for invalid leading wildcard")
+	// Model names match exactly: '*' is refused.
+	for _, bad := range []string{"*", "chirp-v3*", "*chirp"} {
+		if _, err := uc.SaveSunoModelMapping(ctx, map[string]string{bad: "v6-mini"}); err == nil {
+			t.Fatalf("expected error for %q", bad)
+		}
 	}
 
 	// Reading back via SettingUsecase returns the saved mapping.
