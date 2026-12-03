@@ -1109,7 +1109,11 @@ export type V0CreateAudioRequest = {
      */
     voice_id?: string;
     /**
-     * A MIDI score for the song to play, from `POST /v0/midi/uploads/{id}/complete`. Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only. Needs model `v6-wild`.
+     * A MIDI score for the song to play: the `midi_upload.midi_upload_id` of a
+     * finished POST /v0/midi/uploads task. Say how to use it in `description`,
+     * e.g. "a synthwave track that plays my melody", or send the score alone
+     * to have the song written from it; simple mode only. Needs model
+     * `v6-wild`.
      */
     midi_upload_id?: string;
     /**
@@ -1122,20 +1126,14 @@ export type V0CreateAudioRequest = {
     idempotency_key?: string;
 };
 
+/**
+ * JSON body of POST /v0/files. An inline file is not a JSON field: it is
+ * sent as multipart/form-data with the part "file" instead.
+ */
 export type V0CreateFileRequest = {
     /**
-     * The file's bytes, as the multipart/form-data part "file". Omit for a
-     * link or an upload_url.
-     */
-    file?: string;
-    /**
-     * File name of the multipart part, set by the gateway; kept for display
-     * only. Clients need not send it.
-     */
-    filename?: string;
-    /**
      * Public http(s) link to download the file from, at most 2048 characters.
-     * Omit for an inline file or an upload_url.
+     * Omit to get an upload_url.
      */
     file_url?: string;
 };

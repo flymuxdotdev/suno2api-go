@@ -5742,7 +5742,7 @@
           },
           "midi_upload_id": {
             "type": "string",
-            "description": "A MIDI score for the song to play, from `POST /v0/midi/uploads/{id}/complete`. Say how to use it in `description`, e.g. \"a synthwave track that plays my melody\", or send the score alone to have the song written from it; simple mode only. Needs model `v6-wild`."
+            "description": "A MIDI score for the song to play: the `midi_upload.midi_upload_id` of a\n finished POST /v0/midi/uploads task. Say how to use it in `description`,\n e.g. \"a synthwave track that plays my melody\", or send the score alone\n to have the song written from it; simple mode only. Needs model\n `v6-wild`."
           },
           "controls": {
             "allOf": [
@@ -5761,20 +5761,12 @@
       "V0CreateFileRequest": {
         "type": "object",
         "properties": {
-          "file": {
-            "type": "string",
-            "description": "The file's bytes, as the multipart/form-data part \"file\". Omit for a\n link or an upload_url.",
-            "format": "bytes"
-          },
-          "filename": {
-            "type": "string",
-            "description": "File name of the multipart part, set by the gateway; kept for display\n only. Clients need not send it."
-          },
           "file_url": {
             "type": "string",
-            "description": "Public http(s) link to download the file from, at most 2048 characters.\n Omit for an inline file or an upload_url."
+            "description": "Public http(s) link to download the file from, at most 2048 characters.\n Omit to get an upload_url."
           }
-        }
+        },
+        "description": "JSON body of POST /v0/files. An inline file is not a JSON field: it is\n sent as multipart/form-data with the part \"file\" instead."
       },
       "V0CreateLyricsRequest": {
         "type": "object",

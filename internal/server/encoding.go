@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"mime/multipart"
 	stdhttp "net/http"
 	"reflect"
 	"strings"
@@ -103,8 +102,8 @@ func decodeRequest(r *stdhttp.Request, v any) error {
 func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
 	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
 	if strings.HasPrefix(ct, "multipart/") {
-		if req, ok := msg.(*sunov0.V0CreateFileRequest); ok {
-			return decodeV0MultipartFile(r, req)
+		if _, ok := msg.(*sunov0.V0CreateFileRequest); ok {
+			return decodeV0MultipartFile(r)
 		}
 	}
 	limited := io.LimitReader(r.Body, maxV0RequestBodyBytes+1)
@@ -118,71 +117,36 @@ func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
 	if len(data) == 0 {
 		return nil
 	}
+	if _, ok := msg.(*sunov0.V0CreateFileRequest); ok {
+		// A file is never a JSON field; refuse one rather than drop it and
+		// hand out an empty upload_url instead.
+		if err := stdprotojson.Unmarshal(data, msg); err != nil {
+			return kerrors.BadRequest("INVALID_REQUEST", `the JSON body takes only "file_url"; send a file as the multipart/form-data part "file"`)
+		}
+		return nil
+	}
 	if err := v0UnmarshalOpts.Unmarshal(data, msg); err != nil {
 		return kerrors.BadRequest("INVALID_REQUEST", "invalid JSON body")
 	}
 	return nil
 }
 
-// v0MultipartUpload is a decoded /v0/ multipart upload: its "file" part and
-// the form it came in.
-type v0MultipartUpload struct {
-	file []byte
-	// name is the file part's file name, which may be empty.
-	name string
-	form *multipart.Form
-}
-
-// removeTemp deletes the temporary files ParseMultipartForm may have
-// written for large uploads.
-func (u *v0MultipartUpload) removeTemp() {
-	if u != nil && u.form != nil {
-		_ = u.form.RemoveAll()
-	}
-}
-
-// readV0MultipartUpload reads the "file" part of a multipart /v0/ request.
-func readV0MultipartUpload(r *stdhttp.Request) (*v0MultipartUpload, error) {
+// decodeV0MultipartFile parses POST /v0/files sent as multipart/form-data.
+// The "file" part is not a field of the request message: the parsed form
+// stays on the request, where the service reads the part and its name. The
+// form's temporary files are removed by net/http once the request is done.
+func decodeV0MultipartFile(r *stdhttp.Request) error {
 	r.Body = stdhttp.MaxBytesReader(nil, r.Body, maxV0RequestBodyBytes)
 	if err := r.ParseMultipartForm(maxV0RequestBodyBytes); err != nil {
 		var maxErr *stdhttp.MaxBytesError
 		if errors.As(err, &maxErr) {
-			return nil, kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
+			return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
 		}
-		return nil, kerrors.BadRequest("INVALID_REQUEST", "invalid multipart/form-data body")
+		return kerrors.BadRequest("INVALID_REQUEST", "invalid multipart/form-data body")
 	}
-	upload := &v0MultipartUpload{form: r.MultipartForm}
-	f, hdr, err := r.FormFile("file")
-	if err != nil {
-		upload.removeTemp()
-		return nil, kerrors.BadRequest("INVALID_REQUEST", `multipart field "file" is required`)
+	if len(r.MultipartForm.File["file"]) != 1 {
+		return kerrors.BadRequest("INVALID_REQUEST", `send exactly one multipart part "file"`)
 	}
-	defer func() { _ = f.Close() }()
-	upload.file, err = io.ReadAll(io.LimitReader(f, maxV0RequestBodyBytes+1))
-	if err != nil {
-		upload.removeTemp()
-		return nil, kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
-	}
-	if len(upload.file) > maxV0RequestBodyBytes {
-		upload.removeTemp()
-		return nil, kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
-	}
-	if hdr != nil {
-		upload.name = hdr.Filename
-	}
-	return upload, nil
-}
-
-// decodeV0MultipartFile reads POST /v0/files sent as multipart/form-data:
-// the "file" part, whose name is kept for display only.
-func decodeV0MultipartFile(r *stdhttp.Request, dst *sunov0.V0CreateFileRequest) error {
-	upload, err := readV0MultipartUpload(r)
-	if err != nil {
-		return err
-	}
-	defer upload.removeTemp()
-	dst.File = upload.file
-	dst.Filename = upload.name
 	return nil
 }
 

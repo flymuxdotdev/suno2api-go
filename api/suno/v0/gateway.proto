@@ -554,7 +554,11 @@ message V0CreateAudioRequest {
   // rebuilds the voice on another one, and a generation asked for in the
   // meantime waits for that.
   string voice_id = 13 [json_name = "voice_id"];
-  // A MIDI score for the song to play, from `POST /v0/midi/uploads/{id}/complete`. Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only. Needs model `v6-wild`.
+  // A MIDI score for the song to play: the `midi_upload.midi_upload_id` of a
+  // finished POST /v0/midi/uploads task. Say how to use it in `description`,
+  // e.g. "a synthwave track that plays my melody", or send the score alone
+  // to have the song written from it; simple mode only. Needs model
+  // `v6-wild`.
   string midi_upload_id = 14 [json_name = "midi_upload_id"];
   // Optional generation-control sliders.
   V0GenerationControls controls = 16;
@@ -777,16 +781,12 @@ message V0CreateStemsRequest {
   string stem_name = 4 [json_name = "stem_name"];
 }
 
+// JSON body of POST /v0/files. An inline file is not a JSON field: it is
+// sent as multipart/form-data with the part "file" instead.
 message V0CreateFileRequest {
-  // The file's bytes, as the multipart/form-data part "file". Omit for a
-  // link or an upload_url.
-  bytes file = 1;
-  // File name of the multipart part, set by the gateway; kept for display
-  // only. Clients need not send it.
-  string filename = 2;
   // Public http(s) link to download the file from, at most 2048 characters.
-  // Omit for an inline file or an upload_url.
-  string file_url = 3 [json_name = "file_url"];
+  // Omit to get an upload_url.
+  string file_url = 1 [json_name = "file_url"];
 }
 
 message V0FileIDRequest {

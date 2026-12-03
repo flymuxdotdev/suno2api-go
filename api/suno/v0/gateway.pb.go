@@ -312,7 +312,11 @@ type V0CreateAudioRequest struct {
 	// rebuilds the voice on another one, and a generation asked for in the
 	// meantime waits for that.
 	VoiceId string `protobuf:"bytes,13,opt,name=voice_id,proto3" json:"voice_id,omitempty"`
-	// A MIDI score for the song to play, from `POST /v0/midi/uploads/{id}/complete`. Say how to use it in `description`, e.g. "a synthwave track that plays my melody", or send the score alone to have the song written from it; simple mode only. Needs model `v6-wild`.
+	// A MIDI score for the song to play: the `midi_upload.midi_upload_id` of a
+	// finished POST /v0/midi/uploads task. Say how to use it in `description`,
+	// e.g. "a synthwave track that plays my melody", or send the score alone
+	// to have the song written from it; simple mode only. Needs model
+	// `v6-wild`.
 	MidiUploadId string `protobuf:"bytes,14,opt,name=midi_upload_id,proto3" json:"midi_upload_id,omitempty"`
 	// Optional generation-control sliders.
 	Controls *V0GenerationControls `protobuf:"bytes,16,opt,name=controls,proto3" json:"controls,omitempty"`
@@ -1573,17 +1577,13 @@ func (x *V0CreateStemsRequest) GetStemName() string {
 	return ""
 }
 
+// JSON body of POST /v0/files. An inline file is not a JSON field: it is
+// sent as multipart/form-data with the part "file" instead.
 type V0CreateFileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The file's bytes, as the multipart/form-data part "file". Omit for a
-	// link or an upload_url.
-	File []byte `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
-	// File name of the multipart part, set by the gateway; kept for display
-	// only. Clients need not send it.
-	Filename string `protobuf:"bytes,2,opt,name=filename,proto3" json:"filename,omitempty"`
 	// Public http(s) link to download the file from, at most 2048 characters.
-	// Omit for an inline file or an upload_url.
-	FileUrl       string `protobuf:"bytes,3,opt,name=file_url,proto3" json:"file_url,omitempty"`
+	// Omit to get an upload_url.
+	FileUrl       string `protobuf:"bytes,1,opt,name=file_url,proto3" json:"file_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1616,20 +1616,6 @@ func (x *V0CreateFileRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use V0CreateFileRequest.ProtoReflect.Descriptor instead.
 func (*V0CreateFileRequest) Descriptor() ([]byte, []int) {
 	return file_suno_v0_gateway_proto_rawDescGZIP(), []int{15}
-}
-
-func (x *V0CreateFileRequest) GetFile() []byte {
-	if x != nil {
-		return x.File
-	}
-	return nil
-}
-
-func (x *V0CreateFileRequest) GetFilename() string {
-	if x != nil {
-		return x.Filename
-	}
-	return ""
 }
 
 func (x *V0CreateFileRequest) GetFileUrl() string {
@@ -4981,11 +4967,9 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x17\n" +
 	"\x04mode\x18\x02 \x01(\tB\x03\xe0A\x02R\x04mode\x12(\n" +
 	"\x0fidempotency_key\x18\x03 \x01(\tR\x0fidempotency_key\x12\x1c\n" +
-	"\tstem_name\x18\x04 \x01(\tR\tstem_name\"a\n" +
-	"\x13V0CreateFileRequest\x12\x12\n" +
-	"\x04file\x18\x01 \x01(\fR\x04file\x12\x1a\n" +
-	"\bfilename\x18\x02 \x01(\tR\bfilename\x12\x1a\n" +
-	"\bfile_url\x18\x03 \x01(\tR\bfile_url\"&\n" +
+	"\tstem_name\x18\x04 \x01(\tR\tstem_name\"1\n" +
+	"\x13V0CreateFileRequest\x12\x1a\n" +
+	"\bfile_url\x18\x01 \x01(\tR\bfile_url\"&\n" +
 	"\x0fV0FileIDRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\"\x16\n" +
 	"\x14V0DeleteFileResponse\"K\n" +

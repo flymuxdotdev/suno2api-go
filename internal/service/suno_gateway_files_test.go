@@ -1,10 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/go-kratos/kratos/v3/transport"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
 	"github.com/aapeli/suno2api-go/internal/biz"
@@ -34,23 +40,50 @@ func (s *stubFiles) Get(context.Context, string, string) (*biz.SunoFile, error) 
 
 func (s *stubFiles) Delete(context.Context, string, string) error { return nil }
 
+// multipartCtx is the context of a multipart POST /v0/files whose form the
+// request decoder has parsed, as the HTTP server hands it to the service.
+func multipartCtx(t *testing.T, filename, content string) context.Context {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte(content))
+	_ = mw.Close()
+	req := httptest.NewRequest(http.MethodPost, "/v0/files", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if err := req.ParseMultipartForm(1 << 20); err != nil {
+		t.Fatal(err)
+	}
+	return transport.NewServerContext(context.Background(), &stubHTTPTransporter{req: req, reply: http.Header{}})
+}
+
 func TestSunoGatewayServiceCreateFile(t *testing.T) {
 	ctx := context.Background()
-	for name, req := range map[string]*sunov0.V0CreateFileRequest{
-		"both a file and a link":     {File: []byte("x"), FileUrl: "https://a.example/x"},
-		"an empty file":              {File: []byte{}},
-		"a link that is not http(s)": {FileUrl: "ftp://a.example/x"},
-		"a link with credentials":    {FileUrl: "https://u:p@a.example/x"},
+	for name, tc := range map[string]struct {
+		ctx context.Context
+		req *sunov0.V0CreateFileRequest
+	}{
+		"both a file and a link":     {multipartCtx(t, "a.mp3", "x"), &sunov0.V0CreateFileRequest{FileUrl: "https://a.example/x"}},
+		"an empty file":              {multipartCtx(t, "a.mp3", ""), &sunov0.V0CreateFileRequest{}},
+		"a link that is not http(s)": {ctx, &sunov0.V0CreateFileRequest{FileUrl: "ftp://a.example/x"}},
+		"a link with credentials":    {ctx, &sunov0.V0CreateFileRequest{FileUrl: "https://u:p@a.example/x"}},
 	} {
 		files := &stubFiles{}
-		if _, err := (&SunoGatewayService{files: files}).V0CreateFile(ctx, req); err == nil || files.created != 0 {
+		if _, err := (&SunoGatewayService{files: files}).V0CreateFile(tc.ctx, tc.req); err == nil || files.created != 0 {
 			t.Errorf("%s: err = %v, created %d; want refused at the boundary", name, err, files.created)
 		}
 	}
 
 	files := &stubFiles{}
 	svc := &SunoGatewayService{files: files}
-	out, err := svc.V0CreateFile(ctx, &sunov0.V0CreateFileRequest{FileUrl: "  https://cdn.example.com/a.mp3?sig=1  "})
+	out, err := svc.V0CreateFile(multipartCtx(t, "../My Song.wav", "RIFF-bytes"), &sunov0.V0CreateFileRequest{})
+	if err != nil || string(files.in.Data) != "RIFF-bytes" || files.in.Filename != "My Song.wav" || files.in.URL != "" || out.GetStatus() != biz.SunoFileReady {
+		t.Fatalf("inline: %+v, %v, in %+v", out, err, files.in)
+	}
+	out, err = svc.V0CreateFile(ctx, &sunov0.V0CreateFileRequest{FileUrl: "  https://cdn.example.com/a.mp3?sig=1  "})
 	if err != nil || files.in.URL != "https://cdn.example.com/a.mp3?sig=1" || out.GetStatus() != biz.SunoFileReady {
 		t.Fatalf("link: %+v, %v, in %+v", out, err, files.in)
 	}

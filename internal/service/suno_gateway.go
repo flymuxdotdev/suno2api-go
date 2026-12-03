@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	stdhttp "net/http"
 	"strings"
@@ -541,15 +542,19 @@ func (s *SunoGatewayService) V0CreateFile(ctx context.Context, req *sunov0.V0Cre
 	if s.files == nil {
 		return nil, kerrors.ServiceUnavailable("STORAGE_UNAVAILABLE", "File storage is not configured")
 	}
-	in := biz.SunoFileCreateInput{Filename: req.GetFilename()}
+	data, name, inline, err := inlineFile(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var in biz.SunoFileCreateInput
 	switch {
-	case req.File != nil && strings.TrimSpace(req.GetFileUrl()) != "":
+	case inline && strings.TrimSpace(req.GetFileUrl()) != "":
 		return nil, v0InvalidRequest("send either a file or a file_url, not both")
-	case req.File != nil:
-		if len(req.GetFile()) == 0 {
+	case inline:
+		if len(data) == 0 {
 			return nil, v0InvalidRequest("file is empty")
 		}
-		in.Data = req.GetFile()
+		in.Data, in.Filename = data, name
 	case strings.TrimSpace(req.GetFileUrl()) != "":
 		if msg := biz.ValidateSunoFileURL(req.GetFileUrl()); msg != "" {
 			return nil, v0InvalidRequest(msg)
@@ -562,6 +567,26 @@ func (s *SunoGatewayService) V0CreateFile(ctx context.Context, req *sunov0.V0Cre
 	}
 	noStore(ctx)
 	return v0File(f), nil
+}
+
+// inlineFile returns the "file" part of a multipart POST /v0/files and its
+// file name. The request decoder parsed the form, capped its size and
+// checked there is one such part; inline is false for a JSON body.
+func inlineFile(ctx context.Context) (data []byte, name string, inline bool, err error) {
+	r, ok := khttp.RequestFromServerContext(ctx)
+	if !ok || r == nil || r.MultipartForm == nil || len(r.MultipartForm.File["file"]) == 0 {
+		return nil, "", false, nil
+	}
+	part := r.MultipartForm.File["file"][0]
+	f, err := part.Open()
+	if err != nil {
+		return nil, "", true, kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
+	}
+	defer func() { _ = f.Close() }()
+	if data, err = io.ReadAll(f); err != nil {
+		return nil, "", true, kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
+	}
+	return data, part.Filename, true, nil
 }
 
 // V0GetFile returns a file's state.

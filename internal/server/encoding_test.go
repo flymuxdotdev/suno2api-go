@@ -284,15 +284,17 @@ func TestDecodeV0MultipartFile(t *testing.T) {
 	if err := decodeRequest(req, &dst); err != nil {
 		t.Fatalf("decodeRequest multipart: %v", err)
 	}
-	if string(dst.GetFile()) != "fake-mp3-bytes" || dst.GetFilename() != "demo.mp3" {
-		t.Fatalf("decoded file=%q filename=%q", dst.GetFile(), dst.GetFilename())
+	// The part is left on the parsed form for the service, not in the message.
+	parts := req.MultipartForm.File["file"]
+	if len(parts) != 1 || parts[0].Filename != "demo.mp3" || parts[0].Size != int64(len("fake-mp3-bytes")) || dst.GetFileUrl() != "" {
+		t.Fatalf("form = %+v, message = %+v", req.MultipartForm, &dst)
 	}
 
 	// A link or nothing comes as JSON.
 	jsonReq := httptest.NewRequest(http.MethodPost, "/v0/files", strings.NewReader(`{"file_url":"https://a.example/x.mp3"}`))
 	jsonReq.Header.Set("Content-Type", "application/json")
 	var link sunov0.V0CreateFileRequest
-	if err := decodeRequest(jsonReq, &link); err != nil || link.GetFileUrl() != "https://a.example/x.mp3" || link.File != nil {
+	if err := decodeRequest(jsonReq, &link); err != nil || link.GetFileUrl() != "https://a.example/x.mp3" {
 		t.Fatalf("json = %+v, %v", &link, err)
 	}
 
@@ -306,6 +308,30 @@ func TestDecodeV0MultipartFile(t *testing.T) {
 	var bad sunov0.V0CreateFileRequest
 	if err := decodeRequest(noFile, &bad); err == nil {
 		t.Error("a multipart body without a file was accepted")
+	}
+
+	// Two files in one request are refused too.
+	var two bytes.Buffer
+	mw = multipart.NewWriter(&two)
+	for _, name := range []string{"a.mp3", "b.mp3"} {
+		p, _ := mw.CreateFormFile("file", name)
+		_, _ = p.Write([]byte("x"))
+	}
+	_ = mw.Close()
+	twoFiles := httptest.NewRequest(http.MethodPost, "/v0/files", &two)
+	twoFiles.Header.Set("Content-Type", mw.FormDataContentType())
+	if err := decodeRequest(twoFiles, &bad); err == nil {
+		t.Error("a multipart body with two files was accepted")
+	}
+
+	// The file is not a JSON field: base64 bytes or a name are unknown fields.
+	for _, body := range []string{`{"file":"aGVsbG8="}`, `{"filename":"x.mp3"}`} {
+		r := httptest.NewRequest(http.MethodPost, "/v0/files", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		var msg sunov0.V0CreateFileRequest
+		if err := decodeRequest(r, &msg); err == nil {
+			t.Errorf("JSON %s was accepted", body)
+		}
 	}
 }
 
