@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Check, Clock, Loader2, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNumbers } from '@/lib/format'
@@ -11,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 
 export type VerifyResult = {
   id: string
@@ -46,6 +48,9 @@ export function BatchVerifyDialog({
 }: BatchVerifyDialogProps) {
   const { t } = useTranslation()
   const { number } = useNumbers()
+  const [pendingDelete, setPendingDelete] = useState<
+    { kind: 'all' } | { kind: 'one'; id: string; name: string } | null
+  >(null)
 
   const successCount = results.filter((r) => r.status === 'success').length
   const failedCount = results.filter((r) => r.status === 'failed').length
@@ -54,8 +59,20 @@ export function BatchVerifyDialog({
       ? Math.min(100, Math.round((progress.current / progress.total) * 100))
       : 0
 
+  const confirmDelete = () => {
+    const target = pendingDelete
+    setPendingDelete(null)
+    if (!target) return
+    if (target.kind === 'all') {
+      onDeleteFailed?.()
+    } else {
+      onDelete?.(target.id)
+    }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className='sm:max-w-lg'>
         <DialogHeader>
           <DialogTitle>{t('Batch verify accounts')}</DialogTitle>
@@ -98,7 +115,7 @@ export function BatchVerifyDialog({
               size='sm'
               className='w-full'
               disabled={deleting}
-              onClick={onDeleteFailed}
+              onClick={() => setPendingDelete({ kind: 'all' })}
             >
               <Trash2 className='size-3.5' />
               {deleting
@@ -156,7 +173,13 @@ export function BatchVerifyDialog({
                           aria-label={t('Delete failed account')}
                           title={t('Delete failed account')}
                           disabled={deleting}
-                          onClick={() => onDelete(result.id)}
+                          onClick={() =>
+                            setPendingDelete({
+                              kind: 'one',
+                              id: result.id,
+                              name: result.name,
+                            })
+                          }
                           className='cursor-pointer text-destructive hover:opacity-80 disabled:opacity-40'
                         >
                           <Trash2 className='size-3.5' />
@@ -215,5 +238,33 @@ export function BatchVerifyDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <ConfirmDialog
+      open={pendingDelete !== null}
+      onOpenChange={(next) => {
+        if (!next) setPendingDelete(null)
+      }}
+      destructive
+      isLoading={deleting}
+      title={
+        pendingDelete?.kind === 'one'
+          ? t('Delete failed account "{{name}}"?', {
+              name: pendingDelete.name,
+            })
+          : t('Delete all {{count}} failed accounts?', { count: failedCount })
+      }
+      desc={
+        pendingDelete?.kind === 'one'
+          ? t(
+              'A failed check can be caused by a temporary proxy error, rate limit, or upstream 5xx response. Deleting permanently removes this account and its stored credentials.'
+            )
+          : t(
+              'Failed checks can include temporary proxy errors, rate limits, or upstream 5xx responses. Deleting permanently removes all failed accounts and their stored credentials.'
+            )
+      }
+      confirmText={t('Delete')}
+      handleConfirm={confirmDelete}
+    />
+    </>
   )
 }

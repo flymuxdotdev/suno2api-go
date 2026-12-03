@@ -71,6 +71,12 @@ type SunoUpstreamRequest struct {
 	// PersonaID is the account's own voice persona ID a generation is to
 	// sing with. The gateway resolves its voice_id to it before the call.
 	PersonaID string
+	// UploadObjectKey / UploadFilename / UploadTitle allow POST /v0/audio/uploads
+	// (from URL import) to stream the file straight from ObjectStore into
+	// Suno S3 without buffering multiple 80 MiB copies in RAM.
+	UploadObjectKey string
+	UploadFilename  string
+	UploadTitle     string
 	// FreshToken, when set, gives the account's access token as it is now.
 	// A driver that spent a while before submitting (solving a captcha
 	// takes up to two minutes; AccessToken is only good for 15 seconds
@@ -184,6 +190,11 @@ type SunoGatewayRequest struct {
 	// VoicePersonas maps each account a generation with a voice_id may run
 	// on to the persona of the voice there, resolved by the voice usecase.
 	VoicePersonas map[uuid.UUID]string
+	// UploadObjectKey / UploadFilename / UploadTitle carry an imported file's
+	// ObjectStore location so drivers stream it straight to Suno S3.
+	UploadObjectKey string
+	UploadFilename  string
+	UploadTitle     string
 }
 
 func (r SunoGatewayRequest) logEndpoint() string {
@@ -893,9 +904,12 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		ProxyURL:      proxyURL,
 		AccessToken:   token,
 		Account:       acc,
-		ResolvedModel: resolvedModel,
-		PersonaID:     req.VoicePersonas[acc.ID],
-		FreshToken:    freshTokenFor(uc.tokens, acc.ID),
+		ResolvedModel:   resolvedModel,
+		PersonaID:       req.VoicePersonas[acc.ID],
+		UploadObjectKey: req.UploadObjectKey,
+		UploadFilename:  req.UploadFilename,
+		UploadTitle:     req.UploadTitle,
+		FreshToken:      freshTokenFor(uc.tokens, acc.ID),
 	}
 
 	resp, err := drv.Forward(ctx, upReq)
@@ -926,7 +940,53 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	}
 	fe := classifyUpstreamFailure(resp.StatusCode, resp.Body)
 	fe.Response = resp
+	uc.reconcileVoicePersonaFailure(ctx, acc, req, upReq.PersonaID, resp.StatusCode, fe)
 	return resp, resp.StatusCode, fe
+}
+
+// reconcileVoicePersonaFailure turns a missing upstream persona during voice
+// generation into a non-penalizing capability failover and marks the stale
+// copy persona_missing so the voice heals itself across accounts:
+//   - Paid accounts answer 404 ("We couldn't find that persona." /
+//     "vox_persona not found", live-verified 2026-12-03).
+//   - Free accounts answer 403 ("This feature isn't available on your current
+//     plan.", live-verified 2026-12-03); we verify via 0-credit GetVoicePersona
+//     so a missing persona never permanently blocks generate on the account.
+func (uc *SunoGatewayUsecase) reconcileVoicePersonaFailure(
+	ctx context.Context,
+	acc *SunoAccount,
+	req SunoGatewayRequest,
+	personaID string,
+	status int,
+	fe *SunoFailoverError,
+) {
+	if uc.voices == nil || personaID == "" || req.Route == nil || req.Route.AffinityType != SunoResourceVoice || fe == nil {
+		return
+	}
+	markMissingAndFailover := func() {
+		uc.voices.MarkCopyPersonaMissing(ctx, req.Route.AffinityID, acc.ID, personaID)
+		fe.Scope = ScopeAccountCapability
+		fe.Action = ActionFailover
+		fe.Effect = EffectNone
+		fe.UpstreamCode = SunoCodePersonaMissing
+		fe.ErrType = UsageErrNoAccount
+		fe.RetryableLater = true
+	}
+	switch {
+	case status == http.StatusNotFound && isPersonaNotFoundMessage(fe.Message):
+		markMissingAndFailover()
+	case status == http.StatusForbidden && strings.Contains(strings.ToLower(fe.Message), planLacksFeature):
+		present, definite := uc.voices.VerifyPersonaPresent(ctx, acc, personaID)
+		switch {
+		case !present && definite:
+			markMissingAndFailover()
+		case !definite:
+			// Verification was inconclusive; fail over without blocking the
+			// operation on this account.
+			fe.Effect = EffectNone
+			fe.RetryableLater = true
+		}
+	}
 }
 
 // recordSuccess notes that the account worked, which also forgets the

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"mime/multipart"
 	"net/url"
 	"path"
@@ -17,10 +16,11 @@ import (
 )
 
 // Importing audio from a link (POST /v0/audio/imports, a gateway extension).
-// Suno has no import by URL: the gateway downloads the file and uploads it
-// as POST /v0/audio/uploads would, in the async submission, before any
-// account is chosen. A link that cannot be fetched is the client's fault and
-// never moves the request to another account nor counts against one.
+// Suno has no import by URL: the gateway streams the file into ObjectStore in
+// a first delivery and uploads it to Suno in the next delivery (each with its
+// own full attempt timeout, so a slow download never truncates the Suno
+// upload). A link that cannot be fetched is the client's fault and never moves
+// the request to another account nor counts against one.
 const (
 	SunoOperationImport = "import"
 	// SunoImportMaxBytes caps a fetched file, as upload sessions are capped.
@@ -42,17 +42,18 @@ const (
 	RemoteAudioTimeout        = "source_timeout"
 )
 
-// SunoRemoteAudio is a file fetched from a client's link.
+// SunoRemoteAudio is metadata of a file streamed from a client's link into
+// ObjectStore.
 type SunoRemoteAudio struct {
-	Data        []byte
 	Filename    string
 	ContentType string
+	Size        int64
 }
 
-// SunoRemoteAudioFetcher downloads a client's audio file from a public
-// http(s) link, refusing any address that is not public.
+// SunoRemoteAudioFetcher streams a client's audio file from a public http(s)
+// link directly into dst at key, refusing any address that is not public.
 type SunoRemoteAudioFetcher interface {
-	FetchAudio(ctx context.Context, rawURL string, maxBytes int64) (*SunoRemoteAudio, error)
+	FetchAudioToStore(ctx context.Context, rawURL string, maxBytes int64, dst ObjectStore, key string) (*SunoRemoteAudio, error)
 }
 
 // SunoRemoteAudioError says why a link could not be fetched. Temporary ones
@@ -123,11 +124,14 @@ type sunoImportBody struct {
 	Title string `json:"title"`
 }
 
-// prepareImport turns an import submission into the upload it stands for:
-// it fetches the file (or reads the copy an earlier delivery kept) and
-// rewrites req as POST /v0/audio/uploads. When it returns handled, the
-// submission ends here with err for the worker: the task was failed, or
-// put back to wait.
+// prepareImport runs the two-phase URL import:
+//  1. If the file is not yet in ObjectStore, stream it straight from body.URL
+//     into ObjectStore and immediately re-enqueue Attempt+1 (delay 0) so the
+//     subsequent Suno upload gets a fresh full SubmitAttemptTimeout instead of
+//     sharing time with a slow download.
+//  2. Once stored, point req directly at the ObjectStore key (no 80 MiB RAM
+//     buffering or redundant multipart re-encoding) and let SubmitClip upload
+//     it to Suno.
 func (uc *SunoGatewayUsecase) prepareImport(ctx context.Context, payload SunoSubmitClipPayload, req *SunoGatewayRequest, attempts []SunoUsageAttempt) (handled bool, err error) {
 	var body sunoImportBody
 	if json.Unmarshal(payload.Body, &body) != nil || strings.TrimSpace(body.URL) == "" {
@@ -140,32 +144,42 @@ func (uc *SunoGatewayUsecase) prepareImport(ctx context.Context, payload SunoSub
 	}
 
 	key := importSourceKey(payload.TaskID)
-	data, err := readImportSource(ctx, store, key)
-	if err != nil {
-		return true, uc.waitForSubmit(ctx, payload, fmt.Errorf("suno import could not read its stored file: %w", err))
+	info, err := store.Stat(ctx, key)
+	if err != nil && !errors.Is(err, ErrObjectNotFound) {
+		return true, uc.waitForSubmit(ctx, payload, fmt.Errorf("suno import could not stat its stored file: %w", err))
 	}
-	filename := importFilename(body.URL, "")
-	if data == nil {
-		fetched, ferr := uc.fetcher.FetchAudio(ctx, body.URL, SunoImportMaxBytes)
+	if info == nil || errors.Is(err, ErrObjectNotFound) {
+		fetched, ferr := uc.fetcher.FetchAudioToStore(ctx, body.URL, SunoImportMaxBytes, store, key)
 		if ferr != nil {
 			return true, uc.importFetchFailed(ctx, payload, attempts, ferr)
 		}
-		data = fetched.Data
-		filename = importFilename(body.URL, fetched.Filename)
-		if _, perr := store.Put(ctx, key, bytes.NewReader(data), int64(len(data)), firstNonEmpty(fetched.ContentType, "application/octet-stream")); perr != nil {
-			return true, uc.waitForSubmit(ctx, payload, fmt.Errorf("suno import could not store the fetched file: %w", perr))
+		// Hand off to a fresh submit attempt so the Suno upload gets its own
+		// full SubmitAttemptTimeout without being truncated by download time.
+		next := payload
+		next.Attempt++
+		next.ImportFilename = importFilename(body.URL, fetched.Filename)
+		if eerr := uc.pipeline.EnqueueSubmit(ctx, next, 0); eerr != nil {
+			return true, fmt.Errorf("suno import could not hand off to upload attempt: %w", eerr)
 		}
+		return true, nil
+	}
+	if info.Size <= 0 || info.Size > SunoImportMaxBytes {
+		dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_ = store.Delete(dctx, key)
+		dcancel()
+		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, RemoteAudioTooLarge+": stored audio size is invalid", ClipErrStageSourceDownload)
+		return true, nil
 	}
 
-	ct, form, err := EncodeAudioUploadForm(data, filename, body.Title)
-	if err != nil {
-		return true, uc.waitForSubmit(ctx, payload, fmt.Errorf("suno import could not encode the upload: %w", err))
-	}
+	filename := firstNonEmpty(strings.TrimSpace(payload.ImportFilename), importFilename(body.URL, ""))
 	req.Method = "POST"
 	req.Path = "/v0/audio/uploads"
 	req.RawQuery = ""
-	req.ContentType = ct
-	req.Body = form
+	req.ContentType = ""
+	req.Body = nil
+	req.UploadObjectKey = key
+	req.UploadFilename = filename
+	req.UploadTitle = strings.TrimSpace(body.Title)
 	return false, nil
 }
 
@@ -216,32 +230,6 @@ func (uc *SunoGatewayUsecase) cleanupImportSource(ctx context.Context, payload S
 		return
 	}
 	_ = store.Delete(sctx, importSourceKey(payload.TaskID))
-}
-
-// readImportSource returns the file an earlier delivery stored, or nil.
-func readImportSource(ctx context.Context, store ObjectStore, key string) ([]byte, error) {
-	if _, err := store.Stat(ctx, key); err != nil {
-		if errors.Is(err, ErrObjectNotFound) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	rc, err := store.Open(ctx, key)
-	if err != nil {
-		if errors.Is(err, ErrObjectNotFound) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	defer func() { _ = rc.Close() }()
-	data, err := io.ReadAll(io.LimitReader(rc, SunoImportMaxBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) == 0 || len(data) > SunoImportMaxBytes {
-		return nil, nil
-	}
-	return data, nil
 }
 
 // importFilename names the uploaded file: the name the site gave it, or the

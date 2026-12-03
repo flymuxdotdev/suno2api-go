@@ -38,8 +38,11 @@ Declared models: `v6` (default), `v6-mini` (default for speech), `v6-wild`, `chi
 | `POST /v0/lyrics` | Synchronous lyrics generation |
 | `POST /v0/styles/upsample` | Synchronous style tag refinement |
 | `POST /v0/audio/{id}/download` | Synchronous three-state MP3/WAV download |
+| `GET /v0/voices/phrase` | Fetch short-lived verification phrase (`voice_recording_id` query param) |
 | `POST /v0/voices/verifications` | Synchronous voice verification submission |
+| `GET /v0/voices/verifications/{id}` | Poll voice verification status (`pending`, `approved`, `rejected`) |
 | `POST /v0/voices` | Synchronous voice creation |
+| `GET /v0/voices/{id}` | Look up a voice and its rebuild status |
 
 All routes are also served under the `/suno2api` prefix (for example `POST /suno2api/v0/audio`). Standard OpenAI Responses requests (`POST /v1/responses`) are supported in `stream`, `sync`, and `background` modes.
 
@@ -47,7 +50,7 @@ All routes are also served under the `/suno2api` prefix (for example `POST /suno
 
 `suno2api-go` does not report credits in `/v0/` responses. Pricing is configured on the gateway using three usage facts:
 
-- `clips`: billable clip or operation count. Generation operations reserve 2 clips and settle on the number of clips that finish with `status: "complete"`. Stems, MIDI, voice extraction, and synchronous operations report 1 unit so administrators can price them or set them to zero. Download operations only settle 1 unit when the response returns `status: "ok"`.
+- `clips`: billable clip or operation count. Generation operations reserve 2 clips and settle on the number of clips that finish with `status: "complete"`. Stems, MIDI, voice extraction, and billable synchronous operations report 1 unit so administrators can price them or set them to zero. Read/poll helpers (`voice_phrase`, `voice_verification_get`, `voice_get`) report 0 units. Download operations only settle 1 unit when the response returns `status: "ok"`.
 - `operation`: operation category, including separate values for `stems_two`, `stems_twelve`, `stems_extract`, `download_mp3`, and `download_wav`.
 - `max_mode`: boolean indicating whether Suno Max Mode was enabled.
 
@@ -66,4 +69,4 @@ Poll `GET /v0/tasks/{task_id}` until `status` is `complete`. Returned `clips[].i
 
 - Routes that accept an empty body on `suno2api-go` (`covers`, `full-song`, `midi`) must send `{}` with `Content-Type: application/json` through New API native routes.
 - Do not send `duration_guidance` or `duration_strict`; `suno2api-go` rejects both with 400.
-- Live `GET` resource lookups (`GET /v0/audio/{id}`, `analysis`, `lyrics-alignment`, `waveform`, `GET /v0/voices/*`) and file uploads (`/v0/audio/uploads*`) are not exposed by this task plugin due to gateway routing constraints; call `suno2api-go` directly when those endpoints are required. To bring in an audio file through the plugin, put it at a public link and use `POST /v0/audio/imports`.
+- Live audio `GET` resource lookups (`GET /v0/audio/{id}`, `analysis`, `lyrics-alignment`, `waveform`) and direct file uploads (`/v0/audio/uploads*`) are not exposed by this task plugin due to gateway routing constraints; call `suno2api-go` directly when those endpoints are required. To bring in an audio file through the plugin, put it at a public link and use `POST /v0/audio/imports`.

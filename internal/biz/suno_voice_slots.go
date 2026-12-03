@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -155,17 +156,64 @@ func (uc *SunoVoiceUsecase) evictInstance(ctx context.Context, client SunoVoiceC
 			log.Warn("suno voice eviction could not be recorded", "instance_id", inst.ID, "err", err)
 		}
 		return true
-	case SunoUpstreamStatus(terr) == http.StatusNotFound:
+	case isPersonaNotFound(terr):
 		// Already gone: it held no slot, and there is nothing to restore.
 		_, _ = uc.voices.RetagVoiceInstance(sctx, inst.ID, VoiceInstanceEvicting, VoiceInstancePersonaMissing, uc.now())
 		return false
-	default:
+	case isDefiniteTrashNotApplied(terr):
+		// Suno definitely refused before moving the persona (or the call never
+		// left the gateway): safe to put the copy back in service.
 		if _, rerr := uc.voices.RestoreVoiceInstance(sctx, inst.ID, VoiceInstanceEvicting, uc.now()); rerr != nil {
 			log.Warn("suno voice eviction could not be undone", "instance_id", inst.ID, "err", rerr)
 		}
 		log.Warn("suno voice persona could not be moved to the trash", "instance_id", inst.ID, "err", terr)
 		return false
+	default:
+		// Ambiguous outcome (timeout, cancel, network error, 5xx): Suno may
+		// have trashed the persona already. Record as evicted rather than
+		// rolling back to ready — undo=true is idempotent (live-verified
+		// 2026-12-03), so the next restore converges either way.
+		if _, err := uc.voices.RetagVoiceInstance(sctx, inst.ID, VoiceInstanceEvicting, VoiceInstanceEvicted, uc.now()); err != nil {
+			log.Warn("suno voice ambiguous eviction could not be recorded", "instance_id", inst.ID, "err", err)
+		}
+		log.Warn("suno voice persona trash outcome uncertain; marking evicted", "instance_id", inst.ID, "err", terr)
+		return false
 	}
+}
+
+// isPersonaNotFound reports whether Suno answered that the persona does not
+// exist. Studio returns 404 on get-persona/generate, and 500 with
+// "Internal Server Error Persona not found" on trash-persona (2026-12-03).
+func isPersonaNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	if SunoUpstreamStatus(err) == http.StatusNotFound {
+		return true
+	}
+	return isPersonaNotFoundMessage(err.Error())
+}
+
+// isDefiniteTrashNotApplied reports failures where Suno definitely did not
+// move the persona to the trash (local token/proxy errors or pre-flight 4xx).
+func isDefiniteTrashNotApplied(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrSunoTokenRevoked) ||
+		errors.Is(err, ErrSunoTokenRefreshFailed) ||
+		errors.Is(err, ErrSunoInvalidCredentials) ||
+		errors.Is(err, ErrSunoCredentialUnsealFailed) ||
+		errors.Is(err, ErrSunoProxyInvalid) ||
+		errors.Is(err, ErrSunoRefreshLockTimeout) {
+		return true
+	}
+	switch SunoUpstreamStatus(err) {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusPaymentRequired,
+		http.StatusForbidden, http.StatusTooManyRequests:
+		return true
+	}
+	return false
 }
 
 // claimStaleEviction lets a rebuild take over a copy left evicting for
@@ -191,10 +239,13 @@ func (uc *SunoVoiceUsecase) claimStaleEviction(ctx context.Context, known *SunoV
 }
 
 // untrashRefused reports whether Suno's refusal to bring a persona back
-// from the trash means it is no longer there to bring back: any client
-// error but the ones about the account or the moment. Only 404 has been
-// seen; what Suno answers once it purges its trash is not known.
+// from the trash means it is no longer there to bring back: Persona not found
+// (which Studio answers as HTTP 500 on trash-persona, live-verified
+// 2026-12-03), or any 4xx except account/moment errors.
 func untrashRefused(err error) bool {
+	if isPersonaNotFound(err) {
+		return true
+	}
 	switch status := SunoUpstreamStatus(err); status {
 	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusRequestTimeout, http.StatusTooManyRequests:
 		return false
@@ -228,9 +279,13 @@ func (uc *SunoVoiceUsecase) restoreEvicted(ctx context.Context, acc *SunoAccount
 		return nil, wrapVoiceGatewayError(rerr)
 	}
 	if inst != nil {
+		_ = uc.voices.TouchVoiceUsed(pctx, known.VoiceID, uc.now(), voiceTouchInterval)
 		return inst, nil
 	}
 	inst, perr := uc.voices.PublishVoiceInstance(pctx, known.VoiceID, acc.ID, known.NativePersonaID, known.SourceRecordingID, uc.now())
+	if perr == nil && inst != nil {
+		_ = uc.voices.TouchVoiceUsed(pctx, known.VoiceID, uc.now(), voiceTouchInterval)
+	}
 	return inst, wrapVoiceGatewayError(perr)
 }
 

@@ -28,8 +28,17 @@ const SYNC_OPERATIONS = {
   upsample_style: true,
   download_mp3: true,
   download_wav: true,
+  voice_phrase: true,
   voice_verification: true,
+  voice_verification_get: true,
   voice_create: true,
+  voice_get: true,
+};
+
+const FREE_SYNC_OPERATIONS = {
+  voice_phrase: true,
+  voice_verification_get: true,
+  voice_get: true,
 };
 
 const MAX_CLIP_COUNT = 128;
@@ -80,8 +89,11 @@ export const meta = {
         "upsample_style",
         "download_mp3",
         "download_wav",
+        "voice_phrase",
         "voice_verification",
+        "voice_verification_get",
         "voice_create",
+        "voice_get",
       ],
       enumLabels: {
         generate: { en: "Generate music", zh: "生成音乐" },
@@ -105,8 +117,11 @@ export const meta = {
         upsample_style: { en: "Upsample style tags", zh: "润色风格标签" },
         download_mp3: { en: "Download MP3", zh: "下载 MP3" },
         download_wav: { en: "Download WAV", zh: "下载无损 WAV" },
+        voice_phrase: { en: "Get voice verification phrase", zh: "获取音色验证短语" },
         voice_verification: { en: "Verify voice", zh: "验证音色" },
+        voice_verification_get: { en: "Get voice verification status", zh: "查询音色验证状态" },
         voice_create: { en: "Create voice", zh: "创建音色" },
+        voice_get: { en: "Get voice", zh: "查询音色" },
       },
       description: { en: "Suno operation type", zh: "Suno 操作类型" },
     },
@@ -138,12 +153,15 @@ export const meta = {
     // Task query route
     { method: "GET", path: "/v0/tasks/:id", type: "query", taskIdParam: "id", render: "renderTask" },
 
-    // Synchronous direct-return POST routes (immediate completion, retainResult: false)
+    // Synchronous direct-return routes (immediate completion, retainResult: false)
     { method: "POST", path: "/v0/lyrics", type: "submit", action: "lyrics", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/styles/upsample", type: "submit", action: "upsample_style", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/audio/:id/download", type: "submit", action: "download", decode: "decodeDownload", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/voices/phrase", type: "submit", action: "voice_phrase", decode: "decodeVoicePhrase", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/voices/verifications", type: "submit", action: "voice_verification", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/voices/verifications/:id", type: "submit", action: "voice_verification_get", decode: "decodeVoiceVerificationGet", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/voices", type: "submit", action: "voice_create", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/voices/:id", type: "submit", action: "voice_get", decode: "decodeVoiceGet", render: "renderSync", retainResult: false },
   ],
 };
 
@@ -187,8 +205,110 @@ function upstreamPrefix(ctx) {
 function stripInternalFields(req) {
   const out = {};
   for (const key of Object.keys(req || {})) {
-    if (key === "_clipId" || key === "_multipartFields" || key === "_modelExplicit") continue;
+    if (
+      key === "_clipId" ||
+      key === "_multipartFields" ||
+      key === "_modelExplicit" ||
+      key === "_verificationId" ||
+      key === "_voiceId" ||
+      key === "_voiceRecordingId" ||
+      key === "_language"
+    ) {
+      continue;
+    }
     if (req[key] !== undefined) out[key] = req[key];
+  }
+  return out;
+}
+
+function queryParam(ctx, name) {
+  const query = ctx && ctx.query;
+  if (isPlainObject(query) && query[name] !== undefined) {
+    const val = query[name];
+    if (Array.isArray(val)) return val.length > 0 ? trimmed(val[0]) : "";
+    return trimmed(val);
+  }
+  let raw = trimmed(ctx && ctx.rawQuery);
+  if (!raw) {
+    const rawPath = trimmed((ctx && ctx.url) || (ctx && ctx.path));
+    const idx = rawPath.indexOf("?");
+    if (idx >= 0) raw = rawPath.slice(idx + 1);
+  }
+  if (!raw) return "";
+  for (const part of raw.split("&")) {
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    const k = eq >= 0 ? part.slice(0, eq) : part;
+    const v = eq >= 0 ? part.slice(eq + 1) : "";
+    let decodedKey = k;
+    try {
+      decodedKey = decodeURIComponent(k.replace(/\+/g, " "));
+    } catch (_) {}
+    if (decodedKey === name) {
+      try {
+        return trimmed(decodeURIComponent(v.replace(/\+/g, " ")));
+      } catch (_) {
+        return trimmed(v);
+      }
+    }
+  }
+  return "";
+}
+
+function coerceBooleanField(obj, key) {
+  if (!Object.prototype.hasOwnProperty.call(obj, key) || obj[key] === undefined) return;
+  const val = obj[key];
+  if (typeof val === "boolean") return;
+  if (typeof val === "string") {
+    const lower = trimmed(val).toLowerCase();
+    if (lower === "true") {
+      obj[key] = true;
+      return;
+    }
+    if (lower === "false") {
+      obj[key] = false;
+      return;
+    }
+  }
+  throw new Error(key + " must be a boolean");
+}
+
+function coerceNumberField(obj, key, integerOnly) {
+  if (!Object.prototype.hasOwnProperty.call(obj, key) || obj[key] === undefined || obj[key] === null || obj[key] === "") return;
+  const val = obj[key];
+  const n = typeof val === "number" ? val : typeof val === "string" ? Number(trimmed(val)) : NaN;
+  if (!Number.isFinite(n) || (integerOnly && !Number.isInteger(n))) {
+    throw new Error(key + (integerOnly ? " must be an integer" : " must be a number"));
+  }
+  obj[key] = n;
+}
+
+// OpenAI Responses API defines metadata as map<string, string>, so typed
+// gateway fields arrive as strings ("true", "120", JSON objects) from standard
+// SDKs and must be coerced before forwarding to protojson /v0/audio.
+function normalizeResponsesMetadata(meta) {
+  const out = Object.assign({}, meta || {});
+  coerceBooleanField(out, "instrumental");
+  coerceBooleanField(out, "max_mode");
+  coerceBooleanField(out, "duration_guidance");
+  coerceBooleanField(out, "duration_strict");
+  coerceNumberField(out, "duration", true);
+  if (typeof out.controls === "string" && trimmed(out.controls)) {
+    try {
+      const parsed = JSON.parse(out.controls);
+      if (!isPlainObject(parsed)) throw new Error("controls must be a JSON object");
+      out.controls = parsed;
+    } catch (e) {
+      throw new Error("controls must be a valid JSON object");
+    }
+  }
+  if (isPlainObject(out.controls)) {
+    const controls = Object.assign({}, out.controls);
+    coerceNumberField(controls, "audio_influence", false);
+    coerceNumberField(controls, "style_influence", false);
+    coerceNumberField(controls, "weirdness", false);
+    coerceNumberField(controls, "variety", true);
+    out.controls = controls;
   }
   return out;
 }
@@ -330,10 +450,16 @@ function routePathForAction(action, clipId) {
     case "download_mp3":
     case "download_wav":
       return "/v0/audio/" + encodedId + "/download";
+    case "voice_phrase":
+      return "/v0/voices/phrase";
     case "voice_verification":
       return "/v0/voices/verifications";
+    case "voice_verification_get":
+      return "/v0/voices/verifications/" + encodedId;
     case "voice_create":
       return "/v0/voices";
+    case "voice_get":
+      return "/v0/voices/" + encodedId;
     default:
       throw new Error("unsupported operation: " + action);
   }
@@ -503,10 +629,35 @@ function responseText(ctx, task) {
 export function buildSubmitRequest(ctx) {
   const action = operationFromContext(ctx);
   const req = isPlainObject(ctx.requestBody) ? ctx.requestBody : {};
+  const headers = { Authorization: "Bearer " + ctx.apiKey };
+
+  if (action === "voice_phrase") {
+    const recId = trimmed(req._voiceRecordingId || req.voice_recording_id);
+    if (!recId) throw new Error("voice_recording_id query parameter is required");
+    const params = ["voice_recording_id=" + encodeURIComponent(recId)];
+    const lang = trimmed(req._language || req.language);
+    if (lang) params.push("language=" + encodeURIComponent(lang));
+    const url = ctx.baseUrl + upstreamPrefix(ctx) + "/v0/voices/phrase?" + params.join("&");
+    return { url: url, method: "GET", headers: headers, action: action };
+  }
+
+  if (action === "voice_verification_get") {
+    const verificationId = trimmed(req._verificationId);
+    if (!verificationId) throw new Error("verification id path parameter is required");
+    const url = ctx.baseUrl + upstreamPrefix(ctx) + routePathForAction(action, verificationId);
+    return { url: url, method: "GET", headers: headers, action: action };
+  }
+
+  if (action === "voice_get") {
+    const voiceId = trimmed(req._voiceId);
+    if (!voiceId) throw new Error("voice id path parameter is required");
+    const url = ctx.baseUrl + upstreamPrefix(ctx) + routePathForAction(action, voiceId);
+    return { url: url, method: "GET", headers: headers, action: action };
+  }
+
   const clipId = trimmed(req._clipId);
   const path = routePathForAction(action, clipId);
   const url = ctx.baseUrl + upstreamPrefix(ctx) + path;
-  const headers = { Authorization: "Bearer " + ctx.apiKey };
 
   if (action === "voice_recording") {
     const files = Array.isArray(ctx.files) ? ctx.files : [];
@@ -602,6 +753,9 @@ export function extractUsage(ctx) {
   const req = isPlainObject(ctx.requestBody) ? ctx.requestBody : {};
   const maxMode = req.max_mode === true;
 
+  if (FREE_SYNC_OPERATIONS[action]) {
+    return { clips: 0, operation: action, max_mode: false };
+  }
   if (action === "download_mp3" || action === "download_wav") {
     return { clips: req.confirm === true ? 1 : 0, operation: action, max_mode: false };
   }
@@ -615,6 +769,10 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const state = isPlainObject(task && task.state) ? task.state : {};
   const operation = trimmed(state.operation) || trimmed(task && task.action) || "generate";
   const maxMode = state.max_mode === true;
+
+  if (FREE_SYNC_OPERATIONS[operation]) {
+    return { clips: 0, operation: operation, max_mode: false };
+  }
 
   if (operation === "download_mp3" || operation === "download_wav") {
     const ok = isPlainObject(body) && trimmed(body.status).toLowerCase() === "ok";
@@ -659,10 +817,11 @@ export const protocols = {
         throw new Error("metadata must be an object");
       }
       const input = responsesText(req);
-      const requestBody = Object.assign({}, req.metadata || {});
+      const requestBody = normalizeResponsesMetadata(req.metadata);
+      const promptText = input || trimmed(req.prompt);
       const hasCustom = Boolean(trimmed(requestBody.lyrics) || trimmed(requestBody.style));
-      if (!trimmed(requestBody.description) && !hasCustom && requestBody.instrumental !== true) {
-        requestBody.description = input || trimmed(req.prompt);
+      if (!trimmed(requestBody.description) && !hasCustom && promptText) {
+        requestBody.description = promptText;
       }
       if (!trimmed(requestBody.description) && !hasCustom && requestBody.instrumental !== true) {
         throw new Error("input is required");
@@ -804,6 +963,24 @@ export const native = {
     const action = decodeActionFromPath(ctx);
     validateOperationBody(action, body);
     return { kind: "submit", model: "v6", action: action, requestBody: body };
+  },
+  decodeVoicePhrase: function (ctx) {
+    const recId = queryParam(ctx, "voice_recording_id");
+    if (!recId) throw new Error("voice_recording_id query parameter is required");
+    const requestBody = { _voiceRecordingId: recId };
+    const lang = queryParam(ctx, "language");
+    if (lang) requestBody._language = lang;
+    return { kind: "submit", model: "v6", action: "voice_phrase", requestBody: requestBody };
+  },
+  decodeVoiceVerificationGet: function (ctx) {
+    const id = trimmed((ctx.params || {}).id);
+    if (!id) throw new Error("verification id path parameter is required");
+    return { kind: "submit", model: "v6", action: "voice_verification_get", requestBody: { _verificationId: id } };
+  },
+  decodeVoiceGet: function (ctx) {
+    const id = trimmed((ctx.params || {}).id);
+    if (!id) throw new Error("voice id path parameter is required");
+    return { kind: "submit", model: "v6", action: "voice_get", requestBody: { _voiceId: id } };
   },
   renderSubmit: function (ctx, task) {
     const data = isPlainObject(task && task.data) ? task.data : {};

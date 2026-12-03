@@ -399,4 +399,49 @@ func TestSubmitCompatLyricsFailureAbandonAndEnqueueError(t *testing.T) {
 			t.Fatalf("expected rolled-back task in error status, got %+v err=%v", stored, err)
 		}
 	})
+
+	t.Run("failure status write error propagates to asynq for retry", func(t *testing.T) {
+		f, taskRepo, queue := newAsyncCompatFixture(t)
+		rawKey, _ := f.addKey(t, "k-write-err")
+		f.addAccount(t, "acc-write-err", 10, "tok-write-err")
+		f.driver.fn = func(_ context.Context, _ SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+			return &SunoUpstreamResponse{
+				StatusCode:  http.StatusBadGateway,
+				ContentType: "application/json",
+				Body:        []byte(`{"error":"upstream lyrics down","code":"upstream_error"}`),
+			}, nil
+		}
+
+		reqID := "req-compat-lyrics-write-err"
+		_, errResp := f.uc.SubmitCompatLyrics(ctx, SunoGatewayRequest{
+			RequestID:   reqID,
+			Method:      http.MethodPost,
+			Path:        "/v0/lyrics",
+			ClientPath:  "/suno/submit/LYRICS",
+			ContentType: "application/json",
+			Body:        []byte(`{"prompt":"write err test"}`),
+			BearerToken: rawKey,
+		})
+		if errResp != nil {
+			t.Fatalf("SubmitCompatLyrics returned error: %+v", errResp)
+		}
+
+		dbErr := errors.New("postgres write failed")
+		f.uc.pipeline.tasks = &failErrorStatusTaskRepo{SunoTaskRepo: taskRepo, err: dbErr}
+		if err := f.uc.ProcessCompatLyrics(ctx, queue.compatLyrics[0]); !errors.Is(err, dbErr) {
+			t.Fatalf("ProcessCompatLyrics err = %v; want %v so asynq retries", err, dbErr)
+		}
+	})
+}
+
+type failErrorStatusTaskRepo struct {
+	SunoTaskRepo
+	err error
+}
+
+func (r *failErrorStatusTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd SunoTaskUpdate) (*SunoTask, bool, error) {
+	if upd.Status == ClipUpstreamError {
+		return nil, false, r.err
+	}
+	return r.SunoTaskRepo.UpdateStatus(ctx, id, upd)
 }

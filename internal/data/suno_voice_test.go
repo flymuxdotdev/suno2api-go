@@ -335,11 +335,15 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		oldest := mk("oldest", now.Add(-60*24*time.Hour))
 		older := mk("older", now.Add(-10*24*time.Hour))
 		active := mk("active", now.Add(-time.Hour))
+		// A voice with NULL last_used_at created recently must NOT be treated as idle.
+		freshNull := mk("fresh-null", now)
+		_, err := d.db.SunoVoice.UpdateOneID(freshNull).ClearLastUsedAt().Save(ctx)
+		must(t, err)
 
 		got, err := repo.EvictionCandidatesOnAccount(ctx, acc, now.Add(-7*24*time.Hour), 10)
 		must(t, err)
 		if len(got) != 2 || got[0].VoiceID != oldest || got[1].VoiceID != older {
-			t.Fatalf("eviction candidates = %+v; want the two idle voices, oldest first", got)
+			t.Fatalf("eviction candidates = %+v; want the two idle voices, oldest first (excluding fresh NULL)", got)
 		}
 		dormant, err := repo.DormantVoiceInstances(ctx, now.Add(-30*24*time.Hour), 10)
 		must(t, err)

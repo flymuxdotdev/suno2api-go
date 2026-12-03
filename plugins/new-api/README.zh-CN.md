@@ -36,8 +36,11 @@ locale: zh-CN
 | `POST /v0/lyrics` | 同步生成歌词 |
 | `POST /v0/styles/upsample` | 同步润色风格标签 |
 | `POST /v0/audio/{id}/download` | 同步三态下载 MP3 / WAV |
+| `GET /v0/voices/phrase` | 获取限时音色朗读验证短语（需传 `voice_recording_id` 查询参数） |
 | `POST /v0/voices/verifications` | 同步提交音色验证 |
+| `GET /v0/voices/verifications/{id}` | 轮询音色验证状态（`pending`、`approved`、`rejected`） |
 | `POST /v0/voices` | 同步创建音色 |
+| `GET /v0/voices/{id}` | 查询音色及其状态 |
 
 所有路由同时在 `/suno2api` 前缀下可用（如 `POST /suno2api/v0/audio`）。同时支持标准 OpenAI Responses 协议（`POST /v1/responses` 的 `stream`、`sync`、`background` 模式）。
 
@@ -45,7 +48,7 @@ locale: zh-CN
 
 `suno2api-go` 的 `/v0/` 响应不上报积分，网关侧通过以下三个计费维度定价：
 
-- `clips`：可计费生成条数或操作次数。音乐、音效、语音等双轨生成任务提交时预扣 2，完成后按实际 `status: "complete"` 的 clip 数结算；分轨、MIDI、音色及同步操作上报 1，管理员可按需设为 0（免费）或配置极小单价防滥用；下载接口仅在返回 `status: "ok"` 时结算 1，避免轮询 `processing` 时重复扣费。
+- `clips`：可计费生成条数或操作次数。音乐、音效、语音等双轨生成任务提交时预扣 2，完成后按实际 `status: "complete"` 的 clip 数结算；分轨、MIDI、音色及可计费同步操作上报 1，管理员可按需设为 0（免费）或配置极小单价防滥用；只读轮询辅助接口（`voice_phrase`、`voice_verification_get`、`voice_get`）上报 0；下载接口仅在返回 `status: "ok"` 时结算 1，避免轮询 `processing` 时重复扣费。
 - `operation`：操作类型，已细分 `stems_two`、`stems_twelve`、`stems_extract`、`download_mp3`、`download_wav` 等。
 - `max_mode`：布尔值，标识是否启用 Suno Max Mode。
 
@@ -64,4 +67,4 @@ curl https://gateway.example.com/v0/audio \
 
 - 在 `suno2api-go` 上允许空请求体的 POST 接口（`covers`、`full-song`、`midi`），通过 New API 原生路由调用时需发送空对象 `{}` 并携带 `Content-Type: application/json`。
 - 请勿传入 `duration_guidance` 或 `duration_strict`，上游网关会直接返回 400。
-- 受限于网关任务插件路由机制，实时 `GET` 查询接口（`GET /v0/audio/{id}`、`analysis`、`lyrics-alignment`、`waveform`、`GET /v0/voices/*`）及文件上传（`/v0/audio/uploads*`）未包含在本插件中，需直接访问 `suno2api-go`。要通过插件传入音频文件，可以把文件放到公网链接上，再调用 `POST /v0/audio/imports`。
+- 受限于网关任务插件路由机制，音频实时 `GET` 查询接口（`GET /v0/audio/{id}`、`analysis`、`lyrics-alignment`、`waveform`）及文件直传（`/v0/audio/uploads*`）未包含在本插件中，需直接访问 `suno2api-go`。要通过插件传入音频文件，可以把文件放到公网链接上，再调用 `POST /v0/audio/imports`。

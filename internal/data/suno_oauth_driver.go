@@ -1274,6 +1274,9 @@ type studioAudioUpload struct {
 }
 
 func (d *sunoOAuthDriver) handleUploadAudio(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
+	if key := strings.TrimSpace(in.UploadObjectKey); key != "" {
+		return d.uploadAudioFromStore(ctx, in, key, in.UploadFilename)
+	}
 	fileBytes, filename, err := parseIncomingMultipartAudio(in.ContentType, in.Body)
 	if err != nil {
 		return v0DriverError(http.StatusBadRequest, "invalid_request", err.Error()), nil
@@ -1281,10 +1284,45 @@ func (d *sunoOAuthDriver) handleUploadAudio(ctx context.Context, in biz.SunoUpst
 	return d.uploadAudioBytes(ctx, in, fileBytes, filename)
 }
 
+func (d *sunoOAuthDriver) uploadAudioFromStore(ctx context.Context, in biz.SunoUpstreamRequest, key, filename string) (*biz.SunoUpstreamResponse, error) {
+	if d.store == nil {
+		return v0DriverError(http.StatusServiceUnavailable, "storage_unavailable", "Object storage is not configured"), nil
+	}
+	info, err := d.store.Stat(ctx, key)
+	if err != nil {
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not stat imported audio"), nil
+	}
+	if info == nil || info.Size <= 0 {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", "Uploaded audio is empty"), nil
+	}
+	rc, err := d.store.Open(ctx, key)
+	if err != nil {
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not open imported audio"), nil
+	}
+	head, rerr := io.ReadAll(io.LimitReader(rc, 512))
+	_ = rc.Close()
+	if rerr != nil {
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not read imported audio header"), nil
+	}
+	return d.uploadAudioStream(ctx, in, head, info.Size, filename, func() (io.ReadCloser, error) {
+		return d.store.Open(ctx, key)
+	})
+}
+
 func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstreamRequest, fileBytes []byte, filename string) (*biz.SunoUpstreamResponse, error) {
+	head := fileBytes
+	if len(head) > 512 {
+		head = head[:512]
+	}
+	return d.uploadAudioStream(ctx, in, head, int64(len(fileBytes)), filename, func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(fileBytes)), nil
+	})
+}
+
+func (d *sunoOAuthDriver) uploadAudioStream(ctx context.Context, in biz.SunoUpstreamRequest, head []byte, size int64, filename string, openAudio func() (io.ReadCloser, error)) (*biz.SunoUpstreamResponse, error) {
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(filename)), ".")
 	if ext != "mp3" && ext != "m4a" {
-		if ct, ok := detectAudioContentType(fileBytes); ok && ct == "audio/mp4" {
+		if ct, ok := detectAudioContentType(head); ok && ct == "audio/mp4" {
 			ext = "m4a"
 		} else {
 			ext = "mp3"
@@ -1319,8 +1357,8 @@ func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstr
 		return v0DriverError(http.StatusBadGateway, "upstream_error", "Studio audio upload response is incomplete"), nil
 	}
 
-	// Step 2: POST audio binary to S3 presigned form (no Suno Bearer).
-	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, filename, fileBytes); err != nil {
+	// Step 2: Stream audio binary to S3 presigned form (no Suno Bearer).
+	if err := d.uploadAudioStreamToS3(ctx, in.ProxyURL, &upload, filename, size, openAudio); err != nil {
 		return handleS3UploadError(err)
 	}
 
@@ -1478,6 +1516,15 @@ func handleS3UploadError(err error) (*biz.SunoUpstreamResponse, error) {
 }
 
 func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL, upload *studioAudioUpload, filename string, audio []byte) error {
+	return d.uploadAudioStreamToS3(ctx, proxyURL, upload, filename, int64(len(audio)), func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(audio)), nil
+	})
+}
+
+// uploadAudioStreamToS3 streams the multipart/form-data S3 POST body with an
+// exact Content-Length computed from the small multipart prefix/suffix plus
+// audioSize, avoiding buffering the whole audio file in memory.
+func (d *sunoOAuthDriver) uploadAudioStreamToS3(ctx context.Context, proxyURL *url.URL, upload *studioAudioUpload, filename string, audioSize int64, openAudio func() (io.ReadCloser, error)) error {
 	parsed, err := url.Parse(upload.URL)
 	if err != nil {
 		return fmt.Errorf("%w: invalid upload URL", errInvalidS3Upload)
@@ -1491,8 +1538,8 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL
 		return err
 	}
 
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
+	var prefixBuf bytes.Buffer
+	form := multipart.NewWriter(&prefixBuf)
 	if err := writeS3UploadFields(form, upload.Fields); err != nil {
 		return err
 	}
@@ -1503,27 +1550,31 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL
 	hdr := make(textproto.MIMEHeader)
 	hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, sanitizeS3Filename(filename)))
 	hdr.Set("Content-Type", fileType)
-	part, err := form.CreatePart(hdr)
-	if err != nil {
+	if _, err := form.CreatePart(hdr); err != nil {
 		return err
 	}
-	if _, err := part.Write(audio); err != nil {
-		return err
-	}
-	if err := form.Close(); err != nil {
-		return err
-	}
+	prefix := append([]byte(nil), prefixBuf.Bytes()...)
+	suffix := []byte("\r\n--" + form.Boundary() + "--\r\n")
+	formCT := form.FormDataContentType()
+	totalLen := int64(len(prefix)) + audioSize + int64(len(suffix))
 
 	postURL := upload.URL
 	var resp *fhttp.Response
 	for hop := 0; hop < 3; hop++ {
-		req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodPost, postURL, bytes.NewReader(body.Bytes()))
+		rc, oerr := openAudio()
+		if oerr != nil {
+			return oerr
+		}
+		bodyReader := io.MultiReader(bytes.NewReader(prefix), io.LimitReader(rc, audioSize), bytes.NewReader(suffix))
+		req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodPost, postURL, bodyReader)
 		if err != nil {
+			_ = rc.Close()
 			return err
 		}
-		applyAndroidHeaders(req, form.FormDataContentType(), "", sunoAnonIDFromContext(ctx))
-		req.ContentLength = int64(body.Len())
+		applyAndroidHeaders(req, formCT, "", sunoAnonIDFromContext(ctx))
+		req.ContentLength = totalLen
 		resp, err = doer.Do(req)
+		_ = rc.Close()
 		if err != nil {
 			return err
 		}

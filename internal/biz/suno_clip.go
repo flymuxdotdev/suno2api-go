@@ -199,9 +199,10 @@ type SunoSubmitClipPayload struct {
 	RawQuery    string           `json:"raw_query,omitempty"`
 	ContentType string           `json:"content_type"`
 	Body        []byte           `json:"body"`
-	StartedAt   time.Time        `json:"started_at"`
-	Attempt     int              `json:"attempt"`
-	DeadlineAt  time.Time        `json:"deadline_at"`
+	StartedAt      time.Time        `json:"started_at"`
+	Attempt        int              `json:"attempt"`
+	DeadlineAt     time.Time        `json:"deadline_at"`
+	ImportFilename string           `json:"import_filename,omitempty"`
 }
 
 // SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.
@@ -1504,7 +1505,7 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	if uc.tasks == nil || task == nil {
 		return false
 	}
-	if task.Operation != "midi" && uc.clips != nil {
+	if task.Operation != "midi" && task.Operation != "lyrics" && uc.clips != nil {
 		existingClips, cerr := uc.clips.ListByTaskID(ctx, task.ID)
 		if cerr != nil {
 			log.Warn("suno sweep could not list task clips", "task_id", task.ID, "err", cerr)
@@ -1532,6 +1533,10 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	case task.Operation == "midi":
 		stage = ClipErrStagePollTimeout
 		msg = "MIDI transcription timed out"
+		onlyUnsubmitted = false
+	case task.Operation == "lyrics":
+		stage = ClipErrStagePollTimeout
+		msg = "Lyrics generation timed out"
 		onlyUnsubmitted = false
 	case task.IsSubmitted():
 		stage = ClipErrStageSubmitUnknown

@@ -186,6 +186,15 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 	if voice.State == VoiceStateError {
 		return nil, &VoiceFailedError{Message: voice.ErrorMessage}
 	}
+	// Mark the voice active as soon as a generation resolves it (including when
+	// waiting for a restore/rebuild) so concurrent slot eviction cannot trash a
+	// copy while the generation is in flight.
+	now := uc.now()
+	if err := uc.voices.TouchVoiceUsed(ctx, voice.ID, now, voiceTouchInterval); err != nil {
+		log.Warn("suno voice use could not be recorded", "voice_id", voice.ID, "err", err)
+	} else {
+		voice.LastUsedAt = &now
+	}
 	copies, err := uc.voiceCopies(ctx, voice.ID)
 	if err != nil {
 		return nil, err
@@ -301,6 +310,56 @@ func (uc *SunoVoiceUsecase) TouchVoice(ctx context.Context, voiceID string) {
 	}
 	if err := uc.voices.TouchVoiceUsed(ctx, id, uc.now(), voiceTouchInterval); err != nil {
 		log.Warn("suno voice use could not be recorded", "voice_id", id, "err", err)
+	}
+}
+
+// MarkCopyPersonaMissing takes a voice copy on accountID out of service once
+// Suno reports that its persona no longer exists.
+func (uc *SunoVoiceUsecase) MarkCopyPersonaMissing(ctx context.Context, voiceID string, accountID uuid.UUID, nativePersonaID string) {
+	vid, err := uuid.Parse(strings.TrimSpace(voiceID))
+	if err != nil || accountID == uuid.Nil {
+		return
+	}
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	inst, err := uc.voices.VoiceInstanceOnAccount(sctx, vid, accountID)
+	if err != nil || inst == nil || inst.Status != VoiceInstanceReady {
+		return
+	}
+	if nativePersonaID != "" && inst.NativePersonaID != nativePersonaID {
+		return
+	}
+	if _, err := uc.voices.MarkVoiceInstanceUnavailable(sctx, inst.ID, VoiceInstancePersonaMissing, uc.now()); err != nil {
+		log.Warn("suno voice copy could not be marked persona_missing", "voice_id", vid, "account_id", accountID, "instance_id", inst.ID, "err", err)
+	}
+}
+
+// VerifyPersonaPresent checks (0 credits) whether acc still holds an active
+// persona with nativePersonaID. definite is false on transient transport,
+// auth, or upstream errors so callers do not jump to conclusions.
+func (uc *SunoVoiceUsecase) VerifyPersonaPresent(ctx context.Context, acc *SunoAccount, nativePersonaID string) (present bool, definite bool) {
+	if acc == nil || strings.TrimSpace(nativePersonaID) == "" {
+		return false, false
+	}
+	client := uc.voiceClient(acc)
+	if client == nil {
+		return false, false
+	}
+	pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var persona *SunoPersona
+	err := uc.voiceCall(pctx, acc, func(in SunoUpstreamRequest) error {
+		var cerr error
+		persona, cerr = client.GetVoicePersona(pctx, in, nativePersonaID)
+		return cerr
+	})
+	switch {
+	case err == nil && persona != nil && !persona.IsTrashed:
+		return true, true
+	case err == nil || isPersonaNotFound(err):
+		return false, true
+	default:
+		return false, false
 	}
 }
 

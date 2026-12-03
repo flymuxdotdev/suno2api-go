@@ -16,3 +16,4 @@ locale: "zh-CN"
 - 提供基于 `clips`、`operation`（细分 `stems_two`、`stems_twelve`、`stems_extract`、`download_mp3`、`download_wav`）与 `max_mode` 的计费事实，支持灵活定价及防滥用收费。
 - 支持 OpenAI Responses 协议（`stream`、`sync`、`background`）与 `new_api` 级联上游。
 - 支持 `POST /v0/audio/imports`（操作 `import`）：从公网链接 `url` 导入音频，由网关下载并上传，上传得到的 clip 通过 `GET /v0/tasks/{id}` 返回。
+- 补齐完整声纹注册查询路由（`GET /v0/voices/phrase`、`GET /v0/voices/verifications/{id}`、`GET /v0/voices/{id}`，计费 `clips: 0`）；修复 OpenAI Responses 在 `instrumental` 模式下保留 `input` 到 `description`，并将字符串形态的 `metadata`（`"true"`、`"120"`、JSON `controls`）自动转换为网关原生类型。

@@ -158,6 +158,23 @@ var gatewayErrorCodes = map[string]bool{
 // cannot hold another voice persona.
 const voiceSlotsFullCode = "voice_slots_full"
 
+// SunoCodePersonaMissing marks a generation attempt whose upstream voice
+// persona no longer exists on the tried account (404 on paid accounts, or
+// 403 plan-gated on free accounts confirmed missing via get-persona).
+const SunoCodePersonaMissing = "persona_missing"
+
+// isPersonaNotFoundMessage reports whether an upstream error message says the
+// voice persona does not exist on the account (observed 2026-12-03:
+// "Internal Server Error Persona not found" on trash-persona 500, and
+// "We couldn't find that persona. (Invalid request. vox_persona not found.)"
+// on generate/v2 404).
+func isPersonaNotFoundMessage(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "persona not found") ||
+		strings.Contains(lower, "couldn't find that persona") ||
+		strings.Contains(lower, "vox_persona not found")
+}
+
 // SunoCodePreviewUnresolved is the code a driver answers with when Suno
 // answered a generation with more clips than were asked for and its samples
 // could not be told apart. Nothing of the answer is recorded or charged.

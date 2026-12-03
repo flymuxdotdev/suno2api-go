@@ -1,4 +1,4 @@
-h1:/QOZukfiGCMainBBA01EcTCqs0Sna0+9zXmLtxjGN7o=
+h1:RwCdrhkshfZfRdPWj1/pKzUIqXPMYQGT1apG91ueoLc=
 20261116072028_init.sql h1:pmLErZtsHgPsurrg6+TvpwMwxx/54c730nPF4puyDHo=
 20261116122053_iam.sql h1:t9JkIGRPZNOahjpSSJb+ewHdSgNGeo6815tsuitswR8=
 20261120053036_add_user_identities.sql h1:rypiZ9I+zrhgWgw2LamcntxopimRH3tghjS5tA4dxW8=
@@ -23,3 +23,4 @@ h1:/QOZukfiGCMainBBA01EcTCqs0Sna0+9zXmLtxjGN7o=
 20261129140754_add_suno_voice_clip_source.sql h1:ZX+ruX/QVlm+qbGnCYD9ofoYqiemqe2OZqwW2VB0TNQ=
 20261201090808_add_suno_usage_log_requested_model.sql h1:ObTy8XJJzECtYhA3iJy/uMjCye+iH+lY31Ag8bOEB9Y=
 20261202110828_voice_instances_per_account_and_idle.sql h1:ez8UEReKY5khVedH/Zu1Y70hCTV+ioVLx/XEdCoIPx8=
+20261203051600_backfill_suno_voices_last_used_at.sql h1:ZV60e3rVydqnmDdG6Ar19BOVdRlJTO/uYS+qpy0mCi8=

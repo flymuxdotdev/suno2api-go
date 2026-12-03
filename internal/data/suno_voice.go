@@ -388,15 +388,26 @@ func readyOn(accountID *uuid.UUID) predicate.SunoVoice {
 	})
 }
 
-// leastRecentlyUsed returns up to limit voices last used before before (or
-// never) that have a ready instance, least recently used first.
+// leastRecentlyUsed returns up to limit voices whose last activity
+// (last_used_at, or created_at when never recorded) is before before and
+// that have a ready instance, least recently used first.
 func (r *sunoVoiceRepo) leastRecentlyUsed(ctx context.Context, before time.Time, accountID *uuid.UUID, limit int) ([]uuid.UUID, error) {
 	return r.data.db.SunoVoice.Query().
 		Where(
-			sunovoice.Or(sunovoice.LastUsedAtIsNil(), sunovoice.LastUsedAtLT(before)),
+			sunovoice.Or(
+				sunovoice.LastUsedAtLT(before),
+				sunovoice.And(sunovoice.LastUsedAtIsNil(), sunovoice.CreatedAtLT(before)),
+			),
 			readyOn(accountID),
 		).
-		Order(sunovoice.ByLastUsedAt(sql.OrderNullsFirst()), sunovoice.ByID()).
+		Order(
+			func(s *sql.Selector) {
+				s.OrderExpr(sql.ExprFunc(func(b *sql.Builder) {
+					b.WriteString("COALESCE(").Ident(s.C(sunovoice.FieldLastUsedAt)).WriteString(", ").Ident(s.C(sunovoice.FieldCreatedAt)).WriteString(") ASC")
+				}))
+			},
+			sunovoice.ByID(),
+		).
 		Limit(limit).
 		IDs(ctx)
 }

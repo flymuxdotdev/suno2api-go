@@ -421,6 +421,81 @@ func TestSunoOAuthDriverFourStepUploadWithRedirect(t *testing.T) {
 	}
 }
 
+func TestSunoOAuthDriverStreamsUploadFromObjectStore(t *testing.T) {
+	wantAudio := append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), bytes.Repeat([]byte("abc12345"), 512)...)
+	var gotAudio []byte
+	var gotContentLength int64
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/uploads/audio/":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":     "up-stream-1",
+				"url":    srvURL + "/s3-post",
+				"fields": map[string]string{"key": "uploads/up-stream-1.mp3", "Content-Type": "audio/mpeg", "policy": "p1"},
+			})
+		case "/s3-post":
+			gotContentLength = r.ContentLength
+			mr, err := r.MultipartReader()
+			if err != nil {
+				t.Errorf("MultipartReader: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			for {
+				p, err := mr.NextPart()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Errorf("NextPart: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if p.FormName() == "file" {
+					gotAudio, _ = io.ReadAll(p)
+				}
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/uploads/audio/up-stream-1/upload-finish/":
+			w.WriteHeader(http.StatusOK)
+		case "/api/uploads/audio/up-stream-1/":
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": "up-stream-1", "status": "complete"})
+		case "/api/uploads/audio/up-stream-1/initialize-clip/":
+			_ = json.NewEncoder(w).Encode(map[string]string{"clip_id": "streamed-clip-1"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	store := newMemRemoteObjectStore()
+	store.objects["imports/t1/source"] = wantAudio
+	drv := newTestOAuthDriver(srv.URL, nil)
+	drv.store = store
+
+	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:          http.MethodPost,
+		Path:            "/v0/audio/uploads",
+		UploadObjectKey: "imports/t1/source",
+		UploadFilename:  "track.mp3",
+		AccessToken:     "jwt-1",
+	})
+	if err != nil {
+		t.Fatalf("Forward streamed upload: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), `"streamed-clip-1"`) {
+		t.Fatalf("got %d %s", resp.StatusCode, resp.Body)
+	}
+	if gotContentLength <= int64(len(wantAudio)) {
+		t.Fatalf("S3 POST Content-Length = %d; want exact multipart length > %d", gotContentLength, len(wantAudio))
+	}
+	if !bytes.Equal(gotAudio, wantAudio) {
+		t.Fatalf("S3 got %d bytes; want %d exact bytes", len(gotAudio), len(wantAudio))
+	}
+}
+
 func TestSunoOAuthDriverUploadProcessingError(t *testing.T) {
 	var srvURL string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

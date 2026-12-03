@@ -97,6 +97,11 @@ func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload)
 	bound, attempts, err := uc.bind(ctx, voice, p)
 	uc.recordRebuild(ctx, voice, bound, attempts, err)
 	if err == nil {
+		// Keep a freshly restored or rebuilt copy out of eviction candidates
+		// while a waiting generation picks it up.
+		tctx, tcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_ = uc.voices.TouchVoiceUsed(tctx, voice.ID, uc.now(), voiceTouchInterval)
+		tcancel()
 		// One copy a task: a group still short of copies gets the next one.
 		// The lease is still held, so it is queued once this run is over.
 		step := p.Step + 1

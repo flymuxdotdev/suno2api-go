@@ -4,25 +4,32 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
-	"mime"
-	"mime/multipart"
 	"net/http"
 	"testing"
 	"time"
 )
 
 type fakeRemoteAudioFetcher struct {
-	fn    func(rawURL string) (*SunoRemoteAudio, error)
+	fn    func(rawURL string) ([]byte, *SunoRemoteAudio, error)
 	calls int
 }
 
-func (f *fakeRemoteAudioFetcher) FetchAudio(_ context.Context, rawURL string, maxBytes int64) (*SunoRemoteAudio, error) {
+func (f *fakeRemoteAudioFetcher) FetchAudioToStore(ctx context.Context, rawURL string, maxBytes int64, dst ObjectStore, key string) (*SunoRemoteAudio, error) {
 	f.calls++
 	if maxBytes != SunoImportMaxBytes {
 		return nil, errors.New("unexpected size cap")
 	}
-	return f.fn(rawURL)
+	data, meta, err := f.fn(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if _, perr := dst.Put(ctx, key, bytes.NewReader(data), int64(len(data)), firstNonEmpty(meta.ContentType, "application/octet-stream")); perr != nil {
+		return nil, perr
+	}
+	if meta.Size == 0 {
+		meta.Size = int64(len(data))
+	}
+	return meta, nil
 }
 
 var importedAudio = []byte("ID3-not-really-an-mp3")
@@ -37,8 +44,8 @@ func importFixture(t *testing.T) (*gatewayFixture, string, *SunoAccount, *memSun
 	queue := &memSunoClipQueue{}
 	store := newMemObjectStore()
 	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
-	fetcher := &fakeRemoteAudioFetcher{fn: func(string) (*SunoRemoteAudio, error) {
-		return &SunoRemoteAudio{Data: importedAudio, Filename: "song.mp3", ContentType: "audio/mpeg"}, nil
+	fetcher := &fakeRemoteAudioFetcher{fn: func(string) ([]byte, *SunoRemoteAudio, error) {
+		return importedAudio, &SunoRemoteAudio{Filename: "song.mp3", ContentType: "audio/mpeg"}, nil
 	}}
 	f.uc.UseRemoteAudioFetcher(fetcher)
 	return f, rawKey, acc, clipRepo, taskRepo, queue, store, fetcher
@@ -74,36 +81,15 @@ func enqueueImport(t *testing.T, f *gatewayFixture, rawKey string, queue *memSun
 	return queue.submits[0]
 }
 
-// readUploadForm returns the file and title of a POST /v0/audio/uploads body.
-func readUploadForm(t *testing.T, in SunoUpstreamRequest) (file []byte, filename, title string) {
-	t.Helper()
-	_, params, err := mime.ParseMediaType(in.ContentType)
-	if err != nil {
-		t.Fatalf("content type %q: %v", in.ContentType, err)
-	}
-	mr := multipart.NewReader(bytes.NewReader(in.Body), params["boundary"])
-	for {
-		part, err := mr.NextPart()
-		if err == io.EOF {
-			return file, filename, title
-		}
-		if err != nil {
-			t.Fatalf("multipart: %v", err)
-		}
-		b, _ := io.ReadAll(part)
-		switch part.FormName() {
-		case "file":
-			file, filename = b, part.FileName()
-		case "title":
-			title = string(b)
-		}
-	}
-}
-
+// Import runs in two attempts: the first streams the URL into ObjectStore and
+// hands off to a fresh attempt so Suno upload gets its own full attempt timeout;
+// the second streams straight from ObjectStore without buffering in req.Body.
 func TestImportUploadsTheFetchedFile(t *testing.T) {
 	f, rawKey, acc, clipRepo, taskRepo, queue, store, fetcher := importFixture(t)
 	var sent SunoUpstreamRequest
+	driverCalls := 0
 	f.driver.fn = func(_ context.Context, in SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		driverCalls++
 		sent = in
 		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"up-1","status":"complete"}`)}, nil
 	}
@@ -116,15 +102,30 @@ func TestImportUploadsTheFetchedFile(t *testing.T) {
 		t.Fatalf("task = %+v, %v; want an import naming its file for the sweep", task, err)
 	}
 
+	// Phase 1 delivery: download to ObjectStore and hand off to Attempt+1.
 	if err := f.uc.SubmitClip(ctx, payload); err != nil {
-		t.Fatalf("SubmitClip: %v", err)
+		t.Fatalf("SubmitClip phase 1: %v", err)
+	}
+	if driverCalls != 0 || fetcher.calls != 1 {
+		t.Fatalf("phase 1: driverCalls=%d fetches=%d; want 0 and 1", driverCalls, fetcher.calls)
+	}
+	if _, ok := store.objects[importSourceKey(payload.TaskID)]; !ok {
+		t.Fatal("phase 1 should keep stored file for upload attempt")
+	}
+	if len(queue.submits) != 2 || queue.submits[1].Attempt != payload.Attempt+1 || queue.submits[1].ImportFilename != "song.mp3" {
+		t.Fatalf("submits = %+v; want immediate handoff to attempt 2", queue.submits)
+	}
+
+	// Phase 2 delivery: stream straight from ObjectStore to Suno.
+	if err := f.uc.SubmitClip(ctx, queue.submits[1]); err != nil {
+		t.Fatalf("SubmitClip phase 2: %v", err)
 	}
 	if sent.Method != http.MethodPost || sent.Path != "/v0/audio/uploads" {
-		t.Fatalf("driver got %s %s; want the upload it stands for", sent.Method, sent.Path)
+		t.Fatalf("driver got %s %s; want POST /v0/audio/uploads", sent.Method, sent.Path)
 	}
-	file, filename, title := readUploadForm(t, sent)
-	if !bytes.Equal(file, importedAudio) || filename != "song.mp3" || title != "My song" {
-		t.Fatalf("form = %q %q %q", file, filename, title)
+	if sent.UploadObjectKey != importSourceKey(payload.TaskID) || sent.UploadFilename != "song.mp3" || sent.UploadTitle != "My song" || len(sent.Body) != 0 {
+		t.Fatalf("sent = key:%q file:%q title:%q body:%d; want streaming upload metadata with empty body",
+			sent.UploadObjectKey, sent.UploadFilename, sent.UploadTitle, len(sent.Body))
 	}
 	clip, err := clipRepo.GetByClipID(ctx, "up-1")
 	if err != nil || clip.TaskID == nil || *clip.TaskID != payload.TaskID || clip.Operation != "upload" || clip.CreditsUsed != 0 || clip.AccountID != acc.ID {
@@ -145,8 +146,8 @@ func TestImportUploadsTheFetchedFile(t *testing.T) {
 // account is tried and none is held responsible.
 func TestImportFailsForABadLinkWithoutTouchingAccounts(t *testing.T) {
 	f, rawKey, acc, _, taskRepo, queue, store, fetcher := importFixture(t)
-	fetcher.fn = func(string) (*SunoRemoteAudio, error) {
-		return nil, &SunoRemoteAudioError{Code: RemoteAudioNotFound, Message: "the link answered 404"}
+	fetcher.fn = func(string) ([]byte, *SunoRemoteAudio, error) {
+		return nil, nil, &SunoRemoteAudioError{Code: RemoteAudioNotFound, Message: "the link was not found"}
 	}
 	driverCalls := 0
 	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
@@ -160,7 +161,7 @@ func TestImportFailsForABadLinkWithoutTouchingAccounts(t *testing.T) {
 		t.Fatalf("SubmitClip: %v", err)
 	}
 	task, _ := taskRepo.Get(ctx, payload.TaskID)
-	if task.Status != ClipUpstreamError || task.ErrorStage != ClipErrStageSourceDownload || task.ErrorMessage != "source_not_found: the link answered 404" {
+	if task.Status != ClipUpstreamError || task.ErrorStage != ClipErrStageSourceDownload || task.ErrorMessage != "source_not_found: the link was not found" {
 		t.Fatalf("task = %+v; want it failed at source_download", task)
 	}
 	if driverCalls != 0 || len(queue.submits) != 1 {
@@ -178,12 +179,12 @@ func TestImportFailsForABadLinkWithoutTouchingAccounts(t *testing.T) {
 func TestImportWaitsOutATemporaryFailure(t *testing.T) {
 	f, rawKey, _, clipRepo, taskRepo, queue, _, fetcher := importFixture(t)
 	first := true
-	fetcher.fn = func(string) (*SunoRemoteAudio, error) {
+	fetcher.fn = func(string) ([]byte, *SunoRemoteAudio, error) {
 		if first {
 			first = false
-			return nil, &SunoRemoteAudioError{Code: RemoteAudioUnreachable, Message: "the link answered 503", Temporary: true}
+			return nil, nil, &SunoRemoteAudioError{Code: RemoteAudioUnreachable, Message: "the link is temporarily unavailable", Temporary: true}
 		}
-		return &SunoRemoteAudio{Data: importedAudio}, nil
+		return importedAudio, &SunoRemoteAudio{ContentType: "audio/mpeg"}, nil
 	}
 	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"up-1","status":"complete"}`)}, nil
@@ -200,8 +201,16 @@ func TestImportWaitsOutATemporaryFailure(t *testing.T) {
 	if task, _ := taskRepo.Get(ctx, payload.TaskID); task.Status != ClipUpstreamSubmitted || task.IsSubmitted() {
 		t.Fatalf("task = %+v; want it still waiting", task)
 	}
+	// Attempt 2 downloads and hands off to attempt 3.
 	if err := f.uc.SubmitClip(ctx, queue.submits[1]); err != nil {
-		t.Fatalf("SubmitClip: %v", err)
+		t.Fatalf("SubmitClip attempt 2: %v", err)
+	}
+	if len(queue.submits) != 3 {
+		t.Fatalf("submits = %d; want handoff to upload attempt 3", len(queue.submits))
+	}
+	// Attempt 3 uploads to Suno.
+	if err := f.uc.SubmitClip(ctx, queue.submits[2]); err != nil {
+		t.Fatalf("SubmitClip attempt 3: %v", err)
 	}
 	if clip, err := clipRepo.GetByClipID(ctx, "up-1"); err != nil || clip.TaskID == nil || *clip.TaskID != payload.TaskID {
 		t.Fatalf("clip = %+v, %v", clip, err)
@@ -211,8 +220,8 @@ func TestImportWaitsOutATemporaryFailure(t *testing.T) {
 // Past its deadline a site that stays down ends the task with what it met.
 func TestImportGivesUpOnATemporaryFailureAtTheDeadline(t *testing.T) {
 	f, rawKey, _, _, taskRepo, queue, _, fetcher := importFixture(t)
-	fetcher.fn = func(string) (*SunoRemoteAudio, error) {
-		return nil, &SunoRemoteAudioError{Code: RemoteAudioTimeout, Message: "the link took too long to answer", Temporary: true}
+	fetcher.fn = func(string) ([]byte, *SunoRemoteAudio, error) {
+		return nil, nil, &SunoRemoteAudioError{Code: RemoteAudioTimeout, Message: "the link took too long to answer", Temporary: true}
 	}
 	ctx := context.Background()
 	payload := enqueueImport(t, f, rawKey, queue)
@@ -234,9 +243,9 @@ func TestImportGivesUpOnATemporaryFailureAtTheDeadline(t *testing.T) {
 // file an earlier delivery stored.
 func TestImportPastItsDeadlineDeletesTheStoredFile(t *testing.T) {
 	f, rawKey, _, _, taskRepo, queue, store, fetcher := importFixture(t)
-	fetcher.fn = func(string) (*SunoRemoteAudio, error) {
+	fetcher.fn = func(string) ([]byte, *SunoRemoteAudio, error) {
 		t.Fatal("the file was fetched past the deadline")
-		return nil, nil
+		return nil, nil, nil
 	}
 	ctx := context.Background()
 	payload := enqueueImport(t, f, rawKey, queue)
@@ -258,9 +267,9 @@ func TestImportPastItsDeadlineDeletesTheStoredFile(t *testing.T) {
 // A redelivery reuses the file an earlier delivery stored.
 func TestImportReusesTheStoredFile(t *testing.T) {
 	f, rawKey, _, clipRepo, _, queue, store, fetcher := importFixture(t)
-	fetcher.fn = func(string) (*SunoRemoteAudio, error) {
+	fetcher.fn = func(string) ([]byte, *SunoRemoteAudio, error) {
 		t.Fatal("the file was fetched again")
-		return nil, nil
+		return nil, nil, nil
 	}
 	var sent SunoUpstreamRequest
 	f.driver.fn = func(_ context.Context, in SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
@@ -274,9 +283,8 @@ func TestImportReusesTheStoredFile(t *testing.T) {
 	if err := f.uc.SubmitClip(ctx, payload); err != nil {
 		t.Fatalf("SubmitClip: %v", err)
 	}
-	file, filename, _ := readUploadForm(t, sent)
-	if string(file) != "stored-bytes" || filename != "song.mp3" {
-		t.Fatalf("form = %q %q; want the stored file, named after the link", file, filename)
+	if sent.UploadObjectKey != importSourceKey(payload.TaskID) || sent.UploadFilename != "song.mp3" {
+		t.Fatalf("sent = key:%q file:%q; want stored key named after the link", sent.UploadObjectKey, sent.UploadFilename)
 	}
 	if _, err := clipRepo.GetByClipID(ctx, "up-1"); err != nil {
 		t.Fatalf("clip: %v", err)

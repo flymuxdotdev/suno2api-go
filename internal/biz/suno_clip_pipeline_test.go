@@ -760,6 +760,14 @@ func TestSweepStaleQueuedZeroClipMIDITasksAndAnchoredFinalAttempt(t *testing.T) 
 	})
 	_ = logs.Create(ctx, &SunoUsageLog{ID: "req-stale-midi", Status: UsageStatusRunning})
 
+	// 2b. Stale compat lyrics task stuck in streaming (nil AccountID).
+	lyricsTaskID := uuid.New()
+	_ = p.tasks.Create(ctx, &SunoTask{
+		ID: lyricsTaskID, RequestID: "req-stale-lyrics", APIKeyID: uuid.New(),
+		Operation: "lyrics", Status: ClipUpstreamStreaming,
+	})
+	_ = logs.Create(ctx, &SunoUsageLog{ID: "req-stale-lyrics", Status: UsageStatusRunning})
+
 	// 3. Healthy queued generation task WITH a clip -> must NOT be given up!
 	healthyTaskID := uuid.New()
 	_ = p.tasks.Create(ctx, &SunoTask{
@@ -785,14 +793,24 @@ func TestSweepStaleQueuedZeroClipMIDITasksAndAnchoredFinalAttempt(t *testing.T) 
 	if err != nil {
 		t.Fatalf("SweepStale: %v", err)
 	}
-	if res.GivenUp != 2 {
-		t.Fatalf("res.GivenUp = %d; want 2 (orphan queued + stale midi)", res.GivenUp)
+	if res.GivenUp != 3 {
+		t.Fatalf("res.GivenUp = %d; want 3 (orphan queued + stale midi + stale lyrics)", res.GivenUp)
 	}
 	if t1, _ := p.tasks.Get(ctx, orphanTaskID); t1.Status != ClipUpstreamUnknown || t1.ErrorStage != ClipErrStageSubmitUnknown {
 		t.Fatalf("orphan queued task = %+v; want unknown/submit_unknown", t1)
 	}
 	if t2, _ := p.tasks.Get(ctx, midiTaskID); t2.Status != ClipUpstreamUnknown || t2.ErrorStage != ClipErrStagePollTimeout {
 		t.Fatalf("stale midi task = %+v; want unknown/poll_timeout", t2)
+	}
+	if t2b, _ := p.tasks.Get(ctx, lyricsTaskID); t2b.Status != ClipUpstreamUnknown || t2b.ErrorStage != ClipErrStagePollTimeout {
+		t.Fatalf("stale lyrics task = %+v; want unknown/poll_timeout", t2b)
+	}
+	if l2b, _ := logs.GetByRequestID(ctx, "req-stale-lyrics"); l2b.Status != UsageStatusFailed {
+		t.Fatalf("stale lyrics usage log = %+v; want closed as failed", l2b)
+	}
+	// Second sweep must find zero stuck lyrics tasks left behind.
+	if res2, err := p.pipeline.SweepStale(ctx); err != nil || res2.GivenUp != 0 {
+		t.Fatalf("second SweepStale = %+v, %v; want GivenUp=0", res2, err)
 	}
 	if t3, _ := p.tasks.Get(ctx, healthyTaskID); t3.Status != ClipUpstreamQueued {
 		t.Fatalf("healthy queued task with clips = %+v; must not be given up", t3)

@@ -440,31 +440,67 @@ func TestVoiceSlotsAreFreedFromIdleVoices(t *testing.T) {
 	}
 }
 
-// A persona Suno would not move to the trash stays in service.
+// Definite pre-flight rejections (e.g. 429/401) put the copy back in service,
+// whereas ambiguous failures (timeout, 5xx) leave it evicted so an idempotent
+// undo=true restore converges even if the trash call reached Suno.
 func TestVoiceEvictionThatFailsIsUndone(t *testing.T) {
-	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA")
-	a1 := f.addAccount(t, "acc1", 1, "tok1")
-	idle := f.seedVoice(t, key, a1, "en")
-	f.voices.lastUsed(idle.ID, time.Now().Add(-40*24*time.Hour))
-	f.driver.trashErr = &SunoUpstreamError{StatusCode: http.StatusBadGateway, Message: "bad gateway"}
-	tuning := DefaultSunoTuning()
-	tuning.VoiceInstancesPerGroup = 1
-	tuning.VoiceDormantSweepInterval = time.Hour
-	f.voiceUC.UseTuning(tuning)
+	t.Run("definite rejection restores ready", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		idle := f.seedVoice(t, key, a1, "en")
+		f.voices.lastUsed(idle.ID, time.Now().Add(-40*24*time.Hour))
+		f.driver.trashErr = &SunoUpstreamError{StatusCode: http.StatusTooManyRequests, Message: "rate limited"}
+		tuning := DefaultSunoTuning()
+		tuning.VoiceInstancesPerGroup = 1
+		tuning.VoiceDormantSweepInterval = time.Hour
+		f.voiceUC.UseTuning(tuning)
 
-	n, err := f.voiceUC.SweepDormantVoices(context.Background())
-	if err != nil || n != 0 {
-		t.Fatalf("sweep = %d, %v; want nothing evicted", n, err)
-	}
-	if inst := f.voices.instance(idle.ID, a1.ID); inst.Status != VoiceInstanceReady {
-		t.Fatalf("instance = %+v; want it back in service", inst)
-	}
+		n, err := f.voiceUC.SweepDormantVoices(context.Background())
+		if err != nil || n != 0 {
+			t.Fatalf("sweep = %d, %v; want nothing evicted", n, err)
+		}
+		if inst := f.voices.instance(idle.ID, a1.ID); inst.Status != VoiceInstanceReady {
+			t.Fatalf("instance = %+v; want it back in service after definite 429", inst)
+		}
 
-	f.driver.trashErr = nil
-	if n, err := f.voiceUC.SweepDormantVoices(context.Background()); err != nil || n != 1 {
-		t.Fatalf("sweep = %d, %v; want the dormant copy evicted", n, err)
-	}
+		f.driver.trashErr = nil
+		if n, err := f.voiceUC.SweepDormantVoices(context.Background()); err != nil || n != 1 {
+			t.Fatalf("sweep = %d, %v; want the dormant copy evicted", n, err)
+		}
+	})
+
+	t.Run("ambiguous 5xx marks evicted and converges on restore", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		idle := f.seedVoice(t, key, a1, "en")
+		f.voices.lastUsed(idle.ID, time.Now().Add(-40*24*time.Hour))
+		f.driver.trashErr = &SunoUpstreamError{StatusCode: http.StatusBadGateway, Message: "bad gateway"}
+		tuning := DefaultSunoTuning()
+		tuning.VoiceInstancesPerGroup = 1
+		tuning.VoiceDormantSweepInterval = time.Hour
+		f.voiceUC.UseTuning(tuning)
+
+		n, err := f.voiceUC.SweepDormantVoices(context.Background())
+		if err != nil || n != 0 {
+			t.Fatalf("sweep = %d, %v; want 0 counted as freed", n, err)
+		}
+		inst := f.voices.instance(idle.ID, a1.ID)
+		if inst.Status != VoiceInstanceUnavailable || inst.UnavailableReason != VoiceInstanceEvicted {
+			t.Fatalf("instance = %+v; want evicted on ambiguous 502", inst)
+		}
+
+		f.driver.trashErr = nil
+		if err := f.voiceUC.Rebuild(context.Background(), SunoVoiceBindPayload{
+			VoiceID: idle.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(time.Minute),
+		}); err != nil {
+			t.Fatalf("Rebuild: %v", err)
+		}
+		if back := f.voices.instance(idle.ID, a1.ID); back.ID != inst.ID || back.Status != VoiceInstanceReady {
+			t.Fatalf("instance = %+v; want restored via idempotent undo", back)
+		}
+	})
 }
 
 // A voice used again after its copy was evicted is restored from Suno's
@@ -504,6 +540,7 @@ func TestEvictedVoiceGoneFromTheTrashIsRebuilt(t *testing.T) {
 		stillTrashed bool
 	}{
 		{"not found", &SunoUpstreamError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Persona not found"}, false},
+		{"studio 500 persona not found", &SunoUpstreamError{StatusCode: http.StatusInternalServerError, Code: "upstream_error", Message: "Internal Server Error Persona not found"}, false},
 		{"bad request", &SunoUpstreamError{StatusCode: http.StatusBadRequest, Message: "Persona is not in the trash"}, false},
 		{"gone", &SunoUpstreamError{StatusCode: http.StatusGone, Message: "gone"}, false},
 		{"still trashed", nil, true},
@@ -611,24 +648,125 @@ func TestStaleEvictionIsTakenOver(t *testing.T) {
 }
 
 // A persona Suno no longer has when it is to be trashed held no slot: its
-// copy is forgotten, not restored.
+// copy is forgotten, not restored — including Studio's live 500 response.
 func TestVoiceEvictionOfAMissingPersonaForgetsIt(t *testing.T) {
-	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA")
-	a1 := f.addAccount(t, "acc1", 1, "tok1")
-	voice := f.seedVoice(t, key, a1, "en")
-	f.voices.lastUsed(voice.ID, time.Now().Add(-40*24*time.Hour))
-	f.driver.trashErr = &SunoUpstreamError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Persona not found"}
-	tuning := DefaultSunoTuning()
-	tuning.VoiceDormantSweepInterval = time.Hour
-	f.voiceUC.UseTuning(tuning)
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"404", &SunoUpstreamError{StatusCode: http.StatusNotFound, Code: "not_found", Message: "Persona not found"}},
+		{"500 persona not found", &SunoUpstreamError{StatusCode: http.StatusInternalServerError, Code: "upstream_error", Message: "Internal Server Error Persona not found"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVoiceFixture(t)
+			_, key := f.addKey(t, "keyA")
+			a1 := f.addAccount(t, "acc1", 1, "tok1")
+			voice := f.seedVoice(t, key, a1, "en")
+			f.voices.lastUsed(voice.ID, time.Now().Add(-40*24*time.Hour))
+			f.driver.trashErr = tc.err
+			tuning := DefaultSunoTuning()
+			tuning.VoiceDormantSweepInterval = time.Hour
+			f.voiceUC.UseTuning(tuning)
 
-	if n, err := f.voiceUC.SweepDormantVoices(context.Background()); err != nil || n != 0 {
-		t.Fatalf("sweep = %d, %v; want nothing counted as evicted", n, err)
+			if n, err := f.voiceUC.SweepDormantVoices(context.Background()); err != nil || n != 0 {
+				t.Fatalf("sweep = %d, %v; want nothing counted as evicted", n, err)
+			}
+			if inst := f.voices.instance(voice.ID, a1.ID); inst.Status != VoiceInstanceUnavailable || inst.UnavailableReason != VoiceInstancePersonaMissing {
+				t.Fatalf("instance = %+v; want persona_missing", inst)
+			}
+		})
 	}
-	if inst := f.voices.instance(voice.ID, a1.ID); inst.Status != VoiceInstanceUnavailable || inst.UnavailableReason != VoiceInstancePersonaMissing {
-		t.Fatalf("instance = %+v; want persona_missing", inst)
-	}
+}
+
+// When generation meets a missing persona on one account (paid 404 or free 403
+// confirmed missing via GetVoicePersona), that copy is marked persona_missing
+// and the generation fails over to another copy without penalizing the account.
+func TestVoiceGenerationFailsOverOnMissingPersona(t *testing.T) {
+	t.Run("paid 404 marks copy persona_missing and fails over", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		f.keepCopies(2)
+		rawKey, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		a2 := f.addAccount(t, "acc2", 2, "tok2")
+		ctx := context.Background()
+		voice := f.seedVoice(t, key, a1, "en")
+		if _, err := f.voices.PublishVoiceInstance(ctx, voice.ID, a2.ID, "persona-two", "rec-two", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		f.driver.generateFor = map[string]*SunoUpstreamResponse{
+			"tok1": {
+				StatusCode:  http.StatusNotFound,
+				ContentType: "application/json",
+				Body:        []byte(`{"error":"We couldn't find that persona. (Invalid request. vox_persona not found.)","code":"not_found"}`),
+			},
+			"tok2": {
+				StatusCode:  http.StatusOK,
+				ContentType: "application/json",
+				Body:        []byte(`{"clips":[{"id":"clip-ok"}]}`),
+			},
+		}
+
+		resp := f.call(t, rawKey, generateWithVoiceRoute(voice.ID.String()), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("enqueue: %d %s", resp.StatusCode, resp.Body)
+		}
+		if err := f.uc.SubmitClip(ctx, f.clipQueue.submits[0]); err != nil {
+			t.Fatalf("SubmitClip: %v", err)
+		}
+		if inst1 := f.voices.instance(voice.ID, a1.ID); inst1.Status != VoiceInstanceUnavailable || inst1.UnavailableReason != VoiceInstancePersonaMissing {
+			t.Fatalf("acc1 instance = %+v; want persona_missing", inst1)
+		}
+		if len(f.driver.forwarded) != 2 || f.driver.forwarded[1].AccessToken != "tok2" || f.driver.forwarded[1].PersonaID != "persona-two" {
+			t.Fatalf("forwarded = %+v; want failover to acc2", f.driver.forwarded)
+		}
+		acc1After, _ := f.accRepo.Get(ctx, a1.ID)
+		if acc1After.FailureCount != 0 || acc1After.CooldownUntil != nil {
+			t.Fatalf("acc1 penalized on persona_missing: failures=%d cooldown=%v", acc1After.FailureCount, acc1After.CooldownUntil)
+		}
+	})
+
+	t.Run("free 403 with missing persona fails over without blocking generate", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		f.keepCopies(2)
+		rawKey, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		a2 := f.addAccount(t, "acc2", 2, "tok2")
+		ctx := context.Background()
+		voice := f.seedVoice(t, key, a1, "en")
+		if _, err := f.voices.PublishVoiceInstance(ctx, voice.ID, a2.ID, "persona-two", "rec-two", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		// f.driver.persona is nil, so GetVoicePersona returns 404 Persona not found.
+		f.driver.generateFor = map[string]*SunoUpstreamResponse{
+			"tok1": {
+				StatusCode:  http.StatusForbidden,
+				ContentType: "application/json",
+				Body:        []byte(`{"error":"This feature isn't available on your current plan. (User does not have access to this feature.)","code":"forbidden"}`),
+			},
+			"tok2": {
+				StatusCode:  http.StatusOK,
+				ContentType: "application/json",
+				Body:        []byte(`{"clips":[{"id":"clip-ok-free"}]}`),
+			},
+		}
+
+		resp := f.call(t, rawKey, generateWithVoiceRoute(voice.ID.String()), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("enqueue: %d %s", resp.StatusCode, resp.Body)
+		}
+		if err := f.uc.SubmitClip(ctx, f.clipQueue.submits[0]); err != nil {
+			t.Fatalf("SubmitClip: %v", err)
+		}
+		if inst1 := f.voices.instance(voice.ID, a1.ID); inst1.Status != VoiceInstanceUnavailable || inst1.UnavailableReason != VoiceInstancePersonaMissing {
+			t.Fatalf("acc1 instance = %+v; want persona_missing", inst1)
+		}
+		if ops, _ := f.stateRepo.UnsupportedOperations(ctx, a1.ID); slices.Contains(ops, "generate") {
+			t.Fatal("acc1 generate operation must NOT be blocked when 403 was caused by a missing persona")
+		}
+		if len(f.driver.forwarded) != 2 || f.driver.forwarded[1].AccessToken != "tok2" {
+			t.Fatalf("forwarded = %+v; want failover to acc2", f.driver.forwarded)
+		}
+	})
 }
 
 // --- waiting for a voice ---
@@ -745,6 +883,55 @@ func TestVoiceUseIsRecorded(t *testing.T) {
 	if !stored.LastUsedAt.Equal(first) {
 		t.Fatalf("last used = %v; want it left within the hour", stored.LastUsedAt)
 	}
+}
+
+// Resolving an idle voice for generation, restoring an evicted copy, or
+// rebuilding a copy all touch last_used_at so concurrent eviction cannot
+// immediately trash a copy in use or waiting to be used.
+func TestVoiceResolveRestoreAndRebuildProtectFromEviction(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("ResolveVoice touches idle voice before submission completes", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		voice := f.seedVoice(t, key, a1, "en")
+		f.voices.lastUsed(voice.ID, time.Now().Add(-30*24*time.Hour))
+
+		if _, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String()); err != nil {
+			t.Fatalf("ResolveVoice: %v", err)
+		}
+		candidates, err := f.voices.EvictionCandidatesOnAccount(ctx, a1.ID, time.Now().Add(-7*24*time.Hour), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(candidates) != 0 {
+			t.Fatalf("eviction candidates after ResolveVoice = %+v; want none", candidates)
+		}
+	})
+
+	t.Run("Rebuild restore touches idle voice so restored copy is not evicted again", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		_, key := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		voice := f.seedVoice(t, key, a1, "en")
+		f.voices.lastUsed(voice.ID, time.Now().Add(-40*24*time.Hour))
+		inst := f.voices.instance(voice.ID, a1.ID)
+		_, _ = f.voices.MarkVoiceInstanceUnavailable(ctx, inst.ID, VoiceInstanceEvicted, time.Now())
+
+		if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{
+			VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(time.Minute),
+		}); err != nil {
+			t.Fatalf("Rebuild: %v", err)
+		}
+		candidates, err := f.voices.EvictionCandidatesOnAccount(ctx, a1.ID, time.Now().Add(-7*24*time.Hour), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(candidates) != 0 {
+			t.Fatalf("eviction candidates after restore = %+v; want none", candidates)
+		}
+	})
 }
 
 // A group that cannot hold another copy is not retried in a loop: the fill
