@@ -313,6 +313,9 @@ func toSchemaTaskResult(r *biz.SunoTaskResult) *schema.SunoTaskResult {
 			Text:   r.Lyrics.Text,
 		}
 	}
+	if r.MIDIUpload != nil {
+		out.MIDIUpload = &schema.SunoTaskMIDIUploadResult{MIDIUploadID: r.MIDIUpload.MIDIUploadID}
+	}
 	if len(r.PendingObjectKeys) > 0 {
 		out.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
 	}
@@ -386,6 +389,9 @@ func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
 			Title:  r.Lyrics.Title,
 			Text:   r.Lyrics.Text,
 		}
+	}
+	if r.MIDIUpload != nil {
+		out.MIDIUpload = &biz.SunoTaskMIDIUploadResult{MIDIUploadID: r.MIDIUpload.MIDIUploadID}
 	}
 	if len(r.PendingObjectKeys) > 0 {
 		out.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)

@@ -343,3 +343,82 @@ func (q *sunoClipQueue) EnqueueCompatLyrics(ctx context.Context, p biz.SunoCompa
 	}
 	return err
 }
+
+// File tasks run on their own queue (biz.SunoFileQueueName), served by
+// workers of their own, so a link is fetched at once and never waits behind
+// long Suno submissions.
+const (
+	// A download fails the file itself once biz.SunoFileFetchDeadline has
+	// passed; retries back off to at most 30s (see the worker), so this
+	// many always outlast the deadline and an exhausted task, whose payload
+	// asynq would archive with its possibly signed link, does not happen.
+	sunoFileFetchMaxRetry    = 30
+	sunoFileFetchAttemptTime = 4 * time.Minute
+	sunoFilePromoteMaxRetry  = 10
+	sunoFilePromoteAttempt   = 5 * time.Minute
+)
+
+type sunoFileQueue struct {
+	client *asynq.Client
+}
+
+// NewSunoFileQueue creates a biz.SunoFileQueue on the shared Redis client.
+func NewSunoFileQueue(data *Data) biz.SunoFileQueue {
+	return &sunoFileQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
+}
+
+func (q *sunoFileQueue) EnqueueFileFetch(ctx context.Context, p biz.SunoFileFetchPayload) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoFileFetch, raw),
+		asynq.Queue(biz.SunoFileQueueName),
+		asynq.TaskID("file:fetch:"+p.FileID.String()),
+		asynq.MaxRetry(sunoFileFetchMaxRetry),
+		asynq.Timeout(sunoFileFetchAttemptTime),
+	)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
+}
+
+func (q *sunoFileQueue) EnqueueFilePromote(ctx context.Context, p biz.SunoFilePromotePayload) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoFilePromote, raw),
+		asynq.Queue(biz.SunoFileQueueName),
+		asynq.TaskID("file:promote:"+p.FileID.String()),
+		asynq.MaxRetry(sunoFilePromoteMaxRetry),
+		asynq.Timeout(sunoFilePromoteAttempt),
+	)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
+}
+
+const (
+	sunoMIDIUploadMaxRetry    = 4
+	sunoMIDIUploadAttemptTime = 3 * time.Minute
+)
+
+// EnqueueMIDIUpload schedules a midi_upload task.
+func (q *sunoClipQueue) EnqueueMIDIUpload(ctx context.Context, p biz.SunoMIDIUploadPayload) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoMIDIUpload, raw),
+		asynq.TaskID("suno:midi_upload:"+p.TaskID.String()),
+		asynq.MaxRetry(sunoMIDIUploadMaxRetry),
+		asynq.Timeout(sunoMIDIUploadAttemptTime),
+	)
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
+	return err
+}

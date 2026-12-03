@@ -101,8 +101,8 @@ func TestTuningScheduleProviderReflectsLiveChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetConfigs: %v", err)
 	}
-	if len(cfgs) != 4 {
-		t.Fatalf("len(cfgs) = %d, want 4", len(cfgs))
+	if len(cfgs) != 5 {
+		t.Fatalf("len(cfgs) = %d, want 5", len(cfgs))
 	}
 
 	current.ClipSweepInterval = 2 * time.Minute

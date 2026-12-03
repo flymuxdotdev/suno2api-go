@@ -3012,8 +3012,12 @@ type SunoTuningSettings struct {
 	// usable before it ends as submit_timeout (seconds,
 	// >= clip_submit_timeout_seconds and <= 3600; default 900).
 	VoiceWaitTimeoutSeconds int32 `protobuf:"varint,26,opt,name=voice_wait_timeout_seconds,json=voiceWaitTimeoutSeconds,proto3" json:"voice_wait_timeout_seconds,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Deletes a ready file (POST /v0/files) that no operation has used for this
+	// long (seconds; 0 = keep files until they are deleted, the default,
+	// otherwise 86400..315360000).
+	FileIdleRetentionSeconds int32 `protobuf:"varint,27,opt,name=file_idle_retention_seconds,json=fileIdleRetentionSeconds,proto3" json:"file_idle_retention_seconds,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *SunoTuningSettings) Reset() {
@@ -3217,6 +3221,13 @@ func (x *SunoTuningSettings) GetVoiceDormantSweepIntervalSeconds() int32 {
 func (x *SunoTuningSettings) GetVoiceWaitTimeoutSeconds() int32 {
 	if x != nil {
 		return x.VoiceWaitTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *SunoTuningSettings) GetFileIdleRetentionSeconds() int32 {
+	if x != nil {
+		return x.FileIdleRetentionSeconds
 	}
 	return 0
 }
@@ -3894,7 +3905,7 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x1d\n" +
 	"\n" +
 	"latency_ms\x18\x03 \x01(\x03R\tlatencyMs\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"\x92\r\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\xd1\r\n" +
 	"\x12SunoTuningSettings\x12+\n" +
 	"\x11failover_attempts\x18\x01 \x01(\x05R\x10failoverAttempts\x12A\n" +
 	"\x1dcooldown_rate_limited_seconds\x18\x02 \x01(\x05R\x1acooldownRateLimitedSeconds\x12D\n" +
@@ -3921,7 +3932,8 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x1bvoice_dormant_after_seconds\x18\x17 \x01(\x05R\x18voiceDormantAfterSeconds\x12N\n" +
 	"$voice_slot_release_threshold_percent\x18\x18 \x01(\x05R voiceSlotReleaseThresholdPercent\x12N\n" +
 	"$voice_dormant_sweep_interval_seconds\x18\x19 \x01(\x05R voiceDormantSweepIntervalSeconds\x12;\n" +
-	"\x1avoice_wait_timeout_seconds\x18\x1a \x01(\x05R\x17voiceWaitTimeoutSeconds\"\xb4\x01\n" +
+	"\x1avoice_wait_timeout_seconds\x18\x1a \x01(\x05R\x17voiceWaitTimeoutSeconds\x12=\n" +
+	"\x1bfile_idle_retention_seconds\x18\x1b \x01(\x05R\x18fileIdleRetentionSeconds\"\xb4\x01\n" +
 	"\x18SunoModelMappingSettings\x12W\n" +
 	"\rmodel_mapping\x18\x01 \x03(\v22.iam.v1.SunoModelMappingSettings.ModelMappingEntryR\fmodelMapping\x1a?\n" +
 	"\x11ModelMappingEntry\x12\x10\n" +

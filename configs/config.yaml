@@ -22,6 +22,10 @@ server:
   worker:
     enabled: ${WORKER_ENABLED:true}
     concurrency: ${WORKER_CONCURRENCY:10}
+    # File tasks (downloading a file_url, storing an upload_url upload) run
+    # on workers of their own, so a link is fetched at once and never waits
+    # behind long Suno submissions.
+    file_concurrency: ${WORKER_FILE_CONCURRENCY:4}
     # How long a stopping instance lets its tasks finish. A Suno submission
     # cut short is put back and submitted (and charged) again elsewhere, so
     # this outlasts the longest submit attempt (at most 180s): at least

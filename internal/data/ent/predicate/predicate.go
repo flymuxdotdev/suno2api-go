@@ -21,6 +21,9 @@ type SunoAccount func(*sql.Selector)
 // SunoClip is the predicate function for sunoclip builders.
 type SunoClip func(*sql.Selector)
 
+// SunoFile is the predicate function for sunofile builders.
+type SunoFile func(*sql.Selector)
+
 // SunoGroup is the predicate function for sunogroup builders.
 type SunoGroup func(*sql.Selector)
 

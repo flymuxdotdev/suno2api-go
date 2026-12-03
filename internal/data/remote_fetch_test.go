@@ -76,18 +76,18 @@ func (s *memRemoteObjectStore) PresignPut(context.Context, string, time.Duration
 	return "", nil
 }
 
-func remoteAudioErr(t *testing.T, err error) *biz.SunoRemoteAudioError {
+func remoteFetchErr(t *testing.T, err error) *biz.SunoRemoteFetchError {
 	t.Helper()
-	var re *biz.SunoRemoteAudioError
+	var re *biz.SunoRemoteFetchError
 	if !errors.As(err, &re) {
-		t.Fatalf("err = %v; want a *biz.SunoRemoteAudioError", err)
+		t.Fatalf("err = %v; want a *biz.SunoRemoteFetchError", err)
 	}
 	return re
 }
 
-func TestRemoteAudioFetcherDownloadsAudio(t *testing.T) {
+func TestRemoteFetcherDownloadsAFile(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("User-Agent") != remoteAudioUserAgent {
+		if r.Header.Get("User-Agent") != remoteFetchUserAgent {
 			t.Errorf("User-Agent = %q", r.Header.Get("User-Agent"))
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
@@ -97,16 +97,16 @@ func TestRemoteAudioFetcherDownloadsAudio(t *testing.T) {
 	defer srv.Close()
 
 	store := newMemRemoteObjectStore()
-	got, err := NewRemoteAudioFetcher(WithRemoteAudioAllowLoopback()).FetchAudioToStore(context.Background(), srv.URL+"/a/b.bin", biz.SunoImportMaxBytes, store, "imports/t1/source")
+	got, err := NewRemoteFetcher(WithRemoteFetchAllowLoopback()).FetchToStore(context.Background(), srv.URL+"/a/b.bin", biz.SunoFileMaxBytes, store, "files/f1")
 	if err != nil {
-		t.Fatalf("FetchAudioToStore: %v", err)
+		t.Fatalf("FetchToStore: %v", err)
 	}
-	if string(store.objects["imports/t1/source"]) != string(mp3Bytes) || got.ContentType != "audio/mpeg" || got.Filename != "my song.mp3" || got.Size != int64(len(mp3Bytes)) {
-		t.Fatalf("got = %+v, stored = %d bytes", got, len(store.objects["imports/t1/source"]))
+	if string(store.objects["files/f1"]) != string(mp3Bytes) || got.Filename != "my song.mp3" || got.Size != int64(len(mp3Bytes)) {
+		t.Fatalf("got = %+v, stored = %d bytes", got, len(store.objects["files/f1"]))
 	}
 }
 
-func TestRemoteAudioFetcherAnswers(t *testing.T) {
+func TestRemoteFetcherAnswers(t *testing.T) {
 	cases := []struct {
 		name      string
 		status    int
@@ -115,15 +115,13 @@ func TestRemoteAudioFetcherAnswers(t *testing.T) {
 		code      string
 		temporary bool
 	}{
-		{"not found", http.StatusNotFound, "", "", biz.RemoteAudioNotFound, false},
-		{"gone", http.StatusGone, "", "", biz.RemoteAudioNotFound, false},
-		{"forbidden", http.StatusForbidden, "", "", biz.RemoteAudioForbidden, false},
-		{"bad request", http.StatusBadRequest, "", "", biz.RemoteAudioRejected, false},
-		{"busy", http.StatusTooManyRequests, "", "", biz.RemoteAudioUnreachable, true},
-		{"down", http.StatusServiceUnavailable, "", "", biz.RemoteAudioUnreachable, true},
-		{"a web page", http.StatusOK, "text/html; charset=utf-8", "<html>sign in</html>", biz.RemoteAudioNotAudio, false},
-		{"an API answer", http.StatusOK, "application/json", `{"error":"x"}`, biz.RemoteAudioNotAudio, false},
-		{"empty", http.StatusOK, "audio/mpeg", "", biz.RemoteAudioNotAudio, false},
+		{"not found", http.StatusNotFound, "", "", biz.RemoteFetchNotFound, false},
+		{"gone", http.StatusGone, "", "", biz.RemoteFetchNotFound, false},
+		{"forbidden", http.StatusForbidden, "", "", biz.RemoteFetchForbidden, false},
+		{"bad request", http.StatusBadRequest, "", "", biz.RemoteFetchRejected, false},
+		{"busy", http.StatusTooManyRequests, "", "", biz.RemoteFetchUnreachable, true},
+		{"down", http.StatusServiceUnavailable, "", "", biz.RemoteFetchUnreachable, true},
+		{"empty", http.StatusOK, "audio/mpeg", "", biz.RemoteFetchEmpty, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -136,8 +134,8 @@ func TestRemoteAudioFetcherAnswers(t *testing.T) {
 			}))
 			defer srv.Close()
 			store := newMemRemoteObjectStore()
-			_, err := NewRemoteAudioFetcher(WithRemoteAudioAllowLoopback()).FetchAudioToStore(context.Background(), srv.URL, biz.SunoImportMaxBytes, store, "k")
-			re := remoteAudioErr(t, err)
+			_, err := NewRemoteFetcher(WithRemoteFetchAllowLoopback()).FetchToStore(context.Background(), srv.URL, biz.SunoFileMaxBytes, store, "k")
+			re := remoteFetchErr(t, err)
 			if re.Code != tc.code || re.Temporary != tc.temporary {
 				t.Fatalf("err = %+v; want %s temporary=%v", re, tc.code, tc.temporary)
 			}
@@ -149,23 +147,29 @@ func TestRemoteAudioFetcherAnswers(t *testing.T) {
 	}
 }
 
-// Suno decides what audio it takes: a file the sniffer does not know, sent
-// without a type that says it is not audio, goes through.
-func TestRemoteAudioFetcherLeavesUnknownAudioToSuno(t *testing.T) {
-	flac := append([]byte("fLaC"), make([]byte, 64)...)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "audio/flac")
-		_, _ = w.Write(flac)
-	}))
-	defer srv.Close()
-	store := newMemRemoteObjectStore()
-	got, err := NewRemoteAudioFetcher(WithRemoteAudioAllowLoopback()).FetchAudioToStore(context.Background(), srv.URL, biz.SunoImportMaxBytes, store, "k")
-	if err != nil || got.ContentType != "audio/flac" || string(store.objects["k"]) != string(flac) {
-		t.Fatalf("got = %+v, %v; want the FLAC file passed on", got, err)
+// The downloader judges nothing about a file: what it is, is for the
+// operation that uses it (and Suno) to find out. A page or an API answer is
+// stored as it came.
+func TestRemoteFetcherStoresAnyFileAsItIs(t *testing.T) {
+	for _, tc := range []struct{ ct, body string }{
+		{"audio/flac", "fLaC" + strings.Repeat("\x00", 64)},
+		{"text/html; charset=utf-8", "<html>sign in</html>"},
+		{"application/json", `{"error":"x"}`},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", tc.ct)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		store := newMemRemoteObjectStore()
+		got, err := NewRemoteFetcher(WithRemoteFetchAllowLoopback()).FetchToStore(context.Background(), srv.URL, biz.SunoFileMaxBytes, store, "k")
+		srv.Close()
+		if err != nil || string(store.objects["k"]) != tc.body || got.Size != int64(len(tc.body)) {
+			t.Fatalf("%s: got = %+v, %v; want the bytes stored as they came", tc.ct, got, err)
+		}
 	}
 }
 
-func TestRemoteAudioFetcherCapsTheSize(t *testing.T) {
+func TestRemoteFetcherCapsTheSize(t *testing.T) {
 	const max = 32
 	t.Run("declared", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -174,8 +178,8 @@ func TestRemoteAudioFetcherCapsTheSize(t *testing.T) {
 		}))
 		defer srv.Close()
 		store := newMemRemoteObjectStore()
-		_, err := NewRemoteAudioFetcher(WithRemoteAudioAllowLoopback()).FetchAudioToStore(context.Background(), srv.URL, max, store, "k")
-		if re := remoteAudioErr(t, err); re.Code != biz.RemoteAudioTooLarge || re.Temporary {
+		_, err := NewRemoteFetcher(WithRemoteFetchAllowLoopback()).FetchToStore(context.Background(), srv.URL, max, store, "k")
+		if re := remoteFetchErr(t, err); re.Code != biz.RemoteFetchTooLarge || re.Temporary {
 			t.Fatalf("err = %+v; want source_too_large", re)
 		}
 		if _, ok := store.objects["k"]; ok {
@@ -189,8 +193,8 @@ func TestRemoteAudioFetcherCapsTheSize(t *testing.T) {
 		}))
 		defer srv.Close()
 		store := newMemRemoteObjectStore()
-		_, err := NewRemoteAudioFetcher(WithRemoteAudioAllowLoopback()).FetchAudioToStore(context.Background(), srv.URL, max, store, "k")
-		if re := remoteAudioErr(t, err); re.Code != biz.RemoteAudioTooLarge || re.Temporary {
+		_, err := NewRemoteFetcher(WithRemoteFetchAllowLoopback()).FetchToStore(context.Background(), srv.URL, max, store, "k")
+		if re := remoteFetchErr(t, err); re.Code != biz.RemoteFetchTooLarge || re.Temporary {
 			t.Fatalf("err = %+v; want source_too_large", re)
 		}
 		if _, ok := store.objects["k"]; ok {
@@ -199,7 +203,7 @@ func TestRemoteAudioFetcherCapsTheSize(t *testing.T) {
 	})
 }
 
-func TestRemoteAudioFetcherFollowsFewRedirects(t *testing.T) {
+func TestRemoteFetcherFollowsFewRedirects(t *testing.T) {
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hop, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
@@ -210,13 +214,13 @@ func TestRemoteAudioFetcherFollowsFewRedirects(t *testing.T) {
 		http.Redirect(w, r, srv.URL+"/"+strconv.Itoa(hop+1)+"?"+r.URL.RawQuery, http.StatusFound)
 	}))
 	defer srv.Close()
-	f := NewRemoteAudioFetcher(WithRemoteAudioAllowLoopback())
+	f := NewRemoteFetcher(WithRemoteFetchAllowLoopback())
 	store := newMemRemoteObjectStore()
-	if _, err := f.FetchAudioToStore(context.Background(), srv.URL+"/0?stop=3", biz.SunoImportMaxBytes, store, "k"); err != nil {
+	if _, err := f.FetchToStore(context.Background(), srv.URL+"/0?stop=3", biz.SunoFileMaxBytes, store, "k"); err != nil {
 		t.Fatalf("three redirects: %v", err)
 	}
-	_, err := f.FetchAudioToStore(context.Background(), srv.URL+"/0?stop=4", biz.SunoImportMaxBytes, store, "k2")
-	if re := remoteAudioErr(t, err); re.Code != biz.RemoteAudioRejected || re.Temporary {
+	_, err := f.FetchToStore(context.Background(), srv.URL+"/0?stop=4", biz.SunoFileMaxBytes, store, "k2")
+	if re := remoteFetchErr(t, err); re.Code != biz.RemoteFetchRejected || re.Temporary {
 		t.Fatalf("four redirects: err = %+v; want source_rejected", re)
 	}
 }
@@ -224,7 +228,7 @@ func TestRemoteAudioFetcherFollowsFewRedirects(t *testing.T) {
 // The real downloader never reaches the gateway's own network or non-standard
 // ports: a loopback server or disallowed port is never dialled, directly or
 // through a redirect.
-func TestRemoteAudioFetcherBlocksPrivateAddressesAndPorts(t *testing.T) {
+func TestRemoteFetcherBlocksPrivateAddressesAndPorts(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
@@ -232,7 +236,7 @@ func TestRemoteAudioFetcherBlocksPrivateAddressesAndPorts(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	f := NewRemoteAudioFetcher()
+	f := NewRemoteFetcher()
 	store := newMemRemoteObjectStore()
 	for _, link := range []string{
 		srv.URL,
@@ -243,8 +247,8 @@ func TestRemoteAudioFetcherBlocksPrivateAddressesAndPorts(t *testing.T) {
 		"http://8.8.8.8:8080/a.mp3",
 		"https://8.8.8.8:8443/a.mp3",
 	} {
-		_, err := f.FetchAudioToStore(context.Background(), link, biz.SunoImportMaxBytes, store, "k")
-		if re := remoteAudioErr(t, err); re.Code != biz.RemoteAudioBlockedAddress || re.Temporary {
+		_, err := f.FetchToStore(context.Background(), link, biz.SunoFileMaxBytes, store, "k")
+		if re := remoteFetchErr(t, err); re.Code != biz.RemoteFetchBlockedAddress || re.Temporary {
 			t.Fatalf("%s: err = %+v; want source_blocked_address", link, re)
 		}
 	}
@@ -260,26 +264,26 @@ func TestRemoteAudioFetcherBlocksPrivateAddressesAndPorts(t *testing.T) {
 		redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, target, http.StatusFound)
 		}))
-		_, err := NewRemoteAudioFetcher(WithRemoteAudioAllowLoopback()).FetchAudioToStore(context.Background(), redirector.URL, biz.SunoImportMaxBytes, store, "k")
+		_, err := NewRemoteFetcher(WithRemoteFetchAllowLoopback()).FetchToStore(context.Background(), redirector.URL, biz.SunoFileMaxBytes, store, "k")
 		redirector.Close()
-		if re := remoteAudioErr(t, err); re.Code != biz.RemoteAudioBlockedAddress {
+		if re := remoteFetchErr(t, err); re.Code != biz.RemoteFetchBlockedAddress {
 			t.Fatalf("redirect to %s: err = %+v; want source_blocked_address", target, re)
 		}
 	}
 }
 
-func TestRemoteAudioFetcherRefusesOtherSchemes(t *testing.T) {
-	f := NewRemoteAudioFetcher()
+func TestRemoteFetcherRefusesOtherSchemes(t *testing.T) {
+	f := NewRemoteFetcher()
 	store := newMemRemoteObjectStore()
 	for _, link := range []string{"file:///etc/passwd", "ftp://example.com/a.mp3", "https://user:pw@example.com/a.mp3", "not a url"} {
-		_, err := f.FetchAudioToStore(context.Background(), link, biz.SunoImportMaxBytes, store, "k")
-		if re := remoteAudioErr(t, err); re.Code != biz.RemoteAudioInvalidURL || re.Temporary {
+		_, err := f.FetchToStore(context.Background(), link, biz.SunoFileMaxBytes, store, "k")
+		if re := remoteFetchErr(t, err); re.Code != biz.RemoteFetchInvalidURL || re.Temporary {
 			t.Fatalf("%s: err = %+v; want source_invalid_url", link, re)
 		}
 	}
 }
 
-func TestIsBlockedSSRFIPForImports(t *testing.T) {
+func TestIsBlockedSSRFIPForFileLinks(t *testing.T) {
 	blocked := []string{
 		"0.0.0.0", "0.1.2.3",
 		"10.1.2.3", "100.64.0.1", "127.0.0.1",

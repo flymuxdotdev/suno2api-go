@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"mime/multipart"
 	stdhttp "net/http"
 	"reflect"
-	"strconv"
 	"strings"
 
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
@@ -105,11 +103,8 @@ func decodeRequest(r *stdhttp.Request, v any) error {
 func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
 	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
 	if strings.HasPrefix(ct, "multipart/") {
-		switch req := msg.(type) {
-		case *sunov0.V0UploadAudioRequest:
-			return decodeV0MultipartUpload(r, req)
-		case *sunov0.V0UploadVoiceRecordingRequest:
-			return decodeV0MultipartVoiceRecording(r, req)
+		if req, ok := msg.(*sunov0.V0CreateFileRequest); ok {
+			return decodeV0MultipartFile(r, req)
 		}
 	}
 	limited := io.LimitReader(r.Body, maxV0RequestBodyBytes+1)
@@ -146,7 +141,7 @@ func (u *v0MultipartUpload) removeTemp() {
 	}
 }
 
-// readV0MultipartUpload reads the "file" part of a multipart /v0/ upload.
+// readV0MultipartUpload reads the "file" part of a multipart /v0/ request.
 func readV0MultipartUpload(r *stdhttp.Request) (*v0MultipartUpload, error) {
 	r.Body = stdhttp.MaxBytesReader(nil, r.Body, maxV0RequestBodyBytes)
 	if err := r.ParseMultipartForm(maxV0RequestBodyBytes); err != nil {
@@ -178,21 +173,9 @@ func readV0MultipartUpload(r *stdhttp.Request) (*v0MultipartUpload, error) {
 	return upload, nil
 }
 
-func decodeV0MultipartUpload(r *stdhttp.Request, dst *sunov0.V0UploadAudioRequest) error {
-	upload, err := readV0MultipartUpload(r)
-	if err != nil {
-		return err
-	}
-	defer upload.removeTemp()
-	dst.File = upload.file
-	dst.Title = r.FormValue("title")
-	dst.Filename = upload.name
-	return nil
-}
-
-// decodeV0MultipartVoiceRecording reads POST /v0/voices/recordings, whose
-// options are plain form fields next to the file.
-func decodeV0MultipartVoiceRecording(r *stdhttp.Request, dst *sunov0.V0UploadVoiceRecordingRequest) error {
+// decodeV0MultipartFile reads POST /v0/files sent as multipart/form-data:
+// the "file" part, whose name is kept for display only.
+func decodeV0MultipartFile(r *stdhttp.Request, dst *sunov0.V0CreateFileRequest) error {
 	upload, err := readV0MultipartUpload(r)
 	if err != nil {
 		return err
@@ -200,26 +183,6 @@ func decodeV0MultipartVoiceRecording(r *stdhttp.Request, dst *sunov0.V0UploadVoi
 	defer upload.removeTemp()
 	dst.File = upload.file
 	dst.Filename = upload.name
-	dst.RecordingType = r.FormValue("recording_type")
-	dst.VoiceRecordingId = r.FormValue("voice_recording_id")
-	// The vocal range is optional, so a field left out stays unset.
-	for _, field := range []struct {
-		name  string
-		value **float64
-	}{
-		{"vocal_start_s", &dst.VocalStartS},
-		{"vocal_end_s", &dst.VocalEndS},
-	} {
-		raw := strings.TrimSpace(r.FormValue(field.name))
-		if raw == "" {
-			continue
-		}
-		value, perr := strconv.ParseFloat(raw, 64)
-		if perr != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-			return kerrors.BadRequest("INVALID_REQUEST", field.name+" must be a finite number")
-		}
-		*field.value = &value
-	}
 	return nil
 }
 

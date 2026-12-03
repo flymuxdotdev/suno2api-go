@@ -142,6 +142,12 @@ type V0TaskResponse struct {
 	Voice          *V0VoiceItem                 `json:"voice,omitempty"`
 	Stems          *V0StemGroupResponse         `json:"stems,omitempty"`
 	MIDI           *V0MIDITranscriptionResponse `json:"midi,omitempty"`
+	MIDIUpload     *V0MIDIUploadResult          `json:"midi_upload,omitempty"`
+}
+
+// V0MIDIUploadResult is the outcome of a midi_upload task.
+type V0MIDIUploadResult struct {
+	MIDIUploadID string `json:"midi_upload_id"`
 }
 
 // V0AudioDownloadResponse is built locally by SunoClipPipelineUsecase.BuildLocalDownloadResponse.

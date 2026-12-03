@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -368,6 +367,15 @@ func TestSunoOAuthDriverFourStepUploadWithRedirect(t *testing.T) {
 			if gotAuth := r.Header.Get("Authorization"); gotAuth != "Bearer jwt-refreshed" {
 				t.Errorf("audio upload-finish Authorization = %q; want Bearer jwt-refreshed", gotAuth)
 			}
+			// Suno titles the clip after this name without its extension:
+			// the title, with an extension of the gateway's own choosing.
+			var finish struct {
+				UploadFilename string `json:"upload_filename"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&finish)
+			if finish.UploadFilename != "My.Song.mp3" {
+				t.Errorf("upload_filename = %q; want My.Song.mp3", finish.UploadFilename)
+			}
 			w.WriteHeader(http.StatusOK)
 		case "/api/uploads/audio/up-1/":
 			pollCount++
@@ -390,19 +398,16 @@ func TestSunoOAuthDriverFourStepUploadWithRedirect(t *testing.T) {
 	defer srv.Close()
 	srvURL = srv.URL
 
-	var reqBuf bytes.Buffer
-	mw := multipart.NewWriter(&reqBuf)
-	part, _ := mw.CreateFormFile("file", "sample.mp3")
-	_, _ = part.Write([]byte("ID3\x03\x00\x00\x00\x00\x00\x00fake-mp3-data"))
-	_ = mw.Close()
-
+	store := newMemRemoteObjectStore()
+	store.objects["files/f1"] = []byte("ID3\x03\x00\x00\x00\x00\x00\x00fake-mp3-data")
 	drv := newTestOAuthDriver(srv.URL, nil)
+	drv.store = store
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/audio/uploads",
-		ContentType: mw.FormDataContentType(),
-		Body:        reqBuf.Bytes(),
-		AccessToken: "jwt-1",
+		Method:          http.MethodPost,
+		Path:            "/v0/audio/uploads",
+		UploadObjectKey: "files/f1",
+		UploadTitle:     "My.Song",
+		AccessToken:     "jwt-1",
 		FreshToken: func(_ context.Context) (string, error) {
 			return "jwt-refreshed", nil
 		},
@@ -471,15 +476,15 @@ func TestSunoOAuthDriverStreamsUploadFromObjectStore(t *testing.T) {
 	srvURL = srv.URL
 
 	store := newMemRemoteObjectStore()
-	store.objects["imports/t1/source"] = wantAudio
+	store.objects["files/t1"] = wantAudio
 	drv := newTestOAuthDriver(srv.URL, nil)
 	drv.store = store
 
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:          http.MethodPost,
 		Path:            "/v0/audio/uploads",
-		UploadObjectKey: "imports/t1/source",
-		UploadFilename:  "track.mp3",
+		UploadObjectKey: "files/t1",
+		UploadTitle:     "track",
 		AccessToken:     "jwt-1",
 	})
 	if err != nil {
@@ -523,18 +528,15 @@ func TestSunoOAuthDriverUploadProcessingError(t *testing.T) {
 	defer srv.Close()
 	srvURL = srv.URL
 
-	var reqBuf bytes.Buffer
-	mw := multipart.NewWriter(&reqBuf)
-	part, _ := mw.CreateFormFile("file", "short.mp3")
-	_, _ = part.Write([]byte("ID3\x03\x00\x00\x00\x00\x00\x00tiny"))
-	_ = mw.Close()
-
-	resp, err := newTestOAuthDriver(srv.URL, nil).Forward(context.Background(), biz.SunoUpstreamRequest{
-		Method:      http.MethodPost,
-		Path:        "/v0/audio/uploads",
-		ContentType: mw.FormDataContentType(),
-		Body:        reqBuf.Bytes(),
-		AccessToken: "jwt-1",
+	store := newMemRemoteObjectStore()
+	store.objects["files/f2"] = []byte("ID3\x03\x00\x00\x00\x00\x00\x00tiny")
+	drv := newTestOAuthDriver(srv.URL, nil)
+	drv.store = store
+	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:          http.MethodPost,
+		Path:            "/v0/audio/uploads",
+		UploadObjectKey: "files/f2",
+		AccessToken:     "jwt-1",
 	})
 	if err != nil {
 		t.Fatalf("Forward upload: %v", err)
@@ -863,7 +865,10 @@ func TestSunoS3HygieneAndErrorSanitization(t *testing.T) {
 	srvURL = srv.URL
 
 	drv := newTestOAuthDriver(srv.URL, nil)
-	resp, err := drv.uploadAudioBytes(context.Background(), biz.SunoUpstreamRequest{AccessToken: "jwt-1"}, []byte("ID3\x03\x00\x00\x00\x00\x00\x00mp3"), "demo.mp3")
+	store := newMemRemoteObjectStore()
+	store.objects["files/f3"] = []byte("ID3\x03\x00\x00\x00\x00\x00\x00mp3")
+	drv.store = store
+	resp, err := drv.uploadAudioFromStore(context.Background(), biz.SunoUpstreamRequest{AccessToken: "jwt-1"}, "files/f3", "demo")
 	if err != nil {
 		t.Fatalf("expected 502 response for S3 403, got err=%v", err)
 	}

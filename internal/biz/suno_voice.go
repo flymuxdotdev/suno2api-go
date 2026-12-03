@@ -388,8 +388,8 @@ type SunoVoiceRecordingParams struct {
 	// SourceRecordingID names the source recording a verification recording
 	// belongs to, which is the account it has to go to.
 	SourceRecordingID string
-	// Ext is the uploaded file's extension, only used to decode it.
-	Ext string
+	// FileID names the ready file (POST /v0/files) holding the recording.
+	FileID string
 }
 
 // SunoVoiceFromAudioParams are the options of POST /v0/voices/from-audio.

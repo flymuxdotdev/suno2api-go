@@ -419,6 +419,7 @@ type memSunoClipQueue struct {
 	midis        []SunoMIDIPayload
 	wavExports   []SunoExportWAVPayload
 	compatLyrics []SunoCompatLyricsPayload
+	midiUploads  []SunoMIDIUploadPayload
 	// delays holds the delay asked for each poll and ingest, in order.
 	delays []time.Duration
 	// pollErr and ingestErr make the matching enqueue fail, as a queue
@@ -461,6 +462,13 @@ func (q *memSunoClipQueue) EnqueueCompatLyrics(_ context.Context, p SunoCompatLy
 		return q.compatLyricsErr
 	}
 	q.compatLyrics = append(q.compatLyrics, p)
+	return nil
+}
+
+func (q *memSunoClipQueue) EnqueueMIDIUpload(_ context.Context, p SunoMIDIUploadPayload) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.midiUploads = append(q.midiUploads, p)
 	return nil
 }
 

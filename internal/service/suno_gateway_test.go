@@ -15,7 +15,7 @@ import (
 func TestSunoGatewayServiceUnauthorizedAndValidation(t *testing.T) {
 	keyUC := biz.NewSunoAPIKeyUsecase(nil)
 	gwUC := biz.NewSunoGatewayUsecase(keyUC, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	svc := NewSunoGatewayService(gwUC, nil)
+	svc := NewSunoGatewayService(gwUC, nil, nil)
 
 	// Missing Authorization -> 401 unauthorized Kratos error.
 	_, err := svc.V0CreateAudio(context.Background(), &sunov0.V0CreateAudioRequest{Description: "hello"})
@@ -147,12 +147,12 @@ func TestSunoGatewayServiceVoiceIDAndRequiredModelRouting(t *testing.T) {
 		t.Fatalf("V0CreateAudio midi RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Wild)
 	}
 
-	// 6. V0CompleteMIDIUpload also requires StudioModelV6Wild so MIDI uploads do not land on free accounts.
-	if _, err := svc.V0CompleteMIDIUpload(ctx, &sunov0.V0ClipIDRequest{Id: "midi-1"}); err != nil {
-		t.Fatalf("V0CompleteMIDIUpload: %v", err)
+	// 6. V0CreateMIDIUpload also requires StudioModelV6Wild so MIDI uploads do not land on free accounts.
+	if _, err := svc.V0CreateMIDIUpload(ctx, &sunov0.V0MIDIUploadRequest{FileId: "f-1"}); err != nil {
+		t.Fatalf("V0CreateMIDIUpload: %v", err)
 	}
 	if cap.last.Route.RequiredModel != biz.StudioModelV6Wild {
-		t.Fatalf("V0CompleteMIDIUpload RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Wild)
+		t.Fatalf("V0CreateMIDIUpload RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Wild)
 	}
 }
 

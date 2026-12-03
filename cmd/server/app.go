@@ -109,7 +109,8 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	sunoGatewayUC.UseModelMappingSource(modelMappingStore)
 	sunoGatewayUC.UseGroups(sunoGroupRepo)
 	sunoGatewayUC.UseAudioConverter(audioConverter)
-	sunoGatewayUC.UseRemoteAudioFetcher(data.NewRemoteAudioFetcher())
+	sunoFileUC := biz.NewSunoFileUsecase(data.NewSunoFileRepo(d), objectStore, data.NewSunoFileQueue(d), data.NewRemoteFetcher(), sunoAPIKeyUC, tuningStore)
+	sunoGatewayUC.UseFiles(sunoFileUC)
 
 	sunoVoiceUC := biz.NewSunoVoiceUsecase(
 		data.NewSunoVoiceRepo(d),
@@ -133,7 +134,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	sunoGatewayUC.UseVoices(sunoVoiceUC)
 
 	// HTTP services & server.
-	sunoGatewaySvc := service.NewSunoGatewayService(sunoGatewayUC, ipResolver)
+	sunoGatewaySvc := service.NewSunoGatewayService(sunoGatewayUC, sunoFileUC, ipResolver)
 	services := &server.Services{
 		Auth:          service.NewAuthService(authUC, cookies, ipResolver),
 		Account:       service.NewAccountService(accountUC, cookies, ipResolver),
@@ -163,7 +164,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	mailer := data.NewMailer(settingRepo, box)
 	mailUC := biz.NewMailUsecase(mailer, mailBox)
 	maintenanceUC := biz.NewMaintenanceUsecase(authStateRepo)
-	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoAccountUC, sunoClipPipelineUC, sunoGatewayUC, sunoVoiceUC)
+	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoAccountUC, sunoClipPipelineUC, sunoGatewayUC, sunoVoiceUC, sunoFileUC)
 	worker, err := server.NewWorker(confServer, data.RedisClient(d), taskSvc, tuningStore)
 	if err != nil {
 		cleanupMetrics()

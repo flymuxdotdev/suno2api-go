@@ -91,7 +91,7 @@ func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 		svc := &SunoGatewayService{uc: gw}
 		start, end := 2.5, 12.0
 		out, err := svc.V0UploadVoiceRecording(ctx, &sunov0.V0UploadVoiceRecordingRequest{
-			File: []byte("wav-bytes"), Filename: "My Voice.M4A", RecordingType: "verification",
+			FileId: " file-1 ", RecordingType: "verification",
 			VoiceRecordingId: " rec-1 ", VocalStartS: &start, VocalEndS: &end,
 		})
 		if err != nil {
@@ -99,14 +99,10 @@ func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 		}
 		got := gw.got
 		p := got.Route.VoiceRecording
-		if got.Method != http.MethodPost || got.Path != "/v0/voices/recordings" || string(got.Body) != "wav-bytes" ||
+		if got.Method != http.MethodPost || got.Path != "/v0/voices/recordings" || len(got.Body) != 0 ||
 			got.Route.VoiceStep != biz.VoiceStepRecording || got.Route.Capability != biz.SunoCapVoiceEnroll ||
-			!p.Verification || p.SourceRecordingID != "rec-1" || p.Ext != "m4a" || p.VocalStartS != 2.5 || p.VocalEndS != 12 {
+			!p.Verification || p.SourceRecordingID != "rec-1" || p.FileID != "file-1" || p.VocalStartS != 2.5 || p.VocalEndS != 12 {
 			t.Errorf("request = %+v, recording options = %+v", got, p)
-		}
-		// The file reaches the gateway as it was sent, not wrapped in JSON.
-		if got.ContentType == "application/json" {
-			t.Error("the recording was sent as JSON")
 		}
 		if out.GetTaskId() != "task-9" || out.GetStatus() != "submitted" || out.GetCreatedAt() != "2026-11-27T00:00:00Z" {
 			t.Errorf("response = %+v", out)
@@ -116,7 +112,7 @@ func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 	t.Run("verification recording requires voice_recording_id", func(t *testing.T) {
 		gw := &recordingGateway{}
 		svc := &SunoGatewayService{uc: gw}
-		_, err := svc.V0UploadVoiceRecording(ctx, &sunov0.V0UploadVoiceRecordingRequest{File: []byte("x"), RecordingType: "verification"})
+		_, err := svc.V0UploadVoiceRecording(ctx, &sunov0.V0UploadVoiceRecordingRequest{FileId: "f", RecordingType: "verification"})
 		wantGatewayError(t, err, http.StatusBadRequest, "INVALID_REQUEST")
 		if gw.got.Route != nil {
 			t.Errorf("the gateway was asked: %+v", gw.got)
@@ -126,7 +122,7 @@ func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 	t.Run("a recording of unknown kind", func(t *testing.T) {
 		gw := &recordingGateway{}
 		svc := &SunoGatewayService{uc: gw}
-		_, err := svc.V0UploadVoiceRecording(ctx, &sunov0.V0UploadVoiceRecordingRequest{File: []byte("x"), RecordingType: "acapella"})
+		_, err := svc.V0UploadVoiceRecording(ctx, &sunov0.V0UploadVoiceRecordingRequest{FileId: "f", RecordingType: "acapella"})
 		wantGatewayError(t, err, http.StatusBadRequest, "INVALID_REQUEST")
 		if gw.got.Route != nil {
 			t.Errorf("the gateway was asked: %+v", gw.got)

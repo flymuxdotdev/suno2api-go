@@ -19,6 +19,9 @@ import (
 
 const (
 	defaultWorkerConcurrency = 10
+	// defaultFileWorkerConcurrency is how many file tasks (link downloads,
+	// upload promotions) run at once, on workers of their own.
+	defaultFileWorkerConcurrency = 4
 	// defaultWorkerShutdownTimeout lets the longest submit attempt finish,
 	// with a margin for writing what Suno answered.
 	defaultWorkerShutdownTimeout = biz.MaxSunoSubmitAttemptTimeout + 20*time.Second
@@ -35,6 +38,7 @@ var sunoTasks = map[string]bool{
 	biz.TaskSunoMIDI:              true,
 	biz.TaskSunoExportWAV:         true,
 	biz.TaskSunoCompatLyrics:      true,
+	biz.TaskSunoMIDIUpload:        true,
 	biz.TaskSunoVoiceRecording:    true,
 	biz.TaskSunoVoiceFromAudio:    true,
 	biz.TaskSunoVoiceBind:         true,
@@ -66,6 +70,20 @@ var schedule = []scheduledTask{
 	{"17 3 * * *", biz.TaskPruneSessionIndexes, 23 * time.Hour},
 	{"* * * * *", biz.TaskSweepExpiredProxies, 50 * time.Second},
 	{"41 3 * * *", biz.TaskSunoPruneVoiceRecordings, 23 * time.Hour},
+	{"*/10 * * * *", biz.TaskSunoFilePurge, 10*time.Minute - scheduleUniqueSlack},
+}
+
+// fileTasks run on biz.SunoFileQueueName and retry within seconds: a link
+// may expire soon, and a download gives up at its own deadline.
+var fileTasks = map[string]bool{
+	biz.TaskSunoFileFetch:   true,
+	biz.TaskSunoFilePromote: true,
+}
+
+// fileRetryDelay is 5s, 10s, 20s, then 30s.
+func fileRetryDelay(n int) time.Duration {
+	d := 5 * time.Second << min(max(n-1, 0), 3)
+	return min(d, 30*time.Second)
 }
 
 // scheduleUniqueSlack is how much shorter than a period a run is kept
@@ -124,7 +142,10 @@ func (p tuningScheduleProvider) GetConfigs() ([]*asynq.PeriodicTaskConfig, error
 // scheduled jobs. It is a Kratos server, so the app starts and stops it with
 // the rest.
 type Worker struct {
-	server          *asynq.Server
+	server *asynq.Server
+	// fileServer serves biz.SunoFileQueueName alone, so file tasks never
+	// wait for a free worker behind long Suno submissions.
+	fileServer      *asynq.Server
 	scheduler       *asynq.PeriodicTaskManager
 	mux             *asynq.ServeMux
 	shutdownTimeout time.Duration
@@ -173,33 +194,50 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 	if err != nil {
 		return nil, fmt.Errorf("worker scheduler: %w", err)
 	}
+	retryDelay := func(n int, err error, t *asynq.Task) time.Duration {
+		if t != nil && fileTasks[t.Type()] {
+			return fileRetryDelay(n)
+		}
+		if t != nil && t.Type() == biz.TaskSunoExportWAV {
+			idx := n - 1
+			if idx < 0 {
+				idx = 0
+			}
+			if idx >= len(wavExportRetryBackoff) {
+				idx = len(wavExportRetryBackoff) - 1
+			}
+			return wavExportRetryBackoff[idx]
+		}
+		if t != nil && sunoTasks[t.Type()] {
+			base := time.Duration(1<<min(n, 5)) * 5 * time.Second
+			if base > 2*time.Minute {
+				base = 2 * time.Minute
+			}
+			jitter := time.Duration((rand.Float64()*0.3 - 0.15) * float64(base))
+			return base + jitter
+		}
+		return asynq.DefaultRetryDelayFunc(n, err, t)
+	}
+	errorHandler := newWorkerErrorHandler(tasks.FinalizeExhausted)
+	fileConcurrency := int(c.GetWorker().GetFileConcurrency())
+	if fileConcurrency <= 0 {
+		fileConcurrency = defaultFileWorkerConcurrency
+	}
 	w := &Worker{
 		server: asynq.NewServerFromRedisClient(rdb, asynq.Config{
 			Concurrency:     concurrency,
 			Logger:          logger,
 			ShutdownTimeout: shutdownTimeout,
-			RetryDelayFunc: func(n int, err error, t *asynq.Task) time.Duration {
-				if t != nil && t.Type() == biz.TaskSunoExportWAV {
-					idx := n - 1
-					if idx < 0 {
-						idx = 0
-					}
-					if idx >= len(wavExportRetryBackoff) {
-						idx = len(wavExportRetryBackoff) - 1
-					}
-					return wavExportRetryBackoff[idx]
-				}
-				if t != nil && sunoTasks[t.Type()] {
-					base := time.Duration(1<<min(n, 5)) * 5 * time.Second
-					if base > 2*time.Minute {
-						base = 2 * time.Minute
-					}
-					jitter := time.Duration((rand.Float64()*0.3 - 0.15) * float64(base))
-					return base + jitter
-				}
-				return asynq.DefaultRetryDelayFunc(n, err, t)
-			},
-			ErrorHandler: newWorkerErrorHandler(tasks.FinalizeExhausted),
+			RetryDelayFunc:  retryDelay,
+			ErrorHandler:    errorHandler,
+		}),
+		fileServer: asynq.NewServerFromRedisClient(rdb, asynq.Config{
+			Concurrency:     fileConcurrency,
+			Queues:          map[string]int{biz.SunoFileQueueName: 1},
+			Logger:          logger,
+			ShutdownTimeout: shutdownTimeout,
+			RetryDelayFunc:  retryDelay,
+			ErrorHandler:    errorHandler,
 		}),
 		scheduler:       mgr,
 		mux:             asynq.NewServeMux(),
@@ -227,8 +265,13 @@ func (w *Worker) Start(context.Context) error {
 	if err := w.server.Start(w.mux); err != nil {
 		return fmt.Errorf("worker: %w", err)
 	}
+	if err := w.fileServer.Start(w.mux); err != nil {
+		w.server.Shutdown()
+		return fmt.Errorf("file worker: %w", err)
+	}
 	if err := w.scheduler.Start(); err != nil {
 		w.server.Shutdown()
+		w.fileServer.Shutdown()
 		return fmt.Errorf("worker scheduler: %w", err)
 	}
 	log.Info("[worker] started")
@@ -239,6 +282,7 @@ func (w *Worker) Start(context.Context) error {
 // timeout to finish; unfinished ones go back to the queue.
 func (w *Worker) Stop(context.Context) error {
 	w.scheduler.Shutdown()
+	w.fileServer.Shutdown()
 	w.server.Shutdown()
 	log.Info("[worker] stopped")
 	return nil

@@ -738,6 +738,10 @@ message SunoTuningSettings {
   // usable before it ends as submit_timeout (seconds,
   // >= clip_submit_timeout_seconds and <= 3600; default 900).
   int32 voice_wait_timeout_seconds = 26;
+  // Deletes a ready file (POST /v0/files) that no operation has used for this
+  // long (seconds; 0 = keep files until they are deleted, the default,
+  // otherwise 86400..315360000).
+  int32 file_idle_retention_seconds = 27;
 }
 
 message SunoModelMappingSettings {

@@ -268,103 +268,44 @@ func TestV0EncodingPreservesExplicitZeroScalarsAndEmptyArrays(t *testing.T) {
 	}
 }
 
-func TestDecodeV0MultipartUpload(t *testing.T) {
+func TestDecodeV0MultipartFile(t *testing.T) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
-	part, err := mw.CreateFormFile("file", "demo.mp3")
+	part, err := mw.CreateFormFile("file", "../demo.mp3")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, _ = part.Write([]byte("fake-mp3-bytes"))
-	_ = mw.WriteField("title", "My Demo")
 	_ = mw.Close()
 
-	req := httptest.NewRequest(http.MethodPost, "/v0/audio/uploads", &buf)
+	req := httptest.NewRequest(http.MethodPost, "/v0/files", &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-
-	var dst sunov0.V0UploadAudioRequest
+	var dst sunov0.V0CreateFileRequest
 	if err := decodeRequest(req, &dst); err != nil {
 		t.Fatalf("decodeRequest multipart: %v", err)
 	}
-	if string(dst.GetFile()) != "fake-mp3-bytes" || dst.GetTitle() != "My Demo" || dst.GetFilename() != "demo.mp3" {
-		t.Fatalf("unexpected multipart decoded msg: file=%q title=%q filename=%q", dst.GetFile(), dst.GetTitle(), dst.GetFilename())
+	if string(dst.GetFile()) != "fake-mp3-bytes" || dst.GetFilename() != "demo.mp3" {
+		t.Fatalf("decoded file=%q filename=%q", dst.GetFile(), dst.GetFilename())
 	}
-}
 
-// voiceRecordingRequest builds POST /v0/voices/recordings as a client does.
-func voiceRecordingRequest(t *testing.T, fields map[string]string) *http.Request {
-	t.Helper()
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	part, err := mw.CreateFormFile("file", "my-voice.M4A")
-	if err != nil {
-		t.Fatal(err)
+	// A link or nothing comes as JSON.
+	jsonReq := httptest.NewRequest(http.MethodPost, "/v0/files", strings.NewReader(`{"file_url":"https://a.example/x.mp3"}`))
+	jsonReq.Header.Set("Content-Type", "application/json")
+	var link sunov0.V0CreateFileRequest
+	if err := decodeRequest(jsonReq, &link); err != nil || link.GetFileUrl() != "https://a.example/x.mp3" || link.File != nil {
+		t.Fatalf("json = %+v, %v", &link, err)
 	}
-	_, _ = part.Write([]byte("fake-m4a-bytes"))
-	for name, value := range fields {
-		if err := mw.WriteField(name, value); err != nil {
-			t.Fatal(err)
-		}
-	}
+
+	// A multipart body without the file is the client's mistake.
+	var empty bytes.Buffer
+	mw = multipart.NewWriter(&empty)
+	_ = mw.WriteField("other", "x")
 	_ = mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/v0/voices/recordings", &buf)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	return req
-}
-
-// The recording's options are form fields next to the file; the ones left
-// out stay unset, so that the gateway can tell "0" from "not given".
-func TestDecodeV0MultipartVoiceRecording(t *testing.T) {
-	req := voiceRecordingRequest(t, map[string]string{
-		"recording_type": "verification", "voice_recording_id": "rec-1", "vocal_start_s": " 2.5 ", "vocal_end_s": "12",
-	})
-	var dst sunov0.V0UploadVoiceRecordingRequest
-	if err := decodeRequest(req, &dst); err != nil {
-		t.Fatalf("decodeRequest: %v", err)
-	}
-	if string(dst.GetFile()) != "fake-m4a-bytes" || dst.GetFilename() != "my-voice.M4A" ||
-		dst.GetRecordingType() != "verification" || dst.GetVoiceRecordingId() != "rec-1" {
-		t.Fatalf("unexpected decoded msg: %+v", &dst)
-	}
-	if dst.VocalStartS == nil || *dst.VocalStartS != 2.5 || dst.VocalEndS == nil || *dst.VocalEndS != 12 {
-		t.Fatalf("vocal range = %v..%v; want 2.5..12", dst.VocalStartS, dst.VocalEndS)
-	}
-
-	// Without the range nothing is set, and a zero is kept as one.
-	var bare sunov0.V0UploadVoiceRecordingRequest
-	if err := decodeRequest(voiceRecordingRequest(t, nil), &bare); err != nil {
-		t.Fatalf("decodeRequest: %v", err)
-	}
-	if bare.VocalStartS != nil || bare.VocalEndS != nil || bare.GetRecordingType() != "" {
-		t.Fatalf("a bare upload decoded as %+v", &bare)
-	}
-	var zero sunov0.V0UploadVoiceRecordingRequest
-	if err := decodeRequest(voiceRecordingRequest(t, map[string]string{"vocal_start_s": "0"}), &zero); err != nil {
-		t.Fatalf("decodeRequest: %v", err)
-	}
-	if zero.VocalStartS == nil || *zero.VocalStartS != 0 || zero.VocalEndS != nil {
-		t.Fatalf("vocal range = %v..%v; want 0..unset", zero.VocalStartS, zero.VocalEndS)
-	}
-
-	// A span that is not a number, a missing file and a missing form are
-	// the client's mistakes to be told about.
-	var bad sunov0.V0UploadVoiceRecordingRequest
-	err := decodeRequest(voiceRecordingRequest(t, map[string]string{"vocal_end_s": "later"}), &bad)
-	if ke, ok := err.(*kerrors.Error); !ok || ke.Code != http.StatusBadRequest || ke.Reason != "INVALID_REQUEST" ||
-		!strings.Contains(ke.Message, "vocal_end_s") {
-		t.Errorf("a span that is not a number: %v; want an INVALID_REQUEST naming the field", err)
-	}
-	if err := decodeRequest(httptest.NewRequest(http.MethodPost, "/v0/voices/recordboards", strings.NewReader("file=x")), &bad); err == nil {
-		t.Error("a request without multipart was accepted")
-	}
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	_ = mw.WriteField("recording_type", "source")
-	_ = mw.Close()
-	noFile := httptest.NewRequest(http.MethodPost, "/v0/voices/recordings", &buf)
+	noFile := httptest.NewRequest(http.MethodPost, "/v0/files", &empty)
 	noFile.Header.Set("Content-Type", mw.FormDataContentType())
+	var bad sunov0.V0CreateFileRequest
 	if err := decodeRequest(noFile, &bad); err == nil {
-		t.Error("an upload without a file was accepted")
+		t.Error("a multipart body without a file was accepted")
 	}
 }
 
@@ -378,7 +319,7 @@ func TestV0KratosHTTPServerBypassesSessionAndCSRF(t *testing.T) {
 	defer cleanup()
 
 	srv := NewHTTPServer(&conf.Server{Http: &conf.Server_HTTP{}}, &Services{
-		SunoGateway:   service.NewSunoGatewayService(gwUC, nil),
+		SunoGateway:   service.NewSunoGatewayService(gwUC, nil, nil),
 		Authenticator: service.NewAuthenticator(nil, nil),
 	}, metrics)
 
@@ -497,19 +438,6 @@ func TestControlPlaneBodySizeLimit413(t *testing.T) {
 	se := kerrors.FromError(err)
 	if err == nil || se.Code != http.StatusRequestEntityTooLarge || se.Reason != "PAYLOAD_TOO_LARGE" {
 		t.Fatalf("oversized /api/ body: err=%v (code=%d reason=%s), want 413 PAYLOAD_TOO_LARGE", err, se.Code, se.Reason)
-	}
-}
-
-func TestDecodeV0MultipartVoiceRecordingRejectsNaNAndInf(t *testing.T) {
-	for _, field := range []string{"vocal_start_s", "vocal_end_s"} {
-		for _, val := range []string{"NaN", "nan", "Inf", "+Inf", "-Inf", "Infinity"} {
-			var dst sunov0.V0UploadVoiceRecordingRequest
-			err := decodeRequest(voiceRecordingRequest(t, map[string]string{field: val}), &dst)
-			se := kerrors.FromError(err)
-			if err == nil || se.Code != http.StatusBadRequest || se.Reason != "INVALID_REQUEST" {
-				t.Errorf("%s=%q: err=%v, want 400 INVALID_REQUEST", field, val, err)
-			}
-		}
 	}
 }
 

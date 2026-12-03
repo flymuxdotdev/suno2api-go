@@ -3,9 +3,7 @@ package data
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -17,70 +15,14 @@ import (
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 )
 
 const (
-	sunoUploadSessionTTL = time.Hour
-	sunoStemModelMV      = "chirp-v3-5-b"
-	sunoStemTypeID       = 91
+	sunoStemModelMV = "chirp-v3-5-b"
+	sunoStemTypeID  = 91
 )
 
-type sunoUploadSessionRecord struct {
-	ID        string `json:"id"`
-	ObjectKey string `json:"object_key"`
-	Title     string `json:"title,omitempty"`
-	ExpiresAt string `json:"expires_at"`
-}
-
 // --- Cluster-safe single-key Redis helpers (with in-memory test fallback) ---
-
-func (d *sunoOAuthDriver) saveDriverJSON(ctx context.Context, key string, val any, ttl time.Duration) error {
-	raw, err := json.Marshal(val)
-	if err != nil {
-		return err
-	}
-	if d.data != nil && d.data.rdb != nil {
-		return d.data.rdb.Set(ctx, key, raw, ttl).Err()
-	}
-	d.memMu.Lock()
-	defer d.memMu.Unlock()
-	if d.memKV == nil {
-		d.memKV = make(map[string][]byte)
-	}
-	d.memKV[key] = raw
-	return nil
-}
-
-func (d *sunoOAuthDriver) loadDriverJSON(ctx context.Context, key string, dst any) (bool, error) {
-	if d.data != nil && d.data.rdb != nil {
-		raw, err := d.data.rdb.Get(ctx, key).Bytes()
-		if errors.Is(err, redis.Nil) {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		return true, json.Unmarshal(raw, dst)
-	}
-	d.memMu.Lock()
-	raw, ok := d.memKV[key]
-	d.memMu.Unlock()
-	if !ok {
-		return false, nil
-	}
-	return true, json.Unmarshal(raw, dst)
-}
-
-func (d *sunoOAuthDriver) deleteDriverKey(ctx context.Context, key string) {
-	if d.data != nil && d.data.rdb != nil {
-		_ = d.data.rdb.Del(ctx, key).Err()
-		return
-	}
-	d.memMu.Lock()
-	delete(d.memKV, key)
-	d.memMu.Unlock()
-}
 
 // --- Stems Creation & Group Polling ---
 
@@ -262,117 +204,6 @@ func aggregateStemGroupStatus(stems []map[string]any) string {
 }
 
 // --- Upload Sessions (Presigned PUT via ObjectStore -> 4-Step Studio Upload) ---
-
-func (d *sunoOAuthDriver) handleCreateUploadSession(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
-	if d.store == nil {
-		return v0DriverError(http.StatusServiceUnavailable, "storage_unavailable", "Object storage is not configured for upload sessions"), nil
-	}
-	var req struct {
-		Title string `json:"title"`
-	}
-	if len(in.Body) > 0 {
-		if err := json.Unmarshal(in.Body, &req); err != nil {
-			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
-		}
-	}
-
-	sessionID := uuid.NewString()
-	objectKey := "uploads/sessions/" + sessionID
-	putURL, err := d.store.PresignPut(ctx, objectKey, sunoUploadSessionTTL)
-	if err != nil {
-		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to create presigned upload URL"), nil
-	}
-	expiresAt := time.Now().UTC().Add(sunoUploadSessionTTL).Format(time.RFC3339)
-	rec := sunoUploadSessionRecord{
-		ID:        sessionID,
-		ObjectKey: objectKey,
-		Title:     strings.TrimSpace(req.Title),
-		ExpiresAt: expiresAt,
-	}
-	if err := d.saveDriverJSON(ctx, redisKey("suno", "upload_session", sessionID), rec, sunoUploadSessionTTL); err != nil {
-		return nil, err
-	}
-	return v0JSONResponse(http.StatusOK, map[string]any{
-		"id":              sessionID,
-		"expires_at":      expiresAt,
-		"upload_page_url": putURL,
-		"upload_url":      putURL,
-	}), nil
-}
-
-func (d *sunoOAuthDriver) handleCompleteUploadSession(ctx context.Context, in biz.SunoUpstreamRequest, sessionID string) (*biz.SunoUpstreamResponse, error) {
-	if d.store == nil {
-		return v0DriverError(http.StatusServiceUnavailable, "storage_unavailable", "Object storage is not configured for upload sessions"), nil
-	}
-	var req struct {
-		Title string `json:"title"`
-	}
-	if len(in.Body) > 0 {
-		if err := json.Unmarshal(in.Body, &req); err != nil {
-			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
-		}
-	}
-
-	key := redisKey("suno", "upload_session", sessionID)
-	var rec sunoUploadSessionRecord
-	ok, err := d.loadDriverJSON(ctx, key, &rec)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return v0DriverError(http.StatusNotFound, "not_found", "Upload session not found or expired"), nil
-	}
-
-	cleanup := func() {
-		_ = d.store.Delete(ctx, rec.ObjectKey)
-		d.deleteDriverKey(ctx, key)
-	}
-
-	info, err := d.store.Stat(ctx, rec.ObjectKey)
-	if errors.Is(err, biz.ErrObjectNotFound) || (err == nil && info.Size == 0) {
-		return v0DriverError(http.StatusConflict, "upload_not_ready", "Uploaded file has not arrived yet"), nil
-	}
-	if err != nil {
-		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to inspect uploaded file"), nil
-	}
-	if info.Size > sunoMaxCiphertextBytes {
-		cleanup()
-		return v0DriverError(http.StatusRequestEntityTooLarge, "payload_too_large", "Uploaded file exceeds maximum allowed size"), nil
-	}
-
-	rc, err := d.store.Open(ctx, rec.ObjectKey)
-	if errors.Is(err, biz.ErrObjectNotFound) {
-		return v0DriverError(http.StatusConflict, "upload_not_ready", "Uploaded file has not arrived yet"), nil
-	}
-	if err != nil {
-		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to read uploaded file"), nil
-	}
-	fileBytes, readErr := io.ReadAll(io.LimitReader(rc, sunoMaxCiphertextBytes+1))
-	_ = rc.Close()
-	if readErr != nil {
-		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to read uploaded file"), nil
-	}
-	if len(fileBytes) == 0 {
-		return v0DriverError(http.StatusConflict, "upload_not_ready", "Uploaded file is empty"), nil
-	}
-	if len(fileBytes) > sunoMaxCiphertextBytes {
-		cleanup()
-		return v0DriverError(http.StatusRequestEntityTooLarge, "payload_too_large", "Uploaded file exceeds maximum allowed size"), nil
-	}
-
-	filename := strings.TrimSpace(req.Title)
-	if filename == "" {
-		filename = rec.Title
-	}
-	resp, uerr := d.uploadAudioBytes(ctx, in, fileBytes, filename)
-	if uerr != nil {
-		return nil, uerr
-	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		cleanup()
-	}
-	return resp, nil
-}
 
 // --- Audio Analysis (GET /api/gen/{id}/key + GET /api/gen/{id}/downbeats) ---
 

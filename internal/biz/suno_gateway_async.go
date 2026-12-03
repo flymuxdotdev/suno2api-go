@@ -90,7 +90,6 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		Operation:        route.Operation,
 		Model:            route.Model,
 		Status:           ClipUpstreamSubmitted,
-		Result:           importTaskResult(route, taskID),
 	}); err != nil {
 		log.Error("suno gateway persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue generation"), false
@@ -180,11 +179,6 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	if err != nil {
 		return err
 	}
-	// An import's downloaded file goes once the task no longer needs it,
-	// whichever way this delivery ends, a task already over included.
-	if payload.Route.Operation == SunoOperationImport {
-		defer uc.cleanupImportSource(ctx, payload)
-	}
 	if task.IsTerminal() {
 		return nil
 	}
@@ -264,13 +258,10 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		Route:       &route,
 	}
 
-	// An import first fetches its file and becomes the upload it stands
-	// for, before any account is chosen: a link that fails is the client's.
-	if route.Operation == SunoOperationImport {
-		handled, ierr := uc.prepareImport(ctx, payload, &req, attempts)
-		if handled {
-			return ierr
-		}
+	// An upload reads its file from storage: a file deleted since the
+	// request ends the task, the client's doing, before any account.
+	if route.Operation == SunoOperationUpload && uc.prepareUpload(ctx, payload, &req, attempts) {
+		return nil
 	}
 
 	// A voice_id names a gateway voice, not an upstream resource: the
@@ -374,10 +365,6 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 
 		effectiveModel := EffectiveAccountDisplayModel(acc, route.Model, route.RequiredModel)
 		clipOperation := route.Operation
-		if clipOperation == SunoOperationImport {
-			// Its clip is an uploaded one, as from POST /v0/audio/uploads.
-			clipOperation = "upload"
-		}
 		taskID := payload.TaskID
 		resources := make([]SunoResource, 0, len(upstreamClips))
 		finalClips := make([]SunoUsageClip, 0, len(upstreamClips))
@@ -1090,11 +1077,6 @@ func (uc *SunoGatewayUsecase) waitForSubmit(ctx context.Context, payload SunoSub
 func (uc *SunoGatewayUsecase) AbandonSubmission(ctx context.Context, payload SunoSubmitClipPayload, cause error) {
 	if uc == nil || uc.pipeline == nil || payload.TaskID == uuid.Nil {
 		return
-	}
-	if payload.Route.Operation == SunoOperationImport {
-		// Runs after the task is settled below, whichever way: the file
-		// fetched for the import goes once the task no longer needs it.
-		defer uc.cleanupImportSource(ctx, payload)
 	}
 	// The submission went through after all: a task accepted by Suno, or
 	// already closed, is left as it is.

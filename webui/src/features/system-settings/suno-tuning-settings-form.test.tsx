@@ -38,6 +38,7 @@ const SETTINGS = {
   voiceSlotReleaseThresholdPercent: 90,
   voiceDormantSweepIntervalSeconds: 0,
   voiceWaitTimeoutSeconds: 900,
+  fileIdleRetentionSeconds: 0,
 }
 
 describe('SunoTuningSettingsForm', () => {
@@ -107,5 +108,25 @@ describe('SunoTuningSettingsForm', () => {
     expect(body.voiceInstancesPerGroup).toBe(4)
     expect(body.voiceSlotReleaseThresholdPercent).toBe(90)
     expect(body.voiceWaitTimeoutSeconds).toBe(900)
+    expect(body.fileIdleRetentionSeconds).toBe(0)
+  })
+
+  it('sends the file idle cleanup in seconds, from days', async () => {
+    const screen = await render(
+      withQueryClient(
+        <SunoTuningSettingsForm settings={SETTINGS} readOnly={false} />
+      )
+    )
+    const files = screen.getByLabelText('Delete idle files after (days)')
+    await expect.element(files).toHaveValue('0')
+    await userEvent.clear(files)
+    await userEvent.type(files, '30')
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await vi.waitFor(() =>
+      expect(sdk.updateSunoTuningSettings).toHaveBeenCalledOnce()
+    )
+    const body = sdk.updateSunoTuningSettings.mock.calls[0][0].body
+    expect(body.fileIdleRetentionSeconds).toBe(30 * 86400)
   })
 })

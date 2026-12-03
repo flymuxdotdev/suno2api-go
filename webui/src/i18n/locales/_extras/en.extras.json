@@ -27,6 +27,7 @@
   "Get the authorization link": "Get the authorization link",
   "How requests pick an upstream account: priority or balanced, retries and failover, cooldowns after rate limits or captchas.": "How requests pick an upstream account: priority or balanced, retries and failover, cooldowns after rate limits or captchas.",
   "How to connect MCP": "How to connect MCP",
+  "Import": "Import",
   "Import a Suno account by OAuth or MCP, and set its group, weight and proxy.": "Import a Suno account by OAuth or MCP, and set its group, weight and proxy.",
   "Import tokens": "Import tokens",
   "Leave all unchecked to allow every model; select specific models to restrict this account.": "Leave all unchecked to allow every model; select specific models to restrict this account.",

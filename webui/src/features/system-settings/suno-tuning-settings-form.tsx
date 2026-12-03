@@ -41,10 +41,11 @@ const DEFAULT_TUNING: SunoTuningSettings = {
   voiceSlotReleaseThresholdPercent: 90,
   voiceDormantSweepIntervalSeconds: 0,
   voiceWaitTimeoutSeconds: 900,
+  fileIdleRetentionSeconds: 0,
 }
 
-// Voice idle and dormant times are days long and shown in days; the dormant
-// sweep is shown in hours. The API speaks seconds.
+// Voice idle and dormant times and the file idle cleanup are days long and
+// shown in days; the dormant sweep is shown in hours. The API speaks seconds.
 const DAY_SECONDS = 86400
 const HOUR_SECONDS = 3600
 
@@ -86,6 +87,7 @@ function toValues(s: SunoTuningSettings): TuningValues {
       HOUR_SECONDS
     ),
     voiceWaitTimeoutSeconds: String(s.voiceWaitTimeoutSeconds),
+    fileIdleRetentionSeconds: inUnit(s.fileIdleRetentionSeconds, DAY_SECONDS),
   }
 }
 
@@ -210,6 +212,11 @@ function toBody(v: TuningValues): SunoTuningSettings {
     voiceWaitTimeoutSeconds: parseIntOr(
       v.voiceWaitTimeoutSeconds,
       DEFAULT_TUNING.voiceWaitTimeoutSeconds
+    ),
+    fileIdleRetentionSeconds: secondsOr(
+      v.fileIdleRetentionSeconds,
+      DAY_SECONDS,
+      DEFAULT_TUNING.fileIdleRetentionSeconds
     ),
   }
 }
@@ -501,6 +508,19 @@ export function SunoTuningSettingsForm({
           mono
           hint={t(
             'How long a generation with a voice may wait for the voice to be rebuilt or restored before it ends as submit_timeout (>= submit timeout, at most 3600 s).'
+          )}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title={t('Files')}>
+        <TextField
+          control={form.control}
+          name='fileIdleRetentionSeconds'
+          label={t('Delete idle files after (days)')}
+          placeholder='0'
+          mono
+          hint={t(
+            'Files sent to POST /v0/files are kept until deleted. Set a number of days to delete files no upload, MIDI upload or voice recording has used for that long; each use starts the count again. 0 keeps them (otherwise 1–3650 days).'
           )}
         />
       </SettingsGroup>

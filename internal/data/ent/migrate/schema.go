@@ -247,6 +247,51 @@ var (
 			},
 		},
 	}
+	// SunoFilesColumns holds the columns for the "suno_files" table.
+	SunoFilesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by_key_id", Type: field.TypeUUID},
+		{Name: "status", Type: field.TypeString},
+		{Name: "source", Type: field.TypeString},
+		{Name: "filename", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "size", Type: field.TypeInt64, Default: 0},
+		{Name: "object_key", Type: field.TypeString},
+		{Name: "source_host", Type: field.TypeString, Default: ""},
+		{Name: "error_code", Type: field.TypeString, Default: ""},
+		{Name: "error_message", Type: field.TypeString, Size: 2147483647, Default: ""},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+		{Name: "upload_expires_at", Type: field.TypeTime, Nullable: true},
+	}
+	// SunoFilesTable holds the schema information for the "suno_files" table.
+	SunoFilesTable = &schema.Table{
+		Name:       "suno_files",
+		Columns:    SunoFilesColumns,
+		PrimaryKey: []*schema.Column{SunoFilesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "sunofile_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoFilesColumns[2]},
+			},
+			{
+				Name:    "sunofile_status_last_used_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoFilesColumns[4], SunoFilesColumns[12]},
+			},
+			{
+				Name:    "sunofile_status_upload_expires_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoFilesColumns[4], SunoFilesColumns[13]},
+			},
+			{
+				Name:    "sunofile_status_updated_at",
+				Unique:  false,
+				Columns: []*schema.Column{SunoFilesColumns[4], SunoFilesColumns[2]},
+			},
+		},
+	}
 	// SunoGroupsColumns holds the columns for the "suno_groups" table.
 	SunoGroupsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -812,6 +857,7 @@ var (
 		SunoAPIKeysTable,
 		SunoAccountsTable,
 		SunoClipsTable,
+		SunoFilesTable,
 		SunoGroupsTable,
 		SunoProxiesTable,
 		SunoResourcesTable,
@@ -847,6 +893,11 @@ func init() {
 	SunoClipsTable.Annotation.Checks = map[string]string{
 		"suno_clip_media_status":    "media_status IN ('pending', 'processing', 'ready', 'failed')",
 		"suno_clip_upstream_status": "upstream_status IN ('submitted', 'queued', 'streaming', 'complete', 'error', 'unknown')",
+	}
+	SunoFilesTable.Annotation = &entsql.Annotation{}
+	SunoFilesTable.Annotation.Checks = map[string]string{
+		"suno_file_source": "source IN ('upload', 'url', 'presigned')",
+		"suno_file_status": "status IN ('awaiting_upload', 'processing', 'ready', 'error')",
 	}
 	SunoGroupsTable.Annotation = &entsql.Annotation{}
 	SunoGroupsTable.Annotation.Checks = map[string]string{

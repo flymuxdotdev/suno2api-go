@@ -398,7 +398,7 @@ func TestSubmitCompatLyricsFailureAbandonAndEnqueueError(t *testing.T) {
 			t.Fatalf("SubmitCompatLyrics returned error: %+v", errResp)
 		}
 		err := f.uc.ProcessCompatLyrics(ctx, queue.compatLyrics[0])
-		var retry *compatLyricsRetryError
+		var retry *asyncTaskRetryError
 		if !errors.As(err, &retry) {
 			t.Fatalf("ProcessCompatLyrics err = %v; want a retry for asynq", err)
 		}
@@ -431,7 +431,7 @@ func TestSubmitCompatLyricsFailureAbandonAndEnqueueError(t *testing.T) {
 			t.Fatalf("SubmitCompatLyrics returned error: %+v", errResp)
 		}
 		_ = f.accRepo.SetCooldown(ctx, acc.ID, time.Now().Add(time.Hour), cooldownRateLimited)
-		var retry *compatLyricsRetryError
+		var retry *asyncTaskRetryError
 		if err := f.uc.ProcessCompatLyrics(ctx, queue.compatLyrics[0]); !errors.As(err, &retry) {
 			t.Fatalf("ProcessCompatLyrics err = %v; want a retry for asynq", err)
 		}

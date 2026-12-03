@@ -27,6 +27,7 @@
   "Get the authorization link": "获取授权链接",
   "How requests pick an upstream account: priority or balanced, retries and failover, cooldowns after rate limits or captchas.": "请求如何选择上游账号：优先级或均衡分配、重试与故障转移，以及触发限流或验证码后的冷却。",
   "How to connect MCP": "MCP 接入方式",
+  "Import": "导入",
   "Import a Suno account by OAuth or MCP, and set its group, weight and proxy.": "通过 OAuth 或 MCP 导入 Suno 账号，并设置分组、权重与代理。",
   "Import tokens": "手动导入 Token",
   "Leave all unchecked to allow every model; select specific models to restrict this account.": "全部不选表示允许全部模型；勾选指定模型可将此账号限制在所选范围内。",

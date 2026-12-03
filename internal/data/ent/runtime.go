@@ -11,6 +11,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunofile"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
@@ -301,6 +302,49 @@ func init() {
 	sunoclipDescID := sunoclipMixinFields0[0].Descriptor()
 	// sunoclip.DefaultID holds the default value on creation for the id field.
 	sunoclip.DefaultID = sunoclipDescID.Default.(func() uuid.UUID)
+	sunofileMixin := schema.SunoFile{}.Mixin()
+	sunofileMixinFields0 := sunofileMixin[0].Fields()
+	_ = sunofileMixinFields0
+	sunofileMixinFields1 := sunofileMixin[1].Fields()
+	_ = sunofileMixinFields1
+	sunofileFields := schema.SunoFile{}.Fields()
+	_ = sunofileFields
+	// sunofileDescCreatedAt is the schema descriptor for created_at field.
+	sunofileDescCreatedAt := sunofileMixinFields1[0].Descriptor()
+	// sunofile.DefaultCreatedAt holds the default value on creation for the created_at field.
+	sunofile.DefaultCreatedAt = sunofileDescCreatedAt.Default.(func() time.Time)
+	// sunofileDescUpdatedAt is the schema descriptor for updated_at field.
+	sunofileDescUpdatedAt := sunofileMixinFields1[1].Descriptor()
+	// sunofile.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	sunofile.DefaultUpdatedAt = sunofileDescUpdatedAt.Default.(func() time.Time)
+	// sunofile.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	sunofile.UpdateDefaultUpdatedAt = sunofileDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// sunofileDescFilename is the schema descriptor for filename field.
+	sunofileDescFilename := sunofileFields[3].Descriptor()
+	// sunofile.DefaultFilename holds the default value on creation for the filename field.
+	sunofile.DefaultFilename = sunofileDescFilename.Default.(string)
+	// sunofile.FilenameValidator is a validator for the "filename" field. It is called by the builders before save.
+	sunofile.FilenameValidator = sunofileDescFilename.Validators[0].(func(string) error)
+	// sunofileDescSize is the schema descriptor for size field.
+	sunofileDescSize := sunofileFields[4].Descriptor()
+	// sunofile.DefaultSize holds the default value on creation for the size field.
+	sunofile.DefaultSize = sunofileDescSize.Default.(int64)
+	// sunofileDescSourceHost is the schema descriptor for source_host field.
+	sunofileDescSourceHost := sunofileFields[6].Descriptor()
+	// sunofile.DefaultSourceHost holds the default value on creation for the source_host field.
+	sunofile.DefaultSourceHost = sunofileDescSourceHost.Default.(string)
+	// sunofileDescErrorCode is the schema descriptor for error_code field.
+	sunofileDescErrorCode := sunofileFields[7].Descriptor()
+	// sunofile.DefaultErrorCode holds the default value on creation for the error_code field.
+	sunofile.DefaultErrorCode = sunofileDescErrorCode.Default.(string)
+	// sunofileDescErrorMessage is the schema descriptor for error_message field.
+	sunofileDescErrorMessage := sunofileFields[8].Descriptor()
+	// sunofile.DefaultErrorMessage holds the default value on creation for the error_message field.
+	sunofile.DefaultErrorMessage = sunofileDescErrorMessage.Default.(string)
+	// sunofileDescID is the schema descriptor for id field.
+	sunofileDescID := sunofileMixinFields0[0].Descriptor()
+	// sunofile.DefaultID holds the default value on creation for the id field.
+	sunofile.DefaultID = sunofileDescID.Default.(func() uuid.UUID)
 	sunogroupMixin := schema.SunoGroup{}.Mixin()
 	sunogroupMixinFields0 := sunogroupMixin[0].Fields()
 	_ = sunogroupMixinFields0

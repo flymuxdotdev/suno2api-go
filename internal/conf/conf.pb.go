@@ -412,6 +412,10 @@ type Server_Worker struct {
 	// charged) again by another replica, so this must outlast the longest
 	// submit attempt. Default 200s; at least 200s.
 	ShutdownTimeout *durationpb.Duration `protobuf:"bytes,3,opt,name=shutdown_timeout,json=shutdownTimeout,proto3" json:"shutdown_timeout,omitempty"`
+	// File tasks (POST /v0/files link downloads and upload promotions)
+	// processed at once, on workers of their own so they never wait behind
+	// Suno submissions. Default 4.
+	FileConcurrency int32 `protobuf:"varint,4,opt,name=file_concurrency,json=fileConcurrency,proto3" json:"file_concurrency,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -465,6 +469,13 @@ func (x *Server_Worker) GetShutdownTimeout() *durationpb.Duration {
 		return x.ShutdownTimeout
 	}
 	return nil
+}
+
+func (x *Server_Worker) GetFileConcurrency() int32 {
+	if x != nil {
+		return x.FileConcurrency
+	}
+	return 0
 }
 
 type Data_Database struct {
@@ -715,7 +726,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\n" +
 	"secret_key\x18\x01 \x01(\tR\tsecretKey\x12.\n" +
 	"\x13session_cookie_name\x18\x03 \x01(\tR\x11sessionCookieName\x12#\n" +
-	"\rcookie_secure\x18\x05 \x01(\bR\fcookieSecure\"\x99\x04\n" +
+	"\rcookie_secure\x18\x05 \x01(\bR\fcookieSecure\"\xc4\x04\n" +
 	"\x06Server\x12+\n" +
 	"\x04http\x18\x01 \x01(\v2\x17.kratos.api.Server.HTTPR\x04http\x121\n" +
 	"\x06worker\x18\x04 \x01(\v2\x19.kratos.api.Server.WorkerR\x06worker\x124\n" +
@@ -728,11 +739,12 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\aMetrics\x12\x18\n" +
 	"\anetwork\x18\x01 \x01(\tR\anetwork\x12\x12\n" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\x12\x12\n" +
-	"\x04path\x18\x03 \x01(\tR\x04path\x1a\x8a\x01\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x1a\xb5\x01\n" +
 	"\x06Worker\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12 \n" +
 	"\vconcurrency\x18\x02 \x01(\x05R\vconcurrency\x12D\n" +
-	"\x10shutdown_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x0fshutdownTimeoutJ\x04\b\x02\x10\x03R\x04grpc\"\xe5\x05\n" +
+	"\x10shutdown_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x0fshutdownTimeout\x12)\n" +
+	"\x10file_concurrency\x18\x04 \x01(\x05R\x0ffileConcurrencyJ\x04\b\x02\x10\x03R\x04grpc\"\xe5\x05\n" +
 	"\x04Data\x125\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x19.kratos.api.Data.DatabaseR\bdatabase\x12,\n" +
 	"\x05redis\x18\x02 \x01(\v2\x16.kratos.api.Data.RedisR\x05redis\x1as\n" +

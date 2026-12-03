@@ -69,6 +69,18 @@ func (f SunoClipFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, er
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoClipMutation", m)
 }
 
+// The SunoFileFunc type is an adapter to allow the use of ordinary
+// function as SunoFile mutator.
+type SunoFileFunc func(context.Context, *ent.SunoFileMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f SunoFileFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.SunoFileMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.SunoFileMutation", m)
+}
+
 // The SunoGroupFunc type is an adapter to allow the use of ordinary
 // function as SunoGroup mutator.
 type SunoGroupFunc func(context.Context, *ent.SunoGroupMutation) (ent.Value, error)

@@ -35,12 +35,11 @@ const (
 	SunoV0GatewayService_V0GetAudioAnalysis_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0GetAudioAnalysis"
 	SunoV0GatewayService_V0GetLyricsAlignment_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0GetLyricsAlignment"
 	SunoV0GatewayService_V0GetAudioWaveform_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0GetAudioWaveform"
+	SunoV0GatewayService_V0CreateFile_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0CreateFile"
+	SunoV0GatewayService_V0GetFile_FullMethodName                 = "/suno.v0.SunoV0GatewayService/V0GetFile"
+	SunoV0GatewayService_V0DeleteFile_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0DeleteFile"
 	SunoV0GatewayService_V0UploadAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
-	SunoV0GatewayService_V0CreateUploadSession_FullMethodName     = "/suno.v0.SunoV0GatewayService/V0CreateUploadSession"
-	SunoV0GatewayService_V0CompleteUploadSession_FullMethodName   = "/suno.v0.SunoV0GatewayService/V0CompleteUploadSession"
-	SunoV0GatewayService_V0ImportAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0ImportAudio"
 	SunoV0GatewayService_V0CreateMIDIUpload_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0CreateMIDIUpload"
-	SunoV0GatewayService_V0CompleteMIDIUpload_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0CompleteMIDIUpload"
 	SunoV0GatewayService_V0CreateSounds_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateSounds"
 	SunoV0GatewayService_V0CreateSpeech_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateSpeech"
 	SunoV0GatewayService_V0CreateLyrics_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateLyrics"
@@ -239,51 +238,48 @@ type SunoV0GatewayServiceClient interface {
 	// Suno is still preparing them, or `unavailable` when no waveform data exists
 	// upstream.
 	V0GetAudioWaveform(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0AudioWaveformResponse, error)
-	// Uploads an audio file as `multipart/form-data`: the `file` part with the
-	// binary content, plus an optional `title`. Returns a submission receipt;
-	// poll `GET /v0/audio/{id}`.
+	// **Gateway extension.** Stores a file in the gateway for the operations
+	// that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,
+	// `POST /v0/voices/recordings`), which take its `id` as `file_id`. Three
+	// ways, one per request:
 	//
-	// Suno validates the audio afterwards: an unsupported file ends with
-	// `status: "error"` and the reason in `error`.
-	V0UploadAudio(ctx context.Context, in *V0UploadAudioRequest, opts ...grpc.CallOption) (*V0UploadClipResponse, error)
-	// Starts an upload whose file goes straight to storage rather than through
-	// the request body. Use it for files too large to send inline.
+	//   - **Inline**: `multipart/form-data` with the `file` part, at most 32 MiB.
+	//     The file is `ready` in the reply.
+	//   - **From a link**: JSON `{"file_url": "https://..."}`. The gateway
+	//     downloads it at once (a signed link may expire soon) and the file is
+	//     `processing` until it is `ready` or `error`. Only public `http` and
+	//     `https` addresses on ports 80 and 443 are fetched. A link that answers
+	//     401, 403, 404 or 410 fails at once; a busy one is tried again for up to
+	//     10 minutes.
+	//   - **Large files**: JSON `{}`. The reply holds an `upload_url`; send the
+	//     raw bytes to it in one HTTP `PUT` before `upload_expires_at`, then poll
+	//     `GET /v0/files/{id}` until the file is `ready`. Writing the
+	//     `upload_url` again after that changes nothing.
 	//
-	// The response holds the clip `id` the upload will become and two ways to
-	// send the file, each good for one file for one hour:
-	// - `upload_url`: send the raw file bytes in one HTTP `PUT`.
-	// - `upload_page_url`: a page where the user picks the file in a browser.
+	// A file may be at most 80 MiB. It is kept until deleted, or, when the
+	// operator turns on idle cleanup, until it has not been used for that long.
+	// It belongs to no API key: its `id` is what grants use of it, so keep it
+	// private. The gateway never serves a file's bytes back.
+	V0CreateFile(ctx context.Context, in *V0CreateFileRequest, opts ...grpc.CallOption) (*V0File, error)
+	// **Gateway extension.** Retrieves a file's state.
+	V0GetFile(ctx context.Context, in *V0FileIDRequest, opts ...grpc.CallOption) (*V0File, error)
+	// **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
+	// uploads and voice recordings already made from it stay.
+	V0DeleteFile(ctx context.Context, in *V0FileIDRequest, opts ...grpc.CallOption) (*V0DeleteFileResponse, error)
+	// Uploads an audio file to Suno as a clip, from a `ready` file
+	// (`POST /v0/files`). Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`:
+	// its single clip is the uploaded audio, whose `id` is a real Suno clip ID
+	// usable like any other. `title` becomes the clip's title.
 	//
-	// Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`.
-	V0CreateUploadSession(ctx context.Context, in *V0UploadSessionRequest, opts ...grpc.CallOption) (*V0UploadSessionResponse, error)
-	// Starts processing the file sent to an upload session, exactly as
-	// `POST /v0/audio/uploads` would. Returns `409` while no file has arrived or
-	// the first call is still running. Poll `GET /v0/audio/{id}`.
-	V0CompleteUploadSession(ctx context.Context, in *V0UploadSessionCompleteRequest, opts ...grpc.CallOption) (*V0UploadClipResponse, error)
-	// **Gateway extension.** Imports an audio file from a public link: the
-	// gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`
-	// would. Only public `http` and `https` addresses are fetched (never a
-	// private, loopback or link-local one, nor through a redirect to one), and
-	// the file may be at most 80 MiB.
-	//
-	// Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On
-	// success its single clip is the uploaded audio, whose `id` is a real Suno
-	// clip ID usable like any other. A link that cannot be fetched or is not
-	// audio ends the task with `status: "error"` and an `error` that starts
-	// with why, e.g. `source_not_found`, `source_too_large`,
-	// `source_not_audio` or `source_blocked_address`. Costs no credits.
-	V0ImportAudio(ctx context.Context, in *V0ImportAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
-	// Starts uploading a MIDI file (.mid or .midi, at most `max_bytes`) that a
-	// song can play from.
-	//
-	// Send the raw MIDI bytes to `upload_url` in one HTTP `PUT`, then call
-	// `POST /v0/midi/uploads/{id}/complete`. `upload_url` is a one-time gateway
-	// storage URL valid until `expires_at`.
-	V0CreateMIDIUpload(ctx context.Context, in *V0MIDIUploadRequest, opts ...grpc.CallOption) (*V0MIDIUploadResponse, error)
-	// Finishes a MIDI upload once its file is sent. The file must be a MIDI score
-	// with notes; anything else is a `400`, and a file not sent yet is a `409`.
-	// Returns the `midi_upload_id` to pass to `POST /v0/audio`.
-	V0CompleteMIDIUpload(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0MIDIUploadCompleteResponse, error)
+	// Suno checks the audio: an unsupported file ends the task with
+	// `status: "error"` and the reason in `error`. Costs no credits.
+	V0UploadAudio(ctx context.Context, in *V0UploadAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
+	// Uploads a MIDI score (at most 256 KiB) that a song can play from, from a
+	// `ready` file (`POST /v0/files`). Returns a `task_id` receipt; poll
+	// `GET /v0/tasks/{id}` and pass its `midi_upload.midi_upload_id` to
+	// `POST /v0/audio`. A file that is not a MIDI score with notes ends the
+	// task with `status: "error"`.
+	V0CreateMIDIUpload(ctx context.Context, in *V0MIDIUploadRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
 	// Generates two short sound effects, one-shots or loops, from a description.
 	// Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` for the generated
 	// clips. The model is chosen for you and the length is up to the model.
@@ -332,8 +328,8 @@ type SunoV0GatewayServiceClient interface {
 	// queues vocal extraction asynchronously: the customer's voice sample
 	// (`recording_type` `source`, the default), or the recording of the
 	// verification phrase (`recording_type` `verification`, which requires
-	// `voice_recording_id` naming the source recording). Sent as
-	// `multipart/form-data`.
+	// `voice_recording_id` naming the source recording). The audio is a
+	// `ready` file (`POST /v0/files`), named by `file_id`.
 	//
 	// Returns a `task_id` immediately after validating the audio; poll
 	// `GET /v0/tasks/{id}` until `status` is `complete` and read
@@ -550,9 +546,39 @@ func (c *sunoV0GatewayServiceClient) V0GetAudioWaveform(ctx context.Context, in 
 	return out, nil
 }
 
-func (c *sunoV0GatewayServiceClient) V0UploadAudio(ctx context.Context, in *V0UploadAudioRequest, opts ...grpc.CallOption) (*V0UploadClipResponse, error) {
+func (c *sunoV0GatewayServiceClient) V0CreateFile(ctx context.Context, in *V0CreateFileRequest, opts ...grpc.CallOption) (*V0File, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0UploadClipResponse)
+	out := new(V0File)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateFile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0GetFile(ctx context.Context, in *V0FileIDRequest, opts ...grpc.CallOption) (*V0File, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0File)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0GetFile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0DeleteFile(ctx context.Context, in *V0FileIDRequest, opts ...grpc.CallOption) (*V0DeleteFileResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0DeleteFileResponse)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0DeleteFile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *sunoV0GatewayServiceClient) V0UploadAudio(ctx context.Context, in *V0UploadAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(V0SubmissionResponse)
 	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0UploadAudio_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -560,50 +586,10 @@ func (c *sunoV0GatewayServiceClient) V0UploadAudio(ctx context.Context, in *V0Up
 	return out, nil
 }
 
-func (c *sunoV0GatewayServiceClient) V0CreateUploadSession(ctx context.Context, in *V0UploadSessionRequest, opts ...grpc.CallOption) (*V0UploadSessionResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0UploadSessionResponse)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateUploadSession_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoV0GatewayServiceClient) V0CompleteUploadSession(ctx context.Context, in *V0UploadSessionCompleteRequest, opts ...grpc.CallOption) (*V0UploadClipResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0UploadClipResponse)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CompleteUploadSession_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoV0GatewayServiceClient) V0ImportAudio(ctx context.Context, in *V0ImportAudioRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error) {
+func (c *sunoV0GatewayServiceClient) V0CreateMIDIUpload(ctx context.Context, in *V0MIDIUploadRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0SubmissionResponse)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0ImportAudio_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoV0GatewayServiceClient) V0CreateMIDIUpload(ctx context.Context, in *V0MIDIUploadRequest, opts ...grpc.CallOption) (*V0MIDIUploadResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0MIDIUploadResponse)
 	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateMIDIUpload_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoV0GatewayServiceClient) V0CompleteMIDIUpload(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0MIDIUploadCompleteResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0MIDIUploadCompleteResponse)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CompleteMIDIUpload_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -905,51 +891,48 @@ type SunoV0GatewayServiceServer interface {
 	// Suno is still preparing them, or `unavailable` when no waveform data exists
 	// upstream.
 	V0GetAudioWaveform(context.Context, *V0ClipIDRequest) (*V0AudioWaveformResponse, error)
-	// Uploads an audio file as `multipart/form-data`: the `file` part with the
-	// binary content, plus an optional `title`. Returns a submission receipt;
-	// poll `GET /v0/audio/{id}`.
+	// **Gateway extension.** Stores a file in the gateway for the operations
+	// that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,
+	// `POST /v0/voices/recordings`), which take its `id` as `file_id`. Three
+	// ways, one per request:
 	//
-	// Suno validates the audio afterwards: an unsupported file ends with
-	// `status: "error"` and the reason in `error`.
-	V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0UploadClipResponse, error)
-	// Starts an upload whose file goes straight to storage rather than through
-	// the request body. Use it for files too large to send inline.
+	//   - **Inline**: `multipart/form-data` with the `file` part, at most 32 MiB.
+	//     The file is `ready` in the reply.
+	//   - **From a link**: JSON `{"file_url": "https://..."}`. The gateway
+	//     downloads it at once (a signed link may expire soon) and the file is
+	//     `processing` until it is `ready` or `error`. Only public `http` and
+	//     `https` addresses on ports 80 and 443 are fetched. A link that answers
+	//     401, 403, 404 or 410 fails at once; a busy one is tried again for up to
+	//     10 minutes.
+	//   - **Large files**: JSON `{}`. The reply holds an `upload_url`; send the
+	//     raw bytes to it in one HTTP `PUT` before `upload_expires_at`, then poll
+	//     `GET /v0/files/{id}` until the file is `ready`. Writing the
+	//     `upload_url` again after that changes nothing.
 	//
-	// The response holds the clip `id` the upload will become and two ways to
-	// send the file, each good for one file for one hour:
-	// - `upload_url`: send the raw file bytes in one HTTP `PUT`.
-	// - `upload_page_url`: a page where the user picks the file in a browser.
+	// A file may be at most 80 MiB. It is kept until deleted, or, when the
+	// operator turns on idle cleanup, until it has not been used for that long.
+	// It belongs to no API key: its `id` is what grants use of it, so keep it
+	// private. The gateway never serves a file's bytes back.
+	V0CreateFile(context.Context, *V0CreateFileRequest) (*V0File, error)
+	// **Gateway extension.** Retrieves a file's state.
+	V0GetFile(context.Context, *V0FileIDRequest) (*V0File, error)
+	// **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
+	// uploads and voice recordings already made from it stay.
+	V0DeleteFile(context.Context, *V0FileIDRequest) (*V0DeleteFileResponse, error)
+	// Uploads an audio file to Suno as a clip, from a `ready` file
+	// (`POST /v0/files`). Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`:
+	// its single clip is the uploaded audio, whose `id` is a real Suno clip ID
+	// usable like any other. `title` becomes the clip's title.
 	//
-	// Once the file is sent, call `POST /v0/audio/upload-sessions/{id}/complete`.
-	V0CreateUploadSession(context.Context, *V0UploadSessionRequest) (*V0UploadSessionResponse, error)
-	// Starts processing the file sent to an upload session, exactly as
-	// `POST /v0/audio/uploads` would. Returns `409` while no file has arrived or
-	// the first call is still running. Poll `GET /v0/audio/{id}`.
-	V0CompleteUploadSession(context.Context, *V0UploadSessionCompleteRequest) (*V0UploadClipResponse, error)
-	// **Gateway extension.** Imports an audio file from a public link: the
-	// gateway downloads it and uploads it to Suno as `POST /v0/audio/uploads`
-	// would. Only public `http` and `https` addresses are fetched (never a
-	// private, loopback or link-local one, nor through a redirect to one), and
-	// the file may be at most 80 MiB.
-	//
-	// Returns a `task_id` receipt at once; poll `GET /v0/tasks/{id}`. On
-	// success its single clip is the uploaded audio, whose `id` is a real Suno
-	// clip ID usable like any other. A link that cannot be fetched or is not
-	// audio ends the task with `status: "error"` and an `error` that starts
-	// with why, e.g. `source_not_found`, `source_too_large`,
-	// `source_not_audio` or `source_blocked_address`. Costs no credits.
-	V0ImportAudio(context.Context, *V0ImportAudioRequest) (*V0SubmissionResponse, error)
-	// Starts uploading a MIDI file (.mid or .midi, at most `max_bytes`) that a
-	// song can play from.
-	//
-	// Send the raw MIDI bytes to `upload_url` in one HTTP `PUT`, then call
-	// `POST /v0/midi/uploads/{id}/complete`. `upload_url` is a one-time gateway
-	// storage URL valid until `expires_at`.
-	V0CreateMIDIUpload(context.Context, *V0MIDIUploadRequest) (*V0MIDIUploadResponse, error)
-	// Finishes a MIDI upload once its file is sent. The file must be a MIDI score
-	// with notes; anything else is a `400`, and a file not sent yet is a `409`.
-	// Returns the `midi_upload_id` to pass to `POST /v0/audio`.
-	V0CompleteMIDIUpload(context.Context, *V0ClipIDRequest) (*V0MIDIUploadCompleteResponse, error)
+	// Suno checks the audio: an unsupported file ends the task with
+	// `status: "error"` and the reason in `error`. Costs no credits.
+	V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0SubmissionResponse, error)
+	// Uploads a MIDI score (at most 256 KiB) that a song can play from, from a
+	// `ready` file (`POST /v0/files`). Returns a `task_id` receipt; poll
+	// `GET /v0/tasks/{id}` and pass its `midi_upload.midi_upload_id` to
+	// `POST /v0/audio`. A file that is not a MIDI score with notes ends the
+	// task with `status: "error"`.
+	V0CreateMIDIUpload(context.Context, *V0MIDIUploadRequest) (*V0SubmissionResponse, error)
 	// Generates two short sound effects, one-shots or loops, from a description.
 	// Returns a `task_id` receipt; poll `GET /v0/tasks/{id}` for the generated
 	// clips. The model is chosen for you and the length is up to the model.
@@ -998,8 +981,8 @@ type SunoV0GatewayServiceServer interface {
 	// queues vocal extraction asynchronously: the customer's voice sample
 	// (`recording_type` `source`, the default), or the recording of the
 	// verification phrase (`recording_type` `verification`, which requires
-	// `voice_recording_id` naming the source recording). Sent as
-	// `multipart/form-data`.
+	// `voice_recording_id` naming the source recording). The audio is a
+	// `ready` file (`POST /v0/files`), named by `file_id`.
 	//
 	// Returns a `task_id` immediately after validating the audio; poll
 	// `GET /v0/tasks/{id}` until `status` is `complete` and read
@@ -1104,23 +1087,20 @@ func (UnimplementedSunoV0GatewayServiceServer) V0GetLyricsAlignment(context.Cont
 func (UnimplementedSunoV0GatewayServiceServer) V0GetAudioWaveform(context.Context, *V0ClipIDRequest) (*V0AudioWaveformResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0GetAudioWaveform not implemented")
 }
-func (UnimplementedSunoV0GatewayServiceServer) V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0UploadClipResponse, error) {
+func (UnimplementedSunoV0GatewayServiceServer) V0CreateFile(context.Context, *V0CreateFileRequest) (*V0File, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0CreateFile not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0GetFile(context.Context, *V0FileIDRequest) (*V0File, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0GetFile not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0DeleteFile(context.Context, *V0FileIDRequest) (*V0DeleteFileResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method V0DeleteFile not implemented")
+}
+func (UnimplementedSunoV0GatewayServiceServer) V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0UploadAudio not implemented")
 }
-func (UnimplementedSunoV0GatewayServiceServer) V0CreateUploadSession(context.Context, *V0UploadSessionRequest) (*V0UploadSessionResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method V0CreateUploadSession not implemented")
-}
-func (UnimplementedSunoV0GatewayServiceServer) V0CompleteUploadSession(context.Context, *V0UploadSessionCompleteRequest) (*V0UploadClipResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method V0CompleteUploadSession not implemented")
-}
-func (UnimplementedSunoV0GatewayServiceServer) V0ImportAudio(context.Context, *V0ImportAudioRequest) (*V0SubmissionResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method V0ImportAudio not implemented")
-}
-func (UnimplementedSunoV0GatewayServiceServer) V0CreateMIDIUpload(context.Context, *V0MIDIUploadRequest) (*V0MIDIUploadResponse, error) {
+func (UnimplementedSunoV0GatewayServiceServer) V0CreateMIDIUpload(context.Context, *V0MIDIUploadRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateMIDIUpload not implemented")
-}
-func (UnimplementedSunoV0GatewayServiceServer) V0CompleteMIDIUpload(context.Context, *V0ClipIDRequest) (*V0MIDIUploadCompleteResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method V0CompleteMIDIUpload not implemented")
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateSounds(context.Context, *V0CreateSoundsRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateSounds not implemented")
@@ -1464,6 +1444,60 @@ func _SunoV0GatewayService_V0GetAudioWaveform_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SunoV0GatewayService_V0CreateFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0CreateFileRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0CreateFile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0CreateFile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0CreateFile(ctx, req.(*V0CreateFileRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0GetFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0FileIDRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0GetFile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0GetFile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0GetFile(ctx, req.(*V0FileIDRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SunoV0GatewayService_V0DeleteFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(V0FileIDRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SunoV0GatewayServiceServer).V0DeleteFile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SunoV0GatewayService_V0DeleteFile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SunoV0GatewayServiceServer).V0DeleteFile(ctx, req.(*V0FileIDRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _SunoV0GatewayService_V0UploadAudio_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(V0UploadAudioRequest)
 	if err := dec(in); err != nil {
@@ -1482,60 +1516,6 @@ func _SunoV0GatewayService_V0UploadAudio_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
-func _SunoV0GatewayService_V0CreateUploadSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(V0UploadSessionRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoV0GatewayServiceServer).V0CreateUploadSession(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoV0GatewayService_V0CreateUploadSession_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0CreateUploadSession(ctx, req.(*V0UploadSessionRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _SunoV0GatewayService_V0CompleteUploadSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(V0UploadSessionCompleteRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoV0GatewayServiceServer).V0CompleteUploadSession(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoV0GatewayService_V0CompleteUploadSession_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0CompleteUploadSession(ctx, req.(*V0UploadSessionCompleteRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _SunoV0GatewayService_V0ImportAudio_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(V0ImportAudioRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoV0GatewayServiceServer).V0ImportAudio(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoV0GatewayService_V0ImportAudio_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0ImportAudio(ctx, req.(*V0ImportAudioRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _SunoV0GatewayService_V0CreateMIDIUpload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(V0MIDIUploadRequest)
 	if err := dec(in); err != nil {
@@ -1550,24 +1530,6 @@ func _SunoV0GatewayService_V0CreateMIDIUpload_Handler(srv interface{}, ctx conte
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(SunoV0GatewayServiceServer).V0CreateMIDIUpload(ctx, req.(*V0MIDIUploadRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _SunoV0GatewayService_V0CompleteMIDIUpload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(V0ClipIDRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoV0GatewayServiceServer).V0CompleteMIDIUpload(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoV0GatewayService_V0CompleteMIDIUpload_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0CompleteMIDIUpload(ctx, req.(*V0ClipIDRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1842,28 +1804,24 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _SunoV0GatewayService_V0GetAudioWaveform_Handler,
 		},
 		{
+			MethodName: "V0CreateFile",
+			Handler:    _SunoV0GatewayService_V0CreateFile_Handler,
+		},
+		{
+			MethodName: "V0GetFile",
+			Handler:    _SunoV0GatewayService_V0GetFile_Handler,
+		},
+		{
+			MethodName: "V0DeleteFile",
+			Handler:    _SunoV0GatewayService_V0DeleteFile_Handler,
+		},
+		{
 			MethodName: "V0UploadAudio",
 			Handler:    _SunoV0GatewayService_V0UploadAudio_Handler,
 		},
 		{
-			MethodName: "V0CreateUploadSession",
-			Handler:    _SunoV0GatewayService_V0CreateUploadSession_Handler,
-		},
-		{
-			MethodName: "V0CompleteUploadSession",
-			Handler:    _SunoV0GatewayService_V0CompleteUploadSession_Handler,
-		},
-		{
-			MethodName: "V0ImportAudio",
-			Handler:    _SunoV0GatewayService_V0ImportAudio_Handler,
-		},
-		{
 			MethodName: "V0CreateMIDIUpload",
 			Handler:    _SunoV0GatewayService_V0CreateMIDIUpload_Handler,
-		},
-		{
-			MethodName: "V0CompleteMIDIUpload",
-			Handler:    _SunoV0GatewayService_V0CompleteMIDIUpload_Handler,
 		},
 		{
 			MethodName: "V0CreateSounds",

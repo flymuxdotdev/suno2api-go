@@ -50,7 +50,8 @@ const OPERATION_WEIGHT: Record<SunoOperation, number> = {
   stems: 6,
   midi: 3,
   export: 4,
-  import: 2,
+  upload: 2,
+  midi_upload: 1,
   sounds: 3,
   speech: 2,
   test_generate: 2,
@@ -160,11 +161,18 @@ const OPERATION_SHAPE: Record<SunoOperation, OperationShape> = {
     seconds: [4, 22],
     task: false,
   },
-  import: {
-    endpoint: 'POST /v0/audio/imports',
+  upload: {
+    endpoint: 'POST /v0/audio/uploads',
     clips: 1,
     credits: 0,
     seconds: [10, 60],
+    task: true,
+  },
+  midi_upload: {
+    endpoint: 'POST /v0/midi/uploads',
+    clips: 0,
+    credits: 0,
+    seconds: [3, 15],
     task: true,
   },
   test_generate: {

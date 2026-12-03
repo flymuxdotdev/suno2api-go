@@ -23,10 +23,11 @@ type TaskService struct {
 	clips       *biz.SunoClipPipelineUsecase
 	gateway     *biz.SunoGatewayUsecase
 	voices      *biz.SunoVoiceUsecase
+	files       *biz.SunoFileUsecase
 }
 
-func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, accounts *biz.SunoAccountUsecase, clips *biz.SunoClipPipelineUsecase, gateway *biz.SunoGatewayUsecase, voices *biz.SunoVoiceUsecase) *TaskService {
-	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, accounts: accounts, clips: clips, gateway: gateway, voices: voices}
+func NewTaskService(mail *biz.MailUsecase, maintenance *biz.MaintenanceUsecase, proxies *biz.SunoProxyUsecase, accounts *biz.SunoAccountUsecase, clips *biz.SunoClipPipelineUsecase, gateway *biz.SunoGatewayUsecase, voices *biz.SunoVoiceUsecase, files *biz.SunoFileUsecase) *TaskService {
+	return &TaskService{mail: mail, maintenance: maintenance, proxies: proxies, accounts: accounts, clips: clips, gateway: gateway, voices: voices, files: files}
 }
 
 // Register adds every task handler to the worker's mux.
@@ -47,6 +48,54 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoVoiceFromAudio, s.processSunoVoiceFromAudio)
 	mux.HandleFunc(biz.TaskSunoSweepClips, s.sweepSunoClips)
 	mux.HandleFunc(biz.TaskSunoPruneVoiceRecordings, s.pruneVoiceEnrolment)
+	mux.HandleFunc(biz.TaskSunoMIDIUpload, s.processSunoMIDIUpload)
+	mux.HandleFunc(biz.TaskSunoFileFetch, s.fetchSunoFile)
+	mux.HandleFunc(biz.TaskSunoFilePromote, s.promoteSunoFile)
+	mux.HandleFunc(biz.TaskSunoFilePurge, s.purgeSunoFiles)
+}
+
+func (s *TaskService) processSunoMIDIUpload(ctx context.Context, t *asynq.Task) error {
+	if s.gateway == nil {
+		return nil
+	}
+	var p biz.SunoMIDIUploadPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.gateway.ProcessMIDIUpload(ctx, p)
+}
+
+func (s *TaskService) fetchSunoFile(ctx context.Context, t *asynq.Task) error {
+	if s.files == nil {
+		return nil
+	}
+	var p biz.SunoFileFetchPayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.files.ProcessFetch(ctx, p)
+}
+
+func (s *TaskService) promoteSunoFile(ctx context.Context, t *asynq.Task) error {
+	if s.files == nil {
+		return nil
+	}
+	var p biz.SunoFilePromotePayload
+	if err := json.Unmarshal(t.Payload(), &p); err != nil {
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	return s.files.ProcessPromote(ctx, p)
+}
+
+func (s *TaskService) purgeSunoFiles(ctx context.Context, _ *asynq.Task) error {
+	if s.files == nil {
+		return nil
+	}
+	n, err := s.files.PurgeExpired(ctx)
+	if n > 0 {
+		log.Info("suno files purged", "count", n)
+	}
+	return err
 }
 
 func (s *TaskService) sendEmail(ctx context.Context, t *asynq.Task) error {
@@ -294,6 +343,30 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		var p biz.SunoExportWAVPayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
 			s.gateway.AbandonExportWAV(fctx, p, err)
+		}
+	case biz.TaskSunoMIDIUpload:
+		if s.gateway == nil {
+			return
+		}
+		var p biz.SunoMIDIUploadPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.gateway.AbandonMIDIUpload(fctx, p, err)
+		}
+	case biz.TaskSunoFileFetch:
+		if s.files == nil {
+			return
+		}
+		var p biz.SunoFileFetchPayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.files.AbandonFetch(fctx, p, err)
+		}
+	case biz.TaskSunoFilePromote:
+		if s.files == nil {
+			return
+		}
+		var p biz.SunoFilePromotePayload
+		if json.Unmarshal(t.Payload(), &p) == nil {
+			s.files.AbandonPromote(fctx, p, err)
 		}
 	case biz.TaskSunoCompatLyrics:
 		if s.gateway == nil {

@@ -239,7 +239,7 @@ func (uc *SunoGatewayUsecase) ProcessCompatLyrics(ctx context.Context, p SunoCom
 			// Every account cooling down or busy is a moment, not an answer:
 			// asynq tries again, and once it gives up AbandonCompatLyrics
 			// fails the task.
-			return &compatLyricsRetryError{ErrType: UsageErrNoAccount, Message: msg}
+			return &asyncTaskRetryError{ErrType: UsageErrNoAccount, Message: msg}
 		}
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
@@ -331,20 +331,9 @@ func (uc *SunoGatewayUsecase) ProcessCompatLyrics(ctx context.Context, p SunoCom
 		if uc.logs != nil {
 			_ = uc.logs.UpdateByRequestID(sctx, p.RequestID, SunoUsageLogUpdate{Attempts: run.Attempts, HasAttempts: true})
 		}
-		return &compatLyricsRetryError{ErrType: errType, Message: errMsg}
+		return &asyncTaskRetryError{ErrType: errType, Message: errMsg}
 	}
 	return uc.failCompatLyricsTask(sctx, p, run.Account, run.Attempts, errType, errMsg)
-}
-
-// compatLyricsRetryError is a lyrics attempt that failed for the moment: the
-// task stays open for asynq's next attempt.
-type compatLyricsRetryError struct {
-	ErrType string
-	Message string
-}
-
-func (e *compatLyricsRetryError) Error() string {
-	return "suno compat lyrics will be retried: " + e.Message
 }
 
 // AbandonCompatLyrics marks an exhausted TaskSunoCompatLyrics task as failed so
@@ -355,7 +344,7 @@ func (uc *SunoGatewayUsecase) AbandonCompatLyrics(ctx context.Context, p SunoCom
 	}
 	msg := "Lyrics generation failed"
 	errType := UsageErrUpstreamError
-	var retry *compatLyricsRetryError
+	var retry *asyncTaskRetryError
 	if errors.As(err, &retry) {
 		errType, msg = retry.ErrType, retry.Message
 	} else if err != nil && strings.TrimSpace(err.Error()) != "" {

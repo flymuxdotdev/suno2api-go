@@ -7,13 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/netip"
 	"net/textproto"
 	"net/url"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -155,22 +153,8 @@ func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamReques
 		return d.handleUpsampleStyle(ctx, in)
 	case in.Method == http.MethodPost && path == "/v0/audio/uploads":
 		return d.handleUploadAudio(ctx, in)
-	case in.Method == http.MethodPost && path == "/v0/audio/upload-sessions":
-		return d.handleCreateUploadSession(ctx, in)
 	case in.Method == http.MethodPost && path == "/v0/midi/uploads":
-		return d.handleCreateMIDIUpload(ctx, in)
-
-	// /v0/audio/upload-sessions/{id}/complete
-	case len(segs) == 5 && segs[0] == "v0" && segs[1] == "audio" && segs[2] == "upload-sessions" && segs[4] == "complete":
-		if in.Method == http.MethodPost {
-			return d.handleCompleteUploadSession(ctx, in, segs[3])
-		}
-
-	// /v0/midi/uploads/{id}/complete
-	case len(segs) == 5 && segs[0] == "v0" && segs[1] == "midi" && segs[2] == "uploads" && segs[4] == "complete":
-		if in.Method == http.MethodPost {
-			return d.handleCompleteMIDIUpload(ctx, in, segs[3])
-		}
+		return d.handleUploadMIDI(ctx, in)
 
 	// /v0/audio/{id}
 	case len(segs) == 3 && segs[0] == "v0" && segs[1] == "audio":
@@ -1273,67 +1257,57 @@ type studioAudioUpload struct {
 	Fields map[string]string `json:"fields"`
 }
 
+// handleUploadAudio uploads the stored file in.UploadObjectKey (a file from
+// POST /v0/files) to Suno as a clip titled in.UploadTitle.
 func (d *sunoOAuthDriver) handleUploadAudio(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
-	if key := strings.TrimSpace(in.UploadObjectKey); key != "" {
-		return d.uploadAudioFromStore(ctx, in, key, in.UploadFilename)
+	key := strings.TrimSpace(in.UploadObjectKey)
+	if key == "" {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", "file_id is required"), nil
 	}
-	fileBytes, filename, err := parseIncomingMultipartAudio(in.ContentType, in.Body)
-	if err != nil {
-		return v0DriverError(http.StatusBadRequest, "invalid_request", err.Error()), nil
-	}
-	return d.uploadAudioBytes(ctx, in, fileBytes, filename)
+	return d.uploadAudioFromStore(ctx, in, key, in.UploadTitle)
 }
 
-func (d *sunoOAuthDriver) uploadAudioFromStore(ctx context.Context, in biz.SunoUpstreamRequest, key, filename string) (*biz.SunoUpstreamResponse, error) {
+func (d *sunoOAuthDriver) uploadAudioFromStore(ctx context.Context, in biz.SunoUpstreamRequest, key, title string) (*biz.SunoUpstreamResponse, error) {
 	if d.store == nil {
 		return v0DriverError(http.StatusServiceUnavailable, "storage_unavailable", "Object storage is not configured"), nil
 	}
 	info, err := d.store.Stat(ctx, key)
 	if err != nil {
-		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not stat imported audio"), nil
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not stat the file"), nil
 	}
 	if info == nil || info.Size <= 0 {
-		return v0DriverError(http.StatusBadRequest, "invalid_request", "Uploaded audio is empty"), nil
+		return v0DriverError(http.StatusBadRequest, "invalid_request", "The file is empty"), nil
 	}
 	rc, err := d.store.Open(ctx, key)
 	if err != nil {
-		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not open imported audio"), nil
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not open the file"), nil
 	}
 	head, rerr := io.ReadAll(io.LimitReader(rc, 512))
 	_ = rc.Close()
 	if rerr != nil {
-		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not read imported audio header"), nil
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not read the file"), nil
 	}
-	return d.uploadAudioStream(ctx, in, head, info.Size, filename, func() (io.ReadCloser, error) {
+	return d.uploadAudioStream(ctx, in, head, info.Size, title, func() (io.ReadCloser, error) {
 		return d.store.Open(ctx, key)
 	})
 }
 
-func (d *sunoOAuthDriver) uploadAudioBytes(ctx context.Context, in biz.SunoUpstreamRequest, fileBytes []byte, filename string) (*biz.SunoUpstreamResponse, error) {
-	head := fileBytes
-	if len(head) > 512 {
-		head = head[:512]
+// uploadAudioStream uploads audio to Suno as a clip titled title. Suno
+// works out the format from the content and takes only "mp3" or "m4a" as
+// the extension (live-checked 2026-12-03: WAV, FLAC and Ogg upload as
+// "mp3"), so the extension is "m4a" for an MP4 container and "mp3" for
+// anything else; nothing a client named the file decides it. Suno titles the
+// clip after the uploaded file's name without its extension.
+func (d *sunoOAuthDriver) uploadAudioStream(ctx context.Context, in biz.SunoUpstreamRequest, head []byte, size int64, title string, openAudio func() (io.ReadCloser, error)) (*biz.SunoUpstreamResponse, error) {
+	ext := "mp3"
+	if ct, ok := detectAudioContentType(head); ok && ct == "audio/mp4" {
+		ext = "m4a"
 	}
-	return d.uploadAudioStream(ctx, in, head, int64(len(fileBytes)), filename, func() (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(fileBytes)), nil
-	})
-}
-
-func (d *sunoOAuthDriver) uploadAudioStream(ctx context.Context, in biz.SunoUpstreamRequest, head []byte, size int64, filename string, openAudio func() (io.ReadCloser, error)) (*biz.SunoUpstreamResponse, error) {
-	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(filename)), ".")
-	if ext != "mp3" && ext != "m4a" {
-		if ct, ok := detectAudioContentType(head); ok && ct == "audio/mp4" {
-			ext = "m4a"
-		} else {
-			ext = "mp3"
-		}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "upload"
 	}
-	filename = strings.TrimSpace(filename)
-	if filename == "" {
-		filename = "upload." + ext
-	} else if filepath.Ext(filename) == "" {
-		filename += "." + ext
-	}
+	filename := title + "." + ext
 
 	doer, err := d.doerFor(in.ProxyURL)
 	if err != nil {
@@ -2020,33 +1994,6 @@ func normalizeStudioClipStatus(s string) string {
 	default:
 		return biz.ClipUpstreamSubmitted
 	}
-}
-
-func parseIncomingMultipartAudio(contentType string, body []byte) ([]byte, string, error) {
-	_, params, err := mime.ParseMediaType(contentType)
-	if err != nil || params["boundary"] == "" {
-		return nil, "", fmt.Errorf("invalid multipart content-type")
-	}
-	mr := multipart.NewReader(bytes.NewReader(body), params["boundary"])
-	for {
-		p, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, "", fmt.Errorf("read multipart upload: %w", err)
-		}
-		if p.FormName() == "file" {
-			data, rerr := io.ReadAll(p)
-			_ = p.Close()
-			if rerr != nil {
-				return nil, "", rerr
-			}
-			return data, strings.TrimSpace(p.FileName()), nil
-		}
-		_ = p.Close()
-	}
-	return nil, "", fmt.Errorf(`multipart field "file" is required`)
 }
 
 func writeS3UploadFields(form *multipart.Writer, fields map[string]string) error {

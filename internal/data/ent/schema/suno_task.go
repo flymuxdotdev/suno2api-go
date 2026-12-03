@@ -73,6 +73,12 @@ type SunoTaskLyricsResult struct {
 	Text   string `json:"text"`
 }
 
+// SunoTaskMIDIUploadResult records the Suno ID of a midi_upload task's
+// upload.
+type SunoTaskMIDIUploadResult struct {
+	MIDIUploadID string `json:"midi_upload_id"`
+}
+
 // SunoTaskResult stores typed output payloads for async tasks (voice_recording,
 // voice_from_audio, stems, midi, lyrics) in the JSONB result column of SunoTask.
 type SunoTaskResult struct {
@@ -81,6 +87,7 @@ type SunoTaskResult struct {
 	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
 	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
 	Lyrics            *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
+	MIDIUpload        *SunoTaskMIDIUploadResult     `json:"midi_upload,omitempty"`
 	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`
 }
 

@@ -464,6 +464,12 @@ export type SunoTuningSettings = {
      * >= clip_submit_timeout_seconds and <= 3600; default 900).
      */
     voiceWaitTimeoutSeconds: number;
+    /**
+     * Deletes a ready file (POST /v0/files) that no operation has used for this
+     * long (seconds; 0 = keep files until they are deleted, the default,
+     * otherwise 86400..315360000).
+     */
+    fileIdleRetentionSeconds: number;
 };
 
 export type SystemSettings = {
@@ -1116,6 +1122,24 @@ export type V0CreateAudioRequest = {
     idempotency_key?: string;
 };
 
+export type V0CreateFileRequest = {
+    /**
+     * The file's bytes, as the multipart/form-data part "file". Omit for a
+     * link or an upload_url.
+     */
+    file?: string;
+    /**
+     * File name of the multipart part, set by the gateway; kept for display
+     * only. Clients need not send it.
+     */
+    filename?: string;
+    /**
+     * Public http(s) link to download the file from, at most 2048 characters.
+     * Omit for an inline file or an upload_url.
+     */
+    file_url?: string;
+};
+
 /**
  * Standalone lyrics generation request (gateway extension).
  */
@@ -1375,6 +1399,10 @@ export type V0CreateVoiceVerificationRequest = {
     phrase_id: string;
 };
 
+export type V0DeleteFileResponse = {
+    [key: string]: unknown;
+};
+
 export type V0DownloadAudioRequest = {
     /**
      * "mp3" or "wav". Format of the file; defaults to "mp3".
@@ -1441,6 +1469,52 @@ export type V0ExtendAudioRequest = {
     vocal_gender?: string;
 };
 
+/**
+ * A file kept by the gateway (POST /v0/files).
+ */
+export type V0File = {
+    /**
+     * File ID: pass it as `file_id`. It is what grants use of the file.
+     */
+    id: string;
+    /**
+     * "awaiting_upload" (send the bytes to `upload_url`), "processing" (being
+     * downloaded or stored), "ready" (usable), or "error" (see `error`).
+     */
+    status: string;
+    /**
+     * Display name from the upload or the link, if any. Informational only.
+     */
+    filename: string;
+    /**
+     * Size in bytes. 0 until the file is ready.
+     */
+    size: number;
+    /**
+     * Creation time in RFC 3339 format.
+     */
+    created_at: string;
+    /**
+     * When an operation last used the file, in RFC 3339 format. Null until
+     * the first use.
+     */
+    last_used_at: string;
+    /**
+     * Why the file failed, starting with a code such as `source_not_found`,
+     * `source_too_large` or `upload_missing`. Null unless `status` is "error".
+     */
+    error: string;
+    /**
+     * URL to PUT the raw bytes to, for a file created without content.
+     * Present only in the reply that creates it.
+     */
+    upload_url?: string;
+    /**
+     * When `upload_url` stops working, in RFC 3339 format.
+     */
+    upload_expires_at?: string;
+};
+
 export type V0FullSongRequest = {
     /**
      * Accepted for compatibility with Suno clients. This gateway does not implement idempotency yet: a retry creates a new generation. Official Suno reads the key from the `Idempotency-Key` HTTP header, not from the body.
@@ -1473,17 +1547,6 @@ export type V0GenerationControls = {
      * Experimental, creative deviation (0–1 fraction).
      */
     weirdness?: number;
-};
-
-export type V0ImportAudioRequest = {
-    /**
-     * Public http(s) URL of the audio file to fetch, at most 2048 characters.
-     */
-    url: string;
-    /**
-     * Optional display title for the uploaded audio clip.
-     */
-    title?: string;
 };
 
 export type V0InfillAudioRequest = {
@@ -1651,43 +1714,21 @@ export type V0MidiTranscriptionResponse = {
     instruments?: Array<V0MidiInstrument>;
 };
 
+export type V0MidiUploadRequest = {
+    /**
+     * A `ready` file holding a MIDI score, from POST /v0/files.
+     */
+    file_id: string;
+};
+
 /**
- * A finished MIDI upload.
+ * A MIDI score uploaded to Suno.
  */
-export type V0MidiUploadCompleteResponse = {
+export type V0MidiUploadResult = {
     /**
      * ID to pass as `midi_upload_id` to POST /v0/audio.
      */
     midi_upload_id: string;
-};
-
-export type V0MidiUploadRequest = {
-    /**
-     * MIDI file name such as "melody.mid".
-     */
-    filename?: string;
-};
-
-/**
- * Where to send a MIDI file.
- */
-export type V0MidiUploadResponse = {
-    /**
-     * Upload session ID to pass to POST /v0/midi/uploads/{id}/complete.
-     */
-    midi_upload_id: string;
-    /**
-     * Largest MIDI file accepted, in bytes.
-     */
-    max_bytes: number;
-    /**
-     * One-time gateway storage URL for a single HTTP PUT of the raw MIDI bytes.
-     */
-    upload_url: string;
-    /**
-     * When `upload_url` stops working, in RFC 3339 format.
-     */
-    expires_at: string;
 };
 
 export type V0MashupAudioRequest = {
@@ -1833,7 +1874,7 @@ export type V0TaskResponse = {
      */
     status: string;
     /**
-     * Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "add_vocals", "add_instrumental", "sounds", "speech", "stems", "midi", "voice_recording", "voice_from_audio").
+     * Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "add_vocals", "add_instrumental", "sounds", "speech", "stems", "midi", "upload", "midi_upload", "voice_recording", "voice_from_audio").
      */
     operation: string;
     /**
@@ -1864,92 +1905,38 @@ export type V0TaskResponse = {
      * Voice created by a `voice_from_audio` task. Present once complete.
      */
     voice?: V0VoiceItem;
+    /**
+     * MIDI upload produced by a `midi_upload` task. Present once complete.
+     */
+    midi_upload?: V0MidiUploadResult;
 };
 
 export type V0UploadAudioRequest = {
     /**
-     * Audio file binary content, sent as the multipart/form-data part "file".
+     * A `ready` file, from POST /v0/files.
      */
-    file: string;
+    file_id: string;
     /**
-     * Optional display title for the uploaded audio clip.
+     * Title of the uploaded clip. Defaults to the file ID. Suno drops
+     * everything from the first `.` on, so `My.Song` becomes `My`.
      */
     title?: string;
-    /**
-     * Original file name, taken from the multipart form part.
-     */
-    filename?: string;
-};
-
-/**
- * Receipt returned by synchronous audio upload endpoints with the real clip ID.
- */
-export type V0UploadClipResponse = {
-    /**
-     * Real Suno clip ID of the uploaded audio.
-     */
-    id: string;
-    /**
-     * Initial processing status ("submitted").
-     */
-    status: string;
-    /**
-     * Creation time in RFC 3339 format.
-     */
-    created_at: string;
-};
-
-export type V0UploadSessionCompleteRequest = {
-    /**
-     * Optional display title, replacing the one the session was created with.
-     */
-    title?: string;
-};
-
-export type V0UploadSessionRequest = {
-    /**
-     * Optional display title for the clip. Pass the file's name if you know it.
-     */
-    title?: string;
-};
-
-/**
- * An upload session: where to send an audio file.
- */
-export type V0UploadSessionResponse = {
-    /**
-     * ID of the clip the upload becomes, and of the session to complete.
-     */
-    id: string;
-    /**
-     * When the upload URLs stop working, in RFC 3339 format.
-     */
-    expires_at: string;
-    /**
-     * Page where the user picks the file in a browser.
-     */
-    upload_page_url: string;
-    /**
-     * One-time URL for a single HTTP PUT of the raw file bytes.
-     */
-    upload_url: string;
 };
 
 /**
  * One of an enrolment's two audio files: the customer's voice sample, or
- * the customer's reading of the verification phrase. Sent as
- * multipart/form-data. Modelled on the Suno Android app; field meanings are
- * inferred from its model.
+ * the customer's reading of the verification phrase. Modelled on the Suno
+ * Android app; field meanings are inferred from its model.
  */
 export type V0UploadVoiceRecordingRequest = {
     /**
-     * The audio file, as the multipart form-data part "file". At least 10
-     * seconds and at most 10 MB; only the first 30 seconds are used. The
-     * gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC), ADTS (AAC),
-     * Ogg (Vorbis and Opus) and WebM (Opus), knowing a file by its content
-     * and not by its name; anything else is an `invalid_request`.
+     * A `ready` file (POST /v0/files) holding the audio. At least 10 seconds
+     * and at most 10 MB; only the first 30 seconds are used. The gateway
+     * decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC), ADTS (AAC), Ogg (Vorbis
+     * and Opus) and WebM (Opus), knowing a file by its content; anything else
+     * is an `invalid_request`.
      */
-    file: string;
+    file_id: string;
     /**
      * "source" or "verification". The customer's voice sample by default, or
      * the recording of the verification phrase.
@@ -1971,11 +1958,6 @@ export type V0UploadVoiceRecordingRequest = {
      * when no source recording has been uploaded yet.
      */
     voice_recording_id?: string;
-    /**
-     * Original file name, taken from the multipart form part. Set by the
-     * gateway; clients need not send it.
-     */
-    filename?: string;
 };
 
 /**
@@ -3004,6 +2986,10 @@ export type VoiceSettingsWritable = {
      * Whole synthesis timeout in seconds (5..300; default 60).
      */
     timeoutSeconds: number;
+};
+
+export type V0DeleteFileResponseWritable = {
+    [key: string]: unknown;
 };
 
 export type FetchSunoAccountModelsRequestWritable = {
@@ -4280,59 +4266,6 @@ export type V0CreateAudioResponses = {
 
 export type V0CreateAudioResponse = V0CreateAudioResponses[keyof V0CreateAudioResponses];
 
-export type V0ImportAudioData = {
-    body: V0ImportAudioRequest;
-    path?: never;
-    query?: never;
-    url: '/v0/audio/imports';
-};
-
-export type V0ImportAudioResponses = {
-    /**
-     * OK
-     */
-    200: V0SubmissionResponse;
-};
-
-export type V0ImportAudioResponse = V0ImportAudioResponses[keyof V0ImportAudioResponses];
-
-export type V0CreateUploadSessionData = {
-    body: V0UploadSessionRequest;
-    path?: never;
-    query?: never;
-    url: '/v0/audio/upload-sessions';
-};
-
-export type V0CreateUploadSessionResponses = {
-    /**
-     * OK
-     */
-    200: V0UploadSessionResponse;
-};
-
-export type V0CreateUploadSessionResponse = V0CreateUploadSessionResponses[keyof V0CreateUploadSessionResponses];
-
-export type V0CompleteUploadSessionData = {
-    body: V0UploadSessionCompleteRequest;
-    path: {
-        /**
-         * Upload session ID, from POST /v0/audio/upload-sessions.
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/v0/audio/upload-sessions/{id}/complete';
-};
-
-export type V0CompleteUploadSessionResponses = {
-    /**
-     * OK
-     */
-    200: V0UploadClipResponse;
-};
-
-export type V0CompleteUploadSessionResponse = V0CompleteUploadSessionResponses[keyof V0CompleteUploadSessionResponses];
-
 export type V0UploadAudioData = {
     body: {
         /**
@@ -4340,7 +4273,12 @@ export type V0UploadAudioData = {
          */
         file: Blob | File;
         /**
-         * Optional display title for the uploaded audio clip.
+         * A `ready` file, from POST /v0/files.
+         */
+        file_id?: string;
+        /**
+         * Title of the uploaded clip. Defaults to the file ID. Suno drops
+         * everything from the first `.` on, so `My.Song` becomes `My`.
          */
         title?: string;
     };
@@ -4353,7 +4291,7 @@ export type V0UploadAudioResponses = {
     /**
      * OK
      */
-    200: V0UploadClipResponse;
+    200: V0SubmissionResponse;
 };
 
 export type V0UploadAudioResponse = V0UploadAudioResponses[keyof V0UploadAudioResponses];
@@ -4652,6 +4590,64 @@ export type V0GetAudioWaveformResponses = {
 
 export type V0GetAudioWaveformResponse = V0GetAudioWaveformResponses[keyof V0GetAudioWaveformResponses];
 
+export type V0CreateFileData = {
+    body: V0CreateFileRequest;
+    path?: never;
+    query?: never;
+    url: '/v0/files';
+};
+
+export type V0CreateFileResponses = {
+    /**
+     * OK
+     */
+    200: V0File;
+};
+
+export type V0CreateFileResponse = V0CreateFileResponses[keyof V0CreateFileResponses];
+
+export type V0DeleteFileData = {
+    body?: never;
+    path: {
+        /**
+         * File ID, from POST /v0/files.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/files/{id}';
+};
+
+export type V0DeleteFileResponses = {
+    /**
+     * OK
+     */
+    200: V0DeleteFileResponse;
+};
+
+export type V0DeleteFileResponse2 = V0DeleteFileResponses[keyof V0DeleteFileResponses];
+
+export type V0GetFileData = {
+    body?: never;
+    path: {
+        /**
+         * File ID, from POST /v0/files.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v0/files/{id}';
+};
+
+export type V0GetFileResponses = {
+    /**
+     * OK
+     */
+    200: V0File;
+};
+
+export type V0GetFileResponse = V0GetFileResponses[keyof V0GetFileResponses];
+
 export type V0CreateLyricsData = {
     body: V0CreateLyricsRequest;
     path?: never;
@@ -4679,31 +4675,10 @@ export type V0CreateMidiUploadResponses = {
     /**
      * OK
      */
-    200: V0MidiUploadResponse;
+    200: V0SubmissionResponse;
 };
 
 export type V0CreateMidiUploadResponse = V0CreateMidiUploadResponses[keyof V0CreateMidiUploadResponses];
-
-export type V0CompleteMidiUploadData = {
-    body?: never;
-    path: {
-        /**
-         * Audio clip, upload session, or MIDI upload ID.
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/v0/midi/uploads/{id}/complete';
-};
-
-export type V0CompleteMidiUploadResponses = {
-    /**
-     * OK
-     */
-    200: V0MidiUploadCompleteResponse;
-};
-
-export type V0CompleteMidiUploadResponse = V0CompleteMidiUploadResponses[keyof V0CompleteMidiUploadResponses];
 
 export type V0CreateSoundsData = {
     body: V0CreateSoundsRequest;
@@ -4840,6 +4815,14 @@ export type V0UploadVoiceRecordingData = {
          * Voice recording to upload (e.g. wav, mp3, m4a).
          */
         file: Blob | File;
+        /**
+         * A `ready` file (POST /v0/files) holding the audio. At least 10 seconds
+         * and at most 10 MB; only the first 30 seconds are used. The gateway
+         * decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC), ADTS (AAC), Ogg (Vorbis
+         * and Opus) and WebM (Opus), knowing a file by its content; anything else
+         * is an `invalid_request`.
+         */
+        file_id?: string;
         /**
          * "source" or "verification". The customer's voice sample by default, or
          * the recording of the verification phrase.

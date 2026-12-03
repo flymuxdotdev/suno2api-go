@@ -583,6 +583,8 @@ func convertSunoTuningSettings(req *v1.SunoTuningSettings) biz.SunoTuning {
 		VoiceSlotReleaseThreshold: int(req.GetVoiceSlotReleaseThresholdPercent()),
 		VoiceDormantSweepInterval: dur(req.GetVoiceDormantSweepIntervalSeconds()),
 		VoiceWaitTimeout:          dur(req.GetVoiceWaitTimeoutSeconds()),
+
+		FileIdleRetention: dur(req.GetFileIdleRetentionSeconds()),
 	}
 }
 
@@ -614,6 +616,7 @@ func sunoTuningSettingsReply(t biz.SunoTuning) *v1.SunoTuningSettings {
 		VoiceSlotReleaseThresholdPercent:    int32(t.VoiceSlotReleaseThreshold),
 		VoiceDormantSweepIntervalSeconds:    sec(t.VoiceDormantSweepInterval),
 		VoiceWaitTimeoutSeconds:             sec(t.VoiceWaitTimeout),
+		FileIdleRetentionSeconds:            sec(t.FileIdleRetention),
 	}
 }
 

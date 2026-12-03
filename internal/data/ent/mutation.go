@@ -19,6 +19,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoapikey"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunofile"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoproxy"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
@@ -50,6 +51,7 @@ const (
 	TypeSunoAPIKey            = "SunoAPIKey"
 	TypeSunoAccount           = "SunoAccount"
 	TypeSunoClip              = "SunoClip"
+	TypeSunoFile              = "SunoFile"
 	TypeSunoGroup             = "SunoGroup"
 	TypeSunoProxy             = "SunoProxy"
 	TypeSunoResource          = "SunoResource"
@@ -6624,6 +6626,1063 @@ func (m *SunoClipMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *SunoClipMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown SunoClip edge %s", name)
+}
+
+// SunoFileMutation represents an operation that mutates the SunoFile nodes in the graph.
+type SunoFileMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *uuid.UUID
+	created_at        *time.Time
+	updated_at        *time.Time
+	created_by_key_id *uuid.UUID
+	status            *string
+	source            *string
+	filename          *string
+	size              *int64
+	addsize           *int64
+	object_key        *string
+	source_host       *string
+	error_code        *string
+	error_message     *string
+	last_used_at      *time.Time
+	upload_expires_at *time.Time
+	clearedFields     map[string]struct{}
+	done              bool
+	oldValue          func(context.Context) (*SunoFile, error)
+	predicates        []predicate.SunoFile
+}
+
+var _ ent.Mutation = (*SunoFileMutation)(nil)
+
+// sunofileOption allows management of the mutation configuration using functional options.
+type sunofileOption func(*SunoFileMutation)
+
+// newSunoFileMutation creates new mutation for the SunoFile entity.
+func newSunoFileMutation(c config, op Op, opts ...sunofileOption) *SunoFileMutation {
+	m := &SunoFileMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeSunoFile,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withSunoFileID sets the ID field of the mutation.
+func withSunoFileID(id uuid.UUID) sunofileOption {
+	return func(m *SunoFileMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *SunoFile
+		)
+		m.oldValue = func(ctx context.Context) (*SunoFile, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().SunoFile.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withSunoFile sets the old SunoFile of the mutation.
+func withSunoFile(node *SunoFile) sunofileOption {
+	return func(m *SunoFileMutation) {
+		m.oldValue = func(context.Context) (*SunoFile, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m SunoFileMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m SunoFileMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of SunoFile entities.
+func (m *SunoFileMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *SunoFileMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *SunoFileMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().SunoFile.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *SunoFileMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *SunoFileMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *SunoFileMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *SunoFileMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *SunoFileMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *SunoFileMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedByKeyID sets the "created_by_key_id" field.
+func (m *SunoFileMutation) SetCreatedByKeyID(u uuid.UUID) {
+	m.created_by_key_id = &u
+}
+
+// CreatedByKeyID returns the value of the "created_by_key_id" field in the mutation.
+func (m *SunoFileMutation) CreatedByKeyID() (r uuid.UUID, exists bool) {
+	v := m.created_by_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedByKeyID returns the old "created_by_key_id" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldCreatedByKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedByKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedByKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedByKeyID: %w", err)
+	}
+	return oldValue.CreatedByKeyID, nil
+}
+
+// ResetCreatedByKeyID resets all changes to the "created_by_key_id" field.
+func (m *SunoFileMutation) ResetCreatedByKeyID() {
+	m.created_by_key_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *SunoFileMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *SunoFileMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *SunoFileMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetSource sets the "source" field.
+func (m *SunoFileMutation) SetSource(s string) {
+	m.source = &s
+}
+
+// Source returns the value of the "source" field in the mutation.
+func (m *SunoFileMutation) Source() (r string, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSource returns the old "source" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSource: %w", err)
+	}
+	return oldValue.Source, nil
+}
+
+// ResetSource resets all changes to the "source" field.
+func (m *SunoFileMutation) ResetSource() {
+	m.source = nil
+}
+
+// SetFilename sets the "filename" field.
+func (m *SunoFileMutation) SetFilename(s string) {
+	m.filename = &s
+}
+
+// Filename returns the value of the "filename" field in the mutation.
+func (m *SunoFileMutation) Filename() (r string, exists bool) {
+	v := m.filename
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFilename returns the old "filename" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldFilename(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFilename is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFilename requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFilename: %w", err)
+	}
+	return oldValue.Filename, nil
+}
+
+// ResetFilename resets all changes to the "filename" field.
+func (m *SunoFileMutation) ResetFilename() {
+	m.filename = nil
+}
+
+// SetSize sets the "size" field.
+func (m *SunoFileMutation) SetSize(i int64) {
+	m.size = &i
+	m.addsize = nil
+}
+
+// Size returns the value of the "size" field in the mutation.
+func (m *SunoFileMutation) Size() (r int64, exists bool) {
+	v := m.size
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSize returns the old "size" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldSize(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSize is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSize requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSize: %w", err)
+	}
+	return oldValue.Size, nil
+}
+
+// AddSize adds i to the "size" field.
+func (m *SunoFileMutation) AddSize(i int64) {
+	if m.addsize != nil {
+		*m.addsize += i
+	} else {
+		m.addsize = &i
+	}
+}
+
+// AddedSize returns the value that was added to the "size" field in this mutation.
+func (m *SunoFileMutation) AddedSize() (r int64, exists bool) {
+	v := m.addsize
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSize resets all changes to the "size" field.
+func (m *SunoFileMutation) ResetSize() {
+	m.size = nil
+	m.addsize = nil
+}
+
+// SetObjectKey sets the "object_key" field.
+func (m *SunoFileMutation) SetObjectKey(s string) {
+	m.object_key = &s
+}
+
+// ObjectKey returns the value of the "object_key" field in the mutation.
+func (m *SunoFileMutation) ObjectKey() (r string, exists bool) {
+	v := m.object_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldObjectKey returns the old "object_key" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldObjectKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldObjectKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldObjectKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldObjectKey: %w", err)
+	}
+	return oldValue.ObjectKey, nil
+}
+
+// ResetObjectKey resets all changes to the "object_key" field.
+func (m *SunoFileMutation) ResetObjectKey() {
+	m.object_key = nil
+}
+
+// SetSourceHost sets the "source_host" field.
+func (m *SunoFileMutation) SetSourceHost(s string) {
+	m.source_host = &s
+}
+
+// SourceHost returns the value of the "source_host" field in the mutation.
+func (m *SunoFileMutation) SourceHost() (r string, exists bool) {
+	v := m.source_host
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceHost returns the old "source_host" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldSourceHost(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceHost is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceHost requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceHost: %w", err)
+	}
+	return oldValue.SourceHost, nil
+}
+
+// ResetSourceHost resets all changes to the "source_host" field.
+func (m *SunoFileMutation) ResetSourceHost() {
+	m.source_host = nil
+}
+
+// SetErrorCode sets the "error_code" field.
+func (m *SunoFileMutation) SetErrorCode(s string) {
+	m.error_code = &s
+}
+
+// ErrorCode returns the value of the "error_code" field in the mutation.
+func (m *SunoFileMutation) ErrorCode() (r string, exists bool) {
+	v := m.error_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorCode returns the old "error_code" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldErrorCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorCode: %w", err)
+	}
+	return oldValue.ErrorCode, nil
+}
+
+// ResetErrorCode resets all changes to the "error_code" field.
+func (m *SunoFileMutation) ResetErrorCode() {
+	m.error_code = nil
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (m *SunoFileMutation) SetErrorMessage(s string) {
+	m.error_message = &s
+}
+
+// ErrorMessage returns the value of the "error_message" field in the mutation.
+func (m *SunoFileMutation) ErrorMessage() (r string, exists bool) {
+	v := m.error_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorMessage returns the old "error_message" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldErrorMessage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorMessage: %w", err)
+	}
+	return oldValue.ErrorMessage, nil
+}
+
+// ResetErrorMessage resets all changes to the "error_message" field.
+func (m *SunoFileMutation) ResetErrorMessage() {
+	m.error_message = nil
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (m *SunoFileMutation) SetLastUsedAt(t time.Time) {
+	m.last_used_at = &t
+}
+
+// LastUsedAt returns the value of the "last_used_at" field in the mutation.
+func (m *SunoFileMutation) LastUsedAt() (r time.Time, exists bool) {
+	v := m.last_used_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastUsedAt returns the old "last_used_at" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldLastUsedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastUsedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastUsedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastUsedAt: %w", err)
+	}
+	return oldValue.LastUsedAt, nil
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (m *SunoFileMutation) ClearLastUsedAt() {
+	m.last_used_at = nil
+	m.clearedFields[sunofile.FieldLastUsedAt] = struct{}{}
+}
+
+// LastUsedAtCleared returns if the "last_used_at" field was cleared in this mutation.
+func (m *SunoFileMutation) LastUsedAtCleared() bool {
+	_, ok := m.clearedFields[sunofile.FieldLastUsedAt]
+	return ok
+}
+
+// ResetLastUsedAt resets all changes to the "last_used_at" field.
+func (m *SunoFileMutation) ResetLastUsedAt() {
+	m.last_used_at = nil
+	delete(m.clearedFields, sunofile.FieldLastUsedAt)
+}
+
+// SetUploadExpiresAt sets the "upload_expires_at" field.
+func (m *SunoFileMutation) SetUploadExpiresAt(t time.Time) {
+	m.upload_expires_at = &t
+}
+
+// UploadExpiresAt returns the value of the "upload_expires_at" field in the mutation.
+func (m *SunoFileMutation) UploadExpiresAt() (r time.Time, exists bool) {
+	v := m.upload_expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUploadExpiresAt returns the old "upload_expires_at" field's value of the SunoFile entity.
+// If the SunoFile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoFileMutation) OldUploadExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUploadExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUploadExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUploadExpiresAt: %w", err)
+	}
+	return oldValue.UploadExpiresAt, nil
+}
+
+// ClearUploadExpiresAt clears the value of the "upload_expires_at" field.
+func (m *SunoFileMutation) ClearUploadExpiresAt() {
+	m.upload_expires_at = nil
+	m.clearedFields[sunofile.FieldUploadExpiresAt] = struct{}{}
+}
+
+// UploadExpiresAtCleared returns if the "upload_expires_at" field was cleared in this mutation.
+func (m *SunoFileMutation) UploadExpiresAtCleared() bool {
+	_, ok := m.clearedFields[sunofile.FieldUploadExpiresAt]
+	return ok
+}
+
+// ResetUploadExpiresAt resets all changes to the "upload_expires_at" field.
+func (m *SunoFileMutation) ResetUploadExpiresAt() {
+	m.upload_expires_at = nil
+	delete(m.clearedFields, sunofile.FieldUploadExpiresAt)
+}
+
+// Where appends a list predicates to the SunoFileMutation builder.
+func (m *SunoFileMutation) Where(ps ...predicate.SunoFile) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the SunoFileMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *SunoFileMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.SunoFile, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *SunoFileMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *SunoFileMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (SunoFile).
+func (m *SunoFileMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *SunoFileMutation) Fields() []string {
+	fields := make([]string, 0, 13)
+	if m.created_at != nil {
+		fields = append(fields, sunofile.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, sunofile.FieldUpdatedAt)
+	}
+	if m.created_by_key_id != nil {
+		fields = append(fields, sunofile.FieldCreatedByKeyID)
+	}
+	if m.status != nil {
+		fields = append(fields, sunofile.FieldStatus)
+	}
+	if m.source != nil {
+		fields = append(fields, sunofile.FieldSource)
+	}
+	if m.filename != nil {
+		fields = append(fields, sunofile.FieldFilename)
+	}
+	if m.size != nil {
+		fields = append(fields, sunofile.FieldSize)
+	}
+	if m.object_key != nil {
+		fields = append(fields, sunofile.FieldObjectKey)
+	}
+	if m.source_host != nil {
+		fields = append(fields, sunofile.FieldSourceHost)
+	}
+	if m.error_code != nil {
+		fields = append(fields, sunofile.FieldErrorCode)
+	}
+	if m.error_message != nil {
+		fields = append(fields, sunofile.FieldErrorMessage)
+	}
+	if m.last_used_at != nil {
+		fields = append(fields, sunofile.FieldLastUsedAt)
+	}
+	if m.upload_expires_at != nil {
+		fields = append(fields, sunofile.FieldUploadExpiresAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *SunoFileMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case sunofile.FieldCreatedAt:
+		return m.CreatedAt()
+	case sunofile.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case sunofile.FieldCreatedByKeyID:
+		return m.CreatedByKeyID()
+	case sunofile.FieldStatus:
+		return m.Status()
+	case sunofile.FieldSource:
+		return m.Source()
+	case sunofile.FieldFilename:
+		return m.Filename()
+	case sunofile.FieldSize:
+		return m.Size()
+	case sunofile.FieldObjectKey:
+		return m.ObjectKey()
+	case sunofile.FieldSourceHost:
+		return m.SourceHost()
+	case sunofile.FieldErrorCode:
+		return m.ErrorCode()
+	case sunofile.FieldErrorMessage:
+		return m.ErrorMessage()
+	case sunofile.FieldLastUsedAt:
+		return m.LastUsedAt()
+	case sunofile.FieldUploadExpiresAt:
+		return m.UploadExpiresAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *SunoFileMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case sunofile.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case sunofile.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case sunofile.FieldCreatedByKeyID:
+		return m.OldCreatedByKeyID(ctx)
+	case sunofile.FieldStatus:
+		return m.OldStatus(ctx)
+	case sunofile.FieldSource:
+		return m.OldSource(ctx)
+	case sunofile.FieldFilename:
+		return m.OldFilename(ctx)
+	case sunofile.FieldSize:
+		return m.OldSize(ctx)
+	case sunofile.FieldObjectKey:
+		return m.OldObjectKey(ctx)
+	case sunofile.FieldSourceHost:
+		return m.OldSourceHost(ctx)
+	case sunofile.FieldErrorCode:
+		return m.OldErrorCode(ctx)
+	case sunofile.FieldErrorMessage:
+		return m.OldErrorMessage(ctx)
+	case sunofile.FieldLastUsedAt:
+		return m.OldLastUsedAt(ctx)
+	case sunofile.FieldUploadExpiresAt:
+		return m.OldUploadExpiresAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown SunoFile field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoFileMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case sunofile.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case sunofile.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case sunofile.FieldCreatedByKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedByKeyID(v)
+		return nil
+	case sunofile.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case sunofile.FieldSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSource(v)
+		return nil
+	case sunofile.FieldFilename:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFilename(v)
+		return nil
+	case sunofile.FieldSize:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSize(v)
+		return nil
+	case sunofile.FieldObjectKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetObjectKey(v)
+		return nil
+	case sunofile.FieldSourceHost:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceHost(v)
+		return nil
+	case sunofile.FieldErrorCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorCode(v)
+		return nil
+	case sunofile.FieldErrorMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorMessage(v)
+		return nil
+	case sunofile.FieldLastUsedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastUsedAt(v)
+		return nil
+	case sunofile.FieldUploadExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUploadExpiresAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoFile field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *SunoFileMutation) AddedFields() []string {
+	var fields []string
+	if m.addsize != nil {
+		fields = append(fields, sunofile.FieldSize)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *SunoFileMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case sunofile.FieldSize:
+		return m.AddedSize()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *SunoFileMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case sunofile.FieldSize:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSize(v)
+		return nil
+	}
+	return fmt.Errorf("unknown SunoFile numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *SunoFileMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(sunofile.FieldLastUsedAt) {
+		fields = append(fields, sunofile.FieldLastUsedAt)
+	}
+	if m.FieldCleared(sunofile.FieldUploadExpiresAt) {
+		fields = append(fields, sunofile.FieldUploadExpiresAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *SunoFileMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *SunoFileMutation) ClearField(name string) error {
+	switch name {
+	case sunofile.FieldLastUsedAt:
+		m.ClearLastUsedAt()
+		return nil
+	case sunofile.FieldUploadExpiresAt:
+		m.ClearUploadExpiresAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoFile nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *SunoFileMutation) ResetField(name string) error {
+	switch name {
+	case sunofile.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case sunofile.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case sunofile.FieldCreatedByKeyID:
+		m.ResetCreatedByKeyID()
+		return nil
+	case sunofile.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case sunofile.FieldSource:
+		m.ResetSource()
+		return nil
+	case sunofile.FieldFilename:
+		m.ResetFilename()
+		return nil
+	case sunofile.FieldSize:
+		m.ResetSize()
+		return nil
+	case sunofile.FieldObjectKey:
+		m.ResetObjectKey()
+		return nil
+	case sunofile.FieldSourceHost:
+		m.ResetSourceHost()
+		return nil
+	case sunofile.FieldErrorCode:
+		m.ResetErrorCode()
+		return nil
+	case sunofile.FieldErrorMessage:
+		m.ResetErrorMessage()
+		return nil
+	case sunofile.FieldLastUsedAt:
+		m.ResetLastUsedAt()
+		return nil
+	case sunofile.FieldUploadExpiresAt:
+		m.ResetUploadExpiresAt()
+		return nil
+	}
+	return fmt.Errorf("unknown SunoFile field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *SunoFileMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *SunoFileMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *SunoFileMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *SunoFileMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *SunoFileMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *SunoFileMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *SunoFileMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown SunoFile unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *SunoFileMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown SunoFile edge %s", name)
 }
 
 // SunoGroupMutation represents an operation that mutates the SunoGroup nodes in the graph.

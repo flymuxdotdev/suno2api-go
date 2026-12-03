@@ -188,21 +188,20 @@ type SunoClipRepo interface {
 
 // SunoSubmitClipPayload is the Asynq payload for TaskSunoSubmitClip.
 type SunoSubmitClipPayload struct {
-	RequestID      string           `json:"request_id"`
-	TaskID         uuid.UUID        `json:"task_id"`
-	APIKeyID       uuid.UUID        `json:"api_key_id"`
-	APIKeyName     string           `json:"api_key_name"`
-	GroupID        *uuid.UUID       `json:"group_id,omitempty"`
-	Route          SunoGatewayRoute `json:"route"`
-	Method         string           `json:"method"`
-	Path           string           `json:"path"`
-	RawQuery       string           `json:"raw_query,omitempty"`
-	ContentType    string           `json:"content_type"`
-	Body           []byte           `json:"body"`
-	StartedAt      time.Time        `json:"started_at"`
-	Attempt        int              `json:"attempt"`
-	DeadlineAt     time.Time        `json:"deadline_at"`
-	ImportFilename string           `json:"import_filename,omitempty"`
+	RequestID   string           `json:"request_id"`
+	TaskID      uuid.UUID        `json:"task_id"`
+	APIKeyID    uuid.UUID        `json:"api_key_id"`
+	APIKeyName  string           `json:"api_key_name"`
+	GroupID     *uuid.UUID       `json:"group_id,omitempty"`
+	Route       SunoGatewayRoute `json:"route"`
+	Method      string           `json:"method"`
+	Path        string           `json:"path"`
+	RawQuery    string           `json:"raw_query,omitempty"`
+	ContentType string           `json:"content_type"`
+	Body        []byte           `json:"body"`
+	StartedAt   time.Time        `json:"started_at"`
+	Attempt     int              `json:"attempt"`
+	DeadlineAt  time.Time        `json:"deadline_at"`
 }
 
 // SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.
@@ -265,6 +264,7 @@ type SunoClipQueue interface {
 	EnqueueMIDI(ctx context.Context, payload SunoMIDIPayload, delay time.Duration) error
 	EnqueueExportWAV(ctx context.Context, payload SunoExportWAVPayload) error
 	EnqueueCompatLyrics(ctx context.Context, payload SunoCompatLyricsPayload) error
+	EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload) error
 }
 
 // SunoMIDITranscriptionResult is returned by SunoMIDIDriver.TranscribeMIDI.
@@ -840,6 +840,14 @@ func (uc *SunoClipPipelineUsecase) EnqueueMIDI(ctx context.Context, payload Suno
 		return nil
 	}
 	return uc.queue.EnqueueMIDI(ctx, payload, delay)
+}
+
+// EnqueueMIDIUpload schedules a midi_upload task.
+func (uc *SunoClipPipelineUsecase) EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload) error {
+	if uc.queue == nil {
+		return errors.New("suno task queue is not configured")
+	}
+	return uc.queue.EnqueueMIDIUpload(ctx, payload)
 }
 
 // EnqueueCompatLyrics schedules an async Suno-API compat lyrics task.
@@ -1554,10 +1562,6 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 		pendingKeys = append([]string(nil), task.Result.PendingObjectKeys...)
 		upd.Result = &SunoTaskResult{}
 	}
-	if task.Operation == SunoOperationImport {
-		// The file fetched for the import is no longer needed by anyone.
-		pendingKeys = append(pendingKeys, importSourceKey(task.ID))
-	}
 	_, applied, err := uc.tasks.UpdateStatus(ctx, task.ID, upd)
 	if err != nil {
 		log.Warn("suno sweep could not give a task up", "task_id", task.ID, "err", err)
@@ -1793,6 +1797,9 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 					Status:      v.Status,
 					Language:    v.Language,
 				}
+			}
+			if mu := task.Result.MIDIUpload; mu != nil && task.Status == ClipUpstreamComplete {
+				resp.MIDIUpload = &V0MIDIUploadResult{MIDIUploadID: mu.MIDIUploadID}
 			}
 			if mr := task.Result.MIDI; mr != nil && task.Status == ClipUpstreamComplete {
 				midiOut := &V0MIDITranscriptionResponse{

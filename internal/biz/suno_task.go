@@ -88,6 +88,7 @@ type SunoTaskResult struct {
 	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
 	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
 	Lyrics            *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
+	MIDIUpload        *SunoTaskMIDIUploadResult     `json:"midi_upload,omitempty"`
 	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`
 }
 

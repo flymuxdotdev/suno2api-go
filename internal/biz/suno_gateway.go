@@ -17,11 +17,10 @@ import (
 
 // SunoResourceType enumerates upstream resource types tracked for account affinity.
 const (
-	SunoResourceClip          = "clip"
-	SunoResourceUploadSession = "upload_session"
-	SunoResourceMIDIUpload    = "midi_upload"
-	SunoResourceStemGroup     = "stem_group"
-	SunoResourceVoice         = "voice"
+	SunoResourceClip       = "clip"
+	SunoResourceMIDIUpload = "midi_upload"
+	SunoResourceStemGroup  = "stem_group"
+	SunoResourceVoice      = "voice"
 )
 
 // SunoCapability identifies a capability required by a /v0/ gateway operation.
@@ -71,11 +70,10 @@ type SunoUpstreamRequest struct {
 	// PersonaID is the account's own voice persona ID a generation is to
 	// sing with. The gateway resolves its voice_id to it before the call.
 	PersonaID string
-	// UploadObjectKey / UploadFilename / UploadTitle allow POST /v0/audio/uploads
-	// (from URL import) to stream the file straight from ObjectStore into
-	// Suno S3 without buffering multiple 80 MiB copies in RAM.
+	// UploadObjectKey is the stored file an upload (POST /v0/audio/uploads,
+	// POST /v0/midi/uploads) streams to Suno; UploadTitle is the audio
+	// clip's title, which Suno takes from the uploaded file's name.
 	UploadObjectKey string
-	UploadFilename  string
 	UploadTitle     string
 	// FreshToken, when set, gives the account's access token as it is now.
 	// A driver that spent a while before submitting (solving a captcha
@@ -194,10 +192,8 @@ type SunoGatewayRequest struct {
 	// VoicePersonas maps each account a generation with a voice_id may run
 	// on to the persona of the voice there, resolved by the voice usecase.
 	VoicePersonas map[uuid.UUID]string
-	// UploadObjectKey / UploadFilename / UploadTitle carry an imported file's
-	// ObjectStore location so drivers stream it straight to Suno S3.
+	// UploadObjectKey / UploadTitle: see SunoUpstreamRequest.
 	UploadObjectKey string
-	UploadFilename  string
 	UploadTitle     string
 }
 
@@ -242,7 +238,7 @@ type SunoGatewayUsecase struct {
 	voices             *SunoVoiceUsecase
 	groups             SunoGroupRepo
 	audio              AudioConverter
-	fetcher            SunoRemoteAudioFetcher
+	files              *SunoFileUsecase
 	wavSem             chan struct{}
 	tuning             SunoTuning
 	tuningSource       SunoTuningSource
@@ -411,6 +407,11 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	var voiceState *VoiceStepState
 	if uc.voices != nil && route.VoiceStep != "" {
 		if route.VoiceStep == VoiceStepRecording {
+			data, errResp := uc.readRecordingFile(ctx, reqID, route.VoiceRecording.FileID)
+			if errResp != nil {
+				return errResp
+			}
+			req.Body = data
 			resp, enqueued := uc.voices.EnqueueRecording(ctx, reqID, started, key, route, req)
 			if enqueued {
 				// Counted by the worker once Suno has answered.
@@ -566,16 +567,33 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 
 	// 5b. Async task fast-paths: allocate a task_id, persist suno_tasks +
 	// initial usage log, enqueue the background worker, and return immediately (< 50ms).
+	if route.Operation == SunoOperationUpload || route.Operation == SunoOperationMIDIUpload {
+		if uc.pipeline == nil || !uc.pipeline.CanSubmitAsync() {
+			// An upload only runs in the background, where its file is read.
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "upload_unavailable", "Uploads need the task queue, which is not configured")
+		}
+		maxBytes := int64(SunoFileMaxBytes)
+		if route.Operation == SunoOperationMIDIUpload {
+			maxBytes = SunoMIDIUploadMaxBytes
+		}
+		file, errResp := uc.resolveUploadFile(ctx, reqID, req.Body, maxBytes)
+		if errResp != nil {
+			return errResp
+		}
+		if route.Operation == SunoOperationMIDIUpload {
+			resp, enqueued := uc.enqueueMIDIUpload(ctx, reqID, started, key, route, file)
+			if enqueued {
+				usageCounted = true
+			}
+			return resp
+		}
+	}
 	if route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
 		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req)
 		if enqueued {
 			usageCounted = true
 		}
 		return resp
-	}
-	if route.Operation == SunoOperationImport {
-		// An import only runs in the background, where its file is fetched.
-		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "import_unavailable", "Audio import needs the task queue, which is not configured")
 	}
 	if route.TracksAsyncMIDI && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
 		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, candidates[0], route, req)
@@ -911,7 +929,6 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		ResolvedModel:   resolvedModel,
 		PersonaID:       req.VoicePersonas[acc.ID],
 		UploadObjectKey: req.UploadObjectKey,
-		UploadFilename:  req.UploadFilename,
 		UploadTitle:     req.UploadTitle,
 		FreshToken:      freshTokenFor(uc.tokens, acc.ID),
 	}
@@ -1523,7 +1540,7 @@ func extractV0ResourcesAndClips(route SunoGatewayRoute, body []byte) ([]extracte
 			}
 		}
 		if route.EmitsType != "" {
-			for _, field := range []string{"id", "clip_id", "upload_session_id", "midi_upload_id", "stem_group_id", "voice_id"} {
+			for _, field := range []string{"id", "clip_id", "midi_upload_id", "stem_group_id", "voice_id"} {
 				if id, ok := v[field].(string); ok && id != "" {
 					if route.EmitsType == SunoResourceClip && len(clips) == 0 {
 						parseClipObj(v)

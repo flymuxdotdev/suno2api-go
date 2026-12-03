@@ -52,7 +52,7 @@ func (uc *SunoVoiceUsecase) EnqueueRecording(
 		if _, _, err := uc.recordingAccount(ctx, sourceID, key.GroupID); err != nil {
 			return VoiceStepErrorResponse(reqID, err), false
 		}
-		wav, duration, err := uc.audio.ToWAV(ctx, req.Body, params.Ext, VoiceVocalMaxSeconds)
+		wav, duration, err := uc.audio.ToWAV(ctx, req.Body, "", VoiceVocalMaxSeconds)
 		if err != nil {
 			return VoiceStepErrorResponse(reqID, fmt.Errorf("%w: %v", ErrVoiceSampleUnreadable, err)), false
 		}
@@ -60,7 +60,7 @@ func (uc *SunoVoiceUsecase) EnqueueRecording(
 		ext = "wav"
 		start, end = 0.0, min(duration, VoiceVocalMaxSeconds)
 	} else {
-		sliced, err := uc.audio.ToWAVRange(ctx, req.Body, params.Ext, params.VocalStartS, params.VocalEndS, VoiceVocalMaxSeconds)
+		sliced, err := uc.audio.ToWAVRange(ctx, req.Body, "", params.VocalStartS, params.VocalEndS, VoiceVocalMaxSeconds)
 		if err != nil {
 			return VoiceStepErrorResponse(reqID, fmt.Errorf("%w: %v", ErrVoiceSampleUnreadable, err)), false
 		}
@@ -71,7 +71,6 @@ func (uc *SunoVoiceUsecase) EnqueueRecording(
 		sampleWAV = sliced.WAV
 		ext = firstNonEmpty(
 			strings.TrimPrefix(strings.ToLower(strings.TrimSpace(sliced.DetectedExt)), "."),
-			strings.TrimPrefix(strings.ToLower(strings.TrimSpace(params.Ext)), "."),
 			"wav",
 		)
 		start, end = sliced.StartSeconds, sliced.EndSeconds

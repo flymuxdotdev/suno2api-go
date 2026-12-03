@@ -12,12 +12,10 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
-	"github.com/google/uuid"
 )
 
 const (
@@ -28,13 +26,6 @@ const (
 )
 
 var _ biz.SunoMIDIDriver = (*sunoOAuthDriver)(nil)
-
-type sunoMIDIUploadSessionRecord struct {
-	ID        string `json:"id"`
-	ObjectKey string `json:"object_key"`
-	Ext       string `json:"ext"`
-	ExpiresAt string `json:"expires_at"`
-}
 
 type studioMIDIResponse struct {
 	State       string                 `json:"state"`
@@ -343,118 +334,42 @@ func writeMIDIVLQ(dst *bytes.Buffer, v uint64) {
 
 // --- MIDI Uploads (POST /v0/midi/uploads, POST /v0/midi/uploads/{id}/complete) ---
 
-func parseMIDIExtension(filename string) (string, bool) {
-	lower := strings.ToLower(strings.TrimSpace(filename))
-	switch {
-	case lower == "":
-		return "mid", true
-	case strings.HasSuffix(lower, ".midi"):
-		return "midi", true
-	case strings.HasSuffix(lower, ".mid"):
-		return "mid", true
-	default:
-		return "", false
-	}
-}
-
-func (d *sunoOAuthDriver) handleCreateMIDIUpload(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
+// handleUploadMIDI uploads the stored file in.UploadObjectKey (a file from
+// POST /v0/files) to Suno as a MIDI score and returns its midi_upload_id.
+// Suno checks the score; the extension is always "mid", whatever the file
+// was called.
+func (d *sunoOAuthDriver) handleUploadMIDI(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
 	if d.store == nil {
 		return v0DriverError(http.StatusServiceUnavailable, "storage_unavailable", "Object storage is not configured for MIDI uploads"), nil
 	}
-	var req struct {
-		Filename string `json:"filename"`
+	key := strings.TrimSpace(in.UploadObjectKey)
+	if key == "" {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", "file_id is required"), nil
 	}
-	if len(in.Body) > 0 {
-		if err := json.Unmarshal(in.Body, &req); err != nil {
-			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
-		}
-	}
-	ext, ok := parseMIDIExtension(req.Filename)
-	if !ok {
-		return v0DriverError(http.StatusBadRequest, "invalid_request", "filename must end with .mid or .midi"), nil
-	}
-
-	sessionID := uuid.NewString()
-	objectKey := "uploads/midi/" + sessionID + "." + ext
-	putURL, err := d.store.PresignPut(ctx, objectKey, sunoUploadSessionTTL)
-	if err != nil {
-		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to create presigned MIDI upload URL"), nil
-	}
-	expiresAt := time.Now().UTC().Add(sunoUploadSessionTTL).Format(time.RFC3339)
-	rec := sunoMIDIUploadSessionRecord{
-		ID:        sessionID,
-		ObjectKey: objectKey,
-		Ext:       ext,
-		ExpiresAt: expiresAt,
-	}
-	if err := d.saveDriverJSON(ctx, redisKey("suno", "midi_upload", sessionID), rec, sunoUploadSessionTTL); err != nil {
-		return nil, err
-	}
-	return v0JSONResponse(http.StatusOK, map[string]any{
-		"midi_upload_id": sessionID,
-		"max_bytes":      sunoMIDIMaxBytes,
-		"upload_url":     putURL,
-		"expires_at":     expiresAt,
-	}), nil
-}
-
-func (d *sunoOAuthDriver) handleCompleteMIDIUpload(ctx context.Context, in biz.SunoUpstreamRequest, sessionID string) (*biz.SunoUpstreamResponse, error) {
-	if d.store == nil {
-		return v0DriverError(http.StatusServiceUnavailable, "storage_unavailable", "Object storage is not configured for MIDI uploads"), nil
-	}
-	sessionID = strings.TrimSpace(sessionID)
-	key := redisKey("suno", "midi_upload", sessionID)
-	var rec sunoMIDIUploadSessionRecord
-	ok, err := d.loadDriverJSON(ctx, key, &rec)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return v0DriverError(http.StatusNotFound, "not_found", "MIDI upload session not found or expired"), nil
-	}
-
-	info, err := d.store.Stat(ctx, rec.ObjectKey)
-	if errors.Is(err, biz.ErrObjectNotFound) || (err == nil && info.Size == 0) {
-		return v0DriverError(http.StatusConflict, "upload_not_ready", "Uploaded MIDI file has not arrived yet"), nil
-	}
-	if err != nil {
-		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to inspect uploaded MIDI file"), nil
-	}
-
-	rc, err := d.store.Open(ctx, rec.ObjectKey)
+	rc, err := d.store.Open(ctx, key)
 	if errors.Is(err, biz.ErrObjectNotFound) {
-		return v0DriverError(http.StatusConflict, "upload_not_ready", "Uploaded MIDI file has not arrived yet"), nil
+		return v0DriverError(http.StatusBadRequest, "file_not_found", "The file was deleted"), nil
 	}
 	if err != nil {
-		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to read uploaded MIDI file"), nil
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Failed to read the MIDI file"), nil
 	}
 	fileBytes, readErr := io.ReadAll(io.LimitReader(rc, sunoMIDIMaxBytes+1))
 	_ = rc.Close()
 	if readErr != nil {
-		return v0DriverError(http.StatusInternalServerError, "storage_error", "Failed to read uploaded MIDI file"), nil
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Failed to read the MIDI file"), nil
 	}
-	cleanup := func() {
-		_ = d.store.Delete(ctx, rec.ObjectKey)
-		d.deleteDriverKey(ctx, key)
-	}
-
 	if len(fileBytes) == 0 {
-		return v0DriverError(http.StatusConflict, "upload_not_ready", "Uploaded MIDI file is empty"), nil
+		return v0DriverError(http.StatusBadRequest, "invalid_request", "The MIDI file is empty"), nil
 	}
 	if len(fileBytes) > sunoMIDIMaxBytes {
-		cleanup()
-		return v0DriverError(http.StatusRequestEntityTooLarge, "payload_too_large", "Uploaded MIDI file exceeds maximum allowed size"), nil
+		return v0DriverError(http.StatusRequestEntityTooLarge, "payload_too_large", "The MIDI file exceeds the maximum allowed size"), nil
 	}
 
 	doer, err := d.doerFor(in.ProxyURL)
 	if err != nil {
 		return nil, err
 	}
-	ext := rec.Ext
-	if ext == "" {
-		ext = "mid"
-	}
-
+	const ext = "mid"
 	var upload studioAudioUpload
 	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/uploads/midi/", in.AccessToken, map[string]any{
 		"extension": ext,
@@ -463,15 +378,11 @@ func (d *sunoOAuthDriver) handleCompleteMIDIUpload(ctx context.Context, in biz.S
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
-		if isPermanentMIDIUpstreamError(status) {
-			cleanup()
-		}
 		return passthroughStudioError(status, raw), nil
 	}
 	if strings.TrimSpace(upload.ID) == "" || strings.TrimSpace(upload.URL) == "" || len(upload.Fields) == 0 {
 		return v0DriverError(http.StatusBadGateway, "upstream_error", "Studio MIDI upload response is incomplete"), nil
 	}
-
 	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, "upload."+ext, fileBytes); err != nil {
 		return handleS3UploadError(err)
 	}
@@ -486,28 +397,13 @@ func (d *sunoOAuthDriver) handleCompleteMIDIUpload(ctx context.Context, in biz.S
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
-		if isPermanentMIDIUpstreamError(status) {
-			cleanup()
-		}
 		return passthroughStudioError(status, raw), nil
 	}
-
 	id := strings.TrimSpace(resp.UploadID)
 	if id == "" {
 		id = strings.TrimSpace(upload.ID)
 	}
-	cleanup()
 	return v0JSONResponse(http.StatusOK, map[string]any{
 		"midi_upload_id": id,
 	}), nil
-}
-
-// isPermanentMIDIUpstreamError reports whether a Studio HTTP status indicates
-// a permanent client/file rejection (not an auth, rate-limit, or transient error
-// that could succeed on failover).
-func isPermanentMIDIUpstreamError(status int) bool {
-	return status >= 400 && status < 500 &&
-		status != http.StatusUnauthorized &&
-		status != http.StatusForbidden &&
-		status != http.StatusTooManyRequests
 }

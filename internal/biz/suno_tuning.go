@@ -31,6 +31,10 @@ const (
 	sunoVoiceSlotReleaseMaxPercent = 100
 	sunoVoiceDormantSweepMin       = time.Hour
 	sunoVoiceWaitTimeoutMax        = time.Hour
+
+	// Bounds of file.idle_retention when it is on (0 keeps files forever).
+	sunoFileIdleRetentionMin = 24 * time.Hour
+	sunoFileIdleRetentionMax = 3650 * 24 * time.Hour
 )
 
 // MaxSunoSubmitAttemptTimeout bounds clip.submit_attempt_timeout. A stopping
@@ -106,6 +110,11 @@ type SunoTuning struct {
 	// for the voice to become usable (rebuilt or restored) before it ends
 	// as submit_timeout. It is at least SubmitTimeout.
 	VoiceWaitTimeout time.Duration
+
+	// FileIdleRetention deletes a ready file (POST /v0/files) that no
+	// operation has used for this long. 0, the default, keeps files until
+	// they are deleted.
+	FileIdleRetention time.Duration
 }
 
 // DefaultSunoTuning is the tuning of a deployment that says nothing about it.
@@ -259,6 +268,7 @@ type storedSunoTuning struct {
 	VoiceSlotReleaseThresholdPercent int32 `json:"voice_slot_release_threshold_percent"`
 	VoiceDormantSweepIntervalSeconds int32 `json:"voice_dormant_sweep_interval_seconds"`
 	VoiceWaitTimeoutSeconds          int32 `json:"voice_wait_timeout_seconds"`
+	FileIdleRetentionSeconds         int32 `json:"file_idle_retention_seconds"`
 }
 
 func sunoTuningToStored(t SunoTuning) storedSunoTuning {
@@ -289,6 +299,7 @@ func sunoTuningToStored(t SunoTuning) storedSunoTuning {
 		VoiceSlotReleaseThresholdPercent: int32(t.VoiceSlotReleaseThreshold),
 		VoiceDormantSweepIntervalSeconds: sec(t.VoiceDormantSweepInterval),
 		VoiceWaitTimeoutSeconds:          sec(t.VoiceWaitTimeout),
+		FileIdleRetentionSeconds:         sec(t.FileIdleRetention),
 	}
 }
 
@@ -321,6 +332,8 @@ func sunoTuningFromStored(s storedSunoTuning) (SunoTuning, error) {
 		VoiceSlotReleaseThreshold: int(s.VoiceSlotReleaseThresholdPercent),
 		VoiceDormantSweepInterval: dur(s.VoiceDormantSweepIntervalSeconds),
 		VoiceWaitTimeout:          dur(s.VoiceWaitTimeoutSeconds),
+
+		FileIdleRetention: dur(s.FileIdleRetentionSeconds),
 	}
 	return ValidateSunoTuning(t)
 }
@@ -373,6 +386,7 @@ func ValidateSunoTuning(t SunoTuning) (SunoTuning, error) {
 		{"voice.dormant_after", t.VoiceDormantAfter},
 		{"voice.dormant_sweep_interval", t.VoiceDormantSweepInterval},
 		{"voice.wait_timeout", t.VoiceWaitTimeout},
+		{"file.idle_retention", t.FileIdleRetention},
 	} {
 		if d.v < 0 {
 			return SunoTuning{}, fmt.Errorf("suno.%s: must not be negative, got %s", d.key, d.v)
@@ -500,6 +514,10 @@ func (t SunoTuning) withDefaults() (SunoTuning, error) {
 	}
 	if err := t.validateVoice(); err != nil {
 		return SunoTuning{}, err
+	}
+	// FileIdleRetention is not filled in: its default, 0, keeps files.
+	if t.FileIdleRetention != 0 && (t.FileIdleRetention < sunoFileIdleRetentionMin || t.FileIdleRetention > sunoFileIdleRetentionMax) {
+		return SunoTuning{}, fmt.Errorf("suno.file.idle_retention: %s is outside %s..%s (0 keeps files until deleted)", t.FileIdleRetention, sunoFileIdleRetentionMin, sunoFileIdleRetentionMax)
 	}
 	return t, nil
 }
