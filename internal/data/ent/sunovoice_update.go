@@ -231,6 +231,27 @@ func (_u *SunoVoiceUpdate) ClearBindLeaseUntil() *SunoVoiceUpdate {
 	return _u
 }
 
+// SetBindFailureCount sets the "bind_failure_count" field.
+func (_u *SunoVoiceUpdate) SetBindFailureCount(v int) *SunoVoiceUpdate {
+	_u.mutation.ResetBindFailureCount()
+	_u.mutation.SetBindFailureCount(v)
+	return _u
+}
+
+// SetNillableBindFailureCount sets the "bind_failure_count" field if the given value is not nil.
+func (_u *SunoVoiceUpdate) SetNillableBindFailureCount(v *int) *SunoVoiceUpdate {
+	if v != nil {
+		_u.SetBindFailureCount(*v)
+	}
+	return _u
+}
+
+// AddBindFailureCount adds value to the "bind_failure_count" field.
+func (_u *SunoVoiceUpdate) AddBindFailureCount(v int) *SunoVoiceUpdate {
+	_u.mutation.AddBindFailureCount(v)
+	return _u
+}
+
 // SetLastUsedAt sets the "last_used_at" field.
 func (_u *SunoVoiceUpdate) SetLastUsedAt(v time.Time) *SunoVoiceUpdate {
 	_u.mutation.SetLastUsedAt(v)
@@ -367,6 +388,12 @@ func (_u *SunoVoiceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.BindLeaseUntilCleared() {
 		_spec.ClearField(sunovoice.FieldBindLeaseUntil, field.TypeTime)
+	}
+	if value, ok := _u.mutation.BindFailureCount(); ok {
+		_spec.SetField(sunovoice.FieldBindFailureCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBindFailureCount(); ok {
+		_spec.AddField(sunovoice.FieldBindFailureCount, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.LastUsedAt(); ok {
 		_spec.SetField(sunovoice.FieldLastUsedAt, field.TypeTime, value)
@@ -597,6 +624,27 @@ func (_u *SunoVoiceUpdateOne) ClearBindLeaseUntil() *SunoVoiceUpdateOne {
 	return _u
 }
 
+// SetBindFailureCount sets the "bind_failure_count" field.
+func (_u *SunoVoiceUpdateOne) SetBindFailureCount(v int) *SunoVoiceUpdateOne {
+	_u.mutation.ResetBindFailureCount()
+	_u.mutation.SetBindFailureCount(v)
+	return _u
+}
+
+// SetNillableBindFailureCount sets the "bind_failure_count" field if the given value is not nil.
+func (_u *SunoVoiceUpdateOne) SetNillableBindFailureCount(v *int) *SunoVoiceUpdateOne {
+	if v != nil {
+		_u.SetBindFailureCount(*v)
+	}
+	return _u
+}
+
+// AddBindFailureCount adds value to the "bind_failure_count" field.
+func (_u *SunoVoiceUpdateOne) AddBindFailureCount(v int) *SunoVoiceUpdateOne {
+	_u.mutation.AddBindFailureCount(v)
+	return _u
+}
+
 // SetLastUsedAt sets the "last_used_at" field.
 func (_u *SunoVoiceUpdateOne) SetLastUsedAt(v time.Time) *SunoVoiceUpdateOne {
 	_u.mutation.SetLastUsedAt(v)
@@ -763,6 +811,12 @@ func (_u *SunoVoiceUpdateOne) sqlSave(ctx context.Context) (_node *SunoVoice, er
 	}
 	if _u.mutation.BindLeaseUntilCleared() {
 		_spec.ClearField(sunovoice.FieldBindLeaseUntil, field.TypeTime)
+	}
+	if value, ok := _u.mutation.BindFailureCount(); ok {
+		_spec.SetField(sunovoice.FieldBindFailureCount, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedBindFailureCount(); ok {
+		_spec.AddField(sunovoice.FieldBindFailureCount, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.LastUsedAt(); ok {
 		_spec.SetField(sunovoice.FieldLastUsedAt, field.TypeTime, value)

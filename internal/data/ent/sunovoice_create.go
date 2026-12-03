@@ -226,6 +226,20 @@ func (_c *SunoVoiceCreate) SetNillableBindLeaseUntil(v *time.Time) *SunoVoiceCre
 	return _c
 }
 
+// SetBindFailureCount sets the "bind_failure_count" field.
+func (_c *SunoVoiceCreate) SetBindFailureCount(v int) *SunoVoiceCreate {
+	_c.mutation.SetBindFailureCount(v)
+	return _c
+}
+
+// SetNillableBindFailureCount sets the "bind_failure_count" field if the given value is not nil.
+func (_c *SunoVoiceCreate) SetNillableBindFailureCount(v *int) *SunoVoiceCreate {
+	if v != nil {
+		_c.SetBindFailureCount(*v)
+	}
+	return _c
+}
+
 // SetLastUsedAt sets the "last_used_at" field.
 func (_c *SunoVoiceCreate) SetLastUsedAt(v time.Time) *SunoVoiceCreate {
 	_c.mutation.SetLastUsedAt(v)
@@ -341,6 +355,10 @@ func (_c *SunoVoiceCreate) defaults() {
 		v := sunovoice.DefaultErrorMessage
 		_c.mutation.SetErrorMessage(v)
 	}
+	if _, ok := _c.mutation.BindFailureCount(); !ok {
+		v := sunovoice.DefaultBindFailureCount
+		_c.mutation.SetBindFailureCount(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := sunovoice.DefaultID()
 		_c.mutation.SetID(v)
@@ -395,6 +413,9 @@ func (_c *SunoVoiceCreate) check() error {
 	}
 	if _, ok := _c.mutation.ErrorMessage(); !ok {
 		return &ValidationError{Name: "error_message", err: errors.New(`ent: missing required field "SunoVoice.error_message"`)}
+	}
+	if _, ok := _c.mutation.BindFailureCount(); !ok {
+		return &ValidationError{Name: "bind_failure_count", err: errors.New(`ent: missing required field "SunoVoice.bind_failure_count"`)}
 	}
 	return nil
 }
@@ -491,6 +512,10 @@ func (_c *SunoVoiceCreate) createSpec() (*SunoVoice, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.BindLeaseUntil(); ok {
 		_spec.SetField(sunovoice.FieldBindLeaseUntil, field.TypeTime, value)
 		_node.BindLeaseUntil = &value
+	}
+	if value, ok := _c.mutation.BindFailureCount(); ok {
+		_spec.SetField(sunovoice.FieldBindFailureCount, field.TypeInt, value)
+		_node.BindFailureCount = value
 	}
 	if value, ok := _c.mutation.LastUsedAt(); ok {
 		_spec.SetField(sunovoice.FieldLastUsedAt, field.TypeTime, value)
@@ -725,6 +750,24 @@ func (u *SunoVoiceUpsert) UpdateBindLeaseUntil() *SunoVoiceUpsert {
 // ClearBindLeaseUntil clears the value of the "bind_lease_until" field.
 func (u *SunoVoiceUpsert) ClearBindLeaseUntil() *SunoVoiceUpsert {
 	u.SetNull(sunovoice.FieldBindLeaseUntil)
+	return u
+}
+
+// SetBindFailureCount sets the "bind_failure_count" field.
+func (u *SunoVoiceUpsert) SetBindFailureCount(v int) *SunoVoiceUpsert {
+	u.Set(sunovoice.FieldBindFailureCount, v)
+	return u
+}
+
+// UpdateBindFailureCount sets the "bind_failure_count" field to the value that was provided on create.
+func (u *SunoVoiceUpsert) UpdateBindFailureCount() *SunoVoiceUpsert {
+	u.SetExcluded(sunovoice.FieldBindFailureCount)
+	return u
+}
+
+// AddBindFailureCount adds v to the "bind_failure_count" field.
+func (u *SunoVoiceUpsert) AddBindFailureCount(v int) *SunoVoiceUpsert {
+	u.Add(sunovoice.FieldBindFailureCount, v)
 	return u
 }
 
@@ -1004,6 +1047,27 @@ func (u *SunoVoiceUpsertOne) UpdateBindLeaseUntil() *SunoVoiceUpsertOne {
 func (u *SunoVoiceUpsertOne) ClearBindLeaseUntil() *SunoVoiceUpsertOne {
 	return u.Update(func(s *SunoVoiceUpsert) {
 		s.ClearBindLeaseUntil()
+	})
+}
+
+// SetBindFailureCount sets the "bind_failure_count" field.
+func (u *SunoVoiceUpsertOne) SetBindFailureCount(v int) *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetBindFailureCount(v)
+	})
+}
+
+// AddBindFailureCount adds v to the "bind_failure_count" field.
+func (u *SunoVoiceUpsertOne) AddBindFailureCount(v int) *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.AddBindFailureCount(v)
+	})
+}
+
+// UpdateBindFailureCount sets the "bind_failure_count" field to the value that was provided on create.
+func (u *SunoVoiceUpsertOne) UpdateBindFailureCount() *SunoVoiceUpsertOne {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateBindFailureCount()
 	})
 }
 
@@ -1453,6 +1517,27 @@ func (u *SunoVoiceUpsertBulk) UpdateBindLeaseUntil() *SunoVoiceUpsertBulk {
 func (u *SunoVoiceUpsertBulk) ClearBindLeaseUntil() *SunoVoiceUpsertBulk {
 	return u.Update(func(s *SunoVoiceUpsert) {
 		s.ClearBindLeaseUntil()
+	})
+}
+
+// SetBindFailureCount sets the "bind_failure_count" field.
+func (u *SunoVoiceUpsertBulk) SetBindFailureCount(v int) *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.SetBindFailureCount(v)
+	})
+}
+
+// AddBindFailureCount adds v to the "bind_failure_count" field.
+func (u *SunoVoiceUpsertBulk) AddBindFailureCount(v int) *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.AddBindFailureCount(v)
+	})
+}
+
+// UpdateBindFailureCount sets the "bind_failure_count" field to the value that was provided on create.
+func (u *SunoVoiceUpsertBulk) UpdateBindFailureCount() *SunoVoiceUpsertBulk {
+	return u.Update(func(s *SunoVoiceUpsert) {
+		s.UpdateBindFailureCount()
 	})
 }
 

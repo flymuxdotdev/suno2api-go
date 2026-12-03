@@ -130,6 +130,11 @@ func BindLeaseUntil(v time.Time) predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldEQ(FieldBindLeaseUntil, v))
 }
 
+// BindFailureCount applies equality check predicate on the "bind_failure_count" field. It's identical to BindFailureCountEQ.
+func BindFailureCount(v int) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldBindFailureCount, v))
+}
+
 // LastUsedAt applies equality check predicate on the "last_used_at" field. It's identical to LastUsedAtEQ.
 func LastUsedAt(v time.Time) predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldEQ(FieldLastUsedAt, v))
@@ -993,6 +998,46 @@ func BindLeaseUntilIsNil() predicate.SunoVoice {
 // BindLeaseUntilNotNil applies the NotNil predicate on the "bind_lease_until" field.
 func BindLeaseUntilNotNil() predicate.SunoVoice {
 	return predicate.SunoVoice(sql.FieldNotNull(FieldBindLeaseUntil))
+}
+
+// BindFailureCountEQ applies the EQ predicate on the "bind_failure_count" field.
+func BindFailureCountEQ(v int) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldEQ(FieldBindFailureCount, v))
+}
+
+// BindFailureCountNEQ applies the NEQ predicate on the "bind_failure_count" field.
+func BindFailureCountNEQ(v int) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNEQ(FieldBindFailureCount, v))
+}
+
+// BindFailureCountIn applies the In predicate on the "bind_failure_count" field.
+func BindFailureCountIn(vs ...int) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldIn(FieldBindFailureCount, vs...))
+}
+
+// BindFailureCountNotIn applies the NotIn predicate on the "bind_failure_count" field.
+func BindFailureCountNotIn(vs ...int) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldNotIn(FieldBindFailureCount, vs...))
+}
+
+// BindFailureCountGT applies the GT predicate on the "bind_failure_count" field.
+func BindFailureCountGT(v int) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGT(FieldBindFailureCount, v))
+}
+
+// BindFailureCountGTE applies the GTE predicate on the "bind_failure_count" field.
+func BindFailureCountGTE(v int) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldGTE(FieldBindFailureCount, v))
+}
+
+// BindFailureCountLT applies the LT predicate on the "bind_failure_count" field.
+func BindFailureCountLT(v int) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLT(FieldBindFailureCount, v))
+}
+
+// BindFailureCountLTE applies the LTE predicate on the "bind_failure_count" field.
+func BindFailureCountLTE(v int) predicate.SunoVoice {
+	return predicate.SunoVoice(sql.FieldLTE(FieldBindFailureCount, v))
 }
 
 // LastUsedAtEQ applies the EQ predicate on the "last_used_at" field.

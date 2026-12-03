@@ -45,7 +45,12 @@ func (SunoVoice) Fields() []ent.Field {
 		field.String("state").Default("ready"),
 		field.Text("error_message").Default(""),
 		// Held by the replica that is rebuilding the voice; NULL when free.
+		// After a rebuild that failed for the moment it is held on, as the
+		// back-off before the next one.
 		field.Time("bind_lease_until").Optional().Nillable(),
+		// Rebuilds in a row that failed for the moment; sets the back-off.
+		// Reset by the next one that succeeds.
+		field.Int("bind_failure_count").Default(0),
 		// When a generation last used the voice, written at most hourly. It
 		// says whether the voice is active, idle or dormant.
 		field.Time("last_used_at").Optional().Nillable(),

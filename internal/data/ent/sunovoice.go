@@ -48,6 +48,8 @@ type SunoVoice struct {
 	ErrorMessage string `json:"error_message,omitempty"`
 	// BindLeaseUntil holds the value of the "bind_lease_until" field.
 	BindLeaseUntil *time.Time `json:"bind_lease_until,omitempty"`
+	// BindFailureCount holds the value of the "bind_failure_count" field.
+	BindFailureCount int `json:"bind_failure_count,omitempty"`
 	// LastUsedAt holds the value of the "last_used_at" field.
 	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
 	selectValues sql.SelectValues
@@ -60,6 +62,8 @@ func (*SunoVoice) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case sunovoice.FieldSampleDurationS:
 			values[i] = new(sql.NullFloat64)
+		case sunovoice.FieldBindFailureCount:
+			values[i] = new(sql.NullInt64)
 		case sunovoice.FieldSource, sunovoice.FieldRootClipID, sunovoice.FieldSourceRecordingID, sunovoice.FieldSampleObjectKey, sunovoice.FieldImageURL, sunovoice.FieldName, sunovoice.FieldDescription, sunovoice.FieldLanguage, sunovoice.FieldState, sunovoice.FieldErrorMessage:
 			values[i] = new(sql.NullString)
 		case sunovoice.FieldCreatedAt, sunovoice.FieldUpdatedAt, sunovoice.FieldBindLeaseUntil, sunovoice.FieldLastUsedAt:
@@ -178,6 +182,12 @@ func (_m *SunoVoice) assignValues(columns []string, values []any) error {
 				_m.BindLeaseUntil = new(time.Time)
 				*_m.BindLeaseUntil = value.Time
 			}
+		case sunovoice.FieldBindFailureCount:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field bind_failure_count", values[i])
+			} else if value.Valid {
+				_m.BindFailureCount = int(value.Int64)
+			}
 		case sunovoice.FieldLastUsedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field last_used_at", values[i])
@@ -267,6 +277,9 @@ func (_m *SunoVoice) String() string {
 		builder.WriteString("bind_lease_until=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
+	builder.WriteString(", ")
+	builder.WriteString("bind_failure_count=")
+	builder.WriteString(fmt.Sprintf("%v", _m.BindFailureCount))
 	builder.WriteString(", ")
 	if v := _m.LastUsedAt; v != nil {
 		builder.WriteString("last_used_at=")

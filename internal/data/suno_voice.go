@@ -11,6 +11,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/data/ent"
 	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
+	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
 	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
@@ -214,6 +215,29 @@ func (r *sunoVoiceRepo) ReleaseBindLease(ctx context.Context, id uuid.UUID, unti
 	return err
 }
 
+func (r *sunoVoiceRepo) DeferBindLease(ctx context.Context, id uuid.UUID, held, retryAt time.Time) (bool, error) {
+	n, err := r.data.db.SunoVoice.Update().
+		Where(
+			sunovoice.IDEQ(id),
+			sunovoice.BindLeaseUntilEQ(held),
+		).
+		SetBindLeaseUntil(retryAt).
+		AddBindFailureCount(1).
+		Save(ctx)
+	return n == 1, err
+}
+
+func (r *sunoVoiceRepo) ResetBindFailures(ctx context.Context, id uuid.UUID) error {
+	_, err := r.data.db.SunoVoice.Update().
+		Where(
+			sunovoice.IDEQ(id),
+			sunovoice.BindFailureCountGT(0),
+		).
+		SetBindFailureCount(0).
+		Save(ctx)
+	return err
+}
+
 func (r *sunoVoiceRepo) ReadyVoiceInstances(ctx context.Context, voiceID uuid.UUID) ([]*biz.SunoVoiceInstance, error) {
 	rows, err := r.data.db.SunoVoiceInstance.Query().
 		Where(
@@ -373,8 +397,8 @@ func (r *sunoVoiceRepo) TouchVoiceUsed(ctx context.Context, voiceID uuid.UUID, a
 }
 
 // readyOn matches voices with a ready instance (on the account, when one is
-// named).
-func readyOn(accountID *uuid.UUID) predicate.SunoVoice {
+// named; on an account usable at usableAt, when that is set).
+func readyOn(accountID *uuid.UUID, usableAt *time.Time) predicate.SunoVoice {
 	return predicate.SunoVoice(func(s *sql.Selector) {
 		t := sql.Table(sunovoiceinstance.Table)
 		sub := sql.Select(t.C(sunovoiceinstance.FieldID)).From(t).Where(sql.And(
@@ -384,21 +408,37 @@ func readyOn(accountID *uuid.UUID) predicate.SunoVoice {
 		if accountID != nil {
 			sub.Where(sql.EQ(t.C(sunovoiceinstance.FieldAccountID), *accountID))
 		}
+		if usableAt != nil {
+			sub.Where(onUsableAccount(t.C(sunovoiceinstance.FieldAccountID), *usableAt))
+		}
 		s.Where(sql.Exists(sub))
 	})
+}
+
+// onUsableAccount matches rows whose account (in column accountCol) is
+// active and not cooling down at at: the only accounts a voice copy can be
+// evicted on. Copies on other accounts must never fill a sweep batch, or the
+// sweep would skip the same ones on every run.
+func onUsableAccount(accountCol string, at time.Time) *sql.Predicate {
+	a := sql.Table(sunoaccount.Table)
+	return sql.Exists(sql.Select(a.C(sunoaccount.FieldID)).From(a).Where(sql.And(
+		sql.ColumnsEQ(a.C(sunoaccount.FieldID), accountCol),
+		sql.EQ(a.C(sunoaccount.FieldStatus), biz.SunoAccountStatusActive),
+		sql.Or(sql.IsNull(a.C(sunoaccount.FieldCooldownUntil)), sql.LTE(a.C(sunoaccount.FieldCooldownUntil), at)),
+	)))
 }
 
 // leastRecentlyUsed returns up to limit voices whose last activity
 // (last_used_at, or created_at when never recorded) is before before and
 // that have a ready instance, least recently used first.
-func (r *sunoVoiceRepo) leastRecentlyUsed(ctx context.Context, before time.Time, accountID *uuid.UUID, limit int) ([]uuid.UUID, error) {
+func (r *sunoVoiceRepo) leastRecentlyUsed(ctx context.Context, before time.Time, accountID *uuid.UUID, usableAt *time.Time, limit int) ([]uuid.UUID, error) {
 	return r.data.db.SunoVoice.Query().
 		Where(
 			sunovoice.Or(
 				sunovoice.LastUsedAtLT(before),
 				sunovoice.And(sunovoice.LastUsedAtIsNil(), sunovoice.CreatedAtLT(before)),
 			),
-			readyOn(accountID),
+			readyOn(accountID, usableAt),
 		).
 		Order(
 			func(s *sql.Selector) {
@@ -414,7 +454,7 @@ func (r *sunoVoiceRepo) leastRecentlyUsed(ctx context.Context, before time.Time,
 
 // readyInstancesOf returns the ready instances of the voices (on the
 // account, when one is named) in the voices' order.
-func (r *sunoVoiceRepo) readyInstancesOf(ctx context.Context, voiceIDs []uuid.UUID, accountID *uuid.UUID, limit int) ([]*biz.SunoVoiceInstance, error) {
+func (r *sunoVoiceRepo) readyInstancesOf(ctx context.Context, voiceIDs []uuid.UUID, accountID *uuid.UUID, usableAt *time.Time, limit int) ([]*biz.SunoVoiceInstance, error) {
 	if len(voiceIDs) == 0 {
 		return nil, nil
 	}
@@ -424,6 +464,12 @@ func (r *sunoVoiceRepo) readyInstancesOf(ctx context.Context, voiceIDs []uuid.UU
 	)
 	if accountID != nil {
 		q = q.Where(sunovoiceinstance.AccountIDEQ(*accountID))
+	}
+	if usableAt != nil {
+		at := *usableAt
+		q = q.Where(func(s *sql.Selector) {
+			s.Where(onUsableAccount(s.C(sunovoiceinstance.FieldAccountID), at))
+		})
 	}
 	rows, err := q.All(ctx)
 	if err != nil {
@@ -444,22 +490,22 @@ func (r *sunoVoiceRepo) EvictionCandidatesOnAccount(ctx context.Context, account
 	if limit <= 0 {
 		return nil, nil
 	}
-	ids, err := r.leastRecentlyUsed(ctx, idleBefore, &accountID, limit)
+	ids, err := r.leastRecentlyUsed(ctx, idleBefore, &accountID, nil, limit)
 	if err != nil {
 		return nil, err
 	}
-	return r.readyInstancesOf(ctx, ids, &accountID, limit)
+	return r.readyInstancesOf(ctx, ids, &accountID, nil, limit)
 }
 
-func (r *sunoVoiceRepo) DormantVoiceInstances(ctx context.Context, dormantBefore time.Time, limit int) ([]*biz.SunoVoiceInstance, error) {
+func (r *sunoVoiceRepo) DormantVoiceInstances(ctx context.Context, dormantBefore, now time.Time, limit int) ([]*biz.SunoVoiceInstance, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	ids, err := r.leastRecentlyUsed(ctx, dormantBefore, nil, limit)
+	ids, err := r.leastRecentlyUsed(ctx, dormantBefore, nil, &now, limit)
 	if err != nil {
 		return nil, err
 	}
-	return r.readyInstancesOf(ctx, ids, nil, limit)
+	return r.readyInstancesOf(ctx, ids, nil, &now, limit)
 }
 
 func (r *sunoVoiceRepo) PublishVoiceInstance(ctx context.Context, voiceID, accountID uuid.UUID, nativePersonaID, sourceRecordingID string, at time.Time) (*biz.SunoVoiceInstance, error) {
@@ -556,6 +602,7 @@ func sunoVoiceToBiz(row *ent.SunoVoice) *biz.SunoVoice {
 		State:             row.State,
 		ErrorMessage:      row.ErrorMessage,
 		BindLeaseUntil:    row.BindLeaseUntil,
+		BindFailureCount:  row.BindFailureCount,
 		LastUsedAt:        row.LastUsedAt,
 		CreatedAt:         row.CreatedAt,
 		UpdatedAt:         row.UpdatedAt,

@@ -34,6 +34,12 @@ const (
 	// Burst deduplication bucket for EnqueueVoiceBind task IDs; kept short so
 	// an archived or completed task never blacks out a 15-minute cycle.
 	voiceBindDedupeWindow = 30 * time.Second
+	// After a rebuild that failed for the moment, the next one waits
+	// voiceBindBackoffBase, doubled for each further failure in a row, up to
+	// voiceBindBackoffMax. The lease is held for the wait, so neither a
+	// waiting generation nor a queued task starts another one before.
+	voiceBindBackoffBase = 30 * time.Second
+	voiceBindBackoffMax  = 5 * time.Minute
 	// How many phrases a rebuild reads on each account before moving on.
 	voiceBindPhraseAttempts = 2
 
@@ -87,7 +93,12 @@ func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload)
 	if !ok {
 		return ErrVoiceBinding
 	}
+	deferred := false
 	defer func() {
+		if deferred {
+			// Held on as the back-off; it runs out by itself.
+			return
+		}
 		// The lease must not outlive this run, whatever became of ctx.
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -101,6 +112,9 @@ func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload)
 		// while a waiting generation picks it up.
 		tctx, tcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		_ = uc.voices.TouchVoiceUsed(tctx, voice.ID, uc.now(), voiceTouchInterval)
+		if voice.BindFailureCount > 0 {
+			_ = uc.voices.ResetBindFailures(tctx, voice.ID)
+		}
 		tcancel()
 		// One copy a task: a group still short of copies gets the next one.
 		// The lease is still held, so it is queued once this run is over.
@@ -120,7 +134,36 @@ func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload)
 	if errors.Is(err, ErrVoiceNoAccount) && p.Kind != VoiceBindNeed {
 		return nil
 	}
-	return err
+	// A failure for the moment: hold the lease on as a back-off instead of
+	// letting asynq retry at once. Every generation waiting for the voice
+	// would otherwise queue a fresh rebuild each dedupe window, each with
+	// its own retries, and each run may call the paid voice cloner. The
+	// next generation after the back-off queues the next rebuild.
+	retryAt := uc.now().Add(voiceBindBackoff(voice.BindFailureCount))
+	dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	ok, derr := uc.voices.DeferBindLease(dctx, voice.ID, leaseUntil, retryAt)
+	dcancel()
+	if derr != nil || !ok {
+		// The back-off could not be recorded: fall back to asynq's retry.
+		return err
+	}
+	deferred = true
+	log.Warn("suno voice rebuild failed; backing off",
+		"voice_id", voice.ID, "failures", voice.BindFailureCount+1, "retry_at", retryAt, "err", err)
+	return fmt.Errorf("%w: %w", ErrVoiceBindBackingOff, err)
+}
+
+// voiceBindBackoff is how long the next rebuild waits after failures
+// rebuilds in a row failed for the moment, counting the one just over.
+func voiceBindBackoff(failures int) time.Duration {
+	d := voiceBindBackoffBase
+	for range max(failures, 0) {
+		d *= 2
+		if d >= voiceBindBackoffMax {
+			return voiceBindBackoffMax
+		}
+	}
+	return d
 }
 
 // MarkBindFailed ends a rebuild that ran out of attempts. Only a rebuild

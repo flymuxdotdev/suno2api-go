@@ -152,6 +152,10 @@ var (
 	ErrVoiceNoAccount = errors.New("no eligible upstream account for the voice")
 	// ErrVoiceBinding means another replica is rebuilding the voice.
 	ErrVoiceBinding = errors.New("the voice is being rebuilt")
+	// ErrVoiceBindBackingOff wraps the error of a rebuild that failed for
+	// the moment and holds the voice's lease on as a back-off: the task is
+	// over, and must not be retried by the queue.
+	ErrVoiceBindBackingOff = errors.New("the voice rebuild is backing off")
 	// ErrVoiceDriverUnsupported means the account's driver cannot enrol voices.
 	ErrVoiceDriverUnsupported = errors.New("the upstream driver does not support voices")
 )
@@ -197,6 +201,9 @@ type SunoVoice struct {
 	State             string
 	ErrorMessage      string
 	BindLeaseUntil    *time.Time
+	// BindFailureCount counts rebuilds in a row that failed for the moment;
+	// it sets how long the next one waits.
+	BindFailureCount int
 	// LastUsedAt is when a generation last used the voice (written at most
 	// hourly); nil until the first one.
 	LastUsedAt *time.Time
@@ -282,6 +289,13 @@ type SunoVoiceRepo interface {
 	AcquireBindLease(ctx context.Context, id uuid.UUID, now, until time.Time) (bool, error)
 	// ReleaseBindLease drops a lease that runs out at until.
 	ReleaseBindLease(ctx context.Context, id uuid.UUID, until time.Time) error
+	// DeferBindLease keeps a lease that runs out at held until retryAt
+	// instead of dropping it, and counts one more failed rebuild: no rebuild
+	// of the voice starts before retryAt. False when the lease is no longer
+	// held.
+	DeferBindLease(ctx context.Context, id uuid.UUID, held, retryAt time.Time) (bool, error)
+	// ResetBindFailures forgets the failed rebuilds once one succeeds.
+	ResetBindFailures(ctx context.Context, id uuid.UUID) error
 	// ReadyVoiceInstances returns the voice's ready instances, at most one
 	// per account, oldest first.
 	ReadyVoiceInstances(ctx context.Context, voiceID uuid.UUID) ([]*SunoVoiceInstance, error)
@@ -321,8 +335,9 @@ type SunoVoiceRepo interface {
 	// voices last active before idleBefore, least recently active first.
 	EvictionCandidatesOnAccount(ctx context.Context, accountID uuid.UUID, idleBefore time.Time, limit int) ([]*SunoVoiceInstance, error)
 	// DormantVoiceInstances returns ready instances of voices last active
-	// before dormantBefore, least recently active first.
-	DormantVoiceInstances(ctx context.Context, dormantBefore time.Time, limit int) ([]*SunoVoiceInstance, error)
+	// before dormantBefore, least recently active first, counting only
+	// instances on accounts that are active and not cooling down at now.
+	DormantVoiceInstances(ctx context.Context, dormantBefore, now time.Time, limit int) ([]*SunoVoiceInstance, error)
 }
 
 // SunoVoiceEnrolmentRepo stores what the enrolment steps produce.

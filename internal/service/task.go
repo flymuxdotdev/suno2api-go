@@ -163,7 +163,13 @@ func (s *TaskService) rebuildSunoVoice(ctx context.Context, t *asynq.Task) error
 	if err := json.Unmarshal(t.Payload(), &p); err != nil {
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
-	return s.voices.Rebuild(ctx, p)
+	err := s.voices.Rebuild(ctx, p)
+	if errors.Is(err, biz.ErrVoiceBindBackingOff) {
+		// The lease is held as the back-off; the next generation that
+		// waits for the voice queues the next rebuild after it.
+		return nil
+	}
+	return err
 }
 
 func (s *TaskService) checkSunoAccountVoices(ctx context.Context, t *asynq.Task) error {

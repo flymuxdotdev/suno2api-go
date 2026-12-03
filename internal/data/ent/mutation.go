@@ -12001,30 +12001,32 @@ func (m *SunoUsageLogMutation) ResetEdge(name string) error {
 // SunoVoiceMutation represents an operation that mutates the SunoVoice nodes in the graph.
 type SunoVoiceMutation struct {
 	config
-	op                   Op
-	typ                  string
-	id                   *uuid.UUID
-	created_at           *time.Time
-	updated_at           *time.Time
-	api_key_id           *uuid.UUID
-	source               *string
-	root_clip_id         *string
-	source_recording_id  *string
-	sample_object_key    *string
-	sample_duration_s    *float64
-	addsample_duration_s *float64
-	image_url            *string
-	name                 *string
-	description          *string
-	language             *string
-	state                *string
-	error_message        *string
-	bind_lease_until     *time.Time
-	last_used_at         *time.Time
-	clearedFields        map[string]struct{}
-	done                 bool
-	oldValue             func(context.Context) (*SunoVoice, error)
-	predicates           []predicate.SunoVoice
+	op                    Op
+	typ                   string
+	id                    *uuid.UUID
+	created_at            *time.Time
+	updated_at            *time.Time
+	api_key_id            *uuid.UUID
+	source                *string
+	root_clip_id          *string
+	source_recording_id   *string
+	sample_object_key     *string
+	sample_duration_s     *float64
+	addsample_duration_s  *float64
+	image_url             *string
+	name                  *string
+	description           *string
+	language              *string
+	state                 *string
+	error_message         *string
+	bind_lease_until      *time.Time
+	bind_failure_count    *int
+	addbind_failure_count *int
+	last_used_at          *time.Time
+	clearedFields         map[string]struct{}
+	done                  bool
+	oldValue              func(context.Context) (*SunoVoice, error)
+	predicates            []predicate.SunoVoice
 }
 
 var _ ent.Mutation = (*SunoVoiceMutation)(nil)
@@ -12704,6 +12706,62 @@ func (m *SunoVoiceMutation) ResetBindLeaseUntil() {
 	delete(m.clearedFields, sunovoice.FieldBindLeaseUntil)
 }
 
+// SetBindFailureCount sets the "bind_failure_count" field.
+func (m *SunoVoiceMutation) SetBindFailureCount(i int) {
+	m.bind_failure_count = &i
+	m.addbind_failure_count = nil
+}
+
+// BindFailureCount returns the value of the "bind_failure_count" field in the mutation.
+func (m *SunoVoiceMutation) BindFailureCount() (r int, exists bool) {
+	v := m.bind_failure_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBindFailureCount returns the old "bind_failure_count" field's value of the SunoVoice entity.
+// If the SunoVoice object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoVoiceMutation) OldBindFailureCount(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBindFailureCount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBindFailureCount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBindFailureCount: %w", err)
+	}
+	return oldValue.BindFailureCount, nil
+}
+
+// AddBindFailureCount adds i to the "bind_failure_count" field.
+func (m *SunoVoiceMutation) AddBindFailureCount(i int) {
+	if m.addbind_failure_count != nil {
+		*m.addbind_failure_count += i
+	} else {
+		m.addbind_failure_count = &i
+	}
+}
+
+// AddedBindFailureCount returns the value that was added to the "bind_failure_count" field in this mutation.
+func (m *SunoVoiceMutation) AddedBindFailureCount() (r int, exists bool) {
+	v := m.addbind_failure_count
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBindFailureCount resets all changes to the "bind_failure_count" field.
+func (m *SunoVoiceMutation) ResetBindFailureCount() {
+	m.bind_failure_count = nil
+	m.addbind_failure_count = nil
+}
+
 // SetLastUsedAt sets the "last_used_at" field.
 func (m *SunoVoiceMutation) SetLastUsedAt(t time.Time) {
 	m.last_used_at = &t
@@ -12787,7 +12845,7 @@ func (m *SunoVoiceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoVoiceMutation) Fields() []string {
-	fields := make([]string, 0, 16)
+	fields := make([]string, 0, 17)
 	if m.created_at != nil {
 		fields = append(fields, sunovoice.FieldCreatedAt)
 	}
@@ -12833,6 +12891,9 @@ func (m *SunoVoiceMutation) Fields() []string {
 	if m.bind_lease_until != nil {
 		fields = append(fields, sunovoice.FieldBindLeaseUntil)
 	}
+	if m.bind_failure_count != nil {
+		fields = append(fields, sunovoice.FieldBindFailureCount)
+	}
 	if m.last_used_at != nil {
 		fields = append(fields, sunovoice.FieldLastUsedAt)
 	}
@@ -12874,6 +12935,8 @@ func (m *SunoVoiceMutation) Field(name string) (ent.Value, bool) {
 		return m.ErrorMessage()
 	case sunovoice.FieldBindLeaseUntil:
 		return m.BindLeaseUntil()
+	case sunovoice.FieldBindFailureCount:
+		return m.BindFailureCount()
 	case sunovoice.FieldLastUsedAt:
 		return m.LastUsedAt()
 	}
@@ -12915,6 +12978,8 @@ func (m *SunoVoiceMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldErrorMessage(ctx)
 	case sunovoice.FieldBindLeaseUntil:
 		return m.OldBindLeaseUntil(ctx)
+	case sunovoice.FieldBindFailureCount:
+		return m.OldBindFailureCount(ctx)
 	case sunovoice.FieldLastUsedAt:
 		return m.OldLastUsedAt(ctx)
 	}
@@ -13031,6 +13096,13 @@ func (m *SunoVoiceMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetBindLeaseUntil(v)
 		return nil
+	case sunovoice.FieldBindFailureCount:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBindFailureCount(v)
+		return nil
 	case sunovoice.FieldLastUsedAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -13049,6 +13121,9 @@ func (m *SunoVoiceMutation) AddedFields() []string {
 	if m.addsample_duration_s != nil {
 		fields = append(fields, sunovoice.FieldSampleDurationS)
 	}
+	if m.addbind_failure_count != nil {
+		fields = append(fields, sunovoice.FieldBindFailureCount)
+	}
 	return fields
 }
 
@@ -13059,6 +13134,8 @@ func (m *SunoVoiceMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case sunovoice.FieldSampleDurationS:
 		return m.AddedSampleDurationS()
+	case sunovoice.FieldBindFailureCount:
+		return m.AddedBindFailureCount()
 	}
 	return nil, false
 }
@@ -13074,6 +13151,13 @@ func (m *SunoVoiceMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddSampleDurationS(v)
+		return nil
+	case sunovoice.FieldBindFailureCount:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBindFailureCount(v)
 		return nil
 	}
 	return fmt.Errorf("unknown SunoVoice numeric field %s", name)
@@ -13161,6 +13245,9 @@ func (m *SunoVoiceMutation) ResetField(name string) error {
 		return nil
 	case sunovoice.FieldBindLeaseUntil:
 		m.ResetBindLeaseUntil()
+		return nil
+	case sunovoice.FieldBindFailureCount:
+		m.ResetBindFailureCount()
 		return nil
 	case sunovoice.FieldLastUsedAt:
 		m.ResetLastUsedAt()

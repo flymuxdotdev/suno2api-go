@@ -44,6 +44,8 @@ const (
 	FieldErrorMessage = "error_message"
 	// FieldBindLeaseUntil holds the string denoting the bind_lease_until field in the database.
 	FieldBindLeaseUntil = "bind_lease_until"
+	// FieldBindFailureCount holds the string denoting the bind_failure_count field in the database.
+	FieldBindFailureCount = "bind_failure_count"
 	// FieldLastUsedAt holds the string denoting the last_used_at field in the database.
 	FieldLastUsedAt = "last_used_at"
 	// Table holds the table name of the sunovoice in the database.
@@ -68,6 +70,7 @@ var Columns = []string{
 	FieldState,
 	FieldErrorMessage,
 	FieldBindLeaseUntil,
+	FieldBindFailureCount,
 	FieldLastUsedAt,
 }
 
@@ -112,6 +115,8 @@ var (
 	DefaultState string
 	// DefaultErrorMessage holds the default value on creation for the "error_message" field.
 	DefaultErrorMessage string
+	// DefaultBindFailureCount holds the default value on creation for the "bind_failure_count" field.
+	DefaultBindFailureCount int
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -197,6 +202,11 @@ func ByErrorMessage(opts ...sql.OrderTermOption) OrderOption {
 // ByBindLeaseUntil orders the results by the bind_lease_until field.
 func ByBindLeaseUntil(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBindLeaseUntil, opts...).ToFunc()
+}
+
+// ByBindFailureCount orders the results by the bind_failure_count field.
+func ByBindFailureCount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBindFailureCount, opts...).ToFunc()
 }
 
 // ByLastUsedAt orders the results by the last_used_at field.

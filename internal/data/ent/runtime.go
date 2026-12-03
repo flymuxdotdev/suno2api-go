@@ -545,6 +545,10 @@ func init() {
 	sunovoiceDescErrorMessage := sunovoiceFields[11].Descriptor()
 	// sunovoice.DefaultErrorMessage holds the default value on creation for the error_message field.
 	sunovoice.DefaultErrorMessage = sunovoiceDescErrorMessage.Default.(string)
+	// sunovoiceDescBindFailureCount is the schema descriptor for bind_failure_count field.
+	sunovoiceDescBindFailureCount := sunovoiceFields[13].Descriptor()
+	// sunovoice.DefaultBindFailureCount holds the default value on creation for the bind_failure_count field.
+	sunovoice.DefaultBindFailureCount = sunovoiceDescBindFailureCount.Default.(int)
 	// sunovoiceDescID is the schema descriptor for id field.
 	sunovoiceDescID := sunovoiceMixinFields0[0].Descriptor()
 	// sunovoice.DefaultID holds the default value on creation for the id field.

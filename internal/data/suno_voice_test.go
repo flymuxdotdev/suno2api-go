@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -345,7 +346,7 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		if len(got) != 2 || got[0].VoiceID != oldest || got[1].VoiceID != older {
 			t.Fatalf("eviction candidates = %+v; want the two idle voices, oldest first (excluding fresh NULL)", got)
 		}
-		dormant, err := repo.DormantVoiceInstances(ctx, now.Add(-30*24*time.Hour), 10)
+		dormant, err := repo.DormantVoiceInstances(ctx, now.Add(-30*24*time.Hour), now, 10)
 		must(t, err)
 		for _, inst := range dormant {
 			if inst.VoiceID == older || inst.VoiceID == active {
@@ -371,6 +372,106 @@ func TestSunoVoiceReposIntegration(t *testing.T) {
 		must(t, err)
 		if !v.LastUsedAt.Equal(now) {
 			t.Fatalf("last used = %v; want it left within the interval", v.LastUsedAt)
+		}
+	})
+
+	t.Run("dormant copies on unusable accounts never fill the sweep batch", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		accounts := NewSunoAccountRepo(d)
+		mkAccount := func(name, status string, cooldown *time.Time) uuid.UUID {
+			a, err := accounts.Create(ctx, &biz.SunoAccount{
+				Name: name, AuthType: biz.SunoAuthTypeOAuth, Status: status,
+				Tier: biz.SunoTierPremier, CredentialsEncrypted: "sealed", Weight: 1,
+			})
+			must(t, err)
+			if cooldown != nil {
+				_, err = d.db.SunoAccount.UpdateOneID(a.ID).SetCooldownUntil(*cooldown).SetCooldownReason("rate_limited").Save(ctx)
+				must(t, err)
+			}
+			return a.ID
+		}
+		disabled := mkAccount("dormant-disabled", biz.SunoAccountStatusDisabled, nil)
+		cooling := mkAccount("dormant-cooling", biz.SunoAccountStatusActive, new(now.Add(time.Hour)))
+		usable := mkAccount("dormant-usable", biz.SunoAccountStatusActive, new(now.Add(-time.Hour)))
+		mk := func(name string, acc uuid.UUID, used time.Time) uuid.UUID {
+			id := uuid.New()
+			must(t, enrolments.CreateVoiceRecording(ctx, &biz.SunoVoiceRecording{
+				ID: "rec-dormant-" + name, AccountID: acc, APIKeyID: keyID, Kind: biz.VoiceRecordingSource, ProcessedClipID: "clip-dormant-" + name, VocalEndS: 12,
+			}))
+			must(t, repo.EnrolVoice(ctx,
+				&biz.SunoVoice{ID: id, APIKeyID: keyID, SourceRecordingID: "rec-dormant-" + name, Name: name, Language: "en"},
+				&biz.SunoVoiceInstance{ID: uuid.New(), AccountID: acc, NativePersonaID: "persona-dormant-" + name, SourceRecordingID: "rec-dormant-" + name}, ""))
+			_, err := d.db.SunoVoice.UpdateOneID(id).SetLastUsedAt(used).Save(ctx)
+			must(t, err)
+			return id
+		}
+		// More stuck copies than a batch holds, all older than the usable one.
+		ancient := now.Add(-20 * 365 * 24 * time.Hour)
+		for i := range 25 {
+			mk(fmt.Sprintf("disabled-%d", i), disabled, ancient.Add(time.Duration(i)*time.Minute))
+		}
+		mk("cooling", cooling, ancient.Add(time.Hour))
+		want := mk("usable", usable, ancient.Add(2*time.Hour))
+
+		got, err := repo.DormantVoiceInstances(ctx, now.Add(-30*24*time.Hour), now, 20)
+		must(t, err)
+		found := false
+		for _, inst := range got {
+			if inst.AccountID != usable {
+				t.Fatalf("dormant = %+v; want only copies on usable accounts", got)
+			}
+			if inst.VoiceID == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("dormant = %+v; want the usable account's copy", got)
+		}
+	})
+
+	t.Run("a failed rebuild holds the lease on as its back-off", func(t *testing.T) {
+		voiceID := firstVoiceID
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		held := now.Add(time.Minute)
+		ok, err := repo.AcquireBindLease(ctx, voiceID, now, held)
+		must(t, err)
+		if !ok {
+			t.Fatal("the lease was not taken")
+		}
+		// Only the holder can turn its lease into a back-off.
+		ok, err = other.DeferBindLease(ctx, voiceID, now.Add(2*time.Minute), now.Add(time.Hour))
+		must(t, err)
+		if ok {
+			t.Fatal("a replica deferred a lease it does not hold")
+		}
+		retryAt := now.Add(30 * time.Second)
+		ok, err = repo.DeferBindLease(ctx, voiceID, held, retryAt)
+		must(t, err)
+		if !ok {
+			t.Fatal("the holder could not defer its lease")
+		}
+		stored, err := repo.GetVoice(ctx, voiceID)
+		must(t, err)
+		if stored.BindLeaseUntil == nil || !stored.BindLeaseUntil.Equal(retryAt) || stored.BindFailureCount != 1 {
+			t.Fatalf("voice = lease %v, failures %d; want the back-off and one failure", stored.BindLeaseUntil, stored.BindFailureCount)
+		}
+		// No replica starts a rebuild before the back-off runs out.
+		ok, err = other.AcquireBindLease(ctx, voiceID, now.Add(10*time.Second), now.Add(2*time.Minute))
+		must(t, err)
+		if ok {
+			t.Fatal("a rebuild started during the back-off")
+		}
+		ok, err = other.AcquireBindLease(ctx, voiceID, retryAt.Add(time.Second), retryAt.Add(time.Minute))
+		must(t, err)
+		if !ok {
+			t.Fatal("the lease was not retaken after the back-off")
+		}
+		must(t, other.ReleaseBindLease(ctx, voiceID, retryAt.Add(time.Minute)))
+		must(t, other.ResetBindFailures(ctx, voiceID))
+		stored, err = repo.GetVoice(ctx, voiceID)
+		must(t, err)
+		if stored.BindLeaseUntil != nil || stored.BindFailureCount != 0 {
+			t.Fatalf("voice = lease %v, failures %d; want both cleared", stored.BindLeaseUntil, stored.BindFailureCount)
 		}
 	})
 

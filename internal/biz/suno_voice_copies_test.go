@@ -441,7 +441,8 @@ func TestVoiceSlotsAreFreedFromIdleVoices(t *testing.T) {
 }
 
 // Definite pre-flight rejections (e.g. 429/401) put the copy back in service,
-// whereas ambiguous failures (timeout, 5xx) leave it evicted so an idempotent
+// whereas ambiguous failures (timeout, 5xx) leave it evicting until no trash
+// call can still land, when a rebuild takes it over and an idempotent
 // undo=true restore converges even if the trash call reached Suno.
 func TestVoiceEvictionThatFailsIsUndone(t *testing.T) {
 	t.Run("definite rejection restores ready", func(t *testing.T) {
@@ -470,7 +471,7 @@ func TestVoiceEvictionThatFailsIsUndone(t *testing.T) {
 		}
 	})
 
-	t.Run("ambiguous 5xx marks evicted and converges on restore", func(t *testing.T) {
+	t.Run("ambiguous 5xx stays evicting and converges on restore", func(t *testing.T) {
 		f := newVoiceFixture(t)
 		_, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
@@ -487,11 +488,13 @@ func TestVoiceEvictionThatFailsIsUndone(t *testing.T) {
 			t.Fatalf("sweep = %d, %v; want 0 counted as freed", n, err)
 		}
 		inst := f.voices.instance(idle.ID, a1.ID)
-		if inst.Status != VoiceInstanceUnavailable || inst.UnavailableReason != VoiceInstanceEvicted {
-			t.Fatalf("instance = %+v; want evicted on ambiguous 502", inst)
+		if inst.Status != VoiceInstanceUnavailable || inst.UnavailableReason != VoiceInstanceEvicting {
+			t.Fatalf("instance = %+v; want it left evicting on ambiguous 502", inst)
 		}
 
+		// Once the trash call can no longer land, a rebuild takes it over.
 		f.driver.trashErr = nil
+		f.voices.backdateChecked(inst.ID, time.Now().Add(-voiceEvictingStaleAfter-time.Minute))
 		if err := f.voiceUC.Rebuild(context.Background(), SunoVoiceBindPayload{
 			VoiceID: idle.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(time.Minute),
 		}); err != nil {
@@ -501,6 +504,53 @@ func TestVoiceEvictionThatFailsIsUndone(t *testing.T) {
 			t.Fatalf("instance = %+v; want restored via idempotent undo", back)
 		}
 	})
+}
+
+// A failure that is the account's or its route's stops the eviction on that
+// account for the round, instead of timing out on every copy in the batch.
+func TestVoiceEvictionStopsOnAnAccountThatFails(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"ambiguous timeout", context.DeadlineExceeded, VoiceInstanceEvicting},
+		{"bad gateway", &SunoUpstreamError{StatusCode: http.StatusBadGateway, Message: "bad gateway"}, VoiceInstanceEvicting},
+		{"rate limited", &SunoUpstreamError{StatusCode: http.StatusTooManyRequests, Message: "slow down"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVoiceFixture(t)
+			_, key := f.addKey(t, "keyA")
+			a1 := f.addAccount(t, "acc1", 1, "tok1")
+			first := f.seedVoice(t, key, a1, "en")
+			f.voices.lastUsed(first.ID, time.Now().Add(-50*24*time.Hour))
+			second := f.seedVoice(t, key, a1, "en")
+			f.voices.lastUsed(second.ID, time.Now().Add(-40*24*time.Hour))
+			f.driver.trashErr = tc.err
+			tuning := DefaultSunoTuning()
+			tuning.VoiceDormantSweepInterval = time.Hour
+			f.voiceUC.UseTuning(tuning)
+
+			if n, err := f.voiceUC.SweepDormantVoices(context.Background()); err != nil || n != 0 {
+				t.Fatalf("sweep = %d, %v; want nothing evicted", n, err)
+			}
+			trashes := 0
+			for _, c := range f.driver.calls {
+				if c == "trash" {
+					trashes++
+				}
+			}
+			if trashes != 1 {
+				t.Fatalf("trash calls = %d (%v); want the account left after the first failure", trashes, f.driver.calls)
+			}
+			if inst := f.voices.instance(first.ID, a1.ID); inst.UnavailableReason != tc.want {
+				t.Fatalf("first copy = %+v; want reason %q", inst, tc.want)
+			}
+			if inst := f.voices.instance(second.ID, a1.ID); inst.Status != VoiceInstanceReady {
+				t.Fatalf("second copy = %+v; want it untouched", inst)
+			}
+		})
+	}
 }
 
 // A voice used again after its copy was evicted is restored from Suno's
@@ -617,6 +667,9 @@ func TestVoiceCopyBeingEvictedIsNotRestored(t *testing.T) {
 		t.Fatalf("instance = %+v; want it evicted, its persona in the trash", inst)
 	}
 
+	// The rebuild that ran during the eviction found nothing to restore and
+	// backed off; once that runs out, the next one restores the copy.
+	f.voices.endBackoff(voice.ID)
 	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(time.Minute)}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}

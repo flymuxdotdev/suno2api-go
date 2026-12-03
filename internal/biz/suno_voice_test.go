@@ -167,6 +167,28 @@ func (r *memVoiceRepo) ReleaseBindLease(_ context.Context, id uuid.UUID, until t
 	return nil
 }
 
+func (r *memVoiceRepo) DeferBindLease(_ context.Context, id uuid.UUID, held, retryAt time.Time) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if cur, ok := r.leases[id]; !ok || !cur.Equal(held) {
+		return false, nil
+	}
+	r.leases[id] = retryAt
+	if v, ok := r.voices[id]; ok {
+		v.BindFailureCount++
+	}
+	return true, nil
+}
+
+func (r *memVoiceRepo) ResetBindFailures(_ context.Context, id uuid.UUID) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if v, ok := r.voices[id]; ok {
+		v.BindFailureCount = 0
+	}
+	return nil
+}
+
 func (r *memVoiceRepo) ReadyVoiceInstances(_ context.Context, voiceID uuid.UUID) ([]*SunoVoiceInstance, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -359,7 +381,9 @@ func (r *memVoiceRepo) EvictionCandidatesOnAccount(_ context.Context, accountID 
 	return r.leastRecentlyUsed(idleBefore, &accountID, limit), nil
 }
 
-func (r *memVoiceRepo) DormantVoiceInstances(_ context.Context, dormantBefore time.Time, limit int) ([]*SunoVoiceInstance, error) {
+// DormantVoiceInstances does not filter by account here: the account
+// filter is SQL, covered by the data tests.
+func (r *memVoiceRepo) DormantVoiceInstances(_ context.Context, dormantBefore, _ time.Time, limit int) ([]*SunoVoiceInstance, error) {
 	return r.leastRecentlyUsed(dormantBefore, nil, limit), nil
 }
 
@@ -401,6 +425,24 @@ func (r *memVoiceRepo) hold(id uuid.UUID, for_ time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.leases[id] = time.Now().Add(for_)
+}
+
+// backdateChecked moves when an instance last changed state back to at.
+func (r *memVoiceRepo) backdateChecked(instanceID uuid.UUID, at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, inst := range r.instances {
+		if inst.ID == instanceID {
+			inst.LastCheckedAt = &at
+		}
+	}
+}
+
+// endBackoff lets the back-off a failed rebuild left on the voice run out.
+func (r *memVoiceRepo) endBackoff(id uuid.UUID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.leases, id)
 }
 
 // instance returns the voice's newest instance on the account.
@@ -2943,26 +2985,85 @@ func TestRebuildVoiceTransientFailureIsRetried(t *testing.T) {
 	payload := SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}
 
 	f.cloner.errs = []error{errors.New("volcengine code 55001307: try again")}
-	if err := f.voiceUC.Rebuild(ctx, payload); err == nil {
-		t.Fatal("a transient failure must be retried")
+	before := time.Now()
+	if err := f.voiceUC.Rebuild(ctx, payload); !errors.Is(err, ErrVoiceBindBackingOff) {
+		t.Fatalf("rebuild = %v; a transient failure must back off", err)
 	}
-	if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.State != VoiceStateReady {
+	stored, _ := f.voices.GetVoice(ctx, voice.ID)
+	if stored.State != VoiceStateReady {
 		t.Fatalf("voice = %+v; a transient failure must not take it out of service", stored)
 	}
-	if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.BindLeaseUntil != nil {
-		t.Errorf("the rebuild lease outlived the run")
+	// The lease is held on as the back-off, and the failure is counted.
+	if stored.BindLeaseUntil == nil || stored.BindLeaseUntil.Before(before.Add(voiceBindBackoffBase)) ||
+		stored.BindLeaseUntil.After(time.Now().Add(voiceBindBackoffBase)) || stored.BindFailureCount != 1 {
+		t.Fatalf("lease = %v, failures = %d; want it held %v as the back-off", stored.BindLeaseUntil, stored.BindFailureCount, voiceBindBackoffBase)
 	}
 	entry := f.logRepo.logs[len(f.logRepo.logs)-1]
 	if entry.Status != UsageStatusFailed || entry.ErrorType != UsageErrUpstreamError {
 		t.Errorf("usage log = %+v", entry)
 	}
 
-	// The next attempt succeeds.
+	// During the back-off no rebuild runs, and waiting generations queue none.
+	clones := f.cloner.callCount()
+	if err := f.voiceUC.Rebuild(ctx, payload); !errors.Is(err, ErrVoiceBinding) {
+		t.Fatalf("rebuild during the back-off = %v; want ErrVoiceBinding", err)
+	}
+	queued := len(f.queue.binds)
+	for range 3 {
+		if res, err := f.voiceUC.ResolveVoice(ctx, nil, voice.ID.String()); err != nil || !res.Waiting {
+			t.Fatalf("resolution during the back-off = %+v, %v; want a wait", res, err)
+		}
+	}
+	if len(f.queue.binds) != queued || f.cloner.callCount() != clones {
+		t.Fatalf("queued = %d (was %d), clones = %d (was %d); want nothing started during the back-off",
+			len(f.queue.binds), queued, f.cloner.callCount(), clones)
+	}
+
+	// Once it has run out the next attempt succeeds and the count is reset.
+	f.voices.endBackoff(voice.ID)
 	if err := f.voiceUC.Rebuild(ctx, payload); err != nil {
 		t.Fatalf("second rebuild: %v", err)
 	}
+	if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.BindFailureCount != 0 || stored.BindLeaseUntil != nil {
+		t.Errorf("voice = %+v; want the failures forgotten and the lease released", stored)
+	}
 	if ready, _ := f.voices.newestReady(voice.ID); ready == nil || ready.AccountID != a2.ID {
 		t.Fatalf("ready instance = %+v", ready)
+	}
+}
+
+func TestVoiceBindBackoffDoublesUpToTheCap(t *testing.T) {
+	for failures, want := range map[int]time.Duration{
+		0: 30 * time.Second, 1: time.Minute, 2: 2 * time.Minute, 3: 4 * time.Minute, 4: 5 * time.Minute, 50: 5 * time.Minute, -1: 30 * time.Second,
+	} {
+		if got := voiceBindBackoff(failures); got != want {
+			t.Errorf("backoff(%d) = %v; want %v", failures, got, want)
+		}
+	}
+}
+
+// Consecutive transient failures wait longer each time.
+func TestRebuildVoiceBackoffGrows(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	f.addAccount(t, "acc2", 2, "tok2")
+	ctx := context.Background()
+	voice := f.seedVoice(t, key, a1, "en")
+	f.lose(t, voice, a1.ID)
+	payload := SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}
+	f.cloner.err = errors.New("volcengine code 55001307: try again")
+
+	for i, want := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute} {
+		start := time.Now()
+		if err := f.voiceUC.Rebuild(ctx, payload); !errors.Is(err, ErrVoiceBindBackingOff) {
+			t.Fatalf("rebuild %d = %v; want a back-off", i, err)
+		}
+		stored, _ := f.voices.GetVoice(ctx, voice.ID)
+		if got := stored.BindLeaseUntil.Sub(start); got < want || got > want+5*time.Second || stored.BindFailureCount != i+1 {
+			t.Fatalf("rebuild %d: back-off %v, failures %d; want %v, %d", i, got, stored.BindFailureCount, want, i+1)
+		}
+		f.voices.endBackoff(voice.ID)
 	}
 }
 

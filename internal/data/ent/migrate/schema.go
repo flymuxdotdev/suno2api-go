@@ -483,6 +483,7 @@ var (
 		{Name: "state", Type: field.TypeString, Default: "ready"},
 		{Name: "error_message", Type: field.TypeString, Size: 2147483647, Default: ""},
 		{Name: "bind_lease_until", Type: field.TypeTime, Nullable: true},
+		{Name: "bind_failure_count", Type: field.TypeInt, Default: 0},
 		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
 	}
 	// SunoVoicesTable holds the schema information for the "suno_voices" table.
@@ -509,7 +510,7 @@ var (
 			{
 				Name:    "sunovoice_last_used_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoVoicesColumns[16]},
+				Columns: []*schema.Column{SunoVoicesColumns[17]},
 			},
 		},
 	}
