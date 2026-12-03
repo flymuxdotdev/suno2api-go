@@ -83,6 +83,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
+          # Always the newest 1.26 patch, not the runner's cached one, so
+          # builds carry the latest standard-library security fixes.
+          check-latest: true
 
       - name: Build embedded Web UI
         working-directory: webui

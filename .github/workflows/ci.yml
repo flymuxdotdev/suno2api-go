@@ -29,6 +29,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
+          # Always the newest 1.26 patch, not the runner's cached one, so
+          # builds carry the latest standard-library security fixes.
+          check-latest: true
 
       # The same services as `make dev-up` plus the Redis Sentinel and
       # Cluster of `make redis-modes-up`, so CI and local runs match.
@@ -90,6 +93,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
+          # Always the newest 1.26 patch, not the runner's cached one, so
+          # builds carry the latest standard-library security fixes.
+          check-latest: true
 
       - uses: pnpm/action-setup@v4
         with:
