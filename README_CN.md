@@ -263,7 +263,7 @@ suno2api-go/
 │   ├── server/                  # 服务端入口及 CLI 子命令（migrate, create-superuser）
 │   └── migration/               # Atlas 数据库迁移生成与漂移检查工具
 ├── configs/                     # 默认 config.yaml（支持 ${ENV:default} 环境变量覆盖）
-├── docs/                        # 上游 Suno Android/Studio 协议参考笔记
+├── docs/                        # 管理后台截图
 ├── internal/
 │   ├── biz/                     # 领域模型、核心用例、仓储与上游驱动接口
 │   ├── conf/                    # 配置结构 Protobuf 定义

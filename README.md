@@ -263,7 +263,7 @@ suno2api-go/
 │   ├── server/                  # Main server entrypoint, CLI commands (migrate, create-superuser)
 │   └── migration/               # Atlas schema diff & migration drift checker
 ├── configs/                     # Default config.yaml with ${ENV:default} placeholders
-├── docs/                        # Upstream Suno Android/Studio protocol notes
+├── docs/                        # Admin console screenshots
 ├── internal/
 │   ├── biz/                     # Domain models, usecases, repository & driver interfaces
 │   ├── conf/                    # Typed configuration protobuf

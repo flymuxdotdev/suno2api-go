@@ -263,7 +263,7 @@ suno2api-go/
 │   ├── server/                  # サーバーエントリポイント、CLI（migrate, create-superuser）
 │   └── migration/               # Atlas スキーマ差分・マイグレーション検証ツール
 ├── configs/                     # デフォルト config.yaml（${ENV:default} プレースホルダー）
-├── docs/                        # 上流 Suno Android/Studio プロトコル参照ノート
+├── docs/                        # 管理コンソールのスクリーンショット
 ├── internal/
 │   ├── biz/                     # ドメインモデル、ユースケース、リポジトリ・ドライバー IF
 │   ├── conf/                    # 設定用 Protobuf

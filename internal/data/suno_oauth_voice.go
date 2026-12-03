@@ -24,8 +24,6 @@ import (
 // below are those steps: the /v0/voices* branches of Forward compose them
 // for clients, and biz composes them again to rebuild a voice on another
 // account.
-//
-// Protocol reference: docs/suno-v0/android-apk-handoff.md (§5.8).
 
 const (
 	voiceRecordingUploadType = "voice_recording"
