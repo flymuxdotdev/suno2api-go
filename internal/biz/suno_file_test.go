@@ -369,6 +369,37 @@ func TestFileUploadFailuresLeaveNothing(t *testing.T) {
 			}
 		})
 	}
+	// A failed store is the client's doing when it went away, the
+	// storage's when it ran out of time after the whole body had arrived.
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	late, cancelLate := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+	defer cancelLate()
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		status int
+		reason string
+	}{
+		{"client gone after sending everything", gone, http.StatusBadRequest, "INVALID_REQUEST"},
+		{"storage still busy at the deadline", late, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFileFixture(t)
+			f.store.putErr = tc.ctx.Err()
+			_, err := f.uc.Create(tc.ctx, f.keyA, SunoFileCreateInput{Body: strings.NewReader("abc")})
+			if se := kerrors.FromError(err); se.Code != int32(tc.status) || se.Reason != tc.reason {
+				t.Fatalf("Create = %v; want %d %s", err, tc.status, tc.reason)
+			}
+			if len(f.repo.files) != 0 || len(f.store.objects) != 0 {
+				t.Fatalf("left behind: files %d, objects %d", len(f.repo.files), len(f.store.objects))
+			}
+		})
+	}
+	if !uploadAbandoned(late, &uploadReader{}) {
+		t.Error("a deadline reached while the client was still sending is the client's doing")
+	}
+
 	f := newFileFixture(t)
 	if _, err := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{}); !errors.Is(err, ErrSunoFileSourceRequired) {
 		t.Fatalf("neither a file nor a link = %v; want ErrSunoFileSourceRequired", err)

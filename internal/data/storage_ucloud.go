@@ -31,14 +31,17 @@ const (
 // native UFile REST API (fast internal/direct uploads, native 4 MiB multipart,
 // and native private download URLs on US3 or bound CDN domains).
 type ucloudUS3Backend struct {
-	httpClient  *http.Client
-	endpointURL *url.URL
-	publicURL   *url.URL
-	bucket      string
-	prefix      string
-	accessKey   string
-	secretKey   string
-	now         func() time.Time
+	// unsizedSinglePutMax is how much of an upload of unknown length is
+	// read ahead: one that ends within it goes up in a single PUT.
+	unsizedSinglePutMax int64
+	httpClient          *http.Client
+	endpointURL         *url.URL
+	publicURL           *url.URL
+	bucket              string
+	prefix              string
+	accessKey           string
+	secretKey           string
+	now                 func() time.Time
 }
 
 func buildUCloudUS3Backend(cfg biz.ObjectStorageConfig) (*ucloudUS3Backend, error) {
@@ -57,14 +60,15 @@ func buildUCloudUS3Backend(cfg biz.ObjectStorageConfig) (*ucloudUS3Backend, erro
 		return nil, errors.New("data: ucloud_us3 bucket is required")
 	}
 	return &ucloudUS3Backend{
-		httpClient:  &http.Client{},
-		endpointURL: ep,
-		publicURL:   pub,
-		bucket:      bucket,
-		prefix:      cfg.KeyPrefix,
-		accessKey:   cfg.AccessKey,
-		secretKey:   cfg.SecretKey,
-		now:         time.Now,
+		unsizedSinglePutMax: ucloudDefaultPartSize,
+		httpClient:          &http.Client{},
+		endpointURL:         ep,
+		publicURL:           pub,
+		bucket:              bucket,
+		prefix:              cfg.KeyPrefix,
+		accessKey:           cfg.AccessKey,
+		secretKey:           cfg.SecretKey,
+		now:                 time.Now,
 	}, nil
 }
 
@@ -98,7 +102,21 @@ func (b *ucloudUS3Backend) Put(ctx context.Context, key string, r io.Reader, siz
 	if strings.TrimSpace(contentType) == "" {
 		contentType = "application/octet-stream"
 	}
-	if size >= 0 && size <= ucloudSinglePutMaxBytes {
+	if size < 0 {
+		// Most uploads of unknown length are small: one that ends within
+		// the first part goes up in one PUT rather than three multipart
+		// requests, and buffers no more than it holds.
+		var head bytes.Buffer
+		n, err := io.CopyN(&head, r, b.unsizedSinglePutMax+1)
+		switch {
+		case errors.Is(err, io.EOF):
+			return b.putSingle(ctx, key, fullKey, &head, n, contentType)
+		case err != nil:
+			return nil, err
+		}
+		return b.putMultipart(ctx, key, fullKey, io.MultiReader(&head, r), contentType)
+	}
+	if size <= ucloudSinglePutMaxBytes {
 		return b.putSingle(ctx, key, fullKey, r, size, contentType)
 	}
 	return b.putMultipart(ctx, key, fullKey, r, contentType)

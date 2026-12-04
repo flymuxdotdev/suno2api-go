@@ -412,8 +412,7 @@ type Server_Worker struct {
 	// charged) again by another replica, so this must outlast the longest
 	// submit attempt. Default 200s; at least 200s.
 	ShutdownTimeout *durationpb.Duration `protobuf:"bytes,3,opt,name=shutdown_timeout,json=shutdownTimeout,proto3" json:"shutdown_timeout,omitempty"`
-	// File tasks (POST /v0/files link downloads and upload promotions)
-	// processed at once, on workers of their own so they never wait behind
+	// File tasks (POST /v0/files link downloads) processed at once, on workers of their own so they never wait behind
 	// Suno submissions. Default 4.
 	FileConcurrency int32 `protobuf:"varint,4,opt,name=file_concurrency,json=fileConcurrency,proto3" json:"file_concurrency,omitempty"`
 	unknownFields   protoimpl.UnknownFields

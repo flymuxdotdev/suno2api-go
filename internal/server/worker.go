@@ -19,8 +19,8 @@ import (
 
 const (
 	defaultWorkerConcurrency = 10
-	// defaultFileWorkerConcurrency is how many file tasks (link downloads,
-	// upload promotions) run at once, on workers of their own.
+	// defaultFileWorkerConcurrency is how many file tasks (link downloads)
+	// run at once, on workers of their own.
 	defaultFileWorkerConcurrency = 4
 	// defaultWorkerShutdownTimeout lets the longest submit attempt finish,
 	// with a margin for writing what Suno answered.

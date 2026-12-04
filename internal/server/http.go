@@ -10,6 +10,7 @@ import (
 	sunoapi "github.com/aapeli/suno2api-go/api/suno/sunoapi"
 	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
 	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
+	"github.com/aapeli/suno2api-go/internal/biz"
 	"github.com/aapeli/suno2api-go/internal/conf"
 	"github.com/aapeli/suno2api-go/internal/server/webui"
 
@@ -29,12 +30,12 @@ const (
 	httpIdleTimeout       = 60 * time.Second
 	// A request body must have arrived within these of the request's start:
 	// without a deadline, a client sending a byte every few seconds holds a
-	// connection and its goroutine for as long as it likes. /v0/ takes up to
-	// 80 MiB of file upload (as long as biz.SunoFileUploadTimeout), the
-	// control plane 1 MiB.
-	httpBodyReadTimeout   = 30 * time.Second
-	httpV0BodyReadTimeout = 5 * time.Minute
-	httpMaxHeaderBytes    = 64 << 10
+	// connection and its goroutine for as long as it likes. A JSON body gets
+	// 30s; only a POST /v0/files upload, up to 80 MiB, gets as long as the
+	// gateway takes to store it.
+	httpBodyReadTimeout       = 30 * time.Second
+	httpFileUploadReadTimeout = biz.SunoFileUploadTimeout
+	httpMaxHeaderBytes        = 64 << 10
 
 	apiCSP = "default-src 'none'; frame-ancestors 'none'"
 	spaCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
@@ -69,18 +70,24 @@ func securityHeaders(cookieSecure bool) http.FilterFunc {
 }
 
 // bodyReadDeadline gives the request a deadline for reading its body. The
-// server's ReadTimeout would do it for every route alike; the data plane's
-// uploads need longer than the control plane's JSON. net/http resets the
-// deadline when it reads the connection's next request.
+// server's ReadTimeout would do it for every route alike; a file upload
+// needs longer than JSON. net/http resets the deadline when it reads the
+// connection's next request.
 func bodyReadDeadline(next stdhttp.Handler) stdhttp.Handler {
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		limit := httpBodyReadTimeout
-		if isV0Path(r.URL.Path) {
-			limit = httpV0BodyReadTimeout
+		if isFileUpload(r) {
+			limit = httpFileUploadReadTimeout
 		}
 		_ = stdhttp.NewResponseController(w).SetReadDeadline(time.Now().Add(limit))
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isFileUpload reports POST /v0/files, the one route whose body may be a
+// large file.
+func isFileUpload(r *stdhttp.Request) bool {
+	return r.Method == stdhttp.MethodPost && r.URL.Path == "/v0/files"
 }
 
 func applyHTTPServerLimits(srv *http.Server) {

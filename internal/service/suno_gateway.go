@@ -551,12 +551,8 @@ func (s *SunoGatewayService) V0CreateFile(ctx context.Context, req *sunov0.V0Cre
 	switch {
 	case upload:
 		in.Body, in.Filename = body, name
-		// The server's handler timeout is sized for JSON calls. An upload is
-		// bounded by its own deadline instead, as long as its body may take
-		// to arrive; a client that goes away ends it sooner, when reading
-		// the body fails.
-		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), biz.SunoFileUploadTimeout)
-		defer cancel()
+		uctx, stop := uploadContext(ctx)
+		defer stop()
 		ctx = uctx
 	case strings.TrimSpace(req.GetFileUrl()) != "":
 		if msg := biz.ValidateSunoFileURL(req.GetFileUrl()); msg != "" {
@@ -574,6 +570,29 @@ func (s *SunoGatewayService) V0CreateFile(ctx context.Context, req *sunov0.V0Cre
 	return v0File(f), nil
 }
 
+// uploadContext is the context an upload is stored in. The server's
+// handler timeout is sized for JSON calls: an upload is bounded by
+// biz.SunoFileUploadTimeout instead, as long as its body may take to
+// arrive. A client that goes away still ends it: while it is sending,
+// reading the body fails; once it has sent everything, net/http cancels
+// the request, which cancels the upload (not the handler timeout, which
+// ends the request's context with DeadlineExceeded rather than Canceled).
+// Once that timeout has passed the context no longer reports a client that
+// leaves; only one gone between its last byte and the reply is missed then,
+// and its file is left like any other unused one.
+func uploadContext(ctx context.Context) (context.Context, func()) {
+	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), biz.SunoFileUploadTimeout)
+	stopAfter := context.AfterFunc(ctx, func() {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			cancel()
+		}
+	})
+	return uctx, func() {
+		stopAfter()
+		cancel()
+	}
+}
+
 // Limits on the multipart parts that may come before "file".
 const (
 	uploadFieldMaxBytes = 64 << 10
@@ -587,7 +606,7 @@ const (
 // decoder checked the content type and capped the body's size.
 func uploadedFile(ctx context.Context) (body io.Reader, name string, upload bool, err error) {
 	r, ok := khttp.RequestFromServerContext(ctx)
-	if !ok || r == nil || !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/") {
+	if !ok || r == nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/") {
 		return nil, "", false, nil
 	}
 	mr, err := r.MultipartReader()

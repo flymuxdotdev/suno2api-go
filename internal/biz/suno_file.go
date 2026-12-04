@@ -43,8 +43,9 @@ const (
 	SunoFileMaxBytes = 80 << 20
 
 	// SunoFileUploadTimeout bounds storing an uploaded file: the request
-	// body must have arrived by then (the HTTP server gives /v0/ bodies as
-	// long), so a slow client cannot hold the upload open for longer.
+	// body must have arrived by then (the HTTP server gives POST /v0/files
+	// bodies as long), so a slow client cannot hold the upload open for
+	// longer.
 	SunoFileUploadTimeout = 5 * time.Minute
 	// sunoFileUploadAbandonAfter is how long after it began an upload that
 	// is still processing is taken for one a stopped replica left behind.
@@ -281,10 +282,12 @@ func (uc *SunoFileUsecase) createUploaded(ctx context.Context, f *SunoFile, in S
 	switch {
 	case body.tooLarge:
 		err = ErrSunoFileTooLarge
-	case body.readErr != nil || (err != nil && ctx.Err() != nil):
+	case body.readErr != nil || (err != nil && uploadAbandoned(ctx, body)):
 		log.Info("suno file upload cut short", "file_id", f.ID, "bytes", body.n, "err", errors.Join(body.readErr, err))
 		err = ErrSunoFileUploadCut
 	case err != nil:
+		// Including a store still busy when SunoFileUploadTimeout ran out
+		// after the whole body had arrived: that is the storage's doing.
 		log.Error("suno file store failed", "file_id", f.ID, "err", err)
 		err = ErrSunoFileStorage
 	}
@@ -339,6 +342,14 @@ func nonEmptyUpload(r io.Reader) (io.Reader, error) {
 	return io.MultiReader(bytes.NewReader(first[:]), r), nil
 }
 
+// uploadAbandoned tells whether a failed store was the client's doing: it
+// went away (the context was cancelled, see the service), or it was still
+// sending when the upload's deadline ran out.
+func uploadAbandoned(ctx context.Context, body *uploadReader) bool {
+	err := ctx.Err()
+	return errors.Is(err, context.Canceled) || (err != nil && !body.eof)
+}
+
 // errUploadTooLarge stops a store once an upload passes SunoFileMaxBytes.
 var errUploadTooLarge = errors.New("upload exceeds the file size limit")
 
@@ -349,6 +360,7 @@ type uploadReader struct {
 	r        io.Reader
 	max      int64
 	n        int64
+	eof      bool // the whole upload has arrived
 	tooLarge bool
 	readErr  error
 }
@@ -363,7 +375,10 @@ func (u *uploadReader) Read(p []byte) (int, error) {
 		u.tooLarge = true
 		return 0, errUploadTooLarge
 	}
-	if err != nil && !errors.Is(err, io.EOF) {
+	switch {
+	case errors.Is(err, io.EOF):
+		u.eof = true
+	case err != nil:
 		u.readErr = err
 	}
 	return n, err
@@ -550,17 +565,6 @@ func (uc *SunoFileUsecase) AbandonFetch(ctx context.Context, p SunoFileFetchPayl
 		code, msg = fe.Code, fe.Message
 	}
 	uc.fail(ctx, f, code, msg)
-}
-
-func (uc *SunoFileUsecase) markReady(ctx context.Context, f *SunoFile, size int64) error {
-	ok, err := uc.repo.UpdateStatus(ctx, f.ID, SunoFileProcessing, SunoFileUpdate{Status: SunoFileReady, Size: &size})
-	if err != nil {
-		return err
-	}
-	if !ok {
-		uc.deleteObjects(ctx, f)
-	}
-	return nil
 }
 
 // fail marks a processing file failed and drops its bytes.

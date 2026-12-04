@@ -145,7 +145,8 @@ func decodeV0MultipartFile(r *stdhttp.Request) error {
 		return kerrors.BadRequest("INVALID_REQUEST", "invalid multipart/form-data body")
 	}
 	if r.ContentLength > maxV0FileUploadBodyBytes {
-		return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
+		// The same answer as a file found too large as it is read.
+		return biz.ErrSunoFileTooLarge
 	}
 	r.Body = stdhttp.MaxBytesReader(nil, r.Body, maxV0FileUploadBodyBytes)
 	return nil

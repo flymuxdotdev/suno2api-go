@@ -58,8 +58,7 @@ message Server {
     // charged) again by another replica, so this must outlast the longest
     // submit attempt. Default 200s; at least 200s.
     google.protobuf.Duration shutdown_timeout = 3;
-    // File tasks (POST /v0/files link downloads and upload promotions)
-    // processed at once, on workers of their own so they never wait behind
+    // File tasks (POST /v0/files link downloads) processed at once, on workers of their own so they never wait behind
     // Suno submissions. Default 4.
     int32 file_concurrency = 4;
   }

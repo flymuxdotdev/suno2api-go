@@ -161,3 +161,30 @@ func TestSunoGatewayServiceUploadsTakeAFileID(t *testing.T) {
 		t.Fatalf("voice recording = %+v body %d", gw.last.Route.VoiceRecording, len(gw.last.Body))
 	}
 }
+
+// An upload outlives the server's handler timeout but not a client that
+// went away.
+func TestUploadContext(t *testing.T) {
+	timedOut, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	uctx, stop := uploadContext(timedOut)
+	defer stop()
+	<-timedOut.Done()
+	time.Sleep(10 * time.Millisecond)
+	if uctx.Err() != nil {
+		t.Fatalf("after the handler timeout: %v; want the upload still running", uctx.Err())
+	}
+	if deadline, ok := uctx.Deadline(); !ok || time.Until(deadline) < biz.SunoFileUploadTimeout-time.Minute {
+		t.Fatalf("upload deadline = %v, %v; want about biz.SunoFileUploadTimeout", deadline, ok)
+	}
+
+	gone, leave := context.WithCancel(context.Background())
+	uctx, stop = uploadContext(gone)
+	defer stop()
+	leave()
+	select {
+	case <-uctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("the upload went on after the client left")
+	}
+}

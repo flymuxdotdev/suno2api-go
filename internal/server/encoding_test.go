@@ -305,8 +305,8 @@ func TestDecodeV0MultipartFile(t *testing.T) {
 	big := httptest.NewRequest(http.MethodPost, "/v0/files", strings.NewReader("x"))
 	big.Header.Set("Content-Type", mw.FormDataContentType())
 	big.ContentLength = maxV0FileUploadBodyBytes + 1
-	if se := kerrors.FromError(decodeRequest(big, &dst)); se.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("oversized upload = %v; want 413", se)
+	if se := kerrors.FromError(decodeRequest(big, &dst)); se.Code != http.StatusRequestEntityTooLarge || se.Reason != "FILE_TOO_LARGE" {
+		t.Fatalf("oversized upload = %v; want 413 FILE_TOO_LARGE, as for one found too large as it is read", se)
 	}
 	// One that says nothing of its size is cut at the limit as it is read.
 	unsized := httptest.NewRequest(http.MethodPost, "/v0/files", io.LimitReader(zeros{}, maxV0FileUploadBodyBytes+1))

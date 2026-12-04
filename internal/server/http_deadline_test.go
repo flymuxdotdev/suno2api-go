@@ -57,3 +57,23 @@ func TestBodyReadDeadlineSupportsTheServersWriter(t *testing.T) {
 		t.Fatalf("SetReadDeadline: %v", setErr)
 	}
 }
+
+// Only a file upload gets the long body deadline: every other route, /v0/
+// JSON included, keeps the short one.
+func TestOnlyAFileUploadGetsTheLongBodyDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		upload       bool
+	}{
+		{stdhttp.MethodPost, "/v0/files", true},
+		{stdhttp.MethodGet, "/v0/files", false},
+		{stdhttp.MethodPost, "/v0/files/x", false},
+		{stdhttp.MethodPost, "/v0/audio", false},
+		{stdhttp.MethodPost, "/api/auth/login", false},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		if got := isFileUpload(r); got != tc.upload {
+			t.Errorf("%s %s: file upload = %v; want %v", tc.method, tc.path, got, tc.upload)
+		}
+	}
+}
