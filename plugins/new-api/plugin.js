@@ -55,7 +55,7 @@ export const meta = {
     en: "Suno2API /v0/ music, stems, MIDI, speech and sound generation",
     zh: "Suno2API /v0/ 音乐、分轨、MIDI、语音与音效生成",
   },
-  version: "1.1.1",
+  version: "1.2.0",
   author: { name: "suno2api-go" },
   models: ["v6", "v6-mini", "v6-wild", "chirp-v5", "chirp-v4-5", "chirp-v4", "chirp-v3-5"],
   fetchMode: "per_task",
@@ -162,8 +162,8 @@ export const meta = {
     { method: "GET", path: "/v0/tasks/:id", type: "query", taskIdParam: "id", render: "renderTask" },
     { method: "GET", path: "/v0/files/:id", type: "query", taskIdParam: "id", render: "renderTask" },
 
-    // File storage route (multipart completes immediately; file_url / upload_url
-    // are tracked asynchronously and polled via GET /v0/files/:id or /v0/tasks/:id)
+    // File storage route (multipart completes immediately; a file_url download
+    // is tracked asynchronously and polled via GET /v0/files/:id or /v0/tasks/:id)
     { method: "POST", path: "/v0/files", type: "submit", action: "file_create", decode: "decodeFileCreate", render: "renderFileCreate" },
 
     // Synchronous direct-return routes (immediate completion, retainResult: false)
@@ -418,7 +418,8 @@ function validateOperationBody(action, body) {
   }
   if (action === "file_create") {
     const link = trimmed(body.file_url);
-    if (link && !/^https?:\/\//i.test(link)) throw new Error("file_url must be an http or https link");
+    if (!link) throw new Error('file_url is required; send a file as the multipart part "file" instead');
+    if (!/^https?:\/\//i.test(link)) throw new Error("file_url must be an http or https link");
     return;
   }
   if (action === "upsample_style") {
@@ -518,8 +519,6 @@ function countCompletedClips(body) {
 
 function mapFileStatus(status) {
   switch (trimmed(status).toLowerCase()) {
-    case "awaiting_upload":
-      return { status: "IN_PROGRESS", progress: "10%" };
     case "processing":
       return { status: "IN_PROGRESS", progress: "50%" };
     case "ready":

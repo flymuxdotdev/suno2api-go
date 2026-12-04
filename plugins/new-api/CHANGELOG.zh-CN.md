@@ -1,10 +1,16 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.1.1"
+version: "1.2.0"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [1.2.0]
+
+### Changed
+
+- 跟随 `suno2api-go` 移除 `upload_url`：`POST /v0/files` 只接收 `multipart/form-data` 的 `file`（上限提高到 80 MiB，边接收边存储，响应中即为 `ready`）或 JSON `file_url`。没有 `file_url` 的 JSON 请求在插件侧直接拒绝，文件状态不再有 `awaiting_upload`。
 
 ## [1.1.1]
 

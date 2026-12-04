@@ -50,7 +50,6 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoPruneVoiceRecordings, s.pruneVoiceEnrolment)
 	mux.HandleFunc(biz.TaskSunoMIDIUpload, s.processSunoMIDIUpload)
 	mux.HandleFunc(biz.TaskSunoFileFetch, s.fetchSunoFile)
-	mux.HandleFunc(biz.TaskSunoFilePromote, s.promoteSunoFile)
 	mux.HandleFunc(biz.TaskSunoFilePurge, s.purgeSunoFiles)
 }
 
@@ -74,17 +73,6 @@ func (s *TaskService) fetchSunoFile(ctx context.Context, t *asynq.Task) error {
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
 	return s.files.ProcessFetch(ctx, p)
-}
-
-func (s *TaskService) promoteSunoFile(ctx context.Context, t *asynq.Task) error {
-	if s.files == nil {
-		return nil
-	}
-	var p biz.SunoFilePromotePayload
-	if err := json.Unmarshal(t.Payload(), &p); err != nil {
-		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
-	}
-	return s.files.ProcessPromote(ctx, p)
 }
 
 func (s *TaskService) purgeSunoFiles(ctx context.Context, _ *asynq.Task) error {
@@ -359,14 +347,6 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		var p biz.SunoFileFetchPayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
 			s.files.AbandonFetch(fctx, p, err)
-		}
-	case biz.TaskSunoFilePromote:
-		if s.files == nil {
-			return
-		}
-		var p biz.SunoFilePromotePayload
-		if json.Unmarshal(t.Payload(), &p) == nil {
-			s.files.AbandonPromote(fctx, p, err)
 		}
 	case biz.TaskSunoCompatLyrics:
 		if s.gateway == nil {

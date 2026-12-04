@@ -44,8 +44,8 @@ Declared models: `v6` (default), `v6-mini` (default for speech), `v6-wild`, `chi
 | `GET /v0/voices/verifications/{id}` | Poll voice verification status (`pending`, `approved`, `rejected`) |
 | `POST /v0/voices` | Synchronous voice creation |
 | `GET /v0/voices/{id}` | Look up a voice and its rebuild status |
-| `POST /v0/files` | Store a file: `multipart/form-data` `file` (returns `status: "ready"` immediately), JSON `file_url` (downloaded asynchronously), or `{}` for an `upload_url` to `PUT` the bytes to. Also includes `task_id` for polling non-ready files |
-| `GET /v0/files/{task_id}` | Poll a `file_url` or `upload_url` file via its `task_id` (or `GET /v0/tasks/{task_id}`) until `status` is `ready`, then pass `id` as `file_id` |
+| `POST /v0/files` | Store a file: `multipart/form-data` `file` (up to 80 MiB, returns `status: "ready"` immediately) or JSON `file_url` (downloaded asynchronously). Also includes `task_id` for polling a `file_url` file |
+| `GET /v0/files/{task_id}` | Poll a `file_url` file via its `task_id` (or `GET /v0/tasks/{task_id}`) until `status` is `ready`, then pass `id` as `file_id` |
 
 All routes are also served under the `/suno2api` prefix (for example `POST /suno2api/v0/audio`). Standard OpenAI Responses requests (`POST /v1/responses`) are supported in `stream`, `sync`, and `background` modes.
 
@@ -73,4 +73,4 @@ Poll `GET /v0/tasks/{task_id}` until `status` is `complete`. Returned `clips[].i
 - Routes that accept an empty body on `suno2api-go` (`covers`, `full-song`, `midi`) must send `{}` with `Content-Type: application/json` through New API native routes.
 - Do not send `duration_guidance` or `duration_strict`; `suno2api-go` rejects both with 400.
 - Live audio `GET` resource lookups (`GET /v0/audio/{id}`, `analysis`, `lyrics-alignment`, `waveform`) and `DELETE /v0/files/{id}` are not exposed by this task plugin due to gateway routing constraints; call `suno2api-go` directly when those endpoints are required.
-- Multipart `POST /v0/files` bodies are capped at 32 MiB by `suno2api-go`; use `file_url` or the `upload_url` for files up to 80 MiB.
+- `suno2api-go` takes a multipart `POST /v0/files` file of up to 80 MiB. New API and any proxy in front of it must let a request body that large through (New API's own request size limit included); otherwise send a `file_url`.

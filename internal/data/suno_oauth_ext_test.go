@@ -66,10 +66,6 @@ func (s *testMemObjectStore) PresignGet(_ context.Context, key string, _ time.Du
 	return "https://s3.example/get/" + key, nil
 }
 
-func (s *testMemObjectStore) PresignPut(_ context.Context, key string, _ time.Duration) (string, error) {
-	return "https://s3.example/put/" + key, nil
-}
-
 func TestSunoOAuthDriverMapsControlsAndSpeech(t *testing.T) {
 	var gotBodies []map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

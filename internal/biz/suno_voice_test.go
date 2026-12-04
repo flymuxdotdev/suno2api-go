@@ -824,10 +824,6 @@ func (s *voiceObjectStore) PresignGet(context.Context, string, time.Duration, st
 	return "", errors.New("not supported")
 }
 
-func (s *voiceObjectStore) PresignPut(context.Context, string, time.Duration) (string, error) {
-	return "", errors.New("not supported")
-}
-
 // fakeVoiceDriver is a driver with voice support whose Suno answers are
 // scripted. Accounts are told apart by their access token.
 type fakeVoiceDriver struct {
@@ -1283,7 +1279,7 @@ func (f *voiceFixture) call(t *testing.T, rawKey string, route *SunoGatewayRoute
 	t.Helper()
 	// A recording names a file (POST /v0/files): store the audio as one.
 	if route != nil && route.VoiceStep == VoiceStepRecording && route.VoiceRecording.FileID == "" && body != nil {
-		file, err := f.uc.files.Create(context.Background(), rawKey, SunoFileCreateInput{Data: body})
+		file, err := f.uc.files.Create(context.Background(), rawKey, SunoFileCreateInput{Body: bytes.NewReader(body)})
 		if err != nil {
 			t.Fatalf("store the recording as a file: %v", err)
 		}

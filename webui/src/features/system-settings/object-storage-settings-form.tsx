@@ -86,7 +86,8 @@ function toBody(v: StorageValues): ObjectStorageSettingsWritable {
     provider: v.provider,
     endpoint: v.endpoint.trim(),
     publicEndpoint: v.publicEndpoint.trim(),
-    region: v.region.trim() || (isUCloud ? '' : 'us-east-1'),
+    // UCloud US3 is addressed by its endpoint alone: it takes no region.
+    region: isUCloud ? '' : v.region.trim() || 'us-east-1',
     bucket: v.bucket.trim(),
     accessKey: v.accessKey.trim(),
     secretKey: v.secretKey,
@@ -110,16 +111,9 @@ export function ObjectStorageSettingsForm({
   const form = useForm<StorageValues>({ values: toValues(settings) })
   const [tested, setTested] = useState<ObjectStorageTestResult | null>(null)
 
-  const [provider, endpoint, bucket, region, accessKey, secretKey] = useWatch({
+  const [provider, endpoint, bucket, accessKey, secretKey] = useWatch({
     control: form.control,
-    name: [
-      'provider',
-      'endpoint',
-      'bucket',
-      'region',
-      'accessKey',
-      'secretKey',
-    ],
+    name: ['provider', 'endpoint', 'bucket', 'accessKey', 'secretKey'],
   })
   const isUCloud = provider === 'ucloud_us3'
   const storedProvider = toProvider(settings.provider)
@@ -145,7 +139,6 @@ export function ObjectStorageSettingsForm({
     endpoint.trim() &&
     bucket.trim() &&
     accessKey.trim() &&
-    (!isUCloud || region.trim()) &&
     (secretKey.trim() || (settings.secretKeySet && !providerChanged))
   )
 
@@ -270,20 +263,15 @@ export function ObjectStorageSettingsForm({
           mono
         />
 
-        <TextField
-          control={form.control}
-          name='region'
-          label={t('Region')}
-          placeholder={isUCloud ? 'us-ca' : 'us-east-1'}
-          hint={
-            isUCloud
-              ? t(
-                  'US3 region code (e.g. us-ca, cn-bj). Also used for client upload sessions.'
-                )
-              : undefined
-          }
-          mono
-        />
+        {!isUCloud && (
+          <TextField
+            control={form.control}
+            name='region'
+            label={t('Region')}
+            placeholder='us-east-1'
+            mono
+          />
+        )}
 
         {!isUCloud && (
           <FormField

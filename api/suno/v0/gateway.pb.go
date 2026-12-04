@@ -1577,12 +1577,12 @@ func (x *V0CreateStemsRequest) GetStemName() string {
 	return ""
 }
 
-// JSON body of POST /v0/files. An inline file is not a JSON field: it is
+// JSON body of POST /v0/files. An uploaded file is not a JSON field: it is
 // sent as multipart/form-data with the part "file" instead.
 type V0CreateFileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Public http(s) link to download the file from, at most 2048 characters.
-	// Omit to get an upload_url.
+	// Required in a JSON body.
 	FileUrl       string `protobuf:"bytes,1,opt,name=file_url,proto3" json:"file_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2981,8 +2981,8 @@ type V0File struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// File ID: pass it as `file_id`. It is what grants use of the file.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// "awaiting_upload" (send the bytes to `upload_url`), "processing" (being
-	// downloaded or stored), "ready" (usable), or "error" (see `error`).
+	// "processing" (being downloaded from `file_url`), "ready" (usable), or
+	// "error" (see `error`).
 	Status string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
 	// Display name from the upload or the link, if any. Informational only.
 	Filename string `protobuf:"bytes,3,opt,name=filename,proto3" json:"filename,omitempty"`
@@ -2993,16 +2993,11 @@ type V0File struct {
 	// When an operation last used the file, in RFC 3339 format. Null until
 	// the first use.
 	LastUsedAt *wrapperspb.StringValue `protobuf:"bytes,6,opt,name=last_used_at,proto3" json:"last_used_at,omitempty"`
-	// Why the file failed, starting with a code such as `source_not_found`,
-	// `source_too_large` or `upload_missing`. Null unless `status` is "error".
-	Error *wrapperspb.StringValue `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
-	// URL to PUT the raw bytes to, for a file created without content.
-	// Present only in the reply that creates it.
-	UploadUrl *string `protobuf:"bytes,8,opt,name=upload_url,proto3,oneof" json:"upload_url,omitempty"`
-	// When `upload_url` stops working, in RFC 3339 format.
-	UploadExpiresAt *string `protobuf:"bytes,9,opt,name=upload_expires_at,proto3,oneof" json:"upload_expires_at,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Why the file failed, starting with a code such as `source_not_found` or
+	// `source_too_large`. Null unless `status` is "error".
+	Error         *wrapperspb.StringValue `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *V0File) Reset() {
@@ -3082,20 +3077,6 @@ func (x *V0File) GetError() *wrapperspb.StringValue {
 		return x.Error
 	}
 	return nil
-}
-
-func (x *V0File) GetUploadUrl() string {
-	if x != nil && x.UploadUrl != nil {
-		return *x.UploadUrl
-	}
-	return ""
-}
-
-func (x *V0File) GetUploadExpiresAt() string {
-	if x != nil && x.UploadExpiresAt != nil {
-		return *x.UploadExpiresAt
-	}
-	return ""
 }
 
 // An audio clip and its current state.
@@ -5092,7 +5073,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	" \x01(\v2\x14.suno.v0.V0VoiceItemR\x05voice\x12=\n" +
 	"\vmidi_upload\x18\v \x01(\v2\x1b.suno.v0.V0MIDIUploadResultR\vmidi_upload\"A\n" +
 	"\x12V0MIDIUploadResult\x12+\n" +
-	"\x0emidi_upload_id\x18\x01 \x01(\tB\x03\xe0A\x02R\x0emidi_upload_id\"\x96\x03\n" +
+	"\x0emidi_upload_id\x18\x01 \x01(\tB\x03\xe0A\x02R\x0emidi_upload_id\"\xc4\x02\n" +
 	"\x06V0File\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x1b\n" +
 	"\x06status\x18\x02 \x01(\tB\x03\xe0A\x02R\x06status\x12\x1f\n" +
@@ -5102,13 +5083,9 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"created_at\x18\x05 \x01(\tB\x03\xe0A\x02R\n" +
 	"created_at\x12E\n" +
 	"\flast_used_at\x18\x06 \x01(\v2\x1c.google.protobuf.StringValueB\x03\xe0A\x02R\flast_used_at\x127\n" +
-	"\x05error\x18\a \x01(\v2\x1c.google.protobuf.StringValueB\x03\xe0A\x02R\x05error\x12#\n" +
-	"\n" +
-	"upload_url\x18\b \x01(\tH\x00R\n" +
-	"upload_url\x88\x01\x01\x121\n" +
-	"\x11upload_expires_at\x18\t \x01(\tH\x01R\x11upload_expires_at\x88\x01\x01B\r\n" +
-	"\v_upload_urlB\x14\n" +
-	"\x12_upload_expires_at\"\xe2\x03\n" +
+	"\x05error\x18\a \x01(\v2\x1c.google.protobuf.StringValueB\x03\xe0A\x02R\x05errorJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"R\n" +
+	"upload_urlR\x11upload_expires_at\"\xe2\x03\n" +
 	"\x13V0AudioClipResponse\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tB\x03\xe0A\x02R\x05title\x12\x1b\n" +
@@ -5522,7 +5499,6 @@ func file_suno_v0_gateway_proto_init() {
 	file_suno_v0_gateway_proto_msgTypes[21].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[26].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[27].OneofWrappers = []any{}
-	file_suno_v0_gateway_proto_msgTypes[33].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[35].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[36].OneofWrappers = []any{}
 	file_suno_v0_gateway_proto_msgTypes[39].OneofWrappers = []any{}

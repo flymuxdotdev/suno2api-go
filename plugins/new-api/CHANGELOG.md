@@ -1,12 +1,18 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.1.1"
+version: "1.2.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [1.2.0]
+
+### Changed
+
+- Follow `suno2api-go` dropping `upload_url`: `POST /v0/files` takes a `multipart/form-data` `file` (now up to 80 MiB, stored as it arrives and `ready` in the reply) or a JSON `file_url`. A JSON body without `file_url` is refused before it reaches the gateway, and the `awaiting_upload` file status is gone.
 
 ## [1.1.1]
 

@@ -165,18 +165,6 @@ func (b *s3Backend) PresignGet(ctx context.Context, key string, ttl time.Duratio
 	return u.String(), nil
 }
 
-func (b *s3Backend) PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error) {
-	fullKey, err := b.key(key)
-	if err != nil {
-		return "", err
-	}
-	u, err := b.presigner.PresignedPutObject(ctx, b.bucket, fullKey, ttl)
-	if err != nil {
-		return "", err
-	}
-	return u.String(), nil
-}
-
 func (b *s3Backend) Test(ctx context.Context) (bool, error) {
 	exists, err := b.client.BucketExists(ctx, b.bucket)
 	if err != nil {

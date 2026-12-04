@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
@@ -59,22 +60,12 @@ func TestObjectStoreRoundTrip(t *testing.T) {
 		t.Errorf("Content-Disposition = %q, want an RFC 2231 filename", cd)
 	}
 
-	// Browsers upload with a presigned PUT.
-	putURL, err := store.PresignPut(ctx, key, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, _ := http.NewRequest(http.MethodPut, putURL, strings.NewReader("replaced"))
-	resp, err = http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("presigned PUT = %d, want 200", resp.StatusCode)
+	// Uploads arrive as a stream of unknown length.
+	if _, err := store.Put(ctx, key, iotest.OneByteReader(strings.NewReader("replaced")), -1, "application/octet-stream"); err != nil {
+		t.Fatalf("Put of unknown size: %v", err)
 	}
 	if info, err := store.Stat(ctx, key); err != nil || info.Size != int64(len("replaced")) {
-		t.Fatalf("after PUT Stat = %+v, %v", info, err)
+		t.Fatalf("after a Put of unknown size Stat = %+v, %v", info, err)
 	}
 
 	if err := store.Delete(ctx, key); err != nil {

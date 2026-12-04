@@ -47,7 +47,7 @@ func newUploadFixture(t *testing.T) *uploadFixture {
 // readyFile stores data as a ready file, as POST /v0/files does.
 func (f *uploadFixture) readyFile(t *testing.T, data []byte) *SunoFile {
 	t.Helper()
-	file, err := f.files.Create(context.Background(), f.rawKey, SunoFileCreateInput{Data: data, Filename: "evil/../name.wav"})
+	file, err := f.files.Create(context.Background(), f.rawKey, SunoFileCreateInput{Body: bytes.NewReader(data), Filename: "evil/../name.wav"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,8 @@ func TestUploadWithoutTitleIsNamedAfterTheFileID(t *testing.T) {
 func TestUploadRefusesAFileThatIsNotReady(t *testing.T) {
 	f := newUploadFixture(t)
 	ctx := context.Background()
-	waiting, _ := f.files.Create(ctx, f.rawKey, SunoFileCreateInput{})
+	// A link still downloading.
+	waiting, _ := f.files.Create(ctx, f.rawKey, SunoFileCreateInput{URL: "https://cdn.example.com/song.mp3"})
 	for name, tc := range map[string]struct {
 		body string
 		code int

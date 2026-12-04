@@ -499,6 +499,7 @@ type memObjectStore struct {
 	objects map[string][]byte
 	puts    map[string]int
 	opens   map[string]int
+	putErr  error // when set, Put reads the body and then fails with it
 }
 
 func newMemObjectStore() *memObjectStore {
@@ -513,6 +514,9 @@ func (s *memObjectStore) Put(_ context.Context, key string, r io.Reader, _ int64
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
+	}
+	if s.putErr != nil {
+		return nil, s.putErr
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -548,9 +552,6 @@ func (s *memObjectStore) Delete(_ context.Context, key string) error {
 }
 func (s *memObjectStore) PresignGet(_ context.Context, key string, _ time.Duration, filename string) (string, error) {
 	return "https://s3.local/" + key + "?fn=" + filename, nil
-}
-func (s *memObjectStore) PresignPut(_ context.Context, key string, _ time.Duration) (string, error) {
-	return "https://s3.local/put/" + key, nil
 }
 
 type recordingObserver struct {

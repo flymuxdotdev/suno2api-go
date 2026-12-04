@@ -25,7 +25,7 @@ type AudioWaitInput struct {
 }
 
 type FileCreateInput struct {
-	FileURL string `json:"file_url,omitempty" jsonschema:"Public http(s) link to download the file from (at most 80 MiB). Omit to get an upload_url to PUT the file's bytes to instead."`
+	FileURL string `json:"file_url" jsonschema:"Public http(s) link to download the file from (at most 80 MiB)."`
 }
 
 type FileIDInput struct {
@@ -115,7 +115,7 @@ func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "file-create",
 		Title:       "Store a file",
-		Description: "Store a file for audio-upload and midi-upload, which take its id as file_id. With file_url the server downloads it at once (status processing until ready or error). Without it, the reply holds an upload_url: HTTP PUT the raw file bytes to it within an hour, then file-retrieve until status is ready.",
+		Description: "Store a file for audio-upload and midi-upload, which take its id as file_id. The server downloads file_url at once: the file is processing until it is ready or error, so file-retrieve until status is ready. A local file is uploaded outside MCP, as multipart/form-data to POST /v0/files.",
 		Annotations: createAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in FileCreateInput) (*mcp.CallToolResult, any, error) {
 		return client.callTool(ctx, req, http.MethodPost, "/v0/files", "", in)
@@ -124,7 +124,7 @@ func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "file-retrieve",
 		Title:       "Retrieve file",
-		Description: "Get a stored file's status: awaiting_upload, processing, ready (usable) or error.",
+		Description: "Get a stored file's status: processing, ready (usable) or error.",
 		Annotations: readOnlyAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in FileIDInput) (*mcp.CallToolResult, any, error) {
 		id, err := requirePathID("id", in.ID)

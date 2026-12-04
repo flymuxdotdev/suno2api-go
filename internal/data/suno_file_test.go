@@ -28,10 +28,6 @@ func TestSunoFileRepoIntegration(t *testing.T) {
 			Filename: "song.mp3", ObjectKey: biz.SunoFileObjectKey(id), SourceHost: "cdn.example.com",
 			CreatedAt: created,
 		}
-		if source == biz.SunoFileSourcePresigned {
-			exp := time.Now().Add(time.Hour)
-			f.UploadExpiresAt = &exp
-		}
 		must(t, repo.Create(ctx, f))
 		return f
 	}
@@ -72,11 +68,11 @@ func TestSunoFileRepoIntegration(t *testing.T) {
 		}
 	})
 
-	// Two replicas see an upload_url written at once: one of them moves the
-	// file on and queues its promotion.
+	// Replicas settle a processing file at once (a download finishing as the
+	// purge or another delivery gets to it): one change applies.
 	t.Run("one of many replicas takes a file", func(t *testing.T) {
 		for round := range 10 {
-			f := mk(biz.SunoFileAwaitingUpload, biz.SunoFileSourcePresigned)
+			f := mk(biz.SunoFileProcessing, biz.SunoFileSourceURL)
 			var won atomic.Int32
 			var wg sync.WaitGroup
 			for i := range 8 {
@@ -84,7 +80,7 @@ func TestSunoFileRepoIntegration(t *testing.T) {
 				go func(i int) {
 					defer wg.Done()
 					r := NewSunoFileRepo(d)
-					if ok, err := r.UpdateStatus(ctx, f.ID, biz.SunoFileAwaitingUpload, biz.SunoFileUpdate{Status: biz.SunoFileProcessing}); err != nil {
+					if ok, err := r.UpdateStatus(ctx, f.ID, biz.SunoFileProcessing, biz.SunoFileUpdate{Status: biz.SunoFileReady}); err != nil {
 						t.Errorf("round %d replica %d: %v", round, i, err)
 					} else if ok {
 						won.Add(1)
@@ -112,8 +108,15 @@ func TestSunoFileRepoIntegration(t *testing.T) {
 	t.Run("purge listing", func(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		old := now.Add(-60 * 24 * time.Hour)
-		abandoned := mk(biz.SunoFileAwaitingUpload, biz.SunoFileSourcePresigned)
-		_, err := d.db.SunoFile.UpdateOneID(abandoned.ID).SetUploadExpiresAt(now.Add(-time.Minute)).Save(ctx)
+		uploadBefore := now.Add(-15 * time.Minute)
+		// An upload a stopped replica left processing, one still arriving,
+		// and a link download (which ends at its own deadline) as old.
+		abandoned := mk(biz.SunoFileProcessing, biz.SunoFileSourceUpload)
+		_, err := d.db.SunoFile.UpdateOneID(abandoned.ID).SetUpdatedAt(now.Add(-time.Hour)).Save(ctx)
+		must(t, err)
+		arriving := mk(biz.SunoFileProcessing, biz.SunoFileSourceUpload)
+		downloading := mk(biz.SunoFileProcessing, biz.SunoFileSourceURL)
+		_, err = d.db.SunoFile.UpdateOneID(downloading.ID).SetUpdatedAt(now.Add(-time.Hour)).Save(ctx)
 		must(t, err)
 		failedOld := mk(biz.SunoFileError, biz.SunoFileSourceURL)
 		_, err = d.db.SunoFile.UpdateOneID(failedOld.ID).SetUpdatedAt(old).Save(ctx)
@@ -131,28 +134,21 @@ func TestSunoFileRepoIntegration(t *testing.T) {
 			}
 			return out
 		}
-		got, err := repo.ListPurgeable(ctx, now, now.Add(-24*time.Hour), nil, 1000)
+		got, err := repo.ListPurgeable(ctx, uploadBefore, now.Add(-24*time.Hour), nil, 1000)
 		must(t, err)
 		list := ids(got)
 		if !slices.Contains(list, abandoned.ID) || !slices.Contains(list, failedOld.ID) ||
+			slices.Contains(list, arriving.ID) || slices.Contains(list, downloading.ID) ||
 			slices.Contains(list, failedNew.ID) || slices.Contains(list, idle.ID) || slices.Contains(list, used.ID) {
 			t.Fatalf("without idle cleanup: %v", list)
 		}
 		idleBefore := now.Add(-30 * 24 * time.Hour)
-		got, err = repo.ListPurgeable(ctx, now, now.Add(-24*time.Hour), &idleBefore, 1000)
+		got, err = repo.ListPurgeable(ctx, uploadBefore, now.Add(-24*time.Hour), &idleBefore, 1000)
 		must(t, err)
 		list = ids(got)
 		if !slices.Contains(list, idle.ID) || slices.Contains(list, used.ID) {
 			t.Fatalf("with idle cleanup: %v; want the idle file, not the recently used one", list)
 		}
 
-		promoted := mk(biz.SunoFileReady, biz.SunoFileSourcePresigned)
-		_, err = d.db.SunoFile.UpdateOneID(promoted.ID).SetUploadExpiresAt(now.Add(-time.Minute)).Save(ctx)
-		must(t, err)
-		expired, err := other.ListExpiredUploads(ctx, now.Add(-24*time.Hour), now, 1000)
-		must(t, err)
-		if list := ids(expired); !slices.Contains(list, promoted.ID) || slices.Contains(list, abandoned.ID) {
-			t.Fatalf("expired uploads = %v; want the promoted file only", list)
-		}
 	})
 }

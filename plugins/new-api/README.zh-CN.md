@@ -42,8 +42,8 @@ locale: zh-CN
 | `GET /v0/voices/verifications/{id}` | 轮询音色验证状态（`pending`、`approved`、`rejected`） |
 | `POST /v0/voices` | 同步创建音色 |
 | `GET /v0/voices/{id}` | 查询音色及其状态 |
-| `POST /v0/files` | 存储文件：`multipart/form-data` 的 `file`（直接返回 `status: "ready"`）、JSON `file_url`（异步下载），或 `{}` 获取 `upload_url` 再 `PUT` 文件内容；响应附带 `task_id` 用于轮询异步文件状态 |
-| `GET /v0/files/{task_id}` | 用 `POST /v0/files` 返回的 `task_id` 轮询 `file_url` / `upload_url` 文件状态（也可查 `GET /v0/tasks/{task_id}`），直到 `status` 为 `ready`，随后将响应中的 `id` 作为 `file_id` 传给上传接口 |
+| `POST /v0/files` | 存储文件：`multipart/form-data` 的 `file`（最大 80 MiB，直接返回 `status: "ready"`）或 JSON `file_url`（异步下载）；响应附带 `task_id`，用于轮询 `file_url` 文件的状态 |
+| `GET /v0/files/{task_id}` | 用 `POST /v0/files` 返回的 `task_id` 轮询 `file_url` 文件状态（也可查 `GET /v0/tasks/{task_id}`），直到 `status` 为 `ready`，随后将响应中的 `id` 作为 `file_id` 传给上传接口 |
 
 所有路由同时在 `/suno2api` 前缀下可用（如 `POST /suno2api/v0/audio`）。同时支持标准 OpenAI Responses 协议（`POST /v1/responses` 的 `stream`、`sync`、`background` 模式）。
 
@@ -71,4 +71,4 @@ curl https://gateway.example.com/v0/audio \
 - 在 `suno2api-go` 上允许空请求体的 POST 接口（`covers`、`full-song`、`midi`），通过 New API 原生路由调用时需发送空对象 `{}` 并携带 `Content-Type: application/json`。
 - 请勿传入 `duration_guidance` 或 `duration_strict`，上游网关会直接返回 400。
 - 受限于网关任务插件路由机制，音频实时 `GET` 查询接口（`GET /v0/audio/{id}`、`analysis`、`lyrics-alignment`、`waveform`）和 `DELETE /v0/files/{id}` 未包含在本插件中，需直接访问 `suno2api-go`。
-- `suno2api-go` 限制 multipart 方式的 `POST /v0/files` 请求体最大 32 MiB；更大的文件（最大 80 MiB）请用 `file_url` 或 `upload_url`。
+- `suno2api-go` 接收的 multipart `POST /v0/files` 文件最大 80 MiB。New API 及其前面的代理都要放行这么大的请求体（包括 New API 自身的请求大小限制），否则请改用 `file_url`。

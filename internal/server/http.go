@@ -30,7 +30,8 @@ const (
 	// A request body must have arrived within these of the request's start:
 	// without a deadline, a client sending a byte every few seconds holds a
 	// connection and its goroutine for as long as it likes. /v0/ takes up to
-	// 32 MiB of upload, the control plane 1 MiB.
+	// 80 MiB of file upload (as long as biz.SunoFileUploadTimeout), the
+	// control plane 1 MiB.
 	httpBodyReadTimeout   = 30 * time.Second
 	httpV0BodyReadTimeout = 5 * time.Minute
 	httpMaxHeaderBytes    = 64 << 10

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	stdhttp "net/http"
 	"reflect"
 	"strings"
@@ -23,7 +24,11 @@ import (
 
 const (
 	maxControlPlaneBodyBytes = 1 << 20  // 1 MiB for /api/ JSON requests
-	maxV0RequestBodyBytes    = 32 << 20 // 32 MiB for /v0/ audio uploads
+	maxV0RequestBodyBytes    = 32 << 20 // 32 MiB for /v0/ JSON requests
+	// maxV0FileUploadBodyBytes caps a POST /v0/files upload: the file's own
+	// limit (biz.SunoFileMaxBytes) plus room for the multipart framing and
+	// the small parts allowed before "file".
+	maxV0FileUploadBodyBytes = biz.SunoFileMaxBytes + 2<<20
 )
 
 var (
@@ -57,8 +62,8 @@ func isDataPlanePath(path string) bool {
 // Suno's official /v0/ contract.
 
 // requestDecoder wraps decodeRequest with a pre-decode /v0/ Bearer guard so
-// unauthenticated or invalid /v0/ callers are rejected before buffering up to
-// 32 MiB of multipart or JSON body.
+// unauthenticated or invalid /v0/ callers are rejected before any of their
+// body (a JSON request or a file upload) is read.
 func requestDecoder(v0Auth func(ctx context.Context, authHeader string) (bool, error)) http.DecodeRequestFunc {
 	return func(r *stdhttp.Request, v any) error {
 		if isDataPlanePath(r.URL.Path) && v0Auth != nil {
@@ -118,8 +123,8 @@ func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
 		return nil
 	}
 	if _, ok := msg.(*sunov0.V0CreateFileRequest); ok {
-		// A file is never a JSON field; refuse one rather than drop it and
-		// hand out an empty upload_url instead.
+		// A file is never a JSON field; refuse one with a hint rather than
+		// drop it.
 		if err := stdprotojson.Unmarshal(data, msg); err != nil {
 			return kerrors.BadRequest("INVALID_REQUEST", `the JSON body takes only "file_url"; send a file as the multipart/form-data part "file"`)
 		}
@@ -131,22 +136,18 @@ func decodeV0Request(r *stdhttp.Request, msg proto.Message) error {
 	return nil
 }
 
-// decodeV0MultipartFile parses POST /v0/files sent as multipart/form-data.
-// The "file" part is not a field of the request message: the parsed form
-// stays on the request, where the service reads the part and its name. The
-// form's temporary files are removed by net/http once the request is done.
+// decodeV0MultipartFile checks a POST /v0/files upload without reading it:
+// the service streams the part "file" into storage as it arrives, so the
+// body is only capped here, and one declared too large is refused at once.
 func decodeV0MultipartFile(r *stdhttp.Request) error {
-	r.Body = stdhttp.MaxBytesReader(nil, r.Body, maxV0RequestBodyBytes)
-	if err := r.ParseMultipartForm(maxV0RequestBodyBytes); err != nil {
-		var maxErr *stdhttp.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
-		}
+	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
 		return kerrors.BadRequest("INVALID_REQUEST", "invalid multipart/form-data body")
 	}
-	if len(r.MultipartForm.File["file"]) != 1 {
-		return kerrors.BadRequest("INVALID_REQUEST", `send exactly one multipart part "file"`)
+	if r.ContentLength > maxV0FileUploadBodyBytes {
+		return kerrors.New(stdhttp.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
 	}
+	r.Body = stdhttp.MaxBytesReader(nil, r.Body, maxV0FileUploadBodyBytes)
 	return nil
 }
 

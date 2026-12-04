@@ -61,10 +61,8 @@ type ObjectStore interface {
 	Delete(ctx context.Context, key string) error
 	// PresignGet returns a URL browsers can download from until ttl passes.
 	// A non-empty filename makes the browser save it under that name.
+	// Uploads never go straight to storage: they come through the gateway.
 	PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error)
-	// PresignPut returns a URL browsers can upload to with a PUT until ttl
-	// passes.
-	PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error)
 }
 
 // ObjectStorageConfig is the decrypted runtime object storage configuration.
@@ -270,9 +268,6 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		}
 		if out.Bucket == "" {
 			return ObjectStorageSettingsInput{}, Invalid("bucket is required when object storage is enabled")
-		}
-		if out.Provider == ObjectStorageProviderUCloudUS3 && out.Region == "" {
-			return ObjectStorageSettingsInput{}, Invalid("region is required when UCloud US3 object storage is enabled")
 		}
 		if out.AccessKey == "" {
 			return ObjectStorageSettingsInput{}, Invalid("accessKey is required when object storage is enabled")

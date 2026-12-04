@@ -1127,13 +1127,13 @@ export type V0CreateAudioRequest = {
 };
 
 /**
- * JSON body of POST /v0/files. An inline file is not a JSON field: it is
+ * JSON body of POST /v0/files. An uploaded file is not a JSON field: it is
  * sent as multipart/form-data with the part "file" instead.
  */
 export type V0CreateFileRequest = {
     /**
      * Public http(s) link to download the file from, at most 2048 characters.
-     * Omit to get an upload_url.
+     * Required in a JSON body.
      */
     file_url?: string;
 };
@@ -1479,8 +1479,8 @@ export type V0File = {
      */
     id: string;
     /**
-     * "awaiting_upload" (send the bytes to `upload_url`), "processing" (being
-     * downloaded or stored), "ready" (usable), or "error" (see `error`).
+     * "processing" (being downloaded from `file_url`), "ready" (usable), or
+     * "error" (see `error`).
      */
     status: string;
     /**
@@ -1501,19 +1501,10 @@ export type V0File = {
      */
     last_used_at: string;
     /**
-     * Why the file failed, starting with a code such as `source_not_found`,
-     * `source_too_large` or `upload_missing`. Null unless `status` is "error".
+     * Why the file failed, starting with a code such as `source_not_found` or
+     * `source_too_large`. Null unless `status` is "error".
      */
     error: string;
-    /**
-     * URL to PUT the raw bytes to, for a file created without content.
-     * Present only in the reply that creates it.
-     */
-    upload_url?: string;
-    /**
-     * When `upload_url` stops working, in RFC 3339 format.
-     */
-    upload_expires_at?: string;
 };
 
 export type V0FullSongRequest = {

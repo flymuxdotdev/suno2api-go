@@ -18,9 +18,6 @@ import (
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
-
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
 const (
@@ -33,17 +30,11 @@ const (
 // ucloudUS3Backend implements storageBackend directly against UCloud US3's
 // native UFile REST API (fast internal/direct uploads, native 4 MiB multipart,
 // and native private download URLs on US3 or bound CDN domains).
-//
-// PresignPut uses UCloud's S3-compatible endpoint (s3-<region>.ufileos.com)
-// with offline SigV4 signing so clients can upload with arbitrary Content-Type
-// headers (native UFile PUT URL signatures require Content-Type at sign time).
 type ucloudUS3Backend struct {
 	httpClient  *http.Client
 	endpointURL *url.URL
 	publicURL   *url.URL
-	s3PutSigner *minio.Client
 	bucket      string
-	region      string
 	prefix      string
 	accessKey   string
 	secretKey   string
@@ -65,27 +56,11 @@ func buildUCloudUS3Backend(cfg biz.ObjectStorageConfig) (*ucloudUS3Backend, erro
 	if bucket == "" {
 		return nil, errors.New("data: ucloud_us3 bucket is required")
 	}
-	region := strings.TrimSpace(cfg.Region)
-	var putSigner *minio.Client
-	if region != "" {
-		s3Host := fmt.Sprintf("s3-%s.ufileos.com", region)
-		putSigner, err = minio.New(s3Host, &minio.Options{
-			Creds:        credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
-			Secure:       true,
-			Region:       region,
-			BucketLookup: minio.BucketLookupDNS,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("data: ucloud_us3 s3 presigner: %w", err)
-		}
-	}
 	return &ucloudUS3Backend{
 		httpClient:  &http.Client{},
 		endpointURL: ep,
 		publicURL:   pub,
-		s3PutSigner: putSigner,
 		bucket:      bucket,
-		region:      region,
 		prefix:      cfg.KeyPrefix,
 		accessKey:   cfg.AccessKey,
 		secretKey:   cfg.SecretKey,
@@ -400,21 +375,6 @@ func (b *ucloudUS3Backend) PresignGet(_ context.Context, key string, ttl time.Du
 		q.Set("ufileattname", filename)
 	}
 	return b.objectURL(b.publicURL, fullKey) + "?" + q.Encode(), nil
-}
-
-func (b *ucloudUS3Backend) PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error) {
-	if b.s3PutSigner == nil {
-		return "", errors.New("data: ucloud_us3 region is required to sign client upload URLs")
-	}
-	fullKey, err := joinObjectKey(b.prefix, key)
-	if err != nil {
-		return "", err
-	}
-	u, err := b.s3PutSigner.PresignedPutObject(ctx, b.bucket, fullKey, ttl)
-	if err != nil {
-		return "", err
-	}
-	return u.String(), nil
 }
 
 func (b *ucloudUS3Backend) Test(ctx context.Context) (bool, error) {

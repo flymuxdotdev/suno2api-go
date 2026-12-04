@@ -30,8 +30,7 @@ func (r *sunoFileRepo) Create(ctx context.Context, f *biz.SunoFile) error {
 		SetFilename(f.Filename).
 		SetSize(f.Size).
 		SetObjectKey(f.ObjectKey).
-		SetSourceHost(f.SourceHost).
-		SetNillableUploadExpiresAt(f.UploadExpiresAt)
+		SetSourceHost(f.SourceHost)
 	if !f.CreatedAt.IsZero() {
 		q.SetCreatedAt(f.CreatedAt).SetUpdatedAt(f.CreatedAt)
 	}
@@ -91,14 +90,15 @@ func (r *sunoFileRepo) TouchUsed(ctx context.Context, id uuid.UUID, at time.Time
 	return err
 }
 
-func (r *sunoFileRepo) ListPurgeable(ctx context.Context, now, errorBefore time.Time, idleBefore *time.Time, limit int) ([]*biz.SunoFile, error) {
+func (r *sunoFileRepo) ListPurgeable(ctx context.Context, uploadBefore, errorBefore time.Time, idleBefore *time.Time, limit int) ([]*biz.SunoFile, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
 	preds := []*sql.Predicate{
 		sql.And(
-			sql.EQ(sunofile.FieldStatus, biz.SunoFileAwaitingUpload),
-			sql.LT(sunofile.FieldUploadExpiresAt, now),
+			sql.EQ(sunofile.FieldStatus, biz.SunoFileProcessing),
+			sql.EQ(sunofile.FieldSource, biz.SunoFileSourceUpload),
+			sql.LT(sunofile.FieldUpdatedAt, uploadBefore),
 		),
 		sql.And(
 			sql.EQ(sunofile.FieldStatus, biz.SunoFileError),
@@ -125,26 +125,6 @@ func (r *sunoFileRepo) ListPurgeable(ctx context.Context, now, errorBefore time.
 	return sunoFilesToBiz(rows), nil
 }
 
-func (r *sunoFileRepo) ListExpiredUploads(ctx context.Context, since, now time.Time, limit int) ([]*biz.SunoFile, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
-	rows, err := r.data.db.SunoFile.Query().
-		Where(
-			sunofile.SourceEQ(biz.SunoFileSourcePresigned),
-			sunofile.StatusNEQ(biz.SunoFileAwaitingUpload),
-			sunofile.UploadExpiresAtGTE(since),
-			sunofile.UploadExpiresAtLT(now),
-		).
-		Order(ent.Asc(sunofile.FieldUploadExpiresAt)).
-		Limit(limit).
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return sunoFilesToBiz(rows), nil
-}
-
 func sunoFilesToBiz(rows []*ent.SunoFile) []*biz.SunoFile {
 	out := make([]*biz.SunoFile, 0, len(rows))
 	for _, row := range rows {
@@ -155,19 +135,18 @@ func sunoFilesToBiz(rows []*ent.SunoFile) []*biz.SunoFile {
 
 func sunoFileToBiz(row *ent.SunoFile) *biz.SunoFile {
 	return &biz.SunoFile{
-		ID:              row.ID,
-		CreatedByKeyID:  row.CreatedByKeyID,
-		Status:          row.Status,
-		Source:          row.Source,
-		Filename:        row.Filename,
-		Size:            row.Size,
-		ObjectKey:       row.ObjectKey,
-		SourceHost:      row.SourceHost,
-		ErrorCode:       row.ErrorCode,
-		ErrorMessage:    row.ErrorMessage,
-		LastUsedAt:      row.LastUsedAt,
-		UploadExpiresAt: row.UploadExpiresAt,
-		CreatedAt:       row.CreatedAt,
-		UpdatedAt:       row.UpdatedAt,
+		ID:             row.ID,
+		CreatedByKeyID: row.CreatedByKeyID,
+		Status:         row.Status,
+		Source:         row.Source,
+		Filename:       row.Filename,
+		Size:           row.Size,
+		ObjectKey:      row.ObjectKey,
+		SourceHost:     row.SourceHost,
+		ErrorCode:      row.ErrorCode,
+		ErrorMessage:   row.ErrorMessage,
+		LastUsedAt:     row.LastUsedAt,
+		CreatedAt:      row.CreatedAt,
+		UpdatedAt:      row.UpdatedAt,
 	}
 }

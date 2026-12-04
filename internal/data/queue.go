@@ -354,8 +354,6 @@ const (
 	// asynq would archive with its possibly signed link, does not happen.
 	sunoFileFetchMaxRetry    = 30
 	sunoFileFetchAttemptTime = 4 * time.Minute
-	sunoFilePromoteMaxRetry  = 10
-	sunoFilePromoteAttempt   = 5 * time.Minute
 )
 
 type sunoFileQueue struct {
@@ -377,23 +375,6 @@ func (q *sunoFileQueue) EnqueueFileFetch(ctx context.Context, p biz.SunoFileFetc
 		asynq.TaskID("file:fetch:"+p.FileID.String()),
 		asynq.MaxRetry(sunoFileFetchMaxRetry),
 		asynq.Timeout(sunoFileFetchAttemptTime),
-	)
-	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
-		return nil
-	}
-	return err
-}
-
-func (q *sunoFileQueue) EnqueueFilePromote(ctx context.Context, p biz.SunoFilePromotePayload) error {
-	raw, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoFilePromote, raw),
-		asynq.Queue(biz.SunoFileQueueName),
-		asynq.TaskID("file:promote:"+p.FileID.String()),
-		asynq.MaxRetry(sunoFilePromoteMaxRetry),
-		asynq.Timeout(sunoFilePromoteAttempt),
 	)
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil

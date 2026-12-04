@@ -76,8 +76,7 @@ var schedule = []scheduledTask{
 // fileTasks run on biz.SunoFileQueueName and retry within seconds: a link
 // may expire soon, and a download gives up at its own deadline.
 var fileTasks = map[string]bool{
-	biz.TaskSunoFileFetch:   true,
-	biz.TaskSunoFilePromote: true,
+	biz.TaskSunoFileFetch: true,
 }
 
 // fileRetryDelay is 5s, 10s, 20s, then 30s.

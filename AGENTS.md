@@ -163,9 +163,12 @@ design rather than add the import.
   not run them twice. Handlers must be safe to retry.
 - **Client address**: use `clientOf(ctx, ips)` in `service`; it honours
   `server.http.trusted_proxies`. Never read `X-Forwarded-For` directly.
-- **Object storage**: usecases depend on `biz.ObjectStore` (S3-compatible;
-  keys are relative to the configured prefix). Prefer presigned URLs over
-  proxying file bodies through the server.
+- **Object storage**: usecases depend on `biz.ObjectStore` (keys are
+  relative to the configured prefix). Downloads are presigned URLs rather
+  than file bodies proxied through the server. Uploads always come through
+  the gateway and are streamed into the store: clients never get a URL to
+  write to storage, so a backend only needs server-side reads and writes
+  plus download signing.
 - **HTTP API (dual-plane)**:
   - _Protobuf-only business endpoints (no hand-rolled HTTP)_: every
     business HTTP endpoint (both `/api/` and `/v0/`) MUST be declared in
@@ -219,8 +222,9 @@ design rather than add the import.
   a hard deadline and storage-backed idempotency across replicas.
 - Keep recording enrolment on its issuing account and require Suno's
   verification. Gateway voice IDs outlive individual upstream personas.
-- Client files enter only through `/v0/files` (multipart, `file_url` or a
-  presigned `upload_url`) and land in `biz.ObjectStore`; operations that
+- Client files enter only through `/v0/files` (a multipart upload of up to
+  80 MiB, streamed into storage, or a `file_url` the gateway downloads) and
+  land in `biz.ObjectStore`; operations that
   consume a file take only its `file_id` and run as async tasks. A file
   belongs to no API key. Storage keys are server-generated IDs
   (`files/{id}`): never put a client filename or extension in a path.

@@ -284,44 +284,57 @@ func TestDecodeV0MultipartFile(t *testing.T) {
 	if err := decodeRequest(req, &dst); err != nil {
 		t.Fatalf("decodeRequest multipart: %v", err)
 	}
-	// The part is left on the parsed form for the service, not in the message.
-	parts := req.MultipartForm.File["file"]
-	if len(parts) != 1 || parts[0].Filename != "demo.mp3" || parts[0].Size != int64(len("fake-mp3-bytes")) || dst.GetFileUrl() != "" {
-		t.Fatalf("form = %+v, message = %+v", req.MultipartForm, &dst)
+	// The body is left unread for the service to stream, not parsed into a
+	// form or the message.
+	if req.MultipartForm != nil || dst.GetFileUrl() != "" {
+		t.Fatalf("form = %+v, message = %+v; want the body left unread", req.MultipartForm, &dst)
+	}
+	mr, err := req.MultipartReader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := mr.NextPart()
+	if err != nil || p.FormName() != "file" {
+		t.Fatalf("first part = %v, %v", p, err)
+	}
+	if data, _ := io.ReadAll(p); string(data) != "fake-mp3-bytes" {
+		t.Fatalf("file = %q", data)
 	}
 
-	// A link or nothing comes as JSON.
+	// A body declared larger than an upload may be is refused unread.
+	big := httptest.NewRequest(http.MethodPost, "/v0/files", strings.NewReader("x"))
+	big.Header.Set("Content-Type", mw.FormDataContentType())
+	big.ContentLength = maxV0FileUploadBodyBytes + 1
+	if se := kerrors.FromError(decodeRequest(big, &dst)); se.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized upload = %v; want 413", se)
+	}
+	// One that says nothing of its size is cut at the limit as it is read.
+	unsized := httptest.NewRequest(http.MethodPost, "/v0/files", io.LimitReader(zeros{}, maxV0FileUploadBodyBytes+1))
+	unsized.Header.Set("Content-Type", mw.FormDataContentType())
+	unsized.ContentLength = -1
+	if err := decodeRequest(unsized, &dst); err != nil {
+		t.Fatal(err)
+	}
+	var maxErr *http.MaxBytesError
+	if _, err := io.Copy(io.Discard, unsized.Body); !errors.As(err, &maxErr) {
+		t.Fatalf("reading past the limit = %v; want *http.MaxBytesError", err)
+	}
+
+	// Only multipart/form-data with a boundary is an upload.
+	for _, ct := range []string{"multipart/form-data", "multipart/mixed; boundary=x"} {
+		r := httptest.NewRequest(http.MethodPost, "/v0/files", strings.NewReader("x"))
+		r.Header.Set("Content-Type", ct)
+		if err := decodeRequest(r, &dst); err == nil {
+			t.Errorf("Content-Type %q was accepted", ct)
+		}
+	}
+
+	// A link comes as JSON.
 	jsonReq := httptest.NewRequest(http.MethodPost, "/v0/files", strings.NewReader(`{"file_url":"https://a.example/x.mp3"}`))
 	jsonReq.Header.Set("Content-Type", "application/json")
 	var link sunov0.V0CreateFileRequest
 	if err := decodeRequest(jsonReq, &link); err != nil || link.GetFileUrl() != "https://a.example/x.mp3" {
 		t.Fatalf("json = %+v, %v", &link, err)
-	}
-
-	// A multipart body without the file is the client's mistake.
-	var empty bytes.Buffer
-	mw = multipart.NewWriter(&empty)
-	_ = mw.WriteField("other", "x")
-	_ = mw.Close()
-	noFile := httptest.NewRequest(http.MethodPost, "/v0/files", &empty)
-	noFile.Header.Set("Content-Type", mw.FormDataContentType())
-	var bad sunov0.V0CreateFileRequest
-	if err := decodeRequest(noFile, &bad); err == nil {
-		t.Error("a multipart body without a file was accepted")
-	}
-
-	// Two files in one request are refused too.
-	var two bytes.Buffer
-	mw = multipart.NewWriter(&two)
-	for _, name := range []string{"a.mp3", "b.mp3"} {
-		p, _ := mw.CreateFormFile("file", name)
-		_, _ = p.Write([]byte("x"))
-	}
-	_ = mw.Close()
-	twoFiles := httptest.NewRequest(http.MethodPost, "/v0/files", &two)
-	twoFiles.Header.Set("Content-Type", mw.FormDataContentType())
-	if err := decodeRequest(twoFiles, &bad); err == nil {
-		t.Error("a multipart body with two files was accepted")
 	}
 
 	// The file is not a JSON field: base64 bytes or a name are unknown fields.
@@ -333,6 +346,14 @@ func TestDecodeV0MultipartFile(t *testing.T) {
 			t.Errorf("JSON %s was accepted", body)
 		}
 	}
+}
+
+// zeros reads zeros forever.
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
 }
 
 func TestV0KratosHTTPServerBypassesSessionAndCSRF(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -536,30 +537,34 @@ func (s *SunoGatewayService) V0GetAudioWaveform(ctx context.Context, req *sunov0
 	return out, nil
 }
 
-// V0CreateFile stores a file: inline (multipart), from a link, or through an
-// upload_url when neither is given.
+// V0CreateFile stores a file: uploaded (multipart, stored as it arrives) or
+// downloaded from a link.
 func (s *SunoGatewayService) V0CreateFile(ctx context.Context, req *sunov0.V0CreateFileRequest) (*sunov0.V0File, error) {
 	if s.files == nil {
 		return nil, kerrors.ServiceUnavailable("STORAGE_UNAVAILABLE", "File storage is not configured")
 	}
-	data, name, inline, err := inlineFile(ctx)
+	body, name, upload, err := uploadedFile(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var in biz.SunoFileCreateInput
 	switch {
-	case inline && strings.TrimSpace(req.GetFileUrl()) != "":
-		return nil, v0InvalidRequest("send either a file or a file_url, not both")
-	case inline:
-		if len(data) == 0 {
-			return nil, v0InvalidRequest("file is empty")
-		}
-		in.Data, in.Filename = data, name
+	case upload:
+		in.Body, in.Filename = body, name
+		// The server's handler timeout is sized for JSON calls. An upload is
+		// bounded by its own deadline instead, as long as its body may take
+		// to arrive; a client that goes away ends it sooner, when reading
+		// the body fails.
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), biz.SunoFileUploadTimeout)
+		defer cancel()
+		ctx = uctx
 	case strings.TrimSpace(req.GetFileUrl()) != "":
 		if msg := biz.ValidateSunoFileURL(req.GetFileUrl()); msg != "" {
 			return nil, v0InvalidRequest(msg)
 		}
 		in.URL = strings.TrimSpace(req.GetFileUrl())
+	default:
+		return nil, biz.ErrSunoFileSourceRequired
 	}
 	f, err := s.files.Create(ctx, bearerFromContext(ctx), in)
 	if err != nil {
@@ -569,24 +574,56 @@ func (s *SunoGatewayService) V0CreateFile(ctx context.Context, req *sunov0.V0Cre
 	return v0File(f), nil
 }
 
-// inlineFile returns the "file" part of a multipart POST /v0/files and its
-// file name. The request decoder parsed the form, capped its size and
-// checked there is one such part; inline is false for a JSON body.
-func inlineFile(ctx context.Context) (data []byte, name string, inline bool, err error) {
+// Limits on the multipart parts that may come before "file".
+const (
+	uploadFieldMaxBytes = 64 << 10
+	uploadMaxFields     = 16
+)
+
+// uploadedFile returns the part "file" of a multipart POST /v0/files, to be
+// read as it arrives, and its file name. Parts before it are skipped (at
+// most uploadMaxFields of them, each at most uploadFieldMaxBytes); parts
+// after it are never read. upload is false for a JSON body. The request
+// decoder checked the content type and capped the body's size.
+func uploadedFile(ctx context.Context) (body io.Reader, name string, upload bool, err error) {
 	r, ok := khttp.RequestFromServerContext(ctx)
-	if !ok || r == nil || r.MultipartForm == nil || len(r.MultipartForm.File["file"]) == 0 {
+	if !ok || r == nil || !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/") {
 		return nil, "", false, nil
 	}
-	part := r.MultipartForm.File["file"][0]
-	f, err := part.Open()
+	mr, err := r.MultipartReader()
 	if err != nil {
-		return nil, "", true, kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
+		return nil, "", true, v0InvalidRequest("invalid multipart/form-data body")
 	}
-	defer func() { _ = f.Close() }()
-	if data, err = io.ReadAll(f); err != nil {
-		return nil, "", true, kerrors.BadRequest("BAD_REQUEST", "Failed to read uploaded file")
+	for skipped := 0; ; skipped++ {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			return nil, "", true, v0InvalidRequest(`send the file as the multipart part "file"`)
+		}
+		if err != nil {
+			return nil, "", true, multipartReadError(err)
+		}
+		if part.FormName() == "file" {
+			return part, part.FileName(), true, nil
+		}
+		if skipped >= uploadMaxFields {
+			return nil, "", true, v0InvalidRequest(`too many multipart parts before "file"`)
+		}
+		n, err := io.Copy(io.Discard, io.LimitReader(part, uploadFieldMaxBytes+1))
+		if err != nil {
+			return nil, "", true, multipartReadError(err)
+		}
+		if n > uploadFieldMaxBytes {
+			return nil, "", true, v0InvalidRequest(fmt.Sprintf("multipart part %q is too large", part.FormName()))
+		}
 	}
-	return data, part.Filename, true, nil
+}
+
+func multipartReadError(err error) error {
+	var maxErr *stdhttp.MaxBytesError
+	if errors.As(err, &maxErr) {
+		return biz.ErrSunoFileTooLarge
+	}
+	return v0InvalidRequest("invalid multipart/form-data body")
 }
 
 // V0GetFile returns a file's state.
@@ -631,12 +668,6 @@ func v0File(f *biz.SunoFile) *sunov0.V0File {
 			msg = f.ErrorCode + ": " + f.ErrorMessage
 		}
 		out.Error = wrapperspb.String(msg)
-	}
-	if f.UploadURL != "" {
-		out.UploadUrl = proto.String(f.UploadURL)
-	}
-	if f.UploadExpiresAt != nil && f.Status == biz.SunoFileAwaitingUpload {
-		out.UploadExpiresAt = proto.String(f.UploadExpiresAt.UTC().Format(time.RFC3339))
 	}
 	return out
 }

@@ -30,8 +30,6 @@ import (
 const (
 	// TaskSunoFileFetch downloads a file_url into storage.
 	TaskSunoFileFetch = "file:fetch"
-	// TaskSunoFilePromote copies an upload_url upload into place.
-	TaskSunoFilePromote = "file:promote"
 	// TaskSunoFilePurge deletes failed, abandoned and (when configured)
 	// idle files.
 	TaskSunoFilePurge = "file:purge"
@@ -44,8 +42,13 @@ const (
 	// SunoFileMaxBytes caps a file, as Suno caps an audio upload.
 	SunoFileMaxBytes = 80 << 20
 
-	// SunoFileUploadURLTTL is how long an upload_url accepts the file.
-	SunoFileUploadURLTTL = time.Hour
+	// SunoFileUploadTimeout bounds storing an uploaded file: the request
+	// body must have arrived by then (the HTTP server gives /v0/ bodies as
+	// long), so a slow client cannot hold the upload open for longer.
+	SunoFileUploadTimeout = 5 * time.Minute
+	// sunoFileUploadAbandonAfter is how long after it began an upload that
+	// is still processing is taken for one a stopped replica left behind.
+	sunoFileUploadAbandonAfter = SunoFileUploadTimeout + 10*time.Minute
 	// SunoFileFetchDeadline bounds the retries of a link download: a link
 	// that keeps failing for the moment fails for good after it.
 	SunoFileFetchDeadline = 10 * time.Minute
@@ -64,25 +67,15 @@ const (
 
 // File statuses.
 const (
-	SunoFileAwaitingUpload = "awaiting_upload"
-	SunoFileProcessing     = "processing"
-	SunoFileReady          = "ready"
-	SunoFileError          = "error"
+	SunoFileProcessing = "processing"
+	SunoFileReady      = "ready"
+	SunoFileError      = "error"
 )
 
 // File sources: how the bytes arrive.
 const (
-	SunoFileSourceUpload    = "upload"    // multipart, stored in the request
-	SunoFileSourceURL       = "url"       // downloaded from file_url
-	SunoFileSourcePresigned = "presigned" // PUT to upload_url, then promoted
-)
-
-// Why a file failed, as its error_code.
-const (
-	SunoFileErrUploadMissing = "upload_missing"
-	SunoFileErrTooLarge      = "file_too_large"
-	SunoFileErrEmpty         = "file_empty"
-	SunoFileErrStorage       = "storage_error"
+	SunoFileSourceUpload = "upload" // multipart, stored in the request
+	SunoFileSourceURL    = "url"    // downloaded from file_url
 )
 
 var (
@@ -92,6 +85,10 @@ var (
 	ErrSunoFileTooLarge     = kerrors.New(http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", fmt.Sprintf("File exceeds %d bytes", SunoFileMaxBytes))
 	ErrSunoFileEmpty        = kerrors.BadRequest("INVALID_REQUEST", "file is empty")
 	ErrSunoFileStorage      = kerrors.ServiceUnavailable("STORAGE_UNAVAILABLE", "File storage is unavailable")
+	// ErrSunoFileSourceRequired is a request with neither a file nor a link.
+	ErrSunoFileSourceRequired = kerrors.BadRequest("INVALID_REQUEST", `send a file as the multipart part "file" or a file_url`)
+	// ErrSunoFileUploadCut is an upload whose body stopped short.
+	ErrSunoFileUploadCut = kerrors.BadRequest("INVALID_REQUEST", "the upload was cut short")
 )
 
 // SunoFile is a file kept in the gateway's object storage.
@@ -110,25 +107,16 @@ type SunoFile struct {
 	ObjectKey string
 	// SourceHost is the host of file_url. The link itself is not kept: it
 	// may carry a signature.
-	SourceHost      string
-	ErrorCode       string
-	ErrorMessage    string
-	LastUsedAt      *time.Time
-	UploadExpiresAt *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-
-	// UploadURL is the PUT URL of a presigned file, set only in the reply
-	// that creates it.
-	UploadURL string
+	SourceHost   string
+	ErrorCode    string
+	ErrorMessage string
+	LastUsedAt   *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // SunoFileObjectKey is where a file's bytes are kept once ready.
 func SunoFileObjectKey(id uuid.UUID) string { return "files/" + id.String() }
-
-// SunoFileIncomingKey is where an upload_url writes. A file is copied out of
-// it when promoted, so a later PUT cannot change a ready file.
-func SunoFileIncomingKey(id uuid.UUID) string { return "files/incoming/" + id.String() }
 
 // SunoFileUpdate changes a file that is in a given status.
 type SunoFileUpdate struct {
@@ -151,15 +139,11 @@ type SunoFileRepo interface {
 	// TouchUsed records a use at at, unless one was recorded less than
 	// minInterval before.
 	TouchUsed(ctx context.Context, id uuid.UUID, at time.Time, minInterval time.Duration) error
-	// ListPurgeable returns up to limit files to delete: awaiting_upload
-	// ones whose upload_url ran out before now, error ones last changed
-	// before errorBefore, and, when idleBefore is set, ready ones last used
-	// (or made) before it.
-	ListPurgeable(ctx context.Context, now, errorBefore time.Time, idleBefore *time.Time, limit int) ([]*SunoFile, error)
-	// ListExpiredUploads returns up to limit presigned files whose
-	// upload_url ran out between since and now: their incoming object may
-	// have been written again after they were promoted.
-	ListExpiredUploads(ctx context.Context, since, now time.Time, limit int) ([]*SunoFile, error)
+	// ListPurgeable returns up to limit files to delete: uploads still
+	// processing that began before uploadBefore (their replica stopped
+	// mid-upload), error ones last changed before errorBefore, and, when
+	// idleBefore is set, ready ones last used (or made) before it.
+	ListPurgeable(ctx context.Context, uploadBefore, errorBefore time.Time, idleBefore *time.Time, limit int) ([]*SunoFile, error)
 }
 
 // SunoFileFetchPayload is the asynq payload of TaskSunoFileFetch.
@@ -169,15 +153,9 @@ type SunoFileFetchPayload struct {
 	DeadlineAt time.Time `json:"deadline_at"`
 }
 
-// SunoFilePromotePayload is the asynq payload of TaskSunoFilePromote.
-type SunoFilePromotePayload struct {
-	FileID uuid.UUID `json:"file_id"`
-}
-
 // SunoFileQueue enqueues file tasks on SunoFileQueueName.
 type SunoFileQueue interface {
 	EnqueueFileFetch(ctx context.Context, p SunoFileFetchPayload) error
-	EnqueueFilePromote(ctx context.Context, p SunoFilePromotePayload) error
 }
 
 // SunoRemoteFile is what a link download stored.
@@ -223,10 +201,10 @@ func (e *SunoRemoteFetchError) Error() string {
 	return e.Code + ": " + e.Message
 }
 
-// SunoFileCreateInput is one POST /v0/files: Data for a multipart file, URL
-// for a link, neither for an upload_url.
+// SunoFileCreateInput is one POST /v0/files: Body for an uploaded file,
+// read as it arrives, or URL for a link.
 type SunoFileCreateInput struct {
-	Data     []byte
+	Body     io.Reader
 	Filename string
 	URL      string
 }
@@ -261,12 +239,16 @@ func (uc *SunoFileUsecase) authenticate(ctx context.Context, bearer string) (*Su
 	return key, nil
 }
 
-// Create makes a file from a multipart upload, a link or nothing (an
-// upload_url).
+// Create makes a file from an upload or a link.
 func (uc *SunoFileUsecase) Create(ctx context.Context, bearer string, in SunoFileCreateInput) (*SunoFile, error) {
 	key, err := uc.authenticate(ctx, bearer)
 	if err != nil {
 		return nil, err
+	}
+	if in.Body != nil {
+		if in.Body, err = nonEmptyUpload(in.Body); err != nil {
+			return nil, err
+		}
 	}
 	if uc.store == nil || uc.repo == nil {
 		return nil, ErrSunoFileStorage
@@ -275,34 +257,122 @@ func (uc *SunoFileUsecase) Create(ctx context.Context, bearer string, in SunoFil
 	f := &SunoFile{ID: uuid.New(), CreatedByKeyID: key.ID, CreatedAt: now, UpdatedAt: now}
 	f.ObjectKey = SunoFileObjectKey(f.ID)
 	switch {
-	case in.Data != nil:
+	case in.Body != nil:
 		return uc.createUploaded(ctx, f, in)
 	case strings.TrimSpace(in.URL) != "":
 		return uc.createFromURL(ctx, f, in.URL)
 	default:
-		return uc.createPresigned(ctx, f)
+		return nil, ErrSunoFileSourceRequired
 	}
 }
 
+// createUploaded stores an uploaded file as its bytes arrive. The file is
+// recorded first, as processing, so that one a stopped replica left
+// half-stored is found and purged (ListPurgeable); an upload that fails
+// here leaves nothing behind.
 func (uc *SunoFileUsecase) createUploaded(ctx context.Context, f *SunoFile, in SunoFileCreateInput) (*SunoFile, error) {
-	if len(in.Data) == 0 {
-		return nil, ErrSunoFileEmpty
-	}
-	if len(in.Data) > SunoFileMaxBytes {
-		return nil, ErrSunoFileTooLarge
-	}
-	if _, err := uc.store.Put(ctx, f.ObjectKey, bytes.NewReader(in.Data), int64(len(in.Data)), "application/octet-stream"); err != nil {
-		log.Error("suno file store failed", "file_id", f.ID, "err", err)
-		return nil, ErrSunoFileStorage
-	}
-	f.Status, f.Source = SunoFileReady, SunoFileSourceUpload
+	f.Status, f.Source = SunoFileProcessing, SunoFileSourceUpload
 	f.Filename = CleanSunoFileName(in.Filename)
-	f.Size = int64(len(in.Data))
 	if err := uc.repo.Create(ctx, f); err != nil {
-		uc.deleteObjects(ctx, f)
 		return nil, err
 	}
+	body := &uploadReader{r: in.Body, max: SunoFileMaxBytes}
+	_, err := uc.store.Put(ctx, f.ObjectKey, body, -1, "application/octet-stream")
+	switch {
+	case body.tooLarge:
+		err = ErrSunoFileTooLarge
+	case body.readErr != nil || (err != nil && ctx.Err() != nil):
+		log.Info("suno file upload cut short", "file_id", f.ID, "bytes", body.n, "err", errors.Join(body.readErr, err))
+		err = ErrSunoFileUploadCut
+	case err != nil:
+		log.Error("suno file store failed", "file_id", f.ID, "err", err)
+		err = ErrSunoFileStorage
+	}
+	if err != nil {
+		uc.discard(ctx, f)
+		return nil, err
+	}
+	size := body.n
+	ok, err := uc.repo.UpdateStatus(ctx, f.ID, SunoFileProcessing, SunoFileUpdate{Status: SunoFileReady, Size: &size})
+	if err != nil || !ok {
+		// Not stored as ready (an error, or deleted meanwhile): its bytes
+		// are not wanted.
+		uc.discard(ctx, f)
+		if err == nil {
+			err = ErrSunoFileNotFound
+		}
+		return nil, err
+	}
+	f.Status, f.Size = SunoFileReady, size
 	return f, nil
+}
+
+// discard drops a file that could not be stored, its bytes first: what
+// cannot be cleared now is left for the purge, which retries both.
+func (uc *SunoFileUsecase) discard(ctx context.Context, f *SunoFile) {
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := uc.deleteObjectsErr(dctx, f); err != nil {
+		log.Warn("suno file upload could not be cleared", "file_id", f.ID, "err", err)
+		return
+	}
+	if err := uc.repo.Delete(dctx, f.ID); err != nil {
+		log.Warn("suno file upload could not be cleared", "file_id", f.ID, "err", err)
+	}
+}
+
+// nonEmptyUpload reads an upload's first byte, so that an empty one is
+// refused before anything is recorded or stored, and returns the whole
+// upload again.
+func nonEmptyUpload(r io.Reader) (io.Reader, error) {
+	var first [1]byte
+	if n, err := io.ReadFull(r, first[:]); n == 0 {
+		switch {
+		case errors.Is(err, io.EOF):
+			return nil, ErrSunoFileEmpty
+		case isUploadTooLarge(err):
+			return nil, ErrSunoFileTooLarge
+		default:
+			return nil, ErrSunoFileUploadCut
+		}
+	}
+	return io.MultiReader(bytes.NewReader(first[:]), r), nil
+}
+
+// errUploadTooLarge stops a store once an upload passes SunoFileMaxBytes.
+var errUploadTooLarge = errors.New("upload exceeds the file size limit")
+
+// uploadReader counts an upload's bytes, stops it once it passes max, and
+// records the client's read error, so that a failed store tells the
+// client's fault from the storage's whatever the driver makes of it.
+type uploadReader struct {
+	r        io.Reader
+	max      int64
+	n        int64
+	tooLarge bool
+	readErr  error
+}
+
+func (u *uploadReader) Read(p []byte) (int, error) {
+	if u.tooLarge {
+		return 0, errUploadTooLarge
+	}
+	n, err := u.r.Read(p)
+	u.n += int64(n)
+	if u.n > u.max || isUploadTooLarge(err) {
+		u.tooLarge = true
+		return 0, errUploadTooLarge
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		u.readErr = err
+	}
+	return n, err
+}
+
+// isUploadTooLarge reports a body cut by the HTTP server's own size limit.
+func isUploadTooLarge(err error) bool {
+	var maxErr *http.MaxBytesError
+	return errors.As(err, &maxErr)
 }
 
 func (uc *SunoFileUsecase) createFromURL(ctx context.Context, f *SunoFile, rawURL string) (*SunoFile, error) {
@@ -329,35 +399,12 @@ func (uc *SunoFileUsecase) createFromURL(ctx context.Context, f *SunoFile, rawUR
 	return f, nil
 }
 
-func (uc *SunoFileUsecase) createPresigned(ctx context.Context, f *SunoFile) (*SunoFile, error) {
-	if uc.queue == nil {
-		return nil, kerrors.ServiceUnavailable("FILE_UPLOAD_UNAVAILABLE", "An upload_url needs the task queue, which is not configured")
-	}
-	putURL, err := uc.store.PresignPut(ctx, SunoFileIncomingKey(f.ID), SunoFileUploadURLTTL)
-	if err != nil {
-		log.Error("suno file presign failed", "file_id", f.ID, "err", err)
-		return nil, ErrSunoFileStorage
-	}
-	expires := uc.now().Add(SunoFileUploadURLTTL)
-	f.Status, f.Source = SunoFileAwaitingUpload, SunoFileSourcePresigned
-	f.UploadExpiresAt = &expires
-	if err := uc.repo.Create(ctx, f); err != nil {
-		return nil, err
-	}
-	f.UploadURL = putURL
-	return f, nil
-}
-
-// Get returns a file. One waiting for its upload is checked for it first.
+// Get returns a file.
 func (uc *SunoFileUsecase) Get(ctx context.Context, bearer, rawID string) (*SunoFile, error) {
 	if _, err := uc.authenticate(ctx, bearer); err != nil {
 		return nil, err
 	}
-	f, err := uc.load(ctx, rawID)
-	if err != nil {
-		return nil, err
-	}
-	return uc.checkArrival(ctx, f), nil
+	return uc.load(ctx, rawID)
 }
 
 // Delete removes a file and its bytes. Any valid key may delete any file.
@@ -384,7 +431,6 @@ func (uc *SunoFileUsecase) Resolve(ctx context.Context, rawID string) (*SunoFile
 	if err != nil {
 		return nil, err
 	}
-	f = uc.checkArrival(ctx, f)
 	switch f.Status {
 	case SunoFileReady:
 	case SunoFileError:
@@ -441,33 +487,6 @@ func (uc *SunoFileUsecase) load(ctx context.Context, rawID string) (*SunoFile, e
 		return nil, ErrSunoFileNotFound
 	}
 	return uc.repo.Get(ctx, id)
-}
-
-// checkArrival turns a file whose upload_url was written into a processing
-// one, and queues its promotion. Anything that goes wrong leaves it as it
-// was, for the next look.
-func (uc *SunoFileUsecase) checkArrival(ctx context.Context, f *SunoFile) *SunoFile {
-	if f.Status != SunoFileAwaitingUpload || uc.store == nil || uc.queue == nil {
-		return f
-	}
-	if _, err := uc.store.Stat(ctx, SunoFileIncomingKey(f.ID)); err != nil {
-		return f
-	}
-	ok, err := uc.repo.UpdateStatus(ctx, f.ID, SunoFileAwaitingUpload, SunoFileUpdate{Status: SunoFileProcessing})
-	if err != nil || !ok {
-		if fresh, gerr := uc.repo.Get(ctx, f.ID); gerr == nil {
-			return fresh
-		}
-		return f
-	}
-	if err := uc.queue.EnqueueFilePromote(ctx, SunoFilePromotePayload{FileID: f.ID}); err != nil {
-		log.Error("suno file promotion could not be queued", "file_id", f.ID, "err", err)
-		// Back to waiting, so the next look queues it again.
-		_, _ = uc.repo.UpdateStatus(context.WithoutCancel(ctx), f.ID, SunoFileProcessing, SunoFileUpdate{Status: SunoFileAwaitingUpload})
-		return f
-	}
-	f.Status = SunoFileProcessing
-	return f
 }
 
 // ProcessFetch is the file:fetch task: it downloads a file_url. The error
@@ -533,69 +552,6 @@ func (uc *SunoFileUsecase) AbandonFetch(ctx context.Context, p SunoFileFetchPayl
 	uc.fail(ctx, f, code, msg)
 }
 
-// ProcessPromote is the file:promote task: it copies an upload_url upload
-// to the file's own key, so writing the upload_url again changes nothing.
-func (uc *SunoFileUsecase) ProcessPromote(ctx context.Context, p SunoFilePromotePayload) error {
-	f, err := uc.repo.Get(ctx, p.FileID)
-	if errors.Is(err, ErrSunoFileNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if f.Status != SunoFileProcessing || f.Source != SunoFileSourcePresigned {
-		return nil
-	}
-	incoming := SunoFileIncomingKey(f.ID)
-	info, err := uc.store.Stat(ctx, incoming)
-	if errors.Is(err, ErrObjectNotFound) {
-		// A redelivery after the copy: the file is in place already.
-		if done, serr := uc.store.Stat(ctx, f.ObjectKey); serr == nil {
-			return uc.markReady(ctx, f, done.Size)
-		}
-		uc.fail(ctx, f, SunoFileErrUploadMissing, "the uploaded file is gone")
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	switch {
-	case info.Size <= 0:
-		uc.fail(ctx, f, SunoFileErrEmpty, "the uploaded file is empty")
-		return nil
-	case info.Size > SunoFileMaxBytes:
-		uc.fail(ctx, f, SunoFileErrTooLarge, fmt.Sprintf("the uploaded file is %d bytes, more than the %d allowed", info.Size, SunoFileMaxBytes))
-		return nil
-	}
-	rc, err := uc.store.Open(ctx, incoming)
-	if err != nil {
-		return err
-	}
-	stored, err := uc.store.Put(ctx, f.ObjectKey, io.LimitReader(rc, info.Size), info.Size, "application/octet-stream")
-	_ = rc.Close()
-	if err != nil {
-		return err
-	}
-	size := info.Size
-	if stored != nil && stored.Size > 0 {
-		size = stored.Size
-	}
-	if err := uc.store.Delete(ctx, incoming); err != nil {
-		log.Warn("suno file upload could not be cleared", "file_id", f.ID, "err", err)
-	}
-	return uc.markReady(ctx, f, size)
-}
-
-// AbandonPromote fails a file whose promotion asynq gave up on.
-func (uc *SunoFileUsecase) AbandonPromote(ctx context.Context, p SunoFilePromotePayload, cause error) {
-	f, err := uc.repo.Get(ctx, p.FileID)
-	if err != nil || f.Status != SunoFileProcessing {
-		return
-	}
-	log.Warn("suno file promotion abandoned", "file_id", f.ID, "err", cause)
-	uc.fail(ctx, f, SunoFileErrStorage, "the uploaded file could not be stored")
-}
-
 func (uc *SunoFileUsecase) markReady(ctx context.Context, f *SunoFile, size int64) error {
 	ok, err := uc.repo.UpdateStatus(ctx, f.ID, SunoFileProcessing, SunoFileUpdate{Status: SunoFileReady, Size: &size})
 	if err != nil {
@@ -636,7 +592,7 @@ func (uc *SunoFileUsecase) PurgeExpired(ctx context.Context) (int, error) {
 			idleBefore = &t
 		}
 	}
-	files, err := uc.repo.ListPurgeable(ctx, now, now.Add(-sunoFileErrorRetention), idleBefore, sunoFilePurgeBatch)
+	files, err := uc.repo.ListPurgeable(ctx, now.Add(-sunoFileUploadAbandonAfter), now.Add(-sunoFileErrorRetention), idleBefore, sunoFilePurgeBatch)
 	if err != nil {
 		return 0, err
 	}
@@ -655,18 +611,6 @@ func (uc *SunoFileUsecase) PurgeExpired(ctx context.Context) (int, error) {
 		}
 		deleted++
 	}
-	// An upload_url still works until it runs out: clear what was written
-	// to it after the file was promoted. Deleting a missing object is fine,
-	// so a day of expired uploads is cleared on every run.
-	expired, err := uc.repo.ListExpiredUploads(ctx, now.Add(-24*time.Hour), now, sunoFilePurgeBatch)
-	if err != nil {
-		return deleted, err
-	}
-	for _, f := range expired {
-		if err := uc.store.Delete(ctx, SunoFileIncomingKey(f.ID)); err != nil {
-			log.Warn("suno file purge could not clear an upload", "file_id", f.ID, "err", err)
-		}
-	}
 	return deleted, nil
 }
 
@@ -680,13 +624,7 @@ func (uc *SunoFileUsecase) deleteObjectsErr(ctx context.Context, f *SunoFile) er
 	if uc.store == nil {
 		return nil
 	}
-	if err := uc.store.Delete(ctx, SunoFileObjectKey(f.ID)); err != nil {
-		return err
-	}
-	if f.Source == SunoFileSourcePresigned {
-		return uc.store.Delete(ctx, SunoFileIncomingKey(f.ID))
-	}
-	return nil
+	return uc.store.Delete(ctx, SunoFileObjectKey(f.ID))
 }
 
 // CleanSunoFileName makes a client's file name safe to keep and show: no

@@ -226,23 +226,7 @@ func TestUCloudUS3BackendRoundTripAndMultipart(t *testing.T) {
 		t.Fatalf("unexpected PresignGet query: %v", q)
 	}
 
-	// 5. PresignPut targets s3-<region>.ufileos.com with S3 SigV4 parameters.
-	signedPut, err := b.PresignPut(ctx, "uploads/sessions/s1", 15*time.Minute)
-	if err != nil {
-		t.Fatalf("PresignPut: %v", err)
-	}
-	parsedPut, err := url.Parse(signedPut)
-	if err != nil {
-		t.Fatalf("parse signedPut: %v", err)
-	}
-	if parsedPut.Host != "example-bucket.s3-us-ca.ufileos.com" || parsedPut.Path != "/suno2api/uploads/sessions/s1" {
-		t.Fatalf("unexpected PresignPut target: %s", signedPut)
-	}
-	if parsedPut.Query().Get("X-Amz-Algorithm") != "AWS4-HMAC-SHA256" {
-		t.Fatalf("expected SigV4 X-Amz-Algorithm in PresignPut: %s", signedPut)
-	}
-
-	// 6. Delete + idempotent Delete + 404 mapping.
+	// 5. Delete + idempotent Delete + 404 mapping.
 	if err := b.Delete(ctx, "clips/c1/cover.jpg"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}

@@ -37,7 +37,6 @@ type storageBackend interface {
 	Stat(ctx context.Context, key string) (*biz.ObjectInfo, error)
 	Delete(ctx context.Context, key string) error
 	PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error)
-	PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error)
 	Test(ctx context.Context) (bucketExists bool, err error)
 }
 
@@ -232,15 +231,4 @@ func (s *objectStore) PresignGet(ctx context.Context, key string, ttl time.Durat
 		return "", err
 	}
 	return b.PresignGet(ctx, key, ttl, filename)
-}
-
-func (s *objectStore) PresignPut(ctx context.Context, key string, ttl time.Duration) (string, error) {
-	if ttl <= 0 || ttl > maxPresignTTL {
-		return "", fmt.Errorf("presign ttl must be in (0, %s]", maxPresignTTL)
-	}
-	b, err := s.active(ctx)
-	if err != nil {
-		return "", err
-	}
-	return b.PresignPut(ctx, key, ttl)
 }

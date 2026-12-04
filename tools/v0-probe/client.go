@@ -126,28 +126,6 @@ func (c *probeClient) doMultipart(ctx context.Context, path, fileField, filename
 	return &rawResp{Status: resp.StatusCode, Header: resp.Header.Clone(), Body: raw, Elapsed: elapsed}, nil
 }
 
-func (c *probeClient) putRawURL(ctx context.Context, targetURL, contentType string, data []byte) (*rawResp, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	start := time.Now()
-	resp, err := c.httpClient.Do(req)
-	elapsed := time.Since(start)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, err
-	}
-	return &rawResp{Status: resp.StatusCode, Header: resp.Header.Clone(), Body: raw, Elapsed: elapsed}, nil
-}
-
 func (c *probeClient) fetchMedia(ctx context.Context, targetURL string, maxBytes int64) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
@@ -421,13 +399,11 @@ func checkErrorShape(body []byte, wantCode string) error {
 }
 
 type v0FileResp struct {
-	ID              string  `json:"id"`
-	Status          string  `json:"status"`
-	Filename        string  `json:"filename"`
-	Size            int64   `json:"size"`
-	Error           *string `json:"error"`
-	UploadURL       string  `json:"upload_url"`
-	UploadExpiresAt *string `json:"upload_expires_at"`
+	ID       string  `json:"id"`
+	Status   string  `json:"status"`
+	Filename string  `json:"filename"`
+	Size     int64   `json:"size"`
+	Error    *string `json:"error"`
 }
 
 type v0MIDIUploadResp struct {
@@ -455,29 +431,6 @@ func (c *probeClient) uploadFile(ctx context.Context, filename string, data []by
 		return nil, err
 	}
 	return decodeFileResp(resp)
-}
-
-// putFile stores data through POST /v0/files {} and a PUT to its upload_url.
-func (c *probeClient) putFile(ctx context.Context, contentType string, data []byte) (*v0FileResp, error) {
-	resp, err := c.do(ctx, http.MethodPost, "/v0/files", map[string]any{}, nil)
-	if err != nil {
-		return nil, err
-	}
-	f, err := decodeFileResp(resp)
-	if err != nil {
-		return nil, err
-	}
-	if f.Status != "awaiting_upload" || f.UploadURL == "" {
-		return nil, fmt.Errorf("want awaiting_upload with upload_url, got status=%s", f.Status)
-	}
-	putResp, err := c.putRawURL(ctx, f.UploadURL, contentType, data)
-	if err != nil {
-		return nil, fmt.Errorf("PUT upload_url: %w", err)
-	}
-	if putResp.Status < 200 || putResp.Status >= 300 {
-		return nil, fmt.Errorf("PUT upload_url HTTP %d: %s", putResp.Status, compactBody(putResp.Body))
-	}
-	return f, nil
 }
 
 // waitFileReady polls GET /v0/files/{id} until the file is ready.

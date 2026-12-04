@@ -72,10 +72,6 @@ func (s *memRemoteObjectStore) PresignGet(context.Context, string, time.Duration
 	return "", nil
 }
 
-func (s *memRemoteObjectStore) PresignPut(context.Context, string, time.Duration) (string, error) {
-	return "", nil
-}
-
 func remoteFetchErr(t *testing.T, err error) *biz.SunoRemoteFetchError {
 	t.Helper()
 	var re *biz.SunoRemoteFetchError

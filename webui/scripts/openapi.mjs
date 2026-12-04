@@ -32,7 +32,7 @@ const target = path.resolve(here, '../openapi.json')
 const MULTIPART_ALTERNATIVES = {
   '/v0/files': {
     fileDescription:
-      'File bytes to store inline (at most 32 MiB; returns status "ready" immediately). Omit this media type and send JSON {"file_url": "..."} or {} instead for a link download or presigned upload_url.',
+      'File bytes to store (at most 80 MiB; stored as they arrive, so the file is "ready" in the reply). To have the gateway download a link instead, send JSON {"file_url": "..."}.',
   },
 }
 

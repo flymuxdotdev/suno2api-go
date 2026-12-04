@@ -894,7 +894,6 @@
     "Type": "类型",
     "Type a command or search...": "输入命令或搜索…",
     "UCloud US3 (Native / CDN)": "UCloud US3（原生 / CDN 加速）",
-    "US3 region code (e.g. us-ca, cn-bj). Also used for client upload sessions.": "US3 地域代码（如 us-ca、cn-bj），同时用于签发客户端直传会话地址。",
     "Unauthorized Access": "未授权访问",
     "Ungrouped": "未分组",
     "Untitled": "未命名",

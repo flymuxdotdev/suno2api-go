@@ -51,7 +51,7 @@ describe('ObjectStorageSettingsForm', () => {
       .toBeVisible()
   })
 
-  it('hides S3-only fields and submits provider=ucloud_us3 when configured for UCloud US3', async () => {
+  it('hides S3-only fields, region included, and submits provider=ucloud_us3 when configured for UCloud US3', async () => {
     const ucloudSettings = {
       ...BASE_SETTINGS,
       provider: 'ucloud_us3',
@@ -73,6 +73,8 @@ describe('ObjectStorageSettingsForm', () => {
     await expect
       .element(screen.getByText('Create bucket if missing'))
       .not.toBeInTheDocument()
+    // UCloud US3 takes no region: the stored one is dropped on save.
+    await expect.element(screen.getByText('Region')).not.toBeInTheDocument()
 
     const prefixInput = screen.getByLabelText('Key prefix')
     await userEvent.clear(prefixInput)
@@ -87,7 +89,7 @@ describe('ObjectStorageSettingsForm', () => {
         provider: 'ucloud_us3',
         endpoint: 'https://example-bucket.internal-us-ca.ufileos.com',
         publicEndpoint: 'https://cdn.example.com',
-        region: 'us-ca',
+        region: '',
         bucket: 'example-bucket',
         keyPrefix: 'prod/',
         createBucket: false,

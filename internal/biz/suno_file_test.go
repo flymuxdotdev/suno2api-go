@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
@@ -28,7 +30,6 @@ func (r *memSunoFileRepo) Create(_ context.Context, f *SunoFile) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cp := *f
-	cp.UploadURL = ""
 	r.files[f.ID] = &cp
 	return nil
 }
@@ -86,7 +87,7 @@ func (r *memSunoFileRepo) TouchUsed(_ context.Context, id uuid.UUID, at time.Tim
 	return nil
 }
 
-func (r *memSunoFileRepo) ListPurgeable(_ context.Context, now, errorBefore time.Time, idleBefore *time.Time, limit int) ([]*SunoFile, error) {
+func (r *memSunoFileRepo) ListPurgeable(_ context.Context, uploadBefore, errorBefore time.Time, idleBefore *time.Time, limit int) ([]*SunoFile, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []*SunoFile
@@ -96,7 +97,7 @@ func (r *memSunoFileRepo) ListPurgeable(_ context.Context, now, errorBefore time
 			used = *f.LastUsedAt
 		}
 		switch {
-		case f.Status == SunoFileAwaitingUpload && f.UploadExpiresAt != nil && f.UploadExpiresAt.Before(now),
+		case f.Status == SunoFileProcessing && f.Source == SunoFileSourceUpload && f.UpdatedAt.Before(uploadBefore),
 			f.Status == SunoFileError && f.UpdatedAt.Before(errorBefore),
 			idleBefore != nil && f.Status == SunoFileReady && used.Before(*idleBefore):
 			cp := *f
@@ -105,20 +106,6 @@ func (r *memSunoFileRepo) ListPurgeable(_ context.Context, now, errorBefore time
 	}
 	if len(out) > limit {
 		out = out[:limit]
-	}
-	return out, nil
-}
-
-func (r *memSunoFileRepo) ListExpiredUploads(_ context.Context, since, now time.Time, limit int) ([]*SunoFile, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var out []*SunoFile
-	for _, f := range r.files {
-		if f.Source == SunoFileSourcePresigned && f.Status != SunoFileAwaitingUpload && f.UploadExpiresAt != nil &&
-			!f.UploadExpiresAt.Before(since) && f.UploadExpiresAt.Before(now) {
-			cp := *f
-			out = append(out, &cp)
-		}
 	}
 	return out, nil
 }
@@ -132,22 +119,14 @@ func (r *memSunoFileRepo) backdate(id uuid.UUID, created, updated time.Time, use
 }
 
 type memSunoFileQueue struct {
-	mu       sync.Mutex
-	fetches  []SunoFileFetchPayload
-	promotes []SunoFilePromotePayload
+	mu      sync.Mutex
+	fetches []SunoFileFetchPayload
 }
 
 func (q *memSunoFileQueue) EnqueueFileFetch(_ context.Context, p SunoFileFetchPayload) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.fetches = append(q.fetches, p)
-	return nil
-}
-
-func (q *memSunoFileQueue) EnqueueFilePromote(_ context.Context, p SunoFilePromotePayload) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.promotes = append(q.promotes, p)
 	return nil
 }
 
@@ -216,7 +195,7 @@ func fileReason(err error) string {
 func TestFileUploadedInlineIsReadyUnderItsIDOnly(t *testing.T) {
 	f := newFileFixture(t)
 	ctx := context.Background()
-	file, err := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Data: []byte("ID3data"), Filename: "../../etc/x\x00.mid"})
+	file, err := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Body: strings.NewReader("ID3data"), Filename: "../../etc/x\x00.mid"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,10 +212,10 @@ func TestFileUploadedInlineIsReadyUnderItsIDOnly(t *testing.T) {
 	if file.ID.Version() != 4 {
 		t.Fatalf("file id version = %d; want a random UUIDv4", file.ID.Version())
 	}
-	if _, err := f.uc.Create(ctx, "sk-suno-nope", SunoFileCreateInput{Data: []byte("x")}); fileReason(err) != "UNAUTHORIZED" {
+	if _, err := f.uc.Create(ctx, "sk-suno-nope", SunoFileCreateInput{Body: strings.NewReader("x")}); fileReason(err) != "UNAUTHORIZED" {
 		t.Fatalf("create with a bad key = %v; want UNAUTHORIZED", err)
 	}
-	if _, err := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Data: []byte{}}); err == nil {
+	if _, err := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Body: strings.NewReader("")}); err == nil {
 		t.Fatal("an empty file was accepted")
 	}
 }
@@ -317,83 +296,89 @@ func TestFileLinkFailures(t *testing.T) {
 	})
 }
 
-func TestFileUploadURLIsPromotedAndCannotBeOverwritten(t *testing.T) {
+func TestFileUploadIsStoredAsItArrives(t *testing.T) {
 	f := newFileFixture(t)
 	ctx := context.Background()
-	file, err := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{})
+	// Larger than any one read, so it arrives in pieces.
+	data := bytes.Repeat([]byte("0123456789abcdef"), 64<<10)
+	file, err := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Body: iotest.OneByteReader(bytes.NewReader(data[:4096])), Filename: "a.wav"})
+	if err != nil || file.Size != 4096 {
+		t.Fatalf("one byte at a time: %+v, %v", file, err)
+	}
+	file, err = f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Body: bytes.NewReader(data)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	incoming := "files/incoming/" + file.ID.String()
-	if file.Status != SunoFileAwaitingUpload || !strings.Contains(file.UploadURL, incoming) || file.UploadExpiresAt == nil {
-		t.Fatalf("file = %+v; want an upload_url on the incoming key", file)
+	got, _ := f.repo.Get(ctx, file.ID)
+	if got.Status != SunoFileReady || got.Size != int64(len(data)) || !bytes.Equal(f.store.objects[file.ObjectKey], data) {
+		t.Fatalf("file = %+v, stored %d bytes; want ready with all %d", got, len(f.store.objects[file.ObjectKey]), len(data))
 	}
-	// Nothing sent yet.
-	if got, _ := f.uc.Get(ctx, f.keyA, file.ID.String()); got.Status != SunoFileAwaitingUpload {
-		t.Fatalf("before the PUT: %+v", got)
-	}
-	if _, err := f.uc.Resolve(ctx, file.ID.String()); fileReason(err) != "FILE_NOT_READY" {
-		t.Fatalf("Resolve before the PUT = %v; want FILE_NOT_READY", err)
-	}
-	f.store.objects[incoming] = []byte("MThd-first")
-	// Another key looks at it: files belong to no key.
-	got, err := f.uc.Get(ctx, f.keyB, file.ID.String())
-	if err != nil || got.Status != SunoFileProcessing || len(f.queue.promotes) != 1 {
-		t.Fatalf("after the PUT: %+v, %v, promotes %d", got, err, len(f.queue.promotes))
-	}
-	if err := f.uc.ProcessPromote(ctx, f.queue.promotes[0]); err != nil {
-		t.Fatal(err)
-	}
-	final := "files/" + file.ID.String()
-	got, _ = f.repo.Get(ctx, file.ID)
-	if got.Status != SunoFileReady || string(f.store.objects[final]) != "MThd-first" || f.store.objects[incoming] != nil {
-		t.Fatalf("after promotion: %+v, final %q, incoming %q", got, f.store.objects[final], f.store.objects[incoming])
-	}
-	// The upload_url still works for a while: writing it again changes
-	// nothing about the ready file.
-	f.store.objects[incoming] = []byte("something else")
-	if _, err := f.uc.Get(ctx, f.keyA, file.ID.String()); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.uc.ProcessPromote(ctx, SunoFilePromotePayload{FileID: file.ID}); err != nil {
-		t.Fatal(err)
-	}
-	if string(f.store.objects[final]) != "MThd-first" {
-		t.Fatalf("final = %q; a later PUT changed a ready file", f.store.objects[final])
-	}
-	// The purge clears what was written after the upload_url ran out.
-	f.repo.mu.Lock()
-	past := time.Now().Add(-time.Minute)
-	f.repo.files[file.ID].UploadExpiresAt = &past
-	f.repo.mu.Unlock()
-	if _, err := f.uc.PurgeExpired(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if f.store.objects[incoming] != nil || f.store.objects[final] == nil {
-		t.Fatalf("after purge: incoming %q, final %q; want the stray upload gone, the file kept", f.store.objects[incoming], f.store.objects[final])
+	if _, err := f.uc.Resolve(ctx, file.ID.String()); err != nil {
+		t.Fatalf("Resolve = %v; want the uploaded file usable at once", err)
 	}
 }
 
-func TestFileUploadTooLargeFails(t *testing.T) {
-	f := newFileFixture(t)
-	ctx := context.Background()
-	file, _ := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{})
-	incoming := "files/incoming/" + file.ID.String()
-	f.store.objects[incoming] = make([]byte, SunoFileMaxBytes+1)
-	_, _ = f.uc.Get(ctx, f.keyA, file.ID.String())
-	if err := f.uc.ProcessPromote(ctx, f.queue.promotes[0]); err != nil {
-		t.Fatal(err)
+// failingReader returns data, then err.
+type failingReader struct {
+	data string
+	err  error
+}
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if r.data == "" {
+		return 0, r.err
 	}
-	got, _ := f.repo.Get(ctx, file.ID)
-	if got.Status != SunoFileError || got.ErrorCode != SunoFileErrTooLarge || f.store.objects[incoming] != nil {
-		t.Fatalf("file = %+v; want error, the upload deleted", got)
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, nil
+}
+
+// zeroReader reads zeros forever.
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+func TestFileUploadFailuresLeaveNothing(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name   string
+		body   io.Reader
+		putErr error
+		status int
+		reason string
+	}{
+		{"empty", strings.NewReader(""), nil, http.StatusBadRequest, "INVALID_REQUEST"},
+		{"larger than allowed", io.LimitReader(zeroReader{}, SunoFileMaxBytes+1), nil, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE"},
+		{"cut by the server's body limit", &failingReader{data: "abc", err: &http.MaxBytesError{Limit: 3}}, nil, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE"},
+		{"cut short by the client", &failingReader{data: "abc", err: io.ErrUnexpectedEOF}, nil, http.StatusBadRequest, "INVALID_REQUEST"},
+		{"cut before the first byte", &failingReader{err: io.ErrUnexpectedEOF}, nil, http.StatusBadRequest, "INVALID_REQUEST"},
+		{"storage down", strings.NewReader("abc"), errors.New("connection refused"), http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFileFixture(t)
+			f.store.putErr = tc.putErr
+			_, err := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Body: tc.body})
+			if se := kerrors.FromError(err); se.Code != int32(tc.status) || se.Reason != tc.reason {
+				t.Fatalf("Create = %v; want %d %s", err, tc.status, tc.reason)
+			}
+			if len(f.repo.files) != 0 || len(f.store.objects) != 0 {
+				t.Fatalf("left behind: files %d, objects %d", len(f.repo.files), len(f.store.objects))
+			}
+		})
+	}
+	f := newFileFixture(t)
+	if _, err := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{}); !errors.Is(err, ErrSunoFileSourceRequired) {
+		t.Fatalf("neither a file nor a link = %v; want ErrSunoFileSourceRequired", err)
 	}
 }
 
 func TestFileBelongsToNoKey(t *testing.T) {
 	f := newFileFixture(t)
 	ctx := context.Background()
-	file, _ := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Data: []byte("abc")})
+	file, _ := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Body: strings.NewReader("abc")})
 	if _, err := f.uc.Get(ctx, f.keyB, file.ID.String()); err != nil {
 		t.Fatalf("another key could not read the file: %v", err)
 	}
@@ -411,7 +396,7 @@ func TestFileBelongsToNoKey(t *testing.T) {
 func TestFileResolveRecordsUseAtMostHourly(t *testing.T) {
 	f := newFileFixture(t)
 	ctx := context.Background()
-	file, _ := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Data: []byte("abc")})
+	file, _ := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Body: strings.NewReader("abc")})
 	first := time.Now().Add(-10 * time.Minute)
 	f.uc.now = func() time.Time { return first }
 	if _, err := f.uc.Resolve(ctx, file.ID.String()); err != nil {
@@ -433,7 +418,7 @@ func TestFilePurge(t *testing.T) {
 	now := time.Now()
 	old := now.Add(-60 * 24 * time.Hour)
 	mk := func(status string) *SunoFile {
-		file, _ := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Data: []byte("x")})
+		file, _ := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{Body: strings.NewReader("x")})
 		f.repo.mu.Lock()
 		f.repo.files[file.ID].Status = status
 		f.repo.mu.Unlock()
@@ -447,11 +432,10 @@ func TestFilePurge(t *testing.T) {
 	failedOld := mk(SunoFileError)
 	f.repo.backdate(failedOld.ID, old, old, nil)
 	failedNew := mk(SunoFileError)
-	waiting, _ := f.uc.Create(ctx, f.keyA, SunoFileCreateInput{})
-	expired := now.Add(-time.Minute)
-	f.repo.mu.Lock()
-	f.repo.files[waiting.ID].UploadExpiresAt = &expired
-	f.repo.mu.Unlock()
+	// An upload a stopped replica left processing, and one still arriving.
+	abandoned := mk(SunoFileProcessing)
+	f.repo.backdate(abandoned.ID, now.Add(-time.Hour), now.Add(-time.Hour), nil)
+	arriving := mk(SunoFileProcessing)
 
 	left := func() []uuid.UUID {
 		var ids []uuid.UUID
@@ -466,8 +450,11 @@ func TestFilePurge(t *testing.T) {
 	}
 	ids := left()
 	if !slices.Contains(ids, readyOld.ID) || !slices.Contains(ids, readyUsed.ID) || !slices.Contains(ids, failedNew.ID) ||
-		slices.Contains(ids, failedOld.ID) || slices.Contains(ids, waiting.ID) {
+		!slices.Contains(ids, arriving.ID) || slices.Contains(ids, failedOld.ID) || slices.Contains(ids, abandoned.ID) {
 		t.Fatalf("left = %v", ids)
+	}
+	if f.store.objects["files/"+abandoned.ID.String()] != nil {
+		t.Fatal("the abandoned upload's bytes were left behind")
 	}
 	// On, at 30 days: only the file unused for that long goes.
 	f.tuning.t.FileIdleRetention = 30 * 24 * time.Hour

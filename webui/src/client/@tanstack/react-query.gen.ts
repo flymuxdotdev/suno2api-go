@@ -1794,23 +1794,20 @@ export const v0GetAudioWaveformOptions = (options: Options<V0GetAudioWaveformDat
 /**
  * **Gateway extension.** Stores a file in the gateway for the operations
  * that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,
- * `POST /v0/voices/recordings`), which take its `id` as `file_id`. Three
+ * `POST /v0/voices/recordings`), which take its `id` as `file_id`. Two
  * ways, one per request:
  *
- * - **Inline**: `multipart/form-data` with the `file` part, at most 32 MiB.
- * The file is `ready` in the reply.
+ * - **Upload**: `multipart/form-data` with the file in the part `file`
+ * (the first part of that name; other parts are ignored). The gateway
+ * stores the bytes as they arrive and the file is `ready` in the reply.
  * - **From a link**: JSON `{"file_url": "https://..."}`. The gateway
  * downloads it at once (a signed link may expire soon) and the file is
  * `processing` until it is `ready` or `error`. Only public `http` and
  * `https` addresses on ports 80 and 443 are fetched. A link that answers
  * 401, 403, 404 or 410 fails at once; a busy one is tried again for up to
  * 10 minutes.
- * - **Large files**: JSON `{}`. The reply holds an `upload_url`; send the
- * raw bytes to it in one HTTP `PUT` before `upload_expires_at`, then poll
- * `GET /v0/files/{id}` until the file is `ready`. Writing the
- * `upload_url` again after that changes nothing.
  *
- * A file may be at most 80 MiB. It is kept until deleted, or, when the
+ * A JSON body without `file_url` is refused. A file may be at most 80 MiB. It is kept until deleted, or, when the
  * operator turns on idle cleanup, until it has not been used for that long.
  * It belongs to no API key: its `id` is what grants use of it, so keep it
  * private. The gateway never serves a file's bytes back.

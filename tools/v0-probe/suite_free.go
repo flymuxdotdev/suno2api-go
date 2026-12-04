@@ -164,6 +164,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					label string
 					body  map[string]any
 				}{
+					{"file_neither_upload_nor_link", map[string]any{}},
 					{"file_base64_in_json", map[string]any{"file": "aGVsbG8=", "filename": "a.wav"}},
 					{"file_url_not_http", map[string]any{"file_url": "ftp://example.com/a.mp3"}},
 					{"file_url_with_credentials", map[string]any{"file_url": "https://user:pass@example.com/a.mp3"}},
@@ -186,8 +187,8 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				}
 				n++
 
-				// A file that was never uploaded stays awaiting_upload.
-				pending, err := c.do(ctx, http.MethodPost, "/v0/files", map[string]any{}, nil)
+				// A link still downloading, or one that failed, is not ready.
+				pending, err := c.do(ctx, http.MethodPost, "/v0/files", map[string]any{"file_url": "https://example.com/suno2api-probe-missing.mp3"}, nil)
 				if err != nil {
 					return "", err
 				}
@@ -298,52 +299,36 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 			},
 		},
 		{
-			Suite: "free", Name: "audio_upload_presigned", Endpoint: "POST /v0/files {} + PUT upload_url + POST /v0/audio/uploads",
+			Suite: "free", Name: "file_upload_large", Endpoint: "POST /v0/files (multipart, 33 MiB) + DELETE /v0/files/{id}",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
-				wav := makeSyntheticWAV(4.0)
-				f, err := c.putFile(ctx, "audio/wav", wav)
+				// Past the 32 MiB a /v0/ JSON body may be: a file streams
+				// through the gateway into storage, up to 80 MiB.
+				data := make([]byte, 33<<20)
+				f, err := c.uploadFile(ctx, "probe-large.bin", data)
 				if err != nil {
 					return "", err
 				}
 				defer c.dropFile(f.ID)
-				ready, err := c.waitFileReady(ctx, f.ID, 2*time.Minute)
-				if err != nil {
-					return "", err
-				}
-				if ready.Size != int64(len(wav)) {
-					return "", fmt.Errorf("presigned file size=%d; want %d", ready.Size, len(wav))
-				}
-				task, err := submitAndPoll(ctx, c, "/v0/audio/uploads", map[string]any{
-					"file_id": f.ID,
-					"title":   "Probe Presigned Upload",
-				}, st.taskTimeout)
-				if err != nil {
-					return "", err
-				}
-				if len(task.Clips) == 0 || task.Clips[0].ID == "" {
-					return "", fmt.Errorf("upload task %s returned no clip", task.ID)
+				if f.Status != "ready" || f.Size != int64(len(data)) {
+					return "", fmt.Errorf("large file status=%s size=%d; want ready, %d", f.Status, f.Size, len(data))
 				}
 				if err := c.deleteFile(ctx, f.ID); err != nil {
 					return "", err
 				}
-				return "file=" + f.ID[:8] + " clip_id=" + task.Clips[0].ID + " (file deleted)", nil
+				return fmt.Sprintf("file=%s size=%d (deleted)", f.ID[:8], f.Size), nil
 			},
 		},
 		{
-			Suite: "free", Name: "midi_upload", Endpoint: "POST /v0/files {} + PUT upload_url + POST /v0/midi/uploads",
+			Suite: "free", Name: "midi_upload", Endpoint: "POST /v0/files (multipart) + POST /v0/midi/uploads",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				mid := makeSyntheticMIDI()
-				f, err := c.putFile(ctx, "audio/midi", mid)
+				f, err := c.uploadFile(ctx, "probe.mid", mid)
 				if err != nil {
 					return "", err
 				}
 				defer c.dropFile(f.ID)
-				ready, err := c.waitFileReady(ctx, f.ID, 2*time.Minute)
-				if err != nil {
-					return "", err
-				}
-				if ready.Size != int64(len(mid)) {
-					return "", fmt.Errorf("midi file size=%d; want %d", ready.Size, len(mid))
+				if f.Status != "ready" || f.Size != int64(len(mid)) {
+					return "", fmt.Errorf("midi file status=%s size=%d; want ready, %d", f.Status, f.Size, len(mid))
 				}
 				resp, err := c.do(ctx, http.MethodPost, "/v0/midi/uploads", map[string]any{"file_id": f.ID}, nil)
 				if err != nil {

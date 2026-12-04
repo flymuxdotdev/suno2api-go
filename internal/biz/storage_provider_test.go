@@ -55,7 +55,8 @@ func TestObjectStorageProviderValidationAndSwitch(t *testing.T) {
 		t.Fatal("expected error for unsupported provider")
 	}
 
-	// 3. UCloud US3 requires region when enabled.
+	// 3. UCloud US3 needs no region: it only signed client uploads, which
+	// now come through the gateway.
 	if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
 		Enabled:   true,
 		Provider:  ObjectStorageProviderUCloudUS3,
@@ -63,8 +64,8 @@ func TestObjectStorageProviderValidationAndSwitch(t *testing.T) {
 		Bucket:    "example-bucket",
 		AccessKey: "TOKEN_pub",
 		SecretKey: "priv_sec",
-	}); err == nil {
-		t.Fatal("expected error when UCloud US3 region is empty")
+	}); err != nil {
+		t.Fatalf("UCloud US3 without a region: %v", err)
 	}
 
 	// 4. Save valid UCloud US3 config.
