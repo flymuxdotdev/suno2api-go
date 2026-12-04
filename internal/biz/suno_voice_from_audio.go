@@ -254,7 +254,11 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 				}
 				sctx, scancel := settleCtx(ctx)
 				defer scancel()
-				_ = uc.voices.SetVoiceError(sctx, existingVoice.ID, trimErr(bindErr.Error()))
+				// Only a sample no provider can clone puts the voice in error;
+				// anything else leaves it for the next rebuild.
+				if voiceBindPermanent(bindErr) {
+					_ = uc.voices.SetVoiceError(sctx, existingVoice.ID, sanitizeClientError(trimErr(bindErr.Error()), "the voice could not be rebuilt from its sample"))
+				}
 				uc.failVoiceFromAudioTask(ctx, p, attempts, nil, voiceBindOutcome(bindErr), ClipErrStageUpstream, voiceFromAudioErrMsg(bindErr, "failed to create voice on another account"))
 				return nil
 			}
@@ -504,7 +508,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 				bindErr = ErrVoiceNoAccount
 			}
 			if voiceBindPermanent(bindErr) {
-				_ = uc.voices.SetVoiceError(sctx, voice.ID, trimErr(bindErr.Error()))
+				_ = uc.voices.SetVoiceError(sctx, voice.ID, sanitizeClientError(trimErr(bindErr.Error()), "the voice could not be rebuilt from its sample"))
 			}
 			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(bindErr), ClipErrStageUpstream, voiceFromAudioErrMsg(bindErr, "failed to create voice on another account"))
 			return nil

@@ -131,7 +131,26 @@ func (uc *SunoVoiceUsecase) Rebuild(ctx context.Context, p SunoVoiceBindPayload)
 	// A group with no account to take another copy only gets one once its
 	// accounts change, and then the next generation or account check queues
 	// it again. Only a generation that waits for this copy keeps trying.
+	// The same for a provider that cannot clone the voice: nothing changes
+	// by asking again, so the next generation or a change of provider is
+	// what brings it back.
 	if errors.Is(err, ErrVoiceNoAccount) && p.Kind != VoiceBindNeed {
+		return nil
+	}
+	if errors.Is(err, ErrVoiceClonerUnsupported) {
+		// Nothing about the voice is wrong and asking again cannot help;
+		// but the generations waiting for it would queue a rebuild each
+		// dedupe window. Hold the lease for the longest back-off instead:
+		// the next generation after it, or a change of provider, tries
+		// again.
+		hctx, hcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		ok, herr := uc.voices.HoldBindLease(hctx, voice.ID, leaseUntil, uc.now().Add(voiceBindBackoffMax))
+		hcancel()
+		if herr == nil && ok {
+			deferred = true
+		}
+		log.Warn("suno voice rebuild stopped: the voice provider cannot clone the voice",
+			"voice_id", voice.ID, "language", voice.Language, "retry_in", voiceBindBackoffMax, "err", err)
 		return nil
 	}
 	// A failure for the moment: hold the lease on as a back-off instead of
@@ -173,7 +192,61 @@ func (uc *SunoVoiceUsecase) MarkBindFailed(ctx context.Context, voice *SunoVoice
 	if !voiceBindPermanent(err) {
 		return nil
 	}
-	return uc.voices.SetVoiceError(ctx, voice.ID, err.Error())
+	// The message is shown to the client by GET /v0/voices/{id}; the usage
+	// log of the rebuild keeps the cause in full for the operator.
+	return uc.voices.SetVoiceError(ctx, voice.ID, sanitizeClientError(err.Error(), "the voice could not be rebuilt from its sample"))
+}
+
+// voiceClonerSupport is read by a rebuild to learn whether the cloner can
+// take a voice before anything is asked of Suno or the provider.
+type voiceClonerSupport interface {
+	Supports(ctx context.Context, language string) (bool, error)
+}
+
+// rebuildPhraseLanguage is what a verification phrase is asked in when
+// the cloner cannot speak the voice's own language. A voice's language is
+// the one its owner read the enrolment phrase in, so it is theirs to
+// pick; a rebuild's phrase is the gateway's to pick, and Suno issues one
+// in whatever language is asked, its personas have no language, and its
+// verification matches the phrase reading against the sample by voice
+// alone: a voice is a voice whatever the customer spoke. A Chinese voice
+// is asked in Chinese, the cloner speaking it; any other the cloner
+// cannot speak is asked in English.
+const rebuildPhraseLanguage = "en"
+
+// phraseLanguageFor is the language to ask Suno's verification phrase in:
+// the voice's own when the cloner speaks it, which keeps a rebuild like
+// the enrolment Suno approved, else rebuildPhraseLanguage.
+// ErrVoiceClonerUnsupported when it speaks neither. A cloner that cannot
+// say is a gateway failure to retry, not a verdict on the voice.
+func (uc *SunoVoiceUsecase) phraseLanguageFor(ctx context.Context, voice *SunoVoice) (string, error) {
+	s, ok := uc.cloner.(voiceClonerSupport)
+	if !ok {
+		return voice.Language, nil
+	}
+	speaks := func(language string) (bool, error) {
+		supported, err := s.Supports(ctx, language)
+		if err != nil {
+			if errors.Is(err, ErrVoiceClonerDisabled) {
+				return true, nil
+			}
+			return false, wrapVoiceGatewayError(err)
+		}
+		return supported, nil
+	}
+	supported, err := speaks(voice.Language)
+	if err != nil {
+		return "", err
+	}
+	if supported {
+		return voice.Language, nil
+	}
+	if supported, err = speaks(rebuildPhraseLanguage); err != nil {
+		return "", err
+	} else if supported {
+		return rebuildPhraseLanguage, nil
+	}
+	return "", fmt.Errorf("%w: the configured voice provider clones in neither %q nor %q", ErrVoiceClonerUnsupported, voice.Language, rebuildPhraseLanguage)
 }
 
 // voiceBindPermanent reports errors another rebuild would hit unchanged.
@@ -358,6 +431,15 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 		}
 	}
 
+	// From here the voice is enrolled again, which takes a phrase read in
+	// the customer's voice. In which language is settled now, before a
+	// sample is uploaded or a phrase fetched: the answer is the same
+	// however often it is asked. A copy restored from the trash or a
+	// persona found in place above needed no clone, so those came first.
+	phraseLanguage, err := uc.phraseLanguageFor(ctx, voice)
+	if err != nil {
+		return nil, err
+	}
 	source, err := uc.uploadForRebuild(ctx, acc, call, client, sample, vocalEnd, false)
 	if err != nil {
 		return nil, err
@@ -370,17 +452,25 @@ func (uc *SunoVoiceUsecase) bindOnAccount(ctx context.Context, voice *SunoVoice,
 		// The phrase is short-lived: from here to submitting the match,
 		// every step runs at once.
 		phrase, err := voiceCall1(call, func(in SunoUpstreamRequest) (*SunoVoicePhrase, error) {
-			return client.GetVoiceVerificationPhrase(ctx, in, voice.Language)
+			return client.GetVoiceVerificationPhrase(ctx, in, phraseLanguage)
 		})
 		if err != nil {
 			return nil, err
 		}
 
+		// The sample's own words are not on record: a source recording is
+		// whatever the customer said, and a clip's is sung. A provider that
+		// reads the reference by its words works them out itself.
 		speech, err := uc.cloner.Speak(ctx, VoiceSpeechInput{
 			Sample:   sample,
-			Language: voice.Language,
+			Language: phraseLanguage,
 			Text:     phrase.PhraseText,
 		})
+		if errors.Is(err, ErrVoiceClonerUnsupported) {
+			// The provider cannot take the voice, however often it is asked;
+			// the sample is not what is wrong.
+			return nil, err
+		}
 		if err != nil {
 			return nil, wrapVoiceGatewayError(err)
 		}
@@ -588,6 +678,8 @@ func voiceBindOutcome(err error) string {
 	switch {
 	case errors.Is(err, ErrVoiceSlotsFull), errors.Is(err, ErrVoiceCopyEvicting), errors.Is(err, ErrVoiceNoAccount), errors.Is(err, ErrVoiceDriverUnsupported):
 		return UsageErrNoAccount
+	case errors.Is(err, ErrVoiceClonerUnsupported):
+		return UsageErrBadRequest
 	case errors.Is(err, ErrVoiceVerificationRejected):
 		return UsageErrContentRejected
 	case voiceBindPermanent(err):

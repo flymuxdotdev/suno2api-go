@@ -227,6 +227,17 @@ func (r *sunoVoiceRepo) DeferBindLease(ctx context.Context, id uuid.UUID, held, 
 	return n == 1, err
 }
 
+func (r *sunoVoiceRepo) HoldBindLease(ctx context.Context, id uuid.UUID, held, until time.Time) (bool, error) {
+	n, err := r.data.db.SunoVoice.Update().
+		Where(
+			sunovoice.IDEQ(id),
+			sunovoice.BindLeaseUntilEQ(held),
+		).
+		SetBindLeaseUntil(until).
+		Save(ctx)
+	return n == 1, err
+}
+
 func (r *sunoVoiceRepo) ResetBindFailures(ctx context.Context, id uuid.UUID) error {
 	_, err := r.data.db.SunoVoice.Update().
 		Where(

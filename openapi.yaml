@@ -3202,6 +3202,23 @@ components:
                 pageSize:
                     type: integer
                     format: int32
+        iam.v1.VoiceProvider:
+            type: object
+            properties:
+                id:
+                    type: string
+                models:
+                    type: array
+                    items:
+                        type: string
+                languages:
+                    type: array
+                    items:
+                        type: string
+            description: |-
+                A voice cloning provider the server can build: its identifier as
+                 stored in the settings, the models it clones with, and the languages
+                 (zh, en, ...) it clones in.
         iam.v1.VoiceSettings:
             type: object
             properties:
@@ -3209,7 +3226,7 @@ components:
                     type: boolean
                 provider:
                     type: string
-                    description: Cloning provider identifier (currently "volcengine").
+                    description: Cloning provider identifier, one of providers[].id.
                 baseUrl:
                     type: string
                     description: Optional provider endpoint override; empty uses the provider default.
@@ -3228,6 +3245,15 @@ components:
                     readOnly: true
                     type: boolean
                     description: Whether this server binary was built with AAC decoding (-tags aacfdk).
+                model:
+                    type: string
+                    description: Cloning model of a provider with several; empty uses its default.
+                providers:
+                    readOnly: true
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/iam.v1.VoiceProvider'
+                    description: The providers this server can build, with their models and languages.
         iam.v1.VoiceTestResult:
             type: object
             properties:

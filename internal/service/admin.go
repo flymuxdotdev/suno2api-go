@@ -529,6 +529,7 @@ func convertVoiceSettings(req *v1.VoiceSettings) (biz.VoiceSettingsInput, error)
 		"provider": req.GetProvider(),
 		"baseUrl":  req.GetBaseUrl(),
 		"apiKey":   req.GetApiKey(),
+		"model":    req.GetModel(),
 	} {
 		if utf8.RuneCountInString(v) > maxOIDCField {
 			return biz.VoiceSettingsInput{}, biz.Invalid(name + ": too long")
@@ -539,18 +540,25 @@ func convertVoiceSettings(req *v1.VoiceSettings) (biz.VoiceSettingsInput, error)
 		Provider:       req.GetProvider(),
 		BaseURL:        req.GetBaseUrl(),
 		APIKey:         req.GetApiKey(),
+		Model:          req.GetModel(),
 		TimeoutSeconds: req.GetTimeoutSeconds(),
 	}, nil
 }
 
 func voiceSettingsReply(v biz.VoiceSettings) *v1.VoiceSettings {
+	providers := make([]*v1.VoiceProvider, 0, len(v.Providers))
+	for _, p := range v.Providers {
+		providers = append(providers, &v1.VoiceProvider{Id: p.ID, Models: p.Models, Languages: p.Languages})
+	}
 	return &v1.VoiceSettings{
 		Enabled:        v.Enabled,
 		Provider:       v.Provider,
 		BaseUrl:        v.BaseURL,
 		ApiKeySet:      v.APIKeySet,
+		Model:          v.Model,
 		TimeoutSeconds: v.TimeoutSeconds,
 		AacSupported:   v.AACSupported,
+		Providers:      providers,
 	}
 }
 

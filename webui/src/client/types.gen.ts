@@ -547,10 +547,21 @@ export type UserPage = {
     pageSize: number;
 };
 
+/**
+ * A voice cloning provider the server can build: its identifier as
+ * stored in the settings, the models it clones with, and the languages
+ * (zh, en, ...) it clones in.
+ */
+export type VoiceProvider = {
+    id: string;
+    models: Array<string>;
+    languages: Array<string>;
+};
+
 export type VoiceSettings = {
     enabled: boolean;
     /**
-     * Cloning provider identifier (currently "volcengine").
+     * Cloning provider identifier, one of providers[].id.
      */
     provider: string;
     /**
@@ -566,6 +577,14 @@ export type VoiceSettings = {
      * Whether this server binary was built with AAC decoding (-tags aacfdk).
      */
     readonly aacSupported: boolean;
+    /**
+     * Cloning model of a provider with several; empty uses its default.
+     */
+    model: string;
+    /**
+     * The providers this server can build, with their models and languages.
+     */
+    readonly providers: Array<VoiceProvider>;
 };
 
 export type VoiceTestResult = {
@@ -2969,7 +2988,7 @@ export type TestMailSettingsRequestWritable = {
 export type VoiceSettingsWritable = {
     enabled: boolean;
     /**
-     * Cloning provider identifier (currently "volcengine").
+     * Cloning provider identifier, one of providers[].id.
      */
     provider: string;
     /**
@@ -2984,6 +3003,10 @@ export type VoiceSettingsWritable = {
      * Whole synthesis timeout in seconds (5..300; default 60).
      */
     timeoutSeconds: number;
+    /**
+     * Cloning model of a provider with several; empty uses its default.
+     */
+    model: string;
 };
 
 export type V0DeleteFileResponseWritable = {

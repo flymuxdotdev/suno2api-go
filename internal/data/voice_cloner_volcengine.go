@@ -9,10 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
-	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -36,9 +34,8 @@ import (
 // https://docs.volcengine.com/docs/doubao-voice/sound-replica-api-v3
 
 const (
-	volcengineDefaultBaseURL = "https://openspeech.bytedance.com"
-	volcengineClonePath      = "/api/v3/tts/voice_clone"
-	volcengineGetVoicePath   = "/api/v3/tts/get_voice"
+	volcengineClonePath    = "/api/v3/tts/voice_clone"
+	volcengineGetVoicePath = "/api/v3/tts/get_voice"
 
 	// A postpaid voice picks its own name, and speaker_id is this fixed value.
 	volcengineCustomSpeaker = "custom_speaker_id"
@@ -46,27 +43,13 @@ const (
 	volcengineMinDemoRunes = 4
 	volcengineMaxDemoRunes = 300
 
-	volcengineMaxDemoBytes    = 32 << 20
-	volcengineMaxBodyBytes    = 1 << 20
+	volcengineDefaultBaseURL  = "https://openspeech.bytedance.com"
+	volcengineMaxDemoBytes    = voiceProviderMaxAudioBytes
+	volcengineMaxBodyBytes    = voiceProviderMaxJSONBytes
 	volcenginePollEvery       = time.Second
 	volcengineMaxPollAttempts = 60
 	volcengineMaxPollDuration = 2 * time.Minute
 )
-
-// volcengineBlockedPrefixes covers non-global IP ranges beyond netip.Addr's
-// built-in private/loopback/link-local/multicast checks (CGNAT, 0.0.0.0/8,
-// benchmark, documentation, and reserved blocks).
-var volcengineBlockedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("2001:db8::/32"),
-}
 
 // volcengineLanguages maps the gateway's language codes to Volcengine's.
 // These are the languages its voice cloning documents; a voice in another
@@ -74,6 +57,16 @@ var volcengineBlockedPrefixes = []netip.Prefix{
 var volcengineLanguages = map[string]int{
 	"zh": 0, "en": 1, "ja": 2, "es": 3, "pt": 5,
 	"de": 6, "fr": 7, "ko": 8,
+}
+
+// volcengineLanguageCodes is the languages volcengineLanguages clones in.
+func volcengineLanguageCodes() []string {
+	out := make([]string, 0, len(volcengineLanguages))
+	for lang := range volcengineLanguages {
+		out = append(out, lang)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // volcengineSampleRefused lists the codes that say the sample itself was
@@ -89,6 +82,7 @@ var volcengineSampleRefused = map[int]bool{
 	45001128: true, // prompt音频文本审核拒绝
 }
 
+// volcengineVoiceCloner clones with Volcengine's voice_clone API.
 type volcengineVoiceCloner struct {
 	apiKey        string
 	baseURL       string
@@ -100,93 +94,6 @@ type volcengineVoiceCloner struct {
 	maxPolls      int
 }
 
-func volcengineNoRedirect(*http.Request, []*http.Request) error {
-	return http.ErrUseLastResponse
-}
-
-func volcengineIsBlockedIP(ip net.IP) bool {
-	addr, ok := netip.AddrFromSlice(ip)
-	if !ok {
-		return true
-	}
-	addr = addr.Unmap()
-	if !addr.IsValid() ||
-		addr.IsLoopback() ||
-		addr.IsPrivate() ||
-		addr.IsLinkLocalUnicast() ||
-		addr.IsLinkLocalMulticast() ||
-		addr.IsMulticast() ||
-		addr.IsUnspecified() ||
-		addr.IsInterfaceLocalMulticast() {
-		return true
-	}
-	for _, pfx := range volcengineBlockedPrefixes {
-		if pfx.Contains(addr) {
-			return true
-		}
-	}
-	return false
-}
-
-func volcengineSafeTransport() *http.Transport {
-	dialer := &net.Dialer{
-		Timeout:   15 * time.Second,
-		KeepAlive: 30 * time.Second,
-	}
-	return &http.Transport{
-		Proxy: nil,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if err != nil {
-				return nil, err
-			}
-			if len(ips) == 0 {
-				return nil, fmt.Errorf("volcengine: host %q resolved to no IP addresses", host)
-			}
-			for _, ipAddr := range ips {
-				if volcengineIsBlockedIP(ipAddr.IP) {
-					return nil, fmt.Errorf("volcengine: blocked non-public IP for host %q", host)
-				}
-			}
-			var lastErr error
-			for _, ipAddr := range ips {
-				conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), port))
-				if derr == nil {
-					return conn, nil
-				}
-				lastErr = derr
-			}
-			return nil, lastErr
-		},
-		TLSHandshakeTimeout: 10 * time.Second,
-	}
-}
-
-func validateVolcengineURL(raw string, allowInsecure bool) (string, error) {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("volcengine: invalid URL %q", raw)
-	}
-	if u.User != nil {
-		return "", fmt.Errorf("volcengine: URL must not include credentials")
-	}
-	switch u.Scheme {
-	case "https":
-	case "http":
-		if !allowInsecure {
-			return "", fmt.Errorf("volcengine: URL must use https")
-		}
-	default:
-		return "", fmt.Errorf("volcengine: unsupported URL scheme %q", u.Scheme)
-	}
-	return trimmed, nil
-}
-
 // NewVolcengineVoiceCloner returns a biz.VoiceCloner backed by Volcengine.
 func NewVolcengineVoiceCloner(apiKey, baseURL string, timeout time.Duration) biz.VoiceCloner {
 	if strings.TrimSpace(baseURL) == "" {
@@ -195,45 +102,16 @@ func NewVolcengineVoiceCloner(apiKey, baseURL string, timeout time.Duration) biz
 	if timeout <= 0 {
 		timeout = time.Minute
 	}
-	normBase, cfgErr := validateVolcengineURL(baseURL, false)
-	if cfgErr == nil {
-		if u, err := url.Parse(normBase); err == nil && (u.RawQuery != "" || u.ForceQuery || u.Fragment != "") {
-			cfgErr = errors.New("volcengine: base URL must not contain query or fragment")
-		}
-	}
-	transport := volcengineSafeTransport()
+	api, dl, normBase, cfgErr := newVoiceProviderClients(baseURL, timeout, false)
 	return &volcengineVoiceCloner{
 		apiKey:    strings.TrimSpace(apiKey),
 		baseURL:   normBase,
 		configErr: cfgErr,
-		apiHTTP:   &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: volcengineNoRedirect},
-		dlHTTP:    &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: volcengineNoRedirect},
+		apiHTTP:   api,
+		dlHTTP:    dl,
 		pollEvery: volcenginePollEvery,
 		maxPolls:  volcengineMaxPollAttempts,
 	}
-}
-
-type voiceClonerFactory struct{}
-
-// NewVoiceClonerFactory constructs a biz.VoiceClonerFactory that builds
-// provider-backed cloners from runtime VoiceConfig and reports AAC support.
-func NewVoiceClonerFactory() biz.VoiceClonerFactory {
-	return voiceClonerFactory{}
-}
-
-func (voiceClonerFactory) AACSupported() bool {
-	return AACDecodingEnabled()
-}
-
-func (voiceClonerFactory) Build(cfg biz.VoiceConfig) (biz.VoiceCloner, error) {
-	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
-	if provider == "" {
-		provider = biz.VoiceProviderVolcengine
-	}
-	if provider != biz.VoiceProviderVolcengine {
-		return nil, fmt.Errorf("voice provider %q is not supported", provider)
-	}
-	return NewVolcengineVoiceCloner(cfg.APIKey, cfg.BaseURL, cfg.Timeout), nil
 }
 
 // volcengineVoice is the body of voice_clone and get_voice responses.
@@ -271,7 +149,7 @@ type volcengineError struct {
 }
 
 func newVolcengineError(httpStatus, code int, message string) *volcengineError {
-	return &volcengineError{httpStatus: httpStatus, code: code, message: message}
+	return &volcengineError{httpStatus: httpStatus, code: code, message: truncateMessage(strings.TrimSpace(message), voiceProviderMaxErrorBytes)}
 }
 
 // sampleRefused reports that Volcengine refused the sample itself.
@@ -331,9 +209,9 @@ func (c *volcengineVoiceCloner) Ping(ctx context.Context) error {
 }
 
 func (c *volcengineVoiceCloner) Speak(ctx context.Context, in biz.VoiceSpeechInput) ([]byte, error) {
-	lang, ok := volcengineLanguages[in.Language]
+	lang, ok := volcengineLanguages[strings.ToLower(strings.TrimSpace(in.Language))]
 	if !ok {
-		return nil, fmt.Errorf("volcengine does not clone voices in language %q", in.Language)
+		return nil, fmt.Errorf("%w: %s does not clone voices in language %q", biz.ErrVoiceClonerUnsupported, biz.VoiceProviderVolcengine, in.Language)
 	}
 	if n := utf8.RuneCountInString(in.Text); n < volcengineMinDemoRunes || n > volcengineMaxDemoRunes {
 		return nil, fmt.Errorf("volcengine: a demo text of %d characters is outside %d-%d", n, volcengineMinDemoRunes, volcengineMaxDemoRunes)
@@ -442,7 +320,7 @@ func (c *volcengineVoiceCloner) call(ctx context.Context, path string, body any,
 }
 
 func (c *volcengineVoiceCloner) download(ctx context.Context, rawURL string) ([]byte, error) {
-	if _, err := validateVolcengineURL(rawURL, c.allowInsecure); err != nil {
+	if _, err := validateVoiceProviderDownloadURL(rawURL, c.allowInsecure); err != nil {
 		return nil, fmt.Errorf("volcengine demo download: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSpace(rawURL), nil)
@@ -479,15 +357,4 @@ func (c *volcengineVoiceCloner) randomName() string {
 		raw[i] = alphabet[int(b)%len(alphabet)]
 	}
 	return string(raw)
-}
-
-func sleepContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }

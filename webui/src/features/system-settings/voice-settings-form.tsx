@@ -11,6 +11,8 @@ import type {
   VoiceSettingsWritable,
   VoiceTestResult,
 } from '@/client/types.gen'
+import { msg } from '@/i18n/msg'
+import type { TFunction } from 'i18next'
 import {
   AlertCircle,
   AlertTriangle,
@@ -50,6 +52,29 @@ type VoiceValues = {
   /** A new API key; empty keeps the stored one unless target changes. */
   apiKey: string
   timeoutSeconds: string
+  /** Cloning model; empty is the provider's default. */
+  model: string
+}
+
+type VoiceProvider = NonNullable<VoiceSettings['providers']>[number]
+
+/** Provider labels, by identifier; an unknown one is shown as its id. */
+const PROVIDER_LABELS: Record<string, string> = {
+  volcengine: msg('Volcengine (Doubao)'),
+  siliconflow: msg('SiliconFlow'),
+}
+
+function providerLabel(t: TFunction, id: string): string {
+  const label = PROVIDER_LABELS[id]
+  return label ? t(label) : id
+}
+
+/** The models of a provider, as the server lists them. */
+function modelsOf(
+  providers: VoiceProvider[],
+  provider: string
+): readonly string[] {
+  return providers.find((p) => p.id === provider)?.models ?? []
 }
 
 function toValues(s: VoiceSettings): VoiceValues {
@@ -59,17 +84,25 @@ function toValues(s: VoiceSettings): VoiceValues {
     baseUrl: s.baseUrl,
     apiKey: '',
     timeoutSeconds: String(s.timeoutSeconds || 60),
+    model: s.model || '',
   }
 }
 
-function toBody(v: VoiceValues): VoiceSettingsWritable {
+function toBody(
+  v: VoiceValues,
+  providers: VoiceProvider[]
+): VoiceSettingsWritable {
   const timeout = Number.parseInt(v.timeoutSeconds, 10)
+  const provider = v.provider || providers[0]?.id || 'volcengine'
   return {
     enabled: v.enabled,
-    provider: v.provider || 'volcengine',
+    provider,
     baseUrl: v.baseUrl.trim(),
     apiKey: v.apiKey,
     timeoutSeconds: Number.isFinite(timeout) ? timeout : 60,
+    // Only the chosen provider's models; a model left over from another
+    // provider is dropped rather than refused by the server.
+    model: modelsOf(providers, provider).includes(v.model) ? v.model : '',
   }
 }
 
@@ -87,10 +120,17 @@ export function VoiceSettingsForm({
   const form = useForm<VoiceValues>({ values: toValues(settings) })
   const [tested, setTested] = useState<VoiceTestResult | null>(null)
 
-  const [apiKey] = useWatch({
+  const [apiKey, provider, baseUrl] = useWatch({
     control: form.control,
-    name: ['apiKey'],
+    name: ['apiKey', 'provider', 'baseUrl'],
   })
+  const providers = settings.providers ?? []
+  const models = modelsOf(providers, provider)
+  // The server keeps the stored key only for the stored provider and
+  // endpoint; a new one takes a new key, for a test as for a save.
+  const targetChanged =
+    (provider || 'volcengine') !== (settings.provider || 'volcengine') ||
+    baseUrl.trim() !== settings.baseUrl
 
   const save = useMutation({
     ...updateVoiceSettingsMutation(),
@@ -108,12 +148,14 @@ export function VoiceSettingsForm({
     onSuccess: (result) => setTested(result),
   })
 
-  const canTest = Boolean(apiKey.trim() || settings.apiKeySet)
+  const canTest = Boolean(
+    apiKey.trim() || (settings.apiKeySet && !targetChanged)
+  )
 
   return (
     <SettingsForm
       form={form}
-      onSubmit={(values) => save.mutate({ body: toBody(values) })}
+      onSubmit={(values) => save.mutate({ body: toBody(values, providers) })}
       readOnly={readOnly}
       saving={save.isPending}
     >
@@ -150,7 +192,15 @@ export function VoiceSettingsForm({
               <FormLabel>{t('Cloning provider')}</FormLabel>
               <Select
                 value={field.value}
-                onValueChange={field.onChange}
+                onValueChange={(next) => {
+                  field.onChange(next)
+                  // Another provider has other models and another
+                  // endpoint, and the stored key is not for it: a test
+                  // of the old target says nothing about the new one.
+                  form.setValue('model', '')
+                  form.setValue('baseUrl', '')
+                  setTested(null)
+                }}
                 disabled={readOnly}
               >
                 <FormControl>
@@ -159,14 +209,46 @@ export function VoiceSettingsForm({
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
-                  <SelectItem value='volcengine'>
-                    {t('Volcengine (Doubao)')}
-                  </SelectItem>
+                  {providers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {providerLabel(t, p.id)}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </FormItem>
           )}
         />
+
+        {models.length > 0 && (
+          <FormField
+            control={form.control}
+            name='model'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Cloning model')}</FormLabel>
+                <Select
+                  value={field.value || models[0]}
+                  onValueChange={field.onChange}
+                  disabled={readOnly}
+                >
+                  <FormControl>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    {models.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {m}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormItem>
+            )}
+          />
+        )}
 
         <TextField
           control={form.control}
@@ -181,17 +263,19 @@ export function VoiceSettingsForm({
           control={form.control}
           name='baseUrl'
           label={t('API endpoint')}
-          placeholder='https://openspeech.bytedance.com'
+          placeholder={t('Provider default')}
           mono
           full
-          hint={t('Leave empty to use the default Volcengine endpoint.')}
+          hint={t('Leave empty to use the provider’s default endpoint.')}
           addon={
             !readOnly && (
               <Button
                 type='button'
                 variant='outline'
                 disabled={test.isPending || !canTest}
-                onClick={() => test.mutate({ body: toBody(form.getValues()) })}
+                onClick={() =>
+                  test.mutate({ body: toBody(form.getValues(), providers) })
+                }
               >
                 {test.isPending ? (
                   <Loader2 className='animate-spin' />
@@ -216,7 +300,7 @@ export function VoiceSettingsForm({
                   readOnly={readOnly}
                   autoComplete='new-password'
                   placeholder={
-                    settings.apiKeySet
+                    settings.apiKeySet && !targetChanged
                       ? t('Saved — leave empty to keep the stored key')
                       : t('Enter the provider API key')
                   }

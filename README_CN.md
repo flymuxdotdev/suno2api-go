@@ -54,7 +54,7 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 - **智能调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、三维度账号冷却（故障/限流、积分、独立 WAV 下载配额），以及资源亲和路由（后续操作自动路由回原账号）。
 - **统一 `/v0/` 数据面与 `Suno-API` 协议兼容** — 提供统一的 `/v0/` 风格异步 REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、加人声（Add Vocals）、加伴奏（Add Instrumental）、分轨（Stems）、MIDI 转录、歌词生成、风格扩写、音频波形与分析、歌词对齐、无损/转码 WAV 下载（兼容外部迁移 clip ID）、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆（支持录音录入与从生成歌曲提取）；同时内置 [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 兼容协议（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）及全局模型映射。
 - **异步媒体管线与对象存储** — 基于 Asynq 后台队列实现非阻塞生成；生成的音频与封面自动转存至任意 S3 兼容对象存储（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等），通过预签名 URL 分发。
-- **跨账号音色克隆** — 网关独立维护 `voice_id`（支持录音验证创建或通过 `/v0/voices/from-audio` 从生成歌曲提取），当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。
+- **跨账号音色克隆** — 网关独立维护 `voice_id`（支持录音验证创建或通过 `/v0/voices/from-audio` 从生成歌曲提取），当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。重建时由「系统设置 → 音色克隆」配置的克隆服务商读出 Suno 验证短语，可选火山引擎（豆包）或 SiliconFlow（IndexTTS-2，请求内克隆、不在服务商侧保留音色、不需要样本的文字转写；目前克隆中/英两种语言，其他语种登记的音色在重建时改用英文短语（音色与语言无关）；默认使用国际站 `api.siliconflow.com`，国内站账号可在设置中改端点）；每次重建只按一条短语计费。
 - **客户端 API Key 管理** — 支持签发、分组、轮换、启停客户端 API Key，提供每个 Key 的调用统计、逐请求的用量日志与重试链路追踪。网关不向客户计费，Key 没有配额。
 - **多副本高可用架构** — 无状态 API 节点搭配 PostgreSQL 与 Redis（支持 Standalone、Sentinel、Cluster 三种模式），内置分布式刷新锁与定时任务去重。
 - **管理控制台与权限体系** — 内置 React 19 管理后台，支持基于角色的权限控制（RBAC）、OpenID Connect (OIDC) 单点登录、Prometheus 指标监控（`/metrics`）与鉴权 Swagger 文档（`/swagger`）。

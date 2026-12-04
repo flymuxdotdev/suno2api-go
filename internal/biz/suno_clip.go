@@ -2231,6 +2231,9 @@ func sanitizeClientError(raw, fallback string) string {
 		"context deadline exceeded", "context canceled",
 		"clerk", "jwt", "__client", "no token", "refresh token",
 		"access token", "decrypt",
+		// Which cloning provider the gateway pays is its own business; why
+		// it refused a sample is the client's to know.
+		"voice provider", "siliconflow", "volcengine", "openspeech",
 	}
 	for _, marker := range internalMarkers {
 		if strings.Contains(lower, marker) {

@@ -29,6 +29,7 @@ const BASE = 'en'
 // Matching ones are not reported as untranslated.
 const SAME_IN_EVERY_LANGUAGE = [
   /^Suno2API$/,
+  /^SiliconFlow$/, // brand
   /^[A-Z0-9][A-Z0-9 ._/-]*$/, // TOTP, 2FA, ID, API
   /^[a-z]+:[a-z]+$/, // permission codes
   /^https?:\/\//,

@@ -27,6 +27,12 @@ type VoiceSpeechInput struct {
 	// Language of the sample; the text has to be in it too.
 	Language string
 	Text     string
+	// ReferenceText, when set, is what the sample says. The gateway keeps
+	// no transcript of a sample (a source recording is whatever the
+	// customer said, a clip's sample is sung), so it is empty today; a
+	// provider that clones from speech together with its words works them
+	// out itself.
+	ReferenceText string
 }
 
 var (
@@ -36,6 +42,10 @@ var (
 	// text for good (voiceprint check, audio quality, moderation, bad
 	// credentials). Retrying the same request cannot help.
 	ErrVoiceClonerRejected = errors.New("voice cloner rejected the request")
+	// ErrVoiceClonerUnsupported means the provider cannot clone this voice
+	// at all (its language, say). The sample is fine: the voice stays as it
+	// is, and a provider that can take it rebuilds it.
+	ErrVoiceClonerUnsupported = errors.New("voice cloner cannot clone this voice")
 )
 
 // AudioRangeResult is the 44.1 kHz mono 16-bit PCM WAV slice extracted from

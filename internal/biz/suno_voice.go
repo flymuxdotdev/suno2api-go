@@ -294,6 +294,11 @@ type SunoVoiceRepo interface {
 	// of the voice starts before retryAt. False when the lease is no longer
 	// held.
 	DeferBindLease(ctx context.Context, id uuid.UUID, held, retryAt time.Time) (bool, error)
+	// HoldBindLease keeps a lease that runs out at held until until without
+	// counting a failed rebuild: for a rebuild that could not even start,
+	// which says nothing about the voice. False when the lease is no longer
+	// held.
+	HoldBindLease(ctx context.Context, id uuid.UUID, held, until time.Time) (bool, error)
 	// ResetBindFailures forgets the failed rebuilds once one succeeds.
 	ResetBindFailures(ctx context.Context, id uuid.UUID) error
 	// ReadyVoiceInstances returns the voice's ready instances, at most one

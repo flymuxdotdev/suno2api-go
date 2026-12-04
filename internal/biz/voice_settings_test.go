@@ -10,10 +10,11 @@ import (
 )
 
 type stubVoiceClonerFactory struct {
-	aacSupported bool
-	pingErr      error
-	speakBytes   []byte
-	lastCfg      VoiceConfig
+	aacSupported      bool
+	pingErr           error
+	speakBytes        []byte
+	lastCfg           VoiceConfig
+	siliconflowModels []string
 }
 
 type stubVoiceClonerFromFactory struct {
@@ -29,6 +30,19 @@ func (c *stubVoiceClonerFromFactory) Ping(_ context.Context) error {
 }
 
 func (f *stubVoiceClonerFactory) AACSupported() bool { return f.aacSupported }
+
+// The two real providers, with the models and languages they clone in;
+// siliconflowModels stands in for a provider that offers several.
+func (f *stubVoiceClonerFactory) Providers() []VoiceProviderInfo {
+	models := f.siliconflowModels
+	if len(models) == 0 {
+		models = []string{"FunAudioLLM/CosyVoice2-0.5B"}
+	}
+	return []VoiceProviderInfo{
+		{ID: VoiceProviderVolcengine, Languages: []string{"zh", "en", "ja", "es", "pt", "de", "fr", "ko"}},
+		{ID: VoiceProviderSiliconFlow, Models: models, Languages: []string{"zh", "en"}},
+	}
+}
 
 func (f *stubVoiceClonerFactory) Build(cfg VoiceConfig) (VoiceCloner, error) {
 	f.lastCfg = cfg
@@ -202,5 +216,133 @@ func TestValidateAuthSettings(t *testing.T) {
 	}
 	if _, err := ValidateAuthSettings(AuthSettings{PasswordResetTTLSeconds: 60}); err == nil {
 		t.Error("expected error for too-short password reset TTL")
+	}
+}
+
+// A provider is one of the listed ones, with one of its models; the
+// endpoint and model default to the provider's own.
+func TestValidateVoiceInputProviders(t *testing.T) {
+	cases := []struct {
+		name    string
+		in      VoiceSettingsInput
+		wantErr string
+	}{
+		{"no provider is Volcengine", VoiceSettingsInput{Enabled: true, APIKey: "k"}, ""},
+		{"SiliconFlow with its model", VoiceSettingsInput{Enabled: true, APIKey: "k", Provider: "siliconflow", Model: "FunAudioLLM/CosyVoice2-0.5B"}, ""},
+		{"SiliconFlow without a model", VoiceSettingsInput{Enabled: true, APIKey: "k", Provider: " SiliconFlow "}, ""},
+		{"an unknown provider", VoiceSettingsInput{Enabled: true, APIKey: "k", Provider: "elevenlabs"}, "provider must be one of"},
+		{"a model of another provider", VoiceSettingsInput{Enabled: true, APIKey: "k", Provider: "siliconflow", Model: "eleven_v3"}, "model must be one of"},
+		{"a model on a provider with one", VoiceSettingsInput{Enabled: true, APIKey: "k", Provider: "volcengine", Model: "FunAudioLLM/CosyVoice2-0.5B"}, "takes no model setting"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			providers := VoiceProviderInfos(&stubVoiceClonerFactory{})
+			provider, _, model, _, err := validateVoiceInput(providers, tc.in, false, true)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("validateVoiceInput = (%q, %q, %v), want an error mentioning %q", provider, model, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("validateVoiceInput: %v", err)
+			}
+			// The config carries the settled model; an empty base URL is
+			// the provider's own default, which only the cloner knows.
+			cfg := buildVoiceConfig(provider, "", providers[provider].settleModel(model), "k", 0)
+			if wantModel := providers[provider].settleModel(model); cfg.Model != wantModel {
+				t.Fatalf("config model = %q; want %q", cfg.Model, wantModel)
+			}
+			if !providers[provider].Supports("zh") {
+				t.Fatalf("%s does not support zh according to its descriptor", provider)
+			}
+		})
+	}
+}
+
+// The stored model is kept across saves, settles to the provider's default,
+// and comes back to the console as the model in effect.
+func TestSaveVoiceModelRoundTrip(t *testing.T) {
+	box, err := secure.NewBox(strings.Repeat("k", 32), "settings-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := newMemSettingRepo()
+	factory := &stubVoiceClonerFactory{aacSupported: true, speakBytes: []byte("RIFFwav")}
+	uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, nil, factory, nil)
+	ctx := superCtx()
+
+	saved, err := uc.SaveVoice(ctx, VoiceSettingsInput{Enabled: true, Provider: "siliconflow", APIKey: "sf-secret"})
+	if err != nil {
+		t.Fatalf("SaveVoice: %v", err)
+	}
+	if saved.Model != "FunAudioLLM/CosyVoice2-0.5B" {
+		t.Fatalf("saved model = %q; want the provider's default", saved.Model)
+	}
+	cloner := NewDynamicVoiceCloner(repo, box, factory)
+	if _, err := cloner.Speak(ctx, VoiceSpeechInput{Language: "zh", Text: "hello"}); err != nil {
+		t.Fatalf("Speak: %v", err)
+	}
+	// An empty base URL means the provider's default, which the cloner
+	// applies itself.
+	if cfg := factory.lastCfg; cfg.Provider != "siliconflow" || cfg.Model != "FunAudioLLM/CosyVoice2-0.5B" ||
+		cfg.BaseURL != "" || cfg.APIKey != "sf-secret" {
+		t.Fatalf("the cloner was built from %+v", cfg)
+	}
+
+	// Switching the provider without a new key is refused while enabled,
+	// so the stored key is never sent to a new target.
+	if _, err := uc.SaveVoice(ctx, VoiceSettingsInput{Enabled: true, Provider: "volcengine"}); err == nil {
+		t.Fatal("changing the provider with the stored key succeeded; want it refused")
+	}
+	view, err := uc.Voice(ctx)
+	if err != nil || view.Provider != "siliconflow" || view.Model != "FunAudioLLM/CosyVoice2-0.5B" {
+		t.Fatalf("Voice = %+v, %v", view, err)
+	}
+	if len(view.Providers) != 2 || view.Providers[0].ID != "siliconflow" || view.Providers[1].ID != "volcengine" ||
+		len(view.Providers[1].Languages) != 8 {
+		t.Fatalf("providers = %+v; want both, in identifier order, with their languages", view.Providers)
+	}
+}
+
+// A provider with several models keeps the one the settings name across
+// saves, and the cloner is built with it.
+func TestSaveVoiceSecondModelRoundTrip(t *testing.T) {
+	box, err := secure.NewBox(strings.Repeat("k", 32), "settings-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	factory := &stubVoiceClonerFactory{
+		aacSupported:      true,
+		speakBytes:        []byte("RIFFwav"),
+		siliconflowModels: []string{"FunAudioLLM/CosyVoice2-0.5B", "fnlp/MOSS-TTSD-v0.5"},
+	}
+	uc := NewSettingUsecase(newMemSettingRepo(), nil, box, nil, nil, nil, nil, factory, nil)
+	ctx := superCtx()
+
+	saved, err := uc.SaveVoice(ctx, VoiceSettingsInput{Enabled: true, Provider: "siliconflow", APIKey: "sf-secret", Model: "fnlp/MOSS-TTSD-v0.5"})
+	if err != nil || saved.Model != "fnlp/MOSS-TTSD-v0.5" {
+		t.Fatalf("SaveVoice = %+v, %v; want the named model kept", saved, err)
+	}
+	// Saving another field without naming the model keeps it.
+	saved2, err := uc.SaveVoice(ctx, VoiceSettingsInput{Enabled: true, Provider: "siliconflow", TimeoutSeconds: 90})
+	if err != nil || saved2.Model != "fnlp/MOSS-TTSD-v0.5" {
+		t.Fatalf("SaveVoice kept model = %q, %v; want fnlp/MOSS-TTSD-v0.5", saved2.Model, err)
+	}
+	// Naming the default explicitly settles to it; a model of another
+	// provider is refused.
+	saved3, err := uc.SaveVoice(ctx, VoiceSettingsInput{Enabled: true, Provider: "siliconflow", Model: "FunAudioLLM/CosyVoice2-0.5B"})
+	if err != nil || saved3.Model != "FunAudioLLM/CosyVoice2-0.5B" {
+		t.Fatalf("SaveVoice default model = %q, %v", saved3.Model, err)
+	}
+	if _, err := uc.SaveVoice(ctx, VoiceSettingsInput{Enabled: true, Provider: "siliconflow", Model: "eleven_v3"}); err == nil || !strings.Contains(err.Error(), "model must be one of") {
+		t.Fatalf("SaveVoice with a foreign model = %v, want it refused naming the choices", err)
+	}
+	cloner := NewDynamicVoiceCloner(uc.settings, box, factory)
+	if _, err := cloner.Speak(ctx, VoiceSpeechInput{Language: "zh", Text: "hello"}); err != nil {
+		t.Fatalf("Speak: %v", err)
+	}
+	if factory.lastCfg.Model != "FunAudioLLM/CosyVoice2-0.5B" {
+		t.Fatalf("the cloner was built with model %q", factory.lastCfg.Model)
 	}
 }

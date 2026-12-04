@@ -37,13 +37,15 @@ type volcengineStub struct {
 	url func() string
 }
 
-// registered is a voice that is ready, with a demo clip per model.
+// registered is a voice that is ready, with a demo clip per model. The
+// clips are presigned, as Volcengine serves them: a query carries the
+// signature.
 func (s *volcengineStub) registered() map[string]any {
 	return map[string]any{
 		"status": 2,
 		"speaker_status": []map[string]any{
-			{"model_type": 1, "demo_audio": s.url() + "/demo-1.wav"},
-			{"model_type": 4, "demo_audio": s.url() + "/demo-4.wav"},
+			{"model_type": 1, "demo_audio": s.url() + "/demo-1.wav?X-Tos-Algorithm=TOS4-HMAC-SHA256&X-Tos-Signature=abc"},
+			{"model_type": 4, "demo_audio": s.url() + "/demo-4.wav?X-Tos-Algorithm=TOS4-HMAC-SHA256&X-Tos-Signature=def"},
 		},
 	}
 }
@@ -98,8 +100,8 @@ func newVolcengineStub(t *testing.T, answer func(path string, body map[string]an
 	cloner := &volcengineVoiceCloner{
 		apiKey:        "test-key",
 		baseURL:       strings.TrimRight(s.srv.URL, "/"),
-		apiHTTP:       &http.Client{Timeout: 5 * time.Second, CheckRedirect: volcengineNoRedirect},
-		dlHTTP:        &http.Client{Timeout: 5 * time.Second, CheckRedirect: volcengineNoRedirect},
+		apiHTTP:       &http.Client{Timeout: 5 * time.Second, CheckRedirect: voiceProviderNoRedirect},
+		dlHTTP:        &http.Client{Timeout: 5 * time.Second, CheckRedirect: voiceProviderNoRedirect},
 		allowInsecure: true,
 		pollEvery:     time.Millisecond,
 		maxPolls:      volcengineMaxPollAttempts,
@@ -337,8 +339,22 @@ func TestVolcengineVoiceClonerSecurityAndPollCap(t *testing.T) {
 		defer srv.Close()
 		cloner := NewVolcengineVoiceCloner("test-key", srv.URL, 2*time.Second)
 		err := cloner.Ping(context.Background())
-		if err == nil || !strings.Contains(err.Error(), "blocked non-public IP") {
+		if err == nil || !strings.Contains(err.Error(), "not public") {
 			t.Fatalf("expected SSRF block for loopback TLS server, got: %v", err)
+		}
+	})
+
+	t.Run("a presigned demo_audio URL is accepted, a fragment is not", func(t *testing.T) {
+		if _, err := validateVoiceProviderDownloadURL("https://lf3-static.bytedance.com/obj/voice/demo.wav?X-Tos-Signature=abc&X-Tos-Expires=1700000000", false); err != nil {
+			t.Fatalf("a presigned https download URL was refused: %v", err)
+		}
+		for _, bad := range []string{"https://user:pw@host.example/demo.wav?s=1", "https://host.example/demo.wav#frag", "http://host.example/demo.wav?s=1"} {
+			if _, err := validateVoiceProviderDownloadURL(bad, false); err == nil {
+				t.Fatalf("download URL %q was accepted, want it refused", bad)
+			}
+		}
+		if _, err := validateVoiceProviderBaseURL("https://openspeech.bytedance.com?x=1", false); err == nil {
+			t.Fatal("a base URL with a query was accepted, want it refused")
 		}
 	})
 
@@ -365,8 +381,8 @@ func TestVolcengineVoiceClonerSecurityAndPollCap(t *testing.T) {
 		cloner := &volcengineVoiceCloner{
 			apiKey:        "secret-key",
 			baseURL:       redirector.URL,
-			apiHTTP:       &http.Client{Timeout: 2 * time.Second, CheckRedirect: volcengineNoRedirect},
-			dlHTTP:        &http.Client{Timeout: 2 * time.Second, CheckRedirect: volcengineNoRedirect},
+			apiHTTP:       &http.Client{Timeout: 2 * time.Second, CheckRedirect: voiceProviderNoRedirect},
+			dlHTTP:        &http.Client{Timeout: 2 * time.Second, CheckRedirect: voiceProviderNoRedirect},
 			allowInsecure: true,
 			pollEvery:     time.Millisecond,
 		}
@@ -394,8 +410,8 @@ func TestVolcengineVoiceClonerSecurityAndPollCap(t *testing.T) {
 		cloner := &volcengineVoiceCloner{
 			apiKey:        "test-key",
 			baseURL:       redirector.URL,
-			apiHTTP:       &http.Client{Timeout: 2 * time.Second, CheckRedirect: volcengineNoRedirect},
-			dlHTTP:        &http.Client{Timeout: 2 * time.Second, CheckRedirect: volcengineNoRedirect},
+			apiHTTP:       &http.Client{Timeout: 2 * time.Second, CheckRedirect: voiceProviderNoRedirect},
+			dlHTTP:        &http.Client{Timeout: 2 * time.Second, CheckRedirect: voiceProviderNoRedirect},
 			allowInsecure: true,
 		}
 		if _, err := cloner.download(context.Background(), redirector.URL+"/demo.wav"); err == nil {

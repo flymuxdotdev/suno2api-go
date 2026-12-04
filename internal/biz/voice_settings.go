@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,11 +18,58 @@ import (
 const (
 	settingVoice             = "voice"
 	VoiceProviderVolcengine  = "volcengine"
-	defaultVoiceTimeoutSecs  = 60
-	minVoiceTimeoutSecs      = 5
-	maxVoiceTimeoutSecs      = 300
-	volcengineDefaultBaseURL = "https://openspeech.bytedance.com"
+	VoiceProviderSiliconFlow = "siliconflow"
+
+	defaultVoiceTimeoutSecs = 60
+	minVoiceTimeoutSecs     = 5
+	maxVoiceTimeoutSecs     = 300
 )
+
+// VoiceProviderInfo describes a cloning provider the server can build:
+// its identifier as stored in the settings, the models it clones with,
+// and the languages (zh, en, ...) it clones in. A provider with a single
+// model lists that one, and a settings value naming none settles to it.
+type VoiceProviderInfo struct {
+	ID        string
+	Models    []string
+	Languages []string
+}
+
+// Supports reports whether the provider clones voices in language.
+func (p VoiceProviderInfo) Supports(language string) bool {
+	return slices.Contains(p.Languages, strings.ToLower(strings.TrimSpace(language)))
+}
+
+// VoiceProviderInfos is the providers the configured factory can build,
+// by identifier.
+func VoiceProviderInfos(f VoiceClonerFactory) map[string]VoiceProviderInfo {
+	out := map[string]VoiceProviderInfo{}
+	if f != nil {
+		for _, p := range f.Providers() {
+			out[strings.ToLower(strings.TrimSpace(p.ID))] = p
+		}
+	}
+	return out
+}
+
+// defaultModel is the model a provider clones with when the settings name
+// none: its first.
+func (p VoiceProviderInfo) defaultModel() string {
+	if len(p.Models) > 0 {
+		return p.Models[0]
+	}
+	return ""
+}
+
+// settleModel is the model a provider clones with given the settings'
+// choice: that one when it is among the provider's, else its default.
+func (p VoiceProviderInfo) settleModel(model string) string {
+	model = strings.TrimSpace(model)
+	if slices.Contains(p.Models, model) {
+		return model
+	}
+	return p.defaultModel()
+}
 
 var (
 	// ErrVoiceProviderUnauthorized reports that the configured voice provider
@@ -29,6 +78,9 @@ var (
 	// ErrVoiceProviderResourceNotGranted reports that the API key is valid but
 	// lacks the required voice cloning resource grant in the provider console.
 	ErrVoiceProviderResourceNotGranted = errors.New("voice provider resource not granted")
+	// ErrVoiceProviderAccountUnavailable reports that the provider knows the
+	// key but will not serve the account (suspended, banned, in arrears).
+	ErrVoiceProviderAccountUnavailable = errors.New("voice provider account unavailable")
 )
 
 // VoiceConfig is the decrypted runtime configuration passed to VoiceClonerFactory.
@@ -36,7 +88,9 @@ type VoiceConfig struct {
 	Provider string
 	BaseURL  string
 	APIKey   string
-	Timeout  time.Duration
+	// Model is the provider's cloning model; empty for a provider with one.
+	Model   string
+	Timeout time.Duration
 }
 
 // VoiceSettings is the non-secret view returned to the admin console.
@@ -45,8 +99,11 @@ type VoiceSettings struct {
 	Provider       string
 	BaseURL        string
 	APIKeySet      bool
+	Model          string
 	TimeoutSeconds int32
 	AACSupported   bool
+	// Providers the server can build, with their models and languages.
+	Providers []VoiceProviderInfo
 }
 
 // VoiceSettingsInput is the operator update/test payload.
@@ -55,6 +112,7 @@ type VoiceSettingsInput struct {
 	Provider       string
 	BaseURL        string
 	APIKey         string
+	Model          string
 	TimeoutSeconds int32
 }
 
@@ -71,6 +129,7 @@ type storedVoiceSettings struct {
 	Provider       string `json:"provider"`
 	BaseURL        string `json:"base_url,omitempty"`
 	APIKeyBox      string `json:"api_key_box,omitempty"`
+	Model          string `json:"model,omitempty"`
 	TimeoutSeconds int32  `json:"timeout_seconds"`
 }
 
@@ -79,6 +138,8 @@ type storedVoiceSettings struct {
 type VoiceClonerFactory interface {
 	Build(cfg VoiceConfig) (VoiceCloner, error)
 	AACSupported() bool
+	// Providers are the providers Build can make, with their models.
+	Providers() []VoiceProviderInfo
 }
 
 // DynamicVoiceCloner reads live VoiceSettings from SettingRepo on every call so
@@ -126,7 +187,7 @@ func (c *DynamicVoiceCloner) resolve(ctx context.Context) (VoiceCloner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("voice: unseal api key: %w", err)
 	}
-	cfg := buildVoiceConfig(stored.Provider, stored.BaseURL, key, stored.TimeoutSeconds)
+	cfg := buildVoiceConfig(stored.Provider, stored.BaseURL, stored.Model, key, stored.TimeoutSeconds)
 	return c.factory.Build(cfg)
 }
 
@@ -144,6 +205,30 @@ func (c *DynamicVoiceCloner) Ping(ctx context.Context) error {
 		return err
 	}
 	return cloner.Ping(ctx)
+}
+
+// Supports is what the configured provider takes. With none configured,
+// nothing does: there is no cloner to rebuild with.
+// Supports reports whether the configured provider clones voices in
+// language. It reads the settings only, so no key is unsealed. A settings
+// store that cannot be read is an error, not a "no": a rebuild that took
+// it for one would give up on a voice the provider can in fact take.
+func (c *DynamicVoiceCloner) Supports(ctx context.Context, language string) (bool, error) {
+	if c == nil || c.factory == nil {
+		return false, ErrVoiceClonerDisabled
+	}
+	stored, err := loadStoredVoice(ctx, c.settings)
+	if err != nil {
+		return false, err
+	}
+	if !stored.Enabled || stored.APIKeyBox == "" {
+		return false, ErrVoiceClonerDisabled
+	}
+	info, ok := VoiceProviderInfos(c.factory)[strings.ToLower(strings.TrimSpace(stored.Provider))]
+	if !ok {
+		return false, fmt.Errorf("voice provider %q is not supported", stored.Provider)
+	}
+	return info.Supports(language), nil
 }
 
 func loadStoredVoice(ctx context.Context, repo SettingRepo) (storedVoiceSettings, error) {
@@ -173,58 +258,70 @@ func loadStoredVoice(ctx context.Context, repo SettingRepo) (storedVoiceSettings
 	return s, nil
 }
 
-func buildVoiceConfig(provider, baseURL, apiKey string, timeoutSecs int32) VoiceConfig {
+// buildVoiceConfig is the runtime configuration of a provider. An empty
+// base URL or model is left for the cloner to default.
+func buildVoiceConfig(provider, baseURL, model, apiKey string, timeoutSecs int32) VoiceConfig {
 	p := strings.ToLower(strings.TrimSpace(provider))
 	if p == "" {
 		p = VoiceProviderVolcengine
-	}
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if base == "" && p == VoiceProviderVolcengine {
-		base = volcengineDefaultBaseURL
 	}
 	if timeoutSecs <= 0 {
 		timeoutSecs = defaultVoiceTimeoutSecs
 	}
 	return VoiceConfig{
 		Provider: p,
-		BaseURL:  base,
+		BaseURL:  strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		APIKey:   strings.TrimSpace(apiKey),
+		Model:    strings.TrimSpace(model),
 		Timeout:  time.Duration(timeoutSecs) * time.Second,
 	}
 }
 
-func validateVoiceInput(in VoiceSettingsInput, hasStoredKey, aacSupported bool) (provider, baseURL string, timeout int32, err error) {
+func validateVoiceInput(providers map[string]VoiceProviderInfo, in VoiceSettingsInput, hasStoredKey, aacSupported bool) (provider, baseURL, model string, timeout int32, err error) {
 	provider = strings.ToLower(strings.TrimSpace(in.Provider))
 	if provider == "" {
 		provider = VoiceProviderVolcengine
 	}
-	if provider != VoiceProviderVolcengine {
-		return "", "", 0, Invalid("provider must be volcengine")
+	info, ok := providers[provider]
+	if !ok {
+		return "", "", "", 0, Invalid("provider must be one of " + strings.Join(slices.Sorted(maps.Keys(providers)), ", "))
 	}
 	baseURL = strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
 	if baseURL != "" {
 		u, uerr := url.Parse(baseURL)
 		if uerr != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") || u.User != nil ||
 			u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(baseURL, "?#") {
-			return "", "", 0, Invalid("baseUrl must be a valid https URL without query or fragment")
+			return "", "", "", 0, Invalid("baseUrl must be a valid https URL without query or fragment")
 		}
+	}
+	model = strings.TrimSpace(in.Model)
+	if model != "" && !slices.Contains(info.Models, model) {
+		if len(info.Models) == 0 {
+			return "", "", "", 0, Invalid("model: " + provider + " takes no model setting")
+		}
+		return "", "", "", 0, Invalid("model must be one of " + strings.Join(info.Models, ", "))
 	}
 	timeout = in.TimeoutSeconds
 	if timeout == 0 {
 		timeout = defaultVoiceTimeoutSecs
 	}
 	if timeout < minVoiceTimeoutSecs || timeout > maxVoiceTimeoutSecs {
-		return "", "", 0, Invalid(fmt.Sprintf("timeoutSeconds must be between %d and %d", minVoiceTimeoutSecs, maxVoiceTimeoutSecs))
+		return "", "", "", 0, Invalid(fmt.Sprintf("timeoutSeconds must be between %d and %d", minVoiceTimeoutSecs, maxVoiceTimeoutSecs))
 	}
 	if in.Enabled {
 		if !aacSupported {
-			return "", "", 0, Invalid("voice cloning requires a server built with AAC decoding (-tags aacfdk)")
+			return "", "", "", 0, Invalid("voice cloning requires a server built with AAC decoding (-tags aacfdk)")
 		}
 		if strings.TrimSpace(in.APIKey) == "" && !hasStoredKey {
-			return "", "", 0, Invalid("apiKey is required when voice cloning is enabled")
+			return "", "", "", 0, Invalid("apiKey is required when voice cloning is enabled")
 		}
 	}
-	return provider, baseURL, timeout, nil
+	return provider, baseURL, model, timeout, nil
+}
+
+// voiceProviders is what the configured factory can build.
+func (uc *SettingUsecase) voiceProviders() map[string]VoiceProviderInfo {
+	return VoiceProviderInfos(uc.voiceFactory)
 }
 
 func (uc *SettingUsecase) aacSupported() bool {
@@ -240,13 +337,16 @@ func (uc *SettingUsecase) Voice(ctx context.Context) (VoiceSettings, error) {
 	if err != nil {
 		return VoiceSettings{}, err
 	}
+	providers := uc.voiceProviders()
 	return VoiceSettings{
 		Enabled:        s.Enabled,
 		Provider:       s.Provider,
 		BaseURL:        s.BaseURL,
 		APIKeySet:      s.APIKeyBox != "",
+		Model:          providers[strings.ToLower(strings.TrimSpace(s.Provider))].settleModel(s.Model),
 		TimeoutSeconds: s.TimeoutSeconds,
 		AACSupported:   uc.aacSupported(),
+		Providers:      providerList(providers),
 	}, nil
 }
 
@@ -270,10 +370,17 @@ func (uc *SettingUsecase) SaveVoice(ctx context.Context, in VoiceSettingsInput) 
 		!sameHTTPURL(inBaseURL, existing.BaseURL)
 	targetChanged := existing.APIKeyBox != "" && routeChanged
 	canReuseKey := existing.APIKeyBox != "" && !targetChanged
-	provider, baseURL, timeout, err := validateVoiceInput(in, canReuseKey, uc.aacSupported())
+	providers := uc.voiceProviders()
+	provider, baseURL, model, timeout, err := validateVoiceInput(providers, in, canReuseKey, uc.aacSupported())
 	if err != nil {
 		return VoiceSettings{}, err
 	}
+	// A save that names no model keeps the stored one, as it keeps the
+	// stored key, unless the provider changed: then the provider's default.
+	if model == "" && provider == strings.ToLower(strings.TrimSpace(existing.Provider)) {
+		model = existing.Model
+	}
+	model = providers[provider].settleModel(model)
 	if (provider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
 		!sameHTTPURL(baseURL, existing.BaseURL)) && !p.Access.IsSuper {
 		return VoiceSettings{}, ErrForbidden
@@ -290,6 +397,7 @@ func (uc *SettingUsecase) SaveVoice(ctx context.Context, in VoiceSettingsInput) 
 		Provider:       provider,
 		BaseURL:        baseURL,
 		APIKeyBox:      keyBox,
+		Model:          model,
 		TimeoutSeconds: timeout,
 	}
 	if err := uc.settings.Save(ctx, settingVoice, next); err != nil {
@@ -300,9 +408,21 @@ func (uc *SettingUsecase) SaveVoice(ctx context.Context, in VoiceSettingsInput) 
 		Provider:       next.Provider,
 		BaseURL:        next.BaseURL,
 		APIKeySet:      next.APIKeyBox != "",
+		Model:          next.Model,
 		TimeoutSeconds: next.TimeoutSeconds,
 		AACSupported:   uc.aacSupported(),
+		Providers:      providerList(providers),
 	}, nil
+}
+
+// providerList is the providers in identifier order, models kept as the
+// factory lists them.
+func providerList(providers map[string]VoiceProviderInfo) []VoiceProviderInfo {
+	out := make([]VoiceProviderInfo, 0, len(providers))
+	for _, id := range slices.Sorted(maps.Keys(providers)) {
+		out = append(out, providers[id])
+	}
+	return out
 }
 
 // TestVoice checks connectivity and credentials against the configured voice
@@ -324,12 +444,15 @@ func (uc *SettingUsecase) TestVoice(ctx context.Context, in VoiceSettingsInput) 
 	if inProvider == "" {
 		inProvider = VoiceProviderVolcengine
 	}
-	inBaseURL := strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
-	targetChanged := existing.APIKeyBox != "" && (inProvider != existing.Provider || !strings.EqualFold(inBaseURL, existing.BaseURL))
+	// Judged as SaveVoice does, so a test sends the stored key exactly when
+	// a save would keep it.
+	targetChanged := existing.APIKeyBox != "" && (inProvider != strings.ToLower(strings.TrimSpace(existing.Provider)) ||
+		!sameHTTPURL(strings.TrimRight(strings.TrimSpace(in.BaseURL), "/"), existing.BaseURL))
 	inForCheck := in
 	inForCheck.Enabled = true
 	// Connectivity tests check provider credentials even if AAC decoding is checked on save.
-	provider, baseURL, timeout, err := validateVoiceInput(inForCheck, existing.APIKeyBox != "" && !targetChanged, true)
+	providers := uc.voiceProviders()
+	provider, baseURL, model, timeout, err := validateVoiceInput(providers, inForCheck, existing.APIKeyBox != "" && !targetChanged, true)
 	if err != nil {
 		return VoiceTestResult{}, err
 	}
@@ -346,7 +469,7 @@ func (uc *SettingUsecase) TestVoice(ctx context.Context, in VoiceSettingsInput) 
 	if uc.voiceFactory == nil {
 		return VoiceTestResult{OK: false, Provider: provider, Error: "voice provider not wired"}, nil
 	}
-	cfg := buildVoiceConfig(provider, baseURL, apiKey, timeout)
+	cfg := buildVoiceConfig(provider, baseURL, providers[provider].settleModel(model), apiKey, timeout)
 	cloner, err := uc.voiceFactory.Build(cfg)
 	if err != nil {
 		return VoiceTestResult{OK: false, Provider: provider, Error: sanitizeVoiceTestError(err)}, nil
@@ -379,6 +502,9 @@ func sanitizeVoiceTestError(err error) string {
 	}
 	if errors.Is(err, ErrVoiceProviderResourceNotGranted) {
 		return "voice cloning resource is not enabled for this API key"
+	}
+	if errors.Is(err, ErrVoiceProviderAccountUnavailable) {
+		return "voice provider account is suspended or otherwise not served"
 	}
 	if errors.Is(err, ErrVoiceClonerRejected) {
 		return "voice provider rejected credentials or request"

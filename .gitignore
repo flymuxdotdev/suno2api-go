@@ -45,3 +45,6 @@ internal/server/webui/dist/
 .env
 .env.*
 .claude/settings.local.json
+
+# Voice cloner live test output
+internal/data/siliconflow-live-*.wav

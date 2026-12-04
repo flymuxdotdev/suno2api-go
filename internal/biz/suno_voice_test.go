@@ -180,6 +180,16 @@ func (r *memVoiceRepo) DeferBindLease(_ context.Context, id uuid.UUID, held, ret
 	return true, nil
 }
 
+func (r *memVoiceRepo) HoldBindLease(_ context.Context, id uuid.UUID, held, until time.Time) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if cur, ok := r.leases[id]; !ok || !cur.Equal(held) {
+		return false, nil
+	}
+	r.leases[id] = until
+	return true, nil
+}
+
 func (r *memVoiceRepo) ResetBindFailures(_ context.Context, id uuid.UUID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -677,6 +687,16 @@ type fakeVoiceCloner struct {
 	// err is returned once per entry of errs, then on every call.
 	errs []error
 	err  error
+	// unsupported lists languages the fake provider cannot clone; a
+	// rebuild of such a voice ends before anything is asked of Suno.
+	unsupported map[string]bool
+}
+
+// Supports is what a rebuild asks the cloner before it enrolls a voice.
+func (c *fakeVoiceCloner) Supports(_ context.Context, language string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.unsupported[strings.ToLower(language)], nil
 }
 
 func (c *fakeVoiceCloner) Speak(_ context.Context, in VoiceSpeechInput) ([]byte, error) {
@@ -3969,3 +3989,214 @@ func (r *toctouEnrolmentRepo) OrphanVoiceRecordings(ctx context.Context, before 
 	}
 	return out, err
 }
+
+// A provider that cannot clone the voice (its language, say) ends the
+// rebuild without an error to retry, and the voice is not put in error:
+// nothing about it is wrong, and a change of provider brings it back.
+func TestRebuildVoiceStopsWhenTheProviderCannotCloneIt(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	f.addAccount(t, "acc2", 2, "tok2")
+	ctx := context.Background()
+	voice := f.seedVoice(t, key, a1, "fr")
+	f.lose(t, voice, a1.ID)
+	f.cloner.unsupported = map[string]bool{"fr": true, "en": true}
+
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}); err != nil {
+		t.Fatalf("rebuild = %v, want nil: nothing is left to retry", err)
+	}
+	stored, _ := f.voices.GetVoice(ctx, voice.ID)
+	if stored.State != VoiceStateReady || stored.ErrorMessage != "" {
+		t.Fatalf("voice = state %q error %q; want it untouched", stored.State, stored.ErrorMessage)
+	}
+	// The lease is held on for the longest back-off, not counted as a
+	// failure, so a generation waiting for the voice does not queue a
+	// rebuild every dedupe window.
+	if stored.BindLeaseUntil == nil || stored.BindLeaseUntil.Before(time.Now().Add(voiceBindBackoffMax-time.Minute)) {
+		t.Fatalf("lease until %v; want about %v from now", stored.BindLeaseUntil, voiceBindBackoffMax)
+	}
+	if stored.BindFailureCount != 0 {
+		t.Fatalf("a provider's limitation counted as a failed rebuild: %d", stored.BindFailureCount)
+	}
+	// What was and was not asked of Suno and the provider is for
+	// TestRebuildVoiceRefusesAnUnsupportedLanguageBeforeUploading to say.
+	if logs := f.logRepo.logs; len(logs) == 0 || logs[len(logs)-1].Status != UsageStatusFailed || logs[len(logs)-1].ErrorType != UsageErrBadRequest {
+		t.Fatalf("usage log = %+v; want a failed rebuild logged as bad_request", logs)
+	}
+}
+
+// A voice in a language the provider cannot clone is still brought back
+// from Suno's trash: that copy needs no clone. Only a fresh enrolment is
+// refused, before a sample is uploaded or a phrase fetched.
+func TestRebuildVoiceRestoresFromTheTrashWithoutTheProvider(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	voice := f.seedVoice(t, key, a1, "fr")
+	ctx := context.Background()
+	// The copy is evicted to Suno's trash; its account is usable again.
+	inst := f.voices.instance(voice.ID, a1.ID)
+	if ok, err := f.voices.MarkVoiceInstanceUnavailable(ctx, inst.ID, VoiceInstanceEvicting, time.Now()); err != nil || !ok {
+		t.Fatalf("mark evicting = %v, %v", ok, err)
+	}
+	if ok, err := f.voices.RetagVoiceInstance(ctx, inst.ID, VoiceInstanceEvicting, VoiceInstanceEvicted, time.Now()); err != nil || !ok {
+		t.Fatalf("retag evicted = %v, %v", ok, err)
+	}
+	f.cloner.unsupported = map[string]bool{"fr": true, "en": true}
+
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if restored := f.voices.instance(voice.ID, a1.ID); restored == nil || restored.Status != VoiceInstanceReady {
+		t.Fatalf("instance = %+v; want it restored from the trash", restored)
+	}
+	for _, name := range f.driver.calls {
+		if name == "upload" || name == "phrase" {
+			t.Fatalf("the rebuild reached %s: a restored copy needs no clone (calls %v)", name, f.driver.calls)
+		}
+	}
+	if f.cloner.callCount() != 0 {
+		t.Fatalf("the cloner was asked %d times", f.cloner.callCount())
+	}
+}
+
+// A voice recorded in a language the cloner does not speak is rebuilt
+// with Suno's phrase asked in one it does: Suno issues a phrase in any
+// language, its personas have none, and the verification matches the
+// sample by voice, which is the customer's whatever they spoke.
+func TestRebuildVoiceAsksThePhraseInALanguageTheClonerSpeaks(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	a2 := f.addAccount(t, "acc2", 2, "tok2")
+	voice := f.seedVoice(t, key, a1, "fr")
+	ctx := context.Background()
+	f.lose(t, voice, a1.ID)
+	f.cloner.unsupported = map[string]bool{"fr": true}
+
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if inst := f.voices.instance(voice.ID, a2.ID); inst == nil || inst.Status != VoiceInstanceReady {
+		t.Fatalf("instance = %+v; want the voice rebuilt on the second account", inst)
+	}
+	// The phrase was asked for in English, the fallback for a voice that
+	// is not Chinese, and read in it.
+	if len(f.driver.languages) != 1 || f.driver.languages[0] != "en" {
+		t.Fatalf("phrase languages = %v; want the fallback en", f.driver.languages)
+	}
+	if len(f.cloner.calls) != 1 || f.cloner.calls[0].Language != "en" || f.cloner.calls[0].Text != "read this phrase aloud" {
+		t.Fatalf("cloner calls = %+v; want one, in en", f.cloner.calls)
+	}
+	// The voice's own language is untouched: the next rebuild tries it first.
+	if stored, _ := f.voices.GetVoice(ctx, voice.ID); stored.Language != "fr" {
+		t.Fatalf("voice language = %q; want it left as enrolled", stored.Language)
+	}
+}
+
+// A Chinese voice is asked in Chinese: its language is the one the
+// cloner speaks, so the fallback is not for it.
+func TestRebuildVoiceKeepsChineseForAChineseVoice(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	f.addAccount(t, "acc2", 2, "tok2")
+	voice := f.seedVoice(t, key, a1, "zh")
+	ctx := context.Background()
+	f.lose(t, voice, a1.ID)
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if len(f.driver.languages) != 1 || f.driver.languages[0] != "zh" || len(f.cloner.calls) != 1 || f.cloner.calls[0].Language != "zh" {
+		t.Fatalf("phrase languages = %v, cloner = %+v; want zh", f.driver.languages, f.cloner.calls)
+	}
+}
+
+// A rebuild of a voice the provider cannot take stops before anything is
+// uploaded to Suno or asked of the provider, and holds the lease for the
+// longest back-off without counting a failure.
+func TestRebuildVoiceRefusesAnUnsupportedLanguageBeforeUploading(t *testing.T) {
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	f.addAccount(t, "acc2", 2, "tok2")
+	voice := f.seedVoice(t, key, a1, "fr")
+	ctx := context.Background()
+	f.lose(t, voice, a1.ID)
+	f.cloner.unsupported = map[string]bool{"fr": true, "en": true}
+
+	if err := f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)}); err != nil {
+		t.Fatalf("rebuild = %v, want nil: nothing is left to retry", err)
+	}
+	// Personas are listed and slots looked at; nothing is uploaded, no
+	// phrase is fetched, nothing is synthesized.
+	for _, name := range f.driver.calls {
+		if name == "upload" || name == "phrase" || name == "verify" || name == "create-persona" {
+			t.Fatalf("the rebuild reached %s for a voice the provider cannot clone (calls %v)", name, f.driver.calls)
+		}
+	}
+	if f.cloner.callCount() != 0 {
+		t.Fatalf("the cloner was asked %d times", f.cloner.callCount())
+	}
+	stored, _ := f.voices.GetVoice(ctx, voice.ID)
+	if stored.State != VoiceStateReady || stored.BindFailureCount != 0 || stored.BindLeaseUntil == nil ||
+		stored.BindLeaseUntil.Before(time.Now().Add(voiceBindBackoffMax-time.Minute)) {
+		t.Fatalf("voice = state %q failures %d lease %v; want ready, no failure, lease held for the back-off", stored.State, stored.BindFailureCount, stored.BindLeaseUntil)
+	}
+}
+
+// A settings store that cannot say what the provider takes is a failure to
+// retry, not a verdict that the voice cannot be cloned.
+func TestRebuildVoiceRetriesWhenTheProviderCannotBeRead(t *testing.T) {
+	box, err := secure.NewBox(strings.Repeat("k", 32), "voice-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newVoiceFixture(t)
+	_, key := f.addKey(t, "keyA")
+	a1 := f.addAccount(t, "acc1", 1, "tok1")
+	f.addAccount(t, "acc2", 2, "tok2")
+	voice := f.seedVoice(t, key, a1, "en")
+	ctx := context.Background()
+	f.lose(t, voice, a1.ID)
+	// A cloner whose settings can be read for "is it enabled" and then
+	// fail when the rebuild asks what the provider takes.
+	store := newMemSettingRepo()
+	if err := store.Save(ctx, settingVoice, storedVoiceSettings{Enabled: true, Provider: VoiceProviderVolcengine, APIKeyBox: box.Seal("k")}); err != nil {
+		t.Fatal(err)
+	}
+	flaky := &flakySettingRepo{memSettingRepo: store, failLoadsAfter: 1}
+	f.voiceUC.cloner = NewDynamicVoiceCloner(flaky, box, &fakeClonerFactory{cloner: f.cloner})
+
+	err = f.voiceUC.Rebuild(ctx, SunoVoiceBindPayload{VoiceID: voice.ID, Kind: VoiceBindNeed, DeadlineAt: time.Now().Add(10 * time.Minute)})
+	if err == nil || errors.Is(err, ErrVoiceClonerUnsupported) {
+		t.Fatalf("rebuild = %v, want a retryable error", err)
+	}
+	stored, _ := f.voices.GetVoice(ctx, voice.ID)
+	if stored.State == VoiceStateError {
+		t.Fatalf("voice = state %q; a store that cannot be read is no verdict on it", stored.State)
+	}
+}
+
+// flakySettingRepo reads fine a given number of times, then fails.
+type flakySettingRepo struct {
+	*memSettingRepo
+	loads          int
+	failLoadsAfter int
+}
+
+func (r *flakySettingRepo) Load(ctx context.Context, key string, v any) (bool, error) {
+	if r.loads >= r.failLoadsAfter {
+		return false, errors.New("settings store is down")
+	}
+	r.loads++
+	return r.memSettingRepo.Load(ctx, key, v)
+}
+
+// fakeClonerFactory builds one cloner whatever the configuration.
+type fakeClonerFactory struct{ cloner VoiceCloner }
+
+func (f *fakeClonerFactory) Build(VoiceConfig) (VoiceCloner, error) { return f.cloner, nil }
+func (f *fakeClonerFactory) AACSupported() bool                     { return true }
+func (f *fakeClonerFactory) Providers() []VoiceProviderInfo         { return nil }

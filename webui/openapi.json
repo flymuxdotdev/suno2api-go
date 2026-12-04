@@ -4895,6 +4895,32 @@
           "pageSize"
         ]
       },
+      "VoiceProvider": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "A voice cloning provider the server can build: its identifier as\n stored in the settings, the models it clones with, and the languages\n (zh, en, ...) it clones in.",
+        "required": [
+          "id",
+          "models",
+          "languages"
+        ]
+      },
       "VoiceSettings": {
         "type": "object",
         "properties": {
@@ -4903,7 +4929,7 @@
           },
           "provider": {
             "type": "string",
-            "description": "Cloning provider identifier (currently \"volcengine\")."
+            "description": "Cloning provider identifier, one of providers[].id."
           },
           "baseUrl": {
             "type": "string",
@@ -4927,6 +4953,18 @@
             "readOnly": true,
             "type": "boolean",
             "description": "Whether this server binary was built with AAC decoding (-tags aacfdk)."
+          },
+          "model": {
+            "type": "string",
+            "description": "Cloning model of a provider with several; empty uses its default."
+          },
+          "providers": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoiceProvider"
+            },
+            "description": "The providers this server can build, with their models and languages."
           }
         },
         "required": [
@@ -4936,7 +4974,9 @@
           "apiKey",
           "apiKeySet",
           "timeoutSeconds",
-          "aacSupported"
+          "aacSupported",
+          "model",
+          "providers"
         ]
       },
       "VoiceTestResult": {

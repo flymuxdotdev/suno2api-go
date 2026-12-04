@@ -437,6 +437,18 @@ func classifySunoError(err error) *SunoFailoverError {
 			Message: err.Error(),
 			Cause:   err,
 		}
+	case errors.Is(err, ErrVoiceClonerUnsupported):
+		// The voice provider cannot take the voice: no account can, so
+		// nothing is tried further, and no account is to blame.
+		return &SunoFailoverError{
+			Stage:   StageGateway,
+			Scope:   ScopeRequest,
+			Action:  ActionStop,
+			Effect:  EffectNone,
+			ErrType: UsageErrBadRequest,
+			Message: err.Error(),
+			Cause:   err,
+		}
 	case errors.Is(err, ErrVoiceRecordingFailed),
 		errors.Is(err, ErrVoiceClonerRejected),
 		errors.Is(err, ErrVoiceSampleMissing),

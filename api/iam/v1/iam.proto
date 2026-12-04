@@ -669,9 +669,18 @@ message MailTestResult {
   string error = 4;
 }
 
+// A voice cloning provider the server can build: its identifier as
+// stored in the settings, the models it clones with, and the languages
+// (zh, en, ...) it clones in.
+message VoiceProvider {
+  string id = 1;
+  repeated string models = 2;
+  repeated string languages = 3;
+}
+
 message VoiceSettings {
   bool enabled = 1;
-  // Cloning provider identifier (currently "volcengine").
+  // Cloning provider identifier, one of providers[].id.
   string provider = 2;
   // Optional provider endpoint override; empty uses the provider default.
   string base_url = 3;
@@ -682,6 +691,10 @@ message VoiceSettings {
   int32 timeout_seconds = 6;
   // Whether this server binary was built with AAC decoding (-tags aacfdk).
   bool aac_supported = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Cloning model of a provider with several; empty uses its default.
+  string model = 8;
+  // The providers this server can build, with their models and languages.
+  repeated VoiceProvider providers = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 message VoiceTestResult {
