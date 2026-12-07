@@ -384,6 +384,18 @@ func TestE2ERegistrationWithVerification(t *testing.T) {
 		t.Fatal("a verified account got mail from someone registering its address")
 	}
 	expect(t, b.post("/api/auth/register", map[string]string{"email": "short@example.com", "password": "short"}), 400, "validation_error")
+
+	// Pre-registration defense: if an attacker signs up with an unverified
+	// address and the real owner later registers, the owner receives a
+	// password-reset link (so they set their own password) rather than a
+	// verification link that would validate the attacker's password.
+	const victimEmail = "pre-reg@example.com"
+	expect(t, app.browser().post("/api/auth/register", map[string]string{"email": victimEmail, "password": "attacker-password-1"}), 200, "")
+	expect(t, app.browser().post("/api/auth/register", map[string]string{"email": victimEmail, "password": "victim-password-2"}), 200, "")
+	mails := app.mail.to(victimEmail)
+	if len(mails) != 2 || !strings.Contains(mails[1].Text, "/reset-password?token=") {
+		t.Fatalf("duplicate registration of unverified account mailed %d messages, last=%q; want reset-password link", len(mails), mails[len(mails)-1].Text)
+	}
 }
 
 func TestE2ERegistrationSettings(t *testing.T) {

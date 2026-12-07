@@ -350,10 +350,14 @@ func (uc *AuthUsecase) Register(ctx context.Context, email, password, displayNam
 		// cannot distinguish an existing account from a fresh sign-up.
 		_ = secure.VerifyPassword("", password)
 		// Same answer as a fresh sign-up, so the form cannot probe for
-		// accounts. An unverified owner gets the link again.
+		// accounts. For an unverified account, send a password-reset link
+		// instead of a verification link: if someone else pre-registered
+		// this address with their own password, verifying it would validate
+		// the pre-registered account, whereas resetting lets the real inbox
+		// owner set their own password (and verify the address safely).
 		if !existing.EmailVerified() && existing.Active() {
-			if ok, err := uc.state.Hit(ctx, limitMailVerify.scope, email, limitMailVerify.limit, limitMailVerify.window); err == nil && ok {
-				uc.sendVerification(ctx, existing)
+			if ok, err := uc.state.Hit(ctx, limitMailReset.scope, email, limitMailReset.limit, limitMailReset.window); err == nil && ok {
+				uc.sendPasswordReset(ctx, existing, settings)
 			}
 		}
 		return &RegisterResult{}, nil
@@ -363,11 +367,10 @@ func (uc *AuthUsecase) Register(ctx context.Context, email, password, displayNam
 	if err != nil {
 		return nil, err
 	}
+	// Do not stamp EmailVerifiedAt when verification is disabled: the address
+	// was never proven to belong to the registrant, and OIDC auto-linking
+	// relies on EmailVerified() as proof of ownership.
 	user := &User{Email: email, PasswordHash: secure.HashPassword(password), DisplayName: displayName, Status: UserActive}
-	if !settings.EmailVerificationRequired {
-		now := time.Now()
-		user.EmailVerifiedAt = &now
-	}
 	user, err = uc.users.Create(ctx, user, []uuid.UUID{role.ID})
 	if errors.Is(err, ErrEmailTaken) && settings.EmailVerificationRequired {
 		// Lost a race with another sign-up for the same address.
@@ -529,9 +532,23 @@ func (uc *AuthUsecase) sendVerification(ctx context.Context, user *User) {
 	uc.enqueue(ctx, verifyEmail(user.Email, buildAuthLink(settings.PublicBaseURL, "/verify-email", token), verifyTTL))
 }
 
+func (uc *AuthUsecase) sendPasswordReset(ctx context.Context, user *User, settings AuthSettings) {
+	resetTTL := settings.PasswordResetTTL()
+	token, err := uc.state.IssueEmailToken(ctx, PasswordResetToken, user.ID, resetTTL)
+	if err != nil {
+		log.Error("issue password reset token", "err", err)
+		return
+	}
+	link := buildAuthLink(settings.PublicBaseURL, "/reset-password", token)
+	uc.enqueue(ctx, resetPasswordEmail(user.Email, link, resetTTL))
+}
+
 // enqueue hands mail to the worker. A failure (Redis down) is logged, not
 // returned: the reply must look the same whether or not mail went out.
 func (uc *AuthUsecase) enqueue(ctx context.Context, e *Email) {
+	if uc.mail == nil {
+		return
+	}
 	if err := uc.mail.EnqueueEmail(ctx, e); err != nil {
 		log.Error("enqueue email", "subject", e.Subject, "err", err)
 	}

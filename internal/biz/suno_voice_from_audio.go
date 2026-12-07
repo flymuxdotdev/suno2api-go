@@ -238,7 +238,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			return uc.settleVoiceFromAudioSuccess(ctx, p, existingVoice, boundAcc, attempts)
 		}
 		if uc.Rebuildable(ctx) {
-			boundInst, bindAttempts, bindErr := uc.bind(ctx, existingVoice, SunoVoiceBindPayload{
+			boundInst, bindAttempts, busy, bindErr := uc.bindVoiceFromAudioWithLease(ctx, existingVoice, SunoVoiceBindPayload{
 				VoiceID:    existingVoice.ID,
 				GroupID:    p.GroupID,
 				Kind:       VoiceBindNeed,
@@ -247,6 +247,13 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			for _, ba := range bindAttempts {
 				ba.N = len(attempts) + 1
 				attempts = append(attempts, ba)
+			}
+			if busy {
+				if uc.requeueVoiceFromAudio(ctx, p, attempts, nil) {
+					return nil
+				}
+				uc.failVoiceFromAudioTask(ctx, p, attempts, nil, UsageErrUpstreamError, ClipErrStageSubmitTimeout, "voice creation timed out waiting for an active bind")
+				return nil
 			}
 			if bindErr != nil || boundInst == nil {
 				if bindErr == nil {
@@ -493,7 +500,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			}
 			return eerr
 		}
-		boundInst, bindAttempts, bindErr := uc.bind(ctx, voice, SunoVoiceBindPayload{
+		boundInst, bindAttempts, busy, bindErr := uc.bindVoiceFromAudioWithLease(ctx, voice, SunoVoiceBindPayload{
 			VoiceID:    voice.ID,
 			GroupID:    p.GroupID,
 			Kind:       VoiceBindNeed,
@@ -502,6 +509,13 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		for _, ba := range bindAttempts {
 			ba.N = len(attempts) + 1
 			attempts = append(attempts, ba)
+		}
+		if busy {
+			if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+				return nil
+			}
+			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageSubmitTimeout, "voice creation timed out waiting for an active bind")
+			return nil
 		}
 		if bindErr != nil || boundInst == nil {
 			if bindErr == nil {
@@ -532,6 +546,41 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 
 	// Step 4: Settle task, usage log, and API key counters.
 	return uc.settleVoiceFromAudioSuccess(ctx, p, voice, boundAcc, attempts)
+}
+
+// bindVoiceFromAudioWithLease acquires the voice's bind lease before calling
+// bind so concurrent Rebuild tasks or task redeliveries never duplicate paid
+// cloning provider calls or Suno personas for the same voice.
+func (uc *SunoVoiceUsecase) bindVoiceFromAudioWithLease(
+	ctx context.Context,
+	voice *SunoVoice,
+	p SunoVoiceBindPayload,
+	exclude ...uuid.UUID,
+) (inst *SunoVoiceInstance, attempts []SunoUsageAttempt, busy bool, err error) {
+	now := uc.now()
+	leaseUntil := now.Add(voiceBindLease)
+	ok, lerr := uc.voices.AcquireBindLease(ctx, voice.ID, now, leaseUntil)
+	if lerr != nil {
+		return nil, nil, false, lerr
+	}
+	if !ok {
+		return nil, nil, true, nil
+	}
+	defer func() {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = uc.voices.ReleaseBindLease(rctx, voice.ID, leaseUntil)
+	}()
+
+	// Re-check under the lease in case another worker finished binding while
+	// this delivery waited.
+	if readyInst, rerr := uc.firstReadyInstance(ctx, voice.ID); rerr != nil {
+		return nil, nil, false, rerr
+	} else if readyInst != nil {
+		return readyInst, nil, false, nil
+	}
+	inst, attempts, err = uc.bind(ctx, voice, p, exclude...)
+	return inst, attempts, false, err
 }
 
 func (uc *SunoVoiceUsecase) settleVoiceFromAudioSuccess(

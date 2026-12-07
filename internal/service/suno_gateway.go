@@ -111,6 +111,7 @@ func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0Cr
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
 		MaxMode:         req.GetMaxMode(),
+		HasDuration:     req.Duration != nil && req.GetDuration() > 0,
 	}
 	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
 		route.Capability = biz.SunoCapVoiceGenerate
@@ -213,6 +214,7 @@ func (s *SunoGatewayService) V0CreateCover(ctx context.Context, req *sunov0.V0Co
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
 		MaxMode:         req.GetMaxMode(),
+		HasDuration:     req.GetDuration() > 0,
 	}
 	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
 		route.Capability = biz.SunoCapVoiceGenerate
@@ -254,6 +256,7 @@ func (s *SunoGatewayService) V0CreateExtension(ctx context.Context, req *sunov0.
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
 		MaxMode:         req.GetMaxMode(),
+		HasDuration:     req.GetDuration() > 0,
 	}
 	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
 		route.Capability = biz.SunoCapVoiceGenerate
@@ -340,6 +343,7 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 	bodyMsg.Id = ""
 	route := &biz.SunoGatewayRoute{
 		Operation:       "cover",
+		FeatureKey:      "mashup",
 		Capability:      biz.SunoCapAudio,
 		AffinityMode:    biz.AffinityPreferred,
 		AffinityType:    biz.SunoResourceClip,
@@ -349,6 +353,7 @@ func (s *SunoGatewayService) V0CreateMashup(ctx context.Context, req *sunov0.V0M
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
 		MaxMode:         req.GetMaxMode(),
+		HasDuration:     req.GetDuration() > 0,
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/mashups", bodyMsg, out); err != nil {
@@ -484,6 +489,7 @@ func (s *SunoGatewayService) V0GetAudioAnalysis(ctx context.Context, req *sunov0
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
 		Operation:    "lyrics",
+		FeatureKey:   "audio_analysis",
 		Capability:   biz.SunoCapAudio,
 		AffinityMode: biz.AffinityPreferred,
 		AffinityType: biz.SunoResourceClip,
@@ -501,6 +507,7 @@ func (s *SunoGatewayService) V0GetLyricsAlignment(ctx context.Context, req *suno
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
 		Operation:    "lyrics",
+		FeatureKey:   "lyrics_alignment",
 		Capability:   biz.SunoCapAudio,
 		AffinityMode: biz.AffinityPreferred,
 		AffinityType: biz.SunoResourceClip,
@@ -521,6 +528,7 @@ func (s *SunoGatewayService) V0GetAudioWaveform(ctx context.Context, req *sunov0
 	id := strings.TrimSpace(req.GetId())
 	route := &biz.SunoGatewayRoute{
 		Operation:    "lyrics",
+		FeatureKey:   "audio_waveform",
 		Capability:   biz.SunoCapAudio,
 		AffinityMode: biz.AffinityRequired,
 		AffinityType: biz.SunoResourceClip,
@@ -813,6 +821,7 @@ func (s *SunoGatewayService) V0UpsampleStyle(ctx context.Context, req *sunov0.V0
 	}
 	route := &biz.SunoGatewayRoute{
 		Operation:    "lyrics",
+		FeatureKey:   "style_upsample",
 		Capability:   biz.SunoCapAudio,
 		AffinityMode: biz.AffinityNone,
 		FreeCredits:  true,

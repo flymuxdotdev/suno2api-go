@@ -1,6 +1,7 @@
 package biz
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -611,5 +612,97 @@ func TestProcessVoiceFromAudioRespectsFaultCooldownButAllowsCreditsCooldown(t *t
 	task, err := f.tasks.Get(ctx, payload.TaskID)
 	if err != nil || task.Status != ClipUpstreamComplete {
 		t.Fatalf("task = %+v err=%v; want complete", task, err)
+	}
+}
+
+func TestProcessVoiceFromAudioRespectsBindLease(t *testing.T) {
+	f := newVoiceFixture(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	f.voiceUC.now = func() time.Time { return now }
+
+	rawKey, key := f.addKey(t, "k-vfa-lease")
+	owner := f.addAccount(t, "owner-acc", 1, "tok-owner")
+	other := f.addAccount(t, "other-acc", 2, "tok-other")
+	_ = f.resRepo.UpsertMany(ctx, []SunoResource{{
+		ResourceType: SunoResourceClip,
+		ResourceID:   "clip-lease-1",
+		AccountID:    owner.ID,
+		APIKeyID:     key.ID,
+	}})
+
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		RequestID:   "req-vfa-lease",
+		Method:      http.MethodPost,
+		Path:        "/v0/voices/from-audio",
+		ContentType: "application/json",
+		BearerToken: rawKey,
+		Route: &SunoGatewayRoute{
+			Operation:  VoiceOperationEnroll,
+			VoiceStep:  VoiceStepFromAudio,
+			Capability: SunoCapVoiceEnroll,
+			VoiceFromAudio: SunoVoiceFromAudioParams{
+				AudioID:     "clip-lease-1",
+				Name:        "Lease Voice",
+				VocalStartS: 0,
+				VocalEndS:   20,
+			},
+		},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueue = %d %s", resp.StatusCode, resp.Body)
+	}
+	payload, ok := f.queue.popFromAudio()
+	if !ok {
+		t.Fatal("expected queued voice_from_audio task")
+	}
+	payload.DeadlineAt = now.Add(10 * time.Minute)
+
+	// Pre-persist the voice with an active bind lease held by another worker.
+	sampleWAV := makeMonoPCM16WAV(12)
+	sampleKey := VoiceClipSampleKey(payload.VoiceID, uuid.New())
+	_, _ = f.store.Put(ctx, sampleKey, bytes.NewReader(sampleWAV), int64(len(sampleWAV)), "audio/wav")
+	if err := f.voices.EnrolClipVoice(ctx, &SunoVoice{
+		ID:              payload.VoiceID,
+		APIKeyID:        key.ID,
+		Source:          VoiceSourceGeneratedClip,
+		RootClipID:      "clip-lease-1",
+		SampleObjectKey: sampleKey,
+		SampleDurationS: 12,
+		Name:            "Lease Voice",
+		Language:        "en",
+		State:           VoiceStateReady,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	leaseUntil := now.Add(5 * time.Minute)
+	acquired, err := f.voices.AcquireBindLease(ctx, payload.VoiceID, now, leaseUntil)
+	if err != nil || !acquired {
+		t.Fatalf("AcquireBindLease = %v, %v", acquired, err)
+	}
+
+	// While lease is held, ProcessVoiceFromAudio must NOT call cloner or Suno bind; it must requeue.
+	if err := f.voiceUC.ProcessVoiceFromAudio(ctx, payload); err != nil {
+		t.Fatalf("ProcessVoiceFromAudio while lease held: %v", err)
+	}
+	if len(f.cloner.calls) != 0 {
+		t.Fatalf("cloner calls = %d while bind lease held; want 0", len(f.cloner.calls))
+	}
+	requeued, ok := f.queue.popFromAudio()
+	if !ok || requeued.Attempt != 2 {
+		t.Fatalf("expected requeued attempt 2 while lease held, got (%+v, ok=%v)", requeued, ok)
+	}
+
+	// Once the lease is released, the retry acquires it and completes cross-account bind on other.
+	_ = f.voices.ReleaseBindLease(ctx, payload.VoiceID, leaseUntil)
+	if err := f.voiceUC.ProcessVoiceFromAudio(ctx, requeued); err != nil {
+		t.Fatalf("ProcessVoiceFromAudio after lease release: %v", err)
+	}
+	task, err := f.tasks.Get(ctx, payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamComplete {
+		t.Fatalf("task = %+v err=%v; want complete after lease release", task, err)
+	}
+	if task.AccountID == nil || *task.AccountID != other.ID {
+		t.Fatalf("bound account = %v; want %s", task.AccountID, other.ID)
 	}
 }

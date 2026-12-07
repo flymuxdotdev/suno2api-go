@@ -78,6 +78,7 @@ func TestValidCodes(t *testing.T) {
 type fakeUserRepo struct {
 	byID           map[uuid.UUID]*User
 	byEmail        map[string]*User
+	created        []*User
 	addedIdentity  bool
 	markedVerified bool
 	updatedHash    string
@@ -99,6 +100,13 @@ func (r *fakeUserRepo) GetByEmail(_ context.Context, email string) (*User, error
 
 func (r *fakeUserRepo) List(context.Context, UserFilter) ([]*User, int, error) { return nil, 0, nil }
 func (r *fakeUserRepo) Create(_ context.Context, u *User, _ []uuid.UUID) (*User, error) {
+	if u.ID == uuid.Nil {
+		u.ID = uuid.New()
+	}
+	r.created = append(r.created, u)
+	if r.byEmail != nil {
+		r.byEmail[u.Email] = u
+	}
 	return u, nil
 }
 func (r *fakeUserRepo) Update(_ context.Context, id uuid.UUID, _ UserChanges) (*User, error) {
@@ -135,6 +143,7 @@ func (r *fakeUserRepo) CreateWithIdentity(_ context.Context, u *User, _ []uuid.U
 
 type fakeRoleRepo struct {
 	byID    map[uuid.UUID]*Role
+	byCode  map[string]*Role
 	updated bool
 	deleted bool
 }
@@ -146,7 +155,12 @@ func (r *fakeRoleRepo) Get(_ context.Context, id uuid.UUID) (*Role, error) {
 	}
 	return nil, ErrRoleNotFound
 }
-func (r *fakeRoleRepo) GetByCode(context.Context, string) (*Role, error)      { return nil, ErrRoleNotFound }
+func (r *fakeRoleRepo) GetByCode(_ context.Context, code string) (*Role, error) {
+	if role, ok := r.byCode[code]; ok {
+		return role, nil
+	}
+	return nil, ErrRoleNotFound
+}
 func (r *fakeRoleRepo) GetMany(context.Context, []uuid.UUID) ([]*Role, error) { return nil, nil }
 func (r *fakeRoleRepo) Create(_ context.Context, role *Role) (*Role, error)   { return role, nil }
 func (r *fakeRoleRepo) Update(_ context.Context, id uuid.UUID, _ RoleChanges) (*Role, error) {
@@ -171,6 +185,7 @@ type fakeAuthStateRepo struct {
 	revokedKeepHashes []string
 	hitKeys           []string
 	onCachedAccess    func()
+	issuedKinds       []EmailTokenKind
 	revokedLinks      []uuid.UUID
 	revokedTTLs       []time.Duration
 	refuseHits        bool
@@ -198,7 +213,8 @@ func (s *fakeAuthStateRepo) SaveOIDCLogin(context.Context, string, *OIDCLogin, t
 func (s *fakeAuthStateRepo) TakeOIDCLogin(context.Context, string) (*OIDCLogin, error) {
 	return nil, nil
 }
-func (s *fakeAuthStateRepo) IssueEmailToken(context.Context, EmailTokenKind, uuid.UUID, time.Duration) (string, error) {
+func (s *fakeAuthStateRepo) IssueEmailToken(_ context.Context, kind EmailTokenKind, _ uuid.UUID, _ time.Duration) (string, error) {
+	s.issuedKinds = append(s.issuedKinds, kind)
 	return "tok", nil
 }
 func (s *fakeAuthStateRepo) ConsumeEmailToken(context.Context, EmailTokenKind, string) (uuid.UUID, error) {
@@ -410,5 +426,90 @@ func TestPasswordChangesEndResetLinksAndNeedTheCurrentOne(t *testing.T) {
 	limited := &fakeAuthStateRepo{refuseHits: true}
 	if _, err := NewAccountUsecase(users, limited, nil, nil).ChangePassword(self, "old-password-1", "x-password-4", Client{}); !stderrors.Is(err, ErrRateLimited) {
 		t.Fatalf("ChangePassword over the limit = %v; want ErrRateLimited", err)
+	}
+}
+
+type fakeMailQueue struct {
+	sent []*Email
+}
+
+func (q *fakeMailQueue) EnqueueEmail(_ context.Context, e *Email) error {
+	q.sent = append(q.sent, e)
+	return nil
+}
+
+type fakeAdminAPIKeyRepo struct {
+	deletedAllFor []uuid.UUID
+}
+
+func (r *fakeAdminAPIKeyRepo) ListByUser(context.Context, uuid.UUID) ([]*AdminAPIKey, error) {
+	return nil, nil
+}
+func (r *fakeAdminAPIKeyRepo) GetByHash(context.Context, string) (*AdminAPIKey, error) {
+	return nil, ErrAdminAPIKeyNotFound
+}
+func (r *fakeAdminAPIKeyRepo) Create(_ context.Context, k *AdminAPIKey) (*AdminAPIKey, error) {
+	return k, nil
+}
+func (r *fakeAdminAPIKeyRepo) TouchLastUsed(context.Context, uuid.UUID, time.Time) error { return nil }
+func (r *fakeAdminAPIKeyRepo) DeleteByUser(context.Context, uuid.UUID, uuid.UUID) error  { return nil }
+func (r *fakeAdminAPIKeyRepo) DeleteAllByUser(_ context.Context, userID uuid.UUID) error {
+	r.deletedAllFor = append(r.deletedAllFor, userID)
+	return nil
+}
+
+func TestRegisterWithoutVerificationDoesNotMarkEmailVerified(t *testing.T) {
+	state := &fakeAuthStateRepo{}
+	users := &fakeUserRepo{byEmail: map[string]*User{}}
+	roles := &fakeRoleRepo{byCode: map[string]*Role{RoleUser: {ID: uuid.New(), Code: RoleUser}}}
+	settings := newMemSettingRepo()
+	_ = settings.Save(context.Background(), settingAuth, AuthSettings{
+		RegistrationEnabled:       true,
+		EmailVerificationRequired: false,
+	})
+	uc := NewAuthUsecase(users, roles, settings, state, nil, nil, nil, nil)
+
+	res, err := uc.Register(context.Background(), "victim@example.com", "attacker-pass-1", "Attacker", "", Client{IP: "203.0.113.10"})
+	if err != nil {
+		t.Fatalf("Register without verification: %v", err)
+	}
+	if res.SessionToken == "" {
+		t.Fatal("expected immediate session when email verification is not required")
+	}
+	if len(users.created) != 1 || users.created[0].EmailVerified() {
+		t.Fatalf("created user EmailVerified() = %v; must remain unverified so OIDC cannot auto-link", users.created[0].EmailVerified())
+	}
+
+	// OIDC must refuse to auto-link this pre-registered account.
+	_, err = uc.oidcUser(context.Background(), &OIDCSettings{Issuer: "https://idp.example.com"}, &OIDCIdentity{
+		Subject: "sub-victim", Email: "victim@example.com", EmailVerified: true,
+	})
+	if !stderrors.Is(err, ErrSSOUnverifiedAutoLink) {
+		t.Fatalf("oidcUser on non-verified registration = %v; want ErrSSOUnverifiedAutoLink", err)
+	}
+}
+
+func TestRegisterDuplicateUnverifiedSendsResetNotVerification(t *testing.T) {
+	state := &fakeAuthStateRepo{}
+	mail := &fakeMailQueue{}
+	users := &fakeUserRepo{byEmail: map[string]*User{
+		"victim@example.com": {ID: uuid.New(), Email: "victim@example.com", Status: UserActive},
+	}}
+	settings := newMemSettingRepo()
+	_ = settings.Save(context.Background(), settingAuth, AuthSettings{
+		RegistrationEnabled:       true,
+		EmailVerificationRequired: true,
+	})
+	uc := NewAuthUsecase(users, &fakeRoleRepo{}, settings, state, nil, mail, nil, nil)
+
+	res, err := uc.Register(context.Background(), "victim@example.com", "victim-pass-1", "Victim", "", Client{IP: "203.0.113.20"})
+	if err != nil || res.SessionToken != "" {
+		t.Fatalf("duplicate Register = (%+v, %v); want empty session without error", res, err)
+	}
+	if len(state.issuedKinds) != 1 || state.issuedKinds[0] != PasswordResetToken {
+		t.Fatalf("issued token kinds = %v; want [PasswordResetToken], never EmailVerifyToken", state.issuedKinds)
+	}
+	if len(mail.sent) != 1 {
+		t.Fatalf("sent mails = %d; want 1 reset email", len(mail.sent))
 	}
 }

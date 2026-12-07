@@ -85,18 +85,29 @@ func fileErrorResponse(reqID string, err error) *SunoGatewayResponse {
 }
 
 // prepareUpload points an upload task's request at its file's bytes in
-// storage, which the driver streams to Suno. When it returns handled, the
-// submission ends here: the file is gone and the task failed.
-func (uc *SunoGatewayUsecase) prepareUpload(ctx context.Context, payload SunoSubmitClipPayload, req *SunoGatewayRequest, attempts []SunoUsageAttempt) (handled bool) {
+// storage, which the driver streams to Suno. When handled is true, the file
+// is definitely gone or not ready and the task was failed as a client error;
+// when retryErr is non-nil, a transient storage/DB error prevented resolving
+// the file and the caller should retry later without failing the task.
+func (uc *SunoGatewayUsecase) prepareUpload(ctx context.Context, payload SunoSubmitClipPayload, req *SunoGatewayRequest, attempts []SunoUsageAttempt) (handled bool, retryErr error) {
 	var body sunoUploadBody
 	_ = json.Unmarshal(payload.Body, &body)
-	var f *SunoFile
-	if uc.files != nil && strings.TrimSpace(body.FileID) != "" {
-		f, _ = uc.files.Resolve(ctx, body.FileID)
+	fileID := strings.TrimSpace(body.FileID)
+	if uc.files == nil || fileID == "" {
+		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
+		return true, nil
+	}
+	f, err := uc.files.Resolve(ctx, fileID)
+	if err != nil {
+		if isUploadFileUnavailable(err) {
+			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
+			return true, nil
+		}
+		return false, err
 	}
 	if f == nil {
 		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
-		return true
+		return true, nil
 	}
 	req.Method = http.MethodPost
 	req.Path = "/v0/audio/uploads"
@@ -106,5 +117,15 @@ func (uc *SunoGatewayUsecase) prepareUpload(ctx context.Context, payload SunoSub
 	req.UploadObjectKey = f.ObjectKey
 	// Suno titles the clip after the uploaded file's name.
 	req.UploadTitle = firstNonEmpty(strings.TrimSpace(body.Title), f.ID.String())
+	return false, nil
+}
+
+func isUploadFileUnavailable(err error) bool {
+	if errors.Is(err, ErrSunoFileNotFound) {
+		return true
+	}
+	if se := new(kerrors.Error); errors.As(err, &se) {
+		return se.Reason == "FILE_NOT_FOUND" || se.Reason == "FILE_NOT_READY"
+	}
 	return false
 }

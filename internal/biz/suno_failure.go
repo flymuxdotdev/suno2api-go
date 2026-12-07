@@ -146,12 +146,13 @@ const (
 // gatewayErrorCodes are codes emitted by the driver itself when the request
 // never became Suno's fault.
 var gatewayErrorCodes = map[string]bool{
-	"captcha_required":     true,
-	"captcha_solve_failed": true,
-	"storage_unavailable":  true,
-	"storage_error":        true,
-	"not_implemented":      true,
-	"upstream_timeout":     true,
+	"captcha_required":        true,
+	"captcha_solve_failed":    true,
+	"storage_unavailable":     true,
+	"storage_error":           true,
+	"not_implemented":         true,
+	"upstream_timeout":        true,
+	"submit_budget_exhausted": true,
 }
 
 // voiceSlotsFullCode is the code a driver answers with when the account
@@ -330,7 +331,7 @@ func classifyGatewayError(status int, code, msg string) *SunoFailoverError {
 	case "captcha_required", "captcha_solve_failed":
 		fe.ErrType = UsageErrCaptcha
 	}
-	if code == "captcha_solve_failed" || code == "storage_unavailable" || code == "storage_error" {
+	if code == "captcha_solve_failed" || code == "storage_unavailable" || code == "storage_error" || code == "submit_budget_exhausted" {
 		fe.Action = ActionRequeue
 		fe.RetryableLater = true
 	}

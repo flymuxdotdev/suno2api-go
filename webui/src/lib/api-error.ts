@@ -99,6 +99,7 @@ const MESSAGES: Record<string, string> = {
     'This proxy has reached its maximum number of bound accounts.'
   ),
   suno_api_key_not_found: msg('This API key no longer exists.'),
+  clip_not_found: msg('This audio clip media is no longer available.'),
 }
 
 function isErrorBody(data: unknown): data is Omit<ApiError, 'status'> {

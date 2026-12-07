@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"sync"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
@@ -137,15 +138,26 @@ func (p tuningScheduleProvider) GetConfigs() ([]*asynq.PeriodicTaskConfig, error
 	return configs, nil
 }
 
+type asynqRunner interface {
+	Start(asynq.Handler) error
+	Stop()
+	Shutdown()
+}
+
+type asynqScheduler interface {
+	Start() error
+	Shutdown()
+}
+
 // Worker runs background tasks and the periodic task manager that enqueues
 // scheduled jobs. It is a Kratos server, so the app starts and stops it with
 // the rest.
 type Worker struct {
-	server *asynq.Server
+	server asynqRunner
 	// fileServer serves biz.SunoFileQueueName alone, so file tasks never
 	// wait for a free worker behind long Suno submissions.
-	fileServer      *asynq.Server
-	scheduler       *asynq.PeriodicTaskManager
+	fileServer      asynqRunner
+	scheduler       asynqScheduler
 	mux             *asynq.ServeMux
 	shutdownTimeout time.Duration
 }
@@ -277,12 +289,25 @@ func (w *Worker) Start(context.Context) error {
 	return nil
 }
 
-// Stop implements transport.Server: in-flight tasks get the shutdown
-// timeout to finish; unfinished ones go back to the queue.
+// Stop implements transport.Server: stop pulling new work from both queues
+// immediately, then drain in-flight tasks concurrently so total graceful
+// shutdown stays bounded by one shutdownTimeout rather than summing both.
 func (w *Worker) Stop(context.Context) error {
 	w.scheduler.Shutdown()
-	w.fileServer.Shutdown()
-	w.server.Shutdown()
+	w.fileServer.Stop()
+	w.server.Stop()
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		w.fileServer.Shutdown()
+	}()
+	go func() {
+		defer wg.Done()
+		w.server.Shutdown()
+	}()
+	wg.Wait()
 	log.Info("[worker] stopped")
 	return nil
 }

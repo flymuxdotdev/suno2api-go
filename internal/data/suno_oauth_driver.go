@@ -15,18 +15,20 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aapeli/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
+	fhttptrace "github.com/bogdanfinn/fhttp/httptrace"
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
 )
 
 const (
 	sunoStudioTimeout          = 120 * time.Second
+	minSunoSubmitPostBudget    = 30 * time.Second
 	maxSunoGatewayResponseSize = 10 << 20 // 10 MiB
 	sunoMaxCiphertextBytes     = 80 << 20 // 80 MiB
 	sunoMaxUploadErrorBytes    = 4096
@@ -76,10 +78,8 @@ type sunoOAuthDriver struct {
 	uploadPollMax   time.Duration
 	lyricsPollEvery time.Duration
 	lyricsPollMax   time.Duration
-
-	// memKV is an in-memory fallback used only in unit tests when data == nil.
-	memMu sync.Mutex
-	memKV map[string][]byte
+	// minSubmitPostBudget overrides minSunoSubmitPostBudget in unit tests.
+	minSubmitPostBudget time.Duration
 
 	clients *sunoTLSClientPool
 }
@@ -562,9 +562,16 @@ func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoU
 		studioBody["is_infill"] = true
 		studioBody["project_id"] = nil
 	}
+	if !d.hasSubmitPostBudget(ctx) {
+		return submitBudgetExhaustedResponse(), nil
+	}
 	var out studioClipInfo
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/concat/v2/", in.AccessToken, studioBody, &out)
+	status, raw, wrote, err := d.doStudioJSONTraced(ctx, doer, fhttp.MethodPost, "/api/generate/concat/v2/", in.AccessToken, studioBody, &out)
 	if err != nil {
+		if wrote || (status >= 200 && status < 300) {
+			log.Error("suno studio full-song submission failed after request was written", "status", status, "wrote", wrote, "err", err)
+			return submitUnknownResponse("Suno submission may have been accepted before the connection or deadline ended"), nil
+		}
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
@@ -990,6 +997,10 @@ func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in bi
 		// the token the request came with.
 		in.AccessToken = freshAccessToken(ctx, in)
 	}
+	if !d.hasSubmitPostBudget(ctx) {
+		exhausted := submitBudgetExhaustedResponse()
+		return exhausted.StatusCode, exhausted.Body, in.AccessToken, nil
+	}
 	status, raw, err = d.submitGenerateOnce(ctx, doer, in.AccessToken, genReq, out)
 	if err != nil || status != http.StatusUnprocessableEntity || !studioErrorIs(raw, "token_validation_failed") {
 		return status, raw, in.AccessToken, err
@@ -1011,6 +1022,10 @@ func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in bi
 	}
 	genReq.Token = token
 	in.AccessToken = freshAccessToken(ctx, in)
+	if !d.hasSubmitPostBudget(ctx) {
+		exhausted := submitBudgetExhaustedResponse()
+		return exhausted.StatusCode, exhausted.Body, in.AccessToken, nil
+	}
 	status, raw, err = d.submitGenerateOnce(ctx, doer, in.AccessToken, genReq, out)
 	if err == nil && status == http.StatusUnprocessableEntity && studioErrorIs(raw, "token_validation_failed") {
 		status, raw, err = captchaRejected()
@@ -1018,16 +1033,37 @@ func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in bi
 	return status, raw, in.AccessToken, err
 }
 
-// submitGenerateOnce makes one POST to /api/generate/v2/. A 2xx whose body
-// could not be read or decoded becomes 502 submit_unknown.
+// submitGenerateOnce makes one POST to /api/generate/v2/. Any failure after
+// request bytes were written to the wire (including a context deadline or
+// dropped connection while waiting for headers) or a 2xx whose body could not
+// be read or decoded becomes 502 submit_unknown.
 func (d *sunoOAuthDriver) submitGenerateOnce(ctx context.Context, doer sunoDoer, token string, genReq *androidGenParams, out any) (int, []byte, error) {
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", token, genReq, out)
-	if err != nil && status >= 200 && status < 300 {
-		log.Error("suno studio accepted a generation but its answer could not be read", "status", status, "err", err)
-		unknown := submitUnknownResponse("Suno accepted the generation but its answer could not be read")
+	status, raw, wrote, err := d.doStudioJSONTraced(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", token, genReq, out)
+	if err != nil && (wrote || (status >= 200 && status < 300)) {
+		log.Error("suno studio generation failed after request was written or accepted", "status", status, "wrote", wrote, "err", err)
+		unknown := submitUnknownResponse("Suno submission may have been accepted before the connection or deadline ended")
 		return unknown.StatusCode, unknown.Body, nil
 	}
 	return status, raw, err
+}
+
+func (d *sunoOAuthDriver) submitPostBudget() time.Duration {
+	if d != nil && d.minSubmitPostBudget > 0 {
+		return d.minSubmitPostBudget
+	}
+	return minSunoSubmitPostBudget
+}
+
+func (d *sunoOAuthDriver) hasSubmitPostBudget(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return true
+	}
+	return time.Until(deadline) >= d.submitPostBudget()
+}
+
+func submitBudgetExhaustedResponse() *biz.SunoUpstreamResponse {
+	return v0DriverError(http.StatusServiceUnavailable, "submit_budget_exhausted", "Insufficient time remaining in attempt budget to submit generation safely")
 }
 
 // submitUnknownResponse answers a generation Suno accepted, and charged for,
@@ -1798,43 +1834,60 @@ func isEncryptedSunoAudioURL(rawURL string) bool {
 }
 
 func (d *sunoOAuthDriver) doStudioJSON(ctx context.Context, doer sunoDoer, method, path, bearer string, body any, out any) (int, []byte, error) {
+	status, raw, _, err := d.doStudioJSONCore(ctx, doer, method, path, bearer, body, out, false)
+	return status, raw, err
+}
+
+func (d *sunoOAuthDriver) doStudioJSONTraced(ctx context.Context, doer sunoDoer, method, path, bearer string, body any, out any) (int, []byte, bool, error) {
+	return d.doStudioJSONCore(ctx, doer, method, path, bearer, body, out, true)
+}
+
+func (d *sunoOAuthDriver) doStudioJSONCore(ctx context.Context, doer sunoDoer, method, path, bearer string, body any, out any, traceWrite bool) (int, []byte, bool, error) {
 	var reqBody io.Reader
 	var contentType string
 	if body != nil {
 		enc, err := encodeJSONNoEscapeHTML(body)
 		if err != nil {
-			return 0, nil, err
+			return 0, nil, false, err
 		}
 		reqBody = bytes.NewReader(enc)
 		contentType = "application/json"
 	}
-	req, err := fhttp.NewRequestWithContext(ctx, method, d.studioBaseURL+path, reqBody)
+	var wrote atomic.Bool
+	reqCtx := ctx
+	if traceWrite {
+		reqCtx = fhttptrace.WithClientTrace(ctx, &fhttptrace.ClientTrace{
+			WroteHeaders: func() { wrote.Store(true) },
+			WroteRequest: func(fhttptrace.WroteRequestInfo) { wrote.Store(true) },
+		})
+	}
+	req, err := fhttp.NewRequestWithContext(reqCtx, method, d.studioBaseURL+path, reqBody)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
 	applyAndroidHeaders(req, contentType, bearer, sunoAnonIDFromContext(ctx))
 
 	resp, err := doer.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, wrote.Load(), err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	respBody, err := readSunoResponseBody(resp, maxSunoGatewayResponseSize)
 	if err != nil {
 		// The status is kept: a 2xx cut off mid-body was still answered,
 		// which a submission must not take for a network fault.
-		return resp.StatusCode, nil, err
+		return resp.StatusCode, nil, wrote.Load(), err
 	}
 	if resp.StatusCode >= 400 && isCloudflareChallenge(resp.Header, respBody) {
 		waf := v0DriverError(http.StatusServiceUnavailable, biz.SunoCodeWAFChallenge, wafChallengeMessage)
-		return waf.StatusCode, waf.Body, nil
+		return waf.StatusCode, waf.Body, wrote.Load(), nil
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 && out != nil && len(respBody) > 0 {
 		if err := json.Unmarshal(respBody, out); err != nil {
-			return resp.StatusCode, respBody, fmt.Errorf("decode studio %s: %w", path, err)
+			return resp.StatusCode, respBody, wrote.Load(), fmt.Errorf("decode studio %s: %w", path, err)
 		}
 	}
-	return resp.StatusCode, respBody, nil
+	return resp.StatusCode, respBody, wrote.Load(), nil
 }
 
 // --- Pure Mapping Helpers ---

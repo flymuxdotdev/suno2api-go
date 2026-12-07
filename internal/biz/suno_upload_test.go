@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -289,5 +291,43 @@ func TestUploadNeedsTheTaskQueue(t *testing.T) {
 	resp := f.uc.Handle(context.Background(), uploadRequest(f.rawKey, `{"file_id":"`+file.ID.String()+`"}`))
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("resp = %d %s; want 503", resp.StatusCode, resp.Body)
+	}
+}
+
+func TestUploadTransientResolveErrorRetriesInsteadOfFailingTask(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx := context.Background()
+	file := f.readyFile(t, []byte("ID3"))
+	taskID := taskIDOf(t, f.uc.Handle(ctx, uploadRequest(f.rawKey, `{"file_id":"`+file.ID.String()+`"}`)))
+
+	// Simulate transient DB failure when worker resolves the file.
+	f.fileRepo.getErr = errors.New("postgres connection reset")
+	if err := f.uc.SubmitClip(ctx, f.queue.submits[0]); err != nil {
+		t.Fatalf("SubmitClip = %v; want safe requeue via waitForSubmit", err)
+	}
+	task, err := f.tasks.Get(ctx, taskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.IsTerminal() {
+		t.Fatalf("task became terminal (%s: %s) on transient DB error; want retry", task.Status, task.ErrorMessage)
+	}
+	if len(f.queue.submits) != 2 {
+		t.Fatalf("submits = %d; want retry attempt enqueued", len(f.queue.submits))
+	}
+}
+
+func TestTrimErrPreservesValidUTF8(t *testing.T) {
+	// 511 ASCII bytes + a 3-byte Chinese character ("中") puts byte 512 in the middle of the rune.
+	input := strings.Repeat("a", 511) + "中文错误详情"
+	got := trimErr(input)
+	if len(got) > 512 {
+		t.Fatalf("len(trimErr) = %d; want <= 512", len(got))
+	}
+	if !utf8.ValidString(got) {
+		t.Fatalf("trimErr produced invalid UTF-8: %q", got)
+	}
+	if got != strings.Repeat("a", 511) {
+		t.Fatalf("trimErr = %q; want truncated cleanly before multi-byte rune", got)
 	}
 }

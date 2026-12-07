@@ -18,8 +18,9 @@ import (
 )
 
 type memSunoFileRepo struct {
-	mu    sync.Mutex
-	files map[uuid.UUID]*SunoFile
+	mu     sync.Mutex
+	files  map[uuid.UUID]*SunoFile
+	getErr error
 }
 
 func newMemSunoFileRepo() *memSunoFileRepo {
@@ -37,6 +38,9 @@ func (r *memSunoFileRepo) Create(_ context.Context, f *SunoFile) error {
 func (r *memSunoFileRepo) Get(_ context.Context, id uuid.UUID) (*SunoFile, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
 	f, ok := r.files[id]
 	if !ok {
 		return nil, ErrSunoFileNotFound

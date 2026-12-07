@@ -346,6 +346,19 @@ func (uc *AuthUsecase) oidcUser(ctx context.Context, s *OIDCSettings, id *OIDCId
 		if err := uc.users.AddIdentity(ctx, user.ID, link); err != nil {
 			return nil, err
 		}
+		// Revoke any pre-existing sessions and personal admin API keys on the
+		// linked local account so credentials created prior to SSO linking
+		// cannot persist across identity binding.
+		if uc.state != nil {
+			if err := uc.state.RevokeSessions(ctx, user.ID, ""); err != nil {
+				return nil, err
+			}
+		}
+		if uc.keys != nil {
+			if err := uc.keys.DeleteAllByUser(ctx, user.ID); err != nil {
+				return nil, err
+			}
+		}
 		return user, nil
 	case !errors.Is(err, ErrUserNotFound):
 		return nil, err

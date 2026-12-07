@@ -259,9 +259,17 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	}
 
 	// An upload reads its file from storage: a file deleted since the
-	// request ends the task, the client's doing, before any account.
-	if route.Operation == SunoOperationUpload && uc.prepareUpload(ctx, payload, &req, attempts) {
-		return nil
+	// request ends the task, the client's doing, before any account. A
+	// transient DB/storage error during lookup is retried rather than
+	// permanently failing the task.
+	if route.Operation == SunoOperationUpload {
+		handled, retryErr := uc.prepareUpload(ctx, payload, &req, attempts)
+		if handled {
+			return nil
+		}
+		if retryErr != nil {
+			return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not resolve upload file: %w", retryErr))
+		}
 	}
 
 	// A voice_id names a gateway voice, not an upstream resource: the

@@ -876,3 +876,125 @@ func TestSunoS3HygieneAndErrorSanitization(t *testing.T) {
 		t.Fatalf("S3 XML leaked in 502 response: status=%d body=%s", resp.StatusCode, resp.Body)
 	}
 }
+
+func TestSunoOAuthDriverPostWriteFailureBecomesSubmitUnknown(t *testing.T) {
+	t.Run("timeout after POST written returns submit_unknown", func(t *testing.T) {
+		received := make(chan struct{})
+		release := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/c/check" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+				return
+			}
+			if r.URL.Path == "/api/generate/v2/" {
+				close(received)
+				<-release
+			}
+		}))
+		defer func() {
+			close(release)
+			srv.Close()
+		}()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		drv.minSubmitPostBudget = 50 * time.Millisecond
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+
+		resp, err := drv.Forward(ctx, biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"test","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		<-received
+		if err != nil {
+			t.Fatalf("Forward returned err=%v; want 502 submit_unknown response after write", err)
+		}
+		if resp == nil || resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(resp.Body), biz.SunoCodeSubmitUnknown) {
+			t.Fatalf("resp = %+v body=%s; want 502 submit_unknown", resp, string(resp.Body))
+		}
+	})
+
+	t.Run("connection dropped after POST written returns submit_unknown", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/c/check" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+				return
+			}
+			if hj, ok := w.(http.Hijacker); ok {
+				conn, _, err := hj.Hijack()
+				if err == nil {
+					_ = conn.Close()
+				}
+			}
+		}))
+		defer srv.Close()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"test","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		if err != nil {
+			t.Fatalf("Forward returned err=%v; want 502 submit_unknown after drop", err)
+		}
+		if resp == nil || resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(resp.Body), biz.SunoCodeSubmitUnknown) {
+			t.Fatalf("resp = %+v body=%s; want 502 submit_unknown", resp, string(resp.Body))
+		}
+	})
+
+	t.Run("dial failure before write stays transport error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		closedURL := srv.URL
+		srv.Close()
+
+		drv := newTestOAuthDriver(closedURL, nil)
+		resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"test","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		if err == nil || resp != nil {
+			t.Fatalf("Forward = (%+v, %v); want transport error before request is written", resp, err)
+		}
+	})
+
+	t.Run("insufficient remaining budget skips POST and requests requeue", func(t *testing.T) {
+		postCalls := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/c/check" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"required": false})
+				return
+			}
+			if r.URL.Path == "/api/generate/v2/" {
+				postCalls++
+			}
+		}))
+		defer srv.Close()
+
+		drv := newTestOAuthDriver(srv.URL, nil)
+		drv.minSubmitPostBudget = 5 * time.Second
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+
+		resp, err := drv.Forward(ctx, biz.SunoUpstreamRequest{
+			Method:      http.MethodPost,
+			Path:        "/v0/audio",
+			Body:        []byte(`{"description":"test","model":"v6"}`),
+			AccessToken: "jwt-1",
+		})
+		if err != nil {
+			t.Fatalf("Forward err = %v; want 503 submit_budget_exhausted", err)
+		}
+		if postCalls != 0 {
+			t.Fatalf("POST /api/generate/v2/ called %d times; want 0 when budget exhausted", postCalls)
+		}
+		if resp == nil || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "submit_budget_exhausted") {
+			t.Fatalf("resp = %+v body=%s; want 503 submit_budget_exhausted", resp, string(resp.Body))
+		}
+	})
+}

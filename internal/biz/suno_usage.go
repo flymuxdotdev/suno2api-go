@@ -288,10 +288,10 @@ func (uc *SunoUsageUsecase) GetClipMedia(ctx context.Context, clipID string) (*S
 	}
 	clipID = strings.TrimSpace(clipID)
 	if clipID == "" {
-		return nil, kerrors.BadRequest("INVALID_ARGUMENT", "clip_id is required")
+		return nil, Invalid("clip_id is required")
 	}
 	if strings.Contains(clipID, "/") || strings.Contains(clipID, "\\") || strings.Contains(clipID, "..") || strings.ContainsRune(clipID, '\x00') {
-		return nil, kerrors.BadRequest("INVALID_ARGUMENT", "invalid clip_id")
+		return nil, Invalid("invalid clip_id")
 	}
 
 	if uc.clips != nil {

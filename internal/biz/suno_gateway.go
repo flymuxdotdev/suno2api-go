@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/google/uuid"
@@ -156,9 +157,15 @@ type SunoGatewayRoute struct {
 	StemMode string
 	// StemName records the requested single instrument for mode="extract".
 	StemName string
+	// FeatureKey overrides Operation for plan-level unsupported-feature
+	// tracking when several routes share one analytics Operation (for example,
+	// audio_analysis vs lyrics, or mashup vs cover). Empty falls back to Operation.
+	FeatureKey string
 	// MaxMode says the request asked for suno.com's Max Mode, which costs
 	// twice the credits of a normal clip.
 	MaxMode bool
+	// HasDuration says the request specified a custom target duration.
+	HasDuration bool
 	// VoiceStep names the voice enrolment step this route performs, when
 	// it is one; see the VoiceStep constants.
 	VoiceStep string
@@ -171,6 +178,64 @@ type SunoGatewayRoute struct {
 	// VoiceSourceRecordingID is the source recording GET /v0/voices/phrase
 	// names through voice_recording_id, when it does.
 	VoiceSourceRecordingID string
+}
+
+// baseFeatureKey names the fine-grained base capability of this route,
+// falling back to Operation when FeatureKey is unset.
+func (r SunoGatewayRoute) baseFeatureKey() string {
+	return firstNonEmpty(strings.TrimSpace(r.FeatureKey), strings.TrimSpace(r.Operation))
+}
+
+// optionalPlanFeatures lists plan-gated modifiers carried by this request that
+// may trigger a 403 plan-lacks-feature refusal on accounts that otherwise
+// support the base operation.
+func (r SunoGatewayRoute) optionalPlanFeatures() []string {
+	var feats []string
+	if r.MaxMode {
+		feats = append(feats, "max_mode")
+	}
+	if r.HasDuration {
+		feats = append(feats, "custom_duration")
+	}
+	if r.AffinityType == SunoResourceVoice {
+		feats = append(feats, "voice_generate")
+	}
+	if r.Operation == "stems" && (r.StemMode == "twelve" || r.StemMode == "extract") {
+		feats = append(feats, "stems:"+r.StemMode)
+	}
+	return feats
+}
+
+// RequiredFeatures returns every capability key an account must not have
+// marked unsupported in order to serve this route.
+func (r SunoGatewayRoute) RequiredFeatures() []string {
+	opt := r.optionalPlanFeatures()
+	base := r.baseFeatureKey()
+	if base == "" {
+		return opt
+	}
+	out := make([]string, 0, 1+len(opt))
+	out = append(out, base)
+	return append(out, opt...)
+}
+
+// PlanBlockKey returns the capability key to record in
+// suno_unsupported_op:{accountID} when Suno refuses this route with 403
+// planLacksFeature. When exactly one optional plan-gated modifier is present,
+// only that modifier is blocked so the base operation (e.g. normal "generate")
+// stays usable. When multiple optional modifiers are present together, it is
+// ambiguous which one caused the refusal, so "" is returned (failover without
+// blocking).
+func (r SunoGatewayRoute) PlanBlockKey() string {
+	opt := r.optionalPlanFeatures()
+	switch len(opt) {
+	case 0:
+		return r.baseFeatureKey()
+	case 1:
+		return opt[0]
+	default:
+		return ""
+	}
 }
 
 // SunoGatewayRequest represents an incoming /v0/ HTTP request from a client.
@@ -745,7 +810,13 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		UserAgent:      req.UserAgent,
 	})
 
-	if lastResp != nil && lastResp.StatusCode > 0 {
+	// Only pass through upstream responses that belong to the client's own
+	// request (e.g. 400/422 validation or moderation) or explicit gateway-owned
+	// errors (e.g. captcha_required). Upstream account faults (401 expired
+	// session, 402 out of credits, 429 rate limit, 403 plan restriction, 5xx)
+	// must never leak raw status codes or Suno credit wording to clients.
+	if run.LastErr != nil && lastResp != nil && lastResp.StatusCode > 0 &&
+		(run.LastErr.Scope == ScopeRequest || (run.LastErr.Scope == ScopeGateway && gatewayErrorCodes[run.LastErr.UpstreamCode])) {
 		ct := lastResp.ContentType
 		if ct == "" {
 			ct = "application/json"
@@ -755,6 +826,12 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			ContentType: ct,
 			Body:        lastResp.Body,
 			RequestID:   reqID,
+		}
+	}
+	if run.LastErr != nil {
+		switch run.LastErr.ErrType {
+		case UsageErrNoAccount, UsageErrOutOfCredits, UsageErrRateLimited, UsageErrAuthFailed:
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "account_unavailable", "No eligible upstream Suno account available")
 		}
 	}
 	return v0ErrorResponse(reqID, http.StatusBadGateway, "upstream_error", "Upstream Suno request failed")
@@ -1058,7 +1135,8 @@ func (uc *SunoGatewayUsecase) coolOutOfCredits(ctx context.Context, accID uuid.U
 // is intentionally NOT consulted here: accounts are scheduled optimistically
 // and cooled/failed over on an actual upstream 402 response.
 func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoAccount, groupID *uuid.UUID, route SunoGatewayRoute, now time.Time) []*SunoAccount {
-	cap, operation := route.Capability, route.Operation
+	cap := route.Capability
+	requiredFeatures := route.RequiredFeatures()
 
 	// Pre-filter purely in memory before making any Redis calls so inactive,
 	// cooling, wrong-group, model-lacking, or driver-incompatible accounts do
@@ -1098,7 +1176,7 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 	eligible := make([]*SunoAccount, 0, len(pre))
 	for _, a := range pre {
 		if uc.state != nil {
-			if ops, err := uc.state.UnsupportedOperations(ctx, a.ID); err == nil && slices.Contains(ops, operation) {
+			if ops, err := uc.state.UnsupportedOperations(ctx, a.ID); err == nil && hasAnyUnsupportedFeature(ops, requiredFeatures) {
 				continue
 			}
 			actualMV, _ := ResolveAccountModel(a, route.Model, route.RequiredModel)
@@ -1109,6 +1187,18 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 		eligible = append(eligible, a)
 	}
 	return orderAccountsByGroup(ctx, uc.groups, groupID, eligible)
+}
+
+func hasAnyUnsupportedFeature(blocked, required []string) bool {
+	if len(blocked) == 0 || len(required) == 0 {
+		return false
+	}
+	for _, feat := range required {
+		if slices.Contains(blocked, feat) {
+			return true
+		}
+	}
+	return false
 }
 
 // orderAccountsByGroup orders already-eligible accounts according to the
@@ -1375,9 +1465,13 @@ func v0ErrorResponse(reqID string, status int, code, message string) *SunoGatewa
 func trimErr(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) > 512 {
-		return s[:512]
+		cut := 512
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
 	}
-	return s
+	return strings.ToValidUTF8(s, "")
 }
 
 // --- Local task/clip fast-path & resource extraction ---

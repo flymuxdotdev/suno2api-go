@@ -224,7 +224,9 @@ func TestOIDCUserRefusesUnverifiedLocalAndAnyPermission(t *testing.T) {
 			plainVerifiedUser.Email: plainVerifiedUser,
 		},
 	}
-	uc := NewAuthUsecase(users, nil, nil, nil, nil, nil, nil, nil)
+	state := &fakeAuthStateRepo{}
+	keys := &fakeAdminAPIKeyRepo{}
+	uc := NewAuthUsecase(users, nil, nil, state, keys, nil, nil, nil)
 	s := &OIDCSettings{Issuer: "https://idp.example.com"}
 
 	// Unverified local account must not be auto-linked.
@@ -244,11 +246,18 @@ func TestOIDCUserRefusesUnverifiedLocalAndAnyPermission(t *testing.T) {
 		t.Fatalf("privileged account: err = %v, want ErrSSOAutoLinkForbidden", err)
 	}
 
-	// Verified plain user with zero permissions is auto-linked.
+	// Verified plain user with zero permissions is auto-linked, and all
+	// pre-existing sessions and personal admin API keys are revoked.
 	got, err := uc.oidcUser(context.Background(), s, &OIDCIdentity{
 		Subject: "sub-3", Email: plainVerifiedUser.Email, EmailVerified: true,
 	})
 	if err != nil || got.ID != plainVerifiedUser.ID || !users.addedIdentity {
 		t.Fatalf("plain verified user auto-link = %v, %v, added=%v", got, err, users.addedIdentity)
+	}
+	if len(state.revokedKeepHashes) != 1 || state.revokedKeepHashes[0] != "" {
+		t.Fatalf("revoked session keep hashes = %v; want all existing sessions revoked", state.revokedKeepHashes)
+	}
+	if len(keys.deletedAllFor) != 1 || keys.deletedAllFor[0] != plainVerifiedUser.ID {
+		t.Fatalf("deleted admin API keys for = %v; want [%s]", keys.deletedAllFor, plainVerifiedUser.ID)
 	}
 }

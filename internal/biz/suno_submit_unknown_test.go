@@ -255,3 +255,49 @@ func TestFailoverChargedAttemptsShareBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestAsyncSubmitUnknownOnCancelledContextDoesNotRedeliver(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	sf, _ := newSubmitUnknownFixture(t, 3, func(*SunoAccount) *SunoUpstreamResponse {
+		// Simulate ctx deadline firing while POST /api/generate/v2/ was in flight
+		// and driver converting the post-write timeout into submit_unknown.
+		cancel()
+		return submitUnknownAnswer()
+	}, "acc-1", "acc-2")
+
+	if err := sf.f.uc.SubmitClip(ctx, sf.payload); err != nil {
+		t.Fatalf("SubmitClip = %v; want nil so Asynq never redelivers a timed-out POST", err)
+	}
+	if got := sf.totalCalls(); got != 1 {
+		t.Fatalf("attempts = %d; want 1 when context is already cancelled", got)
+	}
+	if len(sf.queue.submits) != 1 {
+		t.Fatalf("submits = %d; want no delayed requeue", len(sf.queue.submits))
+	}
+	task, err := sf.tasks.Get(context.Background(), sf.payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown {
+		t.Fatalf("task = %+v err=%v; want unknown/submit_unknown", task, err)
+	}
+}
+
+func TestAsyncSubmitBudgetExhaustedRequeuesWithoutPenalizingAccount(t *testing.T) {
+	sf, accs := newSubmitUnknownFixture(t, 3, func(*SunoAccount) *SunoUpstreamResponse {
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusServiceUnavailable,
+			Body:       []byte(`{"error":"Insufficient time remaining","code":"submit_budget_exhausted"}`),
+		}
+	}, "acc-1", "acc-2")
+
+	if err := sf.f.uc.SubmitClip(context.Background(), sf.payload); err != nil {
+		t.Fatalf("SubmitClip = %v; want nil after safe requeue", err)
+	}
+	if got := sf.totalCalls(); got != 1 {
+		t.Fatalf("attempts = %d; want 1 (ActionRequeue stops round immediately)", got)
+	}
+	if len(sf.queue.submits) != 2 {
+		t.Fatalf("submits = %d; want a clean requeued attempt", len(sf.queue.submits))
+	}
+	assertAccountUntouched(t, sf.f, accs[0].ID)
+}

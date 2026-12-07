@@ -234,6 +234,9 @@ func executeFailover[T any](
 	roundAttempts := 0
 
 	for _, acc := range candidates {
+		if ctx.Err() != nil {
+			return res
+		}
 		res.Account = acc
 		attemptStart := nowFn()
 		roundAttempts++
@@ -272,12 +275,6 @@ func executeFailover[T any](
 			return res
 		}
 
-		// A cancelled context is never the account's fault.
-		if ctx.Err() != nil {
-			res.LastErr = fe
-			return res
-		}
-
 		res.LastErr = fe
 		if chargedFailureCode(fe.UpstreamCode) {
 			res.SawChargedFailure = true
@@ -286,6 +283,19 @@ func executeFailover[T any](
 		if fe.UpstreamCode == SunoCodeSubmitUnknown {
 			res.SawSubmitUnknown = true
 		}
+		if res.SawChargedFailure {
+			// At least one attempt already submitted and spent real credits
+			// upstream; never allow another delayed requeue round.
+			res.AnyRetryable = false
+		}
+
+		// A cancelled context is never the account's fault, but charged /
+		// submit_unknown flags above must still be preserved so callers
+		// settle the task as unknown rather than redelivering it.
+		if ctx.Err() != nil {
+			return res
+		}
+
 		if fe.RetryableLater {
 			res.AnyRetryable = true
 		}
@@ -296,8 +306,6 @@ func executeFailover[T any](
 			res.AnyRetryable = false
 		}
 		if res.SawChargedFailure {
-			// At least one attempt already submitted and spent real credits
-			// upstream; never allow another delayed requeue round.
 			res.AnyRetryable = false
 		}
 
@@ -401,7 +409,7 @@ func (uc *SunoGatewayUsecase) applyAccountEffect(ctx context.Context, acc *SunoA
 		uc.now(),
 		uc.currentTuning(ctx),
 		acc,
-		route.Operation,
+		route.PlanBlockKey(),
 		actualMV,
 		fe,
 		uc.coolOutOfCredits,
