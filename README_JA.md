@@ -10,6 +10,7 @@
   <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-15+-336791.svg" alt="PostgreSQL" height="20" /></a>
   <a href="https://redis.io/"><img src="https://img.shields.io/badge/Redis-7+-DC382D.svg" alt="Redis" height="20" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-Ready-2496ED.svg" alt="Docker" height="20" /></a>
+  <a href="#mcp-server"><img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-7C3AED.svg" alt="MCP Server" height="20" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License" height="20" /></a>
 </p>
 
@@ -53,6 +54,7 @@ Suno2API は、セルフホスト可能でマルチレプリカ構成に対応�
 - **上流アカウントプール管理** — 複数の Suno アカウント（Web OAuth / Clerk セッション）を一元管理し、オンデマンド JWT 更新、5 分間のクレジット・請求キャッシュ、ヘルスチェックに対応。ワンクリックで Cookie をエクスポートできる Chrome 拡張機能（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）も同梱。
 - **スマートスケジューリング＆フェイルオーバー** — 優先度・バランス選択、アカウントごとのプロキシ設定（HTTP/HTTPS/SOCKS5）、3 次元クールダウン（障害/レート制限・クレジット・独立した WAV ダウンロード枠）、後続操作を元アカウントへルーティングするリソースアフィニティに対応。
 - **統一 `/v0/` データプレーン＆ `Suno-API` 互換** — 音楽生成、カバー、延長（Extension）、フルソング、インフィル、マッシュアップ、ボーカル追加（Add Vocals）、伴奏追加（Add Instrumental）、ステム分離、MIDI 書き起こし、歌詞生成、スタイル拡張、波形取得・音声解析、歌詞アライメント、ロスレス/変換 WAV ダウンロード（移行済み外部 clip ID 対応）、効果音（Sounds）、音声（Speech）、オーディオ/MIDI アップロード、ボイスクローン（録音・生成クリップからの抽出に対応）を提供する `/v0/` スタイル REST API。さらに [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 互換レイヤー（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）とグローバルモデルマッピングも内蔵。
+- **スタンドアロン MCP サーバー** — ステートレスな **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) サーバー（[`cmd/mcp`](cmd/mcp)）を同梱し、最大 29 種の Suno ツール（生成、カバー、延長、ステム、MIDI、歌詞、波形・解析、ファイルアップロード、ボイスクローン、ブロッキング `task-wait`）を Claude Code や Cursor などの MCP クライアントへ公開（詳細は [MCP Server](#mcp-server) を参照）。
 - **非同期メディアパイプライン＆オブジェクトストレージ** — Asynq ワーカーによるノンブロッキング生成。生成された音声とカバー画像は S3 互換ストレージ（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等）に自動保存され、署名付き URL で配信。
 - **アカウント非依存ボイスクローン** — ゲートウェイ独自の `voice_id`（録音認証または `/v0/voices/from-audio` による生成クリップからの抽出）を管理し、元アカウントが利用できなくなった際も別の健全なアカウントへ自動でボイスを再構築。再構築時は **システム設定 → ボイスクローン** で設定したクローンプロバイダー（Volcengine（Doubao）または SiliconFlow（IndexTTS-2。リクエスト内でクローンし、プロバイダー側に音色を保存せず、サンプルの文字起こしも不要です。現在 zh/en に対応しています。他の言語で登録された音色は、再構築時に英語のフレーズで処理されます（音色は言語に依存しません）。既定は国際サイト `api.siliconflow.com` で、中国国内アカウントは設定でエンドポイントを変更できます））が Suno の検証フレーズを読み上げます。再構築 1 回あたりフレーズ 1 文の料金のみがかかります。
 - **クライアント API キー管理** — API キーの発行、グループ化、ローテーション、有効/無効化に対応し、キーごとの呼び出し統計、リクエスト単位の使用量ログと試行トレースを提供。ゲートウェイはクライアントに課金せず、キーにクォータはありません。
@@ -97,6 +99,7 @@ Suno2API は、セルフホスト可能でマルチレプリカ構成に対応�
 | データベース | PostgreSQL 15+（Atlas / Goose バージョン管理マイグレーション） |
 | キャッシュ・キュー | Redis 7+（Standalone / Sentinel / Cluster） |
 | オブジェクトストレージ | S3 互換ストレージ（RustFS、MinIO、AWS S3、R2、OSS、COS） |
+| MCP サーバー | ステートレス Streamable HTTP（`modelcontextprotocol/go-sdk`）、18 / 29 Suno ツール |
 
 ---
 
@@ -125,6 +128,82 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 - **New API タスクプラグイン**：公式の New API タスクプラグイン（[`plugins/new-api/`](plugins/new-api/README.md)、[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) でも配布）を同梱しており、`/v0/` API 全機能、OpenAI Responses プロトコル、操作別の課金連携、`new_api` カスケード転送に対応しています。
 - **課金は呼び出し側で**：`/v0/` API はクレジットを通知しません（ヘッダーも追加のクレジット/使用量 JSON フィールドもなし）。各タスクの結果（操作の種類と完了したクリップ数）に基づいて課金してください。管理画面の使用量ログとダッシュボードには、各生成で消費された上流クレジットが引き続き表示されます。
 - **API ドキュメント**：完全な OpenAPI 仕様は [`openapi.yaml`](openapi.yaml) に生成されており、起動後は `/swagger` から参照できます（要ログイン）。
+
+---
+
+## MCP Server
+
+Suno2API には `/v0/` ゲートウェイ前段で動作するスタンドアロン・ステートレスな **Streamable HTTP** MCP サーバー（[`cmd/mcp`](cmd/mcp)、[`Dockerfile.mcp`](Dockerfile.mcp)）が含まれており、Claude Code、Cursor、Windsurf などの AI エージェントから Suno の音楽生成・編集・待機・ダウンロードを直接実行できます。
+
+- **認証パススルー**：MCP サーバー側に API キーは保存しません。各ツール呼び出しはクライアントが送る `Authorization: Bearer <api_key>` ヘッダーを上流の `/v0/` ゲートウェイへそのまま転送します。
+- **ツールプロファイル**：
+  - `gateway` *（デフォルト、18 ツール）* — `suno2api-go` 直接接続および New API 中継（[`plugins/new-api/`](plugins/new-api/README.md)）の双方で共通利用可能：`audio-create`、`audio-covers-create`、`audio-extensions-create`、`audio-full-song`、`audio-infill-create`、`audio-mashups-create`、`audio-vocals-create`、`audio-instrumental-create`、`audio-stems-create`、`audio-midi`、`sounds-create`、`speech-create`、`voice-from-audio`、`lyrics-create`、`styles-upsample`、`task-retrieve`、`task-wait`、`audio-download`。
+  - `direct` *（29 ツール）* — `suno2api-go` 直結専用の 11 ツールを追加：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`。
+  - `audio-create` → `task-wait` → 後続編集/ダウンロードの手順を案内する `getting-started` プロンプトも内蔵しています。
+
+### MCP サーバーの起動
+
+**Docker の場合：**
+
+```bash
+docker build -f Dockerfile.mcp -t suno2api-mcp .
+
+docker run -d --name suno2api-mcp \
+  -p 8090:8090 \
+  -e SUNO2API_MCP_UPSTREAM_URL='http://suno2api:8000' \
+  -e SUNO2API_MCP_PROFILE='direct' \
+  suno2api-mcp
+```
+
+**ソースからビルドして起動する場合：**
+
+```bash
+make build-mcp
+
+SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
+SUNO2API_MCP_PROFILE='direct' \
+./bin/suno2api-mcp
+```
+
+MCP エンドポイントは `http://127.0.0.1:8090/mcp` で待ち受け、`GET /health` でヘルスチェックを提供します（CLI：`./bin/suno2api-mcp healthcheck`）。
+
+### MCP クライアントからの接続
+
+**Claude Code：**
+
+```bash
+claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
+  --header "Authorization: Bearer <your-api-key>"
+```
+
+**Cursor / 汎用 Streamable HTTP MCP クライアント設定：**
+
+```json
+{
+  "mcpServers": {
+    "suno": {
+      "url": "http://127.0.0.1:8090/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-api-key>"
+      }
+    }
+  }
+}
+```
+
+### MCP 環境変数
+
+すべての設定は環境変数または CLI フラグで指定可能です（一覧は `./bin/suno2api-mcp -h` を参照）：
+
+| 環境変数 | デフォルト | 説明 |
+|----------|------------|------|
+| `SUNO2API_MCP_ADDR` | `:8090` | HTTP 待受アドレス |
+| `SUNO2API_MCP_PATH` | `/mcp` | Streamable HTTP MCP エンドポイントパス |
+| `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | 上流 `/v0/` ベース URL（`suno2api-go` または New API 中継） |
+| `SUNO2API_MCP_PROFILE` | `gateway` | ツールプロファイル：`gateway`（18 ツール）または `direct`（29 ツール） |
+| `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | `task-wait` / `audio-wait` の最大待機時間とポーリング間隔 |
+| `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | `initialize` や `tools/list` を含むすべての MCP HTTP リクエストで `Authorization: Bearer` を必須にする |
+| `SUNO2API_MCP_CORS_ORIGINS` | `*` | 許可する CORS オリジン（`*`、カンマ区切り、空で無効化） |
 
 ---
 

@@ -10,6 +10,7 @@
   <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-15+-336791.svg" alt="PostgreSQL" height="20" /></a>
   <a href="https://redis.io/"><img src="https://img.shields.io/badge/Redis-7+-DC382D.svg" alt="Redis" height="20" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-Ready-2496ED.svg" alt="Docker" height="20" /></a>
+  <a href="#mcp-server"><img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-7C3AED.svg" alt="MCP Server" height="20" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License" height="20" /></a>
 </p>
 
@@ -53,6 +54,7 @@ Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a si
 - **Upstream Account Pool** — Centrally manage multiple Suno accounts (web OAuth / Clerk sessions) with on-demand JWT refresh, 5-minute billing/credit cache, health tracking, and a companion Chrome extension ([`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)) for exporting account cookies.
 - **Smart Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), three-dimensional cooldowns (fault/rate-limit, credits, and independent WAV download quota), and resource affinity routing so follow-up operations stay on the owning account.
 - **Unified `/v0/` Data Plane & `Suno-API` Compatibility** — Clean `/v0/`-style REST API covering music generation, covers, extensions, full-song, infill, mashups, add vocals, add instrumental, stems, MIDI transcription, lyrics generation, style upsampling, audio waveform & analysis, lyrics alignment, lossless/transcoded WAV downloads (including external migrated clip IDs), sounds, speech, audio/MIDI uploads, and voice cloning (from recordings or generated clips). Also provides a built-in [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) compatible layer (`/suno/submit/{action}`, `/suno/fetch`, `/suno/fetch/{id}`) with gateway-wide global model mapping.
+- **Standalone MCP Server** — Stateless **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) server ([`cmd/mcp`](cmd/mcp)) exposing up to 29 Suno tools (generation, covers, extensions, stems, MIDI, lyrics, waveform/analysis, uploads, voice cloning, and blocking `task-wait`) for Claude Code, Cursor, and any MCP client — see [MCP Server](#mcp-server).
 - **Async Clip Pipeline & Object Storage** — Non-blocking generation powered by Asynq background workers; generated audio and cover art are ingested into any S3-compatible object store (RustFS, MinIO, AWS S3, Cloudflare R2, OSS, COS) and served via presigned URLs.
 - **Account-Independent Voice Cloning** — Gateway-managed voice IDs (from verified recordings or extracted from generated clips via `/v0/voices/from-audio`) outlive individual upstream accounts and automatically rebuild onto another healthy account when the original account becomes unavailable. The cloning provider configured under **System Settings → Voice Cloning** reads Suno's verification phrase for a rebuild: Volcengine (Doubao) or SiliconFlow (IndexTTS-2, cloned in-request with nothing kept on the provider's side and no transcript of the sample wanted; it clones in zh and en, and a voice recorded in another language is rebuilt with an English phrase, since a voice is its timbre whatever was said; the international endpoint `api.siliconflow.com` by default, changeable for a `.cn` account). Each rebuild is billed for one phrase.
 - **Client API Keys** — Issue, group, rotate, enable, and disable client API keys, with per-key call statistics, per-request usage logs and attempt-level tracing. The gateway charges no client: keys have no quotas.
@@ -97,6 +99,7 @@ Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a si
 | Database | PostgreSQL 15+ (versioned Atlas / Goose migrations) |
 | Cache / Queue | Redis 7+ (Standalone / Sentinel / Cluster) |
 | Object Storage | S3-compatible (RustFS, MinIO, AWS S3, R2, OSS, COS) |
+| MCP Server | Stateless Streamable HTTP (`modelcontextprotocol/go-sdk`), 18 / 29 Suno tools |
 
 ---
 
@@ -125,6 +128,82 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 - **New API Task Plugin**: Ships an official New API task plugin ([`plugins/new-api/`](plugins/new-api/README.md), also published on [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases)) exposing the full `/v0/` API, OpenAI Responses protocol, operation-aware billing facts, and `new_api` upstream cascading.
 - **Billing Is Yours**: The `/v0/` API reports no credits (no header, no extra credit/usage JSON fields). Bill from the outcome of each task: the operation and the clips that completed. The admin usage logs and dashboard still show the upstream credits each generation cost.
 - **API Documentation**: Full OpenAPI documentation is generated in [`openapi.yaml`](openapi.yaml) and served interactively at `/swagger` (requires an authenticated admin session).
+
+---
+
+## MCP Server
+
+Suno2API ships a standalone, stateless **Streamable HTTP** MCP server ([`cmd/mcp`](cmd/mcp), [`Dockerfile.mcp`](Dockerfile.mcp)) in front of the `/v0/` gateway so AI coding assistants and agents (Claude Code, Cursor, Windsurf, etc.) can generate, edit, poll, and download Suno music directly.
+
+- **Pass-Through Auth**: No API key is stored on the MCP server — every tool call forwards the client's `Authorization: Bearer <api_key>` header straight to the upstream `/v0/` gateway.
+- **Tool Profiles**:
+  - `gateway` *(default, 18 tools)* — Works identically with both direct `suno2api-go` and New API relays ([`plugins/new-api/`](plugins/new-api/README.md)): `audio-create`, `audio-covers-create`, `audio-extensions-create`, `audio-full-song`, `audio-infill-create`, `audio-mashups-create`, `audio-vocals-create`, `audio-instrumental-create`, `audio-stems-create`, `audio-midi`, `sounds-create`, `speech-create`, `voice-from-audio`, `lyrics-create`, `styles-upsample`, `task-retrieve`, `task-wait`, `audio-download`.
+  - `direct` *(29 tools)* — Adds 11 direct `suno2api-go` tools: `audio-retrieve`, `audio-wait`, `audio-analysis`, `audio-lyrics-alignment`, `audio-waveform`, `file-create`, `file-retrieve`, `audio-upload`, `midi-upload`, `voice-retrieve`, `voice-phrase`.
+  - Also includes a `getting-started` prompt guiding agents through `audio-create` → `task-wait` → follow-up/download.
+
+### Start the MCP Server
+
+**Docker:**
+
+```bash
+docker build -f Dockerfile.mcp -t suno2api-mcp .
+
+docker run -d --name suno2api-mcp \
+  -p 8090:8090 \
+  -e SUNO2API_MCP_UPSTREAM_URL='http://suno2api:8000' \
+  -e SUNO2API_MCP_PROFILE='direct' \
+  suno2api-mcp
+```
+
+**From Source:**
+
+```bash
+make build-mcp
+
+SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
+SUNO2API_MCP_PROFILE='direct' \
+./bin/suno2api-mcp
+```
+
+The MCP endpoint listens on `http://127.0.0.1:8090/mcp` and exposes a health probe at `GET /health` (CLI: `./bin/suno2api-mcp healthcheck`).
+
+### Connect an MCP Client
+
+**Claude Code:**
+
+```bash
+claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
+  --header "Authorization: Bearer <your-api-key>"
+```
+
+**Cursor / generic Streamable HTTP MCP config:**
+
+```json
+{
+  "mcpServers": {
+    "suno": {
+      "url": "http://127.0.0.1:8090/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-api-key>"
+      }
+    }
+  }
+}
+```
+
+### MCP Environment Variables
+
+All options can be passed as environment variables or CLI flags (run `./bin/suno2api-mcp -h` for the full list):
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SUNO2API_MCP_ADDR` | `:8090` | HTTP listen address |
+| `SUNO2API_MCP_PATH` | `/mcp` | Streamable HTTP MCP endpoint path |
+| `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | Upstream `/v0/` base URL (`suno2api-go` or New API relay) |
+| `SUNO2API_MCP_PROFILE` | `gateway` | Tool profile: `gateway` (18 tools) or `direct` (29 tools) |
+| `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | Max wait duration and polling interval for `task-wait` / `audio-wait` |
+| `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | Require `Authorization: Bearer` on all MCP HTTP calls including `initialize` and `tools/list` |
+| `SUNO2API_MCP_CORS_ORIGINS` | `*` | Allowed CORS origins (`*`, comma-separated list, or empty to disable) |
 
 ---
 

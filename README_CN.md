@@ -10,6 +10,7 @@
   <a href="https://www.postgresql.org/"><img src="https://img.shields.io/badge/PostgreSQL-15+-336791.svg" alt="PostgreSQL" height="20" /></a>
   <a href="https://redis.io/"><img src="https://img.shields.io/badge/Redis-7+-DC382D.svg" alt="Redis" height="20" /></a>
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-Ready-2496ED.svg" alt="Docker" height="20" /></a>
+  <a href="#mcp-server"><img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-7C3AED.svg" alt="MCP Server" height="20" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License" height="20" /></a>
 </p>
 
@@ -53,6 +54,7 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 - **上游账号池管理** — 集中管理多个 Suno 账号（Web OAuth / Clerk 会话），支持按需自动刷新 JWT、5 分钟按需积分与账单缓存、健康度监控，并附带配套 Chrome 扩展（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）一键导出账号 Cookie。
 - **智能调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、三维度账号冷却（故障/限流、积分、独立 WAV 下载配额），以及资源亲和路由（后续操作自动路由回原账号）。
 - **统一 `/v0/` 数据面与 `Suno-API` 协议兼容** — 提供统一的 `/v0/` 风格异步 REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、加人声（Add Vocals）、加伴奏（Add Instrumental）、分轨（Stems）、MIDI 转录、歌词生成、风格扩写、音频波形与分析、歌词对齐、无损/转码 WAV 下载（兼容外部迁移 clip ID）、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆（支持录音录入与从生成歌曲提取）；同时内置 [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 兼容协议（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）及全局模型映射。
+- **独立 MCP Server** — 内置无状态 **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) 服务（[`cmd/mcp`](cmd/mcp)），提供多达 29 个 Suno 工具（音乐生成、翻唱、续写、分轨、MIDI、歌词、波形与分析、文件上传、音色克隆及阻塞式 `task-wait`），可直接接入 Claude Code、Cursor 等任意 MCP 客户端，详见 [MCP Server](#mcp-server)。
 - **异步媒体管线与对象存储** — 基于 Asynq 后台队列实现非阻塞生成；生成的音频与封面自动转存至任意 S3 兼容对象存储（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等），通过预签名 URL 分发。
 - **跨账号音色克隆** — 网关独立维护 `voice_id`（支持录音验证创建或通过 `/v0/voices/from-audio` 从生成歌曲提取），当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。重建时由「系统设置 → 音色克隆」配置的克隆服务商读出 Suno 验证短语，可选火山引擎（豆包）或 SiliconFlow（IndexTTS-2，请求内克隆、不在服务商侧保留音色、不需要样本的文字转写；目前克隆中/英两种语言，其他语种登记的音色在重建时改用英文短语（音色与语言无关）；默认使用国际站 `api.siliconflow.com`，国内站账号可在设置中改端点）；每次重建只按一条短语计费。
 - **客户端 API Key 管理** — 支持签发、分组、轮换、启停客户端 API Key，提供每个 Key 的调用统计、逐请求的用量日志与重试链路追踪。网关不向客户计费，Key 没有配额。
@@ -97,6 +99,7 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 | 数据库 | PostgreSQL 15+（Atlas / Goose 版本化迁移） |
 | 缓存与队列 | Redis 7+（Standalone / Sentinel / Cluster） |
 | 对象存储 | 任意 S3 兼容存储（RustFS、MinIO、AWS S3、R2、OSS、COS） |
+| MCP 服务 | 无状态 Streamable HTTP（`modelcontextprotocol/go-sdk`），18 / 29 个 Suno 工具 |
 
 ---
 
@@ -125,6 +128,82 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 - **New API 任务插件**：官方提供开箱即用的 New API 任务插件（详见 [`plugins/new-api/`](plugins/new-api/README.zh-CN.md)，同时随 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 发布），完整支持 `/v0/` 协议、OpenAI Responses 协议、按操作维度计费以及 `new_api` 级联上游转发。
 - **计费由调用方负责**：`/v0/` 接口不上报积分（没有响应头，也不加额外的积分/额度 JSON 字段）。请按每个任务的结果计费：是什么操作、完成了几条 clip。管理后台的用量日志和看板仍会显示每次生成消耗的上游积分。
 - **接口文档**：完整 OpenAPI 文档位于 [`openapi.yaml`](openapi.yaml)，服务运行后可通过 `/swagger` 在线查看（需登录管理后台）。
+
+---
+
+## MCP Server
+
+Suno2API 内置独立的无状态 **Streamable HTTP** MCP 服务（[`cmd/mcp`](cmd/mcp)、[`Dockerfile.mcp`](Dockerfile.mcp)），对接 `/v0/` 网关，让 Claude Code、Cursor、Windsurf 等 AI 助手与 Agent 可直接生成、编辑、轮询并下载 Suno 音乐。
+
+- **密钥透传**：MCP 服务端不保存任何 API Key，每次工具调用都会将客户端携带的 `Authorization: Bearer <api_key>` 原样透传至上游 `/v0/` 网关。
+- **工具集档位（Profile）**：
+  - `gateway` *（默认，18 个工具）* — 同时兼容直连 `suno2api-go` 与 New API 中转（[`plugins/new-api/`](plugins/new-api/README.zh-CN.md)）：`audio-create`、`audio-covers-create`、`audio-extensions-create`、`audio-full-song`、`audio-infill-create`、`audio-mashups-create`、`audio-vocals-create`、`audio-instrumental-create`、`audio-stems-create`、`audio-midi`、`sounds-create`、`speech-create`、`voice-from-audio`、`lyrics-create`、`styles-upsample`、`task-retrieve`、`task-wait`、`audio-download`。
+  - `direct` *（29 个工具）* — 额外开启 11 个直连 `suno2api-go` 专属工具：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`。
+  - 内置 `getting-started` Prompt，引导 Agent 按 `audio-create` → `task-wait` → 后续编辑/下载的流程调用。
+
+### 启动 MCP Server
+
+**Docker 启动：**
+
+```bash
+docker build -f Dockerfile.mcp -t suno2api-mcp .
+
+docker run -d --name suno2api-mcp \
+  -p 8090:8090 \
+  -e SUNO2API_MCP_UPSTREAM_URL='http://suno2api:8000' \
+  -e SUNO2API_MCP_PROFILE='direct' \
+  suno2api-mcp
+```
+
+**源码编译启动：**
+
+```bash
+make build-mcp
+
+SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
+SUNO2API_MCP_PROFILE='direct' \
+./bin/suno2api-mcp
+```
+
+服务默认监听 `http://127.0.0.1:8090/mcp`，并提供 `GET /health` 健康检查接口（命令行探活：`./bin/suno2api-mcp healthcheck`）。
+
+### 客户端接入示例
+
+**Claude Code：**
+
+```bash
+claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
+  --header "Authorization: Bearer <your-api-key>"
+```
+
+**Cursor / 通用 Streamable HTTP MCP 客户端配置：**
+
+```json
+{
+  "mcpServers": {
+    "suno": {
+      "url": "http://127.0.0.1:8090/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-api-key>"
+      }
+    }
+  }
+}
+```
+
+### MCP 常用环境变量
+
+所有配置项同时支持环境变量与命令行参数（运行 `./bin/suno2api-mcp -h` 查看全部参数）：
+
+| 环境变量 | 默认值 | 说明 |
+|----------|--------|------|
+| `SUNO2API_MCP_ADDR` | `:8090` | HTTP 监听地址 |
+| `SUNO2API_MCP_PATH` | `/mcp` | Streamable HTTP MCP 端点路径 |
+| `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | 上游 `/v0/` 网关地址（`suno2api-go` 或 New API 中转） |
+| `SUNO2API_MCP_PROFILE` | `gateway` | 工具集档位：`gateway`（18 个工具）或 `direct`（29 个工具） |
+| `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | `task-wait` / `audio-wait` 最大等待时间与轮询间隔 |
+| `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | 是否对包括 `initialize` 和 `tools/list` 在内的所有 HTTP 请求强制校验 `Authorization: Bearer` |
+| `SUNO2API_MCP_CORS_ORIGINS` | `*` | 允许的 CORS 来源（`*`、逗号分隔列表，或留空关闭） |
 
 ---
 
