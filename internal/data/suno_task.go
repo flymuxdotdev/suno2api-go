@@ -250,16 +250,6 @@ func toSchemaTaskResult(r *biz.SunoTaskResult) *schema.SunoTaskResult {
 		return nil
 	}
 	out := &schema.SunoTaskResult{}
-	if r.VoiceRecording != nil {
-		out.VoiceRecording = &schema.SunoTaskVoiceRecordingResult{
-			ID:               r.VoiceRecording.ID,
-			Status:           r.VoiceRecording.Status,
-			SourceClipID:     r.VoiceRecording.SourceClipID,
-			VoiceRecordingID: r.VoiceRecording.VoiceRecordingID,
-			VocalStartS:      r.VoiceRecording.VocalStartS,
-			VocalEndS:        r.VoiceRecording.VocalEndS,
-		}
-	}
 	if r.Voice != nil {
 		out.Voice = &schema.SunoTaskVoiceResult{
 			ID:          r.Voice.ID,
@@ -327,16 +317,6 @@ func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
 		return nil
 	}
 	out := &biz.SunoTaskResult{}
-	if r.VoiceRecording != nil {
-		out.VoiceRecording = &biz.SunoTaskVoiceRecordingResult{
-			ID:               r.VoiceRecording.ID,
-			Status:           r.VoiceRecording.Status,
-			SourceClipID:     r.VoiceRecording.SourceClipID,
-			VoiceRecordingID: r.VoiceRecording.VoiceRecordingID,
-			VocalStartS:      r.VoiceRecording.VocalStartS,
-			VocalEndS:        r.VoiceRecording.VocalEndS,
-		}
-	}
 	if r.Voice != nil {
 		out.Voice = &biz.SunoTaskVoiceResult{
 			ID:          r.Voice.ID,

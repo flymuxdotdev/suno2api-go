@@ -324,6 +324,37 @@ service SettingService {
   }
 }
 
+// SystemService reports running build info, checks GitHub releases, and
+// optionally updates/restarts standalone release binaries.
+service SystemService {
+  // CheckSystemUpdate compares the running version against the latest GitHub
+  // release (cached in Redis). Needs setting:read.
+  rpc CheckSystemUpdate(CheckSystemUpdateRequest) returns (SystemUpdateInfo) {
+    option (google.api.http) = {get: "/api/admin/system/update"};
+  }
+
+  // ApplySystemUpdate downloads, verifies (SHA256SUMS.txt), and atomically
+  // replaces the running standalone binary. Needs system:update and
+  // update.self_update_enabled=true on a non-container binary build.
+  rpc ApplySystemUpdate(google.protobuf.Empty) returns (SystemUpdateResult) {
+    option (google.api.http) = {
+      post: "/api/admin/system/update"
+      body: "*"
+    };
+  }
+
+  // RestartSystem triggers a graceful SIGTERM shutdown so systemd or another
+  // supervisor starts the newly installed binary after draining tasks.
+  // Needs system:update and update.self_update_enabled=true on a non-container
+  // binary build.
+  rpc RestartSystem(google.protobuf.Empty) returns (SystemRestartReply) {
+    option (google.api.http) = {
+      post: "/api/admin/system/restart"
+      body: "*"
+    };
+  }
+}
+
 message AuthConfig {
   bool registration_enabled = 1;
   bool email_verification_required = 2;
@@ -808,4 +839,49 @@ message CreateAdminApiKeyReply {
 
 message DeleteAdminApiKeyRequest {
   string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message CheckSystemUpdateRequest {
+  // Bypass the Redis cache and query GitHub immediately.
+  bool force = 1;
+}
+
+message ReleaseInfo {
+  string tag_name = 1;
+  string name = 2;
+  string body = 3;
+  string html_url = 4;
+  google.protobuf.Timestamp published_at = 5;
+  bool prerelease = 6;
+}
+
+message SystemUpdateInfo {
+  string current_version = 1;
+  string latest_version = 2;
+  bool has_update = 3;
+  // "source", "container", or "binary".
+  string build_channel = 4;
+  // True only when build_channel == "binary", not inside a container, and
+  // update.self_update_enabled is true.
+  bool can_self_update = 5;
+  // True when an update has already been installed on disk and awaits restart.
+  bool restart_required = 6;
+  bool cached = 7;
+  google.protobuf.Timestamp checked_at = 8;
+  string warning = 9;
+  string docker_image = 10;
+  string mcp_docker_image = 11;
+  ReleaseInfo release = 12;
+}
+
+message SystemUpdateResult {
+  string previous_version = 1;
+  string installed_version = 2;
+  bool restart_required = 3;
+  string message = 4;
+}
+
+message SystemRestartReply {
+  string status = 1;
+  string message = 2;
 }

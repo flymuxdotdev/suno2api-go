@@ -13,6 +13,12 @@ import (
 	"github.com/google/uuid"
 )
 
+// maxSubmitGatewayFailures caps consecutive gateway-local requeues
+// (storage_error, storage_unavailable, captcha_solve_failed, transient file
+// lookup errors) so persistent misconfigurations fail fast with the real cause
+// instead of looping until SubmitTimeout.
+const maxSubmitGatewayFailures = 3
+
 type driverStageObserverKey struct{}
 
 // DriverStageFunc receives real-time stage updates from upstream drivers
@@ -267,6 +273,11 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 			return nil
 		}
 		if retryErr != nil {
+			payload.GatewayFailures++
+			if payload.GatewayFailures >= maxSubmitGatewayFailures {
+				uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrUpstreamError, retryErr.Error(), ClipErrStageFile)
+				return nil
+			}
 			return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit could not resolve upload file: %w", retryErr))
 		}
 	}
@@ -524,8 +535,14 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		return nil
 	}
 	if run.LastErr != nil && run.LastErr.Action == ActionRequeue && !run.SawChargedFailure {
+		payload.GatewayFailures++
+		if payload.GatewayFailures >= maxSubmitGatewayFailures {
+			uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, ClipErrStageUpstream)
+			return nil
+		}
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the gateway to recover (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
+	payload.GatewayFailures = 0
 	// Suno refused the model on the voice's account, which is now blocked
 	// for it: the next try resolves the voice again and moves it to an
 	// account that serves the model.
@@ -533,10 +550,19 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		!run.SawChargedFailure && !payload.DeadlineAt.IsZero() {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit waiting for the voice to move (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
-	if run.AnyRetryable && !run.SawChargedFailure && !payload.DeadlineAt.IsZero() {
+	payload.AccountFailures += run.AccountFailures
+	failoverLimit := uc.currentTuning(ctx).FailoverAttempts
+	if failoverLimit <= 0 {
+		failoverLimit = DefaultSunoTuning().FailoverAttempts
+	}
+	if run.AnyRetryable && !run.SawChargedFailure && !payload.DeadlineAt.IsZero() && payload.AccountFailures < failoverLimit {
 		return uc.waitForSubmit(ctx, payload, fmt.Errorf("suno submit transient failure (%s): %s", lastErrType, trimErr(lastErrMsg)))
 	}
-	uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, ClipErrStageUpstream)
+	errStage := ClipErrStageUpstream
+	if run.LastErr != nil && run.LastErr.UpstreamCode == "file_not_found" {
+		errStage = ClipErrStageFile
+	}
+	uc.failSubmittedTask(ctx, payload, attempts, run.Account, lastErrType, lastErrMsg, errStage)
 	return nil
 }
 

@@ -214,6 +214,13 @@ export function ObjectStorageSettingsForm({
                     nextProvider === storedProvider ? settings.endpoint : '',
                     { shouldDirty: true }
                   )
+                  form.setValue(
+                    'publicEndpoint',
+                    nextProvider === storedProvider
+                      ? settings.publicEndpoint
+                      : '',
+                    { shouldDirty: true }
+                  )
                   setTested(null)
                 }}
                 disabled={readOnly}

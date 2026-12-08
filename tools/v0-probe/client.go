@@ -234,20 +234,13 @@ type v0VoiceResp struct {
 }
 
 type v0TaskResp struct {
-	ID        string           `json:"id"`
-	Status    string           `json:"status"`
-	Operation string           `json:"operation"`
-	Error     *string          `json:"error"`
-	Clips     []v0ClipResp     `json:"clips"`
-	Stems     *v0StemGroupResp `json:"stems"`
-	MIDI      *v0MIDIResp      `json:"midi"`
-	VoiceRec  *struct {
-		// ID is the processed recording clip; VoiceRecordingID is what the
-		// phrase, verification and voice routes take.
-		ID               string `json:"id"`
-		Status           string `json:"status"`
-		VoiceRecordingID string `json:"voice_recording_id"`
-	} `json:"voice_recording"`
+	ID         string            `json:"id"`
+	Status     string            `json:"status"`
+	Operation  string            `json:"operation"`
+	Error      *string           `json:"error"`
+	Clips      []v0ClipResp      `json:"clips"`
+	Stems      *v0StemGroupResp  `json:"stems"`
+	MIDI       *v0MIDIResp       `json:"midi"`
 	Voice      *v0VoiceResp      `json:"voice"`
 	MIDIUpload *v0MIDIUploadResp `json:"midi_upload"`
 }

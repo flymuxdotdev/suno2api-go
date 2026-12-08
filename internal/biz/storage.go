@@ -264,6 +264,9 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 	if err := checkURL("publicEndpoint", out.PublicEndpoint); err != nil {
 		return ObjectStorageSettingsInput{}, err
 	}
+	if out.Provider == ObjectStorageProviderQiniuKodo && isQiniuUploadOnlyHost(out.PublicEndpoint) {
+		return ObjectStorageSettingsInput{}, Invalid("publicEndpoint must be a bound download/CDN domain, not a Qiniu upload endpoint")
+	}
 	if out.Bucket != "" && !validS3BucketName(out.Bucket) {
 		return ObjectStorageSettingsInput{}, Invalid("bucket must be a valid bucket name (3-63 lowercase letters, digits, dots or hyphens)")
 	}
@@ -330,6 +333,33 @@ func hasDotDotSegment(p string) bool {
 
 func normalizeObjectStorageEndpoint(raw string) string {
 	return strings.TrimRight(strings.TrimSpace(raw), "/")
+}
+
+// isQiniuUploadOnlyHost reports whether raw points at a known Qiniu upload-only
+// host (which rejects GET object downloads and must never be configured as
+// publicEndpoint).
+func isQiniuUploadOnlyHost(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return false
+	}
+	if host == "qiniup.com" || strings.HasSuffix(host, ".qiniup.com") {
+		return true
+	}
+	if strings.HasSuffix(host, ".qbox.me") {
+		label := strings.TrimSuffix(host, ".qbox.me")
+		if label == "up" || strings.HasPrefix(label, "up-") || label == "upload" || strings.HasPrefix(label, "upload-") {
+			return true
+		}
+	}
+	return false
 }
 
 func classifyObjectStorageTestError(err error) string {

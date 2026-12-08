@@ -9,6 +9,20 @@ message Bootstrap {
   Server server = 1;
   Data data = 2;
   Auth auth = 3;
+  Update update = 4;
+}
+
+// Release update checking and optional bare-binary self-update.
+message Update {
+  // GitHub repository ("owner/repo") checked for releases.
+  string github_repo = 1;
+  // Optional GitHub token sent only to api.github.com to raise rate limits.
+  string github_token = 2;
+  // Optional HTTP(S) or SOCKS5 proxy URL for update checks and downloads.
+  string proxy_url = 3;
+  // Allow in-place self-update and graceful restart for standalone release
+  // binaries (always ignored inside containers or source builds).
+  bool self_update_enabled = 4;
 }
 
 // Sign-in, sessions and encryption root secret. Runtime auth settings

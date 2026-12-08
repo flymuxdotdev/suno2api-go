@@ -26,6 +26,7 @@ const (
 	PermRoleDelete    = "role:delete"
 	PermSettingRead   = "setting:read"
 	PermSettingUpdate = "setting:update"
+	PermSystemUpdate  = "system:update"
 	PermAccountRead   = "account:read"
 	PermAccountCreate = "account:create"
 	PermAccountUpdate = "account:update"
@@ -63,6 +64,7 @@ var Permissions = []PermissionInfo{
 	{PermRoleDelete, "role", "Delete roles"},
 	{PermSettingRead, "setting", "View system settings"},
 	{PermSettingUpdate, "setting", "Change system settings"},
+	{PermSystemUpdate, "setting", "Apply binary updates and restart the server"},
 	{PermAccountRead, "account", "View upstream Suno accounts"},
 	{PermAccountCreate, "account", "Import and add upstream Suno accounts"},
 	{PermAccountUpdate, "account", "Edit and manage upstream Suno accounts"},

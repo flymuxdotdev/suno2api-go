@@ -1,12 +1,19 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.2.0"
+version: "1.3.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [1.3.0]
+
+### Changed
+
+- Simplify voice enrolment to a 2-step flow matching `suno2api-go`: `GET /v0/voices/phrase` no longer takes `voice_recording_id`, and `POST /v0/voices` is now an asynchronous task (`action: "voice_create"`) taking `{file_id, verification_file_id, phrase_id, name}` and returning `task_id` (poll `GET /v0/tasks/{id}`).
+- Remove the obsolete `/v0/voices/recordings`, `/v0/voices/verifications`, and `/v0/voices/verifications/{id}` routes and usage operation values.
 
 ## [1.2.0]
 

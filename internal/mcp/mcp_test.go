@@ -74,7 +74,7 @@ func TestProfileToolCountsAndSchemas(t *testing.T) {
 		wantTools int
 	}{
 		{profile: ProfileGateway, wantTools: 18},
-		{profile: ProfileDirect, wantTools: 29},
+		{profile: ProfileDirect, wantTools: 30},
 	} {
 		t.Run(string(tc.profile), func(t *testing.T) {
 			cfg := DefaultConfig()
@@ -544,5 +544,72 @@ func TestReverseProxyHostCORSAndHealth(t *testing.T) {
 	if postResp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(postResp.Body)
 		t.Fatalf("proxied POST /mcp status = %d, want 200; body=%s", postResp.StatusCode, string(raw))
+	}
+}
+
+func TestDirectVoicePhraseAndCreateTools(t *testing.T) {
+	var calls []string
+	var lastCreateBody map[string]any
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v0/voices/phrase":
+			_, _ = w.Write([]byte(`{"phrase_id":"phrase-1","phrase_text":"请朗读这句话"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v0/voices":
+			_ = json.NewDecoder(r.Body).Decode(&lastCreateBody)
+			_, _ = w.Write([]byte(`{"task_id":"task-v1","status":"submitted","created_at":"2026-12-08T00:00:00Z"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"not found","code":"not_found"}`))
+		}
+	}))
+	defer upstream.Close()
+
+	cfg := DefaultConfig()
+	cfg.UpstreamURL = upstream.URL
+	cfg.Profile = ProfileDirect
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	session, closeClient := connectTestClient(t, ts.URL+"/mcp", map[string]string{
+		"Authorization": "Bearer sk-test",
+	})
+	defer closeClient()
+
+	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "voice-phrase",
+		Arguments: map[string]any{"language": "zh"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("voice-phrase failed: err=%v res=%#v", err, res)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "voice-create",
+		Arguments: map[string]any{
+			"file_id":              "file-src",
+			"verification_file_id": "file-ver",
+			"phrase_id":            "phrase-1",
+			"name":                 "My Voice",
+			"vocal_start_s":        1.5,
+			"vocal_end_s":          15.0,
+		},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("voice-create failed: err=%v res=%#v", err, res)
+	}
+
+	if len(calls) != 2 || calls[0] != "GET /v0/voices/phrase?language=zh" || calls[1] != "POST /v0/voices" {
+		t.Fatalf("unexpected upstream calls: %v", calls)
+	}
+	if lastCreateBody["file_id"] != "file-src" || lastCreateBody["verification_file_id"] != "file-ver" ||
+		lastCreateBody["phrase_id"] != "phrase-1" || lastCreateBody["name"] != "My Voice" {
+		t.Fatalf("unexpected voice-create body: %v", lastCreateBody)
 	}
 }

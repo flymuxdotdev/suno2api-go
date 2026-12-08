@@ -1308,19 +1308,28 @@ func (d *sunoOAuthDriver) uploadAudioFromStore(ctx context.Context, in biz.SunoU
 		return v0DriverError(http.StatusServiceUnavailable, "storage_unavailable", "Object storage is not configured"), nil
 	}
 	info, err := d.store.Stat(ctx, key)
+	if errors.Is(err, biz.ErrObjectNotFound) {
+		return v0DriverError(http.StatusBadRequest, "file_not_found", "The file was deleted"), nil
+	}
 	if err != nil {
+		log.Warn("suno audio upload stat failed", "key", key, "err", err)
 		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not stat the file"), nil
 	}
 	if info == nil || info.Size <= 0 {
 		return v0DriverError(http.StatusBadRequest, "invalid_request", "The file is empty"), nil
 	}
 	rc, err := d.store.Open(ctx, key)
+	if errors.Is(err, biz.ErrObjectNotFound) {
+		return v0DriverError(http.StatusBadRequest, "file_not_found", "The file was deleted"), nil
+	}
 	if err != nil {
+		log.Warn("suno audio upload open failed", "key", key, "err", err)
 		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not open the file"), nil
 	}
 	head, rerr := io.ReadAll(io.LimitReader(rc, 512))
 	_ = rc.Close()
 	if rerr != nil {
+		log.Warn("suno audio upload read header failed", "key", key, "err", rerr)
 		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not read the file"), nil
 	}
 	return d.uploadAudioStream(ctx, in, head, info.Size, title, func() (io.ReadCloser, error) {
@@ -1488,6 +1497,21 @@ func truncateUploadErrBody(raw []byte) string {
 
 var errInvalidS3Upload = errors.New("invalid s3 upload target")
 
+// s3LocalStorageError wraps an error opening the local object storage stream
+// inside uploadAudioStreamToS3 so handleS3UploadError classifies it as a local
+// file/storage fault rather than an account transport error.
+type s3LocalStorageError struct {
+	err error
+}
+
+func (e *s3LocalStorageError) Error() string {
+	return "local object storage read: " + e.err.Error()
+}
+
+func (e *s3LocalStorageError) Unwrap() error {
+	return e.err
+}
+
 type s3UploadStatusError struct {
 	StatusCode int
 	Body       string
@@ -1507,6 +1531,14 @@ func s3UploadRefusedFile(status int) bool {
 }
 
 func handleS3UploadError(err error) (*biz.SunoUpstreamResponse, error) {
+	var localErr *s3LocalStorageError
+	if errors.As(err, &localErr) {
+		if errors.Is(localErr, biz.ErrObjectNotFound) {
+			return v0DriverError(http.StatusBadRequest, "file_not_found", "The file was deleted"), nil
+		}
+		log.Warn("suno s3 upload local storage open failed", "err", localErr.err)
+		return v0DriverError(http.StatusServiceUnavailable, "storage_error", "Could not open the file"), nil
+	}
 	var s3Err *s3UploadStatusError
 	if errors.As(err, &s3Err) {
 		log.Warn("suno s3 upload failed", "status", s3Err.StatusCode, "body", s3Err.Body)
@@ -1573,7 +1605,7 @@ func (d *sunoOAuthDriver) uploadAudioStreamToS3(ctx context.Context, chain biz.P
 	for hop := 0; hop < 3; hop++ {
 		rc, oerr := openAudio()
 		if oerr != nil {
-			return oerr
+			return &s3LocalStorageError{err: oerr}
 		}
 		bodyReader := io.MultiReader(bytes.NewReader(prefix), io.LimitReader(rc, audioSize), bytes.NewReader(suffix))
 		req, err := fhttp.NewRequestWithContext(ctx, fhttp.MethodPost, postURL, bodyReader)

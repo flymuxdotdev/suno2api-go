@@ -44,6 +44,7 @@ internal/server/webui/dist/
 # Local secrets and per-user tool settings
 .env
 .env.*
+!.env.example
 .claude/settings.local.json
 
 # Voice cloner live test output

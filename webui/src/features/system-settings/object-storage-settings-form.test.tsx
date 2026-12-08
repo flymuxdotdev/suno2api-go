@@ -154,10 +154,16 @@ describe('ObjectStorageSettingsForm', () => {
     await expect.element(testBtn).toBeEnabled()
   })
 
-  it('clears the previous endpoint when switching from S3 to Qiniu Kodo', async () => {
+  it('clears the previous endpoints when switching from S3 to Qiniu Kodo', async () => {
     const screen = await render(
       withQueryClient(
-        <ObjectStorageSettingsForm settings={BASE_SETTINGS} readOnly={false} />
+        <ObjectStorageSettingsForm
+          settings={{
+            ...BASE_SETTINGS,
+            publicEndpoint: 'https://s3-public.example.com',
+          }}
+          readOnly={false}
+        />
       )
     )
 
@@ -168,6 +174,8 @@ describe('ObjectStorageSettingsForm', () => {
 
     const uploadInput = screen.getByLabelText('Upload endpoint URL')
     await expect.element(uploadInput).toHaveValue('')
+    const downloadInput = screen.getByLabelText('Download domain (CDN)')
+    await expect.element(downloadInput).toHaveValue('')
   })
 
   it('tests connection after switching from S3 to Qiniu Kodo with an empty upload endpoint', async () => {

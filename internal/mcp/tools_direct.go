@@ -46,8 +46,19 @@ type VoiceRetrieveInput struct {
 }
 
 type VoicePhraseInput struct {
-	VoiceRecordingID string `json:"voice_recording_id" jsonschema:"Source voice recording ID to verify."`
-	Language         string `json:"language,omitempty" jsonschema:"Short lowercase language code such as 'zh' or 'en' (defaults to 'zh')."`
+	Language string `json:"language,omitempty" jsonschema:"Short lowercase language code such as 'zh' or 'en' (defaults to 'zh')."`
+}
+
+type VoiceCreateInput struct {
+	FileID             string   `json:"file_id" jsonschema:"Ready file ID of the source vocal recording (at least 10 s), from file-create."`
+	VerificationFileID string   `json:"verification_file_id" jsonschema:"Ready file ID of the spoken verification phrase recording, from file-create."`
+	PhraseID           string   `json:"phrase_id" jsonschema:"Short-lived phrase_id returned by voice-phrase."`
+	Name               string   `json:"name" jsonschema:"Display name of the reusable voice."`
+	Description        string   `json:"description,omitempty" jsonschema:"Optional description of the voice."`
+	VocalStartS        *float64 `json:"vocal_start_s,omitempty" jsonschema:"Optional start offset in seconds within the source recording."`
+	VocalEndS          *float64 `json:"vocal_end_s,omitempty" jsonschema:"Optional end offset in seconds within the source recording (at most 30 s span)."`
+	UserInputStyles    string   `json:"user_input_styles,omitempty" jsonschema:"Optional style tags characterizing the voice."`
+	SingerSkillLevel   string   `json:"singer_skill_level,omitempty" jsonschema:"Optional singer skill level label."`
 }
 
 func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
@@ -168,19 +179,25 @@ func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "voice-phrase",
 		Title:       "Get voice verification phrase",
-		Description: "Fetch a voice verification phrase to read aloud for voice verification.",
+		Description: "Fetch a short-lived voice verification phrase to read aloud (Step 1 of voice creation). Pass the returned phrase_id to voice-create.",
 		Annotations: readOnlyAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in VoicePhraseInput) (*mcp.CallToolResult, any, error) {
-		recID := strings.TrimSpace(in.VoiceRecordingID)
-		if recID == "" {
-			return toolErrorResult("voice_recording_id is required"), nil, nil
-		}
-		q := url.Values{}
-		q.Set("voice_recording_id", recID)
+		path := "/v0/voices/phrase"
 		if lang := strings.TrimSpace(in.Language); lang != "" {
+			q := url.Values{}
 			q.Set("language", lang)
+			path += "?" + q.Encode()
 		}
-		return client.callTool(ctx, req, http.MethodGet, "/v0/voices/phrase?"+q.Encode(), "", nil)
+		return client.callTool(ctx, req, http.MethodGet, path, "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "voice-create",
+		Title:       "Create voice from recordings",
+		Description: "Enrol a reusable voice from a stored source vocal file and verification phrase recording (Step 2 of voice creation). Returns an async task_id; poll with task-wait to obtain the created voice ID.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in VoiceCreateInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/voices", "", in)
 	})
 }
 

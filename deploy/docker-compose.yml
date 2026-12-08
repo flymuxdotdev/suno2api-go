@@ -1,0 +1,160 @@
+# Production-ready, self-contained Docker Compose stack for Suno2API.
+#
+# Quick start:
+#   1. bash init.sh      # generates .env with random secrets (chmod 600)
+#   2. docker compose up -d
+#
+# Optional profiles (controlled via COMPOSE_PROFILES in .env or --profile):
+#   - rustfs : built-in S3-compatible object storage (enabled by default in .env.example)
+#   - mcp    : standalone Streamable HTTP MCP server on :8090
+name: suno2api
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-suno2api}
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (run bash init.sh)}"
+      POSTGRES_DB: ${POSTGRES_DB:-suno2api}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-suno2api} -d ${POSTGRES_DB:-suno2api} && psql -U ${POSTGRES_USER:-suno2api} -d ${POSTGRES_DB:-suno2api} -Atqc 'SELECT 1' >/dev/null",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - suno2api
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - "${REDIS_PASSWORD:?REDIS_PASSWORD is required (run bash init.sh)}"
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - suno2api
+
+  # Optional built-in S3-compatible object storage (enabled by COMPOSE_PROFILES=rustfs).
+  # Remove "rustfs" from COMPOSE_PROFILES in .env when using external S3/R2/OSS/Qiniu.
+  rustfs:
+    image: rustfs/rustfs:latest
+    profiles: [rustfs]
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-suno2api}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required when rustfs profile is active}
+      RUSTFS_CONSOLE_ENABLE: ${RUSTFS_CONSOLE_ENABLE:-true}
+    ports:
+      - "${RUSTFS_BIND_HOST:-0.0.0.0}:${RUSTFS_API_PORT:-9000}:9000"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - rustfs_data:/data
+    networks:
+      - suno2api
+
+  # One-shot bootstrap: applies pending migrations and creates the initial
+  # super administrator ONLY when the users table is empty AND both
+  # SUPERUSER_EMAIL and SUPERUSER_PASSWORD are set in .env.
+  suno2api-init:
+    image: ghcr.io/flymuxdotdev/suno2api-go:${SUNO2API_VERSION:-latest}
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    command: ["./server", "-conf", "/data/conf", "create-superuser", "-if-no-users"]
+    environment:
+      SUNO2API_DATABASE_SOURCE: postgres://${POSTGRES_USER:-suno2api}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-suno2api}?sslmode=disable
+      SUNO2API_DATABASE_AUTO_MIGRATE: "true"
+      SUNO2API_REDIS_ADDR: redis:6379
+      SUNO2API_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      SUPERUSER_EMAIL: ${SUPERUSER_EMAIL:-}
+      SUPERUSER_PASSWORD: ${SUPERUSER_PASSWORD:-}
+      SUPERUSER_NAME: ${SUPERUSER_NAME:-Admin}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - suno2api
+
+  suno2api:
+    image: ghcr.io/flymuxdotdev/suno2api-go:${SUNO2API_VERSION:-latest}
+    restart: unless-stopped
+    # Must exceed SUNO2API_WORKER_SHUTDOWN_TIMEOUT (default 200s) so in-flight
+    # Suno submissions drain cleanly instead of being retried and double-charged.
+    stop_grace_period: 4m
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${BIND_HOST:-0.0.0.0}:${HTTP_PORT:-8000}:8000"
+      # Uncomment to expose Prometheus metrics on localhost only:
+      # - "127.0.0.1:${METRICS_PORT:-9464}:9464"
+    environment:
+      SUNO2API_AUTH_SECRET_KEY: "${SUNO2API_AUTH_SECRET_KEY:?SUNO2API_AUTH_SECRET_KEY is required (run bash init.sh)}"
+      SUNO2API_AUTH_COOKIE_SECURE: ${SUNO2API_AUTH_COOKIE_SECURE:-false}
+      SUNO2API_HTTP_TRUSTED_PROXIES: ${SUNO2API_HTTP_TRUSTED_PROXIES:-}
+      SUNO2API_DATABASE_SOURCE: postgres://${POSTGRES_USER:-suno2api}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-suno2api}?sslmode=disable
+      SUNO2API_DATABASE_AUTO_MIGRATE: ${SUNO2API_DATABASE_AUTO_MIGRATE:-true}
+      SUNO2API_REDIS_ADDR: redis:6379
+      SUNO2API_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      SUNO2API_WORKER_CONCURRENCY: ${SUNO2API_WORKER_CONCURRENCY:-10}
+      SUNO2API_WORKER_SHUTDOWN_TIMEOUT: ${SUNO2API_WORKER_SHUTDOWN_TIMEOUT:-200s}
+      SUNO2API_UPDATE_GITHUB_TOKEN: ${SUNO2API_UPDATE_GITHUB_TOKEN:-}
+      SUNO2API_UPDATE_PROXY_URL: ${SUNO2API_UPDATE_PROXY_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      suno2api-init:
+        condition: service_completed_successfully
+    networks:
+      - suno2api
+
+  # Optional standalone Streamable HTTP MCP server (add "mcp" to COMPOSE_PROFILES).
+  suno2api-mcp:
+    image: ghcr.io/flymuxdotdev/suno2api-go-mcp:${SUNO2API_VERSION:-latest}
+    profiles: [mcp]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${BIND_HOST:-0.0.0.0}:${MCP_PORT:-8090}:8090"
+    environment:
+      SUNO2API_MCP_UPSTREAM_URL: http://suno2api:8000
+      SUNO2API_MCP_PROFILE: ${SUNO2API_MCP_PROFILE:-direct}
+      SUNO2API_MCP_REQUIRE_AUTH_HEADER: ${SUNO2API_MCP_REQUIRE_AUTH_HEADER:-false}
+      SUNO2API_MCP_CORS_ORIGINS: ${SUNO2API_MCP_CORS_ORIGINS:-*}
+    depends_on:
+      suno2api:
+        condition: service_healthy
+    networks:
+      - suno2api
+
+volumes:
+  postgres_data:
+  redis_data:
+  rustfs_data:
+
+networks:
+  suno2api:
+    driver: bridge

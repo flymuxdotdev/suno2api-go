@@ -315,6 +315,46 @@ func TestUploadTransientResolveErrorRetriesInsteadOfFailingTask(t *testing.T) {
 	if len(f.queue.submits) != 2 {
 		t.Fatalf("submits = %d; want retry attempt enqueued", len(f.queue.submits))
 	}
+
+	// Persistent prepareUpload failure stops once maxSubmitGatewayFailures is reached.
+	for i := 1; i < maxSubmitGatewayFailures; i++ {
+		if err := f.uc.SubmitClip(ctx, f.queue.submits[len(f.queue.submits)-1]); err != nil {
+			t.Fatalf("delivery %d SubmitClip: %v", i+1, err)
+		}
+	}
+	task, _ = f.tasks.Get(ctx, taskID)
+	if !task.IsTerminal() || task.ErrorStage != ClipErrStageFile {
+		t.Fatalf("after %d gateway failures task = %+v; want terminal at file stage", maxSubmitGatewayFailures, task)
+	}
+}
+
+func TestUploadMissingObjectInStorageFailsFastBeforeTryingAccount(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx := context.Background()
+	file := f.readyFile(t, []byte("ID3-audio"))
+	called := false
+	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		called = true
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK}, nil
+	}
+
+	taskID := taskIDOf(t, f.uc.Handle(ctx, uploadRequest(f.rawKey, `{"file_id":"`+file.ID.String()+`"}`)))
+	// Delete the object directly from storage while leaving the Postgres row ready.
+	delete(f.store.objects, file.ObjectKey)
+
+	if err := f.uc.SubmitClip(ctx, f.queue.submits[0]); err != nil {
+		t.Fatalf("SubmitClip: %v", err)
+	}
+	if called {
+		t.Fatal("driver must not be called when upload object is missing in storage")
+	}
+	if len(f.queue.submits) != 1 {
+		t.Fatalf("submits = %d; missing object must fail fast without requeuing", len(f.queue.submits))
+	}
+	task, _ := f.tasks.Get(ctx, taskID)
+	if !task.IsTerminal() || task.Status != ClipUpstreamError || task.ErrorStage != ClipErrStageFile {
+		t.Fatalf("task = %+v; want terminal error at file stage", task)
+	}
 }
 
 func TestTrimErrPreservesValidUTF8(t *testing.T) {

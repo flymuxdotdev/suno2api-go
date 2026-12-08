@@ -3,366 +3,188 @@ package data
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha1"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net"
 	"net/http"
-	"net/textproto"
 	"net/url"
 	"path"
-	"sort"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/google/uuid"
+	"github.com/qiniu/go-sdk/v7/auth"
+	qiniuclient "github.com/qiniu/go-sdk/v7/client"
+	"github.com/qiniu/go-sdk/v7/storage"
+	"github.com/qiniu/go-sdk/v7/storagev2/credentials"
+	"github.com/qiniu/go-sdk/v7/storagev2/downloader"
+	httpclient "github.com/qiniu/go-sdk/v7/storagev2/http_client"
+	"github.com/qiniu/go-sdk/v7/storagev2/objects"
+	"github.com/qiniu/go-sdk/v7/storagev2/region"
+	"github.com/qiniu/go-sdk/v7/storagev2/uploader"
+	"github.com/qiniu/go-sdk/v7/storagev2/uptoken"
 )
 
 const (
-	qiniuDefaultUCURL  = "https://uc.qiniuapi.com"
-	qiniuDefaultRSFURL = "https://rsf.qiniuapi.com"
-
-	// Known-size uploads at or below 32 MiB use Qiniu direct form upload
-	// (single streaming POST with exact Content-Length); larger or streaming
-	// (size < 0) uploads use Qiniu Resumable Upload v2 (1-based 4 MiB parts).
-	qiniuSinglePutMaxBytes = 32 << 20
-	qiniuDefaultPartSize   = 4 << 20
-
-	qiniuMinHostCacheTTL     = time.Minute
-	qiniuMaxHostCacheTTL     = 24 * time.Hour
-	qiniuDefaultHostCacheTTL = time.Hour
+	// Uploads up to 4 MiB use Qiniu form upload; larger or streaming uploads
+	// automatically use Qiniu Resumable Upload v2 with 4 MiB parts.
+	qiniuDefaultPartSize        = 4 << 20
+	qiniuDefaultMultiPartThresh = 4 << 20
 
 	qiniuStatusNoSuchFile   = 612
 	qiniuStatusNoSuchBucket = 631
 )
 
-type qiniuRegionHosts struct {
-	up  *url.URL
-	rs  *url.URL
-	rsf *url.URL
+type qiniuBackendOptions struct {
+	httpClient          *http.Client
+	ucHosts             region.Endpoints
+	useInsecureProtocol bool
+	regionCachePath     string
+	partSize            uint64
+	multiPartsThreshold uint64
+	now                 func() time.Time
 }
 
-// qiniuKodoBackend implements storageBackend directly against Qiniu Kodo's
-// native upload (form upload + resumable upload v2), management (rs/rsf/uc),
-// and native private download URL signing on bound CDN domains.
+// qiniuKodoBackend implements storageBackend using Qiniu's official Go SDK v7
+// (storagev2):
+//   - Put: UploadManager (form upload + resumable upload v2 against up hosts)
+//   - Open: signed origin/IO download (region.IoSrc from UC /v4/query, falling
+//     back to publicEndpoint only when UC reports no origin download hosts)
+//   - Stat / Delete / Test: ObjectsManager (rs / rsf hosts from UC /v4/query)
+//   - PresignGet: official MakePrivateURLv2 / auth.Credentials signing on the
+//     bound CDN/download domain (publicEndpoint)
 type qiniuKodoBackend struct {
-	// unsizedSinglePutMax is how much of an upload of unknown length is read
-	// ahead: one that ends within it goes up in a single form POST.
-	unsizedSinglePutMax int64
-	singlePutMaxBytes   int64
-	partSize            int64
 	httpClient          *http.Client
-	ucURL               *url.URL
-	uploadURL           *url.URL // optional user-configured override
-	publicURL           *url.URL // required bound CDN / download domain
-	rsURL               *url.URL // optional test override
-	rsfURL              *url.URL // optional test override
+	mac                 *auth.Credentials
+	creds               credentials.CredentialsProvider
+	bucketQuery         region.BucketRegionsQuery
+	objectsMgr          *objects.ObjectsManager
+	bucketObj           *objects.Bucket
+	uploadMgr           *uploader.UploadManager
+	uploadRegion        region.RegionsProvider // non-nil when user configures an explicit upload endpoint
+	publicURL           *url.URL               // required bound CDN / download domain
+	useInsecureProtocol bool
 	bucket              string
 	prefix              string
 	accessKey           string
-	secretKey           string
 	now                 func() time.Time
-
-	hostsMu     sync.RWMutex
-	cachedHosts qiniuRegionHosts
-	hostsExp    time.Time
 }
 
 func buildQiniuKodoBackend(cfg biz.ObjectStorageConfig) (*qiniuKodoBackend, error) {
+	return newQiniuKodoBackend(cfg, qiniuBackendOptions{})
+}
+
+func newQiniuKodoBackend(cfg biz.ObjectStorageConfig, opt qiniuBackendOptions) (*qiniuKodoBackend, error) {
 	pub, err := parseStorageEndpointURL(cfg.PublicEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("data: qiniu_kodo public_endpoint: %w", err)
 	}
-	var up *url.URL
+	var uploadRegion region.RegionsProvider
 	if rawEp := strings.TrimSpace(cfg.Endpoint); rawEp != "" {
-		if up, err = parseStorageEndpointURL(rawEp); err != nil {
+		up, err := parseStorageEndpointURL(rawEp)
+		if err != nil {
 			return nil, fmt.Errorf("data: qiniu_kodo endpoint: %w", err)
+		}
+		uploadRegion = &region.Region{
+			Up: region.Endpoints{
+				Preferred: []string{up.String()},
+			},
 		}
 	}
 	bucket := strings.TrimSpace(cfg.Bucket)
 	if bucket == "" {
 		return nil, errors.New("data: qiniu_kodo bucket is required")
 	}
-	ucURL, err := url.Parse(qiniuDefaultUCURL)
-	if err != nil {
-		return nil, err
+
+	httpClt := opt.httpClient
+	if httpClt == nil {
+		httpClt = &http.Client{}
 	}
+	nowFn := opt.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+
+	ucHosts := opt.ucHosts
+	if ucHosts.IsEmpty() {
+		ucHosts = httpclient.DefaultBucketHosts()
+	}
+	queryOpts := &region.BucketRegionsQueryOptions{
+		UseInsecureProtocol: opt.useInsecureProtocol,
+		Client:              httpClt,
+	}
+	if opt.regionCachePath != "" {
+		queryOpts.PersistentFilePath = opt.regionCachePath
+	}
+	bucketQuery, err := region.NewBucketRegionsQuery(ucHosts, queryOpts)
+	if err != nil {
+		return nil, fmt.Errorf("data: qiniu_kodo region query: %w", err)
+	}
+
+	mac := auth.New(cfg.AccessKey, cfg.SecretKey)
+	creds := credentials.NewCredentials(cfg.AccessKey, cfg.SecretKey)
+
+	clientOpts := httpclient.Options{
+		BasicHTTPClient:     httpClt,
+		BucketQuery:         bucketQuery,
+		Credentials:         creds,
+		UseInsecureProtocol: opt.useInsecureProtocol,
+	}
+
+	partSize := opt.partSize
+	if partSize == 0 {
+		partSize = qiniuDefaultPartSize
+	}
+	multiPartsThreshold := opt.multiPartsThreshold
+	if multiPartsThreshold == 0 {
+		multiPartsThreshold = qiniuDefaultMultiPartThresh
+	}
+
+	objectsMgr := objects.NewObjectsManager(&objects.ObjectsManagerOptions{
+		Options: clientOpts,
+	})
+	uploadMgr := uploader.NewUploadManager(&uploader.UploadManagerOptions{
+		Options:                   clientOpts,
+		PartSize:                  partSize,
+		MultiPartsThreshold:       multiPartsThreshold,
+		Concurrency:               1,
+		MultiPartsUploaderVersion: uploader.MultiPartsUploaderVersionV2,
+	})
+
 	return &qiniuKodoBackend{
-		unsizedSinglePutMax: qiniuDefaultPartSize,
-		singlePutMaxBytes:   qiniuSinglePutMaxBytes,
-		partSize:            qiniuDefaultPartSize,
-		httpClient:          &http.Client{},
-		ucURL:               ucURL,
-		uploadURL:           up,
+		httpClient:          httpClt,
+		mac:                 mac,
+		creds:               creds,
+		bucketQuery:         bucketQuery,
+		objectsMgr:          objectsMgr,
+		bucketObj:           objectsMgr.Bucket(bucket),
+		uploadMgr:           uploadMgr,
+		uploadRegion:        uploadRegion,
 		publicURL:           pub,
+		useInsecureProtocol: opt.useInsecureProtocol,
 		bucket:              bucket,
 		prefix:              cfg.KeyPrefix,
 		accessKey:           cfg.AccessKey,
-		secretKey:           cfg.SecretKey,
-		now:                 time.Now,
+		now:                 nowFn,
 	}, nil
 }
 
-func qiniuBase64(b []byte) string {
-	return base64.URLEncoding.EncodeToString(b)
+type countingReader struct {
+	r io.Reader
+	n int64
 }
 
-func qiniuEntry(bucket, fullKey string) string {
-	return qiniuBase64([]byte(bucket + ":" + fullKey))
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }
 
-func (b *qiniuKodoBackend) signHMACSHA1(data []byte) string {
-	mac := hmac.New(sha1.New, []byte(b.secretKey))
-	_, _ = mac.Write(data)
-	return qiniuBase64(mac.Sum(nil))
-}
-
-type qiniuPutPolicy struct {
-	Scope      string `json:"scope"`
-	Deadline   int64  `json:"deadline"`
-	InsertOnly int    `json:"insertOnly"`
-}
-
-func (b *qiniuKodoBackend) uploadToken(fullKey string) string {
-	policy, _ := json.Marshal(qiniuPutPolicy{
-		Scope:      b.bucket + ":" + fullKey,
-		Deadline:   b.now().Add(time.Hour).Unix(),
-		InsertOnly: 0,
-	})
-	encodedPolicy := qiniuBase64(policy)
-	return b.accessKey + ":" + b.signHMACSHA1([]byte(encodedPolicy)) + ":" + encodedPolicy
-}
-
-// signRequestV2 implements Qiniu's v2 HTTP management signature ("Qiniu <AK>:<Sign>").
-func (b *qiniuKodoBackend) signRequestV2(req *http.Request, body []byte) string {
-	var buf bytes.Buffer
-	buf.WriteString(strings.ToUpper(req.Method))
-	buf.WriteByte(' ')
-	reqPath := req.URL.EscapedPath()
-	if reqPath == "" {
-		reqPath = "/"
-	}
-	buf.WriteString(reqPath)
-	if req.URL.RawQuery != "" {
-		buf.WriteByte('?')
-		buf.WriteString(req.URL.RawQuery)
-	}
-
-	host := req.Host
-	if host == "" {
-		host = req.URL.Host
-	}
-	buf.WriteString("\nHost: ")
-	buf.WriteString(host)
-
-	ct := req.Header.Get("Content-Type")
-	if ct != "" {
-		buf.WriteString("\nContent-Type: ")
-		buf.WriteString(ct)
-	}
-
-	type kv struct{ k, v string }
-	var xHeaders []kv
-	for k, vals := range req.Header {
-		ck := textproto.CanonicalMIMEHeaderKey(k)
-		if !strings.HasPrefix(ck, "X-Qiniu-") || len(ck) <= len("X-Qiniu-") {
-			continue
-		}
-		for _, v := range vals {
-			xHeaders = append(xHeaders, kv{k: ck, v: v})
-		}
-	}
-	sort.Slice(xHeaders, func(i, j int) bool {
-		if xHeaders[i].k != xHeaders[j].k {
-			return xHeaders[i].k < xHeaders[j].k
-		}
-		return xHeaders[i].v < xHeaders[j].v
-	})
-	for _, h := range xHeaders {
-		buf.WriteByte('\n')
-		buf.WriteString(h.k)
-		buf.WriteString(": ")
-		buf.WriteString(h.v)
-	}
-
-	buf.WriteString("\n\n")
-	if len(body) > 0 && ct != "" && ct != "application/octet-stream" {
-		buf.Write(body)
-	}
-	return "Qiniu " + b.accessKey + ":" + b.signHMACSHA1(buf.Bytes())
-}
-
-func (b *qiniuKodoBackend) objectURL(base *url.URL, fullKey string) string {
-	u := *base
-	u.Path = "/" + fullKey
-	return u.String()
-}
-
-type qiniuUCQueryResp struct {
-	Hosts []struct {
-		TTL int64 `json:"ttl"`
-		Up  struct {
-			Domains []string `json:"domains"`
-		} `json:"up"`
-		RS struct {
-			Domains []string `json:"domains"`
-		} `json:"rs"`
-		RSF struct {
-			Domains []string `json:"domains"`
-		} `json:"rsf"`
-	} `json:"hosts"`
-}
-
-func parseQiniuDomain(raw, defaultScheme string) *url.URL {
-	s := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if s == "" {
-		return nil
-	}
-	if !strings.Contains(s, "://") {
-		if defaultScheme == "" {
-			defaultScheme = "https"
-		}
-		s = defaultScheme + "://" + s
-	}
-	u, err := parseStorageEndpointURL(s)
-	if err != nil {
-		return nil
-	}
-	return u
-}
-
-func firstQiniuDomain(domains []string, defaultScheme string) *url.URL {
-	for _, d := range domains {
-		if u := parseQiniuDomain(d, defaultScheme); u != nil {
-			return u
-		}
-	}
-	return nil
-}
-
-func (b *qiniuKodoBackend) resolveHosts(ctx context.Context) (qiniuRegionHosts, error) {
-	if b.uploadURL != nil && b.rsURL != nil && b.rsfURL != nil {
-		return qiniuRegionHosts{up: b.uploadURL, rs: b.rsURL, rsf: b.rsfURL}, nil
-	}
-
-	now := b.now()
-	b.hostsMu.RLock()
-	stale := b.cachedHosts
-	hasStale := stale.up != nil || stale.rs != nil || stale.rsf != nil
-	if now.Before(b.hostsExp) && hasStale {
-		b.hostsMu.RUnlock()
-		return stale, nil
-	}
-	b.hostsMu.RUnlock()
-
-	fallbackOrErr := func(err error) (qiniuRegionHosts, error) {
-		if hasStale {
-			return stale, nil
-		}
-		return qiniuRegionHosts{}, err
-	}
-
-	q := url.Values{}
-	q.Set("ak", b.accessKey)
-	q.Set("bucket", b.bucket)
-	reqURL := strings.TrimRight(b.ucURL.String(), "/") + "/v4/query?" + q.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return fallbackOrErr(err)
-	}
-	resp, err := b.httpClient.Do(req)
-	if err != nil {
-		return fallbackOrErr(err)
-	}
-	defer resp.Body.Close()
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if readErr != nil {
-		return fallbackOrErr(readErr)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fallbackOrErr(formatQiniuHTTPError(resp.StatusCode, body))
-	}
-
-	var parsed qiniuUCQueryResp
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return fallbackOrErr(fmt.Errorf("data: qiniu_kodo uc query decode: %w", err))
-	}
-	if len(parsed.Hosts) == 0 {
-		return fallbackOrErr(errors.New("data: qiniu_kodo uc query returned no region hosts"))
-	}
-
-	scheme := b.ucURL.Scheme
-	if scheme == "" {
-		scheme = "https"
-	}
-	primary := parsed.Hosts[0]
-	resolved := qiniuRegionHosts{
-		up:  firstQiniuDomain(primary.Up.Domains, scheme),
-		rs:  firstQiniuDomain(primary.RS.Domains, scheme),
-		rsf: firstQiniuDomain(primary.RSF.Domains, scheme),
-	}
-	ttl := time.Duration(primary.TTL) * time.Second
-	if ttl <= 0 {
-		ttl = qiniuDefaultHostCacheTTL
-	} else if ttl < qiniuMinHostCacheTTL {
-		ttl = qiniuMinHostCacheTTL
-	} else if ttl > qiniuMaxHostCacheTTL {
-		ttl = qiniuMaxHostCacheTTL
-	}
-
-	b.hostsMu.Lock()
-	b.cachedHosts = resolved
-	b.hostsExp = b.now().Add(ttl)
-	b.hostsMu.Unlock()
-	return resolved, nil
-}
-
-func (b *qiniuKodoBackend) uploadHost(ctx context.Context) (*url.URL, error) {
-	if b.uploadURL != nil {
-		return b.uploadURL, nil
-	}
-	hosts, err := b.resolveHosts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if hosts.up == nil {
-		return nil, errors.New("data: qiniu_kodo uc query returned no upload host")
-	}
-	return hosts.up, nil
-}
-
-func (b *qiniuKodoBackend) rsHost(ctx context.Context) (*url.URL, error) {
-	if b.rsURL != nil {
-		return b.rsURL, nil
-	}
-	hosts, err := b.resolveHosts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if hosts.rs == nil {
-		return nil, errors.New("data: qiniu_kodo uc query returned no rs host")
-	}
-	return hosts.rs, nil
-}
-
-func (b *qiniuKodoBackend) rsfHost(ctx context.Context) (*url.URL, error) {
-	if b.rsfURL != nil {
-		return b.rsfURL, nil
-	}
-	hosts, err := b.resolveHosts(ctx)
-	if err == nil && hosts.rsf != nil {
-		return hosts.rsf, nil
-	}
-	u, _ := url.Parse(qiniuDefaultRSFURL)
-	return u, err
+type qiniuPutResp struct {
+	Hash string `json:"hash"`
+	Key  string `json:"key"`
 }
 
 func (b *qiniuKodoBackend) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) (*biz.ObjectInfo, error) {
@@ -373,278 +195,132 @@ func (b *qiniuKodoBackend) Put(ctx context.Context, key string, r io.Reader, siz
 	if strings.TrimSpace(contentType) == "" {
 		contentType = "application/octet-stream"
 	}
-	if size < 0 {
-		// Most uploads of unknown length are small: one that ends within the
-		// read-ahead goes up in one form POST rather than three multipart calls.
-		var head bytes.Buffer
-		n, err := io.CopyN(&head, r, b.unsizedSinglePutMax+1)
-		switch {
-		case errors.Is(err, io.EOF):
-			return b.putForm(ctx, key, fullKey, &head, n, contentType)
-		case err != nil:
-			return nil, err
-		}
-		return b.putMultipart(ctx, key, fullKey, io.MultiReader(&head, r), contentType)
-	}
-	maxSingle := b.singlePutMaxBytes
-	if maxSingle <= 0 {
-		maxSingle = qiniuSinglePutMaxBytes
-	}
-	if size <= maxSingle {
-		return b.putForm(ctx, key, fullKey, r, size, contentType)
-	}
-	return b.putMultipart(ctx, key, fullKey, r, contentType)
-}
 
-var qiniuQuoteEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
-
-type qiniuPutResp struct {
-	Hash string `json:"hash"`
-	Key  string `json:"key"`
-}
-
-func (b *qiniuKodoBackend) putForm(ctx context.Context, key, fullKey string, r io.Reader, size int64, contentType string) (*biz.ObjectInfo, error) {
-	upHost, err := b.uploadHost(ctx)
+	// Scope "bucket:key" with insertOnly=0 allows overwriting an existing key
+	// cleanly, matching S3 and US3 Put semantics.
+	policy, err := uptoken.NewPutPolicyWithKey(b.bucket, fullKey, b.now().Add(time.Hour))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("data: qiniu_kodo put policy: %w", err)
 	}
-	token := b.uploadToken(fullKey)
+	policy.SetInsertOnly(0)
+	upToken := uptoken.NewSigner(policy, b.creds)
 
-	// Build multipart prefix and closing boundary around r so we stream with
-	// an exact Content-Length and zero full-body buffering.
-	var prefix bytes.Buffer
-	mw := multipart.NewWriter(&prefix)
-	if err := mw.WriteField("token", token); err != nil {
-		return nil, err
+	src := r
+	if size >= 0 {
+		src = io.LimitReader(r, size)
 	}
-	if err := mw.WriteField("key", fullKey); err != nil {
-		return nil, err
-	}
-	hdr := make(textproto.MIMEHeader)
-	fname := qiniuQuoteEscaper.Replace(path.Base(fullKey))
-	hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="%s"`, fname))
-	hdr.Set("Content-Type", contentType)
-	if _, err := mw.CreatePart(hdr); err != nil {
-		return nil, err
-	}
-	suffix := "\r\n--" + mw.Boundary() + "--\r\n"
+	counter := &countingReader{r: src}
 
-	body := io.MultiReader(&prefix, io.LimitReader(r, size), strings.NewReader(suffix))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(upHost.String(), "/")+"/", body)
+	var putRet qiniuPutResp
+	err = b.uploadMgr.UploadReader(ctx, counter, &uploader.ObjectOptions{
+		RegionsProvider: b.uploadRegion,
+		UpToken:         upToken,
+		BucketName:      b.bucket,
+		ObjectName:      &fullKey,
+		FileName:        path.Base(fullKey),
+		ContentType:     contentType,
+	}, &putRet)
 	if err != nil {
-		return nil, err
+		return nil, wrapQiniuSDKError(err)
 	}
-	req.ContentLength = int64(prefix.Len()) + size + int64(len(suffix))
-	req.Header.Set("Content-Type", mw.FormDataContentType())
 
-	resp, err := b.httpClient.Do(req)
-	if err != nil {
-		return nil, err
+	written := counter.n
+	if size >= 0 {
+		written = size
 	}
-	defer resp.Body.Close()
-	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if readErr != nil {
-		return nil, readErr
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, formatQiniuHTTPError(resp.StatusCode, respBody)
-	}
-	var parsed qiniuPutResp
-	_ = json.Unmarshal(respBody, &parsed)
 	return &biz.ObjectInfo{
 		Key:          key,
-		Size:         size,
+		Size:         written,
 		ContentType:  contentType,
-		ETag:         strings.Trim(parsed.Hash, `"`),
+		ETag:         strings.Trim(putRet.Hash, `"`),
 		LastModified: b.now().UTC(),
 	}, nil
 }
 
-type qiniuInitMultipartResp struct {
-	UploadID string `json:"uploadId"`
-}
-
-type qiniuUploadPartResp struct {
-	ETag string `json:"etag"`
-}
-
-type qiniuCompletePart struct {
-	PartNumber int    `json:"partNumber"`
-	ETag       string `json:"etag"`
-}
-
-type qiniuCompleteMultipartReq struct {
-	Parts    []qiniuCompletePart `json:"parts"`
-	FName    string              `json:"fname"`
-	MimeType string              `json:"mimeType"`
-}
-
-func (b *qiniuKodoBackend) putMultipart(ctx context.Context, key, fullKey string, r io.Reader, contentType string) (*biz.ObjectInfo, error) {
-	upHost, err := b.uploadHost(ctx)
+// originDownloadDomains queries Qiniu UC (cached by BucketRegionsQuery) for the
+// bucket's official origin download (io_src) hosts so server-side Open reads
+// directly from Kodo origin instead of depending on an external CDN domain.
+func (b *qiniuKodoBackend) originDownloadDomains(ctx context.Context) ([]string, error) {
+	regions, err := b.bucketQuery.Query(b.accessKey, b.bucket).GetRegions(ctx)
 	if err != nil {
 		return nil, err
 	}
-	token := b.uploadToken(fullKey)
-	authHeader := "UpToken " + token
-	uploadsBase := strings.TrimRight(upHost.String(), "/") +
-		"/buckets/" + url.PathEscape(b.bucket) +
-		"/objects/" + qiniuBase64([]byte(fullKey)) +
-		"/uploads"
-
-	// 1. Initiate multipart upload v2.
-	initReq, err := http.NewRequestWithContext(ctx, http.MethodPost, uploadsBase, nil)
-	if err != nil {
-		return nil, err
-	}
-	initReq.Header.Set("Authorization", authHeader)
-
-	initResp, err := b.httpClient.Do(initReq)
-	if err != nil {
-		return nil, err
-	}
-	initBody, readErr := io.ReadAll(io.LimitReader(initResp.Body, 1<<20))
-	initResp.Body.Close()
-	if readErr != nil {
-		return nil, readErr
-	}
-	if initResp.StatusCode < 200 || initResp.StatusCode >= 300 {
-		return nil, formatQiniuHTTPError(initResp.StatusCode, initBody)
-	}
-	var state qiniuInitMultipartResp
-	if err := json.Unmarshal(initBody, &state); err != nil {
-		return nil, fmt.Errorf("data: qiniu_kodo initiate multipart decode: %w", err)
-	}
-	if state.UploadID == "" {
-		return nil, errors.New("data: qiniu_kodo initiate multipart returned empty uploadId")
-	}
-
-	uploadPath := uploadsBase + "/" + url.PathEscape(state.UploadID)
-	abort := func() {
-		abortCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		req, err := http.NewRequestWithContext(abortCtx, http.MethodDelete, uploadPath, nil)
-		if err != nil {
-			return
+	var domains []string
+	for _, r := range regions {
+		if r == nil {
+			continue
 		}
-		req.Header.Set("Authorization", authHeader)
-		if resp, err := b.httpClient.Do(req); err == nil {
-			_, _ = io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-		}
+		domains = append(domains, r.IoSrc.Preferred...)
+		domains = append(domains, r.IoSrc.Alternative...)
 	}
-
-	// 2. Upload parts (1-based partNumber per Qiniu Resumable Upload v2 spec).
-	partSize := b.partSize
-	if partSize <= 0 {
-		partSize = qiniuDefaultPartSize
-	}
-	buf := make([]byte, partSize)
-	var parts []qiniuCompletePart
-	var totalSize int64
-	for partNum := 1; ; partNum++ {
-		n, rerr := io.ReadFull(r, buf)
-		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
-			abort()
-			return nil, rerr
-		}
-		if n == 0 && partNum > 1 {
-			break
-		}
-		chunk := buf[:n]
-		partURL := uploadPath + "/" + strconv.Itoa(partNum)
-		partReq, err := http.NewRequestWithContext(ctx, http.MethodPut, partURL, bytes.NewReader(chunk))
-		if err != nil {
-			abort()
-			return nil, err
-		}
-		partReq.ContentLength = int64(n)
-		partReq.Header.Set("Content-Type", "application/octet-stream")
-		partReq.Header.Set("Authorization", authHeader)
-
-		partResp, err := b.httpClient.Do(partReq)
-		if err != nil {
-			abort()
-			return nil, err
-		}
-		partBody, preadErr := io.ReadAll(io.LimitReader(partResp.Body, 1<<20))
-		partResp.Body.Close()
-		if preadErr != nil {
-			abort()
-			return nil, preadErr
-		}
-		if partResp.StatusCode < 200 || partResp.StatusCode >= 300 {
-			abort()
-			return nil, formatQiniuHTTPError(partResp.StatusCode, partBody)
-		}
-		var pr qiniuUploadPartResp
-		if err := json.Unmarshal(partBody, &pr); err != nil {
-			abort()
-			return nil, fmt.Errorf("data: qiniu_kodo upload part %d decode: %w", partNum, err)
-		}
-		if pr.ETag == "" {
-			abort()
-			return nil, fmt.Errorf("data: qiniu_kodo upload part %d returned empty etag", partNum)
-		}
-		parts = append(parts, qiniuCompletePart{
-			PartNumber: partNum,
-			ETag:       pr.ETag,
-		})
-		totalSize += int64(n)
-		if errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
-			break
-		}
-	}
-
-	// 3. Complete multipart upload v2.
-	completeBody, err := json.Marshal(qiniuCompleteMultipartReq{
-		Parts:    parts,
-		FName:    path.Base(fullKey),
-		MimeType: contentType,
-	})
-	if err != nil {
-		abort()
-		return nil, err
-	}
-	finReq, err := http.NewRequestWithContext(ctx, http.MethodPost, uploadPath, bytes.NewReader(completeBody))
-	if err != nil {
-		abort()
-		return nil, err
-	}
-	finReq.ContentLength = int64(len(completeBody))
-	finReq.Header.Set("Content-Type", "application/json")
-	finReq.Header.Set("Authorization", authHeader)
-
-	finResp, err := b.httpClient.Do(finReq)
-	if err != nil {
-		abort()
-		return nil, err
-	}
-	defer finResp.Body.Close()
-	finBody, freadErr := io.ReadAll(io.LimitReader(finResp.Body, 1<<20))
-	if freadErr != nil {
-		abort()
-		return nil, freadErr
-	}
-	if finResp.StatusCode < 200 || finResp.StatusCode >= 300 {
-		abort()
-		return nil, formatQiniuHTTPError(finResp.StatusCode, finBody)
-	}
-	var parsed qiniuPutResp
-	_ = json.Unmarshal(finBody, &parsed)
-	return &biz.ObjectInfo{
-		Key:          key,
-		Size:         totalSize,
-		ContentType:  contentType,
-		ETag:         strings.Trim(parsed.Hash, `"`),
-		LastModified: b.now().UTC(),
-	}, nil
+	return domains, nil
 }
 
 func (b *qiniuKodoBackend) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	fullKey, err := joinObjectKey(b.prefix, key)
+	if err != nil {
+		return nil, err
+	}
+
+	originDomains, originErr := b.originDownloadDomains(ctx)
+	if originErr == nil && len(originDomains) > 0 {
+		urlsProvider := downloader.SignURLsProvider(
+			downloader.NewStaticDomainBasedURLsProvider(originDomains),
+			downloader.NewCredentialsSigner(b.creds),
+			&downloader.SignOptions{TTL: 15 * time.Minute},
+		)
+		urlsIter, iterErr := urlsProvider.GetURLsIter(ctx, fullKey, &downloader.GenerateOptions{
+			BucketName:          b.bucket,
+			UseInsecureProtocol: b.useInsecureProtocol,
+		})
+		if iterErr != nil {
+			return nil, sanitizeQiniuURLErr(iterErr)
+		}
+		return b.openFromURLsIter(ctx, urlsIter, true)
+	}
+
+	// Fallback to the configured download domain only when UC reports no io_src
+	// origin domains (or fails to resolve regions for a private setup).
 	signedURL, err := b.PresignGet(ctx, key, 15*time.Minute, "")
 	if err != nil {
 		return nil, err
 	}
+	return b.openSignedURL(ctx, signedURL, false)
+}
+
+func (b *qiniuKodoBackend) openFromURLsIter(ctx context.Context, urlsIter downloader.URLsIter, fromOrigin bool) (io.ReadCloser, error) {
+	var lastErr error
+	for {
+		var u url.URL
+		ok, err := urlsIter.Peek(&u)
+		if err != nil {
+			return nil, sanitizeQiniuURLErr(err)
+		}
+		if !ok {
+			break
+		}
+		urlsIter.Next()
+
+		rc, err := b.openSignedURL(ctx, u.String(), fromOrigin)
+		if err == nil {
+			return rc, nil
+		}
+		if errors.Is(err, biz.ErrObjectNotFound) {
+			return nil, err
+		}
+		var httpErr *qiniuHTTPError
+		if errors.As(err, &httpErr) && httpErr.status >= 400 && httpErr.status < 500 {
+			return nil, err
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, errors.New("data: qiniu_kodo no origin download host available")
+}
+
+func (b *qiniuKodoBackend) openSignedURL(ctx context.Context, signedURL string, fromOrigin bool) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, signedURL, nil)
 	if err != nil {
 		return nil, sanitizeQiniuURLErr(err)
@@ -653,23 +329,44 @@ func (b *qiniuKodoBackend) Open(ctx context.Context, key string) (io.ReadCloser,
 	if err != nil {
 		return nil, sanitizeQiniuURLErr(err)
 	}
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == qiniuStatusNoSuchFile {
-		resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp.Body, nil
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	_ = resp.Body.Close()
+	if isQiniuObjectNotFoundHTTP(resp.StatusCode, body, fromOrigin) {
 		return nil, biz.ErrObjectNotFound
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		qerr := readQiniuHTTPError(resp)
-		resp.Body.Close()
-		return nil, qerr
-	}
-	return resp.Body, nil
+	return nil, formatQiniuHTTPError(resp.StatusCode, body)
 }
 
-type qiniuStatResp struct {
-	FSize    int64  `json:"fsize"`
-	Hash     string `json:"hash"`
-	MimeType string `json:"mimeType"`
-	PutTime  int64  `json:"putTime"` // 100-nanosecond units since Unix epoch
+// isQiniuObjectNotFoundHTTP distinguishes genuine missing objects from domain
+// or routing 404s (such as mistakenly sending GET to a Qiniu upload host or an
+// unbound domain, which returns "no such domain" / "no such bucket" / HTML 404).
+func isQiniuObjectNotFoundHTTP(status int, body []byte, fromOrigin bool) bool {
+	if status == qiniuStatusNoSuchFile {
+		return true
+	}
+	if status != http.StatusNotFound {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(string(body)))
+	if strings.Contains(lower, "no such domain") ||
+		strings.Contains(lower, "no such bucket") ||
+		strings.Contains(lower, "unsupported") ||
+		strings.Contains(lower, "method not allowed") {
+		return false
+	}
+	if fromOrigin {
+		return true
+	}
+	if lower == "" {
+		return true
+	}
+	return strings.Contains(lower, "no such file") ||
+		strings.Contains(lower, "document not found") ||
+		strings.Contains(lower, "file not found") ||
+		strings.Contains(lower, "612")
 }
 
 func (b *qiniuKodoBackend) Stat(ctx context.Context, key string) (*biz.ObjectInfo, error) {
@@ -677,46 +374,19 @@ func (b *qiniuKodoBackend) Stat(ctx context.Context, key string) (*biz.ObjectInf
 	if err != nil {
 		return nil, err
 	}
-	rsHost, err := b.rsHost(ctx)
+	details, err := b.bucketObj.Object(fullKey).Stat().Call(ctx)
 	if err != nil {
-		return nil, err
-	}
-	reqURL := strings.TrimRight(rsHost.String(), "/") + "/stat/" + qiniuEntry(b.bucket, fullKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", b.signRequestV2(req, nil))
-
-	resp, err := b.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if readErr != nil {
-		return nil, readErr
-	}
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == qiniuStatusNoSuchFile {
-		return nil, biz.ErrObjectNotFound
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, formatQiniuHTTPError(resp.StatusCode, body)
-	}
-	var st qiniuStatResp
-	if err := json.Unmarshal(body, &st); err != nil {
-		return nil, fmt.Errorf("data: qiniu_kodo stat decode: %w", err)
-	}
-	var lastMod time.Time
-	if st.PutTime > 0 {
-		lastMod = time.Unix(st.PutTime/1e7, (st.PutTime%1e7)*100).UTC()
+		if isQiniuSDKNotFound(err) {
+			return nil, biz.ErrObjectNotFound
+		}
+		return nil, wrapQiniuSDKError(err)
 	}
 	return &biz.ObjectInfo{
 		Key:          key,
-		Size:         st.FSize,
-		ContentType:  st.MimeType,
-		ETag:         strings.Trim(st.Hash, `"`),
-		LastModified: lastMod,
+		Size:         details.Size,
+		ContentType:  details.MimeType,
+		ETag:         strings.Trim(details.ETag, `"`),
+		LastModified: details.UploadedAt.UTC(),
 	}, nil
 }
 
@@ -725,31 +395,12 @@ func (b *qiniuKodoBackend) Delete(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	rsHost, err := b.rsHost(ctx)
-	if err != nil {
-		return err
+	if err := b.bucketObj.Object(fullKey).Delete().Call(ctx); err != nil {
+		if isQiniuSDKNotFound(err) {
+			return nil
+		}
+		return wrapQiniuSDKError(err)
 	}
-	reqURL := strings.TrimRight(rsHost.String(), "/") + "/delete/" + qiniuEntry(b.bucket, fullKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", b.signRequestV2(req, nil))
-
-	resp, err := b.httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == qiniuStatusNoSuchFile {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		return nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return readQiniuHTTPError(resp)
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
 }
 
@@ -758,72 +409,54 @@ func (b *qiniuKodoBackend) PresignGet(_ context.Context, key string, ttl time.Du
 	if err != nil {
 		return "", err
 	}
-	expires := strconv.FormatInt(b.now().Add(ttl).Unix(), 10)
-	// Per Qiniu private download URL spec, attname must precede e and token
-	// (anything after token is ignored), and token signs the entire URL up to e.
-	var toSign strings.Builder
-	toSign.WriteString(b.objectURL(b.publicURL, fullKey))
-	toSign.WriteByte('?')
-	if fn := strings.TrimSpace(filename); fn != "" {
-		toSign.WriteString("attname=")
-		// Qiniu expects %20 for spaces in attname rather than form-encoded '+'.
-		toSign.WriteString(strings.ReplaceAll(url.QueryEscape(fn), "+", "%20"))
-		toSign.WriteByte('&')
+	deadline := b.now().Add(ttl).Unix()
+	domain := b.publicURL.String()
+	fn := strings.TrimSpace(filename)
+	if fn == "" {
+		return storage.MakePrivateURLv2(b.mac, domain, fullKey, deadline), nil
 	}
-	toSign.WriteString("e=")
-	toSign.WriteString(expires)
-	rawToSign := toSign.String()
-	token := b.accessKey + ":" + b.signHMACSHA1([]byte(rawToSign))
-	return rawToSign + "&token=" + token, nil
+	// Per Qiniu private download URL spec, attname must precede e and token,
+	// with spaces encoded as %20 rather than form-encoded '+'.
+	publicURL := storage.MakePublicURLv2(domain, fullKey)
+	encodedAttname := strings.ReplaceAll(url.QueryEscape(fn), "+", "%20")
+	urlToSign := fmt.Sprintf("%s?attname=%s&e=%d", publicURL, encodedAttname, deadline)
+	token := b.mac.Sign([]byte(urlToSign))
+	return fmt.Sprintf("%s&token=%s", urlToSign, token), nil
 }
 
 func (b *qiniuKodoBackend) Test(ctx context.Context) (bool, error) {
-	rsfHost, resolveErr := b.rsfHost(ctx)
-	q := url.Values{}
-	q.Set("bucket", b.bucket)
-	q.Set("limit", "1")
-	reqURL := strings.TrimRight(rsfHost.String(), "/") + "/list?" + q.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
-	if err != nil {
-		return false, fmt.Errorf("%w: %v", biz.ErrObjectStorageInvalidConfig, err)
-	}
-	req.Header.Set("Authorization", b.signRequestV2(req, nil))
+	limit := uint64(1)
+	lister := b.bucketObj.List(ctx, &objects.ListObjectsOptions{Limit: &limit})
+	var item objects.ObjectDetails
+	_ = lister.Next(&item)
+	err := lister.Error()
+	_ = lister.Close()
 
-	resp, err := b.httpClient.Do(req)
 	if err != nil {
-		return false, mapQiniuTestNetErr(err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-
-	switch {
-	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		if b.uploadURL == nil {
-			if _, err := b.uploadHost(ctx); err != nil {
-				if resolveErr != nil {
-					return false, mapQiniuTestNetErr(resolveErr)
-				}
-				return false, mapQiniuTestNetErr(err)
+		if code, msg, ok := qiniuSDKStatus(err); ok {
+			switch code {
+			case qiniuStatusNoSuchBucket, http.StatusNotFound:
+				return false, nil
+			case http.StatusUnauthorized:
+				return false, fmt.Errorf("%w: %s", biz.ErrObjectStorageAuthFailed, msg)
+			case http.StatusForbidden:
+				return false, fmt.Errorf("%w: %s", biz.ErrObjectStorageAccessDenied, msg)
+			default:
+				return false, formatQiniuHTTPError(code, []byte(msg))
 			}
 		}
-		if err := b.probeRoundTrip(ctx); err != nil {
-			return false, err
-		}
-		return true, nil
-	case resp.StatusCode == qiniuStatusNoSuchBucket || resp.StatusCode == http.StatusNotFound:
-		return false, nil
-	case resp.StatusCode == http.StatusUnauthorized:
-		return false, fmt.Errorf("%w: %s", biz.ErrObjectStorageAuthFailed, strings.TrimSpace(string(body)))
-	case resp.StatusCode == http.StatusForbidden:
-		return false, fmt.Errorf("%w: %s", biz.ErrObjectStorageAccessDenied, strings.TrimSpace(string(body)))
-	default:
-		return false, formatQiniuHTTPError(resp.StatusCode, body)
+		return false, mapQiniuTestNetErr(err)
 	}
+
+	if err := b.probeRoundTrip(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
-// probeRoundTrip verifies the full upload -> bound CDN signed download -> delete
-// path using a unique probe object so misconfigured upload endpoints or unbound
-// download domains fail fast during Test instead of silently breaking runtime reads.
+// probeRoundTrip verifies the full upload -> origin read -> bound CDN signed
+// download -> delete path using a unique probe object so misconfigured upload
+// endpoints or unbound download domains fail fast during Test.
 func (b *qiniuKodoBackend) probeRoundTrip(ctx context.Context) error {
 	probeID := uuid.NewString()
 	probeKey := ".suno2api-probe-" + probeID
@@ -842,17 +475,22 @@ func (b *qiniuKodoBackend) probeRoundTrip(ctx context.Context) error {
 		_ = b.Delete(cleanCtx, probeKey)
 	}()
 
-	rc, err := b.Open(ctx, probeKey)
+	// 1. Verify server-side read (official origin/IO download).
+	if err := b.verifyProbeDownload(ctx, "origin read", func() (io.ReadCloser, error) {
+		return b.Open(ctx, probeKey)
+	}, payload); err != nil {
+		return err
+	}
+
+	// 2. Verify client-facing download domain (bound CDN domain).
+	signedURL, err := b.PresignGet(ctx, probeKey, 5*time.Minute, "")
 	if err != nil {
 		return classifyQiniuProbeErr("download", err)
 	}
-	got, rerr := io.ReadAll(io.LimitReader(rc, int64(len(payload))+1))
-	_ = rc.Close()
-	if rerr != nil {
-		return mapQiniuTestNetErr(rerr)
-	}
-	if !bytes.Equal(got, payload) {
-		return fmt.Errorf("%w: download domain returned unexpected probe payload", biz.ErrObjectStorageInvalidConfig)
+	if err := b.verifyProbeDownload(ctx, "download", func() (io.ReadCloser, error) {
+		return b.openSignedURL(ctx, signedURL, false)
+	}, payload); err != nil {
+		return err
 	}
 
 	if err := b.Delete(ctx, probeKey); err != nil {
@@ -862,13 +500,60 @@ func (b *qiniuKodoBackend) probeRoundTrip(ctx context.Context) error {
 	return nil
 }
 
+func (b *qiniuKodoBackend) verifyProbeDownload(ctx context.Context, stage string, openFn func() (io.ReadCloser, error), want []byte) error {
+	rc, err := openFn()
+	if err != nil {
+		return classifyQiniuProbeErr(stage, err)
+	}
+	got, rerr := io.ReadAll(io.LimitReader(rc, int64(len(want))+1))
+	_ = rc.Close()
+	if rerr != nil {
+		return mapQiniuTestNetErr(rerr)
+	}
+	if !bytes.Equal(got, want) {
+		return fmt.Errorf("%w: %s domain returned unexpected probe payload", biz.ErrObjectStorageInvalidConfig, stage)
+	}
+	return nil
+}
+
+func isQiniuSDKNotFound(err error) bool {
+	code, _, ok := qiniuSDKStatus(err)
+	return ok && (code == qiniuStatusNoSuchFile || code == http.StatusNotFound)
+}
+
+func qiniuSDKStatus(err error) (int, string, bool) {
+	var errInfo *qiniuclient.ErrorInfo
+	if errors.As(err, &errInfo) && errInfo != nil && errInfo.Code != 0 {
+		msg := strings.TrimSpace(errInfo.Err)
+		if msg == "" {
+			msg = strings.TrimSpace(errInfo.Error())
+		}
+		return errInfo.Code, msg, true
+	}
+	var httpErr *qiniuHTTPError
+	if errors.As(err, &httpErr) && httpErr != nil {
+		return httpErr.status, httpErr.msg, true
+	}
+	return 0, "", false
+}
+
+func wrapQiniuSDKError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if code, msg, ok := qiniuSDKStatus(err); ok {
+		return &qiniuHTTPError{status: code, msg: msg}
+	}
+	return sanitizeQiniuURLErr(err)
+}
+
 func classifyQiniuProbeErr(stage string, err error) error {
 	if errors.Is(err, biz.ErrObjectNotFound) {
 		return fmt.Errorf("%w: %s probe returned not found; verify download domain is bound to this bucket", biz.ErrObjectStorageInvalidConfig, stage)
 	}
-	var httpErr *qiniuHTTPError
-	if errors.As(err, &httpErr) {
-		switch httpErr.status {
+	if code, msg, ok := qiniuSDKStatus(err); ok {
+		httpErr := &qiniuHTTPError{status: code, msg: msg}
+		switch code {
 		case http.StatusUnauthorized:
 			return fmt.Errorf("%w: %s probe: %v", biz.ErrObjectStorageAuthFailed, stage, httpErr)
 		case http.StatusForbidden:
@@ -925,11 +610,6 @@ func (e *qiniuHTTPError) Error() string {
 		return fmt.Errorf("data: qiniu_kodo HTTP %d (%s)", e.status, http.StatusText(e.status)).Error()
 	}
 	return fmt.Sprintf("data: qiniu_kodo HTTP %d: %s", e.status, e.msg)
-}
-
-func readQiniuHTTPError(resp *http.Response) error {
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	return formatQiniuHTTPError(resp.StatusCode, body)
 }
 
 func formatQiniuHTTPError(status int, body []byte) error {

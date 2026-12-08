@@ -460,6 +460,19 @@ func (uc *SunoFileUsecase) Resolve(ctx context.Context, rawID string) (*SunoFile
 	return f, nil
 }
 
+// StatFile checks that a ready file's bytes exist in storage.
+// Returns ErrSunoFileNotFound when the object was deleted.
+func (uc *SunoFileUsecase) StatFile(ctx context.Context, f *SunoFile) (*ObjectInfo, error) {
+	if uc.store == nil {
+		return nil, ErrSunoFileStorage
+	}
+	info, err := uc.store.Stat(ctx, f.ObjectKey)
+	if errors.Is(err, ErrObjectNotFound) {
+		return nil, ErrSunoFileNotFound
+	}
+	return info, err
+}
+
 // OpenFile streams a ready file's bytes. ErrSunoFileNotFound when it was
 // deleted since it was resolved.
 func (uc *SunoFileUsecase) OpenFile(ctx context.Context, f *SunoFile) (io.ReadCloser, error) {

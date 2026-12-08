@@ -156,7 +156,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 			},
 		},
 		{
-			Suite: "free", Name: "file_validation_errors", Endpoint: "POST /v0/files + /v0/{audio,midi}/uploads + /v0/voices/recordings (400/404/409)",
+			Suite: "free", Name: "file_validation_errors", Endpoint: "POST /v0/files + /v0/{audio,midi}/uploads + /v0/voices (400/404/409)",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				const missingID = "00000000-0000-4000-8000-000000000000"
 				n := 0
@@ -213,7 +213,10 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					{"midi_upload_no_file_id", "/v0/midi/uploads", map[string]any{}, http.StatusBadRequest, "invalid_request"},
 					{"midi_upload_unknown_file", "/v0/midi/uploads", map[string]any{"file_id": missingID}, http.StatusNotFound, "file_not_found"},
 					{"midi_upload_file_not_ready", "/v0/midi/uploads", map[string]any{"file_id": waiting.ID}, http.StatusConflict, "file_not_ready"},
-					{"voice_recording_no_file_id", "/v0/voices/recordings", map[string]any{"recording_type": "source"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_no_file_id", "/v0/voices", map[string]any{"verification_file_id": missingID, "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_no_verification_file_id", "/v0/voices", map[string]any{"file_id": missingID, "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_no_phrase_id", "/v0/voices", map[string]any{"file_id": missingID, "verification_file_id": missingID, "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_bad_range", "/v0/voices", map[string]any{"file_id": missingID, "verification_file_id": missingID, "phrase_id": "p1", "name": "Probe", "vocal_start_s": 20, "vocal_end_s": 5}, http.StatusBadRequest, "invalid_request"},
 				} {
 					resp, err := c.do(ctx, http.MethodPost, ck.path, ck.body, nil)
 					if err != nil {

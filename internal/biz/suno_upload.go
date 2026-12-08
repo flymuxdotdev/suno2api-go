@@ -12,9 +12,8 @@ import (
 
 // Uploads to Suno from a file (POST /v0/files). Every operation that takes a
 // file runs in the background: POST /v0/audio/uploads makes a clip of it,
-// POST /v0/midi/uploads a MIDI score, POST /v0/voices/recordings a voice
-// recording. The request only checks the file is ready; the task reads it
-// from storage.
+// POST /v0/midi/uploads a MIDI score, POST /v0/voices enrols a voice. The
+// request only checks the file is ready; the task reads it from storage.
 const (
 	SunoOperationUpload     = "upload"
 	SunoOperationMIDIUpload = "midi_upload"
@@ -107,6 +106,16 @@ func (uc *SunoGatewayUsecase) prepareUpload(ctx context.Context, payload SunoSub
 	}
 	if f == nil {
 		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
+		return true, nil
+	}
+	if info, serr := uc.files.StatFile(ctx, f); serr != nil {
+		if isUploadFileUnavailable(serr) {
+			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
+			return true, nil
+		}
+		return false, serr
+	} else if info != nil && info.Size <= 0 {
+		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "invalid_request: the file is empty", ClipErrStageFile)
 		return true, nil
 	}
 	req.Method = http.MethodPost

@@ -1,10 +1,17 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.2.0"
+version: "1.3.0"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [1.3.0]
+
+### Changed
+
+- 跟随 `suno2api-go` 将音色注册简化为两步流：`GET /v0/voices/phrase` 不再需要 `voice_recording_id`，`POST /v0/voices` 改为异步任务（操作 `voice_create`），接收 `{file_id, verification_file_id, phrase_id, name}` 并返回 `task_id`（通过 `GET /v0/tasks/{id}` 轮询结果）。
+- 移除已废弃的 `/v0/voices/recordings`、`/v0/voices/verifications` 和 `/v0/voices/verifications/{id}` 路由及对应计费操作枚举。
 
 ## [1.2.0]
 

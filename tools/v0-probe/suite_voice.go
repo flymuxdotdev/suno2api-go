@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 )
@@ -189,66 +190,106 @@ func buildVoiceCases(st *probeState) []probeCase {
 			},
 		},
 		{
-			Suite: "voice", Name: "voice_enroll_flow", Endpoint: "POST /v0/voices/{recordings,phrase,verifications,voices}",
+			Suite: "voice", Name: "voice_enroll_flow", Endpoint: "GET /v0/voices/phrase + POST /v0/voices + GET /v0/tasks/{id} + GET /v0/voices/{id}",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				if !st.voiceEnroll {
-					return "", errSkipCase("pass --voice-enroll --voice-sample=<wav> to test full 5-step voice enrolment")
+					return "", errSkipCase("pass --voice-enroll [--voice-sample=<path> --voice-verification=<path>] to test 2-step voice enrolment")
 				}
+				if (st.voiceSamplePath == "") != (st.voiceVerificationPath == "") {
+					return "", fmt.Errorf("--voice-sample and --voice-verification must both be provided together for POST /v0/voices")
+				}
+
+				// Step 1: Obtain verification phrase (unless a pre-fetched --voice-phrase-id was supplied).
+				phraseID := st.voicePhraseID
+				phraseText := ""
+				if phraseID == "" {
+					lang := st.voiceLang
+					if lang == "" {
+						lang = "en"
+					}
+					phraseResp, err := c.do(ctx, http.MethodGet, "/v0/voices/phrase?language="+url.QueryEscape(lang), nil, nil)
+					if err != nil {
+						return "", err
+					}
+					if phraseResp.Status != http.StatusOK {
+						return "", fmt.Errorf("get phrase HTTP %d: %s", phraseResp.Status, compactBody(phraseResp.Body))
+					}
+					var phrase struct {
+						PhraseID   string `json:"phrase_id"`
+						PhraseText string `json:"phrase_text"`
+					}
+					if err := json.Unmarshal(phraseResp.Body, &phrase); err != nil || phrase.PhraseID == "" {
+						return "", fmt.Errorf("bad phrase payload: %s", compactBody(phraseResp.Body))
+					}
+					phraseID, phraseText = phrase.PhraseID, phrase.PhraseText
+				}
+
 				if st.voiceSamplePath == "" {
-					return "", fmt.Errorf("--voice-enroll requires --voice-sample=<path-to-vocal-wav>")
+					return fmt.Sprintf("phrase_id=%s (%q) — pass --voice-sample=<path> --voice-verification=<path> --voice-phrase-id=%s to run POST /v0/voices", phraseID, phraseText, phraseID), nil
 				}
+
+				// Step 2: Store both recordings via POST /v0/files, submit POST /v0/voices, and poll GET /v0/tasks/{id}.
 				rawSample, err := os.ReadFile(st.voiceSamplePath)
 				if err != nil {
 					return "", fmt.Errorf("read --voice-sample: %w", err)
 				}
-				// Step 1: Upload source recording
-				recFile, err := c.uploadFile(ctx, filepath.Base(st.voiceSamplePath), rawSample)
+				rawVer, err := os.ReadFile(st.voiceVerificationPath)
 				if err != nil {
-					return "", fmt.Errorf("store recording: %w", err)
+					return "", fmt.Errorf("read --voice-verification: %w", err)
 				}
-				defer c.dropFile(recFile.ID)
-				recResp, err := c.do(ctx, http.MethodPost, "/v0/voices/recordings", map[string]any{
-					"file_id":        recFile.ID,
-					"recording_type": "source",
-				}, nil)
+				srcFile, err := c.uploadFile(ctx, filepath.Base(st.voiceSamplePath), rawSample)
+				if err != nil {
+					return "", fmt.Errorf("store source sample: %w", err)
+				}
+				defer c.dropFile(srcFile.ID)
+				verFile, err := c.uploadFile(ctx, filepath.Base(st.voiceVerificationPath), rawVer)
+				if err != nil {
+					return "", fmt.Errorf("store verification recording: %w", err)
+				}
+				defer c.dropFile(verFile.ID)
+
+				task, err := submitAndPoll(ctx, c, "/v0/voices", map[string]any{
+					"file_id":              srcFile.ID,
+					"verification_file_id": verFile.ID,
+					"phrase_id":            phraseID,
+					"name":                 "Probe Recorded Voice",
+					"description":          "Voice enrolled by v0-probe",
+				}, st.taskTimeout)
 				if err != nil {
 					return "", err
 				}
-				if recResp.Status != http.StatusOK && recResp.Status != http.StatusCreated && recResp.Status != http.StatusAccepted {
-					return "", fmt.Errorf("upload recording HTTP %d: %s", recResp.Status, compactBody(recResp.Body))
+				if task.Voice == nil || task.Voice.ID == "" {
+					return "", fmt.Errorf("voice create task %s missing voice result", task.ID)
 				}
-				var sub v0SubmissionResp
-				if err := json.Unmarshal(recResp.Body, &sub); err != nil || sub.effectiveID() == "" {
-					return "", fmt.Errorf("bad recording receipt: %s", compactBody(recResp.Body))
-				}
-				recTask, err := c.pollTask(ctx, sub.effectiveID(), st.taskTimeout)
-				if err != nil {
-					return "", fmt.Errorf("poll recording task: %w", err)
-				}
-				if recTask.VoiceRec == nil || recTask.VoiceRec.VoiceRecordingID == "" {
-					return "", fmt.Errorf("recording task completed without voice_recording.voice_recording_id")
-				}
-				recID := recTask.VoiceRec.VoiceRecordingID
-				if err := c.deleteFile(ctx, recFile.ID); err != nil {
-					return "", err
+				if task.Voice.Source != "recording" || task.Voice.Status != "ready" {
+					return "", fmt.Errorf("unexpected voice result: source=%q status=%q", task.Voice.Source, task.Voice.Status)
 				}
 
-				// Step 2: Get verification phrase bound to recording
-				phraseResp, err := c.do(ctx, http.MethodGet, "/v0/voices/phrase?voice_recording_id="+recID+"&language=en", nil, nil)
+				// Verify immediate read-back via GET /v0/voices/{id}.
+				resp, err := c.do(ctx, http.MethodGet, "/v0/voices/"+task.Voice.ID, nil, nil)
 				if err != nil {
+					return "", fmt.Errorf("GET /v0/voices/%s: %w", task.Voice.ID, err)
+				}
+				if resp.Status != http.StatusOK {
+					return "", fmt.Errorf("GET /v0/voices/%s HTTP %d: %s", task.Voice.ID, resp.Status, compactBody(resp.Body))
+				}
+				var got v0VoiceResp
+				if err := json.Unmarshal(resp.Body, &got); err != nil {
+					return "", fmt.Errorf("decode voice: %w", err)
+				}
+				if got.ID != task.Voice.ID || got.Source != "recording" || got.Status != "ready" {
+					return "", fmt.Errorf("GET /v0/voices/%s mismatch: %+v", task.Voice.ID, got)
+				}
+				if err := c.deleteFile(ctx, srcFile.ID); err != nil {
 					return "", err
 				}
-				if phraseResp.Status != http.StatusOK {
-					return "", fmt.Errorf("get phrase HTTP %d: %s", phraseResp.Status, compactBody(phraseResp.Body))
+				if err := c.deleteFile(ctx, verFile.ID); err != nil {
+					return "", err
 				}
-				var phrase struct {
-					PhraseID   string `json:"phrase_id"`
-					PhraseText string `json:"phrase_text"`
+				if st.voiceID == "" {
+					st.voiceID = task.Voice.ID
 				}
-				if err := json.Unmarshal(phraseResp.Body, &phrase); err != nil || phrase.PhraseID == "" {
-					return "", fmt.Errorf("bad phrase payload: %s", compactBody(phraseResp.Body))
-				}
-				return fmt.Sprintf("recording=%s phrase_id=%s (%q) — remaining verification requires spoken phrase audio", recID[:8], phrase.PhraseID, phrase.PhraseText), nil
+				return fmt.Sprintf("task=%s voice=%s source=%s status=%s (files deleted)", task.ID[:8], task.Voice.ID[:8], got.Source, got.Status), nil
 			},
 		},
 	}

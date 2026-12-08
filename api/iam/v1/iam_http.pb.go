@@ -1821,3 +1821,168 @@ func (c *SettingServiceHTTPClientImpl) UpdateVoiceSettings(ctx context.Context, 
 	}
 	return &out, nil
 }
+
+const OperationSystemServiceApplySystemUpdate = "/iam.v1.SystemService/ApplySystemUpdate"
+const OperationSystemServiceCheckSystemUpdate = "/iam.v1.SystemService/CheckSystemUpdate"
+const OperationSystemServiceRestartSystem = "/iam.v1.SystemService/RestartSystem"
+
+type SystemServiceHTTPServer interface {
+	// ApplySystemUpdate ApplySystemUpdate downloads, verifies (SHA256SUMS.txt), and atomically
+	// replaces the running standalone binary. Needs system:update and
+	// update.self_update_enabled=true on a non-container binary build.
+	ApplySystemUpdate(context.Context, *emptypb.Empty) (*SystemUpdateResult, error)
+	// CheckSystemUpdate CheckSystemUpdate compares the running version against the latest GitHub
+	// release (cached in Redis). Needs setting:read.
+	CheckSystemUpdate(context.Context, *CheckSystemUpdateRequest) (*SystemUpdateInfo, error)
+	// RestartSystem RestartSystem triggers a graceful SIGTERM shutdown so systemd or another
+	// supervisor starts the newly installed binary after draining tasks.
+	// Needs system:update and update.self_update_enabled=true on a non-container
+	// binary build.
+	RestartSystem(context.Context, *emptypb.Empty) (*SystemRestartReply, error)
+}
+
+func RegisterSystemServiceHTTPServer(s *http.Server, srv SystemServiceHTTPServer) {
+	r := s.Route("/")
+	r.Handle("GET", "/api/admin/system/update", _SystemService_CheckSystemUpdate0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/system/update", _SystemService_ApplySystemUpdate0_HTTP_Handler(srv))
+	r.Handle("POST", "/api/admin/system/restart", _SystemService_RestartSystem0_HTTP_Handler(srv))
+}
+
+func _SystemService_CheckSystemUpdate0_HTTP_Handler(srv SystemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in CheckSystemUpdateRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSystemServiceCheckSystemUpdate)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.CheckSystemUpdate(ctx, req.(*CheckSystemUpdateRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SystemUpdateInfo)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SystemService_ApplySystemUpdate0_HTTP_Handler(srv SystemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in emptypb.Empty
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSystemServiceApplySystemUpdate)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ApplySystemUpdate(ctx, req.(*emptypb.Empty))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SystemUpdateResult)
+		return ctx.Result(200, reply)
+	}
+}
+
+func _SystemService_RestartSystem0_HTTP_Handler(srv SystemServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in emptypb.Empty
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationSystemServiceRestartSystem)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.RestartSystem(ctx, req.(*emptypb.Empty))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*SystemRestartReply)
+		return ctx.Result(200, reply)
+	}
+}
+
+type SystemServiceHTTPClient interface {
+	// ApplySystemUpdate ApplySystemUpdate downloads, verifies (SHA256SUMS.txt), and atomically
+	// replaces the running standalone binary. Needs system:update and
+	// update.self_update_enabled=true on a non-container binary build.
+	ApplySystemUpdate(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *SystemUpdateResult, err error)
+	// CheckSystemUpdate CheckSystemUpdate compares the running version against the latest GitHub
+	// release (cached in Redis). Needs setting:read.
+	CheckSystemUpdate(ctx context.Context, req *CheckSystemUpdateRequest, opts ...http.CallOption) (rsp *SystemUpdateInfo, err error)
+	// RestartSystem RestartSystem triggers a graceful SIGTERM shutdown so systemd or another
+	// supervisor starts the newly installed binary after draining tasks.
+	// Needs system:update and update.self_update_enabled=true on a non-container
+	// binary build.
+	RestartSystem(ctx context.Context, req *emptypb.Empty, opts ...http.CallOption) (rsp *SystemRestartReply, err error)
+}
+
+type SystemServiceHTTPClientImpl struct {
+	cc *http.Client
+}
+
+func NewSystemServiceHTTPClient(client *http.Client) SystemServiceHTTPClient {
+	return &SystemServiceHTTPClientImpl{client}
+}
+
+// ApplySystemUpdate ApplySystemUpdate downloads, verifies (SHA256SUMS.txt), and atomically
+// replaces the running standalone binary. Needs system:update and
+// update.self_update_enabled=true on a non-container binary build.
+func (c *SystemServiceHTTPClientImpl) ApplySystemUpdate(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*SystemUpdateResult, error) {
+	var out SystemUpdateResult
+	pattern := "/api/admin/system/update"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSystemServiceApplySystemUpdate),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CheckSystemUpdate CheckSystemUpdate compares the running version against the latest GitHub
+// release (cached in Redis). Needs setting:read.
+func (c *SystemServiceHTTPClientImpl) CheckSystemUpdate(ctx context.Context, in *CheckSystemUpdateRequest, opts ...http.CallOption) (*SystemUpdateInfo, error) {
+	var out SystemUpdateInfo
+	pattern := "/api/admin/system/update"
+	path := http.BuildPath(pattern, in, http.WithQueryParams())
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.Operation(OperationSystemServiceCheckSystemUpdate),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RestartSystem RestartSystem triggers a graceful SIGTERM shutdown so systemd or another
+// supervisor starts the newly installed binary after draining tasks.
+// Needs system:update and update.self_update_enabled=true on a non-container
+// binary build.
+func (c *SystemServiceHTTPClientImpl) RestartSystem(ctx context.Context, in *emptypb.Empty, opts ...http.CallOption) (*SystemRestartReply, error) {
+	var out SystemRestartReply
+	pattern := "/api/admin/system/restart"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationSystemServiceRestartSystem),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}

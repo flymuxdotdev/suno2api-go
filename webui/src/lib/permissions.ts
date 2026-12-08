@@ -9,6 +9,7 @@ export const PERMISSIONS = [
   'role:delete',
   'setting:read',
   'setting:update',
+  'system:update',
   'account:read',
   'account:create',
   'account:update',

@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -74,6 +75,28 @@ func (uc *UserUsecase) CreateSuperuser(ctx context.Context, email, password, dis
 		return nil, err
 	}
 	return uc.create(ctx, NewUser{Email: email, Password: password, DisplayName: displayName, Status: UserActive, RoleIDs: []uuid.UUID{role.ID}})
+}
+
+// CreateSuperuserIfNoUsers creates the initial super administrator only when
+// the users table is empty. It is safe to run on every container boot: if any
+// user already exists (or a concurrent initializer won), it returns
+// (nil, false, nil) without modifying existing accounts.
+func (uc *UserUsecase) CreateSuperuserIfNoUsers(ctx context.Context, email, password, displayName string) (*User, bool, error) {
+	_, total, err := uc.users.List(ctx, UserFilter{Limit: 1})
+	if err != nil {
+		return nil, false, err
+	}
+	if total > 0 {
+		return nil, false, nil
+	}
+	u, err := uc.CreateSuperuser(ctx, email, password, displayName)
+	if errors.Is(err, ErrEmailTaken) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return u, true, nil
 }
 
 func (uc *UserUsecase) create(ctx context.Context, in NewUser) (*User, error) {

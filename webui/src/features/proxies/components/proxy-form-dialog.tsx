@@ -295,10 +295,7 @@ function StandardForm({
             onValueChange={setUpstreamId}
             disabled={usedAsUpstream}
           >
-            <SelectTrigger
-              className='w-full'
-              aria-label={t('Upstream proxy')}
-            >
+            <SelectTrigger className='w-full' aria-label={t('Upstream proxy')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

@@ -138,33 +138,32 @@ func TestSunoClipRepoGuardsIntegration(t *testing.T) {
 		t.Fatalf("ListByTaskID = %+v, %v", byTask, err)
 	}
 
-	// Voice recording task persists structured Result JSONB.
-	vrTaskID := uuid.New()
+	// Voice create task persists structured Result JSONB.
+	vcTaskID := uuid.New()
 	if err := tasks.Create(ctx, &biz.SunoTask{
-		ID: vrTaskID, RequestID: "req-vr-1", APIKeyID: keyID, Operation: biz.VoiceOperationRecording, Status: biz.ClipUpstreamSubmitted,
+		ID: vcTaskID, RequestID: "req-vc-1", APIKeyID: keyID, Operation: biz.VoiceOperationCreate, Status: biz.ClipUpstreamSubmitted,
 	}); err != nil {
-		t.Fatalf("create voice recording task: %v", err)
+		t.Fatalf("create voice create task: %v", err)
 	}
-	vrResult := &biz.SunoTaskResult{
-		VoiceRecording: &biz.SunoTaskVoiceRecordingResult{
-			ID:               "vox-clip-1",
-			Status:           biz.ClipUpstreamComplete,
-			SourceClipID:     "src-clip-1",
-			VoiceRecordingID: "rec-vr-1",
-			VocalStartS:      1.5,
-			VocalEndS:        15.0,
+	vcResult := &biz.SunoTaskResult{
+		Voice: &biz.SunoTaskVoiceResult{
+			ID:       "voice-1",
+			Name:     "My voice",
+			Source:   "recording",
+			Status:   biz.VoiceStateReady,
+			Language: "zh",
 		},
 	}
-	updatedVR, applied, err := tasks.UpdateStatus(ctx, vrTaskID, biz.SunoTaskUpdate{
+	updatedVC, applied, err := tasks.UpdateStatus(ctx, vcTaskID, biz.SunoTaskUpdate{
 		Status:    biz.ClipUpstreamComplete,
 		AccountID: &accID,
-		Result:    vrResult,
+		Result:    vcResult,
 	})
-	if err != nil || !applied || updatedVR.Status != biz.ClipUpstreamComplete ||
-		updatedVR.Result == nil || updatedVR.Result.VoiceRecording == nil ||
-		updatedVR.Result.VoiceRecording.VoiceRecordingID != "rec-vr-1" ||
-		updatedVR.Result.VoiceRecording.VocalStartS != 1.5 || updatedVR.Result.VoiceRecording.VocalEndS != 15.0 {
-		t.Fatalf("UpdateStatus voice recording result = %+v, applied=%v, err=%v", updatedVR, applied, err)
+	if err != nil || !applied || updatedVC.Status != biz.ClipUpstreamComplete ||
+		updatedVC.Result == nil || updatedVC.Result.Voice == nil ||
+		updatedVC.Result.Voice.ID != "voice-1" ||
+		updatedVC.Result.Voice.Language != "zh" {
+		t.Fatalf("UpdateStatus voice create result = %+v, applied=%v, err=%v", updatedVC, applied, err)
 	}
 
 	// Stems and MIDI task results persist via JSONB.

@@ -67,8 +67,35 @@ func TestAuthStateInEveryRedisMode(t *testing.T) {
 			t.Cleanup(func() { rdb.Close() })
 			exerciseAuthState(t, NewAuthStateRepo(&Data{rdb: rdb}))
 			exerciseSunoAccountState(t, NewSunoAccountStateRepo(&Data{rdb: rdb}))
+			exerciseSystemUpdateStore(t, NewSystemUpdateStore(&Data{rdb: rdb}))
 			exercisePruneAndQueue(t, rdb)
 		})
+	}
+}
+
+func exerciseSystemUpdateStore(t *testing.T, s biz.SystemUpdateStore) {
+	t.Helper()
+	ctx := context.Background()
+	entry := &biz.SystemUpdateCacheEntry{
+		Release:   biz.ReleaseInfo{TagName: "v0.2.0", Name: "v0.2.0"},
+		CheckedAt: time.Now().UTC().Truncate(time.Second),
+	}
+	if err := s.SetCachedRelease(ctx, entry, time.Minute); err != nil {
+		t.Fatal("SetCachedRelease:", err)
+	}
+	got, err := s.GetCachedRelease(ctx)
+	if err != nil || got == nil || got.Release.TagName != "v0.2.0" {
+		t.Fatalf("GetCachedRelease = %+v, %v", got, err)
+	}
+	tok, ok, err := s.AcquireUpdateLock(ctx, time.Minute)
+	if err != nil || !ok || tok == "" {
+		t.Fatalf("AcquireUpdateLock = (%q, %v, %v)", tok, ok, err)
+	}
+	if _, ok2, err := s.AcquireUpdateLock(ctx, time.Minute); err != nil || ok2 {
+		t.Fatalf("second AcquireUpdateLock = (%v, %v); want false", ok2, err)
+	}
+	if err := s.ReleaseUpdateLock(ctx, tok); err != nil {
+		t.Fatal("ReleaseUpdateLock:", err)
 	}
 }
 

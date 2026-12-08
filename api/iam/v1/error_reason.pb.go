@@ -72,6 +72,11 @@ const (
 	ErrorReason_ROLE_IN_USE            ErrorReason = 36
 	ErrorReason_CANNOT_DISABLE_SELF    ErrorReason = 37
 	ErrorReason_LAST_SUPERADMIN        ErrorReason = 38
+	// System updates.
+	ErrorReason_SELF_UPDATE_DISABLED ErrorReason = 40
+	ErrorReason_UPDATE_IN_PROGRESS   ErrorReason = 41
+	ErrorReason_NO_UPDATE_AVAILABLE  ErrorReason = 42
+	ErrorReason_UPDATE_FAILED        ErrorReason = 43
 )
 
 // Enum value maps for ErrorReason.
@@ -109,6 +114,10 @@ var (
 		36: "ROLE_IN_USE",
 		37: "CANNOT_DISABLE_SELF",
 		38: "LAST_SUPERADMIN",
+		40: "SELF_UPDATE_DISABLED",
+		41: "UPDATE_IN_PROGRESS",
+		42: "NO_UPDATE_AVAILABLE",
+		43: "UPDATE_FAILED",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED": 0,
@@ -143,6 +152,10 @@ var (
 		"ROLE_IN_USE":              36,
 		"CANNOT_DISABLE_SELF":      37,
 		"LAST_SUPERADMIN":          38,
+		"SELF_UPDATE_DISABLED":     40,
+		"UPDATE_IN_PROGRESS":       41,
+		"NO_UPDATE_AVAILABLE":      42,
+		"UPDATE_FAILED":            43,
 	}
 )
 
@@ -177,7 +190,7 @@ var File_iam_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x19iam/v1/error_reason.proto\x12\x06iam.v1*\x8a\x06\n" +
+	"\x19iam/v1/error_reason.proto\x12\x06iam.v1*\xe8\x06\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fUNAUTHORIZED\x10\x01\x12\r\n" +
@@ -213,7 +226,11 @@ const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\fROLE_BUILTIN\x10#\x12\x0f\n" +
 	"\vROLE_IN_USE\x10$\x12\x17\n" +
 	"\x13CANNOT_DISABLE_SELF\x10%\x12\x13\n" +
-	"\x0fLAST_SUPERADMIN\x10&\"\x04\b\r\x10\x10*\rLOGIN_EXPIRED*\fTOTP_INVALID*\x12TOTP_SETUP_EXPIRED*\x14TOTP_ALREADY_ENABLEDB3Z1github.com/flymuxdotdev/suno2api-go/api/iam/v1;v1b\x06proto3"
+	"\x0fLAST_SUPERADMIN\x10&\x12\x18\n" +
+	"\x14SELF_UPDATE_DISABLED\x10(\x12\x16\n" +
+	"\x12UPDATE_IN_PROGRESS\x10)\x12\x17\n" +
+	"\x13NO_UPDATE_AVAILABLE\x10*\x12\x11\n" +
+	"\rUPDATE_FAILED\x10+\"\x04\b\r\x10\x10*\rLOGIN_EXPIRED*\fTOTP_INVALID*\x12TOTP_SETUP_EXPIRED*\x14TOTP_ALREADY_ENABLEDB3Z1github.com/flymuxdotdev/suno2api-go/api/iam/v1;v1b\x06proto3"
 
 var (
 	file_iam_v1_error_reason_proto_rawDescOnce sync.Once

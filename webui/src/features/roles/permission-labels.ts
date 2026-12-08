@@ -14,6 +14,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   'role:delete': msg('Delete roles'),
   'setting:read': msg('View system settings'),
   'setting:update': msg('Change system settings'),
+  'system:update': msg('Apply binary updates and restart the server'),
   'account:read': msg('View upstream Suno accounts'),
   'account:create': msg('Import and add upstream Suno accounts'),
   'account:update': msg('Edit and manage upstream Suno accounts'),

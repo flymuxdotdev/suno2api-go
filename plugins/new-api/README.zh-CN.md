@@ -29,7 +29,7 @@ locale: zh-CN
 | `POST /v0/audio/{id}/midi` | 转录为多轨 MIDI |
 | `POST /v0/sounds` | 生成音效 |
 | `POST /v0/speech` | 生成语音 |
-| `POST /v0/voices/recordings` | 用已存储的文件（`file_id`）提取音色录音 |
+| `POST /v0/voices` | 用已存储的源音频与验证录音（`file_id`、`verification_file_id`、`phrase_id`、`name`）异步注册音色 |
 | `POST /v0/voices/from-audio` | 从已有歌曲提取音色 |
 | `POST /v0/audio/uploads` | 把已存储的文件（`file_id`，可选 `title`）上传为歌曲 |
 | `POST /v0/midi/uploads` | 上传已存储的 MIDI 文件（`file_id`），任务结果返回 `midi_upload.midi_upload_id` |
@@ -37,10 +37,7 @@ locale: zh-CN
 | `POST /v0/lyrics` | 同步生成歌词 |
 | `POST /v0/styles/upsample` | 同步润色风格标签 |
 | `POST /v0/audio/{id}/download` | 同步三态下载 MP3 / WAV |
-| `GET /v0/voices/phrase` | 获取限时音色朗读验证短语（需传 `voice_recording_id` 查询参数） |
-| `POST /v0/voices/verifications` | 同步提交音色验证 |
-| `GET /v0/voices/verifications/{id}` | 轮询音色验证状态（`pending`、`approved`、`rejected`） |
-| `POST /v0/voices` | 同步创建音色 |
+| `GET /v0/voices/phrase` | 获取限时音色朗读验证短语（可选 `language` 查询参数） |
 | `GET /v0/voices/{id}` | 查询音色及其状态 |
 | `POST /v0/files` | 存储文件：`multipart/form-data` 的 `file`（最大 80 MiB，直接返回 `status: "ready"`）或 JSON `file_url`（异步下载）；响应附带 `task_id`，用于轮询 `file_url` 文件的状态 |
 | `GET /v0/files/{task_id}` | 用 `POST /v0/files` 返回的 `task_id` 轮询 `file_url` 文件状态（也可查 `GET /v0/tasks/{task_id}`），直到 `status` 为 `ready`，随后将响应中的 `id` 作为 `file_id` 传给上传接口 |
@@ -51,7 +48,7 @@ locale: zh-CN
 
 `suno2api-go` 的 `/v0/` 响应不上报积分，网关侧通过以下三个计费维度定价：
 
-- `clips`：可计费生成条数或操作次数。音乐、音效、语音等双轨生成任务提交时预扣 2，完成后按实际 `status: "complete"` 的 clip 数结算；分轨、MIDI、音色及可计费同步操作上报 1，管理员可按需设为 0（免费）或配置极小单价防滥用；只读轮询辅助接口（`voice_phrase`、`voice_verification_get`、`voice_get`）和文件存储（`file_create`）上报 0；下载接口仅在返回 `status: "ok"` 时结算 1，避免轮询 `processing` 时重复扣费。
+- `clips`：可计费生成条数或操作次数。音乐、音效、语音等双轨生成任务提交时预扣 2，完成后按实际 `status: "complete"` 的 clip 数结算；分轨、MIDI、音色及可计费同步操作上报 1，管理员可按需设为 0（免费）或配置极小单价防滥用；只读轮询辅助接口（`voice_phrase`、`voice_get`）和文件存储（`file_create`）上报 0；下载接口仅在返回 `status: "ok"` 时结算 1，避免轮询 `processing` 时重复扣费。
 - `operation`：操作类型，已细分 `stems_two`、`stems_twelve`、`stems_extract`、`download_mp3`、`download_wav` 等。
 - `max_mode`：布尔值，标识是否启用 Suno Max Mode。
 

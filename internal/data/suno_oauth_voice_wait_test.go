@@ -141,11 +141,16 @@ func TestOAuthDriverVoiceReportsWhatSunoRejected(t *testing.T) {
 	suno.script(func(s *voiceStudio) {
 		s.matchStatus = "rejected"
 	})
-	status, body := forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices/verifications", "",
-		[]byte(`{"voice_recording_id":"rec-1","verification_recording_id":"rec-2","phrase_id":"phrase-1"}`)))
-	wantOK(t, status, body)
-	if body["status"] != "rejected" {
-		t.Errorf("verification = %v; Suno's rejection is the client's to see", body)
+	match, err := drv.SubmitVoiceVerification(context.Background(), in, biz.SunoVoiceVerificationRequest{
+		VoiceRecordingID:        "rec-1",
+		VerificationRecordingID: "rec-2",
+		PhraseID:                "phrase-1",
+	})
+	if err != nil {
+		t.Fatalf("submit verification: %v", err)
+	}
+	if !match.Rejected() {
+		t.Errorf("verification = %+v; Suno's rejection is the client's to see", match)
 	}
 }
 

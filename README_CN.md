@@ -138,26 +138,49 @@ Suno2API 内置独立的无状态 **Streamable HTTP** MCP 服务（[`cmd/mcp`](c
 - **密钥透传**：MCP 服务端不保存任何 API Key，每次工具调用都会将客户端携带的 `Authorization: Bearer <api_key>` 原样透传至上游 `/v0/` 网关。
 - **工具集档位（Profile）**：
   - `gateway` *（默认，18 个工具）* — 同时兼容直连 `suno2api-go` 与 New API 中转（[`plugins/new-api/`](plugins/new-api/README.zh-CN.md)）：`audio-create`、`audio-covers-create`、`audio-extensions-create`、`audio-full-song`、`audio-infill-create`、`audio-mashups-create`、`audio-vocals-create`、`audio-instrumental-create`、`audio-stems-create`、`audio-midi`、`sounds-create`、`speech-create`、`voice-from-audio`、`lyrics-create`、`styles-upsample`、`task-retrieve`、`task-wait`、`audio-download`。
-  - `direct` *（29 个工具）* — 额外开启 11 个直连 `suno2api-go` 专属工具：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`。
+  - `direct` *（30 个工具）* — 额外开启 12 个直连 `suno2api-go` 专属工具：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`、`voice-create`。
   - 内置 `getting-started` Prompt，引导 Agent 按 `audio-create` → `task-wait` → 后续编辑/下载的流程调用。
 
-### 启动 MCP Server
+### 部署 MCP Server
 
-**Docker 启动：**
+每次发布均会自动构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 GHCR（`ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`），同时在 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 提供四端预编译二进制包（`suno2api-mcp_<version>_<os>_<arch>`）。
+
+**方式一：Docker 部署（推荐）：**
 
 ```bash
-docker build -f Dockerfile.mcp -t suno2api-mcp .
+docker pull ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 
+# 直连模式（对接 suno2api-go，30 个工具）
 docker run -d --name suno2api-mcp \
+  --restart unless-stopped \
   -p 8090:8090 \
-  -e SUNO2API_MCP_UPSTREAM_URL='http://suno2api:8000' \
+  -e SUNO2API_MCP_UPSTREAM_URL='https://suno.example.com' \
   -e SUNO2API_MCP_PROFILE='direct' \
-  suno2api-mcp
+  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
+
+# 或中转模式（对接已安装 plugins/new-api 的 New API 网关，18 个工具）
+docker run -d --name suno2api-mcp \
+  --restart unless-stopped \
+  -p 8090:8090 \
+  -e SUNO2API_MCP_UPSTREAM_URL='https://new-api.example.com/suno2api' \
+  -e SUNO2API_MCP_PROFILE='gateway' \
+  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 ```
 
-**源码编译启动：**
+**方式二：预编译二进制部署：**
 
 ```bash
+tar -xzf suno2api-mcp_<version>_linux_amd64.tar.gz
+
+SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
+SUNO2API_MCP_PROFILE='direct' \
+./suno2api-mcp
+```
+
+**方式三：源码编译启动：**
+
+```bash
+# 本地编译二进制（或执行 `docker build -f Dockerfile.mcp -t suno2api-mcp .` 本地构建镜像）
 make build-mcp
 
 SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
@@ -165,7 +188,7 @@ SUNO2API_MCP_PROFILE='direct' \
 ./bin/suno2api-mcp
 ```
 
-服务默认监听 `http://127.0.0.1:8090/mcp`，并提供 `GET /health` 健康检查接口（命令行探活：`./bin/suno2api-mcp healthcheck`）。
+服务默认监听 `http://127.0.0.1:8090/mcp`，并提供 `GET /health` 健康检查接口（命令行探活：`./suno2api-mcp healthcheck`）。若通过 Nginx / Caddy 等反向代理对外暴露，建议对 `/mcp` 路径关闭响应缓冲（如 `proxy_buffering off;`）以保证 Streamable HTTP 正常流式返回。
 
 ### 客户端接入示例
 
@@ -200,7 +223,7 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 | `SUNO2API_MCP_ADDR` | `:8090` | HTTP 监听地址 |
 | `SUNO2API_MCP_PATH` | `/mcp` | Streamable HTTP MCP 端点路径 |
 | `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | 上游 `/v0/` 网关地址（`suno2api-go` 或 New API 中转） |
-| `SUNO2API_MCP_PROFILE` | `gateway` | 工具集档位：`gateway`（18 个工具）或 `direct`（29 个工具） |
+| `SUNO2API_MCP_PROFILE` | `gateway` | 工具集档位：`gateway`（18 个工具）或 `direct`（30 个工具） |
 | `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | `task-wait` / `audio-wait` 最大等待时间与轮询间隔 |
 | `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | 是否对包括 `initialize` 和 `tools/list` 在内的所有 HTTP 请求强制校验 `Authorization: Bearer` |
 | `SUNO2API_MCP_CORS_ORIGINS` | `*` | 允许的 CORS 来源（`*`、逗号分隔列表，或留空关闭） |
@@ -209,9 +232,23 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 
 ## 部署指南
 
-### 方式一：Docker 部署（推荐）
+### 方式一：Docker Compose / Docker 部署（推荐）
 
-每次发布均会自动构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 GHCR，镜像内已打包前端 Web UI 与默认 [`configs/config.yaml`](configs/config.yaml)。
+每次发布均会自动构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 GHCR（`ghcr.io/flymuxdotdev/suno2api-go:latest` 与 `ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`），镜像内已打包前端 Web UI 与默认 [`configs/config.yaml`](configs/config.yaml)。
+
+#### 方案 A：Docker Compose 开箱一键启动（`deploy/`）
+
+[`deploy/`](deploy/README.md) 目录提供面向生产部署的完整 Compose 编排（内置 PostgreSQL 18、Redis 8、可选 RustFS S3 对象存储、可选 MCP 服务及空库自动建超管）：
+
+```bash
+cd deploy
+bash init.sh          # 生成包含随机密钥的 .env（chmod 600）
+docker compose up -d  # 启动全套服务，空库时自动初始化超管
+```
+
+外置对象存储（S3 / R2 / OSS / 七牛云）、开启 `mcp` profile、反代配置及无损升级（`docker compose pull && docker compose up -d`）详见 [`deploy/README.md`](deploy/README.md)。
+
+#### 方案 B：单容器 `docker run`
 
 #### 前置要求
 
@@ -255,7 +292,7 @@ docker run -d --name suno2api \
 
 ### 方式二：预编译二进制包
 
-前往 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 下载对应平台的预编译包（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）、配套 Chrome Cookie 导出扩展（`.crx` / `.zip`）以及 New API 任务插件（`.js` / `.zip`）。
+前往 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 下载对应平台的主服务或 MCP 预编译包（`suno2api_*` / `suno2api-mcp_*`，支持 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）、配套 Chrome Cookie 导出扩展（`.crx` / `.zip`）以及 New API 任务插件（`.js` / `.zip`）。
 
 ```bash
 tar -xzf suno2api_<version>_linux_amd64.tar.gz
