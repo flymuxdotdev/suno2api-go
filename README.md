@@ -138,7 +138,7 @@ Suno2API ships a standalone, stateless **Streamable HTTP** MCP server ([`cmd/mcp
 - **Pass-Through Auth**: No API key is stored on the MCP server — every tool call forwards the client's `Authorization: Bearer <api_key>` header straight to the upstream `/v0/` gateway.
 - **Tool Profiles**:
   - `gateway` *(default, 18 tools)* — Works identically with both direct `suno2api-go` and New API relays ([`plugins/new-api/`](plugins/new-api/README.md)): `audio-create`, `audio-covers-create`, `audio-extensions-create`, `audio-full-song`, `audio-infill-create`, `audio-mashups-create`, `audio-vocals-create`, `audio-instrumental-create`, `audio-stems-create`, `audio-midi`, `sounds-create`, `speech-create`, `voice-from-audio`, `lyrics-create`, `styles-upsample`, `task-retrieve`, `task-wait`, `audio-download`.
-  - `direct` *(29 tools)* — Adds 11 direct `suno2api-go` tools: `audio-retrieve`, `audio-wait`, `audio-analysis`, `audio-lyrics-alignment`, `audio-waveform`, `file-create`, `file-retrieve`, `audio-upload`, `midi-upload`, `voice-retrieve`, `voice-phrase`.
+  - `direct` *(30 tools)* — Adds 12 direct `suno2api-go` tools: `audio-retrieve`, `audio-wait`, `audio-analysis`, `audio-lyrics-alignment`, `audio-waveform`, `file-create`, `file-retrieve`, `audio-upload`, `midi-upload`, `voice-retrieve`, `voice-phrase`, `voice-create`.
   - Also includes a `getting-started` prompt guiding agents through `audio-create` → `task-wait` → follow-up/download.
 
 ### Start the MCP Server

@@ -11,17 +11,7 @@ import (
 // ErrSunoTaskNotFound is returned when a task ID has no local record.
 var ErrSunoTaskNotFound = errors.New("suno task not found")
 
-// SunoTaskVoiceRecordingResult is the completed output of a voice_recording task.
-type SunoTaskVoiceRecordingResult struct {
-	ID               string  `json:"id"`
-	Status           string  `json:"status"`
-	SourceClipID     string  `json:"source_clip_id,omitempty"`
-	VoiceRecordingID string  `json:"voice_recording_id"`
-	VocalStartS      float64 `json:"vocal_start_s"`
-	VocalEndS        float64 `json:"vocal_end_s"`
-}
-
-// SunoTaskVoiceResult is the completed output of a voice_from_audio task.
+// SunoTaskVoiceResult is the completed output of a voice_create or voice_from_audio task.
 type SunoTaskVoiceResult struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -81,15 +71,14 @@ type SunoTaskLyricsResult struct {
 }
 
 // SunoTaskResult stores structured output payloads for async tasks
-// (voice_recording, stems, midi, lyrics).
+// (voice_create, voice_from_audio, stems, midi, lyrics, midi_upload).
 type SunoTaskResult struct {
-	VoiceRecording    *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
-	Voice             *SunoTaskVoiceResult          `json:"voice,omitempty"`
-	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
-	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
-	Lyrics            *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
-	MIDIUpload        *SunoTaskMIDIUploadResult     `json:"midi_upload,omitempty"`
-	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`
+	Voice             *SunoTaskVoiceResult      `json:"voice,omitempty"`
+	Stems             *SunoTaskStemsResult      `json:"stems,omitempty"`
+	MIDI              *SunoTaskMIDIResult       `json:"midi,omitempty"`
+	Lyrics            *SunoTaskLyricsResult     `json:"lyrics,omitempty"`
+	MIDIUpload        *SunoTaskMIDIUploadResult `json:"midi_upload,omitempty"`
+	PendingObjectKeys []string                  `json:"pending_object_keys,omitempty"`
 }
 
 // SunoTask tracks an asynchronous generation or voice recording submission from

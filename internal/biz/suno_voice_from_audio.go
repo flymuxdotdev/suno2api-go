@@ -327,7 +327,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 	if extractErr != nil {
 		recordOwnerAttempt(extractErr)
 		uc.applyAccountFailure(ctx, acc, VoiceOperationEnroll, extractErr)
-		if voiceRecordingRetryable(extractErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+		if voiceCreateRetryable(extractErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
 		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(extractErr), ClipErrStageUpstream, voiceFromAudioErrMsg(extractErr, "failed to extract vocals from clip"))
@@ -537,7 +537,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		}
 		recordOwnerAttempt(createErr)
 		uc.applyAccountFailure(ctx, acc, VoiceOperationEnroll, createErr)
-		if voiceRecordingRetryable(createErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+		if voiceCreateRetryable(createErr) && uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
 			return nil
 		}
 		uc.failVoiceFromAudioTask(ctx, p, attempts, acc, voiceBindOutcome(createErr), ClipErrStageUpstream, voiceFromAudioErrMsg(createErr, "failed to create voice from clip"))

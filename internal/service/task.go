@@ -44,7 +44,7 @@ func (s *TaskService) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(biz.TaskSunoVoiceBind, s.rebuildSunoVoice)
 	mux.HandleFunc(biz.TaskSunoVoiceAccountCheck, s.checkSunoAccountVoices)
 	mux.HandleFunc(biz.TaskSunoVoiceDormantSweep, s.sweepDormantSunoVoices)
-	mux.HandleFunc(biz.TaskSunoVoiceRecording, s.processSunoVoiceRecording)
+	mux.HandleFunc(biz.TaskSunoVoiceCreate, s.processSunoVoiceCreate)
 	mux.HandleFunc(biz.TaskSunoVoiceFromAudio, s.processSunoVoiceFromAudio)
 	mux.HandleFunc(biz.TaskSunoSweepClips, s.sweepSunoClips)
 	mux.HandleFunc(biz.TaskSunoPruneVoiceRecordings, s.pruneVoiceEnrolment)
@@ -231,15 +231,15 @@ func (s *TaskService) sweepDormantSunoVoices(ctx context.Context, _ *asynq.Task)
 	return err
 }
 
-func (s *TaskService) processSunoVoiceRecording(ctx context.Context, t *asynq.Task) error {
+func (s *TaskService) processSunoVoiceCreate(ctx context.Context, t *asynq.Task) error {
 	if s.voices == nil {
 		return nil
 	}
-	var p biz.SunoVoiceRecordingPayload
+	var p biz.SunoVoiceCreatePayload
 	if err := json.Unmarshal(t.Payload(), &p); err != nil {
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
-	return s.voices.ProcessVoiceRecording(ctx, p)
+	return s.voices.ProcessVoiceCreate(ctx, p)
 }
 
 func (s *TaskService) processSunoVoiceFromAudio(ctx context.Context, t *asynq.Task) error {
@@ -356,13 +356,13 @@ func (s *TaskService) FinalizeExhausted(ctx context.Context, t *asynq.Task, err 
 		if json.Unmarshal(t.Payload(), &p) == nil {
 			s.gateway.AbandonCompatLyrics(fctx, p, err)
 		}
-	case biz.TaskSunoVoiceRecording:
+	case biz.TaskSunoVoiceCreate:
 		if s.voices == nil {
 			return
 		}
-		var p biz.SunoVoiceRecordingPayload
+		var p biz.SunoVoiceCreatePayload
 		if json.Unmarshal(t.Payload(), &p) == nil {
-			s.voices.AbandonVoiceRecording(fctx, p, err)
+			s.voices.AbandonVoiceCreate(fctx, p, err)
 		}
 	case biz.TaskSunoVoiceFromAudio:
 		if s.voices == nil {

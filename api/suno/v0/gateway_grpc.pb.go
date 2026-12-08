@@ -19,38 +19,35 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	SunoV0GatewayService_V0CreateAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateAudio"
-	SunoV0GatewayService_V0GetTask_FullMethodName                 = "/suno.v0.SunoV0GatewayService/V0GetTask"
-	SunoV0GatewayService_V0GetAudio_FullMethodName                = "/suno.v0.SunoV0GatewayService/V0GetAudio"
-	SunoV0GatewayService_V0DownloadAudio_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0DownloadAudio"
-	SunoV0GatewayService_V0CreateCover_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateCover"
-	SunoV0GatewayService_V0CreateExtension_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateExtension"
-	SunoV0GatewayService_V0CreateFullSong_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateFullSong"
-	SunoV0GatewayService_V0CreateInfill_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateInfill"
-	SunoV0GatewayService_V0CreateMashup_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateMashup"
-	SunoV0GatewayService_V0AddVocals_FullMethodName               = "/suno.v0.SunoV0GatewayService/V0AddVocals"
-	SunoV0GatewayService_V0AddInstrumental_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0AddInstrumental"
-	SunoV0GatewayService_V0CreateStems_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateStems"
-	SunoV0GatewayService_V0CreateMIDI_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0CreateMIDI"
-	SunoV0GatewayService_V0GetAudioAnalysis_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0GetAudioAnalysis"
-	SunoV0GatewayService_V0GetLyricsAlignment_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0GetLyricsAlignment"
-	SunoV0GatewayService_V0GetAudioWaveform_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0GetAudioWaveform"
-	SunoV0GatewayService_V0CreateFile_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0CreateFile"
-	SunoV0GatewayService_V0GetFile_FullMethodName                 = "/suno.v0.SunoV0GatewayService/V0GetFile"
-	SunoV0GatewayService_V0DeleteFile_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0DeleteFile"
-	SunoV0GatewayService_V0UploadAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
-	SunoV0GatewayService_V0CreateMIDIUpload_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0CreateMIDIUpload"
-	SunoV0GatewayService_V0CreateSounds_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateSounds"
-	SunoV0GatewayService_V0CreateSpeech_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateSpeech"
-	SunoV0GatewayService_V0CreateLyrics_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0CreateLyrics"
-	SunoV0GatewayService_V0UpsampleStyle_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0UpsampleStyle"
-	SunoV0GatewayService_V0CreateVoice_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0CreateVoice"
-	SunoV0GatewayService_V0UploadVoiceRecording_FullMethodName    = "/suno.v0.SunoV0GatewayService/V0UploadVoiceRecording"
-	SunoV0GatewayService_V0GetVoicePhrase_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0GetVoicePhrase"
-	SunoV0GatewayService_V0GetVoiceVerification_FullMethodName    = "/suno.v0.SunoV0GatewayService/V0GetVoiceVerification"
-	SunoV0GatewayService_V0CreateVoiceVerification_FullMethodName = "/suno.v0.SunoV0GatewayService/V0CreateVoiceVerification"
-	SunoV0GatewayService_V0CreateVoiceFromAudio_FullMethodName    = "/suno.v0.SunoV0GatewayService/V0CreateVoiceFromAudio"
-	SunoV0GatewayService_V0GetVoice_FullMethodName                = "/suno.v0.SunoV0GatewayService/V0GetVoice"
+	SunoV0GatewayService_V0CreateAudio_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateAudio"
+	SunoV0GatewayService_V0GetTask_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0GetTask"
+	SunoV0GatewayService_V0GetAudio_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0GetAudio"
+	SunoV0GatewayService_V0DownloadAudio_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0DownloadAudio"
+	SunoV0GatewayService_V0CreateCover_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateCover"
+	SunoV0GatewayService_V0CreateExtension_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0CreateExtension"
+	SunoV0GatewayService_V0CreateFullSong_FullMethodName       = "/suno.v0.SunoV0GatewayService/V0CreateFullSong"
+	SunoV0GatewayService_V0CreateInfill_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateInfill"
+	SunoV0GatewayService_V0CreateMashup_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateMashup"
+	SunoV0GatewayService_V0AddVocals_FullMethodName            = "/suno.v0.SunoV0GatewayService/V0AddVocals"
+	SunoV0GatewayService_V0AddInstrumental_FullMethodName      = "/suno.v0.SunoV0GatewayService/V0AddInstrumental"
+	SunoV0GatewayService_V0CreateStems_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateStems"
+	SunoV0GatewayService_V0CreateMIDI_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0CreateMIDI"
+	SunoV0GatewayService_V0GetAudioAnalysis_FullMethodName     = "/suno.v0.SunoV0GatewayService/V0GetAudioAnalysis"
+	SunoV0GatewayService_V0GetLyricsAlignment_FullMethodName   = "/suno.v0.SunoV0GatewayService/V0GetLyricsAlignment"
+	SunoV0GatewayService_V0GetAudioWaveform_FullMethodName     = "/suno.v0.SunoV0GatewayService/V0GetAudioWaveform"
+	SunoV0GatewayService_V0CreateFile_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0CreateFile"
+	SunoV0GatewayService_V0GetFile_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0GetFile"
+	SunoV0GatewayService_V0DeleteFile_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0DeleteFile"
+	SunoV0GatewayService_V0UploadAudio_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
+	SunoV0GatewayService_V0CreateMIDIUpload_FullMethodName     = "/suno.v0.SunoV0GatewayService/V0CreateMIDIUpload"
+	SunoV0GatewayService_V0CreateSounds_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateSounds"
+	SunoV0GatewayService_V0CreateSpeech_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateSpeech"
+	SunoV0GatewayService_V0CreateLyrics_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateLyrics"
+	SunoV0GatewayService_V0UpsampleStyle_FullMethodName        = "/suno.v0.SunoV0GatewayService/V0UpsampleStyle"
+	SunoV0GatewayService_V0CreateVoice_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0CreateVoice"
+	SunoV0GatewayService_V0GetVoicePhrase_FullMethodName       = "/suno.v0.SunoV0GatewayService/V0GetVoicePhrase"
+	SunoV0GatewayService_V0CreateVoiceFromAudio_FullMethodName = "/suno.v0.SunoV0GatewayService/V0CreateVoiceFromAudio"
+	SunoV0GatewayService_V0GetVoice_FullMethodName             = "/suno.v0.SunoV0GatewayService/V0GetVoice"
 )
 
 // SunoV0GatewayServiceClient is the client API for SunoV0GatewayService service.
@@ -240,8 +237,8 @@ type SunoV0GatewayServiceClient interface {
 	V0GetAudioWaveform(ctx context.Context, in *V0ClipIDRequest, opts ...grpc.CallOption) (*V0AudioWaveformResponse, error)
 	// **Gateway extension.** Stores a file in the gateway for the operations
 	// that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,
-	// `POST /v0/voices/recordings`), which take its `id` as `file_id`. Two
-	// ways, one per request:
+	// `POST /v0/voices`), which take its `id` as `file_id` (or
+	// `verification_file_id`). Two ways, one per request:
 	//
 	//   - **Upload**: `multipart/form-data` with the file in the part `file`
 	//     (the first part of that name; other parts are ignored). The gateway
@@ -296,83 +293,29 @@ type SunoV0GatewayServiceClient interface {
 	// **Gateway extension.** Creates a voice from a source recording that the
 	// customer verified by reading a phrase aloud.
 	//
-	// **Exact enrolment order** (upload the source recording FIRST so the gateway
-	// picks an upstream Suno account and anchors every subsequent step to it via
-	// `voice_recording_id` — do not call `GET /v0/voices/phrase` before Step 1):
+	// **Gateway extension.** Creates a cross-account reusable voice from a
+	// customer's vocal sample and spoken verification phrase (2-step flow):
 	//
-	//  1. **Source recording**: store the 10–30 s dry vocal sample via
-	//     `POST /v0/files` (`file_id`), then call `POST /v0/voices/recordings`
-	//     with `{"file_id": "<src_file_id>", "recording_type": "source"}`
-	//     (**omit `voice_recording_id`**). Poll `GET /v0/tasks/{task_id}` until
-	//     `status` is `complete` and read **`voice_recording.voice_recording_id`**
-	//     (not `voice_recording.id` and not `file_id`). Call this `src_rec_id`.
-	//  2. **Verification phrase**: call
-	//     `GET /v0/voices/phrase?voice_recording_id=<src_rec_id>&language=zh`
+	//  1. **Verification phrase**: call `GET /v0/voices/phrase?language=zh`
 	//     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
-	//  3. **Verification recording**: store the customer's recording of
-	//     `phrase_text` via `POST /v0/files` (`file_id`), then call
-	//     `POST /v0/voices/recordings` with
-	//     `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<src_rec_id>"}`.
-	//     Poll `GET /v0/tasks/{task_id}` until `status` is `complete` and read
-	//     **`voice_recording.voice_recording_id`**. Call this `ver_rec_id`.
-	//  4. **Speaker verification**: call `POST /v0/voices/verifications` with
-	//     `{"voice_recording_id": "<src_rec_id>", "verification_recording_id": "<ver_rec_id>", "phrase_id": "<phrase_id>"}`,
-	//     then poll `GET /v0/voices/verifications/{id}` until `status` is
-	//     `approved`.
-	//  5. **Create voice (this call)**: pass `voice_recording_id: "<src_rec_id>"`,
-	//     `verification_id`, and `name`.
+	//     The gateway picks an eligible upstream account with a free voice slot
+	//     and anchors `phrase_id` to it.
+	//  2. **Create voice (this call)**: store the 10–30 s source vocal sample
+	//     (`file_id`) and the customer's reading of `phrase_text`
+	//     (`verification_file_id`) via `POST /v0/files` (the source file can be
+	//     stored ahead of time before Step 1), then call `POST /v0/voices` with
+	//     `file_id`, `verification_file_id`, `phrase_id`, and `name`.
 	//
-	// All steps run on the upstream account that holds the source recording.
-	// The customer reads the phrase personally: the gateway offers no way to
-	// create a voice without that verification.
-	//
-	// Official Suno answers this route with `403` for API clients (voices are
-	// created on suno.com), so the shapes are modelled on the Suno Android
-	// app and have not been verified against a live call. Field meanings are
-	// inferred from that app's model. The same applies to the other
-	// `/v0/voices` creation and verification routes.
-	V0CreateVoice(ctx context.Context, in *V0CreateVoiceRequest, opts ...grpc.CallOption) (*V0VoiceItem, error)
-	// **Gateway extension.** Uploads one of an enrolment's two audio files (from
-	// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
-	// asynchronously. This endpoint is called **twice** per enrolment:
-	//
-	//   - **Step 1 — Source sample** (`recording_type: "source"`, the default):
-	//     send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
-	//     **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
-	//     `complete` and save **`voice_recording.voice_recording_id`** (not
-	//     `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
-	//     subsequent steps.
-	//   - **Step 3 — Verification reading** (`recording_type: "verification"`):
-	//     send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
-	//     Poll `GET /v0/tasks/{task_id}` until `complete` and save
-	//     **`voice_recording.voice_recording_id`** as `verification_recording_id`
-	//     for `POST /v0/voices/verifications`.
-	//
-	// A source recording's WAV sample is archived so the voice can later be
-	// rebuilt on another account; a verification recording is not kept.
-	V0UploadVoiceRecording(ctx context.Context, in *V0UploadVoiceRecordingRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
-	// **Gateway extension.** Returns the phrase a customer reads aloud to
-	// verify a voice recording (**Step 2**, after uploading the source recording
-	// in Step 1). It expires within about a minute, so read and submit it at
-	// once; an expired phrase gets `422`.
-	//
-	// `voice_recording_id` is required and must be the
-	// `voice_recording.voice_recording_id` returned by Step 1's source recording
-	// task (not `file_id` and not `voice_recording.id`), so the phrase is issued
-	// on the exact upstream account holding that source recording.
+	// Returns a `task_id` receipt immediately; the background worker uploads
+	// both recordings to the phrase's upstream account in parallel, runs Suno's
+	// speaker verification, archives the vocal sample, and creates the voice.
+	// Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+	V0CreateVoice(ctx context.Context, in *V0CreateVoiceRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error)
+	// **Gateway extension.** Returns a short-lived verification phrase for the
+	// customer to read aloud (**Step 1** of voice creation). It expires within
+	// about a minute, so read and submit it via `POST /v0/voices` right away;
+	// an expired phrase fails verification with `422`.
 	V0GetVoicePhrase(ctx context.Context, in *V0VoicePhraseRequest, opts ...grpc.CallOption) (*V0VoicePhraseResponse, error)
-	// **Gateway extension.** Retrieves a single voice verification by ID,
-	// refreshing its status from Suno while it is still `pending`.
-	V0GetVoiceVerification(ctx context.Context, in *V0VoiceVerificationIDRequest, opts ...grpc.CallOption) (*V0VoiceVerification, error)
-	// **Gateway extension.** Submits the speaker match between the source
-	// recording and the recording of the verification phrase. The answer is
-	// usually `pending`: follow it through `GET /v0/voices/verifications/{id}`
-	// until it is `approved` or `rejected`.
-	//
-	// `phrase_account_mismatch` (`409`) means the phrase was issued for
-	// another account than the source recording. Fetch a new phrase with the
-	// source recording's `voice_recording_id`, read it and submit again.
-	V0CreateVoiceVerification(ctx context.Context, in *V0CreateVoiceVerificationRequest, opts ...grpc.CallOption) (*V0VoiceVerification, error)
 	// **Gateway extension.** Creates a cross-account reusable voice from a
 	// completed Suno clip (`audio_id`) without recording verification.
 	//
@@ -653,20 +596,10 @@ func (c *sunoV0GatewayServiceClient) V0UpsampleStyle(ctx context.Context, in *V0
 	return out, nil
 }
 
-func (c *sunoV0GatewayServiceClient) V0CreateVoice(ctx context.Context, in *V0CreateVoiceRequest, opts ...grpc.CallOption) (*V0VoiceItem, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0VoiceItem)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateVoice_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoV0GatewayServiceClient) V0UploadVoiceRecording(ctx context.Context, in *V0UploadVoiceRecordingRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error) {
+func (c *sunoV0GatewayServiceClient) V0CreateVoice(ctx context.Context, in *V0CreateVoiceRequest, opts ...grpc.CallOption) (*V0SubmissionResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0SubmissionResponse)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0UploadVoiceRecording_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateVoice_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -677,26 +610,6 @@ func (c *sunoV0GatewayServiceClient) V0GetVoicePhrase(ctx context.Context, in *V
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0VoicePhraseResponse)
 	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0GetVoicePhrase_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoV0GatewayServiceClient) V0GetVoiceVerification(ctx context.Context, in *V0VoiceVerificationIDRequest, opts ...grpc.CallOption) (*V0VoiceVerification, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0VoiceVerification)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0GetVoiceVerification_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoV0GatewayServiceClient) V0CreateVoiceVerification(ctx context.Context, in *V0CreateVoiceVerificationRequest, opts ...grpc.CallOption) (*V0VoiceVerification, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0VoiceVerification)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0CreateVoiceVerification_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -910,8 +823,8 @@ type SunoV0GatewayServiceServer interface {
 	V0GetAudioWaveform(context.Context, *V0ClipIDRequest) (*V0AudioWaveformResponse, error)
 	// **Gateway extension.** Stores a file in the gateway for the operations
 	// that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,
-	// `POST /v0/voices/recordings`), which take its `id` as `file_id`. Two
-	// ways, one per request:
+	// `POST /v0/voices`), which take its `id` as `file_id` (or
+	// `verification_file_id`). Two ways, one per request:
 	//
 	//   - **Upload**: `multipart/form-data` with the file in the part `file`
 	//     (the first part of that name; other parts are ignored). The gateway
@@ -966,83 +879,29 @@ type SunoV0GatewayServiceServer interface {
 	// **Gateway extension.** Creates a voice from a source recording that the
 	// customer verified by reading a phrase aloud.
 	//
-	// **Exact enrolment order** (upload the source recording FIRST so the gateway
-	// picks an upstream Suno account and anchors every subsequent step to it via
-	// `voice_recording_id` — do not call `GET /v0/voices/phrase` before Step 1):
+	// **Gateway extension.** Creates a cross-account reusable voice from a
+	// customer's vocal sample and spoken verification phrase (2-step flow):
 	//
-	//  1. **Source recording**: store the 10–30 s dry vocal sample via
-	//     `POST /v0/files` (`file_id`), then call `POST /v0/voices/recordings`
-	//     with `{"file_id": "<src_file_id>", "recording_type": "source"}`
-	//     (**omit `voice_recording_id`**). Poll `GET /v0/tasks/{task_id}` until
-	//     `status` is `complete` and read **`voice_recording.voice_recording_id`**
-	//     (not `voice_recording.id` and not `file_id`). Call this `src_rec_id`.
-	//  2. **Verification phrase**: call
-	//     `GET /v0/voices/phrase?voice_recording_id=<src_rec_id>&language=zh`
+	//  1. **Verification phrase**: call `GET /v0/voices/phrase?language=zh`
 	//     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
-	//  3. **Verification recording**: store the customer's recording of
-	//     `phrase_text` via `POST /v0/files` (`file_id`), then call
-	//     `POST /v0/voices/recordings` with
-	//     `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<src_rec_id>"}`.
-	//     Poll `GET /v0/tasks/{task_id}` until `status` is `complete` and read
-	//     **`voice_recording.voice_recording_id`**. Call this `ver_rec_id`.
-	//  4. **Speaker verification**: call `POST /v0/voices/verifications` with
-	//     `{"voice_recording_id": "<src_rec_id>", "verification_recording_id": "<ver_rec_id>", "phrase_id": "<phrase_id>"}`,
-	//     then poll `GET /v0/voices/verifications/{id}` until `status` is
-	//     `approved`.
-	//  5. **Create voice (this call)**: pass `voice_recording_id: "<src_rec_id>"`,
-	//     `verification_id`, and `name`.
+	//     The gateway picks an eligible upstream account with a free voice slot
+	//     and anchors `phrase_id` to it.
+	//  2. **Create voice (this call)**: store the 10–30 s source vocal sample
+	//     (`file_id`) and the customer's reading of `phrase_text`
+	//     (`verification_file_id`) via `POST /v0/files` (the source file can be
+	//     stored ahead of time before Step 1), then call `POST /v0/voices` with
+	//     `file_id`, `verification_file_id`, `phrase_id`, and `name`.
 	//
-	// All steps run on the upstream account that holds the source recording.
-	// The customer reads the phrase personally: the gateway offers no way to
-	// create a voice without that verification.
-	//
-	// Official Suno answers this route with `403` for API clients (voices are
-	// created on suno.com), so the shapes are modelled on the Suno Android
-	// app and have not been verified against a live call. Field meanings are
-	// inferred from that app's model. The same applies to the other
-	// `/v0/voices` creation and verification routes.
-	V0CreateVoice(context.Context, *V0CreateVoiceRequest) (*V0VoiceItem, error)
-	// **Gateway extension.** Uploads one of an enrolment's two audio files (from
-	// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
-	// asynchronously. This endpoint is called **twice** per enrolment:
-	//
-	//   - **Step 1 — Source sample** (`recording_type: "source"`, the default):
-	//     send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
-	//     **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
-	//     `complete` and save **`voice_recording.voice_recording_id`** (not
-	//     `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
-	//     subsequent steps.
-	//   - **Step 3 — Verification reading** (`recording_type: "verification"`):
-	//     send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
-	//     Poll `GET /v0/tasks/{task_id}` until `complete` and save
-	//     **`voice_recording.voice_recording_id`** as `verification_recording_id`
-	//     for `POST /v0/voices/verifications`.
-	//
-	// A source recording's WAV sample is archived so the voice can later be
-	// rebuilt on another account; a verification recording is not kept.
-	V0UploadVoiceRecording(context.Context, *V0UploadVoiceRecordingRequest) (*V0SubmissionResponse, error)
-	// **Gateway extension.** Returns the phrase a customer reads aloud to
-	// verify a voice recording (**Step 2**, after uploading the source recording
-	// in Step 1). It expires within about a minute, so read and submit it at
-	// once; an expired phrase gets `422`.
-	//
-	// `voice_recording_id` is required and must be the
-	// `voice_recording.voice_recording_id` returned by Step 1's source recording
-	// task (not `file_id` and not `voice_recording.id`), so the phrase is issued
-	// on the exact upstream account holding that source recording.
+	// Returns a `task_id` receipt immediately; the background worker uploads
+	// both recordings to the phrase's upstream account in parallel, runs Suno's
+	// speaker verification, archives the vocal sample, and creates the voice.
+	// Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+	V0CreateVoice(context.Context, *V0CreateVoiceRequest) (*V0SubmissionResponse, error)
+	// **Gateway extension.** Returns a short-lived verification phrase for the
+	// customer to read aloud (**Step 1** of voice creation). It expires within
+	// about a minute, so read and submit it via `POST /v0/voices` right away;
+	// an expired phrase fails verification with `422`.
 	V0GetVoicePhrase(context.Context, *V0VoicePhraseRequest) (*V0VoicePhraseResponse, error)
-	// **Gateway extension.** Retrieves a single voice verification by ID,
-	// refreshing its status from Suno while it is still `pending`.
-	V0GetVoiceVerification(context.Context, *V0VoiceVerificationIDRequest) (*V0VoiceVerification, error)
-	// **Gateway extension.** Submits the speaker match between the source
-	// recording and the recording of the verification phrase. The answer is
-	// usually `pending`: follow it through `GET /v0/voices/verifications/{id}`
-	// until it is `approved` or `rejected`.
-	//
-	// `phrase_account_mismatch` (`409`) means the phrase was issued for
-	// another account than the source recording. Fetch a new phrase with the
-	// source recording's `voice_recording_id`, read it and submit again.
-	V0CreateVoiceVerification(context.Context, *V0CreateVoiceVerificationRequest) (*V0VoiceVerification, error)
 	// **Gateway extension.** Creates a cross-account reusable voice from a
 	// completed Suno clip (`audio_id`) without recording verification.
 	//
@@ -1148,20 +1007,11 @@ func (UnimplementedSunoV0GatewayServiceServer) V0CreateLyrics(context.Context, *
 func (UnimplementedSunoV0GatewayServiceServer) V0UpsampleStyle(context.Context, *V0UpsampleStyleRequest) (*V0UpsampleStyleResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0UpsampleStyle not implemented")
 }
-func (UnimplementedSunoV0GatewayServiceServer) V0CreateVoice(context.Context, *V0CreateVoiceRequest) (*V0VoiceItem, error) {
+func (UnimplementedSunoV0GatewayServiceServer) V0CreateVoice(context.Context, *V0CreateVoiceRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateVoice not implemented")
-}
-func (UnimplementedSunoV0GatewayServiceServer) V0UploadVoiceRecording(context.Context, *V0UploadVoiceRecordingRequest) (*V0SubmissionResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method V0UploadVoiceRecording not implemented")
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0GetVoicePhrase(context.Context, *V0VoicePhraseRequest) (*V0VoicePhraseResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0GetVoicePhrase not implemented")
-}
-func (UnimplementedSunoV0GatewayServiceServer) V0GetVoiceVerification(context.Context, *V0VoiceVerificationIDRequest) (*V0VoiceVerification, error) {
-	return nil, status.Error(codes.Unimplemented, "method V0GetVoiceVerification not implemented")
-}
-func (UnimplementedSunoV0GatewayServiceServer) V0CreateVoiceVerification(context.Context, *V0CreateVoiceVerificationRequest) (*V0VoiceVerification, error) {
-	return nil, status.Error(codes.Unimplemented, "method V0CreateVoiceVerification not implemented")
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0CreateVoiceFromAudio(context.Context, *V0CreateVoiceFromAudioRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0CreateVoiceFromAudio not implemented")
@@ -1658,24 +1508,6 @@ func _SunoV0GatewayService_V0CreateVoice_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
-func _SunoV0GatewayService_V0UploadVoiceRecording_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(V0UploadVoiceRecordingRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoV0GatewayServiceServer).V0UploadVoiceRecording(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoV0GatewayService_V0UploadVoiceRecording_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0UploadVoiceRecording(ctx, req.(*V0UploadVoiceRecordingRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _SunoV0GatewayService_V0GetVoicePhrase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(V0VoicePhraseRequest)
 	if err := dec(in); err != nil {
@@ -1690,42 +1522,6 @@ func _SunoV0GatewayService_V0GetVoicePhrase_Handler(srv interface{}, ctx context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(SunoV0GatewayServiceServer).V0GetVoicePhrase(ctx, req.(*V0VoicePhraseRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _SunoV0GatewayService_V0GetVoiceVerification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(V0VoiceVerificationIDRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoV0GatewayServiceServer).V0GetVoiceVerification(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoV0GatewayService_V0GetVoiceVerification_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0GetVoiceVerification(ctx, req.(*V0VoiceVerificationIDRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _SunoV0GatewayService_V0CreateVoiceVerification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(V0CreateVoiceVerificationRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoV0GatewayServiceServer).V0CreateVoiceVerification(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoV0GatewayService_V0CreateVoiceVerification_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0CreateVoiceVerification(ctx, req.(*V0CreateVoiceVerificationRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1878,20 +1674,8 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _SunoV0GatewayService_V0CreateVoice_Handler,
 		},
 		{
-			MethodName: "V0UploadVoiceRecording",
-			Handler:    _SunoV0GatewayService_V0UploadVoiceRecording_Handler,
-		},
-		{
 			MethodName: "V0GetVoicePhrase",
 			Handler:    _SunoV0GatewayService_V0GetVoicePhrase_Handler,
-		},
-		{
-			MethodName: "V0GetVoiceVerification",
-			Handler:    _SunoV0GatewayService_V0GetVoiceVerification_Handler,
-		},
-		{
-			MethodName: "V0CreateVoiceVerification",
-			Handler:    _SunoV0GatewayService_V0CreateVoiceVerification_Handler,
 		},
 		{
 			MethodName: "V0CreateVoiceFromAudio",

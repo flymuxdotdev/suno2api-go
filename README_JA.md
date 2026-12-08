@@ -138,7 +138,7 @@ Suno2API には `/v0/` ゲートウェイ前段で動作するスタンドアロ
 - **認証パススルー**：MCP サーバー側に API キーは保存しません。各ツール呼び出しはクライアントが送る `Authorization: Bearer <api_key>` ヘッダーを上流の `/v0/` ゲートウェイへそのまま転送します。
 - **ツールプロファイル**：
   - `gateway` *（デフォルト、18 ツール）* — `suno2api-go` 直接接続および New API 中継（[`plugins/new-api/`](plugins/new-api/README.md)）の双方で共通利用可能：`audio-create`、`audio-covers-create`、`audio-extensions-create`、`audio-full-song`、`audio-infill-create`、`audio-mashups-create`、`audio-vocals-create`、`audio-instrumental-create`、`audio-stems-create`、`audio-midi`、`sounds-create`、`speech-create`、`voice-from-audio`、`lyrics-create`、`styles-upsample`、`task-retrieve`、`task-wait`、`audio-download`。
-  - `direct` *（29 ツール）* — `suno2api-go` 直結専用の 11 ツールを追加：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`。
+  - `direct` *（30 ツール）* — `suno2api-go` 直結専用の 12 ツールを追加：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`、`voice-create`。
   - `audio-create` → `task-wait` → 後続編集/ダウンロードの手順を案内する `getting-started` プロンプトも内蔵しています。
 
 ### MCP サーバーの起動

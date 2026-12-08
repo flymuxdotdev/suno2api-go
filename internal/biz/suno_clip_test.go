@@ -194,9 +194,9 @@ func cloneTaskResult(r *SunoTaskResult) *SunoTaskResult {
 		return nil
 	}
 	res := *r
-	if r.VoiceRecording != nil {
-		vr := *r.VoiceRecording
-		res.VoiceRecording = &vr
+	if r.Voice != nil {
+		v := *r.Voice
+		res.Voice = &v
 	}
 	if r.Stems != nil {
 		st := *r.Stems

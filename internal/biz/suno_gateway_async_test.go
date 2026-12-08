@@ -364,7 +364,7 @@ func TestSweepStaleRepairsUnsubmittedTaskWithExistingClipsAndCleansPendingObject
 		t.Fatal(err)
 	}
 
-	// 2. Stale voice_recording task with pending audio blobs -> given up + pending objects deleted.
+	// 2. Stale voice_create task with pending audio blobs -> given up + pending objects deleted.
 	voiceTaskID := uuid.New()
 	uploadKey := VoicePendingUploadKey(voiceTaskID, "mp3")
 	sampleKey := VoicePendingSampleKey(voiceTaskID)
@@ -374,7 +374,7 @@ func TestSweepStaleRepairsUnsubmittedTaskWithExistingClipsAndCleansPendingObject
 		ID:        voiceTaskID,
 		RequestID: "req-voice-stale",
 		APIKeyID:  keyID,
-		Operation: VoiceOperationRecording,
+		Operation: VoiceOperationCreate,
 		Status:    ClipUpstreamSubmitted,
 		Result:    &SunoTaskResult{PendingObjectKeys: []string{uploadKey, sampleKey}},
 	}); err != nil {

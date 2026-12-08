@@ -281,23 +281,23 @@ func (q *sunoClipQueue) EnqueueVoiceBind(ctx context.Context, p biz.SunoVoiceBin
 	return err
 }
 
-// EnqueueVoiceRecording schedules an asynchronous voice recording upload and
-// vocal-extraction attempt. The attempt number is part of the task ID so
-// delayed retries are not blocked by asynq's task-ID retention.
-func (q *sunoClipQueue) EnqueueVoiceRecording(ctx context.Context, p biz.SunoVoiceRecordingPayload, delay time.Duration) error {
+// EnqueueVoiceCreate schedules an asynchronous two-recording upload,
+// verification, and voice persona creation attempt. The attempt number is part
+// of the task ID so delayed retries are not blocked by asynq's task-ID retention.
+func (q *sunoClipQueue) EnqueueVoiceCreate(ctx context.Context, p biz.SunoVoiceCreatePayload, delay time.Duration) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
 	opts := []asynq.Option{
-		asynq.TaskID(fmt.Sprintf("suno:voice_rec:%s:%d", p.TaskID, p.Attempt)),
+		asynq.TaskID(fmt.Sprintf("suno:voice_create:%s:%d", p.TaskID, p.Attempt)),
 		asynq.MaxRetry(sunoVoiceRecordingMaxRetry),
-		asynq.Timeout(q.currentTuning(ctx).SubmitAttemptTimeout),
+		asynq.Timeout(sunoVoiceBindAttemptTime),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))
 	}
-	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoVoiceRecording, raw), opts...)
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoVoiceCreate, raw), opts...)
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
 	}

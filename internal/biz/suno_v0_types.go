@@ -61,16 +61,6 @@ type V0AudioClipResponse struct {
 	Metadata           *V0AudioMetadata `json:"metadata,omitempty"`
 }
 
-// V0VoiceRecordingResponse is nested inside V0TaskResponse for voice_recording tasks.
-type V0VoiceRecordingResponse struct {
-	ID               string  `json:"id"`
-	Status           string  `json:"status"`
-	SourceClipID     string  `json:"source_clip_id,omitempty"`
-	VoiceRecordingID string  `json:"voice_recording_id,omitempty"`
-	VocalStartS      float64 `json:"vocal_start_s"`
-	VocalEndS        float64 `json:"vocal_end_s"`
-}
-
 // V0Stem is one stem inside V0StemGroupResponse.
 type V0Stem struct {
 	Name     string   `json:"name"`
@@ -117,7 +107,7 @@ type V0MIDITranscriptionResponse struct {
 	Instruments []V0MIDIInstrument `json:"instruments,omitempty"`
 }
 
-// V0VoiceItem is nested inside V0TaskResponse for voice_from_audio tasks.
+// V0VoiceItem is nested inside V0TaskResponse for voice_create and voice_from_audio tasks.
 type V0VoiceItem struct {
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
@@ -132,17 +122,16 @@ type V0VoiceItem struct {
 
 // V0TaskResponse is built locally by SunoClipPipelineUsecase.BuildClientTaskResponse.
 type V0TaskResponse struct {
-	ID             string                       `json:"id"`
-	Status         string                       `json:"status"`
-	Operation      string                       `json:"operation"`
-	CreatedAt      string                       `json:"created_at"`
-	Error          *string                      `json:"error"`
-	Clips          []*V0AudioClipResponse       `json:"clips"`
-	VoiceRecording *V0VoiceRecordingResponse    `json:"voice_recording,omitempty"`
-	Voice          *V0VoiceItem                 `json:"voice,omitempty"`
-	Stems          *V0StemGroupResponse         `json:"stems,omitempty"`
-	MIDI           *V0MIDITranscriptionResponse `json:"midi,omitempty"`
-	MIDIUpload     *V0MIDIUploadResult          `json:"midi_upload,omitempty"`
+	ID         string                       `json:"id"`
+	Status     string                       `json:"status"`
+	Operation  string                       `json:"operation"`
+	CreatedAt  string                       `json:"created_at"`
+	Error      *string                      `json:"error"`
+	Clips      []*V0AudioClipResponse       `json:"clips"`
+	Voice      *V0VoiceItem                 `json:"voice,omitempty"`
+	Stems      *V0StemGroupResponse         `json:"stems,omitempty"`
+	MIDI       *V0MIDITranscriptionResponse `json:"midi,omitempty"`
+	MIDIUpload *V0MIDIUploadResult          `json:"midi_upload,omitempty"`
 }
 
 // V0MIDIUploadResult is the outcome of a midi_upload task.

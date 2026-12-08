@@ -12,9 +12,8 @@ import (
 
 // Uploads to Suno from a file (POST /v0/files). Every operation that takes a
 // file runs in the background: POST /v0/audio/uploads makes a clip of it,
-// POST /v0/midi/uploads a MIDI score, POST /v0/voices/recordings a voice
-// recording. The request only checks the file is ready; the task reads it
-// from storage.
+// POST /v0/midi/uploads a MIDI score, POST /v0/voices enrols a voice. The
+// request only checks the file is ready; the task reads it from storage.
 const (
 	SunoOperationUpload     = "upload"
 	SunoOperationMIDIUpload = "midi_upload"

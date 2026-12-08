@@ -169,15 +169,12 @@ type SunoGatewayRoute struct {
 	// VoiceStep names the voice enrolment step this route performs, when
 	// it is one; see the VoiceStep constants.
 	VoiceStep string
-	// VoiceRecording carries the options of POST /v0/voices/recordings.
-	VoiceRecording SunoVoiceRecordingParams
+	// VoiceCreate carries the options of POST /v0/voices.
+	VoiceCreate SunoVoiceCreateParams
 	// VoiceFromAudio carries the options of POST /v0/voices/from-audio.
 	VoiceFromAudio SunoVoiceFromAudioParams
 	// VoiceLanguage is the language asked of GET /v0/voices/phrase.
 	VoiceLanguage string
-	// VoiceSourceRecordingID is the source recording GET /v0/voices/phrase
-	// names through voice_recording_id, when it does.
-	VoiceSourceRecordingID string
 }
 
 // baseFeatureKey names the fine-grained base capability of this route,
@@ -423,17 +420,14 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	route := *req.Route
 
 	// 2b. The voice routes all go through the voice usecase: its single-item
-	// reads never reach an upstream account (except refreshing a pending
-	// verification), and it is the only way to work with voices.
+	// read never reaches an upstream account, and it is the only way to work
+	// with voices.
 	if route.VoiceStep != "" {
 		if uc.voices == nil || !uc.voices.Enabled(ctx) {
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
-		switch route.VoiceStep {
-		case VoiceStepGetVoice:
+		if route.VoiceStep == VoiceStepGetVoice {
 			return uc.voices.GetVoice(ctx, reqID, route.AffinityID)
-		case VoiceStepGetVerification:
-			return uc.voices.GetVerification(ctx, reqID, route.AffinityID)
 		}
 	}
 
@@ -467,17 +461,21 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}()
 
-	// 4b. A voice enrolment step: recording uploads run asynchronously via
-	// task_id; phrase/verify/create settle their owning account and forward.
+	// 4b. A voice enrolment step: POST /v0/voices and POST /v0/voices/from-audio
+	// run asynchronously via task_id; GET /v0/voices/phrase forwards to an
+	// eligible account with a free voice slot.
 	var voiceState *VoiceStepState
 	if uc.voices != nil && route.VoiceStep != "" {
-		if route.VoiceStep == VoiceStepRecording {
-			data, errResp := uc.readRecordingFile(ctx, reqID, route.VoiceRecording.FileID)
+		if route.VoiceStep == VoiceStepCreate {
+			srcBytes, errResp := uc.readRecordingFile(ctx, reqID, route.VoiceCreate.FileID)
 			if errResp != nil {
 				return errResp
 			}
-			req.Body = data
-			resp, enqueued := uc.voices.EnqueueRecording(ctx, reqID, started, key, route, req)
+			verBytes, errResp := uc.readRecordingFile(ctx, reqID, route.VoiceCreate.VerificationFileID)
+			if errResp != nil {
+				return errResp
+			}
+			resp, enqueued := uc.voices.EnqueueVoiceCreate(ctx, reqID, started, key, route, req, srcBytes, verBytes)
 			if enqueued {
 				// Counted by the worker once Suno has answered.
 				usageCounted = true
@@ -541,10 +539,10 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).
 	var candidates []*SunoAccount
 	switch {
-	case voiceState != nil && voiceState.account != nil:
-		// A voice enrolment step whose account the voice usecase settled:
-		// the one holding a record the step is tied to.
-		candidates = []*SunoAccount{voiceState.account}
+	case voiceState != nil && len(voiceState.candidates) > 0:
+		// A voice enrolment step whose candidate order the voice usecase
+		// settled (preferring accounts that serve the default model).
+		candidates = voiceState.candidates
 	case route.AffinityType == SunoResourceVoice:
 		// A voice_id names a gateway voice, not an upstream resource: the
 		// voice usecase knows which account implements it now.
@@ -829,6 +827,9 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	}
 	if run.LastErr != nil {
+		if run.LastErr.UpstreamCode == voiceSlotsFullCode {
+			return v0ErrorResponse(reqID, http.StatusConflict, voiceSlotsFullCode, "No upstream account has a free voice slot available")
+		}
 		switch run.LastErr.ErrType {
 		case UsageErrNoAccount, UsageErrOutOfCredits, UsageErrRateLimited, UsageErrAuthFailed:
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "account_unavailable", "No eligible upstream Suno account available")

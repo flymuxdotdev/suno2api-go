@@ -34,7 +34,6 @@ const OperationSunoV0GatewayServiceV0CreateSpeech = "/suno.v0.SunoV0GatewayServi
 const OperationSunoV0GatewayServiceV0CreateStems = "/suno.v0.SunoV0GatewayService/V0CreateStems"
 const OperationSunoV0GatewayServiceV0CreateVoice = "/suno.v0.SunoV0GatewayService/V0CreateVoice"
 const OperationSunoV0GatewayServiceV0CreateVoiceFromAudio = "/suno.v0.SunoV0GatewayService/V0CreateVoiceFromAudio"
-const OperationSunoV0GatewayServiceV0CreateVoiceVerification = "/suno.v0.SunoV0GatewayService/V0CreateVoiceVerification"
 const OperationSunoV0GatewayServiceV0DeleteFile = "/suno.v0.SunoV0GatewayService/V0DeleteFile"
 const OperationSunoV0GatewayServiceV0DownloadAudio = "/suno.v0.SunoV0GatewayService/V0DownloadAudio"
 const OperationSunoV0GatewayServiceV0GetAudio = "/suno.v0.SunoV0GatewayService/V0GetAudio"
@@ -45,9 +44,7 @@ const OperationSunoV0GatewayServiceV0GetLyricsAlignment = "/suno.v0.SunoV0Gatewa
 const OperationSunoV0GatewayServiceV0GetTask = "/suno.v0.SunoV0GatewayService/V0GetTask"
 const OperationSunoV0GatewayServiceV0GetVoice = "/suno.v0.SunoV0GatewayService/V0GetVoice"
 const OperationSunoV0GatewayServiceV0GetVoicePhrase = "/suno.v0.SunoV0GatewayService/V0GetVoicePhrase"
-const OperationSunoV0GatewayServiceV0GetVoiceVerification = "/suno.v0.SunoV0GatewayService/V0GetVoiceVerification"
 const OperationSunoV0GatewayServiceV0UploadAudio = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
-const OperationSunoV0GatewayServiceV0UploadVoiceRecording = "/suno.v0.SunoV0GatewayService/V0UploadVoiceRecording"
 const OperationSunoV0GatewayServiceV0UpsampleStyle = "/suno.v0.SunoV0GatewayService/V0UpsampleStyle"
 
 type SunoV0GatewayServiceHTTPServer interface {
@@ -87,8 +84,8 @@ type SunoV0GatewayServiceHTTPServer interface {
 	V0CreateExtension(context.Context, *V0ExtendAudioRequest) (*V0SubmissionResponse, error)
 	// V0CreateFile **Gateway extension.** Stores a file in the gateway for the operations
 	// that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,
-	// `POST /v0/voices/recordings`), which take its `id` as `file_id`. Two
-	// ways, one per request:
+	// `POST /v0/voices`), which take its `id` as `file_id` (or
+	// `verification_file_id`). Two ways, one per request:
 	//
 	//   - **Upload**: `multipart/form-data` with the file in the part `file`
 	//     (the first part of that name; other parts are ignored). The gateway
@@ -181,42 +178,24 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// V0CreateVoice **Gateway extension.** Creates a voice from a source recording that the
 	// customer verified by reading a phrase aloud.
 	//
-	// **Exact enrolment order** (upload the source recording FIRST so the gateway
-	// picks an upstream Suno account and anchors every subsequent step to it via
-	// `voice_recording_id` — do not call `GET /v0/voices/phrase` before Step 1):
+	// **Gateway extension.** Creates a cross-account reusable voice from a
+	// customer's vocal sample and spoken verification phrase (2-step flow):
 	//
-	//  1. **Source recording**: store the 10–30 s dry vocal sample via
-	//     `POST /v0/files` (`file_id`), then call `POST /v0/voices/recordings`
-	//     with `{"file_id": "<src_file_id>", "recording_type": "source"}`
-	//     (**omit `voice_recording_id`**). Poll `GET /v0/tasks/{task_id}` until
-	//     `status` is `complete` and read **`voice_recording.voice_recording_id`**
-	//     (not `voice_recording.id` and not `file_id`). Call this `src_rec_id`.
-	//  2. **Verification phrase**: call
-	//     `GET /v0/voices/phrase?voice_recording_id=<src_rec_id>&language=zh`
+	//  1. **Verification phrase**: call `GET /v0/voices/phrase?language=zh`
 	//     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
-	//  3. **Verification recording**: store the customer's recording of
-	//     `phrase_text` via `POST /v0/files` (`file_id`), then call
-	//     `POST /v0/voices/recordings` with
-	//     `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<src_rec_id>"}`.
-	//     Poll `GET /v0/tasks/{task_id}` until `status` is `complete` and read
-	//     **`voice_recording.voice_recording_id`**. Call this `ver_rec_id`.
-	//  4. **Speaker verification**: call `POST /v0/voices/verifications` with
-	//     `{"voice_recording_id": "<src_rec_id>", "verification_recording_id": "<ver_rec_id>", "phrase_id": "<phrase_id>"}`,
-	//     then poll `GET /v0/voices/verifications/{id}` until `status` is
-	//     `approved`.
-	//  5. **Create voice (this call)**: pass `voice_recording_id: "<src_rec_id>"`,
-	//     `verification_id`, and `name`.
+	//     The gateway picks an eligible upstream account with a free voice slot
+	//     and anchors `phrase_id` to it.
+	//  2. **Create voice (this call)**: store the 10–30 s source vocal sample
+	//     (`file_id`) and the customer's reading of `phrase_text`
+	//     (`verification_file_id`) via `POST /v0/files` (the source file can be
+	//     stored ahead of time before Step 1), then call `POST /v0/voices` with
+	//     `file_id`, `verification_file_id`, `phrase_id`, and `name`.
 	//
-	// All steps run on the upstream account that holds the source recording.
-	// The customer reads the phrase personally: the gateway offers no way to
-	// create a voice without that verification.
-	//
-	// Official Suno answers this route with `403` for API clients (voices are
-	// created on suno.com), so the shapes are modelled on the Suno Android
-	// app and have not been verified against a live call. Field meanings are
-	// inferred from that app's model. The same applies to the other
-	// `/v0/voices` creation and verification routes.
-	V0CreateVoice(context.Context, *V0CreateVoiceRequest) (*V0VoiceItem, error)
+	// Returns a `task_id` receipt immediately; the background worker uploads
+	// both recordings to the phrase's upstream account in parallel, runs Suno's
+	// speaker verification, archives the vocal sample, and creates the voice.
+	// Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+	V0CreateVoice(context.Context, *V0CreateVoiceRequest) (*V0SubmissionResponse, error)
 	// V0CreateVoiceFromAudio **Gateway extension.** Creates a cross-account reusable voice from a
 	// completed Suno clip (`audio_id`) without recording verification.
 	//
@@ -229,15 +208,6 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` until
 	// `status` is `complete` and read `voice.id`.
 	V0CreateVoiceFromAudio(context.Context, *V0CreateVoiceFromAudioRequest) (*V0SubmissionResponse, error)
-	// V0CreateVoiceVerification **Gateway extension.** Submits the speaker match between the source
-	// recording and the recording of the verification phrase. The answer is
-	// usually `pending`: follow it through `GET /v0/voices/verifications/{id}`
-	// until it is `approved` or `rejected`.
-	//
-	// `phrase_account_mismatch` (`409`) means the phrase was issued for
-	// another account than the source recording. Fetch a new phrase with the
-	// source recording's `voice_recording_id`, read it and submit again.
-	V0CreateVoiceVerification(context.Context, *V0CreateVoiceVerificationRequest) (*V0VoiceVerification, error)
 	// V0DeleteFile **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
 	// uploads and voice recordings already made from it stay.
 	V0DeleteFile(context.Context, *V0FileIDRequest) (*V0DeleteFileResponse, error)
@@ -314,19 +284,11 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// `POST /v0/voices/from-audio`) so gorilla/mux matches static paths before
 	// the `{id}` parameter.
 	V0GetVoice(context.Context, *V0VoiceIDRequest) (*V0VoiceItem, error)
-	// V0GetVoicePhrase **Gateway extension.** Returns the phrase a customer reads aloud to
-	// verify a voice recording (**Step 2**, after uploading the source recording
-	// in Step 1). It expires within about a minute, so read and submit it at
-	// once; an expired phrase gets `422`.
-	//
-	// `voice_recording_id` is required and must be the
-	// `voice_recording.voice_recording_id` returned by Step 1's source recording
-	// task (not `file_id` and not `voice_recording.id`), so the phrase is issued
-	// on the exact upstream account holding that source recording.
+	// V0GetVoicePhrase **Gateway extension.** Returns a short-lived verification phrase for the
+	// customer to read aloud (**Step 1** of voice creation). It expires within
+	// about a minute, so read and submit it via `POST /v0/voices` right away;
+	// an expired phrase fails verification with `422`.
 	V0GetVoicePhrase(context.Context, *V0VoicePhraseRequest) (*V0VoicePhraseResponse, error)
-	// V0GetVoiceVerification **Gateway extension.** Retrieves a single voice verification by ID,
-	// refreshing its status from Suno while it is still `pending`.
-	V0GetVoiceVerification(context.Context, *V0VoiceVerificationIDRequest) (*V0VoiceVerification, error)
 	// V0UploadAudio Uploads an audio file to Suno as a clip, from a `ready` file
 	// (`POST /v0/files`). Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`:
 	// its single clip is the uploaded audio, whose `id` is a real Suno clip ID
@@ -335,25 +297,6 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// Suno checks the audio: an unsupported file ends the task with
 	// `status: "error"` and the reason in `error`. Costs no credits.
 	V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0SubmissionResponse, error)
-	// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files (from
-	// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
-	// asynchronously. This endpoint is called **twice** per enrolment:
-	//
-	//   - **Step 1 — Source sample** (`recording_type: "source"`, the default):
-	//     send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
-	//     **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
-	//     `complete` and save **`voice_recording.voice_recording_id`** (not
-	//     `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
-	//     subsequent steps.
-	//   - **Step 3 — Verification reading** (`recording_type: "verification"`):
-	//     send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
-	//     Poll `GET /v0/tasks/{task_id}` until `complete` and save
-	//     **`voice_recording.voice_recording_id`** as `verification_recording_id`
-	//     for `POST /v0/voices/verifications`.
-	//
-	// A source recording's WAV sample is archived so the voice can later be
-	// rebuilt on another account; a verification recording is not kept.
-	V0UploadVoiceRecording(context.Context, *V0UploadVoiceRecordingRequest) (*V0SubmissionResponse, error)
 	// V0UpsampleStyle **Gateway extension.** Expands and refines short style tags into detailed
 	// Suno production/style tags synchronously (0 Suno credits).
 	V0UpsampleStyle(context.Context, *V0UpsampleStyleRequest) (*V0UpsampleStyleResponse, error)
@@ -387,10 +330,7 @@ func RegisterSunoV0GatewayServiceHTTPServer(s *http.Server, srv SunoV0GatewaySer
 	r.Handle("POST", "/v0/lyrics", _SunoV0GatewayService_V0CreateLyrics0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/styles/upsample", _SunoV0GatewayService_V0UpsampleStyle0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/voices", _SunoV0GatewayService_V0CreateVoice0_HTTP_Handler(srv))
-	r.Handle("POST", "/v0/voices/recordings", _SunoV0GatewayService_V0UploadVoiceRecording0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/voices/phrase", _SunoV0GatewayService_V0GetVoicePhrase0_HTTP_Handler(srv))
-	r.Handle("GET", "/v0/voices/verifications/{id}", _SunoV0GatewayService_V0GetVoiceVerification0_HTTP_Handler(srv))
-	r.Handle("POST", "/v0/voices/verifications", _SunoV0GatewayService_V0CreateVoiceVerification0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/voices/from-audio", _SunoV0GatewayService_V0CreateVoiceFromAudio0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/voices/{id}", _SunoV0GatewayService_V0GetVoice0_HTTP_Handler(srv))
 }
@@ -935,25 +875,6 @@ func _SunoV0GatewayService_V0CreateVoice0_HTTP_Handler(srv SunoV0GatewayServiceH
 		if err != nil {
 			return err
 		}
-		reply := out.(*V0VoiceItem)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _SunoV0GatewayService_V0UploadVoiceRecording0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in V0UploadVoiceRecordingRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0UploadVoiceRecording)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.V0UploadVoiceRecording(ctx, req.(*V0UploadVoiceRecordingRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
 		reply := out.(*V0SubmissionResponse)
 		return ctx.Result(200, reply)
 	}
@@ -974,47 +895,6 @@ func _SunoV0GatewayService_V0GetVoicePhrase0_HTTP_Handler(srv SunoV0GatewayServi
 			return err
 		}
 		reply := out.(*V0VoicePhraseResponse)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _SunoV0GatewayService_V0GetVoiceVerification0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in V0VoiceVerificationIDRequest
-		if err := ctx.BindQuery(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0GetVoiceVerification)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.V0GetVoiceVerification(ctx, req.(*V0VoiceVerificationIDRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*V0VoiceVerification)
-		return ctx.Result(200, reply)
-	}
-}
-
-func _SunoV0GatewayService_V0CreateVoiceVerification0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in V0CreateVoiceVerificationRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0CreateVoiceVerification)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.V0CreateVoiceVerification(ctx, req.(*V0CreateVoiceVerificationRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*V0VoiceVerification)
 		return ctx.Result(200, reply)
 	}
 }
@@ -1097,8 +977,8 @@ type SunoV0GatewayServiceHTTPClient interface {
 	V0CreateExtension(ctx context.Context, req *V0ExtendAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateFile **Gateway extension.** Stores a file in the gateway for the operations
 	// that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,
-	// `POST /v0/voices/recordings`), which take its `id` as `file_id`. Two
-	// ways, one per request:
+	// `POST /v0/voices`), which take its `id` as `file_id` (or
+	// `verification_file_id`). Two ways, one per request:
 	//
 	//   - **Upload**: `multipart/form-data` with the file in the part `file`
 	//     (the first part of that name; other parts are ignored). The gateway
@@ -1191,42 +1071,24 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// V0CreateVoice **Gateway extension.** Creates a voice from a source recording that the
 	// customer verified by reading a phrase aloud.
 	//
-	// **Exact enrolment order** (upload the source recording FIRST so the gateway
-	// picks an upstream Suno account and anchors every subsequent step to it via
-	// `voice_recording_id` — do not call `GET /v0/voices/phrase` before Step 1):
+	// **Gateway extension.** Creates a cross-account reusable voice from a
+	// customer's vocal sample and spoken verification phrase (2-step flow):
 	//
-	//  1. **Source recording**: store the 10–30 s dry vocal sample via
-	//     `POST /v0/files` (`file_id`), then call `POST /v0/voices/recordings`
-	//     with `{"file_id": "<src_file_id>", "recording_type": "source"}`
-	//     (**omit `voice_recording_id`**). Poll `GET /v0/tasks/{task_id}` until
-	//     `status` is `complete` and read **`voice_recording.voice_recording_id`**
-	//     (not `voice_recording.id` and not `file_id`). Call this `src_rec_id`.
-	//  2. **Verification phrase**: call
-	//     `GET /v0/voices/phrase?voice_recording_id=<src_rec_id>&language=zh`
+	//  1. **Verification phrase**: call `GET /v0/voices/phrase?language=zh`
 	//     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
-	//  3. **Verification recording**: store the customer's recording of
-	//     `phrase_text` via `POST /v0/files` (`file_id`), then call
-	//     `POST /v0/voices/recordings` with
-	//     `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<src_rec_id>"}`.
-	//     Poll `GET /v0/tasks/{task_id}` until `status` is `complete` and read
-	//     **`voice_recording.voice_recording_id`**. Call this `ver_rec_id`.
-	//  4. **Speaker verification**: call `POST /v0/voices/verifications` with
-	//     `{"voice_recording_id": "<src_rec_id>", "verification_recording_id": "<ver_rec_id>", "phrase_id": "<phrase_id>"}`,
-	//     then poll `GET /v0/voices/verifications/{id}` until `status` is
-	//     `approved`.
-	//  5. **Create voice (this call)**: pass `voice_recording_id: "<src_rec_id>"`,
-	//     `verification_id`, and `name`.
+	//     The gateway picks an eligible upstream account with a free voice slot
+	//     and anchors `phrase_id` to it.
+	//  2. **Create voice (this call)**: store the 10–30 s source vocal sample
+	//     (`file_id`) and the customer's reading of `phrase_text`
+	//     (`verification_file_id`) via `POST /v0/files` (the source file can be
+	//     stored ahead of time before Step 1), then call `POST /v0/voices` with
+	//     `file_id`, `verification_file_id`, `phrase_id`, and `name`.
 	//
-	// All steps run on the upstream account that holds the source recording.
-	// The customer reads the phrase personally: the gateway offers no way to
-	// create a voice without that verification.
-	//
-	// Official Suno answers this route with `403` for API clients (voices are
-	// created on suno.com), so the shapes are modelled on the Suno Android
-	// app and have not been verified against a live call. Field meanings are
-	// inferred from that app's model. The same applies to the other
-	// `/v0/voices` creation and verification routes.
-	V0CreateVoice(ctx context.Context, req *V0CreateVoiceRequest, opts ...http.CallOption) (rsp *V0VoiceItem, err error)
+	// Returns a `task_id` receipt immediately; the background worker uploads
+	// both recordings to the phrase's upstream account in parallel, runs Suno's
+	// speaker verification, archives the vocal sample, and creates the voice.
+	// Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+	V0CreateVoice(ctx context.Context, req *V0CreateVoiceRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateVoiceFromAudio **Gateway extension.** Creates a cross-account reusable voice from a
 	// completed Suno clip (`audio_id`) without recording verification.
 	//
@@ -1239,15 +1101,6 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` until
 	// `status` is `complete` and read `voice.id`.
 	V0CreateVoiceFromAudio(ctx context.Context, req *V0CreateVoiceFromAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
-	// V0CreateVoiceVerification **Gateway extension.** Submits the speaker match between the source
-	// recording and the recording of the verification phrase. The answer is
-	// usually `pending`: follow it through `GET /v0/voices/verifications/{id}`
-	// until it is `approved` or `rejected`.
-	//
-	// `phrase_account_mismatch` (`409`) means the phrase was issued for
-	// another account than the source recording. Fetch a new phrase with the
-	// source recording's `voice_recording_id`, read it and submit again.
-	V0CreateVoiceVerification(ctx context.Context, req *V0CreateVoiceVerificationRequest, opts ...http.CallOption) (rsp *V0VoiceVerification, err error)
 	// V0DeleteFile **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
 	// uploads and voice recordings already made from it stay.
 	V0DeleteFile(ctx context.Context, req *V0FileIDRequest, opts ...http.CallOption) (rsp *V0DeleteFileResponse, err error)
@@ -1324,19 +1177,11 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// `POST /v0/voices/from-audio`) so gorilla/mux matches static paths before
 	// the `{id}` parameter.
 	V0GetVoice(ctx context.Context, req *V0VoiceIDRequest, opts ...http.CallOption) (rsp *V0VoiceItem, err error)
-	// V0GetVoicePhrase **Gateway extension.** Returns the phrase a customer reads aloud to
-	// verify a voice recording (**Step 2**, after uploading the source recording
-	// in Step 1). It expires within about a minute, so read and submit it at
-	// once; an expired phrase gets `422`.
-	//
-	// `voice_recording_id` is required and must be the
-	// `voice_recording.voice_recording_id` returned by Step 1's source recording
-	// task (not `file_id` and not `voice_recording.id`), so the phrase is issued
-	// on the exact upstream account holding that source recording.
+	// V0GetVoicePhrase **Gateway extension.** Returns a short-lived verification phrase for the
+	// customer to read aloud (**Step 1** of voice creation). It expires within
+	// about a minute, so read and submit it via `POST /v0/voices` right away;
+	// an expired phrase fails verification with `422`.
 	V0GetVoicePhrase(ctx context.Context, req *V0VoicePhraseRequest, opts ...http.CallOption) (rsp *V0VoicePhraseResponse, err error)
-	// V0GetVoiceVerification **Gateway extension.** Retrieves a single voice verification by ID,
-	// refreshing its status from Suno while it is still `pending`.
-	V0GetVoiceVerification(ctx context.Context, req *V0VoiceVerificationIDRequest, opts ...http.CallOption) (rsp *V0VoiceVerification, err error)
 	// V0UploadAudio Uploads an audio file to Suno as a clip, from a `ready` file
 	// (`POST /v0/files`). Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`:
 	// its single clip is the uploaded audio, whose `id` is a real Suno clip ID
@@ -1345,25 +1190,6 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// Suno checks the audio: an unsupported file ends the task with
 	// `status: "error"` and the reason in `error`. Costs no credits.
 	V0UploadAudio(ctx context.Context, req *V0UploadAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
-	// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files (from
-	// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
-	// asynchronously. This endpoint is called **twice** per enrolment:
-	//
-	//   - **Step 1 — Source sample** (`recording_type: "source"`, the default):
-	//     send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
-	//     **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
-	//     `complete` and save **`voice_recording.voice_recording_id`** (not
-	//     `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
-	//     subsequent steps.
-	//   - **Step 3 — Verification reading** (`recording_type: "verification"`):
-	//     send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
-	//     Poll `GET /v0/tasks/{task_id}` until `complete` and save
-	//     **`voice_recording.voice_recording_id`** as `verification_recording_id`
-	//     for `POST /v0/voices/verifications`.
-	//
-	// A source recording's WAV sample is archived so the voice can later be
-	// rebuilt on another account; a verification recording is not kept.
-	V0UploadVoiceRecording(ctx context.Context, req *V0UploadVoiceRecordingRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0UpsampleStyle **Gateway extension.** Expands and refines short style tags into detailed
 	// Suno production/style tags synchronously (0 Suno credits).
 	V0UpsampleStyle(ctx context.Context, req *V0UpsampleStyleRequest, opts ...http.CallOption) (rsp *V0UpsampleStyleResponse, err error)
@@ -1493,8 +1319,8 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateExtension(ctx context.Conte
 
 // V0CreateFile **Gateway extension.** Stores a file in the gateway for the operations
 // that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,
-// `POST /v0/voices/recordings`), which take its `id` as `file_id`. Two
-// ways, one per request:
+// `POST /v0/voices`), which take its `id` as `file_id` (or
+// `verification_file_id`). Two ways, one per request:
 //
 //   - **Upload**: `multipart/form-data` with the file in the part `file`
 //     (the first part of that name; other parts are ignored). The gateway
@@ -1746,43 +1572,25 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateStems(ctx context.Context, 
 // V0CreateVoice **Gateway extension.** Creates a voice from a source recording that the
 // customer verified by reading a phrase aloud.
 //
-// **Exact enrolment order** (upload the source recording FIRST so the gateway
-// picks an upstream Suno account and anchors every subsequent step to it via
-// `voice_recording_id` — do not call `GET /v0/voices/phrase` before Step 1):
+// **Gateway extension.** Creates a cross-account reusable voice from a
+// customer's vocal sample and spoken verification phrase (2-step flow):
 //
-//  1. **Source recording**: store the 10–30 s dry vocal sample via
-//     `POST /v0/files` (`file_id`), then call `POST /v0/voices/recordings`
-//     with `{"file_id": "<src_file_id>", "recording_type": "source"}`
-//     (**omit `voice_recording_id`**). Poll `GET /v0/tasks/{task_id}` until
-//     `status` is `complete` and read **`voice_recording.voice_recording_id`**
-//     (not `voice_recording.id` and not `file_id`). Call this `src_rec_id`.
-//  2. **Verification phrase**: call
-//     `GET /v0/voices/phrase?voice_recording_id=<src_rec_id>&language=zh`
+//  1. **Verification phrase**: call `GET /v0/voices/phrase?language=zh`
 //     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
-//  3. **Verification recording**: store the customer's recording of
-//     `phrase_text` via `POST /v0/files` (`file_id`), then call
-//     `POST /v0/voices/recordings` with
-//     `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<src_rec_id>"}`.
-//     Poll `GET /v0/tasks/{task_id}` until `status` is `complete` and read
-//     **`voice_recording.voice_recording_id`**. Call this `ver_rec_id`.
-//  4. **Speaker verification**: call `POST /v0/voices/verifications` with
-//     `{"voice_recording_id": "<src_rec_id>", "verification_recording_id": "<ver_rec_id>", "phrase_id": "<phrase_id>"}`,
-//     then poll `GET /v0/voices/verifications/{id}` until `status` is
-//     `approved`.
-//  5. **Create voice (this call)**: pass `voice_recording_id: "<src_rec_id>"`,
-//     `verification_id`, and `name`.
+//     The gateway picks an eligible upstream account with a free voice slot
+//     and anchors `phrase_id` to it.
+//  2. **Create voice (this call)**: store the 10–30 s source vocal sample
+//     (`file_id`) and the customer's reading of `phrase_text`
+//     (`verification_file_id`) via `POST /v0/files` (the source file can be
+//     stored ahead of time before Step 1), then call `POST /v0/voices` with
+//     `file_id`, `verification_file_id`, `phrase_id`, and `name`.
 //
-// All steps run on the upstream account that holds the source recording.
-// The customer reads the phrase personally: the gateway offers no way to
-// create a voice without that verification.
-//
-// Official Suno answers this route with `403` for API clients (voices are
-// created on suno.com), so the shapes are modelled on the Suno Android
-// app and have not been verified against a live call. Field meanings are
-// inferred from that app's model. The same applies to the other
-// `/v0/voices` creation and verification routes.
-func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateVoice(ctx context.Context, in *V0CreateVoiceRequest, opts ...http.CallOption) (*V0VoiceItem, error) {
-	var out V0VoiceItem
+// Returns a `task_id` receipt immediately; the background worker uploads
+// both recordings to the phrase's upstream account in parallel, runs Suno's
+// speaker verification, archives the vocal sample, and creates the voice.
+// Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateVoice(ctx context.Context, in *V0CreateVoiceRequest, opts ...http.CallOption) (*V0SubmissionResponse, error) {
+	var out V0SubmissionResponse
 	pattern := "/v0/voices"
 	path := http.BuildPath(pattern, in)
 	opts = append([]http.CallOption{
@@ -1817,31 +1625,6 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateVoiceFromAudio(ctx context.
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSunoV0GatewayServiceV0CreateVoiceFromAudio),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// V0CreateVoiceVerification **Gateway extension.** Submits the speaker match between the source
-// recording and the recording of the verification phrase. The answer is
-// usually `pending`: follow it through `GET /v0/voices/verifications/{id}`
-// until it is `approved` or `rejected`.
-//
-// `phrase_account_mismatch` (`409`) means the phrase was issued for
-// another account than the source recording. Fetch a new phrase with the
-// source recording's `voice_recording_id`, read it and submit again.
-func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateVoiceVerification(ctx context.Context, in *V0CreateVoiceVerificationRequest, opts ...http.CallOption) (*V0VoiceVerification, error) {
-	var out V0VoiceVerification
-	pattern := "/v0/voices/verifications"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationSunoV0GatewayServiceV0CreateVoiceVerification),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
@@ -2063,15 +1846,10 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoice(ctx context.Context, in 
 	return &out, nil
 }
 
-// V0GetVoicePhrase **Gateway extension.** Returns the phrase a customer reads aloud to
-// verify a voice recording (**Step 2**, after uploading the source recording
-// in Step 1). It expires within about a minute, so read and submit it at
-// once; an expired phrase gets `422`.
-//
-// `voice_recording_id` is required and must be the
-// `voice_recording.voice_recording_id` returned by Step 1's source recording
-// task (not `file_id` and not `voice_recording.id`), so the phrase is issued
-// on the exact upstream account holding that source recording.
+// V0GetVoicePhrase **Gateway extension.** Returns a short-lived verification phrase for the
+// customer to read aloud (**Step 1** of voice creation). It expires within
+// about a minute, so read and submit it via `POST /v0/voices` right away;
+// an expired phrase fails verification with `422`.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoicePhrase(ctx context.Context, in *V0VoicePhraseRequest, opts ...http.CallOption) (*V0VoicePhraseResponse, error) {
 	var out V0VoicePhraseResponse
 	pattern := "/v0/voices/phrase"
@@ -2079,24 +1857,6 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoicePhrase(ctx context.Contex
 	opts = append([]http.CallOption{
 		http.Accept("application/protojson"),
 		http.Operation(OperationSunoV0GatewayServiceV0GetVoicePhrase),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// V0GetVoiceVerification **Gateway extension.** Retrieves a single voice verification by ID,
-// refreshing its status from Suno while it is still `pending`.
-func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoiceVerification(ctx context.Context, in *V0VoiceVerificationIDRequest, opts ...http.CallOption) (*V0VoiceVerification, error) {
-	var out V0VoiceVerification
-	pattern := "/v0/voices/verifications/{id}"
-	path := http.BuildPath(pattern, in, http.WithQueryParams())
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.Operation(OperationSunoV0GatewayServiceV0GetVoiceVerification),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
@@ -2121,41 +1881,6 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0UploadAudio(ctx context.Context, 
 		http.Accept("application/protojson"),
 		http.ContentType("application/protojson"),
 		http.Operation(OperationSunoV0GatewayServiceV0UploadAudio),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// V0UploadVoiceRecording **Gateway extension.** Uploads one of an enrolment's two audio files (from
-// a `ready` `POST /v0/files` `file_id`) and queues vocal extraction
-// asynchronously. This endpoint is called **twice** per enrolment:
-//
-//   - **Step 1 — Source sample** (`recording_type: "source"`, the default):
-//     send `{"file_id": "<src_file_id>", "recording_type": "source"}` and
-//     **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until
-//     `complete` and save **`voice_recording.voice_recording_id`** (not
-//     `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all
-//     subsequent steps.
-//   - **Step 3 — Verification reading** (`recording_type: "verification"`):
-//     send `{"file_id": "<ver_file_id>", "recording_type": "verification", "voice_recording_id": "<step1_voice_recording_id>"}`.
-//     Poll `GET /v0/tasks/{task_id}` until `complete` and save
-//     **`voice_recording.voice_recording_id`** as `verification_recording_id`
-//     for `POST /v0/voices/verifications`.
-//
-// A source recording's WAV sample is archived so the voice can later be
-// rebuilt on another account; a verification recording is not kept.
-func (c *SunoV0GatewayServiceHTTPClientImpl) V0UploadVoiceRecording(ctx context.Context, in *V0UploadVoiceRecordingRequest, opts ...http.CallOption) (*V0SubmissionResponse, error) {
-	var out V0SubmissionResponse
-	pattern := "/v0/voices/recordings"
-	path := http.BuildPath(pattern, in)
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.ContentType("application/protojson"),
-		http.Operation(OperationSunoV0GatewayServiceV0UploadVoiceRecording),
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)

@@ -3020,7 +3020,7 @@
         "tags": [
           "SunoV0GatewayService"
         ],
-        "description": "**Gateway extension.** Stores a file in the gateway for the operations\n that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,\n `POST /v0/voices/recordings`), which take its `id` as `file_id`. Two\n ways, one per request:\n\n   - **Upload**: `multipart/form-data` with the file in the part `file`\n     (the first part of that name; other parts are ignored). The gateway\n     stores the bytes as they arrive and the file is `ready` in the reply.\n   - **From a link**: JSON `{\"file_url\": \"https://...\"}`. The gateway\n     downloads it at once (a signed link may expire soon) and the file is\n     `processing` until it is `ready` or `error`. Only public `http` and\n     `https` addresses on ports 80 and 443 are fetched. A link that answers\n     401, 403, 404 or 410 fails at once; a busy one is tried again for up to\n     10 minutes.\n\n A JSON body without `file_url` is refused. A file may be at most 80 MiB. It is kept until deleted, or, when the\n operator turns on idle cleanup, until it has not been used for that long.\n It belongs to no API key: its `id` is what grants use of it, so keep it\n private. The gateway never serves a file's bytes back.",
+        "description": "**Gateway extension.** Stores a file in the gateway for the operations\n that take one (`POST /v0/audio/uploads`, `POST /v0/midi/uploads`,\n `POST /v0/voices`), which take its `id` as `file_id` (or\n `verification_file_id`). Two ways, one per request:\n\n   - **Upload**: `multipart/form-data` with the file in the part `file`\n     (the first part of that name; other parts are ignored). The gateway\n     stores the bytes as they arrive and the file is `ready` in the reply.\n   - **From a link**: JSON `{\"file_url\": \"https://...\"}`. The gateway\n     downloads it at once (a signed link may expire soon) and the file is\n     `processing` until it is `ready` or `error`. Only public `http` and\n     `https` addresses on ports 80 and 443 are fetched. A link that answers\n     401, 403, 404 or 410 fails at once; a busy one is tried again for up to\n     10 minutes.\n\n A JSON body without `file_url` is refused. A file may be at most 80 MiB. It is kept until deleted, or, when the\n operator turns on idle cleanup, until it has not been used for that long.\n It belongs to no API key: its `id` is what grants use of it, so keep it\n private. The gateway never serves a file's bytes back.",
         "operationId": "V0CreateFile",
         "requestBody": {
           "required": false,
@@ -3360,7 +3360,7 @@
         "tags": [
           "SunoV0GatewayService"
         ],
-        "description": "**Gateway extension.** Creates a voice from a source recording that the\n customer verified by reading a phrase aloud.\n\n **Exact enrolment order** (upload the source recording FIRST so the gateway\n picks an upstream Suno account and anchors every subsequent step to it via\n `voice_recording_id` — do not call `GET /v0/voices/phrase` before Step 1):\n\n  1. **Source recording**: store the 10–30 s dry vocal sample via\n     `POST /v0/files` (`file_id`), then call `POST /v0/voices/recordings`\n     with `{\"file_id\": \"<src_file_id>\", \"recording_type\": \"source\"}`\n     (**omit `voice_recording_id`**). Poll `GET /v0/tasks/{task_id}` until\n     `status` is `complete` and read **`voice_recording.voice_recording_id`**\n     (not `voice_recording.id` and not `file_id`). Call this `src_rec_id`.\n  2. **Verification phrase**: call\n     `GET /v0/voices/phrase?voice_recording_id=<src_rec_id>&language=zh`\n     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).\n  3. **Verification recording**: store the customer's recording of\n     `phrase_text` via `POST /v0/files` (`file_id`), then call\n     `POST /v0/voices/recordings` with\n     `{\"file_id\": \"<ver_file_id>\", \"recording_type\": \"verification\", \"voice_recording_id\": \"<src_rec_id>\"}`.\n     Poll `GET /v0/tasks/{task_id}` until `status` is `complete` and read\n     **`voice_recording.voice_recording_id`**. Call this `ver_rec_id`.\n  4. **Speaker verification**: call `POST /v0/voices/verifications` with\n     `{\"voice_recording_id\": \"<src_rec_id>\", \"verification_recording_id\": \"<ver_rec_id>\", \"phrase_id\": \"<phrase_id>\"}`,\n     then poll `GET /v0/voices/verifications/{id}` until `status` is\n     `approved`.\n  5. **Create voice (this call)**: pass `voice_recording_id: \"<src_rec_id>\"`,\n     `verification_id`, and `name`.\n\n All steps run on the upstream account that holds the source recording.\n The customer reads the phrase personally: the gateway offers no way to\n create a voice without that verification.\n\n Official Suno answers this route with `403` for API clients (voices are\n created on suno.com), so the shapes are modelled on the Suno Android\n app and have not been verified against a live call. Field meanings are\n inferred from that app's model. The same applies to the other\n `/v0/voices` creation and verification routes.",
+        "description": "**Gateway extension.** Creates a voice from a source recording that the\n customer verified by reading a phrase aloud.\n\n **Gateway extension.** Creates a cross-account reusable voice from a\n customer's vocal sample and spoken verification phrase (2-step flow):\n\n  1. **Verification phrase**: call `GET /v0/voices/phrase?language=zh`\n     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).\n     The gateway picks an eligible upstream account with a free voice slot\n     and anchors `phrase_id` to it.\n  2. **Create voice (this call)**: store the 10–30 s source vocal sample\n     (`file_id`) and the customer's reading of `phrase_text`\n     (`verification_file_id`) via `POST /v0/files` (the source file can be\n     stored ahead of time before Step 1), then call `POST /v0/voices` with\n     `file_id`, `verification_file_id`, `phrase_id`, and `name`.\n\n Returns a `task_id` receipt immediately; the background worker uploads\n both recordings to the phrase's upstream account in parallel, runs Suno's\n speaker verification, archives the vocal sample, and creates the voice.\n Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.",
         "operationId": "V0CreateVoice",
         "requestBody": {
           "content": {
@@ -3378,7 +3378,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/V0VoiceItem"
+                  "$ref": "#/components/schemas/V0SubmissionResponse"
                 }
               }
             }
@@ -3432,25 +3432,16 @@
         "tags": [
           "SunoV0GatewayService"
         ],
-        "description": "**Gateway extension.** Returns the phrase a customer reads aloud to\n verify a voice recording (**Step 2**, after uploading the source recording\n in Step 1). It expires within about a minute, so read and submit it at\n once; an expired phrase gets `422`.\n\n `voice_recording_id` is required and must be the\n `voice_recording.voice_recording_id` returned by Step 1's source recording\n task (not `file_id` and not `voice_recording.id`), so the phrase is issued\n on the exact upstream account holding that source recording.",
+        "description": "**Gateway extension.** Returns a short-lived verification phrase for the\n customer to read aloud (**Step 1** of voice creation). It expires within\n about a minute, so read and submit it via `POST /v0/voices` right away;\n an expired phrase fails verification with `422`.",
         "operationId": "V0GetVoicePhrase",
         "parameters": [
           {
             "name": "language",
             "in": "query",
-            "description": "Language of the phrase, as a short lowercase code such as \"zh\" or \"en\".\n It is also the language of the voice made with it. Which languages have\n a phrase is Suno's to say. Defaults to \"zh\".",
+            "description": "Language of the phrase, as a short lowercase code such as \"zh\" or \"en\".\n It is also the language of the voice made with it. Defaults to \"zh\".",
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "voice_recording_id",
-            "in": "query",
-            "description": "Required (call AFTER Step 1). The source recording's\n `voice_recording.voice_recording_id` returned by Step 1's\n `POST /v0/voices/recordings` (`source`) task — not `file_id` and not\n `voice_recording.id`. The phrase is issued by that recording's upstream\n account.",
-            "schema": {
-              "type": "string"
-            },
-            "required": true
           }
         ],
         "responses": {
@@ -3460,115 +3451,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/V0VoicePhraseResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v0/voices/recordings": {
-      "post": {
-        "tags": [
-          "SunoV0GatewayService"
-        ],
-        "description": "**Gateway extension.** Uploads one of an enrolment's two audio files (from\n a `ready` `POST /v0/files` `file_id`) and queues vocal extraction\n asynchronously. This endpoint is called **twice** per enrolment:\n\n   - **Step 1 — Source sample** (`recording_type: \"source\"`, the default):\n     send `{\"file_id\": \"<src_file_id>\", \"recording_type\": \"source\"}` and\n     **omit `voice_recording_id`**. Poll `GET /v0/tasks/{task_id}` until\n     `complete` and save **`voice_recording.voice_recording_id`** (not\n     `voice_recording.id`). Pass that ID to `GET /v0/voices/phrase` and all\n     subsequent steps.\n   - **Step 3 — Verification reading** (`recording_type: \"verification\"`):\n     send `{\"file_id\": \"<ver_file_id>\", \"recording_type\": \"verification\", \"voice_recording_id\": \"<step1_voice_recording_id>\"}`.\n     Poll `GET /v0/tasks/{task_id}` until `complete` and save\n     **`voice_recording.voice_recording_id`** as `verification_recording_id`\n     for `POST /v0/voices/verifications`.\n\n A source recording's WAV sample is archived so the voice can later be\n rebuilt on another account; a verification recording is not kept.",
-        "operationId": "V0UploadVoiceRecording",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/V0UploadVoiceRecordingRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/V0SubmissionResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v0/voices/verifications": {
-      "post": {
-        "tags": [
-          "SunoV0GatewayService"
-        ],
-        "description": "**Gateway extension.** Submits the speaker match between the source\n recording and the recording of the verification phrase. The answer is\n usually `pending`: follow it through `GET /v0/voices/verifications/{id}`\n until it is `approved` or `rejected`.\n\n `phrase_account_mismatch` (`409`) means the phrase was issued for\n another account than the source recording. Fetch a new phrase with the\n source recording's `voice_recording_id`, read it and submit again.",
-        "operationId": "V0CreateVoiceVerification",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/V0CreateVoiceVerificationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/V0VoiceVerification"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v0/voices/verifications/{id}": {
-      "get": {
-        "tags": [
-          "SunoV0GatewayService"
-        ],
-        "description": "**Gateway extension.** Retrieves a single voice verification by ID,\n refreshing its status from Suno while it is still `pending`.",
-        "operationId": "V0GetVoiceVerification",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Voice verification ID.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/V0VoiceVerification"
                 }
               }
             }
@@ -5961,19 +5843,24 @@
       },
       "V0CreateVoiceRequest": {
         "required": [
-          "voice_recording_id",
-          "verification_id",
+          "file_id",
+          "verification_file_id",
+          "phrase_id",
           "name"
         ],
         "type": "object",
         "properties": {
-          "voice_recording_id": {
+          "file_id": {
             "type": "string",
-            "description": "The source recording the voice is built from: `voice_recording.voice_recording_id`\n returned by Step 1's `POST /v0/voices/recordings` (`source`) task\n (not `file_id` and not `voice_recording.id`)."
+            "description": "A `ready` file (POST /v0/files) holding the source vocal sample (10–30 s,\n at most 10 MB). The gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4\n (AAC), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus)."
           },
-          "verification_id": {
+          "verification_file_id": {
             "type": "string",
-            "description": "The approved verification of that recording, from POST /v0/voices/verifications."
+            "description": "A `ready` file (POST /v0/files) holding the customer's reading of the\n verification phrase (at most 30 s and at most 10 MB)."
+          },
+          "phrase_id": {
+            "type": "string",
+            "description": "Phrase ID returned by Step 1 (`GET /v0/voices/phrase`). Anchors the whole\n enrolment to the upstream account that issued the phrase."
           },
           "name": {
             "type": "string",
@@ -5981,90 +5868,28 @@
           },
           "description": {
             "type": "string",
-            "description": "Description of the voice."
-          },
-          "language": {
-            "type": "string",
-            "description": "Language of the sample, as a short lowercase code such as \"zh\" or \"en\".\n A voice speaks the language its verification phrase was fetched in, so\n the gateway takes the language from that phrase and this field only\n stands in when there is no record of it. Defaults to \"zh\"."
-          },
-          "is_public": {
-            "type": "boolean",
-            "description": "Whether the voice is shared publicly. The gateway keeps every voice\n private, so this is accepted and ignored."
-          },
-          "persona_type": {
-            "type": "string",
-            "description": "Type of persona. Defaults to \"vox\"."
-          },
-          "singer_skill_level": {
-            "type": "string",
-            "description": "Self-rated singing skill of the voice."
-          },
-          "is_voice_recording": {
-            "type": "boolean",
-            "description": "Whether the persona is a voice recording. Always true for this gateway."
-          },
-          "source": {
-            "type": "string",
-            "description": "Origin of the voice, as set by the Suno app. Defaults to \"random_song\"."
-          },
-          "user_input_styles": {
-            "type": "string",
-            "description": "Style tags describing the voice."
-          },
-          "vox_audio_id": {
-            "type": "string",
-            "description": "ID of the extracted vocal audio. Filled in by the gateway from the\n source recording when omitted."
+            "description": "Optional description of the voice."
           },
           "vocal_start_s": {
             "type": "number",
-            "description": "Start and end of the span of the recording to use, in seconds. Filled\n in by the gateway from the source recording when omitted.",
+            "description": "Optional start of the span of the source recording to use, in seconds.\n Omit to start at the beginning.",
             "format": "double"
           },
           "vocal_end_s": {
             "type": "number",
+            "description": "Optional end of the span of the source recording to use, in seconds.\n Omit to use up to 30 seconds.",
             "format": "double"
           },
-          "upload_id": {
+          "user_input_styles": {
             "type": "string",
-            "description": "ID of the uploaded audio the recording was made from. Filled in by the\n gateway from the source recording when omitted."
+            "description": "Optional style tags describing the voice."
           },
-          "root_clip_id": {
+          "singer_skill_level": {
             "type": "string",
-            "description": "ID of the generated clip the voice was made from. Left out: this\n gateway creates voices from recordings, not from clips."
-          },
-          "entry_source": {
-            "type": "string",
-            "description": "Where the creation was started, as set by the Suno app."
-          },
-          "takeover_content_id": {
-            "type": "string",
-            "description": "ID of the promotional content shown when creation started, if any."
+            "description": "Optional self-rated singing skill of the voice."
           }
         },
-        "description": "Creates a voice from a source recording and its approved verification.\n Modelled on the Suno Android app's persona creation call; field meanings\n are inferred from its model."
-      },
-      "V0CreateVoiceVerificationRequest": {
-        "required": [
-          "voice_recording_id",
-          "verification_recording_id",
-          "phrase_id"
-        ],
-        "type": "object",
-        "properties": {
-          "voice_recording_id": {
-            "type": "string",
-            "description": "Source recording ID: `voice_recording.voice_recording_id` from Step 1's\n `POST /v0/voices/recordings` (`source`) task (not `file_id` or `voice_recording.id`)."
-          },
-          "verification_recording_id": {
-            "type": "string",
-            "description": "Verification recording ID: `voice_recording.voice_recording_id` from Step 3's\n `POST /v0/voices/recordings` (`verification`) task."
-          },
-          "phrase_id": {
-            "type": "string",
-            "description": "ID of the phrase that was read, from Step 2 (`GET /v0/voices/phrase`)."
-          }
-        },
-        "description": "Submits a recording of the verification phrase. Modelled on the Suno Android\n app."
+        "description": "Creates a cross-account reusable voice from a source vocal sample and a\n spoken verification recording (gateway extension)."
       },
       "V0DeleteFileResponse": {
         "type": "object",
@@ -6664,7 +6489,7 @@
           },
           "operation": {
             "type": "string",
-            "description": "Operation name (e.g. \"generate\", \"cover\", \"extend\", \"full_song\", \"infill\", \"add_vocals\", \"add_instrumental\", \"sounds\", \"speech\", \"stems\", \"midi\", \"upload\", \"midi_upload\", \"voice_recording\", \"voice_from_audio\")."
+            "description": "Operation name (e.g. \"generate\", \"cover\", \"extend\", \"full_song\", \"infill\", \"add_vocals\", \"add_instrumental\", \"sounds\", \"speech\", \"stems\", \"midi\", \"upload\", \"midi_upload\", \"voice_create\", \"voice_from_audio\")."
           },
           "created_at": {
             "type": "string",
@@ -6680,14 +6505,6 @@
               "$ref": "#/components/schemas/V0AudioClipResponse"
             },
             "description": "Clips produced by this task (real Suno clip IDs). Empty for non-clip tasks or until upstream accepts the submission."
-          },
-          "voice_recording": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/V0VoiceRecordingResponse"
-              }
-            ],
-            "description": "Voice recording produced by a `voice_recording` task. Present once complete."
           },
           "stems": {
             "allOf": [
@@ -6711,7 +6528,7 @@
                 "$ref": "#/components/schemas/V0VoiceItem"
               }
             ],
-            "description": "Voice created by a `voice_from_audio` task. Present once complete."
+            "description": "Voice created by a `voice_create` or `voice_from_audio` task. Present once complete."
           },
           "midi_upload": {
             "allOf": [
@@ -6722,7 +6539,7 @@
             "description": "MIDI upload produced by a `midi_upload` task. Present once complete."
           }
         },
-        "description": "An asynchronous task and the clips, stems, MIDI transcription, or voice recording it produced."
+        "description": "An asynchronous task and the clips, stems, MIDI transcription, or voice it produced."
       },
       "V0UploadAudioRequest": {
         "required": [
@@ -6739,41 +6556,6 @@
             "description": "Title of the uploaded clip. Defaults to the file ID. Suno drops\n everything from the first `.` on, so `My.Song` becomes `My`."
           }
         }
-      },
-      "V0UploadVoiceRecordingRequest": {
-        "required": [
-          "file_id"
-        ],
-        "type": "object",
-        "properties": {
-          "file_id": {
-            "type": "string",
-            "description": "A `ready` file (POST /v0/files) holding the audio. At least 10 seconds\n and at most 10 MB; only the first 30 seconds are used. The gateway\n decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC), ADTS (AAC), Ogg (Vorbis\n and Opus) and WebM (Opus), knowing a file by its content; anything else\n is an `invalid_request`."
-          },
-          "recording_type": {
-            "type": "string",
-            "description": "\"source\" or \"verification\". Defaults to \"source\" (Step 1 — omit\n `voice_recording_id`). Set to \"verification\" for Step 3 (requires\n `voice_recording_id` from Step 1).",
-            "enum": [
-              "source",
-              "verification"
-            ]
-          },
-          "vocal_start_s": {
-            "type": "number",
-            "description": "Start of the span of a source recording to use, in seconds. Omit to\n start at the beginning.",
-            "format": "double"
-          },
-          "vocal_end_s": {
-            "type": "number",
-            "description": "End of the span of a source recording to use, in seconds. Omit to use\n up to 30 seconds.",
-            "format": "double"
-          },
-          "voice_recording_id": {
-            "type": "string",
-            "description": "**Only for `recording_type: \"verification\"` (Step 3); OMIT for `\"source\"`\n (Step 1).** Pass the source recording's `voice_recording.voice_recording_id`\n returned by Step 1's task (not `file_id` and not `voice_recording.id`) so\n the verification recording is routed to the same upstream account."
-          }
-        },
-        "description": "One of an enrolment's two audio files: the customer's voice sample, or\n the customer's reading of the verification phrase. Modelled on the Suno\n Android app; field meanings are inferred from its model."
       },
       "V0UpsampleStyleRequest": {
         "required": [
@@ -6873,84 +6655,14 @@
         "properties": {
           "phrase_id": {
             "type": "string",
-            "description": "ID to send back when submitting the verification."
+            "description": "ID to send back to `POST /v0/voices` alongside the two audio files."
           },
           "phrase_text": {
             "type": "string",
             "description": "The phrase to read aloud."
           }
         },
-        "description": "The phrase a user reads aloud to verify a voice recording. Modelled on the\n Suno Android app."
-      },
-      "V0VoiceRecordingResponse": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "ID of the processed clip that holds the extracted vocals. Do NOT pass this\n as `voice_recording_id` to subsequent endpoints; use `voice_recording_id`\n below instead."
-          },
-          "status": {
-            "type": "string",
-            "description": "Processing status of the extracted vocals."
-          },
-          "source_clip_id": {
-            "type": "string",
-            "description": "ID of the uploaded audio it was made from."
-          },
-          "voice_recording_id": {
-            "type": "string",
-            "description": "The recording ID to pass to subsequent steps (`GET /v0/voices/phrase`,\n `POST /v0/voices/recordings` with `recording_type: \"verification\"`,\n `POST /v0/voices/verifications`, and `POST /v0/voices`)."
-          },
-          "vocal_start_s": {
-            "type": "number",
-            "description": "Start of the span of the audio used, in seconds.",
-            "format": "double"
-          },
-          "vocal_end_s": {
-            "type": "number",
-            "description": "End of the span of the audio used, in seconds.",
-            "format": "double"
-          }
-        },
-        "description": "A voice recording made from uploaded audio. Modelled on the Suno Android app."
-      },
-      "V0VoiceVerification": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Verification ID."
-          },
-          "status": {
-            "type": "string",
-            "description": "Verification status."
-          },
-          "voice_recording_id": {
-            "type": "string",
-            "description": "ID of the voice recording being verified."
-          },
-          "verification_recording_id": {
-            "type": "string",
-            "description": "ID of the uploaded recording of the phrase."
-          },
-          "verification_prompt_text": {
-            "type": "string",
-            "description": "The phrase that was read."
-          },
-          "rejection_reason": {
-            "type": "string",
-            "description": "Why the verification was rejected. Null unless it was rejected."
-          },
-          "created_at": {
-            "type": "string",
-            "description": "Creation time in RFC 3339 format."
-          },
-          "updated_at": {
-            "type": "string",
-            "description": "Last update time in RFC 3339 format."
-          }
-        },
-        "description": "A verification of a voice recording. Modelled on the Suno Android app."
+        "description": "The phrase a user reads aloud to verify a voice recording."
       },
       "AccountBilling": {
         "type": "object",

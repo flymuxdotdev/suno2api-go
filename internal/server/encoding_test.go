@@ -440,12 +440,6 @@ func (s *stubV0VoiceRouter) V0GetVoice(_ context.Context, req *sunov0.V0VoiceIDR
 	return &sunov0.V0VoiceItem{Id: req.GetId(), Name: "v", Source: "recording", Status: "ready", Language: "en"}, nil
 }
 
-func (s *stubV0VoiceRouter) V0GetVoiceVerification(_ context.Context, req *sunov0.V0VoiceVerificationIDRequest) (*sunov0.V0VoiceVerification, error) {
-	s.called = "get_verification"
-	s.gotID = req.GetId()
-	return &sunov0.V0VoiceVerification{Id: req.GetId(), Status: "approved"}, nil
-}
-
 func TestV0VoiceStaticRouteMatchesBeforeIDParam(t *testing.T) {
 	stub := &stubV0VoiceRouter{}
 	srv := khttp.NewServer(
@@ -467,13 +461,6 @@ func TestV0VoiceStaticRouteMatchesBeforeIDParam(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v0/voices/voice-123", nil))
 	if rec.Code != http.StatusOK || stub.called != "get_voice" || stub.gotID != "voice-123" {
 		t.Fatalf("GET /v0/voices/voice-123: code=%d called=%q id=%q body=%s", rec.Code, stub.called, stub.gotID, rec.Body)
-	}
-
-	// Single-item GET /v0/voices/verifications/{id} matches a verification ID.
-	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v0/voices/verifications/ver-456", nil))
-	if rec.Code != http.StatusOK || stub.called != "get_verification" || stub.gotID != "ver-456" {
-		t.Fatalf("GET /v0/voices/verifications/ver-456: code=%d called=%q id=%q body=%s", rec.Code, stub.called, stub.gotID, rec.Body)
 	}
 }
 

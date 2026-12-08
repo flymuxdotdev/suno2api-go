@@ -81,17 +81,30 @@ func TestOAuthDriverVoiceEnrolmentRoutes(t *testing.T) {
 		t.Errorf("persona list asked %d times; want once for the phrase", got)
 	}
 
-	status, match := forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices/verifications", "",
-		[]byte(`{"voice_recording_id":"rec-1","verification_recording_id":"rec-2","phrase_id":"phrase-1"}`)))
-	wantOK(t, status, match)
-	if match["id"] != "ver-1" || match["status"] != "approved" || match["voice_recording_id"] != "rec-1" ||
-		match["verification_prompt_text"] != "请朗读这句话" {
-		t.Errorf("verification = %v", match)
+	match, err := drv.SubmitVoiceVerification(ctx, in, biz.SunoVoiceVerificationRequest{
+		VoiceRecordingID:        "rec-1",
+		VerificationRecordingID: "rec-2",
+		PhraseID:                "phrase-1",
+	})
+	if err != nil {
+		t.Fatalf("submit verification: %v", err)
+	}
+	if match.ID != "ver-1" || match.Status != "approved" || match.VoiceRecordingID != "rec-1" ||
+		match.VerificationPromptText != "请朗读这句话" {
+		t.Errorf("verification = %+v", match)
 	}
 
-	status, created := forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices", "",
-		[]byte(`{"voice_recording_id":"rec-1","verification_id":"ver-1","name":"My voice","vox_audio_id":"clip-1","vocal_start_s":0,"vocal_end_s":12}`)))
-	wantOK(t, status, created)
+	created, err := drv.CreateVoicePersona(ctx, in, biz.SunoCreatePersonaRequest{
+		VoiceRecordingID: "rec-1",
+		VerificationID:   "ver-1",
+		Name:             "My voice",
+		VoxAudioID:       "clip-1",
+		VocalStartS:      0,
+		VocalEndS:        12,
+	})
+	if err != nil {
+		t.Fatalf("create persona: %v", err)
+	}
 	persona := suno.sent("/api/persona/create/")
 	for key, want := range map[string]any{
 		"name": "My voice", "persona_type": "vox", "source": "random_song", "is_voice_recording": true,
@@ -105,8 +118,8 @@ func TestOAuthDriverVoiceEnrolmentRoutes(t *testing.T) {
 	if _, has := persona["root_clip_id"]; has {
 		t.Errorf("persona request carries root_clip_id: %v", persona)
 	}
-	if created["id"] != "persona-1" || created["name"] != "My voice" || created["is_owned"] != true || created["root_clip_id"] != "" {
-		t.Errorf("created = %v; want Suno's persona, with no root clip", created)
+	if created.ID != "persona-1" || created.Name != "My voice" || !created.IsOwned || created.RootClipID != "" {
+		t.Errorf("created = %+v; want Suno's persona, with no root clip", created)
 	}
 
 	// Every Studio call carried the account's session.
@@ -152,13 +165,18 @@ func TestOAuthDriverVoiceKeepsSunoAnswers(t *testing.T) {
 		}
 	})
 
-	status, body := forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices/verifications", "",
-		[]byte(`{"voice_recording_id":"rec-1","verification_recording_id":"rec-2","phrase_id":"phrase-1"}`)))
-	wantStatus(t, status, body, http.StatusUnprocessableEntity, "invalid_request")
-	if body["error"] != expired {
-		t.Errorf("error = %v, want Suno's detail", body["error"])
+	_, err := drv.SubmitVoiceVerification(context.Background(), voiceRequest(http.MethodPost, "/v0/voices", "", nil), biz.SunoVoiceVerificationRequest{
+		VoiceRecordingID:        "rec-1",
+		VerificationRecordingID: "rec-2",
+		PhraseID:                "phrase-1",
+	})
+	if biz.SunoUpstreamStatus(err) != http.StatusUnprocessableEntity {
+		t.Errorf("status = %d, want 422 (err=%v)", biz.SunoUpstreamStatus(err), err)
 	}
-	status, body = forward(t, drv, voiceRequest(http.MethodGet, "/v0/voices/phrase", "", nil))
+	if biz.SunoUpstreamMessage(err) != expired {
+		t.Errorf("error = %q, want Suno's detail %q", biz.SunoUpstreamMessage(err), expired)
+	}
+	status, body := forward(t, drv, voiceRequest(http.MethodGet, "/v0/voices/phrase", "", nil))
 	wantStatus(t, status, body, http.StatusInternalServerError, "upstream_error")
 }
 
@@ -167,12 +185,16 @@ func TestOAuthDriverVoiceRefusesIncompleteRequests(t *testing.T) {
 	drv, suno := newVoiceStudio(t)
 
 	// A persona is created from an approved match.
-	status, body := forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices", "",
-		[]byte(`{"voice_recording_id":"rec-1","name":"My voice","vox_audio_id":"clip-1"}`)))
-	wantStatus(t, status, body, http.StatusBadRequest, "invalid_request")
+	in := voiceRequest(http.MethodPost, "/v0/voices", "", nil)
+	if _, err := drv.CreateVoicePersona(context.Background(), in, biz.SunoCreatePersonaRequest{
+		VoiceRecordingID: "rec-1",
+		Name:             "My voice",
+		VoxAudioID:       "clip-1",
+	}); biz.SunoUpstreamStatus(err) != http.StatusBadRequest {
+		t.Errorf("missing verification_id err = %v; want 400", err)
+	}
 
 	// An empty upload is refused before contacting Studio.
-	in := voiceRequest(http.MethodPost, "/v0/voices/recordings", "", nil)
 	if _, err := drv.UploadVoiceRecording(context.Background(), in, biz.SunoVoiceRecordingUpload{Extension: "wav"}); biz.SunoUpstreamStatus(err) != http.StatusBadRequest {
 		t.Errorf("empty upload err = %v; want 400", err)
 	}
@@ -240,9 +262,15 @@ func TestOAuthDriverVoiceSourceRecordingPassthrough(t *testing.T) {
 
 func TestOAuthDriverVoiceCreateForcesIsPublicFalse(t *testing.T) {
 	drv, suno := newVoiceStudio(t)
-	status, body := forward(t, drv, voiceRequest(http.MethodPost, "/v0/voices", "",
-		[]byte(`{"voice_recording_id":"rec-1","verification_id":"ver-1","vox_audio_id":"clip-1","name":"Private","is_public":true}`)))
-	wantOK(t, status, body)
+	if _, err := drv.CreateVoicePersona(context.Background(), voiceRequest(http.MethodPost, "/v0/voices", "", nil), biz.SunoCreatePersonaRequest{
+		VoiceRecordingID: "rec-1",
+		VerificationID:   "ver-1",
+		VoxAudioID:       "clip-1",
+		Name:             "Private",
+		IsPublic:         true,
+	}); err != nil {
+		t.Fatalf("CreateVoicePersona: %v", err)
+	}
 	sent := suno.sent("/api/persona/create/")
 	if sent["is_public"] != false {
 		t.Fatalf("POST /api/persona/create/ sent is_public=%v; want false", sent["is_public"])

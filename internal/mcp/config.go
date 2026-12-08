@@ -15,8 +15,8 @@ const (
 	// ProfileGateway exposes the 18 tools supported identically by both
 	// Flymux (plugins/new-api/plugin.js) and direct suno2api-go.
 	ProfileGateway Profile = "gateway"
-	// ProfileDirect adds the 11 direct-only suno2api-go tools (live clip/voice
-	// reads, analysis, alignment, waveform, files and uploads).
+	// ProfileDirect adds the 12 direct-only suno2api-go tools (live clip/voice
+	// reads, analysis, alignment, waveform, files, uploads and voice creation).
 	ProfileDirect Profile = "direct"
 )
 

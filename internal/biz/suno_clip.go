@@ -1779,16 +1779,6 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 	}
 	if len(clips) == 0 {
 		if task.Result != nil {
-			if vr := task.Result.VoiceRecording; vr != nil {
-				resp.VoiceRecording = &V0VoiceRecordingResponse{
-					ID:               vr.ID,
-					Status:           vr.Status,
-					SourceClipID:     vr.SourceClipID,
-					VoiceRecordingID: vr.VoiceRecordingID,
-					VocalStartS:      vr.VocalStartS,
-					VocalEndS:        vr.VocalEndS,
-				}
-			}
 			if v := task.Result.Voice; v != nil {
 				var desc *string
 				if strings.TrimSpace(v.Description) != "" {

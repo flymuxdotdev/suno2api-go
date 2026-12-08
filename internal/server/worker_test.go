@@ -127,8 +127,8 @@ type stubTuningSource struct {
 
 func (s stubTuningSource) Current(context.Context) biz.SunoTuning { return s.fn() }
 
-func TestSunoTasksIncludesMIDIAndVoiceRecording(t *testing.T) {
-	for _, task := range []string{biz.TaskSunoMIDI, biz.TaskSunoVoiceRecording, biz.TaskSunoVoiceFromAudio} {
+func TestSunoTasksIncludesMIDIAndVoiceCreate(t *testing.T) {
+	for _, task := range []string{biz.TaskSunoMIDI, biz.TaskSunoVoiceCreate, biz.TaskSunoVoiceFromAudio} {
 		if !sunoTasks[task] {
 			t.Errorf("sunoTasks missing %s", task)
 		}

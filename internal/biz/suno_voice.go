@@ -23,20 +23,17 @@ import (
 
 // Steps of the voice enrolment flow, as named by SunoGatewayRoute.VoiceStep.
 const (
-	VoiceStepRecording       = "recording"
-	VoiceStepPhrase          = "phrase"
-	VoiceStepVerify          = "verify"
-	VoiceStepCreate          = "create"
-	VoiceStepFromAudio       = "from_audio"
-	VoiceStepGetVoice        = "get_voice"
-	VoiceStepGetVerification = "get_verification"
+	VoiceStepPhrase    = "phrase"
+	VoiceStepCreate    = "create"
+	VoiceStepFromAudio = "from_audio"
+	VoiceStepGetVoice  = "get_voice"
 )
 
 // Usage log / task operation names of the voice routes.
 const (
 	VoiceOperationEnroll    = "voice_enroll"
 	VoiceOperationRebind    = "voice_rebind"
-	VoiceOperationRecording = "voice_recording"
+	VoiceOperationCreate    = "voice_create"
 	VoiceOperationFromAudio = "voice_from_audio"
 )
 
@@ -119,14 +116,10 @@ var (
 	ErrVoiceRecordingNotFound    = errors.New("voice recording not found")
 	ErrVoicePhraseNotFound       = errors.New("voice phrase not found")
 	ErrVoiceVerificationNotFound = errors.New("voice verification not found")
-	// ErrVoicePhraseMismatch means the phrase was issued by another
-	// upstream account than the one holding the source recording.
-	ErrVoicePhraseMismatch       = errors.New("the verification phrase was issued for another upstream account")
+	ErrVoicePhraseExpired        = errors.New("the verification phrase expired; fetch a new phrase and try again")
 	ErrVoiceSampleTooShort       = errors.New("the voice sample is shorter than 10 seconds")
 	ErrVoiceSampleTooLarge       = errors.New("the voice sample exceeds 10 MB")
 	ErrVoiceSampleUnreadable     = errors.New("the voice sample is not audio the gateway can decode")
-	ErrVoiceNotSourceRecording   = errors.New("voice_recording_id is not a source recording")
-	ErrVoiceRecordingIDRequired  = errors.New("voice_recording_id is required")
 	ErrVoiceInvalidLanguage      = errors.New("the voice language must be a short code such as \"zh\"")
 	ErrVoiceRecordingNotReady    = errors.New("voice recording is still being processed")
 	ErrVoiceRecordingFailed      = errors.New("Suno could not process the voice recording")
@@ -142,9 +135,9 @@ var (
 	// to Suno's trash just now: it cannot be restored or replaced there
 	// until that ends.
 	ErrVoiceCopyEvicting = errors.New("the voice's persona on the upstream account is being moved to the trash")
-	// ErrVoiceAccountUnavailable means the account holding a source
-	// recording the client named can no longer enrol voices.
-	ErrVoiceAccountUnavailable = errors.New("the upstream account holding the voice recording is unavailable")
+	// ErrVoiceAccountUnavailable means the upstream account that issued the
+	// verification phrase can no longer enrol voices.
+	ErrVoiceAccountUnavailable = errors.New("the upstream account that issued the verification phrase is unavailable")
 	// ErrVoiceVerificationRejected means Suno did not accept the synthesized
 	// phrase as the customer's voice.
 	ErrVoiceVerificationRejected = errors.New("speaker verification was rejected")
@@ -384,17 +377,17 @@ type SunoVoicePhraseRecord struct {
 	CreatedAt  time.Time
 }
 
-// SunoVoiceRecordingParams are the options of POST /v0/voices/recordings.
-type SunoVoiceRecordingParams struct {
-	VocalStartS float64
-	VocalEndS   float64
-	// Verification marks the recording as one of the verification phrase.
-	Verification bool
-	// SourceRecordingID names the source recording a verification recording
-	// belongs to, which is the account it has to go to.
-	SourceRecordingID string
-	// FileID names the ready file (POST /v0/files) holding the recording.
-	FileID string
+// SunoVoiceCreateParams are the options of POST /v0/voices.
+type SunoVoiceCreateParams struct {
+	FileID             string
+	VerificationFileID string
+	PhraseID           string
+	Name               string
+	Description        string
+	VocalStartS        float64
+	VocalEndS          float64
+	UserInputStyles    string
+	SingerSkillLevel   string
 }
 
 // SunoVoiceFromAudioParams are the options of POST /v0/voices/from-audio.
@@ -410,9 +403,10 @@ type SunoVoiceFromAudioParams struct {
 
 // Background tasks.
 const (
-	// TaskSunoVoiceRecording uploads a customer voice recording to Suno and
-	// waits for vocal extraction in the background.
-	TaskSunoVoiceRecording = "suno:voice_recording"
+	// TaskSunoVoiceCreate uploads a customer's source sample and verification
+	// recording in parallel, verifies the speaker match, archives the sample,
+	// and creates a cross-account voice in one background task.
+	TaskSunoVoiceCreate = "suno:voice_create"
 	// TaskSunoVoiceFromAudio extracts vocals from a completed Suno clip, archives
 	// the dry-vocal WAV sample in ObjectStore, and creates a cross-account voice.
 	TaskSunoVoiceFromAudio = "suno:voice_from_audio"
@@ -458,28 +452,32 @@ func VoiceClipSampleKey(voiceID, runID uuid.UUID) string {
 	return "voices/" + voiceID.String() + "/" + runID.String() + "/sample.wav"
 }
 
-// SunoVoiceRecordingPayload is the Asynq payload for TaskSunoVoiceRecording.
-// Audio bytes live in ObjectStore (never Redis) under UploadObjectKey / SampleObjectKey.
-type SunoVoiceRecordingPayload struct {
-	TaskID            uuid.UUID  `json:"task_id"`
-	RequestID         string     `json:"request_id"`
-	APIKeyID          uuid.UUID  `json:"api_key_id"`
-	APIKeyName        string     `json:"api_key_name"`
-	GroupID           *uuid.UUID `json:"group_id,omitempty"`
-	Verification      bool       `json:"verification"`
-	SourceRecordingID string     `json:"source_recording_id,omitempty"`
-	UploadObjectKey   string     `json:"upload_object_key"`
-	SampleObjectKey   string     `json:"sample_object_key,omitempty"`
-	Extension         string     `json:"extension"`
-	VocalStartS       float64    `json:"vocal_start_s"`
-	VocalEndS         float64    `json:"vocal_end_s"`
-	StartedAt         time.Time  `json:"started_at"`
-	Attempt           int        `json:"attempt"`
-	DeadlineAt        time.Time  `json:"deadline_at"`
+// SunoVoiceCreatePayload is the Asynq payload for TaskSunoVoiceCreate.
+// Audio bytes live in ObjectStore (never Redis) under the pending keys.
+type SunoVoiceCreatePayload struct {
+	TaskID                uuid.UUID  `json:"task_id"`
+	RequestID             string     `json:"request_id"`
+	APIKeyID              uuid.UUID  `json:"api_key_id"`
+	APIKeyName            string     `json:"api_key_name"`
+	GroupID               *uuid.UUID `json:"group_id,omitempty"`
+	PhraseID              string     `json:"phrase_id"`
+	Name                  string     `json:"name"`
+	Description           string     `json:"description,omitempty"`
+	UserInputStyles       string     `json:"user_input_styles,omitempty"`
+	SingerSkillLevel      string     `json:"singer_skill_level,omitempty"`
+	SourceUploadObjectKey string     `json:"source_upload_object_key"`
+	SourceExtension       string     `json:"source_extension"`
+	SampleObjectKey       string     `json:"sample_object_key"`
+	VerificationObjectKey string     `json:"verification_object_key"`
+	VocalStartS           float64    `json:"vocal_start_s"`
+	VocalEndS             float64    `json:"vocal_end_s"`
+	StartedAt             time.Time  `json:"started_at"`
+	Attempt               int        `json:"attempt"`
+	DeadlineAt            time.Time  `json:"deadline_at"`
 }
 
 // VoicePendingUploadKey returns the temporary ObjectStore key holding the
-// recording bytes waiting to be uploaded to Suno.
+// source recording bytes waiting to be uploaded to Suno.
 func VoicePendingUploadKey(taskID uuid.UUID, ext string) string {
 	ext = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
 	if ext == "" {
@@ -492,6 +490,12 @@ func VoicePendingUploadKey(taskID uuid.UUID, ext string) string {
 // 44.1 kHz WAV sample slice of a source recording before Suno assigns its ID.
 func VoicePendingSampleKey(taskID uuid.UUID) string {
 	return "voices/pending/" + taskID.String() + "/sample.wav"
+}
+
+// VoicePendingVerificationKey returns the temporary ObjectStore key holding
+// the 44.1 kHz WAV verification phrase recording waiting to be uploaded.
+func VoicePendingVerificationKey(taskID uuid.UUID) string {
+	return "voices/pending/" + taskID.String() + "/verification.wav"
 }
 
 // What a rebuild is for (SunoVoiceBindPayload.Kind).
@@ -551,8 +555,9 @@ type SunoVoiceAccountCheckPayload struct {
 
 // SunoVoiceQueue queues voice tasks.
 type SunoVoiceQueue interface {
-	// EnqueueVoiceRecording queues asynchronous upload & vocal extraction.
-	EnqueueVoiceRecording(ctx context.Context, p SunoVoiceRecordingPayload, delay time.Duration) error
+	// EnqueueVoiceCreate queues asynchronous two-recording upload, verification,
+	// and voice persona creation.
+	EnqueueVoiceCreate(ctx context.Context, p SunoVoiceCreatePayload, delay time.Duration) error
 	// EnqueueVoiceFromAudio queues asynchronous vocal extraction & voice creation from a clip.
 	EnqueueVoiceFromAudio(ctx context.Context, p SunoVoiceFromAudioPayload, delay time.Duration) error
 	// EnqueueVoiceBind queues a rebuild; a queued or running rebuild of the

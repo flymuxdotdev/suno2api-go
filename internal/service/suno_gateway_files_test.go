@@ -154,11 +154,13 @@ func TestSunoGatewayServiceUploadsTakeAFileID(t *testing.T) {
 		t.Fatalf("midi route = %+v path %s", r, gw.last.Path)
 	}
 
-	if _, err := svc.V0UploadVoiceRecording(ctx, &sunov0.V0UploadVoiceRecordingRequest{FileId: "f-3"}); err != nil {
+	if _, err := svc.V0CreateVoice(ctx, &sunov0.V0CreateVoiceRequest{
+		FileId: "f-3", VerificationFileId: "f-4", PhraseId: "p-1", Name: "My voice",
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if gw.last.Route.VoiceRecording.FileID != "f-3" || len(gw.last.Body) != 0 {
-		t.Fatalf("voice recording = %+v body %d", gw.last.Route.VoiceRecording, len(gw.last.Body))
+	if gw.last.Route.VoiceCreate.FileID != "f-3" || gw.last.Route.VoiceCreate.VerificationFileID != "f-4" || len(gw.last.Body) != 0 {
+		t.Fatalf("voice create = %+v body %d", gw.last.Route.VoiceCreate, len(gw.last.Body))
 	}
 }
 

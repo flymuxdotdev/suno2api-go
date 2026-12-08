@@ -40,7 +40,7 @@ var sunoTasks = map[string]bool{
 	biz.TaskSunoExportWAV:         true,
 	biz.TaskSunoCompatLyrics:      true,
 	biz.TaskSunoMIDIUpload:        true,
-	biz.TaskSunoVoiceRecording:    true,
+	biz.TaskSunoVoiceCreate:       true,
 	biz.TaskSunoVoiceFromAudio:    true,
 	biz.TaskSunoVoiceBind:         true,
 	biz.TaskSunoVoiceAccountCheck: true,

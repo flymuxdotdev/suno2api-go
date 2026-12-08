@@ -852,99 +852,64 @@ func (s *SunoGatewayService) V0GetVoice(ctx context.Context, req *sunov0.V0Voice
 	return out, nil
 }
 
-func (s *SunoGatewayService) V0CreateVoice(ctx context.Context, req *sunov0.V0CreateVoiceRequest) (*sunov0.V0VoiceItem, error) {
-	route := &biz.SunoGatewayRoute{
-		Operation:  biz.VoiceOperationEnroll,
-		VoiceStep:  biz.VoiceStepCreate,
-		Capability: biz.SunoCapVoiceEnroll,
-	}
-	out := &sunov0.V0VoiceItem{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices", proto.Clone(req), out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (s *SunoGatewayService) V0UploadVoiceRecording(ctx context.Context, req *sunov0.V0UploadVoiceRecordingRequest) (*sunov0.V0SubmissionResponse, error) {
-	if strings.TrimSpace(req.GetFileId()) == "" {
+func (s *SunoGatewayService) V0CreateVoice(ctx context.Context, req *sunov0.V0CreateVoiceRequest) (*sunov0.V0SubmissionResponse, error) {
+	fileID := strings.TrimSpace(req.GetFileId())
+	if fileID == "" {
 		return nil, v0InvalidRequest("file_id is required")
 	}
-	for name, v := range map[string]*float64{"vocal_start_s": req.VocalStartS, "vocal_end_s": req.VocalEndS} {
+	verFileID := strings.TrimSpace(req.GetVerificationFileId())
+	if verFileID == "" {
+		return nil, v0InvalidRequest("verification_file_id is required")
+	}
+	phraseID := strings.TrimSpace(req.GetPhraseId())
+	if phraseID == "" {
+		return nil, v0InvalidRequest("phrase_id is required")
+	}
+	name := strings.TrimSpace(req.GetName())
+	if name == "" {
+		return nil, v0InvalidRequest("name is required")
+	}
+	for field, v := range map[string]*float64{"vocal_start_s": req.VocalStartS, "vocal_end_s": req.VocalEndS} {
 		if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0) {
-			return nil, v0InvalidRequest(name + " must be a number of seconds, at least 0")
+			return nil, v0InvalidRequest(field + " must be a number of seconds, at least 0")
 		}
 	}
-	kind := strings.TrimSpace(req.GetRecordingType())
-	if kind != "" && kind != biz.VoiceRecordingSource && kind != biz.VoiceRecordingVerification {
-		return nil, v0InvalidRequest(`recording_type must be "source" or "verification"`)
-	}
-	sourceRecordingID := strings.TrimSpace(req.GetVoiceRecordingId())
-	if kind == biz.VoiceRecordingVerification && sourceRecordingID == "" {
-		return nil, v0InvalidRequest("voice_recording_id is required for verification recordings")
+	if req.VocalEndS != nil && req.GetVocalEndS() <= req.GetVocalStartS() {
+		return nil, v0InvalidRequest("vocal_end_s must be greater than vocal_start_s")
 	}
 	route := &biz.SunoGatewayRoute{
 		Operation:    biz.VoiceOperationEnroll,
-		VoiceStep:    biz.VoiceStepRecording,
+		VoiceStep:    biz.VoiceStepCreate,
 		Capability:   biz.SunoCapVoiceEnroll,
 		AffinityMode: biz.AffinityNone,
-		VoiceRecording: biz.SunoVoiceRecordingParams{
-			VocalStartS:       req.GetVocalStartS(),
-			VocalEndS:         req.GetVocalEndS(),
-			Verification:      kind == biz.VoiceRecordingVerification,
-			SourceRecordingID: sourceRecordingID,
-			FileID:            strings.TrimSpace(req.GetFileId()),
+		VoiceCreate: biz.SunoVoiceCreateParams{
+			FileID:             fileID,
+			VerificationFileID: verFileID,
+			PhraseID:           phraseID,
+			Name:               name,
+			Description:        strings.TrimSpace(req.GetDescription()),
+			VocalStartS:        req.GetVocalStartS(),
+			VocalEndS:          req.GetVocalEndS(),
+			UserInputStyles:    strings.TrimSpace(req.GetUserInputStyles()),
+			SingerSkillLevel:   strings.TrimSpace(req.GetSingerSkillLevel()),
 		},
 	}
 	out := &sunov0.V0SubmissionResponse{}
-	if err := s.executeRaw(ctx, route, stdhttp.MethodPost, "/v0/voices/recordings", "", nil, out); err != nil {
+	if err := s.executeRaw(ctx, route, stdhttp.MethodPost, "/v0/voices", "", nil, out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
 func (s *SunoGatewayService) V0GetVoicePhrase(ctx context.Context, req *sunov0.V0VoicePhraseRequest) (*sunov0.V0VoicePhraseResponse, error) {
-	sourceRecordingID := strings.TrimSpace(req.GetVoiceRecordingId())
-	if sourceRecordingID == "" {
-		return nil, v0InvalidRequest("voice_recording_id is required")
-	}
 	route := &biz.SunoGatewayRoute{
 		Operation:     biz.VoiceOperationEnroll,
 		VoiceStep:     biz.VoiceStepPhrase,
 		Capability:    biz.SunoCapVoiceEnroll,
 		VoiceLanguage: strings.TrimSpace(req.GetLanguage()),
-		// The source recording settles the account: the phrase only counts on
-		// the account that holds it.
-		VoiceSourceRecordingID: sourceRecordingID,
 	}
 	out := &sunov0.V0VoicePhraseResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices/phrase", nil, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (s *SunoGatewayService) V0GetVoiceVerification(ctx context.Context, req *sunov0.V0VoiceVerificationIDRequest) (*sunov0.V0VoiceVerification, error) {
-	id := strings.TrimSpace(req.GetId())
-	route := &biz.SunoGatewayRoute{
-		Operation:  biz.VoiceOperationEnroll,
-		VoiceStep:  biz.VoiceStepGetVerification,
-		AffinityID: id,
-	}
-	out := &sunov0.V0VoiceVerification{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodGet, "/v0/voices/verifications/"+id, nil, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (s *SunoGatewayService) V0CreateVoiceVerification(ctx context.Context, req *sunov0.V0CreateVoiceVerificationRequest) (*sunov0.V0VoiceVerification, error) {
-	route := &biz.SunoGatewayRoute{
-		Operation:  biz.VoiceOperationEnroll,
-		VoiceStep:  biz.VoiceStepVerify,
-		Capability: biz.SunoCapVoiceEnroll,
-	}
-	out := &sunov0.V0VoiceVerification{}
-	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/voices/verifications", proto.Clone(req), out); err != nil {
 		return nil, err
 	}
 	return out, nil

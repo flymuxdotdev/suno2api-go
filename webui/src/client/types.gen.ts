@@ -1318,111 +1318,52 @@ export type V0CreateVoiceFromAudioRequest = {
 };
 
 /**
- * Creates a voice from a source recording and its approved verification.
- * Modelled on the Suno Android app's persona creation call; field meanings
- * are inferred from its model.
+ * Creates a cross-account reusable voice from a source vocal sample and a
+ * spoken verification recording (gateway extension).
  */
 export type V0CreateVoiceRequest = {
     /**
-     * The source recording the voice is built from: `voice_recording.voice_recording_id`
-     * returned by Step 1's `POST /v0/voices/recordings` (`source`) task
-     * (not `file_id` and not `voice_recording.id`).
+     * A `ready` file (POST /v0/files) holding the source vocal sample (10–30 s,
+     * at most 10 MB). The gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4
+     * (AAC), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus).
      */
-    voice_recording_id: string;
+    file_id: string;
     /**
-     * The approved verification of that recording, from POST /v0/voices/verifications.
+     * A `ready` file (POST /v0/files) holding the customer's reading of the
+     * verification phrase (at most 30 s and at most 10 MB).
      */
-    verification_id: string;
+    verification_file_id: string;
+    /**
+     * Phrase ID returned by Step 1 (`GET /v0/voices/phrase`). Anchors the whole
+     * enrolment to the upstream account that issued the phrase.
+     */
+    phrase_id: string;
     /**
      * Display name of the voice.
      */
     name: string;
     /**
-     * Description of the voice.
+     * Optional description of the voice.
      */
     description?: string;
     /**
-     * Language of the sample, as a short lowercase code such as "zh" or "en".
-     * A voice speaks the language its verification phrase was fetched in, so
-     * the gateway takes the language from that phrase and this field only
-     * stands in when there is no record of it. Defaults to "zh".
+     * Optional start of the span of the source recording to use, in seconds.
+     * Omit to start at the beginning.
      */
-    language?: string;
+    vocal_start_s?: number;
     /**
-     * Whether the voice is shared publicly. The gateway keeps every voice
-     * private, so this is accepted and ignored.
+     * Optional end of the span of the source recording to use, in seconds.
+     * Omit to use up to 30 seconds.
      */
-    is_public?: boolean;
+    vocal_end_s?: number;
     /**
-     * Type of persona. Defaults to "vox".
-     */
-    persona_type?: string;
-    /**
-     * Self-rated singing skill of the voice.
-     */
-    singer_skill_level?: string;
-    /**
-     * Whether the persona is a voice recording. Always true for this gateway.
-     */
-    is_voice_recording?: boolean;
-    /**
-     * Origin of the voice, as set by the Suno app. Defaults to "random_song".
-     */
-    source?: string;
-    /**
-     * Style tags describing the voice.
+     * Optional style tags describing the voice.
      */
     user_input_styles?: string;
     /**
-     * ID of the extracted vocal audio. Filled in by the gateway from the
-     * source recording when omitted.
+     * Optional self-rated singing skill of the voice.
      */
-    vox_audio_id?: string;
-    /**
-     * Start and end of the span of the recording to use, in seconds. Filled
-     * in by the gateway from the source recording when omitted.
-     */
-    vocal_start_s?: number;
-    vocal_end_s?: number;
-    /**
-     * ID of the uploaded audio the recording was made from. Filled in by the
-     * gateway from the source recording when omitted.
-     */
-    upload_id?: string;
-    /**
-     * ID of the generated clip the voice was made from. Left out: this
-     * gateway creates voices from recordings, not from clips.
-     */
-    root_clip_id?: string;
-    /**
-     * Where the creation was started, as set by the Suno app.
-     */
-    entry_source?: string;
-    /**
-     * ID of the promotional content shown when creation started, if any.
-     */
-    takeover_content_id?: string;
-};
-
-/**
- * Submits a recording of the verification phrase. Modelled on the Suno Android
- * app.
- */
-export type V0CreateVoiceVerificationRequest = {
-    /**
-     * Source recording ID: `voice_recording.voice_recording_id` from Step 1's
-     * `POST /v0/voices/recordings` (`source`) task (not `file_id` or `voice_recording.id`).
-     */
-    voice_recording_id: string;
-    /**
-     * Verification recording ID: `voice_recording.voice_recording_id` from Step 3's
-     * `POST /v0/voices/recordings` (`verification`) task.
-     */
-    verification_recording_id: string;
-    /**
-     * ID of the phrase that was read, from Step 2 (`GET /v0/voices/phrase`).
-     */
-    phrase_id: string;
+    singer_skill_level?: string;
 };
 
 export type V0DeleteFileResponse = {
@@ -1879,7 +1820,7 @@ export type V0SubmissionResponse = {
 };
 
 /**
- * An asynchronous task and the clips, stems, MIDI transcription, or voice recording it produced.
+ * An asynchronous task and the clips, stems, MIDI transcription, or voice it produced.
  */
 export type V0TaskResponse = {
     /**
@@ -1891,7 +1832,7 @@ export type V0TaskResponse = {
      */
     status: string;
     /**
-     * Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "add_vocals", "add_instrumental", "sounds", "speech", "stems", "midi", "upload", "midi_upload", "voice_recording", "voice_from_audio").
+     * Operation name (e.g. "generate", "cover", "extend", "full_song", "infill", "add_vocals", "add_instrumental", "sounds", "speech", "stems", "midi", "upload", "midi_upload", "voice_create", "voice_from_audio").
      */
     operation: string;
     /**
@@ -1907,10 +1848,6 @@ export type V0TaskResponse = {
      */
     clips: Array<V0AudioClipResponse>;
     /**
-     * Voice recording produced by a `voice_recording` task. Present once complete.
-     */
-    voice_recording?: V0VoiceRecordingResponse;
-    /**
      * Stem group produced by a `stems` task. Present once upstream accepts the split.
      */
     stems?: V0StemGroupResponse;
@@ -1919,7 +1856,7 @@ export type V0TaskResponse = {
      */
     midi?: V0MidiTranscriptionResponse;
     /**
-     * Voice created by a `voice_from_audio` task. Present once complete.
+     * Voice created by a `voice_create` or `voice_from_audio` task. Present once complete.
      */
     voice?: V0VoiceItem;
     /**
@@ -1938,45 +1875,6 @@ export type V0UploadAudioRequest = {
      * everything from the first `.` on, so `My.Song` becomes `My`.
      */
     title?: string;
-};
-
-/**
- * One of an enrolment's two audio files: the customer's voice sample, or
- * the customer's reading of the verification phrase. Modelled on the Suno
- * Android app; field meanings are inferred from its model.
- */
-export type V0UploadVoiceRecordingRequest = {
-    /**
-     * A `ready` file (POST /v0/files) holding the audio. At least 10 seconds
-     * and at most 10 MB; only the first 30 seconds are used. The gateway
-     * decodes WAV, AIFF, FLAC, MP3, M4A and MP4 (AAC), ADTS (AAC), Ogg (Vorbis
-     * and Opus) and WebM (Opus), knowing a file by its content; anything else
-     * is an `invalid_request`.
-     */
-    file_id: string;
-    /**
-     * "source" or "verification". Defaults to "source" (Step 1 — omit
-     * `voice_recording_id`). Set to "verification" for Step 3 (requires
-     * `voice_recording_id` from Step 1).
-     */
-    recording_type?: 'source' | 'verification';
-    /**
-     * Start of the span of a source recording to use, in seconds. Omit to
-     * start at the beginning.
-     */
-    vocal_start_s?: number;
-    /**
-     * End of the span of a source recording to use, in seconds. Omit to use
-     * up to 30 seconds.
-     */
-    vocal_end_s?: number;
-    /**
-     * **Only for `recording_type: "verification"` (Step 3); OMIT for `"source"`
-     * (Step 1).** Pass the source recording's `voice_recording.voice_recording_id`
-     * returned by Step 1's task (not `file_id` and not `voice_recording.id`) so
-     * the verification recording is routed to the same upstream account.
-     */
-    voice_recording_id?: string;
 };
 
 /**
@@ -2055,90 +1953,17 @@ export type V0VoiceItem = {
 };
 
 /**
- * The phrase a user reads aloud to verify a voice recording. Modelled on the
- * Suno Android app.
+ * The phrase a user reads aloud to verify a voice recording.
  */
 export type V0VoicePhraseResponse = {
     /**
-     * ID to send back when submitting the verification.
+     * ID to send back to `POST /v0/voices` alongside the two audio files.
      */
     phrase_id: string;
     /**
      * The phrase to read aloud.
      */
     phrase_text: string;
-};
-
-/**
- * A voice recording made from uploaded audio. Modelled on the Suno Android app.
- */
-export type V0VoiceRecordingResponse = {
-    /**
-     * ID of the processed clip that holds the extracted vocals. Do NOT pass this
-     * as `voice_recording_id` to subsequent endpoints; use `voice_recording_id`
-     * below instead.
-     */
-    id?: string;
-    /**
-     * Processing status of the extracted vocals.
-     */
-    status?: string;
-    /**
-     * ID of the uploaded audio it was made from.
-     */
-    source_clip_id?: string;
-    /**
-     * The recording ID to pass to subsequent steps (`GET /v0/voices/phrase`,
-     * `POST /v0/voices/recordings` with `recording_type: "verification"`,
-     * `POST /v0/voices/verifications`, and `POST /v0/voices`).
-     */
-    voice_recording_id?: string;
-    /**
-     * Start of the span of the audio used, in seconds.
-     */
-    vocal_start_s?: number;
-    /**
-     * End of the span of the audio used, in seconds.
-     */
-    vocal_end_s?: number;
-};
-
-/**
- * A verification of a voice recording. Modelled on the Suno Android app.
- */
-export type V0VoiceVerification = {
-    /**
-     * Verification ID.
-     */
-    id?: string;
-    /**
-     * Verification status.
-     */
-    status?: string;
-    /**
-     * ID of the voice recording being verified.
-     */
-    voice_recording_id?: string;
-    /**
-     * ID of the uploaded recording of the phrase.
-     */
-    verification_recording_id?: string;
-    /**
-     * The phrase that was read.
-     */
-    verification_prompt_text?: string;
-    /**
-     * Why the verification was rejected. Null unless it was rejected.
-     */
-    rejection_reason?: string;
-    /**
-     * Creation time in RFC 3339 format.
-     */
-    created_at?: string;
-    /**
-     * Last update time in RFC 3339 format.
-     */
-    updated_at?: string;
 };
 
 export type AccountBilling = {
@@ -4779,7 +4604,7 @@ export type V0CreateVoiceResponses = {
     /**
      * OK
      */
-    200: V0VoiceItem;
+    200: V0SubmissionResponse;
 };
 
 export type V0CreateVoiceResponse = V0CreateVoiceResponses[keyof V0CreateVoiceResponses];
@@ -4803,21 +4628,12 @@ export type V0CreateVoiceFromAudioResponse = V0CreateVoiceFromAudioResponses[key
 export type V0GetVoicePhraseData = {
     body?: never;
     path?: never;
-    query: {
+    query?: {
         /**
          * Language of the phrase, as a short lowercase code such as "zh" or "en".
-         * It is also the language of the voice made with it. Which languages have
-         * a phrase is Suno's to say. Defaults to "zh".
+         * It is also the language of the voice made with it. Defaults to "zh".
          */
         language?: string;
-        /**
-         * Required (call AFTER Step 1). The source recording's
-         * `voice_recording.voice_recording_id` returned by Step 1's
-         * `POST /v0/voices/recordings` (`source`) task — not `file_id` and not
-         * `voice_recording.id`. The phrase is issued by that recording's upstream
-         * account.
-         */
-        voice_recording_id: string;
     };
     url: '/v0/voices/phrase';
 };
@@ -4830,59 +4646,6 @@ export type V0GetVoicePhraseResponses = {
 };
 
 export type V0GetVoicePhraseResponse = V0GetVoicePhraseResponses[keyof V0GetVoicePhraseResponses];
-
-export type V0UploadVoiceRecordingData = {
-    body: V0UploadVoiceRecordingRequest;
-    path?: never;
-    query?: never;
-    url: '/v0/voices/recordings';
-};
-
-export type V0UploadVoiceRecordingResponses = {
-    /**
-     * OK
-     */
-    200: V0SubmissionResponse;
-};
-
-export type V0UploadVoiceRecordingResponse = V0UploadVoiceRecordingResponses[keyof V0UploadVoiceRecordingResponses];
-
-export type V0CreateVoiceVerificationData = {
-    body: V0CreateVoiceVerificationRequest;
-    path?: never;
-    query?: never;
-    url: '/v0/voices/verifications';
-};
-
-export type V0CreateVoiceVerificationResponses = {
-    /**
-     * OK
-     */
-    200: V0VoiceVerification;
-};
-
-export type V0CreateVoiceVerificationResponse = V0CreateVoiceVerificationResponses[keyof V0CreateVoiceVerificationResponses];
-
-export type V0GetVoiceVerificationData = {
-    body?: never;
-    path: {
-        /**
-         * Voice verification ID.
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/v0/voices/verifications/{id}';
-};
-
-export type V0GetVoiceVerificationResponses = {
-    /**
-     * OK
-     */
-    200: V0VoiceVerification;
-};
-
-export type V0GetVoiceVerificationResponse = V0GetVoiceVerificationResponses[keyof V0GetVoiceVerificationResponses];
 
 export type V0GetVoiceData = {
     body?: never;
