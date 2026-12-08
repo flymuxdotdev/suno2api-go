@@ -214,6 +214,13 @@ export function ObjectStorageSettingsForm({
                     nextProvider === storedProvider ? settings.endpoint : '',
                     { shouldDirty: true }
                   )
+                  form.setValue(
+                    'publicEndpoint',
+                    nextProvider === storedProvider
+                      ? settings.publicEndpoint
+                      : '',
+                    { shouldDirty: true }
+                  )
                   setTested(null)
                 }}
                 disabled={readOnly}
@@ -255,6 +262,7 @@ export function ObjectStorageSettingsForm({
         {isQiniu ? (
           <>
             <TextField
+              key='publicEndpoint'
               control={form.control}
               name='publicEndpoint'
               label={t('Download domain (CDN)')}
@@ -268,6 +276,7 @@ export function ObjectStorageSettingsForm({
             />
 
             <TextField
+              key='endpoint'
               control={form.control}
               name='endpoint'
               label={t('Upload endpoint URL')}
@@ -282,6 +291,7 @@ export function ObjectStorageSettingsForm({
         ) : (
           <>
             <TextField
+              key='endpoint'
               control={form.control}
               name='endpoint'
               label={t('Endpoint URL')}
@@ -303,6 +313,7 @@ export function ObjectStorageSettingsForm({
             />
 
             <TextField
+              key='publicEndpoint'
               control={form.control}
               name='publicEndpoint'
               label={t('Public endpoint URL')}

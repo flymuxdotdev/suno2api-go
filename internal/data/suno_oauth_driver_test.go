@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -498,6 +499,113 @@ func TestSunoOAuthDriverStreamsUploadFromObjectStore(t *testing.T) {
 	}
 	if !bytes.Equal(gotAudio, wantAudio) {
 		t.Fatalf("S3 got %d bytes; want %d exact bytes", len(gotAudio), len(wantAudio))
+	}
+}
+
+type failOnNthOpenStore struct {
+	*memRemoteObjectStore
+	openCalls int
+	failOn    int
+	openErr   error
+	statErr   error
+}
+
+func (s *failOnNthOpenStore) Stat(ctx context.Context, key string) (*biz.ObjectInfo, error) {
+	if s.statErr != nil {
+		return nil, s.statErr
+	}
+	return s.memRemoteObjectStore.Stat(ctx, key)
+}
+
+func (s *failOnNthOpenStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	s.openCalls++
+	if s.failOn > 0 && s.openCalls == s.failOn && s.openErr != nil {
+		return nil, s.openErr
+	}
+	return s.memRemoteObjectStore.Open(ctx, key)
+}
+
+func TestSunoOAuthDriverUploadAudioStorageErrors(t *testing.T) {
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/uploads/audio/":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":     "up-s3-1",
+				"url":    srvURL + "/s3-post",
+				"fields": map[string]string{"key": "uploads/up-s3-1.mp3", "Content-Type": "audio/mpeg"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	cases := []struct {
+		name       string
+		statErr    error
+		failOnOpen int
+		openErr    error
+		wantStatus int
+		wantCode   string
+	}{
+		{
+			name:       "stat not found maps to 400 file_not_found",
+			statErr:    biz.ErrObjectNotFound,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "file_not_found",
+		},
+		{
+			name:       "first open not found maps to 400 file_not_found",
+			failOnOpen: 1,
+			openErr:    biz.ErrObjectNotFound,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "file_not_found",
+		},
+		{
+			name:       "second open (during S3 stream) not found maps to 400 file_not_found instead of transport err",
+			failOnOpen: 2,
+			openErr:    biz.ErrObjectNotFound,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "file_not_found",
+		},
+		{
+			name:       "second open (during S3 stream) storage error maps to 503 storage_error instead of transport err",
+			failOnOpen: 2,
+			openErr:    errors.New("kodo origin 502"),
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "storage_error",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			base := newMemRemoteObjectStore()
+			base.objects["files/t1"] = []byte("ID3-sample-audio-bytes")
+			store := &failOnNthOpenStore{
+				memRemoteObjectStore: base,
+				failOn:               tc.failOnOpen,
+				openErr:              tc.openErr,
+				statErr:              tc.statErr,
+			}
+			drv := newTestOAuthDriver(srv.URL, nil)
+			drv.store = store
+
+			resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+				Method:          http.MethodPost,
+				Path:            "/v0/audio/uploads",
+				UploadObjectKey: "files/t1",
+				UploadTitle:     "track",
+				AccessToken:     "jwt-1",
+			})
+			if err != nil {
+				t.Fatalf("Forward returned raw Go error %v; storage errors must never look like transport failures", err)
+			}
+			if resp == nil || resp.StatusCode != tc.wantStatus || !strings.Contains(string(resp.Body), `"`+tc.wantCode+`"`) {
+				t.Fatalf("resp = %+v, want status=%d code=%q", resp, tc.wantStatus, tc.wantCode)
+			}
+		})
 	}
 }
 

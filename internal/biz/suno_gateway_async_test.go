@@ -1112,3 +1112,112 @@ func TestAsyncSubmitClipStillWaitsWhenFailoverHitsModelDeniedAfter429(t *testing
 	}
 	_ = acc2
 }
+
+func TestSubmitClipGatewayRequeueStopsAfterCap(t *testing.T) {
+	f := newGatewayFixture()
+	acc := f.addAccount(t, "acc-1", 0, "tok1")
+	rawKey, _ := f.addKey(t, "client-key")
+	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	calls := 0
+	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		calls++
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusServiceUnavailable,
+			Body:       []byte(`{"error":"Could not open the file","code":"storage_error"}`),
+		}, nil
+	}
+
+	ctx := context.Background()
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueueAsync: %d", resp.StatusCode)
+	}
+	for i := 0; i < maxSubmitGatewayFailures; i++ {
+		if err := f.uc.SubmitClip(ctx, queue.submits[len(queue.submits)-1]); err != nil {
+			t.Fatalf("delivery %d SubmitClip: %v", i+1, err)
+		}
+	}
+	if calls != maxSubmitGatewayFailures {
+		t.Fatalf("calls = %d, want %d", calls, maxSubmitGatewayFailures)
+	}
+	if len(queue.submits) != maxSubmitGatewayFailures {
+		t.Fatalf("submits = %d, want no further requeue after %d gateway failures", len(queue.submits), maxSubmitGatewayFailures)
+	}
+	task, _ := taskRepo.Get(ctx, queue.submits[0].TaskID)
+	if !task.IsTerminal() || task.Status != ClipUpstreamError {
+		t.Fatalf("task = %+v; want terminal error after gateway requeue cap", task)
+	}
+	if got, _ := f.accRepo.Get(ctx, acc.ID); got.CooldownUntil != nil || got.Status != SunoAccountStatusActive {
+		t.Fatalf("account = %+v; gateway errors must never penalize account", got)
+	}
+}
+
+func TestSubmitClipSingleAccountCumulativeFailoverStopsAtLimit(t *testing.T) {
+	f := newGatewayFixture()
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	f.uc.now = func() time.Time { return now }
+	tuning := DefaultSunoTuning()
+	tuning.FailoverAttempts = 2
+	tuning.CooldownUpstream = time.Minute
+	f.uc.UseTuning(tuning)
+
+	acc := f.addAccount(t, "solo-acc", 0, "tok1")
+	rawKey, _ := f.addKey(t, "client-key")
+	clipRepo := newMemSunoClipRepo()
+	taskRepo := newMemSunoTaskRepo()
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, taskRepo, queue, newMemObjectStore(), f.accRepo, f.tokens, nil, []SunoDriver{f.driver})
+
+	calls := 0
+	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		calls++
+		return &SunoUpstreamResponse{
+			StatusCode: http.StatusServiceUnavailable,
+			Body:       []byte(`{"error":"upstream 503"}`),
+		}, nil
+	}
+
+	ctx := context.Background()
+	if resp := enqueueAsync(f, rawKey); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enqueueAsync: %d", resp.StatusCode)
+	}
+	p0 := queue.submits[0]
+	p0.DeadlineAt = now.Add(15 * time.Minute)
+
+	// Delivery 1: solo account fails (AccountFailures = 1 < 2) -> enters cooldown & requeues.
+	if err := f.uc.SubmitClip(ctx, p0); err != nil {
+		t.Fatalf("delivery 1: %v", err)
+	}
+	if calls != 1 || len(queue.submits) != 2 || queue.submits[1].AccountFailures != 1 {
+		t.Fatalf("after delivery 1: calls=%d submits=%+v", calls, queue.submits)
+	}
+
+	// Delivery while solo account is still cooling: zero attempts made, AccountFailures stays 1, still waits.
+	now = now.Add(20 * time.Second)
+	if err := f.uc.SubmitClip(ctx, queue.submits[1]); err != nil {
+		t.Fatalf("cooldown wait delivery: %v", err)
+	}
+	if calls != 1 || len(queue.submits) != 3 || queue.submits[2].AccountFailures != 1 {
+		t.Fatalf("during cooldown wait: calls=%d submits=%+v", calls, queue.submits)
+	}
+
+	// Delivery after cooldown expires: solo account fails again (AccountFailures = 2 >= 2) -> stops immediately.
+	now = now.Add(2 * time.Minute)
+	if err := f.uc.SubmitClip(ctx, queue.submits[2]); err != nil {
+		t.Fatalf("delivery 2: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2", calls)
+	}
+	if len(queue.submits) != 3 {
+		t.Fatalf("submits = %d; expected task to fail immediately at FailoverAttempts=%d without requeuing", len(queue.submits), tuning.FailoverAttempts)
+	}
+	task, _ := taskRepo.Get(ctx, p0.TaskID)
+	if !task.IsTerminal() || task.Status != ClipUpstreamError {
+		t.Fatalf("task = %+v; want terminal error after cumulative FailoverAttempts exhausted", task)
+	}
+	_ = acc
+}

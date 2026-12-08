@@ -146,11 +146,12 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 
 // failoverResult summarizes the outcome of runWithFailover across candidates.
 type failoverResult[T any] struct {
-	Value        T
-	Account      *SunoAccount
-	Attempts     []SunoUsageAttempt
-	LastErr      *SunoFailoverError
-	AnyRetryable bool
+	Value           T
+	Account         *SunoAccount
+	Attempts        []SunoUsageAttempt
+	LastErr         *SunoFailoverError
+	AccountFailures int
+	AnyRetryable    bool
 	// SawChargedFailure: an attempt of this round already cost Suno credits
 	// (preview_unresolved or submit_unknown). The task is never queued again.
 	SawChargedFailure bool
@@ -313,6 +314,7 @@ func executeFailover[T any](
 			if fe.CountsAgainstAccount() && deps.accounts != nil {
 				_ = deps.accounts.RecordCallResult(ctx, acc.ID, false, nowFn())
 				accountFailures++
+				res.AccountFailures = accountFailures
 			}
 			if deps.applyEffect != nil {
 				deps.applyEffect(ctx, acc, route, fe)

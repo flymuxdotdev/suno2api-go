@@ -109,6 +109,16 @@ func (uc *SunoGatewayUsecase) prepareUpload(ctx context.Context, payload SunoSub
 		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
 		return true, nil
 	}
+	if info, serr := uc.files.StatFile(ctx, f); serr != nil {
+		if isUploadFileUnavailable(serr) {
+			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready", ClipErrStageFile)
+			return true, nil
+		}
+		return false, serr
+	} else if info != nil && info.Size <= 0 {
+		uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, "invalid_request: the file is empty", ClipErrStageFile)
+		return true, nil
+	}
 	req.Method = http.MethodPost
 	req.Path = "/v0/audio/uploads"
 	req.RawQuery = ""

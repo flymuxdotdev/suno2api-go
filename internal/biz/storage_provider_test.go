@@ -175,4 +175,18 @@ func TestObjectStorageProviderValidationAndSwitch(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected error when changing Qiniu Kodo publicEndpoint without re-entering secretKey")
 	}
+
+	// 10. Qiniu Kodo rejects upload-only hosts (*.qiniup.com / up*.qbox.me) in publicEndpoint.
+	for _, badHost := range []string{"https://up-z0.qiniup.com", "https://upload-na0.qiniup.com", "https://up.qbox.me"} {
+		if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+			Enabled:        true,
+			Provider:       ObjectStorageProviderQiniuKodo,
+			PublicEndpoint: badHost,
+			Bucket:         "qiniu-bucket",
+			AccessKey:      "qiniu_ak",
+			SecretKey:      "qiniu_sk",
+		}); err == nil {
+			t.Fatalf("expected SaveObjectStorage to reject upload-only host %q as publicEndpoint", badHost)
+		}
+	}
 }

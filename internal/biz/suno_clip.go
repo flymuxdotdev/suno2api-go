@@ -202,6 +202,14 @@ type SunoSubmitClipPayload struct {
 	StartedAt   time.Time        `json:"started_at"`
 	Attempt     int              `json:"attempt"`
 	DeadlineAt  time.Time        `json:"deadline_at"`
+	// AccountFailures counts cumulative ScopeAccount failures across deliveries
+	// so FailoverAttempts bounds cross-round retries as well as single-round
+	// failovers (pure cooldown waits with zero candidates do not increment it).
+	AccountFailures int `json:"account_failures,omitempty"`
+	// GatewayFailures counts consecutive gateway-local requeues (storage_error,
+	// storage_unavailable, captcha_solve_failed, etc.) so persistent local
+	// faults fail fast instead of looping until DeadlineAt.
+	GatewayFailures int `json:"gateway_failures,omitempty"`
 }
 
 // SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.
