@@ -47,18 +47,18 @@
 
 ## 项目简介
 
-Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平台。客户端只需使用网关签发的 API Key 调用统一的 `/v0/` 风格异步 REST API，服务端即可集中管理上游 Suno 账号池、自动保活与刷新会话、同步积分余额、智能调度与故障转移、异步抓取媒体至 S3 对象存储，并支持跨账号音色克隆重建。
+Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平台。客户端只需使用网关签发的 API Key 调用统一的 `/v0/` 风格异步 REST API，服务端即可集中管理上游 Suno 账号池、自动保活与刷新会话、同步积分余额、账号调度与故障转移、异步抓取媒体至对象存储，并支持跨账号音色克隆重建。
 
 ## 核心特性
 
-- **上游账号池管理** — 集中管理多个 Suno 账号（Web OAuth / Clerk 会话），支持按需自动刷新 JWT、5 分钟按需积分与账单缓存、健康度监控，并附带配套 Chrome 扩展（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）一键导出账号 Cookie。
-- **智能调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、三维度账号冷却（故障/限流、积分、独立 WAV 下载配额），以及资源亲和路由（后续操作自动路由回原账号）。
+- **上游账号池管理** — 集中管理多个 Suno 账号（Web OAuth / Clerk 会话），支持按需自动刷新 JWT、5 分钟按需积分与账单缓存、健康度监控，并附带配套 Chrome 扩展（[`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)）导出账号 Cookie。
+- **账号调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、三维度账号冷却（故障/限流、积分、独立 WAV 下载配额），以及资源亲和路由（后续操作自动路由回原账号）。
 - **统一 `/v0/` 数据面与 `Suno-API` 协议兼容** — 提供统一的 `/v0/` 风格异步 REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、加人声（Add Vocals）、加伴奏（Add Instrumental）、分轨（Stems）、MIDI 转录、歌词生成、风格扩写、音频波形与分析、歌词对齐、无损/转码 WAV 下载（兼容外部迁移 clip ID）、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆（支持录音录入与从生成歌曲提取）；同时内置 [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 兼容协议（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）及全局模型映射。
 - **独立 MCP Server** — 内置无状态 **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) 服务（[`cmd/mcp`](cmd/mcp)），提供多达 29 个 Suno 工具（音乐生成、翻唱、续写、分轨、MIDI、歌词、波形与分析、文件上传、音色克隆及阻塞式 `task-wait`），可直接接入 Claude Code、Cursor 等任意 MCP 客户端，详见 [MCP Server](#mcp-server)。
 - **异步媒体管线与对象存储** — 基于 Asynq 后台队列实现非阻塞生成；生成的音频与封面自动转存至任意 S3 兼容对象存储（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等），通过预签名 URL 分发。
 - **跨账号音色克隆** — 网关独立维护 `voice_id`（支持录音验证创建或通过 `/v0/voices/from-audio` 从生成歌曲提取），当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。重建时由「系统设置 → 音色克隆」配置的克隆服务商读出 Suno 验证短语，可选火山引擎（豆包）或 SiliconFlow（IndexTTS-2，请求内克隆、不在服务商侧保留音色、不需要样本的文字转写；目前克隆中/英两种语言，其他语种登记的音色在重建时改用英文短语（音色与语言无关）；默认使用国际站 `api.siliconflow.com`，国内站账号可在设置中改端点）；每次重建只按一条短语计费。
 - **客户端 API Key 管理** — 支持签发、分组、轮换、启停客户端 API Key，提供每个 Key 的调用统计、逐请求的用量日志与重试链路追踪。网关不向客户计费，Key 没有配额。
-- **多副本高可用架构** — 无状态 API 节点搭配 PostgreSQL 与 Redis（支持 Standalone、Sentinel、Cluster 三种模式），内置分布式刷新锁与定时任务去重。
+- **多副本部署** — 无状态 API 节点搭配 PostgreSQL 与 Redis（支持 Standalone、Sentinel、Cluster 三种模式），内置分布式刷新锁与定时任务去重。
 - **管理控制台与权限体系** — 内置 React 19 管理后台，支持基于角色的权限控制（RBAC）、OpenID Connect (OIDC) 单点登录、Prometheus 指标监控（`/metrics`）与鉴权 Swagger 文档（`/swagger`）。
 
 ## 界面预览
@@ -125,7 +125,7 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 - **协议定位与范围**：路径与字段设计参考 Suno `/v0/` 风格，但**并非**官方 `/v0/` 的 100% drop-in 兼容，请以 [`openapi.yaml`](openapi.yaml) 为权威契约。所有耗时操作统一返回 `task_id` 并通过 `GET /v0/tasks/{id}` 轮询；网关额外提供 `infill`、`vocals`、`instrumental`、`lyrics`、`styles/upsample`、`waveform`、`voices/from-audio` 等扩展能力；刻意不暴露与单账号绑定的个人库/社交接口（`/v0/me`、`/v0/library`、点赞、歌单、工作区、`GET /v0/voices` 列表）及 `/v0/visuals/*`。
 - **文件经网关上传**：`POST /v0/files` 接收 `multipart/form-data` 的 `file`（最大 80 MiB，边接收边写入对象存储，响应时即为 `ready`）或由网关下载的 JSON `file_url`，客户端不直连对象存储。网关前的反向代理要放行这样的请求，以 nginx 为例：`client_max_body_size 82m;`、`proxy_request_buffering off;`（让文件边传边存）和 `proxy_read_timeout 300s;`。
 - **`Suno-API/Suno-API` 协议兼容**：同时提供 `POST /suno/submit/{action}`（支持 `MUSIC` 生成/续写与 `LYRICS` 歌词生成）、`POST /suno/fetch`（批量查询）和 `GET /suno/fetch/{id}`（单条查询），沿用相同的 `Authorization: Bearer <api_key>` 鉴权，可直接接入现有 [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 客户端及中转平台（如 New API）。旧模型名（例如 `chirp-v3-0`）可在管理后台「系统设置 → 网关设置 → 全局模型映射」中统一改写。
-- **New API 任务插件**：官方提供开箱即用的 New API 任务插件（详见 [`plugins/new-api/`](plugins/new-api/README.zh-CN.md)，同时随 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 发布），完整支持 `/v0/` 协议、OpenAI Responses 协议、按操作维度计费以及 `new_api` 级联上游转发。
+- **New API 任务插件**：提供配套的 New API 任务插件（详见 [`plugins/new-api/`](plugins/new-api/README.zh-CN.md)，同时随 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 发布），完整支持 `/v0/` 协议、OpenAI Responses 协议、按操作维度计费以及 `new_api` 级联上游转发。
 - **计费由调用方负责**：`/v0/` 接口不上报积分（没有响应头，也不加额外的积分/额度 JSON 字段）。请按每个任务的结果计费：是什么操作、完成了几条 clip。管理后台的用量日志和看板仍会显示每次生成消耗的上游积分。
 - **接口文档**：完整 OpenAPI 文档位于 [`openapi.yaml`](openapi.yaml)，服务运行后可通过 `/swagger` 在线查看（需登录管理后台）。
 
@@ -232,7 +232,7 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 
 ## 部署指南
 
-### 方式一：Docker Compose / Docker 部署（推荐）
+### 方式一：Docker Compose / Docker 部署
 
 每次发布均会自动构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 GHCR（`ghcr.io/flymuxdotdev/suno2api-go:latest` 与 `ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`），镜像内已打包前端 Web UI 与默认 [`configs/config.yaml`](configs/config.yaml)。
 
@@ -368,7 +368,7 @@ make build-api
 
 - **健康检查**：`GET /api/health`（免鉴权），正常返回 `200 {"status":"ok"}`，Postgres 或 Redis 不可达时返回 `503 {"status":"degraded"}`。
 - **指标监控**：`server.metrics` 在 `:9464/metrics` 暴露 Go 运行时指标及接口级请求计数与耗时直方图。
-- **Redis 多模式**：原生兼容 `standalone`、`sentinel` 与 `cluster` 模式（可通过 `make test-redis-modes` 验证）。
+- **Redis 多模式**：支持 `standalone`、`sentinel` 与 `cluster` 模式（可通过 `make test-redis-modes` 验证）。
 
 ---
 
@@ -394,7 +394,7 @@ suno2api-go/
 ├── plugins/
 │   └── new-api/                 # New API 任务插件（对接 /v0/ 网关）
 ├── tools/
-│   ├── suno-cookie-exporter/    # 配套 Chrome 扩展，用于一键导出 Suno 会话
+│   ├── suno-cookie-exporter/    # 配套 Chrome 扩展，用于导出 Suno 会话
 │   └── v0-probe/                # 黑盒 /v0/ 合成拨测工具套件
 ├── webui/                       # React 19 + Vite + shadcn/ui 管理控制台
 ├── docker-compose.yml           # 本地开发依赖：Postgres、Redis（单机/哨兵/集群）、S3 与 Mailpit

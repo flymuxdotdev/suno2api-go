@@ -47,12 +47,12 @@ Please read the following carefully before using this project:
 
 ## Overview
 
-Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a single stable, `/v0/`-style unified async REST API using gateway-issued API keys, while the server centrally manages upstream Suno accounts, session refresh, credit tracking, intelligent scheduling, failover, asynchronous media ingestion to S3-compatible object storage, and voice cloning portability.
+Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a single stable, `/v0/`-style unified async REST API using gateway-issued API keys, while the server centrally manages upstream Suno accounts, session refresh, credit tracking, account scheduling, failover, asynchronous media ingestion to object storage, and voice cloning portability.
 
 ## Features
 
 - **Upstream Account Pool** — Centrally manage multiple Suno accounts (web OAuth / Clerk sessions) with on-demand JWT refresh, 5-minute billing/credit cache, health tracking, and a companion Chrome extension ([`tools/suno-cookie-exporter`](tools/suno-cookie-exporter)) for exporting account cookies.
-- **Smart Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), three-dimensional cooldowns (fault/rate-limit, credits, and independent WAV download quota), and resource affinity routing so follow-up operations stay on the owning account.
+- **Account Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), three-dimensional cooldowns (fault/rate-limit, credits, and independent WAV download quota), and resource affinity routing so follow-up operations stay on the owning account.
 - **Unified `/v0/` Data Plane & `Suno-API` Compatibility** — Clean `/v0/`-style REST API covering music generation, covers, extensions, full-song, infill, mashups, add vocals, add instrumental, stems, MIDI transcription, lyrics generation, style upsampling, audio waveform & analysis, lyrics alignment, lossless/transcoded WAV downloads (including external migrated clip IDs), sounds, speech, audio/MIDI uploads, and voice cloning (from recordings or generated clips). Also provides a built-in [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) compatible layer (`/suno/submit/{action}`, `/suno/fetch`, `/suno/fetch/{id}`) with gateway-wide global model mapping.
 - **Standalone MCP Server** — Stateless **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) server ([`cmd/mcp`](cmd/mcp)) exposing up to 29 Suno tools (generation, covers, extensions, stems, MIDI, lyrics, waveform/analysis, uploads, voice cloning, and blocking `task-wait`) for Claude Code, Cursor, and any MCP client — see [MCP Server](#mcp-server).
 - **Async Clip Pipeline & Object Storage** — Non-blocking generation powered by Asynq background workers; generated audio and cover art are ingested into any S3-compatible object store (RustFS, MinIO, AWS S3, Cloudflare R2, OSS, COS) and served via presigned URLs.
@@ -232,7 +232,7 @@ All options can be passed as environment variables or CLI flags (run `./bin/suno
 
 ## Deployment
 
-### Method 1: Docker Compose / Docker (Recommended)
+### Method 1: Docker Compose / Docker
 
 Pre-built multi-architecture images (`linux/amd64`, `linux/arm64`) are published to GHCR on each release (`ghcr.io/flymuxdotdev/suno2api-go:latest` and `ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`), carrying the embedded Web UI and default [`configs/config.yaml`](configs/config.yaml).
 
@@ -368,7 +368,7 @@ make build-api
 
 - **Health Check**: `GET /api/health` (no auth) returns `200 {"status":"ok"}` or `503 {"status":"degraded"}` when Postgres or Redis is unreachable.
 - **Metrics**: `server.metrics` exposes Go runtime metrics and per-operation request counters/histograms on `:9464/metrics`.
-- **Redis Modes**: Supports `standalone`, `sentinel`, and `cluster` out of the box (verified via `make test-redis-modes`).
+- **Redis Modes**: Supports `standalone`, `sentinel`, and `cluster` (verified via `make test-redis-modes`).
 
 ---
 

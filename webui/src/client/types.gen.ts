@@ -236,7 +236,7 @@ export type ObjectStorageSettings = {
      */
     endpoint: string;
     /**
-     * Optional public endpoint or custom CDN domain used when signing download URLs.
+     * Optional public endpoint or download domain used when signing download URLs.
      */
     publicEndpoint: string;
     region: string;
@@ -2780,7 +2780,7 @@ export type ObjectStorageSettingsWritable = {
      */
     endpoint: string;
     /**
-     * Optional public endpoint or custom CDN domain used when signing download URLs.
+     * Optional public endpoint or download domain used when signing download URLs.
      */
     publicEndpoint: string;
     region: string;

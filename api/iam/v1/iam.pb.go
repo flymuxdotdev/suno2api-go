@@ -2368,7 +2368,7 @@ type ObjectStorageSettings struct {
 	Enabled bool `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	// Internal endpoint URL (http(s)://host[:port]).
 	Endpoint string `protobuf:"bytes,2,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
-	// Optional public endpoint or custom CDN domain used when signing download URLs.
+	// Optional public endpoint or download domain used when signing download URLs.
 	PublicEndpoint string `protobuf:"bytes,3,opt,name=public_endpoint,json=publicEndpoint,proto3" json:"public_endpoint,omitempty"`
 	Region         string `protobuf:"bytes,4,opt,name=region,proto3" json:"region,omitempty"`
 	Bucket         string `protobuf:"bytes,5,opt,name=bucket,proto3" json:"bucket,omitempty"`

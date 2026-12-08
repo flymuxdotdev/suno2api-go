@@ -124,9 +124,7 @@ describe('ObjectStorageSettingsForm', () => {
     await expect
       .element(screen.getByText('Region', { exact: true }))
       .not.toBeInTheDocument()
-    await expect
-      .element(screen.getByText('Download domain (CDN)'))
-      .toBeVisible()
+    await expect.element(screen.getByText('Download domain')).toBeVisible()
     await expect.element(screen.getByText('Upload endpoint URL')).toBeVisible()
 
     const testBtn = screen.getByRole('button', { name: 'Test connection' })
@@ -145,7 +143,7 @@ describe('ObjectStorageSettingsForm', () => {
     })
 
     // Changing Qiniu download domain requires re-entering secretKey before testing.
-    const cdnInput = screen.getByLabelText('Download domain (CDN)')
+    const cdnInput = screen.getByLabelText('Download domain')
     await userEvent.clear(cdnInput)
     await userEvent.type(cdnInput, 'https://cdn2.qiniu-example.com')
     await expect.element(testBtn).toBeDisabled()
@@ -168,13 +166,11 @@ describe('ObjectStorageSettingsForm', () => {
     )
 
     await userEvent.click(screen.getByRole('combobox').first())
-    await userEvent.click(
-      screen.getByRole('option', { name: 'Qiniu Kodo (Native / CDN)' })
-    )
+    await userEvent.click(screen.getByRole('option', { name: 'Qiniu Kodo' }))
 
     const uploadInput = screen.getByLabelText('Upload endpoint URL')
     await expect.element(uploadInput).toHaveValue('')
-    const downloadInput = screen.getByLabelText('Download domain (CDN)')
+    const downloadInput = screen.getByLabelText('Download domain')
     await expect.element(downloadInput).toHaveValue('')
   })
 
@@ -199,12 +195,10 @@ describe('ObjectStorageSettingsForm', () => {
     )
 
     await userEvent.click(screen.getByRole('combobox').first())
-    await userEvent.click(
-      screen.getByRole('option', { name: 'Qiniu Kodo (Native / CDN)' })
-    )
+    await userEvent.click(screen.getByRole('option', { name: 'Qiniu Kodo' }))
 
     await userEvent.type(
-      screen.getByLabelText('Download domain (CDN)'),
+      screen.getByLabelText('Download domain'),
       'https://cdn.qiniu-example.com'
     )
     await userEvent.type(screen.getByLabelText('Bucket'), 'qiniu-bucket')

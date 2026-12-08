@@ -174,7 +174,7 @@ export function OidcSettingsForm({
           mono
           full
           hint={t(
-            'Its /.well-known/openid-configuration must name the same issuer. For Casdoor, the address of its backend.'
+            'Its /.well-known/openid-configuration must name the same issuer.'
           )}
           addon={
             !readOnly && (

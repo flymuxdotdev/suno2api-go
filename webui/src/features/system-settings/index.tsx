@@ -206,7 +206,7 @@ export function SystemSettings() {
                       icon={<KeyRound />}
                       title={t('Single sign-on (OIDC)')}
                       description={t(
-                        'Let people sign in with your identity provider, such as Casdoor or Keycloak.'
+                        'Let people sign in with an OpenID Connect identity provider.'
                       )}
                     >
                       <OidcSettingsForm
@@ -252,7 +252,7 @@ export function SystemSettings() {
                     icon={<HardDrive />}
                     title={t('Object storage')}
                     description={t(
-                      'Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2), UCloud US3, or Qiniu Kodo.'
+                      'Store generated audio and cover art in S3-compatible storage, UCloud US3, or Qiniu Kodo.'
                     )}
                   >
                     <ObjectStorageSettingsForm

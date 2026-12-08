@@ -2709,7 +2709,7 @@ components:
                     description: Internal endpoint URL (http(s)://host[:port]).
                 publicEndpoint:
                     type: string
-                    description: Optional public endpoint or custom CDN domain used when signing download URLs.
+                    description: Optional public endpoint or download domain used when signing download URLs.
                 region:
                     type: string
                 bucket:

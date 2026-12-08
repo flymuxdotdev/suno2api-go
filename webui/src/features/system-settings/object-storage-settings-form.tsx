@@ -231,30 +231,11 @@ export function ObjectStorageSettingsForm({
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
-                  <SelectItem value='s3'>
-                    {t('S3-compatible (AWS / R2 / MinIO / RustFS)')}
-                  </SelectItem>
-                  <SelectItem value='ucloud_us3'>
-                    {t('UCloud US3 (Native / CDN)')}
-                  </SelectItem>
-                  <SelectItem value='qiniu_kodo'>
-                    {t('Qiniu Kodo (Native / CDN)')}
-                  </SelectItem>
+                  <SelectItem value='s3'>{t('S3-compatible')}</SelectItem>
+                  <SelectItem value='ucloud_us3'>UCloud US3</SelectItem>
+                  <SelectItem value='qiniu_kodo'>{t('Qiniu Kodo')}</SelectItem>
                 </SelectContent>
               </Select>
-              <FormDescription>
-                {isQiniu
-                  ? t(
-                      'Uses Qiniu Kodo native uploads and native private download signing on your bound CDN domain.'
-                    )
-                  : isUCloud
-                    ? t(
-                        'Uses UCloud US3 native uploads and native private URL signing (supports bound CDN domains).'
-                      )
-                    : t(
-                        'Uses standard S3 SigV4 APIs for AWS S3, Cloudflare R2, MinIO, RustFS, and compatible stores.'
-                      )}
-              </FormDescription>
             </FormItem>
           )}
         />
@@ -265,12 +246,12 @@ export function ObjectStorageSettingsForm({
               key='publicEndpoint'
               control={form.control}
               name='publicEndpoint'
-              label={t('Download domain (CDN)')}
-              placeholder='https://cdn.example.com'
+              label={t('Download domain')}
+              placeholder='https://files.example.com'
               mono
               full
               hint={t(
-                'Required. Bound Qiniu CDN or origin domain used for reads and private download URLs (HTTPS custom domain recommended).'
+                'Required. Domain bound to the bucket for reads and signed download URLs.'
               )}
               addon={testButton}
             />
@@ -284,7 +265,7 @@ export function ObjectStorageSettingsForm({
               mono
               full
               hint={t(
-                'Optional. Leave empty to auto-discover the regional upload host via Qiniu UC.'
+                'Optional. Leave empty to resolve the regional upload host automatically.'
               )}
             />
           </>
@@ -304,9 +285,7 @@ export function ObjectStorageSettingsForm({
               full
               hint={
                 isUCloud
-                  ? t(
-                      'Native US3 bucket domain for server uploads and reads (internal domain recommended).'
-                    )
+                  ? t('US3 bucket domain for server uploads and reads.')
                   : undefined
               }
               addon={testButton}
@@ -317,18 +296,12 @@ export function ObjectStorageSettingsForm({
               control={form.control}
               name='publicEndpoint'
               label={t('Public endpoint URL')}
-              placeholder='https://cdn.example.com'
+              placeholder='https://files.example.com'
               mono
               full
-              hint={
-                isUCloud
-                  ? t(
-                      'Optional. US3 public domain or bound CDN domain used when signing private download URLs.'
-                    )
-                  : t(
-                      'Optional. Used when signing presigned download URLs for clients.'
-                    )
-              }
+              hint={t(
+                'Optional. Used when signing presigned download URLs for clients.'
+              )}
             />
           </>
         )}
@@ -370,8 +343,8 @@ export function ObjectStorageSettingsForm({
                   </FormControl>
                   <SelectContent>
                     <SelectItem value='auto'>auto</SelectItem>
-                    <SelectItem value='path'>path (MinIO / RustFS)</SelectItem>
-                    <SelectItem value='dns'>dns (AWS S3 / OSS / R2)</SelectItem>
+                    <SelectItem value='path'>path</SelectItem>
+                    <SelectItem value='dns'>dns</SelectItem>
                   </SelectContent>
                 </Select>
               </FormItem>

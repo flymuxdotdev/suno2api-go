@@ -650,7 +650,7 @@ message ObjectStorageSettings {
   bool enabled = 1;
   // Internal endpoint URL (http(s)://host[:port]).
   string endpoint = 2;
-  // Optional public endpoint or custom CDN domain used when signing download URLs.
+  // Optional public endpoint or download domain used when signing download URLs.
   string public_endpoint = 3;
   string region = 4;
   string bucket = 5;

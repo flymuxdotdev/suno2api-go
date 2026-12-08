@@ -199,14 +199,12 @@ export function MailSettingsForm({
                 </FormControl>
                 <SelectContent>
                   <SelectItem value='starttls'>
-                    {t('STARTTLS (recommended, port 587)')}
+                    {t('STARTTLS (port 587)')}
                   </SelectItem>
                   <SelectItem value='tls'>
                     {t('Implicit TLS / SSL (port 465)')}
                   </SelectItem>
-                  <SelectItem value='none'>
-                    {t('None (local relay / Mailpit)')}
-                  </SelectItem>
+                  <SelectItem value='none'>{t('No encryption')}</SelectItem>
                 </SelectContent>
               </Select>
               <FormDescription>
