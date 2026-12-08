@@ -627,7 +627,7 @@ message ObjectStorageSettings {
   string bucket_lookup = 9;
   string key_prefix = 10;
   bool create_bucket = 11;
-  // Storage provider: "s3" (default) or "ucloud_us3".
+  // Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
   string provider = 12;
 }
 

@@ -37,7 +37,7 @@ import {
   TextField,
 } from './settings-form'
 
-type StorageProvider = 's3' | 'ucloud_us3'
+type StorageProvider = 's3' | 'ucloud_us3' | 'qiniu_kodo'
 
 type StorageValues = {
   enabled: boolean
@@ -55,7 +55,9 @@ type StorageValues = {
 }
 
 function toProvider(raw?: string): StorageProvider {
-  return raw === 'ucloud_us3' ? 'ucloud_us3' : 's3'
+  if (raw === 'ucloud_us3') return 'ucloud_us3'
+  if (raw === 'qiniu_kodo') return 'qiniu_kodo'
+  return 's3'
 }
 
 function toValues(s: ObjectStorageSettings): StorageValues {
@@ -80,20 +82,20 @@ function toValues(s: ObjectStorageSettings): StorageValues {
 }
 
 function toBody(v: StorageValues): ObjectStorageSettingsWritable {
-  const isUCloud = v.provider === 'ucloud_us3'
+  const isS3 = v.provider === 's3'
   return {
     enabled: v.enabled,
     provider: v.provider,
     endpoint: v.endpoint.trim(),
     publicEndpoint: v.publicEndpoint.trim(),
-    // UCloud US3 is addressed by its endpoint alone: it takes no region.
-    region: isUCloud ? '' : v.region.trim() || 'us-east-1',
+    // UCloud US3 and Qiniu Kodo take no S3 region.
+    region: isS3 ? v.region.trim() || 'us-east-1' : '',
     bucket: v.bucket.trim(),
     accessKey: v.accessKey.trim(),
     secretKey: v.secretKey,
-    bucketLookup: isUCloud ? 'dns' : v.bucketLookup,
+    bucketLookup: isS3 ? v.bucketLookup : 'dns',
     keyPrefix: v.keyPrefix.trim(),
-    createBucket: isUCloud ? false : v.createBucket,
+    createBucket: isS3 ? v.createBucket : false,
   }
 }
 
@@ -111,13 +113,38 @@ export function ObjectStorageSettingsForm({
   const form = useForm<StorageValues>({ values: toValues(settings) })
   const [tested, setTested] = useState<ObjectStorageTestResult | null>(null)
 
-  const [provider, endpoint, bucket, accessKey, secretKey] = useWatch({
-    control: form.control,
-    name: ['provider', 'endpoint', 'bucket', 'accessKey', 'secretKey'],
-  })
-  const isUCloud = provider === 'ucloud_us3'
   const storedProvider = toProvider(settings.provider)
+  const [
+    provider = storedProvider,
+    endpoint = '',
+    publicEndpoint = '',
+    bucket = '',
+    accessKey = '',
+    secretKey = '',
+  ] = useWatch({
+    control: form.control,
+    name: [
+      'provider',
+      'endpoint',
+      'publicEndpoint',
+      'bucket',
+      'accessKey',
+      'secretKey',
+    ],
+  })
+  const isS3 = provider === 's3'
+  const isUCloud = provider === 'ucloud_us3'
+  const isQiniu = provider === 'qiniu_kodo'
   const providerChanged = provider !== storedProvider
+  const normalizeEndpoint = (raw: string) =>
+    raw.trim().replace(/\/+$/, '').toLowerCase()
+  const targetChanged =
+    providerChanged ||
+    normalizeEndpoint(endpoint) !== normalizeEndpoint(settings.endpoint) ||
+    accessKey.trim() !== settings.accessKey.trim() ||
+    (isQiniu &&
+      normalizeEndpoint(publicEndpoint) !==
+        normalizeEndpoint(settings.publicEndpoint))
 
   const save = useMutation({
     ...updateObjectStorageSettingsMutation(),
@@ -136,10 +163,22 @@ export function ObjectStorageSettingsForm({
   })
 
   const canTest = Boolean(
-    endpoint.trim() &&
+    (isQiniu ? publicEndpoint.trim() : endpoint.trim()) &&
     bucket.trim() &&
     accessKey.trim() &&
-    (secretKey.trim() || (settings.secretKeySet && !providerChanged))
+    (secretKey.trim() || (settings.secretKeySet && !targetChanged))
+  )
+
+  const testButton = !readOnly && (
+    <Button
+      type='button'
+      variant='outline'
+      disabled={test.isPending || !canTest}
+      onClick={() => test.mutate({ body: toBody(form.getValues()) })}
+    >
+      {test.isPending ? <Loader2 className='animate-spin' /> : <PlugZap />}
+      {t('Test connection')}
+    </Button>
   )
 
   return (
@@ -168,7 +207,13 @@ export function ObjectStorageSettingsForm({
               <Select
                 value={field.value}
                 onValueChange={(next) => {
-                  field.onChange(next)
+                  const nextProvider = toProvider(next)
+                  field.onChange(nextProvider)
+                  form.setValue(
+                    'endpoint',
+                    nextProvider === storedProvider ? settings.endpoint : '',
+                    { shouldDirty: true }
+                  )
                   setTested(null)
                 }}
                 disabled={readOnly}
@@ -185,75 +230,97 @@ export function ObjectStorageSettingsForm({
                   <SelectItem value='ucloud_us3'>
                     {t('UCloud US3 (Native / CDN)')}
                   </SelectItem>
+                  <SelectItem value='qiniu_kodo'>
+                    {t('Qiniu Kodo (Native / CDN)')}
+                  </SelectItem>
                 </SelectContent>
               </Select>
               <FormDescription>
-                {isUCloud
+                {isQiniu
                   ? t(
-                      'Uses UCloud US3 native uploads and native private URL signing (supports bound CDN domains).'
+                      'Uses Qiniu Kodo native uploads and native private download signing on your bound CDN domain.'
                     )
-                  : t(
-                      'Uses standard S3 SigV4 APIs for AWS S3, Cloudflare R2, MinIO, RustFS, and compatible stores.'
-                    )}
+                  : isUCloud
+                    ? t(
+                        'Uses UCloud US3 native uploads and native private URL signing (supports bound CDN domains).'
+                      )
+                    : t(
+                        'Uses standard S3 SigV4 APIs for AWS S3, Cloudflare R2, MinIO, RustFS, and compatible stores.'
+                      )}
               </FormDescription>
             </FormItem>
           )}
         />
 
-        <TextField
-          control={form.control}
-          name='endpoint'
-          label={t('Endpoint URL')}
-          placeholder={
-            isUCloud
-              ? 'https://<bucket>.internal-us-ca.ufileos.com'
-              : 'https://s3.us-east-1.amazonaws.com'
-          }
-          mono
-          full
-          hint={
-            isUCloud
-              ? t(
-                  'Native US3 bucket domain for server uploads and reads (internal domain recommended).'
-                )
-              : undefined
-          }
-          addon={
-            !readOnly && (
-              <Button
-                type='button'
-                variant='outline'
-                disabled={test.isPending || !canTest}
-                onClick={() => test.mutate({ body: toBody(form.getValues()) })}
-              >
-                {test.isPending ? (
-                  <Loader2 className='animate-spin' />
-                ) : (
-                  <PlugZap />
-                )}
-                {t('Test connection')}
-              </Button>
-            )
-          }
-        />
+        {isQiniu ? (
+          <>
+            <TextField
+              control={form.control}
+              name='publicEndpoint'
+              label={t('Download domain (CDN)')}
+              placeholder='https://cdn.example.com'
+              mono
+              full
+              hint={t(
+                'Required. Bound Qiniu CDN or origin domain used for reads and private download URLs (HTTPS custom domain recommended).'
+              )}
+              addon={testButton}
+            />
 
-        <TextField
-          control={form.control}
-          name='publicEndpoint'
-          label={t('Public endpoint URL')}
-          placeholder='https://cdn.example.com'
-          mono
-          full
-          hint={
-            isUCloud
-              ? t(
-                  'Optional. US3 public domain or bound CDN domain used when signing private download URLs.'
-                )
-              : t(
-                  'Optional. Used when signing presigned download URLs for clients.'
-                )
-          }
-        />
+            <TextField
+              control={form.control}
+              name='endpoint'
+              label={t('Upload endpoint URL')}
+              placeholder='https://up-z0.qiniup.com'
+              mono
+              full
+              hint={t(
+                'Optional. Leave empty to auto-discover the regional upload host via Qiniu UC.'
+              )}
+            />
+          </>
+        ) : (
+          <>
+            <TextField
+              control={form.control}
+              name='endpoint'
+              label={t('Endpoint URL')}
+              placeholder={
+                isUCloud
+                  ? 'https://<bucket>.internal-us-ca.ufileos.com'
+                  : 'https://s3.us-east-1.amazonaws.com'
+              }
+              mono
+              full
+              hint={
+                isUCloud
+                  ? t(
+                      'Native US3 bucket domain for server uploads and reads (internal domain recommended).'
+                    )
+                  : undefined
+              }
+              addon={testButton}
+            />
+
+            <TextField
+              control={form.control}
+              name='publicEndpoint'
+              label={t('Public endpoint URL')}
+              placeholder='https://cdn.example.com'
+              mono
+              full
+              hint={
+                isUCloud
+                  ? t(
+                      'Optional. US3 public domain or bound CDN domain used when signing private download URLs.'
+                    )
+                  : t(
+                      'Optional. Used when signing presigned download URLs for clients.'
+                    )
+              }
+            />
+          </>
+        )}
 
         <TextField
           control={form.control}
@@ -263,7 +330,7 @@ export function ObjectStorageSettingsForm({
           mono
         />
 
-        {!isUCloud && (
+        {isS3 && (
           <TextField
             control={form.control}
             name='region'
@@ -273,7 +340,7 @@ export function ObjectStorageSettingsForm({
           />
         )}
 
-        {!isUCloud && (
+        {isS3 && (
           <FormField
             control={form.control}
             name='bucketLookup'
@@ -329,7 +396,7 @@ export function ObjectStorageSettingsForm({
                   readOnly={readOnly}
                   autoComplete='new-password'
                   placeholder={
-                    settings.secretKeySet && !providerChanged
+                    settings.secretKeySet && !targetChanged
                       ? t('Saved — leave empty to keep the stored secret')
                       : t('Enter the secret key')
                   }
@@ -342,7 +409,7 @@ export function ObjectStorageSettingsForm({
           )}
         />
 
-        {!isUCloud && (
+        {isS3 && (
           <SwitchField
             control={form.control}
             name='createBucket'

@@ -23,6 +23,9 @@ const (
 	// ObjectStorageProviderUCloudUS3 uses UCloud US3's native UFile REST
 	// protocol and native private URL signing (supporting custom CDN domains).
 	ObjectStorageProviderUCloudUS3 = "ucloud_us3"
+	// ObjectStorageProviderQiniuKodo uses Qiniu Kodo's native upload/management
+	// REST APIs and native private download URL signing (supporting bound CDN domains).
+	ObjectStorageProviderQiniuKodo = "qiniu_kodo"
 )
 
 // ErrObjectNotFound is returned by ObjectStore when a key does not exist.
@@ -234,8 +237,13 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		// auto-creation options do not apply.
 		out.BucketLookup = "dns"
 		out.CreateBucket = false
+	case ObjectStorageProviderQiniuKodo:
+		// Qiniu Kodo uses native upload/management hosts and bound CDN domains;
+		// S3-only bucket lookup and auto-creation options do not apply.
+		out.BucketLookup = "dns"
+		out.CreateBucket = false
 	default:
-		return ObjectStorageSettingsInput{}, Invalid("provider must be s3 or ucloud_us3")
+		return ObjectStorageSettingsInput{}, Invalid("provider must be s3, ucloud_us3 or qiniu_kodo")
 	}
 	checkURL := func(field, raw string) error {
 		if raw == "" {
@@ -257,13 +265,17 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		return ObjectStorageSettingsInput{}, err
 	}
 	if out.Bucket != "" && !validS3BucketName(out.Bucket) {
-		return ObjectStorageSettingsInput{}, Invalid("bucket must be a valid S3 bucket name (3-63 lowercase letters, digits, dots or hyphens)")
+		return ObjectStorageSettingsInput{}, Invalid("bucket must be a valid bucket name (3-63 lowercase letters, digits, dots or hyphens)")
 	}
 	if out.KeyPrefix != "" && (strings.ContainsAny(out.KeyPrefix, "\\\x00") || hasDotDotSegment(out.KeyPrefix)) {
 		return ObjectStorageSettingsInput{}, Invalid("keyPrefix must not contain '..', backslashes or NUL bytes")
 	}
 	if out.Enabled {
-		if out.Endpoint == "" {
+		if out.Provider == ObjectStorageProviderQiniuKodo {
+			if out.PublicEndpoint == "" {
+				return ObjectStorageSettingsInput{}, Invalid("publicEndpoint is required for Qiniu Kodo when object storage is enabled")
+			}
+		} else if out.Endpoint == "" {
 			return ObjectStorageSettingsInput{}, Invalid("endpoint is required when object storage is enabled")
 		}
 		if out.Bucket == "" {
@@ -370,9 +382,22 @@ func objectStorageRouteChanged(cur storedObjectStorageSettings, next ObjectStora
 }
 
 func objectStorageTargetChanged(cur storedObjectStorageSettings, in ObjectStorageSettingsInput) bool {
-	return cur.SecretKeyBox != "" && (normalizeObjectStorageProvider(in.Provider) != normalizeObjectStorageProvider(cur.Provider) ||
+	if cur.SecretKeyBox == "" {
+		return false
+	}
+	nextProvider := normalizeObjectStorageProvider(in.Provider)
+	if nextProvider != normalizeObjectStorageProvider(cur.Provider) ||
 		!strings.EqualFold(normalizeObjectStorageEndpoint(in.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
-		strings.TrimSpace(in.AccessKey) != cur.AccessKey)
+		strings.TrimSpace(in.AccessKey) != cur.AccessKey {
+		return true
+	}
+	// Qiniu Kodo sends signed download requests to PublicEndpoint during Open(),
+	// so changing PublicEndpoint must also require re-entering the secret key.
+	if nextProvider == ObjectStorageProviderQiniuKodo &&
+		!strings.EqualFold(normalizeObjectStorageEndpoint(in.PublicEndpoint), normalizeObjectStorageEndpoint(cur.PublicEndpoint)) {
+		return true
+	}
+	return false
 }
 
 // SaveObjectStorage validates and stores the object storage settings, keeping
@@ -456,7 +481,7 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 	secret := clean.SecretKey
 	if secret == "" {
 		if targetChanged {
-			return ObjectStorageTestResult{}, Invalid("secretKey: must be re-entered when changing provider, endpoint or access key")
+			return ObjectStorageTestResult{}, Invalid("secretKey: must be re-entered when changing provider, endpoint, public endpoint or access key")
 		}
 		secret, err = uc.box.Open(existing.SecretKeyBox)
 		if err != nil {

@@ -58,6 +58,7 @@
   "Sample data": "Sample data",
   "Server address, port, and sender identity used for outgoing emails.": "Server address, port, and sender identity used for outgoing emails.",
   "Session ID": "Session ID",
+  "Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.": "Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.",
   "Style (optional)": "Style (optional)",
   "The OAuth client the grant was issued to.": "The OAuth client the grant was issued to.",
   "The Suno credentials were rejected. Check the client ID and refresh token.": "The Suno credentials were rejected. Check the client ID and refresh token.",

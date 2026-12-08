@@ -2369,7 +2369,7 @@ type ObjectStorageSettings struct {
 	BucketLookup string `protobuf:"bytes,9,opt,name=bucket_lookup,json=bucketLookup,proto3" json:"bucket_lookup,omitempty"`
 	KeyPrefix    string `protobuf:"bytes,10,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
 	CreateBucket bool   `protobuf:"varint,11,opt,name=create_bucket,json=createBucket,proto3" json:"create_bucket,omitempty"`
-	// Storage provider: "s3" (default) or "ucloud_us3".
+	// Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
 	Provider      string `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

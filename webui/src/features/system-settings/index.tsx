@@ -252,7 +252,7 @@ export function SystemSettings() {
                     icon={<HardDrive />}
                     title={t('Object storage')}
                     description={t(
-                      'Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.'
+                      'Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2), UCloud US3, or Qiniu Kodo.'
                     )}
                   >
                     <ObjectStorageSettingsForm

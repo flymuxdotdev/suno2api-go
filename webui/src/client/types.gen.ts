@@ -250,7 +250,7 @@ export type ObjectStorageSettings = {
     keyPrefix: string;
     createBucket: boolean;
     /**
-     * Storage provider: "s3" (default) or "ucloud_us3".
+     * Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
      */
     provider: string;
 };
@@ -2918,7 +2918,7 @@ export type ObjectStorageSettingsWritable = {
     keyPrefix: string;
     createBucket: boolean;
     /**
-     * Storage provider: "s3" (default) or "ucloud_us3".
+     * Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
      */
     provider: string;
 };

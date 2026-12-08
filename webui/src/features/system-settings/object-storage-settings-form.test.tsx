@@ -74,7 +74,9 @@ describe('ObjectStorageSettingsForm', () => {
       .element(screen.getByText('Create bucket if missing'))
       .not.toBeInTheDocument()
     // UCloud US3 takes no region: the stored one is dropped on save.
-    await expect.element(screen.getByText('Region')).not.toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Region', { exact: true }))
+      .not.toBeInTheDocument()
 
     const prefixInput = screen.getByLabelText('Key prefix')
     await userEvent.clear(prefixInput)
@@ -95,5 +97,76 @@ describe('ObjectStorageSettingsForm', () => {
         createBucket: false,
       }
     )
+  })
+
+  it('hides S3-only fields and allows empty upload endpoint when configured for Qiniu Kodo', async () => {
+    const qiniuSettings = {
+      ...BASE_SETTINGS,
+      provider: 'qiniu_kodo',
+      endpoint: '',
+      publicEndpoint: 'https://cdn.qiniu-example.com',
+      region: '',
+      bucket: 'qiniu-bucket',
+      createBucket: false,
+    }
+    const screen = await render(
+      withQueryClient(
+        <ObjectStorageSettingsForm settings={qiniuSettings} readOnly={false} />
+      )
+    )
+
+    await expect
+      .element(screen.getByText('Bucket lookup'))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Create bucket if missing'))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Region', { exact: true }))
+      .not.toBeInTheDocument()
+    await expect
+      .element(screen.getByText('Download domain (CDN)'))
+      .toBeVisible()
+    await expect.element(screen.getByText('Upload endpoint URL')).toBeVisible()
+
+    const testBtn = screen.getByRole('button', { name: 'Test connection' })
+    await expect.element(testBtn).toBeEnabled()
+    await userEvent.click(testBtn)
+    await vi.waitFor(() =>
+      expect(sdk.testObjectStorageSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.testObjectStorageSettings.mock.calls[0][0].body).toMatchObject({
+      provider: 'qiniu_kodo',
+      endpoint: '',
+      publicEndpoint: 'https://cdn.qiniu-example.com',
+      region: '',
+      bucket: 'qiniu-bucket',
+      createBucket: false,
+    })
+
+    // Changing Qiniu download domain requires re-entering secretKey before testing.
+    const cdnInput = screen.getByLabelText('Download domain (CDN)')
+    await userEvent.clear(cdnInput)
+    await userEvent.type(cdnInput, 'https://cdn2.qiniu-example.com')
+    await expect.element(testBtn).toBeDisabled()
+    const secretInput = screen.getByPlaceholder('Enter the secret key')
+    await userEvent.type(secretInput, 'new-qiniu-secret')
+    await expect.element(testBtn).toBeEnabled()
+  })
+
+  it('clears the previous endpoint when switching from S3 to Qiniu Kodo', async () => {
+    const screen = await render(
+      withQueryClient(
+        <ObjectStorageSettingsForm settings={BASE_SETTINGS} readOnly={false} />
+      )
+    )
+
+    await userEvent.click(screen.getByRole('combobox').first())
+    await userEvent.click(
+      screen.getByRole('option', { name: 'Qiniu Kodo (Native / CDN)' })
+    )
+
+    const uploadInput = screen.getByLabelText('Upload endpoint URL')
+    await expect.element(uploadInput).toHaveValue('')
   })
 })

@@ -127,4 +127,52 @@ func TestObjectStorageProviderValidationAndSwitch(t *testing.T) {
 	if err != nil || cfg == nil || cfg.Provider != ObjectStorageProviderUCloudUS3 || cfg.SecretKey != "priv_sec" {
 		t.Fatalf("LoadObjectStorageConfig = (%+v, %v)", cfg, err)
 	}
+
+	// 8. Qiniu Kodo requires publicEndpoint (bound CDN domain), allows empty endpoint
+	// (auto-discovered via UC), and forces CreateBucket=false.
+	if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+		Enabled:   true,
+		Provider:  ObjectStorageProviderQiniuKodo,
+		Bucket:    "qiniu-bucket",
+		AccessKey: "qiniu_ak",
+		SecretKey: "qiniu_sk",
+	}); err == nil {
+		t.Fatal("expected error when Qiniu Kodo publicEndpoint is empty")
+	}
+	qSaved, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+		Enabled:        true,
+		Provider:       ObjectStorageProviderQiniuKodo,
+		PublicEndpoint: "https://cdn.qiniu-example.com/",
+		Bucket:         "qiniu-bucket",
+		AccessKey:      "qiniu_ak",
+		SecretKey:      "qiniu_sk",
+		KeyPrefix:      "suno2api",
+		CreateBucket:   true,
+	})
+	if err != nil {
+		t.Fatalf("SaveObjectStorage(qiniu_kodo): %v", err)
+	}
+	if qSaved.Provider != ObjectStorageProviderQiniuKodo || qSaved.Endpoint != "" || qSaved.PublicEndpoint != "https://cdn.qiniu-example.com" || qSaved.CreateBucket {
+		t.Fatalf("unexpected saved qiniu_kodo settings: %+v", qSaved)
+	}
+
+	// 9. TestObjectStorage reuses stored secret for unchanged Qiniu Kodo config,
+	// and rejects changing PublicEndpoint without re-entering secretKey.
+	res, err = uc.TestObjectStorage(super, ObjectStorageSettingsInput{
+		Provider:       ObjectStorageProviderQiniuKodo,
+		PublicEndpoint: "https://cdn.qiniu-example.com",
+		Bucket:         "qiniu-bucket",
+		AccessKey:      "qiniu_ak",
+	})
+	if err != nil || !res.OK || tester.lastCfg.Provider != ObjectStorageProviderQiniuKodo || tester.lastCfg.SecretKey != "qiniu_sk" {
+		t.Fatalf("TestObjectStorage(qiniu_kodo) = (%+v, %v), lastCfg=%+v", res, err, tester.lastCfg)
+	}
+	if _, err := uc.TestObjectStorage(super, ObjectStorageSettingsInput{
+		Provider:       ObjectStorageProviderQiniuKodo,
+		PublicEndpoint: "https://attacker.example.com",
+		Bucket:         "qiniu-bucket",
+		AccessKey:      "qiniu_ak",
+	}); err == nil {
+		t.Fatal("expected error when changing Qiniu Kodo publicEndpoint without re-entering secretKey")
+	}
 }

@@ -58,6 +58,7 @@
   "Sample data": "示例数据",
   "Server address, port, and sender identity used for outgoing emails.": "发信服务器的地址、端口与发件人信息。",
   "Session ID": "会话 ID",
+  "Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.": "将生成的音频与封面存储至 S3 兼容存储（MinIO、AWS S3、R2 等）或 UCloud US3。",
   "Style (optional)": "风格（可选）",
   "The OAuth client the grant was issued to.": "授权所属的 OAuth 客户端。",
   "The Suno credentials were rejected. Check the client ID and refresh token.": "Suno 凭据校验失败，请检查 Client ID 和 Refresh Token。",

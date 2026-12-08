@@ -4207,7 +4207,7 @@
           },
           "provider": {
             "type": "string",
-            "description": "Storage provider: \"s3\" (default) or \"ucloud_us3\"."
+            "description": "Storage provider: \"s3\" (default), \"ucloud_us3\", or \"qiniu_kodo\"."
           }
         },
         "required": [
