@@ -26,17 +26,17 @@ type probeCase struct {
 }
 
 type probeState struct {
-	model              string
-	voiceModelName     string
-	taskTimeout        time.Duration
-	vocalClipID        string
-	secondClipID       string
-	instrumentalClipID string
-	uploadedClipID     string
-	uploadedMIDIID     string
-	extendedClipID     string
-	externalClipID     string
-	voiceClipID        string
+	model                 string
+	voiceModelName        string
+	taskTimeout           time.Duration
+	vocalClipID           string
+	secondClipID          string
+	instrumentalClipID    string
+	uploadedClipID        string
+	uploadedMIDIID        string
+	extendedClipID        string
+	externalClipID        string
+	voiceClipID           string
 	voiceID               string
 	voiceEnroll           bool
 	voiceSamplePath       string
@@ -44,8 +44,8 @@ type probeState struct {
 	voicePhraseID         string
 	voiceLang             string
 	fileURL               string
-	sunoAPIClipID      string
-	sunoAPITaskID      string
+	sunoAPIClipID         string
+	sunoAPITaskID         string
 }
 
 func (s *probeState) primaryClipID() string {
@@ -77,16 +77,16 @@ func (s *probeState) voiceModel() string {
 
 func main() {
 	var (
-		baseURL        = flag.String("base-url", envOr("SUNO2API_BASE_URL", "http://127.0.0.1:8000"), "Gateway base URL")
-		apiKey         = flag.String("api-key", os.Getenv("SUNO2API_API_KEY"), "Client Bearer API key (or SUNO2API_API_KEY)")
-		suiteFlag      = flag.String("suite", "free", "Comma-separated suites: free, core, derivatives, voice, sunoapi, all")
-		onlyFlag       = flag.String("only", "", "Comma-separated case names to run (overrides suite filtering)")
-		skipFlag       = flag.String("skip", "", "Comma-separated case names to skip")
-		modelFlag      = flag.String("model", "", "Optional model label for generation routes (e.g. v5.5, v6, v6-mini)")
-		voiceModelFlag = flag.String("voice-model", "", "Optional model label for voice routes (defaults to --model or server default)")
-		clipID         = flag.String("clip-id", "", "Existing completed clip ID (reused by free read-only & derivatives)")
-		clipID2        = flag.String("clip-id-2", "", "Optional second completed clip ID (for mashup)")
-		externalClipID = flag.String("external-clip-id", "", "Optional external/migrated clip ID not in local DB")
+		baseURL           = flag.String("base-url", envOr("SUNO2API_BASE_URL", "http://127.0.0.1:8000"), "Gateway base URL")
+		apiKey            = flag.String("api-key", os.Getenv("SUNO2API_API_KEY"), "Client Bearer API key (or SUNO2API_API_KEY)")
+		suiteFlag         = flag.String("suite", "free", "Comma-separated suites: free, core, derivatives, voice, sunoapi, all")
+		onlyFlag          = flag.String("only", "", "Comma-separated case names to run (overrides suite filtering)")
+		skipFlag          = flag.String("skip", "", "Comma-separated case names to skip")
+		modelFlag         = flag.String("model", "", "Optional model label for generation routes (e.g. v5.5, v6, v6-mini)")
+		voiceModelFlag    = flag.String("voice-model", "", "Optional model label for voice routes (defaults to --model or server default)")
+		clipID            = flag.String("clip-id", "", "Existing completed clip ID (reused by free read-only & derivatives)")
+		clipID2           = flag.String("clip-id-2", "", "Optional second completed clip ID (for mashup)")
+		externalClipID    = flag.String("external-clip-id", "", "Optional external/migrated clip ID not in local DB")
 		voiceID           = flag.String("voice-id", "", "Existing ready voice ID for voice suite")
 		voiceEnroll       = flag.Bool("voice-enroll", false, "Enable 2-step voice enrolment probe (GET /v0/voices/phrase + optional POST /v0/voices)")
 		voiceSample       = flag.String("voice-sample", "", "Path to source vocal audio (>= 10s) for POST /v0/voices when --voice-enroll is set")
@@ -94,21 +94,21 @@ func main() {
 		voicePhraseID     = flag.String("voice-phrase-id", "", "Optional pre-fetched phrase_id for POST /v0/voices (skips GET /v0/voices/phrase)")
 		voiceLang         = flag.String("voice-lang", "en", "Language code for GET /v0/voices/phrase (e.g. en, zh)")
 		fileURL           = flag.String("file-url", os.Getenv("SUNO2API_PROBE_FILE_URL"), "Public http(s) link for POST /v0/files file_url (or SUNO2API_PROBE_FILE_URL); the case is skipped without one")
-		taskTimeout    = flag.Duration("timeout", 180*time.Second, "Per-task async polling timeout")
-		httpTimeout    = flag.Duration("http-timeout", 60*time.Second, "Per-HTTP request timeout")
-		reportJSON     = flag.String("report-json", "", "Optional path to write JSON probe report")
-		reportMD       = flag.String("report-md", "", "Optional path to write Markdown probe report")
-		listCases      = flag.Bool("list", false, "List all available probe cases and exit")
+		taskTimeout       = flag.Duration("timeout", 180*time.Second, "Per-task async polling timeout")
+		httpTimeout       = flag.Duration("http-timeout", 60*time.Second, "Per-HTTP request timeout")
+		reportJSON        = flag.String("report-json", "", "Optional path to write JSON probe report")
+		reportMD          = flag.String("report-md", "", "Optional path to write Markdown probe report")
+		listCases         = flag.Bool("list", false, "List all available probe cases and exit")
 	)
 	flag.Parse()
 
 	st := &probeState{
-		model:           strings.TrimSpace(*modelFlag),
-		voiceModelName:  strings.TrimSpace(*voiceModelFlag),
-		taskTimeout:     *taskTimeout,
-		vocalClipID:     strings.TrimSpace(*clipID),
-		secondClipID:    strings.TrimSpace(*clipID2),
-		externalClipID:  strings.TrimSpace(*externalClipID),
+		model:                 strings.TrimSpace(*modelFlag),
+		voiceModelName:        strings.TrimSpace(*voiceModelFlag),
+		taskTimeout:           *taskTimeout,
+		vocalClipID:           strings.TrimSpace(*clipID),
+		secondClipID:          strings.TrimSpace(*clipID2),
+		externalClipID:        strings.TrimSpace(*externalClipID),
 		voiceID:               strings.TrimSpace(*voiceID),
 		voiceEnroll:           *voiceEnroll,
 		voiceSamplePath:       strings.TrimSpace(*voiceSample),

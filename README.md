@@ -232,9 +232,23 @@ All options can be passed as environment variables or CLI flags (run `./bin/suno
 
 ## Deployment
 
-### Method 1: Docker (Recommended)
+### Method 1: Docker Compose / Docker (Recommended)
 
-Pre-built multi-architecture images (`linux/amd64`, `linux/arm64`) are published to GHCR on each release, carrying the embedded Web UI and default [`configs/config.yaml`](configs/config.yaml).
+Pre-built multi-architecture images (`linux/amd64`, `linux/arm64`) are published to GHCR on each release (`ghcr.io/flymuxdotdev/suno2api-go:latest` and `ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`), carrying the embedded Web UI and default [`configs/config.yaml`](configs/config.yaml).
+
+#### Option A: One-Command Stack with Docker Compose (`deploy/`)
+
+The [`deploy/`](deploy/README.md) directory ships a self-contained Compose stack (PostgreSQL 18, Redis 8, optional built-in RustFS S3 storage, optional MCP server, and automatic first-boot superuser bootstrap):
+
+```bash
+cd deploy
+bash init.sh          # generates .env with random secrets (chmod 600)
+docker compose up -d  # starts stack and creates initial admin if DB is empty
+```
+
+See [`deploy/README.md`](deploy/README.md) for external S3 / Qiniu / R2 configuration, enabling the `mcp` profile, reverse proxy setup, and zero-downtime upgrades (`docker compose pull && docker compose up -d`).
+
+#### Option B: Standalone `docker run`
 
 #### Prerequisites
 

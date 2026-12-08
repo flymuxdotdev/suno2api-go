@@ -232,9 +232,23 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 
 ## デプロイ方法
 
-### 方法 1：Docker（推奨）
+### 方法 1：Docker Compose / Docker（推奨）
 
-各リリースでマルチアーキテクチャイメージ（`linux/amd64`、`linux/arm64`）が GHCR に公開されます。組み込み Web UI とデフォルトの [`configs/config.yaml`](configs/config.yaml) が含まれています。
+各リリースでマルチアーキテクチャイメージ（`linux/amd64`、`linux/arm64`）が GHCR（`ghcr.io/flymuxdotdev/suno2api-go:latest` および `ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`）に公開されます。組み込み Web UI とデフォルトの [`configs/config.yaml`](configs/config.yaml) が含まれています。
+
+#### オプション A：Docker Compose 一括起動（`deploy/`）
+
+[`deploy/`](deploy/README.md) ディレクトリに本番向けの自己完結型 Compose スタック（PostgreSQL 18、Redis 8、オプションの内蔵 RustFS S3 ストレージ、オプションの MCP サーバー、空 DB 時の初期管理者自動作成）を用意しています：
+
+```bash
+cd deploy
+bash init.sh          # ランダムなシークレットで .env を生成（chmod 600）
+docker compose up -d  # スタックを起動し、空 DB の場合は初期管理者を自動作成
+```
+
+外部 S3 / R2 / OSS 利用、`mcp` プロファイル有効化、リバースプロキシ設定、およびアップグレード手順（`docker compose pull && docker compose up -d`）は [`deploy/README.md`](deploy/README.md) を参照してください。
+
+#### オプション B：単体 `docker run`
 
 #### 前提条件
 

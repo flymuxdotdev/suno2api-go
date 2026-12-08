@@ -24,7 +24,7 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible={collapsible} variant={variant}>
       <SidebarHeader>
-        <AppTitle />
+        <AppTitle checkUpdates={Boolean(me)} />
       </SidebarHeader>
       <SidebarContent className='gap-3 py-2'>
         {navGroups.map((props, i) => (

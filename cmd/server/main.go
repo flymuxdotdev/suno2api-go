@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 	"github.com/flymuxdotdev/suno2api-go/internal/server"
 
@@ -34,6 +35,8 @@ var (
 	Name string
 	// Version is the version of the compiled software.
 	Version string
+	// BuildChannel identifies how this binary was distributed ("source", "container", or "binary").
+	BuildChannel = biz.BuildChannelSource
 	// flagconf is the config flag.
 	flagconf string
 
@@ -291,7 +294,7 @@ func main() {
 		}
 		return
 	case "create-superuser":
-		if err := createSuperuser(bc.Data); err != nil {
+		if err := createSuperuser(bc.Data, flag.Args()[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "create-superuser:", err)
 			os.Exit(1)
 		}
@@ -302,7 +305,10 @@ func main() {
 		os.Exit(2)
 	}
 
-	app, cleanup, err := buildApp(bc.Server, bc.Data, bc.Auth, logger)
+	app, cleanup, err := buildApp(bc.Server, bc.Data, bc.Auth, bc.Update, biz.BuildInfo{
+		Version: Version,
+		Channel: BuildChannel,
+	}, logger)
 	if err != nil {
 		panic(err)
 	}

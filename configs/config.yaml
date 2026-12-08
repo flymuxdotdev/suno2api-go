@@ -75,3 +75,13 @@ auth:
   # true wherever the console is served over HTTPS.
   cookie_secure: ${AUTH_COOKIE_SECURE:false}
   session_cookie_name: ${AUTH_SESSION_COOKIE_NAME:suno2api_session}
+update:
+  # GitHub repository ("owner/repo") checked for release updates.
+  github_repo: ${UPDATE_GITHUB_REPO:flymuxdotdev/suno2api-go}
+  # Optional GitHub token sent only to api.github.com to raise rate limits.
+  github_token: ${UPDATE_GITHUB_TOKEN:}
+  # Optional HTTP(S) or SOCKS5 proxy URL for release checks and downloads.
+  proxy_url: ${UPDATE_PROXY_URL:}
+  # Allow in-place self-update and graceful restart for standalone release
+  # binaries. Always ignored inside containers or source builds.
+  self_update_enabled: ${UPDATE_SELF_UPDATE_ENABLED:false}

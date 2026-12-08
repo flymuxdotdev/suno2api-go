@@ -232,9 +232,23 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 
 ## 部署指南
 
-### 方式一：Docker 部署（推荐）
+### 方式一：Docker Compose / Docker 部署（推荐）
 
-每次发布均会自动构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 GHCR，镜像内已打包前端 Web UI 与默认 [`configs/config.yaml`](configs/config.yaml)。
+每次发布均会自动构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 GHCR（`ghcr.io/flymuxdotdev/suno2api-go:latest` 与 `ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`），镜像内已打包前端 Web UI 与默认 [`configs/config.yaml`](configs/config.yaml)。
+
+#### 方案 A：Docker Compose 开箱一键启动（`deploy/`）
+
+[`deploy/`](deploy/README.md) 目录提供面向生产部署的完整 Compose 编排（内置 PostgreSQL 18、Redis 8、可选 RustFS S3 对象存储、可选 MCP 服务及空库自动建超管）：
+
+```bash
+cd deploy
+bash init.sh          # 生成包含随机密钥的 .env（chmod 600）
+docker compose up -d  # 启动全套服务，空库时自动初始化超管
+```
+
+外置对象存储（S3 / R2 / OSS / 七牛云）、开启 `mcp` profile、反代配置及无损升级（`docker compose pull && docker compose up -d`）详见 [`deploy/README.md`](deploy/README.md)。
+
+#### 方案 B：单容器 `docker run`
 
 #### 前置要求
 

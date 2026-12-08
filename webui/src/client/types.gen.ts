@@ -345,6 +345,15 @@ export type RegisterRequest = {
     displayName?: string;
 };
 
+export type ReleaseInfo = {
+    tagName: string;
+    name: string;
+    body: string;
+    htmlUrl: string;
+    publishedAt: string;
+    prerelease: boolean;
+};
+
 export type ResetPasswordRequest = {
     token: string;
     password: string;
@@ -478,6 +487,11 @@ export type SunoTuningSettings = {
     fileIdleRetentionSeconds: number;
 };
 
+export type SystemRestartReply = {
+    status: string;
+    message: string;
+};
+
 export type SystemSettings = {
     auth: AuthSettings;
     oidc: OidcSettings;
@@ -487,6 +501,38 @@ export type SystemSettings = {
     voice: VoiceSettings;
     sunoTuning: SunoTuningSettings;
     sunoModelMapping: SunoModelMappingSettings;
+};
+
+export type SystemUpdateInfo = {
+    currentVersion: string;
+    latestVersion: string;
+    hasUpdate: boolean;
+    /**
+     * "source", "container", or "binary".
+     */
+    buildChannel: string;
+    /**
+     * True only when build_channel == "binary", not inside a container, and
+     * update.self_update_enabled is true.
+     */
+    canSelfUpdate: boolean;
+    /**
+     * True when an update has already been installed on disk and awaits restart.
+     */
+    restartRequired: boolean;
+    cached: boolean;
+    checkedAt: string;
+    warning: string;
+    dockerImage: string;
+    mcpDockerImage: string;
+    release: ReleaseInfo;
+};
+
+export type SystemUpdateResult = {
+    previousVersion: string;
+    installedVersion: string;
+    restartRequired: boolean;
+    message: string;
 };
 
 export type TestMailSettingsRequest = {
@@ -3800,6 +3846,59 @@ export type ListSunoUsageLogsResponses = {
 };
 
 export type ListSunoUsageLogsResponse = ListSunoUsageLogsResponses[keyof ListSunoUsageLogsResponses];
+
+export type RestartSystemData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/system/restart';
+};
+
+export type RestartSystemResponses = {
+    /**
+     * OK
+     */
+    200: SystemRestartReply;
+};
+
+export type RestartSystemResponse = RestartSystemResponses[keyof RestartSystemResponses];
+
+export type CheckSystemUpdateData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Bypass the Redis cache and query GitHub immediately.
+         */
+        force?: boolean;
+    };
+    url: '/api/admin/system/update';
+};
+
+export type CheckSystemUpdateResponses = {
+    /**
+     * OK
+     */
+    200: SystemUpdateInfo;
+};
+
+export type CheckSystemUpdateResponse = CheckSystemUpdateResponses[keyof CheckSystemUpdateResponses];
+
+export type ApplySystemUpdateData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/system/update';
+};
+
+export type ApplySystemUpdateResponses = {
+    /**
+     * OK
+     */
+    200: SystemUpdateResult;
+};
+
+export type ApplySystemUpdateResponse = ApplySystemUpdateResponses[keyof ApplySystemUpdateResponses];
 
 export type ListUsersData = {
     body?: never;

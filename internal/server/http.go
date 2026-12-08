@@ -142,6 +142,9 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 	iamv1.RegisterUserServiceHTTPServer(srv, svc.User)
 	iamv1.RegisterRoleServiceHTTPServer(srv, svc.Role)
 	iamv1.RegisterSettingServiceHTTPServer(srv, svc.Setting)
+	if svc.System != nil {
+		iamv1.RegisterSystemServiceHTTPServer(srv, svc.System)
+	}
 	sunov1.RegisterSunoAccountServiceHTTPServer(srv, svc.SunoAccount)
 	sunov1.RegisterSunoGroupServiceHTTPServer(srv, svc.SunoGroup)
 	sunov1.RegisterSunoProxyServiceHTTPServer(srv, svc.SunoProxy)

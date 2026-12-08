@@ -1936,3 +1936,205 @@ var SettingService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "iam/v1/iam.proto",
 }
+
+const (
+	SystemService_CheckSystemUpdate_FullMethodName = "/iam.v1.SystemService/CheckSystemUpdate"
+	SystemService_ApplySystemUpdate_FullMethodName = "/iam.v1.SystemService/ApplySystemUpdate"
+	SystemService_RestartSystem_FullMethodName     = "/iam.v1.SystemService/RestartSystem"
+)
+
+// SystemServiceClient is the client API for SystemService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// SystemService reports running build info, checks GitHub releases, and
+// optionally updates/restarts standalone release binaries.
+type SystemServiceClient interface {
+	// CheckSystemUpdate compares the running version against the latest GitHub
+	// release (cached in Redis). Needs setting:read.
+	CheckSystemUpdate(ctx context.Context, in *CheckSystemUpdateRequest, opts ...grpc.CallOption) (*SystemUpdateInfo, error)
+	// ApplySystemUpdate downloads, verifies (SHA256SUMS.txt), and atomically
+	// replaces the running standalone binary. Needs system:update and
+	// update.self_update_enabled=true on a non-container binary build.
+	ApplySystemUpdate(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*SystemUpdateResult, error)
+	// RestartSystem triggers a graceful SIGTERM shutdown so systemd or another
+	// supervisor starts the newly installed binary after draining tasks.
+	// Needs system:update and update.self_update_enabled=true on a non-container
+	// binary build.
+	RestartSystem(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*SystemRestartReply, error)
+}
+
+type systemServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewSystemServiceClient(cc grpc.ClientConnInterface) SystemServiceClient {
+	return &systemServiceClient{cc}
+}
+
+func (c *systemServiceClient) CheckSystemUpdate(ctx context.Context, in *CheckSystemUpdateRequest, opts ...grpc.CallOption) (*SystemUpdateInfo, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SystemUpdateInfo)
+	err := c.cc.Invoke(ctx, SystemService_CheckSystemUpdate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *systemServiceClient) ApplySystemUpdate(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*SystemUpdateResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SystemUpdateResult)
+	err := c.cc.Invoke(ctx, SystemService_ApplySystemUpdate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *systemServiceClient) RestartSystem(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*SystemRestartReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SystemRestartReply)
+	err := c.cc.Invoke(ctx, SystemService_RestartSystem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SystemServiceServer is the server API for SystemService service.
+// All implementations must embed UnimplementedSystemServiceServer
+// for forward compatibility.
+//
+// SystemService reports running build info, checks GitHub releases, and
+// optionally updates/restarts standalone release binaries.
+type SystemServiceServer interface {
+	// CheckSystemUpdate compares the running version against the latest GitHub
+	// release (cached in Redis). Needs setting:read.
+	CheckSystemUpdate(context.Context, *CheckSystemUpdateRequest) (*SystemUpdateInfo, error)
+	// ApplySystemUpdate downloads, verifies (SHA256SUMS.txt), and atomically
+	// replaces the running standalone binary. Needs system:update and
+	// update.self_update_enabled=true on a non-container binary build.
+	ApplySystemUpdate(context.Context, *emptypb.Empty) (*SystemUpdateResult, error)
+	// RestartSystem triggers a graceful SIGTERM shutdown so systemd or another
+	// supervisor starts the newly installed binary after draining tasks.
+	// Needs system:update and update.self_update_enabled=true on a non-container
+	// binary build.
+	RestartSystem(context.Context, *emptypb.Empty) (*SystemRestartReply, error)
+	mustEmbedUnimplementedSystemServiceServer()
+}
+
+// UnimplementedSystemServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedSystemServiceServer struct{}
+
+func (UnimplementedSystemServiceServer) CheckSystemUpdate(context.Context, *CheckSystemUpdateRequest) (*SystemUpdateInfo, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckSystemUpdate not implemented")
+}
+func (UnimplementedSystemServiceServer) ApplySystemUpdate(context.Context, *emptypb.Empty) (*SystemUpdateResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplySystemUpdate not implemented")
+}
+func (UnimplementedSystemServiceServer) RestartSystem(context.Context, *emptypb.Empty) (*SystemRestartReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestartSystem not implemented")
+}
+func (UnimplementedSystemServiceServer) mustEmbedUnimplementedSystemServiceServer() {}
+func (UnimplementedSystemServiceServer) testEmbeddedByValue()                       {}
+
+// UnsafeSystemServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to SystemServiceServer will
+// result in compilation errors.
+type UnsafeSystemServiceServer interface {
+	mustEmbedUnimplementedSystemServiceServer()
+}
+
+func RegisterSystemServiceServer(s grpc.ServiceRegistrar, srv SystemServiceServer) {
+	// If the following call panics, it indicates UnimplementedSystemServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&SystemService_ServiceDesc, srv)
+}
+
+func _SystemService_CheckSystemUpdate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckSystemUpdateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SystemServiceServer).CheckSystemUpdate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SystemService_CheckSystemUpdate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SystemServiceServer).CheckSystemUpdate(ctx, req.(*CheckSystemUpdateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SystemService_ApplySystemUpdate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SystemServiceServer).ApplySystemUpdate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SystemService_ApplySystemUpdate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SystemServiceServer).ApplySystemUpdate(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SystemService_RestartSystem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SystemServiceServer).RestartSystem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SystemService_RestartSystem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SystemServiceServer).RestartSystem(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// SystemService_ServiceDesc is the grpc.ServiceDesc for SystemService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var SystemService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "iam.v1.SystemService",
+	HandlerType: (*SystemServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "CheckSystemUpdate",
+			Handler:    _SystemService_CheckSystemUpdate_Handler,
+		},
+		{
+			MethodName: "ApplySystemUpdate",
+			Handler:    _SystemService_ApplySystemUpdate_Handler,
+		},
+		{
+			MethodName: "RestartSystem",
+			Handler:    _SystemService_RestartSystem_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "iam/v1/iam.proto",
+}

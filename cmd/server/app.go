@@ -14,7 +14,7 @@ import (
 
 // buildApp explicitly assembles all layers (data -> biz -> service -> server)
 // and returns the Kratos application along with a LIFO cleanup function.
-func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logger *slog.Logger) (*kratos.App, func(), error) {
+func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd *conf.Update, build biz.BuildInfo, logger *slog.Logger) (*kratos.App, func(), error) {
 	d, cleanupData, err := data.NewData(confData)
 	if err != nil {
 		return nil, nil, err
@@ -81,6 +81,13 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 	settingUC.SetModelMappingStore(modelMappingStore)
 	settingUC.SetOnAuthSettingsSaved(authUC.InvalidateAuthSettingsCache)
 	healthUC := biz.NewHealthUsecase(healthRepo)
+	systemUpdateUC := biz.NewSystemUpdateUsecase(
+		build,
+		upd,
+		data.NewSystemUpdateStore(d),
+		data.NewGitHubReleaseClient(upd),
+		data.NewBinaryUpdater(),
+	)
 	captchaSolver := biz.NewCaptchaSolver(settingRepo, box, captchaProvider)
 
 	sunoProxyUC, err := biz.NewSunoProxyUsecase(sunoProxyRepo, sunoProxyProber, auth)
@@ -141,6 +148,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, log
 		User:          service.NewUserService(userUC),
 		Role:          service.NewRoleService(roleUC),
 		Setting:       service.NewSettingService(settingUC),
+		System:        service.NewSystemService(systemUpdateUC),
 		Health:        service.NewHealthService(healthUC),
 		SunoAccount:   service.NewSunoAccountService(sunoAccountUC, sunoGatewayUC, ipResolver),
 		SunoGroup:     service.NewSunoGroupService(sunoGroupUC),

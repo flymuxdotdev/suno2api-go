@@ -1119,6 +1119,67 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/suno.v1.ListSunoUsageLogsReply'
+    /api/admin/system/restart:
+        post:
+            tags:
+                - SystemService
+            description: |-
+                RestartSystem triggers a graceful SIGTERM shutdown so systemd or another
+                 supervisor starts the newly installed binary after draining tasks.
+                 Needs system:update and update.self_update_enabled=true on a non-container
+                 binary build.
+            operationId: SystemService_RestartSystem
+            requestBody:
+                content:
+                    application/json: {}
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.SystemRestartReply'
+    /api/admin/system/update:
+        get:
+            tags:
+                - SystemService
+            description: |-
+                CheckSystemUpdate compares the running version against the latest GitHub
+                 release (cached in Redis). Needs setting:read.
+            operationId: SystemService_CheckSystemUpdate
+            parameters:
+                - name: force
+                  in: query
+                  description: Bypass the Redis cache and query GitHub immediately.
+                  schema:
+                    type: boolean
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.SystemUpdateInfo'
+        post:
+            tags:
+                - SystemService
+            description: |-
+                ApplySystemUpdate downloads, verifies (SHA256SUMS.txt), and atomically
+                 replaces the running standalone binary. Needs system:update and
+                 update.self_update_enabled=true on a non-container binary build.
+            operationId: SystemService_ApplySystemUpdate
+            requestBody:
+                content:
+                    application/json: {}
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/iam.v1.SystemUpdateResult'
     /api/admin/users:
         get:
             tags:
@@ -2787,6 +2848,22 @@ components:
                     description: 8 to 128 characters.
                 displayName:
                     type: string
+        iam.v1.ReleaseInfo:
+            type: object
+            properties:
+                tagName:
+                    type: string
+                name:
+                    type: string
+                body:
+                    type: string
+                htmlUrl:
+                    type: string
+                publishedAt:
+                    type: string
+                    format: date-time
+                prerelease:
+                    type: boolean
         iam.v1.ResetPasswordRequest:
             required:
                 - token
@@ -2978,6 +3055,13 @@ components:
                          long (seconds; 0 = keep files until they are deleted, the default,
                          otherwise 86400..315360000).
                     format: int32
+        iam.v1.SystemRestartReply:
+            type: object
+            properties:
+                status:
+                    type: string
+                message:
+                    type: string
         iam.v1.SystemSettings:
             type: object
             properties:
@@ -2997,6 +3081,50 @@ components:
                     $ref: '#/components/schemas/iam.v1.SunoTuningSettings'
                 sunoModelMapping:
                     $ref: '#/components/schemas/iam.v1.SunoModelMappingSettings'
+        iam.v1.SystemUpdateInfo:
+            type: object
+            properties:
+                currentVersion:
+                    type: string
+                latestVersion:
+                    type: string
+                hasUpdate:
+                    type: boolean
+                buildChannel:
+                    type: string
+                    description: '"source", "container", or "binary".'
+                canSelfUpdate:
+                    type: boolean
+                    description: |-
+                        True only when build_channel == "binary", not inside a container, and
+                         update.self_update_enabled is true.
+                restartRequired:
+                    type: boolean
+                    description: True when an update has already been installed on disk and awaits restart.
+                cached:
+                    type: boolean
+                checkedAt:
+                    type: string
+                    format: date-time
+                warning:
+                    type: string
+                dockerImage:
+                    type: string
+                mcpDockerImage:
+                    type: string
+                release:
+                    $ref: '#/components/schemas/iam.v1.ReleaseInfo'
+        iam.v1.SystemUpdateResult:
+            type: object
+            properties:
+                previousVersion:
+                    type: string
+                installedVersion:
+                    type: string
+                restartRequired:
+                    type: boolean
+                message:
+                    type: string
         iam.v1.TestMailSettingsRequest:
             type: object
             properties:
@@ -5751,5 +5879,9 @@ tags:
          it and allowing remixes; liking it; the library, its search and its liked
          songs; playlists; workspaces. The account's own identity and usage are the
          gateway's to read, not the client's.
+    - name: SystemService
+      description: |-
+        SystemService reports running build info, checks GitHub releases, and
+         optionally updates/restarts standalone release binaries.
     - name: UserService
       description: UserService manages accounts. Needs user:read / user:create / user:update.

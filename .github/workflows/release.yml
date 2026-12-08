@@ -161,7 +161,7 @@ jobs:
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
               -tags embedwebui,aacfdk \
               -trimpath \
-              -ldflags "-s -w -X main.Version=${TAG}" \
+              -ldflags "-s -w -X main.Version=${TAG} -X main.BuildChannel=binary" \
               -o "${STAGE}/${BIN}" ./cmd/server
             cp configs/config.yaml "${STAGE}/configs/config.yaml"
             cp LICENSE NOTICE "${STAGE}/"

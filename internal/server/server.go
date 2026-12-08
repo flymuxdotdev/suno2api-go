@@ -11,6 +11,7 @@ type Services struct {
 	User          *service.UserService
 	Role          *service.RoleService
 	Setting       *service.SettingService
+	System        *service.SystemService
 	Health        *service.HealthService
 	SunoAccount   *service.SunoAccountService
 	SunoGroup     *service.SunoGroupService

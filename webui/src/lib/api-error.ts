@@ -78,6 +78,14 @@ const MESSAGES: Record<string, string> = {
   role_in_use: msg('This role is still assigned to users.'),
   cannot_disable_self: msg("You can't disable your own account."),
   last_superadmin: msg('At least one active super administrator must remain.'),
+  self_update_disabled: msg(
+    'In-place self-update is disabled for this deployment.'
+  ),
+  update_in_progress: msg('A system update is already in progress.'),
+  no_update_available: msg('Already running the latest version.'),
+  update_failed: msg(
+    'The system update failed. Check server logs for details.'
+  ),
   suno_account_not_found: msg('This Suno account no longer exists.'),
   suno_token_refresh_failed: msg(
     'Could not refresh the Suno token. Re-import the account credentials if the token was revoked.'

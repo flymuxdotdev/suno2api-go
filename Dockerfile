@@ -21,7 +21,7 @@ COPY . .
 COPY --from=webui /src/internal/server/webui/dist ./internal/server/webui/dist
 # aacfdk: the AAC decoders of voice cloning, which every build carries
 # (see GO_TAG in the Makefile).
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags embedwebui,aacfdk -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o /out/server ./cmd/server
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags embedwebui,aacfdk -trimpath -ldflags "-s -w -X main.Version=$VERSION -X main.BuildChannel=container" -o /out/server ./cmd/server
 
 FROM debian:stable-slim
 
