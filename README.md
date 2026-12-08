@@ -141,23 +141,46 @@ Suno2API ships a standalone, stateless **Streamable HTTP** MCP server ([`cmd/mcp
   - `direct` *(30 tools)* — Adds 12 direct `suno2api-go` tools: `audio-retrieve`, `audio-wait`, `audio-analysis`, `audio-lyrics-alignment`, `audio-waveform`, `file-create`, `file-retrieve`, `audio-upload`, `midi-upload`, `voice-retrieve`, `voice-phrase`, `voice-create`.
   - Also includes a `getting-started` prompt guiding agents through `audio-create` → `task-wait` → follow-up/download.
 
-### Start the MCP Server
+### Deploy the MCP Server
 
-**Docker:**
+Pre-built multi-architecture images (`linux/amd64`, `linux/arm64`) are published to GHCR on each release (`ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`), and pre-built binaries (`suno2api-mcp_<version>_<os>_<arch>`) are attached to [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases).
+
+**Option 1: Docker (Recommended):**
 
 ```bash
-docker build -f Dockerfile.mcp -t suno2api-mcp .
+docker pull ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 
+# Direct mode (against suno2api-go, 30 tools)
 docker run -d --name suno2api-mcp \
+  --restart unless-stopped \
   -p 8090:8090 \
-  -e SUNO2API_MCP_UPSTREAM_URL='http://suno2api:8000' \
+  -e SUNO2API_MCP_UPSTREAM_URL='https://suno.example.com' \
   -e SUNO2API_MCP_PROFILE='direct' \
-  suno2api-mcp
+  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
+
+# Or gateway mode (against a New API relay with plugins/new-api installed, 18 tools)
+docker run -d --name suno2api-mcp \
+  --restart unless-stopped \
+  -p 8090:8090 \
+  -e SUNO2API_MCP_UPSTREAM_URL='https://new-api.example.com/suno2api' \
+  -e SUNO2API_MCP_PROFILE='gateway' \
+  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 ```
 
-**From Source:**
+**Option 2: Pre-built Binary:**
 
 ```bash
+tar -xzf suno2api-mcp_<version>_linux_amd64.tar.gz
+
+SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
+SUNO2API_MCP_PROFILE='direct' \
+./suno2api-mcp
+```
+
+**Option 3: Build from Source:**
+
+```bash
+# Local binary (or build image via `docker build -f Dockerfile.mcp -t suno2api-mcp .`)
 make build-mcp
 
 SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
@@ -165,7 +188,7 @@ SUNO2API_MCP_PROFILE='direct' \
 ./bin/suno2api-mcp
 ```
 
-The MCP endpoint listens on `http://127.0.0.1:8090/mcp` and exposes a health probe at `GET /health` (CLI: `./bin/suno2api-mcp healthcheck`).
+The MCP endpoint listens on `http://127.0.0.1:8090/mcp` and exposes a health probe at `GET /health` (CLI: `./suno2api-mcp healthcheck`). When exposing behind Nginx/Caddy, disable proxy response buffering for `/mcp` so Streamable HTTP responses stream cleanly.
 
 ### Connect an MCP Client
 
@@ -200,7 +223,7 @@ All options can be passed as environment variables or CLI flags (run `./bin/suno
 | `SUNO2API_MCP_ADDR` | `:8090` | HTTP listen address |
 | `SUNO2API_MCP_PATH` | `/mcp` | Streamable HTTP MCP endpoint path |
 | `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | Upstream `/v0/` base URL (`suno2api-go` or New API relay) |
-| `SUNO2API_MCP_PROFILE` | `gateway` | Tool profile: `gateway` (18 tools) or `direct` (29 tools) |
+| `SUNO2API_MCP_PROFILE` | `gateway` | Tool profile: `gateway` (18 tools) or `direct` (30 tools) |
 | `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | Max wait duration and polling interval for `task-wait` / `audio-wait` |
 | `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | Require `Authorization: Bearer` on all MCP HTTP calls including `initialize` and `tools/list` |
 | `SUNO2API_MCP_CORS_ORIGINS` | `*` | Allowed CORS origins (`*`, comma-separated list, or empty to disable) |
@@ -255,7 +278,7 @@ docker run -d --name suno2api \
 
 ### Method 2: Pre-built Binaries
 
-Download the archive for your platform (`linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`), the companion Chrome Cookie Exporter extension (`.crx` / `.zip`), and the New API task plugin (`.js` / `.zip`) from [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases).
+Download the server or MCP archive for your platform (`suno2api_*` / `suno2api-mcp_*` for `linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`), the companion Chrome Cookie Exporter extension (`.crx` / `.zip`), and the New API task plugin (`.js` / `.zip`) from [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases).
 
 ```bash
 tar -xzf suno2api_<version>_linux_amd64.tar.gz

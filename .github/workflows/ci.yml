@@ -195,7 +195,8 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      - uses: docker/build-push-action@v6
+      - name: Build server image
+        uses: docker/build-push-action@v6
         with:
           context: .
           push: false
@@ -204,3 +205,15 @@ jobs:
             GOPROXY=https://proxy.golang.org,direct
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Build MCP image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.mcp
+          push: false
+          build-args: |
+            VERSION=${{ github.sha }}
+            GOPROXY=https://proxy.golang.org,direct
+          cache-from: type=gha,scope=mcp
+          cache-to: type=gha,mode=max,scope=mcp

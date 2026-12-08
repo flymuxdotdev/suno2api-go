@@ -141,23 +141,46 @@ Suno2API には `/v0/` ゲートウェイ前段で動作するスタンドアロ
   - `direct` *（30 ツール）* — `suno2api-go` 直結専用の 12 ツールを追加：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`、`voice-create`。
   - `audio-create` → `task-wait` → 後続編集/ダウンロードの手順を案内する `getting-started` プロンプトも内蔵しています。
 
-### MCP サーバーの起動
+### MCP サーバーのデプロイ
 
-**Docker の場合：**
+各リリースでマルチアーキテクチャイメージ（`linux/amd64`、`linux/arm64`）が GHCR（`ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`）に公開され、[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) にはビルド済みバイナリ（`suno2api-mcp_<version>_<os>_<arch>`）も添付されます。
+
+**方法 1：Docker（推奨）：**
 
 ```bash
-docker build -f Dockerfile.mcp -t suno2api-mcp .
+docker pull ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 
+# direct モード（suno2api-go へ直接接続、30 ツール）
 docker run -d --name suno2api-mcp \
+  --restart unless-stopped \
   -p 8090:8090 \
-  -e SUNO2API_MCP_UPSTREAM_URL='http://suno2api:8000' \
+  -e SUNO2API_MCP_UPSTREAM_URL='https://suno.example.com' \
   -e SUNO2API_MCP_PROFILE='direct' \
-  suno2api-mcp
+  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
+
+# gateway モード（plugins/new-api 導入済み New API 中継へ接続、18 ツール）
+docker run -d --name suno2api-mcp \
+  --restart unless-stopped \
+  -p 8090:8090 \
+  -e SUNO2API_MCP_UPSTREAM_URL='https://new-api.example.com/suno2api' \
+  -e SUNO2API_MCP_PROFILE='gateway' \
+  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 ```
 
-**ソースからビルドして起動する場合：**
+**方法 2：ビルド済みバイナリ：**
 
 ```bash
+tar -xzf suno2api-mcp_<version>_linux_amd64.tar.gz
+
+SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
+SUNO2API_MCP_PROFILE='direct' \
+./suno2api-mcp
+```
+
+**方法 3：ソースからビルド：**
+
+```bash
+# ローカルビルド（イメージを自作する場合は `docker build -f Dockerfile.mcp -t suno2api-mcp .`）
 make build-mcp
 
 SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
@@ -165,7 +188,7 @@ SUNO2API_MCP_PROFILE='direct' \
 ./bin/suno2api-mcp
 ```
 
-MCP エンドポイントは `http://127.0.0.1:8090/mcp` で待ち受け、`GET /health` でヘルスチェックを提供します（CLI：`./bin/suno2api-mcp healthcheck`）。
+MCP エンドポイントは `http://127.0.0.1:8090/mcp` で待ち受け、`GET /health` でヘルスチェックを提供します（CLI：`./suno2api-mcp healthcheck`）。Nginx や Caddy などのリバースプロキシ経由で公開する場合は、Streamable HTTP が途切れないよう `/mcp` のレスポンスバッファリングを無効にしてください。
 
 ### MCP クライアントからの接続
 
@@ -200,7 +223,7 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 | `SUNO2API_MCP_ADDR` | `:8090` | HTTP 待受アドレス |
 | `SUNO2API_MCP_PATH` | `/mcp` | Streamable HTTP MCP エンドポイントパス |
 | `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | 上流 `/v0/` ベース URL（`suno2api-go` または New API 中継） |
-| `SUNO2API_MCP_PROFILE` | `gateway` | ツールプロファイル：`gateway`（18 ツール）または `direct`（29 ツール） |
+| `SUNO2API_MCP_PROFILE` | `gateway` | ツールプロファイル：`gateway`（18 ツール）または `direct`（30 ツール） |
 | `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | `task-wait` / `audio-wait` の最大待機時間とポーリング間隔 |
 | `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | `initialize` や `tools/list` を含むすべての MCP HTTP リクエストで `Authorization: Bearer` を必須にする |
 | `SUNO2API_MCP_CORS_ORIGINS` | `*` | 許可する CORS オリジン（`*`、カンマ区切り、空で無効化） |
@@ -255,7 +278,7 @@ docker run -d --name suno2api \
 
 ### 方法 2：ビルド済みバイナリ
 
-[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) から対象プラットフォームのアーカイブ（`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）、Chrome Cookie エクスポート拡張機能（`.crx` / `.zip`）、および New API タスクプラグイン（`.js` / `.zip`）をダウンロードできます。
+[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) から対象プラットフォームのサーバー / MCP アーカイブ（`suno2api_*` / `suno2api-mcp_*`：`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）、Chrome Cookie エクスポート拡張機能（`.crx` / `.zip`）、および New API タスクプラグイン（`.js` / `.zip`）をダウンロードできます。
 
 ```bash
 tar -xzf suno2api_<version>_linux_amd64.tar.gz
