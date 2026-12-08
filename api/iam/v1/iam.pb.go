@@ -2000,9 +2000,13 @@ type OidcSettings struct {
 	// with a password, through the emergency link.
 	PasswordLoginDisabled bool `protobuf:"varint,11,opt,name=password_login_disabled,json=passwordLoginDisabled,proto3" json:"password_login_disabled,omitempty"`
 	// The redirect URI to register at the provider.
-	RedirectUrl   string `protobuf:"bytes,12,opt,name=redirect_url,json=redirectUrl,proto3" json:"redirect_url,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RedirectUrl string `protobuf:"bytes,12,opt,name=redirect_url,json=redirectUrl,proto3" json:"redirect_url,omitempty"`
+	// Let a first sign-in without a provider-verified email create an account
+	// (requires auto_create_users). The account gets a placeholder address
+	// instead of the claimed one, which is never linked or occupied.
+	AllowUnverifiedEmail bool `protobuf:"varint,13,opt,name=allow_unverified_email,json=allowUnverifiedEmail,proto3" json:"allow_unverified_email,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *OidcSettings) Reset() {
@@ -2117,6 +2121,13 @@ func (x *OidcSettings) GetRedirectUrl() string {
 		return x.RedirectUrl
 	}
 	return ""
+}
+
+func (x *OidcSettings) GetAllowUnverifiedEmail() bool {
+	if x != nil {
+		return x.AllowUnverifiedEmail
+	}
+	return false
 }
 
 type OidcTestResult struct {
@@ -3894,7 +3905,7 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x18email_verify_ttl_seconds\x18\x05 \x01(\x05R\x15emailVerifyTtlSeconds\x12;\n" +
 	"\x1apassword_reset_ttl_seconds\x18\x06 \x01(\x05R\x17passwordResetTtlSeconds\x12\x1f\n" +
 	"\venable_docs\x18\a \x01(\bR\n" +
-	"enableDocs\"\xdb\x03\n" +
+	"enableDocs\"\x91\x04\n" +
 	"\fOidcSettings\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12!\n" +
 	"\fbutton_label\x18\x02 \x01(\tR\vbuttonLabel\x12\x16\n" +
@@ -3908,7 +3919,8 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x15allowed_email_domains\x18\n" +
 	" \x03(\tR\x13allowedEmailDomains\x126\n" +
 	"\x17password_login_disabled\x18\v \x01(\bR\x15passwordLoginDisabled\x12&\n" +
-	"\fredirect_url\x18\f \x01(\tB\x03\xe0A\x03R\vredirectUrl\"\xb1\x01\n" +
+	"\fredirect_url\x18\f \x01(\tB\x03\xe0A\x03R\vredirectUrl\x124\n" +
+	"\x16allow_unverified_email\x18\r \x01(\bR\x14allowUnverifiedEmail\"\xb1\x01\n" +
 	"\x0eOidcTestResult\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x125\n" +
 	"\x16authorization_endpoint\x18\x02 \x01(\tR\x15authorizationEndpoint\x12%\n" +

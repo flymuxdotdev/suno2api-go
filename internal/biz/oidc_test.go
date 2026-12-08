@@ -151,6 +151,7 @@ func TestSaveOIDC_RequiresSuperForSensitiveFieldsAndTestOIDC(t *testing.T) {
 		"auto_create_users":       {OIDCSettings: func() OIDCSettings { s := initial; s.AutoCreateUsers = true; return s }()},
 		"default_role_id":         {OIDCSettings: func() OIDCSettings { s := initial; s.DefaultRoleID = &roleID; return s }()},
 		"password_login_disabled": {OIDCSettings: func() OIDCSettings { s := initial; s.PasswordLoginDisabled = true; return s }()},
+		"allow_unverified_email":  {OIDCSettings: func() OIDCSettings { s := initial; s.AllowUnverifiedEmail = true; return s }()},
 		"scopes":                  {OIDCSettings: func() OIDCSettings { s := initial; s.Scopes = []string{"profile"}; return s }()},
 	}
 	for name, in := range sensitiveCases {
@@ -180,6 +181,18 @@ func TestSaveOIDC_RequiresSuperForSensitiveFieldsAndTestOIDC(t *testing.T) {
 	}
 	if saved.ClientSecretSealed != initial.ClientSecretSealed {
 		t.Fatal("expected ClientSecretSealed to be preserved when issuer changes without new secret")
+	}
+
+	// AllowUnverifiedEmail requires AutoCreateUsers even for super admin.
+	if _, err := uc.SaveOIDC(superCtx, OIDCSettingsInput{
+		OIDCSettings: OIDCSettings{
+			Issuer:               "https://new.example.com",
+			ClientID:             "old-client",
+			AutoCreateUsers:      false,
+			AllowUnverifiedEmail: true,
+		},
+	}); err == nil {
+		t.Fatal("expected validation error when AllowUnverifiedEmail is true without AutoCreateUsers")
 	}
 
 	// ErrOIDCDiscoveryFailed must never reflect raw upstream HTTP body.
@@ -259,5 +272,149 @@ func TestOIDCUserRefusesUnverifiedLocalAndAnyPermission(t *testing.T) {
 	}
 	if len(keys.deletedAllFor) != 1 || keys.deletedAllFor[0] != plainVerifiedUser.ID {
 		t.Fatalf("deleted admin API keys for = %v; want [%s]", keys.deletedAllFor, plainVerifiedUser.ID)
+	}
+}
+
+func TestOIDCUserAllowUnverifiedEmail(t *testing.T) {
+	now := time.Now()
+	unverifiedLocal := &User{
+		ID:     uuid.New(),
+		Email:  "unverified-local@example.com",
+		Status: UserActive,
+		Roles:  []*Role{{Code: RoleUser}},
+	}
+	privilegedUser := &User{
+		ID:              uuid.New(),
+		Email:           "viewer@example.com",
+		Status:          UserActive,
+		EmailVerifiedAt: &now,
+		Roles:           []*Role{{Code: "viewer", Permissions: []string{PermUsageRead}}},
+	}
+	plainVerifiedUser := &User{
+		ID:              uuid.New(),
+		Email:           "plain@example.com",
+		Status:          UserActive,
+		EmailVerifiedAt: &now,
+		Roles:           []*Role{{Code: RoleUser}},
+	}
+	defaultRole := &Role{ID: uuid.New(), Code: RoleUser, Name: "User"}
+
+	users := &fakeUserRepo{
+		byEmail: map[string]*User{
+			unverifiedLocal.Email:   unverifiedLocal,
+			privilegedUser.Email:    privilegedUser,
+			plainVerifiedUser.Email: plainVerifiedUser,
+		},
+	}
+	roles := &fakeRoleRepo{
+		byCode: map[string]*Role{RoleUser: defaultRole},
+	}
+	state := &fakeAuthStateRepo{}
+	keys := &fakeAdminAPIKeyRepo{}
+	uc := NewAuthUsecase(users, roles, nil, state, keys, nil, nil, nil)
+
+	// Default (AllowUnverifiedEmail=false) rejects unverified email.
+	strict := &OIDCSettings{Issuer: "https://idp.example.com", AutoCreateUsers: true}
+	if _, err := uc.oidcUser(context.Background(), strict, &OIDCIdentity{
+		Subject: "sub-strict", Email: "new@example.com", EmailVerified: false,
+	}); !errors.Is(err, ErrSSOEmailUnverified) {
+		t.Fatalf("strict mode unverified: err = %v, want ErrSSOEmailUnverified", err)
+	}
+
+	// Without AutoCreateUsers there is nothing an unverified email can do:
+	// it never links, even to a plain verified account with that address.
+	noCreate := &OIDCSettings{Issuer: "https://idp.example.com", AllowUnverifiedEmail: true}
+	if _, err := uc.oidcUser(context.Background(), noCreate, &OIDCIdentity{
+		Subject: "sub-nocreate", Email: plainVerifiedUser.Email, EmailVerified: false,
+	}); !errors.Is(err, ErrSSONoAccount) {
+		t.Fatalf("allow unverified without auto-create: err = %v, want ErrSSONoAccount", err)
+	}
+
+	relaxed := &OIDCSettings{
+		Issuer:               "https://idp.example.com",
+		AutoCreateUsers:      true,
+		AllowedEmailDomains:  []string{"example.com"},
+		AllowUnverifiedEmail: true,
+	}
+
+	// Empty email is still rejected even when AllowUnverifiedEmail is on.
+	if _, err := uc.oidcUser(context.Background(), relaxed, &OIDCIdentity{
+		Subject: "sub-empty", Email: "", EmailVerified: false,
+	}); !errors.Is(err, ErrSSOEmailUnverified) {
+		t.Fatalf("empty email: err = %v, want ErrSSOEmailUnverified", err)
+	}
+
+	// Domain allowlist still applies.
+	if _, err := uc.oidcUser(context.Background(), relaxed, &OIDCIdentity{
+		Subject: "sub-domain", Email: "eve@other.org", EmailVerified: false,
+	}); !errors.Is(err, ErrSSODomainDenied) {
+		t.Fatalf("disallowed domain: err = %v, want ErrSSODomainDenied", err)
+	}
+
+	// An unverified claim never touches an existing account with that
+	// address (plain, unverified or privileged): the sign-in gets its own
+	// account under a placeholder address.
+	for name, email := range map[string]string{
+		"privileged":       privilegedUser.Email,
+		"unverified local": unverifiedLocal.Email,
+		"plain verified":   plainVerifiedUser.Email,
+	} {
+		got, err := uc.oidcUser(context.Background(), relaxed, &OIDCIdentity{
+			Subject: "sub-existing-" + name, Email: email, EmailVerified: false,
+		})
+		if err != nil {
+			t.Fatalf("existing %s account with unverified IdP claim: %v", name, err)
+		}
+		if got.Email == email || !strings.HasSuffix(got.Email, OIDCPlaceholderEmailDomain) || got.EmailVerifiedAt != nil {
+			t.Fatalf("existing %s account: got email %q verified=%v, want an unverified placeholder", name, got.Email, got.EmailVerifiedAt)
+		}
+	}
+	if users.addedIdentity || len(state.revokedKeepHashes) != 0 || len(keys.deletedAllFor) != 0 {
+		t.Fatalf("existing account mutated by an unverified claim: added=%v revoked=%v keys=%v",
+			users.addedIdentity, state.revokedKeepHashes, keys.deletedAllFor)
+	}
+
+	// Verified IdP claim still auto-links a plain verified local user normally.
+	got, err := uc.oidcUser(context.Background(), relaxed, &OIDCIdentity{
+		Subject: "sub-plain-ver", Email: plainVerifiedUser.Email, EmailVerified: true,
+	})
+	if err != nil || got.ID != plainVerifiedUser.ID || !users.addedIdentity {
+		t.Fatalf("plain verified user auto-link with verified claim = %v, %v, added=%v", got, err, users.addedIdentity)
+	}
+	if len(state.revokedKeepHashes) != 1 || state.revokedKeepHashes[0] != "" {
+		t.Fatalf("revoked session keep hashes = %v; want all revoked", state.revokedKeepHashes)
+	}
+	if len(keys.deletedAllFor) != 1 || keys.deletedAllFor[0] != plainVerifiedUser.ID {
+		t.Fatalf("deleted admin API keys for = %v; want [%s]", keys.deletedAllFor, plainVerifiedUser.ID)
+	}
+
+	// A new account from an unverified claim: placeholder address, stable
+	// per identity, distinct between identities, never marked verified. The
+	// claimed address is only kept as the display name when there is none.
+	unv := &OIDCIdentity{Subject: "sub-new-unv", Email: "New-Unv@example.com", EmailVerified: false}
+	createdUnverified, err := uc.oidcUser(context.Background(), relaxed, unv)
+	if err != nil {
+		t.Fatalf("create unverified user: %v", err)
+	}
+	if createdUnverified.Email != oidcPlaceholderEmail(relaxed.Issuer, unv.Subject) ||
+		!strings.HasSuffix(createdUnverified.Email, OIDCPlaceholderEmailDomain) ||
+		createdUnverified.EmailVerifiedAt != nil ||
+		createdUnverified.DisplayName != "new-unv@example.com" {
+		t.Fatalf("unverified SSO user = %+v, want unverified placeholder address named after the claim", createdUnverified)
+	}
+	if oidcPlaceholderEmail(relaxed.Issuer, "other-sub") == createdUnverified.Email ||
+		oidcPlaceholderEmail("https://other.example.com", unv.Subject) == createdUnverified.Email {
+		t.Fatal("placeholder address is not unique to the identity")
+	}
+
+	// Auto-created user from verified IdP claim DOES stamp EmailVerifiedAt.
+	createdVerified, err := uc.oidcUser(context.Background(), relaxed, &OIDCIdentity{
+		Subject: "sub-new-ver", Email: "new-ver@example.com", EmailVerified: true, Name: "New Verified",
+	})
+	if err != nil {
+		t.Fatalf("create verified user: %v", err)
+	}
+	if createdVerified.EmailVerifiedAt == nil {
+		t.Fatal("verified SSO user should have EmailVerifiedAt set")
 	}
 }

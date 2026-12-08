@@ -580,6 +580,10 @@ message OidcSettings {
   bool password_login_disabled = 11;
   // The redirect URI to register at the provider.
   string redirect_url = 12 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Let a first sign-in without a provider-verified email create an account
+  // (requires auto_create_users). The account gets a placeholder address
+  // instead of the claimed one, which is never linked or occupied.
+  bool allow_unverified_email = 13;
 }
 
 message OidcTestResult {

@@ -29,6 +29,7 @@ const SAVED: OidcSettings = {
   defaultRoleId: '',
   allowedEmailDomains: ['example.com'],
   passwordLoginDisabled: false,
+  allowUnverifiedEmail: false,
   redirectUrl: 'https://console.example.com/auth/oidc/callback',
 }
 
@@ -63,6 +64,34 @@ describe('OidcSettingsForm', () => {
       defaultRoleId: '',
       scopes: ['profile', 'email'],
       allowedEmailDomains: ['example.com', 'example.org'],
+      allowUnverifiedEmail: false,
+    })
+  })
+
+  it('unlocks Require verified email only when auto-create is on', async () => {
+    const screen = await render(
+      withQueryClient(<OidcSettingsForm settings={SAVED} readOnly={false} />)
+    )
+    const verifySwitch = screen.getByRole('switch', {
+      name: /Require verified email/,
+    })
+    await expect.element(verifySwitch).toBeChecked()
+    await expect.element(verifySwitch).toBeDisabled()
+
+    await userEvent.click(
+      screen.getByRole('switch', { name: /Create accounts on first sign-in/ })
+    )
+    await expect.element(verifySwitch).toBeEnabled()
+    await userEvent.click(verifySwitch)
+    await expect.element(verifySwitch).not.toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await vi.waitFor(() =>
+      expect(sdk.updateOidcSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.updateOidcSettings.mock.calls[0][0].body).toMatchObject({
+      autoCreateUsers: true,
+      allowUnverifiedEmail: true,
     })
   })
 

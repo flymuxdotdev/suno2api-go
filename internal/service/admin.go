@@ -775,6 +775,7 @@ func convertOidcSettings(req *v1.OidcSettings) (biz.OIDCSettingsInput, error) {
 			AutoCreateUsers:       req.GetAutoCreateUsers(),
 			AllowedEmailDomains:   req.GetAllowedEmailDomains(),
 			PasswordLoginDisabled: req.GetPasswordLoginDisabled(),
+			AllowUnverifiedEmail:  req.GetAllowUnverifiedEmail(),
 		},
 		ClientSecret: req.GetClientSecret(),
 	}
@@ -801,6 +802,7 @@ func (s *SettingService) oidcReply(ctx context.Context, o biz.OIDCSettings) *v1.
 		AllowedEmailDomains:   o.AllowedEmailDomains,
 		PasswordLoginDisabled: o.PasswordLoginDisabled,
 		RedirectUrl:           s.uc.OIDCRedirectURL(ctx),
+		AllowUnverifiedEmail:  o.AllowUnverifiedEmail,
 	}
 	if r.Scopes == nil {
 		r.Scopes = []string{}

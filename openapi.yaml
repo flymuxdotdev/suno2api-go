@@ -2852,6 +2852,12 @@ components:
                     readOnly: true
                     type: string
                     description: The redirect URI to register at the provider.
+                allowUnverifiedEmail:
+                    type: boolean
+                    description: |-
+                        Let a first sign-in without a provider-verified email create an account
+                         (requires auto_create_users). The account gets a placeholder address
+                         instead of the claimed one, which is never linked or occupied.
             description: OidcSettings is the one OpenID Connect provider users can sign in with.
         iam.v1.OidcTestResult:
             type: object

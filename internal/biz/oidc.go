@@ -2,7 +2,9 @@ package biz
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -65,6 +67,7 @@ type OIDCSettings struct {
 	DefaultRoleID         *uuid.UUID `json:"default_role_id,omitempty"`
 	AllowedEmailDomains   []string   `json:"allowed_email_domains"`
 	PasswordLoginDisabled bool       `json:"password_login_disabled"`
+	AllowUnverifiedEmail  bool       `json:"allow_unverified_email"`
 }
 
 // Complete: everything a sign-in needs is set.
@@ -314,6 +317,11 @@ func (uc *AuthUsecase) FinishOIDC(ctx context.Context, cb OIDCCallback, previous
 // oidcUser finds the account for a verified identity: the linked one, or
 // one with the same verified email (then linked), or a new one when the
 // settings allow it.
+//
+// An email the provider did not verify is never used as an account's
+// address: with AllowUnverifiedEmail the new account gets a placeholder
+// address derived from the identity instead. So such a claim can neither
+// link an existing account nor occupy somebody else's address.
 func (uc *AuthUsecase) oidcUser(ctx context.Context, s *OIDCSettings, id *OIDCIdentity) (*User, error) {
 	user, err := uc.users.GetByIdentity(ctx, s.Issuer, id.Subject)
 	if err == nil {
@@ -323,46 +331,36 @@ func (uc *AuthUsecase) oidcUser(ctx context.Context, s *OIDCSettings, id *OIDCId
 		return nil, err
 	}
 
-	email := normalizeEmail(id.Email)
-	if email == "" || !id.EmailVerified {
+	claimed := normalizeEmail(id.Email)
+	if claimed == "" || (!id.EmailVerified && !s.AllowUnverifiedEmail) {
 		return nil, ErrSSOEmailUnverified
 	}
-	if !s.domainAllowed(email) {
+	if !s.domainAllowed(claimed) {
 		return nil, ErrSSODomainDenied
 	}
-	link := UserIdentity{Issuer: s.Issuer, Subject: id.Subject, Email: email}
+	link := UserIdentity{Issuer: s.Issuer, Subject: id.Subject, Email: claimed}
+	name := strings.TrimSpace(id.Name)
 
-	user, err = uc.users.GetByEmail(ctx, email)
-	switch {
-	case err == nil:
-		// Never auto-link accounts that hold any permission, nor unverified
-		// local accounts (which an attacker could have pre-registered).
-		if isPrivilegedForSSOAutoLink(accessOf(user.Roles)) {
-			return nil, ErrSSOAutoLinkForbidden
+	email := claimed
+	var emailVerifiedAt *time.Time
+	if id.EmailVerified {
+		now := time.Now()
+		emailVerifiedAt = &now
+		user, err = uc.users.GetByEmail(ctx, email)
+		if err == nil {
+			return uc.linkOIDCUser(ctx, user, link)
 		}
-		if !user.EmailVerified() {
-			return nil, ErrSSOUnverifiedAutoLink
-		}
-		if err := uc.users.AddIdentity(ctx, user.ID, link); err != nil {
+		if !errors.Is(err, ErrUserNotFound) {
 			return nil, err
 		}
-		// Revoke any pre-existing sessions and personal admin API keys on the
-		// linked local account so credentials created prior to SSO linking
-		// cannot persist across identity binding.
-		if uc.state != nil {
-			if err := uc.state.RevokeSessions(ctx, user.ID, ""); err != nil {
-				return nil, err
-			}
+	} else {
+		email = oidcPlaceholderEmail(s.Issuer, id.Subject)
+		if name == "" {
+			// The only hint an administrator has of who this is.
+			name = claimed
 		}
-		if uc.keys != nil {
-			if err := uc.keys.DeleteAllByUser(ctx, user.ID); err != nil {
-				return nil, err
-			}
-		}
-		return user, nil
-	case !errors.Is(err, ErrUserNotFound):
-		return nil, err
-	case !s.AutoCreateUsers:
+	}
+	if !s.AutoCreateUsers {
 		return nil, ErrSSONoAccount
 	}
 
@@ -370,8 +368,6 @@ func (uc *AuthUsecase) oidcUser(ctx context.Context, s *OIDCSettings, id *OIDCId
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
-	name := strings.TrimSpace(id.Name)
 	if r := []rune(name); len(r) > 64 {
 		name = string(r[:64])
 	}
@@ -381,13 +377,54 @@ func (uc *AuthUsecase) oidcUser(ctx context.Context, s *OIDCSettings, id *OIDCId
 		PasswordHash:    secure.HashPassword(secure.NewToken()),
 		DisplayName:     name,
 		Status:          UserActive,
-		EmailVerifiedAt: &now,
+		EmailVerifiedAt: emailVerifiedAt,
 	}, []uuid.UUID{roleID}, link)
 	if errors.Is(err, ErrEmailTaken) {
 		// A concurrent first sign-in created it; it is linked now.
 		return uc.users.GetByIdentity(ctx, s.Issuer, id.Subject)
 	}
 	return user, err
+}
+
+// linkOIDCUser links an existing account to an identity whose email the
+// provider verified.
+func (uc *AuthUsecase) linkOIDCUser(ctx context.Context, user *User, link UserIdentity) (*User, error) {
+	// Never auto-link accounts that hold any permission, nor unverified
+	// local accounts (which an attacker could have pre-registered).
+	if isPrivilegedForSSOAutoLink(accessOf(user.Roles)) {
+		return nil, ErrSSOAutoLinkForbidden
+	}
+	if !user.EmailVerified() {
+		return nil, ErrSSOUnverifiedAutoLink
+	}
+	if err := uc.users.AddIdentity(ctx, user.ID, link); err != nil {
+		return nil, err
+	}
+	// Revoke any pre-existing sessions and personal admin API keys on the
+	// linked local account so credentials created prior to SSO linking
+	// cannot persist across identity binding.
+	if uc.state != nil {
+		if err := uc.state.RevokeSessions(ctx, user.ID, ""); err != nil {
+			return nil, err
+		}
+	}
+	if uc.keys != nil {
+		if err := uc.keys.DeleteAllByUser(ctx, user.ID); err != nil {
+			return nil, err
+		}
+	}
+	return user, nil
+}
+
+// OIDCPlaceholderEmailDomain ends the address of an account created from
+// an identity whose email the provider did not verify. ".invalid" never
+// resolves (RFC 2606), so nothing is ever delivered to it.
+const OIDCPlaceholderEmailDomain = "@sso.invalid"
+
+// oidcPlaceholderEmail is stable for an identity and unique to it.
+func oidcPlaceholderEmail(issuer, subject string) string {
+	sum := sha256.Sum256([]byte(issuer + "\x00" + subject))
+	return "oidc-" + hex.EncodeToString(sum[:16]) + OIDCPlaceholderEmailDomain
 }
 
 func (uc *AuthUsecase) defaultSSORole(ctx context.Context, s *OIDCSettings) (uuid.UUID, error) {
@@ -513,6 +550,9 @@ func (uc *SettingUsecase) SaveOIDC(ctx context.Context, in OIDCSettingsInput) (O
 	if s.PasswordLoginDisabled && !s.Enabled {
 		return OIDCSettings{}, Invalid("passwordLoginDisabled: turn on single sign-on first")
 	}
+	if s.AllowUnverifiedEmail && !s.AutoCreateUsers {
+		return OIDCSettings{}, Invalid("allowUnverifiedEmail: turn on auto-create users first")
+	}
 	if s.Enabled {
 		if !s.Complete() {
 			return OIDCSettings{}, ErrOIDCIncomplete
@@ -533,6 +573,7 @@ func sensitiveOIDCChanged(cur, next OIDCSettings, newSecret string) bool {
 		!equalUUIDPtr(next.DefaultRoleID, cur.DefaultRoleID) ||
 		!slices.Equal(next.AllowedEmailDomains, cur.AllowedEmailDomains) ||
 		next.PasswordLoginDisabled != cur.PasswordLoginDisabled ||
+		next.AllowUnverifiedEmail != cur.AllowUnverifiedEmail ||
 		!slices.Equal(next.Scopes, cur.Scopes) {
 		return true
 	}

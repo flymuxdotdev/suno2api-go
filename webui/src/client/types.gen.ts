@@ -304,6 +304,12 @@ export type OidcSettings = {
      * The redirect URI to register at the provider.
      */
     readonly redirectUrl: string;
+    /**
+     * Let a first sign-in without a provider-verified email create an account
+     * (requires auto_create_users). The account gets a placeholder address
+     * instead of the claimed one, which is never linked or occupied.
+     */
+    allowUnverifiedEmail: boolean;
 };
 
 export type OidcTestResult = {
@@ -2964,6 +2970,12 @@ export type OidcSettingsWritable = {
      * with a password, through the emergency link.
      */
     passwordLoginDisabled: boolean;
+    /**
+     * Let a first sign-in without a provider-verified email create an account
+     * (requires auto_create_users). The account gets a placeholder address
+     * instead of the claimed one, which is never linked or occupied.
+     */
+    allowUnverifiedEmail: boolean;
 };
 
 export type SystemSettingsWritable = {

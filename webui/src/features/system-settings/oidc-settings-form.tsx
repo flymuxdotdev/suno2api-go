@@ -58,6 +58,7 @@ type OidcValues = {
   defaultRoleId: string
   allowedEmailDomains: string
   passwordLoginDisabled: boolean
+  requireVerifiedEmail: boolean
 }
 
 const splitList = (s: string) =>
@@ -78,6 +79,7 @@ function toValues(s: OidcSettings): OidcValues {
     defaultRoleId: s.defaultRoleId || DEFAULT_ROLE,
     allowedEmailDomains: s.allowedEmailDomains.join(', '),
     passwordLoginDisabled: s.passwordLoginDisabled,
+    requireVerifiedEmail: !s.allowUnverifiedEmail,
   }
 }
 
@@ -94,6 +96,8 @@ function toBody(v: OidcValues): OidcSettingsWritable {
     allowedEmailDomains: splitList(v.allowedEmailDomains),
     // Single sign-on only makes no sense with single sign-on off.
     passwordLoginDisabled: v.enabled && v.passwordLoginDisabled,
+    // Unverified emails are only allowed when auto-creating new accounts.
+    allowUnverifiedEmail: v.autoCreateUsers && !v.requireVerifiedEmail,
   }
 }
 
@@ -336,6 +340,15 @@ export function OidcSettingsForm({
           mono
           hint={t(
             'Only these domains may link or create an account. Empty: any.'
+          )}
+        />
+        <SwitchField
+          control={form.control}
+          name='requireVerifiedEmail'
+          label={t('Require verified email')}
+          forcedOn={!autoCreate}
+          description={t(
+            "Only sign in people whose email the provider reports as verified. When off, a first sign-in without a verified email gets a new account under a placeholder address; it never links to or takes an existing email. Turn off only if the provider controls its users' email addresses: the allowed domains are then checked against an unverified address."
           )}
         />
       </SettingsGroup>

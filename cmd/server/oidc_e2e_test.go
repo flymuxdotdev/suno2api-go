@@ -24,6 +24,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aapeli/suno2api-go/internal/biz"
 )
 
 const (
@@ -42,6 +44,10 @@ type mockIdP struct {
 
 	mu    sync.Mutex
 	codes map[string]idpGrant
+	// userInfoByToken stores optional UserInfo responses keyed by access token.
+	userInfoByToken map[string]map[string]any
+	// nextUserInfo, when set, is served by /userinfo for the next issued token.
+	nextUserInfo map[string]any
 	// tamper rewrites the ID token's claims (wrong aud, nonce, ...);
 	// sign picks how it is signed ("RS256" by default).
 	tamper func(claims map[string]any)
@@ -60,7 +66,7 @@ func newMockIdP(t *testing.T) *mockIdP {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &mockIdP{t: t, key: key, codes: map[string]idpGrant{}}
+	m := &mockIdP{t: t, key: key, codes: map[string]idpGrant{}, userInfoByToken: map[string]map[string]any{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]any{
@@ -68,6 +74,7 @@ func newMockIdP(t *testing.T) *mockIdP {
 			"authorization_endpoint":                m.issuer() + "/authorize",
 			"token_endpoint":                        m.issuer() + "/token",
 			"jwks_uri":                              m.issuer() + "/jwks",
+			"userinfo_endpoint":                     m.issuer() + "/userinfo",
 			"response_types_supported":              []string{"code"},
 			"subject_types_supported":               []string{"public"},
 			"id_token_signing_alg_values_supported": []string{"RS256"},
@@ -82,6 +89,7 @@ func newMockIdP(t *testing.T) *mockIdP {
 		}}})
 	})
 	mux.HandleFunc("/token", m.token)
+	mux.HandleFunc("/userinfo", m.userInfo)
 	m.srv = httptest.NewServer(mux)
 	t.Cleanup(m.srv.Close)
 	return m
@@ -142,10 +150,29 @@ func (m *mockIdP) token(w http.ResponseWriter, r *http.Request) {
 	if m.tamper != nil {
 		m.tamper(claims)
 	}
+	at := "at-" + randomString()
+	m.mu.Lock()
+	if m.nextUserInfo != nil {
+		m.userInfoByToken[at] = m.nextUserInfo
+		m.nextUserInfo = nil
+	}
+	m.mu.Unlock()
 	writeJSON(w, map[string]any{
-		"access_token": "at", "token_type": "Bearer", "expires_in": 300,
+		"access_token": at, "token_type": "Bearer", "expires_in": 300,
 		"id_token": m.idToken(claims),
 	})
+}
+
+func (m *mockIdP) userInfo(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	m.mu.Lock()
+	claims, ok := m.userInfoByToken[token]
+	m.mu.Unlock()
+	if !ok {
+		http.Error(w, `{"error":"invalid_token"}`, http.StatusUnauthorized)
+		return
+	}
+	writeJSON(w, claims)
 }
 
 func (m *mockIdP) idToken(claims map[string]any) string {
@@ -260,6 +287,7 @@ func TestE2EOIDCSettings(t *testing.T) {
 	expect(t, put(map[string]any{"enabled": true, "issuer": "http://idp.example.com", "clientId": "c", "clientSecret": "s"}), 400, "validation_error")
 	expect(t, put(map[string]any{"enabled": true, "issuer": idp.issuer() + "/elsewhere", "clientId": "c", "clientSecret": "s"}), 400, "oidc_discovery_failed")
 	expect(t, put(map[string]any{"passwordLoginDisabled": true}), 400, "validation_error")
+	expect(t, put(map[string]any{"allowUnverifiedEmail": true}), 400, "validation_error")
 	expect(t, put(map[string]any{"defaultRoleId": admin.roleID("superadmin")}), 400, "validation_error")
 
 	saved := put(map[string]any{
@@ -472,4 +500,82 @@ func TestE2EOIDCPasswordLoginDisabled(t *testing.T) {
 	expect(t, app.browser().post("/api/auth/register", map[string]any{"email": "new@example.com", "password": "new-password-1"}), 403, "registration_closed")
 	// Single sign-on works.
 	ssoRedirect(t, app.browser().sso(idp, "/", person("alice-sub", "alice@example.com")), "/")
+}
+
+func TestE2EOIDCUserInfoFallbackAndAllowUnverifiedEmail(t *testing.T) {
+	app := newTestApp(t)
+	idp := newMockIdP(t)
+	admin := app.browser()
+	admin.mustLogin(adminEmail, adminPassword)
+	app.configureSSO(admin, idp, map[string]any{"autoCreateUsers": true})
+	app.createUser(admin, "alice@example.com", "alice-password-1", "user")
+
+	// Default strict mode (allowUnverifiedEmail=false): when ID token omits
+	// email/email_verified, UserInfo fallback verifies the email and logs in.
+	idp.mu.Lock()
+	idp.nextUserInfo = map[string]any{
+		"sub":            "alice-ui-sub",
+		"email":          "alice@example.com",
+		"email_verified": true,
+		"name":           "Alice UI",
+	}
+	idp.mu.Unlock()
+	ssoRedirect(t, app.browser().sso(idp, "/", map[string]any{"sub": "alice-ui-sub"}), "/")
+
+	// With strict mode still on, an unverified email (both ID token & UserInfo)
+	// is rejected.
+	unverified := map[string]any{"sub": "bob-unv-sub", "email": "bob@example.com", "email_verified": false, "name": "Bob"}
+	ssoError(t, app.browser().sso(idp, "/", unverified), "sso_email_unverified")
+
+	// Enable allowUnverifiedEmail: an unverified claim gets a new account
+	// under a placeholder address, never the claimed one.
+	app.configureSSO(admin, idp, map[string]any{
+		"autoCreateUsers":      true,
+		"allowUnverifiedEmail": true,
+	})
+	placeholder := func(b *browser) string {
+		t.Helper()
+		me := b.get("/api/auth/me")
+		expect(t, me, 200, "")
+		user := me.body["user"].(map[string]any)
+		email, _ := user["email"].(string)
+		if !strings.HasSuffix(email, biz.OIDCPlaceholderEmailDomain) || user["emailVerified"] != false {
+			t.Fatalf("user from an unverified claim = %v, want an unverified placeholder address", user)
+		}
+		return email
+	}
+
+	b := app.browser()
+	ssoRedirect(t, b.sso(idp, "/", unverified), "/")
+	bob := placeholder(b)
+	// The next sign-in finds the same account by its identity.
+	b = app.browser()
+	ssoRedirect(t, b.sso(idp, "/", unverified), "/")
+	if again := placeholder(b); again != bob {
+		t.Fatalf("second sign-in landed on %q, want %q", again, bob)
+	}
+
+	// The claimed address stays free: its owner can still sign up with it
+	// and the earlier sign-in gains nothing from that.
+	owner := app.browser()
+	expect(t, owner.post("/api/auth/register", map[string]any{
+		"email": "bob@example.com", "password": "bob-password-1", "displayName": "Real Bob",
+	}), 200, "")
+
+	// Claiming an existing account's address, plain or privileged, does not
+	// link it: each such sign-in is a separate placeholder account.
+	app.createUser(admin, "carol@example.com", "carol-password-1", "user")
+	for sub, email := range map[string]string{"carol-unv-sub": "carol@example.com", "admin-unv-sub": adminEmail} {
+		b := app.browser()
+		ssoRedirect(t, b.sso(idp, "/", map[string]any{"sub": sub, "email": email}), "/")
+		if got := placeholder(b); got == bob {
+			t.Fatalf("%s shares the account %q", sub, got)
+		}
+		expect(t, b.get("/api/admin/users"), 403, "")
+	}
+
+	// Nobody can take a placeholder address through the forms.
+	expect(t, app.browser().post("/api/auth/register", map[string]any{
+		"email": "oidc-00000000000000000000000000000000" + biz.OIDCPlaceholderEmailDomain, "password": "some-password-1",
+	}), 400, "")
 }

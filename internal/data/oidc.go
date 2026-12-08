@@ -16,6 +16,7 @@ import (
 	"github.com/aapeli/suno2api-go/internal/biz"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/go-kratos/kratos/v3/log"
 	"golang.org/x/oauth2"
 )
 
@@ -140,9 +141,10 @@ func isLoopbackHost(host string) bool {
 
 func (o *oidcProvider) validateProviderEndpoints(p *oidc.Provider) (*biz.OIDCDiscovery, error) {
 	var doc struct {
-		Issuer          string   `json:"issuer"`
-		JWKSURI         string   `json:"jwks_uri"`
-		ScopesSupported []string `json:"scopes_supported"`
+		Issuer           string   `json:"issuer"`
+		JWKSURI          string   `json:"jwks_uri"`
+		UserInfoEndpoint string   `json:"userinfo_endpoint"`
+		ScopesSupported  []string `json:"scopes_supported"`
 	}
 	if err := p.Claims(&doc); err != nil {
 		return nil, err
@@ -156,6 +158,11 @@ func (o *oidcProvider) validateProviderEndpoints(p *oidc.Provider) (*biz.OIDCDis
 	}
 	if err := o.validateOIDCEndpoint("jwks_uri", doc.JWKSURI); err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(doc.UserInfoEndpoint) != "" {
+		if err := o.validateOIDCEndpoint("userinfo_endpoint", doc.UserInfoEndpoint); err != nil {
+			return nil, err
+		}
 	}
 	return &biz.OIDCDiscovery{
 		Issuer:                doc.Issuer,
@@ -272,15 +279,57 @@ func (o *oidcProvider) Exchange(ctx context.Context, c biz.OIDCClient, code, ver
 	if err := idt.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("id token claims: %w", err)
 	}
-	name := claims.Name
+	email := strings.TrimSpace(claims.Email)
+	emailVerified := truthy(claims.EmailVerified)
+	name := strings.TrimSpace(claims.Name)
 	if name == "" {
-		name = claims.PreferredUsername
+		name = strings.TrimSpace(claims.PreferredUsername)
 	}
+
+	// OIDC Core 5.4: a provider may leave the email, or just email_verified,
+	// out of the ID token and serve it from UserInfo. An explicit
+	// email_verified=false is final. A failing UserInfo is not fatal: an
+	// account that is already linked needs none of this to sign in.
+	if (email == "" || len(claims.EmailVerified) == 0) && tok.AccessToken != "" && p.UserInfoEndpoint() != "" {
+		ui, err := p.UserInfo(ctx, oauth2.StaticTokenSource(tok))
+		if err != nil {
+			log.Warn("oidc: userinfo request failed", "err", err)
+		} else {
+			if ui.Subject == "" || ui.Subject != idt.Subject {
+				return nil, errors.New("userinfo subject mismatch")
+			}
+			var uiClaims struct {
+				Email             string          `json:"email"`
+				EmailVerified     json.RawMessage `json:"email_verified"`
+				Name              string          `json:"name"`
+				PreferredUsername string          `json:"preferred_username"`
+			}
+			if err := ui.Claims(&uiClaims); err != nil {
+				log.Warn("oidc: userinfo claims", "err", err)
+			} else {
+				// The verified flag only counts for the address it came with.
+				uiEmail := strings.TrimSpace(uiClaims.Email)
+				if email == "" {
+					email = uiEmail
+				}
+				if uiEmail != "" && strings.EqualFold(email, uiEmail) {
+					emailVerified = truthy(uiClaims.EmailVerified)
+				}
+				if name == "" {
+					name = strings.TrimSpace(uiClaims.Name)
+				}
+				if name == "" {
+					name = strings.TrimSpace(uiClaims.PreferredUsername)
+				}
+			}
+		}
+	}
+
 	return &biz.OIDCIdentity{
 		Subject:       idt.Subject,
 		Nonce:         idt.Nonce,
-		Email:         claims.Email,
-		EmailVerified: truthy(claims.EmailVerified),
+		Email:         email,
+		EmailVerified: emailVerified,
 		Name:          name,
 	}, nil
 }
