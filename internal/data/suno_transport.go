@@ -57,7 +57,7 @@ type sunoClosableDoer interface {
 }
 
 type sunoTLSClientKey struct {
-	proxyURL        string
+	proxyChainKey   string
 	followRedirects bool
 	timeoutSecs     int
 }
@@ -68,14 +68,14 @@ type sunoTLSClientEntry struct {
 }
 
 // sunoTLSClientPool caches bounded Android-fingerprinted tls_client.HttpClient
-// instances keyed by (normalizedProxyURL, followRedirects, timeoutSecs) so
+// instances keyed by (normalizedProxyChain, followRedirects, timeoutSecs) so
 // proxied requests reuse connection pools instead of leaking sockets/goroutines.
 type sunoTLSClientPool struct {
 	mu      sync.Mutex
 	maxSize int
 	order   *list.List // front = MRU, back = LRU
 	entries map[sunoTLSClientKey]*list.Element
-	buildFn func(normalizedProxy string, timeoutSecs int, followRedirects bool) (sunoClosableDoer, error)
+	buildFn func(normalizedHops []*url.URL, timeoutSecs int, followRedirects bool) (sunoClosableDoer, error)
 }
 
 func newSunoTLSClientPool(maxSize int) *sunoTLSClientPool {
@@ -86,20 +86,20 @@ func newSunoTLSClientPool(maxSize int) *sunoTLSClientPool {
 		maxSize: maxSize,
 		order:   list.New(),
 		entries: make(map[sunoTLSClientKey]*list.Element),
-		buildFn: func(normalizedProxy string, timeoutSecs int, followRedirects bool) (sunoClosableDoer, error) {
-			return buildSunoTLSClient(normalizedProxy, timeoutSecs, followRedirects)
+		buildFn: func(normalizedHops []*url.URL, timeoutSecs int, followRedirects bool) (sunoClosableDoer, error) {
+			return buildSunoTLSClient(normalizedHops, timeoutSecs, followRedirects)
 		},
 	}
 }
 
-func (p *sunoTLSClientPool) get(proxyURL *url.URL, timeout time.Duration, followRedirects bool) (sunoDoer, error) {
-	proxyStr, err := normalizeSunoProxyString(proxyURL)
+func (p *sunoTLSClientPool) get(chain biz.ProxyChain, timeout time.Duration, followRedirects bool) (sunoDoer, error) {
+	hops, chainKey, err := normalizeSunoProxyChain(chain)
 	if err != nil {
 		return nil, err
 	}
 	secs := normalizeSunoTimeoutSecs(timeout)
 	key := sunoTLSClientKey{
-		proxyURL:        proxyStr,
+		proxyChainKey:   chainKey,
 		followRedirects: followRedirects,
 		timeoutSecs:     secs,
 	}
@@ -113,7 +113,7 @@ func (p *sunoTLSClientPool) get(proxyURL *url.URL, timeout time.Duration, follow
 	}
 	p.mu.Unlock()
 
-	created, err := p.buildFn(proxyStr, secs, followRedirects)
+	created, err := p.buildFn(hops, secs, followRedirects)
 	if err != nil {
 		return nil, err
 	}
@@ -155,27 +155,44 @@ func normalizeSunoTimeoutSecs(timeout time.Duration) int {
 	return secs
 }
 
-func normalizeSunoProxyString(proxyURL *url.URL) (string, error) {
+func normalizeSunoProxyHop(proxyURL *url.URL) (*url.URL, string, error) {
 	if proxyURL == nil {
-		return "", nil
+		return nil, "", fmt.Errorf("invalid proxy url")
 	}
 	raw := strings.TrimSpace(proxyURL.String())
 	if raw == "" || proxyURL.Host == "" {
-		return "", fmt.Errorf("invalid proxy url")
+		return nil, "", fmt.Errorf("invalid proxy url")
 	}
-	switch proxyURL.Scheme {
+	cp := *proxyURL
+	switch cp.Scheme {
 	case "http", "https", "socks5h":
-		return raw, nil
+		return &cp, cp.String(), nil
 	case "socks5":
-		cp := *proxyURL
 		cp.Scheme = "socks5h"
-		return cp.String(), nil
+		return &cp, cp.String(), nil
 	default:
-		return "", fmt.Errorf("unsupported proxy scheme %q", proxyURL.Scheme)
+		return nil, "", fmt.Errorf("unsupported proxy scheme %q", proxyURL.Scheme)
 	}
 }
 
-func buildSunoTLSClient(normalizedProxy string, timeoutSecs int, followRedirects bool) (tls_client.HttpClient, error) {
+func normalizeSunoProxyChain(chain biz.ProxyChain) ([]*url.URL, string, error) {
+	if len(chain) == 0 {
+		return nil, "", nil
+	}
+	hops := make([]*url.URL, 0, len(chain))
+	parts := make([]string, 0, len(chain))
+	for _, u := range chain {
+		hop, s, err := normalizeSunoProxyHop(u)
+		if err != nil {
+			return nil, "", err
+		}
+		hops = append(hops, hop)
+		parts = append(parts, s)
+	}
+	return hops, strings.Join(parts, "\n"), nil
+}
+
+func buildSunoTLSClient(normalizedHops []*url.URL, timeoutSecs int, followRedirects bool) (tls_client.HttpClient, error) {
 	opts := []tls_client.HttpClientOption{
 		tls_client.WithTimeoutSeconds(timeoutSecs),
 		tls_client.WithClientProfile(sunoClientProfile),
@@ -183,8 +200,16 @@ func buildSunoTLSClient(normalizedProxy string, timeoutSecs int, followRedirects
 	if !followRedirects {
 		opts = append(opts, tls_client.WithNotFollowRedirects())
 	}
-	if normalizedProxy != "" {
-		opts = append(opts, tls_client.WithProxyUrl(normalizedProxy))
+	switch len(normalizedHops) {
+	case 0:
+	case 1:
+		opts = append(opts, tls_client.WithProxyUrl(normalizedHops[0].String()))
+	default:
+		dialer, err := newChainedProxyDialer(normalizedHops, time.Duration(timeoutSecs)*time.Second)
+		if err != nil {
+			return nil, fmt.Errorf("build chained proxy dialer: %w", err)
+		}
+		opts = append(opts, tls_client.WithDialContext(dialer.DialContext))
 	}
 	client, err := tls_client.NewHttpClient(tls_client.NewNoopLogger(), opts...)
 	if err != nil {
@@ -193,22 +218,22 @@ func buildSunoTLSClient(normalizedProxy string, timeoutSecs int, followRedirects
 	return client, nil
 }
 
-// newSunoTLSClient builds an Android OkHttp-fingerprinted tls-client. A non-nil
-// proxyURL is validated and wired fail-closed (never falling back to direct on error).
-func newSunoTLSClient(proxyURL *url.URL, timeout time.Duration) (sunoDoer, error) {
-	return newSunoTLSClientWithRedirect(proxyURL, timeout, true)
+// newSunoTLSClient builds an Android OkHttp-fingerprinted tls-client. A non-empty
+// proxy chain is validated and wired fail-closed (never falling back to direct on error).
+func newSunoTLSClient(chain biz.ProxyChain, timeout time.Duration) (sunoDoer, error) {
+	return newSunoTLSClientWithRedirect(chain, timeout, true)
 }
 
-func newSunoTLSHTTPClient(proxyURL *url.URL, timeout time.Duration, followRedirects bool) (tls_client.HttpClient, error) {
-	proxyStr, err := normalizeSunoProxyString(proxyURL)
+func newSunoTLSHTTPClient(chain biz.ProxyChain, timeout time.Duration, followRedirects bool) (tls_client.HttpClient, error) {
+	hops, _, err := normalizeSunoProxyChain(chain)
 	if err != nil {
 		return nil, err
 	}
-	return buildSunoTLSClient(proxyStr, normalizeSunoTimeoutSecs(timeout), followRedirects)
+	return buildSunoTLSClient(hops, normalizeSunoTimeoutSecs(timeout), followRedirects)
 }
 
-func newSunoTLSClientWithRedirect(proxyURL *url.URL, timeout time.Duration, followRedirects bool) (sunoDoer, error) {
-	return newSunoTLSHTTPClient(proxyURL, timeout, followRedirects)
+func newSunoTLSClientWithRedirect(chain biz.ProxyChain, timeout time.Duration, followRedirects bool) (sunoDoer, error) {
+	return newSunoTLSHTTPClient(chain, timeout, followRedirects)
 }
 
 // applyAndroidHeaders populates Suno Android OkHttp 4.12.0 headers with explicit

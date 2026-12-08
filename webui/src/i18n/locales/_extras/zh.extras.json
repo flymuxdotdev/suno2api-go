@@ -1,6 +1,7 @@
 {
   "Access was not approved on Suno.": "未在 Suno 上同意授权。",
   "Account type": "账号类型",
+  "Accounts still use this proxy, so it cannot be deleted.": "该代理仍有账号在使用，无法删除。",
   "Add custom model ID (e.g. chirp-hawk)": "添加自定义模型 ID（如 chirp-hawk）",
   "All types": "全部类型",
   "Allow all": "允许全部",
@@ -58,6 +59,7 @@
   "Sample data": "示例数据",
   "Server address, port, and sender identity used for outgoing emails.": "发信服务器的地址、端口与发件人信息。",
   "Session ID": "会话 ID",
+  "Skipped {{count}} proxies still used by accounts": "跳过 {{count}} 个仍被账号使用的代理",
   "Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.": "将生成的音频与封面存储至 S3 兼容存储（MinIO、AWS S3、R2 等）或 UCloud US3。",
   "Style (optional)": "风格（可选）",
   "The OAuth client the grant was issued to.": "授权所属的 OAuth 客户端。",
@@ -77,5 +79,6 @@
   "Unavailable": "不可用",
   "Web session from suno.com": "suno.com 网页登录会话",
   "When off, the server uses the static object_storage section in config.yaml.": "关闭时回退使用 config.yaml 中的静态 object_storage 配置。",
-  "Who can create an account and how they sign in.": "谁可以注册账号，以及如何登录。"
+  "Who can create an account and how they sign in.": "谁可以注册账号，以及如何登录。",
+  "{{count}} proxies will be deleted; ones still used by accounts are skipped. This cannot be undone.": "将删除 {{count}} 个代理，仍被账号使用的会跳过。此操作无法撤销。"
 }

@@ -152,13 +152,14 @@ type SunoProxy struct {
 	// Null when the proxy does not expire.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	// "none", "backup" or "direct".
-	Fallback      string                 `protobuf:"bytes,14,opt,name=fallback,proto3" json:"fallback,omitempty"`
-	BackupProxyId string                 `protobuf:"bytes,15,opt,name=backup_proxy_id,json=backupProxyId,proto3" json:"backup_proxy_id,omitempty"`
-	Note          string                 `protobuf:"bytes,16,opt,name=note,proto3" json:"note,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	Display       string                 `protobuf:"bytes,18,opt,name=display,proto3" json:"display,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Fallback        string                 `protobuf:"bytes,14,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	BackupProxyId   string                 `protobuf:"bytes,15,opt,name=backup_proxy_id,json=backupProxyId,proto3" json:"backup_proxy_id,omitempty"`
+	Note            string                 `protobuf:"bytes,16,opt,name=note,proto3" json:"note,omitempty"`
+	CreatedAt       *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Display         string                 `protobuf:"bytes,18,opt,name=display,proto3" json:"display,omitempty"`
+	UpstreamProxyId string                 `protobuf:"bytes,19,opt,name=upstream_proxy_id,json=upstreamProxyId,proto3" json:"upstream_proxy_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SunoProxy) Reset() {
@@ -313,6 +314,13 @@ func (x *SunoProxy) GetCreatedAt() *timestamppb.Timestamp {
 func (x *SunoProxy) GetDisplay() string {
 	if x != nil {
 		return x.Display
+	}
+	return ""
+}
+
+func (x *SunoProxy) GetUpstreamProxyId() string {
+	if x != nil {
+		return x.UpstreamProxyId
 	}
 	return ""
 }
@@ -541,11 +549,12 @@ type SunoProxyInput struct {
 	// Null when the proxy does not expire.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	// "none", "backup" or "direct".
-	Fallback      string `protobuf:"bytes,10,opt,name=fallback,proto3" json:"fallback,omitempty"`
-	BackupProxyId string `protobuf:"bytes,11,opt,name=backup_proxy_id,json=backupProxyId,proto3" json:"backup_proxy_id,omitempty"`
-	Note          string `protobuf:"bytes,12,opt,name=note,proto3" json:"note,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Fallback        string `protobuf:"bytes,10,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	BackupProxyId   string `protobuf:"bytes,11,opt,name=backup_proxy_id,json=backupProxyId,proto3" json:"backup_proxy_id,omitempty"`
+	Note            string `protobuf:"bytes,12,opt,name=note,proto3" json:"note,omitempty"`
+	UpstreamProxyId string `protobuf:"bytes,13,opt,name=upstream_proxy_id,json=upstreamProxyId,proto3" json:"upstream_proxy_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SunoProxyInput) Reset() {
@@ -658,6 +667,13 @@ func (x *SunoProxyInput) GetBackupProxyId() string {
 func (x *SunoProxyInput) GetNote() string {
 	if x != nil {
 		return x.Note
+	}
+	return ""
+}
+
+func (x *SunoProxyInput) GetUpstreamProxyId() string {
+	if x != nil {
+		return x.UpstreamProxyId
 	}
 	return ""
 }
@@ -1056,7 +1072,7 @@ const file_suno_v1_proxy_proto_rawDesc = "" +
 	"\x04suno\x18\a \x01(\tR\x04suno\x12\x14\n" +
 	"\x05error\x18\b \x01(\tR\x05error\x129\n" +
 	"\n" +
-	"checked_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\"\xcb\x04\n" +
+	"checked_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\"\xf7\x04\n" +
 	"\tSunoProxy\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -1078,7 +1094,8 @@ const file_suno_v1_proxy_proto_rawDesc = "" +
 	"\x04note\x18\x10 \x01(\tR\x04note\x129\n" +
 	"\n" +
 	"created_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\adisplay\x18\x12 \x01(\tR\adisplay\"\x82\x01\n" +
+	"\adisplay\x18\x12 \x01(\tR\adisplay\x12*\n" +
+	"\x11upstream_proxy_id\x18\x13 \x01(\tR\x0fupstreamProxyId\"\x82\x01\n" +
 	"\x13SunoProxyAccountRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -1090,7 +1107,7 @@ const file_suno_v1_proxy_proto_rawDesc = "" +
 	"\x1cListSunoProxyAccountsRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\"V\n" +
 	"\x1aListSunoProxyAccountsReply\x128\n" +
-	"\baccounts\x18\x01 \x03(\v2\x1c.suno.v1.SunoProxyAccountRefR\baccounts\"\x8f\x03\n" +
+	"\baccounts\x18\x01 \x03(\v2\x1c.suno.v1.SunoProxyAccountRefR\baccounts\"\xbb\x03\n" +
 	"\x0eSunoProxyInput\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1f\n" +
 	"\bprotocol\x18\x02 \x01(\tB\x03\xe0A\x02R\bprotocol\x12\x17\n" +
@@ -1105,7 +1122,8 @@ const file_suno_v1_proxy_proto_rawDesc = "" +
 	"\bfallback\x18\n" +
 	" \x01(\tR\bfallback\x12&\n" +
 	"\x0fbackup_proxy_id\x18\v \x01(\tR\rbackupProxyId\x12\x12\n" +
-	"\x04note\x18\f \x01(\tR\x04note\"R\n" +
+	"\x04note\x18\f \x01(\tR\x04note\x12*\n" +
+	"\x11upstream_proxy_id\x18\r \x01(\tR\x0fupstreamProxyId\"R\n" +
 	"\x18CreateSunoProxiesRequest\x126\n" +
 	"\aproxies\x18\x01 \x03(\v2\x17.suno.v1.SunoProxyInputB\x03\xe0A\x02R\aproxies\"2\n" +
 	"\x16CreateSunoProxiesReply\x12\x18\n" +

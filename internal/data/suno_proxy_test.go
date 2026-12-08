@@ -3,6 +3,8 @@ package data
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -167,6 +169,212 @@ func TestSunoProxyRepoIntegration(t *testing.T) {
 	cappedBound, err := proxies.ListAccounts(ctx, cappedID)
 	if err != nil || len(cappedBound) != 1 {
 		t.Fatalf("capped backup accounts = %d (err=%v); want 1 respecting MaxAccounts=1", len(cappedBound), err)
+	}
+}
+
+func TestSunoProxyRepoNestedUpstreamConstraintsIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	proxies := NewSunoProxyRepo(d)
+
+	// 1. Create relay A (no upstream) and exit B (upstream = A).
+	if n, err := proxies.CreateMany(ctx, []biz.SunoProxyInput{{
+		Name:     "relay-a",
+		Protocol: biz.SunoProxyProtocolHTTP,
+		Host:     "relay.example.com",
+		Port:     8080,
+		Fallback: biz.SunoProxyFallbackNone,
+	}}); err != nil || n != 1 {
+		t.Fatalf("CreateMany relay-a: %d, %v", n, err)
+	}
+	var relayID uuid.UUID
+	for _, p := range mustListProxies(t, proxies) {
+		if p.Name == "relay-a" {
+			relayID = p.ID
+		}
+	}
+
+	if n, err := proxies.CreateMany(ctx, []biz.SunoProxyInput{{
+		Name:            "exit-b",
+		Protocol:        biz.SunoProxyProtocolSOCKS5,
+		Host:            "exit.example.com",
+		Port:            1080,
+		Fallback:        biz.SunoProxyFallbackNone,
+		UpstreamProxyID: &relayID,
+	}}); err != nil || n != 1 {
+		t.Fatalf("CreateMany exit-b: %d, %v", n, err)
+	}
+	var exitID uuid.UUID
+	for _, p := range mustListProxies(t, proxies) {
+		if p.Name == "exit-b" {
+			exitID = p.ID
+		}
+	}
+	gotExit, err := proxies.Get(ctx, exitID)
+	if err != nil || gotExit.UpstreamProxyID == nil || *gotExit.UpstreamProxyID != relayID {
+		t.Fatalf("Get exit-b = %+v, err=%v", gotExit, err)
+	}
+
+	// 2. Creating a 3rd hop (C -> B -> A) must fail with ErrSunoProxyChainTooDeep.
+	if _, err := proxies.CreateMany(ctx, []biz.SunoProxyInput{{
+		Name:            "exit-c",
+		Protocol:        biz.SunoProxyProtocolHTTP,
+		Host:            "exit-c.example.com",
+		Port:            8080,
+		Fallback:        biz.SunoProxyFallbackNone,
+		UpstreamProxyID: &exitID,
+	}}); !errors.Is(err, biz.ErrSunoProxyChainTooDeep) {
+		t.Fatalf("CreateMany 3-hop chain err = %v, want ErrSunoProxyChainTooDeep", err)
+	}
+
+	// 3. Updating relay-a to point to another proxy D would make B a 3-hop chain -> rejected.
+	if _, err := proxies.CreateMany(ctx, []biz.SunoProxyInput{{
+		Name:     "relay-d",
+		Protocol: biz.SunoProxyProtocolHTTP,
+		Host:     "relay-d.example.com",
+		Port:     8080,
+		Fallback: biz.SunoProxyFallbackNone,
+	}}); err != nil {
+		t.Fatalf("CreateMany relay-d: %v", err)
+	}
+	var relayDID uuid.UUID
+	for _, p := range mustListProxies(t, proxies) {
+		if p.Name == "relay-d" {
+			relayDID = p.ID
+		}
+	}
+	if _, err := proxies.Update(ctx, relayID, biz.SunoProxyInput{
+		Name:            "relay-a",
+		Protocol:        biz.SunoProxyProtocolHTTP,
+		Host:            "relay.example.com",
+		Port:            8080,
+		Fallback:        biz.SunoProxyFallbackNone,
+		UpstreamProxyID: &relayDID,
+	}); !errors.Is(err, biz.ErrSunoProxyChainTooDeep) {
+		t.Fatalf("Update relay-a with downstream exit-b err = %v, want ErrSunoProxyChainTooDeep", err)
+	}
+
+	// 4. Updating relay-a to point to exit-b (2-node cycle) -> ErrSunoProxyChainCycle.
+	if _, err := proxies.Update(ctx, relayID, biz.SunoProxyInput{
+		Name:            "relay-a",
+		Protocol:        biz.SunoProxyProtocolHTTP,
+		Host:            "relay.example.com",
+		Port:            8080,
+		Fallback:        biz.SunoProxyFallbackNone,
+		UpstreamProxyID: &exitID,
+	}); !errors.Is(err, biz.ErrSunoProxyChainCycle) {
+		t.Fatalf("Update 2-node cycle err = %v, want ErrSunoProxyChainCycle", err)
+	}
+
+	// 5. Deleting relay-a alone skips it because exit-b references it as upstream.
+	delRelay, err := proxies.Delete(ctx, []uuid.UUID{relayID})
+	if err != nil || delRelay.Deleted != 0 || delRelay.Skipped != 1 {
+		t.Fatalf("Delete referenced upstream = %+v, err=%v", delRelay, err)
+	}
+
+	// 6. Batch deleting [relay-a, exit-b] together deletes exit-b first, then relay-a cleanly.
+	delBoth, err := proxies.Delete(ctx, []uuid.UUID{relayID, exitID})
+	if err != nil || delBoth.Deleted != 2 || delBoth.Skipped != 0 {
+		t.Fatalf("Batch delete [upstream, downstream] = %+v, err=%v", delBoth, err)
+	}
+}
+
+func TestSunoProxyRepoConcurrentDeleteAndSetUpstreamIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	proxies := NewSunoProxyRepo(d)
+
+	// Race Delete(Q) against Update(P.upstream=Q) and CreateMany(C.upstream=Q)
+	// repeatedly: neither path may leave a dangling upstream_proxy_id or fail
+	// with an unhandled FK/deadlock error.
+	for i := range 12 {
+		qName := fmt.Sprintf("race-q-%d", i)
+		pName := fmt.Sprintf("race-p-%d", i)
+		if _, err := proxies.CreateMany(ctx, []biz.SunoProxyInput{
+			{Name: qName, Protocol: biz.SunoProxyProtocolHTTP, Host: "q.example.com", Port: 8080, Fallback: biz.SunoProxyFallbackNone},
+			{Name: pName, Protocol: biz.SunoProxyProtocolSOCKS5, Host: "p.example.com", Port: 1080, Fallback: biz.SunoProxyFallbackNone},
+		}); err != nil {
+			t.Fatalf("seed iteration %d: %v", i, err)
+		}
+		var qID, pID uuid.UUID
+		for _, p := range mustListProxies(t, proxies) {
+			if p.Name == qName {
+				qID = p.ID
+			}
+			if p.Name == pName {
+				pID = p.ID
+			}
+		}
+
+		start := make(chan struct{})
+		var (
+			wg      sync.WaitGroup
+			delRes  *biz.SunoProxyDeleteResult
+			delErr  error
+			updErr  error
+			creErr  error
+			creName = fmt.Sprintf("race-c-%d", i)
+		)
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			<-start
+			delRes, delErr = proxies.Delete(ctx, []uuid.UUID{qID})
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, updErr = proxies.Update(ctx, pID, biz.SunoProxyInput{
+				Name:            pName,
+				Protocol:        biz.SunoProxyProtocolSOCKS5,
+				Host:            "p.example.com",
+				Port:            1080,
+				Fallback:        biz.SunoProxyFallbackNone,
+				UpstreamProxyID: &qID,
+			})
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, creErr = proxies.CreateMany(ctx, []biz.SunoProxyInput{{
+				Name:            creName,
+				Protocol:        biz.SunoProxyProtocolHTTP,
+				Host:            "c.example.com",
+				Port:            8080,
+				Fallback:        biz.SunoProxyFallbackNone,
+				UpstreamProxyID: &qID,
+			}})
+		}()
+		close(start)
+		wg.Wait()
+
+		if delErr != nil {
+			t.Fatalf("iter %d Delete(Q) unexpected error: %v", i, delErr)
+		}
+		if updErr != nil && !errors.Is(updErr, biz.ErrSunoProxyNotFound) {
+			t.Fatalf("iter %d Update(P.upstream=Q) unexpected error: %v", i, updErr)
+		}
+		if creErr != nil && !errors.Is(creErr, biz.ErrSunoProxyNotFound) {
+			t.Fatalf("iter %d CreateMany(C.upstream=Q) unexpected error: %v", i, creErr)
+		}
+
+		// Verify strict referential consistency: if Q was deleted, neither P nor C may point to Q.
+		all := mustListProxies(t, proxies)
+		exists := make(map[uuid.UUID]bool, len(all))
+		for _, p := range all {
+			exists[p.ID] = true
+		}
+		for _, p := range all {
+			if p.UpstreamProxyID != nil && !exists[*p.UpstreamProxyID] {
+				t.Fatalf("iter %d dangling upstream_proxy_id %s on proxy %s (delRes=%+v)", i, p.UpstreamProxyID, p.Name, delRes)
+			}
+		}
+		if delRes.Deleted == 1 && (updErr == nil || creErr == nil) {
+			t.Fatalf("iter %d Delete(Q) succeeded while reference write also succeeded: updErr=%v creErr=%v", i, updErr, creErr)
+		}
+		if delRes.Deleted == 0 && delRes.Skipped != 1 {
+			t.Fatalf("iter %d unexpected delRes=%+v", i, delRes)
+		}
 	}
 }
 

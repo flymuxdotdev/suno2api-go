@@ -65,7 +65,7 @@ type sunoOAuthDriver struct {
 	studioBaseURL string
 	timeout       time.Duration
 	captcha       *biz.CaptchaSolver
-	doerFactory   func(proxyURL *url.URL) (sunoDoer, error)
+	doerFactory   func(chain biz.ProxyChain) (sunoDoer, error)
 	// allowAnyUploadHost and allowAnyMediaHost are only set in unit tests
 	// targeting httptest servers.
 	allowAnyUploadHost bool
@@ -92,7 +92,7 @@ func NewSunoDrivers(d *Data, store biz.ObjectStore, captcha *biz.CaptchaSolver) 
 	return []biz.SunoDriver{drv}
 }
 
-func newSunoOAuthDriver(studioBaseURL string, captcha *biz.CaptchaSolver, factory func(proxyURL *url.URL) (sunoDoer, error)) *sunoOAuthDriver {
+func newSunoOAuthDriver(studioBaseURL string, captcha *biz.CaptchaSolver, factory func(chain biz.ProxyChain) (sunoDoer, error)) *sunoOAuthDriver {
 	return &sunoOAuthDriver{
 		studioBaseURL: strings.TrimRight(studioBaseURL, "/"),
 		timeout:       sunoStudioTimeout,
@@ -121,18 +121,18 @@ func (d *sunoOAuthDriver) Supports(cap biz.SunoCapability) bool {
 	}
 }
 
-func (d *sunoOAuthDriver) doerFor(proxyURL *url.URL) (sunoDoer, error) {
+func (d *sunoOAuthDriver) doerFor(chain biz.ProxyChain) (sunoDoer, error) {
 	if d.doerFactory != nil {
-		return d.doerFactory(proxyURL)
+		return d.doerFactory(chain)
 	}
-	return d.clients.get(proxyURL, d.timeout, true)
+	return d.clients.get(chain, d.timeout, true)
 }
 
-func (d *sunoOAuthDriver) noRedirectDoerFor(proxyURL *url.URL) (sunoDoer, error) {
+func (d *sunoOAuthDriver) noRedirectDoerFor(chain biz.ProxyChain) (sunoDoer, error) {
 	if d.doerFactory != nil {
-		return d.doerFactory(proxyURL)
+		return d.doerFactory(chain)
 	}
-	return d.clients.get(proxyURL, d.timeout, false)
+	return d.clients.get(chain, d.timeout, false)
 }
 
 func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
@@ -205,7 +205,7 @@ func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstrea
 	if audioURL == "" {
 		return nil, "", fmt.Errorf("%w: suno oauth fetch audio: empty audio url", biz.ErrSunoMediaInvalid)
 	}
-	mediaDoer, err := d.noRedirectDoerFor(in.ProxyURL)
+	mediaDoer, err := d.noRedirectDoerFor(in.ProxyChain)
 	if err != nil {
 		return nil, "", err
 	}
@@ -223,7 +223,7 @@ func (d *sunoOAuthDriver) FetchClipAudio(ctx context.Context, in biz.SunoUpstrea
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, "", err
 	}
@@ -242,7 +242,7 @@ func (d *sunoOAuthDriver) FetchMedia(ctx context.Context, in biz.SunoUpstreamReq
 	if mediaURL == "" {
 		return nil, "", fmt.Errorf("%w: suno oauth fetch media: empty media url", biz.ErrSunoMediaInvalid)
 	}
-	mediaDoer, err := d.noRedirectDoerFor(in.ProxyURL)
+	mediaDoer, err := d.noRedirectDoerFor(in.ProxyChain)
 	if err != nil {
 		return nil, "", err
 	}
@@ -385,7 +385,7 @@ func (d *sunoOAuthDriver) handleCreateAudio(ctx context.Context, in biz.SunoUpst
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -452,7 +452,7 @@ func (d *sunoOAuthDriver) handleCreateCover(ctx context.Context, in biz.SunoUpst
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -510,7 +510,7 @@ func (d *sunoOAuthDriver) handleCreateExtension(ctx context.Context, in biz.Suno
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -551,7 +551,7 @@ func (d *sunoOAuthDriver) handleCreateFullSong(ctx context.Context, in biz.SunoU
 	if len(in.Body) > 0 {
 		_ = json.Unmarshal(in.Body, &req)
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -613,7 +613,7 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	if req.StartS < 0 || req.EndS <= req.StartS {
 		return v0DriverError(http.StatusBadRequest, "invalid_request", "end_s must be greater than start_s"), nil
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -708,7 +708,7 @@ func (d *sunoOAuthDriver) handleAddVocals(ctx context.Context, in biz.SunoUpstre
 			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
 		}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -748,7 +748,7 @@ func (d *sunoOAuthDriver) handleAddInstrumental(ctx context.Context, in biz.Suno
 			return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
 		}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -850,7 +850,7 @@ func (d *sunoOAuthDriver) handleCreateMashup(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -894,7 +894,7 @@ func (d *sunoOAuthDriver) handleCreateSounds(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -942,7 +942,7 @@ func (d *sunoOAuthDriver) handleCreateSpeech(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -1190,7 +1190,7 @@ func (d *sunoOAuthDriver) fetchStudioClip(ctx context.Context, doer sunoDoer, to
 }
 
 func (d *sunoOAuthDriver) handleGetAudio(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -1220,7 +1220,7 @@ func (d *sunoOAuthDriver) handleGetAudio(ctx context.Context, in biz.SunoUpstrea
 }
 
 func (d *sunoOAuthDriver) handleLyricsAlignment(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -1345,7 +1345,7 @@ func (d *sunoOAuthDriver) uploadAudioStream(ctx context.Context, in biz.SunoUpst
 	}
 	filename := title + "." + ext
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -1368,7 +1368,7 @@ func (d *sunoOAuthDriver) uploadAudioStream(ctx context.Context, in biz.SunoUpst
 	}
 
 	// Step 2: Stream audio binary to S3 presigned form (no Suno Bearer).
-	if err := d.uploadAudioStreamToS3(ctx, in.ProxyURL, &upload, filename, size, openAudio); err != nil {
+	if err := d.uploadAudioStreamToS3(ctx, in.ProxyChain, &upload, filename, size, openAudio); err != nil {
 		return handleS3UploadError(err)
 	}
 
@@ -1525,8 +1525,8 @@ func handleS3UploadError(err error) (*biz.SunoUpstreamResponse, error) {
 	return nil, err
 }
 
-func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL, upload *studioAudioUpload, filename string, audio []byte) error {
-	return d.uploadAudioStreamToS3(ctx, proxyURL, upload, filename, int64(len(audio)), func() (io.ReadCloser, error) {
+func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, chain biz.ProxyChain, upload *studioAudioUpload, filename string, audio []byte) error {
+	return d.uploadAudioStreamToS3(ctx, chain, upload, filename, int64(len(audio)), func() (io.ReadCloser, error) {
 		return io.NopCloser(bytes.NewReader(audio)), nil
 	})
 }
@@ -1534,7 +1534,7 @@ func (d *sunoOAuthDriver) uploadAudioToS3(ctx context.Context, proxyURL *url.URL
 // uploadAudioStreamToS3 streams the multipart/form-data S3 POST body with an
 // exact Content-Length computed from the small multipart prefix/suffix plus
 // audioSize, avoiding buffering the whole audio file in memory.
-func (d *sunoOAuthDriver) uploadAudioStreamToS3(ctx context.Context, proxyURL *url.URL, upload *studioAudioUpload, filename string, audioSize int64, openAudio func() (io.ReadCloser, error)) error {
+func (d *sunoOAuthDriver) uploadAudioStreamToS3(ctx context.Context, chain biz.ProxyChain, upload *studioAudioUpload, filename string, audioSize int64, openAudio func() (io.ReadCloser, error)) error {
 	parsed, err := url.Parse(upload.URL)
 	if err != nil {
 		return fmt.Errorf("%w: invalid upload URL", errInvalidS3Upload)
@@ -1543,7 +1543,7 @@ func (d *sunoOAuthDriver) uploadAudioStreamToS3(ctx context.Context, proxyURL *u
 		return fmt.Errorf("%w: disallowed upload host %q", errInvalidS3Upload, parsed.Hostname())
 	}
 
-	doer, err := d.noRedirectDoerFor(proxyURL)
+	doer, err := d.noRedirectDoerFor(chain)
 	if err != nil {
 		return err
 	}

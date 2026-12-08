@@ -46,11 +46,47 @@ type SunoProxy struct {
 	Fallback string `json:"fallback,omitempty"`
 	// BackupProxyID holds the value of the "backup_proxy_id" field.
 	BackupProxyID *uuid.UUID `json:"backup_proxy_id,omitempty"`
+	// UpstreamProxyID holds the value of the "upstream_proxy_id" field.
+	UpstreamProxyID *uuid.UUID `json:"upstream_proxy_id,omitempty"`
 	// Note holds the value of the "note" field.
 	Note string `json:"note,omitempty"`
 	// LastCheck holds the value of the "last_check" field.
-	LastCheck    *schema.ProxyCheckJSON `json:"last_check,omitempty"`
+	LastCheck *schema.ProxyCheckJSON `json:"last_check,omitempty"`
+	// Edges holds the relations/edges for other nodes in the graph.
+	// The values are being populated by the SunoProxyQuery when eager-loading is set.
+	Edges        SunoProxyEdges `json:"edges"`
 	selectValues sql.SelectValues
+}
+
+// SunoProxyEdges holds the relations/edges for other nodes in the graph.
+type SunoProxyEdges struct {
+	// UpstreamProxy holds the value of the upstream_proxy edge.
+	UpstreamProxy *SunoProxy `json:"upstream_proxy,omitempty"`
+	// DownstreamProxies holds the value of the downstream_proxies edge.
+	DownstreamProxies []*SunoProxy `json:"downstream_proxies,omitempty"`
+	// loadedTypes holds the information for reporting if a
+	// type was loaded (or requested) in eager-loading or not.
+	loadedTypes [2]bool
+}
+
+// UpstreamProxyOrErr returns the UpstreamProxy value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e SunoProxyEdges) UpstreamProxyOrErr() (*SunoProxy, error) {
+	if e.UpstreamProxy != nil {
+		return e.UpstreamProxy, nil
+	} else if e.loadedTypes[0] {
+		return nil, &NotFoundError{label: sunoproxy.Label}
+	}
+	return nil, &NotLoadedError{edge: "upstream_proxy"}
+}
+
+// DownstreamProxiesOrErr returns the DownstreamProxies value or an error if the edge
+// was not loaded in eager-loading.
+func (e SunoProxyEdges) DownstreamProxiesOrErr() ([]*SunoProxy, error) {
+	if e.loadedTypes[1] {
+		return e.DownstreamProxies, nil
+	}
+	return nil, &NotLoadedError{edge: "downstream_proxies"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -58,7 +94,7 @@ func (*SunoProxy) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case sunoproxy.FieldBackupProxyID:
+		case sunoproxy.FieldBackupProxyID, sunoproxy.FieldUpstreamProxyID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case sunoproxy.FieldLastCheck:
 			values[i] = new([]byte)
@@ -174,6 +210,13 @@ func (_m *SunoProxy) assignValues(columns []string, values []any) error {
 				_m.BackupProxyID = new(uuid.UUID)
 				*_m.BackupProxyID = *value.S.(*uuid.UUID)
 			}
+		case sunoproxy.FieldUpstreamProxyID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field upstream_proxy_id", values[i])
+			} else if value.Valid {
+				_m.UpstreamProxyID = new(uuid.UUID)
+				*_m.UpstreamProxyID = *value.S.(*uuid.UUID)
+			}
 		case sunoproxy.FieldNote:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field note", values[i])
@@ -199,6 +242,16 @@ func (_m *SunoProxy) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *SunoProxy) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QueryUpstreamProxy queries the "upstream_proxy" edge of the SunoProxy entity.
+func (_m *SunoProxy) QueryUpstreamProxy() *SunoProxyQuery {
+	return NewSunoProxyClient(_m.config).QueryUpstreamProxy(_m)
+}
+
+// QueryDownstreamProxies queries the "downstream_proxies" edge of the SunoProxy entity.
+func (_m *SunoProxy) QueryDownstreamProxies() *SunoProxyQuery {
+	return NewSunoProxyClient(_m.config).QueryDownstreamProxies(_m)
 }
 
 // Update returns a builder for updating this SunoProxy.
@@ -267,6 +320,11 @@ func (_m *SunoProxy) String() string {
 	builder.WriteString(", ")
 	if v := _m.BackupProxyID; v != nil {
 		builder.WriteString("backup_proxy_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.UpstreamProxyID; v != nil {
+		builder.WriteString("upstream_proxy_id=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")

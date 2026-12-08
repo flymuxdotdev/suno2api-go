@@ -55,6 +55,7 @@ function toProxy(dto: SunoProxyDto): Proxy {
     expiresAt: dto.expiresAt ?? null,
     fallback: dto.fallback,
     backupProxyId: dto.backupProxyId || null,
+    upstreamProxyId: dto.upstreamProxyId || null,
     note: dto.note,
     createdAt: dto.createdAt,
   }
@@ -73,6 +74,7 @@ function toProxyInput(input: ProxyInput): SunoProxyInputDto {
     expiresAt: input.expiresAt ?? undefined,
     fallback: input.fallback,
     backupProxyId: input.backupProxyId ?? '',
+    upstreamProxyId: input.upstreamProxyId ?? '',
     note: input.note,
   }
 }
@@ -168,10 +170,15 @@ export function useDeleteProxies() {
       if (skipped > 0)
         toast.error(
           deleted === 0 && skipped === 1
-            ? t('Accounts still use this proxy, so it cannot be deleted.')
-            : t('Skipped {{count}} proxies still used by accounts', {
-                count: skipped,
-              })
+            ? t(
+                'Accounts or other proxies still use this proxy, so it cannot be deleted.'
+              )
+            : t(
+                'Skipped {{count}} proxies still used by accounts or other proxies',
+                {
+                  count: skipped,
+                }
+              )
         )
     },
     onError: (err) => {

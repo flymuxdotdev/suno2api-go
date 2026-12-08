@@ -339,12 +339,21 @@ var (
 		{Name: "backup_proxy_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "note", Type: field.TypeString, Default: ""},
 		{Name: "last_check", Type: field.TypeJSON, Nullable: true},
+		{Name: "upstream_proxy_id", Type: field.TypeUUID, Nullable: true},
 	}
 	// SunoProxiesTable holds the schema information for the "suno_proxies" table.
 	SunoProxiesTable = &schema.Table{
 		Name:       "suno_proxies",
 		Columns:    SunoProxiesColumns,
 		PrimaryKey: []*schema.Column{SunoProxiesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "suno_proxies_suno_proxies_downstream_proxies",
+				Columns:    []*schema.Column{SunoProxiesColumns[16]},
+				RefColumns: []*schema.Column{SunoProxiesColumns[0]},
+				OnDelete:   schema.Restrict,
+			},
+		},
 		Indexes: []*schema.Index{
 			{
 				Name:    "sunoproxy_updated_at",
@@ -365,6 +374,11 @@ var (
 				Name:    "sunoproxy_created_at",
 				Unique:  false,
 				Columns: []*schema.Column{SunoProxiesColumns[1]},
+			},
+			{
+				Name:    "sunoproxy_upstream_proxy_id",
+				Unique:  false,
+				Columns: []*schema.Column{SunoProxiesColumns[16]},
 			},
 		},
 	}
@@ -904,13 +918,15 @@ func init() {
 		"suno_group_dispatch":       "dispatch IN ('inherit', 'priority', 'balanced')",
 		"suno_group_priority_order": "priority_order IN ('inherit', 'high', 'low')",
 	}
+	SunoProxiesTable.ForeignKeys[0].RefTable = SunoProxiesTable
 	SunoProxiesTable.Annotation = &entsql.Annotation{}
 	SunoProxiesTable.Annotation.Checks = map[string]string{
-		"suno_proxy_fallback":     "fallback IN ('none', 'backup', 'direct')",
-		"suno_proxy_max_accounts": "max_accounts IS NULL OR max_accounts >= 1",
-		"suno_proxy_port":         "port >= 1 AND port <= 65535",
-		"suno_proxy_protocol":     "protocol IN ('http', 'https', 'socks5', 'socks5h')",
-		"suno_proxy_status":       "status IN ('active', 'disabled', 'expired')",
+		"suno_proxy_fallback":         "fallback IN ('none', 'backup', 'direct')",
+		"suno_proxy_max_accounts":     "max_accounts IS NULL OR max_accounts >= 1",
+		"suno_proxy_no_self_upstream": "upstream_proxy_id IS NULL OR upstream_proxy_id <> id",
+		"suno_proxy_port":             "port >= 1 AND port <= 65535",
+		"suno_proxy_protocol":         "protocol IN ('http', 'https', 'socks5', 'socks5h')",
+		"suno_proxy_status":           "status IN ('active', 'disabled', 'expired')",
 	}
 	SunoResourcesTable.Annotation = &entsql.Annotation{}
 	SunoResourcesTable.Annotation.Checks = map[string]string{

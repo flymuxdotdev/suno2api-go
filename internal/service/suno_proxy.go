@@ -139,6 +139,10 @@ func convertSunoProxyInput(in *sunov1.SunoProxyInput) (biz.SunoProxyInput, error
 	if err != nil {
 		return biz.SunoProxyInput{}, err
 	}
+	upstreamID, err := parseOptionalUUID("upstream_proxy_id", in.GetUpstreamProxyId())
+	if err != nil {
+		return biz.SunoProxyInput{}, err
+	}
 	var maxAccounts *int
 	if in.GetHasMaxAccounts() {
 		v := int(in.GetMaxAccounts())
@@ -150,17 +154,18 @@ func convertSunoProxyInput(in *sunov1.SunoProxyInput) (biz.SunoProxyInput, error
 		expiresAt = &t
 	}
 	return biz.SunoProxyInput{
-		Name:          in.GetName(),
-		Protocol:      in.GetProtocol(),
-		Host:          in.GetHost(),
-		Port:          int(in.GetPort()),
-		Username:      in.GetUsername(),
-		Password:      in.GetPassword(),
-		MaxAccounts:   maxAccounts,
-		ExpiresAt:     expiresAt,
-		Fallback:      in.GetFallback(),
-		BackupProxyID: backupID,
-		Note:          in.GetNote(),
+		Name:            in.GetName(),
+		Protocol:        in.GetProtocol(),
+		Host:            in.GetHost(),
+		Port:            int(in.GetPort()),
+		Username:        in.GetUsername(),
+		Password:        in.GetPassword(),
+		MaxAccounts:     maxAccounts,
+		ExpiresAt:       expiresAt,
+		Fallback:        in.GetFallback(),
+		BackupProxyID:   backupID,
+		UpstreamProxyID: upstreamID,
+		Note:            in.GetNote(),
 	}, nil
 }
 
@@ -189,6 +194,9 @@ func sunoProxyToProto(p *biz.SunoProxy) *sunov1.SunoProxy {
 	}
 	if p.BackupProxyID != nil {
 		out.BackupProxyId = p.BackupProxyID.String()
+	}
+	if p.UpstreamProxyID != nil {
+		out.UpstreamProxyId = p.UpstreamProxyID.String()
 	}
 	if p.Check != nil {
 		c := &sunov1.SunoProxyCheck{

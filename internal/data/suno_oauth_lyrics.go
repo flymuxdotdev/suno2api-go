@@ -99,7 +99,7 @@ func (d *sunoOAuthDriver) handleCreateLyrics(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +181,7 @@ func (d *sunoOAuthDriver) handleCreateLyrics(ctx context.Context, in biz.SunoUps
 }
 
 func (d *sunoOAuthDriver) handleGetAudioWaveform(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoUpstreamResponse, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +291,7 @@ func (d *sunoOAuthDriver) handleUpsampleStyle(ctx context.Context, in biz.SunoUp
 		return v0DriverError(http.StatusBadRequest, "invalid_request", "style is required"), nil
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}

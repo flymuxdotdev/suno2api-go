@@ -266,7 +266,7 @@ func voiceUpstreamError(status int, raw []byte) error {
 }
 
 func (d *sunoOAuthDriver) ListVoicePersonas(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoPersonaList, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +289,7 @@ func (d *sunoOAuthDriver) GetVoicePersona(ctx context.Context, in biz.SunoUpstre
 	if personaID == "" {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "persona id is required"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +309,7 @@ func (d *sunoOAuthDriver) TrashVoicePersona(ctx context.Context, in biz.SunoUpst
 	if personaID == "" {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "persona id is required"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +333,7 @@ func (d *sunoOAuthDriver) GetVoiceVerificationPhrase(ctx context.Context, in biz
 	if language == "" {
 		language = "zh"
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +356,7 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 	if len(req.Audio) == 0 || (ext == "wav" && len(req.Audio) < 44) {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "voice recording is empty"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -378,7 +378,7 @@ func (d *sunoOAuthDriver) UploadVoiceRecording(ctx context.Context, in biz.SunoU
 	}
 
 	// The S3 form carries no Suno credentials; its host is fixed by Suno.
-	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, filename, req.Audio); err != nil {
+	if err := d.uploadAudioToS3(ctx, in.ProxyChain, &upload, filename, req.Audio); err != nil {
 		var s3Err *s3UploadStatusError
 		if errors.As(err, &s3Err) && s3UploadRefusedFile(s3Err.StatusCode) {
 			return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "upload_rejected", Message: err.Error()}
@@ -480,7 +480,7 @@ func (d *sunoOAuthDriver) waitVoiceProcessed(ctx context.Context, doer sunoDoer,
 }
 
 func (d *sunoOAuthDriver) SubmitVoiceVerification(ctx context.Context, in biz.SunoUpstreamRequest, req biz.SunoVoiceVerificationRequest) (*biz.SunoVoiceVerificationResult, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +528,7 @@ func (d *sunoOAuthDriver) GetVoiceVerification(ctx context.Context, in biz.SunoU
 	if verificationID == "" {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "verification id is required"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -574,7 +574,7 @@ func (d *sunoOAuthDriver) CreateVoicePersona(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -611,7 +611,7 @@ func (d *sunoOAuthDriver) ExtractClipVocal(ctx context.Context, in biz.SunoUpstr
 	if clipID == "" {
 		return nil, &biz.SunoUpstreamError{StatusCode: http.StatusBadRequest, Code: "invalid_request", Message: "clip_id is required"}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -675,7 +675,7 @@ func (d *sunoOAuthDriver) CreateClipVoicePersona(ctx context.Context, in biz.Sun
 			Message:    "name, vox_audio_id and root_clip_id are required",
 		}
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}

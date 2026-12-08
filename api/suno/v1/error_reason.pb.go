@@ -40,6 +40,8 @@ const (
 	SunoErrorReason_SUNO_PROXY_NOT_FOUND         SunoErrorReason = 11
 	SunoErrorReason_SUNO_PROXY_INVALID           SunoErrorReason = 12
 	SunoErrorReason_SUNO_PROXY_CAPACITY_EXCEEDED SunoErrorReason = 13
+	SunoErrorReason_SUNO_PROXY_CHAIN_CYCLE       SunoErrorReason = 15
+	SunoErrorReason_SUNO_PROXY_CHAIN_TOO_DEEP    SunoErrorReason = 16
 	// Client API keys.
 	SunoErrorReason_SUNO_API_KEY_NOT_FOUND SunoErrorReason = 14
 )
@@ -58,6 +60,8 @@ var (
 		11: "SUNO_PROXY_NOT_FOUND",
 		12: "SUNO_PROXY_INVALID",
 		13: "SUNO_PROXY_CAPACITY_EXCEEDED",
+		15: "SUNO_PROXY_CHAIN_CYCLE",
+		16: "SUNO_PROXY_CHAIN_TOO_DEEP",
 		14: "SUNO_API_KEY_NOT_FOUND",
 	}
 	SunoErrorReason_value = map[string]int32{
@@ -72,6 +76,8 @@ var (
 		"SUNO_PROXY_NOT_FOUND":          11,
 		"SUNO_PROXY_INVALID":            12,
 		"SUNO_PROXY_CAPACITY_EXCEEDED":  13,
+		"SUNO_PROXY_CHAIN_CYCLE":        15,
+		"SUNO_PROXY_CHAIN_TOO_DEEP":     16,
 		"SUNO_API_KEY_NOT_FOUND":        14,
 	}
 )
@@ -107,7 +113,7 @@ var File_suno_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_suno_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1asuno/v1/error_reason.proto\x12\asuno.v1*\xec\x02\n" +
+	"\x1asuno/v1/error_reason.proto\x12\asuno.v1*\xa7\x03\n" +
 	"\x0fSunoErrorReason\x12!\n" +
 	"\x1dSUNO_ERROR_REASON_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SUNO_ACCOUNT_NOT_FOUND\x10\x01\x12\x1d\n" +
@@ -121,6 +127,8 @@ const file_suno_v1_error_reason_proto_rawDesc = "" +
 	"\x14SUNO_PROXY_NOT_FOUND\x10\v\x12\x16\n" +
 	"\x12SUNO_PROXY_INVALID\x10\f\x12 \n" +
 	"\x1cSUNO_PROXY_CAPACITY_EXCEEDED\x10\r\x12\x1a\n" +
+	"\x16SUNO_PROXY_CHAIN_CYCLE\x10\x0f\x12\x1d\n" +
+	"\x19SUNO_PROXY_CHAIN_TOO_DEEP\x10\x10\x12\x1a\n" +
 	"\x16SUNO_API_KEY_NOT_FOUND\x10\x0eB4Z2github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (

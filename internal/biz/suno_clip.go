@@ -1999,15 +1999,15 @@ func (uc *SunoClipPipelineUsecase) downloadAudio(ctx context.Context, clip *Suno
 	if freshAcc == nil {
 		freshAcc = acc
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if freshAcc.ProxyID != nil && uc.proxies != nil {
-		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, freshAcc.ProxyID)
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, freshAcc.ProxyID)
 		if err != nil {
 			return nil, "", err
 		}
 	}
 	return fetcher.FetchClipAudio(ctx, SunoUpstreamRequest{
-		ProxyURL:    proxyURL,
+		ProxyChain:  proxyChain,
 		AccessToken: token,
 		Account:     freshAcc,
 	}, clip.ClipID, clip.UpstreamAudioURL)
@@ -2026,16 +2026,16 @@ func (uc *SunoClipPipelineUsecase) downloadMedia(ctx context.Context, clip *Suno
 	if !ok {
 		return nil, "", fmt.Errorf("%w: driver does not support media fetching", errSunoClipOwnerUnavailable)
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if acc.ProxyID != nil && uc.proxies != nil {
-		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if err != nil {
 			return nil, "", err
 		}
 	}
 	return fetcher.FetchMedia(ctx, SunoUpstreamRequest{
-		ProxyURL: proxyURL,
-		Account:  acc,
+		ProxyChain: proxyChain,
+		Account:    acc,
 	}, rawURL)
 }
 
@@ -2067,9 +2067,9 @@ func (uc *SunoClipPipelineUsecase) fetchUpstreamClip(ctx context.Context, drv Su
 	if freshAcc == nil {
 		freshAcc = acc
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if freshAcc.ProxyID != nil && uc.proxies != nil {
-		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, freshAcc.ProxyID)
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, freshAcc.ProxyID)
 		if err != nil {
 			return nil, err
 		}
@@ -2077,7 +2077,7 @@ func (uc *SunoClipPipelineUsecase) fetchUpstreamClip(ctx context.Context, drv Su
 	req := SunoUpstreamRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/audio/" + url.PathEscape(clipID),
-		ProxyURL:    proxyURL,
+		ProxyChain:  proxyChain,
 		AccessToken: token,
 		Account:     freshAcc,
 	}

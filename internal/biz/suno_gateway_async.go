@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -830,9 +829,9 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 	if refreshedAcc != nil {
 		acc = refreshedAcc
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if uc.proxies != nil {
-		p, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		p, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if perr != nil {
 			if again, qerr := uc.requeueMIDI(ctx, payload, midiPollDelay(payload.Attempt)); again {
 				return nil
@@ -842,13 +841,13 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 			uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrNetwork, perr.Error())
 			return nil
 		}
-		proxyURL = p
+		proxyChain = p
 	}
 
 	res, merr := midiDrv.TranscribeMIDI(ctx, SunoUpstreamRequest{
 		Account:     acc,
 		AccessToken: token,
-		ProxyURL:    proxyURL,
+		ProxyChain:  proxyChain,
 	}, payload.ClipID)
 	if merr == nil && res != nil {
 		statusLower := strings.ToLower(strings.TrimSpace(res.Status))

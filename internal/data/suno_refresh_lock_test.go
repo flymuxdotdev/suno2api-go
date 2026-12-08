@@ -3,7 +3,6 @@ package data
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,14 +15,14 @@ import (
 )
 
 type fakeOAuthClient struct {
-	refresh func(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*biz.SunoOAuthTokenSet, error)
+	refresh func(ctx context.Context, proxyChain biz.ProxyChain, refreshToken, sessionID, clerkVersion string) (*biz.SunoOAuthTokenSet, error)
 }
 
-func (f *fakeOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*biz.SunoOAuthTokenSet, error) {
-	return f.refresh(ctx, proxyURL, refreshToken, sessionID, clerkVersion)
+func (f *fakeOAuthClient) RefreshSession(ctx context.Context, proxyChain biz.ProxyChain, refreshToken, sessionID, clerkVersion string) (*biz.SunoOAuthTokenSet, error) {
+	return f.refresh(ctx, proxyChain, refreshToken, sessionID, clerkVersion)
 }
 
-func (f *fakeOAuthClient) GetBilling(context.Context, *url.URL, string, uuid.UUID) (*biz.SunoOAuthBilling, error) {
+func (f *fakeOAuthClient) GetBilling(context.Context, biz.ProxyChain, string, uuid.UUID) (*biz.SunoOAuthBilling, error) {
 	return &biz.SunoOAuthBilling{Tier: biz.SunoTierPro}, nil
 }
 
@@ -42,7 +41,7 @@ func TestOneSessionRefreshAtATimeAcrossReplicasIntegration(t *testing.T) {
 		asked      = make(chan struct{}, 8)
 	)
 	letClerkAnswer := make(chan struct{})
-	oauth := &fakeOAuthClient{refresh: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*biz.SunoOAuthTokenSet, error) {
+	oauth := &fakeOAuthClient{refresh: func(_ context.Context, _ biz.ProxyChain, _, sessionID, _ string) (*biz.SunoOAuthTokenSet, error) {
 		n := clerkCalls.Add(1)
 		if hold.Load() {
 			asked <- struct{}{}

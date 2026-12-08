@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -24,11 +23,11 @@ type sunoProxyProber struct {
 	ipProbeURL   string
 	sunoProbeURL string
 	timeout      time.Duration
-	doerFactory  func(proxyURL *url.URL) (sunoClosableDoer, error)
+	doerFactory  func(chain biz.ProxyChain) (sunoClosableDoer, error)
 }
 
 // NewSunoProxyProber creates a biz.SunoProxyProber that tests exit IP and Suno
-// reachability through a proxy URL using the same Android OkHttp TLS fingerprint
+// reachability through a proxy chain using the same Android OkHttp TLS fingerprint
 // as production Suno traffic.
 func NewSunoProxyProber() biz.SunoProxyProber {
 	return &sunoProxyProber{
@@ -38,16 +37,16 @@ func NewSunoProxyProber() biz.SunoProxyProber {
 	}
 }
 
-func (p *sunoProxyProber) Probe(ctx context.Context, proxyURL *url.URL) *biz.SunoProxyCheck {
+func (p *sunoProxyProber) Probe(ctx context.Context, chain biz.ProxyChain) *biz.SunoProxyCheck {
 	now := time.Now().UTC()
 	var (
 		client sunoClosableDoer
 		err    error
 	)
 	if p.doerFactory != nil {
-		client, err = p.doerFactory(proxyURL)
+		client, err = p.doerFactory(chain)
 	} else {
-		client, err = newSunoTLSHTTPClient(proxyURL, p.timeout, true)
+		client, err = newSunoTLSHTTPClient(chain, p.timeout, true)
 	}
 	if err != nil {
 		return &biz.SunoProxyCheck{OK: false, Error: trimProbeErr(err.Error()), CheckedAt: now}

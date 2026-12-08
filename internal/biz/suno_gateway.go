@@ -60,7 +60,7 @@ type SunoUpstreamRequest struct {
 	RawQuery    string
 	ContentType string
 	Body        []byte
-	ProxyURL    *url.URL
+	ProxyChain  ProxyChain
 	AccessToken string
 	Account     *SunoAccount
 	// ResolvedModel is the final Studio MV computed by the scheduler via
@@ -982,9 +982,9 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	if refreshedAcc != nil {
 		acc = refreshedAcc
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if acc.ProxyID != nil && uc.proxies != nil {
-		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if err != nil {
 			return nil, 0, classifyTokenFailure(err)
 		}
@@ -1000,7 +1000,7 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		RawQuery:        req.RawQuery,
 		ContentType:     req.ContentType,
 		Body:            req.Body,
-		ProxyURL:        proxyURL,
+		ProxyChain:      proxyChain,
 		AccessToken:     token,
 		Account:         acc,
 		ResolvedModel:   resolvedModel,

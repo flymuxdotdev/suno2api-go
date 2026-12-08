@@ -2,6 +2,7 @@ package biz
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -31,6 +32,9 @@ const (
 	SunoProxyFallbackBackup = "backup"
 	SunoProxyFallbackDirect = "direct"
 
+	// MaxSunoProxyChainDepth caps nested proxies to 2 hops (upstream -> exit).
+	MaxSunoProxyChainDepth = 2
+
 	sunoProxyBoxPurpose = "suno-proxy-credentials"
 )
 
@@ -38,7 +42,35 @@ var (
 	ErrSunoProxyNotFound         = kerrors.NotFound(sunov1.SunoErrorReason_SUNO_PROXY_NOT_FOUND.String(), "Outbound proxy not found")
 	ErrSunoProxyInvalid          = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_PROXY_INVALID.String(), "Invalid proxy configuration")
 	ErrSunoProxyCapacityExceeded = kerrors.Conflict(sunov1.SunoErrorReason_SUNO_PROXY_CAPACITY_EXCEEDED.String(), "Proxy has reached its maximum bound accounts")
+	ErrSunoProxyChainCycle       = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_PROXY_CHAIN_CYCLE.String(), "Proxy upstream chain contains a cycle")
+	ErrSunoProxyChainTooDeep     = kerrors.BadRequest(sunov1.SunoErrorReason_SUNO_PROXY_CHAIN_TOO_DEEP.String(), "Proxy chain cannot exceed 2 hops")
 )
+
+// ProxyChain is an ordered list of normalized proxy hops from entry (first
+// dialed) to exit (last dialed before the target host). An empty chain means
+// direct connection.
+type ProxyChain []*url.URL
+
+// IsDirect reports whether traffic connects directly without a proxy.
+func (c ProxyChain) IsDirect() bool {
+	return len(c) == 0
+}
+
+// Entry returns the first hop dialed from this server, or nil when direct.
+func (c ProxyChain) Entry() *url.URL {
+	if len(c) == 0 {
+		return nil
+	}
+	return c[0]
+}
+
+// Exit returns the final (exit) hop before the target host, or nil when direct.
+func (c ProxyChain) Exit() *url.URL {
+	if len(c) == 0 {
+		return nil
+	}
+	return c[len(c)-1]
+}
 
 // SunoProxyCheck is the result of probing an outbound proxy.
 type SunoProxyCheck struct {
@@ -69,6 +101,7 @@ type SunoProxy struct {
 	ExpiresAt         *time.Time
 	Fallback          string
 	BackupProxyID     *uuid.UUID
+	UpstreamProxyID   *uuid.UUID
 	Note              string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
@@ -125,6 +158,7 @@ type SunoProxyInput struct {
 	ExpiresAt         *time.Time
 	Fallback          string
 	BackupProxyID     *uuid.UUID
+	UpstreamProxyID   *uuid.UUID
 	Note              string
 }
 
@@ -158,14 +192,14 @@ type SunoProxyRepo interface {
 	SweepExpired(ctx context.Context, now time.Time) (int, error)
 }
 
-// SunoProxyProber tests connectivity, exit IP and Suno reachability through a proxy URL.
+// SunoProxyProber tests connectivity, exit IP and Suno reachability through a proxy chain.
 type SunoProxyProber interface {
-	Probe(ctx context.Context, proxyURL *url.URL) *SunoProxyCheck
+	Probe(ctx context.Context, chain ProxyChain) *SunoProxyCheck
 }
 
-// SunoProxyResolver resolves an optional proxy ID into a runtime proxy URL.
+// SunoProxyResolver resolves an optional proxy ID into an ordered runtime proxy chain.
 type SunoProxyResolver interface {
-	ResolveProxyURL(ctx context.Context, proxyID *uuid.UUID) (*url.URL, error)
+	ResolveProxyChain(ctx context.Context, proxyID *uuid.UUID) (ProxyChain, error)
 }
 
 // SunoProxyUsecase manages outbound proxies.
@@ -279,6 +313,14 @@ func (uc *SunoProxyUsecase) SetStatus(ctx context.Context, ids []uuid.UUID, stat
 	return uc.repo.SetStatus(ctx, ids, status)
 }
 
+type proxyChainError struct {
+	err      error
+	probeMsg string
+}
+
+func (e *proxyChainError) Error() string { return e.err.Error() }
+func (e *proxyChainError) Unwrap() error { return e.err }
+
 func (uc *SunoProxyUsecase) TestProxies(ctx context.Context, ids []uuid.UUID) ([]*SunoProxy, error) {
 	if _, err := Require(ctx, PermProxyUpdate); err != nil {
 		return nil, err
@@ -286,34 +328,24 @@ func (uc *SunoProxyUsecase) TestProxies(ctx context.Context, ids []uuid.UUID) ([
 	if len(ids) == 0 {
 		return nil, Invalid("ids must not be empty")
 	}
+	now := time.Now().UTC()
 	out := make([]*SunoProxy, 0, len(ids))
 	for _, id := range ids {
 		p, err := uc.repo.Get(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		var password string
-		if p.PasswordEncrypted != "" {
-			password, err = uc.box.Open(p.PasswordEncrypted)
-			if err != nil {
-				check := &SunoProxyCheck{
-					OK:        false,
-					Error:     "failed to decrypt proxy credentials",
-					CheckedAt: time.Now().UTC(),
-				}
-				updated, serr := uc.repo.SaveCheck(ctx, id, check)
-				if serr != nil {
-					return nil, serr
-				}
-				out = append(out, updated)
-				continue
-			}
-		}
-		u, err := NormalizeProxyURL(p.Protocol, p.Host, p.Port, p.Username, password)
+		chain, err := uc.resolveChain(ctx, p, true, now)
 		if err != nil {
+			var cerr *proxyChainError
+			if !errors.As(err, &cerr) {
+				// Propagate unexpected storage errors instead of recording a
+				// misleading proxy-not-found probe result.
+				return nil, err
+			}
 			check := &SunoProxyCheck{
 				OK:        false,
-				Error:     err.Error(),
+				Error:     cerr.probeMsg,
 				CheckedAt: time.Now().UTC(),
 			}
 			updated, serr := uc.repo.SaveCheck(ctx, id, check)
@@ -323,7 +355,7 @@ func (uc *SunoProxyUsecase) TestProxies(ctx context.Context, ids []uuid.UUID) ([
 			out = append(out, updated)
 			continue
 		}
-		check := uc.prober.Probe(ctx, u)
+		check := uc.prober.Probe(ctx, chain)
 		updated, err := uc.repo.SaveCheck(ctx, id, check)
 		if err != nil {
 			return nil, err
@@ -339,38 +371,116 @@ func (uc *SunoProxyUsecase) SweepExpired(ctx context.Context) (int, error) {
 	return uc.repo.SweepExpired(ctx, time.Now().UTC())
 }
 
-// ResolveProxyURL returns the normalized outbound proxy URL for proxyID, or nil
-// when proxyID is nil (direct connection). Disabled, expired or malformed
-// proxies fail closed rather than silently falling back to direct.
-func (uc *SunoProxyUsecase) ResolveProxyURL(ctx context.Context, proxyID *uuid.UUID) (*url.URL, error) {
+// ResolveProxyChain returns the normalized outbound proxy chain in dial order
+// ([upstream, target]) for proxyID, or nil when proxyID is nil (direct).
+// Disabled, expired or malformed proxies anywhere in the chain fail closed
+// rather than silently falling back to direct.
+func (uc *SunoProxyUsecase) ResolveProxyChain(ctx context.Context, proxyID *uuid.UUID) (ProxyChain, error) {
 	if proxyID == nil {
 		return nil, nil
 	}
-	p, err := uc.repo.Get(ctx, *proxyID)
+	target, err := uc.repo.Get(ctx, *proxyID)
 	if err != nil {
 		return nil, err
 	}
-	if p.Status != SunoProxyStatusActive {
-		return nil, ErrSunoProxyInvalid
-	}
-	if p.ExpiresAt != nil && !p.ExpiresAt.After(time.Now().UTC()) {
-		return nil, ErrSunoProxyInvalid
-	}
-	var password string
-	if p.PasswordEncrypted != "" {
-		password, err = uc.box.Open(p.PasswordEncrypted)
-		if err != nil {
-			// This replica's auth.secret_key cannot open what another
-			// sealed: a fault of the replica, never of the proxy or of the
-			// accounts bound to it.
-			return nil, ErrSunoCredentialUnsealFailed.WithCause(err)
-		}
-	}
-	u, err := NormalizeProxyURL(p.Protocol, p.Host, p.Port, p.Username, password)
+	chain, err := uc.resolveChain(ctx, target, false, time.Now().UTC())
 	if err != nil {
-		return nil, ErrSunoProxyInvalid
+		var cerr *proxyChainError
+		if errors.As(err, &cerr) {
+			return nil, cerr.err
+		}
+		return nil, err
 	}
-	return u, nil
+	return chain, nil
+}
+
+// resolveChain walks target's upstream_proxy_id links, validates every hop,
+// unseals credentials, and returns the normalized chain in dial order
+// ([upstream, target]). Domain/config failures are wrapped in *proxyChainError
+// so ResolveProxyChain and TestProxies share one resolution path while storage
+// errors propagate directly.
+func (uc *SunoProxyUsecase) resolveChain(ctx context.Context, target *SunoProxy, allowTargetInactive bool, now time.Time) (ProxyChain, error) {
+	hops := make([]*url.URL, 0, MaxSunoProxyChainDepth)
+	visited := make(map[uuid.UUID]struct{}, MaxSunoProxyChainDepth)
+	cur := target
+	for {
+		if _, seen := visited[cur.ID]; seen {
+			return nil, &proxyChainError{
+				err:      ErrSunoProxyInvalid,
+				probeMsg: "proxy upstream chain contains a cycle",
+			}
+		}
+		if len(hops) >= MaxSunoProxyChainDepth {
+			return nil, &proxyChainError{
+				err:      ErrSunoProxyInvalid,
+				probeMsg: fmt.Sprintf("proxy chain exceeds maximum depth of %d hops", MaxSunoProxyChainDepth),
+			}
+		}
+		visited[cur.ID] = struct{}{}
+
+		isUpstream := cur.ID != target.ID
+		if isUpstream || !allowTargetInactive {
+			if cur.Status != SunoProxyStatusActive {
+				return nil, &proxyChainError{
+					err:      ErrSunoProxyInvalid,
+					probeMsg: fmt.Sprintf("upstream proxy %q is %s", cur.Name, cur.Status),
+				}
+			}
+			if cur.ExpiresAt != nil && !cur.ExpiresAt.After(now) {
+				return nil, &proxyChainError{
+					err:      ErrSunoProxyInvalid,
+					probeMsg: fmt.Sprintf("upstream proxy %q is expired", cur.Name),
+				}
+			}
+		}
+
+		var password string
+		if cur.PasswordEncrypted != "" {
+			var err error
+			password, err = uc.box.Open(cur.PasswordEncrypted)
+			if err != nil {
+				msg := "failed to decrypt proxy credentials"
+				if isUpstream {
+					msg = "failed to decrypt upstream proxy credentials"
+				}
+				// This replica's auth.secret_key cannot open what another
+				// sealed: a fault of the replica, never of the proxy or of the
+				// accounts bound to it.
+				return nil, &proxyChainError{
+					err:      ErrSunoCredentialUnsealFailed.WithCause(err),
+					probeMsg: msg,
+				}
+			}
+		}
+		u, err := NormalizeProxyURL(cur.Protocol, cur.Host, cur.Port, cur.Username, password)
+		if err != nil {
+			return nil, &proxyChainError{
+				err:      ErrSunoProxyInvalid,
+				probeMsg: err.Error(),
+			}
+		}
+		hops = append(hops, u)
+
+		if cur.UpstreamProxyID == nil {
+			break
+		}
+		next, err := uc.repo.Get(ctx, *cur.UpstreamProxyID)
+		if err != nil {
+			if errors.Is(err, ErrSunoProxyNotFound) {
+				return nil, &proxyChainError{
+					err:      ErrSunoProxyNotFound,
+					probeMsg: "upstream proxy not found",
+				}
+			}
+			return nil, err
+		}
+		cur = next
+	}
+	// Reverse from [target, upstream...] to dial order [upstream..., target].
+	for i, j := 0, len(hops)-1; i < j; i, j = i+1, j-1 {
+		hops[i], hops[j] = hops[j], hops[i]
+	}
+	return ProxyChain(hops), nil
 }
 
 func (uc *SunoProxyUsecase) prepareInput(in SunoProxyInput, selfID *uuid.UUID) (SunoProxyInput, error) {
@@ -409,16 +519,25 @@ func (uc *SunoProxyUsecase) prepareInput(in SunoProxyInput, selfID *uuid.UUID) (
 		id := *in.BackupProxyID
 		backupID = &id
 	}
+	var upstreamID *uuid.UUID
+	if in.UpstreamProxyID != nil {
+		if selfID != nil && *in.UpstreamProxyID == *selfID {
+			return SunoProxyInput{}, ErrSunoProxyChainCycle
+		}
+		id := *in.UpstreamProxyID
+		upstreamID = &id
+	}
 	return SunoProxyInput{
-		Name:          name,
-		Protocol:      protocol,
-		Host:          host,
-		Port:          in.Port,
-		Username:      strings.TrimSpace(in.Username),
-		MaxAccounts:   in.MaxAccounts,
-		ExpiresAt:     in.ExpiresAt,
-		Fallback:      fallback,
-		BackupProxyID: backupID,
-		Note:          strings.TrimSpace(in.Note),
+		Name:            name,
+		Protocol:        protocol,
+		Host:            host,
+		Port:            in.Port,
+		Username:        strings.TrimSpace(in.Username),
+		MaxAccounts:     in.MaxAccounts,
+		ExpiresAt:       in.ExpiresAt,
+		Fallback:        fallback,
+		BackupProxyID:   backupID,
+		UpstreamProxyID: upstreamID,
+		Note:            strings.TrimSpace(in.Note),
 	}, nil
 }

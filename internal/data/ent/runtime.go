@@ -408,7 +408,7 @@ func init() {
 	// sunoproxy.DefaultFallback holds the default value on creation for the fallback field.
 	sunoproxy.DefaultFallback = sunoproxyDescFallback.Default.(string)
 	// sunoproxyDescNote is the schema descriptor for note field.
-	sunoproxyDescNote := sunoproxyFields[11].Descriptor()
+	sunoproxyDescNote := sunoproxyFields[12].Descriptor()
 	// sunoproxy.DefaultNote holds the default value on creation for the note field.
 	sunoproxy.DefaultNote = sunoproxyDescNote.Default.(string)
 	// sunoproxyDescID is the schema descriptor for id field.

@@ -5596,6 +5596,8 @@ components:
                     format: date-time
                 display:
                     type: string
+                upstreamProxyId:
+                    type: string
         suno.v1.SunoProxyAccountRef:
             type: object
             properties:
@@ -5671,6 +5673,8 @@ components:
                 backupProxyId:
                     type: string
                 note:
+                    type: string
+                upstreamProxyId:
                     type: string
         suno.v1.SunoTrendPoint:
             type: object

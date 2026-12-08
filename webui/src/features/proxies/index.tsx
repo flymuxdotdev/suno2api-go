@@ -90,6 +90,10 @@ export function Proxies() {
   const [testingIds, setTestingIds] = useState<Set<string>>(new Set())
 
   const proxies = useMemo(() => data ?? [], [data])
+  const proxyById = useMemo(
+    () => new Map(proxies.map((p) => [p.id, p])),
+    [proxies]
+  )
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return proxies.filter((p) => {
@@ -104,11 +108,21 @@ export function Proxies() {
       )
         return false
       if (!needle) return true
-      return [p.name, p.note, proxyAddress(p), p.check?.exitIp, p.check?.city]
+      const upstream = p.upstreamProxyId
+        ? proxyById.get(p.upstreamProxyId)
+        : undefined
+      return [
+        p.name,
+        p.note,
+        proxyAddress(p),
+        upstream?.name,
+        p.check?.exitIp,
+        p.check?.city,
+      ]
         .filter(Boolean)
         .some((s) => s!.toLowerCase().includes(needle))
     })
-  }, [proxies, q, protocol, status])
+  }, [proxies, proxyById, q, protocol, status])
 
   useEffect(() => {
     setPagination((p) => ({ ...p, pageIndex: 0 }))
@@ -131,6 +145,7 @@ export function Proxies() {
       getProxyColumns({
         t,
         relative,
+        proxyById,
         canUpdate,
         canDelete,
         testing: (id) => testingIds.has(id),
@@ -147,7 +162,7 @@ export function Proxies() {
       }),
     // runTest only reads state setters and a stable mutate.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, relative, canUpdate, canDelete, testingIds]
+    [t, relative, proxyById, canUpdate, canDelete, testingIds]
   )
 
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -429,7 +444,7 @@ export function Proxies() {
                 name: toDelete[0].name,
               })
             : t(
-                '{{count}} proxies will be deleted; ones still used by accounts are skipped. This cannot be undone.',
+                '{{count}} proxies will be deleted; ones still used by accounts or other proxies are skipped. This cannot be undone.',
                 { count: toDelete?.length ?? 0 }
               )
         }

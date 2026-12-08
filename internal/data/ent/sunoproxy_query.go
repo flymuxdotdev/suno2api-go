@@ -4,6 +4,7 @@ package ent
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"math"
 
@@ -20,11 +21,13 @@ import (
 // SunoProxyQuery is the builder for querying SunoProxy entities.
 type SunoProxyQuery struct {
 	config
-	ctx        *QueryContext
-	order      []sunoproxy.OrderOption
-	inters     []Interceptor
-	predicates []predicate.SunoProxy
-	modifiers  []func(*sql.Selector)
+	ctx                   *QueryContext
+	order                 []sunoproxy.OrderOption
+	inters                []Interceptor
+	predicates            []predicate.SunoProxy
+	withUpstreamProxy     *SunoProxyQuery
+	withDownstreamProxies *SunoProxyQuery
+	modifiers             []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -59,6 +62,50 @@ func (_q *SunoProxyQuery) Unique(unique bool) *SunoProxyQuery {
 func (_q *SunoProxyQuery) Order(o ...sunoproxy.OrderOption) *SunoProxyQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryUpstreamProxy chains the current query on the "upstream_proxy" edge.
+func (_q *SunoProxyQuery) QueryUpstreamProxy() *SunoProxyQuery {
+	query := (&SunoProxyClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(sunoproxy.Table, sunoproxy.FieldID, selector),
+			sqlgraph.To(sunoproxy.Table, sunoproxy.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, sunoproxy.UpstreamProxyTable, sunoproxy.UpstreamProxyColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryDownstreamProxies chains the current query on the "downstream_proxies" edge.
+func (_q *SunoProxyQuery) QueryDownstreamProxies() *SunoProxyQuery {
+	query := (&SunoProxyClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(sunoproxy.Table, sunoproxy.FieldID, selector),
+			sqlgraph.To(sunoproxy.Table, sunoproxy.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, sunoproxy.DownstreamProxiesTable, sunoproxy.DownstreamProxiesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // First returns the first SunoProxy entity from the query.
@@ -248,16 +295,40 @@ func (_q *SunoProxyQuery) Clone() *SunoProxyQuery {
 		return nil
 	}
 	return &SunoProxyQuery{
-		config:     _q.config,
-		ctx:        _q.ctx.Clone(),
-		order:      append([]sunoproxy.OrderOption{}, _q.order...),
-		inters:     append([]Interceptor{}, _q.inters...),
-		predicates: append([]predicate.SunoProxy{}, _q.predicates...),
+		config:                _q.config,
+		ctx:                   _q.ctx.Clone(),
+		order:                 append([]sunoproxy.OrderOption{}, _q.order...),
+		inters:                append([]Interceptor{}, _q.inters...),
+		predicates:            append([]predicate.SunoProxy{}, _q.predicates...),
+		withUpstreamProxy:     _q.withUpstreamProxy.Clone(),
+		withDownstreamProxies: _q.withDownstreamProxies.Clone(),
 		// clone intermediate query.
 		sql:       _q.sql.Clone(),
 		path:      _q.path,
 		modifiers: append([]func(*sql.Selector){}, _q.modifiers...),
 	}
+}
+
+// WithUpstreamProxy tells the query-builder to eager-load the nodes that are connected to
+// the "upstream_proxy" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *SunoProxyQuery) WithUpstreamProxy(opts ...func(*SunoProxyQuery)) *SunoProxyQuery {
+	query := (&SunoProxyClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withUpstreamProxy = query
+	return _q
+}
+
+// WithDownstreamProxies tells the query-builder to eager-load the nodes that are connected to
+// the "downstream_proxies" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *SunoProxyQuery) WithDownstreamProxies(opts ...func(*SunoProxyQuery)) *SunoProxyQuery {
+	query := (&SunoProxyClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withDownstreamProxies = query
+	return _q
 }
 
 // GroupBy is used to group vertices by one or more fields/columns.
@@ -336,8 +407,12 @@ func (_q *SunoProxyQuery) prepareQuery(ctx context.Context) error {
 
 func (_q *SunoProxyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*SunoProxy, error) {
 	var (
-		nodes = []*SunoProxy{}
-		_spec = _q.querySpec()
+		nodes       = []*SunoProxy{}
+		_spec       = _q.querySpec()
+		loadedTypes = [2]bool{
+			_q.withUpstreamProxy != nil,
+			_q.withDownstreamProxies != nil,
+		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
 		return (*SunoProxy).scanValues(nil, columns)
@@ -345,6 +420,7 @@ func (_q *SunoProxyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Su
 	_spec.Assign = func(columns []string, values []any) error {
 		node := &SunoProxy{config: _q.config}
 		nodes = append(nodes, node)
+		node.Edges.loadedTypes = loadedTypes
 		return node.assignValues(columns, values)
 	}
 	if len(_q.modifiers) > 0 {
@@ -359,7 +435,86 @@ func (_q *SunoProxyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Su
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
+	if query := _q.withUpstreamProxy; query != nil {
+		if err := _q.loadUpstreamProxy(ctx, query, nodes, nil,
+			func(n *SunoProxy, e *SunoProxy) { n.Edges.UpstreamProxy = e }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withDownstreamProxies; query != nil {
+		if err := _q.loadDownstreamProxies(ctx, query, nodes,
+			func(n *SunoProxy) { n.Edges.DownstreamProxies = []*SunoProxy{} },
+			func(n *SunoProxy, e *SunoProxy) { n.Edges.DownstreamProxies = append(n.Edges.DownstreamProxies, e) }); err != nil {
+			return nil, err
+		}
+	}
 	return nodes, nil
+}
+
+func (_q *SunoProxyQuery) loadUpstreamProxy(ctx context.Context, query *SunoProxyQuery, nodes []*SunoProxy, init func(*SunoProxy), assign func(*SunoProxy, *SunoProxy)) error {
+	ids := make([]uuid.UUID, 0, len(nodes))
+	nodeids := make(map[uuid.UUID][]*SunoProxy)
+	for i := range nodes {
+		if nodes[i].UpstreamProxyID == nil {
+			continue
+		}
+		fk := *nodes[i].UpstreamProxyID
+		if _, ok := nodeids[fk]; !ok {
+			ids = append(ids, fk)
+		}
+		nodeids[fk] = append(nodeids[fk], nodes[i])
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	query.Where(sunoproxy.IDIn(ids...))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		nodes, ok := nodeids[n.ID]
+		if !ok {
+			return fmt.Errorf(`unexpected foreign-key "upstream_proxy_id" returned %v`, n.ID)
+		}
+		for i := range nodes {
+			assign(nodes[i], n)
+		}
+	}
+	return nil
+}
+func (_q *SunoProxyQuery) loadDownstreamProxies(ctx context.Context, query *SunoProxyQuery, nodes []*SunoProxy, init func(*SunoProxy), assign func(*SunoProxy, *SunoProxy)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*SunoProxy)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(sunoproxy.FieldUpstreamProxyID)
+	}
+	query.Where(predicate.SunoProxy(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(sunoproxy.DownstreamProxiesColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.UpstreamProxyID
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "upstream_proxy_id" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "upstream_proxy_id" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
 }
 
 func (_q *SunoProxyQuery) sqlCount(ctx context.Context) (int, error) {
@@ -389,6 +544,9 @@ func (_q *SunoProxyQuery) querySpec() *sqlgraph.QuerySpec {
 			if fields[i] != sunoproxy.FieldID {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
+		}
+		if _q.withUpstreamProxy != nil {
+			_spec.Node.AddColumnOnce(sunoproxy.FieldUpstreamProxyID)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {

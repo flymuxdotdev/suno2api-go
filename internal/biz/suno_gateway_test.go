@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -1743,7 +1742,7 @@ type stubWAVProxyResolver struct {
 	err error
 }
 
-func (s *stubWAVProxyResolver) ResolveProxyURL(_ context.Context, _ *uuid.UUID) (*url.URL, error) {
+func (s *stubWAVProxyResolver) ResolveProxyChain(_ context.Context, _ *uuid.UUID) (ProxyChain, error) {
 	if s.err != nil {
 		return nil, s.err
 	}

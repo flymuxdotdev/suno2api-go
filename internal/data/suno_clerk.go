@@ -31,7 +31,7 @@ type sunoOAuthClient struct {
 	clerkBaseURL  string
 	studioBaseURL string
 	timeout       time.Duration
-	doerFactory   func(proxyURL *url.URL) (sunoDoer, error)
+	doerFactory   func(chain biz.ProxyChain) (sunoDoer, error)
 	clients       *sunoTLSClientPool
 }
 
@@ -40,7 +40,7 @@ func NewSunoOAuthClient() biz.SunoOAuthClient {
 	return newSunoOAuthClient(defaultClerkBaseURL, defaultStudioBaseURL, nil)
 }
 
-func newSunoOAuthClient(clerkBaseURL, studioBaseURL string, factory func(proxyURL *url.URL) (sunoDoer, error)) *sunoOAuthClient {
+func newSunoOAuthClient(clerkBaseURL, studioBaseURL string, factory func(chain biz.ProxyChain) (sunoDoer, error)) *sunoOAuthClient {
 	return &sunoOAuthClient{
 		clerkBaseURL:  strings.TrimRight(clerkBaseURL, "/"),
 		studioBaseURL: strings.TrimRight(studioBaseURL, "/"),
@@ -50,11 +50,11 @@ func newSunoOAuthClient(clerkBaseURL, studioBaseURL string, factory func(proxyUR
 	}
 }
 
-func (c *sunoOAuthClient) doerFor(proxyURL *url.URL) (sunoDoer, error) {
+func (c *sunoOAuthClient) doerFor(chain biz.ProxyChain) (sunoDoer, error) {
 	if c.doerFactory != nil {
-		return c.doerFactory(proxyURL)
+		return c.doerFactory(chain)
 	}
-	return c.clients.get(proxyURL, c.timeout, true)
+	return c.clients.get(chain, c.timeout, true)
 }
 
 type clerkClientResponse struct {
@@ -76,7 +76,7 @@ type clerkTokenResponse struct {
 	JWT string `json:"jwt"`
 }
 
-func (c *sunoOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*biz.SunoOAuthTokenSet, error) {
+func (c *sunoOAuthClient) RefreshSession(ctx context.Context, proxyChain biz.ProxyChain, refreshToken, sessionID, clerkVersion string) (*biz.SunoOAuthTokenSet, error) {
 	refreshToken = strings.TrimSpace(refreshToken)
 	sessionID = strings.TrimSpace(sessionID)
 	clerkVersion = strings.TrimSpace(clerkVersion)
@@ -87,7 +87,7 @@ func (c *sunoOAuthClient) RefreshSession(ctx context.Context, proxyURL *url.URL,
 		clerkVersion = defaultClerkVersion
 	}
 
-	doer, err := c.doerFor(proxyURL)
+	doer, err := c.doerFor(proxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -302,8 +302,8 @@ type studioBillingModel struct {
 	Capabilities   []string `json:"capabilities"`
 }
 
-func (c *sunoOAuthClient) GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string, accountID uuid.UUID) (*biz.SunoOAuthBilling, error) {
-	doer, err := c.doerFor(proxyURL)
+func (c *sunoOAuthClient) GetBilling(ctx context.Context, proxyChain biz.ProxyChain, accessToken string, accountID uuid.UUID) (*biz.SunoOAuthBilling, error) {
+	doer, err := c.doerFor(proxyChain)
 	if err != nil {
 		return nil, err
 	}

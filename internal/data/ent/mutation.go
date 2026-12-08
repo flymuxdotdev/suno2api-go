@@ -8383,30 +8383,35 @@ func (m *SunoGroupMutation) ResetEdge(name string) error {
 // SunoProxyMutation represents an operation that mutates the SunoProxy nodes in the graph.
 type SunoProxyMutation struct {
 	config
-	op                 Op
-	typ                string
-	id                 *uuid.UUID
-	created_at         *time.Time
-	updated_at         *time.Time
-	name               *string
-	protocol           *string
-	host               *string
-	port               *int
-	addport            *int
-	username           *string
-	password_encrypted *string
-	status             *string
-	max_accounts       *int
-	addmax_accounts    *int
-	expires_at         *time.Time
-	fallback           *string
-	backup_proxy_id    *uuid.UUID
-	note               *string
-	last_check         **schema.ProxyCheckJSON
-	clearedFields      map[string]struct{}
-	done               bool
-	oldValue           func(context.Context) (*SunoProxy, error)
-	predicates         []predicate.SunoProxy
+	op                        Op
+	typ                       string
+	id                        *uuid.UUID
+	created_at                *time.Time
+	updated_at                *time.Time
+	name                      *string
+	protocol                  *string
+	host                      *string
+	port                      *int
+	addport                   *int
+	username                  *string
+	password_encrypted        *string
+	status                    *string
+	max_accounts              *int
+	addmax_accounts           *int
+	expires_at                *time.Time
+	fallback                  *string
+	backup_proxy_id           *uuid.UUID
+	note                      *string
+	last_check                **schema.ProxyCheckJSON
+	clearedFields             map[string]struct{}
+	upstream_proxy            *uuid.UUID
+	clearedupstream_proxy     bool
+	downstream_proxies        map[uuid.UUID]struct{}
+	removeddownstream_proxies map[uuid.UUID]struct{}
+	cleareddownstream_proxies bool
+	done                      bool
+	oldValue                  func(context.Context) (*SunoProxy, error)
+	predicates                []predicate.SunoProxy
 }
 
 var _ ent.Mutation = (*SunoProxyMutation)(nil)
@@ -9087,6 +9092,55 @@ func (m *SunoProxyMutation) ResetBackupProxyID() {
 	delete(m.clearedFields, sunoproxy.FieldBackupProxyID)
 }
 
+// SetUpstreamProxyID sets the "upstream_proxy_id" field.
+func (m *SunoProxyMutation) SetUpstreamProxyID(u uuid.UUID) {
+	m.upstream_proxy = &u
+}
+
+// UpstreamProxyID returns the value of the "upstream_proxy_id" field in the mutation.
+func (m *SunoProxyMutation) UpstreamProxyID() (r uuid.UUID, exists bool) {
+	v := m.upstream_proxy
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpstreamProxyID returns the old "upstream_proxy_id" field's value of the SunoProxy entity.
+// If the SunoProxy object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoProxyMutation) OldUpstreamProxyID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpstreamProxyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpstreamProxyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpstreamProxyID: %w", err)
+	}
+	return oldValue.UpstreamProxyID, nil
+}
+
+// ClearUpstreamProxyID clears the value of the "upstream_proxy_id" field.
+func (m *SunoProxyMutation) ClearUpstreamProxyID() {
+	m.upstream_proxy = nil
+	m.clearedFields[sunoproxy.FieldUpstreamProxyID] = struct{}{}
+}
+
+// UpstreamProxyIDCleared returns if the "upstream_proxy_id" field was cleared in this mutation.
+func (m *SunoProxyMutation) UpstreamProxyIDCleared() bool {
+	_, ok := m.clearedFields[sunoproxy.FieldUpstreamProxyID]
+	return ok
+}
+
+// ResetUpstreamProxyID resets all changes to the "upstream_proxy_id" field.
+func (m *SunoProxyMutation) ResetUpstreamProxyID() {
+	m.upstream_proxy = nil
+	delete(m.clearedFields, sunoproxy.FieldUpstreamProxyID)
+}
+
 // SetNote sets the "note" field.
 func (m *SunoProxyMutation) SetNote(s string) {
 	m.note = &s
@@ -9172,6 +9226,87 @@ func (m *SunoProxyMutation) ResetLastCheck() {
 	delete(m.clearedFields, sunoproxy.FieldLastCheck)
 }
 
+// ClearUpstreamProxy clears the "upstream_proxy" edge to the SunoProxy entity.
+func (m *SunoProxyMutation) ClearUpstreamProxy() {
+	m.clearedupstream_proxy = true
+	m.clearedFields[sunoproxy.FieldUpstreamProxyID] = struct{}{}
+}
+
+// UpstreamProxyCleared reports if the "upstream_proxy" edge to the SunoProxy entity was cleared.
+func (m *SunoProxyMutation) UpstreamProxyCleared() bool {
+	return m.UpstreamProxyIDCleared() || m.clearedupstream_proxy
+}
+
+// UpstreamProxyIDs returns the "upstream_proxy" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// UpstreamProxyID instead. It exists only for internal usage by the builders.
+func (m *SunoProxyMutation) UpstreamProxyIDs() (ids []uuid.UUID) {
+	if id := m.upstream_proxy; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetUpstreamProxy resets all changes to the "upstream_proxy" edge.
+func (m *SunoProxyMutation) ResetUpstreamProxy() {
+	m.upstream_proxy = nil
+	m.clearedupstream_proxy = false
+}
+
+// AddDownstreamProxyIDs adds the "downstream_proxies" edge to the SunoProxy entity by ids.
+func (m *SunoProxyMutation) AddDownstreamProxyIDs(ids ...uuid.UUID) {
+	if m.downstream_proxies == nil {
+		m.downstream_proxies = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.downstream_proxies[ids[i]] = struct{}{}
+	}
+}
+
+// ClearDownstreamProxies clears the "downstream_proxies" edge to the SunoProxy entity.
+func (m *SunoProxyMutation) ClearDownstreamProxies() {
+	m.cleareddownstream_proxies = true
+}
+
+// DownstreamProxiesCleared reports if the "downstream_proxies" edge to the SunoProxy entity was cleared.
+func (m *SunoProxyMutation) DownstreamProxiesCleared() bool {
+	return m.cleareddownstream_proxies
+}
+
+// RemoveDownstreamProxyIDs removes the "downstream_proxies" edge to the SunoProxy entity by IDs.
+func (m *SunoProxyMutation) RemoveDownstreamProxyIDs(ids ...uuid.UUID) {
+	if m.removeddownstream_proxies == nil {
+		m.removeddownstream_proxies = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.downstream_proxies, ids[i])
+		m.removeddownstream_proxies[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedDownstreamProxies returns the removed IDs of the "downstream_proxies" edge to the SunoProxy entity.
+func (m *SunoProxyMutation) RemovedDownstreamProxiesIDs() (ids []uuid.UUID) {
+	for id := range m.removeddownstream_proxies {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// DownstreamProxiesIDs returns the "downstream_proxies" edge IDs in the mutation.
+func (m *SunoProxyMutation) DownstreamProxiesIDs() (ids []uuid.UUID) {
+	for id := range m.downstream_proxies {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetDownstreamProxies resets all changes to the "downstream_proxies" edge.
+func (m *SunoProxyMutation) ResetDownstreamProxies() {
+	m.downstream_proxies = nil
+	m.cleareddownstream_proxies = false
+	m.removeddownstream_proxies = nil
+}
+
 // Where appends a list predicates to the SunoProxyMutation builder.
 func (m *SunoProxyMutation) Where(ps ...predicate.SunoProxy) {
 	m.predicates = append(m.predicates, ps...)
@@ -9206,7 +9341,7 @@ func (m *SunoProxyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoProxyMutation) Fields() []string {
-	fields := make([]string, 0, 15)
+	fields := make([]string, 0, 16)
 	if m.created_at != nil {
 		fields = append(fields, sunoproxy.FieldCreatedAt)
 	}
@@ -9245,6 +9380,9 @@ func (m *SunoProxyMutation) Fields() []string {
 	}
 	if m.backup_proxy_id != nil {
 		fields = append(fields, sunoproxy.FieldBackupProxyID)
+	}
+	if m.upstream_proxy != nil {
+		fields = append(fields, sunoproxy.FieldUpstreamProxyID)
 	}
 	if m.note != nil {
 		fields = append(fields, sunoproxy.FieldNote)
@@ -9286,6 +9424,8 @@ func (m *SunoProxyMutation) Field(name string) (ent.Value, bool) {
 		return m.Fallback()
 	case sunoproxy.FieldBackupProxyID:
 		return m.BackupProxyID()
+	case sunoproxy.FieldUpstreamProxyID:
+		return m.UpstreamProxyID()
 	case sunoproxy.FieldNote:
 		return m.Note()
 	case sunoproxy.FieldLastCheck:
@@ -9325,6 +9465,8 @@ func (m *SunoProxyMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldFallback(ctx)
 	case sunoproxy.FieldBackupProxyID:
 		return m.OldBackupProxyID(ctx)
+	case sunoproxy.FieldUpstreamProxyID:
+		return m.OldUpstreamProxyID(ctx)
 	case sunoproxy.FieldNote:
 		return m.OldNote(ctx)
 	case sunoproxy.FieldLastCheck:
@@ -9429,6 +9571,13 @@ func (m *SunoProxyMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetBackupProxyID(v)
 		return nil
+	case sunoproxy.FieldUpstreamProxyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpstreamProxyID(v)
+		return nil
 	case sunoproxy.FieldNote:
 		v, ok := value.(string)
 		if !ok {
@@ -9515,6 +9664,9 @@ func (m *SunoProxyMutation) ClearedFields() []string {
 	if m.FieldCleared(sunoproxy.FieldBackupProxyID) {
 		fields = append(fields, sunoproxy.FieldBackupProxyID)
 	}
+	if m.FieldCleared(sunoproxy.FieldUpstreamProxyID) {
+		fields = append(fields, sunoproxy.FieldUpstreamProxyID)
+	}
 	if m.FieldCleared(sunoproxy.FieldLastCheck) {
 		fields = append(fields, sunoproxy.FieldLastCheck)
 	}
@@ -9546,6 +9698,9 @@ func (m *SunoProxyMutation) ClearField(name string) error {
 		return nil
 	case sunoproxy.FieldBackupProxyID:
 		m.ClearBackupProxyID()
+		return nil
+	case sunoproxy.FieldUpstreamProxyID:
+		m.ClearUpstreamProxyID()
 		return nil
 	case sunoproxy.FieldLastCheck:
 		m.ClearLastCheck()
@@ -9597,6 +9752,9 @@ func (m *SunoProxyMutation) ResetField(name string) error {
 	case sunoproxy.FieldBackupProxyID:
 		m.ResetBackupProxyID()
 		return nil
+	case sunoproxy.FieldUpstreamProxyID:
+		m.ResetUpstreamProxyID()
+		return nil
 	case sunoproxy.FieldNote:
 		m.ResetNote()
 		return nil
@@ -9609,49 +9767,103 @@ func (m *SunoProxyMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *SunoProxyMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
+	edges := make([]string, 0, 2)
+	if m.upstream_proxy != nil {
+		edges = append(edges, sunoproxy.EdgeUpstreamProxy)
+	}
+	if m.downstream_proxies != nil {
+		edges = append(edges, sunoproxy.EdgeDownstreamProxies)
+	}
 	return edges
 }
 
 // AddedIDs returns all IDs (to other nodes) that were added for the given edge
 // name in this mutation.
 func (m *SunoProxyMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case sunoproxy.EdgeUpstreamProxy:
+		if id := m.upstream_proxy; id != nil {
+			return []ent.Value{*id}
+		}
+	case sunoproxy.EdgeDownstreamProxies:
+		ids := make([]ent.Value, 0, len(m.downstream_proxies))
+		for id := range m.downstream_proxies {
+			ids = append(ids, id)
+		}
+		return ids
+	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *SunoProxyMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
+	edges := make([]string, 0, 2)
+	if m.removeddownstream_proxies != nil {
+		edges = append(edges, sunoproxy.EdgeDownstreamProxies)
+	}
 	return edges
 }
 
 // RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
 // the given name in this mutation.
 func (m *SunoProxyMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case sunoproxy.EdgeDownstreamProxies:
+		ids := make([]ent.Value, 0, len(m.removeddownstream_proxies))
+		for id := range m.removeddownstream_proxies {
+			ids = append(ids, id)
+		}
+		return ids
+	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *SunoProxyMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
+	edges := make([]string, 0, 2)
+	if m.clearedupstream_proxy {
+		edges = append(edges, sunoproxy.EdgeUpstreamProxy)
+	}
+	if m.cleareddownstream_proxies {
+		edges = append(edges, sunoproxy.EdgeDownstreamProxies)
+	}
 	return edges
 }
 
 // EdgeCleared returns a boolean which indicates if the edge with the given name
 // was cleared in this mutation.
 func (m *SunoProxyMutation) EdgeCleared(name string) bool {
+	switch name {
+	case sunoproxy.EdgeUpstreamProxy:
+		return m.clearedupstream_proxy
+	case sunoproxy.EdgeDownstreamProxies:
+		return m.cleareddownstream_proxies
+	}
 	return false
 }
 
 // ClearEdge clears the value of the edge with the given name. It returns an error
 // if that edge is not defined in the schema.
 func (m *SunoProxyMutation) ClearEdge(name string) error {
+	switch name {
+	case sunoproxy.EdgeUpstreamProxy:
+		m.ClearUpstreamProxy()
+		return nil
+	}
 	return fmt.Errorf("unknown SunoProxy unique edge %s", name)
 }
 
 // ResetEdge resets all changes to the edge with the given name in this mutation.
 // It returns an error if the edge is not defined in the schema.
 func (m *SunoProxyMutation) ResetEdge(name string) error {
+	switch name {
+	case sunoproxy.EdgeUpstreamProxy:
+		m.ResetUpstreamProxy()
+		return nil
+	case sunoproxy.EdgeDownstreamProxies:
+		m.ResetDownstreamProxies()
+		return nil
+	}
 	return fmt.Errorf("unknown SunoProxy edge %s", name)
 }
 

@@ -8441,6 +8441,9 @@
           },
           "display": {
             "type": "string"
+          },
+          "upstreamProxyId": {
+            "type": "string"
           }
         },
         "required": [
@@ -8461,7 +8464,8 @@
           "backupProxyId",
           "note",
           "createdAt",
-          "display"
+          "display",
+          "upstreamProxyId"
         ]
       },
       "SunoProxyAccountRef": {
@@ -8608,6 +8612,9 @@
             "type": "string"
           },
           "note": {
+            "type": "string"
+          },
+          "upstreamProxyId": {
             "type": "string"
           }
         }

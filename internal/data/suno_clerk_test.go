@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -30,8 +29,8 @@ func makeTestJWT(t *testing.T, payload map[string]any) string {
 	return hdr + "." + body + ".sig"
 }
 
-func newTestClerkDoer() func(*url.URL) (sunoDoer, error) {
-	return func(_ *url.URL) (sunoDoer, error) {
+func newTestClerkDoer() func(biz.ProxyChain) (sunoDoer, error) {
+	return func(_ biz.ProxyChain) (sunoDoer, error) {
 		return &fhttp.Client{}, nil
 	}
 }
@@ -262,7 +261,7 @@ func TestSunoOAuthClientRefreshSessionFallbackAndGeneric400NotRevoked(t *testing
 	jwt := makeTestJWT(t, map[string]any{"exp": exp.Unix(), "sub": "user_1"})
 
 	var doerCalls int
-	countingFactory := func(_ *url.URL) (sunoDoer, error) {
+	countingFactory := func(_ biz.ProxyChain) (sunoDoer, error) {
 		doerCalls++
 		return &fhttp.Client{}, nil
 	}

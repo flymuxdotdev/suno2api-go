@@ -50,7 +50,7 @@ type studioMIDINote struct {
 // polls GET /api/gen/{clipID}/midi, encodes the returned note tracks into a
 // Standard MIDI File, and stores it in local ObjectStore.
 func (d *sunoOAuthDriver) TranscribeMIDI(ctx context.Context, in biz.SunoUpstreamRequest, clipID string) (*biz.SunoMIDITranscriptionResult, error) {
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +365,7 @@ func (d *sunoOAuthDriver) handleUploadMIDI(ctx context.Context, in biz.SunoUpstr
 		return v0DriverError(http.StatusRequestEntityTooLarge, "payload_too_large", "The MIDI file exceeds the maximum allowed size"), nil
 	}
 
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -383,7 +383,7 @@ func (d *sunoOAuthDriver) handleUploadMIDI(ctx context.Context, in biz.SunoUpstr
 	if strings.TrimSpace(upload.ID) == "" || strings.TrimSpace(upload.URL) == "" || len(upload.Fields) == 0 {
 		return v0DriverError(http.StatusBadGateway, "upstream_error", "Studio MIDI upload response is incomplete"), nil
 	}
-	if err := d.uploadAudioToS3(ctx, in.ProxyURL, &upload, "upload."+ext, fileBytes); err != nil {
+	if err := d.uploadAudioToS3(ctx, in.ProxyChain, &upload, "upload."+ext, fileBytes); err != nil {
 		return handleS3UploadError(err)
 	}
 

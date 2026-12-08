@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
 	"github.com/google/uuid"
 )
@@ -118,6 +119,11 @@ func Fallback(v string) predicate.SunoProxy {
 // BackupProxyID applies equality check predicate on the "backup_proxy_id" field. It's identical to BackupProxyIDEQ.
 func BackupProxyID(v uuid.UUID) predicate.SunoProxy {
 	return predicate.SunoProxy(sql.FieldEQ(FieldBackupProxyID, v))
+}
+
+// UpstreamProxyID applies equality check predicate on the "upstream_proxy_id" field. It's identical to UpstreamProxyIDEQ.
+func UpstreamProxyID(v uuid.UUID) predicate.SunoProxy {
+	return predicate.SunoProxy(sql.FieldEQ(FieldUpstreamProxyID, v))
 }
 
 // Note applies equality check predicate on the "note" field. It's identical to NoteEQ.
@@ -870,6 +876,36 @@ func BackupProxyIDNotNil() predicate.SunoProxy {
 	return predicate.SunoProxy(sql.FieldNotNull(FieldBackupProxyID))
 }
 
+// UpstreamProxyIDEQ applies the EQ predicate on the "upstream_proxy_id" field.
+func UpstreamProxyIDEQ(v uuid.UUID) predicate.SunoProxy {
+	return predicate.SunoProxy(sql.FieldEQ(FieldUpstreamProxyID, v))
+}
+
+// UpstreamProxyIDNEQ applies the NEQ predicate on the "upstream_proxy_id" field.
+func UpstreamProxyIDNEQ(v uuid.UUID) predicate.SunoProxy {
+	return predicate.SunoProxy(sql.FieldNEQ(FieldUpstreamProxyID, v))
+}
+
+// UpstreamProxyIDIn applies the In predicate on the "upstream_proxy_id" field.
+func UpstreamProxyIDIn(vs ...uuid.UUID) predicate.SunoProxy {
+	return predicate.SunoProxy(sql.FieldIn(FieldUpstreamProxyID, vs...))
+}
+
+// UpstreamProxyIDNotIn applies the NotIn predicate on the "upstream_proxy_id" field.
+func UpstreamProxyIDNotIn(vs ...uuid.UUID) predicate.SunoProxy {
+	return predicate.SunoProxy(sql.FieldNotIn(FieldUpstreamProxyID, vs...))
+}
+
+// UpstreamProxyIDIsNil applies the IsNil predicate on the "upstream_proxy_id" field.
+func UpstreamProxyIDIsNil() predicate.SunoProxy {
+	return predicate.SunoProxy(sql.FieldIsNull(FieldUpstreamProxyID))
+}
+
+// UpstreamProxyIDNotNil applies the NotNil predicate on the "upstream_proxy_id" field.
+func UpstreamProxyIDNotNil() predicate.SunoProxy {
+	return predicate.SunoProxy(sql.FieldNotNull(FieldUpstreamProxyID))
+}
+
 // NoteEQ applies the EQ predicate on the "note" field.
 func NoteEQ(v string) predicate.SunoProxy {
 	return predicate.SunoProxy(sql.FieldEQ(FieldNote, v))
@@ -943,6 +979,52 @@ func LastCheckIsNil() predicate.SunoProxy {
 // LastCheckNotNil applies the NotNil predicate on the "last_check" field.
 func LastCheckNotNil() predicate.SunoProxy {
 	return predicate.SunoProxy(sql.FieldNotNull(FieldLastCheck))
+}
+
+// HasUpstreamProxy applies the HasEdge predicate on the "upstream_proxy" edge.
+func HasUpstreamProxy() predicate.SunoProxy {
+	return predicate.SunoProxy(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, UpstreamProxyTable, UpstreamProxyColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasUpstreamProxyWith applies the HasEdge predicate on the "upstream_proxy" edge with a given conditions (other predicates).
+func HasUpstreamProxyWith(preds ...predicate.SunoProxy) predicate.SunoProxy {
+	return predicate.SunoProxy(func(s *sql.Selector) {
+		step := newUpstreamProxyStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasDownstreamProxies applies the HasEdge predicate on the "downstream_proxies" edge.
+func HasDownstreamProxies() predicate.SunoProxy {
+	return predicate.SunoProxy(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, DownstreamProxiesTable, DownstreamProxiesColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasDownstreamProxiesWith applies the HasEdge predicate on the "downstream_proxies" edge with a given conditions (other predicates).
+func HasDownstreamProxiesWith(preds ...predicate.SunoProxy) predicate.SunoProxy {
+	return predicate.SunoProxy(func(s *sql.Selector) {
+		step := newDownstreamProxiesStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
 }
 
 // And groups predicates with the AND operator between them.

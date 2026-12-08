@@ -98,6 +98,12 @@ const MESSAGES: Record<string, string> = {
   suno_proxy_capacity_exceeded: msg(
     'This proxy has reached its maximum number of bound accounts.'
   ),
+  suno_proxy_chain_cycle: msg(
+    'A proxy cannot reference itself in a proxy chain.'
+  ),
+  suno_proxy_chain_too_deep: msg(
+    'Nested proxies only support up to 2 hops (one upstream proxy).'
+  ),
   suno_api_key_not_found: msg('This API key no longer exists.'),
   clip_not_found: msg('This audio clip media is no longer available.'),
 }

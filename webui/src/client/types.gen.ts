@@ -2638,6 +2638,7 @@ export type SunoProxy = {
     note: string;
     createdAt: string;
     display: string;
+    upstreamProxyId: string;
 };
 
 export type SunoProxyAccountRef = {
@@ -2691,6 +2692,7 @@ export type SunoProxyInput = {
     fallback?: 'none' | 'backup' | 'direct';
     backupProxyId?: string;
     note?: string;
+    upstreamProxyId?: string;
 };
 
 export type SunoTrendPoint = {

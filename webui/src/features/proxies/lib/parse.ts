@@ -29,7 +29,8 @@ export function parseProxyLines(
     host: string
     port: number
     username: string | null
-  }[]
+  }[],
+  upstreamProxyId: string | null = null
 ): ParsedProxies {
   const seen = new Set(
     existing.map(
@@ -73,6 +74,7 @@ export function parseProxyLines(
       expiresAt: null,
       fallback: 'none',
       backupProxyId: null,
+      upstreamProxyId,
       note: '',
     })
   }

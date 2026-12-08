@@ -30,11 +30,11 @@ func (d *sunoOAuthDriver) ExportWAV(ctx context.Context, in biz.SunoUpstreamRequ
 	if clipID == "" {
 		return &biz.SunoWAVExportResult{Status: "unavailable"}, nil
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
-	mediaDoer, err := d.noRedirectDoerFor(in.ProxyURL)
+	mediaDoer, err := d.noRedirectDoerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +332,7 @@ func (d *sunoOAuthDriver) FetchExternalClipAudio(ctx context.Context, in biz.Sun
 	if clipID == "" {
 		return &biz.SunoExternalClipAudioResult{Status: "not_found"}, nil
 	}
-	doer, err := d.doerFor(in.ProxyURL)
+	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
 		return nil, err
 	}

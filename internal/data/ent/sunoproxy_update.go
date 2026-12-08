@@ -235,6 +235,26 @@ func (_u *SunoProxyUpdate) ClearBackupProxyID() *SunoProxyUpdate {
 	return _u
 }
 
+// SetUpstreamProxyID sets the "upstream_proxy_id" field.
+func (_u *SunoProxyUpdate) SetUpstreamProxyID(v uuid.UUID) *SunoProxyUpdate {
+	_u.mutation.SetUpstreamProxyID(v)
+	return _u
+}
+
+// SetNillableUpstreamProxyID sets the "upstream_proxy_id" field if the given value is not nil.
+func (_u *SunoProxyUpdate) SetNillableUpstreamProxyID(v *uuid.UUID) *SunoProxyUpdate {
+	if v != nil {
+		_u.SetUpstreamProxyID(*v)
+	}
+	return _u
+}
+
+// ClearUpstreamProxyID clears the value of the "upstream_proxy_id" field.
+func (_u *SunoProxyUpdate) ClearUpstreamProxyID() *SunoProxyUpdate {
+	_u.mutation.ClearUpstreamProxyID()
+	return _u
+}
+
 // SetNote sets the "note" field.
 func (_u *SunoProxyUpdate) SetNote(v string) *SunoProxyUpdate {
 	_u.mutation.SetNote(v)
@@ -261,9 +281,56 @@ func (_u *SunoProxyUpdate) ClearLastCheck() *SunoProxyUpdate {
 	return _u
 }
 
+// SetUpstreamProxy sets the "upstream_proxy" edge to the SunoProxy entity.
+func (_u *SunoProxyUpdate) SetUpstreamProxy(v *SunoProxy) *SunoProxyUpdate {
+	return _u.SetUpstreamProxyID(v.ID)
+}
+
+// AddDownstreamProxyIDs adds the "downstream_proxies" edge to the SunoProxy entity by IDs.
+func (_u *SunoProxyUpdate) AddDownstreamProxyIDs(ids ...uuid.UUID) *SunoProxyUpdate {
+	_u.mutation.AddDownstreamProxyIDs(ids...)
+	return _u
+}
+
+// AddDownstreamProxies adds the "downstream_proxies" edges to the SunoProxy entity.
+func (_u *SunoProxyUpdate) AddDownstreamProxies(v ...*SunoProxy) *SunoProxyUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddDownstreamProxyIDs(ids...)
+}
+
 // Mutation returns the SunoProxyMutation object of the builder.
 func (_u *SunoProxyUpdate) Mutation() *SunoProxyMutation {
 	return _u.mutation
+}
+
+// ClearUpstreamProxy clears the "upstream_proxy" edge to the SunoProxy entity.
+func (_u *SunoProxyUpdate) ClearUpstreamProxy() *SunoProxyUpdate {
+	_u.mutation.ClearUpstreamProxy()
+	return _u
+}
+
+// ClearDownstreamProxies clears all "downstream_proxies" edges to the SunoProxy entity.
+func (_u *SunoProxyUpdate) ClearDownstreamProxies() *SunoProxyUpdate {
+	_u.mutation.ClearDownstreamProxies()
+	return _u
+}
+
+// RemoveDownstreamProxyIDs removes the "downstream_proxies" edge to SunoProxy entities by IDs.
+func (_u *SunoProxyUpdate) RemoveDownstreamProxyIDs(ids ...uuid.UUID) *SunoProxyUpdate {
+	_u.mutation.RemoveDownstreamProxyIDs(ids...)
+	return _u
+}
+
+// RemoveDownstreamProxies removes "downstream_proxies" edges to SunoProxy entities.
+func (_u *SunoProxyUpdate) RemoveDownstreamProxies(v ...*SunoProxy) *SunoProxyUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveDownstreamProxyIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -382,6 +449,80 @@ func (_u *SunoProxyUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.LastCheckCleared() {
 		_spec.ClearField(sunoproxy.FieldLastCheck, field.TypeJSON)
+	}
+	if _u.mutation.UpstreamProxyCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   sunoproxy.UpstreamProxyTable,
+			Columns: []string{sunoproxy.UpstreamProxyColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.UpstreamProxyIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   sunoproxy.UpstreamProxyTable,
+			Columns: []string{sunoproxy.UpstreamProxyColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.DownstreamProxiesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   sunoproxy.DownstreamProxiesTable,
+			Columns: []string{sunoproxy.DownstreamProxiesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedDownstreamProxiesIDs(); len(nodes) > 0 && !_u.mutation.DownstreamProxiesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   sunoproxy.DownstreamProxiesTable,
+			Columns: []string{sunoproxy.DownstreamProxiesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.DownstreamProxiesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   sunoproxy.DownstreamProxiesTable,
+			Columns: []string{sunoproxy.DownstreamProxiesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -609,6 +750,26 @@ func (_u *SunoProxyUpdateOne) ClearBackupProxyID() *SunoProxyUpdateOne {
 	return _u
 }
 
+// SetUpstreamProxyID sets the "upstream_proxy_id" field.
+func (_u *SunoProxyUpdateOne) SetUpstreamProxyID(v uuid.UUID) *SunoProxyUpdateOne {
+	_u.mutation.SetUpstreamProxyID(v)
+	return _u
+}
+
+// SetNillableUpstreamProxyID sets the "upstream_proxy_id" field if the given value is not nil.
+func (_u *SunoProxyUpdateOne) SetNillableUpstreamProxyID(v *uuid.UUID) *SunoProxyUpdateOne {
+	if v != nil {
+		_u.SetUpstreamProxyID(*v)
+	}
+	return _u
+}
+
+// ClearUpstreamProxyID clears the value of the "upstream_proxy_id" field.
+func (_u *SunoProxyUpdateOne) ClearUpstreamProxyID() *SunoProxyUpdateOne {
+	_u.mutation.ClearUpstreamProxyID()
+	return _u
+}
+
 // SetNote sets the "note" field.
 func (_u *SunoProxyUpdateOne) SetNote(v string) *SunoProxyUpdateOne {
 	_u.mutation.SetNote(v)
@@ -635,9 +796,56 @@ func (_u *SunoProxyUpdateOne) ClearLastCheck() *SunoProxyUpdateOne {
 	return _u
 }
 
+// SetUpstreamProxy sets the "upstream_proxy" edge to the SunoProxy entity.
+func (_u *SunoProxyUpdateOne) SetUpstreamProxy(v *SunoProxy) *SunoProxyUpdateOne {
+	return _u.SetUpstreamProxyID(v.ID)
+}
+
+// AddDownstreamProxyIDs adds the "downstream_proxies" edge to the SunoProxy entity by IDs.
+func (_u *SunoProxyUpdateOne) AddDownstreamProxyIDs(ids ...uuid.UUID) *SunoProxyUpdateOne {
+	_u.mutation.AddDownstreamProxyIDs(ids...)
+	return _u
+}
+
+// AddDownstreamProxies adds the "downstream_proxies" edges to the SunoProxy entity.
+func (_u *SunoProxyUpdateOne) AddDownstreamProxies(v ...*SunoProxy) *SunoProxyUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddDownstreamProxyIDs(ids...)
+}
+
 // Mutation returns the SunoProxyMutation object of the builder.
 func (_u *SunoProxyUpdateOne) Mutation() *SunoProxyMutation {
 	return _u.mutation
+}
+
+// ClearUpstreamProxy clears the "upstream_proxy" edge to the SunoProxy entity.
+func (_u *SunoProxyUpdateOne) ClearUpstreamProxy() *SunoProxyUpdateOne {
+	_u.mutation.ClearUpstreamProxy()
+	return _u
+}
+
+// ClearDownstreamProxies clears all "downstream_proxies" edges to the SunoProxy entity.
+func (_u *SunoProxyUpdateOne) ClearDownstreamProxies() *SunoProxyUpdateOne {
+	_u.mutation.ClearDownstreamProxies()
+	return _u
+}
+
+// RemoveDownstreamProxyIDs removes the "downstream_proxies" edge to SunoProxy entities by IDs.
+func (_u *SunoProxyUpdateOne) RemoveDownstreamProxyIDs(ids ...uuid.UUID) *SunoProxyUpdateOne {
+	_u.mutation.RemoveDownstreamProxyIDs(ids...)
+	return _u
+}
+
+// RemoveDownstreamProxies removes "downstream_proxies" edges to SunoProxy entities.
+func (_u *SunoProxyUpdateOne) RemoveDownstreamProxies(v ...*SunoProxy) *SunoProxyUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveDownstreamProxyIDs(ids...)
 }
 
 // Where appends a list predicates to the SunoProxyUpdate builder.
@@ -786,6 +994,80 @@ func (_u *SunoProxyUpdateOne) sqlSave(ctx context.Context) (_node *SunoProxy, er
 	}
 	if _u.mutation.LastCheckCleared() {
 		_spec.ClearField(sunoproxy.FieldLastCheck, field.TypeJSON)
+	}
+	if _u.mutation.UpstreamProxyCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   sunoproxy.UpstreamProxyTable,
+			Columns: []string{sunoproxy.UpstreamProxyColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.UpstreamProxyIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   sunoproxy.UpstreamProxyTable,
+			Columns: []string{sunoproxy.UpstreamProxyColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.DownstreamProxiesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   sunoproxy.DownstreamProxiesTable,
+			Columns: []string{sunoproxy.DownstreamProxiesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedDownstreamProxiesIDs(); len(nodes) > 0 && !_u.mutation.DownstreamProxiesCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   sunoproxy.DownstreamProxiesTable,
+			Columns: []string{sunoproxy.DownstreamProxiesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.DownstreamProxiesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   sunoproxy.DownstreamProxiesTable,
+			Columns: []string{sunoproxy.DownstreamProxiesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &SunoProxy{config: _u.config}

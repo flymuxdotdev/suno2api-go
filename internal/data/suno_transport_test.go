@@ -31,13 +31,21 @@ func TestNewSunoTLSClient(t *testing.T) {
 	}
 	// Valid socks5 proxy succeeds (upgraded to socks5h internally).
 	u, _ := url.Parse("socks5://user:pass@127.0.0.1:1080")
-	if _, err := newSunoTLSClient(u, 5*time.Second); err != nil {
+	if _, err := newSunoTLSClient(biz.ProxyChain{u}, 5*time.Second); err != nil {
 		t.Fatalf("socks5 newSunoTLSClient: %v", err)
 	}
-	// Unsupported scheme fails closed.
+	// Valid 2-hop nested proxy chain succeeds.
+	hop1, _ := url.Parse("http://relay:pass@127.0.0.1:8080")
+	if _, err := newSunoTLSClient(biz.ProxyChain{hop1, u}, 5*time.Second); err != nil {
+		t.Fatalf("chained newSunoTLSClient: %v", err)
+	}
+	// Unsupported scheme fails closed (both single hop and in a chain).
 	bad, _ := url.Parse("ftp://127.0.0.1:21")
-	if _, err := newSunoTLSClient(bad, 5*time.Second); err == nil {
+	if _, err := newSunoTLSClient(biz.ProxyChain{bad}, 5*time.Second); err == nil {
 		t.Fatal("expected unsupported proxy scheme to fail")
+	}
+	if _, err := newSunoTLSClient(biz.ProxyChain{hop1, bad}, 5*time.Second); err == nil {
+		t.Fatal("expected unsupported scheme in chain to fail")
 	}
 }
 
@@ -251,11 +259,12 @@ func TestSunoTLSClientDoErrorsAreURLErrors(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			var proxyURL *url.URL
+			var chain biz.ProxyChain
 			if tc.proxy != "" {
-				proxyURL, _ = url.Parse(tc.proxy)
+				proxyURL, _ := url.Parse(tc.proxy)
+				chain = biz.ProxyChain{proxyURL}
 			}
-			doer, err := newSunoTLSClient(proxyURL, 5*time.Second)
+			doer, err := newSunoTLSClient(chain, 5*time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -311,7 +320,7 @@ func (f *fakeClosableDoer) CloseIdleConnections()                      { f.close
 func TestSunoTLSClientPoolCachesAndEvictsWithCloseIdle(t *testing.T) {
 	var nextID atomic.Int32
 	pool := newSunoTLSClientPool(2)
-	pool.buildFn = func(normalizedProxy string, timeoutSecs int, followRedirects bool) (sunoClosableDoer, error) {
+	pool.buildFn = func(normalizedHops []*url.URL, timeoutSecs int, followRedirects bool) (sunoClosableDoer, error) {
 		return &fakeClosableDoer{id: int(nextID.Add(1))}, nil
 	}
 
@@ -320,11 +329,11 @@ func TestSunoTLSClientPoolCachesAndEvictsWithCloseIdle(t *testing.T) {
 	p2, _ := url.Parse("http://127.0.0.1:8080")
 	p3, _ := url.Parse("http://127.0.0.1:8081")
 
-	c1a, err := pool.get(p1a, 10*time.Second, true)
+	c1a, err := pool.get(biz.ProxyChain{p1a}, 10*time.Second, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c1b, err := pool.get(p1b, 10*time.Second, true)
+	c1b, err := pool.get(biz.ProxyChain{p1b}, 10*time.Second, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,15 +341,30 @@ func TestSunoTLSClientPoolCachesAndEvictsWithCloseIdle(t *testing.T) {
 		t.Fatal("socks5 and socks5h for the same proxy must share one pooled client")
 	}
 
-	// Different followRedirects produces a distinct client and fills capacity (2).
-	c1NoRedir, err := pool.get(p1a, 10*time.Second, false)
+	// Same exit hop with a different upstream hop must get a distinct pooled client.
+	cChained, err := pool.get(biz.ProxyChain{p2, p1a}, 10*time.Second, true)
+	if err != nil || cChained == c1a {
+		t.Fatalf("expected distinct pooled client for chained proxy, got err=%v", err)
+	}
+	// Evict cChained cleanly before checking followRedirects eviction.
+	cChainedSame, err := pool.get(biz.ProxyChain{p2, p1b}, 10*time.Second, true)
+	if err != nil || cChainedSame != cChained {
+		t.Fatalf("chained socks5 and socks5h for the same hops must share one pooled client, err=%v", err)
+	}
+
+	// Re-acquire c1a so entries are {c1a, cChained}, then request followRedirects=false -> evicts cChained.
+	_, _ = pool.get(biz.ProxyChain{p1a}, 10*time.Second, true)
+	c1NoRedir, err := pool.get(biz.ProxyChain{p1a}, 10*time.Second, false)
 	if err != nil || c1NoRedir == c1a {
 		t.Fatalf("expected distinct client for followRedirects=false, got err=%v", err)
 	}
+	if cChained.(*fakeClosableDoer).closed.Load() != 1 {
+		t.Fatalf("evicted chained client CloseIdleConnections = %d, want 1", cChained.(*fakeClosableDoer).closed.Load())
+	}
 
 	// Touch c1a so c1NoRedir becomes LRU, then insert p2 -> c1NoRedir evicted & closed.
-	_, _ = pool.get(p1a, 10*time.Second, true)
-	if _, err := pool.get(p2, 10*time.Second, true); err != nil {
+	_, _ = pool.get(biz.ProxyChain{p1a}, 10*time.Second, true)
+	if _, err := pool.get(biz.ProxyChain{p2}, 10*time.Second, true); err != nil {
 		t.Fatal(err)
 	}
 	if c1NoRedir.(*fakeClosableDoer).closed.Load() != 1 {
@@ -353,8 +377,8 @@ func TestSunoTLSClientPoolCachesAndEvictsWithCloseIdle(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = pool.get(p3, 10*time.Second, true)
-			_, _ = pool.get(p2, 10*time.Second, true)
+			_, _ = pool.get(biz.ProxyChain{p3}, 10*time.Second, true)
+			_, _ = pool.get(biz.ProxyChain{p2, p3}, 10*time.Second, true)
 		}()
 	}
 	wg.Wait()

@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
@@ -103,6 +104,21 @@ func (r *sunoProxyRepo) CreateMany(ctx context.Context, inputs []biz.SunoProxyIn
 				return 0, biz.ErrSunoProxyNotFound
 			}
 		}
+		if in.UpstreamProxyID != nil {
+			upstream, err := tx.SunoProxy.Query().
+				Where(sunoproxy.IDEQ(*in.UpstreamProxyID)).
+				ForUpdate().
+				Only(ctx)
+			if err != nil {
+				if ent.IsNotFound(err) {
+					return 0, biz.ErrSunoProxyNotFound
+				}
+				return 0, err
+			}
+			if upstream.UpstreamProxyID != nil {
+				return 0, biz.ErrSunoProxyChainTooDeep
+			}
+		}
 		b := tx.SunoProxy.Create().
 			SetName(in.Name).
 			SetProtocol(in.Protocol).
@@ -113,6 +129,7 @@ func (r *sunoProxyRepo) CreateMany(ctx context.Context, inputs []biz.SunoProxyIn
 			SetNillableExpiresAt(in.ExpiresAt).
 			SetFallback(in.Fallback).
 			SetNillableBackupProxyID(in.BackupProxyID).
+			SetNillableUpstreamProxyID(in.UpstreamProxyID).
 			SetNote(in.Note)
 		if in.Username != "" {
 			b.SetUsername(in.Username)
@@ -131,8 +148,18 @@ func (r *sunoProxyRepo) CreateMany(ctx context.Context, inputs []biz.SunoProxyIn
 }
 
 func (r *sunoProxyRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoProxyInput) (*biz.SunoProxy, error) {
+	if in.UpstreamProxyID != nil && *in.UpstreamProxyID == id {
+		return nil, biz.ErrSunoProxyChainCycle
+	}
+
+	tx, err := r.data.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	if in.BackupProxyID != nil {
-		exists, err := r.data.db.SunoProxy.Query().Where(sunoproxy.IDEQ(*in.BackupProxyID)).Exist(ctx)
+		exists, err := tx.SunoProxy.Query().Where(sunoproxy.IDEQ(*in.BackupProxyID)).Exist(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -141,7 +168,54 @@ func (r *sunoProxyRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoPro
 		}
 	}
 
-	b := r.data.db.SunoProxy.UpdateOneID(id).
+	// Lock involved proxy rows in deterministic UUID order so concurrent
+	// updates across replicas cannot race into cycles or >2-hop chains.
+	lockIDs := []uuid.UUID{id}
+	if in.UpstreamProxyID != nil {
+		lockIDs = append(lockIDs, *in.UpstreamProxyID)
+		slices.SortFunc(lockIDs, func(a, b uuid.UUID) int {
+			return slices.Compare(a[:], b[:])
+		})
+	}
+	lockedRows, err := tx.SunoProxy.Query().
+		Where(sunoproxy.IDIn(lockIDs...)).
+		Order(sunoproxy.ByID(sql.OrderAsc())).
+		ForUpdate().
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uuid.UUID]*ent.SunoProxy, len(lockedRows))
+	for _, row := range lockedRows {
+		byID[row.ID] = row
+	}
+	existing := byID[id]
+	if existing == nil {
+		return nil, biz.ErrSunoProxyNotFound
+	}
+	if in.UpstreamProxyID != nil {
+		upstream := byID[*in.UpstreamProxyID]
+		if upstream == nil {
+			return nil, biz.ErrSunoProxyNotFound
+		}
+		if upstream.UpstreamProxyID != nil {
+			if *upstream.UpstreamProxyID == id {
+				return nil, biz.ErrSunoProxyChainCycle
+			}
+			return nil, biz.ErrSunoProxyChainTooDeep
+		}
+		hasDownstream, err := tx.SunoProxy.Query().
+			Where(sunoproxy.UpstreamProxyIDEQ(id)).
+			Exist(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if hasDownstream {
+			return nil, biz.ErrSunoProxyChainTooDeep
+		}
+	}
+
+	b := tx.SunoProxy.UpdateOneID(id).
 		SetName(in.Name).
 		SetProtocol(in.Protocol).
 		SetHost(in.Host).
@@ -169,10 +243,8 @@ func (r *sunoProxyRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoPro
 	if in.ExpiresAt != nil {
 		b.SetExpiresAt(*in.ExpiresAt)
 		// If extending a previously expired proxy into the future, re-activate it.
-		if in.ExpiresAt.After(time.Now()) {
-			if existing, err := r.data.db.SunoProxy.Get(ctx, id); err == nil && existing.Status == biz.SunoProxyStatusExpired {
-				b.SetStatus(biz.SunoProxyStatusActive)
-			}
+		if in.ExpiresAt.After(time.Now()) && existing.Status == biz.SunoProxyStatusExpired {
+			b.SetStatus(biz.SunoProxyStatusActive)
 		}
 	} else {
 		b.ClearExpiresAt()
@@ -182,6 +254,11 @@ func (r *sunoProxyRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoPro
 	} else {
 		b.ClearBackupProxyID()
 	}
+	if in.UpstreamProxyID != nil {
+		b.SetUpstreamProxyID(*in.UpstreamProxyID)
+	} else {
+		b.ClearUpstreamProxyID()
+	}
 
 	row, err := b.Save(ctx)
 	if err != nil {
@@ -190,8 +267,12 @@ func (r *sunoProxyRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoPro
 		}
 		return nil, err
 	}
+	count, cerr := tx.SunoAccount.Query().Where(sunoaccount.ProxyIDEQ(id)).Count(ctx)
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	p := sunoProxyToBiz(row)
-	if count, cerr := r.data.db.SunoAccount.Query().Where(sunoaccount.ProxyIDEQ(id)).Count(ctx); cerr == nil {
+	if cerr == nil {
 		p.AccountCount = count
 	}
 	return p, nil
@@ -204,27 +285,69 @@ func (r *sunoProxyRepo) Delete(ctx context.Context, ids []uuid.UUID) (*biz.SunoP
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	res := &biz.SunoProxyDeleteResult{}
+	// Deduplicate requested IDs and lock all existing target rows in
+	// deterministic ascending ID order BEFORE checking references so concurrent
+	// Update/CreateMany setting upstream_proxy_id cannot race into a dangling
+	// reference or FK violation.
+	uniqueIDs := make([]uuid.UUID, 0, len(ids))
+	seen := make(map[uuid.UUID]struct{}, len(ids))
 	for _, id := range ids {
-		bound, err := tx.SunoAccount.Query().Where(sunoaccount.ProxyIDEQ(id)).Exist(ctx)
-		if err != nil {
-			return nil, err
-		}
-		referencedAsBackup, err := tx.SunoProxy.Query().Where(sunoproxy.BackupProxyIDEQ(id)).Exist(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if bound || referencedAsBackup {
-			res.Skipped++
+		if _, ok := seen[id]; ok {
 			continue
 		}
-		if err := tx.SunoProxy.DeleteOneID(id).Exec(ctx); err != nil {
-			if ent.IsNotFound(err) {
+		seen[id] = struct{}{}
+		uniqueIDs = append(uniqueIDs, id)
+	}
+	slices.SortFunc(uniqueIDs, func(a, b uuid.UUID) int {
+		return slices.Compare(a[:], b[:])
+	})
+
+	pending, err := tx.SunoProxy.Query().
+		Where(sunoproxy.IDIn(uniqueIDs...)).
+		Order(sunoproxy.ByID(sql.OrderAsc())).
+		ForUpdate().
+		IDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	res := &biz.SunoProxyDeleteResult{}
+	// Fixed-point passes delete leaf proxies first so batch-deleting a
+	// downstream proxy together with its upstream/backup proxy succeeds cleanly.
+	for len(pending) > 0 {
+		var nextPending []uuid.UUID
+		progressed := false
+		for _, id := range pending {
+			bound, err := tx.SunoAccount.Query().Where(sunoaccount.ProxyIDEQ(id)).Exist(ctx)
+			if err != nil {
+				return nil, err
+			}
+			referencedAsBackup, err := tx.SunoProxy.Query().Where(sunoproxy.BackupProxyIDEQ(id)).Exist(ctx)
+			if err != nil {
+				return nil, err
+			}
+			referencedAsUpstream, err := tx.SunoProxy.Query().Where(sunoproxy.UpstreamProxyIDEQ(id)).Exist(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if bound || referencedAsBackup || referencedAsUpstream {
+				nextPending = append(nextPending, id)
 				continue
 			}
-			return nil, err
+			if err := tx.SunoProxy.DeleteOneID(id).Exec(ctx); err != nil {
+				if ent.IsNotFound(err) {
+					continue
+				}
+				return nil, err
+			}
+			res.Deleted++
+			progressed = true
 		}
-		res.Deleted++
+		if !progressed {
+			res.Skipped += len(nextPending)
+			break
+		}
+		pending = nextPending
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -388,19 +511,20 @@ func (r *sunoProxyRepo) accountCounts(ctx context.Context) (map[uuid.UUID]int, e
 
 func sunoProxyToBiz(row *ent.SunoProxy) *biz.SunoProxy {
 	p := &biz.SunoProxy{
-		ID:            row.ID,
-		Name:          row.Name,
-		Protocol:      row.Protocol,
-		Host:          row.Host,
-		Port:          row.Port,
-		Status:        row.Status,
-		MaxAccounts:   row.MaxAccounts,
-		ExpiresAt:     row.ExpiresAt,
-		Fallback:      row.Fallback,
-		BackupProxyID: row.BackupProxyID,
-		Note:          row.Note,
-		CreatedAt:     row.CreatedAt,
-		UpdatedAt:     row.UpdatedAt,
+		ID:              row.ID,
+		Name:            row.Name,
+		Protocol:        row.Protocol,
+		Host:            row.Host,
+		Port:            row.Port,
+		Status:          row.Status,
+		MaxAccounts:     row.MaxAccounts,
+		ExpiresAt:       row.ExpiresAt,
+		Fallback:        row.Fallback,
+		BackupProxyID:   row.BackupProxyID,
+		UpstreamProxyID: row.UpstreamProxyID,
+		Note:            row.Note,
+		CreatedAt:       row.CreatedAt,
+		UpdatedAt:       row.UpdatedAt,
 	}
 	if row.Username != nil {
 		p.Username = *row.Username

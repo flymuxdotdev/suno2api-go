@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -249,7 +248,7 @@ func (uc *SunoGatewayUsecase) canAttemptOwnerLossless(
 		return false
 	}
 	if uc.proxies != nil && acc.ProxyID != nil {
-		if _, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID); isDeterministicProxyUnavailable(perr) {
+		if _, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID); isDeterministicProxyUnavailable(perr) {
 			return false
 		}
 	}
@@ -593,9 +592,9 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 	if freshAcc != nil {
 		acc = freshAcc
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if uc.proxies != nil {
-		p, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		p, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if perr != nil {
 			if isDeterministicProxyUnavailable(perr) {
 				log.Info("suno wav worker owner proxy disabled/expired; falling back to local transcode",
@@ -610,13 +609,13 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 				Message:    "Upstream proxy unavailable for WAV export; retry shortly",
 			}
 		}
-		proxyURL = p
+		proxyChain = p
 	}
 	callExport := func(accessTok string) (*SunoWAVExportResult, error) {
 		return wavDrv.ExportWAV(ctx, SunoUpstreamRequest{
 			Account:     acc,
 			AccessToken: accessTok,
-			ProxyURL:    proxyURL,
+			ProxyChain:  proxyChain,
 		}, clipID)
 	}
 	res, err := callExport(tok)
@@ -858,19 +857,19 @@ func (uc *SunoGatewayUsecase) fetchExternalAudioByGroup(
 		if freshAcc != nil {
 			acc = freshAcc
 		}
-		var proxyURL *url.URL
+		var proxyChain ProxyChain
 		if uc.proxies != nil {
-			p, perr := uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+			p, perr := uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 			if perr != nil {
 				return nil, 0, classifyTokenFailure(perr)
 			}
-			proxyURL = p
+			proxyChain = p
 		}
 		callFetch := func(accessTok string) (*SunoExternalClipAudioResult, error) {
 			return fetcher.FetchExternalClipAudio(ctx, SunoUpstreamRequest{
 				Account:     acc,
 				AccessToken: accessTok,
-				ProxyURL:    proxyURL,
+				ProxyChain:  proxyChain,
 			}, clipID)
 		}
 		out, err := callFetch(tok)

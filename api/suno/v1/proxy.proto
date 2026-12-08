@@ -99,6 +99,7 @@ message SunoProxy {
   string note = 16;
   google.protobuf.Timestamp created_at = 17;
   string display = 18;
+  string upstream_proxy_id = 19;
 }
 
 message SunoProxyAccountRef {
@@ -139,6 +140,7 @@ message SunoProxyInput {
   string fallback = 10;
   string backup_proxy_id = 11;
   string note = 12;
+  string upstream_proxy_id = 13;
 }
 
 message CreateSunoProxiesRequest {

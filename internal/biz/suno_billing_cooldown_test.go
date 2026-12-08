@@ -3,7 +3,6 @@ package biz
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -111,7 +110,7 @@ func TestRefreshBillingSyncsCooldownAndPreservesUnrelatedReasons(t *testing.T) {
 
 	var currentBilling SunoOAuthBilling
 	oauth := &fakeSunoOAuthClient{
-		billingFn: func(context.Context, *url.URL, string, uuid.UUID) (*SunoOAuthBilling, error) {
+		billingFn: func(context.Context, ProxyChain, string, uuid.UUID) (*SunoOAuthBilling, error) {
 			cp := currentBilling
 			return &cp, nil
 		},
@@ -409,7 +408,7 @@ func TestBatchGetBillingCacheHitMissAndProfilePersistence(t *testing.T) {
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	var billingCalls atomic.Int32
 	oauth := &fakeSunoOAuthClient{
-		billingFn: func(_ context.Context, _ *url.URL, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
+		billingFn: func(_ context.Context, _ ProxyChain, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
 			billingCalls.Add(1)
 			return &SunoOAuthBilling{
 				Tier: SunoTierPro,
@@ -540,7 +539,7 @@ func TestRefreshBillingSingleflightAndNegativeErrorCache(t *testing.T) {
 	var failMode atomic.Bool
 
 	oauth := &fakeSunoOAuthClient{
-		billingFn: func(_ context.Context, _ *url.URL, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
+		billingFn: func(_ context.Context, _ ProxyChain, _ string, _ uuid.UUID) (*SunoOAuthBilling, error) {
 			n := calls.Add(1)
 			if failMode.Load() {
 				return nil, &SunoUpstreamError{StatusCode: 503, Message: "studio down"}
@@ -613,7 +612,7 @@ func TestMissingCreditsFieldDoesNotCooldownAndReadOnlyBatchDoesNotFetch(t *testi
 	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	var billingCalls atomic.Int32
 	oauth := &fakeSunoOAuthClient{
-		billingFn: func(context.Context, *url.URL, string, uuid.UUID) (*SunoOAuthBilling, error) {
+		billingFn: func(context.Context, ProxyChain, string, uuid.UUID) (*SunoOAuthBilling, error) {
 			billingCalls.Add(1)
 			return &SunoOAuthBilling{
 				Tier: SunoTierPro,

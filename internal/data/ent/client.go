@@ -1437,6 +1437,38 @@ func (c *SunoProxyClient) GetX(ctx context.Context, id uuid.UUID) *SunoProxy {
 	return obj
 }
 
+// QueryUpstreamProxy queries the upstream_proxy edge of a SunoProxy.
+func (c *SunoProxyClient) QueryUpstreamProxy(_m *SunoProxy) *SunoProxyQuery {
+	query := (&SunoProxyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(sunoproxy.Table, sunoproxy.FieldID, id),
+			sqlgraph.To(sunoproxy.Table, sunoproxy.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, sunoproxy.UpstreamProxyTable, sunoproxy.UpstreamProxyColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryDownstreamProxies queries the downstream_proxies edge of a SunoProxy.
+func (c *SunoProxyClient) QueryDownstreamProxies(_m *SunoProxy) *SunoProxyQuery {
+	query := (&SunoProxyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(sunoproxy.Table, sunoproxy.FieldID, id),
+			sqlgraph.To(sunoproxy.Table, sunoproxy.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, sunoproxy.DownstreamProxiesTable, sunoproxy.DownstreamProxiesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *SunoProxyClient) Hooks() []Hook {
 	return c.hooks.SunoProxy

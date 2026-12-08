@@ -2,7 +2,6 @@ package biz
 
 import (
 	"context"
-	"net/url"
 	"testing"
 	"time"
 )
@@ -13,7 +12,7 @@ import (
 // goes without a plan.
 func TestAccessTokenReturnsAccountWithCachedBilling(t *testing.T) {
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			return &SunoOAuthTokenSet{
 				AccessToken:  "jwt_plan",
 				SessionID:    sessionID,

@@ -1,4 +1,4 @@
-h1:lEYJBnjiZL39Mn/Yanzqc7WN7Xy168dBEy4+DvNQoJM=
+h1:Su44kJ2oatQZOdjvxS3SYFMGASxkxEX6GEZ0Lgp3T80=
 20261116072028_init.sql h1:pmLErZtsHgPsurrg6+TvpwMwxx/54c730nPF4puyDHo=
 20261116122053_iam.sql h1:t9JkIGRPZNOahjpSSJb+ewHdSgNGeo6815tsuitswR8=
 20261120053036_add_user_identities.sql h1:rypiZ9I+zrhgWgw2LamcntxopimRH3tghjS5tA4dxW8=
@@ -27,3 +27,4 @@ h1:lEYJBnjiZL39Mn/Yanzqc7WN7Xy168dBEy4+DvNQoJM=
 20261203061428_voice_bind_failure_count.sql h1:nHW6gzALXHN/hZvS1o8eZCcIOlc60iMjcNG2Ij1tht0=
 20261203090133_add_suno_files.sql h1:0kLp1+PcLJKeGjqdfAV/0ZWeB9IZ96VjUyEF8Y3FRwg=
 20261204050025_fail_presigned_suno_files.sql h1:cKckImhAHnygdgTCGUJdfbhwCc1ewxt5uIuveAljsAg=
+20261208083508_add_suno_proxy_upstream.sql h1:Z/cUWUj2woBNRjqsBrwpV+JrNMU6uWQr9epV8FrxQ5M=

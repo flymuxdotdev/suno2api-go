@@ -154,6 +154,7 @@ function StandardForm({
     editing?.fallback ?? 'none'
   )
   const [backupId, setBackupId] = useState(editing?.backupProxyId ?? NONE)
+  const [upstreamId, setUpstreamId] = useState(editing?.upstreamProxyId ?? NONE)
   const [note, setNote] = useState(editing?.note ?? '')
 
   const portNum = Number(port)
@@ -169,6 +170,14 @@ function StandardForm({
   const backups = proxies.filter(
     (p) => p.id !== editing?.id && p.status === 'active'
   )
+  const usedAsUpstream =
+    editing !== null && proxies.some((p) => p.upstreamProxyId === editing.id)
+  const upstreams = proxies.filter(
+    (p) =>
+      p.id !== editing?.id &&
+      p.upstreamProxyId === null &&
+      (p.status === 'active' || p.id === editing?.upstreamProxyId)
+  )
 
   const input = (): ProxyInput => ({
     name: name.trim(),
@@ -181,6 +190,7 @@ function StandardForm({
     expiresAt: expiryFromDateInput(expiresAt),
     fallback,
     backupProxyId: fallback === 'backup' ? backupId : null,
+    upstreamProxyId: upstreamId === NONE ? null : upstreamId,
     note: note.trim(),
   })
 
@@ -268,6 +278,42 @@ function StandardForm({
             />
           </LabeledField>
         </div>
+        <LabeledField
+          label={t('Upstream proxy')}
+          hint={
+            usedAsUpstream
+              ? t(
+                  'Other proxies already dial through this proxy; nested proxies support at most 2 hops.'
+                )
+              : t(
+                  'Optional. Dial through this upstream proxy before connecting here (max 2 hops).'
+                )
+          }
+        >
+          <Select
+            value={upstreamId}
+            onValueChange={setUpstreamId}
+            disabled={usedAsUpstream}
+          >
+            <SelectTrigger
+              className='w-full'
+              aria-label={t('Upstream proxy')}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>{t('None (direct)')}</SelectItem>
+              {upstreams.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  <span>{p.name}</span>
+                  <span className='ml-1.5 font-mono text-xs text-muted-foreground'>
+                    ({proxyAddress(p)})
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </LabeledField>
         <LabeledField
           id='proxy-max'
           label={t('Accounts per IP')}
@@ -369,7 +415,15 @@ function QuickAddForm({
   const { t } = useTranslation()
   const add = useAddProxies()
   const [text, setText] = useState('')
-  const parsed = parseProxyLines(text, proxies)
+  const [upstreamId, setUpstreamId] = useState(NONE)
+  const upstreams = proxies.filter(
+    (p) => p.upstreamProxyId === null && p.status === 'active'
+  )
+  const parsed = parseProxyLines(
+    text,
+    proxies,
+    upstreamId === NONE ? null : upstreamId
+  )
 
   return (
     <form
@@ -380,43 +434,68 @@ function QuickAddForm({
         add.mutate(parsed.proxies, { onSuccess: onDone })
       }}
     >
-      <div className='min-h-0 flex-1 space-y-2 overflow-y-auto px-6 pb-4'>
+      <div className='min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-4'>
         <LabeledField
-          id='proxy-lines'
-          label={t('Proxy list')}
+          label={t('Upstream proxy')}
           hint={t(
-            'One per line: protocol://[user:password@]host:port, with http, https, socks5 or socks5h. Each is named after its host.'
+            'Optional. Apply the same upstream proxy to every proxy in this batch.'
           )}
         >
-          <Textarea
-            id='proxy-lines'
-            rows={8}
-            className='font-mono text-xs'
-            placeholder={
-              'socks5://user:pass@203.0.113.21:1080\nhttp://198.51.100.10:3128'
-            }
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            spellCheck={false}
-          />
+          <Select value={upstreamId} onValueChange={setUpstreamId}>
+            <SelectTrigger className='w-full' aria-label={t('Upstream proxy')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>{t('None (direct)')}</SelectItem>
+              {upstreams.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  <span>{p.name}</span>
+                  <span className='ml-1.5 font-mono text-xs text-muted-foreground'>
+                    ({proxyAddress(p)})
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </LabeledField>
-        {text.trim() && (
-          <p className='flex flex-wrap gap-x-3 text-xs'>
-            <span className='text-emerald-600 dark:text-emerald-400'>
-              {t('{{count}} valid', { count: parsed.proxies.length })}
-            </span>
-            {parsed.invalid > 0 && (
-              <span className='text-destructive'>
-                {t('{{count}} invalid', { count: parsed.invalid })}
-              </span>
+        <div className='space-y-2'>
+          <LabeledField
+            id='proxy-lines'
+            label={t('Proxy list')}
+            hint={t(
+              'One per line: protocol://[user:password@]host:port, with http, https, socks5 or socks5h. Each is named after its host.'
             )}
-            {parsed.duplicates > 0 && (
-              <span className='text-muted-foreground'>
-                {t('{{count}} duplicates', { count: parsed.duplicates })}
+          >
+            <Textarea
+              id='proxy-lines'
+              rows={8}
+              className='font-mono text-xs'
+              placeholder={
+                'socks5://user:pass@203.0.113.21:1080\nhttp://198.51.100.10:3128'
+              }
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              spellCheck={false}
+            />
+          </LabeledField>
+          {text.trim() && (
+            <p className='flex flex-wrap gap-x-3 text-xs'>
+              <span className='text-emerald-600 dark:text-emerald-400'>
+                {t('{{count}} valid', { count: parsed.proxies.length })}
               </span>
-            )}
-          </p>
-        )}
+              {parsed.invalid > 0 && (
+                <span className='text-destructive'>
+                  {t('{{count}} invalid', { count: parsed.invalid })}
+                </span>
+              )}
+              {parsed.duplicates > 0 && (
+                <span className='text-muted-foreground'>
+                  {t('{{count}} duplicates', { count: parsed.duplicates })}
+                </span>
+              )}
+            </p>
+          )}
+        </div>
       </div>
       <DialogFooter className='border-t px-6 py-4'>
         <Button type='button' variant='outline' onClick={onDone}>

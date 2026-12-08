@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -383,8 +382,8 @@ type SunoWAVExportError struct {
 // SunoOAuthClient talks to Suno's Clerk auth host (auth.suno.com) and Studio
 // billing endpoint (studio-api-prod.suno.com/api/billing/info/).
 type SunoOAuthClient interface {
-	RefreshSession(ctx context.Context, proxyURL *url.URL, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error)
-	GetBilling(ctx context.Context, proxyURL *url.URL, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error)
+	RefreshSession(ctx context.Context, proxyChain ProxyChain, refreshToken, sessionID, clerkVersion string) (*SunoOAuthTokenSet, error)
+	GetBilling(ctx context.Context, proxyChain ProxyChain, accessToken string, accountID uuid.UUID) (*SunoOAuthBilling, error)
 }
 
 // SunoAccountUsecase manages upstream Suno accounts.
@@ -465,14 +464,14 @@ func (uc *SunoAccountUsecase) currentTuning(ctx context.Context) SunoTuning {
 	return uc.tuning
 }
 
-func (uc *SunoAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UUID) (*url.URL, error) {
+func (uc *SunoAccountUsecase) resolveProxy(ctx context.Context, proxyID *uuid.UUID) (ProxyChain, error) {
 	if proxyID == nil {
 		return nil, nil
 	}
 	if uc.proxies == nil {
 		return nil, ErrSunoProxyInvalid
 	}
-	return uc.proxies.ResolveProxyURL(ctx, proxyID)
+	return uc.proxies.ResolveProxyChain(ctx, proxyID)
 }
 
 // ListAccounts returns all upstream accounts enriched with cached billing info

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/google/uuid"
 )
 
@@ -40,12 +41,26 @@ const (
 	FieldFallback = "fallback"
 	// FieldBackupProxyID holds the string denoting the backup_proxy_id field in the database.
 	FieldBackupProxyID = "backup_proxy_id"
+	// FieldUpstreamProxyID holds the string denoting the upstream_proxy_id field in the database.
+	FieldUpstreamProxyID = "upstream_proxy_id"
 	// FieldNote holds the string denoting the note field in the database.
 	FieldNote = "note"
 	// FieldLastCheck holds the string denoting the last_check field in the database.
 	FieldLastCheck = "last_check"
+	// EdgeUpstreamProxy holds the string denoting the upstream_proxy edge name in mutations.
+	EdgeUpstreamProxy = "upstream_proxy"
+	// EdgeDownstreamProxies holds the string denoting the downstream_proxies edge name in mutations.
+	EdgeDownstreamProxies = "downstream_proxies"
 	// Table holds the table name of the sunoproxy in the database.
 	Table = "suno_proxies"
+	// UpstreamProxyTable is the table that holds the upstream_proxy relation/edge.
+	UpstreamProxyTable = "suno_proxies"
+	// UpstreamProxyColumn is the table column denoting the upstream_proxy relation/edge.
+	UpstreamProxyColumn = "upstream_proxy_id"
+	// DownstreamProxiesTable is the table that holds the downstream_proxies relation/edge.
+	DownstreamProxiesTable = "suno_proxies"
+	// DownstreamProxiesColumn is the table column denoting the downstream_proxies relation/edge.
+	DownstreamProxiesColumn = "upstream_proxy_id"
 )
 
 // Columns holds all SQL columns for sunoproxy fields.
@@ -64,6 +79,7 @@ var Columns = []string{
 	FieldExpiresAt,
 	FieldFallback,
 	FieldBackupProxyID,
+	FieldUpstreamProxyID,
 	FieldNote,
 	FieldLastCheck,
 }
@@ -170,7 +186,47 @@ func ByBackupProxyID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldBackupProxyID, opts...).ToFunc()
 }
 
+// ByUpstreamProxyID orders the results by the upstream_proxy_id field.
+func ByUpstreamProxyID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldUpstreamProxyID, opts...).ToFunc()
+}
+
 // ByNote orders the results by the note field.
 func ByNote(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldNote, opts...).ToFunc()
+}
+
+// ByUpstreamProxyField orders the results by upstream_proxy field.
+func ByUpstreamProxyField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newUpstreamProxyStep(), sql.OrderByField(field, opts...))
+	}
+}
+
+// ByDownstreamProxiesCount orders the results by downstream_proxies count.
+func ByDownstreamProxiesCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newDownstreamProxiesStep(), opts...)
+	}
+}
+
+// ByDownstreamProxies orders the results by downstream_proxies terms.
+func ByDownstreamProxies(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newDownstreamProxiesStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+func newUpstreamProxyStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(Table, FieldID),
+		sqlgraph.Edge(sqlgraph.M2O, true, UpstreamProxyTable, UpstreamProxyColumn),
+	)
+}
+func newDownstreamProxiesStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(Table, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, DownstreamProxiesTable, DownstreamProxiesColumn),
+	)
 }

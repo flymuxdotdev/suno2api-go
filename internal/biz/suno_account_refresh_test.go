@@ -3,7 +3,6 @@ package biz
 import (
 	"context"
 	"errors"
-	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,7 +20,7 @@ func TestRefreshGivesWayToAnAccountChangedMeanwhile(t *testing.T) {
 	// from the new.
 	var during func()
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			if during != nil {
 				during()
 			}
@@ -92,7 +91,7 @@ func TestRefreshGivesWayToAnAccountChangedMeanwhile(t *testing.T) {
 // administrator disabled in the meantime stays as they left it.
 func TestRefreshRecoversOnlyWhatItMay(t *testing.T) {
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			return &SunoOAuthTokenSet{AccessToken: "jwt_ok", SessionID: sessionID, ExpiresAt: time.Now().Add(2 * time.Minute).UTC()}, nil
 		},
 	}
@@ -140,7 +139,7 @@ func (s *memSunoStateRepo) lockHeldBy(id uuid.UUID) string {
 func TestRefreshTakesTheHoldersResultFromTheCache(t *testing.T) {
 	var clerkCalls atomic.Int32
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			clerkCalls.Add(1)
 			return &SunoOAuthTokenSet{AccessToken: "jwt_minted_here", SessionID: sessionID, ExpiresAt: time.Now().Add(2 * time.Minute).UTC()}, nil
 		},
@@ -200,7 +199,7 @@ func TestRefreshTakesTheHoldersResultFromTheCache(t *testing.T) {
 func TestRefreshStopsWaitingForAHolderThatNeverFinishes(t *testing.T) {
 	var clerkCalls atomic.Int32
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			clerkCalls.Add(1)
 			return &SunoOAuthTokenSet{AccessToken: "jwt_minted_here", SessionID: sessionID, ExpiresAt: time.Now().Add(2 * time.Minute).UTC()}, nil
 		},
@@ -225,7 +224,7 @@ func TestRefreshStopsWaitingForAHolderThatNeverFinishes(t *testing.T) {
 func TestForcedRefreshTakesAJWTMintedMeanwhile(t *testing.T) {
 	var clerkCalls atomic.Int32
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			clerkCalls.Add(1)
 			return &SunoOAuthTokenSet{AccessToken: "jwt_minted_here", SessionID: sessionID, ExpiresAt: time.Now().Add(2 * time.Minute).UTC()}, nil
 		},
@@ -268,7 +267,7 @@ func TestForcedRefreshTakesAJWTMintedMeanwhile(t *testing.T) {
 func TestRefreshGoesOnWhenTheCacheCannotBeReached(t *testing.T) {
 	var clerkCalls atomic.Int32
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, _, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			clerkCalls.Add(1)
 			return &SunoOAuthTokenSet{AccessToken: "jwt_minted_here", SessionID: sessionID, ExpiresAt: time.Now().Add(2 * time.Minute).UTC()}, nil
 		},
@@ -309,7 +308,7 @@ func importOAuthAccount(t *testing.T, uc *SunoAccountUsecase, state *memSunoStat
 // overwrite the new JWT with a stale one.
 func TestReimportTokenWaitsForInFlightRefreshLock(t *testing.T) {
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, refreshToken, sessionID, _ string) (*SunoOAuthTokenSet, error) {
 			return &SunoOAuthTokenSet{
 				AccessToken:  "jwt_for_" + refreshToken,
 				SessionID:    sessionID,
@@ -366,7 +365,7 @@ func TestReimportTokenWaitsForInFlightRefreshLock(t *testing.T) {
 // persists the updated SessionID back to Postgres.
 func TestRefreshPersistsRediscoveredSessionID(t *testing.T) {
 	oauth := &fakeSunoOAuthClient{
-		refreshFn: func(_ context.Context, _ *url.URL, _, _, _ string) (*SunoOAuthTokenSet, error) {
+		refreshFn: func(_ context.Context, _ ProxyChain, _, _, _ string) (*SunoOAuthTokenSet, error) {
 			return &SunoOAuthTokenSet{
 				AccessToken:  "jwt_rotated",
 				SessionID:    "sess_rotated_2",

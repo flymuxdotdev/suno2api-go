@@ -78,7 +78,7 @@ func newEnabledCaptchaSolver(t *testing.T, prov biz.CaptchaProvider) *biz.Captch
 }
 
 func newTestOAuthDriver(baseURL string, captcha *biz.CaptchaSolver) *sunoOAuthDriver {
-	d := newSunoOAuthDriver(baseURL, captcha, func(*url.URL) (sunoDoer, error) {
+	d := newSunoOAuthDriver(baseURL, captcha, func(biz.ProxyChain) (sunoDoer, error) {
 		return &fhttp.Client{}, nil
 	})
 	d.allowAnyUploadHost = true
@@ -716,7 +716,7 @@ func TestSunoOAuthDriverDoesNotLeakProxyToCaptcha(t *testing.T) {
 		Method:      http.MethodPost,
 		Path:        "/v0/audio",
 		AccessToken: "jwt-1",
-		ProxyURL:    proxyURL,
+		ProxyChain:  biz.ProxyChain{proxyURL},
 		Body:        []byte(`{"description":"chill"}`),
 	})
 	if err != nil || resp.StatusCode != http.StatusOK {
@@ -729,7 +729,7 @@ func TestSunoOAuthDriverDoesNotLeakProxyToCaptcha(t *testing.T) {
 
 func TestSunoOAuthDriverMediaSSRFAndRedirectValidation(t *testing.T) {
 	// Production driver (allowAnyMediaHost == false) rejects non-https, private IPs, and non-Suno hosts.
-	prod := newSunoOAuthDriver(defaultStudioBaseURL, nil, func(*url.URL) (sunoDoer, error) {
+	prod := newSunoOAuthDriver(defaultStudioBaseURL, nil, func(biz.ProxyChain) (sunoDoer, error) {
 		return &fhttp.Client{
 			CheckRedirect: func(*fhttp.Request, []*fhttp.Request) error {
 				return fhttp.ErrUseLastResponse
@@ -771,7 +771,7 @@ func TestSunoOAuthDriverMediaSSRFAndRedirectValidation(t *testing.T) {
 	}))
 	defer loopSrv.Close()
 
-	drv := newSunoOAuthDriver(loopSrv.URL, nil, func(*url.URL) (sunoDoer, error) {
+	drv := newSunoOAuthDriver(loopSrv.URL, nil, func(biz.ProxyChain) (sunoDoer, error) {
 		return &fhttp.Client{
 			CheckRedirect: func(*fhttp.Request, []*fhttp.Request) error {
 				return fhttp.ErrUseLastResponse

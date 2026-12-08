@@ -183,6 +183,20 @@ func (_c *SunoProxyCreate) SetNillableBackupProxyID(v *uuid.UUID) *SunoProxyCrea
 	return _c
 }
 
+// SetUpstreamProxyID sets the "upstream_proxy_id" field.
+func (_c *SunoProxyCreate) SetUpstreamProxyID(v uuid.UUID) *SunoProxyCreate {
+	_c.mutation.SetUpstreamProxyID(v)
+	return _c
+}
+
+// SetNillableUpstreamProxyID sets the "upstream_proxy_id" field if the given value is not nil.
+func (_c *SunoProxyCreate) SetNillableUpstreamProxyID(v *uuid.UUID) *SunoProxyCreate {
+	if v != nil {
+		_c.SetUpstreamProxyID(*v)
+	}
+	return _c
+}
+
 // SetNote sets the "note" field.
 func (_c *SunoProxyCreate) SetNote(v string) *SunoProxyCreate {
 	_c.mutation.SetNote(v)
@@ -215,6 +229,26 @@ func (_c *SunoProxyCreate) SetNillableID(v *uuid.UUID) *SunoProxyCreate {
 		_c.SetID(*v)
 	}
 	return _c
+}
+
+// SetUpstreamProxy sets the "upstream_proxy" edge to the SunoProxy entity.
+func (_c *SunoProxyCreate) SetUpstreamProxy(v *SunoProxy) *SunoProxyCreate {
+	return _c.SetUpstreamProxyID(v.ID)
+}
+
+// AddDownstreamProxyIDs adds the "downstream_proxies" edge to the SunoProxy entity by IDs.
+func (_c *SunoProxyCreate) AddDownstreamProxyIDs(ids ...uuid.UUID) *SunoProxyCreate {
+	_c.mutation.AddDownstreamProxyIDs(ids...)
+	return _c
+}
+
+// AddDownstreamProxies adds the "downstream_proxies" edges to the SunoProxy entity.
+func (_c *SunoProxyCreate) AddDownstreamProxies(v ...*SunoProxy) *SunoProxyCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddDownstreamProxyIDs(ids...)
 }
 
 // Mutation returns the SunoProxyMutation object of the builder.
@@ -406,6 +440,39 @@ func (_c *SunoProxyCreate) createSpec() (*SunoProxy, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.LastCheck(); ok {
 		_spec.SetField(sunoproxy.FieldLastCheck, field.TypeJSON, value)
 		_node.LastCheck = value
+	}
+	if nodes := _c.mutation.UpstreamProxyIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.M2O,
+			Inverse: true,
+			Table:   sunoproxy.UpstreamProxyTable,
+			Columns: []string{sunoproxy.UpstreamProxyColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_node.UpstreamProxyID = &nodes[0]
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.DownstreamProxiesIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   sunoproxy.DownstreamProxiesTable,
+			Columns: []string{sunoproxy.DownstreamProxiesColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(sunoproxy.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec
 }
@@ -642,6 +709,24 @@ func (u *SunoProxyUpsert) UpdateBackupProxyID() *SunoProxyUpsert {
 // ClearBackupProxyID clears the value of the "backup_proxy_id" field.
 func (u *SunoProxyUpsert) ClearBackupProxyID() *SunoProxyUpsert {
 	u.SetNull(sunoproxy.FieldBackupProxyID)
+	return u
+}
+
+// SetUpstreamProxyID sets the "upstream_proxy_id" field.
+func (u *SunoProxyUpsert) SetUpstreamProxyID(v uuid.UUID) *SunoProxyUpsert {
+	u.Set(sunoproxy.FieldUpstreamProxyID, v)
+	return u
+}
+
+// UpdateUpstreamProxyID sets the "upstream_proxy_id" field to the value that was provided on create.
+func (u *SunoProxyUpsert) UpdateUpstreamProxyID() *SunoProxyUpsert {
+	u.SetExcluded(sunoproxy.FieldUpstreamProxyID)
+	return u
+}
+
+// ClearUpstreamProxyID clears the value of the "upstream_proxy_id" field.
+func (u *SunoProxyUpsert) ClearUpstreamProxyID() *SunoProxyUpsert {
+	u.SetNull(sunoproxy.FieldUpstreamProxyID)
 	return u
 }
 
@@ -940,6 +1025,27 @@ func (u *SunoProxyUpsertOne) UpdateBackupProxyID() *SunoProxyUpsertOne {
 func (u *SunoProxyUpsertOne) ClearBackupProxyID() *SunoProxyUpsertOne {
 	return u.Update(func(s *SunoProxyUpsert) {
 		s.ClearBackupProxyID()
+	})
+}
+
+// SetUpstreamProxyID sets the "upstream_proxy_id" field.
+func (u *SunoProxyUpsertOne) SetUpstreamProxyID(v uuid.UUID) *SunoProxyUpsertOne {
+	return u.Update(func(s *SunoProxyUpsert) {
+		s.SetUpstreamProxyID(v)
+	})
+}
+
+// UpdateUpstreamProxyID sets the "upstream_proxy_id" field to the value that was provided on create.
+func (u *SunoProxyUpsertOne) UpdateUpstreamProxyID() *SunoProxyUpsertOne {
+	return u.Update(func(s *SunoProxyUpsert) {
+		s.UpdateUpstreamProxyID()
+	})
+}
+
+// ClearUpstreamProxyID clears the value of the "upstream_proxy_id" field.
+func (u *SunoProxyUpsertOne) ClearUpstreamProxyID() *SunoProxyUpsertOne {
+	return u.Update(func(s *SunoProxyUpsert) {
+		s.ClearUpstreamProxyID()
 	})
 }
 
@@ -1410,6 +1516,27 @@ func (u *SunoProxyUpsertBulk) UpdateBackupProxyID() *SunoProxyUpsertBulk {
 func (u *SunoProxyUpsertBulk) ClearBackupProxyID() *SunoProxyUpsertBulk {
 	return u.Update(func(s *SunoProxyUpsert) {
 		s.ClearBackupProxyID()
+	})
+}
+
+// SetUpstreamProxyID sets the "upstream_proxy_id" field.
+func (u *SunoProxyUpsertBulk) SetUpstreamProxyID(v uuid.UUID) *SunoProxyUpsertBulk {
+	return u.Update(func(s *SunoProxyUpsert) {
+		s.SetUpstreamProxyID(v)
+	})
+}
+
+// UpdateUpstreamProxyID sets the "upstream_proxy_id" field to the value that was provided on create.
+func (u *SunoProxyUpsertBulk) UpdateUpstreamProxyID() *SunoProxyUpsertBulk {
+	return u.Update(func(s *SunoProxyUpsert) {
+		s.UpdateUpstreamProxyID()
+	})
+}
+
+// ClearUpstreamProxyID clears the value of the "upstream_proxy_id" field.
+func (u *SunoProxyUpsertBulk) ClearUpstreamProxyID() *SunoProxyUpsertBulk {
+	return u.Update(func(s *SunoProxyUpsert) {
+		s.ClearUpstreamProxyID()
 	})
 }
 

@@ -1,6 +1,7 @@
 {
   "Access was not approved on Suno.": "Access was not approved on Suno.",
   "Account type": "Account type",
+  "Accounts still use this proxy, so it cannot be deleted.": "Accounts still use this proxy, so it cannot be deleted.",
   "Add custom model ID (e.g. chirp-hawk)": "Add custom model ID (e.g. chirp-hawk)",
   "All types": "All types",
   "Allow all": "Allow all",
@@ -58,6 +59,8 @@
   "Sample data": "Sample data",
   "Server address, port, and sender identity used for outgoing emails.": "Server address, port, and sender identity used for outgoing emails.",
   "Session ID": "Session ID",
+  "Skipped {{count}} proxies still used by accounts_one": "Skipped {{count}} proxy still used by accounts",
+  "Skipped {{count}} proxies still used by accounts_other": "Skipped {{count}} proxies still used by accounts",
   "Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.": "Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.",
   "Style (optional)": "Style (optional)",
   "The OAuth client the grant was issued to.": "The OAuth client the grant was issued to.",
@@ -77,5 +80,7 @@
   "Unavailable": "Unavailable",
   "Web session from suno.com": "Web session from suno.com",
   "When off, the server uses the static object_storage section in config.yaml.": "When off, the server uses the static object_storage section in config.yaml.",
-  "Who can create an account and how they sign in.": "Who can create an account and how they sign in."
+  "Who can create an account and how they sign in.": "Who can create an account and how they sign in.",
+  "{{count}} proxies will be deleted; ones still used by accounts are skipped. This cannot be undone._one": "{{count}} proxy will be deleted unless accounts still use it. This cannot be undone.",
+  "{{count}} proxies will be deleted; ones still used by accounts are skipped. This cannot be undone._other": "{{count}} proxies will be deleted; ones still used by accounts are skipped. This cannot be undone."
 }

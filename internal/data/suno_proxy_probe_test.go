@@ -6,12 +6,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	fhttp "github.com/bogdanfinn/fhttp"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 type trackingProbeClient struct {
@@ -62,7 +62,7 @@ func TestSunoProxyProberGunzipsBodiesAndClosesIdleConnections(t *testing.T) {
 		ipProbeURL:   ipSrv.URL,
 		sunoProbeURL: sunoSrv.URL,
 		timeout:      5 * time.Second,
-		doerFactory: func(_ *url.URL) (sunoClosableDoer, error) {
+		doerFactory: func(_ biz.ProxyChain) (sunoClosableDoer, error) {
 			return tracker, nil
 		},
 	}

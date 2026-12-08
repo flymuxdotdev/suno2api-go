@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -722,14 +721,14 @@ func (uc *SunoVoiceUsecase) upstreamRequest(ctx context.Context, acc *SunoAccoun
 	if fresh != nil {
 		acc = fresh
 	}
-	var proxyURL *url.URL
+	var proxyChain ProxyChain
 	if acc.ProxyID != nil && uc.proxies != nil {
-		proxyURL, err = uc.proxies.ResolveProxyURL(ctx, acc.ProxyID)
+		proxyChain, err = uc.proxies.ResolveProxyChain(ctx, acc.ProxyID)
 		if err != nil {
 			return SunoUpstreamRequest{}, err
 		}
 	}
-	return SunoUpstreamRequest{AccessToken: token, ProxyURL: proxyURL, Account: acc}, nil
+	return SunoUpstreamRequest{AccessToken: token, ProxyChain: proxyChain, Account: acc}, nil
 }
 
 // --- Helpers ---
