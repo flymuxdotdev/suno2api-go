@@ -169,4 +169,59 @@ describe('ObjectStorageSettingsForm', () => {
     const uploadInput = screen.getByLabelText('Upload endpoint URL')
     await expect.element(uploadInput).toHaveValue('')
   })
+
+  it('tests connection after switching from S3 to Qiniu Kodo with an empty upload endpoint', async () => {
+    const emptySettings: ObjectStorageSettings = {
+      enabled: false,
+      provider: 's3',
+      endpoint: '',
+      publicEndpoint: '',
+      region: 'us-east-1',
+      bucket: '',
+      accessKey: '',
+      secretKeySet: false,
+      bucketLookup: 'auto',
+      keyPrefix: '',
+      createBucket: false,
+    }
+    const screen = await render(
+      withQueryClient(
+        <ObjectStorageSettingsForm settings={emptySettings} readOnly={false} />
+      )
+    )
+
+    await userEvent.click(screen.getByRole('combobox').first())
+    await userEvent.click(
+      screen.getByRole('option', { name: 'Qiniu Kodo (Native / CDN)' })
+    )
+
+    await userEvent.type(
+      screen.getByLabelText('Download domain (CDN)'),
+      'https://cdn.qiniu-example.com'
+    )
+    await userEvent.type(screen.getByLabelText('Bucket'), 'qiniu-bucket')
+    await userEvent.type(screen.getByLabelText('Access key'), 'qiniu-ak')
+    await userEvent.type(
+      screen.getByPlaceholder('Enter the secret key'),
+      'qiniu-sk'
+    )
+
+    const testBtn = screen.getByRole('button', { name: 'Test connection' })
+    await expect.element(testBtn).toBeEnabled()
+    await userEvent.click(testBtn)
+
+    await vi.waitFor(() =>
+      expect(sdk.testObjectStorageSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.testObjectStorageSettings.mock.calls[0][0].body).toMatchObject({
+      provider: 'qiniu_kodo',
+      endpoint: '',
+      publicEndpoint: 'https://cdn.qiniu-example.com',
+      region: '',
+      bucket: 'qiniu-bucket',
+      accessKey: 'qiniu-ak',
+      secretKey: 'qiniu-sk',
+      createBucket: false,
+    })
+  })
 })

@@ -86,15 +86,15 @@ function toBody(v: StorageValues): ObjectStorageSettingsWritable {
   return {
     enabled: v.enabled,
     provider: v.provider,
-    endpoint: v.endpoint.trim(),
-    publicEndpoint: v.publicEndpoint.trim(),
+    endpoint: (v.endpoint ?? '').trim(),
+    publicEndpoint: (v.publicEndpoint ?? '').trim(),
     // UCloud US3 and Qiniu Kodo take no S3 region.
-    region: isS3 ? v.region.trim() || 'us-east-1' : '',
-    bucket: v.bucket.trim(),
-    accessKey: v.accessKey.trim(),
-    secretKey: v.secretKey,
+    region: isS3 ? (v.region ?? '').trim() || 'us-east-1' : '',
+    bucket: (v.bucket ?? '').trim(),
+    accessKey: (v.accessKey ?? '').trim(),
+    secretKey: v.secretKey ?? '',
     bucketLookup: isS3 ? v.bucketLookup : 'dns',
-    keyPrefix: v.keyPrefix.trim(),
+    keyPrefix: (v.keyPrefix ?? '').trim(),
     createBucket: isS3 ? v.createBucket : false,
   }
 }
@@ -255,6 +255,7 @@ export function ObjectStorageSettingsForm({
         {isQiniu ? (
           <>
             <TextField
+              key='publicEndpoint'
               control={form.control}
               name='publicEndpoint'
               label={t('Download domain (CDN)')}
@@ -268,6 +269,7 @@ export function ObjectStorageSettingsForm({
             />
 
             <TextField
+              key='endpoint'
               control={form.control}
               name='endpoint'
               label={t('Upload endpoint URL')}
@@ -282,6 +284,7 @@ export function ObjectStorageSettingsForm({
         ) : (
           <>
             <TextField
+              key='endpoint'
               control={form.control}
               name='endpoint'
               label={t('Endpoint URL')}
@@ -303,6 +306,7 @@ export function ObjectStorageSettingsForm({
             />
 
             <TextField
+              key='publicEndpoint'
               control={form.control}
               name='publicEndpoint'
               label={t('Public endpoint URL')}
