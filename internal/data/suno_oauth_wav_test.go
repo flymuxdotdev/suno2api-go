@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 func makeTinyWAV(channels int) []byte {

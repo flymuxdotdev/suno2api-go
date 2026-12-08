@@ -23,7 +23,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/aapeli/suno2api-go/internal/data/ent/migrate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/migrate"
 
 	atlasmigrate "ariga.io/atlas/sql/migrate"
 	"ariga.io/atlas/sql/sqltool"

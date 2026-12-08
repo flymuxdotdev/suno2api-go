@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunotask"
 
 	"github.com/google/uuid"
 )

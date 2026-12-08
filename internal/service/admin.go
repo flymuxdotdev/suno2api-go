@@ -6,8 +6,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	v1 "github.com/flymuxdotdev/suno2api-go/api/iam/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/types/known/durationpb"

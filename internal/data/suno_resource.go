@@ -3,9 +3,9 @@ package data
 import (
 	"context"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoresource"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoresource"
 
 	"entgo.io/ent/dialect/sql"
 )

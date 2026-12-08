@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"testing"
 
-	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	sunov0 "github.com/flymuxdotdev/suno2api-go/api/suno/v0"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 func refBool(v bool) *bool          { return &v }

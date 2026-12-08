@@ -769,7 +769,7 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\fdial_timeout\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\vdialTimeout\x12<\n" +
 	"\fread_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\vreadTimeout\x12>\n" +
 	"\rwrite_timeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\fwriteTimeoutJ\x04\b\a\x10\bR\n" +
-	"key_prefixB2Z0github.com/aapeli/suno2api-go/internal/conf;confb\x06proto3"
+	"key_prefixB8Z6github.com/flymuxdotdev/suno2api-go/internal/conf;confb\x06proto3"
 
 var (
 	file_conf_conf_proto_rawDescOnce sync.Once

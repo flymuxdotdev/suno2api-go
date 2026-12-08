@@ -20,7 +20,7 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 func expectedQiniuSignV2(ak, sk string, r *http.Request) string {

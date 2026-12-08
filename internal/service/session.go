@@ -9,9 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/clientip"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/go-kratos/kratos/v3/middleware"

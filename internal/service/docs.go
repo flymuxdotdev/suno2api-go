@@ -5,8 +5,8 @@ import (
 	stdhttp "net/http"
 	"strings"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	webuiopen "github.com/aapeli/suno2api-go/webui"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	webuiopen "github.com/flymuxdotdev/suno2api-go/webui"
 
 	"github.com/go-kratos/kratos/v3/log"
 )

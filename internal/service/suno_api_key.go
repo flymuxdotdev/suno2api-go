@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 
-	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	sunov1 "github.com/flymuxdotdev/suno2api-go/api/suno/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/emptypb"

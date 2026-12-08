@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoclip"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoclip"
 	"github.com/google/uuid"
 
 	"entgo.io/ent/dialect/sql"

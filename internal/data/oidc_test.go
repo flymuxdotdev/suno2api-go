@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 func TestIsBlockedSSRFIP(t *testing.T) {

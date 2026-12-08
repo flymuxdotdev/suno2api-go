@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	mcpserver "github.com/aapeli/suno2api-go/internal/mcp"
+	mcpserver "github.com/flymuxdotdev/suno2api-go/internal/mcp"
 
 	_ "go.uber.org/automaxprocs"
 )

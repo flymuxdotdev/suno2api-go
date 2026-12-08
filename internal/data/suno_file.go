@@ -7,9 +7,9 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunofile"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunofile"
 )
 
 type sunoFileRepo struct {

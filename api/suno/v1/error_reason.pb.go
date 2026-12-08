@@ -121,7 +121,7 @@ const file_suno_v1_error_reason_proto_rawDesc = "" +
 	"\x14SUNO_PROXY_NOT_FOUND\x10\v\x12\x16\n" +
 	"\x12SUNO_PROXY_INVALID\x10\f\x12 \n" +
 	"\x1cSUNO_PROXY_CAPACITY_EXCEEDED\x10\r\x12\x1a\n" +
-	"\x16SUNO_API_KEY_NOT_FOUND\x10\x0eB.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
+	"\x16SUNO_API_KEY_NOT_FOUND\x10\x0eB4Z2github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (
 	file_suno_v1_error_reason_proto_rawDescOnce sync.Once

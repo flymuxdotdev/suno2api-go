@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/server"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/server"
 
 	"github.com/go-kratos/kratos/contrib/otel/v3/tracing"
 	"github.com/go-kratos/kratos/v3"

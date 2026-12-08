@@ -6,7 +6,7 @@ import "google/api/annotations.proto";
 import "google/api/field_behavior.proto";
 import "google/protobuf/wrappers.proto";
 
-option go_package = "github.com/aapeli/suno2api-go/api/suno/v0;v0";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v0;v0";
 
 // Suno v0-compatible data-plane API. It follows Suno's official `/v0/` JSON
 // contract (reconstructed from Suno's MCP tool schemas and verified against the

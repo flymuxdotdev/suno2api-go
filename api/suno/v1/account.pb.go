@@ -2339,7 +2339,7 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x1aBatchGetSunoAccountBilling\x12*.suno.v1.BatchGetSunoAccountBillingRequest\x1a(.suno.v1.BatchGetSunoAccountBillingReply\"1\x82\xd3\xe4\x93\x02+:\x01*\"&/api/admin/suno/accounts/billing/batch\x12\x98\x01\n" +
 	"\x16ProbeSunoAccountModels\x12&.suno.v1.ProbeSunoAccountModelsRequest\x1a$.suno.v1.ProbeSunoAccountModelsReply\"0\x82\xd3\xe4\x93\x02*:\x01*\"%/api/admin/suno/accounts/probe-models\x12\x9d\x01\n" +
 	"\x16FetchSunoAccountModels\x12&.suno.v1.FetchSunoAccountModelsRequest\x1a$.suno.v1.FetchSunoAccountModelsReply\"5\x82\xd3\xe4\x93\x02/:\x01*\"*/api/admin/suno/accounts/{id}/fetch-models\x12\xa8\x01\n" +
-	"\x1dTestSunoAccountGenerateStream\x12'.suno.v1.TestSunoAccountGenerateRequest\x1a\x1d.suno.v1.SunoAccountTestEvent\"=\x82\xd3\xe4\x93\x027:\x01*\"2/api/admin/suno/accounts/{id}/test-generate/stream0\x01B.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
+	"\x1dTestSunoAccountGenerateStream\x12'.suno.v1.TestSunoAccountGenerateRequest\x1a\x1d.suno.v1.SunoAccountTestEvent\"=\x82\xd3\xe4\x93\x027:\x01*\"2/api/admin/suno/accounts/{id}/test-generate/stream0\x01B4Z2github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (
 	file_suno_v1_account_proto_rawDescOnce sync.Once

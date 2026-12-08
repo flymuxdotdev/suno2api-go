@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/google/uuid"
 )
 

@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/service"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/service"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/hibiken/asynq"

@@ -12,8 +12,8 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
-	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunogroup"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunogroup"
 )
 
 // SunoGroupUpdate is the builder for updating SunoGroup entities.

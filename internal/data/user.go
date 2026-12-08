@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/role"
-	"github.com/aapeli/suno2api-go/internal/data/ent/user"
-	"github.com/aapeli/suno2api-go/internal/data/ent/useridentity"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/role"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/user"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/useridentity"
 
 	"github.com/google/uuid"
 )

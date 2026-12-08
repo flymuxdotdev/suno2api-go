@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/google/uuid"

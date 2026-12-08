@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-kratos/kratos/v3/log"

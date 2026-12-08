@@ -8,7 +8,7 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 import "suno/v1/account.proto";
 
-option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1";
 
 // SunoAPIKeyService manages client API keys used to authenticate against the
 // /v0/ gateway data plane. Protected by api_key:* RBAC permissions.

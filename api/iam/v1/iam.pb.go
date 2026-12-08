@@ -4119,7 +4119,7 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x13UpdateVoiceSettings\x12\x15.iam.v1.VoiceSettings\x1a\x15.iam.v1.VoiceSettings\"$\x82\xd3\xe4\x93\x02\x1e:\x01*\x1a\x19/api/admin/settings/voice\x12n\n" +
 	"\x11TestVoiceSettings\x12\x15.iam.v1.VoiceSettings\x1a\x17.iam.v1.VoiceTestResult\")\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/admin/settings/voice/test\x12~\n" +
 	"\x18UpdateSunoTuningSettings\x12\x1a.iam.v1.SunoTuningSettings\x1a\x1a.iam.v1.SunoTuningSettings\"*\x82\xd3\xe4\x93\x02$:\x01*\x1a\x1f/api/admin/settings/suno-tuning\x12\x97\x01\n" +
-	"\x1eUpdateSunoModelMappingSettings\x12 .iam.v1.SunoModelMappingSettings\x1a .iam.v1.SunoModelMappingSettings\"1\x82\xd3\xe4\x93\x02+:\x01*\x1a&/api/admin/settings/suno-model-mappingB-Z+github.com/aapeli/suno2api-go/api/iam/v1;v1b\x06proto3"
+	"\x1eUpdateSunoModelMappingSettings\x12 .iam.v1.SunoModelMappingSettings\x1a .iam.v1.SunoModelMappingSettings\"1\x82\xd3\xe4\x93\x02+:\x01*\x1a&/api/admin/settings/suno-model-mappingB3Z1github.com/flymuxdotdev/suno2api-go/api/iam/v1;v1b\x06proto3"
 
 var (
 	file_iam_v1_iam_proto_rawDescOnce sync.Once

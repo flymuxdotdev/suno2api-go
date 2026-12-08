@@ -213,7 +213,7 @@ const file_iam_v1_error_reason_proto_rawDesc = "" +
 	"\fROLE_BUILTIN\x10#\x12\x0f\n" +
 	"\vROLE_IN_USE\x10$\x12\x17\n" +
 	"\x13CANNOT_DISABLE_SELF\x10%\x12\x13\n" +
-	"\x0fLAST_SUPERADMIN\x10&\"\x04\b\r\x10\x10*\rLOGIN_EXPIRED*\fTOTP_INVALID*\x12TOTP_SETUP_EXPIRED*\x14TOTP_ALREADY_ENABLEDB-Z+github.com/aapeli/suno2api-go/api/iam/v1;v1b\x06proto3"
+	"\x0fLAST_SUPERADMIN\x10&\"\x04\b\r\x10\x10*\rLOGIN_EXPIRED*\fTOTP_INVALID*\x12TOTP_SETUP_EXPIRED*\x14TOTP_ALREADY_ENABLEDB3Z1github.com/flymuxdotdev/suno2api-go/api/iam/v1;v1b\x06proto3"
 
 var (
 	file_iam_v1_error_reason_proto_rawDescOnce sync.Once

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/google/uuid"

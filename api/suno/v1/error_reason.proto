@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package suno.v1;
 
-option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1";
 
 // Error reasons for Suno gateway control-plane APIs. The HTTP error body's
 // `code` is the lowercased name (SUNO_ACCOUNT_NOT_FOUND → suno_account_not_found),

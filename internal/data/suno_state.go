@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	sunoapi "github.com/aapeli/suno2api-go/api/suno/sunoapi"
+	sunoapi "github.com/flymuxdotdev/suno2api-go/api/suno/sunoapi"
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"google.golang.org/protobuf/types/known/structpb"
 )

@@ -12,9 +12,9 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
-	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
-	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunousagelog"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/schema"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunousagelog"
 	"github.com/google/uuid"
 )
 

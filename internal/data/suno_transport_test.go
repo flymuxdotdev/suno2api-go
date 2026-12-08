@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
 	fhttp "github.com/bogdanfinn/fhttp"
 	"github.com/bogdanfinn/tls-client/profiles"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 func TestNewSunoTLSClient(t *testing.T) {

@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/aapeli/suno2api-go/internal/service"
+	"github.com/flymuxdotdev/suno2api-go/internal/service"
 )
 
 // Services are the API implementations the HTTP server registers.

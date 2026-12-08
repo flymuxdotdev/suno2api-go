@@ -27,11 +27,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/data"
-	"github.com/aapeli/suno2api-go/internal/server"
-	"github.com/aapeli/suno2api-go/internal/service"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/data"
+	"github.com/flymuxdotdev/suno2api-go/internal/server"
+	"github.com/flymuxdotdev/suno2api-go/internal/service"
 
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"

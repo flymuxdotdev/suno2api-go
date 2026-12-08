@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
 	fhttp "github.com/bogdanfinn/fhttp"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/go-kratos/kratos/v3/log"
 )
 

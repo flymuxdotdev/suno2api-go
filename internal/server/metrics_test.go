@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/transport"

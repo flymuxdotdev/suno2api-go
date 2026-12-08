@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	v1 "github.com/flymuxdotdev/suno2api-go/api/iam/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/transport"

@@ -6,7 +6,7 @@ import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1";
 
 // SunoUsageService serves request logs, filter facets and dashboard stats for
 // the admin console. Protected by usage:read RBAC permission.

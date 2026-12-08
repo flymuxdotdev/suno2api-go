@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 // The enrolment routes compose the Studio calls of the voice flow and answer

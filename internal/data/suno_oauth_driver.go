@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	fhttp "github.com/bogdanfinn/fhttp"
 	fhttptrace "github.com/bogdanfinn/fhttp/httptrace"

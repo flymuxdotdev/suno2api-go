@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoicerecording"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"

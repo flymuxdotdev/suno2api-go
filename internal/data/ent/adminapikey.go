@@ -9,8 +9,8 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/aapeli/suno2api-go/internal/data/ent/adminapikey"
-	"github.com/aapeli/suno2api-go/internal/data/ent/user"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/adminapikey"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/user"
 	"github.com/google/uuid"
 )
 

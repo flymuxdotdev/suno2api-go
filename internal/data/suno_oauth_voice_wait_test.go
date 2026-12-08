@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 // Suno takes a moment to know an upload, and may ask to slow down: both

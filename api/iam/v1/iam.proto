@@ -8,7 +8,7 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/aapeli/suno2api-go/api/iam/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/iam/v1;v1";
 
 // Identity and access: sign-in, the signed-in account, and the users, roles
 // and settings administrators manage.

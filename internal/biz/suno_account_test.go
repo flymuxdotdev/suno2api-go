@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/pkg/secure"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
 
 	"github.com/google/uuid"
 )

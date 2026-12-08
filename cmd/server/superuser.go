@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/aapeli/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 
 	"golang.org/x/term"
 )

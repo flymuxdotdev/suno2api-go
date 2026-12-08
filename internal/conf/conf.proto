@@ -1,7 +1,7 @@
 syntax = "proto3";
 package kratos.api;
 
-option go_package = "github.com/aapeli/suno2api-go/internal/conf;conf";
+option go_package = "github.com/flymuxdotdev/suno2api-go/internal/conf;conf";
 
 import "google/protobuf/duration.proto";
 

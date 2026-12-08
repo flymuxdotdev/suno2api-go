@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
 	fhttp "github.com/bogdanfinn/fhttp"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 const sunoMaxWAVBytes = 100 << 20 // 100 MiB (~10 min stereo 44.1 kHz 16-bit WAV)

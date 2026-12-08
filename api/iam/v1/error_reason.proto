@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package iam.v1;
 
-option go_package = "github.com/aapeli/suno2api-go/api/iam/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/iam/v1;v1";
 
 // Error reasons. The HTTP error body's `code` is the lowercased name
 // (INVALID_CREDENTIALS → invalid_credentials), which the web console

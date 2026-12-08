@@ -1922,7 +1922,7 @@ const file_suno_v1_usage_proto_rawDesc = "" +
 	"\x11ListSunoUsageLogs\x12!.suno.v1.ListSunoUsageLogsRequest\x1a\x1f.suno.v1.ListSunoUsageLogsReply\"\"\x82\xd3\xe4\x93\x02\x1c\x12\x1a/api/admin/suno/usage/logs\x12t\n" +
 	"\x12GetSunoUsageFacets\x12\x16.google.protobuf.Empty\x1a .suno.v1.GetSunoUsageFacetsReply\"$\x82\xd3\xe4\x93\x02\x1e\x12\x1c/api/admin/suno/usage/facets\x12~\n" +
 	"\x15GetSunoDashboardStats\x12%.suno.v1.GetSunoDashboardStatsRequest\x1a\x1b.suno.v1.SunoDashboardStats\"!\x82\xd3\xe4\x93\x02\x1b\x12\x19/api/admin/suno/dashboard\x12\x90\x01\n" +
-	"\x15GetSunoUsageClipMedia\x12%.suno.v1.GetSunoUsageClipMediaRequest\x1a\x1b.suno.v1.SunoUsageClipMedia\"3\x82\xd3\xe4\x93\x02-\x12+/api/admin/suno/usage/clips/{clip_id}/mediaB.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
+	"\x15GetSunoUsageClipMedia\x12%.suno.v1.GetSunoUsageClipMediaRequest\x1a\x1b.suno.v1.SunoUsageClipMedia\"3\x82\xd3\xe4\x93\x02-\x12+/api/admin/suno/usage/clips/{clip_id}/mediaB4Z2github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (
 	file_suno_v1_usage_proto_rawDescOnce sync.Once

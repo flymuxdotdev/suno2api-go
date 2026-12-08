@@ -5,7 +5,7 @@ import (
 	stdsql "database/sql"
 	"fmt"
 
-	"github.com/aapeli/suno2api-go/internal/data/migrations"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/migrations"
 
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/pressly/goose/v3"

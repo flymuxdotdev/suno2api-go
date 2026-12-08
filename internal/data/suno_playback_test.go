@@ -9,7 +9,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 func encryptTestPlayback(t *testing.T, jwt, clipID string, plain []byte) (keyB64, ivB64 string, ciphertext []byte) {

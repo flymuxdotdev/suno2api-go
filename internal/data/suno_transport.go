@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
 	fhttp "github.com/bogdanfinn/fhttp"
 	tls_client "github.com/bogdanfinn/tls-client"
 	"github.com/bogdanfinn/tls-client/profiles"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/google/uuid"
 )
 

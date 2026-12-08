@@ -5295,7 +5295,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x19V0CreateVoiceVerification\x12).suno.v0.V0CreateVoiceVerificationRequest\x1a\x1c.suno.v0.V0VoiceVerification\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v0/voices/verifications\x12\x81\x01\n" +
 	"\x16V0CreateVoiceFromAudio\x12&.suno.v0.V0CreateVoiceFromAudioRequest\x1a\x1d.suno.v0.V0SubmissionResponse\" \x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/v0/voices/from-audio\x12V\n" +
 	"\n" +
-	"V0GetVoice\x12\x19.suno.v0.V0VoiceIDRequest\x1a\x14.suno.v0.V0VoiceItem\"\x17\x82\xd3\xe4\x93\x02\x11\x12\x0f/v0/voices/{id}B.Z,github.com/aapeli/suno2api-go/api/suno/v0;v0b\x06proto3"
+	"V0GetVoice\x12\x19.suno.v0.V0VoiceIDRequest\x1a\x14.suno.v0.V0VoiceItem\"\x17\x82\xd3\xe4\x93\x02\x11\x12\x0f/v0/voices/{id}B4Z2github.com/flymuxdotdev/suno2api-go/api/suno/v0;v0b\x06proto3"
 
 var (
 	file_suno_v0_gateway_proto_rawDescOnce sync.Once

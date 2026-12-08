@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 )
 
 func TestSunoOAuthDriverCreateMIDI(t *testing.T) {

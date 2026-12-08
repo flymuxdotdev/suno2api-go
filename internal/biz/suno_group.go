@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	sunov1 "github.com/aapeli/suno2api-go/api/suno/v1"
+	sunov1 "github.com/flymuxdotdev/suno2api-go/api/suno/v1"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"

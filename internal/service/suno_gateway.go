@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
+	sunov0 "github.com/flymuxdotdev/suno2api-go/api/suno/v0"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/clientip"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/go-kratos/kratos/v3/transport"

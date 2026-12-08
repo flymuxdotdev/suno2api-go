@@ -8,15 +8,15 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/data/ent"
-	"github.com/aapeli/suno2api-go/internal/data/ent/predicate"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunoaccount"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoice"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceinstance"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicephrase"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoicerecording"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunovoiceverification"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoaccount"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoice"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoiceinstance"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoicephrase"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoicerecording"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunovoiceverification"
 	"github.com/google/uuid"
 )
 

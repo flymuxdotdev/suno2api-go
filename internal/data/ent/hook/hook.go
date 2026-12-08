@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/aapeli/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
 )
 
 // The AdminAPIKeyFunc type is an adapter to allow the use of ordinary

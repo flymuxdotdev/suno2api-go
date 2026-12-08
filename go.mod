@@ -1,4 +1,4 @@
-module github.com/aapeli/suno2api-go
+module github.com/flymuxdotdev/suno2api-go
 
 go 1.26.0
 

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	sunov0 "github.com/aapeli/suno2api-go/api/suno/v0"
-	"github.com/aapeli/suno2api-go/internal/biz"
+	sunov0 "github.com/flymuxdotdev/suno2api-go/api/suno/v0"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )

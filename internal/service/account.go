@@ -3,9 +3,9 @@ package service
 import (
 	"context"
 
-	v1 "github.com/aapeli/suno2api-go/api/iam/v1"
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/pkg/clientip"
+	v1 "github.com/flymuxdotdev/suno2api-go/api/iam/v1"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/clientip"
 
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"

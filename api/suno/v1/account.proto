@@ -7,7 +7,7 @@ import "google/api/field_behavior.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/aapeli/suno2api-go/api/suno/v1;v1";
+option go_package = "github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1";
 
 // SunoAccountService manages the upstream Suno OAuth account pool. Protected by console sessions and
 // account:* RBAC permissions.

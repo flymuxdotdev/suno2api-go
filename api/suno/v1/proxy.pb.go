@@ -1132,7 +1132,7 @@ const file_suno_v1_proxy_proto_rawDesc = "" +
 	"\x0fUpdateSunoProxy\x12\x1f.suno.v1.UpdateSunoProxyRequest\x1a\x12.suno.v1.SunoProxy\"'\x82\xd3\xe4\x93\x02!:\x01*2\x1c/api/admin/suno/proxies/{id}\x12\x82\x01\n" +
 	"\x11DeleteSunoProxies\x12!.suno.v1.DeleteSunoProxiesRequest\x1a\x1f.suno.v1.DeleteSunoProxiesReply\")\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/admin/suno/proxies/delete\x12\x7f\n" +
 	"\x14SetSunoProxiesStatus\x12$.suno.v1.SetSunoProxiesStatusRequest\x1a\x16.google.protobuf.Empty\")\x82\xd3\xe4\x93\x02#:\x01*\"\x1e/api/admin/suno/proxies/status\x12z\n" +
-	"\x0fTestSunoProxies\x12\x1f.suno.v1.TestSunoProxiesRequest\x1a\x1d.suno.v1.TestSunoProxiesReply\"'\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/admin/suno/proxies/testB.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
+	"\x0fTestSunoProxies\x12\x1f.suno.v1.TestSunoProxiesRequest\x1a\x1d.suno.v1.TestSunoProxiesReply\"'\x82\xd3\xe4\x93\x02!:\x01*\"\x1c/api/admin/suno/proxies/testB4Z2github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (
 	file_suno_v1_proxy_proto_rawDescOnce sync.Once

@@ -10,8 +10,8 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/aapeli/suno2api-go/internal/data/ent/schema"
-	"github.com/aapeli/suno2api-go/internal/data/ent/sunotask"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/schema"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunotask"
 	"github.com/google/uuid"
 )
 

@@ -5,12 +5,12 @@ package enttest
 import (
 	"context"
 
-	"github.com/aapeli/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
 	// required by schema hooks.
-	_ "github.com/aapeli/suno2api-go/internal/data/ent/runtime"
+	_ "github.com/flymuxdotdev/suno2api-go/internal/data/ent/runtime"
 
 	"entgo.io/ent/dialect/sql/schema"
-	"github.com/aapeli/suno2api-go/internal/data/ent/migrate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/migrate"
 )
 
 type (

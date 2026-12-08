@@ -602,7 +602,7 @@ const file_suno_v1_api_key_proto_rawDesc = "" +
 	"\x10CreateSunoAPIKey\x12 .suno.v1.CreateSunoAPIKeyRequest\x1a\x19.suno.v1.IssuedSunoAPIKey\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/api/admin/suno/api-keys\x12s\n" +
 	"\x10UpdateSunoAPIKey\x12 .suno.v1.UpdateSunoAPIKeyRequest\x1a\x13.suno.v1.SunoAPIKey\"(\x82\xd3\xe4\x93\x02\":\x01*2\x1d/api/admin/suno/api-keys/{id}\x12\x80\x01\n" +
 	"\x10RotateSunoAPIKey\x12 .suno.v1.RotateSunoAPIKeyRequest\x1a\x19.suno.v1.IssuedSunoAPIKey\"/\x82\xd3\xe4\x93\x02):\x01*\"$/api/admin/suno/api-keys/{id}/rotate\x12\x8a\x01\n" +
-	"\x13RunSunoAPIKeyAction\x12#.suno.v1.RunSunoAPIKeyActionRequest\x1a!.suno.v1.RunSunoAPIKeyActionReply\"+\x82\xd3\xe4\x93\x02%:\x01*\" /api/admin/suno/api-keys/actionsB.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
+	"\x13RunSunoAPIKeyAction\x12#.suno.v1.RunSunoAPIKeyActionRequest\x1a!.suno.v1.RunSunoAPIKeyActionReply\"+\x82\xd3\xe4\x93\x02%:\x01*\" /api/admin/suno/api-keys/actionsB4Z2github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (
 	file_suno_v1_api_key_proto_rawDescOnce sync.Once

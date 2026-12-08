@@ -3,11 +3,11 @@ package main
 import (
 	"log/slog"
 
-	"github.com/aapeli/suno2api-go/internal/biz"
-	"github.com/aapeli/suno2api-go/internal/conf"
-	"github.com/aapeli/suno2api-go/internal/data"
-	"github.com/aapeli/suno2api-go/internal/server"
-	"github.com/aapeli/suno2api-go/internal/service"
+	"github.com/flymuxdotdev/suno2api-go/internal/biz"
+	"github.com/flymuxdotdev/suno2api-go/internal/conf"
+	"github.com/flymuxdotdev/suno2api-go/internal/data"
+	"github.com/flymuxdotdev/suno2api-go/internal/server"
+	"github.com/flymuxdotdev/suno2api-go/internal/service"
 
 	"github.com/go-kratos/kratos/v3"
 )

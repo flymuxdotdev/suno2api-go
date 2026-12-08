@@ -469,7 +469,7 @@ const file_suno_v1_group_proto_rawDesc = "" +
 	"\x0eListSunoGroups\x12\x16.google.protobuf.Empty\x1a\x1c.suno.v1.ListSunoGroupsReply\"\x1e\x82\xd3\xe4\x93\x02\x18\x12\x16/api/admin/suno/groups\x12i\n" +
 	"\x0fCreateSunoGroup\x12\x1f.suno.v1.CreateSunoGroupRequest\x1a\x12.suno.v1.SunoGroup\"!\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/api/admin/suno/groups\x12n\n" +
 	"\x0fUpdateSunoGroup\x12\x1f.suno.v1.UpdateSunoGroupRequest\x1a\x12.suno.v1.SunoGroup\"&\x82\xd3\xe4\x93\x02 :\x01*2\x1b/api/admin/suno/groups/{id}\x12~\n" +
-	"\x10DeleteSunoGroups\x12 .suno.v1.DeleteSunoGroupsRequest\x1a\x1e.suno.v1.DeleteSunoGroupsReply\"(\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/admin/suno/groups/deleteB.Z,github.com/aapeli/suno2api-go/api/suno/v1;v1b\x06proto3"
+	"\x10DeleteSunoGroups\x12 .suno.v1.DeleteSunoGroupsRequest\x1a\x1e.suno.v1.DeleteSunoGroupsReply\"(\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/api/admin/suno/groups/deleteB4Z2github.com/flymuxdotdev/suno2api-go/api/suno/v1;v1b\x06proto3"
 
 var (
 	file_suno_v1_group_proto_rawDescOnce sync.Once
