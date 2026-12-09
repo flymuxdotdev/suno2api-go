@@ -289,6 +289,39 @@ func (s *sunoAccountStateRepo) TakeWAVExportError(ctx context.Context, key strin
 	return &out, nil
 }
 
+func (s *sunoAccountStateRepo) mp3ErrorKey(key string) string {
+	return redisKey("suno_mp3_error", key)
+}
+
+func (s *sunoAccountStateRepo) SetMP3ExportError(ctx context.Context, key string, state *biz.SunoWAVExportError, ttl time.Duration) error {
+	if state == nil {
+		return nil
+	}
+	if ttl <= 0 {
+		ttl = time.Minute
+	}
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return s.rdb().Set(ctx, s.mp3ErrorKey(key), raw, ttl).Err()
+}
+
+func (s *sunoAccountStateRepo) TakeMP3ExportError(ctx context.Context, key string) (*biz.SunoWAVExportError, error) {
+	raw, err := s.rdb().GetDel(ctx, s.mp3ErrorKey(key)).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out biz.SunoWAVExportError
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // How long the gateway remembers an operation or model an account's plan does
 // not offer at runtime.
 const (

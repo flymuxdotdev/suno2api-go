@@ -74,4 +74,7 @@ type AudioConverter interface {
 	// ToStereoWAV decodes input and encodes a full-length 16-bit PCM WAV
 	// preserving its original sample rate and channel count (stereo stays stereo).
 	ToStereoWAV(ctx context.Context, input []byte, ext string) ([]byte, error)
+	// ToMP3 decodes input and encodes a full-length standard CBR MP3 (up to
+	// 192 kbps for MPEG-1 32-48 kHz; capped per MPEG-2/2.5 at lower rates).
+	ToMP3(ctx context.Context, input []byte, ext string) ([]byte, error)
 }

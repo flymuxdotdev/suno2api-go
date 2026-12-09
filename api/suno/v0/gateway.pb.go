@@ -427,7 +427,7 @@ type V0DownloadAudioRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Audio clip ID.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	// "mp3" or "wav". Format of the file; defaults to "mp3".
+	// "mp3", "m4a" or "wav". Format of the file; defaults to "mp3".
 	Format string `protobuf:"bytes,2,opt,name=format,proto3" json:"format,omitempty"`
 	// Set true to confirm the download; omit or false to get the `requires_credit` preview first.
 	Confirm       *bool `protobuf:"varint,3,opt,name=confirm,proto3,oneof" json:"confirm,omitempty"`
@@ -3045,7 +3045,7 @@ type V0AudioDownloadResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// "requires_credit", "processing" or "ok".
 	Status string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
-	// "mp3" or "wav". Format of the file.
+	// "mp3", "m4a" or "wav". Format of the file.
 	Format string `protobuf:"bytes,2,opt,name=format,proto3" json:"format,omitempty"`
 	// Human-readable explanation of the state, to show the user.
 	Message *string `protobuf:"bytes,3,opt,name=message,proto3,oneof" json:"message,omitempty"`

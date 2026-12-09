@@ -211,7 +211,7 @@ make build-api  # 只构建 API 服务端，不含 Web UI
 make build-mcp  # MCP Server，输出 bin/suno2api-mcp
 ```
 
-官方构建使用 `CGO_ENABLED=0` 和 `-tags embedwebui,aacfdk`。`aacfdk` 启用纯 Go 的 AAC 解码器（来自 `go-mediatoolkit`），音色克隆用它解析手机录音；不需要时可以去掉。运行方式同 [预编译二进制](#5-预编译二进制)。
+官方构建使用 `CGO_ENABLED=0` 和 `-tags embedwebui,aacfdk,mp3lame`。`aacfdk` 启用纯 Go 的 AAC 解码器（音色克隆用它解析手机录音），`mp3lame` 启用纯 Go 的 LAME MP3 编码器（`POST /v0/audio/{id}/download` 按需 MP3 转码使用），两者均来自 `go-mediatoolkit`；不需要时可按需去掉。运行方式同 [预编译二进制](#5-预编译二进制)。
 
 本地开发环境见 [README](../README_CN.md#本地开发)。
 

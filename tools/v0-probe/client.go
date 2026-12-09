@@ -363,6 +363,10 @@ func (c *probeClient) pollTask(ctx context.Context, taskID string, timeout time.
 }
 
 func (c *probeClient) verifyAudioURL(ctx context.Context, audioURL string) (string, error) {
+	return c.verifyAudioFormatURL(ctx, audioURL, "")
+}
+
+func (c *probeClient) verifyAudioFormatURL(ctx context.Context, audioURL, wantFmt string) (string, error) {
 	if strings.TrimSpace(audioURL) == "" {
 		return "", fmt.Errorf("empty audio_url")
 	}
@@ -376,6 +380,20 @@ func (c *probeClient) verifyAudioURL(ctx context.Context, audioURL string) (stri
 	kind := detectMediaMagic(raw)
 	if kind == "unknown" {
 		return "", fmt.Errorf("unrecognized audio header (ct=%q, first8=%x)", ct, raw[:8])
+	}
+	switch wantFmt {
+	case "mp3":
+		if kind != "mp3(id3)" && kind != "mp3" {
+			return "", fmt.Errorf("expected MP3 payload, got %s (ct=%q, first8=%x)", kind, ct, raw[:8])
+		}
+	case "m4a":
+		if kind != "m4a/mp4" {
+			return "", fmt.Errorf("expected M4A/MP4 payload, got %s (ct=%q, first8=%x)", kind, ct, raw[:8])
+		}
+	case "wav":
+		if kind != "wav" {
+			return "", fmt.Errorf("expected WAV payload, got %s (ct=%q, first8=%x)", kind, ct, raw[:8])
+		}
 	}
 	return fmt.Sprintf("%s (ct=%s)", kind, ct), nil
 }
@@ -434,7 +452,10 @@ func detectMediaMagic(b []byte) string {
 	case len(b) >= 3 && string(b[0:3]) == "ID3":
 		return "mp3(id3)"
 	case len(b) >= 2 && b[0] == 0xFF && (b[1]&0xE0) == 0xE0:
-		return "mp3/aac"
+		if (b[1]>>1)&3 == 0 {
+			return "aac(adts)"
+		}
+		return "mp3"
 	case len(b) >= 4 && string(b[0:4]) == "OggS":
 		return "ogg"
 	case len(b) >= 4 && string(b[0:4]) == "MThd":

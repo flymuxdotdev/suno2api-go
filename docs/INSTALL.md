@@ -211,7 +211,7 @@ make build-api  # API server only, no web UI
 make build-mcp  # MCP server, output bin/suno2api-mcp
 ```
 
-Official builds use `CGO_ENABLED=0` and `-tags embedwebui,aacfdk`. `aacfdk` enables a pure-Go AAC decoder (from `go-mediatoolkit`) that voice cloning uses to read phone recordings; drop it if you do not need that. Run the result as in [Pre-built binaries](#5-pre-built-binaries).
+Official builds use `CGO_ENABLED=0` and `-tags embedwebui,aacfdk,mp3lame`. `aacfdk` enables the pure-Go AAC decoder (used by voice cloning for phone recordings) and `mp3lame` enables the pure-Go LAME MP3 encoder (used by on-demand `POST /v0/audio/{id}/download` MP3 conversion), both from `go-mediatoolkit`; drop either tag if you do not need it. Run the result as in [Pre-built binaries](#5-pre-built-binaries).
 
 For a local development environment, see the [README](../README.md#local-development).
 

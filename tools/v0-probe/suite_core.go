@@ -237,6 +237,9 @@ func pollWAVDownload(ctx context.Context, c *probeClient, clipID string, timeout
 			return "", firstMs, 0, uerr
 		}
 		if dl.Status == "ok" && dl.URL != nil && *dl.URL != "" {
+			if dl.Format != "wav" {
+				return "", firstMs, 0, fmt.Errorf("unexpected format=%q; want wav (%s)", dl.Format, compactBody(resp.Body))
+			}
 			wavURL = *dl.URL
 			break
 		}
@@ -271,8 +274,74 @@ func pollWAVDownload(ctx context.Context, c *probeClient, clipID string, timeout
 		return "", firstMs, 0, cerr
 	}
 	var dlCache v0DownloadResp
-	if rCache.Status != http.StatusOK || json.Unmarshal(rCache.Body, &dlCache) != nil || dlCache.Status != "ok" {
+	if rCache.Status != http.StatusOK || json.Unmarshal(rCache.Body, &dlCache) != nil || dlCache.Status != "ok" || dlCache.Format != "wav" {
 		return "", firstMs, 0, fmt.Errorf("cached WAV check failed: HTTP %d %s", rCache.Status, compactBody(rCache.Body))
+	}
+	return info, firstMs, rCache.Elapsed.Milliseconds(), nil
+}
+
+func pollMP3Download(ctx context.Context, c *probeClient, clipID string, timeout time.Duration) (mp3Info string, firstMs int64, cacheMs int64, err error) {
+	deadline := time.Now().Add(timeout)
+	var mp3URL string
+	first := true
+	for {
+		resp, derr := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{
+			"format":  "mp3",
+			"confirm": true,
+		}, nil)
+		if derr != nil {
+			return "", firstMs, 0, derr
+		}
+		if first {
+			firstMs = resp.Elapsed.Milliseconds()
+			first = false
+		}
+		if resp.Status != http.StatusOK {
+			return "", firstMs, 0, fmt.Errorf("HTTP %d: %s", resp.Status, compactBody(resp.Body))
+		}
+		var dl v0DownloadResp
+		if uerr := json.Unmarshal(resp.Body, &dl); uerr != nil {
+			return "", firstMs, 0, uerr
+		}
+		if dl.Status == "ok" && dl.URL != nil && *dl.URL != "" {
+			if dl.Format != "mp3" {
+				return "", firstMs, 0, fmt.Errorf("unexpected format=%q; want mp3 (%s)", dl.Format, compactBody(resp.Body))
+			}
+			mp3URL = *dl.URL
+			break
+		}
+		if dl.Status != "processing" {
+			return "", firstMs, 0, fmt.Errorf("unexpected status=%q (%s)", dl.Status, compactBody(resp.Body))
+		}
+		if dl.Format != "mp3" {
+			return "", firstMs, 0, fmt.Errorf("unexpected processing format=%q; want mp3 (%s)", dl.Format, compactBody(resp.Body))
+		}
+		if time.Now().After(deadline) {
+			return "", firstMs, 0, fmt.Errorf("timed out waiting for MP3 conversion after %v", timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return "", firstMs, 0, ctx.Err()
+		case <-time.After(1500 * time.Millisecond):
+		}
+	}
+
+	info, ferr := c.verifyAudioFormatURL(ctx, mp3URL, "mp3")
+	if ferr != nil {
+		return "", firstMs, 0, fmt.Errorf("fetch MP3: %w", ferr)
+	}
+
+	// Verify immediate S3 cache hit on follow-up call.
+	rCache, cerr := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{
+		"format":  "mp3",
+		"confirm": true,
+	}, nil)
+	if cerr != nil {
+		return "", firstMs, 0, cerr
+	}
+	var dlCache v0DownloadResp
+	if rCache.Status != http.StatusOK || json.Unmarshal(rCache.Body, &dlCache) != nil || dlCache.Status != "ok" || dlCache.Format != "mp3" {
+		return "", firstMs, 0, fmt.Errorf("cached MP3 check failed: HTTP %d %s", rCache.Status, compactBody(rCache.Body))
 	}
 	return info, firstMs, rCache.Elapsed.Milliseconds(), nil
 }

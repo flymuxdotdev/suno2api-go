@@ -418,4 +418,19 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 	if got, err := s.TakeWAVExportError(ctx, errKey); err != nil || got != nil {
 		t.Fatalf("TakeWAVExportError second = %+v, %v; want nil (GETDEL consumed)", got, err)
 	}
+	// One-shot MP3 export terminal error (SET + GETDEL, cluster-safe single key).
+	mp3ErrKey := "clip-mp3-" + uuid.NewString()
+	if got, err := s.TakeMP3ExportError(ctx, mp3ErrKey); err != nil || got != nil {
+		t.Fatalf("TakeMP3ExportError initial = %+v, %v; want nil", got, err)
+	}
+	wantMP3Err := &biz.SunoWAVExportError{StatusCode: 500, Code: "mp3_transcode_failed", Message: "Failed to convert audio to MP3"}
+	if err := s.SetMP3ExportError(ctx, mp3ErrKey, wantMP3Err, time.Minute); err != nil {
+		t.Fatal("SetMP3ExportError:", err)
+	}
+	if got, err := s.TakeMP3ExportError(ctx, mp3ErrKey); err != nil || got == nil || got.StatusCode != 500 || got.Code != "mp3_transcode_failed" {
+		t.Fatalf("TakeMP3ExportError first = %+v, %v; want 500 mp3_transcode_failed", got, err)
+	}
+	if got, err := s.TakeMP3ExportError(ctx, mp3ErrKey); err != nil || got != nil {
+		t.Fatalf("TakeMP3ExportError second = %+v, %v; want nil (GETDEL consumed)", got, err)
+	}
 }

@@ -1000,9 +1000,9 @@ export type V0AudioDownloadResponse = {
      */
     status: 'requires_credit' | 'processing' | 'ok';
     /**
-     * "mp3" or "wav". Format of the file.
+     * "mp3", "m4a" or "wav". Format of the file.
      */
-    format: 'mp3' | 'wav';
+    format: 'mp3' | 'm4a' | 'wav';
     /**
      * Human-readable explanation of the state, to show the user.
      */
@@ -1440,9 +1440,9 @@ export type V0DeleteFileResponse = {
 
 export type V0DownloadAudioRequest = {
     /**
-     * "mp3" or "wav". Format of the file; defaults to "mp3".
+     * "mp3", "m4a" or "wav". Format of the file; defaults to "mp3".
      */
-    format?: 'mp3' | 'wav';
+    format?: 'mp3' | 'm4a' | 'wav';
     /**
      * Set true to confirm the download; omit or false to get the `requires_credit` preview first.
      */

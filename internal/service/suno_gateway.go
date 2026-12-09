@@ -167,8 +167,8 @@ func (s *SunoGatewayService) V0GetAudio(ctx context.Context, req *sunov0.V0ClipI
 
 func (s *SunoGatewayService) V0DownloadAudio(ctx context.Context, req *sunov0.V0DownloadAudioRequest) (*sunov0.V0AudioDownloadResponse, error) {
 	format := strings.ToLower(strings.TrimSpace(req.GetFormat()))
-	if format != "" && format != "mp3" && format != "wav" {
-		return nil, v0InvalidRequest(`format must be "mp3" or "wav"`)
+	if format != "" && format != "mp3" && format != "m4a" && format != "wav" {
+		return nil, v0InvalidRequest(`format must be "mp3", "m4a", or "wav"`)
 	}
 	id := strings.TrimSpace(req.GetId())
 	bodyMsg := proto.Clone(req).(*sunov0.V0DownloadAudioRequest)

@@ -402,6 +402,39 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				}
 			},
 		},
+		{
+			Suite: "free", Name: "download_missing_mp3_404", Endpoint: "POST /v0/audio/{missing}/download (mp3)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				const missingID = "00000000-0000-4000-8000-000000000000"
+				deadline := time.Now().Add(30 * time.Second)
+				for {
+					resp, err := c.do(ctx, http.MethodPost, "/v0/audio/"+missingID+"/download", map[string]any{
+						"format":  "mp3",
+						"confirm": true,
+					}, nil)
+					if err != nil {
+						return "", err
+					}
+					if resp.Status == http.StatusNotFound {
+						if err := checkErrorShape(resp.Body, "not_found"); err != nil {
+							return "", err
+						}
+						return "async 404 not_found verified", nil
+					}
+					if resp.Status != http.StatusOK {
+						return "", fmt.Errorf("unexpected HTTP %d: %s", resp.Status, compactBody(resp.Body))
+					}
+					var dl v0DownloadResp
+					if err := json.Unmarshal(resp.Body, &dl); err != nil || dl.Status != "processing" {
+						return "", fmt.Errorf("expected processing then 404, got: %s", compactBody(resp.Body))
+					}
+					if time.Now().After(deadline) {
+						return "", fmt.Errorf("timed out waiting for 404 on missing clip mp3")
+					}
+					time.Sleep(1500 * time.Millisecond)
+				}
+			},
+		},
 	}
 }
 
@@ -530,68 +563,101 @@ func buildFreeReadOnlyCases(st *probeState) []probeCase {
 			},
 		},
 		{
-			Suite: "free", Name: "download_mp3_and_wav_preview", Endpoint: "POST /v0/audio/{id}/download (mp3/wav)",
+			Suite: "free", Name: "download_mp3_and_wav_preview", Endpoint: "POST /v0/audio/{id}/download (mp3/m4a/wav)",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				clipID := st.primaryClipID()
 				if clipID == "" {
 					return "", errSkipCase("no --clip-id and core suite did not run")
 				}
-				// 1. Unconfirmed mp3 -> requires_credit
+				// 1. Unconfirmed mp3 -> requires_credit (format=mp3)
 				rPrev, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "mp3"}, nil)
 				if err != nil {
 					return "", err
 				}
 				var dlPrev v0DownloadResp
-				if rPrev.Status != http.StatusOK || json.Unmarshal(rPrev.Body, &dlPrev) != nil || dlPrev.Status != "requires_credit" {
-					return "", fmt.Errorf("unconfirmed mp3 = HTTP %d %s; want requires_credit", rPrev.Status, compactBody(rPrev.Body))
+				if rPrev.Status != http.StatusOK || json.Unmarshal(rPrev.Body, &dlPrev) != nil || dlPrev.Status != "requires_credit" || dlPrev.Format != "mp3" {
+					return "", fmt.Errorf("unconfirmed mp3 = HTTP %d %s; want requires_credit(mp3)", rPrev.Status, compactBody(rPrev.Body))
 				}
-				// 2. Confirmed mp3 -> ok + reachable audio
-				rOK, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "mp3", "confirm": true}, nil)
+				// 2. Confirmed mp3 -> poll processing -> ok + true MP3 magic + cache hit
+				mp3Info, mp3FirstMs, mp3CacheMs, err := pollMP3Download(ctx, c, clipID, 90*time.Second)
+				if err != nil {
+					return "", fmt.Errorf("confirmed mp3: %w", err)
+				}
+				// 3. Unconfirmed m4a -> requires_credit (format=m4a)
+				rM4APrev, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "m4a"}, nil)
 				if err != nil {
 					return "", err
 				}
-				var dlOK v0DownloadResp
-				if rOK.Status != http.StatusOK || json.Unmarshal(rOK.Body, &dlOK) != nil || dlOK.Status != "ok" || dlOK.URL == nil {
-					return "", fmt.Errorf("confirmed mp3 = HTTP %d %s; want ok", rOK.Status, compactBody(rOK.Body))
+				var dlM4APrev v0DownloadResp
+				if rM4APrev.Status != http.StatusOK || json.Unmarshal(rM4APrev.Body, &dlM4APrev) != nil || dlM4APrev.Status != "requires_credit" || dlM4APrev.Format != "m4a" {
+					return "", fmt.Errorf("unconfirmed m4a = HTTP %d %s; want requires_credit(m4a)", rM4APrev.Status, compactBody(rM4APrev.Body))
 				}
-				mediaInfo, err := c.verifyAudioURL(ctx, *dlOK.URL)
-				if err != nil {
-					return "", fmt.Errorf("mp3 url fetch: %w", err)
+				// 4. Confirmed m4a -> poll processing (if any) -> ok with M4A/MP4 magic (or 422 unsupported_format if native clip is mp3)
+				m4aSummary := ""
+				m4aDeadline := time.Now().Add(30 * time.Second)
+				for {
+					rM4A, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "m4a", "confirm": true}, nil)
+					if err != nil {
+						return "", err
+					}
+					if rM4A.Status == http.StatusUnprocessableEntity {
+						if err := checkErrorShape(rM4A.Body, "unsupported_format"); err != nil {
+							return "", fmt.Errorf("m4a 422 check: %w", err)
+						}
+						m4aSummary = "422(native-mp3)"
+						break
+					}
+					var dlM4A v0DownloadResp
+					if rM4A.Status != http.StatusOK || json.Unmarshal(rM4A.Body, &dlM4A) != nil {
+						return "", fmt.Errorf("confirmed m4a = HTTP %d %s; want ok/processing(m4a)", rM4A.Status, compactBody(rM4A.Body))
+					}
+					if dlM4A.Status == "processing" {
+						if dlM4A.Format != "m4a" {
+							return "", fmt.Errorf("confirmed m4a processing format = %q; want m4a (%s)", dlM4A.Format, compactBody(rM4A.Body))
+						}
+						if time.Now().After(m4aDeadline) {
+							return "", fmt.Errorf("timed out waiting for m4a download after 30s")
+						}
+						select {
+						case <-ctx.Done():
+							return "", ctx.Err()
+						case <-time.After(1500 * time.Millisecond):
+						}
+						continue
+					}
+					if dlM4A.Status != "ok" || dlM4A.Format != "m4a" || dlM4A.URL == nil {
+						return "", fmt.Errorf("confirmed m4a = HTTP %d %s; want ok(m4a)", rM4A.Status, compactBody(rM4A.Body))
+					}
+					info, err := c.verifyAudioFormatURL(ctx, *dlM4A.URL, "m4a")
+					if err != nil {
+						return "", fmt.Errorf("m4a url fetch: %w", err)
+					}
+					m4aSummary = fmt.Sprintf("ok(%dms %s)", rM4A.Elapsed.Milliseconds(), info)
+					break
 				}
-				// 3. Unconfirmed wav -> requires_credit (0 credits)
+				// 5. Unconfirmed wav -> requires_credit (0 credits, format=wav)
 				rWAVPrev, err := c.do(ctx, http.MethodPost, "/v0/audio/"+clipID+"/download", map[string]any{"format": "wav"}, nil)
 				if err != nil {
 					return "", err
 				}
 				var dlWAVPrev v0DownloadResp
-				if rWAVPrev.Status != http.StatusOK || json.Unmarshal(rWAVPrev.Body, &dlWAVPrev) != nil || dlWAVPrev.Status != "requires_credit" {
-					return "", fmt.Errorf("unconfirmed wav = HTTP %d %s; want requires_credit", rWAVPrev.Status, compactBody(rWAVPrev.Body))
+				if rWAVPrev.Status != http.StatusOK || json.Unmarshal(rWAVPrev.Body, &dlWAVPrev) != nil || dlWAVPrev.Status != "requires_credit" || dlWAVPrev.Format != "wav" {
+					return "", fmt.Errorf("unconfirmed wav = HTTP %d %s; want requires_credit(wav)", rWAVPrev.Status, compactBody(rWAVPrev.Body))
 				}
-				return fmt.Sprintf("mp3 ok (%s), wav preview=requires_credit", mediaInfo), nil
+				return fmt.Sprintf("mp3 ok (first=%dms cache=%dms %s), m4a=%s, wav preview=requires_credit", mp3FirstMs, mp3CacheMs, mp3Info, m4aSummary), nil
 			},
 		},
 		{
-			Suite: "free", Name: "download_external_mp3", Endpoint: "POST /v0/audio/{ext_id}/download (mp3)",
+			Suite: "free", Name: "download_external_mp3", Endpoint: "POST /v0/audio/{ext_id}/download (mp3 async)",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				if st.externalClipID == "" {
 					return "", errSkipCase("no --external-clip-id supplied")
 				}
-				resp, err := c.do(ctx, http.MethodPost, "/v0/audio/"+st.externalClipID+"/download", map[string]any{
-					"format":  "mp3",
-					"confirm": true,
-				}, nil)
+				info, firstMs, cacheMs, err := pollMP3Download(ctx, c, st.externalClipID, 90*time.Second)
 				if err != nil {
 					return "", err
 				}
-				var dl v0DownloadResp
-				if resp.Status != http.StatusOK || json.Unmarshal(resp.Body, &dl) != nil || dl.Status != "ok" || dl.URL == nil {
-					return "", fmt.Errorf("external mp3 HTTP %d: %s", resp.Status, compactBody(resp.Body))
-				}
-				mediaInfo, err := c.verifyAudioURL(ctx, *dl.URL)
-				if err != nil {
-					return "", fmt.Errorf("external mp3 url fetch: %w", err)
-				}
-				return fmt.Sprintf("ext=%s %s", st.externalClipID[:8], mediaInfo), nil
+				return fmt.Sprintf("ext=%s first=%dms cache=%dms %s", st.externalClipID[:8], firstMs, cacheMs, info), nil
 			},
 		},
 		{

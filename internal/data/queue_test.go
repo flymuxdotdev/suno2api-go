@@ -358,6 +358,68 @@ func TestSunoClipQueueExportWAVReclaimsArchivedTaskIDIntegration(t *testing.T) {
 	})
 }
 
+func TestSunoClipQueueExportMP3ConcurrentReclaimAcrossReplicasIntegration(t *testing.T) {
+	d := newIntegrationData(t)
+	ctx := context.Background()
+	q1 := NewSunoClipQueue(d, biz.StaticSunoTuning{Tuning: biz.DefaultSunoTuning()})
+	q2 := NewSunoClipQueue(d, biz.StaticSunoTuning{Tuning: biz.DefaultSunoTuning()})
+
+	var (
+		mu         sync.Mutex
+		deliveries int
+	)
+	mux := asynq.NewServeMux()
+	mux.HandleFunc(biz.TaskSunoExportMP3, func(ctx context.Context, task *asynq.Task) error {
+		mu.Lock()
+		deliveries++
+		n := deliveries
+		mu.Unlock()
+		if n == 1 {
+			return asynq.SkipRetry
+		}
+		return nil
+	})
+	server := asynq.NewServerFromRedisClient(d.rdb, asynq.Config{Concurrency: 1, Logger: quietLogger{}})
+	if err := server.Start(mux); err != nil {
+		t.Fatalf("start worker: %v", err)
+	}
+	defer server.Shutdown()
+
+	clipID := "66666666-6666-4666-8666-666666666666"
+	if err := q1.EnqueueExportMP3(ctx, biz.SunoExportMP3Payload{ClipID: clipID}); err != nil {
+		t.Fatalf("EnqueueExportMP3 first: %v", err)
+	}
+	insp := asynq.NewInspectorFromRedisClient(d.rdb)
+	t.Cleanup(func() { _ = insp.Close() })
+	waitFor(t, 10*time.Second, func() bool {
+		info, err := insp.GetTaskInfo("default", "suno:mp3:"+clipID)
+		return err == nil && info.State == asynq.TaskStateArchived
+	})
+
+	// Race two replicas reclaiming the same archived TaskID simultaneously.
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	for _, q := range []biz.SunoClipQueue{q1, q2} {
+		wg.Add(1)
+		go func(q biz.SunoClipQueue) {
+			defer wg.Done()
+			errs <- q.EnqueueExportMP3(ctx, biz.SunoExportMP3Payload{ClipID: clipID})
+		}(q)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent EnqueueExportMP3 reclaim error: %v", err)
+		}
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return deliveries >= 2
+	})
+}
+
 func waitFor(t *testing.T, limit time.Duration, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(limit)

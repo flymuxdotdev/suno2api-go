@@ -23,7 +23,7 @@ each under its own license:
   See LICENSES/tls-client-BSD-4-Clause.txt.
 
 - daniel-sullivan/go-mediatoolkit (https://github.com/daniel-sullivan/go-mediatoolkit)
-  Audio decoding and processing (MIT License, Copyright (c) 2026 Daniel Sullivan).
+  Audio decoding, encoding, and processing (MIT License, Copyright (c) 2026 Daniel Sullivan).
   When built with the `aacfdk` build tag (enabled by default in the Makefile,
   Dockerfile, and release builds), this product also incorporates a pure-Go port
   derived from the Fraunhofer FDK AAC Codec Library for Android, licensed under
@@ -34,3 +34,11 @@ each under its own license:
   available free of charge at https://github.com/daniel-sullivan/go-mediatoolkit
   and the corresponding release tag of this repository (version pinned in go.mod).
   See LICENSES/fdk-aac.txt.
+  When built with the `mp3lame` build tag (enabled by default in the Makefile,
+  Dockerfile, and release builds), this product also incorporates a pure-Go MP3
+  encoder port derived from LAME (https://lame.sourceforge.io/), licensed under
+  the GNU Library General Public License v2.0 or later (LGPL-2.0-or-later).
+  Complete corresponding source code for the LAME port and this project is
+  available free of charge at https://github.com/daniel-sullivan/go-mediatoolkit
+  and the corresponding release tag of this repository (version pinned in go.mod).
+  See LICENSES/lgpl-2.0.txt.

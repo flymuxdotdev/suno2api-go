@@ -17,7 +17,9 @@ import (
 
 const (
 	sunoWAVWorkerAttemptTimeout = 75 * time.Second
+	sunoMP3WorkerAttemptTimeout = 75 * time.Second
 	sunoWAVErrorTTL             = 60 * time.Second
+	sunoMP3ErrorTTL             = 60 * time.Second
 	sunoWAVPlanCooldownTTL      = 24 * time.Hour
 	sunoWAVQuotaCooldownTTL     = 24 * time.Hour
 	// How long a definitive failure of a clip's lossless export sends its
@@ -86,8 +88,11 @@ func (uc *SunoGatewayUsecase) handleDownload(
 	var req V0DownloadAudioRequest
 	_ = json.Unmarshal(body, &req)
 	reqFmt := strings.ToLower(strings.TrimSpace(req.Format))
-	if reqFmt != "" && reqFmt != "mp3" && reqFmt != "wav" {
-		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", `format must be "mp3" or "wav"`)
+	if reqFmt == "" {
+		reqFmt = "mp3"
+	}
+	if reqFmt != "mp3" && reqFmt != "m4a" && reqFmt != "wav" {
+		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", `format must be "mp3", "m4a", or "wav"`)
 	}
 
 	var clip *SunoClip
@@ -100,21 +105,11 @@ func (uc *SunoGatewayUsecase) handleDownload(
 		clip = c
 	}
 
-	// Determine the display format for requires_credit / processing previews.
-	previewFmt := reqFmt
-	if previewFmt == "" {
-		if clip != nil && clip.AudioObjectKey != "" {
-			previewFmt = audioExtFromObjectKey(clip.AudioObjectKey)
-		} else {
-			previewFmt = "mp3"
-		}
-	}
-
 	if req.Confirm == nil || !*req.Confirm {
 		msg := "Call again with confirm: true to mint a download URL."
 		return v0DownloadJSONResponse(reqID, &V0AudioDownloadResponse{
 			Status:  "requires_credit",
-			Format:  previewFmt,
+			Format:  reqFmt,
 			Message: &msg,
 		})
 	}
@@ -127,36 +122,42 @@ func (uc *SunoGatewayUsecase) handleDownload(
 		msg := "the file is being prepared; call again in a few seconds"
 		return v0DownloadJSONResponse(reqID, &V0AudioDownloadResponse{
 			Status:  "processing",
-			Format:  previewFmt,
+			Format:  reqFmt,
 			Message: &msg,
 		})
 	}
 
-	if reqFmt == "wav" {
+	switch reqFmt {
+	case "wav":
 		return uc.handleDownloadWAV(ctx, reqID, key, clipID, clip)
+	case "m4a":
+		return uc.handleDownloadM4A(ctx, reqID, key, clipID, clip)
+	default:
+		return uc.handleDownloadMP3(ctx, reqID, key, clipID, clip)
 	}
-	return uc.handleDownloadCompressed(ctx, reqID, key, clipID, clip, reqFmt)
 }
 
-func (uc *SunoGatewayUsecase) handleDownloadCompressed(
+func (uc *SunoGatewayUsecase) handleDownloadM4A(
 	ctx context.Context,
 	reqID string,
 	key *SunoAPIKey,
 	clipID string,
 	clip *SunoClip,
-	reqFmt string,
 ) *SunoGatewayResponse {
-	// 1. Local tracked clip already stored in ObjectStore.
+	// 1. Local tracked clip already stored in ObjectStore as M4A.
 	if clip != nil && clip.AudioObjectKey != "" && uc.pipeline != nil {
-		dl, ok, derr := uc.pipeline.BuildLocalDownloadResponse(ctx, clip, reqFmt)
-		if derr != nil {
-			log.Error("suno gateway presign clip download failed", "request_id", reqID, "clip_id", clipID, "err", derr)
-			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to generate download URL")
+		if audioExtFromObjectKey(clip.AudioObjectKey) == "m4a" {
+			dl, ok, derr := uc.pipeline.BuildLocalDownloadResponse(ctx, clip, "m4a")
+			if derr != nil {
+				log.Error("suno gateway presign m4a clip download failed", "request_id", reqID, "clip_id", clipID, "err", derr)
+				return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to generate download URL")
+			}
+			if !ok {
+				return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Media storage is unavailable")
+			}
+			return v0DownloadJSONResponse(reqID, dl)
 		}
-		if !ok {
-			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Media storage is unavailable")
-		}
-		return v0DownloadJSONResponse(reqID, dl)
+		return v0ErrorResponse(reqID, http.StatusUnprocessableEntity, "unsupported_format", `M4A source audio is not available for this clip; request format "mp3" or "wav"`)
 	}
 
 	store := uc.objectStore()
@@ -165,13 +166,22 @@ func (uc *SunoGatewayUsecase) handleDownloadCompressed(
 	}
 
 	// 2. Check S3 cache for previously fetched external clip.
-	if keyObj, ext := uc.findCachedSourceAudioKey(ctx, store, clipID); keyObj != "" {
-		dl, err := uc.presignDownload(ctx, store, keyObj, clipID, "", ext)
+	if info, err := store.Stat(ctx, clipM4AObjectKey(clipID)); err == nil && info != nil {
+		dl, err := uc.presignDownload(ctx, store, clipM4AObjectKey(clipID), clipID, "", "m4a")
 		if err != nil {
-			log.Error("suno gateway presign cached external audio failed", "request_id", reqID, "clip_id", clipID, "err", err)
+			log.Error("suno gateway presign cached external m4a failed", "request_id", reqID, "clip_id", clipID, "err", err)
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to generate download URL")
 		}
 		return v0DownloadJSONResponse(reqID, dl)
+	} else if err != nil && !errors.Is(err, ErrObjectNotFound) {
+		log.Error("suno gateway stat external m4a failed", "request_id", reqID, "clip_id", clipID, "err", err)
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Media storage is unavailable")
+	}
+	if info, err := store.Stat(ctx, clipMP3ObjectKey(clipID)); err == nil && info != nil {
+		return v0ErrorResponse(reqID, http.StatusUnprocessableEntity, "unsupported_format", `M4A source audio is not available for this clip; request format "mp3" or "wav"`)
+	} else if err != nil && !errors.Is(err, ErrObjectNotFound) {
+		log.Error("suno gateway stat external mp3 failed", "request_id", reqID, "clip_id", clipID, "err", err)
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Media storage is unavailable")
 	}
 
 	// 3. External clip not cached locally: fetch & playback-decrypt via any active
@@ -184,7 +194,7 @@ func (uc *SunoGatewayUsecase) handleDownloadCompressed(
 		msg := "the file is being prepared; call again in a few seconds"
 		return v0DownloadJSONResponse(reqID, &V0AudioDownloadResponse{
 			Status:  "processing",
-			Format:  "mp3",
+			Format:  "m4a",
 			Message: &msg,
 		})
 	}
@@ -197,17 +207,118 @@ func (uc *SunoGatewayUsecase) handleDownloadCompressed(
 		log.Error("suno gateway store external audio failed", "request_id", reqID, "clip_id", clipID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to store audio")
 	}
-	ext := audioExtFromObjectKey(objKey)
-	dl, err := uc.presignDownload(ctx, store, objKey, clipID, extRes.Title, ext)
+	if audioExtFromObjectKey(objKey) != "m4a" {
+		return v0ErrorResponse(reqID, http.StatusUnprocessableEntity, "unsupported_format", `M4A source audio is not available for this clip; request format "mp3" or "wav"`)
+	}
+	dl, err := uc.presignDownload(ctx, store, objKey, clipID, extRes.Title, "m4a")
 	if err != nil {
-		log.Error("suno gateway presign external audio failed", "request_id", reqID, "clip_id", clipID, "err", err)
+		log.Error("suno gateway presign external m4a failed", "request_id", reqID, "clip_id", clipID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to generate download URL")
 	}
 	return v0DownloadJSONResponse(reqID, dl)
 }
 
+func (uc *SunoGatewayUsecase) handleDownloadMP3(
+	ctx context.Context,
+	reqID string,
+	key *SunoAPIKey,
+	clipID string,
+	clip *SunoClip,
+) *SunoGatewayResponse {
+	// 1. Local tracked clip already ingested directly as MP3: instant presign.
+	if clip != nil && clip.AudioObjectKey != "" && audioExtFromObjectKey(clip.AudioObjectKey) == "mp3" && uc.pipeline != nil {
+		dl, ok, derr := uc.pipeline.BuildLocalDownloadResponse(ctx, clip, "mp3")
+		if derr != nil {
+			log.Error("suno gateway presign clip mp3 download failed", "request_id", reqID, "clip_id", clipID, "err", derr)
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to generate download URL")
+		}
+		if !ok {
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Media storage is unavailable")
+		}
+		return v0DownloadJSONResponse(reqID, dl)
+	}
+
+	store := uc.objectStore()
+	if store == nil {
+		if clip == nil {
+			return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Audio clip not found")
+		}
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Media storage is unavailable")
+	}
+	title := ""
+	if clip != nil {
+		title = clip.Title
+	}
+	mp3Key := clipMP3ObjectKey(clipID)
+
+	// 2. Cached MP3 hit (previously transcoded or external clip stored as MP3):
+	// shared across all callers, instant presign.
+	if info, err := store.Stat(ctx, mp3Key); err == nil && info != nil {
+		dl, perr := uc.presignDownload(ctx, store, mp3Key, clipID, title, "mp3")
+		if perr != nil {
+			log.Error("suno gateway presign cached mp3 failed", "request_id", reqID, "clip_id", clipID, "err", perr)
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Failed to generate download URL")
+		}
+		return v0DownloadJSONResponse(reqID, dl)
+	}
+
+	// Preserve the caller's GroupID so that if local S3 media is missing or
+	// unreadable and the worker falls back to upstream playback decryption,
+	// group-bound API keys never touch accounts outside their group. The
+	// resulting MP3 is still stored at the shared clips/{id}/audio.mp3 key.
+	var taskGroupID *uuid.UUID
+	if key != nil {
+		taskGroupID = key.GroupID
+	}
+
+	// 3. Surface any one-shot terminal error recorded by the background worker
+	// (GETDEL clears it so a subsequent client retry starts a fresh export).
+	if uc.state != nil {
+		if errState, err := uc.state.TakeMP3ExportError(ctx, mp3ErrorKey(clipID, taskGroupID)); err == nil && errState != nil {
+			status := errState.StatusCode
+			if status < 400 || status > 599 {
+				status = http.StatusBadGateway
+			}
+			code := errState.Code
+			if code == "" {
+				code = "mp3_transcode_failed"
+			}
+			msg := errState.Message
+			if msg == "" {
+				msg = "Failed to export MP3"
+			}
+			return v0ErrorResponse(reqID, status, code, msg)
+		}
+	}
+
+	// 4. Enqueue asynchronous local MP3 transcode via Asynq (TaskID deduplicates
+	// across all replicas without any distributed Redis lock).
+	if uc.pipeline == nil || uc.pipeline.queue == nil {
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "queue_unavailable", "Background MP3 conversion queue is unavailable")
+	}
+	if err := uc.pipeline.queue.EnqueueExportMP3(ctx, SunoExportMP3Payload{
+		ClipID:  clipID,
+		GroupID: taskGroupID,
+	}); err != nil {
+		log.Error("suno gateway enqueue mp3 export failed", "request_id", reqID, "clip_id", clipID, "err", err)
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "queue_unavailable", "Failed to schedule MP3 conversion")
+	}
+	msg := "MP3 conversion is in progress; call again in a few seconds"
+	return v0DownloadJSONResponse(reqID, &V0AudioDownloadResponse{
+		Status:  "processing",
+		Format:  "mp3",
+		Message: &msg,
+	})
+}
+
+func clipM4AObjectKey(clipID string) string         { return "clips/" + clipID + "/audio.m4a" }
+func clipMP3ObjectKey(clipID string) string         { return "clips/" + clipID + "/audio.mp3" }
 func clipWAVObjectKey(clipID string) string         { return "clips/" + clipID + "/audio.wav" }
 func clipFallbackWAVObjectKey(clipID string) string { return "clips/" + clipID + "/audio_fallback.wav" }
+
+func mp3ErrorKey(clipID string, groupID *uuid.UUID) string {
+	return wavErrorKey(clipID, groupID)
+}
 
 func wavErrorKey(clipID string, groupID *uuid.UUID) string {
 	if groupID != nil {
@@ -505,6 +616,130 @@ func (uc *SunoGatewayUsecase) recordWAVExportError(ctx context.Context, errKey s
 	defer cancel()
 	if err := uc.state.SetWAVExportError(sctx, errKey, state, sunoWAVErrorTTL); err != nil {
 		log.Warn("suno gateway record wav export error failed", "key", errKey, "err", err)
+	}
+}
+
+// ProcessExportMP3 executes a background suno:export_mp3 Asynq task.
+//
+// It decodes the clip's locally stored (or zero-credit playback-decrypted)
+// source audio and encodes a 192 kbps CBR MP3 cached at clips/{id}/audio.mp3
+// without ever spending Suno's upstream download quota.
+func (uc *SunoGatewayUsecase) ProcessExportMP3(ctx context.Context, p SunoExportMP3Payload, retried, maxRetry int) error {
+	clipID := strings.TrimSpace(p.ClipID)
+	if clipID == "" {
+		return nil
+	}
+	workCtx, cancel := context.WithTimeout(ctx, sunoMP3WorkerAttemptTimeout)
+	defer cancel()
+
+	errKey := mp3ErrorKey(clipID, p.GroupID)
+	failOrRetry := func(status int, code, msg string, retryable bool) error {
+		if !retryable || (maxRetry > 0 && retried >= maxRetry) {
+			uc.recordMP3ExportError(workCtx, errKey, &SunoWAVExportError{
+				StatusCode: status,
+				Code:       code,
+				Message:    msg,
+			})
+			return nil
+		}
+		return fmt.Errorf("%s: %s", code, msg)
+	}
+
+	store := uc.objectStore()
+	if store == nil {
+		return failOrRetry(http.StatusServiceUnavailable, "storage_unavailable", "Media storage is unavailable", true)
+	}
+	mp3Key := clipMP3ObjectKey(clipID)
+
+	// 1. Idempotent fast exit if MP3 already exists in S3.
+	if info, err := store.Stat(workCtx, mp3Key); err == nil && info != nil {
+		return nil
+	}
+
+	var clip *SunoClip
+	if uc.pipeline != nil {
+		if c, err := uc.pipeline.GetClip(workCtx, clipID); err == nil && c != nil {
+			clip = c
+		}
+	}
+
+	rawAudio, srcExt, srcStatus, srcErr := uc.loadOrFetchSourceAudioForWorker(workCtx, p.GroupID, store, clipID, clip)
+	if srcErr != nil {
+		return failOrRetry(srcErr.StatusCode, srcErr.Code, srcErr.Message, srcErr.StatusCode >= 500)
+	}
+	if srcStatus == "processing" || len(rawAudio) == 0 {
+		return failOrRetry(http.StatusServiceUnavailable, "mp3_processing_timeout", "Audio clip is still being prepared; retry shortly", true)
+	}
+
+	// If the source audio is already MP3 (e.g. legacy Suno clip or external MP3),
+	// ensure it is stored under clips/{id}/audio.mp3 without lossy re-encoding.
+	if srcExt == "mp3" {
+		if info, err := store.Stat(workCtx, mp3Key); err == nil && info != nil {
+			return nil
+		}
+		if _, err := store.Put(workCtx, mp3Key, bytes.NewReader(rawAudio), int64(len(rawAudio)), "audio/mpeg"); err != nil {
+			log.Error("suno worker store source mp3 failed", "clip_id", clipID, "key", mp3Key, "err", err)
+			return failOrRetry(http.StatusServiceUnavailable, "storage_unavailable", "Failed to store MP3 file", true)
+		}
+		return nil
+	}
+
+	if uc.audio == nil {
+		return failOrRetry(http.StatusServiceUnavailable, "mp3_unavailable", "Local audio converter is not configured", false)
+	}
+
+	if uc.wavSem != nil {
+		timer := time.NewTimer(sunoWAVTranscodeWait)
+		select {
+		case uc.wavSem <- struct{}{}:
+			timer.Stop()
+			defer func() { <-uc.wavSem }()
+		case <-timer.C:
+			return failOrRetry(http.StatusServiceUnavailable, "mp3_busy", "Audio conversion queue is busy; retry shortly", true)
+		case <-workCtx.Done():
+			timer.Stop()
+			return failOrRetry(http.StatusServiceUnavailable, "mp3_timeout", "MP3 conversion timed out; retry shortly", true)
+		}
+	}
+
+	mp3Bytes, terr := uc.audio.ToMP3(workCtx, rawAudio, "."+srcExt)
+	if terr != nil {
+		log.Warn("suno worker local mp3 transcode failed", "clip_id", clipID, "ext", srcExt, "err", terr)
+		if errors.Is(terr, context.DeadlineExceeded) || errors.Is(terr, context.Canceled) {
+			return failOrRetry(http.StatusServiceUnavailable, "mp3_timeout", "MP3 transcoding timed out; retry shortly", true)
+		}
+		return failOrRetry(http.StatusInternalServerError, "mp3_transcode_failed", "Failed to convert audio to MP3", false)
+	}
+	if _, err := store.Put(workCtx, mp3Key, bytes.NewReader(mp3Bytes), int64(len(mp3Bytes)), "audio/mpeg"); err != nil {
+		log.Error("suno worker store transcoded mp3 failed", "clip_id", clipID, "key", mp3Key, "err", err)
+		return failOrRetry(http.StatusServiceUnavailable, "storage_unavailable", "Failed to store MP3 file", true)
+	}
+	return nil
+}
+
+// AbandonExportMP3 is a safety net invoked by Asynq's ErrorHandler if the final
+// retry is forcibly terminated before ProcessExportMP3 records its own error.
+func (uc *SunoGatewayUsecase) AbandonExportMP3(ctx context.Context, p SunoExportMP3Payload, err error) {
+	clipID := strings.TrimSpace(p.ClipID)
+	if clipID == "" {
+		return
+	}
+	log.Warn("suno mp3 export task exhausted", "clip_id", clipID, "err", err)
+	uc.recordMP3ExportError(ctx, mp3ErrorKey(clipID, p.GroupID), &SunoWAVExportError{
+		StatusCode: http.StatusServiceUnavailable,
+		Code:       "mp3_timeout",
+		Message:    "MP3 conversion timed out; retry shortly",
+	})
+}
+
+func (uc *SunoGatewayUsecase) recordMP3ExportError(ctx context.Context, errKey string, state *SunoWAVExportError) {
+	if uc.state == nil || state == nil {
+		return
+	}
+	sctx, cancel := settleCtx(ctx)
+	defer cancel()
+	if err := uc.state.SetMP3ExportError(sctx, errKey, state, sunoMP3ErrorTTL); err != nil {
+		log.Warn("suno gateway record mp3 export error failed", "key", errKey, "err", err)
 	}
 }
 

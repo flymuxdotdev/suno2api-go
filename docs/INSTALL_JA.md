@@ -213,7 +213,7 @@ make build-api  # API サーバーのみ（Web UI なし）
 make build-mcp  # MCP サーバー、bin/suno2api-mcp を出力
 ```
 
-公式ビルドは `CGO_ENABLED=0` と `-tags embedwebui,aacfdk` を使います。`aacfdk` はピュア Go の AAC デコーダー（`go-mediatoolkit` 由来）を有効にし、ボイスクローンがスマートフォンの録音を読み込むのに使います。不要なら外してかまいません。実行方法は [ビルド済みバイナリ](#5-ビルド済みバイナリ) と同じです。
+公式ビルドは `CGO_ENABLED=0` と `-tags embedwebui,aacfdk,mp3lame` を使います。`aacfdk` はピュア Go の AAC デコーダー（ボイスクローンがスマートフォンの録音を読み込むために使用）、`mp3lame` はピュア Go の LAME MP3 エンコーダー（`POST /v0/audio/{id}/download` のオンデマンド MP3 変換に使用）を有効にします（いずれも `go-mediatoolkit` 由来）。不要なタグは外してかまいません。実行方法は [ビルド済みバイナリ](#5-ビルド済みバイナリ) と同じです。
 
 ローカル開発環境については [README](../README_JA.md#ローカル開発) を参照してください。
 

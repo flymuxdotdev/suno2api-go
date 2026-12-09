@@ -271,6 +271,7 @@ Third-party components and attributions are documented in [NOTICE](NOTICE) and [
 
 - [`bogdanfinn/tls-client`](https://github.com/bogdanfinn/tls-client) is licensed under the **BSD-4-Clause** license ([`LICENSES/tls-client-BSD-4-Clause.txt`](LICENSES/tls-client-BSD-4-Clause.txt)).
 - When built with `-tags aacfdk` (enabled by default in the Makefile, Dockerfile, and release builds), [`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) links a pure-Go port derived from the **Fraunhofer FDK AAC Codec Library for Android** ([`LICENSES/fdk-aac.txt`](LICENSES/fdk-aac.txt)), which is permissive (non-copyleft) and grants no patent licenses.
+- When built with `-tags mp3lame` (enabled by default in the Makefile, Dockerfile, and release builds), [`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) links a pure-Go MP3 encoder port derived from **LAME** under **LGPL-2.0-or-later** ([`LICENSES/lgpl-2.0.txt`](LICENSES/lgpl-2.0.txt)).
 
 Copyright (c) 2026 The Suno2API Authors
 

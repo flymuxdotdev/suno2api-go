@@ -19,9 +19,9 @@ COPY go.mod go.sum ./
 RUN GOPROXY=$GOPROXY go mod download
 COPY . .
 COPY --from=webui /src/internal/server/webui/dist ./internal/server/webui/dist
-# aacfdk: the AAC decoders of voice cloning, which every build carries
-# (see GO_TAG in the Makefile).
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags embedwebui,aacfdk -trimpath -ldflags "-s -w -X main.Version=$VERSION -X main.BuildChannel=container" -o /out/server ./cmd/server
+# aacfdk,mp3lame: the pure-Go AAC decoder and LAME MP3 encoder that every
+# shipped build carries (see GO_TAG in the Makefile).
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags embedwebui,aacfdk,mp3lame -trimpath -ldflags "-s -w -X main.Version=$VERSION -X main.BuildChannel=container" -o /out/server ./cmd/server
 
 FROM debian:stable-slim
 
@@ -35,7 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder --chown=suno2api:suno2api /out/server /app/server
 # Ship project and third-party license notices alongside the binary
-# (Apache-2.0 LICENSE/NOTICE, BSD-4-Clause tls-client, Fraunhofer FDK-AAC, MIT webui).
+# (Apache-2.0 LICENSE/NOTICE, BSD-4-Clause tls-client, Fraunhofer FDK-AAC, LGPL-2.0-or-later LAME, MIT webui).
 COPY --chown=suno2api:suno2api LICENSE NOTICE /app/
 COPY --chown=suno2api:suno2api LICENSES /app/LICENSES
 COPY --chown=suno2api:suno2api webui/LICENSE /app/webui/LICENSE

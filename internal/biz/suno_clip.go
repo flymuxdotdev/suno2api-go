@@ -46,6 +46,7 @@ const (
 	TaskSunoSweepClips   = "suno:sweep_clips"
 	TaskSunoMIDI         = "suno:midi"
 	TaskSunoExportWAV    = "suno:export_wav"
+	TaskSunoExportMP3    = "suno:export_mp3"
 	TaskSunoCompatLyrics = "suno:compat_lyrics"
 
 	// How soon a clip is first asked about. How long it is asked for, and
@@ -251,6 +252,12 @@ type SunoExportWAVPayload struct {
 	GroupID *uuid.UUID `json:"group_id,omitempty"`
 }
 
+// SunoExportMP3Payload is the Asynq payload for TaskSunoExportMP3.
+type SunoExportMP3Payload struct {
+	ClipID  string     `json:"clip_id"`
+	GroupID *uuid.UUID `json:"group_id,omitempty"`
+}
+
 // SunoCompatLyricsPayload is the Asynq payload for TaskSunoCompatLyrics.
 type SunoCompatLyricsPayload struct {
 	RequestID  string     `json:"request_id"`
@@ -271,6 +278,7 @@ type SunoClipQueue interface {
 	EnqueueMediaIngest(ctx context.Context, payload SunoMediaIngestPayload, delay time.Duration) error
 	EnqueueMIDI(ctx context.Context, payload SunoMIDIPayload, delay time.Duration) error
 	EnqueueExportWAV(ctx context.Context, payload SunoExportWAVPayload) error
+	EnqueueExportMP3(ctx context.Context, payload SunoExportMP3Payload) error
 	EnqueueCompatLyrics(ctx context.Context, payload SunoCompatLyricsPayload) error
 	EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload, delay time.Duration) error
 }
@@ -1955,7 +1963,7 @@ func (uc *SunoClipPipelineUsecase) BuildLocalDownloadResponse(ctx context.Contex
 	}
 	ext := audioExtFromObjectKey(clip.AudioObjectKey)
 	reqFmt := strings.ToLower(strings.TrimSpace(format))
-	if reqFmt == "wav" && ext != "wav" {
+	if reqFmt != "" && reqFmt != ext {
 		return nil, false, ErrSunoUnsupportedFormat
 	}
 	filename := sanitizeFilename(clip.Title, clip.ClipID) + "." + ext

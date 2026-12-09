@@ -271,6 +271,7 @@ suno2api-go/
 
 - [`bogdanfinn/tls-client`](https://github.com/bogdanfinn/tls-client) 采用 **BSD-4-Clause** 协议（[`LICENSES/tls-client-BSD-4-Clause.txt`](LICENSES/tls-client-BSD-4-Clause.txt)）。
 - 当使用 `-tags aacfdk` 构建时（Makefile、Dockerfile 与官方 Release 默认开启），[`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) 会链接源自 **Fraunhofer FDK AAC Codec Library for Android** 的纯 Go 实现（[`LICENSES/fdk-aac.txt`](LICENSES/fdk-aac.txt)），该协议为非传染性宽松协议且不包含专利授权。
+- 当使用 `-tags mp3lame` 构建时（Makefile、Dockerfile 与官方 Release 默认开启），[`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) 会链接源自 **LAME** 的纯 Go MP3 编码实现，采用 **LGPL-2.0-or-later** 许可（[`LICENSES/lgpl-2.0.txt`](LICENSES/lgpl-2.0.txt)）。
 
 Copyright (c) 2026 The Suno2API Authors
 

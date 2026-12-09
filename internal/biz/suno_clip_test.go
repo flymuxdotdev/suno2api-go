@@ -416,13 +416,14 @@ type memSunoClipQueue struct {
 	ingests      []SunoMediaIngestPayload
 	midis        []SunoMIDIPayload
 	wavExports   []SunoExportWAVPayload
+	mp3Exports   []SunoExportMP3Payload
 	compatLyrics []SunoCompatLyricsPayload
 	midiUploads  []SunoMIDIUploadPayload
 	// delays holds the delay asked for each poll and ingest, in order.
 	delays []time.Duration
 	// pollErr and ingestErr make the matching enqueue fail, as a queue
 	// that cannot be reached would.
-	pollErr, ingestErr, midiErr, wavErr, compatLyricsErr, submitErr, midiUploadErr error
+	pollErr, ingestErr, midiErr, wavErr, mp3Err, compatLyricsErr, submitErr, midiUploadErr error
 }
 
 func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, _ time.Duration) error {
@@ -453,6 +454,16 @@ func (q *memSunoClipQueue) EnqueueExportWAV(_ context.Context, p SunoExportWAVPa
 		return q.wavErr
 	}
 	q.wavExports = append(q.wavExports, p)
+	return nil
+}
+
+func (q *memSunoClipQueue) EnqueueExportMP3(_ context.Context, p SunoExportMP3Payload) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.mp3Err != nil {
+		return q.mp3Err
+	}
+	q.mp3Exports = append(q.mp3Exports, p)
 	return nil
 }
 
@@ -1002,11 +1013,14 @@ func TestLocalDownloadThreeStateContract(t *testing.T) {
 	f := newGatewayFixture()
 	store := newMemObjectStore()
 	clipRepo := newMemSunoClipRepo()
-	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, nil, store, f.accRepo, nil, nil, []SunoDriver{f.driver})
+	queue := &memSunoClipQueue{}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clipRepo, nil, queue, store, f.accRepo, nil, nil, []SunoDriver{f.driver})
+	f.uc.UseAudioConverter(&fakeAudioConverter{mp3: []byte("ID3-converted-mp3")})
 	rawKey, k := f.addKey(t, "k1")
 	acc := f.addAccount(t, "acc1", 10, "tok1")
 
 	ctx := context.Background()
+	_, _ = store.Put(ctx, "clips/clip-ready/audio.m4a", strings.NewReader("fake-m4a-bytes"), int64(len("fake-m4a-bytes")), "audio/mp4")
 	_ = clipRepo.UpsertSubmitted(ctx, &SunoClip{
 		ClipID:         "clip-proc",
 		AccountID:      acc.ID,
@@ -1042,10 +1056,10 @@ func TestLocalDownloadThreeStateContract(t *testing.T) {
 		})
 	}
 
-	// 1. Without confirm:true -> requires_credit
+	// 1. Without confirm:true -> requires_credit (default format is mp3)
 	r1 := callDownload("clip-ready", `{}`)
-	if r1.StatusCode != http.StatusOK || !strings.Contains(string(r1.Body), `"status":"requires_credit"`) {
-		t.Fatalf("expected requires_credit without confirm, got %d %s", r1.StatusCode, r1.Body)
+	if r1.StatusCode != http.StatusOK || !strings.Contains(string(r1.Body), `"status":"requires_credit"`) || !strings.Contains(string(r1.Body), `"format":"mp3"`) {
+		t.Fatalf("expected requires_credit(mp3) without confirm, got %d %s", r1.StatusCode, r1.Body)
 	}
 
 	// 2. With confirm:true while still ingesting -> processing
@@ -1054,17 +1068,33 @@ func TestLocalDownloadThreeStateContract(t *testing.T) {
 		t.Fatalf("expected processing for pending clip, got %d %s", r2.StatusCode, r2.Body)
 	}
 
-	// 3. With confirm:true when ready -> ok + url + expires_at (no download_url)
+	// 3. Explicit format="m4a" on m4a clip -> immediate ok with zero transcoding
+	rM4A := callDownload("clip-ready", `{"confirm":true,"format":"m4a"}`)
+	if rM4A.StatusCode != http.StatusOK || !strings.Contains(string(rM4A.Body), `"status":"ok"`) || !strings.Contains(string(rM4A.Body), `"format":"m4a"`) {
+		t.Fatalf("expected immediate ok m4a, got %d %s", rM4A.StatusCode, rM4A.Body)
+	}
+
+	// 4. With confirm:true + format="mp3" on m4a clip -> processing + queued -> worker -> ok + url + expires_at (no download_url)
 	r3 := callDownload("clip-ready", `{"confirm":true,"format":"mp3"}`)
-	if r3.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 ok, got %d %s", r3.StatusCode, r3.Body)
+	if r3.StatusCode != http.StatusOK || !strings.Contains(string(r3.Body), `"status":"processing"`) || !strings.Contains(string(r3.Body), `"format":"mp3"`) {
+		t.Fatalf("expected 200 processing(mp3), got %d %s", r3.StatusCode, r3.Body)
+	}
+	if len(queue.mp3Exports) != 1 || queue.mp3Exports[0].ClipID != "clip-ready" {
+		t.Fatalf("expected 1 mp3 export task enqueued, got %+v", queue.mp3Exports)
+	}
+	if err := f.uc.ProcessExportMP3(ctx, queue.mp3Exports[0], 0, 6); err != nil {
+		t.Fatalf("ProcessExportMP3: %v", err)
+	}
+	r4 := callDownload("clip-ready", `{"confirm":true,"format":"mp3"}`)
+	if r4.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 ok after mp3 export, got %d %s", r4.StatusCode, r4.Body)
 	}
 	var dl map[string]any
-	if err := json.Unmarshal(r3.Body, &dl); err != nil {
+	if err := json.Unmarshal(r4.Body, &dl); err != nil {
 		t.Fatalf("unmarshal download body: %v", err)
 	}
-	if dl["status"] != "ok" || dl["url"] == "" || dl["expires_at"] == "" {
-		t.Fatalf("expected ok + url + expires_at, got %+v", dl)
+	if dl["status"] != "ok" || dl["format"] != "mp3" || dl["url"] == "" || dl["expires_at"] == "" {
+		t.Fatalf("expected ok + mp3 + url + expires_at, got %+v", dl)
 	}
 	if _, hasLegacy := dl["download_url"]; hasLegacy {
 		t.Fatalf("unexpected legacy download_url field in %+v", dl)

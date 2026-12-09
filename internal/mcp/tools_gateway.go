@@ -201,7 +201,7 @@ type TaskWaitInput struct {
 
 type AudioDownloadInput struct {
 	ID      string `json:"id" jsonschema:"Audio clip ID to download."`
-	Format  string `json:"format,omitempty" jsonschema:"File format: 'mp3' (default) or 'wav'."`
+	Format  string `json:"format,omitempty" jsonschema:"File format: 'mp3' (default), 'm4a' (original compressed source without transcoding), or 'wav' (lossless)."`
 	Confirm *bool  `json:"confirm,omitempty" jsonschema:"Set true to confirm download; omit or false to preview status first."`
 }
 
@@ -554,7 +554,7 @@ func registerGatewayTools(srv *mcp.Server, client *upstreamClient) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "audio-download",
 		Title:       "Download audio clip",
-		Description: "Request a signed MP3 or lossless WAV download URL for a clip. Returns 'requires_credit' (when confirm is omitted/false), 'processing' (retry for WAV export), or 'ok' with url and expires_at.",
+		Description: "Request an MP3, original M4A, or lossless WAV download URL for a clip. Returns 'requires_credit' (when confirm is omitted/false), 'processing' (retry shortly while MP3/WAV conversion finishes), or 'ok' with url (and expires_at for signed URLs).",
 		Annotations: createAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioDownloadInput) (*mcp.CallToolResult, any, error) {
 		id, err := requirePathID("id", in.ID)

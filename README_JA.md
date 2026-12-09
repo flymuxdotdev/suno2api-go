@@ -271,6 +271,7 @@ suno2api-go/
 
 - [`bogdanfinn/tls-client`](https://github.com/bogdanfinn/tls-client) は **BSD-4-Clause** ライセンスの下で提供されています（[`LICENSES/tls-client-BSD-4-Clause.txt`](LICENSES/tls-client-BSD-4-Clause.txt)）。
 - `-tags aacfdk` 付きでビルドされた場合（Makefile、Dockerfile、および公式リリースではデフォルト有効）、[`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) は **Fraunhofer FDK AAC Codec Library for Android** 由来のピュア Go 実装（[`LICENSES/fdk-aac.txt`](LICENSES/fdk-aac.txt)）を含みます。このライセンスはパーミッシブ（非コピーレフト）ですが、特許ライセンスは付与されません。
+- `-tags mp3lame` 付きでビルドされた場合（Makefile、Dockerfile、および公式リリースではデフォルト有効）、[`go-mediatoolkit`](https://github.com/daniel-sullivan/go-mediatoolkit) は **LAME** 由来のピュア Go MP3 エンコーダー実装（**LGPL-2.0-or-later**、[`LICENSES/lgpl-2.0.txt`](LICENSES/lgpl-2.0.txt)）を含みます。
 
 Copyright (c) 2026 The Suno2API Authors
 

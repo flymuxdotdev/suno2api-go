@@ -369,6 +369,12 @@ type SunoAccountStateRepo interface {
 	// TakeWAVExportError atomically reads and deletes any recorded terminal WAV
 	// export error so it is surfaced once and a subsequent retry starts fresh.
 	TakeWAVExportError(ctx context.Context, key string) (*SunoWAVExportError, error)
+	// SetMP3ExportError stores a short-lived terminal error for an asynchronous
+	// MP3 transcode task so the polling client receives the exact HTTP error code.
+	SetMP3ExportError(ctx context.Context, key string, state *SunoWAVExportError, ttl time.Duration) error
+	// TakeMP3ExportError atomically reads and deletes any recorded terminal MP3
+	// transcode error so it is surfaced once and a subsequent retry starts fresh.
+	TakeMP3ExportError(ctx context.Context, key string) (*SunoWAVExportError, error)
 }
 
 // SunoWAVExportError records a terminal failure produced by a background

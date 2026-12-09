@@ -25,28 +25,28 @@ import (
 // the gateway routes the enrolment steps by them, not by the resource table
 // the other /v0/ resources use.
 type SunoVoiceUsecase struct {
-	voices       SunoVoiceRepo
-	enrolments   SunoVoiceEnrolmentRepo
-	tasks        SunoTaskRepo
-	keys         SunoAPIKeyRepo
-	accounts     SunoAccountRepo
-	state        SunoAccountStateRepo
-	tokens       SunoTokenProvider
-	proxies      SunoProxyResolver
-	store        ObjectStore
-	drivers      map[string]SunoDriver
-	cloner       VoiceCloner
-	audio        AudioConverter
-	queue        SunoVoiceQueue
-	logs         SunoUsageLogRepo
+	voices         SunoVoiceRepo
+	enrolments     SunoVoiceEnrolmentRepo
+	tasks          SunoTaskRepo
+	keys           SunoAPIKeyRepo
+	accounts       SunoAccountRepo
+	state          SunoAccountStateRepo
+	tokens         SunoTokenProvider
+	proxies        SunoProxyResolver
+	store          ObjectStore
+	drivers        map[string]SunoDriver
+	cloner         VoiceCloner
+	audio          AudioConverter
+	queue          SunoVoiceQueue
+	logs           SunoUsageLogRepo
 	groups         SunoGroupRepo
 	resources      SunoResourceRepo
 	clips          SunoClipRepo
 	files          *SunoFileUsecase
 	fileWaitWindow time.Duration
 	tuning         SunoTuning
-	tuningSource SunoTuningSource
-	now          func() time.Time
+	tuningSource   SunoTuningSource
+	now            func() time.Time
 }
 
 // NewSunoVoiceUsecase constructs the voice usecase. cloner may be nil, which

@@ -75,16 +75,19 @@ service SunoV0GatewayService {
     option (google.api.http) = {get: "/v0/audio/{id}"};
   }
 
-  // Returns a URL to download the finished audio as `mp3` (the default) or
-  // `wav`, following Suno's three-state contract.
+  // Returns a URL to download the finished audio as `mp3` (the default),
+  // `m4a` (original compressed audio without transcoding), or `wav`, following
+  // Suno's three-state contract.
   //
   // Without `confirm: true` the answer is `requires_credit` with a `message`
   // explaining how to confirm. With `confirm: true` it is `processing` while
-  // the file is prepared (call again in a few seconds), then `ok` with a signed
-  // `url` that works until `expires_at`.
+  // the file is prepared (call again in a few seconds), then `ok` with a
+  // `url` (and `expires_at` when signed).
   //
-  // For `mp3`, the gateway serves audio from its own storage (fetching and
-  // decrypting on demand for external clips not yet cached locally). For `wav`,
+  // For `mp3`, the gateway serves a cached MP3 or transcodes the stored source
+  // audio locally in the background and caches the result in object storage
+  // without consuming Suno's upstream download quota. For `m4a`, it serves the
+  // original compressed `.m4a` source directly with zero transcoding. For `wav`,
   // it prefers Suno's lossless WAV export on the clip's owning account and
   // falls back to transcoding the decrypted audio to full-length stereo PCM
   // WAV when the owning account is unavailable or cannot export WAV, caching
@@ -518,7 +521,7 @@ message V0CreateAudioRequest {
 message V0DownloadAudioRequest {
   // Audio clip ID.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
-  // "mp3" or "wav". Format of the file; defaults to "mp3".
+  // "mp3", "m4a" or "wav". Format of the file; defaults to "mp3".
   string format = 2;
   // Set true to confirm the download; omit or false to get the `requires_credit` preview first.
   optional bool confirm = 3;
@@ -1042,7 +1045,7 @@ message V0AudioMetadata {
 message V0AudioDownloadResponse {
   // "requires_credit", "processing" or "ok".
   string status = 1 [(google.api.field_behavior) = REQUIRED];
-  // "mp3" or "wav". Format of the file.
+  // "mp3", "m4a" or "wav". Format of the file.
   string format = 2 [(google.api.field_behavior) = REQUIRED];
   // Human-readable explanation of the state, to show the user.
   optional string message = 3;

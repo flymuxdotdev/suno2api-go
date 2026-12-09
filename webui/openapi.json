@@ -2604,7 +2604,7 @@
         "tags": [
           "SunoV0GatewayService"
         ],
-        "description": "Returns a URL to download the finished audio as `mp3` (the default) or\n `wav`, following Suno's three-state contract.\n\n Without `confirm: true` the answer is `requires_credit` with a `message`\n explaining how to confirm. With `confirm: true` it is `processing` while\n the file is prepared (call again in a few seconds), then `ok` with a signed\n `url` that works until `expires_at`.\n\n For `mp3`, the gateway serves audio from its own storage (fetching and\n decrypting on demand for external clips not yet cached locally). For `wav`,\n it prefers Suno's lossless WAV export on the clip's owning account and\n falls back to transcoding the decrypted audio to full-length stereo PCM\n WAV when the owning account is unavailable or cannot export WAV, caching\n the result in object storage.",
+        "description": "Returns a URL to download the finished audio as `mp3` (the default),\n `m4a` (original compressed audio without transcoding), or `wav`, following\n Suno's three-state contract.\n\n Without `confirm: true` the answer is `requires_credit` with a `message`\n explaining how to confirm. With `confirm: true` it is `processing` while\n the file is prepared (call again in a few seconds), then `ok` with a\n `url` (and `expires_at` when signed).\n\n For `mp3`, the gateway serves a cached MP3 or transcodes the stored source\n audio locally in the background and caches the result in object storage\n without consuming Suno's upstream download quota. For `m4a`, it serves the\n original compressed `.m4a` source directly with zero transcoding. For `wav`,\n it prefers Suno's lossless WAV export on the clip's owning account and\n falls back to transcoding the decrypted audio to full-length stereo PCM\n WAV when the owning account is unavailable or cannot export WAV, caching\n the result in object storage.",
         "operationId": "V0DownloadAudio",
         "parameters": [
           {
@@ -5618,9 +5618,10 @@
           },
           "format": {
             "type": "string",
-            "description": "\"mp3\" or \"wav\". Format of the file.",
+            "description": "\"mp3\", \"m4a\" or \"wav\". Format of the file.",
             "enum": [
               "mp3",
+              "m4a",
               "wav"
             ]
           },
@@ -6111,9 +6112,10 @@
         "properties": {
           "format": {
             "type": "string",
-            "description": "\"mp3\" or \"wav\". Format of the file; defaults to \"mp3\".",
+            "description": "\"mp3\", \"m4a\" or \"wav\". Format of the file; defaults to \"mp3\".",
             "enum": [
               "mp3",
+              "m4a",
               "wav"
             ]
           },

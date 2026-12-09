@@ -734,6 +734,7 @@ type fakeAudioConverter struct {
 	wav         []byte
 	duration    float64
 	detectedExt string
+	mp3         []byte
 	err         error
 	maxSeconds  []float64
 	exts        []string
@@ -800,6 +801,20 @@ func (c *fakeAudioConverter) ToStereoWAV(_ context.Context, _ []byte, ext string
 		return nil, c.err
 	}
 	return c.wav, nil
+}
+
+func (c *fakeAudioConverter) ToMP3(_ context.Context, _ []byte, ext string) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls++
+	c.exts = append(c.exts, ext)
+	if c.err != nil {
+		return nil, c.err
+	}
+	if len(c.mp3) > 0 {
+		return c.mp3, nil
+	}
+	return []byte("ID3-fake-mp3-bytes"), nil
 }
 
 type voiceObjectStore struct {

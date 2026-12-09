@@ -214,16 +214,19 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// V0DeleteFile **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
 	// uploads and voice recordings already made from it stay.
 	V0DeleteFile(context.Context, *V0FileIDRequest) (*V0DeleteFileResponse, error)
-	// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default) or
-	// `wav`, following Suno's three-state contract.
+	// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default),
+	// `m4a` (original compressed audio without transcoding), or `wav`, following
+	// Suno's three-state contract.
 	//
 	// Without `confirm: true` the answer is `requires_credit` with a `message`
 	// explaining how to confirm. With `confirm: true` it is `processing` while
-	// the file is prepared (call again in a few seconds), then `ok` with a signed
-	// `url` that works until `expires_at`.
+	// the file is prepared (call again in a few seconds), then `ok` with a
+	// `url` (and `expires_at` when signed).
 	//
-	// For `mp3`, the gateway serves audio from its own storage (fetching and
-	// decrypting on demand for external clips not yet cached locally). For `wav`,
+	// For `mp3`, the gateway serves a cached MP3 or transcodes the stored source
+	// audio locally in the background and caches the result in object storage
+	// without consuming Suno's upstream download quota. For `m4a`, it serves the
+	// original compressed `.m4a` source directly with zero transcoding. For `wav`,
 	// it prefers Suno's lossless WAV export on the clip's owning account and
 	// falls back to transcoding the decrypted audio to full-length stereo PCM
 	// WAV when the owning account is unavailable or cannot export WAV, caching
@@ -1113,16 +1116,19 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// V0DeleteFile **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
 	// uploads and voice recordings already made from it stay.
 	V0DeleteFile(ctx context.Context, req *V0FileIDRequest, opts ...http.CallOption) (rsp *V0DeleteFileResponse, err error)
-	// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default) or
-	// `wav`, following Suno's three-state contract.
+	// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default),
+	// `m4a` (original compressed audio without transcoding), or `wav`, following
+	// Suno's three-state contract.
 	//
 	// Without `confirm: true` the answer is `requires_credit` with a `message`
 	// explaining how to confirm. With `confirm: true` it is `processing` while
-	// the file is prepared (call again in a few seconds), then `ok` with a signed
-	// `url` that works until `expires_at`.
+	// the file is prepared (call again in a few seconds), then `ok` with a
+	// `url` (and `expires_at` when signed).
 	//
-	// For `mp3`, the gateway serves audio from its own storage (fetching and
-	// decrypting on demand for external clips not yet cached locally). For `wav`,
+	// For `mp3`, the gateway serves a cached MP3 or transcodes the stored source
+	// audio locally in the background and caches the result in object storage
+	// without consuming Suno's upstream download quota. For `m4a`, it serves the
+	// original compressed `.m4a` source directly with zero transcoding. For `wav`,
 	// it prefers Suno's lossless WAV export on the clip's owning account and
 	// falls back to transcoding the decrypted audio to full-length stereo PCM
 	// WAV when the owning account is unavailable or cannot export WAV, caching
@@ -1667,16 +1673,19 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0DeleteFile(ctx context.Context, i
 	return &out, nil
 }
 
-// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default) or
-// `wav`, following Suno's three-state contract.
+// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default),
+// `m4a` (original compressed audio without transcoding), or `wav`, following
+// Suno's three-state contract.
 //
 // Without `confirm: true` the answer is `requires_credit` with a `message`
 // explaining how to confirm. With `confirm: true` it is `processing` while
-// the file is prepared (call again in a few seconds), then `ok` with a signed
-// `url` that works until `expires_at`.
+// the file is prepared (call again in a few seconds), then `ok` with a
+// `url` (and `expires_at` when signed).
 //
-// For `mp3`, the gateway serves audio from its own storage (fetching and
-// decrypting on demand for external clips not yet cached locally). For `wav`,
+// For `mp3`, the gateway serves a cached MP3 or transcodes the stored source
+// audio locally in the background and caches the result in object storage
+// without consuming Suno's upstream download quota. For `m4a`, it serves the
+// original compressed `.m4a` source directly with zero transcoding. For `wav`,
 // it prefers Suno's lossless WAV export on the clip's owning account and
 // falls back to transcoding the decrypted audio to full-length stereo PCM
 // WAV when the owning account is unavailable or cannot export WAV, caching

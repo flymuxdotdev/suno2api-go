@@ -1319,7 +1319,7 @@ func TestTryLocalClipReadErrorsAndDownloadFormats(t *testing.T) {
 	store.presignErr = errors.New("minio unreachable")
 	resp = f.uc.Handle(ctx, SunoGatewayRequest{
 		Method: http.MethodPost, Path: "/v0/audio/c-ready/download",
-		Body: []byte(`{"confirm":true}`), BearerToken: rawKey,
+		Body: []byte(`{"format":"m4a","confirm":true}`), BearerToken: rawKey,
 		Route: &SunoGatewayRoute{AffinityID: "c-ready", LocalClipRead: true, LocalDownload: true},
 	})
 	if resp.StatusCode != http.StatusServiceUnavailable {
@@ -1327,7 +1327,7 @@ func TestTryLocalClipReadErrorsAndDownloadFormats(t *testing.T) {
 	}
 	store.presignErr = nil
 
-	// 3. Requesting format="wav" without a background queue returns 503 queue_unavailable.
+	// 3. Requesting format="wav" or format="mp3" (on an m4a clip) without a background queue returns 503 queue_unavailable.
 	resp = f.uc.Handle(ctx, SunoGatewayRequest{
 		Method: http.MethodPost, Path: "/v0/audio/c-ready/download",
 		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
@@ -1336,11 +1336,19 @@ func TestTryLocalClipReadErrorsAndDownloadFormats(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "queue_unavailable") {
 		t.Fatalf("wav download without queue status = %d body=%s; want 503 queue_unavailable", resp.StatusCode, resp.Body)
 	}
-
-	// 4. Default download derives .m4a from AudioObjectKey.
 	resp = f.uc.Handle(ctx, SunoGatewayRequest{
 		Method: http.MethodPost, Path: "/v0/audio/c-ready/download",
 		Body: []byte(`{"confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "c-ready", LocalClipRead: true, LocalDownload: true},
+	})
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "queue_unavailable") {
+		t.Fatalf("mp3 download without queue status = %d body=%s; want 503 queue_unavailable", resp.StatusCode, resp.Body)
+	}
+
+	// 4. Explicit format="m4a" serves AudioObjectKey directly with .m4a filename.
+	resp = f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-ready/download",
+		Body: []byte(`{"format":"m4a","confirm":true}`), BearerToken: rawKey,
 		Route: &SunoGatewayRoute{AffinityID: "c-ready", LocalClipRead: true, LocalDownload: true},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(resp.Body), "My Song.m4a") {
@@ -1842,14 +1850,30 @@ func TestSunoGatewayExternalAudioDownloadReturns503WhenPoolEmpty(t *testing.T) {
 	rawKey, _ := f.addKey(t, "k-empty-pool")
 	ctx := context.Background()
 
-	// MP3 download for an external clip when no active accounts exist must return 503, not 404.
+	// M4A download for an external clip when no active accounts exist must return 503, not 404.
+	rM4A := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/ext-123/download",
+		Body: []byte(`{"format":"m4a","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "ext-123", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rM4A.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("external m4a with empty pool = %d %s; want 503", rM4A.StatusCode, rM4A.Body)
+	}
+
+	// MP3 download for an external clip queues async work; worker returns a retryable error (not terminal 404).
 	rMP3 := f.uc.Handle(ctx, SunoGatewayRequest{
 		Method: http.MethodPost, Path: "/v0/audio/ext-123/download",
 		Body: []byte(`{"format":"mp3","confirm":true}`), BearerToken: rawKey,
 		Route: &SunoGatewayRoute{AffinityID: "ext-123", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
 	})
-	if rMP3.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("external mp3 with empty pool = %d %s; want 503", rMP3.StatusCode, rMP3.Body)
+	if rMP3.StatusCode != http.StatusOK || !strings.Contains(string(rMP3.Body), `"status":"processing"`) {
+		t.Fatalf("external mp3 enqueue = %d %s; want 200 processing", rMP3.StatusCode, rMP3.Body)
+	}
+	if err := f.uc.ProcessExportMP3(ctx, SunoExportMP3Payload{ClipID: "ext-123"}, 0, 6); err == nil {
+		t.Fatal("ProcessExportMP3 with empty pool returned nil; want retryable error")
+	}
+	if errState, _ := f.stateRepo.TakeMP3ExportError(ctx, mp3ErrorKey("ext-123", nil)); errState != nil {
+		t.Fatalf("expected no terminal MP3 error written on retryable empty-pool attempt, got %+v", errState)
 	}
 
 	// WAV worker with empty pool must return a retryable error (non-nil) and NOT write a terminal 404.
@@ -1858,6 +1882,192 @@ func TestSunoGatewayExternalAudioDownloadReturns503WhenPoolEmpty(t *testing.T) {
 	}
 	if errState, _ := f.stateRepo.TakeWAVExportError(ctx, wavErrorKey("ext-123", nil)); errState != nil {
 		t.Fatalf("expected no terminal WAV error written on retryable empty-pool attempt, got %+v", errState)
+	}
+}
+
+func TestSunoGatewayMP3TranscodeFlowAndErrors(t *testing.T) {
+	f := newGatewayFixture()
+	drv := &fakeWAVAndExternalDriver{fakeSunoDriver: f.driver}
+	f.uc.drivers[SunoAuthTypeOAuth] = drv
+	store := newMemObjectStore()
+	clips := newMemSunoClipRepo()
+	queue := &memSunoClipQueue{}
+	conv := &fakeAudioConverter{mp3: []byte("ID3-transcoded-mp3")}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(clips, nil, queue, store, f.accRepo, f.tokens, nil, []SunoDriver{drv})
+	f.uc.UseAudioConverter(conv)
+
+	rawKey, k := f.addKey(t, "k-mp3")
+	acc := f.addAccount(t, "acc-1", 10, "tok-1")
+	ctx := context.Background()
+
+	dlReq := func(clipID, body string) *SunoGatewayResponse {
+		return f.uc.Handle(ctx, SunoGatewayRequest{
+			Method: http.MethodPost, Path: "/v0/audio/" + clipID + "/download",
+			Body: []byte(body), BearerToken: rawKey,
+			Route: &SunoGatewayRoute{AffinityID: clipID, LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+		})
+	}
+
+	// 1. Tracked M4A clip: default format transcodes locally to MP3, caches it, never spends upstream WAV/download quota.
+	_, _ = store.Put(ctx, "clips/c-m4a/audio.m4a", strings.NewReader("m4a-source"), 10, "audio/mp4")
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-m4a", AccountID: acc.ID, APIKeyID: k.ID, Title: "Summer Breeze",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+		AudioObjectKey: "clips/c-m4a/audio.m4a",
+	})
+
+	r1 := dlReq("c-m4a", `{"confirm":true}`)
+	if r1.StatusCode != http.StatusOK || !strings.Contains(string(r1.Body), `"status":"processing"`) || !strings.Contains(string(r1.Body), `"format":"mp3"`) {
+		t.Fatalf("first default download = %d %s; want 200 processing(mp3)", r1.StatusCode, r1.Body)
+	}
+	if drv.wavCalls != 0 || drv.extCalls != 0 {
+		t.Fatalf("must not touch upstream for local mp3 transcode: wavCalls=%d extCalls=%d", drv.wavCalls, drv.extCalls)
+	}
+	if len(queue.mp3Exports) != 1 || queue.mp3Exports[0].ClipID != "c-m4a" || queue.mp3Exports[0].GroupID != nil {
+		t.Fatalf("unexpected mp3 queue payload: %+v", queue.mp3Exports)
+	}
+	if err := f.uc.ProcessExportMP3(ctx, queue.mp3Exports[0], 0, 6); err != nil {
+		t.Fatalf("ProcessExportMP3: %v", err)
+	}
+	if conv.calls != 1 || conv.exts[0] != ".m4a" {
+		t.Fatalf("expected 1 ToMP3(.m4a) call, got calls=%d exts=%v", conv.calls, conv.exts)
+	}
+	r2 := dlReq("c-m4a", `{"format":"mp3","confirm":true}`)
+	if r2.StatusCode != http.StatusOK || !strings.Contains(string(r2.Body), `"status":"ok"`) || !strings.Contains(string(r2.Body), `"format":"mp3"`) || !strings.Contains(string(r2.Body), "Summer Breeze.mp3") {
+		t.Fatalf("cached mp3 download = %d %s; want 200 ok(mp3) with Summer Breeze.mp3", r2.StatusCode, r2.Body)
+	}
+
+	// 2. Native MP3 clip: instant ok for mp3 (zero transcoding), 422 unsupported_format for m4a.
+	_, _ = store.Put(ctx, "clips/c-mp3/audio.mp3", strings.NewReader("ID3-native"), 10, "audio/mpeg")
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-mp3", AccountID: acc.ID, APIKeyID: k.ID, Title: "Native Track",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+		AudioObjectKey: "clips/c-mp3/audio.mp3",
+	})
+	prevCalls := conv.calls
+	rNative := dlReq("c-mp3", `{"format":"mp3","confirm":true}`)
+	if rNative.StatusCode != http.StatusOK || !strings.Contains(string(rNative.Body), `"format":"mp3"`) || conv.calls != prevCalls {
+		t.Fatalf("native mp3 download = %d %s (calls=%d->%d); want instant 200 ok without transcode", rNative.StatusCode, rNative.Body, prevCalls, conv.calls)
+	}
+	rNoM4A := dlReq("c-mp3", `{"format":"m4a","confirm":true}`)
+	if rNoM4A.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(rNoM4A.Body), "unsupported_format") {
+		t.Fatalf("m4a on native mp3 clip = %d %s; want 422 unsupported_format", rNoM4A.StatusCode, rNoM4A.Body)
+	}
+
+	// 3. External clip served by upstream as MP3 skips re-encoding.
+	drv.extAudioFn = func(_ context.Context, _ SunoUpstreamRequest, _ string) (*SunoExternalClipAudioResult, error) {
+		return &SunoExternalClipAudioResult{Title: "Ext MP3", Audio: []byte("ID3-upstream-mp3"), ContentType: "audio/mpeg", Status: "complete"}, nil
+	}
+	rExt := dlReq("ext-mp3", `{"format":"mp3","confirm":true}`)
+	if rExt.StatusCode != http.StatusOK || !strings.Contains(string(rExt.Body), `"status":"processing"`) {
+		t.Fatalf("ext mp3 enqueue = %d %s; want 200 processing", rExt.StatusCode, rExt.Body)
+	}
+	prevCalls = conv.calls
+	if err := f.uc.ProcessExportMP3(ctx, SunoExportMP3Payload{ClipID: "ext-mp3"}, 0, 6); err != nil {
+		t.Fatalf("ProcessExportMP3(ext-mp3): %v", err)
+	}
+	if conv.calls != prevCalls {
+		t.Fatalf("external mp3 should not be re-encoded: calls=%d->%d", prevCalls, conv.calls)
+	}
+	rExtOK := dlReq("ext-mp3", `{"format":"mp3","confirm":true}`)
+	if rExtOK.StatusCode != http.StatusOK || !strings.Contains(string(rExtOK.Body), `"status":"ok"`) || !strings.Contains(string(rExtOK.Body), `"format":"mp3"`) {
+		t.Fatalf("ext mp3 ready = %d %s; want 200 ok(mp3)", rExtOK.StatusCode, rExtOK.Body)
+	}
+
+	// 4. Terminal transcode error is surfaced once (GETDEL) and subsequent retry re-enqueues.
+	_, _ = store.Put(ctx, "clips/c-bad/audio.m4a", strings.NewReader("corrupt"), 7, "audio/mp4")
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-bad", AccountID: acc.ID, APIKeyID: k.ID, Title: "Broken",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+		AudioObjectKey: "clips/c-bad/audio.m4a",
+	})
+	conv.err = errors.New("corrupt m4a")
+	if err := f.uc.ProcessExportMP3(ctx, SunoExportMP3Payload{ClipID: "c-bad"}, 0, 6); err != nil {
+		t.Fatalf("non-retryable transcode error should return nil to release TaskID, got %v", err)
+	}
+	conv.err = nil
+	rFail := dlReq("c-bad", `{"format":"mp3","confirm":true}`)
+	if rFail.StatusCode != http.StatusInternalServerError || !strings.Contains(string(rFail.Body), "mp3_transcode_failed") {
+		t.Fatalf("expected surfaced 500 mp3_transcode_failed, got %d %s", rFail.StatusCode, rFail.Body)
+	}
+	rRetry := dlReq("c-bad", `{"format":"mp3","confirm":true}`)
+	if rRetry.StatusCode != http.StatusOK || !strings.Contains(string(rRetry.Body), `"status":"processing"`) {
+		t.Fatalf("second poll after error should re-enqueue, got %d %s", rRetry.StatusCode, rRetry.Body)
+	}
+
+	// 5. AbandonExportMP3 records terminal 503 mp3_timeout.
+	f.uc.AbandonExportMP3(ctx, SunoExportMP3Payload{ClipID: "c-bad"}, errors.New("deadline exceeded"))
+	rAbandon := dlReq("c-bad", `{"format":"mp3","confirm":true}`)
+	if rAbandon.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(rAbandon.Body), "mp3_timeout") {
+		t.Fatalf("expected surfaced 503 mp3_timeout after abandon, got %d %s", rAbandon.StatusCode, rAbandon.Body)
+	}
+
+	// 6. Group-bound key on a tracked clip whose local S3 source is missing must
+	// preserve GroupID and never fall back to an ungrouped/other-group account.
+	groupID := uuid.New()
+	boundRawKey, boundKey := f.addKey(t, "k-grouped")
+	boundKey.GroupID = &groupID
+	f.keyRepo.keys[boundKey.ID] = boundKey
+	_ = clips.UpsertSubmitted(ctx, &SunoClip{
+		ClipID: "c-missing-src", AccountID: acc.ID, APIKeyID: boundKey.ID, Title: "Missing Local",
+		UpstreamStatus: ClipUpstreamComplete, MediaStatus: ClipMediaReady,
+		AudioObjectKey: "clips/c-missing-src/audio.m4a", // intentionally absent from store
+	})
+	prevExtCalls := drv.extCalls
+	queue.mp3Exports = nil
+	rGrouped := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/c-missing-src/download",
+		Body: []byte(`{"format":"mp3","confirm":true}`), BearerToken: boundRawKey,
+		Route: &SunoGatewayRoute{AffinityID: "c-missing-src", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rGrouped.StatusCode != http.StatusOK || !strings.Contains(string(rGrouped.Body), `"status":"processing"`) {
+		t.Fatalf("grouped mp3 enqueue = %d %s; want 200 processing", rGrouped.StatusCode, rGrouped.Body)
+	}
+	if len(queue.mp3Exports) != 1 || queue.mp3Exports[0].GroupID == nil || *queue.mp3Exports[0].GroupID != groupID {
+		t.Fatalf("expected GroupID=%s preserved on mp3 task, got %+v", groupID, queue.mp3Exports)
+	}
+	// acc is ungrouped; ProcessExportMP3 must NOT call it when local S3 source is missing.
+	if err := f.uc.ProcessExportMP3(ctx, queue.mp3Exports[0], 0, 6); err == nil {
+		t.Fatal("expected retryable error when group has no eligible accounts and local source is missing")
+	}
+	if drv.extCalls != prevExtCalls {
+		t.Fatalf("grouped key leaked to ungrouped account: extCalls=%d->%d", prevExtCalls, drv.extCalls)
+	}
+}
+
+type failingStatKeyStore struct {
+	*memObjectStore
+	failKey string
+	err     error
+}
+
+func (s *failingStatKeyStore) Stat(ctx context.Context, key string) (*ObjectInfo, error) {
+	if key == s.failKey && s.err != nil {
+		return nil, s.err
+	}
+	return s.memObjectStore.Stat(ctx, key)
+}
+
+func TestExternalM4ADownloadReturns503OnTransientStatError(t *testing.T) {
+	f := newGatewayFixture()
+	baseStore := newMemObjectStore()
+	ctx := context.Background()
+	_, _ = baseStore.Put(ctx, "clips/ext-stat-err/audio.mp3", strings.NewReader("ID3-mp3"), 7, "audio/mpeg")
+	store := &failingStatKeyStore{
+		memObjectStore: baseStore,
+		failKey:        "clips/ext-stat-err/audio.m4a",
+		err:            errors.New("s3 timeout"),
+	}
+	f.uc.pipeline = NewSunoClipPipelineUsecase(newMemSunoClipRepo(), nil, &memSunoClipQueue{}, store, f.accRepo, f.tokens, nil, nil)
+	rawKey, _ := f.addKey(t, "k-stat")
+
+	resp := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/ext-stat-err/download",
+		Body: []byte(`{"format":"m4a","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "ext-stat-err", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "storage_unavailable") {
+		t.Fatalf("transient m4a Stat error = %d %s; want 503 storage_unavailable (not 422)", resp.StatusCode, resp.Body)
 	}
 }
 

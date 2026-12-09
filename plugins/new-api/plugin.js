@@ -114,7 +114,7 @@ export const meta = {
         midi_upload: { en: "Upload MIDI", zh: "上传 MIDI" },
         lyrics: { en: "Generate lyrics", zh: "生成歌词" },
         upsample_style: { en: "Upsample style tags", zh: "润色风格标签" },
-        download_mp3: { en: "Download MP3", zh: "下载 MP3" },
+        download_mp3: { en: "Download MP3 / M4A", zh: "下载 MP3 / M4A" },
         download_wav: { en: "Download WAV", zh: "下载无损 WAV" },
         voice_phrase: { en: "Get voice verification phrase", zh: "获取音色验证短语" },
         voice_get: { en: "Get voice", zh: "查询音色" },
@@ -996,8 +996,8 @@ export const native = {
     const body = requireJsonObject(ctx);
     const clipId = requireClipId(ctx);
     const format = trimmed(body.format).toLowerCase() || "mp3";
-    if (format !== "mp3" && format !== "wav") {
-      throw new Error("format must be mp3 or wav");
+    if (format !== "mp3" && format !== "m4a" && format !== "wav") {
+      throw new Error("format must be mp3, m4a, or wav");
     }
     const action = format === "wav" ? "download_wav" : "download_mp3";
     body._clipId = clipId;

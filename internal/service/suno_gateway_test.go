@@ -488,3 +488,36 @@ func TestSunoGatewayServiceVoiceFromAudioValidationAndRouting(t *testing.T) {
 		t.Fatalf("V0CreateVoiceFromAudio route = %+v path=%s", cap.last.Route, cap.last.Path)
 	}
 }
+
+func TestSunoGatewayServiceDownloadAudioFormats(t *testing.T) {
+	ctx := context.Background()
+	confirmTrue := true
+	cap := &captureGateway{}
+	svc := &SunoGatewayService{uc: cap}
+
+	for _, fmtName := range []string{"", "mp3", "m4a", "wav", "M4A"} {
+		if _, err := svc.V0DownloadAudio(ctx, &sunov0.V0DownloadAudioRequest{
+			Id:      "clip-42",
+			Format:  fmtName,
+			Confirm: &confirmTrue,
+		}); err != nil {
+			t.Fatalf("V0DownloadAudio(format=%q) unexpected error: %v", fmtName, err)
+		}
+		if cap.last.Path != "/v0/audio/clip-42/download" || !cap.last.Route.LocalDownload {
+			t.Fatalf("V0DownloadAudio(format=%q) route=%+v path=%s", fmtName, cap.last.Route, cap.last.Path)
+		}
+	}
+
+	_, err := svc.V0DownloadAudio(ctx, &sunov0.V0DownloadAudioRequest{
+		Id:      "clip-42",
+		Format:  "flac",
+		Confirm: &confirmTrue,
+	})
+	if err == nil {
+		t.Fatal("expected 400 INVALID_REQUEST for unsupported format")
+	}
+	se := kerrors.FromError(err)
+	if se.Code != 400 || se.Reason != "INVALID_REQUEST" {
+		t.Fatalf("got code=%d reason=%q; want 400 INVALID_REQUEST", se.Code, se.Reason)
+	}
+}

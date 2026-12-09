@@ -8,7 +8,7 @@ export SUNO2API_AUTH_SECRET_KEY ?= dev-only-insecure-secret-key-change-me-0000
 # keeps its AAC decoders behind a build tag. Every build and test here
 # carries it; a build without it still runs, but refuses M4A, MP4 and ADTS
 # recordings (the server says so at startup when voice cloning is on).
-GO_TAG ?= aacfdk
+GO_TAG ?= aacfdk,mp3lame
 # The binaries are static and pure Go, as the Dockerfile and the release
 # builds make them. With cgo on, go-mediatoolkit would link its C reference
 # codecs instead of its Go ones, and a C compiler would be needed; this way

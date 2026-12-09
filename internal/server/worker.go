@@ -38,6 +38,7 @@ var sunoTasks = map[string]bool{
 	biz.TaskSunoMediaIngest:       true,
 	biz.TaskSunoMIDI:              true,
 	biz.TaskSunoExportWAV:         true,
+	biz.TaskSunoExportMP3:         true,
 	biz.TaskSunoCompatLyrics:      true,
 	biz.TaskSunoMIDIUpload:        true,
 	biz.TaskSunoVoiceCreate:       true,
@@ -209,7 +210,7 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 		if t != nil && fileTasks[t.Type()] {
 			return fileRetryDelay(n)
 		}
-		if t != nil && t.Type() == biz.TaskSunoExportWAV {
+		if t != nil && (t.Type() == biz.TaskSunoExportWAV || t.Type() == biz.TaskSunoExportMP3) {
 			idx := n - 1
 			if idx < 0 {
 				idx = 0
