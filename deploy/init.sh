@@ -69,5 +69,5 @@ Next steps:
   2. Start the stack:
        cd "${SCRIPT_DIR}" && docker compose up -d
   3. Open http://<your-host>:8000 and sign in, then configure Object Storage
-     under System Settings (see deploy/README.md).
+     under System Settings (see docs/INSTALL.md).
 EOF

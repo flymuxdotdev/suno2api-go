@@ -143,52 +143,7 @@ Suno2API ships a standalone, stateless **Streamable HTTP** MCP server ([`cmd/mcp
 
 ### Deploy the MCP Server
 
-Pre-built multi-architecture images (`linux/amd64`, `linux/arm64`) are published to GHCR on each release (`ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`), and pre-built binaries (`suno2api-mcp_<version>_<os>_<arch>`) are attached to [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases).
-
-**Option 1: Docker (Recommended):**
-
-```bash
-docker pull ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
-
-# Direct mode (against suno2api-go, 30 tools)
-docker run -d --name suno2api-mcp \
-  --restart unless-stopped \
-  -p 8090:8090 \
-  -e SUNO2API_MCP_UPSTREAM_URL='https://suno.example.com' \
-  -e SUNO2API_MCP_PROFILE='direct' \
-  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
-
-# Or gateway mode (against a New API relay with plugins/new-api installed, 18 tools)
-docker run -d --name suno2api-mcp \
-  --restart unless-stopped \
-  -p 8090:8090 \
-  -e SUNO2API_MCP_UPSTREAM_URL='https://new-api.example.com/suno2api' \
-  -e SUNO2API_MCP_PROFILE='gateway' \
-  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
-```
-
-**Option 2: Pre-built Binary:**
-
-```bash
-tar -xzf suno2api-mcp_<version>_linux_amd64.tar.gz
-
-SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
-SUNO2API_MCP_PROFILE='direct' \
-./suno2api-mcp
-```
-
-**Option 3: Build from Source:**
-
-```bash
-# Local binary (or build image via `docker build -f Dockerfile.mcp -t suno2api-mcp .`)
-make build-mcp
-
-SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
-SUNO2API_MCP_PROFILE='direct' \
-./bin/suno2api-mcp
-```
-
-The MCP endpoint listens on `http://127.0.0.1:8090/mcp` and exposes a health probe at `GET /health` (CLI: `./suno2api-mcp healthcheck`). When exposing behind Nginx/Caddy, disable proxy response buffering for `/mcp` so Streamable HTTP responses stream cleanly.
+Run it with Docker Compose (`mcp` profile), Docker or the release binaries; see [MCP server](docs/INSTALL.md#7-mcp-server) in the installation guide for commands and environment variables.
 
 ### Connect an MCP Client
 
@@ -214,112 +169,28 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 }
 ```
 
-### MCP Environment Variables
-
-All options can be passed as environment variables or CLI flags (run `./bin/suno2api-mcp -h` for the full list):
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `SUNO2API_MCP_ADDR` | `:8090` | HTTP listen address |
-| `SUNO2API_MCP_PATH` | `/mcp` | Streamable HTTP MCP endpoint path |
-| `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | Upstream `/v0/` base URL (`suno2api-go` or New API relay) |
-| `SUNO2API_MCP_PROFILE` | `gateway` | Tool profile: `gateway` (18 tools) or `direct` (30 tools) |
-| `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | Max wait duration and polling interval for `task-wait` / `audio-wait` |
-| `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | Require `Authorization: Bearer` on all MCP HTTP calls including `initialize` and `tools/list` |
-| `SUNO2API_MCP_CORS_ORIGINS` | `*` | Allowed CORS origins (`*`, comma-separated list, or empty to disable) |
-
 ---
 
 ## Deployment
 
-### Method 1: Docker Compose / Docker
-
-Pre-built multi-architecture images (`linux/amd64`, `linux/arm64`) are published to GHCR on each release (`ghcr.io/flymuxdotdev/suno2api-go:latest` and `ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`), carrying the embedded Web UI and default [`configs/config.yaml`](configs/config.yaml).
-
-#### Option A: One-Command Stack with Docker Compose (`deploy/`)
-
-The [`deploy/`](deploy/README.md) directory ships a self-contained Compose stack (PostgreSQL 18, Redis 8, optional built-in RustFS S3 storage, optional MCP server, and automatic first-boot superuser bootstrap):
+Quick start with Docker Compose:
 
 ```bash
-cd deploy
-bash init.sh          # generates .env with random secrets (chmod 600)
-docker compose up -d  # starts stack and creates initial admin if DB is empty
+git clone https://github.com/flymuxdotdev/suno2api-go.git
+cd suno2api-go/deploy
+bash init.sh          # generates .env with random secrets and the initial administrator
+docker compose up -d
 ```
 
-See [`deploy/README.md`](deploy/README.md) for external S3 / Qiniu / R2 configuration, enabling the `mcp` profile, reverse proxy setup, and zero-downtime upgrades (`docker compose pull && docker compose up -d`).
+Then sign in at `http://<your-host>:8000` and configure object storage under **System Settings → Object storage**.
 
-#### Option B: Standalone `docker run`
+The **installation guide** covers every method (Docker Compose, `docker run`, binaries with systemd, building from source), the MCP server, HTTPS and configuration: [English](docs/INSTALL.md) · [简体中文](docs/INSTALL_CN.md) · [日本語](docs/INSTALL_JA.md).
 
-#### Prerequisites
+To have an AI assistant such as Claude Code or Codex do the install, point it at the [runbook for AI agents](docs/INSTALL_AGENT.md).
 
-- Docker 20.10+
-- PostgreSQL 15+
-- Redis 7+
-- S3-compatible object storage (MinIO, RustFS, AWS S3, Cloudflare R2, etc.)
+### Local Development
 
-#### Quick Start
-
-```bash
-# 1. Pull the image (or build locally with `docker build -t suno2api .`)
-docker pull ghcr.io/flymuxdotdev/suno2api-go:latest
-
-# 2. Generate an encryption key (keep this consistent across all replicas)
-SECRET_KEY="$(openssl rand -base64 48)"
-
-# 3. Create the initial super administrator (applies migrations automatically)
-docker run --rm -it \
-  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
-  -e SUNO2API_REDIS_ADDR='redis:6379' \
-  ghcr.io/flymuxdotdev/suno2api-go:latest \
-  ./server -conf /data/conf create-superuser
-
-# 4. Run Suno2API
-docker run -d --name suno2api \
-  --stop-timeout 240 \
-  -p 8000:8000 \
-  -p 127.0.0.1:9464:9464 \
-  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_AUTH_COOKIE_SECURE='true' \
-  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
-  -e SUNO2API_REDIS_ADDR='redis:6379' \
-  ghcr.io/flymuxdotdev/suno2api-go:latest
-```
-
-> **Note:** Site public URL, session/token TTLs, Swagger docs toggle, OIDC SSO, mail (SMTP), Captcha solver, object storage (S3), voice cloning, and Suno gateway tuning are all configured live from the Admin Console's **System Settings** after signing in (no restart required). Run `./server -conf /data/conf migrate` as a separate deploy step if you set `SUNO2API_DATABASE_AUTO_MIGRATE=false`.
-
----
-
-### Method 2: Pre-built Binaries
-
-Download the server or MCP archive for your platform (`suno2api_*` / `suno2api-mcp_*` for `linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`), the companion Chrome Cookie Exporter extension (`.crx` / `.zip`), and the New API task plugin (`.js` / `.zip`) from [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases).
-
-```bash
-tar -xzf suno2api_<version>_linux_amd64.tar.gz
-
-export SUNO2API_AUTH_SECRET_KEY="$(openssl rand -base64 48)"
-export SUNO2API_DATABASE_SOURCE='postgres://user:pass@127.0.0.1:5432/suno2api?sslmode=disable'
-export SUNO2API_REDIS_ADDR='127.0.0.1:6379'
-
-# Create initial super administrator
-./suno2api -conf ./configs create-superuser
-
-# Start the server
-./suno2api -conf ./configs
-```
-
----
-
-### Method 3: Build from Source & Local Development
-
-#### Prerequisites
-
-- Go 1.26+
-- Node.js 26+ & pnpm 12+ (see [`webui/package.json`](webui/package.json))
-- Docker & Docker Compose (for local Postgres, Redis, RustFS S3, and Mailpit)
-- `buf` for protobuf code generation (`make init`)
-
-#### Local Development
+Prerequisites: Go 1.26+, Node.js 26+ & pnpm 12+, Docker & Docker Compose, and `buf` (`make init`).
 
 ```bash
 # Start local Postgres (:25432), Redis (:26379), S3/RustFS (:29000), Mailpit (:28025)
@@ -331,44 +202,6 @@ make create-superuser
 # Run backend (:8000) and Vite Web UI (:5173) together
 make dev
 ```
-
-#### Production Build from Source
-
-```bash
-# Build Web UI and embed it into a static pure-Go binary (bin/server)
-make build
-
-# Or build API-only without the embedded Web UI
-make build-api
-```
-
-> **Build Tags Note:** Release builds and `make build` compile with `CGO_ENABLED=0` and `-tags embedwebui,aacfdk`. The `aacfdk` tag enables pure-Go AAC decoding (via `go-mediatoolkit`) required when voice cloning is enabled. Omit `aacfdk` if you do not need AAC decoding or wish to exclude FDK-AAC-derived code from your binary.
-
----
-
-## Configuration
-
-[`configs/config.yaml`](configs/config.yaml) contains the complete configuration template. Every `${NAME:default}` placeholder can be overridden via the environment variable `SUNO2API_<NAME>`:
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `SUNO2API_AUTH_SECRET_KEY` | *(required)* | 32+ random bytes (`openssl rand -base64 48`); seals secrets stored in Postgres (must match across replicas) |
-| `SUNO2API_AUTH_COOKIE_SECURE` | `false` | Set `true` behind HTTPS |
-| `SUNO2API_DATABASE_SOURCE` | local compose Postgres | PostgreSQL DSN (`postgres://user:pass@host:5432/db?sslmode=...`) |
-| `SUNO2API_DATABASE_AUTO_MIGRATE` | `true` | Automatically apply pending migrations on startup (advisory-locked) |
-| `SUNO2API_REDIS_MODE` | `standalone` | `standalone`, `sentinel`, or `cluster` |
-| `SUNO2API_REDIS_ADDR` / `_ADDRS` | `127.0.0.1:26379` | Redis address (or comma-separated addresses for Sentinel/Cluster) |
-| `SUNO2API_REDIS_PASSWORD` | *(empty)* | Redis password / ACL credentials |
-| `SUNO2API_HTTP_TRUSTED_PROXIES` | *(empty)* | Comma-separated reverse proxy IPs/CIDRs for real client IP extraction |
-| `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus metrics listener (empty disables metrics; keep off public internet) |
-| `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | Enable embedded Asynq background worker and concurrency |
-| `SUNO2API_WORKER_SHUTDOWN_TIMEOUT` | `200s` | How long a stopping instance lets in-flight tasks finish (at least `200s`: a Suno submission cut short is submitted, and charged, again elsewhere). Give the container longer to stop: `docker run --stop-timeout 240`, Compose `stop_grace_period: 4m`, Kubernetes `terminationGracePeriodSeconds: 240` |
-
-### Health & Observability
-
-- **Health Check**: `GET /api/health` (no auth) returns `200 {"status":"ok"}` or `503 {"status":"degraded"}` when Postgres or Redis is unreachable.
-- **Metrics**: `server.metrics` exposes Go runtime metrics and per-operation request counters/histograms on `:9464/metrics`.
-- **Redis Modes**: Supports `standalone`, `sentinel`, and `cluster` (verified via `make test-redis-modes`).
 
 ---
 

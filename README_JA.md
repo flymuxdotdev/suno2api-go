@@ -143,52 +143,7 @@ Suno2API には `/v0/` ゲートウェイ前段で動作するスタンドアロ
 
 ### MCP サーバーのデプロイ
 
-各リリースでマルチアーキテクチャイメージ（`linux/amd64`、`linux/arm64`）が GHCR（`ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`）に公開され、[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) にはビルド済みバイナリ（`suno2api-mcp_<version>_<os>_<arch>`）も添付されます。
-
-**方法 1：Docker（推奨）：**
-
-```bash
-docker pull ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
-
-# direct モード（suno2api-go へ直接接続、30 ツール）
-docker run -d --name suno2api-mcp \
-  --restart unless-stopped \
-  -p 8090:8090 \
-  -e SUNO2API_MCP_UPSTREAM_URL='https://suno.example.com' \
-  -e SUNO2API_MCP_PROFILE='direct' \
-  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
-
-# gateway モード（plugins/new-api 導入済み New API 中継へ接続、18 ツール）
-docker run -d --name suno2api-mcp \
-  --restart unless-stopped \
-  -p 8090:8090 \
-  -e SUNO2API_MCP_UPSTREAM_URL='https://new-api.example.com/suno2api' \
-  -e SUNO2API_MCP_PROFILE='gateway' \
-  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
-```
-
-**方法 2：ビルド済みバイナリ：**
-
-```bash
-tar -xzf suno2api-mcp_<version>_linux_amd64.tar.gz
-
-SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
-SUNO2API_MCP_PROFILE='direct' \
-./suno2api-mcp
-```
-
-**方法 3：ソースからビルド：**
-
-```bash
-# ローカルビルド（イメージを自作する場合は `docker build -f Dockerfile.mcp -t suno2api-mcp .`）
-make build-mcp
-
-SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
-SUNO2API_MCP_PROFILE='direct' \
-./bin/suno2api-mcp
-```
-
-MCP エンドポイントは `http://127.0.0.1:8090/mcp` で待ち受け、`GET /health` でヘルスチェックを提供します（CLI：`./suno2api-mcp healthcheck`）。Nginx や Caddy などのリバースプロキシ経由で公開する場合は、Streamable HTTP が途切れないよう `/mcp` のレスポンスバッファリングを無効にしてください。
+Docker Compose（`mcp` プロファイル）、Docker、ビルド済みバイナリで起動できます。コマンドと環境変数はインストールガイドの [MCP サーバー](docs/INSTALL_JA.md#7-mcp-サーバー) を参照してください。
 
 ### MCP クライアントからの接続
 
@@ -214,112 +169,28 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 }
 ```
 
-### MCP 環境変数
-
-すべての設定は環境変数または CLI フラグで指定可能です（一覧は `./bin/suno2api-mcp -h` を参照）：
-
-| 環境変数 | デフォルト | 説明 |
-|----------|------------|------|
-| `SUNO2API_MCP_ADDR` | `:8090` | HTTP 待受アドレス |
-| `SUNO2API_MCP_PATH` | `/mcp` | Streamable HTTP MCP エンドポイントパス |
-| `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | 上流 `/v0/` ベース URL（`suno2api-go` または New API 中継） |
-| `SUNO2API_MCP_PROFILE` | `gateway` | ツールプロファイル：`gateway`（18 ツール）または `direct`（30 ツール） |
-| `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | `task-wait` / `audio-wait` の最大待機時間とポーリング間隔 |
-| `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | `initialize` や `tools/list` を含むすべての MCP HTTP リクエストで `Authorization: Bearer` を必須にする |
-| `SUNO2API_MCP_CORS_ORIGINS` | `*` | 許可する CORS オリジン（`*`、カンマ区切り、空で無効化） |
-
 ---
 
 ## デプロイ方法
 
-### 方法 1：Docker Compose / Docker（推奨）
-
-各リリースでマルチアーキテクチャイメージ（`linux/amd64`、`linux/arm64`）が GHCR（`ghcr.io/flymuxdotdev/suno2api-go:latest` および `ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`）に公開されます。組み込み Web UI とデフォルトの [`configs/config.yaml`](configs/config.yaml) が含まれています。
-
-#### オプション A：Docker Compose 一括起動（`deploy/`）
-
-[`deploy/`](deploy/README.md) ディレクトリに本番向けの自己完結型 Compose スタック（PostgreSQL 18、Redis 8、オプションの内蔵 RustFS S3 ストレージ、オプションの MCP サーバー、空 DB 時の初期管理者自動作成）を用意しています：
+Docker Compose でのクイックスタート：
 
 ```bash
-cd deploy
-bash init.sh          # ランダムなシークレットで .env を生成（chmod 600）
-docker compose up -d  # スタックを起動し、空 DB の場合は初期管理者を自動作成
+git clone https://github.com/flymuxdotdev/suno2api-go.git
+cd suno2api-go/deploy
+bash init.sh          # ランダムなシークレットと初期管理者を含む .env を生成
+docker compose up -d
 ```
 
-外部 S3 / R2 / OSS 利用、`mcp` プロファイル有効化、リバースプロキシ設定、およびアップグレード手順（`docker compose pull && docker compose up -d`）は [`deploy/README.md`](deploy/README.md) を参照してください。
+続いて `http://<ホスト>:8000` にサインインし、**System Settings → Object storage** でオブジェクトストレージを設定します。
 
-#### オプション B：単体 `docker run`
+すべてのデプロイ方法（Docker Compose、`docker run`、バイナリ + systemd、ソースからのビルド）と MCP サーバー、HTTPS、設定については**インストールガイド**を参照してください：[English](docs/INSTALL.md) · [简体中文](docs/INSTALL_CN.md) · [日本語](docs/INSTALL_JA.md)。
 
-#### 前提条件
+Claude Code や Codex などの AI アシスタントにインストールさせる場合は、[AI エージェント向け手順書](docs/INSTALL_AGENT.md) を渡してください。
 
-- Docker 20.10+
-- PostgreSQL 15+
-- Redis 7+
-- S3 互換オブジェクトストレージ（MinIO、RustFS、AWS S3、Cloudflare R2 等）
+### ローカル開発
 
-#### クイックスタート
-
-```bash
-# 1. イメージを取得（またはローカルで `docker build -t suno2api .` を実行）
-docker pull ghcr.io/flymuxdotdev/suno2api-go:latest
-
-# 2. 暗号化キーを生成（複数レプリカ間で同一の値を使用してください）
-SECRET_KEY="$(openssl rand -base64 48)"
-
-# 3. 初期スーパー管理者を作成（マイグレーションも自動適用されます）
-docker run --rm -it \
-  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
-  -e SUNO2API_REDIS_ADDR='redis:6379' \
-  ghcr.io/flymuxdotdev/suno2api-go:latest \
-  ./server -conf /data/conf create-superuser
-
-# 4. Suno2API を起動
-docker run -d --name suno2api \
-  --stop-timeout 240 \
-  -p 8000:8000 \
-  -p 127.0.0.1:9464:9464 \
-  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_AUTH_COOKIE_SECURE='true' \
-  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
-  -e SUNO2API_REDIS_ADDR='redis:6379' \
-  ghcr.io/flymuxdotdev/suno2api-go:latest
-```
-
-> **補足**：公開 URL、セッション/トークン有効期限、Swagger UI スイッチ、OIDC SSO、メール（SMTP）、Captcha ソルバー、オブジェクトストレージ（S3）、ボイスクローン、および Suno ゲートウェイのチューニング設定は、管理コンソールへサインイン後に「システム設定」から再起動なしでオンライン構成できます。`SUNO2API_DATABASE_AUTO_MIGRATE=false` に設定した場合は、`./server -conf /data/conf migrate` を個別に実行してください。
-
----
-
-### 方法 2：ビルド済みバイナリ
-
-[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) から対象プラットフォームのサーバー / MCP アーカイブ（`suno2api_*` / `suno2api-mcp_*`：`linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）、Chrome Cookie エクスポート拡張機能（`.crx` / `.zip`）、および New API タスクプラグイン（`.js` / `.zip`）をダウンロードできます。
-
-```bash
-tar -xzf suno2api_<version>_linux_amd64.tar.gz
-
-export SUNO2API_AUTH_SECRET_KEY="$(openssl rand -base64 48)"
-export SUNO2API_DATABASE_SOURCE='postgres://user:pass@127.0.0.1:5432/suno2api?sslmode=disable'
-export SUNO2API_REDIS_ADDR='127.0.0.1:6379'
-
-# 初期スーパー管理者を作成
-./suno2api -conf ./configs create-superuser
-
-# サーバーを起動
-./suno2api -conf ./configs
-```
-
----
-
-### 方法 3：ソースからのビルド＆ローカル開発
-
-#### 前提条件
-
-- Go 1.26+
-- Node.js 26+ & pnpm 12+（[`webui/package.json`](webui/package.json) 参照）
-- Docker & Docker Compose（ローカルの Postgres、Redis、RustFS S3、Mailpit 用）
-- `buf`（Protobuf コード生成用、`make init` で導入）
-
-#### ローカル開発
+前提条件：Go 1.26+、Node.js 26+ と pnpm 12+、Docker と Docker Compose、`buf`（`make init` で導入）。
 
 ```bash
 # ローカル依存サービスを起動：Postgres (:25432), Redis (:26379), S3/RustFS (:29000), Mailpit (:28025)
@@ -331,44 +202,6 @@ make create-superuser
 # バックエンド (:8000) と Vite Web UI (:5173) を同時に起動
 make dev
 ```
-
-#### ソースからの本番ビルド
-
-```bash
-# Web UI をビルドし、静的ピュア Go バイナリ (bin/server) に組み込む
-make build
-
-# Web UI を組み込まずに API のみビルドする場合
-make build-api
-```
-
-> **ビルドタグについて**：公式リリースおよび `make build` は `CGO_ENABLED=0` と `-tags embedwebui,aacfdk` を使用します。`aacfdk` タグはボイスクローンでスマートフォンの録音データ（AAC）をデコードするためのピュア Go デコーダー（`go-mediatoolkit` 経由）を有効にします。AAC デコードが不要な場合や FDK-AAC 由来コードを除外したい場合は、`aacfdk` タグを外してビルドしてください。
-
----
-
-## 設定
-
-[`configs/config.yaml`](configs/config.yaml) に全設定項目が定義されています。すべての `${NAME:default}` プレースホルダーは環境変数 `SUNO2API_<NAME>` で上書き可能です：
-
-| 環境変数 | デフォルト | 説明 |
-|----------|------------|------|
-| `SUNO2API_AUTH_SECRET_KEY` | *(必須)* | 32 バイト以上のランダム鍵（`openssl rand -base64 48`）。DB 内の機密情報を暗号化（全レプリカで共通） |
-| `SUNO2API_AUTH_COOKIE_SECURE` | `false` | HTTPS 環境では `true` に設定 |
-| `SUNO2API_DATABASE_SOURCE` | ローカル compose Postgres | PostgreSQL 接続文字列（`postgres://user:pass@host:5432/db?sslmode=...`） |
-| `SUNO2API_DATABASE_AUTO_MIGRATE` | `true` | 起動時に未適用マイグレーションを自動実行（アドバイザリロック付き） |
-| `SUNO2API_REDIS_MODE` | `standalone` | `standalone`、`sentinel`、または `cluster` |
-| `SUNO2API_REDIS_ADDR` / `_ADDRS` | `127.0.0.1:26379` | Redis アドレス（Sentinel/Cluster はカンマ区切り） |
-| `SUNO2API_REDIS_PASSWORD` | *(空)* | Redis パスワード / ACL 認証情報 |
-| `SUNO2API_HTTP_TRUSTED_PROXIES` | *(空)* | 信頼するリバースプロキシの IP/CIDR（カンマ区切り） |
-| `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus メトリクス待受アドレス（空で無効化、パブリック非公開推奨） |
-| `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | 組み込み Asynq ワーカーの有効化と並列数 |
-| `SUNO2API_WORKER_SHUTDOWN_TIMEOUT` | `200s` | 停止するインスタンスが実行中のタスクの完了を待つ時間（最低 `200s`。中断された Suno への送信は別のインスタンスで再送信され、再度課金されます）。コンテナの停止猶予はさらに長く：`docker run --stop-timeout 240`、Compose `stop_grace_period: 4m`、Kubernetes `terminationGracePeriodSeconds: 240` |
-
-### ヘルスチェックとオブザーバビリティ
-
-- **ヘルスチェック**：`GET /api/health`（認証不要）は正常時に `200 {"status":"ok"}`、Postgres または Redis が応答しない場合に `503 {"status":"degraded"}` を返します。
-- **メトリクス**：`server.metrics` が `:9464/metrics` にて Go ランタイム指標およびオペレーション別のリクエスト数・レイテンシを公開します。
-- **Redis モード**：`standalone`、`sentinel`、`cluster` すべてに対応しています（`make test-redis-modes` で検証可能）。
 
 ---
 

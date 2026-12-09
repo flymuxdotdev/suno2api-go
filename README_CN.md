@@ -143,52 +143,7 @@ Suno2API 内置独立的无状态 **Streamable HTTP** MCP 服务（[`cmd/mcp`](c
 
 ### 部署 MCP Server
 
-每次发布均会自动构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 GHCR（`ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`），同时在 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 提供四端预编译二进制包（`suno2api-mcp_<version>_<os>_<arch>`）。
-
-**方式一：Docker 部署（推荐）：**
-
-```bash
-docker pull ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
-
-# 直连模式（对接 suno2api-go，30 个工具）
-docker run -d --name suno2api-mcp \
-  --restart unless-stopped \
-  -p 8090:8090 \
-  -e SUNO2API_MCP_UPSTREAM_URL='https://suno.example.com' \
-  -e SUNO2API_MCP_PROFILE='direct' \
-  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
-
-# 或中转模式（对接已安装 plugins/new-api 的 New API 网关，18 个工具）
-docker run -d --name suno2api-mcp \
-  --restart unless-stopped \
-  -p 8090:8090 \
-  -e SUNO2API_MCP_UPSTREAM_URL='https://new-api.example.com/suno2api' \
-  -e SUNO2API_MCP_PROFILE='gateway' \
-  ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
-```
-
-**方式二：预编译二进制部署：**
-
-```bash
-tar -xzf suno2api-mcp_<version>_linux_amd64.tar.gz
-
-SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
-SUNO2API_MCP_PROFILE='direct' \
-./suno2api-mcp
-```
-
-**方式三：源码编译启动：**
-
-```bash
-# 本地编译二进制（或执行 `docker build -f Dockerfile.mcp -t suno2api-mcp .` 本地构建镜像）
-make build-mcp
-
-SUNO2API_MCP_UPSTREAM_URL='http://127.0.0.1:8000' \
-SUNO2API_MCP_PROFILE='direct' \
-./bin/suno2api-mcp
-```
-
-服务默认监听 `http://127.0.0.1:8090/mcp`，并提供 `GET /health` 健康检查接口（命令行探活：`./suno2api-mcp healthcheck`）。若通过 Nginx / Caddy 等反向代理对外暴露，建议对 `/mcp` 路径关闭响应缓冲（如 `proxy_buffering off;`）以保证 Streamable HTTP 正常流式返回。
+可以用 Docker Compose（`mcp` profile）、Docker 或预编译二进制运行，命令和环境变量见安装指南的 [MCP Server](docs/INSTALL_CN.md#7-mcp-server) 一节。
 
 ### 客户端接入示例
 
@@ -214,112 +169,28 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 }
 ```
 
-### MCP 常用环境变量
-
-所有配置项同时支持环境变量与命令行参数（运行 `./bin/suno2api-mcp -h` 查看全部参数）：
-
-| 环境变量 | 默认值 | 说明 |
-|----------|--------|------|
-| `SUNO2API_MCP_ADDR` | `:8090` | HTTP 监听地址 |
-| `SUNO2API_MCP_PATH` | `/mcp` | Streamable HTTP MCP 端点路径 |
-| `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | 上游 `/v0/` 网关地址（`suno2api-go` 或 New API 中转） |
-| `SUNO2API_MCP_PROFILE` | `gateway` | 工具集档位：`gateway`（18 个工具）或 `direct`（30 个工具） |
-| `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | `task-wait` / `audio-wait` 最大等待时间与轮询间隔 |
-| `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | 是否对包括 `initialize` 和 `tools/list` 在内的所有 HTTP 请求强制校验 `Authorization: Bearer` |
-| `SUNO2API_MCP_CORS_ORIGINS` | `*` | 允许的 CORS 来源（`*`、逗号分隔列表，或留空关闭） |
-
 ---
 
 ## 部署指南
 
-### 方式一：Docker Compose / Docker 部署
-
-每次发布均会自动构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）至 GHCR（`ghcr.io/flymuxdotdev/suno2api-go:latest` 与 `ghcr.io/flymuxdotdev/suno2api-go-mcp:latest`），镜像内已打包前端 Web UI 与默认 [`configs/config.yaml`](configs/config.yaml)。
-
-#### 方案 A：Docker Compose 开箱一键启动（`deploy/`）
-
-[`deploy/`](deploy/README.md) 目录提供面向生产部署的完整 Compose 编排（内置 PostgreSQL 18、Redis 8、可选 RustFS S3 对象存储、可选 MCP 服务及空库自动建超管）：
+用 Docker Compose 快速启动：
 
 ```bash
-cd deploy
-bash init.sh          # 生成包含随机密钥的 .env（chmod 600）
-docker compose up -d  # 启动全套服务，空库时自动初始化超管
+git clone https://github.com/flymuxdotdev/suno2api-go.git
+cd suno2api-go/deploy
+bash init.sh          # 生成包含随机密钥和初始超管的 .env
+docker compose up -d
 ```
 
-外置对象存储（S3 / R2 / OSS / 七牛云）、开启 `mcp` profile、反代配置及无损升级（`docker compose pull && docker compose up -d`）详见 [`deploy/README.md`](deploy/README.md)。
+然后打开 `http://<服务器地址>:8000` 登录，在「系统设置 → 对象存储」中配置对象存储。
 
-#### 方案 B：单容器 `docker run`
+所有部署方式（Docker Compose、`docker run`、二进制 + systemd、源码构建）以及 MCP Server、HTTPS 和配置说明见**安装指南**：[English](docs/INSTALL.md) · [简体中文](docs/INSTALL_CN.md) · [日本語](docs/INSTALL_JA.md)。
 
-#### 前置要求
+想让 Claude Code、Codex 等 AI 助手代为安装，把 [给 AI 助手的安装手册](docs/INSTALL_AGENT.md) 交给它即可。
 
-- Docker 20.10+
-- PostgreSQL 15+
-- Redis 7+
-- 任意 S3 兼容对象存储（MinIO、RustFS、AWS S3、Cloudflare R2 等）
+### 本地开发
 
-#### 快速启动
-
-```bash
-# 1. 拉取镜像（或本地执行 `docker build -t suno2api .` 构建）
-docker pull ghcr.io/flymuxdotdev/suno2api-go:latest
-
-# 2. 生成加密密钥（多副本部署时所有实例必须保持一致）
-SECRET_KEY="$(openssl rand -base64 48)"
-
-# 3. 创建初始超级管理员（会自动执行数据库迁移）
-docker run --rm -it \
-  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
-  -e SUNO2API_REDIS_ADDR='redis:6379' \
-  ghcr.io/flymuxdotdev/suno2api-go:latest \
-  ./server -conf /data/conf create-superuser
-
-# 4. 启动 Suno2API
-docker run -d --name suno2api \
-  --stop-timeout 240 \
-  -p 8000:8000 \
-  -p 127.0.0.1:9464:9464 \
-  -e SUNO2API_AUTH_SECRET_KEY="$SECRET_KEY" \
-  -e SUNO2API_AUTH_COOKIE_SECURE='true' \
-  -e SUNO2API_DATABASE_SOURCE='postgres://user:pass@db:5432/suno2api?sslmode=disable' \
-  -e SUNO2API_REDIS_ADDR='redis:6379' \
-  ghcr.io/flymuxdotdev/suno2api-go:latest
-```
-
-> **提示**：站点公网地址、会话/令牌有效期、Swagger 文档开关、OIDC 单点登录、邮件（SMTP）、验证码求解器、对象存储（S3）、音色克隆以及网关设置参数均可在登录管理后台后通过「系统设置」在线配置并多副本实时生效（无需重启）。如果设置了 `SUNO2API_DATABASE_AUTO_MIGRATE=false`，可单独运行 `./server -conf /data/conf migrate` 执行迁移。
-
----
-
-### 方式二：预编译二进制包
-
-前往 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 下载对应平台的主服务或 MCP 预编译包（`suno2api_*` / `suno2api-mcp_*`，支持 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`windows/amd64`）、配套 Chrome Cookie 导出扩展（`.crx` / `.zip`）以及 New API 任务插件（`.js` / `.zip`）。
-
-```bash
-tar -xzf suno2api_<version>_linux_amd64.tar.gz
-
-export SUNO2API_AUTH_SECRET_KEY="$(openssl rand -base64 48)"
-export SUNO2API_DATABASE_SOURCE='postgres://user:pass@127.0.0.1:5432/suno2api?sslmode=disable'
-export SUNO2API_REDIS_ADDR='127.0.0.1:6379'
-
-# 创建初始超级管理员
-./suno2api -conf ./configs create-superuser
-
-# 启动服务
-./suno2api -conf ./configs
-```
-
----
-
-### 方式三：源码编译与本地开发
-
-#### 前置要求
-
-- Go 1.26+
-- Node.js 26+ & pnpm 12+（详见 [`webui/package.json`](webui/package.json)）
-- Docker 与 Docker Compose（用于启动本地 Postgres、Redis、RustFS S3、Mailpit）
-- `buf`（Protobuf 代码生成，运行 `make init` 安装）
-
-#### 本地开发
+前置要求：Go 1.26+、Node.js 26+ 与 pnpm 12+、Docker 与 Docker Compose、`buf`（`make init` 安装）。
 
 ```bash
 # 启动本地依赖服务：Postgres (:25432)、Redis (:26379)、S3/RustFS (:29000)、Mailpit (:28025)
@@ -331,44 +202,6 @@ make create-superuser
 # 同时启动后端 (:8000) 与前端 Vite 开发服务器 (:5173)
 make dev
 ```
-
-#### 从源码构建生产二进制
-
-```bash
-# 构建前端并打包为内嵌 Web UI 的纯 Go 静态二进制（bin/server）
-make build
-
-# 或仅构建 API 服务端（不含内嵌 Web UI）
-make build-api
-```
-
-> **构建标签说明**：官方发布与 `make build` 默认使用 `CGO_ENABLED=0` 与 `-tags embedwebui,aacfdk` 构建。其中 `aacfdk` 标签启用纯 Go AAC 解码器（来自 `go-mediatoolkit`），用于音色克隆功能解析手机录音。如不需要 AAC 解码或希望二进制中不包含 FDK-AAC 衍生代码，编译时可移除 `aacfdk` 标签。
-
----
-
-## 配置说明
-
-[`configs/config.yaml`](configs/config.yaml) 为完整配置模板，其中所有 `${NAME:default}` 占位符均可通过环境变量 `SUNO2API_<NAME>` 覆盖：
-
-| 环境变量 | 默认值 | 说明 |
-|----------|--------|------|
-| `SUNO2API_AUTH_SECRET_KEY` | *(必填)* | 32 字节以上随机密钥（`openssl rand -base64 48`），用于加密数据库中的敏感凭证（多副本须保持一致） |
-| `SUNO2API_AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时请设为 `true` |
-| `SUNO2API_DATABASE_SOURCE` | 本地 compose Postgres | PostgreSQL 连接串（`postgres://user:pass@host:5432/db?sslmode=...`） |
-| `SUNO2API_DATABASE_AUTO_MIGRATE` | `true` | 启动时自动执行数据库迁移（内置分布式咨询锁） |
-| `SUNO2API_REDIS_MODE` | `standalone` | Redis 模式：`standalone`、`sentinel` 或 `cluster` |
-| `SUNO2API_REDIS_ADDR` / `_ADDRS` | `127.0.0.1:26379` | Redis 地址（Sentinel/Cluster 模式使用逗号分隔多地址） |
-| `SUNO2API_REDIS_PASSWORD` | *(空)* | Redis 密码 / ACL 凭证 |
-| `SUNO2API_HTTP_TRUSTED_PROXIES` | *(空)* | 信任的反向代理 IP/CIDR（逗号分隔），用于识别真实客户端 IP |
-| `SUNO2API_METRICS_ADDR` | `0.0.0.0:9464` | Prometheus 指标监听地址（留空关闭；请勿暴露到公网） |
-| `SUNO2API_WORKER_ENABLED` / `_CONCURRENCY` | `true` / `10` | 是否启用内置 Asynq 后台任务队列及并发数 |
-| `SUNO2API_WORKER_SHUTDOWN_TIMEOUT` | `200s` | 实例停止时等待进行中任务完成的时间（至少 `200s`：被中断的 Suno 提交会在别的实例上重新提交并再次扣费）。容器的停止宽限期要更长：`docker run --stop-timeout 240`、Compose `stop_grace_period: 4m`、Kubernetes `terminationGracePeriodSeconds: 240` |
-
-### 健康检查与可观测性
-
-- **健康检查**：`GET /api/health`（免鉴权），正常返回 `200 {"status":"ok"}`，Postgres 或 Redis 不可达时返回 `503 {"status":"degraded"}`。
-- **指标监控**：`server.metrics` 在 `:9464/metrics` 暴露 Go 运行时指标及接口级请求计数与耗时直方图。
-- **Redis 多模式**：支持 `standalone`、`sentinel` 与 `cluster` 模式（可通过 `make test-redis-modes` 验证）。
 
 ---
 
