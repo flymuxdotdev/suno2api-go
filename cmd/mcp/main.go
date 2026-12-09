@@ -130,7 +130,7 @@ func main() {
 	flag.DurationVar(&pollInterval, "poll-interval", envErrs.duration("SUNO2API_MCP_POLL_INTERVAL", defaults.PollInterval), "Polling interval for task-wait / audio-wait (env: SUNO2API_MCP_POLL_INTERVAL)")
 	flag.StringVar(&corsOrigins, "cors-origins", envString("SUNO2API_MCP_CORS_ORIGINS", defaults.CORSAllowedOrigins), "Allowed CORS origins ('*' or comma-separated list; empty disables CORS) (env: SUNO2API_MCP_CORS_ORIGINS)")
 	flag.BoolVar(&disableLocalhostProtection, "disable-localhost-protection", envErrs.boolean("SUNO2API_MCP_DISABLE_LOCALHOST_PROTECTION", defaults.DisableLocalhostProtection), "Disable SDK localhost DNS-rebinding guard for reverse-proxied deployments (env: SUNO2API_MCP_DISABLE_LOCALHOST_PROTECTION)")
-	flag.BoolVar(&requireAuthHeader, "require-auth-header", envErrs.boolean("SUNO2API_MCP_REQUIRE_AUTH_HEADER", defaults.RequireAuthHeader), "Require Authorization: Bearer header on all MCP HTTP calls including initialize and tools/list (env: SUNO2API_MCP_REQUIRE_AUTH_HEADER)")
+	flag.BoolVar(&requireAuthHeader, "require-auth-header", envErrs.boolean("SUNO2API_MCP_REQUIRE_AUTH_HEADER", defaults.RequireAuthHeader), "Require Bearer authentication (Authorization header or ?token query param) on all MCP HTTP calls including initialize and tools/list (env: SUNO2API_MCP_REQUIRE_AUTH_HEADER)")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [command]\n\nCommands:\n  (none)       run the Streamable HTTP MCP server\n  healthcheck  probe /health and exit\n\nFlags:\n", os.Args[0])
 		flag.PrintDefaults()

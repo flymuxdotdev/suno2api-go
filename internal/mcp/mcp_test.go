@@ -323,6 +323,179 @@ func TestAuthHandlingAndUpstreamErrors(t *testing.T) {
 	})
 }
 
+func TestQueryTokenAuthCompatibility(t *testing.T) {
+	var lastAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"task_id":"task-q","status":"submitted"}`))
+	}))
+	defer upstream.Close()
+
+	newServer := func(t *testing.T, requireAuth bool) *httptest.Server {
+		t.Helper()
+		cfg := DefaultConfig()
+		cfg.UpstreamURL = upstream.URL
+		cfg.RequireAuthHeader = requireAuth
+		handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatalf("NewHTTPHandler: %v", err)
+		}
+		ts := httptest.NewServer(handler)
+		t.Cleanup(ts.Close)
+		return ts
+	}
+
+	t.Run("raw ?token=<key> authenticates without Authorization header", func(t *testing.T) {
+		lastAuth = ""
+		ts := newServer(t, false)
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=sk-query-secret", nil)
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "starlight"},
+		})
+		if err != nil {
+			t.Fatalf("CallTool: %v", err)
+		}
+		if res.IsError {
+			t.Fatalf("unexpected tool error: %s", firstTextContent(t, res))
+		}
+		if lastAuth != "Bearer sk-query-secret" {
+			t.Fatalf("upstream auth = %q, want %q", lastAuth, "Bearer sk-query-secret")
+		}
+	})
+
+	t.Run("?token=Bearer+<key> strips duplicate Bearer prefix", func(t *testing.T) {
+		lastAuth = ""
+		ts := newServer(t, false)
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=Bearer%20sk-prefixed", nil)
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "moonlight"},
+		})
+		if err != nil || res.IsError {
+			t.Fatalf("CallTool failed: err=%v res=%#v", err, res)
+		}
+		if lastAuth != "Bearer sk-prefixed" {
+			t.Fatalf("upstream auth = %q, want %q", lastAuth, "Bearer sk-prefixed")
+		}
+	})
+
+	t.Run("explicit Authorization header takes precedence over ?token", func(t *testing.T) {
+		lastAuth = ""
+		ts := newServer(t, false)
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=sk-query-ignored", map[string]string{
+			"Authorization": "Bearer sk-header-wins",
+		})
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "dawn"},
+		})
+		if err != nil || res.IsError {
+			t.Fatalf("CallTool failed: err=%v res=%#v", err, res)
+		}
+		if lastAuth != "Bearer sk-header-wins" {
+			t.Fatalf("upstream auth = %q, want %q", lastAuth, "Bearer sk-header-wins")
+		}
+	})
+
+	t.Run("invalid Authorization header is not overridden by ?token", func(t *testing.T) {
+		ts := newServer(t, false)
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=sk-query-fallback", map[string]string{
+			"Authorization": "Basic dXNlcjpwYXNz",
+		})
+		defer closeClient()
+
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "dusk"},
+		})
+		if err != nil {
+			t.Fatalf("CallTool: %v", err)
+		}
+		if !res.IsError || !strings.Contains(firstTextContent(t, res), "invalid Authorization header") {
+			t.Fatalf("expected invalid Authorization header error, got %#v", res)
+		}
+	})
+
+	t.Run("empty or whitespace-containing ?token is rejected", func(t *testing.T) {
+		ts := newServer(t, false)
+		for _, rawQuery := range []string{"?token=", "?token=%20%20", "?token=Bearer%20", "?token=bad%20token"} {
+			session, closeClient := connectTestClient(t, ts.URL+"/mcp"+rawQuery, nil)
+			res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+				Name:      "lyrics-create",
+				Arguments: map[string]any{"prompt": "rain"},
+			})
+			closeClient()
+			if err != nil {
+				t.Fatalf("CallTool (%s): %v", rawQuery, err)
+			}
+			if !res.IsError {
+				t.Fatalf("expected auth error for %s, got success: %s", rawQuery, firstTextContent(t, res))
+			}
+		}
+	})
+
+	t.Run("strict require-auth-header accepts ?token and rejects blank ?token", func(t *testing.T) {
+		lastAuth = ""
+		ts := newServer(t, true)
+
+		session, closeClient := connectTestClient(t, ts.URL+"/mcp?token=sk-strict-ok", nil)
+		defer closeClient()
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name:      "lyrics-create",
+			Arguments: map[string]any{"prompt": "strict"},
+		})
+		if err != nil || res.IsError {
+			t.Fatalf("strict ?token CallTool failed: err=%v res=%#v", err, res)
+		}
+		if lastAuth != "Bearer sk-strict-ok" {
+			t.Fatalf("upstream auth = %q, want %q", lastAuth, "Bearer sk-strict-ok")
+		}
+
+		resp, err := http.Post(ts.URL+"/mcp?token=", "application/json", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+		if err != nil {
+			t.Fatalf("POST /mcp?token=: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401", resp.StatusCode)
+		}
+	})
+
+	t.Run("middleware strips token from downstream URL while keeping other params", func(t *testing.T) {
+		var gotQuery, gotAuth string
+		mw := queryTokenAuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotQuery = r.URL.RawQuery
+			gotAuth = r.Header.Get("Authorization")
+			w.WriteHeader(http.StatusOK)
+		}))
+		req := httptest.NewRequest(http.MethodPost, "http://example.com/mcp?foo=bar&token=sk-secret&baz=1", nil)
+		rec := httptest.NewRecorder()
+		mw.ServeHTTP(rec, req)
+
+		if gotAuth != "Bearer sk-secret" {
+			t.Fatalf("downstream Authorization = %q, want %q", gotAuth, "Bearer sk-secret")
+		}
+		if strings.Contains(gotQuery, "sk-secret") || strings.Contains(gotQuery, "token") {
+			t.Fatalf("token leaked into downstream query: %q", gotQuery)
+		}
+		if gotQuery != "baz=1&foo=bar" {
+			t.Fatalf("other query params not preserved: %q", gotQuery)
+		}
+		if req.Header.Get("Authorization") != "" {
+			t.Fatalf("original request header must not be mutated")
+		}
+	})
+}
+
 func TestTaskWaitPolling(t *testing.T) {
 	var calls atomic.Int32
 	statuses := []string{"submitted", "streaming", "complete"}

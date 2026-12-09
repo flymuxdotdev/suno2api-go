@@ -135,7 +135,7 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 
 Suno2API には `/v0/` ゲートウェイ前段で動作するスタンドアロン・ステートレスな **Streamable HTTP** MCP サーバー（[`cmd/mcp`](cmd/mcp)、[`Dockerfile.mcp`](Dockerfile.mcp)）が含まれており、Claude Code、Cursor、Windsurf などの AI エージェントから Suno の音楽生成・編集・待機・ダウンロードを直接実行できます。
 
-- **認証パススルー**：MCP サーバー側に API キーは保存しません。各ツール呼び出しはクライアントが送る `Authorization: Bearer <api_key>` ヘッダーを上流の `/v0/` ゲートウェイへそのまま転送します。
+- **認証パススルー**：MCP サーバー側に API キーは保存しません。各ツール呼び出しはクライアントが送る `Authorization: Bearer <api_key>` ヘッダー（または URL クエリパラメータ `?token=<api_key>`）を上流の `/v0/` ゲートウェイへそのまま転送します。
 - **ツールプロファイル**：
   - `gateway` *（デフォルト、18 ツール）* — `suno2api-go` 直接接続および New API 中継（[`plugins/new-api/`](plugins/new-api/README.md)）の双方で共通利用可能：`audio-create`、`audio-covers-create`、`audio-extensions-create`、`audio-full-song`、`audio-infill-create`、`audio-mashups-create`、`audio-vocals-create`、`audio-instrumental-create`、`audio-stems-create`、`audio-midi`、`sounds-create`、`speech-create`、`voice-from-audio`、`lyrics-create`、`styles-upsample`、`task-retrieve`、`task-wait`、`audio-download`。
   - `direct` *（30 ツール）* — `suno2api-go` 直結専用の 12 ツールを追加：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`、`voice-create`。
@@ -146,6 +146,12 @@ Suno2API には `/v0/` ゲートウェイ前段で動作するスタンドアロ
 Docker Compose（`mcp` プロファイル）、Docker、ビルド済みバイナリで起動できます。コマンドと環境変数はインストールガイドの [MCP サーバー](docs/INSTALL_JA.md#7-mcp-サーバー) を参照してください。
 
 ### MCP クライアントからの接続
+
+**Codex CLI（URL クエリトークン）：**
+
+```bash
+codex mcp add suno --url "http://127.0.0.1:8090/mcp?token=<your-api-key>"
+```
 
 **Claude Code：**
 

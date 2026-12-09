@@ -135,7 +135,7 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 
 Suno2API 内置独立的无状态 **Streamable HTTP** MCP 服务（[`cmd/mcp`](cmd/mcp)、[`Dockerfile.mcp`](Dockerfile.mcp)），对接 `/v0/` 网关，让 Claude Code、Cursor、Windsurf 等 AI 助手与 Agent 可直接生成、编辑、轮询并下载 Suno 音乐。
 
-- **密钥透传**：MCP 服务端不保存任何 API Key，每次工具调用都会将客户端携带的 `Authorization: Bearer <api_key>` 原样透传至上游 `/v0/` 网关。
+- **密钥透传**：MCP 服务端不保存任何 API Key，每次工具调用都会将客户端携带的 `Authorization: Bearer <api_key>` 请求头（或 URL 查询参数 `?token=<api_key>`）原样透传至上游 `/v0/` 网关。
 - **工具集档位（Profile）**：
   - `gateway` *（默认，18 个工具）* — 同时兼容直连 `suno2api-go` 与 New API 中转（[`plugins/new-api/`](plugins/new-api/README.zh-CN.md)）：`audio-create`、`audio-covers-create`、`audio-extensions-create`、`audio-full-song`、`audio-infill-create`、`audio-mashups-create`、`audio-vocals-create`、`audio-instrumental-create`、`audio-stems-create`、`audio-midi`、`sounds-create`、`speech-create`、`voice-from-audio`、`lyrics-create`、`styles-upsample`、`task-retrieve`、`task-wait`、`audio-download`。
   - `direct` *（30 个工具）* — 额外开启 12 个直连 `suno2api-go` 专属工具：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`、`voice-create`。
@@ -146,6 +146,12 @@ Suno2API 内置独立的无状态 **Streamable HTTP** MCP 服务（[`cmd/mcp`](c
 可以用 Docker Compose（`mcp` profile）、Docker 或预编译二进制运行，命令和环境变量见安装指南的 [MCP Server](docs/INSTALL_CN.md#7-mcp-server) 一节。
 
 ### 客户端接入示例
+
+**Codex CLI（URL Query Token）：**
+
+```bash
+codex mcp add suno --url "http://127.0.0.1:8090/mcp?token=<your-api-key>"
+```
 
 **Claude Code：**
 

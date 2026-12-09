@@ -135,7 +135,7 @@ curl http://localhost:8000/v0/tasks/<task_id> \
 
 Suno2API ships a standalone, stateless **Streamable HTTP** MCP server ([`cmd/mcp`](cmd/mcp), [`Dockerfile.mcp`](Dockerfile.mcp)) in front of the `/v0/` gateway so AI coding assistants and agents (Claude Code, Cursor, Windsurf, etc.) can generate, edit, poll, and download Suno music directly.
 
-- **Pass-Through Auth**: No API key is stored on the MCP server — every tool call forwards the client's `Authorization: Bearer <api_key>` header straight to the upstream `/v0/` gateway.
+- **Pass-Through Auth**: No API key is stored on the MCP server — every tool call forwards the client's `Authorization: Bearer <api_key>` header (or `?token=<api_key>` query parameter for clients that configure auth in the URL) straight to the upstream `/v0/` gateway.
 - **Tool Profiles**:
   - `gateway` *(default, 18 tools)* — Works identically with both direct `suno2api-go` and New API relays ([`plugins/new-api/`](plugins/new-api/README.md)): `audio-create`, `audio-covers-create`, `audio-extensions-create`, `audio-full-song`, `audio-infill-create`, `audio-mashups-create`, `audio-vocals-create`, `audio-instrumental-create`, `audio-stems-create`, `audio-midi`, `sounds-create`, `speech-create`, `voice-from-audio`, `lyrics-create`, `styles-upsample`, `task-retrieve`, `task-wait`, `audio-download`.
   - `direct` *(30 tools)* — Adds 12 direct `suno2api-go` tools: `audio-retrieve`, `audio-wait`, `audio-analysis`, `audio-lyrics-alignment`, `audio-waveform`, `file-create`, `file-retrieve`, `audio-upload`, `midi-upload`, `voice-retrieve`, `voice-phrase`, `voice-create`.
@@ -146,6 +146,12 @@ Suno2API ships a standalone, stateless **Streamable HTTP** MCP server ([`cmd/mcp
 Run it with Docker Compose (`mcp` profile), Docker or the release binaries; see [MCP server](docs/INSTALL.md#7-mcp-server) in the installation guide for commands and environment variables.
 
 ### Connect an MCP Client
+
+**Codex CLI (URL query token):**
+
+```bash
+codex mcp add suno --url "http://127.0.0.1:8090/mcp?token=<your-api-key>"
+```
 
 **Claude Code:**
 
