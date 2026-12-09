@@ -305,9 +305,12 @@ service SunoV0GatewayService {
   }
 
   // Uploads an audio file to Suno as a clip, from a `ready` file
-  // (`POST /v0/files`). Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`:
-  // its single clip is the uploaded audio, whose `id` is a real Suno clip ID
-  // usable like any other. `title` becomes the clip's title.
+  // (`POST /v0/files`) via `file_id` or directly from a public link via
+  // `file_url` (which the gateway downloads into its object storage
+  // asynchronously). Returns a `task_id` receipt immediately; poll
+  // `GET /v0/tasks/{id}`: its single clip is the uploaded audio, whose `id` is
+  // a real Suno clip ID usable like any other. `title` becomes the clip's
+  // title.
   //
   // Suno checks the audio: an unsupported file ends the task with
   // `status: "error"` and the reason in `error`. Costs no credits.
@@ -319,10 +322,11 @@ service SunoV0GatewayService {
   }
 
   // Uploads a MIDI score (at most 256 KiB) that a song can play from, from a
-  // `ready` file (`POST /v0/files`). Returns a `task_id` receipt; poll
-  // `GET /v0/tasks/{id}` and pass its `midi_upload.midi_upload_id` to
-  // `POST /v0/audio`. A file that is not a MIDI score with notes ends the
-  // task with `status: "error"`.
+  // `ready` file (`POST /v0/files`) via `file_id` or directly from a public
+  // link via `file_url` (downloaded asynchronously into object storage).
+  // Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` and
+  // pass its `midi_upload.midi_upload_id` to `POST /v0/audio`. A file that is
+  // not a MIDI score with notes ends the task with `status: "error"`.
   rpc V0CreateMIDIUpload(V0MIDIUploadRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/midi/uploads"
@@ -380,16 +384,18 @@ service SunoV0GatewayService {
   //     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
   //     The gateway picks an eligible upstream account with a free voice slot
   //     and anchors `phrase_id` to it.
-  //  2. **Create voice (this call)**: store the 10–30 s source vocal sample
-  //     (`file_id`) and the customer's reading of `phrase_text`
-  //     (`verification_file_id`) via `POST /v0/files` (the source file can be
-  //     stored ahead of time before Step 1), then call `POST /v0/voices` with
-  //     `file_id`, `verification_file_id`, `phrase_id`, and `name`.
+  //  2. **Create voice (this call)**: provide the 10–30 s source vocal sample
+  //     as either `file_id` (a `ready` file from `POST /v0/files`) or
+  //     `file_url` (a public http(s) link), and the customer's reading of
+  //     `phrase_text` as either `verification_file_id` or
+  //     `verification_file_url`, along with `phrase_id` and `name`. Any `*_url`
+  //     is downloaded into object storage asynchronously.
   //
-  // Returns a `task_id` receipt immediately; the background worker uploads
-  // both recordings to the phrase's upstream account in parallel, runs Suno's
-  // speaker verification, archives the vocal sample, and creates the voice.
-  // Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+  // Returns a `task_id` receipt immediately; the background worker downloads
+  // any supplied URLs, decodes both recordings, uploads them to the phrase's
+  // upstream account in parallel, runs Suno's speaker verification, archives
+  // the vocal sample, and creates the voice. Poll `GET /v0/tasks/{id}` until
+  // `status` is `complete` and read `voice.id`.
   rpc V0CreateVoice(V0CreateVoiceRequest) returns (V0SubmissionResponse) {
     option (google.api.http) = {
       post: "/v0/voices"
@@ -740,22 +746,24 @@ message V0FileIDRequest {
 message V0DeleteFileResponse {}
 
 message V0UploadAudioRequest {
-  // A `ready` file, from POST /v0/files.
-  string file_id = 1 [
-    json_name = "file_id",
-    (google.api.field_behavior) = REQUIRED
-  ];
+  // A `ready` file, from POST /v0/files. Exactly one of `file_id` or `file_url` is required.
+  string file_id = 1 [json_name = "file_id"];
   // Title of the uploaded clip. Defaults to the file ID. Suno drops
   // everything from the first `.` on, so `My.Song` becomes `My`.
   string title = 2;
+  // Public http(s) link to download the audio file from (at most 80 MiB).
+  // The gateway stores a copy in object storage asynchronously. Exactly one of
+  // `file_id` or `file_url` is required.
+  string file_url = 3 [json_name = "file_url"];
 }
 
 message V0MIDIUploadRequest {
-  // A `ready` file holding a MIDI score, from POST /v0/files.
-  string file_id = 1 [
-    json_name = "file_id",
-    (google.api.field_behavior) = REQUIRED
-  ];
+  // A `ready` file holding a MIDI score, from POST /v0/files. Exactly one of `file_id` or `file_url` is required.
+  string file_id = 1 [json_name = "file_id"];
+  // Public http(s) link to download the MIDI score from (at most 256 KiB).
+  // The gateway stores a copy in object storage asynchronously. Exactly one of
+  // `file_id` or `file_url` is required.
+  string file_url = 2 [json_name = "file_url"];
 }
 
 message V0CreateSoundsRequest {
@@ -846,16 +854,12 @@ message V0CreateVoiceRequest {
   // A `ready` file (POST /v0/files) holding the source vocal sample (10–30 s,
   // at most 10 MB). The gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4
   // (AAC), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus).
-  string file_id = 1 [
-    json_name = "file_id",
-    (google.api.field_behavior) = REQUIRED
-  ];
+  // Exactly one of `file_id` or `file_url` is required.
+  string file_id = 1 [json_name = "file_id"];
   // A `ready` file (POST /v0/files) holding the customer's reading of the
   // verification phrase (at most 30 s and at most 10 MB).
-  string verification_file_id = 2 [
-    json_name = "verification_file_id",
-    (google.api.field_behavior) = REQUIRED
-  ];
+  // Exactly one of `verification_file_id` or `verification_file_url` is required.
+  string verification_file_id = 2 [json_name = "verification_file_id"];
   // Phrase ID returned by Step 1 (`GET /v0/voices/phrase`). Anchors the whole
   // enrolment to the upstream account that issued the phrase.
   string phrase_id = 3 [
@@ -876,6 +880,17 @@ message V0CreateVoiceRequest {
   string user_input_styles = 8 [json_name = "user_input_styles"];
   // Optional self-rated singing skill of the voice.
   string singer_skill_level = 9 [json_name = "singer_skill_level"];
+  // Public http(s) link to download the source vocal sample from (10–30 s, at
+  // most 10 MB). Stored in object storage asynchronously. Because `phrase_id`
+  // expires in ~1 minute, the URL must download quickly (or pre-store the
+  // source recording via `POST /v0/files` and pass `file_id`). Exactly one of
+  // `file_id` or `file_url` is required.
+  string file_url = 10 [json_name = "file_url"];
+  // Public http(s) link to download the spoken verification phrase recording
+  // from (at most 30 s and at most 10 MB). Stored in object storage
+  // asynchronously; must download well within the ~1 minute `phrase_id` TTL.
+  // Exactly one of `verification_file_id` or `verification_file_url` is required.
+  string verification_file_url = 11 [json_name = "verification_file_url"];
 }
 
 // Asks for a verification phrase.
@@ -1031,9 +1046,9 @@ message V0AudioDownloadResponse {
   string format = 2 [(google.api.field_behavior) = REQUIRED];
   // Human-readable explanation of the state, to show the user.
   optional string message = 3;
-  // Signed URL of the audio file. Only present with "ok".
+  // Signed or public URL of the audio file. Only present with "ok".
   optional string url = 4;
-  // When `url` stops working, in RFC 3339 format. Only present with "ok".
+  // When `url` stops working, in RFC 3339 format. Present with "ok" for expiring presigned URLs; omitted when `public_read` serves permanent links.
   optional string expires_at = 5 [json_name = "expires_at"];
 }
 
@@ -1084,9 +1099,9 @@ message V0MIDITranscriptionResponse {
   string status = 1 [(google.api.field_behavior) = REQUIRED];
   // Human-readable explanation of the state. Present with "processing".
   optional string message = 2;
-  // Signed URL of the .mid file. Only present with "ok".
+  // Signed or public URL of the .mid file. Only present with "ok".
   optional string url = 3;
-  // When `url` stops working, in RFC 3339 format. Only present with "ok".
+  // When `url` stops working, in RFC 3339 format. Present with "ok" for expiring presigned URLs; omitted when `public_read` serves permanent links.
   optional string expires_at = 4 [json_name = "expires_at"];
   // Tracks of the transcription. Only present with "ok".
   repeated V0MIDIInstrument instruments = 5;

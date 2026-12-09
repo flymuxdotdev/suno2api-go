@@ -272,7 +272,7 @@ type SunoClipQueue interface {
 	EnqueueMIDI(ctx context.Context, payload SunoMIDIPayload, delay time.Duration) error
 	EnqueueExportWAV(ctx context.Context, payload SunoExportWAVPayload) error
 	EnqueueCompatLyrics(ctx context.Context, payload SunoCompatLyricsPayload) error
-	EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload) error
+	EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload, delay time.Duration) error
 }
 
 // SunoMIDITranscriptionResult is returned by SunoMIDIDriver.TranscribeMIDI.
@@ -851,11 +851,11 @@ func (uc *SunoClipPipelineUsecase) EnqueueMIDI(ctx context.Context, payload Suno
 }
 
 // EnqueueMIDIUpload schedules a midi_upload task.
-func (uc *SunoClipPipelineUsecase) EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload) error {
+func (uc *SunoClipPipelineUsecase) EnqueueMIDIUpload(ctx context.Context, payload SunoMIDIUploadPayload, delay time.Duration) error {
 	if uc.queue == nil {
 		return errors.New("suno task queue is not configured")
 	}
-	return uc.queue.EnqueueMIDIUpload(ctx, payload)
+	return uc.queue.EnqueueMIDIUpload(ctx, payload, delay)
 }
 
 // EnqueueCompatLyrics schedules an async Suno-API compat lyrics task.
@@ -1554,6 +1554,11 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 		stage = ClipErrStagePollTimeout
 		msg = "Lyrics generation timed out"
 		onlyUnsubmitted = false
+	case task.Operation == SunoOperationMIDIUpload:
+		msg = "MIDI upload timed out before completion"
+		onlyUnsubmitted = false
+	case task.Operation == VoiceOperationCreate || task.Operation == VoiceOperationFromAudio:
+		msg = "voice creation timed out before completion"
 	case task.IsSubmitted():
 		stage = ClipErrStageSubmitUnknown
 		msg = "Suno accepted the generation, but no clips were recorded"
@@ -1564,11 +1569,6 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 		ErrorStage:      &stage,
 		ErrorMessage:    &msg,
 		OnlyUnsubmitted: onlyUnsubmitted,
-	}
-	var pendingKeys []string
-	if task.Result != nil && len(task.Result.PendingObjectKeys) > 0 {
-		pendingKeys = append([]string(nil), task.Result.PendingObjectKeys...)
-		upd.Result = &SunoTaskResult{}
 	}
 	_, applied, err := uc.tasks.UpdateStatus(ctx, task.ID, upd)
 	if err != nil {
@@ -1581,15 +1581,6 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	for _, o := range uc.observers {
 		if to, ok := o.(taskGivenUpObserver); ok {
 			to.onTaskGivenUp(ctx, task, stage, msg)
-		}
-	}
-	if uc.store != nil && len(pendingKeys) > 0 {
-		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		for _, k := range pendingKeys {
-			if k != "" {
-				_ = uc.store.Delete(dctx, k)
-			}
 		}
 	}
 	log.Error("suno task submission was never recorded", "task_id", task.ID,
@@ -1831,10 +1822,12 @@ func (uc *SunoClipPipelineUsecase) BuildClientTaskResponse(ctx context.Context, 
 				}
 				if mr.ObjectKey != "" && uc.store != nil {
 					filename := sanitizeFilename(mr.ClipID, "transcription") + ".mid"
-					if dlURL, err := uc.store.PresignGet(ctx, mr.ObjectKey, sunoPresignTTL, filename); err == nil && dlURL != "" {
-						exp := uc.now().Add(sunoPresignTTL).UTC().Format(time.RFC3339)
-						midiOut.URL = &dlURL
-						midiOut.ExpiresAt = &exp
+					if dl, err := ResolveDownloadURL(ctx, uc.store, uc.now(), mr.ObjectKey, sunoPresignTTL, filename); err == nil && dl.URL != "" {
+						midiOut.URL = &dl.URL
+						if dl.ExpiresAt != nil {
+							exp := dl.ExpiresAt.UTC().Format(time.RFC3339)
+							midiOut.ExpiresAt = &exp
+						}
 					}
 				}
 				resp.MIDI = midiOut
@@ -1966,17 +1959,20 @@ func (uc *SunoClipPipelineUsecase) BuildLocalDownloadResponse(ctx context.Contex
 		return nil, false, ErrSunoUnsupportedFormat
 	}
 	filename := sanitizeFilename(clip.Title, clip.ClipID) + "." + ext
-	u, err := uc.store.PresignGet(ctx, clip.AudioObjectKey, sunoPresignTTL, filename)
+	dl, err := ResolveDownloadURL(ctx, uc.store, uc.now(), clip.AudioObjectKey, sunoPresignTTL, filename)
 	if err != nil {
 		return nil, false, err
 	}
-	expiresAt := uc.now().Add(sunoPresignTTL).UTC().Format(time.RFC3339)
-	return &V0AudioDownloadResponse{
-		Status:    "ok",
-		Format:    ext,
-		URL:       &u,
-		ExpiresAt: &expiresAt,
-	}, true, nil
+	resp := &V0AudioDownloadResponse{
+		Status: "ok",
+		Format: ext,
+		URL:    &dl.URL,
+	}
+	if dl.ExpiresAt != nil {
+		expiresAt := dl.ExpiresAt.UTC().Format(time.RFC3339)
+		resp.ExpiresAt = &expiresAt
+	}
+	return resp, true, nil
 }
 
 // downloadAudio fetches a clip's audio through its owning account's driver,

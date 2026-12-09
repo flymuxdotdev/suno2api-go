@@ -52,6 +52,7 @@ type StorageValues = {
   bucketLookup: 'auto' | 'path' | 'dns'
   keyPrefix: string
   createBucket: boolean
+  publicRead: boolean
 }
 
 function toProvider(raw?: string): StorageProvider {
@@ -78,6 +79,7 @@ function toValues(s: ObjectStorageSettings): StorageValues {
     bucketLookup: lookup,
     keyPrefix: s.keyPrefix,
     createBucket: s.createBucket,
+    publicRead: s.publicRead,
   }
 }
 
@@ -96,6 +98,7 @@ function toBody(v: StorageValues): ObjectStorageSettingsWritable {
     bucketLookup: isS3 ? v.bucketLookup : 'dns',
     keyPrefix: (v.keyPrefix ?? '').trim(),
     createBucket: isS3 ? v.createBucket : false,
+    publicRead: v.publicRead,
   }
 }
 
@@ -390,6 +393,15 @@ export function ObjectStorageSettingsForm({
                 {t('Encrypted at rest and never returned to the browser.')}
               </FormDescription>
             </FormItem>
+          )}
+        />
+
+        <SwitchField
+          control={form.control}
+          name='publicRead'
+          label={t('Public bucket')}
+          description={t(
+            'Serve unsigned permanent download URLs instead of expiring presigned links. Requires public read access on the bucket or download domain.'
           )}
         />
 

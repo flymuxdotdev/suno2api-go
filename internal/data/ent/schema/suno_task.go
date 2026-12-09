@@ -82,13 +82,12 @@ type SunoTaskMIDIUploadResult struct {
 // SunoTaskResult stores typed output payloads for async tasks (voice_recording,
 // voice_from_audio, stems, midi, lyrics) in the JSONB result column of SunoTask.
 type SunoTaskResult struct {
-	VoiceRecording    *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
-	Voice             *SunoTaskVoiceResult          `json:"voice,omitempty"`
-	Stems             *SunoTaskStemsResult          `json:"stems,omitempty"`
-	MIDI              *SunoTaskMIDIResult           `json:"midi,omitempty"`
-	Lyrics            *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
-	MIDIUpload        *SunoTaskMIDIUploadResult     `json:"midi_upload,omitempty"`
-	PendingObjectKeys []string                      `json:"pending_object_keys,omitempty"`
+	VoiceRecording *SunoTaskVoiceRecordingResult `json:"voice_recording,omitempty"`
+	Voice          *SunoTaskVoiceResult          `json:"voice,omitempty"`
+	Stems          *SunoTaskStemsResult          `json:"stems,omitempty"`
+	MIDI           *SunoTaskMIDIResult           `json:"midi,omitempty"`
+	Lyrics         *SunoTaskLyricsResult         `json:"lyrics,omitempty"`
+	MIDIUpload     *SunoTaskMIDIUploadResult     `json:"midi_upload,omitempty"`
 }
 
 // SunoTask tracks an asynchronous Suno generation or voice recording submission

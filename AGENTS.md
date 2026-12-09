@@ -200,7 +200,7 @@ design rather than add the import.
     `multipart/form-data` decoding for `POST /v0/files`) and errors use
     `{"error", "code"}` via path-split codecs in `internal/server/encoding.go`.
 - **Web UI**: `webui/` (commands in `webui/README.md`; any UI text change
-  follows the `i18n` skill in `.claude/skills/i18n`). `make build` embeds
+  follows the `i18n` skill in `.agents/skills/i18n`). `make build` embeds
   the built SPA with the `embedwebui` tag; without it the server serves
   only the API.
 
@@ -222,12 +222,14 @@ design rather than add the import.
   a hard deadline and storage-backed idempotency across replicas.
 - Keep recording enrolment on its issuing account and require Suno's
   verification. Gateway voice IDs outlive individual upstream personas.
-- Client files enter only through `/v0/files` (a multipart upload of up to
-  80 MiB, streamed into storage, or a `file_url` the gateway downloads) and
-  land in `biz.ObjectStore`; operations that
-  consume a file take only its `file_id` and run as async tasks. A file
-  belongs to no API key. Storage keys are server-generated IDs
-  (`files/{id}`): never put a client filename or extension in a path.
+- Client files land in `biz.ObjectStore` under server-generated keys
+  (`files/{id}` — never put a client filename or extension in a path) via
+  `POST /v0/files` (multipart upload of up to 80 MiB, streamed into storage,
+  or a `file_url` downloaded asynchronously) or directly via `*_url` fields
+  on operations that consume a file (`POST /v0/audio/uploads`,
+  `POST /v0/midi/uploads`, `POST /v0/voices`, each accepting either `*_id` or
+  `*_url` and running asynchronously while storing a copy under `files/{id}`).
+  A file belongs to no API key.
 
 ### Multiple replicas
 

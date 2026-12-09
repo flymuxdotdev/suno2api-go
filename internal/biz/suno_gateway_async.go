@@ -268,8 +268,19 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	// transient DB/storage error during lookup is retried rather than
 	// permanently failing the task.
 	if route.Operation == SunoOperationUpload {
-		handled, retryErr := uc.prepareUpload(ctx, payload, &req, attempts)
+		handled, waiting, retryErr := uc.prepareUpload(ctx, payload, &req, attempts)
 		if handled {
+			return nil
+		}
+		if waiting {
+			requeued, rerr := uc.waitForUploadFile(ctx, payload)
+			if rerr != nil {
+				return rerr
+			}
+			if requeued {
+				return nil
+			}
+			uc.failSubmittedTask(ctx, payload, attempts, nil, UsageErrBadRequest, RemoteFetchTimeout+": the link could not be downloaded in time", ClipErrStageFile)
 			return nil
 		}
 		if retryErr != nil {
@@ -1091,6 +1102,22 @@ func retryTimes(ctx context.Context, attempts int, op func() error) error {
 // storage was down, and has it tried again until the deadline. Past the
 // deadline the error is left to Asynq's retries, and the delivery that
 // follows closes the submission as timed out.
+func (uc *SunoGatewayUsecase) waitForUploadFile(ctx context.Context, payload SunoSubmitClipPayload) (bool, error) {
+	waitStep := uploadFileRequeueDelay
+	if retry := uc.currentTuning(ctx).SubmitRetryInterval; retry > 0 && retry < waitStep {
+		waitStep = retry
+	}
+	if payload.DeadlineAt.IsZero() || uc.now().Add(waitStep).After(payload.DeadlineAt) {
+		return false, nil
+	}
+	next := payload
+	next.Attempt++
+	if err := uc.pipeline.EnqueueSubmit(ctx, next, waitStep); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (uc *SunoGatewayUsecase) waitForSubmit(ctx context.Context, payload SunoSubmitClipPayload, cause error) error {
 	waitStep := uc.currentTuning(ctx).SubmitRetryInterval
 	if payload.DeadlineAt.IsZero() || uc.now().Add(waitStep).After(payload.DeadlineAt) {

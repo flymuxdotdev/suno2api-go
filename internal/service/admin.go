@@ -685,6 +685,7 @@ func convertObjectStorageSettings(req *v1.ObjectStorageSettings) (biz.ObjectStor
 		BucketLookup:   req.GetBucketLookup(),
 		KeyPrefix:      req.GetKeyPrefix(),
 		CreateBucket:   req.GetCreateBucket(),
+		PublicRead:     req.GetPublicRead(),
 	}, nil
 }
 
@@ -701,6 +702,7 @@ func objectStorageSettingsReply(os biz.ObjectStorageSettings) *v1.ObjectStorageS
 		BucketLookup:   os.BucketLookup,
 		KeyPrefix:      os.KeyPrefix,
 		CreateBucket:   os.CreateBucket,
+		PublicRead:     os.PublicRead,
 	}
 }
 

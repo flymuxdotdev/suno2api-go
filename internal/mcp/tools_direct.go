@@ -33,12 +33,14 @@ type FileIDInput struct {
 }
 
 type AudioUploadInput struct {
-	FileID string `json:"file_id" jsonschema:"A ready file's ID, from file-create."`
-	Title  string `json:"title,omitempty" jsonschema:"Title of the uploaded clip. Everything from the first dot on is dropped."`
+	FileID  string `json:"file_id,omitempty" jsonschema:"A ready file's ID, from file-create. Provide either file_id or file_url."`
+	FileURL string `json:"file_url,omitempty" jsonschema:"Public http(s) link to download the audio file from (at most 80 MiB). Provide either file_id or file_url."`
+	Title   string `json:"title,omitempty" jsonschema:"Title of the uploaded clip. Everything from the first dot on is dropped."`
 }
 
 type MIDIUploadInput struct {
-	FileID string `json:"file_id" jsonschema:"A ready file's ID holding a MIDI score (at most 256 KiB), from file-create."`
+	FileID  string `json:"file_id,omitempty" jsonschema:"A ready file's ID holding a MIDI score (at most 256 KiB), from file-create. Provide either file_id or file_url."`
+	FileURL string `json:"file_url,omitempty" jsonschema:"Public http(s) link to download the MIDI score from (at most 256 KiB). Provide either file_id or file_url."`
 }
 
 type VoiceRetrieveInput struct {
@@ -50,15 +52,17 @@ type VoicePhraseInput struct {
 }
 
 type VoiceCreateInput struct {
-	FileID             string   `json:"file_id" jsonschema:"Ready file ID of the source vocal recording (at least 10 s), from file-create."`
-	VerificationFileID string   `json:"verification_file_id" jsonschema:"Ready file ID of the spoken verification phrase recording, from file-create."`
-	PhraseID           string   `json:"phrase_id" jsonschema:"Short-lived phrase_id returned by voice-phrase."`
-	Name               string   `json:"name" jsonschema:"Display name of the reusable voice."`
-	Description        string   `json:"description,omitempty" jsonschema:"Optional description of the voice."`
-	VocalStartS        *float64 `json:"vocal_start_s,omitempty" jsonschema:"Optional start offset in seconds within the source recording."`
-	VocalEndS          *float64 `json:"vocal_end_s,omitempty" jsonschema:"Optional end offset in seconds within the source recording (at most 30 s span)."`
-	UserInputStyles    string   `json:"user_input_styles,omitempty" jsonschema:"Optional style tags characterizing the voice."`
-	SingerSkillLevel   string   `json:"singer_skill_level,omitempty" jsonschema:"Optional singer skill level label."`
+	FileID              string   `json:"file_id,omitempty" jsonschema:"Ready file ID of the source vocal recording (at least 10 s), from file-create. Provide either file_id or file_url."`
+	FileURL             string   `json:"file_url,omitempty" jsonschema:"Public http(s) link to the source vocal recording (10-30 s, at most 10 MB). Provide either file_id or file_url."`
+	VerificationFileID  string   `json:"verification_file_id,omitempty" jsonschema:"Ready file ID of the spoken verification phrase recording, from file-create. Provide either verification_file_id or verification_file_url."`
+	VerificationFileURL string   `json:"verification_file_url,omitempty" jsonschema:"Public http(s) link to the spoken verification phrase recording (at most 30 s, 10 MB). Provide either verification_file_id or verification_file_url."`
+	PhraseID            string   `json:"phrase_id" jsonschema:"Short-lived phrase_id returned by voice-phrase."`
+	Name                string   `json:"name" jsonschema:"Display name of the reusable voice."`
+	Description         string   `json:"description,omitempty" jsonschema:"Optional description of the voice."`
+	VocalStartS         *float64 `json:"vocal_start_s,omitempty" jsonschema:"Optional start offset in seconds within the source recording."`
+	VocalEndS           *float64 `json:"vocal_end_s,omitempty" jsonschema:"Optional end offset in seconds within the source recording (at most 30 s span)."`
+	UserInputStyles     string   `json:"user_input_styles,omitempty" jsonschema:"Optional style tags characterizing the voice."`
+	SingerSkillLevel    string   `json:"singer_skill_level,omitempty" jsonschema:"Optional singer skill level label."`
 }
 
 func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
@@ -148,7 +152,7 @@ func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "audio-upload",
 		Title:       "Upload audio to Suno",
-		Description: "Upload a ready file (file-create) to Suno as a clip. Returns an async task_id; call task-wait to get the uploaded clip, whose id can be used to cover, extend or remix it.",
+		Description: "Upload an audio file (file_id from file-create, or direct public file_url) to Suno as a clip. Returns an async task_id; call task-wait to get the uploaded clip, whose id can be used to cover, extend or remix it.",
 		Annotations: createAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioUploadInput) (*mcp.CallToolResult, any, error) {
 		return client.callTool(ctx, req, http.MethodPost, "/v0/audio/uploads", "", in)
@@ -157,7 +161,7 @@ func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "midi-upload",
 		Title:       "Upload a MIDI score to Suno",
-		Description: "Upload a ready file (file-create) holding a MIDI score to Suno. Returns an async task_id; call task-wait and pass its midi_upload.midi_upload_id to audio-create.",
+		Description: "Upload a MIDI score (file_id from file-create, or direct public file_url) to Suno. Returns an async task_id; call task-wait and pass its midi_upload.midi_upload_id to audio-create.",
 		Annotations: createAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in MIDIUploadInput) (*mcp.CallToolResult, any, error) {
 		return client.callTool(ctx, req, http.MethodPost, "/v0/midi/uploads", "", in)
@@ -194,7 +198,7 @@ func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "voice-create",
 		Title:       "Create voice from recordings",
-		Description: "Enrol a reusable voice from a stored source vocal file and verification phrase recording (Step 2 of voice creation). Returns an async task_id; poll with task-wait to obtain the created voice ID.",
+		Description: "Enrol a reusable voice from a source vocal recording (file_id or file_url) and verification phrase recording (verification_file_id or verification_file_url) (Step 2 of voice creation). Returns an async task_id; poll with task-wait to obtain the created voice ID.",
 		Annotations: createAnnotations(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in VoiceCreateInput) (*mcp.CallToolResult, any, error) {
 		return client.callTool(ctx, req, http.MethodPost, "/v0/voices", "", in)

@@ -664,6 +664,9 @@ message ObjectStorageSettings {
   bool create_bucket = 11;
   // Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
   string provider = 12;
+  // When true, return unsigned permanent public download URLs instead of
+  // short-lived presigned links (requires public read access on the bucket).
+  bool public_read = 13;
 }
 
 message ObjectStorageTestResult {

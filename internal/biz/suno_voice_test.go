@@ -619,6 +619,7 @@ type memVoiceQueue struct {
 	creates       []SunoVoiceCreatePayload
 	fromAudio     []SunoVoiceFromAudioPayload
 	accountChecks []SunoVoiceAccountCheckPayload
+	createErr     error
 }
 
 func (q *memVoiceQueue) EnqueueVoiceAccountCheck(_ context.Context, p SunoVoiceAccountCheckPayload) error {
@@ -647,6 +648,9 @@ func (q *memVoiceQueue) EnqueueVoiceBind(_ context.Context, p SunoVoiceBindPaylo
 func (q *memVoiceQueue) EnqueueVoiceCreate(_ context.Context, p SunoVoiceCreatePayload, _ time.Duration) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.createErr != nil {
+		return q.createErr
+	}
 	q.creates = append(q.creates, p)
 	return nil
 }
@@ -1151,16 +1155,20 @@ func (d *fakeVoiceDriver) CreateVoicePersona(_ context.Context, in SunoUpstreamR
 
 type voiceFixture struct {
 	*gatewayFixture
-	voices     *memVoiceRepo
-	enrolments *memVoiceEnrolmentRepo
-	tasks      *memSunoTaskRepo
-	clipQueue  *memSunoClipQueue
-	queue      *memVoiceQueue
-	cloner     *fakeVoiceCloner
-	audio      *fakeAudioConverter
-	store      *voiceObjectStore
-	driver     *fakeVoiceDriver
-	voiceUC    *SunoVoiceUsecase
+	voices      *memVoiceRepo
+	enrolments  *memVoiceEnrolmentRepo
+	tasks       *memSunoTaskRepo
+	clipQueue   *memSunoClipQueue
+	queue       *memVoiceQueue
+	cloner      *fakeVoiceCloner
+	audio       *fakeAudioConverter
+	store       *voiceObjectStore
+	driver      *fakeVoiceDriver
+	voiceUC     *SunoVoiceUsecase
+	fileRepo    *memSunoFileRepo
+	fileQueue   *memSunoFileQueue
+	fileFetcher *fakeRemoteFetcher
+	fileUC      *SunoFileUsecase
 }
 
 // newVoiceFixture wires the gateway to a voice usecase backed by fakes.
@@ -1187,7 +1195,15 @@ func newVoiceFixture(t *testing.T) *voiceFixture {
 	voiceUC.UseTuning(tuning)
 	uc.UseTuning(tuning)
 	uc.UseVoices(voiceUC)
-	uc.UseFiles(NewSunoFileUsecase(newMemSunoFileRepo(), store, &memSunoFileQueue{}, &fakeRemoteFetcher{}, g.keyUC, nil))
+	fileRepo := newMemSunoFileRepo()
+	fileQueue := &memSunoFileQueue{}
+	fileFetcher := &fakeRemoteFetcher{}
+	fileUC := NewSunoFileUsecase(fileRepo, store, fileQueue, fileFetcher, g.keyUC, nil)
+	fileUC.waitPollInterval = time.Millisecond
+	voiceUC.fileWaitWindow = 5 * time.Millisecond
+	uc.fileWaitWindow = 5 * time.Millisecond
+	uc.UseFiles(fileUC)
+	voiceUC.UseFiles(fileUC)
 	return &voiceFixture{
 		gatewayFixture: &gatewayFixture{
 			keyRepo: g.keyRepo, keyUC: g.keyUC, accRepo: g.accRepo, stateRepo: g.stateRepo,
@@ -1195,6 +1211,7 @@ func newVoiceFixture(t *testing.T) *voiceFixture {
 		},
 		voices: voices, enrolments: enrol, tasks: tasks, clipQueue: clipQueue, queue: queue, cloner: cloner, audio: audio, store: store,
 		driver: driver, voiceUC: voiceUC,
+		fileRepo: fileRepo, fileQueue: fileQueue, fileFetcher: fileFetcher, fileUC: fileUC,
 	}
 }
 
@@ -1385,13 +1402,12 @@ func TestVoiceEnrolmentAsyncFlowKeepsOneAccount(t *testing.T) {
 	if f.driver.callCount() != callsAfterPhrase {
 		t.Fatalf("POST /v0/voices must not contact Suno synchronously, got %v", f.driver.calls[callsAfterPhrase:])
 	}
-	// Source slice (ToWAVRange) + verification conversion (ToWAV) both ran with empty extension hint.
-	if f.audio.calls != 2 || f.audio.rangeCalls != 1 || f.audio.exts[0] != "" || f.audio.maxSeconds[0] != VoiceVocalMaxSeconds {
-		t.Fatalf("converter calls = %+v; want 2 conversions (1 range + 1 verification), no extension hint, capped at 30 s", f.audio)
+	if f.audio.calls != 0 {
+		t.Fatalf("POST /v0/voices must not decode audio synchronously, got %d converter calls", f.audio.calls)
 	}
 	taskID := sub["task_id"].(string)
 
-	// Worker processes the queued voice creation and cleans up all 3 pending blobs.
+	// Worker decodes both files, uploads in parallel, verifies, and creates the voice.
 	payload, ok := f.queue.popCreate()
 	if !ok {
 		t.Fatal("expected enqueued voice create task")
@@ -1399,10 +1415,9 @@ func TestVoiceEnrolmentAsyncFlowKeepsOneAccount(t *testing.T) {
 	if err := f.voiceUC.ProcessVoiceCreate(ctx, payload); err != nil {
 		t.Fatalf("ProcessVoiceCreate: %v", err)
 	}
-	for _, k := range []string{payload.SourceUploadObjectKey, payload.SampleObjectKey, payload.VerificationObjectKey} {
-		if _, err := f.store.Stat(ctx, k); !errors.Is(err, ErrObjectNotFound) {
-			t.Errorf("pending blob %s was not deleted: %v", k, err)
-		}
+	// Source slice (ToWAVRange) + verification conversion (ToWAV) both ran with empty extension hint.
+	if f.audio.calls != 2 || f.audio.rangeCalls != 1 || f.audio.exts[0] != "" || f.audio.maxSeconds[0] != VoiceVocalMaxSeconds {
+		t.Fatalf("converter calls = %+v; want 2 conversions (1 range + 1 verification), no extension hint, capped at 30 s", f.audio)
 	}
 
 	// Polling GET /v0/tasks/{id} returns status=complete with the created voice.
@@ -1572,9 +1587,6 @@ func TestVoiceCreateFailsFastOnRejectedOrExpiredPhrase(t *testing.T) {
 		}
 		if acc, _ := f.accRepo.Get(ctx, a1.ID); acc.CooldownUntil != nil {
 			t.Fatalf("account must not be cooled down on verification rejection: %v", acc.CooldownUntil)
-		}
-		if _, err := f.store.Stat(ctx, p.SourceUploadObjectKey); !errors.Is(err, ErrObjectNotFound) {
-			t.Errorf("pending source blob left behind: %v", err)
 		}
 	})
 
@@ -1848,11 +1860,6 @@ func TestVoiceCreateAsyncTimeoutAndAbandon(t *testing.T) {
 	if err != nil || stored.Status != ClipUpstreamUnknown || stored.ErrorStage != ClipErrStageSubmitTimeout {
 		t.Fatalf("timed-out stored task = %+v, %v; want status=unknown error_stage=submit_timeout", stored, err)
 	}
-	for _, k := range []string{p.SourceUploadObjectKey, p.SampleObjectKey, p.VerificationObjectKey} {
-		if _, err := f.store.Stat(ctx, k); !errors.Is(err, ErrObjectNotFound) {
-			t.Errorf("pending blob %s left behind after timeout: %v", k, err)
-		}
-	}
 
 	// AbandonVoiceCreate on retry exhaustion -> unknown / submit_timeout.
 	resp2 := f.submitVoiceCreate(t, rawKey, SunoVoiceCreateParams{PhraseID: "phrase-1", Name: "V2"}, []byte("mp3 bytes"), []byte("m4a bytes"))
@@ -1870,35 +1877,40 @@ func TestVoiceCreateAsyncTimeoutAndAbandon(t *testing.T) {
 	if err != nil || stored2.Status != ClipUpstreamUnknown || stored2.ErrorStage != ClipErrStageSubmitTimeout {
 		t.Fatalf("abandoned stored task = %+v, %v; want status=unknown error_stage=submit_timeout", stored2, err)
 	}
-	for _, k := range []string{p2.SourceUploadObjectKey, p2.SampleObjectKey, p2.VerificationObjectKey} {
-		if _, err := f.store.Stat(ctx, k); !errors.Is(err, ErrObjectNotFound) {
-			t.Errorf("pending blob %s left behind after abandon: %v", k, err)
-		}
-	}
 }
 
 func TestVoiceCreateRejectsUnusableSamples(t *testing.T) {
 	f := newVoiceFixture(t)
+	ctx := context.Background()
 	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
-	_ = f.enrolments.CreateVoicePhrase(context.Background(), &SunoVoicePhraseRecord{
+	_ = f.enrolments.CreateVoicePhrase(ctx, &SunoVoicePhraseRecord{
 		ID: "phrase-1", AccountID: a1.ID, APIKeyID: key.ID, Language: "en", PhraseText: "hello",
 	})
 
+	// Short sample fails asynchronously at file stage without touching Suno.
 	f.audio.duration = 9
-	resp := f.submitVoiceCreate(t, rawKey, SunoVoiceCreateParams{PhraseID: "phrase-1", Name: "V"}, []byte("short"), []byte("m4a"))
-	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusBadRequest || body["code"] != "invalid_request" || !strings.Contains(body["error"].(string), "10 seconds") {
-		t.Fatalf("short sample: %d %s", resp.StatusCode, resp.Body)
+	taskID, body := f.runVoiceCreate(t, rawKey, SunoVoiceCreateParams{PhraseID: "phrase-1", Name: "V"}, []byte("short"), []byte("m4a"))
+	if body["status"] != ClipUpstreamError || !strings.Contains(fmt.Sprint(body["error"]), "10 seconds") {
+		t.Fatalf("short sample task %s: %v", taskID, body)
+	}
+	if stored, _ := f.tasks.Get(ctx, uuid.MustParse(taskID)); stored.ErrorStage != ClipErrStageFile {
+		t.Fatalf("short sample error_stage = %q; want %q", stored.ErrorStage, ClipErrStageFile)
 	}
 
+	// Undecodable sample fails asynchronously at file stage without touching Suno.
 	f.audio.duration, f.audio.err = 12, errors.New("the converter could not read the audio")
-	resp = f.submitVoiceCreate(t, rawKey, SunoVoiceCreateParams{PhraseID: "phrase-1", Name: "V"}, []byte("garbage"), []byte("m4a"))
-	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusBadRequest || body["code"] != "invalid_request" {
-		t.Fatalf("undecodable sample: %d %s", resp.StatusCode, resp.Body)
+	taskID2, body2 := f.runVoiceCreate(t, rawKey, SunoVoiceCreateParams{PhraseID: "phrase-1", Name: "V"}, []byte("garbage"), []byte("m4a"))
+	if body2["status"] != ClipUpstreamError || body2["error"] == nil {
+		t.Fatalf("undecodable sample task %s: %v", taskID2, body2)
+	}
+	if stored, _ := f.tasks.Get(ctx, uuid.MustParse(taskID2)); stored.ErrorStage != ClipErrStageFile {
+		t.Fatalf("undecodable sample error_stage = %q; want %q", stored.ErrorStage, ClipErrStageFile)
 	}
 
+	// Oversized ready file_id is still rejected synchronously with 400.
 	f.audio.err = nil
-	resp = f.submitVoiceCreate(t, rawKey, SunoVoiceCreateParams{PhraseID: "phrase-1", Name: "V"}, bytes.Repeat([]byte("a"), VoiceMaxUploadBytes+1), []byte("m4a"))
+	resp := f.submitVoiceCreate(t, rawKey, SunoVoiceCreateParams{PhraseID: "phrase-1", Name: "V"}, bytes.Repeat([]byte("a"), VoiceMaxUploadBytes+1), []byte("m4a"))
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("oversized sample: %d %s", resp.StatusCode, resp.Body)
 	}
@@ -3235,12 +3247,6 @@ func TestProcessVoiceCreateLocalPersistFailureDoesNotReupload(t *testing.T) {
 		t.Fatal("expected queued voice create task")
 	}
 
-	// Verify 3 PendingObjectKeys were persisted on the task for SweepStale safety.
-	initialTask, err := f.tasks.Get(ctx, payload.TaskID)
-	if err != nil || initialTask.Result == nil || len(initialTask.Result.PendingObjectKeys) != 3 {
-		t.Fatalf("expected 3 PendingObjectKeys on initial task, got %+v err=%v", initialTask, err)
-	}
-
 	// ProcessVoiceCreate must NOT return an error after Suno created the persona
 	// (which would trigger Asynq retry & duplicate upstream uploads/persona).
 	if err := f.voiceUC.ProcessVoiceCreate(ctx, payload); err != nil {
@@ -3252,11 +3258,6 @@ func TestProcessVoiceCreateLocalPersistFailureDoesNotReupload(t *testing.T) {
 	task, err := f.tasks.Get(ctx, payload.TaskID)
 	if err != nil || task.Status != ClipUpstreamUnknown || task.ErrorStage != ClipErrStageSubmitUnknown {
 		t.Fatalf("task = %+v, err=%v; want unknown/submit_unknown", task, err)
-	}
-	for _, k := range []string{payload.SourceUploadObjectKey, payload.SampleObjectKey, payload.VerificationObjectKey} {
-		if _, err := f.store.Stat(ctx, k); !errors.Is(err, ErrObjectNotFound) {
-			t.Errorf("pending blob %s was not deleted: %v", k, err)
-		}
 	}
 	// Archived sample must also be deleted when CreateVoiceRecording fails.
 	srcRecID := f.driver.creates[0].VoiceRecordingID
@@ -3423,26 +3424,22 @@ func TestVoiceAuditRegressions(t *testing.T) {
 		}
 	})
 
-	t.Run("ProcessVoiceCreate rejects missing SampleObjectKey and does not retry clip.Failed()", func(t *testing.T) {
+	t.Run("ProcessVoiceCreate rejects missing file and does not retry clip.Failed()", func(t *testing.T) {
 		f := newVoiceFixture(t)
-		_, key := f.addKey(t, "keyA")
+		rawKey, key := f.addKey(t, "keyA")
 		a1 := f.addAccount(t, "acc1", 1, "tok1")
 		_ = f.enrolments.CreateVoicePhrase(ctx, &SunoVoicePhraseRecord{ID: "p-fail", AccountID: a1.ID, APIKeyID: key.ID, Language: "en"})
 
 		// 1. clip.Failed() is permanent (must not requeue).
 		f.driver.uploadStatus = "failed"
+		srcFileID := uuid.MustParse(f.storeFile(t, rawKey, []byte("wav")))
+		verFileID := uuid.MustParse(f.storeFile(t, rawKey, []byte("wav")))
 		taskID := uuid.New()
-		srcKey := VoicePendingUploadKey(taskID, "wav")
-		sampleKey := VoicePendingSampleKey(taskID)
-		verKey := VoicePendingVerificationKey(taskID)
-		_, _ = f.store.Put(ctx, srcKey, bytes.NewReader([]byte("wav")), 3, "audio/wav")
-		_, _ = f.store.Put(ctx, sampleKey, bytes.NewReader([]byte("wav")), 3, "audio/wav")
-		_, _ = f.store.Put(ctx, verKey, bytes.NewReader([]byte("wav")), 3, "audio/wav")
 		_ = f.tasks.Create(ctx, &SunoTask{ID: taskID, APIKeyID: key.ID, Operation: VoiceOperationCreate, Status: ClipUpstreamSubmitted})
 		err := f.voiceUC.ProcessVoiceCreate(ctx, SunoVoiceCreatePayload{
 			TaskID: taskID, APIKeyID: key.ID, PhraseID: "p-fail", Name: "V",
-			SourceUploadObjectKey: srcKey, SampleObjectKey: sampleKey, VerificationObjectKey: verKey,
-			SourceExtension: "wav", StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(time.Minute),
+			SourceFileID: srcFileID, VerificationFileID: verFileID,
+			StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(time.Minute),
 		})
 		if err != nil {
 			t.Fatalf("ProcessVoiceCreate: %v", err)
@@ -3455,28 +3452,24 @@ func TestVoiceAuditRegressions(t *testing.T) {
 			t.Fatalf("task status = %q; want error", storedTask.Status)
 		}
 
-		// 2. Missing SampleObjectKey fails instead of silently persisting "".
+		// 2. Missing VerificationFileID fails at file stage without creating persona.
 		f.driver.uploadStatus = "complete"
 		taskID2 := uuid.New()
-		srcKey2 := VoicePendingUploadKey(taskID2, "wav")
-		verKey2 := VoicePendingVerificationKey(taskID2)
-		_, _ = f.store.Put(ctx, srcKey2, bytes.NewReader([]byte("wav")), 3, "audio/wav")
-		_, _ = f.store.Put(ctx, verKey2, bytes.NewReader([]byte("wav")), 3, "audio/wav")
 		_ = f.tasks.Create(ctx, &SunoTask{ID: taskID2, APIKeyID: key.ID, Operation: VoiceOperationCreate, Status: ClipUpstreamSubmitted})
 		err = f.voiceUC.ProcessVoiceCreate(ctx, SunoVoiceCreatePayload{
 			TaskID: taskID2, APIKeyID: key.ID, PhraseID: "p-fail", Name: "V",
-			SourceUploadObjectKey: srcKey2, SampleObjectKey: "", VerificationObjectKey: verKey2,
-			SourceExtension: "wav", StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(time.Minute),
+			SourceFileID: srcFileID, VerificationFileID: uuid.Nil,
+			StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(time.Minute),
 		})
 		if err != nil {
-			t.Fatalf("ProcessVoiceCreate(missing sample key): %v", err)
+			t.Fatalf("ProcessVoiceCreate(missing file): %v", err)
 		}
 		storedTask2, _ := f.tasks.Get(ctx, taskID2)
-		if storedTask2.Status != ClipUpstreamError {
-			t.Fatalf("task2 status = %q; want error when SampleObjectKey missing", storedTask2.Status)
+		if storedTask2.Status != ClipUpstreamError || storedTask2.ErrorStage != ClipErrStageFile {
+			t.Fatalf("task2 = %+v; want error/file when VerificationFileID missing", storedTask2)
 		}
 		if len(f.driver.creates) != 0 {
-			t.Fatalf("missing SampleObjectKey must not create persona, got %d", len(f.driver.creates))
+			t.Fatalf("missing file must not create persona, got %d", len(f.driver.creates))
 		}
 	})
 
@@ -3745,7 +3738,7 @@ func TestRebuildVoiceUsesTuningFailoverAttemptsAndGroupDispatch(t *testing.T) {
 
 func TestProcessVoiceCreateRetryableVsFatalErrors(t *testing.T) {
 	f := newVoiceFixture(t)
-	_, key := f.addKey(t, "keyA")
+	rawKey, key := f.addKey(t, "keyA")
 	a1 := f.addAccount(t, "acc1", 1, "tok1")
 	f.addAccount(t, "acc2", 2, "tok2")
 	ctx := context.Background()
@@ -3753,21 +3746,17 @@ func TestProcessVoiceCreateRetryableVsFatalErrors(t *testing.T) {
 
 	// 1. Still-processing recording (ErrVoiceRecordingNotReady) requeues without cooling down acc1 or switching accounts.
 	f.driver.uploadStatus = "processing"
+	srcFileID := uuid.MustParse(f.storeFile(t, rawKey, []byte("wav-data")))
+	verFileID := uuid.MustParse(f.storeFile(t, rawKey, []byte("wav-data")))
 	taskID := uuid.New()
 	reqID := "req-create-requeue"
-	srcKey := VoicePendingUploadKey(taskID, "wav")
-	sampleKey := VoicePendingSampleKey(taskID)
-	verKey := VoicePendingVerificationKey(taskID)
-	_, _ = f.store.Put(ctx, srcKey, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
-	_, _ = f.store.Put(ctx, sampleKey, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
-	_, _ = f.store.Put(ctx, verKey, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
 	_ = f.tasks.Create(ctx, &SunoTask{ID: taskID, RequestID: reqID, APIKeyID: key.ID, Operation: VoiceOperationCreate, Status: ClipUpstreamSubmitted})
 	_ = f.logRepo.Create(ctx, &SunoUsageLog{ID: reqID, KeyID: key.ID, Status: UsageStatusRunning})
 
 	if err := f.voiceUC.ProcessVoiceCreate(ctx, SunoVoiceCreatePayload{
 		TaskID: taskID, RequestID: reqID, APIKeyID: key.ID, PhraseID: "p-retry", Name: "V",
-		SourceUploadObjectKey: srcKey, SampleObjectKey: sampleKey, VerificationObjectKey: verKey,
-		SourceExtension: "wav", StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(10 * time.Minute),
+		SourceFileID: srcFileID, VerificationFileID: verFileID,
+		StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(10 * time.Minute),
 	}); err != nil {
 		t.Fatalf("ProcessVoiceCreate(requeue): %v", err)
 	}
@@ -3788,19 +3777,13 @@ func TestProcessVoiceCreateRetryableVsFatalErrors(t *testing.T) {
 	f.driver.stemFailures = map[string]error{"tok1": &SunoUpstreamError{StatusCode: http.StatusForbidden, Message: "generic forbidden"}}
 	taskID2 := uuid.New()
 	reqID2 := "req-create-403"
-	srcKey2 := VoicePendingUploadKey(taskID2, "wav")
-	sampleKey2 := VoicePendingSampleKey(taskID2)
-	verKey2 := VoicePendingVerificationKey(taskID2)
-	_, _ = f.store.Put(ctx, srcKey2, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
-	_, _ = f.store.Put(ctx, sampleKey2, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
-	_, _ = f.store.Put(ctx, verKey2, bytes.NewReader([]byte("wav-data")), 8, "audio/wav")
 	_ = f.tasks.Create(ctx, &SunoTask{ID: taskID2, RequestID: reqID2, APIKeyID: key.ID, Operation: VoiceOperationCreate, Status: ClipUpstreamSubmitted})
 	_ = f.logRepo.Create(ctx, &SunoUsageLog{ID: reqID2, KeyID: key.ID, Status: UsageStatusRunning})
 
 	if err := f.voiceUC.ProcessVoiceCreate(ctx, SunoVoiceCreatePayload{
 		TaskID: taskID2, RequestID: reqID2, APIKeyID: key.ID, PhraseID: "p-retry", Name: "V",
-		SourceUploadObjectKey: srcKey2, SampleObjectKey: sampleKey2, VerificationObjectKey: verKey2,
-		SourceExtension: "wav", StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(10 * time.Minute),
+		SourceFileID: srcFileID, VerificationFileID: verFileID,
+		StartedAt: time.Now(), Attempt: 1, DeadlineAt: time.Now().Add(10 * time.Minute),
 	}); err != nil {
 		t.Fatalf("ProcessVoiceCreate(403): %v", err)
 	}
@@ -3831,6 +3814,243 @@ func (r *toctouEnrolmentRepo) OrphanVoiceRecordings(ctx context.Context, before 
 		r.onOrphans()
 	}
 	return out, err
+}
+
+func TestVoiceCreateFromFileURLsAndMixedInputs(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("both file_url and verification_file_url download into S3 and create voice", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		rawKey, _ := f.addKey(t, "keyA")
+		f.addAccount(t, "acc1", 1, "tok1")
+		if resp := f.fetchPhrase(t, rawKey); resp.StatusCode != http.StatusOK {
+			t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
+		}
+
+		// Invalid phrase_id must NOT trigger any file_url fetch.
+		badResp := f.call(t, rawKey, voiceCreateRoute(SunoVoiceCreateParams{
+			FileURL:             "https://cdn.example.com/src.mp3",
+			VerificationFileURL: "https://cdn.example.com/ver.wav",
+			PhraseID:            "phrase-missing",
+			Name:                "Bad",
+		}), http.MethodPost, "/v0/voices", nil)
+		wantVoiceError(t, badResp, http.StatusNotFound, "not_found")
+		if len(f.fileQueue.fetches) != 0 {
+			t.Fatalf("invalid phrase triggered %d file fetches; want 0", len(f.fileQueue.fetches))
+		}
+
+		// Providing both file_id and file_url is refused with 400.
+		bothResp := f.call(t, rawKey, voiceCreateRoute(SunoVoiceCreateParams{
+			FileID:              "f-1",
+			FileURL:             "https://cdn.example.com/src.mp3",
+			VerificationFileURL: "https://cdn.example.com/ver.wav",
+			PhraseID:            "phrase-1",
+			Name:                "Both",
+		}), http.MethodPost, "/v0/voices", nil)
+		wantVoiceError(t, bothResp, http.StatusBadRequest, "invalid_request")
+
+		// Both URLs -> returns task_id immediately and enqueues 2 file:fetch jobs capped at VoiceMaxUploadBytes.
+		resp := f.call(t, rawKey, voiceCreateRoute(SunoVoiceCreateParams{
+			FileURL:             "https://cdn.example.com/src.mp3?sig=1",
+			VerificationFileURL: "https://cdn.example.com/ver.wav?sig=2",
+			PhraseID:            "phrase-1",
+			Name:                "URL Voice",
+		}), http.MethodPost, "/v0/voices", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST /v0/voices (URLs): %d %s", resp.StatusCode, resp.Body)
+		}
+		taskID := decodeVoiceBody(t, resp)["task_id"].(string)
+		if len(f.fileQueue.fetches) != 2 {
+			t.Fatalf("file fetches = %d; want 2", len(f.fileQueue.fetches))
+		}
+		for i, fp := range f.fileQueue.fetches {
+			if fp.MaxBytes != VoiceMaxUploadBytes {
+				t.Fatalf("fetch[%d].MaxBytes = %d; want %d", i, fp.MaxBytes, VoiceMaxUploadBytes)
+			}
+		}
+
+		// While files are still processing, ProcessVoiceCreate requeues cleanly without touching Suno.
+		p1, ok := f.queue.popCreate()
+		if !ok {
+			t.Fatal("expected queued voice create task")
+		}
+		if err := f.voiceUC.ProcessVoiceCreate(ctx, p1); err != nil {
+			t.Fatalf("ProcessVoiceCreate(processing): %v", err)
+		}
+		p2, ok := f.queue.popCreate()
+		if !ok || p2.Attempt != 2 {
+			t.Fatalf("expected requeued attempt 2, got (%+v, ok=%v)", p2, ok)
+		}
+
+		// Complete both file:fetch jobs -> bytes land in S3 under files/{id}.
+		f.fileFetcher.data = []byte("fetched-voice-audio")
+		for _, fp := range f.fileQueue.fetches {
+			if err := f.fileUC.ProcessFetch(ctx, fp); err != nil {
+				t.Fatalf("ProcessFetch: %v", err)
+			}
+		}
+		if err := f.voiceUC.ProcessVoiceCreate(ctx, p2); err != nil {
+			t.Fatalf("ProcessVoiceCreate(ready): %v", err)
+		}
+		taskBody := decodeVoiceBody(t, f.getTask(t, rawKey, taskID))
+		if taskBody["status"] != ClipUpstreamComplete || taskBody["voice"] == nil {
+			t.Fatalf("task = %v; want complete with voice", taskBody)
+		}
+	})
+
+	t.Run("mixed file_id + verification_file_url works and fetch error fails fast", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		rawKey, _ := f.addKey(t, "keyA")
+		a1 := f.addAccount(t, "acc1", 1, "tok1")
+		if resp := f.fetchPhrase(t, rawKey); resp.StatusCode != http.StatusOK {
+			t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
+		}
+		srcFileID := f.storeFile(t, rawKey, []byte("pre-uploaded-source"))
+
+		// Mixed: file_id + verification_file_url.
+		resp := f.call(t, rawKey, voiceCreateRoute(SunoVoiceCreateParams{
+			FileID:              srcFileID,
+			VerificationFileURL: "https://cdn.example.com/ver.wav",
+			PhraseID:            "phrase-1",
+			Name:                "Mixed Voice",
+		}), http.MethodPost, "/v0/voices", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST /v0/voices (mixed): %d %s", resp.StatusCode, resp.Body)
+		}
+		taskID := decodeVoiceBody(t, resp)["task_id"].(string)
+		if len(f.fileQueue.fetches) != 1 {
+			t.Fatalf("file fetches = %d; want 1 (verification only)", len(f.fileQueue.fetches))
+		}
+		f.fileFetcher.data = []byte("ver-wav-bytes")
+		if err := f.fileUC.ProcessFetch(ctx, f.fileQueue.fetches[0]); err != nil {
+			t.Fatalf("ProcessFetch(ver): %v", err)
+		}
+		p, _ := f.queue.popCreate()
+		if err := f.voiceUC.ProcessVoiceCreate(ctx, p); err != nil {
+			t.Fatalf("ProcessVoiceCreate(mixed): %v", err)
+		}
+		if body := decodeVoiceBody(t, f.getTask(t, rawKey, taskID)); body["status"] != ClipUpstreamComplete {
+			t.Fatalf("mixed voice task = %v; want complete", body)
+		}
+
+		// Permanent fetch error on verification_file_url fails task fast at file stage without cooling down acc1.
+		phraseResp2 := f.fetchPhrase(t, rawKey)
+		if phraseResp2.StatusCode != http.StatusOK {
+			t.Fatalf("phrase 2: %d %s", phraseResp2.StatusCode, phraseResp2.Body)
+		}
+		phraseID2 := decodeVoiceBody(t, phraseResp2)["phrase_id"].(string)
+		f.fileFetcher.err = &SunoRemoteFetchError{Code: RemoteFetchNotFound, Message: "404 not found"}
+		resp2 := f.call(t, rawKey, voiceCreateRoute(SunoVoiceCreateParams{
+			FileID:              srcFileID,
+			VerificationFileURL: "https://cdn.example.com/missing-ver.wav",
+			PhraseID:            phraseID2,
+			Name:                "Fail Voice",
+		}), http.MethodPost, "/v0/voices", nil)
+		if resp2.StatusCode != http.StatusOK {
+			t.Fatalf("POST /v0/voices (fail URL): %d %s", resp2.StatusCode, resp2.Body)
+		}
+		taskID2 := decodeVoiceBody(t, resp2)["task_id"].(string)
+		if err := f.fileUC.ProcessFetch(ctx, f.fileQueue.fetches[1]); err != nil {
+			t.Fatalf("ProcessFetch(404): %v", err)
+		}
+		p2, _ := f.queue.popCreate()
+		if err := f.voiceUC.ProcessVoiceCreate(ctx, p2); err != nil {
+			t.Fatalf("ProcessVoiceCreate(404): %v", err)
+		}
+		if _, requeued := f.queue.popCreate(); requeued {
+			t.Fatal("failed file fetch must not requeue voice create")
+		}
+		stored2, _ := f.tasks.Get(ctx, uuid.MustParse(taskID2))
+		if stored2.Status != ClipUpstreamError || stored2.ErrorStage != ClipErrStageFile || !strings.Contains(stored2.ErrorMessage, RemoteFetchNotFound) {
+			t.Fatalf("stored2 = %+v; want error/file mentioning %s", stored2, RemoteFetchNotFound)
+		}
+		if acc, _ := f.accRepo.Get(ctx, a1.ID); acc.CooldownUntil != nil {
+			t.Fatalf("account must not be cooled down on client file fetch error: %v", acc.CooldownUntil)
+		}
+	})
+
+	t.Run("requeue Redis error returns retry error instead of failing task", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		rawKey, _ := f.addKey(t, "keyA")
+		f.addAccount(t, "acc1", 1, "tok1")
+		if resp := f.fetchPhrase(t, rawKey); resp.StatusCode != http.StatusOK {
+			t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
+		}
+		srcFileID := f.storeFile(t, rawKey, []byte("pre-uploaded-source"))
+		resp := f.call(t, rawKey, voiceCreateRoute(SunoVoiceCreateParams{
+			FileID:              srcFileID,
+			VerificationFileURL: "https://cdn.example.com/slow-ver.wav",
+			PhraseID:            "phrase-1",
+			Name:                "Retry Voice",
+		}), http.MethodPost, "/v0/voices", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST /v0/voices: %d %s", resp.StatusCode, resp.Body)
+		}
+		taskID := uuid.MustParse(decodeVoiceBody(t, resp)["task_id"].(string))
+		p, _ := f.queue.popCreate()
+
+		f.queue.createErr = errors.New("redis connection refused")
+		if err := f.voiceUC.ProcessVoiceCreate(ctx, p); err == nil {
+			t.Fatal("ProcessVoiceCreate should return Redis enqueue error for Asynq retry")
+		}
+		if stored, _ := f.tasks.Get(ctx, taskID); stored.IsTerminal() {
+			t.Fatalf("voice task became terminal (%+v) on Redis enqueue error; want retryable", stored)
+		}
+	})
+
+	t.Run("bad verification_file_id prevents triggering file_url fetch and failed file short-circuits sibling wait", func(t *testing.T) {
+		f := newVoiceFixture(t)
+		rawKey, _ := f.addKey(t, "keyA")
+		f.addAccount(t, "acc1", 1, "tok1")
+		if resp := f.fetchPhrase(t, rawKey); resp.StatusCode != http.StatusOK {
+			t.Fatalf("phrase: %d %s", resp.StatusCode, resp.Body)
+		}
+
+		// 1. file_url paired with an unknown verification_file_id must fail 404
+		// BEFORE creating any SunoFile or queuing file:fetch.
+		badResp := f.call(t, rawKey, voiceCreateRoute(SunoVoiceCreateParams{
+			FileURL:            "https://cdn.example.com/src.mp3",
+			VerificationFileID: uuid.NewString(),
+			PhraseID:           "phrase-1",
+			Name:               "No Side Effects",
+		}), http.MethodPost, "/v0/voices", nil)
+		if badResp.StatusCode != http.StatusNotFound {
+			t.Fatalf("bad verification_file_id status = %d %s; want 404", badResp.StatusCode, badResp.Body)
+		}
+		if len(f.fileQueue.fetches) != 0 {
+			t.Fatalf("bad verification_file_id triggered %d file fetches; want 0", len(f.fileQueue.fetches))
+		}
+
+		// 2. When one file fails permanently while the sibling is still processing,
+		// loadVoiceCreateFiles cancels the sibling wait immediately rather than blocking for fileWaitWindow.
+		f.voiceUC.fileWaitWindow = 5 * time.Second
+		resp := f.call(t, rawKey, voiceCreateRoute(SunoVoiceCreateParams{
+			FileURL:             "https://cdn.example.com/missing-src.mp3",
+			VerificationFileURL: "https://cdn.example.com/slow-ver.wav",
+			PhraseID:            "phrase-1",
+			Name:                "Short Circuit",
+		}), http.MethodPost, "/v0/voices", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST /v0/voices: %d %s", resp.StatusCode, resp.Body)
+		}
+		taskID := uuid.MustParse(decodeVoiceBody(t, resp)["task_id"].(string))
+		f.fileFetcher.err = &SunoRemoteFetchError{Code: RemoteFetchNotFound, Message: "404"}
+		if err := f.fileUC.ProcessFetch(ctx, f.fileQueue.fetches[0]); err != nil {
+			t.Fatalf("ProcessFetch(fail src): %v", err)
+		}
+		p, _ := f.queue.popCreate()
+		start := time.Now()
+		if err := f.voiceUC.ProcessVoiceCreate(ctx, p); err != nil {
+			t.Fatalf("ProcessVoiceCreate: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+			t.Fatalf("ProcessVoiceCreate took %s despite immediate permanent failure on sibling; want fast short-circuit", elapsed)
+		}
+		stored, _ := f.tasks.Get(ctx, taskID)
+		if stored.Status != ClipUpstreamError || stored.ErrorStage != ClipErrStageFile {
+			t.Fatalf("stored task = %+v; want error/file", stored)
+		}
+	})
 }
 
 // A provider that cannot clone the voice (its language, say) ends the

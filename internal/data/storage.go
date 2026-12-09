@@ -1,12 +1,15 @@
 package data
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"net/url"
 	"path"
 	"strings"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/flymuxdotdev/suno2api-go/internal/pkg/secure"
+	"github.com/google/uuid"
 )
 
 const (
@@ -37,6 +41,7 @@ type storageBackend interface {
 	Stat(ctx context.Context, key string) (*biz.ObjectInfo, error)
 	Delete(ctx context.Context, key string) error
 	PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error)
+	isPublicRead() bool
 	Test(ctx context.Context) (bucketExists bool, err error)
 }
 
@@ -125,6 +130,13 @@ func configFingerprint(cfg biz.ObjectStorageConfig) string {
 	}
 	if cfg.CreateBucket {
 		_, _ = h.Write([]byte{1})
+	} else {
+		_, _ = h.Write([]byte{0})
+	}
+	if cfg.PublicRead {
+		_, _ = h.Write([]byte{1})
+	} else {
+		_, _ = h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -233,4 +245,83 @@ func (s *objectStore) PresignGet(ctx context.Context, key string, ttl time.Durat
 		return "", err
 	}
 	return b.PresignGet(ctx, key, ttl, filename)
+}
+
+func (s *objectStore) DownloadURL(ctx context.Context, key string, ttl time.Duration, filename string) (biz.ObjectDownloadURL, error) {
+	if ttl <= 0 || ttl > maxPresignTTL {
+		return biz.ObjectDownloadURL{}, fmt.Errorf("presign ttl must be in (0, %s]", maxPresignTTL)
+	}
+	b, err := s.active(ctx)
+	if err != nil {
+		return biz.ObjectDownloadURL{}, err
+	}
+	u, err := b.PresignGet(ctx, key, ttl, filename)
+	if err != nil {
+		return biz.ObjectDownloadURL{}, err
+	}
+	if b.isPublicRead() {
+		return biz.ObjectDownloadURL{URL: u}, nil
+	}
+	exp := time.Now().UTC().Add(ttl)
+	return biz.ObjectDownloadURL{URL: u, ExpiresAt: &exp}, nil
+}
+
+const publicReadProbePayload = "suno2api-public-read-probe"
+
+// probePublicReadRoundTrip uploads a tiny probe object, verifies that the
+// unsigned URL returned by PresignGet is anonymously readable with matching
+// bytes, and removes the probe object afterwards.
+func probePublicReadRoundTrip(ctx context.Context, b storageBackend, client *http.Client) error {
+	probeKey := "_suno2api_probe/" + uuid.NewString()
+	bodyBytes := []byte(publicReadProbePayload)
+	if _, err := b.Put(ctx, probeKey, bytes.NewReader(bodyBytes), int64(len(bodyBytes)), "text/plain"); err != nil {
+		return fmt.Errorf("public read probe put failed: %w", err)
+	}
+	defer func() {
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = b.Delete(dctx, probeKey)
+	}()
+
+	probeURL, err := b.PresignGet(ctx, probeKey, time.Minute, "")
+	if err != nil {
+		return fmt.Errorf("public read probe build URL failed: %w", err)
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
+	if err != nil {
+		return fmt.Errorf("%w: public read probe URL invalid: %v", biz.ErrObjectStorageInvalidConfig, err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("%w: public read probe: %v", biz.ErrObjectStorageTimeout, err)
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) {
+			if netErr.Timeout() {
+				return fmt.Errorf("%w: public read probe: %v", biz.ErrObjectStorageTimeout, err)
+			}
+			return fmt.Errorf("%w: public read probe: %v", biz.ErrObjectStorageUnreachable, err)
+		}
+		return fmt.Errorf("%w: public read probe: %v", biz.ErrObjectStorageUnreachable, err)
+	}
+	defer resp.Body.Close()
+	got, rerr := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if rerr != nil {
+		return fmt.Errorf("public read probe read failed: %w", rerr)
+	}
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("%w: public read probe HTTP %d", biz.ErrObjectStorageAccessDenied, resp.StatusCode)
+	case resp.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("%w: public read probe HTTP 404 (check bucket_lookup or public_endpoint)", biz.ErrObjectStorageInvalidConfig)
+	case resp.StatusCode < 200 || resp.StatusCode >= 300:
+		return fmt.Errorf("public read probe HTTP %d", resp.StatusCode)
+	case string(got) != publicReadProbePayload:
+		return fmt.Errorf("%w: public read probe returned unexpected body", biz.ErrObjectStorageInvalidConfig)
+	}
+	return nil
 }

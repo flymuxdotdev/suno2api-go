@@ -521,6 +521,103 @@ func TestCleanSunoFileName(t *testing.T) {
 	}
 }
 
+func TestFileCreateFromURLForKeyAndWaitForReady(t *testing.T) {
+	ctx := context.Background()
+	f := newFileFixture(t)
+	f.uc.waitPollInterval = time.Millisecond
+
+	// 1. Operation-specific maxBytes is enforced by ProcessFetch.
+	keyID := uuid.New()
+	file, err := f.uc.CreateFromURLForKey(ctx, keyID, "https://cdn.example.com/score.mid?sig=secret", SunoMIDIUploadMaxBytes)
+	if err != nil {
+		t.Fatalf("CreateFromURLForKey: %v", err)
+	}
+	if file.Status != SunoFileProcessing || file.Source != SunoFileSourceURL || file.SourceHost != "cdn.example.com" {
+		t.Fatalf("file = %+v; want processing url from cdn.example.com", file)
+	}
+	if len(f.queue.fetches) != 1 || f.queue.fetches[0].MaxBytes != SunoMIDIUploadMaxBytes {
+		t.Fatalf("queued fetches = %+v; want MaxBytes=%d", f.queue.fetches, SunoMIDIUploadMaxBytes)
+	}
+
+	// Still processing when WaitForReady times out.
+	if _, err := f.uc.WaitForReady(ctx, file.ID.String(), 3*time.Millisecond); !errors.Is(err, ErrSunoFileStillProcessing) {
+		t.Fatalf("WaitForReady(processing) = %v; want ErrSunoFileStillProcessing", err)
+	}
+
+	// Exceeding MaxBytes marks the file failed and WaitForReady surfaces SunoFileFailedError.
+	f.fetcher.data = make([]byte, SunoMIDIUploadMaxBytes+1)
+	if err := f.uc.ProcessFetch(ctx, f.queue.fetches[0]); err != nil {
+		t.Fatalf("ProcessFetch(too large): %v", err)
+	}
+	_, err = f.uc.WaitForReady(ctx, file.ID.String(), 10*time.Millisecond)
+	var failed *SunoFileFailedError
+	if !errors.As(err, &failed) || failed.Code != RemoteFetchTooLarge {
+		t.Fatalf("WaitForReady(error) = %v; want SunoFileFailedError(%s)", err, RemoteFetchTooLarge)
+	}
+
+	// 2. Processing -> ready transition observed within the WaitForReady poll window.
+	f.fetcher.data = []byte("MThd-midi")
+	file2, err := f.uc.CreateFromURLForKey(ctx, keyID, "https://cdn.example.com/ok.mid", SunoMIDIUploadMaxBytes)
+	if err != nil {
+		t.Fatalf("CreateFromURLForKey(2): %v", err)
+	}
+	payload2 := f.queue.fetches[1]
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		_ = f.uc.ProcessFetch(context.Background(), payload2)
+	}()
+	ready, err := f.uc.WaitForReady(ctx, file2.ID.String(), 200*time.Millisecond)
+	if err != nil || ready == nil || ready.Status != SunoFileReady || ready.Size != int64(len("MThd-midi")) {
+		t.Fatalf("WaitForReady(transition) = %+v, %v; want ready file", ready, err)
+	}
+
+	// 3. Unknown ID returns ErrSunoFileNotFound.
+	if _, err := f.uc.WaitForReady(ctx, uuid.NewString(), 5*time.Millisecond); !errors.Is(err, ErrSunoFileNotFound) {
+		t.Fatalf("WaitForReady(missing) = %v; want ErrSunoFileNotFound", err)
+	}
+}
+
+type hookRemoteFetcher struct {
+	onFetch func(ctx context.Context, dst ObjectStore, key string) (*SunoRemoteFile, error)
+}
+
+func (h *hookRemoteFetcher) FetchToStore(ctx context.Context, _ string, _ int64, dst ObjectStore, key string) (*SunoRemoteFile, error) {
+	return h.onFetch(ctx, dst, key)
+}
+
+// DiscardNew revokes processing status before deleting storage/DB so a racing
+// ProcessFetch cannot promote the file to ready and leave an orphaned object.
+func TestDiscardNewPreventsOrphanObjectWhenFetchRaces(t *testing.T) {
+	ctx := context.Background()
+	f := newFileFixture(t)
+	f.uc.fetcher = &hookRemoteFetcher{
+		onFetch: func(ctx context.Context, dst ObjectStore, key string) (*SunoRemoteFile, error) {
+			data := []byte("raced-bytes")
+			if _, err := dst.Put(ctx, key, bytes.NewReader(data), int64(len(data)), "application/octet-stream"); err != nil {
+				return nil, err
+			}
+			// Simulate DiscardNew running after bytes are written but before
+			// ProcessFetch calls UpdateStatus(processing -> ready).
+			f.uc.DiscardNew(ctx, f.repo.files[f.queue.fetches[0].FileID])
+			return &SunoRemoteFile{Filename: "raced.mp3", Size: int64(len(data))}, nil
+		},
+	}
+
+	file, err := f.uc.CreateFromURLForKey(ctx, uuid.New(), "https://cdn.example.com/raced.mp3", SunoFileMaxBytes)
+	if err != nil {
+		t.Fatalf("CreateFromURLForKey: %v", err)
+	}
+	if err := f.uc.ProcessFetch(ctx, f.queue.fetches[0]); err != nil {
+		t.Fatalf("ProcessFetch: %v", err)
+	}
+	if _, err := f.repo.Get(ctx, file.ID); !errors.Is(err, ErrSunoFileNotFound) {
+		t.Fatalf("discarded file row still exists: %v", err)
+	}
+	if _, err := f.store.Stat(ctx, file.ObjectKey); !errors.Is(err, ErrObjectNotFound) {
+		t.Fatalf("raced object %s leaked in ObjectStore: %v", file.ObjectKey, err)
+	}
+}
+
 func TestFileErrorsHaveV0Codes(t *testing.T) {
 	resp := fileErrorResponse("r1", ErrSunoFileNotFound)
 	if resp.StatusCode != http.StatusNotFound || !bytes.Contains(resp.Body, []byte(`"file_not_found"`)) {

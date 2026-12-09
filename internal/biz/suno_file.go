@@ -90,7 +90,31 @@ var (
 	ErrSunoFileSourceRequired = kerrors.BadRequest("INVALID_REQUEST", `send a file as the multipart part "file" or a file_url`)
 	// ErrSunoFileUploadCut is an upload whose body stopped short.
 	ErrSunoFileUploadCut = kerrors.BadRequest("INVALID_REQUEST", "the upload was cut short")
+	// ErrSunoFileStillProcessing is returned by WaitForReady when a file_url
+	// download is still in flight after the caller's short wait window.
+	ErrSunoFileStillProcessing = errors.New("file download is still in progress")
 )
+
+// SunoFileFailedError reports that a file_url download ended in error.
+type SunoFileFailedError struct {
+	Code    string
+	Message string
+}
+
+func (e *SunoFileFailedError) Error() string {
+	code := strings.TrimSpace(e.Code)
+	msg := strings.TrimSpace(e.Message)
+	switch {
+	case code != "" && msg != "":
+		return code + ": " + msg
+	case msg != "":
+		return msg
+	case code != "":
+		return code
+	default:
+		return "file_failed: the file could not be downloaded"
+	}
+}
 
 // SunoFile is a file kept in the gateway's object storage.
 type SunoFile struct {
@@ -151,6 +175,7 @@ type SunoFileRepo interface {
 type SunoFileFetchPayload struct {
 	FileID     uuid.UUID `json:"file_id"`
 	URL        string    `json:"url"`
+	MaxBytes   int64     `json:"max_bytes,omitempty"`
 	DeadlineAt time.Time `json:"deadline_at"`
 }
 
@@ -212,14 +237,17 @@ type SunoFileCreateInput struct {
 
 // SunoFileUsecase manages files.
 type SunoFileUsecase struct {
-	repo    SunoFileRepo
-	store   ObjectStore
-	queue   SunoFileQueue
-	fetcher SunoRemoteFetcher
-	keys    *SunoAPIKeyUsecase
-	tuning  SunoTuningSource
-	now     func() time.Time
+	repo             SunoFileRepo
+	store            ObjectStore
+	queue            SunoFileQueue
+	fetcher          SunoRemoteFetcher
+	keys             *SunoAPIKeyUsecase
+	tuning           SunoTuningSource
+	now              func() time.Time
+	waitPollInterval time.Duration
 }
+
+const defaultSunoFileWaitPollInterval = 300 * time.Millisecond
 
 // NewSunoFileUsecase creates a SunoFileUsecase.
 func NewSunoFileUsecase(repo SunoFileRepo, store ObjectStore, queue SunoFileQueue, fetcher SunoRemoteFetcher, keys *SunoAPIKeyUsecase, tuning SunoTuningSource) *SunoFileUsecase {
@@ -261,9 +289,69 @@ func (uc *SunoFileUsecase) Create(ctx context.Context, bearer string, in SunoFil
 	case in.Body != nil:
 		return uc.createUploaded(ctx, f, in)
 	case strings.TrimSpace(in.URL) != "":
-		return uc.createFromURL(ctx, f, in.URL)
+		return uc.createFromURL(ctx, f, in.URL, SunoFileMaxBytes)
 	default:
 		return nil, ErrSunoFileSourceRequired
+	}
+}
+
+// CreateFromURLForKey records a processing file for an already-authenticated
+// API key and enqueues TaskSunoFileFetch on the dedicated files queue with an
+// operation-specific maxBytes cap (bounded by SunoFileMaxBytes).
+func (uc *SunoFileUsecase) CreateFromURLForKey(ctx context.Context, keyID uuid.UUID, rawURL string, maxBytes int64) (*SunoFile, error) {
+	if uc.store == nil || uc.repo == nil {
+		return nil, ErrSunoFileStorage
+	}
+	if maxBytes <= 0 || maxBytes > SunoFileMaxBytes {
+		maxBytes = SunoFileMaxBytes
+	}
+	now := uc.now()
+	f := &SunoFile{
+		ID:             uuid.New(),
+		CreatedByKeyID: keyID,
+		ObjectKey:      "",
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	f.ObjectKey = SunoFileObjectKey(f.ID)
+	return uc.createFromURL(ctx, f, rawURL, maxBytes)
+}
+
+// DiscardNew best-effort cancels and removes a newly created file when the
+// caller fails to enqueue the downstream operation that created it.
+//
+// It revokes the processing state in Postgres BEFORE deleting the object so a
+// concurrently running ProcessFetch cannot write bytes and promote the row to
+// ready in between object deletion and row deletion (which would leak an
+// untracked object in ObjectStore). If ProcessFetch writes after the status is
+// revoked, its conditional UpdateStatus(processing -> ready) returns false and
+// ProcessFetch deletes the object itself.
+func (uc *SunoFileUsecase) DiscardNew(ctx context.Context, f *SunoFile) {
+	if uc == nil || f == nil {
+		return
+	}
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	code := "discarded"
+	msg := "discarded before operation was enqueued"
+	if uc.repo != nil {
+		if _, err := uc.repo.UpdateStatus(dctx, f.ID, SunoFileProcessing, SunoFileUpdate{
+			Status:       SunoFileError,
+			ErrorCode:    &code,
+			ErrorMessage: &msg,
+		}); err != nil {
+			log.Warn("suno file discard could not revoke processing status", "file_id", f.ID, "err", err)
+			return
+		}
+	}
+	if err := uc.deleteObjectsErr(dctx, f); err != nil {
+		log.Warn("suno file discard could not delete object", "file_id", f.ID, "err", err)
+		return
+	}
+	if uc.repo != nil {
+		if err := uc.repo.Delete(dctx, f.ID); err != nil {
+			log.Warn("suno file discard could not delete record", "file_id", f.ID, "err", err)
+		}
 	}
 }
 
@@ -390,13 +478,16 @@ func isUploadTooLarge(err error) bool {
 	return errors.As(err, &maxErr)
 }
 
-func (uc *SunoFileUsecase) createFromURL(ctx context.Context, f *SunoFile, rawURL string) (*SunoFile, error) {
+func (uc *SunoFileUsecase) createFromURL(ctx context.Context, f *SunoFile, rawURL string, maxBytes int64) (*SunoFile, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if msg := ValidateSunoFileURL(rawURL); msg != "" {
 		return nil, kerrors.BadRequest("INVALID_REQUEST", msg)
 	}
 	if uc.queue == nil || uc.fetcher == nil {
 		return nil, kerrors.ServiceUnavailable("FILE_FETCH_UNAVAILABLE", "Downloading a file_url needs the task queue, which is not configured")
+	}
+	if maxBytes <= 0 || maxBytes > SunoFileMaxBytes {
+		maxBytes = SunoFileMaxBytes
 	}
 	u, _ := url.Parse(rawURL)
 	f.Status, f.Source = SunoFileProcessing, SunoFileSourceURL
@@ -406,7 +497,12 @@ func (uc *SunoFileUsecase) createFromURL(ctx context.Context, f *SunoFile, rawUR
 		return nil, err
 	}
 	// Fetched at once: a link may be short-lived.
-	if err := uc.queue.EnqueueFileFetch(ctx, SunoFileFetchPayload{FileID: f.ID, URL: rawURL, DeadlineAt: uc.now().Add(SunoFileFetchDeadline)}); err != nil {
+	if err := uc.queue.EnqueueFileFetch(ctx, SunoFileFetchPayload{
+		FileID:     f.ID,
+		URL:        rawURL,
+		MaxBytes:   maxBytes,
+		DeadlineAt: uc.now().Add(SunoFileFetchDeadline),
+	}); err != nil {
 		log.Error("suno file fetch could not be queued", "file_id", f.ID, "host", f.SourceHost, "err", err)
 		_ = uc.repo.Delete(context.WithoutCancel(ctx), f.ID)
 		return nil, kerrors.ServiceUnavailable("FILE_FETCH_UNAVAILABLE", "The download could not be queued")
@@ -458,6 +554,64 @@ func (uc *SunoFileUsecase) Resolve(ctx context.Context, rawID string) (*SunoFile
 		log.Warn("suno file use could not be recorded", "file_id", f.ID, "err", err)
 	}
 	return f, nil
+}
+
+// WaitForReady inspects a file for a background task, polling briefly while it
+// is still downloading from a file_url. It returns:
+//   - (file, nil) when the file is ready (recording the use);
+//   - (file, *SunoFileFailedError) when the download failed permanently;
+//   - (file, ErrSunoFileStillProcessing) when the file is still downloading
+//     after maxWait has elapsed;
+//   - (nil, ErrSunoFileNotFound) when the file does not exist or was deleted.
+func (uc *SunoFileUsecase) WaitForReady(ctx context.Context, rawID string, maxWait time.Duration) (*SunoFile, error) {
+	if uc.repo == nil {
+		return nil, ErrSunoFileStorage
+	}
+	id, err := uuid.Parse(strings.TrimSpace(rawID))
+	if err != nil {
+		return nil, ErrSunoFileNotFound
+	}
+	poll := uc.waitPollInterval
+	if poll <= 0 {
+		poll = defaultSunoFileWaitPollInterval
+	}
+	var deadline time.Time
+	if maxWait > 0 {
+		deadline = time.Now().Add(maxWait)
+	}
+	for {
+		f, gerr := uc.repo.Get(ctx, id)
+		if gerr != nil {
+			return nil, gerr
+		}
+		switch f.Status {
+		case SunoFileReady:
+			if terr := uc.repo.TouchUsed(ctx, f.ID, uc.now(), sunoFileTouchInterval); terr != nil {
+				log.Warn("suno file use could not be recorded", "file_id", f.ID, "err", terr)
+			}
+			return f, nil
+		case SunoFileError:
+			return f, &SunoFileFailedError{Code: f.ErrorCode, Message: f.ErrorMessage}
+		}
+		if maxWait <= 0 {
+			return f, ErrSunoFileStillProcessing
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return f, ErrSunoFileStillProcessing
+		}
+		sleep := poll
+		if remaining < sleep {
+			sleep = remaining
+		}
+		timer := time.NewTimer(sleep)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 // StatFile checks that a ready file's bytes exist in storage.
@@ -534,7 +688,11 @@ func (uc *SunoFileUsecase) ProcessFetch(ctx context.Context, p SunoFileFetchPayl
 		uc.fail(ctx, f, RemoteFetchTimeout, "the link could not be downloaded in time")
 		return nil
 	}
-	got, ferr := uc.fetcher.FetchToStore(ctx, p.URL, SunoFileMaxBytes, uc.store, f.ObjectKey)
+	maxBytes := p.MaxBytes
+	if maxBytes <= 0 || maxBytes > SunoFileMaxBytes {
+		maxBytes = SunoFileMaxBytes
+	}
+	got, ferr := uc.fetcher.FetchToStore(ctx, p.URL, maxBytes, uc.store, f.ObjectKey)
 	if ferr != nil {
 		var fe *SunoRemoteFetchError
 		if errors.As(ferr, &fe) && !fe.Temporary {
@@ -672,25 +830,52 @@ func CleanSunoFileName(name string) string {
 // ValidateSunoFileURL returns why rawURL cannot be fetched, or "". Whether
 // its address may be reached is decided when it is dialled.
 func ValidateSunoFileURL(rawURL string) string {
+	return ValidateSunoFileURLField("file_url", rawURL)
+}
+
+// ValidateSunoFileURLField validates a named URL field (e.g. "file_url" or
+// "verification_file_url") and returns a client-facing error message or "".
+func ValidateSunoFileURLField(field, rawURL string) string {
+	if field == "" {
+		field = "file_url"
+	}
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
-		return "file_url is required"
+		return field + " is required"
 	}
 	if len(rawURL) > sunoFileURLMaxLength {
-		return fmt.Sprintf("file_url must be at most %d characters", sunoFileURLMaxLength)
+		return fmt.Sprintf("%s must be at most %d characters", field, sunoFileURLMaxLength)
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return "file_url is not a valid URL"
+		return field + " is not a valid URL"
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return "file_url must use http or https"
+		return field + " must use http or https"
 	}
 	if u.Hostname() == "" {
-		return "file_url must name a host"
+		return field + " must name a host"
 	}
 	if u.User != nil {
-		return "file_url must not carry a user name or password"
+		return field + " must not carry a user name or password"
 	}
 	return ""
+}
+
+// ValidateSunoFileRef enforces that exactly one of idField or urlField is set
+// and validates URL syntax when urlField is provided.
+func ValidateSunoFileRef(idField, urlField, rawID, rawURL string) (fileID, fileURL, errMsg string) {
+	fileID = strings.TrimSpace(rawID)
+	fileURL = strings.TrimSpace(rawURL)
+	switch {
+	case fileID != "" && fileURL != "":
+		return "", "", "provide either " + idField + " or " + urlField + ", not both"
+	case fileID == "" && fileURL == "":
+		return "", "", "either " + idField + " or " + urlField + " is required"
+	case fileURL != "":
+		if msg := ValidateSunoFileURLField(urlField, fileURL); msg != "" {
+			return "", "", msg
+		}
+	}
+	return fileID, fileURL, ""
 }

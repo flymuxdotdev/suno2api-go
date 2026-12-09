@@ -27,6 +27,7 @@ const BASE_SETTINGS: ObjectStorageSettings = {
   bucketLookup: 'auto',
   keyPrefix: 'suno/',
   createBucket: true,
+  publicRead: false,
 }
 
 describe('ObjectStorageSettingsForm', () => {
@@ -124,7 +125,9 @@ describe('ObjectStorageSettingsForm', () => {
     await expect
       .element(screen.getByText('Region', { exact: true }))
       .not.toBeInTheDocument()
-    await expect.element(screen.getByText('Download domain')).toBeVisible()
+    await expect
+      .element(screen.getByText('Download domain', { exact: true }))
+      .toBeVisible()
     await expect.element(screen.getByText('Upload endpoint URL')).toBeVisible()
 
     const testBtn = screen.getByRole('button', { name: 'Test connection' })
@@ -187,6 +190,7 @@ describe('ObjectStorageSettingsForm', () => {
       bucketLookup: 'auto',
       keyPrefix: '',
       createBucket: false,
+      publicRead: false,
     }
     const screen = await render(
       withQueryClient(
@@ -201,7 +205,10 @@ describe('ObjectStorageSettingsForm', () => {
       screen.getByLabelText('Download domain'),
       'https://cdn.qiniu-example.com'
     )
-    await userEvent.type(screen.getByLabelText('Bucket'), 'qiniu-bucket')
+    await userEvent.type(
+      screen.getByLabelText('Bucket', { exact: true }),
+      'qiniu-bucket'
+    )
     await userEvent.type(screen.getByLabelText('Access key'), 'qiniu-ak')
     await userEvent.type(
       screen.getByPlaceholder('Enter the secret key'),
@@ -224,6 +231,38 @@ describe('ObjectStorageSettingsForm', () => {
       accessKey: 'qiniu-ak',
       secretKey: 'qiniu-sk',
       createBucket: false,
+      publicRead: false,
+    })
+  })
+
+  it('allows toggling Public bucket and testing without re-entering secretKey', async () => {
+    const qiniuSettings: ObjectStorageSettings = {
+      ...BASE_SETTINGS,
+      provider: 'qiniu_kodo',
+      endpoint: '',
+      publicEndpoint: 'https://cdn.qiniu-example.com',
+      region: '',
+      bucket: 'qiniu-bucket',
+      createBucket: false,
+      publicRead: false,
+    }
+    const screen = await render(
+      withQueryClient(
+        <ObjectStorageSettingsForm settings={qiniuSettings} readOnly={false} />
+      )
+    )
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Public bucket' }))
+    const testBtn = screen.getByRole('button', { name: 'Test connection' })
+    await expect.element(testBtn).toBeEnabled()
+    await userEvent.click(testBtn)
+
+    await vi.waitFor(() =>
+      expect(sdk.testObjectStorageSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.testObjectStorageSettings.mock.calls[0][0].body).toMatchObject({
+      provider: 'qiniu_kodo',
+      publicRead: true,
     })
   })
 })

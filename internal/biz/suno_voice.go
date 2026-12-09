@@ -379,15 +379,17 @@ type SunoVoicePhraseRecord struct {
 
 // SunoVoiceCreateParams are the options of POST /v0/voices.
 type SunoVoiceCreateParams struct {
-	FileID             string
-	VerificationFileID string
-	PhraseID           string
-	Name               string
-	Description        string
-	VocalStartS        float64
-	VocalEndS          float64
-	UserInputStyles    string
-	SingerSkillLevel   string
+	FileID              string
+	FileURL             string
+	VerificationFileID  string
+	VerificationFileURL string
+	PhraseID            string
+	Name                string
+	Description         string
+	VocalStartS         float64
+	VocalEndS           float64
+	UserInputStyles     string
+	SingerSkillLevel    string
 }
 
 // SunoVoiceFromAudioParams are the options of POST /v0/voices/from-audio.
@@ -453,49 +455,26 @@ func VoiceClipSampleKey(voiceID, runID uuid.UUID) string {
 }
 
 // SunoVoiceCreatePayload is the Asynq payload for TaskSunoVoiceCreate.
-// Audio bytes live in ObjectStore (never Redis) under the pending keys.
+// Audio bytes live in ObjectStore (never Redis) under the suno_files entries
+// referenced by SourceFileID and VerificationFileID.
 type SunoVoiceCreatePayload struct {
-	TaskID                uuid.UUID  `json:"task_id"`
-	RequestID             string     `json:"request_id"`
-	APIKeyID              uuid.UUID  `json:"api_key_id"`
-	APIKeyName            string     `json:"api_key_name"`
-	GroupID               *uuid.UUID `json:"group_id,omitempty"`
-	PhraseID              string     `json:"phrase_id"`
-	Name                  string     `json:"name"`
-	Description           string     `json:"description,omitempty"`
-	UserInputStyles       string     `json:"user_input_styles,omitempty"`
-	SingerSkillLevel      string     `json:"singer_skill_level,omitempty"`
-	SourceUploadObjectKey string     `json:"source_upload_object_key"`
-	SourceExtension       string     `json:"source_extension"`
-	SampleObjectKey       string     `json:"sample_object_key"`
-	VerificationObjectKey string     `json:"verification_object_key"`
-	VocalStartS           float64    `json:"vocal_start_s"`
-	VocalEndS             float64    `json:"vocal_end_s"`
-	StartedAt             time.Time  `json:"started_at"`
-	Attempt               int        `json:"attempt"`
-	DeadlineAt            time.Time  `json:"deadline_at"`
-}
-
-// VoicePendingUploadKey returns the temporary ObjectStore key holding the
-// source recording bytes waiting to be uploaded to Suno.
-func VoicePendingUploadKey(taskID uuid.UUID, ext string) string {
-	ext = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
-	if ext == "" {
-		ext = "wav"
-	}
-	return "voices/pending/" + taskID.String() + "/upload." + ext
-}
-
-// VoicePendingSampleKey returns the temporary ObjectStore key holding the
-// 44.1 kHz WAV sample slice of a source recording before Suno assigns its ID.
-func VoicePendingSampleKey(taskID uuid.UUID) string {
-	return "voices/pending/" + taskID.String() + "/sample.wav"
-}
-
-// VoicePendingVerificationKey returns the temporary ObjectStore key holding
-// the 44.1 kHz WAV verification phrase recording waiting to be uploaded.
-func VoicePendingVerificationKey(taskID uuid.UUID) string {
-	return "voices/pending/" + taskID.String() + "/verification.wav"
+	TaskID             uuid.UUID  `json:"task_id"`
+	RequestID          string     `json:"request_id"`
+	APIKeyID           uuid.UUID  `json:"api_key_id"`
+	APIKeyName         string     `json:"api_key_name"`
+	GroupID            *uuid.UUID `json:"group_id,omitempty"`
+	PhraseID           string     `json:"phrase_id"`
+	Name               string     `json:"name"`
+	Description        string     `json:"description,omitempty"`
+	UserInputStyles    string     `json:"user_input_styles,omitempty"`
+	SingerSkillLevel   string     `json:"singer_skill_level,omitempty"`
+	SourceFileID       uuid.UUID  `json:"source_file_id"`
+	VerificationFileID uuid.UUID  `json:"verification_file_id"`
+	VocalStartS        float64    `json:"vocal_start_s"`
+	VocalEndS          float64    `json:"vocal_end_s"`
+	StartedAt          time.Time  `json:"started_at"`
+	Attempt            int        `json:"attempt"`
+	DeadlineAt         time.Time  `json:"deadline_at"`
 }
 
 // What a rebuild is for (SunoVoiceBindPayload.Kind).

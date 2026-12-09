@@ -924,17 +924,20 @@ func (uc *SunoGatewayUsecase) presignDownload(
 	objKey, clipID, title, ext string,
 ) (*V0AudioDownloadResponse, error) {
 	filename := sanitizeFilename(title, clipID) + "." + ext
-	u, err := store.PresignGet(ctx, objKey, sunoPresignTTL, filename)
+	dl, err := ResolveDownloadURL(ctx, store, uc.now(), objKey, sunoPresignTTL, filename)
 	if err != nil {
 		return nil, err
 	}
-	exp := uc.now().Add(sunoPresignTTL).UTC().Format(time.RFC3339)
-	return &V0AudioDownloadResponse{
-		Status:    "ok",
-		Format:    ext,
-		URL:       &u,
-		ExpiresAt: &exp,
-	}, nil
+	resp := &V0AudioDownloadResponse{
+		Status: "ok",
+		Format: ext,
+		URL:    &dl.URL,
+	}
+	if dl.ExpiresAt != nil {
+		exp := dl.ExpiresAt.UTC().Format(time.RFC3339)
+		resp.ExpiresAt = &exp
+	}
+	return resp, nil
 }
 
 func v0DownloadJSONResponse(reqID string, dl *V0AudioDownloadResponse) *SunoGatewayResponse {

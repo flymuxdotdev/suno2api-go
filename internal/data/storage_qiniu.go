@@ -19,7 +19,6 @@ import (
 	qiniuclient "github.com/qiniu/go-sdk/v7/client"
 	"github.com/qiniu/go-sdk/v7/storage"
 	"github.com/qiniu/go-sdk/v7/storagev2/credentials"
-	"github.com/qiniu/go-sdk/v7/storagev2/downloader"
 	httpclient "github.com/qiniu/go-sdk/v7/storagev2/http_client"
 	"github.com/qiniu/go-sdk/v7/storagev2/objects"
 	"github.com/qiniu/go-sdk/v7/storagev2/region"
@@ -50,26 +49,22 @@ type qiniuBackendOptions struct {
 // qiniuKodoBackend implements storageBackend using Qiniu's official Go SDK v7
 // (storagev2):
 //   - Put: UploadManager (form upload + resumable upload v2 against up hosts)
-//   - Open: signed origin/IO download (region.IoSrc from UC /v4/query, falling
-//     back to publicEndpoint only when UC reports no origin download hosts)
+//   - Open / PresignGet: official MakePrivateURLv2 / auth.Credentials signing
+//     on the bound download domain (publicEndpoint)
 //   - Stat / Delete / Test: ObjectsManager (rs / rsf hosts from UC /v4/query)
-//   - PresignGet: official MakePrivateURLv2 / auth.Credentials signing on the
-//     bound CDN/download domain (publicEndpoint)
 type qiniuKodoBackend struct {
-	httpClient          *http.Client
-	mac                 *auth.Credentials
-	creds               credentials.CredentialsProvider
-	bucketQuery         region.BucketRegionsQuery
-	objectsMgr          *objects.ObjectsManager
-	bucketObj           *objects.Bucket
-	uploadMgr           *uploader.UploadManager
-	uploadRegion        region.RegionsProvider // non-nil when user configures an explicit upload endpoint
-	publicURL           *url.URL               // required bound CDN / download domain
-	useInsecureProtocol bool
-	bucket              string
-	prefix              string
-	accessKey           string
-	now                 func() time.Time
+	httpClient   *http.Client
+	mac          *auth.Credentials
+	creds        credentials.CredentialsProvider
+	objectsMgr   *objects.ObjectsManager
+	bucketObj    *objects.Bucket
+	uploadMgr    *uploader.UploadManager
+	uploadRegion region.RegionsProvider // non-nil when user configures an explicit upload endpoint
+	publicURL    *url.URL               // required bound download domain
+	publicRead   bool
+	bucket       string
+	prefix       string
+	now          func() time.Time
 }
 
 func buildQiniuKodoBackend(cfg biz.ObjectStorageConfig) (*qiniuKodoBackend, error) {
@@ -154,20 +149,18 @@ func newQiniuKodoBackend(cfg biz.ObjectStorageConfig, opt qiniuBackendOptions) (
 	})
 
 	return &qiniuKodoBackend{
-		httpClient:          httpClt,
-		mac:                 mac,
-		creds:               creds,
-		bucketQuery:         bucketQuery,
-		objectsMgr:          objectsMgr,
-		bucketObj:           objectsMgr.Bucket(bucket),
-		uploadMgr:           uploadMgr,
-		uploadRegion:        uploadRegion,
-		publicURL:           pub,
-		useInsecureProtocol: opt.useInsecureProtocol,
-		bucket:              bucket,
-		prefix:              cfg.KeyPrefix,
-		accessKey:           cfg.AccessKey,
-		now:                 nowFn,
+		httpClient:   httpClt,
+		mac:          mac,
+		creds:        creds,
+		objectsMgr:   objectsMgr,
+		bucketObj:    objectsMgr.Bucket(bucket),
+		uploadMgr:    uploadMgr,
+		uploadRegion: uploadRegion,
+		publicURL:    pub,
+		publicRead:   cfg.PublicRead,
+		bucket:       bucket,
+		prefix:       cfg.KeyPrefix,
+		now:          nowFn,
 	}, nil
 }
 
@@ -237,90 +230,18 @@ func (b *qiniuKodoBackend) Put(ctx context.Context, key string, r io.Reader, siz
 	}, nil
 }
 
-// originDownloadDomains queries Qiniu UC (cached by BucketRegionsQuery) for the
-// bucket's official origin download (io_src) hosts so server-side Open reads
-// directly from Kodo origin instead of depending on an external CDN domain.
-func (b *qiniuKodoBackend) originDownloadDomains(ctx context.Context) ([]string, error) {
-	regions, err := b.bucketQuery.Query(b.accessKey, b.bucket).GetRegions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var domains []string
-	for _, r := range regions {
-		if r == nil {
-			continue
-		}
-		domains = append(domains, r.IoSrc.Preferred...)
-		domains = append(domains, r.IoSrc.Alternative...)
-	}
-	return domains, nil
-}
-
 func (b *qiniuKodoBackend) Open(ctx context.Context, key string) (io.ReadCloser, error) {
-	fullKey, err := joinObjectKey(b.prefix, key)
+	// Read through the configured download domain (publicEndpoint) instead of
+	// Qiniu's io_src origin hosts, which enforce a strict short expiry window
+	// (RequestExpiresTooSkewed) unsuitable for slow or large streaming reads.
+	signedURL, err := b.PresignGet(ctx, key, time.Hour, "")
 	if err != nil {
 		return nil, err
 	}
-
-	originDomains, originErr := b.originDownloadDomains(ctx)
-	if originErr == nil && len(originDomains) > 0 {
-		urlsProvider := downloader.SignURLsProvider(
-			downloader.NewStaticDomainBasedURLsProvider(originDomains),
-			downloader.NewCredentialsSigner(b.creds),
-			&downloader.SignOptions{TTL: 15 * time.Minute},
-		)
-		urlsIter, iterErr := urlsProvider.GetURLsIter(ctx, fullKey, &downloader.GenerateOptions{
-			BucketName:          b.bucket,
-			UseInsecureProtocol: b.useInsecureProtocol,
-		})
-		if iterErr != nil {
-			return nil, sanitizeQiniuURLErr(iterErr)
-		}
-		return b.openFromURLsIter(ctx, urlsIter, true)
-	}
-
-	// Fallback to the configured download domain only when UC reports no io_src
-	// origin domains (or fails to resolve regions for a private setup).
-	signedURL, err := b.PresignGet(ctx, key, 15*time.Minute, "")
-	if err != nil {
-		return nil, err
-	}
-	return b.openSignedURL(ctx, signedURL, false)
+	return b.openSignedURL(ctx, signedURL)
 }
 
-func (b *qiniuKodoBackend) openFromURLsIter(ctx context.Context, urlsIter downloader.URLsIter, fromOrigin bool) (io.ReadCloser, error) {
-	var lastErr error
-	for {
-		var u url.URL
-		ok, err := urlsIter.Peek(&u)
-		if err != nil {
-			return nil, sanitizeQiniuURLErr(err)
-		}
-		if !ok {
-			break
-		}
-		urlsIter.Next()
-
-		rc, err := b.openSignedURL(ctx, u.String(), fromOrigin)
-		if err == nil {
-			return rc, nil
-		}
-		if errors.Is(err, biz.ErrObjectNotFound) {
-			return nil, err
-		}
-		var httpErr *qiniuHTTPError
-		if errors.As(err, &httpErr) && httpErr.status >= 400 && httpErr.status < 500 {
-			return nil, err
-		}
-		lastErr = err
-	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
-	return nil, errors.New("data: qiniu_kodo no origin download host available")
-}
-
-func (b *qiniuKodoBackend) openSignedURL(ctx context.Context, signedURL string, fromOrigin bool) (io.ReadCloser, error) {
+func (b *qiniuKodoBackend) openSignedURL(ctx context.Context, signedURL string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, signedURL, nil)
 	if err != nil {
 		return nil, sanitizeQiniuURLErr(err)
@@ -334,7 +255,7 @@ func (b *qiniuKodoBackend) openSignedURL(ctx context.Context, signedURL string, 
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	_ = resp.Body.Close()
-	if isQiniuObjectNotFoundHTTP(resp.StatusCode, body, fromOrigin) {
+	if isQiniuObjectNotFoundHTTP(resp.StatusCode, body) {
 		return nil, biz.ErrObjectNotFound
 	}
 	return nil, formatQiniuHTTPError(resp.StatusCode, body)
@@ -343,7 +264,7 @@ func (b *qiniuKodoBackend) openSignedURL(ctx context.Context, signedURL string, 
 // isQiniuObjectNotFoundHTTP distinguishes genuine missing objects from domain
 // or routing 404s (such as mistakenly sending GET to a Qiniu upload host or an
 // unbound domain, which returns "no such domain" / "no such bucket" / HTML 404).
-func isQiniuObjectNotFoundHTTP(status int, body []byte, fromOrigin bool) bool {
+func isQiniuObjectNotFoundHTTP(status int, body []byte) bool {
 	if status == qiniuStatusNoSuchFile {
 		return true
 	}
@@ -356,9 +277,6 @@ func isQiniuObjectNotFoundHTTP(status int, body []byte, fromOrigin bool) bool {
 		strings.Contains(lower, "unsupported") ||
 		strings.Contains(lower, "method not allowed") {
 		return false
-	}
-	if fromOrigin {
-		return true
 	}
 	if lower == "" {
 		return true
@@ -409,20 +327,29 @@ func (b *qiniuKodoBackend) PresignGet(_ context.Context, key string, ttl time.Du
 	if err != nil {
 		return "", err
 	}
-	deadline := b.now().Add(ttl).Unix()
 	domain := b.publicURL.String()
 	fn := strings.TrimSpace(filename)
+	publicURL := storage.MakePublicURLv2(domain, fullKey)
+	if b.publicRead {
+		if fn == "" {
+			return publicURL, nil
+		}
+		encodedAttname := strings.ReplaceAll(url.QueryEscape(fn), "+", "%20")
+		return fmt.Sprintf("%s?attname=%s", publicURL, encodedAttname), nil
+	}
+	deadline := b.now().Add(ttl).Unix()
 	if fn == "" {
 		return storage.MakePrivateURLv2(b.mac, domain, fullKey, deadline), nil
 	}
 	// Per Qiniu private download URL spec, attname must precede e and token,
 	// with spaces encoded as %20 rather than form-encoded '+'.
-	publicURL := storage.MakePublicURLv2(domain, fullKey)
 	encodedAttname := strings.ReplaceAll(url.QueryEscape(fn), "+", "%20")
 	urlToSign := fmt.Sprintf("%s?attname=%s&e=%d", publicURL, encodedAttname, deadline)
 	token := b.mac.Sign([]byte(urlToSign))
 	return fmt.Sprintf("%s&token=%s", urlToSign, token), nil
 }
+
+func (b *qiniuKodoBackend) isPublicRead() bool { return b.publicRead }
 
 func (b *qiniuKodoBackend) Test(ctx context.Context) (bool, error) {
 	limit := uint64(1)
@@ -454,9 +381,9 @@ func (b *qiniuKodoBackend) Test(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// probeRoundTrip verifies the full upload -> origin read -> bound CDN signed
-// download -> delete path using a unique probe object so misconfigured upload
-// endpoints or unbound download domains fail fast during Test.
+// probeRoundTrip verifies the full upload -> signed download via the bound
+// download domain -> delete path using a unique probe object so misconfigured
+// upload endpoints or unbound download domains fail fast during Test.
 func (b *qiniuKodoBackend) probeRoundTrip(ctx context.Context) error {
 	probeID := uuid.NewString()
 	probeKey := ".suno2api-probe-" + probeID
@@ -475,20 +402,9 @@ func (b *qiniuKodoBackend) probeRoundTrip(ctx context.Context) error {
 		_ = b.Delete(cleanCtx, probeKey)
 	}()
 
-	// 1. Verify server-side read (official origin/IO download).
-	if err := b.verifyProbeDownload(ctx, "origin read", func() (io.ReadCloser, error) {
-		return b.Open(ctx, probeKey)
-	}, payload); err != nil {
-		return err
-	}
-
-	// 2. Verify client-facing download domain (bound CDN domain).
-	signedURL, err := b.PresignGet(ctx, probeKey, 5*time.Minute, "")
-	if err != nil {
-		return classifyQiniuProbeErr("download", err)
-	}
+	// Verify signed download through the configured download domain (publicEndpoint).
 	if err := b.verifyProbeDownload(ctx, "download", func() (io.ReadCloser, error) {
-		return b.openSignedURL(ctx, signedURL, false)
+		return b.Open(ctx, probeKey)
 	}, payload); err != nil {
 		return err
 	}
@@ -503,6 +419,15 @@ func (b *qiniuKodoBackend) probeRoundTrip(ctx context.Context) error {
 func (b *qiniuKodoBackend) verifyProbeDownload(ctx context.Context, stage string, openFn func() (io.ReadCloser, error), want []byte) error {
 	rc, err := openFn()
 	if err != nil {
+		// On a private Qiniu bucket with publicRead enabled, anonymous GET
+		// typically returns HTTP 401 ("download token not specified") even
+		// though List/Put AK/SK auth already succeeded. Map 401/403 to
+		// ErrObjectStorageAccessDenied to match S3 and UCloud.
+		if b.publicRead {
+			if code, msg, ok := qiniuSDKStatus(err); ok && (code == http.StatusUnauthorized || code == http.StatusForbidden) {
+				return fmt.Errorf("%w: %s probe: %v", biz.ErrObjectStorageAccessDenied, stage, &qiniuHTTPError{status: code, msg: msg})
+			}
+		}
 		return classifyQiniuProbeErr(stage, err)
 	}
 	got, rerr := io.ReadAll(io.LimitReader(rc, int64(len(want))+1))

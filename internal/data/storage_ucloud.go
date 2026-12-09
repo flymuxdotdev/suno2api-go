@@ -37,6 +37,7 @@ type ucloudUS3Backend struct {
 	httpClient          *http.Client
 	endpointURL         *url.URL
 	publicURL           *url.URL
+	publicRead          bool
 	bucket              string
 	prefix              string
 	accessKey           string
@@ -64,6 +65,7 @@ func buildUCloudUS3Backend(cfg biz.ObjectStorageConfig) (*ucloudUS3Backend, erro
 		httpClient:          &http.Client{},
 		endpointURL:         ep,
 		publicURL:           pub,
+		publicRead:          cfg.PublicRead,
 		bucket:              bucket,
 		prefix:              cfg.KeyPrefix,
 		accessKey:           cfg.AccessKey,
@@ -380,6 +382,15 @@ func (b *ucloudUS3Backend) PresignGet(_ context.Context, key string, ttl time.Du
 	if err != nil {
 		return "", err
 	}
+	if b.publicRead {
+		base := b.objectURL(b.publicURL, fullKey)
+		if fn := strings.TrimSpace(filename); fn != "" {
+			q := url.Values{}
+			q.Set("ufileattname", fn)
+			return base + "?" + q.Encode(), nil
+		}
+		return base, nil
+	}
 	expires := strconv.FormatInt(b.now().Add(ttl).Unix(), 10)
 	// UCloud private URL StringToSign: "GET\n\n\n<Expires>\n/<Bucket>/<Key>".
 	sigData := "GET\n\n\n" + expires + "\n/" + b.bucket + "/" + fullKey
@@ -394,6 +405,8 @@ func (b *ucloudUS3Backend) PresignGet(_ context.Context, key string, ttl time.Du
 	}
 	return b.objectURL(b.publicURL, fullKey) + "?" + q.Encode(), nil
 }
+
+func (b *ucloudUS3Backend) isPublicRead() bool { return b.publicRead }
 
 func (b *ucloudUS3Backend) Test(ctx context.Context) (bool, error) {
 	// Native UFile PrefixFileList: GET /?list&limit=1 with CanonicalizedResource "/<bucket>/".
@@ -413,6 +426,11 @@ func (b *ucloudUS3Backend) Test(ctx context.Context) (bool, error) {
 
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		if b.publicRead {
+			if perr := probePublicReadRoundTrip(ctx, b, b.httpClient); perr != nil {
+				return false, perr
+			}
+		}
 		return true, nil
 	case resp.StatusCode == http.StatusNotFound:
 		return false, nil

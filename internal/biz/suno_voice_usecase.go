@@ -39,10 +39,12 @@ type SunoVoiceUsecase struct {
 	audio        AudioConverter
 	queue        SunoVoiceQueue
 	logs         SunoUsageLogRepo
-	groups       SunoGroupRepo
-	resources    SunoResourceRepo
-	clips        SunoClipRepo
-	tuning       SunoTuning
+	groups         SunoGroupRepo
+	resources      SunoResourceRepo
+	clips          SunoClipRepo
+	files          *SunoFileUsecase
+	fileWaitWindow time.Duration
+	tuning         SunoTuning
 	tuningSource SunoTuningSource
 	now          func() time.Time
 }
@@ -118,6 +120,12 @@ func (uc *SunoVoiceUsecase) UseClipSources(resources SunoResourceRepo, clips Sun
 // (balanced vs priority_order and account weights), matching the main gateway.
 func (uc *SunoVoiceUsecase) UseGroups(groups SunoGroupRepo) {
 	uc.groups = groups
+}
+
+// UseFiles attaches the file usecase so POST /v0/voices can resolve file_id
+// entries and asynchronously fetch file_url entries into ObjectStore.
+func (uc *SunoVoiceUsecase) UseFiles(files *SunoFileUsecase) {
+	uc.files = files
 }
 
 func (uc *SunoVoiceUsecase) currentTuning(ctx context.Context) SunoTuning {

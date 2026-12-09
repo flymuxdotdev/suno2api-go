@@ -68,6 +68,33 @@ type ObjectStore interface {
 	PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error)
 }
 
+// ObjectDownloadURL holds a browser-downloadable URL and its expiration time.
+// ExpiresAt is nil when the active bucket serves permanent public_read URLs.
+type ObjectDownloadURL struct {
+	URL       string
+	ExpiresAt *time.Time
+}
+
+// DownloadURLSigner is implemented by ObjectStore implementations that report
+// whether a generated download URL expires or is permanent (public_read).
+type DownloadURLSigner interface {
+	DownloadURL(ctx context.Context, key string, ttl time.Duration, filename string) (ObjectDownloadURL, error)
+}
+
+// ResolveDownloadURL returns the download URL and optional expiration time for
+// key, omitting ExpiresAt when the store serves permanent public_read URLs.
+func ResolveDownloadURL(ctx context.Context, store ObjectStore, now time.Time, key string, ttl time.Duration, filename string) (ObjectDownloadURL, error) {
+	if signer, ok := store.(DownloadURLSigner); ok {
+		return signer.DownloadURL(ctx, key, ttl, filename)
+	}
+	u, err := store.PresignGet(ctx, key, ttl, filename)
+	if err != nil {
+		return ObjectDownloadURL{}, err
+	}
+	exp := now.Add(ttl).UTC()
+	return ObjectDownloadURL{URL: u, ExpiresAt: &exp}, nil
+}
+
 // ObjectStorageConfig is the decrypted runtime object storage configuration.
 type ObjectStorageConfig struct {
 	Provider       string
@@ -80,6 +107,7 @@ type ObjectStorageConfig struct {
 	BucketLookup   string
 	KeyPrefix      string
 	CreateBucket   bool
+	PublicRead     bool
 }
 
 // ObjectStorageSettings is the non-secret view returned to the admin console.
@@ -95,6 +123,7 @@ type ObjectStorageSettings struct {
 	BucketLookup   string
 	KeyPrefix      string
 	CreateBucket   bool
+	PublicRead     bool
 }
 
 // ObjectStorageSettingsInput is the operator update/test payload.
@@ -110,6 +139,7 @@ type ObjectStorageSettingsInput struct {
 	BucketLookup   string
 	KeyPrefix      string
 	CreateBucket   bool
+	PublicRead     bool
 }
 
 // ObjectStorageTestResult reports the outcome of a storage connectivity check.
@@ -137,6 +167,7 @@ type storedObjectStorageSettings struct {
 	BucketLookup   string `json:"bucket_lookup,omitempty"`
 	KeyPrefix      string `json:"key_prefix,omitempty"`
 	CreateBucket   bool   `json:"create_bucket,omitempty"`
+	PublicRead     bool   `json:"public_read,omitempty"`
 }
 
 func normalizeObjectStorageProvider(raw string) string {
@@ -202,6 +233,7 @@ func LoadObjectStorageConfig(ctx context.Context, repo SettingRepo, box *secure.
 		BucketLookup:   s.BucketLookup,
 		KeyPrefix:      s.KeyPrefix,
 		CreateBucket:   s.CreateBucket,
+		PublicRead:     s.PublicRead,
 	}, nil
 }
 
@@ -218,6 +250,7 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		BucketLookup:   strings.ToLower(strings.TrimSpace(in.BucketLookup)),
 		KeyPrefix:      strings.TrimSpace(in.KeyPrefix),
 		CreateBucket:   in.CreateBucket,
+		PublicRead:     in.PublicRead,
 	}
 	switch out.Provider {
 	case ObjectStorageProviderS3:
@@ -400,6 +433,7 @@ func (uc *SettingUsecase) ObjectStorage(ctx context.Context) (ObjectStorageSetti
 		BucketLookup:   s.BucketLookup,
 		KeyPrefix:      s.KeyPrefix,
 		CreateBucket:   s.CreateBucket,
+		PublicRead:     s.PublicRead,
 	}, nil
 }
 
@@ -408,7 +442,8 @@ func objectStorageRouteChanged(cur storedObjectStorageSettings, next ObjectStora
 		!sameHTTPURL(normalizeObjectStorageEndpoint(next.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
 		!sameHTTPURL(normalizeObjectStorageEndpoint(next.PublicEndpoint), normalizeObjectStorageEndpoint(cur.PublicEndpoint)) ||
 		strings.TrimSpace(next.Bucket) != strings.TrimSpace(cur.Bucket) ||
-		strings.Trim(strings.TrimSpace(next.KeyPrefix), "/") != strings.Trim(strings.TrimSpace(cur.KeyPrefix), "/")
+		strings.Trim(strings.TrimSpace(next.KeyPrefix), "/") != strings.Trim(strings.TrimSpace(cur.KeyPrefix), "/") ||
+		next.PublicRead != cur.PublicRead
 }
 
 func objectStorageTargetChanged(cur storedObjectStorageSettings, in ObjectStorageSettingsInput) bool {
@@ -468,6 +503,7 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 		BucketLookup:   clean.BucketLookup,
 		KeyPrefix:      clean.KeyPrefix,
 		CreateBucket:   clean.CreateBucket,
+		PublicRead:     clean.PublicRead,
 	}
 	if err := uc.settings.Save(ctx, settingObjectStorage, next); err != nil {
 		return ObjectStorageSettings{}, err
@@ -484,6 +520,7 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 		BucketLookup:   next.BucketLookup,
 		KeyPrefix:      next.KeyPrefix,
 		CreateBucket:   next.CreateBucket,
+		PublicRead:     next.PublicRead,
 	}, nil
 }
 
@@ -532,6 +569,7 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 		BucketLookup:   clean.BucketLookup,
 		KeyPrefix:      clean.KeyPrefix,
 		CreateBucket:   clean.CreateBucket,
+		PublicRead:     clean.PublicRead,
 	}
 	start := time.Now()
 	exists, terr := uc.storageTester.Test(ctx, cfg)

@@ -28,6 +28,8 @@ type SunoMIDIUploadPayload struct {
 	ClientIP   string           `json:"client_ip,omitempty"`
 	UserAgent  string           `json:"user_agent,omitempty"`
 	StartedAt  time.Time        `json:"started_at"`
+	Attempt    int              `json:"attempt,omitempty"`
+	DeadlineAt time.Time        `json:"deadline_at"`
 }
 
 // SunoTaskMIDIUploadResult is the outcome of a midi_upload task.
@@ -50,13 +52,15 @@ func (e *asyncTaskRetryError) Error() string {
 // enqueueMIDIUpload records a midi_upload task for a ready file and queues
 // it.
 func (uc *SunoGatewayUsecase) enqueueMIDIUpload(ctx context.Context, reqID string, started time.Time, key *SunoAPIKey, route SunoGatewayRoute, file *SunoFile) (*SunoGatewayResponse, bool) {
+	submitDeadline := started.Add(uc.currentTuning(ctx).SubmitTimeout)
 	taskID := uuid.New()
 	if err := uc.pipeline.CreateTask(ctx, &SunoTask{
-		ID:        taskID,
-		RequestID: reqID,
-		APIKeyID:  key.ID,
-		Operation: SunoOperationMIDIUpload,
-		Status:    ClipUpstreamSubmitted,
+		ID:               taskID,
+		SubmitDeadlineAt: &submitDeadline,
+		RequestID:        reqID,
+		APIKeyID:         key.ID,
+		Operation:        SunoOperationMIDIUpload,
+		Status:           ClipUpstreamSubmitted,
 	}); err != nil {
 		log.Error("suno gateway persist pending midi upload failed", "request_id", reqID, "task_id", taskID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue the MIDI upload"), false
@@ -82,8 +86,10 @@ func (uc *SunoGatewayUsecase) enqueueMIDIUpload(ctx context.Context, reqID strin
 		FileID:     file.ID,
 		Route:      route,
 		StartedAt:  started,
+		Attempt:    1,
+		DeadlineAt: submitDeadline,
 	}
-	if err := uc.pipeline.EnqueueMIDIUpload(ctx, payload); err != nil {
+	if err := uc.pipeline.EnqueueMIDIUpload(ctx, payload, 0); err != nil {
 		log.Error("suno gateway enqueue midi upload failed", "request_id", reqID, "task_id", taskID, "err", err)
 		_, _ = uc.pipeline.MarkTaskFailed(ctx, taskID, ClipErrStageUpstream, "Failed to enqueue the MIDI upload")
 		uc.closeUsageLogFailed(ctx, reqID, started, nil, nil, UsageErrUpstreamError, "Failed to enqueue the MIDI upload")
@@ -114,26 +120,75 @@ func (uc *SunoGatewayUsecase) ProcessMIDIUpload(ctx context.Context, p SunoMIDIU
 	if task.IsTerminal() {
 		return nil
 	}
-	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-	defer cancel()
+	if !p.DeadlineAt.IsZero() && uc.now().After(p.DeadlineAt) {
+		return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageSubmitTimeout, UsageErrUpstreamError, "MIDI upload timed out before processing completed")
+	}
 
-	var file *SunoFile
-	if uc.files != nil {
-		file, _ = uc.files.Resolve(ctx, p.FileID.String())
+	if uc.files == nil {
+		return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageFile, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready")
+	}
+	waitWindow := clampFileWaitWindow(uc.taskFileWaitWindow(), uc.now(), p.DeadlineAt)
+	file, ferr := uc.files.WaitForReady(ctx, p.FileID.String(), waitWindow)
+	if ferr != nil {
+		if errors.Is(ferr, ErrSunoFileStillProcessing) {
+			requeued, rerr := uc.requeueMIDIUploadForFile(ctx, p)
+			if rerr != nil {
+				return rerr
+			}
+			if requeued {
+				return nil
+			}
+			return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageFile, UsageErrBadRequest, RemoteFetchTimeout+": the link could not be downloaded in time")
+		}
+		var failed *SunoFileFailedError
+		if errors.As(ferr, &failed) {
+			return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageFile, UsageErrBadRequest, failed.Error())
+		}
+		if isUploadFileUnavailable(ferr) {
+			return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageFile, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready")
+		}
+		return ferr
+	}
+	if !p.DeadlineAt.IsZero() && uc.now().After(p.DeadlineAt) {
+		return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageSubmitTimeout, UsageErrUpstreamError, "MIDI upload timed out before processing completed")
 	}
 	if file == nil {
-		return uc.failMIDIUpload(sctx, p, nil, nil, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready")
+		return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageFile, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready")
 	}
-	_, _, _ = uc.pipeline.UpdateTaskStatus(ctx, p.TaskID, SunoTaskUpdate{Status: ClipUpstreamStreaming})
+	if file.Size > SunoMIDIUploadMaxBytes {
+		return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageFile, UsageErrBadRequest, "file_too_large: The file is larger than this operation takes")
+	}
+	_, applied, uerr := uc.pipeline.UpdateTaskStatus(ctx, p.TaskID, SunoTaskUpdate{Status: ClipUpstreamStreaming})
+	if uerr != nil {
+		return uerr
+	}
+	if !applied {
+		// Task was already closed (e.g. swept or canceled) before streaming began.
+		return nil
+	}
 
 	route := p.Route
-	res := uc.resolveRouteCandidates(ctx, p.GroupID, route, false)
+	execCtx := ctx
+	var execCancel context.CancelFunc
+	if !p.DeadlineAt.IsZero() {
+		rem := p.DeadlineAt.Sub(uc.now())
+		if rem <= 0 {
+			return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageSubmitTimeout, UsageErrUpstreamError, "MIDI upload timed out before processing completed")
+		}
+		execCtx, execCancel = context.WithTimeout(ctx, rem)
+		defer execCancel()
+	}
+
+	res := uc.resolveRouteCandidates(execCtx, p.GroupID, route, false)
+	if !p.DeadlineAt.IsZero() && uc.now().After(p.DeadlineAt) {
+		return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageSubmitTimeout, UsageErrUpstreamError, "MIDI upload timed out before processing completed")
+	}
 	if len(res.Candidates) == 0 {
 		msg := firstNonEmpty(res.ErrMsg, "No eligible upstream account available")
 		if res.StatusCode != http.StatusInternalServerError {
 			return &asyncTaskRetryError{ErrType: UsageErrNoAccount, Message: msg}
 		}
-		return uc.failMIDIUpload(sctx, p, nil, nil, UsageErrUpstreamError, msg)
+		return uc.failMIDIUpload(ctx, p, nil, nil, ClipErrStageUpstream, UsageErrUpstreamError, msg)
 	}
 	req := SunoGatewayRequest{
 		RequestID:       p.RequestID,
@@ -145,8 +200,17 @@ func (uc *SunoGatewayUsecase) ProcessMIDIUpload(ctx context.Context, p SunoMIDIU
 		Route:           &route,
 		UploadObjectKey: file.ObjectKey,
 	}
-	run := runWithFailover(ctx, uc, res.Candidates, route, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
-		return uc.executeAttempt(ctx, uc.drivers[acc.AuthType], acc, req)
+	run := runWithFailover(execCtx, uc, res.Candidates, route, nil, nil, func(actx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
+		if !p.DeadlineAt.IsZero() {
+			rem := p.DeadlineAt.Sub(uc.now())
+			if rem <= 0 {
+				return nil, 0, &SunoFailoverError{ErrType: UsageErrUpstreamError, Message: "MIDI upload timed out before processing completed", RetryableLater: false}
+			}
+			tctx, tcancel := context.WithTimeout(actx, rem)
+			defer tcancel()
+			actx = tctx
+		}
+		return uc.executeAttempt(actx, uc.drivers[acc.AuthType], acc, req)
 	})
 
 	if run.Succeeded && run.Value != nil {
@@ -154,8 +218,12 @@ func (uc *SunoGatewayUsecase) ProcessMIDIUpload(ctx context.Context, p SunoMIDIU
 			MIDIUploadID string `json:"midi_upload_id"`
 		}
 		if json.Unmarshal(run.Value.Body, &parsed) != nil || strings.TrimSpace(parsed.MIDIUploadID) == "" {
-			return uc.failMIDIUpload(sctx, p, run.Account, run.Attempts, UsageErrUpstreamError, "Invalid MIDI upload response from upstream")
+			return uc.failMIDIUpload(ctx, p, run.Account, run.Attempts, ClipErrStageUpstream, UsageErrUpstreamError, "Invalid MIDI upload response from upstream")
 		}
+		// Create a fresh settlement context AFTER waiting for the file and
+		// calling Suno so persistence never inherits an already-expired deadline.
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
 		acc := run.Account
 		accID := acc.ID
 		if uc.resources != nil {
@@ -202,13 +270,22 @@ func (uc *SunoGatewayUsecase) ProcessMIDIUpload(ctx context.Context, p SunoMIDIU
 		errType = firstNonEmpty(run.LastErr.ErrType, errType)
 		errMsg = firstNonEmpty(strings.TrimSpace(run.LastErr.Message), errMsg)
 	}
+	if !p.DeadlineAt.IsZero() && uc.now().After(p.DeadlineAt) {
+		return uc.failMIDIUpload(ctx, p, run.Account, run.Attempts, ClipErrStageSubmitTimeout, UsageErrUpstreamError, "MIDI upload timed out before processing completed")
+	}
 	if ctx.Err() != nil || (run.LastErr != nil && (run.LastErr.RetryableLater || run.LastErr.Action == ActionRequeue)) {
 		if uc.logs != nil {
+			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 			_ = uc.logs.UpdateByRequestID(sctx, p.RequestID, SunoUsageLogUpdate{Attempts: run.Attempts, HasAttempts: true})
+			cancel()
 		}
 		return &asyncTaskRetryError{ErrType: errType, Message: errMsg}
 	}
-	return uc.failMIDIUpload(sctx, p, run.Account, run.Attempts, errType, errMsg)
+	stage := ClipErrStageUpstream
+	if errType == UsageErrBadRequest {
+		stage = ClipErrStageFile
+	}
+	return uc.failMIDIUpload(ctx, p, run.Account, run.Attempts, stage, errType, errMsg)
 }
 
 // AbandonMIDIUpload fails a midi_upload task asynq gave up on.
@@ -220,18 +297,20 @@ func (uc *SunoGatewayUsecase) AbandonMIDIUpload(ctx context.Context, p SunoMIDIU
 	} else if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = err.Error()
 	}
-	if ferr := uc.failMIDIUpload(ctx, p, nil, nil, errType, msg); ferr != nil {
-		log.Warn("suno midi upload abandon failed", "request_id", p.RequestID, "task_id", p.TaskID, "err", ferr)
-	}
-}
-
-func (uc *SunoGatewayUsecase) failMIDIUpload(ctx context.Context, p SunoMIDIUploadPayload, acc *SunoAccount, attempts []SunoUsageAttempt, errType, errMsg string) error {
 	stage := ClipErrStageUpstream
 	if errType == UsageErrBadRequest {
 		stage = ClipErrStageFile
 	}
+	if ferr := uc.failMIDIUpload(ctx, p, nil, nil, stage, errType, msg); ferr != nil {
+		log.Warn("suno midi upload abandon failed", "request_id", p.RequestID, "task_id", p.TaskID, "err", ferr)
+	}
+}
+
+func (uc *SunoGatewayUsecase) failMIDIUpload(ctx context.Context, p SunoMIDIUploadPayload, acc *SunoAccount, attempts []SunoUsageAttempt, stage, errType, errMsg string) error {
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
 	safeMsg := sanitizeClientError(errMsg, "MIDI upload failed")
-	_, applied, err := uc.pipeline.UpdateTaskStatus(ctx, p.TaskID, SunoTaskUpdate{
+	_, applied, err := uc.pipeline.UpdateTaskStatus(sctx, p.TaskID, SunoTaskUpdate{
 		Status:       ClipUpstreamError,
 		ErrorStage:   &stage,
 		ErrorMessage: &safeMsg,
@@ -241,8 +320,27 @@ func (uc *SunoGatewayUsecase) failMIDIUpload(ctx context.Context, p SunoMIDIUplo
 		return err
 	}
 	if applied {
-		uc.recordKeyUsage(ctx, p.APIKeyID, false, 0)
-		uc.closeUsageLogFailed(ctx, p.RequestID, p.StartedAt, acc, attempts, errType, errMsg)
+		uc.recordKeyUsage(sctx, p.APIKeyID, false, 0)
+		uc.closeUsageLogFailed(sctx, p.RequestID, p.StartedAt, acc, attempts, errType, errMsg)
 	}
 	return nil
+}
+
+func (uc *SunoGatewayUsecase) requeueMIDIUploadForFile(ctx context.Context, p SunoMIDIUploadPayload) (bool, error) {
+	waitStep := midiFileRequeueDelay
+	if retry := uc.currentTuning(ctx).SubmitRetryInterval; retry > 0 && retry < waitStep {
+		waitStep = retry
+	}
+	if p.DeadlineAt.IsZero() || uc.now().Add(waitStep).After(p.DeadlineAt) {
+		return false, nil
+	}
+	next := p
+	if next.Attempt <= 0 {
+		next.Attempt = 1
+	}
+	next.Attempt++
+	if err := uc.pipeline.EnqueueMIDIUpload(ctx, next, waitStep); err != nil {
+		return false, err
+	}
+	return true, nil
 }

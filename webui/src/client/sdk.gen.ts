@@ -927,9 +927,12 @@ export const v0CreateAudio = <ThrowOnError extends boolean = false>(options: Opt
 
 /**
  * Uploads an audio file to Suno as a clip, from a `ready` file
- * (`POST /v0/files`). Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`:
- * its single clip is the uploaded audio, whose `id` is a real Suno clip ID
- * usable like any other. `title` becomes the clip's title.
+ * (`POST /v0/files`) via `file_id` or directly from a public link via
+ * `file_url` (which the gateway downloads into its object storage
+ * asynchronously). Returns a `task_id` receipt immediately; poll
+ * `GET /v0/tasks/{id}`: its single clip is the uploaded audio, whose `id` is
+ * a real Suno clip ID usable like any other. `title` becomes the clip's
+ * title.
  *
  * Suno checks the audio: an unsupported file ends the task with
  * `status: "error"` and the reason in `error`. Costs no credits.
@@ -1298,10 +1301,11 @@ export const v0CreateLyrics = <ThrowOnError extends boolean = false>(options: Op
 
 /**
  * Uploads a MIDI score (at most 256 KiB) that a song can play from, from a
- * `ready` file (`POST /v0/files`). Returns a `task_id` receipt; poll
- * `GET /v0/tasks/{id}` and pass its `midi_upload.midi_upload_id` to
- * `POST /v0/audio`. A file that is not a MIDI score with notes ends the
- * task with `status: "error"`.
+ * `ready` file (`POST /v0/files`) via `file_id` or directly from a public
+ * link via `file_url` (downloaded asynchronously into object storage).
+ * Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` and
+ * pass its `midi_upload.midi_upload_id` to `POST /v0/audio`. A file that is
+ * not a MIDI score with notes ends the task with `status: "error"`.
  */
 export const v0CreateMidiUpload = <ThrowOnError extends boolean = false>(options: Options<V0CreateMidiUploadData, ThrowOnError>): RequestResult<V0CreateMidiUploadResponses, unknown, ThrowOnError> => (options.client ?? client).post<V0CreateMidiUploadResponses, unknown, ThrowOnError>({
     responseType: 'json',
@@ -1389,16 +1393,18 @@ export const v0GetTask = <ThrowOnError extends boolean = false>(options: Options
  * (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
  * The gateway picks an eligible upstream account with a free voice slot
  * and anchors `phrase_id` to it.
- * 2. **Create voice (this call)**: store the 10–30 s source vocal sample
- * (`file_id`) and the customer's reading of `phrase_text`
- * (`verification_file_id`) via `POST /v0/files` (the source file can be
- * stored ahead of time before Step 1), then call `POST /v0/voices` with
- * `file_id`, `verification_file_id`, `phrase_id`, and `name`.
+ * 2. **Create voice (this call)**: provide the 10–30 s source vocal sample
+ * as either `file_id` (a `ready` file from `POST /v0/files`) or
+ * `file_url` (a public http(s) link), and the customer's reading of
+ * `phrase_text` as either `verification_file_id` or
+ * `verification_file_url`, along with `phrase_id` and `name`. Any `*_url`
+ * is downloaded into object storage asynchronously.
  *
- * Returns a `task_id` receipt immediately; the background worker uploads
- * both recordings to the phrase's upstream account in parallel, runs Suno's
- * speaker verification, archives the vocal sample, and creates the voice.
- * Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+ * Returns a `task_id` receipt immediately; the background worker downloads
+ * any supplied URLs, decodes both recordings, uploads them to the phrase's
+ * upstream account in parallel, runs Suno's speaker verification, archives
+ * the vocal sample, and creates the voice. Poll `GET /v0/tasks/{id}` until
+ * `status` is `complete` and read `voice.id`.
  */
 export const v0CreateVoice = <ThrowOnError extends boolean = false>(options: Options<V0CreateVoiceData, ThrowOnError>): RequestResult<V0CreateVoiceResponses, unknown, ThrowOnError> => (options.client ?? client).post<V0CreateVoiceResponses, unknown, ThrowOnError>({
     responseType: 'json',

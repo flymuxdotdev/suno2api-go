@@ -301,6 +301,7 @@ type SunoGatewayUsecase struct {
 	groups             SunoGroupRepo
 	audio              AudioConverter
 	files              *SunoFileUsecase
+	fileWaitWindow     time.Duration
 	wavSem             chan struct{}
 	tuning             SunoTuning
 	tuningSource       SunoTuningSource
@@ -467,15 +468,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	var voiceState *VoiceStepState
 	if uc.voices != nil && route.VoiceStep != "" {
 		if route.VoiceStep == VoiceStepCreate {
-			srcBytes, errResp := uc.readRecordingFile(ctx, reqID, route.VoiceCreate.FileID)
-			if errResp != nil {
-				return errResp
-			}
-			verBytes, errResp := uc.readRecordingFile(ctx, reqID, route.VoiceCreate.VerificationFileID)
-			if errResp != nil {
-				return errResp
-			}
-			resp, enqueued := uc.voices.EnqueueVoiceCreate(ctx, reqID, started, key, route, req, srcBytes, verBytes)
+			resp, enqueued := uc.voices.EnqueueVoiceCreate(ctx, reqID, started, key, route, req)
 			if enqueued {
 				// Counted by the worker once Suno has answered.
 				usageCounted = true
@@ -639,7 +632,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		if route.Operation == SunoOperationMIDIUpload {
 			maxBytes = SunoMIDIUploadMaxBytes
 		}
-		file, errResp := uc.resolveUploadFile(ctx, reqID, req.Body, maxBytes)
+		file, createdFromURL, title, errResp := uc.resolveOrCreateUploadFile(ctx, reqID, key.ID, req.Body, maxBytes)
 		if errResp != nil {
 			return errResp
 		}
@@ -647,9 +640,21 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			resp, enqueued := uc.enqueueMIDIUpload(ctx, reqID, started, key, route, file)
 			if enqueued {
 				usageCounted = true
+			} else if createdFromURL {
+				uc.files.DiscardNew(ctx, file)
 			}
 			return resp
 		}
+		// Replace any file_url with the server-generated file_id before the
+		// task payload or usage log sees req.Body.
+		req.Body, _ = json.Marshal(sunoUploadBody{FileID: file.ID.String(), Title: title})
+		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req)
+		if enqueued {
+			usageCounted = true
+		} else if createdFromURL {
+			uc.files.DiscardNew(ctx, file)
+		}
+		return resp
 	}
 	if route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
 		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req)

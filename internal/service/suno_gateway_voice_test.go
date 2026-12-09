@@ -84,11 +84,32 @@ func TestSunoGatewayServiceVoiceRoutes(t *testing.T) {
 		}
 	})
 
+	t.Run("create voice accepts file_url and mixed id/url", func(t *testing.T) {
+		gw := &recordingGateway{resp: &biz.SunoGatewayResponse{StatusCode: http.StatusOK, Body: []byte(`{"task_id":"task-10","status":"submitted","created_at":"2026-11-27T00:00:00Z"}`)}}
+		svc := &SunoGatewayService{uc: gw}
+		if _, err := svc.V0CreateVoice(ctx, &sunov0.V0CreateVoiceRequest{
+			FileId:              " file-src ",
+			VerificationFileUrl: " https://cdn.example.com/ver.wav ",
+			PhraseId:            "p-1",
+			Name:                "Mixed",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		p := gw.got.Route.VoiceCreate
+		if p.FileID != "file-src" || p.FileURL != "" || p.VerificationFileID != "" || p.VerificationFileURL != "https://cdn.example.com/ver.wav" {
+			t.Fatalf("mixed params = %+v", p)
+		}
+	})
+
 	t.Run("create voice validates required fields and vocal range", func(t *testing.T) {
 		badStart, badEnd := 15.0, 5.0
 		cases := []*sunov0.V0CreateVoiceRequest{
 			{VerificationFileId: "v", PhraseId: "p", Name: "n"},
 			{FileId: "f", PhraseId: "p", Name: "n"},
+			{FileId: "f", FileUrl: "https://cdn.example.com/s.wav", VerificationFileId: "v", PhraseId: "p", Name: "n"},
+			{FileId: "f", VerificationFileId: "v", VerificationFileUrl: "https://cdn.example.com/v.wav", PhraseId: "p", Name: "n"},
+			{FileUrl: "ftp://cdn.example.com/s.wav", VerificationFileId: "v", PhraseId: "p", Name: "n"},
+			{FileId: "f", VerificationFileUrl: "https://user:pass@cdn.example.com/v.wav", PhraseId: "p", Name: "n"},
 			{FileId: "f", VerificationFileId: "v", Name: "n"},
 			{FileId: "f", VerificationFileId: "v", PhraseId: "p"},
 			{FileId: "f", VerificationFileId: "v", PhraseId: "p", Name: "n", VocalStartS: &badStart, VocalEndS: &badEnd},

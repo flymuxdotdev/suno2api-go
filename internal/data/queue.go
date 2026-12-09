@@ -387,17 +387,27 @@ const (
 	sunoMIDIUploadAttemptTime = 3 * time.Minute
 )
 
-// EnqueueMIDIUpload schedules a midi_upload task.
-func (q *sunoClipQueue) EnqueueMIDIUpload(ctx context.Context, p biz.SunoMIDIUploadPayload) error {
+// EnqueueMIDIUpload schedules a midi_upload task. The attempt number is part
+// of the task ID so delayed retries while waiting for a file_url download are
+// not blocked by asynq's task-ID retention.
+func (q *sunoClipQueue) EnqueueMIDIUpload(ctx context.Context, p biz.SunoMIDIUploadPayload, delay time.Duration) error {
 	raw, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
-	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoMIDIUpload, raw),
-		asynq.TaskID("suno:midi_upload:"+p.TaskID.String()),
+	attempt := p.Attempt
+	if attempt <= 0 {
+		attempt = 1
+	}
+	opts := []asynq.Option{
+		asynq.TaskID(fmt.Sprintf("suno:midi_upload:%s:%d", p.TaskID, attempt)),
 		asynq.MaxRetry(sunoMIDIUploadMaxRetry),
 		asynq.Timeout(sunoMIDIUploadAttemptTime),
-	)
+	}
+	if delay > 0 {
+		opts = append(opts, asynq.ProcessIn(delay))
+	}
+	_, err = q.client.EnqueueContext(ctx, asynq.NewTask(biz.TaskSunoMIDIUpload, raw), opts...)
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
 	}

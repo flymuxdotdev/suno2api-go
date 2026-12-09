@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -15,14 +16,16 @@ import (
 
 type uploadFixture struct {
 	*gatewayFixture
-	rawKey   string
-	account  *SunoAccount
-	clips    *memSunoClipRepo
-	tasks    *memSunoTaskRepo
-	queue    *memSunoClipQueue
-	store    *memObjectStore
-	files    *SunoFileUsecase
-	fileRepo *memSunoFileRepo
+	rawKey      string
+	account     *SunoAccount
+	clips       *memSunoClipRepo
+	tasks       *memSunoTaskRepo
+	queue       *memSunoClipQueue
+	store       *memObjectStore
+	files       *SunoFileUsecase
+	fileRepo    *memSunoFileRepo
+	fileQueue   *memSunoFileQueue
+	fileFetcher *fakeRemoteFetcher
 }
 
 func newUploadFixture(t *testing.T) *uploadFixture {
@@ -39,9 +42,13 @@ func newUploadFixture(t *testing.T) *uploadFixture {
 		queue:          &memSunoClipQueue{},
 		store:          newMemObjectStore(),
 		fileRepo:       newMemSunoFileRepo(),
+		fileQueue:      &memSunoFileQueue{},
+		fileFetcher:    &fakeRemoteFetcher{},
 	}
 	g.uc.pipeline = NewSunoClipPipelineUsecase(f.clips, f.tasks, f.queue, f.store, g.accRepo, g.tokens, nil, []SunoDriver{g.driver})
-	f.files = NewSunoFileUsecase(f.fileRepo, f.store, &memSunoFileQueue{}, &fakeRemoteFetcher{}, g.uc.keys, nil)
+	f.files = NewSunoFileUsecase(f.fileRepo, f.store, f.fileQueue, f.fileFetcher, g.uc.keys, nil)
+	f.files.waitPollInterval = time.Millisecond
+	g.uc.fileWaitWindow = 5 * time.Millisecond
 	g.uc.UseFiles(f.files)
 	return f
 }
@@ -266,23 +273,6 @@ func TestMIDIUploadRefusedByTheAccountFailsTheTask(t *testing.T) {
 	}
 }
 
-func TestVoiceRecordingFileIsReadFromStorage(t *testing.T) {
-	f := newUploadFixture(t)
-	ctx := context.Background()
-	small := f.readyFile(t, []byte("RIFF....WAVE"))
-	data, errResp := f.uc.readRecordingFile(ctx, "r1", small.ID.String())
-	if errResp != nil || string(data) != "RIFF....WAVE" {
-		t.Fatalf("read = %q, %+v", data, errResp)
-	}
-	big := f.readyFile(t, make([]byte, VoiceMaxUploadBytes+1))
-	if _, errResp := f.uc.readRecordingFile(ctx, "r2", big.ID.String()); errResp == nil || errResp.StatusCode < 400 {
-		t.Fatalf("a file over the voice limit was read: %+v", errResp)
-	}
-	if _, errResp := f.uc.readRecordingFile(ctx, "r3", uuid.NewString()); errResp == nil || errResp.StatusCode != http.StatusNotFound {
-		t.Fatalf("an unknown file = %+v; want 404", errResp)
-	}
-}
-
 // Without the task queue an upload cannot run: it is refused, not sent on.
 func TestUploadNeedsTheTaskQueue(t *testing.T) {
 	f := newUploadFixture(t)
@@ -369,5 +359,229 @@ func TestTrimErrPreservesValidUTF8(t *testing.T) {
 	}
 	if got != strings.Repeat("a", 511) {
 		t.Fatalf("trimErr = %q; want truncated cleanly before multi-byte rune", got)
+	}
+}
+
+func TestAudioUploadFromFileURLAsyncFlow(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx := context.Background()
+
+	// Both file_id and file_url -> 400.
+	resp := f.uc.Handle(ctx, uploadRequest(f.rawKey, `{"file_id":"f-1","file_url":"https://cdn.example.com/a.mp3"}`))
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("both file_id and file_url: %d %s", resp.StatusCode, resp.Body)
+	}
+
+	// Valid file_url -> returns task_id immediately, queues file:fetch on files queue,
+	// and strips the raw URL from SunoSubmitClipPayload.Body.
+	secretURL := "https://cdn.example.com/song.mp3?token=super-secret-sig"
+	taskID := taskIDOf(t, f.uc.Handle(ctx, uploadRequest(f.rawKey, `{"file_url":"`+secretURL+`","title":"My URL Song"}`)))
+	if len(f.fileQueue.fetches) != 1 || f.fileQueue.fetches[0].URL != secretURL || f.fileQueue.fetches[0].MaxBytes != SunoFileMaxBytes {
+		t.Fatalf("file fetches = %+v", f.fileQueue.fetches)
+	}
+	if len(f.queue.submits) != 1 {
+		t.Fatalf("submits = %d; want 1", len(f.queue.submits))
+	}
+	if strings.Contains(string(f.queue.submits[0].Body), "super-secret-sig") || strings.Contains(string(f.queue.submits[0].Body), "file_url") {
+		t.Fatalf("submit payload leaked file_url: %s", f.queue.submits[0].Body)
+	}
+
+	// While file is still processing, SubmitClip requeues without incrementing GatewayFailures.
+	if err := f.uc.SubmitClip(ctx, f.queue.submits[0]); err != nil {
+		t.Fatalf("SubmitClip(processing): %v", err)
+	}
+	if len(f.queue.submits) != 2 || f.queue.submits[1].Attempt != 2 || f.queue.submits[1].GatewayFailures != 0 {
+		t.Fatalf("requeued submit = %+v; want Attempt=2 GatewayFailures=0", f.queue.submits)
+	}
+
+	// Complete file:fetch -> object is stored in S3 under files/{id}, then SubmitClip uploads it.
+	f.fileFetcher.data = []byte("ID3-fetched-from-url")
+	if err := f.files.ProcessFetch(ctx, f.fileQueue.fetches[0]); err != nil {
+		t.Fatalf("ProcessFetch: %v", err)
+	}
+	expectedKey := SunoFileObjectKey(f.fileQueue.fetches[0].FileID)
+	if string(f.store.objects[expectedKey]) != "ID3-fetched-from-url" {
+		t.Fatalf("stored object %s = %q", expectedKey, f.store.objects[expectedKey])
+	}
+	var sent SunoUpstreamRequest
+	f.driver.fn = func(_ context.Context, in SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		sent = in
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"id":"up-url-1","status":"complete"}`)}, nil
+	}
+	if err := f.uc.SubmitClip(ctx, f.queue.submits[1]); err != nil {
+		t.Fatalf("SubmitClip(ready): %v", err)
+	}
+	if sent.UploadObjectKey != expectedKey || sent.UploadTitle != "My URL Song" {
+		t.Fatalf("driver got key=%q title=%q; want %q / %q", sent.UploadObjectKey, sent.UploadTitle, expectedKey, "My URL Song")
+	}
+	if task, _ := f.tasks.Get(ctx, taskID); !task.IsSubmitted() {
+		t.Fatalf("task = %+v; want submitted", task)
+	}
+
+	// Permanent fetch error (404) fails task fast at ClipErrStageFile without touching Suno.
+	f.fileFetcher.err = &SunoRemoteFetchError{Code: RemoteFetchNotFound, Message: "the link returned HTTP 404"}
+	taskID2 := taskIDOf(t, f.uc.Handle(ctx, uploadRequest(f.rawKey, `{"file_url":"https://cdn.example.com/missing.mp3"}`)))
+	if err := f.files.ProcessFetch(ctx, f.fileQueue.fetches[1]); err != nil {
+		t.Fatalf("ProcessFetch(404): %v", err)
+	}
+	called := false
+	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		called = true
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK}, nil
+	}
+	if err := f.uc.SubmitClip(ctx, f.queue.submits[len(f.queue.submits)-1]); err != nil {
+		t.Fatalf("SubmitClip(failed fetch): %v", err)
+	}
+	if called {
+		t.Fatal("driver must not be called when file_url fetch failed")
+	}
+	task2, _ := f.tasks.Get(ctx, taskID2)
+	if task2.Status != ClipUpstreamError || task2.ErrorStage != ClipErrStageFile || !strings.Contains(task2.ErrorMessage, RemoteFetchNotFound) {
+		t.Fatalf("task2 = %+v; want error/file mentioning %s", task2, RemoteFetchNotFound)
+	}
+}
+
+func TestMIDIUploadFromFileURLAsyncFlow(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx := context.Background()
+
+	taskID := taskIDOf(t, f.uc.Handle(ctx, midiUploadRequest(f.rawKey, `{"file_url":"https://cdn.example.com/melody.mid"}`)))
+	if len(f.fileQueue.fetches) != 1 || f.fileQueue.fetches[0].MaxBytes != SunoMIDIUploadMaxBytes {
+		t.Fatalf("midi file fetches = %+v; want MaxBytes=%d", f.fileQueue.fetches, SunoMIDIUploadMaxBytes)
+	}
+	if len(f.queue.midiUploads) != 1 {
+		t.Fatalf("midiUploads = %d; want 1", len(f.queue.midiUploads))
+	}
+
+	// Still processing -> requeues cleanly with Attempt=2.
+	if err := f.uc.ProcessMIDIUpload(ctx, f.queue.midiUploads[0]); err != nil {
+		t.Fatalf("ProcessMIDIUpload(processing): %v", err)
+	}
+	if len(f.queue.midiUploads) != 2 || f.queue.midiUploads[1].Attempt != 2 {
+		t.Fatalf("requeued midiUploads = %+v; want Attempt=2", f.queue.midiUploads)
+	}
+
+	// Finish fetch -> ProcessMIDIUpload uploads to Suno and completes.
+	f.fileFetcher.data = []byte("MThd-url-score")
+	if err := f.files.ProcessFetch(ctx, f.fileQueue.fetches[0]); err != nil {
+		t.Fatalf("ProcessFetch(midi): %v", err)
+	}
+	var gotKey string
+	f.driver.fn = func(_ context.Context, in SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		gotKey = in.UploadObjectKey
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"midi_upload_id":"mid-url-1"}`)}, nil
+	}
+	if err := f.uc.ProcessMIDIUpload(ctx, f.queue.midiUploads[1]); err != nil {
+		t.Fatalf("ProcessMIDIUpload(ready): %v", err)
+	}
+	expectedKey := SunoFileObjectKey(f.fileQueue.fetches[0].FileID)
+	if gotKey != expectedKey {
+		t.Fatalf("driver UploadObjectKey = %q; want %q", gotKey, expectedKey)
+	}
+	task, _ := f.tasks.Get(ctx, taskID)
+	if task.Status != ClipUpstreamComplete || task.Result == nil || task.Result.MIDIUpload == nil || task.Result.MIDIUpload.MIDIUploadID != "mid-url-1" {
+		t.Fatalf("midi task = %+v; want complete with mid-url-1", task)
+	}
+
+	// Permanent fetch error fails MIDI task fast at ClipErrStageFile.
+	f.fileFetcher.err = &SunoRemoteFetchError{Code: RemoteFetchTooLarge, Message: "too big"}
+	taskID2 := taskIDOf(t, f.uc.Handle(ctx, midiUploadRequest(f.rawKey, `{"file_url":"https://cdn.example.com/huge.mid"}`)))
+	if err := f.files.ProcessFetch(ctx, f.fileQueue.fetches[1]); err != nil {
+		t.Fatalf("ProcessFetch(midi fail): %v", err)
+	}
+	if err := f.uc.ProcessMIDIUpload(ctx, f.queue.midiUploads[len(f.queue.midiUploads)-1]); err != nil {
+		t.Fatalf("ProcessMIDIUpload(failed fetch): %v", err)
+	}
+	task2, _ := f.tasks.Get(ctx, taskID2)
+	if task2.Status != ClipUpstreamError || task2.ErrorStage != ClipErrStageFile || !strings.Contains(task2.ErrorMessage, RemoteFetchTooLarge) {
+		t.Fatalf("midi task2 = %+v; want error/file mentioning %s", task2, RemoteFetchTooLarge)
+	}
+}
+
+// A transient Redis enqueue error while waiting for a processing file_url must
+// return an error for Asynq to retry rather than permanently failing the task
+// as a client download timeout.
+func TestUploadRequeueRedisErrorReturnsRetryError(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Audio upload
+	f := newUploadFixture(t)
+	taskID := taskIDOf(t, f.uc.Handle(ctx, uploadRequest(f.rawKey, `{"file_url":"https://cdn.example.com/slow.mp3"}`)))
+	f.queue.submitErr = errors.New("redis connection refused")
+	if err := f.uc.SubmitClip(ctx, f.queue.submits[0]); err == nil {
+		t.Fatal("SubmitClip should return Redis enqueue error for Asynq retry")
+	}
+	if task, _ := f.tasks.Get(ctx, taskID); task.IsTerminal() {
+		t.Fatalf("audio task became terminal (%+v) on Redis enqueue error; want retryable", task)
+	}
+
+	// 2. MIDI upload
+	f2 := newUploadFixture(t)
+	midiTaskID := taskIDOf(t, f2.uc.Handle(ctx, midiUploadRequest(f2.rawKey, `{"file_url":"https://cdn.example.com/slow.mid"}`)))
+	f2.queue.midiUploadErr = errors.New("redis connection refused")
+	if err := f2.uc.ProcessMIDIUpload(ctx, f2.queue.midiUploads[0]); err == nil {
+		t.Fatal("ProcessMIDIUpload should return Redis enqueue error for Asynq retry")
+	}
+	if task, _ := f2.tasks.Get(ctx, midiTaskID); task.IsTerminal() {
+		t.Fatalf("midi task became terminal (%+v) on Redis enqueue error; want retryable", task)
+	}
+}
+
+func TestMIDIUploadPastDeadlineDoesNotSubmitToSuno(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx := context.Background()
+	file := f.readyFile(t, []byte("MThd-score"))
+
+	called := false
+	f.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		called = true
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"midi_upload_id":"mid-late"}`)}, nil
+	}
+
+	taskID := taskIDOf(t, f.uc.Handle(ctx, midiUploadRequest(f.rawKey, `{"file_id":"`+file.ID.String()+`"}`)))
+	p := f.queue.midiUploads[0]
+
+	// Advance clock past DeadlineAt before worker runs.
+	f.uc.now = func() time.Time { return p.DeadlineAt.Add(time.Second) }
+	if err := f.uc.ProcessMIDIUpload(ctx, p); err != nil {
+		t.Fatalf("ProcessMIDIUpload(expired): %v", err)
+	}
+	if called {
+		t.Fatal("expired MIDI upload must NOT call Suno upstream")
+	}
+	task, _ := f.tasks.Get(ctx, taskID)
+	if task.Status != ClipUpstreamError || task.ErrorStage != ClipErrStageSubmitTimeout {
+		t.Fatalf("expired MIDI task = %+v; want error/submit_timeout", task)
+	}
+
+	// Clock advancing past DeadlineAt during candidate selection must also stop before calling Suno.
+	f2 := newUploadFixture(t)
+	file2 := f2.readyFile(t, []byte("MThd-score-2"))
+	called2 := false
+	f2.driver.fn = func(context.Context, SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
+		called2 = true
+		return &SunoUpstreamResponse{StatusCode: http.StatusOK, Body: []byte(`{"midi_upload_id":"mid-late-2"}`)}, nil
+	}
+	taskID2 := taskIDOf(t, f2.uc.Handle(ctx, midiUploadRequest(f2.rawKey, `{"file_id":"`+file2.ID.String()+`"}`)))
+	p2 := f2.queue.midiUploads[0]
+	nowCalls := 0
+	f2.uc.now = func() time.Time {
+		nowCalls++
+		// First 3 checks (entry, post-wait, pre-resolve) stay before deadline;
+		// 4th check (after candidate lookup) crosses DeadlineAt.
+		if nowCalls <= 3 {
+			return p2.DeadlineAt.Add(-time.Second)
+		}
+		return p2.DeadlineAt.Add(time.Second)
+	}
+	if err := f2.uc.ProcessMIDIUpload(ctx, p2); err != nil {
+		t.Fatalf("ProcessMIDIUpload(expired during candidate lookup): %v", err)
+	}
+	if called2 {
+		t.Fatal("MIDI upload expiring during candidate selection must NOT call Suno upstream")
+	}
+	task2, _ := f2.tasks.Get(ctx, taskID2)
+	if task2.Status != ClipUpstreamError || task2.ErrorStage != ClipErrStageSubmitTimeout {
+		t.Fatalf("expired MIDI task2 = %+v; want error/submit_timeout", task2)
 	}
 }

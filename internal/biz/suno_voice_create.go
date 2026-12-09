@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-kratos/kratos/v3/log"
@@ -16,11 +16,35 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// EnqueueVoiceCreate validates POST /v0/voices (phrase_id ownership + group
-// isolation, audio decoding/slicing for both source and verification files),
-// stores the pending audio objects in ObjectStore, creates a suno_tasks record,
-// immediately enqueues TaskSunoVoiceCreate (delay 0 to preserve the ~1 minute
-// Suno phrase TTL), and returns a task_id receipt.
+// voiceFileRequeueDelay is the short requeue delay used while a voice
+// recording file_url is still downloading in the files queue.
+const voiceFileRequeueDelay = 2 * time.Second
+
+func (uc *SunoVoiceUsecase) taskFileWaitWindow() time.Duration {
+	if uc.fileWaitWindow > 0 {
+		return uc.fileWaitWindow
+	}
+	return defaultTaskFileWaitWindow
+}
+
+// resolveReadyVoiceFile checks an existing file_id is ready and within
+// VoiceMaxUploadBytes without side effects.
+func (uc *SunoVoiceUsecase) resolveReadyVoiceFile(ctx context.Context, reqID, fileID string) (*SunoFile, *SunoGatewayResponse) {
+	f, err := uc.files.Resolve(ctx, fileID)
+	if err != nil {
+		return nil, fileErrorResponse(reqID, err)
+	}
+	if f.Size > VoiceMaxUploadBytes {
+		return nil, VoiceStepErrorResponse(reqID, ErrVoiceSampleTooLarge)
+	}
+	return f, nil
+}
+
+// EnqueueVoiceCreate validates POST /v0/voices (feature enabled, phrase_id
+// ownership + group isolation, and *_id / *_url resolution), creates a
+// suno_tasks record, immediately enqueues TaskSunoVoiceCreate (delay 0 to
+// preserve the ~1 minute Suno phrase TTL), and returns a task_id receipt
+// without waiting for downloads or audio decoding.
 func (uc *SunoVoiceUsecase) EnqueueVoiceCreate(
 	ctx context.Context,
 	reqID string,
@@ -28,16 +52,11 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceCreate(
 	key *SunoAPIKey,
 	route SunoGatewayRoute,
 	req SunoGatewayRequest,
-	sourceBytes []byte,
-	verificationBytes []byte,
 ) (*SunoGatewayResponse, bool) {
 	if !uc.Enabled(ctx) {
 		return VoiceStepErrorResponse(reqID, ErrVoiceUnavailable), false
 	}
-	if len(sourceBytes) > VoiceMaxUploadBytes || len(verificationBytes) > VoiceMaxUploadBytes {
-		return VoiceStepErrorResponse(reqID, ErrVoiceSampleTooLarge), false
-	}
-	if uc.store == nil || uc.tasks == nil || uc.queue == nil {
+	if uc.files == nil || uc.store == nil || uc.tasks == nil || uc.queue == nil {
 		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "Async voice storage or queue is not configured"), false
 	}
 
@@ -48,69 +67,75 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceCreate(
 		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", "phrase_id and name are required"), false
 	}
 
+	srcID, srcURL, msg := ValidateSunoFileRef("file_id", "file_url", params.FileID, params.FileURL)
+	if msg != "" {
+		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", msg), false
+	}
+	verID, verURL, msg := ValidateSunoFileRef("verification_file_id", "verification_file_url", params.VerificationFileID, params.VerificationFileURL)
+	if msg != "" {
+		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", msg), false
+	}
+
+	// Validate phrase ownership and group isolation before resolving or
+	// triggering any remote file_url downloads.
 	if _, _, err := uc.phraseAccount(ctx, phraseID, key.GroupID); err != nil {
 		return VoiceStepErrorResponse(reqID, err), false
 	}
 
-	sliced, err := uc.audio.ToWAVRange(ctx, sourceBytes, "", params.VocalStartS, params.VocalEndS, VoiceVocalMaxSeconds)
-	if err != nil {
-		return VoiceStepErrorResponse(reqID, fmt.Errorf("%w: %v", ErrVoiceSampleUnreadable, err)), false
+	// Resolve read-only *_id inputs before creating any *_url fetch tasks so a
+	// missing or unready file_id never triggers a wasted external download.
+	var (
+		srcFile, verFile *SunoFile
+		errResp          *SunoGatewayResponse
+	)
+	if srcID != "" {
+		srcFile, errResp = uc.resolveReadyVoiceFile(ctx, reqID, srcID)
+		if errResp != nil {
+			return errResp, false
+		}
 	}
-	if sliced.SliceDuration < VoiceSampleMinSeconds {
-		return VoiceStepErrorResponse(reqID, fmt.Errorf("%w (%.1f seconds)", ErrVoiceSampleTooShort, sliced.SliceDuration)), false
-	}
-	verWAV, _, err := uc.audio.ToWAV(ctx, verificationBytes, "", VoiceVocalMaxSeconds)
-	if err != nil {
-		return VoiceStepErrorResponse(reqID, fmt.Errorf("%w: %v", ErrVoiceSampleUnreadable, err)), false
+	if verID != "" {
+		verFile, errResp = uc.resolveReadyVoiceFile(ctx, reqID, verID)
+		if errResp != nil {
+			return errResp, false
+		}
 	}
 
-	srcExt := firstNonEmpty(
-		strings.TrimPrefix(strings.ToLower(strings.TrimSpace(sliced.DetectedExt)), "."),
-		"wav",
-	)
-	srcCT := "application/octet-stream"
-	if srcExt == "wav" {
-		srcCT = "audio/wav"
+	var createdFiles []*SunoFile
+	cleanupCreated := func() {
+		for _, f := range createdFiles {
+			uc.files.DiscardNew(ctx, f)
+		}
+	}
+	if srcURL != "" {
+		f, err := uc.files.CreateFromURLForKey(ctx, key.ID, srcURL, VoiceMaxUploadBytes)
+		if err != nil {
+			return fileErrorResponse(reqID, err), false
+		}
+		srcFile = f
+		createdFiles = append(createdFiles, f)
+	}
+	if verURL != "" {
+		f, err := uc.files.CreateFromURLForKey(ctx, key.ID, verURL, VoiceMaxUploadBytes)
+		if err != nil {
+			cleanupCreated()
+			return fileErrorResponse(reqID, err), false
+		}
+		verFile = f
+		createdFiles = append(createdFiles, f)
 	}
 
 	taskID := uuid.New()
-	srcUploadKey := VoicePendingUploadKey(taskID, srcExt)
-	sampleKey := VoicePendingSampleKey(taskID)
-	verKey := VoicePendingVerificationKey(taskID)
-
-	cleanupPending := func() {
-		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = uc.store.Delete(dctx, srcUploadKey)
-		_ = uc.store.Delete(dctx, sampleKey)
-		_ = uc.store.Delete(dctx, verKey)
-	}
-
-	if _, err := uc.store.Put(ctx, srcUploadKey, bytes.NewReader(sourceBytes), int64(len(sourceBytes)), srcCT); err != nil {
-		log.Error("suno voice create store pending source failed", "request_id", reqID, "task_id", taskID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to store voice recording"), false
-	}
-	if _, err := uc.store.Put(ctx, sampleKey, bytes.NewReader(sliced.WAV), int64(len(sliced.WAV)), "audio/wav"); err != nil {
-		cleanupPending()
-		log.Error("suno voice create store pending sample failed", "request_id", reqID, "task_id", taskID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to store voice sample"), false
-	}
-	if _, err := uc.store.Put(ctx, verKey, bytes.NewReader(verWAV), int64(len(verWAV)), "audio/wav"); err != nil {
-		cleanupPending()
-		log.Error("suno voice create store pending verification failed", "request_id", reqID, "task_id", taskID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to store verification recording"), false
-	}
-
-	pendingKeys := []string{srcUploadKey, sampleKey, verKey}
+	deadline := started.Add(uc.currentTuning(ctx).SubmitTimeout)
 	if err := uc.tasks.Create(ctx, &SunoTask{
-		ID:        taskID,
-		RequestID: reqID,
-		APIKeyID:  key.ID,
-		Operation: VoiceOperationCreate,
-		Status:    ClipUpstreamSubmitted,
-		Result:    &SunoTaskResult{PendingObjectKeys: pendingKeys},
+		ID:               taskID,
+		SubmitDeadlineAt: &deadline,
+		RequestID:        reqID,
+		APIKeyID:         key.ID,
+		Operation:        VoiceOperationCreate,
+		Status:           ClipUpstreamSubmitted,
 	}); err != nil {
-		cleanupPending()
+		cleanupCreated()
 		log.Error("suno voice create persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
 		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue voice creation"), false
 	}
@@ -132,28 +157,26 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceCreate(
 	}
 
 	payload := SunoVoiceCreatePayload{
-		TaskID:                taskID,
-		RequestID:             reqID,
-		APIKeyID:              key.ID,
-		APIKeyName:            key.Name,
-		GroupID:               key.GroupID,
-		PhraseID:              phraseID,
-		Name:                  name,
-		Description:           strings.TrimSpace(params.Description),
-		UserInputStyles:       strings.TrimSpace(params.UserInputStyles),
-		SingerSkillLevel:      strings.TrimSpace(params.SingerSkillLevel),
-		SourceUploadObjectKey: srcUploadKey,
-		SourceExtension:       srcExt,
-		SampleObjectKey:       sampleKey,
-		VerificationObjectKey: verKey,
-		VocalStartS:           sliced.StartSeconds,
-		VocalEndS:             sliced.EndSeconds,
-		StartedAt:             started,
-		Attempt:               1,
-		DeadlineAt:            started.Add(uc.currentTuning(ctx).SubmitTimeout),
+		TaskID:             taskID,
+		RequestID:          reqID,
+		APIKeyID:           key.ID,
+		APIKeyName:         key.Name,
+		GroupID:            key.GroupID,
+		PhraseID:           phraseID,
+		Name:               name,
+		Description:        strings.TrimSpace(params.Description),
+		UserInputStyles:    strings.TrimSpace(params.UserInputStyles),
+		SingerSkillLevel:   strings.TrimSpace(params.SingerSkillLevel),
+		SourceFileID:       srcFile.ID,
+		VerificationFileID: verFile.ID,
+		VocalStartS:        params.VocalStartS,
+		VocalEndS:          params.VocalEndS,
+		StartedAt:          started,
+		Attempt:            1,
+		DeadlineAt:         deadline,
 	}
 	if err := uc.queue.EnqueueVoiceCreate(ctx, payload, 0); err != nil {
-		cleanupPending()
+		cleanupCreated()
 		stage := ClipErrStageUpstream
 		msg := "failed to enqueue voice creation"
 		_, _, _ = uc.tasks.UpdateStatus(ctx, taskID, SunoTaskUpdate{
@@ -188,10 +211,10 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceCreate(
 }
 
 // ProcessVoiceCreate executes TaskSunoVoiceCreate in the background Asynq
-// worker: on the phrase's owning upstream account, it uploads both the source
-// sample and verification reading in parallel, runs Suno's speaker match,
-// archives the WAV sample, creates the voice persona, persists the gateway
-// voice, and cleans up temporary objects.
+// worker: waits for any file_url downloads to land in ObjectStore, decodes
+// both recordings, uploads them to the phrase's owning upstream account in
+// parallel, runs Suno's speaker match, archives the WAV sample, creates the
+// voice persona, and persists the gateway voice.
 func (uc *SunoVoiceUsecase) ProcessVoiceCreate(ctx context.Context, p SunoVoiceCreatePayload) error {
 	if uc == nil || uc.tasks == nil || p.TaskID == uuid.Nil {
 		return nil
@@ -220,35 +243,40 @@ func (uc *SunoVoiceUsecase) ProcessVoiceCreate(ctx context.Context, p SunoVoiceC
 		return nil
 	}
 
-	if uc.store == nil {
+	if uc.store == nil || uc.files == nil || uc.audio == nil {
 		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageUpstream, UsageErrUpstreamError, "object storage is not configured")
 		return nil
 	}
 
-	sourceBytes, err := uc.readPendingObject(ctx, p.SourceUploadObjectKey)
-	if errors.Is(err, ErrObjectNotFound) {
-		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrUpstreamError, "pending source voice audio was not found")
+	sourceBytes, verRawBytes, handled, retryErr := uc.loadVoiceCreateFiles(ctx, p, attempts)
+	if handled {
 		return nil
 	}
-	if err != nil {
-		return err
+	if retryErr != nil {
+		return retryErr
 	}
-	sampleWAV, err := uc.readPendingObject(ctx, p.SampleObjectKey)
-	if errors.Is(err, ErrObjectNotFound) {
-		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrUpstreamError, "pending voice sample was not found")
+
+	sliced, err := uc.audio.ToWAVRange(ctx, sourceBytes, "", p.VocalStartS, p.VocalEndS, VoiceVocalMaxSeconds)
+	if err != nil {
+		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, fmt.Sprintf("%v: %v", ErrVoiceSampleUnreadable, err))
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	verBytes, err := uc.readPendingObject(ctx, p.VerificationObjectKey)
-	if errors.Is(err, ErrObjectNotFound) {
-		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrUpstreamError, "pending verification audio was not found")
+	if sliced.SliceDuration < VoiceSampleMinSeconds {
+		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, fmt.Sprintf("%v (%.1f seconds)", ErrVoiceSampleTooShort, sliced.SliceDuration))
 		return nil
 	}
+	verBytes, _, err := uc.audio.ToWAV(ctx, verRawBytes, "", VoiceVocalMaxSeconds)
 	if err != nil {
-		return err
+		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, fmt.Sprintf("%v: %v", ErrVoiceSampleUnreadable, err))
+		return nil
 	}
+	srcExt := firstNonEmpty(
+		strings.TrimPrefix(strings.ToLower(strings.TrimSpace(sliced.DetectedExt)), "."),
+		"wav",
+	)
+	sampleWAV := sliced.WAV
+	vocalStartS := sliced.StartSeconds
+	vocalEndS := sliced.EndSeconds
 
 	phrase, acc, perr := uc.phraseAccount(ctx, p.PhraseID, p.GroupID)
 	if perr != nil {
@@ -301,7 +329,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceCreate(ctx context.Context, p SunoVoiceC
 	)
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		c, uerr := uc.uploadVoiceAudioOnAccount(gctx, acc, client, sourceBytes, p.SourceExtension, p.VocalStartS, p.VocalEndS, false)
+		c, uerr := uc.uploadVoiceAudioOnAccount(gctx, acc, client, sourceBytes, srcExt, vocalStartS, vocalEndS, false)
 		if uerr != nil {
 			return uerr
 		}
@@ -380,7 +408,7 @@ func (uc *SunoVoiceUsecase) ProcessVoiceCreate(ctx context.Context, p SunoVoiceC
 	// 3. Create the Suno voice persona.
 	vocalStart, vocalEnd := srcClip.VocalStartS, srcClip.VocalEndS
 	if vocalEnd <= vocalStart {
-		vocalStart, vocalEnd = p.VocalStartS, p.VocalEndS
+		vocalStart, vocalEnd = vocalStartS, vocalEndS
 	}
 	var persona *SunoPersona
 	cerr := uc.voiceCall(ctx, acc, func(in SunoUpstreamRequest) error {
@@ -618,7 +646,6 @@ func (uc *SunoVoiceUsecase) finishVoiceCreateSuccess(
 		})
 	}
 	uc.countOnKey(sctx, p.APIKeyID, true)
-	uc.deletePendingVoiceCreateObjects(sctx, p)
 	return nil
 }
 
@@ -689,18 +716,143 @@ func (uc *SunoVoiceUsecase) finishVoiceCreateFailure(
 		}
 		_ = uc.logs.UpdateByRequestID(sctx, p.RequestID, upd)
 	}
-	uc.deletePendingVoiceCreateObjects(sctx, p)
+}
+
+func (uc *SunoVoiceUsecase) loadVoiceCreateFiles(
+	ctx context.Context,
+	p SunoVoiceCreatePayload,
+	attempts []SunoUsageAttempt,
+) (srcBytes, verBytes []byte, handled bool, retryErr error) {
+	if p.SourceFileID == uuid.Nil || p.VerificationFileID == uuid.Nil {
+		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready")
+		return nil, nil, true, nil
+	}
+
+	// Phase 1: wait for both files to be ready before reading any bytes, so a
+	// requeue while one file is still downloading never reads and discards up
+	// to 10 MB of the already-ready file. Short-circuit the sibling wait as
+	// soon as either file fails permanently.
+	waitWindow := clampFileWaitWindow(uc.taskFileWaitWindow(), uc.now(), p.DeadlineAt)
+	waitCtx, cancelWait := context.WithCancel(ctx)
+	defer cancelWait()
+	isPermanentWaitErr := func(err error) bool {
+		if err == nil {
+			return false
+		}
+		var failed *SunoFileFailedError
+		return errors.As(err, &failed) || isUploadFileUnavailable(err)
+	}
+	var (
+		srcFile, verFile *SunoFile
+		srcErr, verErr   error
+		wg               sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		srcFile, srcErr = uc.files.WaitForReady(waitCtx, p.SourceFileID.String(), waitWindow)
+		if isPermanentWaitErr(srcErr) {
+			cancelWait()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		verFile, verErr = uc.files.WaitForReady(waitCtx, p.VerificationFileID.String(), waitWindow)
+		if isPermanentWaitErr(verErr) {
+			cancelWait()
+		}
+	}()
+	wg.Wait()
+
+	// Check permanent client/file failures first so a failed download does not
+	// wait behind the other file still processing.
+	for _, err := range []error{srcErr, verErr} {
+		if err == nil {
+			continue
+		}
+		var failed *SunoFileFailedError
+		if errors.As(err, &failed) {
+			uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, failed.Error())
+			return nil, nil, true, nil
+		}
+		if isUploadFileUnavailable(err) {
+			uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready")
+			return nil, nil, true, nil
+		}
+	}
+	if errors.Is(srcErr, ErrSunoFileStillProcessing) || errors.Is(verErr, ErrSunoFileStillProcessing) {
+		waitStep := voiceFileRequeueDelay
+		if retry := uc.currentTuning(ctx).SubmitRetryInterval; retry > 0 && retry < waitStep {
+			waitStep = retry
+		}
+		requeued, rerr := uc.requeueVoiceCreateWithDelay(ctx, p, attempts, nil, waitStep)
+		if rerr != nil {
+			return nil, nil, false, rerr
+		}
+		if requeued {
+			return nil, nil, true, nil
+		}
+		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, RemoteFetchTimeout+": the link could not be downloaded in time")
+		return nil, nil, true, nil
+	}
+	if srcErr != nil {
+		return nil, nil, false, srcErr
+	}
+	if verErr != nil {
+		return nil, nil, false, verErr
+	}
+	if srcFile == nil || verFile == nil {
+		uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready")
+		return nil, nil, true, nil
+	}
+
+	// Phase 2: both files are ready; read their bytes in parallel.
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		srcBytes, srcErr = uc.files.ReadFile(ctx, srcFile, VoiceMaxUploadBytes)
+	}()
+	go func() {
+		defer wg.Done()
+		verBytes, verErr = uc.files.ReadFile(ctx, verFile, VoiceMaxUploadBytes)
+	}()
+	wg.Wait()
+
+	for _, err := range []error{srcErr, verErr} {
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, ErrSunoFileTooLarge) {
+			uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, ErrVoiceSampleTooLarge.Error())
+			return nil, nil, true, nil
+		}
+		if isUploadFileUnavailable(err) {
+			uc.finishVoiceCreateFailure(ctx, p, attempts, nil, ClipUpstreamError, ClipErrStageFile, UsageErrBadRequest, "file_not_found: the file was deleted or is no longer ready")
+			return nil, nil, true, nil
+		}
+	}
+	if srcErr != nil {
+		return nil, nil, false, srcErr
+	}
+	if verErr != nil {
+		return nil, nil, false, verErr
+	}
+	return srcBytes, verBytes, false, nil
 }
 
 func (uc *SunoVoiceUsecase) requeueVoiceCreate(ctx context.Context, p SunoVoiceCreatePayload, attempts []SunoUsageAttempt, lastAcc *SunoAccount) bool {
-	waitStep := uc.currentTuning(ctx).SubmitRetryInterval
+	ok, _ := uc.requeueVoiceCreateWithDelay(ctx, p, attempts, lastAcc, uc.currentTuning(ctx).SubmitRetryInterval)
+	return ok
+}
+
+func (uc *SunoVoiceUsecase) requeueVoiceCreateWithDelay(ctx context.Context, p SunoVoiceCreatePayload, attempts []SunoUsageAttempt, lastAcc *SunoAccount, waitStep time.Duration) (bool, error) {
 	if uc.queue == nil || p.DeadlineAt.IsZero() || uc.now().Add(waitStep).After(p.DeadlineAt) {
-		return false
+		return false, nil
 	}
 	next := p
 	next.Attempt++
 	if err := uc.queue.EnqueueVoiceCreate(ctx, next, waitStep); err != nil {
-		return false
+		return false, err
 	}
 	if uc.logs != nil && p.RequestID != "" && len(attempts) > 0 {
 		durMs := uc.now().Sub(p.StartedAt).Milliseconds()
@@ -717,29 +869,7 @@ func (uc *SunoVoiceUsecase) requeueVoiceCreate(ctx context.Context, p SunoVoiceC
 		}
 		_ = uc.logs.UpdateByRequestID(ctx, p.RequestID, upd)
 	}
-	return true
-}
-
-func (uc *SunoVoiceUsecase) readPendingObject(ctx context.Context, key string) ([]byte, error) {
-	rc, err := uc.store.Open(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rc.Close() }()
-	return io.ReadAll(io.LimitReader(rc, voiceMaxSample))
-}
-
-func (uc *SunoVoiceUsecase) deletePendingVoiceCreateObjects(ctx context.Context, p SunoVoiceCreatePayload) {
-	if uc.store == nil {
-		return
-	}
-	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	for _, key := range []string{p.SourceUploadObjectKey, p.SampleObjectKey, p.VerificationObjectKey} {
-		if key != "" {
-			_ = uc.store.Delete(dctx, key)
-		}
-	}
+	return true, nil
 }
 
 func voiceCreateRetryable(err error) bool {

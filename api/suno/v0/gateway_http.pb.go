@@ -128,10 +128,11 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// object storage and `midi.instruments` lists its tracks.
 	V0CreateMIDI(context.Context, *V0ClipIDRequest) (*V0SubmissionResponse, error)
 	// V0CreateMIDIUpload Uploads a MIDI score (at most 256 KiB) that a song can play from, from a
-	// `ready` file (`POST /v0/files`). Returns a `task_id` receipt; poll
-	// `GET /v0/tasks/{id}` and pass its `midi_upload.midi_upload_id` to
-	// `POST /v0/audio`. A file that is not a MIDI score with notes ends the
-	// task with `status: "error"`.
+	// `ready` file (`POST /v0/files`) via `file_id` or directly from a public
+	// link via `file_url` (downloaded asynchronously into object storage).
+	// Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` and
+	// pass its `midi_upload.midi_upload_id` to `POST /v0/audio`. A file that is
+	// not a MIDI score with notes ends the task with `status: "error"`.
 	V0CreateMIDIUpload(context.Context, *V0MIDIUploadRequest) (*V0SubmissionResponse, error)
 	// V0CreateMashup Blends the source clip (`id`) with one additional clip
 	// (`additional_audio_id`). Both must be `complete`. Returns a submission
@@ -185,16 +186,18 @@ type SunoV0GatewayServiceHTTPServer interface {
 	//     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
 	//     The gateway picks an eligible upstream account with a free voice slot
 	//     and anchors `phrase_id` to it.
-	//  2. **Create voice (this call)**: store the 10–30 s source vocal sample
-	//     (`file_id`) and the customer's reading of `phrase_text`
-	//     (`verification_file_id`) via `POST /v0/files` (the source file can be
-	//     stored ahead of time before Step 1), then call `POST /v0/voices` with
-	//     `file_id`, `verification_file_id`, `phrase_id`, and `name`.
+	//  2. **Create voice (this call)**: provide the 10–30 s source vocal sample
+	//     as either `file_id` (a `ready` file from `POST /v0/files`) or
+	//     `file_url` (a public http(s) link), and the customer's reading of
+	//     `phrase_text` as either `verification_file_id` or
+	//     `verification_file_url`, along with `phrase_id` and `name`. Any `*_url`
+	//     is downloaded into object storage asynchronously.
 	//
-	// Returns a `task_id` receipt immediately; the background worker uploads
-	// both recordings to the phrase's upstream account in parallel, runs Suno's
-	// speaker verification, archives the vocal sample, and creates the voice.
-	// Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+	// Returns a `task_id` receipt immediately; the background worker downloads
+	// any supplied URLs, decodes both recordings, uploads them to the phrase's
+	// upstream account in parallel, runs Suno's speaker verification, archives
+	// the vocal sample, and creates the voice. Poll `GET /v0/tasks/{id}` until
+	// `status` is `complete` and read `voice.id`.
 	V0CreateVoice(context.Context, *V0CreateVoiceRequest) (*V0SubmissionResponse, error)
 	// V0CreateVoiceFromAudio **Gateway extension.** Creates a cross-account reusable voice from a
 	// completed Suno clip (`audio_id`) without recording verification.
@@ -290,9 +293,12 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// an expired phrase fails verification with `422`.
 	V0GetVoicePhrase(context.Context, *V0VoicePhraseRequest) (*V0VoicePhraseResponse, error)
 	// V0UploadAudio Uploads an audio file to Suno as a clip, from a `ready` file
-	// (`POST /v0/files`). Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`:
-	// its single clip is the uploaded audio, whose `id` is a real Suno clip ID
-	// usable like any other. `title` becomes the clip's title.
+	// (`POST /v0/files`) via `file_id` or directly from a public link via
+	// `file_url` (which the gateway downloads into its object storage
+	// asynchronously). Returns a `task_id` receipt immediately; poll
+	// `GET /v0/tasks/{id}`: its single clip is the uploaded audio, whose `id` is
+	// a real Suno clip ID usable like any other. `title` becomes the clip's
+	// title.
 	//
 	// Suno checks the audio: an unsupported file ends the task with
 	// `status: "error"` and the reason in `error`. Costs no credits.
@@ -1021,10 +1027,11 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// object storage and `midi.instruments` lists its tracks.
 	V0CreateMIDI(ctx context.Context, req *V0ClipIDRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateMIDIUpload Uploads a MIDI score (at most 256 KiB) that a song can play from, from a
-	// `ready` file (`POST /v0/files`). Returns a `task_id` receipt; poll
-	// `GET /v0/tasks/{id}` and pass its `midi_upload.midi_upload_id` to
-	// `POST /v0/audio`. A file that is not a MIDI score with notes ends the
-	// task with `status: "error"`.
+	// `ready` file (`POST /v0/files`) via `file_id` or directly from a public
+	// link via `file_url` (downloaded asynchronously into object storage).
+	// Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` and
+	// pass its `midi_upload.midi_upload_id` to `POST /v0/audio`. A file that is
+	// not a MIDI score with notes ends the task with `status: "error"`.
 	V0CreateMIDIUpload(ctx context.Context, req *V0MIDIUploadRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateMashup Blends the source clip (`id`) with one additional clip
 	// (`additional_audio_id`). Both must be `complete`. Returns a submission
@@ -1078,16 +1085,18 @@ type SunoV0GatewayServiceHTTPClient interface {
 	//     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
 	//     The gateway picks an eligible upstream account with a free voice slot
 	//     and anchors `phrase_id` to it.
-	//  2. **Create voice (this call)**: store the 10–30 s source vocal sample
-	//     (`file_id`) and the customer's reading of `phrase_text`
-	//     (`verification_file_id`) via `POST /v0/files` (the source file can be
-	//     stored ahead of time before Step 1), then call `POST /v0/voices` with
-	//     `file_id`, `verification_file_id`, `phrase_id`, and `name`.
+	//  2. **Create voice (this call)**: provide the 10–30 s source vocal sample
+	//     as either `file_id` (a `ready` file from `POST /v0/files`) or
+	//     `file_url` (a public http(s) link), and the customer's reading of
+	//     `phrase_text` as either `verification_file_id` or
+	//     `verification_file_url`, along with `phrase_id` and `name`. Any `*_url`
+	//     is downloaded into object storage asynchronously.
 	//
-	// Returns a `task_id` receipt immediately; the background worker uploads
-	// both recordings to the phrase's upstream account in parallel, runs Suno's
-	// speaker verification, archives the vocal sample, and creates the voice.
-	// Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+	// Returns a `task_id` receipt immediately; the background worker downloads
+	// any supplied URLs, decodes both recordings, uploads them to the phrase's
+	// upstream account in parallel, runs Suno's speaker verification, archives
+	// the vocal sample, and creates the voice. Poll `GET /v0/tasks/{id}` until
+	// `status` is `complete` and read `voice.id`.
 	V0CreateVoice(ctx context.Context, req *V0CreateVoiceRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
 	// V0CreateVoiceFromAudio **Gateway extension.** Creates a cross-account reusable voice from a
 	// completed Suno clip (`audio_id`) without recording verification.
@@ -1183,9 +1192,12 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// an expired phrase fails verification with `422`.
 	V0GetVoicePhrase(ctx context.Context, req *V0VoicePhraseRequest, opts ...http.CallOption) (rsp *V0VoicePhraseResponse, err error)
 	// V0UploadAudio Uploads an audio file to Suno as a clip, from a `ready` file
-	// (`POST /v0/files`). Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`:
-	// its single clip is the uploaded audio, whose `id` is a real Suno clip ID
-	// usable like any other. `title` becomes the clip's title.
+	// (`POST /v0/files`) via `file_id` or directly from a public link via
+	// `file_url` (which the gateway downloads into its object storage
+	// asynchronously). Returns a `task_id` receipt immediately; poll
+	// `GET /v0/tasks/{id}`: its single clip is the uploaded audio, whose `id` is
+	// a real Suno clip ID usable like any other. `title` becomes the clip's
+	// title.
 	//
 	// Suno checks the audio: an unsupported file ends the task with
 	// `status: "error"` and the reason in `error`. Costs no credits.
@@ -1442,10 +1454,11 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateMIDI(ctx context.Context, i
 }
 
 // V0CreateMIDIUpload Uploads a MIDI score (at most 256 KiB) that a song can play from, from a
-// `ready` file (`POST /v0/files`). Returns a `task_id` receipt; poll
-// `GET /v0/tasks/{id}` and pass its `midi_upload.midi_upload_id` to
-// `POST /v0/audio`. A file that is not a MIDI score with notes ends the
-// task with `status: "error"`.
+// `ready` file (`POST /v0/files`) via `file_id` or directly from a public
+// link via `file_url` (downloaded asynchronously into object storage).
+// Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` and
+// pass its `midi_upload.midi_upload_id` to `POST /v0/audio`. A file that is
+// not a MIDI score with notes ends the task with `status: "error"`.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateMIDIUpload(ctx context.Context, in *V0MIDIUploadRequest, opts ...http.CallOption) (*V0SubmissionResponse, error) {
 	var out V0SubmissionResponse
 	pattern := "/v0/midi/uploads"
@@ -1579,16 +1592,18 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateStems(ctx context.Context, 
 //     (or `en`) to obtain `phrase_id` and `phrase_text` (~1 minute TTL).
 //     The gateway picks an eligible upstream account with a free voice slot
 //     and anchors `phrase_id` to it.
-//  2. **Create voice (this call)**: store the 10–30 s source vocal sample
-//     (`file_id`) and the customer's reading of `phrase_text`
-//     (`verification_file_id`) via `POST /v0/files` (the source file can be
-//     stored ahead of time before Step 1), then call `POST /v0/voices` with
-//     `file_id`, `verification_file_id`, `phrase_id`, and `name`.
+//  2. **Create voice (this call)**: provide the 10–30 s source vocal sample
+//     as either `file_id` (a `ready` file from `POST /v0/files`) or
+//     `file_url` (a public http(s) link), and the customer's reading of
+//     `phrase_text` as either `verification_file_id` or
+//     `verification_file_url`, along with `phrase_id` and `name`. Any `*_url`
+//     is downloaded into object storage asynchronously.
 //
-// Returns a `task_id` receipt immediately; the background worker uploads
-// both recordings to the phrase's upstream account in parallel, runs Suno's
-// speaker verification, archives the vocal sample, and creates the voice.
-// Poll `GET /v0/tasks/{id}` until `status` is `complete` and read `voice.id`.
+// Returns a `task_id` receipt immediately; the background worker downloads
+// any supplied URLs, decodes both recordings, uploads them to the phrase's
+// upstream account in parallel, runs Suno's speaker verification, archives
+// the vocal sample, and creates the voice. Poll `GET /v0/tasks/{id}` until
+// `status` is `complete` and read `voice.id`.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateVoice(ctx context.Context, in *V0CreateVoiceRequest, opts ...http.CallOption) (*V0SubmissionResponse, error) {
 	var out V0SubmissionResponse
 	pattern := "/v0/voices"
@@ -1867,9 +1882,12 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0GetVoicePhrase(ctx context.Contex
 }
 
 // V0UploadAudio Uploads an audio file to Suno as a clip, from a `ready` file
-// (`POST /v0/files`). Returns a `task_id` receipt; poll `GET /v0/tasks/{id}`:
-// its single clip is the uploaded audio, whose `id` is a real Suno clip ID
-// usable like any other. `title` becomes the clip's title.
+// (`POST /v0/files`) via `file_id` or directly from a public link via
+// `file_url` (which the gateway downloads into its object storage
+// asynchronously). Returns a `task_id` receipt immediately; poll
+// `GET /v0/tasks/{id}`: its single clip is the uploaded audio, whose `id` is
+// a real Suno clip ID usable like any other. `title` becomes the clip's
+// title.
 //
 // Suno checks the audio: an unsupported file ends the task with
 // `status: "error"` and the reason in `error`. Costs no credits.

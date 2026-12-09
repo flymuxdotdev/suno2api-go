@@ -1,12 +1,12 @@
 package biz
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -364,19 +364,24 @@ func TestSweepStaleRepairsUnsubmittedTaskWithExistingClipsAndCleansPendingObject
 		t.Fatal(err)
 	}
 
-	// 2. Stale voice_create task with pending audio blobs -> given up + pending objects deleted.
+	// 2. Stale voice_create task and stale streaming midi_upload task -> both given up with operation-specific messages.
 	voiceTaskID := uuid.New()
-	uploadKey := VoicePendingUploadKey(voiceTaskID, "mp3")
-	sampleKey := VoicePendingSampleKey(voiceTaskID)
-	_, _ = store.Put(ctx, uploadKey, bytes.NewReader([]byte("upload")), 6, "application/octet-stream")
-	_, _ = store.Put(ctx, sampleKey, bytes.NewReader([]byte("sample")), 6, "audio/wav")
 	if err := taskRepo.Create(ctx, &SunoTask{
 		ID:        voiceTaskID,
 		RequestID: "req-voice-stale",
 		APIKeyID:  keyID,
 		Operation: VoiceOperationCreate,
 		Status:    ClipUpstreamSubmitted,
-		Result:    &SunoTaskResult{PendingObjectKeys: []string{uploadKey, sampleKey}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	midiUploadTaskID := uuid.New()
+	if err := taskRepo.Create(ctx, &SunoTask{
+		ID:        midiUploadTaskID,
+		RequestID: "req-midi-upload-stale",
+		APIKeyID:  keyID,
+		Operation: SunoOperationMIDIUpload,
+		Status:    ClipUpstreamStreaming,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -387,8 +392,8 @@ func TestSweepStaleRepairsUnsubmittedTaskWithExistingClipsAndCleansPendingObject
 	if err != nil {
 		t.Fatalf("SweepStale: %v", err)
 	}
-	if res.GivenUp != 1 {
-		t.Fatalf("res.GivenUp = %d; want 1 (voice task only)", res.GivenUp)
+	if res.GivenUp != 2 {
+		t.Fatalf("res.GivenUp = %d; want 2 (voice + streaming midi_upload)", res.GivenUp)
 	}
 
 	repaired, _ := taskRepo.Get(ctx, repairTaskID)
@@ -397,14 +402,12 @@ func TestSweepStaleRepairsUnsubmittedTaskWithExistingClipsAndCleansPendingObject
 	}
 
 	abandoned, _ := taskRepo.Get(ctx, voiceTaskID)
-	if abandoned.Status != ClipUpstreamUnknown || abandoned.ErrorStage != ClipErrStageSubmitTimeout {
-		t.Fatalf("abandoned voice task = %+v; want unknown/submit_timeout", abandoned)
+	if abandoned.Status != ClipUpstreamUnknown || abandoned.ErrorStage != ClipErrStageSubmitTimeout || !strings.Contains(abandoned.ErrorMessage, "voice creation") {
+		t.Fatalf("abandoned voice task = %+v; want unknown/submit_timeout mentioning voice creation", abandoned)
 	}
-	if _, err := store.Stat(ctx, uploadKey); !errors.Is(err, ErrObjectNotFound) {
-		t.Errorf("pending uploadKey %s was not deleted: %v", uploadKey, err)
-	}
-	if _, err := store.Stat(ctx, sampleKey); !errors.Is(err, ErrObjectNotFound) {
-		t.Errorf("pending sampleKey %s was not deleted: %v", sampleKey, err)
+	abandonedMIDI, _ := taskRepo.Get(ctx, midiUploadTaskID)
+	if abandonedMIDI.Status != ClipUpstreamUnknown || abandonedMIDI.ErrorStage != ClipErrStageSubmitTimeout || !strings.Contains(abandonedMIDI.ErrorMessage, "MIDI upload") {
+		t.Fatalf("abandoned streaming midi_upload task = %+v; want unknown/submit_timeout mentioning MIDI upload", abandonedMIDI)
 	}
 }
 

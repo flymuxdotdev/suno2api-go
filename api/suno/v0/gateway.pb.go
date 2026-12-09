@@ -1663,11 +1663,15 @@ func (*V0DeleteFileResponse) Descriptor() ([]byte, []int) {
 
 type V0UploadAudioRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// A `ready` file, from POST /v0/files.
+	// A `ready` file, from POST /v0/files. Exactly one of `file_id` or `file_url` is required.
 	FileId string `protobuf:"bytes,1,opt,name=file_id,proto3" json:"file_id,omitempty"`
 	// Title of the uploaded clip. Defaults to the file ID. Suno drops
 	// everything from the first `.` on, so `My.Song` becomes `My`.
-	Title         string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Public http(s) link to download the audio file from (at most 80 MiB).
+	// The gateway stores a copy in object storage asynchronously. Exactly one of
+	// `file_id` or `file_url` is required.
+	FileUrl       string `protobuf:"bytes,3,opt,name=file_url,proto3" json:"file_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1716,10 +1720,21 @@ func (x *V0UploadAudioRequest) GetTitle() string {
 	return ""
 }
 
+func (x *V0UploadAudioRequest) GetFileUrl() string {
+	if x != nil {
+		return x.FileUrl
+	}
+	return ""
+}
+
 type V0MIDIUploadRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// A `ready` file holding a MIDI score, from POST /v0/files.
-	FileId        string `protobuf:"bytes,1,opt,name=file_id,proto3" json:"file_id,omitempty"`
+	// A `ready` file holding a MIDI score, from POST /v0/files. Exactly one of `file_id` or `file_url` is required.
+	FileId string `protobuf:"bytes,1,opt,name=file_id,proto3" json:"file_id,omitempty"`
+	// Public http(s) link to download the MIDI score from (at most 256 KiB).
+	// The gateway stores a copy in object storage asynchronously. Exactly one of
+	// `file_id` or `file_url` is required.
+	FileUrl       string `protobuf:"bytes,2,opt,name=file_url,proto3" json:"file_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1757,6 +1772,13 @@ func (*V0MIDIUploadRequest) Descriptor() ([]byte, []int) {
 func (x *V0MIDIUploadRequest) GetFileId() string {
 	if x != nil {
 		return x.FileId
+	}
+	return ""
+}
+
+func (x *V0MIDIUploadRequest) GetFileUrl() string {
+	if x != nil {
+		return x.FileUrl
 	}
 	return ""
 }
@@ -2258,9 +2280,11 @@ type V0CreateVoiceRequest struct {
 	// A `ready` file (POST /v0/files) holding the source vocal sample (10–30 s,
 	// at most 10 MB). The gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4
 	// (AAC), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus).
+	// Exactly one of `file_id` or `file_url` is required.
 	FileId string `protobuf:"bytes,1,opt,name=file_id,proto3" json:"file_id,omitempty"`
 	// A `ready` file (POST /v0/files) holding the customer's reading of the
 	// verification phrase (at most 30 s and at most 10 MB).
+	// Exactly one of `verification_file_id` or `verification_file_url` is required.
 	VerificationFileId string `protobuf:"bytes,2,opt,name=verification_file_id,proto3" json:"verification_file_id,omitempty"`
 	// Phrase ID returned by Step 1 (`GET /v0/voices/phrase`). Anchors the whole
 	// enrolment to the upstream account that issued the phrase.
@@ -2279,8 +2303,19 @@ type V0CreateVoiceRequest struct {
 	UserInputStyles string `protobuf:"bytes,8,opt,name=user_input_styles,proto3" json:"user_input_styles,omitempty"`
 	// Optional self-rated singing skill of the voice.
 	SingerSkillLevel string `protobuf:"bytes,9,opt,name=singer_skill_level,proto3" json:"singer_skill_level,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Public http(s) link to download the source vocal sample from (10–30 s, at
+	// most 10 MB). Stored in object storage asynchronously. Because `phrase_id`
+	// expires in ~1 minute, the URL must download quickly (or pre-store the
+	// source recording via `POST /v0/files` and pass `file_id`). Exactly one of
+	// `file_id` or `file_url` is required.
+	FileUrl string `protobuf:"bytes,10,opt,name=file_url,proto3" json:"file_url,omitempty"`
+	// Public http(s) link to download the spoken verification phrase recording
+	// from (at most 30 s and at most 10 MB). Stored in object storage
+	// asynchronously; must download well within the ~1 minute `phrase_id` TTL.
+	// Exactly one of `verification_file_id` or `verification_file_url` is required.
+	VerificationFileUrl string `protobuf:"bytes,11,opt,name=verification_file_url,proto3" json:"verification_file_url,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *V0CreateVoiceRequest) Reset() {
@@ -2372,6 +2407,20 @@ func (x *V0CreateVoiceRequest) GetUserInputStyles() string {
 func (x *V0CreateVoiceRequest) GetSingerSkillLevel() string {
 	if x != nil {
 		return x.SingerSkillLevel
+	}
+	return ""
+}
+
+func (x *V0CreateVoiceRequest) GetFileUrl() string {
+	if x != nil {
+		return x.FileUrl
+	}
+	return ""
+}
+
+func (x *V0CreateVoiceRequest) GetVerificationFileUrl() string {
+	if x != nil {
+		return x.VerificationFileUrl
 	}
 	return ""
 }
@@ -3000,9 +3049,9 @@ type V0AudioDownloadResponse struct {
 	Format string `protobuf:"bytes,2,opt,name=format,proto3" json:"format,omitempty"`
 	// Human-readable explanation of the state, to show the user.
 	Message *string `protobuf:"bytes,3,opt,name=message,proto3,oneof" json:"message,omitempty"`
-	// Signed URL of the audio file. Only present with "ok".
+	// Signed or public URL of the audio file. Only present with "ok".
 	Url *string `protobuf:"bytes,4,opt,name=url,proto3,oneof" json:"url,omitempty"`
-	// When `url` stops working, in RFC 3339 format. Only present with "ok".
+	// When `url` stops working, in RFC 3339 format. Present with "ok" for expiring presigned URLs; omitted when `public_read` serves permanent links.
 	ExpiresAt     *string `protobuf:"bytes,5,opt,name=expires_at,proto3,oneof" json:"expires_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3262,9 +3311,9 @@ type V0MIDITranscriptionResponse struct {
 	Status string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
 	// Human-readable explanation of the state. Present with "processing".
 	Message *string `protobuf:"bytes,2,opt,name=message,proto3,oneof" json:"message,omitempty"`
-	// Signed URL of the .mid file. Only present with "ok".
+	// Signed or public URL of the .mid file. Only present with "ok".
 	Url *string `protobuf:"bytes,3,opt,name=url,proto3,oneof" json:"url,omitempty"`
-	// When `url` stops working, in RFC 3339 format. Only present with "ok".
+	// When `url` stops working, in RFC 3339 format. Present with "ok" for expiring presigned URLs; omitted when `public_read` serves permanent links.
 	ExpiresAt *string `protobuf:"bytes,4,opt,name=expires_at,proto3,oneof" json:"expires_at,omitempty"`
 	// Tracks of the transcription. Only present with "ok".
 	Instruments   []*V0MIDIInstrument `protobuf:"bytes,5,rep,name=instruments,proto3" json:"instruments,omitempty"`
@@ -4443,12 +4492,14 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\bfile_url\x18\x01 \x01(\tR\bfile_url\"&\n" +
 	"\x0fV0FileIDRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\"\x16\n" +
-	"\x14V0DeleteFileResponse\"K\n" +
-	"\x14V0UploadAudioRequest\x12\x1d\n" +
-	"\afile_id\x18\x01 \x01(\tB\x03\xe0A\x02R\afile_id\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"4\n" +
-	"\x13V0MIDIUploadRequest\x12\x1d\n" +
-	"\afile_id\x18\x01 \x01(\tB\x03\xe0A\x02R\afile_id\"\xba\x01\n" +
+	"\x14V0DeleteFileResponse\"b\n" +
+	"\x14V0UploadAudioRequest\x12\x18\n" +
+	"\afile_id\x18\x01 \x01(\tR\afile_id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1a\n" +
+	"\bfile_url\x18\x03 \x01(\tR\bfile_url\"K\n" +
+	"\x13V0MIDIUploadRequest\x12\x18\n" +
+	"\afile_id\x18\x01 \x01(\tR\afile_id\x12\x1a\n" +
+	"\bfile_url\x18\x02 \x01(\tR\bfile_url\"\xba\x01\n" +
 	"\x15V0CreateSoundsRequest\x12%\n" +
 	"\vdescription\x18\x01 \x01(\tB\x03\xe0A\x02R\vdescription\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -4488,17 +4539,20 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x06lyrics\x18\x03 \x01(\tR\x06lyrics\x12\"\n" +
 	"\finstrumental\x18\x04 \x01(\bR\finstrumental\"4\n" +
 	"\x17V0UpsampleStyleResponse\x12\x19\n" +
-	"\x05style\x18\x01 \x01(\tB\x03\xe0A\x02R\x05style\"\x9e\x03\n" +
-	"\x14V0CreateVoiceRequest\x12\x1d\n" +
-	"\afile_id\x18\x01 \x01(\tB\x03\xe0A\x02R\afile_id\x127\n" +
-	"\x14verification_file_id\x18\x02 \x01(\tB\x03\xe0A\x02R\x14verification_file_id\x12!\n" +
+	"\x05style\x18\x01 \x01(\tB\x03\xe0A\x02R\x05style\"\xe6\x03\n" +
+	"\x14V0CreateVoiceRequest\x12\x18\n" +
+	"\afile_id\x18\x01 \x01(\tR\afile_id\x122\n" +
+	"\x14verification_file_id\x18\x02 \x01(\tR\x14verification_file_id\x12!\n" +
 	"\tphrase_id\x18\x03 \x01(\tB\x03\xe0A\x02R\tphrase_id\x12\x17\n" +
 	"\x04name\x18\x04 \x01(\tB\x03\xe0A\x02R\x04name\x12 \n" +
 	"\vdescription\x18\x05 \x01(\tR\vdescription\x12)\n" +
 	"\rvocal_start_s\x18\x06 \x01(\x01H\x00R\rvocal_start_s\x88\x01\x01\x12%\n" +
 	"\vvocal_end_s\x18\a \x01(\x01H\x01R\vvocal_end_s\x88\x01\x01\x12,\n" +
 	"\x11user_input_styles\x18\b \x01(\tR\x11user_input_styles\x12.\n" +
-	"\x12singer_skill_level\x18\t \x01(\tR\x12singer_skill_levelB\x10\n" +
+	"\x12singer_skill_level\x18\t \x01(\tR\x12singer_skill_level\x12\x1a\n" +
+	"\bfile_url\x18\n" +
+	" \x01(\tR\bfile_url\x124\n" +
+	"\x15verification_file_url\x18\v \x01(\tR\x15verification_file_urlB\x10\n" +
 	"\x0e_vocal_start_sB\x0e\n" +
 	"\f_vocal_end_s\"2\n" +
 	"\x14V0VoicePhraseRequest\x12\x1a\n" +

@@ -208,13 +208,18 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					code        string
 				}{
 					{"audio_upload_no_file_id", "/v0/audio/uploads", map[string]any{"title": "x"}, http.StatusBadRequest, "invalid_request"},
+					{"audio_upload_both_file_id_and_url", "/v0/audio/uploads", map[string]any{"file_id": missingID, "file_url": "https://example.com/a.mp3"}, http.StatusBadRequest, "invalid_request"},
+					{"audio_upload_bad_file_url", "/v0/audio/uploads", map[string]any{"file_url": "ftp://example.com/a.mp3"}, http.StatusBadRequest, "invalid_request"},
 					{"audio_upload_unknown_file", "/v0/audio/uploads", map[string]any{"file_id": missingID}, http.StatusNotFound, "file_not_found"},
 					{"audio_upload_file_not_ready", "/v0/audio/uploads", map[string]any{"file_id": waiting.ID}, http.StatusConflict, "file_not_ready"},
 					{"midi_upload_no_file_id", "/v0/midi/uploads", map[string]any{}, http.StatusBadRequest, "invalid_request"},
+					{"midi_upload_both_file_id_and_url", "/v0/midi/uploads", map[string]any{"file_id": missingID, "file_url": "https://example.com/a.mid"}, http.StatusBadRequest, "invalid_request"},
 					{"midi_upload_unknown_file", "/v0/midi/uploads", map[string]any{"file_id": missingID}, http.StatusNotFound, "file_not_found"},
 					{"midi_upload_file_not_ready", "/v0/midi/uploads", map[string]any{"file_id": waiting.ID}, http.StatusConflict, "file_not_ready"},
 					{"voice_create_no_file_id", "/v0/voices", map[string]any{"verification_file_id": missingID, "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_both_source_id_and_url", "/v0/voices", map[string]any{"file_id": missingID, "file_url": "https://example.com/s.wav", "verification_file_id": missingID, "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
 					{"voice_create_no_verification_file_id", "/v0/voices", map[string]any{"file_id": missingID, "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
+					{"voice_create_both_ver_id_and_url", "/v0/voices", map[string]any{"file_id": missingID, "verification_file_id": missingID, "verification_file_url": "https://example.com/v.wav", "phrase_id": "p1", "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
 					{"voice_create_no_phrase_id", "/v0/voices", map[string]any{"file_id": missingID, "verification_file_id": missingID, "name": "Probe"}, http.StatusBadRequest, "invalid_request"},
 					{"voice_create_bad_range", "/v0/voices", map[string]any{"file_id": missingID, "verification_file_id": missingID, "phrase_id": "p1", "name": "Probe", "vocal_start_s": 20, "vocal_end_s": 5}, http.StatusBadRequest, "invalid_request"},
 				} {

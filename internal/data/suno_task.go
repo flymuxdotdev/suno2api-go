@@ -196,7 +196,7 @@ func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before, deadlineB
 				),
 				sunotask.And(
 					sunotask.UpdatedAtLT(before),
-					sunotask.OperationIn("midi", "lyrics"),
+					sunotask.OperationIn("midi", "lyrics", biz.SunoOperationMIDIUpload),
 					sunotask.StatusNotIn(
 						biz.ClipUpstreamComplete,
 						biz.ClipUpstreamError,
@@ -306,9 +306,6 @@ func toSchemaTaskResult(r *biz.SunoTaskResult) *schema.SunoTaskResult {
 	if r.MIDIUpload != nil {
 		out.MIDIUpload = &schema.SunoTaskMIDIUploadResult{MIDIUploadID: r.MIDIUpload.MIDIUploadID}
 	}
-	if len(r.PendingObjectKeys) > 0 {
-		out.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
-	}
 	return out
 }
 
@@ -372,9 +369,6 @@ func fromSchemaTaskResult(r *schema.SunoTaskResult) *biz.SunoTaskResult {
 	}
 	if r.MIDIUpload != nil {
 		out.MIDIUpload = &biz.SunoTaskMIDIUploadResult{MIDIUploadID: r.MIDIUpload.MIDIUploadID}
-	}
-	if len(r.PendingObjectKeys) > 0 {
-		out.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
 	}
 	return out
 }

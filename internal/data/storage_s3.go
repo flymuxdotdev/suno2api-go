@@ -16,25 +16,41 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/minio/minio-go/v7/pkg/s3utils"
 )
 
 type s3Backend struct {
-	client    *minio.Client
-	presigner *minio.Client
-	bucket    string
-	prefix    string
+	client             *minio.Client
+	presigner          *minio.Client
+	endpointURL        *url.URL
+	publicURL          *url.URL
+	hasCustomPublicURL bool
+	bucketLookup       string
+	publicRead         bool
+	bucket             string
+	prefix             string
 }
 
 func buildS3Backend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBucket bool) (*s3Backend, error) {
+	epURL, err := parseStorageEndpointURL(cfg.Endpoint)
+	if err != nil {
+		return nil, err
+	}
 	client, err := newMinioFromConfig(cfg.Endpoint, cfg)
 	if err != nil {
 		return nil, err
 	}
 	presigner := client
+	pubURL := epURL
+	hasCustomPublic := false
 	if pub := strings.TrimSpace(cfg.PublicEndpoint); pub != "" && pub != strings.TrimSpace(cfg.Endpoint) {
+		if pubURL, err = parseStorageEndpointURL(pub); err != nil {
+			return nil, err
+		}
 		if presigner, err = newMinioFromConfig(pub, cfg); err != nil {
 			return nil, err
 		}
+		hasCustomPublic = true
 	}
 	if ensureBucket {
 		bctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -49,7 +65,17 @@ func buildS3Backend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBuck
 			}
 		}
 	}
-	return &s3Backend{client: client, presigner: presigner, bucket: cfg.Bucket, prefix: cfg.KeyPrefix}, nil
+	return &s3Backend{
+		client:             client,
+		presigner:          presigner,
+		endpointURL:        epURL,
+		publicURL:          pubURL,
+		hasCustomPublicURL: hasCustomPublic,
+		bucketLookup:       strings.ToLower(strings.TrimSpace(cfg.BucketLookup)),
+		publicRead:         cfg.PublicRead,
+		bucket:             cfg.Bucket,
+		prefix:             cfg.KeyPrefix,
+	}, nil
 }
 
 func newMinioFromConfig(endpoint string, cfg biz.ObjectStorageConfig) (*minio.Client, error) {
@@ -146,10 +172,62 @@ func (b *s3Backend) Delete(ctx context.Context, key string) error {
 	return b.client.RemoveObject(ctx, b.bucket, fullKey, minio.RemoveObjectOptions{})
 }
 
+func hasS3BucketHostPrefix(u *url.URL, bucket string) bool {
+	return bucket != "" && strings.HasPrefix(strings.ToLower(u.Host), strings.ToLower(bucket)+".")
+}
+
+func applyS3VirtualHost(u *url.URL, bucket string) {
+	if !hasS3BucketHostPrefix(u, bucket) {
+		u.Host = bucket + "." + u.Host
+	}
+}
+
+func (b *s3Backend) publicObjectURL(fullKey string) string {
+	u := *b.publicURL
+	useVirtualHost := func() bool {
+		switch b.bucketLookup {
+		case "dns":
+			return true
+		case "path":
+			return false
+		default:
+			return hasS3BucketHostPrefix(&u, b.bucket) || s3utils.IsVirtualHostSupported(u, b.bucket)
+		}
+	}
+	if b.hasCustomPublicURL {
+		switch b.bucketLookup {
+		case "path":
+			u.Path = "/" + b.bucket + "/" + fullKey
+		case "dns":
+			applyS3VirtualHost(&u, b.bucket)
+			u.Path = "/" + fullKey
+		default:
+			// Custom public/CDN domains (e.g. Cloudflare R2 *.r2.dev,
+			// CloudFront, custom CDN domains) map straight to the bucket root,
+			// while standard S3/GCS/OSS public endpoints use virtual-host style.
+			if s3utils.IsVirtualHostSupported(u, b.bucket) {
+				applyS3VirtualHost(&u, b.bucket)
+			}
+			u.Path = "/" + fullKey
+		}
+		return u.String()
+	}
+	if useVirtualHost() {
+		applyS3VirtualHost(&u, b.bucket)
+		u.Path = "/" + fullKey
+		return u.String()
+	}
+	u.Path = "/" + b.bucket + "/" + fullKey
+	return u.String()
+}
+
 func (b *s3Backend) PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error) {
 	fullKey, err := b.key(key)
 	if err != nil {
 		return "", err
+	}
+	if b.publicRead {
+		return b.publicObjectURL(fullKey), nil
 	}
 	params := url.Values{}
 	if filename != "" {
@@ -165,10 +243,17 @@ func (b *s3Backend) PresignGet(ctx context.Context, key string, ttl time.Duratio
 	return u.String(), nil
 }
 
+func (b *s3Backend) isPublicRead() bool { return b.publicRead }
+
 func (b *s3Backend) Test(ctx context.Context) (bool, error) {
 	exists, err := b.client.BucketExists(ctx, b.bucket)
 	if err != nil {
 		return false, mapS3StorageTestErr(err)
+	}
+	if exists && b.publicRead {
+		if perr := probePublicReadRoundTrip(ctx, b, nil); perr != nil {
+			return false, mapS3StorageTestErr(perr)
+		}
 	}
 	return exists, nil
 }

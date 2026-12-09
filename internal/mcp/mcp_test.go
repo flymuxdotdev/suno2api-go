@@ -560,6 +560,9 @@ func TestDirectVoicePhraseAndCreateTools(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/v0/voices":
 			_ = json.NewDecoder(r.Body).Decode(&lastCreateBody)
 			_, _ = w.Write([]byte(`{"task_id":"task-v1","status":"submitted","created_at":"2026-12-08T00:00:00Z"}`))
+		case r.Method == http.MethodPost && (r.URL.Path == "/v0/audio/uploads" || r.URL.Path == "/v0/midi/uploads"):
+			_ = json.NewDecoder(r.Body).Decode(&lastCreateBody)
+			_, _ = w.Write([]byte(`{"task_id":"task-u1","status":"submitted","created_at":"2026-12-08T00:00:00Z"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"not found","code":"not_found"}`))
@@ -611,5 +614,46 @@ func TestDirectVoicePhraseAndCreateTools(t *testing.T) {
 	if lastCreateBody["file_id"] != "file-src" || lastCreateBody["verification_file_id"] != "file-ver" ||
 		lastCreateBody["phrase_id"] != "phrase-1" || lastCreateBody["name"] != "My Voice" {
 		t.Fatalf("unexpected voice-create body: %v", lastCreateBody)
+	}
+
+	// Verify file_url / verification_file_url pass through on voice-create, audio-upload, and midi-upload.
+	lastCreateBody = nil
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "voice-create",
+		Arguments: map[string]any{
+			"file_url":              "https://cdn.example.com/src.mp3",
+			"verification_file_url": "https://cdn.example.com/ver.wav",
+			"phrase_id":             "phrase-1",
+			"name":                  "URL Voice",
+		},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("voice-create(file_url) failed: err=%v res=%#v", err, res)
+	}
+	if lastCreateBody["file_url"] != "https://cdn.example.com/src.mp3" || lastCreateBody["verification_file_url"] != "https://cdn.example.com/ver.wav" {
+		t.Fatalf("unexpected voice-create(url) body: %v", lastCreateBody)
+	}
+
+	lastCreateBody = nil
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "audio-upload",
+		Arguments: map[string]any{
+			"file_url": "https://cdn.example.com/song.mp3",
+			"title":    "From URL",
+		},
+	})
+	if err != nil || res.IsError || lastCreateBody["file_url"] != "https://cdn.example.com/song.mp3" {
+		t.Fatalf("audio-upload(file_url) failed: err=%v res=%#v body=%v", err, res, lastCreateBody)
+	}
+
+	lastCreateBody = nil
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "midi-upload",
+		Arguments: map[string]any{
+			"file_url": "https://cdn.example.com/score.mid",
+		},
+	})
+	if err != nil || res.IsError || lastCreateBody["file_url"] != "https://cdn.example.com/score.mid" {
+		t.Fatalf("midi-upload(file_url) failed: err=%v res=%#v body=%v", err, res, lastCreateBody)
 	}
 }

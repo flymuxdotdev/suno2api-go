@@ -2381,7 +2381,10 @@ type ObjectStorageSettings struct {
 	KeyPrefix    string `protobuf:"bytes,10,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
 	CreateBucket bool   `protobuf:"varint,11,opt,name=create_bucket,json=createBucket,proto3" json:"create_bucket,omitempty"`
 	// Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
-	Provider      string `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
+	Provider string `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
+	// When true, return unsigned permanent public download URLs instead of
+	// short-lived presigned links (requires public read access on the bucket).
+	PublicRead    bool `protobuf:"varint,13,opt,name=public_read,json=publicRead,proto3" json:"public_read,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2498,6 +2501,13 @@ func (x *ObjectStorageSettings) GetProvider() string {
 		return x.Provider
 	}
 	return ""
+}
+
+func (x *ObjectStorageSettings) GetPublicRead() bool {
+	if x != nil {
+		return x.PublicRead
+	}
+	return false
 }
 
 type ObjectStorageTestResult struct {
@@ -4325,7 +4335,7 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\abalance\x18\x03 \x01(\x01R\abalance\x12\x1d\n" +
 	"\n" +
 	"latency_ms\x18\x04 \x01(\x03R\tlatencyMs\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"\x99\x03\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"\xba\x03\n" +
 	"\x15ObjectStorageSettings\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
 	"\bendpoint\x18\x02 \x01(\tR\bendpoint\x12'\n" +
@@ -4342,7 +4352,9 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"key_prefix\x18\n" +
 	" \x01(\tR\tkeyPrefix\x12#\n" +
 	"\rcreate_bucket\x18\v \x01(\bR\fcreateBucket\x12\x1a\n" +
-	"\bprovider\x18\f \x01(\tR\bprovider\"\x83\x01\n" +
+	"\bprovider\x18\f \x01(\tR\bprovider\x12\x1f\n" +
+	"\vpublic_read\x18\r \x01(\bR\n" +
+	"publicRead\"\x83\x01\n" +
 	"\x17ObjectStorageTestResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rbucket_exists\x18\x02 \x01(\bR\fbucketExists\x12\x1d\n" +

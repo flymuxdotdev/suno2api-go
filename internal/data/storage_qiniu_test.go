@@ -392,7 +392,7 @@ func TestQiniuKodoBackendRoundTripAndMultipart(t *testing.T) {
 		t.Fatalf("unexpected Stat: %+v", st)
 	}
 
-	// 3. Open reads from official origin (io_src) without touching cdnSrv or upSrv!
+	// 3. Open reads via the configured download domain (publicEndpoint) without touching io_src or upSrv.
 	rc, err := b.Open(ctx, "files/test.mp3")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -405,8 +405,8 @@ func TestQiniuKodoBackendRoundTripAndMultipart(t *testing.T) {
 	mu.Lock()
 	gotOrigin, gotCDN := originGets, cdnGets
 	mu.Unlock()
-	if gotOrigin != 1 || gotCDN != 0 {
-		t.Fatalf("expected Open to use origin only: originGets=%d cdnGets=%d", gotOrigin, gotCDN)
+	if gotOrigin != 0 || gotCDN != 1 {
+		t.Fatalf("expected Open to use download domain only: originGets=%d cdnGets=%d", gotOrigin, gotCDN)
 	}
 
 	// 4. Unknown-size streaming upload larger than multiPartsThreshold uses Resumable Upload v2.
@@ -435,10 +435,16 @@ func TestQiniuKodoBackendRoundTripAndMultipart(t *testing.T) {
 	}
 	verifyQiniuDownloadURL(t, signed, ak, sk)
 
-	// 6. Test connectivity runs list + Put + origin Open + CDN PresignGet + Delete.
+	// 6. Test connectivity runs list + Put + download domain Open + Delete (never touches io_src).
 	exists, err := b.Test(ctx)
 	if err != nil || !exists {
 		t.Fatalf("Test = (%v, %v), want (true, nil)", exists, err)
+	}
+	mu.Lock()
+	gotOriginAfterTest := originGets
+	mu.Unlock()
+	if gotOriginAfterTest != 0 {
+		t.Fatalf("Test must not hit io_src origin host: originGets=%d", gotOriginAfterTest)
 	}
 
 	// 7. Delete + idempotent second Delete + ErrObjectNotFound on Stat and Open.
@@ -456,23 +462,12 @@ func TestQiniuKodoBackendRoundTripAndMultipart(t *testing.T) {
 	}
 }
 
-func TestQiniuKodoBackendOpenFallbackAndDomain404(t *testing.T) {
+func TestQiniuKodoBackendOpenDomain404(t *testing.T) {
 	const (
 		bucket = "qiniu-bucket"
-		ak     = "ak-fallback"
-		sk     = "sk-fallback"
+		ak     = "ak-domain-404"
+		sk     = "sk-domain-404"
 	)
-
-	// UC returns no io_src domains -> Open falls back to publicEndpoint.
-	ucSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"hosts": []map[string]any{
-				{"region": "z0", "ttl": 3600},
-			},
-		})
-	}))
-	defer ucSrv.Close()
 
 	// Misconfigured download domain returning 404 "no such domain" (e.g. an upload host).
 	badDomainSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -488,7 +483,6 @@ func TestQiniuKodoBackendOpenFallbackAndDomain404(t *testing.T) {
 		AccessKey:      ak,
 		SecretKey:      sk,
 	}, qiniuBackendOptions{
-		ucHosts:             region.Endpoints{Preferred: []string{ucSrv.URL}},
 		useInsecureProtocol: true,
 		regionCachePath:     filepath.Join(t.TempDir(), "uc.cache.json"),
 	})
@@ -642,16 +636,6 @@ func TestQiniuKodoBackendTestErrors(t *testing.T) {
 }
 
 func TestQiniuKodoBackendSanitizesSignedURLInErrors(t *testing.T) {
-	ucSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"hosts": []map[string]any{
-				{"region": "z0", "ttl": 3600, "io_src": map[string]any{"domains": []string{"127.0.0.1:1"}}},
-			},
-		})
-	}))
-	defer ucSrv.Close()
-
 	b, err := newQiniuKodoBackend(biz.ObjectStorageConfig{
 		Provider:       biz.ObjectStorageProviderQiniuKodo,
 		PublicEndpoint: "http://127.0.0.1:1",
@@ -659,7 +643,6 @@ func TestQiniuKodoBackendSanitizesSignedURLInErrors(t *testing.T) {
 		AccessKey:      "secret_ak_marker",
 		SecretKey:      "secret_sk_marker",
 	}, qiniuBackendOptions{
-		ucHosts:             region.Endpoints{Preferred: []string{ucSrv.URL}},
 		useInsecureProtocol: true,
 		regionCachePath:     filepath.Join(t.TempDir(), "uc.cache.json"),
 	})
@@ -669,7 +652,7 @@ func TestQiniuKodoBackendSanitizesSignedURLInErrors(t *testing.T) {
 
 	_, err = b.Open(context.Background(), "clips/c1/audio.mp3")
 	if err == nil {
-		t.Fatal("expected error from unreachable origin")
+		t.Fatal("expected error from unreachable download domain")
 	}
 	if strings.Contains(err.Error(), "token=") || strings.Contains(err.Error(), "secret_ak_marker") {
 		t.Fatalf("error leaked signed download token: %v", err)

@@ -212,9 +212,6 @@ func cloneTaskResult(r *SunoTaskResult) *SunoTaskResult {
 		}
 		res.MIDI = &m
 	}
-	if len(r.PendingObjectKeys) > 0 {
-		res.PendingObjectKeys = append([]string(nil), r.PendingObjectKeys...)
-	}
 	return &res
 }
 
@@ -377,7 +374,7 @@ func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before, deadline
 		if !stale {
 			continue
 		}
-		isStaleAsyncOp := t.Operation == "midi" || t.Operation == "lyrics"
+		isStaleAsyncOp := t.Operation == "midi" || t.Operation == "lyrics" || t.Operation == SunoOperationMIDIUpload
 		isStaleQueued := t.Status == ClipUpstreamQueued
 		if !isUnsubmitted && !isStaleAsyncOp && !isStaleQueued {
 			continue
@@ -424,12 +421,15 @@ type memSunoClipQueue struct {
 	delays []time.Duration
 	// pollErr and ingestErr make the matching enqueue fail, as a queue
 	// that cannot be reached would.
-	pollErr, ingestErr, midiErr, wavErr, compatLyricsErr error
+	pollErr, ingestErr, midiErr, wavErr, compatLyricsErr, submitErr, midiUploadErr error
 }
 
 func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, _ time.Duration) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.submitErr != nil {
+		return q.submitErr
+	}
 	q.submits = append(q.submits, p)
 	return nil
 }
@@ -465,9 +465,12 @@ func (q *memSunoClipQueue) EnqueueCompatLyrics(_ context.Context, p SunoCompatLy
 	return nil
 }
 
-func (q *memSunoClipQueue) EnqueueMIDIUpload(_ context.Context, p SunoMIDIUploadPayload) error {
+func (q *memSunoClipQueue) EnqueueMIDIUpload(_ context.Context, p SunoMIDIUploadPayload, _ time.Duration) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.midiUploadErr != nil {
+		return q.midiUploadErr
+	}
 	q.midiUploads = append(q.midiUploads, p)
 	return nil
 }
@@ -1156,5 +1159,68 @@ func TestBuildClientTaskResponseMIDINotes(t *testing.T) {
 	httpResp := f.uc.handleLocalTaskRead(ctx, "req-midi-503", brokenTask.ID.String())
 	if httpResp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(httpResp.Body), "storage_unavailable") {
 		t.Fatalf("handleLocalTaskRead = status %d body=%s; want 503 storage_unavailable", httpResp.StatusCode, httpResp.Body)
+	}
+}
+
+type publicReadTestStore struct {
+	*memObjectStore
+}
+
+func (s publicReadTestStore) DownloadURL(ctx context.Context, key string, ttl time.Duration, filename string) (ObjectDownloadURL, error) {
+	u, err := s.PresignGet(ctx, key, ttl, filename)
+	if err != nil {
+		return ObjectDownloadURL{}, err
+	}
+	return ObjectDownloadURL{URL: u}, nil
+}
+
+func TestPublicReadDownloadURLsOmitExpiresAt(t *testing.T) {
+	ctx := context.Background()
+	mem := newMemObjectStore()
+	mem.objects["clips/c1/audio.mp3"] = []byte("mp3")
+	mem.objects["clips/c1/transcription.mid"] = []byte("mid")
+	mem.objects["clips/c1/notes.json"] = []byte(`[[{"pitch":60,"start":0.1,"end":0.2,"velocity":0.8}]]`)
+	store := publicReadTestStore{memObjectStore: mem}
+
+	clip := &SunoClip{
+		ClipID:         "c1",
+		Title:          "Public Song",
+		UpstreamStatus: ClipUpstreamComplete,
+		MediaStatus:    ClipMediaReady,
+		AudioObjectKey: "clips/c1/audio.mp3",
+	}
+	pipeline := NewSunoClipPipelineUsecase(newMemSunoClipRepo(), newMemSunoTaskRepo(), &memSunoClipQueue{}, store, nil, nil, nil, nil)
+
+	// 1. Local audio download omits expires_at when publicRead is true.
+	dl, ok, err := pipeline.BuildLocalDownloadResponse(ctx, clip, "mp3")
+	if err != nil || !ok || dl.URL == nil || *dl.URL == "" || dl.ExpiresAt != nil {
+		t.Fatalf("BuildLocalDownloadResponse(publicRead) = (%+v, %v, %v); want URL with nil ExpiresAt", dl, ok, err)
+	}
+
+	// 2. Gateway presignDownload omits expires_at when publicRead is true.
+	f := newGatewayFixture()
+	gwDL, err := f.uc.presignDownload(ctx, store, "clips/c1/audio.mp3", "c1", "Public Song", "mp3")
+	if err != nil || gwDL.URL == nil || gwDL.ExpiresAt != nil {
+		t.Fatalf("presignDownload(publicRead) = (%+v, %v); want URL with nil ExpiresAt", gwDL, err)
+	}
+
+	// 3. MIDI task response omits expires_at when publicRead is true.
+	midiTask := &SunoTask{
+		ID:        uuid.New(),
+		Operation: "midi",
+		Status:    ClipUpstreamComplete,
+		CreatedAt: time.Now().UTC(),
+		Result: &SunoTaskResult{
+			MIDI: &SunoTaskMIDIResult{
+				ClipID:         "c1",
+				ObjectKey:      "clips/c1/transcription.mid",
+				NotesObjectKey: "clips/c1/notes.json",
+				Instruments:    []SunoMIDIInstrument{{Name: "Piano", NoteCount: 1}},
+			},
+		},
+	}
+	taskResp, err := pipeline.BuildClientTaskResponse(ctx, midiTask, nil)
+	if err != nil || taskResp.MIDI == nil || taskResp.MIDI.URL == nil || taskResp.MIDI.ExpiresAt != nil {
+		t.Fatalf("BuildClientTaskResponse(MIDI, publicRead) = (%+v, %v); want MIDI URL with nil ExpiresAt", taskResp, err)
 	}
 }

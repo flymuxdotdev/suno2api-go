@@ -253,6 +253,11 @@ export type ObjectStorageSettings = {
      * Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
      */
     provider: string;
+    /**
+     * When true, return unsigned permanent public download URLs instead of
+     * short-lived presigned links (requires public read access on the bucket).
+     */
+    publicRead: boolean;
 };
 
 export type ObjectStorageTestResult = {
@@ -1003,11 +1008,11 @@ export type V0AudioDownloadResponse = {
      */
     message?: string;
     /**
-     * Signed URL of the audio file. Only present with "ok".
+     * Signed or public URL of the audio file. Only present with "ok".
      */
     url?: string;
     /**
-     * When `url` stops working, in RFC 3339 format. Only present with "ok".
+     * When `url` stops working, in RFC 3339 format. Present with "ok" for expiring presigned URLs; omitted when `public_read` serves permanent links.
      */
     expires_at?: string;
 };
@@ -1372,13 +1377,15 @@ export type V0CreateVoiceRequest = {
      * A `ready` file (POST /v0/files) holding the source vocal sample (10–30 s,
      * at most 10 MB). The gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4
      * (AAC), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus).
+     * Exactly one of `file_id` or `file_url` is required.
      */
-    file_id: string;
+    file_id?: string;
     /**
      * A `ready` file (POST /v0/files) holding the customer's reading of the
      * verification phrase (at most 30 s and at most 10 MB).
+     * Exactly one of `verification_file_id` or `verification_file_url` is required.
      */
-    verification_file_id: string;
+    verification_file_id?: string;
     /**
      * Phrase ID returned by Step 1 (`GET /v0/voices/phrase`). Anchors the whole
      * enrolment to the upstream account that issued the phrase.
@@ -1410,6 +1417,21 @@ export type V0CreateVoiceRequest = {
      * Optional self-rated singing skill of the voice.
      */
     singer_skill_level?: string;
+    /**
+     * Public http(s) link to download the source vocal sample from (10–30 s, at
+     * most 10 MB). Stored in object storage asynchronously. Because `phrase_id`
+     * expires in ~1 minute, the URL must download quickly (or pre-store the
+     * source recording via `POST /v0/files` and pass `file_id`). Exactly one of
+     * `file_id` or `file_url` is required.
+     */
+    file_url?: string;
+    /**
+     * Public http(s) link to download the spoken verification phrase recording
+     * from (at most 30 s and at most 10 MB). Stored in object storage
+     * asynchronously; must download well within the ~1 minute `phrase_id` TTL.
+     * Exactly one of `verification_file_id` or `verification_file_url` is required.
+     */
+    verification_file_url?: string;
 };
 
 export type V0DeleteFileResponse = {
@@ -1705,11 +1727,11 @@ export type V0MidiTranscriptionResponse = {
      */
     message?: string;
     /**
-     * Signed URL of the .mid file. Only present with "ok".
+     * Signed or public URL of the .mid file. Only present with "ok".
      */
     url?: string;
     /**
-     * When `url` stops working, in RFC 3339 format. Only present with "ok".
+     * When `url` stops working, in RFC 3339 format. Present with "ok" for expiring presigned URLs; omitted when `public_read` serves permanent links.
      */
     expires_at?: string;
     /**
@@ -1720,9 +1742,15 @@ export type V0MidiTranscriptionResponse = {
 
 export type V0MidiUploadRequest = {
     /**
-     * A `ready` file holding a MIDI score, from POST /v0/files.
+     * A `ready` file holding a MIDI score, from POST /v0/files. Exactly one of `file_id` or `file_url` is required.
      */
-    file_id: string;
+    file_id?: string;
+    /**
+     * Public http(s) link to download the MIDI score from (at most 256 KiB).
+     * The gateway stores a copy in object storage asynchronously. Exactly one of
+     * `file_id` or `file_url` is required.
+     */
+    file_url?: string;
 };
 
 /**
@@ -1913,14 +1941,20 @@ export type V0TaskResponse = {
 
 export type V0UploadAudioRequest = {
     /**
-     * A `ready` file, from POST /v0/files.
+     * A `ready` file, from POST /v0/files. Exactly one of `file_id` or `file_url` is required.
      */
-    file_id: string;
+    file_id?: string;
     /**
      * Title of the uploaded clip. Defaults to the file ID. Suno drops
      * everything from the first `.` on, so `My.Song` becomes `My`.
      */
     title?: string;
+    /**
+     * Public http(s) link to download the audio file from (at most 80 MiB).
+     * The gateway stores a copy in object storage asynchronously. Exactly one of
+     * `file_id` or `file_url` is required.
+     */
+    file_url?: string;
 };
 
 /**
@@ -2800,6 +2834,11 @@ export type ObjectStorageSettingsWritable = {
      * Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
      */
     provider: string;
+    /**
+     * When true, return unsigned permanent public download URLs instead of
+     * short-lived presigned links (requires public read access on the bucket).
+     */
+    publicRead: boolean;
 };
 
 /**

@@ -162,6 +162,35 @@ func TestSunoGatewayServiceUploadsTakeAFileID(t *testing.T) {
 	if gw.last.Route.VoiceCreate.FileID != "f-3" || gw.last.Route.VoiceCreate.VerificationFileID != "f-4" || len(gw.last.Body) != 0 {
 		t.Fatalf("voice create = %+v body %d", gw.last.Route.VoiceCreate, len(gw.last.Body))
 	}
+
+	// Audio & MIDI uploads also accept file_url (and reject both or invalid URLs).
+	if _, err := svc.V0UploadAudio(ctx, &sunov0.V0UploadAudioRequest{FileUrl: " https://cdn.example.com/a.mp3 ", Title: "From URL"}); err != nil {
+		t.Fatalf("V0UploadAudio(file_url): %v", err)
+	}
+	var urlBody struct {
+		FileID  string `json:"file_id"`
+		FileURL string `json:"file_url"`
+		Title   string `json:"title"`
+	}
+	if json.Unmarshal(gw.last.Body, &urlBody) != nil || urlBody.FileID != "" || urlBody.FileURL != "https://cdn.example.com/a.mp3" || urlBody.Title != "From URL" {
+		t.Fatalf("audio file_url body = %s", gw.last.Body)
+	}
+	if _, err := svc.V0UploadAudio(ctx, &sunov0.V0UploadAudioRequest{FileId: "f-1", FileUrl: "https://cdn.example.com/a.mp3"}); err == nil {
+		t.Fatal("V0UploadAudio with both file_id and file_url should fail")
+	}
+	if _, err := svc.V0UploadAudio(ctx, &sunov0.V0UploadAudioRequest{FileUrl: "ftp://cdn.example.com/a.mp3"}); err == nil {
+		t.Fatal("V0UploadAudio with ftp file_url should fail")
+	}
+
+	if _, err := svc.V0CreateMIDIUpload(ctx, &sunov0.V0MIDIUploadRequest{FileUrl: "https://cdn.example.com/score.mid"}); err != nil {
+		t.Fatalf("V0CreateMIDIUpload(file_url): %v", err)
+	}
+	if _, err := svc.V0CreateMIDIUpload(ctx, &sunov0.V0MIDIUploadRequest{FileId: "f-2", FileUrl: "https://cdn.example.com/score.mid"}); err == nil {
+		t.Fatal("V0CreateMIDIUpload with both file_id and file_url should fail")
+	}
+	if _, err := svc.V0CreateMIDIUpload(ctx, &sunov0.V0MIDIUploadRequest{FileUrl: "https://user:pass@cdn.example.com/score.mid"}); err == nil {
+		t.Fatal("V0CreateMIDIUpload with credentials in file_url should fail")
+	}
 }
 
 // An upload outlives the server's handler timeout but not a client that
