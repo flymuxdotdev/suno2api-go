@@ -958,6 +958,7 @@
     "Update password": "Update password",
     "Update profile": "Update profile",
     "Update the user here.": "Update the user here.",
+    "Update your workload image to this tag and roll out the change.": "Update your workload image to this tag and roll out the change.",
     "Updated binary to {{version}}. Restart to activate it.": "Updated binary to {{version}}. Restart to activate it.",
     "Updating…": "Updating…",
     "Upgrade via Docker Compose": "Upgrade via Docker Compose",

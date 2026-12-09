@@ -197,10 +197,6 @@ export function SystemUpdateBadge({ version }: { version: string }) {
     '\n'
   )
 
-  const kubernetesUpgradeCmd = targetImage
-    ? `kubectl set image deploy/suno2api suno2api=${targetImage}`
-    : ''
-
   const channelLabel =
     channel === 'kubernetes'
       ? t('Kubernetes')
@@ -326,16 +322,12 @@ export function SystemUpdateBadge({ version }: { version: string }) {
                 <div className='text-xs font-medium text-muted-foreground'>
                   {t('Upgrade via Kubernetes')}
                 </div>
-                {kubernetesUpgradeCmd && (
-                  <CopyableCommand command={kubernetesUpgradeCmd} />
-                )}
-                {targetImage && (
-                  <p className='text-xs text-muted-foreground'>
-                    {t('Image: {{image}}', {
-                      image: targetImage,
-                    })}
-                  </p>
-                )}
+                {targetImage && <CopyableCommand command={targetImage} />}
+                <p className='text-xs text-muted-foreground'>
+                  {t(
+                    'Update your workload image to this tag and roll out the change.'
+                  )}
+                </p>
               </div>
             )}
 

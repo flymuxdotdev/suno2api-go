@@ -944,6 +944,7 @@
     "Update password": "更新密码",
     "Update profile": "更新个人资料",
     "Update the user here.": "在此更新用户信息。",
+    "Update your workload image to this tag and roll out the change.": "将工作负载镜像更新为此版本并滚动发布。",
     "Updated binary to {{version}}. Restart to activate it.": "已将二进制更新至 {{version}}，请重启服务使其生效。",
     "Updating…": "更新中…",
     "Upgrade via Docker Compose": "使用 Docker Compose 升级",
