@@ -610,8 +610,9 @@ func TestDiscardNewPreventsOrphanObjectWhenFetchRaces(t *testing.T) {
 	if err := f.uc.ProcessFetch(ctx, f.queue.fetches[0]); err != nil {
 		t.Fatalf("ProcessFetch: %v", err)
 	}
-	if _, err := f.repo.Get(ctx, file.ID); !errors.Is(err, ErrSunoFileNotFound) {
-		t.Fatalf("discarded file row still exists: %v", err)
+	got, err := f.repo.Get(ctx, file.ID)
+	if err != nil || got.Status != SunoFileError || got.ErrorCode != "discarded" {
+		t.Fatalf("discarded file row = (%+v, %v); want error/discarded kept for file:purge", got, err)
 	}
 	if _, err := f.store.Stat(ctx, file.ObjectKey); !errors.Is(err, ErrObjectNotFound) {
 		t.Fatalf("raced object %s leaked in ObjectStore: %v", file.ObjectKey, err)

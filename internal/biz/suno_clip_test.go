@@ -368,13 +368,14 @@ func (r *memSunoTaskRepo) ListStaleSubmitted(_ context.Context, before, deadline
 		}
 		stale := t.UpdatedAt.Before(before)
 		isUnsubmitted := t.Status == ClipUpstreamSubmitted && t.AccountID == nil
-		if isUnsubmitted && t.SubmitDeadlineAt != nil {
+		isMIDIUpload := t.Operation == SunoOperationMIDIUpload
+		if (isUnsubmitted || isMIDIUpload) && t.SubmitDeadlineAt != nil {
 			stale = t.SubmitDeadlineAt.Before(deadlineBefore)
 		}
 		if !stale {
 			continue
 		}
-		isStaleAsyncOp := t.Operation == "midi" || t.Operation == "lyrics" || t.Operation == SunoOperationMIDIUpload
+		isStaleAsyncOp := t.Operation == "midi" || t.Operation == "lyrics" || isMIDIUpload
 		isStaleQueued := t.Status == ClipUpstreamQueued
 		if !isUnsubmitted && !isStaleAsyncOp && !isStaleQueued {
 			continue

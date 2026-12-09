@@ -317,15 +317,14 @@ func (uc *SunoFileUsecase) CreateFromURLForKey(ctx context.Context, keyID uuid.U
 	return uc.createFromURL(ctx, f, rawURL, maxBytes)
 }
 
-// DiscardNew best-effort cancels and removes a newly created file when the
-// caller fails to enqueue the downstream operation that created it.
+// DiscardNew best-effort cancels a newly created file when the caller fails to
+// enqueue the downstream operation that created it.
 //
-// It revokes the processing state in Postgres BEFORE deleting the object so a
-// concurrently running ProcessFetch cannot write bytes and promote the row to
-// ready in between object deletion and row deletion (which would leak an
-// untracked object in ObjectStore). If ProcessFetch writes after the status is
-// revoked, its conditional UpdateStatus(processing -> ready) returns false and
-// ProcessFetch deletes the object itself.
+// It revokes the processing state in Postgres to error and best-effort deletes
+// any bytes already written, intentionally keeping the error row for file:purge
+// (24h retention). That guarantees zero orphaned S3 objects even if a racing
+// ProcessFetch finishes writing late and its own cleanup hits a transient S3
+// failure.
 func (uc *SunoFileUsecase) DiscardNew(ctx context.Context, f *SunoFile) {
 	if uc == nil || f == nil {
 		return
@@ -346,12 +345,6 @@ func (uc *SunoFileUsecase) DiscardNew(ctx context.Context, f *SunoFile) {
 	}
 	if err := uc.deleteObjectsErr(dctx, f); err != nil {
 		log.Warn("suno file discard could not delete object", "file_id", f.ID, "err", err)
-		return
-	}
-	if uc.repo != nil {
-		if err := uc.repo.Delete(dctx, f.ID); err != nil {
-			log.Warn("suno file discard could not delete record", "file_id", f.ID, "err", err)
-		}
 	}
 }
 
@@ -575,13 +568,22 @@ func (uc *SunoFileUsecase) WaitForReady(ctx context.Context, rawID string, maxWa
 	if poll <= 0 {
 		poll = defaultSunoFileWaitPollInterval
 	}
-	var deadline time.Time
+	var (
+		deadline time.Time
+		qctx     = ctx
+		qcancel  context.CancelFunc
+	)
 	if maxWait > 0 {
 		deadline = time.Now().Add(maxWait)
+		qctx, qcancel = context.WithDeadline(ctx, deadline)
+		defer qcancel()
 	}
 	for {
-		f, gerr := uc.repo.Get(ctx, id)
+		f, gerr := uc.repo.Get(qctx, id)
 		if gerr != nil {
+			if maxWait > 0 && ctx.Err() == nil && errors.Is(gerr, context.DeadlineExceeded) {
+				return nil, ErrSunoFileStillProcessing
+			}
 			return nil, gerr
 		}
 		switch f.Status {

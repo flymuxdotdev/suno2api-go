@@ -196,11 +196,23 @@ func (r *sunoTaskRepo) ListStaleSubmitted(ctx context.Context, before, deadlineB
 				),
 				sunotask.And(
 					sunotask.UpdatedAtLT(before),
-					sunotask.OperationIn("midi", "lyrics", biz.SunoOperationMIDIUpload),
+					sunotask.OperationIn("midi", "lyrics"),
 					sunotask.StatusNotIn(
 						biz.ClipUpstreamComplete,
 						biz.ClipUpstreamError,
 						biz.ClipUpstreamUnknown,
+					),
+				),
+				sunotask.And(
+					sunotask.OperationEQ(biz.SunoOperationMIDIUpload),
+					sunotask.StatusNotIn(
+						biz.ClipUpstreamComplete,
+						biz.ClipUpstreamError,
+						biz.ClipUpstreamUnknown,
+					),
+					sunotask.Or(
+						sunotask.SubmitDeadlineAtLT(deadlineBefore),
+						sunotask.And(sunotask.SubmitDeadlineAtIsNil(), sunotask.UpdatedAtLT(before)),
 					),
 				),
 				sunotask.And(
