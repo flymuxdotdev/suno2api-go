@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,17 +17,27 @@ import (
 type probeClient struct {
 	baseURL    string
 	apiKey     string
+	timeout    time.Duration
 	httpClient *http.Client
 }
 
 func newProbeClient(baseURL, apiKey string, timeout time.Duration) *probeClient {
 	return &probeClient{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		apiKey:  strings.TrimSpace(apiKey),
-		httpClient: &http.Client{
-			Timeout: timeout,
-		},
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		apiKey:     strings.TrimSpace(apiKey),
+		timeout:    timeout,
+		httpClient: &http.Client{},
 	}
+}
+
+func (c *probeClient) requestContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if timeout <= 0 {
+		timeout = c.timeout
+	}
+	if timeout <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, timeout)
 }
 
 type rawResp struct {
@@ -53,7 +64,9 @@ func (c *probeClient) do(ctx context.Context, method, path string, body any, aut
 			contentType = "application/json"
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
+	reqCtx, cancel := c.requestContext(ctx, c.timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, method, c.baseURL+path, bodyReader)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +100,10 @@ func (c *probeClient) do(ctx context.Context, method, path string, body any, aut
 }
 
 func (c *probeClient) doMultipart(ctx context.Context, path, fileField, filename string, fileBytes []byte, fields map[string]string) (*rawResp, error) {
+	return c.doMultipartWithTimeout(ctx, c.timeout, path, fileField, filename, fileBytes, fields)
+}
+
+func (c *probeClient) doMultipartWithTimeout(ctx context.Context, timeout time.Duration, path, fileField, filename string, fileBytes []byte, fields map[string]string) (*rawResp, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	for k, v := range fields {
@@ -104,7 +121,9 @@ func (c *probeClient) doMultipart(ctx context.Context, path, fileField, filename
 	if err := w.Close(); err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, &buf)
+	reqCtx, cancel := c.requestContext(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL+path, &buf)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +146,9 @@ func (c *probeClient) doMultipart(ctx context.Context, path, fileField, filename
 }
 
 func (c *probeClient) fetchMedia(ctx context.Context, targetURL string, maxBytes int64) ([]byte, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	reqCtx, cancel := c.requestContext(ctx, c.timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return nil, "", err
 	}
@@ -145,6 +166,55 @@ func (c *probeClient) fetchMedia(ctx context.Context, targetURL string, maxBytes
 		return nil, "", err
 	}
 	return raw, resp.Header.Get("Content-Type"), nil
+}
+
+// fetchMediaPrefix fetches up to maxBytes of targetURL using an HTTP Range
+// request when supported, returning the prefix bytes, Content-Type, and the
+// full object size (or -1 if unknown). This avoids pulling multi-dozen-MiB
+// lossless WAV files across slow links just to inspect their headers.
+func (c *probeClient) fetchMediaPrefix(ctx context.Context, targetURL string, maxBytes int64) ([]byte, string, int64, error) {
+	reqCtx, cancel := c.requestContext(ctx, c.timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, "", -1, err
+	}
+	if maxBytes > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", maxBytes-1))
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, "", -1, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, "", -1, fmt.Errorf("media GET %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+	if err != nil {
+		return nil, "", -1, err
+	}
+	totalBytes := resp.ContentLength
+	if resp.StatusCode == http.StatusPartialContent {
+		if total := parseContentRangeTotal(resp.Header.Get("Content-Range")); total > 0 {
+			totalBytes = total
+		}
+	}
+	return raw, resp.Header.Get("Content-Type"), totalBytes, nil
+}
+
+func parseContentRangeTotal(h string) int64 {
+	// e.g. "bytes 0-65535/42106880"
+	slash := strings.LastIndexByte(h, '/')
+	if slash < 0 || slash+1 >= len(h) {
+		return -1
+	}
+	total, err := strconv.ParseInt(strings.TrimSpace(h[slash+1:]), 10, 64)
+	if err != nil || total <= 0 {
+		return -1
+	}
+	return total
 }
 
 // --- Common /v0/ response types ---
@@ -328,7 +398,7 @@ func (c *probeClient) verifyImageURL(ctx context.Context, imageURL string) (stri
 	return fmt.Sprintf("%s (ct=%s)", kind, ct), nil
 }
 
-func verifyWAVHeader(raw []byte) (string, error) {
+func verifyWAVHeader(raw []byte, totalBytes int64) (string, error) {
 	if len(raw) < 44 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
 		return "", fmt.Errorf("invalid RIFF/WAVE header (len=%d)", len(raw))
 	}
@@ -340,8 +410,19 @@ func verifyWAVHeader(raw []byte) (string, error) {
 	if audioFmt != 1 || channels < 1 || sampleRate < 8000 || bps != 16 || byteRate == 0 {
 		return "", fmt.Errorf("unexpected WAV params: fmt=%d ch=%d sr=%d bps=%d", audioFmt, channels, sampleRate, bps)
 	}
-	dur := float64(len(raw)-44) / float64(byteRate)
-	return fmt.Sprintf("%.2f MiB, %dHz %dch %dbit, %.1fs", float64(len(raw))/(1024*1024), sampleRate, channels, bps, dur), nil
+	size := totalBytes
+	if size <= 0 {
+		if riffSize := binary.LittleEndian.Uint32(raw[4:8]); riffSize != 0xFFFFFFFF && riffSize > 36 {
+			size = int64(riffSize) + 8
+		} else {
+			size = int64(len(raw))
+		}
+	}
+	if size <= 44 {
+		return "", fmt.Errorf("empty WAV audio payload (size=%d)", size)
+	}
+	dur := float64(size-44) / float64(byteRate)
+	return fmt.Sprintf("%.2f MiB, %dHz %dch %dbit, %.1fs", float64(size)/(1024*1024), sampleRate, channels, bps, dur), nil
 }
 
 func detectMediaMagic(b []byte) string {
@@ -419,7 +500,13 @@ func decodeFileResp(resp *rawResp) (*v0FileResp, error) {
 
 // uploadFile stores data through POST /v0/files as multipart/form-data.
 func (c *probeClient) uploadFile(ctx context.Context, filename string, data []byte) (*v0FileResp, error) {
-	resp, err := c.doMultipart(ctx, "/v0/files", "file", filename, data, nil)
+	return c.uploadFileWithTimeout(ctx, c.timeout, filename, data)
+}
+
+// uploadFileWithTimeout stores data through POST /v0/files with an explicit
+// per-request timeout (e.g. for large multi-dozen-MiB uploads over slow links).
+func (c *probeClient) uploadFileWithTimeout(ctx context.Context, timeout time.Duration, filename string, data []byte) (*v0FileResp, error) {
+	resp, err := c.doMultipartWithTimeout(ctx, timeout, "/v0/files", "file", filename, data, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -307,7 +307,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				// Past the 32 MiB a /v0/ JSON body may be: a file streams
 				// through the gateway into storage, up to 80 MiB.
 				data := make([]byte, 33<<20)
-				f, err := c.uploadFile(ctx, "probe-large.bin", data)
+				f, err := c.uploadFileWithTimeout(ctx, max(c.timeout, 5*time.Minute), "probe-large.bin", data)
 				if err != nil {
 					return "", err
 				}

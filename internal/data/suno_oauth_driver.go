@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -1521,13 +1522,41 @@ func (e *s3UploadStatusError) Error() string {
 	return fmt.Sprintf("s3 upload status=%d body=%s", e.StatusCode, e.Body)
 }
 
+// s3ErrorCode extracts the <Code> element from an S3 XML error body, if any.
+func s3ErrorCode(body string) string {
+	var parsed struct {
+		Code string `xml:"Code"`
+	}
+	if err := xml.Unmarshal([]byte(body), &parsed); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(parsed.Code)
+}
+
+// s3UploadTransient400 reports whether an S3 HTTP 400 XML error reflects a
+// transport, proxy, or presigned-credential problem rather than a rejected
+// client file. AWS S3 notably returns HTTP 400 RequestTimeout when a slow or
+// stalled connection stops writing before the upload finishes.
+func s3UploadTransient400(body string) bool {
+	switch s3ErrorCode(body) {
+	case "RequestTimeout", "IncompleteBody", "BadDigest", "ExpiredToken", "TokenRefreshRequired", "RequestTimeTooSkewed":
+		return true
+	default:
+		return false
+	}
+}
+
 // s3UploadRefusedFile says whether S3 refused the file itself: a 400
 // (EntityTooLarge, EntityTooSmall, a malformed form) or a 413 is about what
-// was sent, and another account would be refused the same. A 403 can as well
-// be the signature or policy Suno handed out, so it stays the upstream's, as
-// do a 5xx and a transport fault, and those are failed over.
-func s3UploadRefusedFile(status int) bool {
-	return status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge
+// was sent, and another account would be refused the same. Transient S3 400
+// errors (such as RequestTimeout on a slow proxy), 403 signature/policy
+// errors, 5xx responses, and transport faults stay the upstream's so callers
+// can retry or fail over.
+func s3UploadRefusedFile(status int, body string) bool {
+	if status == http.StatusRequestEntityTooLarge {
+		return true
+	}
+	return status == http.StatusBadRequest && !s3UploadTransient400(body)
 }
 
 func handleS3UploadError(err error) (*biz.SunoUpstreamResponse, error) {
@@ -1542,7 +1571,7 @@ func handleS3UploadError(err error) (*biz.SunoUpstreamResponse, error) {
 	var s3Err *s3UploadStatusError
 	if errors.As(err, &s3Err) {
 		log.Warn("suno s3 upload failed", "status", s3Err.StatusCode, "body", s3Err.Body)
-		if s3UploadRefusedFile(s3Err.StatusCode) {
+		if s3UploadRefusedFile(s3Err.StatusCode, s3Err.Body) {
 			return v0DriverError(http.StatusBadRequest, "upload_rejected", fmt.Sprintf("Upstream storage refused the file (HTTP %d); check its size and type", s3Err.StatusCode)), nil
 		}
 		return v0DriverError(http.StatusBadGateway, "upload_failed", fmt.Sprintf("Upstream media upload failed (HTTP %d)", s3Err.StatusCode)), nil

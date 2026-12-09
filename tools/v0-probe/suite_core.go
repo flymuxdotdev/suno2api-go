@@ -253,11 +253,11 @@ func pollWAVDownload(ctx context.Context, c *probeClient, clipID string, timeout
 		}
 	}
 
-	raw, _, ferr := c.fetchMedia(ctx, wavURL, 100<<20)
+	raw, _, totalBytes, ferr := c.fetchMediaPrefix(ctx, wavURL, 64<<10)
 	if ferr != nil {
 		return "", firstMs, 0, fmt.Errorf("fetch WAV: %w", ferr)
 	}
-	info, herr := verifyWAVHeader(raw)
+	info, herr := verifyWAVHeader(raw, totalBytes)
 	if herr != nil {
 		return "", firstMs, 0, herr
 	}
