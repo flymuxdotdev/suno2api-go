@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	BuildChannelSource    = "source"
-	BuildChannelContainer = "container"
-	BuildChannelBinary    = "binary"
+	BuildChannelSource     = "source"
+	BuildChannelContainer  = "container"
+	BuildChannelKubernetes = "kubernetes"
+	BuildChannelBinary     = "binary"
 
 	DefaultUpdateGitHubRepo = "flymuxdotdev/suno2api-go"
 
@@ -120,16 +121,16 @@ type BinaryUpdater interface {
 // explicitly enabled on standalone release binaries, performs verified in-place
 // updates and graceful restarts.
 type SystemUpdateUsecase struct {
-	build       BuildInfo
-	repo        string
-	selfEnabled bool
-	store       SystemUpdateStore
-	releases    ReleaseClient
-	updater     BinaryUpdater
-	inContainer func() bool
-	goos        string
-	goarch      string
-	now         func() time.Time
+	build         BuildInfo
+	repo          string
+	selfEnabled   bool
+	store         SystemUpdateStore
+	releases      ReleaseClient
+	updater       BinaryUpdater
+	detectRuntime func() string
+	goos          string
+	goarch        string
+	now           func() time.Time
 
 	mu               sync.Mutex
 	installedVersion string
@@ -151,24 +152,28 @@ func NewSystemUpdateUsecase(
 		selfEnabled = cfg.GetSelfUpdateEnabled()
 	}
 	return &SystemUpdateUsecase{
-		build:       build,
-		repo:        repo,
-		selfEnabled: selfEnabled,
-		store:       store,
-		releases:    releases,
-		updater:     updater,
-		inContainer: detectContainerRuntime,
-		goos:        runtime.GOOS,
-		goarch:      runtime.GOARCH,
-		now:         func() time.Time { return time.Now().UTC() },
+		build:         build,
+		repo:          repo,
+		selfEnabled:   selfEnabled,
+		store:         store,
+		releases:      releases,
+		updater:       updater,
+		detectRuntime: detectRuntimeChannel,
+		goos:          runtime.GOOS,
+		goarch:        runtime.GOARCH,
+		now:           func() time.Time { return time.Now().UTC() },
 	}
 }
 
 func (uc *SystemUpdateUsecase) effectiveChannel() string {
-	if uc.inContainer != nil && uc.inContainer() {
-		return BuildChannelContainer
+	if uc.detectRuntime != nil {
+		if ch := uc.detectRuntime(); ch != "" {
+			return ch
+		}
 	}
 	switch strings.ToLower(strings.TrimSpace(uc.build.Channel)) {
+	case BuildChannelKubernetes:
+		return BuildChannelKubernetes
 	case BuildChannelContainer:
 		return BuildChannelContainer
 	case BuildChannelBinary:
@@ -554,15 +559,18 @@ func cmpInt(a, b int) int {
 	return 0
 }
 
-func detectContainerRuntime() bool {
+func detectRuntimeChannel() string {
+	if strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST")) != "" {
+		return BuildChannelKubernetes
+	}
+	if _, err := os.Stat("/var/run/secrets/kubernetes.io/serviceaccount/namespace"); err == nil {
+		return BuildChannelKubernetes
+	}
 	if _, err := os.Stat("/.dockerenv"); err == nil {
-		return true
+		return BuildChannelContainer
 	}
 	if _, err := os.Stat("/run/.containerenv"); err == nil {
-		return true
+		return BuildChannelContainer
 	}
-	if strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST")) != "" {
-		return true
-	}
-	return false
+	return ""
 }

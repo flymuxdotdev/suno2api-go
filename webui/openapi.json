@@ -4765,7 +4765,7 @@
           },
           "buildChannel": {
             "type": "string",
-            "description": "\"source\", \"container\", or \"binary\"."
+            "description": "\"source\", \"container\", \"kubernetes\", or \"binary\"."
           },
           "canSelfUpdate": {
             "type": "boolean",

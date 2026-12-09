@@ -118,6 +118,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -241,21 +243,50 @@ jobs:
         working-directory: dist
         run: sha256sum suno2api_* suno2api-mcp_* suno2api-cookie-exporter_* suno2api-new-api-plugin_* > SHA256SUMS.txt
 
+      - name: Generate release notes
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          PREV_TAG="$(git tag --merged "${TAG}^" --sort=-v:refname 'v*' | head -n 1 || true)"
+          if [ -n "$PREV_TAG" ]; then
+            CHANGES="$(git log --no-merges --pretty=format:"- %s (%h)" "${PREV_TAG}..${TAG}")"
+            if [ -z "$CHANGES" ]; then
+              CHANGES="$(git log --pretty=format:"- %s (%h)" "${PREV_TAG}..${TAG}")"
+            fi
+          else
+            CHANGES="$(git log --no-merges --pretty=format:"- %s (%h)" -n 30 "${TAG}")"
+          fi
+          {
+            echo "## What's Changed"
+            echo ""
+            if [ -n "$CHANGES" ]; then
+              printf '%s\n' "$CHANGES"
+            else
+              echo "- Maintenance release."
+            fi
+            echo ""
+            echo "## Docker Images"
+            echo ""
+            echo '```bash'
+            echo "docker pull ghcr.io/${REPO}:${TAG}"
+            echo "docker pull ghcr.io/${REPO}:latest"
+            echo "docker pull ghcr.io/${REPO}-mcp:${TAG}"
+            echo "docker pull ghcr.io/${REPO}-mcp:latest"
+            echo '```'
+            if [ -n "$PREV_TAG" ]; then
+              echo ""
+              echo "**Full Changelog**: https://github.com/${REPO}/compare/${PREV_TAG}...${TAG}"
+            fi
+          } > dist/RELEASE_NOTES.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          generate_release_notes: false
           prerelease: false
           make_latest: 'true'
-          body: |
-            ## Docker Images
-
-            ```bash
-            docker pull ghcr.io/${{ github.repository }}:${{ github.ref_name }}
-            docker pull ghcr.io/${{ github.repository }}:latest
-            docker pull ghcr.io/${{ github.repository }}-mcp:${{ github.ref_name }}
-            docker pull ghcr.io/${{ github.repository }}-mcp:latest
-            ```
+          body_path: dist/RELEASE_NOTES.md
           files: |
             dist/suno2api_*.tar.gz
             dist/suno2api_*.zip

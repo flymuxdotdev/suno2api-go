@@ -859,7 +859,7 @@ message SystemUpdateInfo {
   string current_version = 1;
   string latest_version = 2;
   bool has_update = 3;
-  // "source", "container", or "binary".
+  // "source", "container", "kubernetes", or "binary".
   string build_channel = 4;
   // True only when build_channel == "binary", not inside a container, and
   // update.self_update_enabled is true.

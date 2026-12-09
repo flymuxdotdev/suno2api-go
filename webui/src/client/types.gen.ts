@@ -508,7 +508,7 @@ export type SystemUpdateInfo = {
     latestVersion: string;
     hasUpdate: boolean;
     /**
-     * "source", "container", or "binary".
+     * "source", "container", "kubernetes", or "binary".
      */
     buildChannel: string;
     /**

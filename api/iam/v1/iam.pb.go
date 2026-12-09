@@ -3885,7 +3885,7 @@ type SystemUpdateInfo struct {
 	CurrentVersion string                 `protobuf:"bytes,1,opt,name=current_version,json=currentVersion,proto3" json:"current_version,omitempty"`
 	LatestVersion  string                 `protobuf:"bytes,2,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
 	HasUpdate      bool                   `protobuf:"varint,3,opt,name=has_update,json=hasUpdate,proto3" json:"has_update,omitempty"`
-	// "source", "container", or "binary".
+	// "source", "container", "kubernetes", or "binary".
 	BuildChannel string `protobuf:"bytes,4,opt,name=build_channel,json=buildChannel,proto3" json:"build_channel,omitempty"`
 	// True only when build_channel == "binary", not inside a container, and
 	// update.self_update_enabled is true.

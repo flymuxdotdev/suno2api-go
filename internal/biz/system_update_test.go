@@ -169,7 +169,7 @@ func TestSystemUpdateCheckCachesAndFallsBackOnError(t *testing.T) {
 		&conf.Update{SelfUpdateEnabled: true},
 		store, client, &fakeBinaryUpdater{},
 	)
-	uc.inContainer = func() bool { return false }
+	uc.detectRuntime = func() string { return "" }
 
 	// Missing permission -> 403.
 	if _, err := uc.CheckUpdate(context.Background(), false); !kerrors.IsForbidden(err) && !kerrors.IsUnauthorized(err) {
@@ -207,19 +207,30 @@ func TestSystemUpdateCheckCachesAndFallsBackOnError(t *testing.T) {
 }
 
 func TestSystemUpdateContainerBlocksSelfUpdate(t *testing.T) {
-	uc := NewSystemUpdateUsecase(
-		BuildInfo{Version: "v0.1.0", Channel: BuildChannelBinary},
-		&conf.Update{SelfUpdateEnabled: true},
-		&memSystemUpdateStore{}, &fakeReleaseClient{}, &fakeBinaryUpdater{},
-	)
-	// Even if BuildChannel was binary, runtime container detection disables self-update.
-	uc.inContainer = func() bool { return true }
+	for _, runtimeChannel := range []string{BuildChannelContainer, BuildChannelKubernetes} {
+		t.Run(runtimeChannel, func(t *testing.T) {
+			uc := NewSystemUpdateUsecase(
+				BuildInfo{Version: "v0.1.0", Channel: BuildChannelBinary},
+				&conf.Update{SelfUpdateEnabled: true},
+				&memSystemUpdateStore{}, &fakeReleaseClient{release: &ReleaseInfo{TagName: "v0.2.0"}}, &fakeBinaryUpdater{},
+			)
+			// Even if BuildChannel was binary, runtime container/Kubernetes detection disables self-update.
+			uc.detectRuntime = func() string { return runtimeChannel }
 
-	if _, err := uc.ApplyUpdate(superCtx()); !errors.Is(err, ErrSelfUpdateDisabled) {
-		t.Fatalf("ApplyUpdate inside container = %v; want ErrSelfUpdateDisabled", err)
-	}
-	if err := uc.Restart(superCtx()); !errors.Is(err, ErrSelfUpdateDisabled) {
-		t.Fatalf("Restart inside container = %v; want ErrSelfUpdateDisabled", err)
+			info, err := uc.CheckUpdate(superCtx(), false)
+			if err != nil {
+				t.Fatalf("CheckUpdate = %v", err)
+			}
+			if info.BuildChannel != runtimeChannel || info.CanSelfUpdate {
+				t.Fatalf("CheckUpdate = %+v; want channel=%s can_self_update=false", info, runtimeChannel)
+			}
+			if _, err := uc.ApplyUpdate(superCtx()); !errors.Is(err, ErrSelfUpdateDisabled) {
+				t.Fatalf("ApplyUpdate inside %s = %v; want ErrSelfUpdateDisabled", runtimeChannel, err)
+			}
+			if err := uc.Restart(superCtx()); !errors.Is(err, ErrSelfUpdateDisabled) {
+				t.Fatalf("Restart inside %s = %v; want ErrSelfUpdateDisabled", runtimeChannel, err)
+			}
+		})
 	}
 }
 
@@ -249,7 +260,7 @@ func TestSystemUpdateApplyAndRestartBareBinary(t *testing.T) {
 		&conf.Update{SelfUpdateEnabled: true},
 		store, client, updater,
 	)
-	uc.inContainer = func() bool { return false }
+	uc.detectRuntime = func() string { return "" }
 	uc.goos = "linux"
 	uc.goarch = "amd64"
 

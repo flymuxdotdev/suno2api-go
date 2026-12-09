@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { ReleaseNotesMarkdown } from './release-notes-markdown'
 
 function CopyableCommand({ command }: { command: string }) {
   const { t } = useTranslation()
@@ -188,16 +189,26 @@ export function SystemUpdateBadge({ version }: { version: string }) {
     Boolean(data?.restartRequired) ||
     Boolean(applyMutation.data?.restartRequired)
 
+  const targetImage = data?.dockerImage
+    ? `${data.dockerImage}:${latestLabel || 'latest'}`
+    : ''
+
   const dockerUpgradeCmd = ['docker compose pull', 'docker compose up -d'].join(
     '\n'
   )
 
+  const kubernetesUpgradeCmd = targetImage
+    ? `kubectl set image deploy/suno2api suno2api=${targetImage}`
+    : ''
+
   const channelLabel =
-    channel === 'container'
-      ? t('Docker container')
-      : channel === 'binary'
-        ? t('Standalone binary')
-        : t('Source build')
+    channel === 'kubernetes'
+      ? t('Kubernetes')
+      : channel === 'container'
+        ? t('Docker container')
+        : channel === 'binary'
+          ? t('Standalone binary')
+          : t('Source build')
 
   return (
     <>
@@ -302,15 +313,31 @@ export function SystemUpdateBadge({ version }: { version: string }) {
                     </a>
                   )}
                 </div>
-                <ScrollArea className='h-40 rounded-md border bg-muted/30 p-3'>
-                  <pre className='font-sans text-xs break-words whitespace-pre-wrap'>
-                    {data.release.body}
-                  </pre>
+                <ScrollArea className='h-44 rounded-md border bg-muted/30 p-3'>
+                  <ReleaseNotesMarkdown content={data.release.body} />
                 </ScrollArea>
               </div>
             )}
 
             <Separator />
+
+            {channel === 'kubernetes' && (
+              <div className='space-y-2'>
+                <div className='text-xs font-medium text-muted-foreground'>
+                  {t('Upgrade via Kubernetes')}
+                </div>
+                {kubernetesUpgradeCmd && (
+                  <CopyableCommand command={kubernetesUpgradeCmd} />
+                )}
+                {targetImage && (
+                  <p className='text-xs text-muted-foreground'>
+                    {t('Image: {{image}}', {
+                      image: targetImage,
+                    })}
+                  </p>
+                )}
+              </div>
+            )}
 
             {channel === 'container' && (
               <div className='space-y-2'>
@@ -318,10 +345,10 @@ export function SystemUpdateBadge({ version }: { version: string }) {
                   {t('Upgrade via Docker Compose')}
                 </div>
                 <CopyableCommand command={dockerUpgradeCmd} />
-                {data?.dockerImage && (
+                {targetImage && (
                   <p className='text-xs text-muted-foreground'>
                     {t('Image: {{image}}', {
-                      image: `${data.dockerImage}:${latestLabel || 'latest'}`,
+                      image: targetImage,
                     })}
                   </p>
                 )}
