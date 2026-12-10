@@ -161,7 +161,7 @@ jobs:
             fi
             mkdir -p "${STAGE}/configs" "${STAGE}/webui"
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
-              -tags embedwebui,aacfdk \
+              -tags embedwebui,aacfdk,mp3lame \
               -trimpath \
               -ldflags "-s -w -X main.Version=${TAG} -X main.BuildChannel=binary" \
               -o "${STAGE}/${BIN}" ./cmd/server

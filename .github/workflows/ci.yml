@@ -51,12 +51,12 @@ jobs:
             echo "Run gofmt on:"; echo "$unformatted"; exit 1
           fi
 
-      # The aacfdk tag is what every shipped build carries (see GO_TAG in
-      # the Makefile); the untagged build is checked too, as it is what a
+      # The aacfdk,mp3lame tags are what every shipped build carries (see GO_TAG
+      # in the Makefile); the untagged build is checked too, as it is what a
       # plain `go build` gives.
       - name: Vet
         run: |
-          go vet -tags aacfdk ./...
+          go vet -tags aacfdk,mp3lame ./...
           go vet ./...
 
       - name: Build (with and without the embedded web UI)
@@ -65,7 +65,7 @@ jobs:
           # The SPA is built in the webui job; an empty dist proves the
           # embedwebui build compiles.
           mkdir -p internal/server/webui/dist && echo '<!doctype html>' > internal/server/webui/dist/index.html
-          go build -tags embedwebui,aacfdk -o /dev/null ./cmd/server
+          go build -tags embedwebui,aacfdk,mp3lame -o /dev/null ./cmd/server
 
       # Unit, integration and end-to-end tests, and the Redis code against
       # standalone, Sentinel and Cluster.
@@ -73,7 +73,7 @@ jobs:
         env:
           SUNO2API_INTEGRATION: "1"
           SUNO2API_REDIS_MODES: "1"
-        run: go test -tags aacfdk -count=1 ./...
+        run: go test -tags aacfdk,mp3lame -count=1 ./...
 
       # Fails when the ent schema changed without `make migration`.
       - name: Migrations match the schema
