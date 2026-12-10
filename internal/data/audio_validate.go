@@ -117,8 +117,14 @@ func validateMP4Boxes(buf []byte, fileSize uint64, depth int) error {
 		}
 		payload := buf[pos+hdrSize : pos+boxSize]
 
+		// Only recurse along the track/sample-table path (moov -> trak -> mdia
+		// -> minf -> stbl -> stsd -> mp4a/Opus -> esds). Metadata and auxiliary
+		// containers (meta, udta, ilst, edts, dinf) never carry sample tables
+		// or esds, and real-world encoders such as Android MediaMuxer / QuickTime
+		// write QuickTime-style moov/meta boxes without an ISO FullBox 4-byte
+		// version+flags header (and QuickTime udta with a 4-byte zero terminator).
 		switch boxType {
-		case "moov", "trak", "mdia", "minf", "udta", "edts", "dinf", "ilst":
+		case "moov", "trak", "mdia", "minf":
 			if err := validateMP4Boxes(payload, fileSize, depth+1); err != nil {
 				return err
 			}
@@ -128,13 +134,6 @@ func validateMP4Boxes(buf []byte, fileSize uint64, depth int) error {
 			}
 			if err := validateMP4Stbl(payload, fileSize); err != nil {
 				return err
-			}
-		case "meta":
-			// FullBox: 4-byte version+flags before child boxes.
-			if len(payload) >= 4 {
-				if err := validateMP4Boxes(payload[4:], fileSize, depth+1); err != nil {
-					return err
-				}
 			}
 		case "stsd":
 			// FullBox(4) + entryCount(4) + sample entries.

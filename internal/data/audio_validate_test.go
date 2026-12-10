@@ -334,6 +334,36 @@ func TestValidateMP4_AllowsValidLayouts(t *testing.T) {
 			t.Fatalf("expected MP4 with empty auxiliary track to pass, got: %v", err)
 		}
 	})
+
+	t.Run("Android/QuickTime moov meta without FullBox header", func(t *testing.T) {
+		ftyp := makeMP4Box("ftyp", []byte("mp42\x00\x00\x00\x00isommp42"))
+		mdat := makeMP4Box("mdat", make([]byte, 64))
+
+		// Android MediaMuxer writes a QuickTime-style moov/meta container whose
+		// child boxes (hdlr, keys, ilst) begin immediately at offset 0 with no
+		// 4-byte ISO FullBox version+flags prefix.
+		hdlrBody := make([]byte, 25)
+		copy(hdlrBody[8:12], "mdta")
+		hdlr := makeMP4Box("hdlr", hdlrBody)
+		keys := makeMP4Box("keys", []byte("\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x1bmdtacom.android.version"))
+		qtMeta := makeMP4Box("meta", append(hdlr, keys...))
+
+		var stbl []byte
+		stbl = append(stbl, makeMP4StsdAAC()...)
+		stbl = append(stbl, makeMP4StszVar([]uint32{16})...)
+		stbl = append(stbl, makeMP4Stsc([]testStscEntry{{firstChunk: 1, samplesPerChunk: 1}})...)
+		stbl = append(stbl, makeMP4Stco([]uint32{0})...)
+		trak := makeMP4Box("trak", makeMP4Box("mdia", makeMP4Box("minf", makeMP4Box("stbl", stbl))))
+		moov := makeMP4Box("moov", append(qtMeta, trak...))
+
+		mp4Bytes := append(append(ftyp, moov...), mdat...)
+		if err := validateMP4(mp4Bytes); err != nil {
+			t.Fatalf("expected Android/QuickTime moov/meta MP4 to pass validateMP4, got: %v", err)
+		}
+		if _, err := mp4.NewReader(bytes.NewReader(mp4Bytes)); err != nil {
+			t.Fatalf("expected mp4.NewReader to accept Android/QuickTime moov/meta MP4, got: %v", err)
+		}
+	})
 }
 
 func TestValidateVorbisHeader_RejectsOOMPackets(t *testing.T) {
