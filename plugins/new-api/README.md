@@ -31,10 +31,10 @@ Declared models: `v6` (default), `v6-mini` (default for speech), `v6-wild`, `chi
 | `POST /v0/audio/{id}/midi` | Transcribe a clip into multi-track MIDI |
 | `POST /v0/sounds` | Generate sound effects |
 | `POST /v0/speech` | Generate spoken-word audio |
-| `POST /v0/voices` | Enrol a voice from stored source + verification recordings (`file_id`, `verification_file_id`, `phrase_id`, `name`) |
+| `POST /v0/voices` | Enrol a voice from source + verification recordings (`file_id` or `file_url`, `verification_file_id` or `verification_file_url`, `phrase_id`, `name`) |
 | `POST /v0/voices/from-audio` | Extract a reusable voice from a clip |
-| `POST /v0/audio/uploads` | Upload a stored file (`file_id`, optional `title`) as a clip |
-| `POST /v0/midi/uploads` | Upload a stored MIDI file (`file_id`); the task returns `midi_upload.midi_upload_id` |
+| `POST /v0/audio/uploads` | Upload an audio file (`file_id` or `file_url`, optional `title`) as a clip |
+| `POST /v0/midi/uploads` | Upload a MIDI file (`file_id` or `file_url`); the task returns `midi_upload.midi_upload_id` |
 | `GET /v0/tasks/{id}` | Poll an asynchronous task (`submitted`, `queued`, `streaming`, `complete`, `error`) |
 | `POST /v0/lyrics` | Synchronous lyrics generation |
 | `POST /v0/styles/upsample` | Synchronous style tag refinement |

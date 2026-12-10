@@ -29,10 +29,10 @@ locale: zh-CN
 | `POST /v0/audio/{id}/midi` | 转录为多轨 MIDI |
 | `POST /v0/sounds` | 生成音效 |
 | `POST /v0/speech` | 生成语音 |
-| `POST /v0/voices` | 用已存储的源音频与验证录音（`file_id`、`verification_file_id`、`phrase_id`、`name`）异步注册音色 |
+| `POST /v0/voices` | 用源音频与验证录音（`file_id` 或 `file_url`、`verification_file_id` 或 `verification_file_url`、`phrase_id`、`name`）异步注册音色 |
 | `POST /v0/voices/from-audio` | 从已有歌曲提取音色 |
-| `POST /v0/audio/uploads` | 把已存储的文件（`file_id`，可选 `title`）上传为歌曲 |
-| `POST /v0/midi/uploads` | 上传已存储的 MIDI 文件（`file_id`），任务结果返回 `midi_upload.midi_upload_id` |
+| `POST /v0/audio/uploads` | 上传音频文件（`file_id` 或 `file_url`，可选 `title`）为歌曲 |
+| `POST /v0/midi/uploads` | 上传 MIDI 文件（`file_id` 或 `file_url`），任务结果返回 `midi_upload.midi_upload_id` |
 | `GET /v0/tasks/{id}` | 轮询异步任务（`submitted`、`queued`、`streaming`、`complete`、`error`） |
 | `POST /v0/lyrics` | 同步生成歌词 |
 | `POST /v0/styles/upsample` | 同步润色风格标签 |

@@ -1,12 +1,18 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.3.0"
+version: "1.3.1"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [1.3.1]
+
+### Fixed
+
+- Allow direct `file_url` on `POST /v0/audio/uploads` and `POST /v0/midi/uploads`, and `file_url` / `verification_file_url` on `POST /v0/voices`, matching `suno2api-go` (each pair accepts either `*_id` or `*_url`, not both).
 
 ## [1.3.0]
 

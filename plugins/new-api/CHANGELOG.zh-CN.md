@@ -1,10 +1,16 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.3.0"
+version: "1.3.1"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [1.3.1]
+
+### Fixed
+
+- 修复 `POST /v0/audio/uploads`、`POST /v0/midi/uploads` 拒绝直传 `file_url` 以及 `POST /v0/voices` 拒绝直传 `file_url` / `verification_file_url` 的问题，与 `suno2api-go` 一致支持 `*_id` 与 `*_url` 二选一。
 
 ## [1.3.0]
 

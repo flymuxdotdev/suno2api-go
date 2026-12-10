@@ -51,7 +51,7 @@ export const meta = {
     en: "Suno2API /v0/ music, stems, MIDI, speech and sound generation",
     zh: "Suno2API /v0/ 音乐、分轨、MIDI、语音与音效生成",
   },
-  version: "1.3.0",
+  version: "1.3.1",
   author: { name: "suno2api-go" },
   models: ["v6", "v6-mini", "v6-wild", "chirp-v5", "chirp-v4-5", "chirp-v4", "chirp-v3-5"],
   fetchMode: "per_task",
@@ -346,6 +346,20 @@ function validateSpeechBody(body) {
   }
 }
 
+function validateFileRef(body, idField, urlField) {
+  const id = trimmed(body[idField]);
+  const link = trimmed(body[urlField]);
+  if (id && link) {
+    throw new Error("provide either " + idField + " or " + urlField + ", not both");
+  }
+  if (!id && !link) {
+    throw new Error("either " + idField + " or " + urlField + " is required");
+  }
+  if (link && !/^https?:\/\//i.test(link)) {
+    throw new Error(urlField + " must be an http or https link");
+  }
+}
+
 function validateOperationBody(action, body) {
   if (action === "generate") {
     validateAudioBody(body);
@@ -390,7 +404,7 @@ function validateOperationBody(action, body) {
     return;
   }
   if (action === "upload" || action === "midi_upload") {
-    if (!trimmed(body.file_id)) throw new Error("file_id is required");
+    validateFileRef(body, "file_id", "file_url");
     return;
   }
   if (action === "file_create") {
@@ -404,8 +418,10 @@ function validateOperationBody(action, body) {
     return;
   }
   if (action === "voice_create") {
-    if (!trimmed(body.file_id) || !trimmed(body.verification_file_id) || !trimmed(body.phrase_id) || !trimmed(body.name)) {
-      throw new Error("file_id, verification_file_id, phrase_id and name are required");
+    validateFileRef(body, "file_id", "file_url");
+    validateFileRef(body, "verification_file_id", "verification_file_url");
+    if (!trimmed(body.phrase_id) || !trimmed(body.name)) {
+      throw new Error("phrase_id and name are required");
     }
   }
 }
