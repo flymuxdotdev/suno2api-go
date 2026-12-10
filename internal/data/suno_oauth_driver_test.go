@@ -657,7 +657,8 @@ func TestSunoOAuthDriverUploadProcessingError(t *testing.T) {
 func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 	var gotInfill map[string]any
 	var gotConcat map[string]any
-	var alignedPOSTCalled bool
+	var alignedPOSTBodies []map[string]any
+	clipType := "gen"
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -669,7 +670,7 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 					"id":       "src-1",
 					"title":    "烧成秋",
 					"status":   "complete",
-					"metadata": map[string]any{"tags": "落叶", "prompt": "[Intro]\n风吹来\n大雨的夜晚\n尾声", "duration": 50.0},
+					"metadata": map[string]any{"type": clipType, "tags": "落叶", "prompt": "[Intro]\n风吹来\n大雨的夜晚\n尾声", "duration": 50.0},
 				}},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/generate/v2/":
@@ -689,7 +690,9 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/gen/src-1/aligned_lyrics/v3":
 			w.WriteHeader(http.StatusNotFound)
 		case r.Method == http.MethodPost && r.URL.Path == "/api/gen/src-1/aligned_lyrics/v3":
-			alignedPOSTCalled = true
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			alignedPOSTBodies = append(alignedPOSTBodies, body)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"state": "complete",
 				"alignment": []map[string]any{
@@ -708,11 +711,29 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 
 	drv := newTestOAuthDriver(srv.URL, nil)
 
-	// 1. Infill (start_s=21.72, end_s=24.76, duration=50 -> ctxEnd clamped to 50, excluding "尾声" at 55s from prompt!)
+	// 1a. Half-line infill selection (21.72..24.76 cuts "大雨的夜晚" in half) must be rejected.
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio/src-1/infill",
 		Body:        []byte(`{"start_s":21.72,"end_s":24.76,"lyrics":"暴雨"}`),
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for half-line infill, got err=%v resp=%+v", err, resp)
+	}
+	if !strings.Contains(string(resp.Body), "splits lyric line") {
+		t.Fatalf("expected splits lyric line error, got %s", resp.Body)
+	}
+	if len(alignedPOSTBodies) != 1 || alignedPOSTBodies[0]["enable_augmentation"] != true {
+		t.Fatalf("expected enable_augmentation=true for gen clip, got %+v", alignedPOSTBodies)
+	}
+
+	// 1b. Whole-line infill (start_s=21.5, end_s=28.2 snaps to [21.72, 28.0],
+	// duration=50 -> ctxEnd clamped to 50, excluding "尾声" at 55s from prompt).
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-1/infill",
+		Body:        []byte(`{"start_s":21.5,"end_s":28.2,"lyrics":"暴雨的夜晚"}`),
 		AccessToken: "jwt-1",
 	})
 	if err != nil || resp.StatusCode != http.StatusOK {
@@ -724,10 +745,41 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 	if gotInfill["prompt"] != "[Intro]\n风吹来\n暴雨的夜晚" {
 		t.Fatalf("expected context-sliced prompt without post-50s lyrics, got %q", gotInfill["prompt"])
 	}
-	for _, webOnly := range []string{"infill_dur_s", "infill_context_start_s", "infill_context_end_s", "continued_aligned_prompt", "token_provider", "transaction_uuid"} {
+	if gotInfill["continued_aligned_prompt"] != "[Intro]\n风吹来\n暴雨的夜晚\n尾声" {
+		t.Fatalf("expected full continued_aligned_prompt, got %q", gotInfill["continued_aligned_prompt"])
+	}
+	if gotInfill["infill_start_s"] != 21.72 || gotInfill["infill_end_s"] != 28.0 || gotInfill["infill_dur_s"] != 6.28 {
+		t.Fatalf("expected snapped infill timing [21.72, 28.0] dur 6.28, got start=%v end=%v dur=%v",
+			gotInfill["infill_start_s"], gotInfill["infill_end_s"], gotInfill["infill_dur_s"])
+	}
+	if gotInfill["infill_context_start_s"] != 0.0 || gotInfill["infill_context_end_s"] != 50.0 {
+		t.Fatalf("expected infill context [0, 50], got start=%v end=%v",
+			gotInfill["infill_context_start_s"], gotInfill["infill_context_end_s"])
+	}
+	meta, _ := gotInfill["metadata"].(map[string]any)
+	if meta["infill_lyrics"] != "暴雨的夜晚" || meta["lyrics_updated"] != true {
+		t.Fatalf("expected metadata infill_lyrics & lyrics_updated=true, got %+v", meta)
+	}
+	for _, webOnly := range []string{"token_provider", "transaction_uuid"} {
 		if _, exists := gotInfill[webOnly]; exists {
 			t.Fatalf("unexpected web-only infill field %q in %+v", webOnly, gotInfill)
 		}
+	}
+
+	// 1c. Concat source clip disables enable_augmentation on aligned_lyrics/v3 POST.
+	clipType = "concat"
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-1/infill",
+		Body:        []byte(`{"start_s":21.72,"end_s":28.0,"lyrics":"暴雨的夜晚"}`),
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("concat infill failed: err=%v resp=%+v", err, resp)
+	}
+	lastAligned := alignedPOSTBodies[len(alignedPOSTBodies)-1]
+	if lastAligned["enable_augmentation"] != false {
+		t.Fatalf("expected enable_augmentation=false for concat clip, got %+v", lastAligned)
 	}
 
 	// 2. Full song concat with is_infill=true
@@ -744,17 +796,20 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 		t.Fatalf("unexpected concat payload: %+v", gotConcat)
 	}
 
-	// 3. Lyrics alignment v3 (GET 404 -> POST fallback)
+	// 3. Lyrics alignment v3 (GET 404 -> POST fallback, respects concat clipType)
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodGet,
 		Path:        "/v0/audio/src-1/lyrics-alignment",
 		AccessToken: "jwt-1",
 	})
-	if err != nil || resp.StatusCode != http.StatusOK || !alignedPOSTCalled {
-		t.Fatalf("lyrics-alignment v3 failed: err=%v status=%d post=%v body=%s", err, resp.StatusCode, alignedPOSTCalled, resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("lyrics-alignment v3 failed: err=%v status=%d body=%s", err, resp.StatusCode, resp.Body)
 	}
 	if !strings.Contains(string(resp.Body), `"status":"complete"`) || !strings.Contains(string(resp.Body), `"大雨"`) {
 		t.Fatalf("unexpected lyrics-alignment body: %s", resp.Body)
+	}
+	if alignedPOSTBodies[len(alignedPOSTBodies)-1]["enable_augmentation"] != false {
+		t.Fatalf("expected lyrics-alignment POST enable_augmentation=false for concat clip, got %+v", alignedPOSTBodies[len(alignedPOSTBodies)-1])
 	}
 }
 
