@@ -99,7 +99,7 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 | 数据库 | PostgreSQL 15+（Atlas / Goose 版本化迁移） |
 | 缓存与队列 | Redis 7+（Standalone / Sentinel / Cluster） |
 | 对象存储 | 任意 S3 兼容存储（RustFS、MinIO、AWS S3、R2、OSS、COS） |
-| MCP 服务 | 无状态 Streamable HTTP（`modelcontextprotocol/go-sdk`），18 / 29 个 Suno 工具 |
+| MCP 服务 | 无状态 Streamable HTTP（`modelcontextprotocol/go-sdk`），25 / 30 个 Suno 工具 |
 
 ---
 
@@ -137,8 +137,8 @@ Suno2API 内置独立的无状态 **Streamable HTTP** MCP 服务（[`cmd/mcp`](c
 
 - **密钥透传**：MCP 服务端不保存任何 API Key，每次工具调用都会将客户端携带的 `Authorization: Bearer <api_key>` 请求头（或 URL 查询参数 `?token=<api_key>`）原样透传至上游 `/v0/` 网关。
 - **工具集档位（Profile）**：
-  - `gateway` *（默认，18 个工具）* — 同时兼容直连 `suno2api-go` 与 New API 中转（[`plugins/new-api/`](plugins/new-api/README.zh-CN.md)）：`audio-create`、`audio-covers-create`、`audio-extensions-create`、`audio-full-song`、`audio-infill-create`、`audio-mashups-create`、`audio-vocals-create`、`audio-instrumental-create`、`audio-stems-create`、`audio-midi`、`sounds-create`、`speech-create`、`voice-from-audio`、`lyrics-create`、`styles-upsample`、`task-retrieve`、`task-wait`、`audio-download`。
-  - `direct` *（30 个工具）* — 额外开启 12 个直连 `suno2api-go` 专属工具：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`、`voice-create`。
+  - `gateway` *（默认，25 个工具）* — 同时兼容直连 `suno2api-go` 与 New API 中转（[`plugins/new-api/`](plugins/new-api/README.zh-CN.md)）：`audio-create`、`audio-covers-create`、`audio-extensions-create`、`audio-full-song`、`audio-infill-create`、`audio-mashups-create`、`audio-vocals-create`、`audio-instrumental-create`、`audio-stems-create`、`audio-midi`、`sounds-create`、`speech-create`、`voice-from-audio`、`lyrics-create`、`styles-upsample`、`task-retrieve`、`task-wait`、`audio-download`、`file-create`、`file-retrieve`、`audio-upload`、`midi-upload`、`voice-retrieve`、`voice-phrase`、`voice-create`。
+  - `direct` *（30 个工具）* — 额外开启 5 个直连 `suno2api-go` 专属工具：`audio-retrieve`、`audio-wait`、`audio-analysis`、`audio-lyrics-alignment`、`audio-waveform`。
   - 内置 `getting-started` Prompt，引导 Agent 按 `audio-create` → `task-wait` → 后续编辑/下载的流程调用。
 
 ### 部署 MCP Server

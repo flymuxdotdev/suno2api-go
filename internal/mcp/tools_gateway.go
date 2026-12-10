@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -588,6 +589,124 @@ func registerGatewayTools(srv *mcp.Server, client *upstreamClient) {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in StylesUpsampleInput) (*mcp.CallToolResult, any, error) {
 		return client.callTool(ctx, req, http.MethodPost, "/v0/styles/upsample", "", in)
 	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "file-create",
+		Title:       "Store a file",
+		Description: "Store a file from a public http(s) file_url (at most 80 MiB) for reuse with audio-upload, midi-upload, or voice-create (pass the returned id as file_id, or pass file_url directly to those tools). While status is processing, poll file-retrieve (or task-wait) with task_id if returned, otherwise id, until status is ready or error. A local file is uploaded outside MCP as multipart/form-data to POST /v0/files.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in FileCreateInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/files", "", in)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "file-retrieve",
+		Title:       "Retrieve file",
+		Description: "Get a stored file's status: processing, ready (usable), or error. Pass task_id if file-create returned one, otherwise id.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in FileIDInput) (*mcp.CallToolResult, any, error) {
+		id, err := requirePathID("id", in.ID)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		return client.callTool(ctx, req, http.MethodGet, "/v0/files/"+id, "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "audio-upload",
+		Title:       "Upload audio to Suno",
+		Description: "Upload an audio file (file_id from file-create, or direct public file_url) to Suno as a clip. Returns an async task_id; call task-wait to get the uploaded clip, whose id can be used to cover, extend or remix it.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in AudioUploadInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/audio/uploads", "", in)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "midi-upload",
+		Title:       "Upload a MIDI score to Suno",
+		Description: "Upload a MIDI score (file_id from file-create, or direct public file_url) to Suno. Returns an async task_id; call task-wait and pass its midi_upload.midi_upload_id to audio-create.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in MIDIUploadInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/midi/uploads", "", in)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "voice-retrieve",
+		Title:       "Retrieve voice",
+		Description: "Look up a voice by ID.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in VoiceRetrieveInput) (*mcp.CallToolResult, any, error) {
+		id, err := requirePathID("id", in.ID)
+		if err != nil {
+			return toolErrorResult(err.Error()), nil, nil
+		}
+		return client.callTool(ctx, req, http.MethodGet, "/v0/voices/"+id, "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "voice-phrase",
+		Title:       "Get voice verification phrase",
+		Description: "Fetch a short-lived voice verification phrase to read aloud (Step 1 of voice creation). Pass the returned phrase_id to voice-create.",
+		Annotations: readOnlyAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in VoicePhraseInput) (*mcp.CallToolResult, any, error) {
+		path := "/v0/voices/phrase"
+		if lang := strings.TrimSpace(in.Language); lang != "" {
+			q := url.Values{}
+			q.Set("language", lang)
+			path += "?" + q.Encode()
+		}
+		return client.callTool(ctx, req, http.MethodGet, path, "", nil)
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "voice-create",
+		Title:       "Create voice from recordings",
+		Description: "Enrol a reusable voice from a source vocal recording (file_id or file_url) and verification phrase recording (verification_file_id or verification_file_url) (Step 2 of voice creation). Returns an async task_id; poll with task-wait to obtain the created voice ID.",
+		Annotations: createAnnotations(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in VoiceCreateInput) (*mcp.CallToolResult, any, error) {
+		return client.callTool(ctx, req, http.MethodPost, "/v0/voices", "", in)
+	})
+}
+
+type FileCreateInput struct {
+	FileURL string `json:"file_url" jsonschema:"Public http(s) link to download the file from (at most 80 MiB)."`
+}
+
+type FileIDInput struct {
+	ID string `json:"id" jsonschema:"Query ID returned by file-create (task_id if present, otherwise id)."`
+}
+
+type AudioUploadInput struct {
+	FileID  string `json:"file_id,omitempty" jsonschema:"A ready file's ID, from file-create. Provide either file_id or file_url."`
+	FileURL string `json:"file_url,omitempty" jsonschema:"Public http(s) link to download the audio file from (at most 80 MiB). Provide either file_id or file_url."`
+	Title   string `json:"title,omitempty" jsonschema:"Title of the uploaded clip. Everything from the first dot on is dropped."`
+}
+
+type MIDIUploadInput struct {
+	FileID  string `json:"file_id,omitempty" jsonschema:"A ready file's ID holding a MIDI score (at most 256 KiB), from file-create. Provide either file_id or file_url."`
+	FileURL string `json:"file_url,omitempty" jsonschema:"Public http(s) link to download the MIDI score from (at most 256 KiB). Provide either file_id or file_url."`
+}
+
+type VoiceRetrieveInput struct {
+	ID string `json:"id" jsonschema:"Voice ID."`
+}
+
+type VoicePhraseInput struct {
+	Language string `json:"language,omitempty" jsonschema:"Short lowercase language code such as 'zh' or 'en' (defaults to 'zh')."`
+}
+
+type VoiceCreateInput struct {
+	FileID              string   `json:"file_id,omitempty" jsonschema:"Ready file ID of the source vocal recording (at least 10 s), from file-create. Provide either file_id or file_url."`
+	FileURL             string   `json:"file_url,omitempty" jsonschema:"Public http(s) link to the source vocal recording (10-30 s, at most 10 MB). Provide either file_id or file_url."`
+	VerificationFileID  string   `json:"verification_file_id,omitempty" jsonschema:"Ready file ID of the spoken verification phrase recording, from file-create. Provide either verification_file_id or verification_file_url."`
+	VerificationFileURL string   `json:"verification_file_url,omitempty" jsonschema:"Public http(s) link to the spoken verification phrase recording (at most 30 s, 10 MB). Provide either verification_file_id or verification_file_url."`
+	PhraseID            string   `json:"phrase_id" jsonschema:"Short-lived phrase_id returned by voice-phrase."`
+	Name                string   `json:"name" jsonschema:"Display name of the reusable voice."`
+	Description         string   `json:"description,omitempty" jsonschema:"Optional description of the voice."`
+	VocalStartS         *float64 `json:"vocal_start_s,omitempty" jsonschema:"Optional start offset in seconds within the source recording."`
+	VocalEndS           *float64 `json:"vocal_end_s,omitempty" jsonschema:"Optional end offset in seconds within the source recording (at most 30 s span)."`
+	UserInputStyles     string   `json:"user_input_styles,omitempty" jsonschema:"Optional style tags characterizing the voice."`
+	SingerSkillLevel    string   `json:"singer_skill_level,omitempty" jsonschema:"Optional singer skill level label."`
 }
 
 func handleTaskWait(ctx context.Context, req *mcp.CallToolRequest, client *upstreamClient, in TaskWaitInput) (*mcp.CallToolResult, any, error) {
@@ -680,7 +799,7 @@ func isTaskSettled(body []byte, until string) bool {
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(envelope.Status)) {
-	case "complete", "error":
+	case "complete", "ready", "error":
 		return true
 	case "streaming":
 		return until == "playable"

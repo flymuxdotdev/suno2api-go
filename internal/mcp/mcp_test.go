@@ -73,7 +73,7 @@ func TestProfileToolCountsAndSchemas(t *testing.T) {
 		profile   Profile
 		wantTools int
 	}{
-		{profile: ProfileGateway, wantTools: 18},
+		{profile: ProfileGateway, wantTools: 25},
 		{profile: ProfileDirect, wantTools: 30},
 	} {
 		t.Run(string(tc.profile), func(t *testing.T) {
@@ -720,7 +720,7 @@ func TestReverseProxyHostCORSAndHealth(t *testing.T) {
 	}
 }
 
-func TestDirectVoicePhraseAndCreateTools(t *testing.T) {
+func TestGatewayFileUploadAndVoiceTools(t *testing.T) {
 	var calls []string
 	var lastCreateBody map[string]any
 
@@ -728,8 +728,17 @@ func TestDirectVoicePhraseAndCreateTools(t *testing.T) {
 		calls = append(calls, r.Method+" "+r.URL.RequestURI())
 		w.Header().Set("Content-Type", "application/json")
 		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v0/files":
+			_ = json.NewDecoder(r.Body).Decode(&lastCreateBody)
+			_, _ = w.Write([]byte(`{"id":"file-1","task_id":"task-f1","status":"processing"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v0/files/task-f1":
+			_, _ = w.Write([]byte(`{"id":"file-1","status":"ready","size":1024}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v0/tasks/task-f1":
+			_, _ = w.Write([]byte(`{"id":"file-1","status":"ready","size":1024}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/v0/voices/phrase":
 			_, _ = w.Write([]byte(`{"phrase_id":"phrase-1","phrase_text":"请朗读这句话"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v0/voices/voice-1":
+			_, _ = w.Write([]byte(`{"id":"voice-1","name":"My Voice","status":"ready"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/v0/voices":
 			_ = json.NewDecoder(r.Body).Decode(&lastCreateBody)
 			_, _ = w.Write([]byte(`{"task_id":"task-v1","status":"submitted","created_at":"2026-12-08T00:00:00Z"}`))
@@ -745,7 +754,7 @@ func TestDirectVoicePhraseAndCreateTools(t *testing.T) {
 
 	cfg := DefaultConfig()
 	cfg.UpstreamURL = upstream.URL
-	cfg.Profile = ProfileDirect
+	cfg.Profile = ProfileGateway
 	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("NewHTTPHandler: %v", err)
@@ -759,11 +768,43 @@ func TestDirectVoicePhraseAndCreateTools(t *testing.T) {
 	defer closeClient()
 
 	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "file-create",
+		Arguments: map[string]any{"file_url": "https://cdn.example.com/sample.m4a"},
+	})
+	if err != nil || res.IsError || lastCreateBody["file_url"] != "https://cdn.example.com/sample.m4a" {
+		t.Fatalf("file-create failed: err=%v res=%#v body=%v", err, res, lastCreateBody)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "file-retrieve",
+		Arguments: map[string]any{"id": "task-f1"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("file-retrieve failed: err=%v res=%#v", err, res)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "task-wait",
+		Arguments: map[string]any{"id": "task-f1"},
+	})
+	if err != nil || res.IsError || !strings.Contains(firstTextContent(t, res), `"status":"ready"`) {
+		t.Fatalf("task-wait on file task failed: err=%v res=%#v", err, res)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "voice-phrase",
 		Arguments: map[string]any{"language": "zh"},
 	})
 	if err != nil || res.IsError {
 		t.Fatalf("voice-phrase failed: err=%v res=%#v", err, res)
+	}
+
+	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "voice-retrieve",
+		Arguments: map[string]any{"id": "voice-1"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("voice-retrieve failed: err=%v res=%#v", err, res)
 	}
 
 	res, err = session.CallTool(context.Background(), &mcp.CallToolParams{
@@ -781,8 +822,21 @@ func TestDirectVoicePhraseAndCreateTools(t *testing.T) {
 		t.Fatalf("voice-create failed: err=%v res=%#v", err, res)
 	}
 
-	if len(calls) != 2 || calls[0] != "GET /v0/voices/phrase?language=zh" || calls[1] != "POST /v0/voices" {
-		t.Fatalf("unexpected upstream calls: %v", calls)
+	wantCalls := []string{
+		"POST /v0/files",
+		"GET /v0/files/task-f1",
+		"GET /v0/tasks/task-f1",
+		"GET /v0/voices/phrase?language=zh",
+		"GET /v0/voices/voice-1",
+		"POST /v0/voices",
+	}
+	if len(calls) != len(wantCalls) {
+		t.Fatalf("unexpected upstream calls: got %v want %v", calls, wantCalls)
+	}
+	for i, want := range wantCalls {
+		if calls[i] != want {
+			t.Fatalf("call[%d] = %q, want %q (all=%v)", i, calls[i], want, calls)
+		}
 	}
 	if lastCreateBody["file_id"] != "file-src" || lastCreateBody["verification_file_id"] != "file-ver" ||
 		lastCreateBody["phrase_id"] != "phrase-1" || lastCreateBody["name"] != "My Voice" {
