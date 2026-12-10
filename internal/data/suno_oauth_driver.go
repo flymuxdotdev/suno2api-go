@@ -612,8 +612,9 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	if err := json.Unmarshal(in.Body, &req); err != nil {
 		return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
 	}
-	if req.StartS < 0 || req.EndS <= req.StartS {
-		return v0DriverError(http.StatusBadRequest, "invalid_request", "end_s must be greater than start_s"), nil
+	startS, endS, rangeErr := validateInfillRange(req.StartS, req.EndS)
+	if rangeErr != nil {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", rangeErr.Error()), nil
 	}
 	doer, err := d.doerFor(in.ProxyChain)
 	if err != nil {
@@ -650,26 +651,8 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 		}
 	}
 
-	// Snap [start_s, end_s] to whole aligned lyric lines before slicing the
-	// context window so Suno never cuts mid-word or mid-line.
-	startS := roundSunoSeconds(req.StartS)
-	endS := roundSunoSeconds(req.EndS)
 	words := d.fetchAlignedWordsV3(ctx, doer, in.AccessToken, clipID, srcPrompt, enableAugmentation)
-	var snap infillRegionSnap
 	hasAligned := len(words) > 0
-	if hasAligned {
-		snapped, snapErr := snapInfillRegionToAlignedLines(words, req.StartS, req.EndS)
-		if snapErr != nil {
-			return v0DriverError(http.StatusBadRequest, "invalid_request", snapErr.Error()), nil
-		}
-		snap = snapped
-		startS = snapped.StartS
-		endS = snapped.EndS
-	} else if endS-startS < infillMinDurationS {
-		return v0DriverError(http.StatusBadRequest, "invalid_request",
-			fmt.Sprintf("infill region [%.2f, %.2f] is %.2fs, which is shorter than the %.0fs minimum",
-				startS, endS, endS-startS, infillMinDurationS)), nil
-	}
 
 	ctxStart := startS - 30
 	if ctxStart < 0 {
@@ -692,14 +675,14 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	ctxEnd = roundSunoSeconds(ctxEnd)
 	dur := roundSunoSeconds(endS - startS)
 
-	// Slice the ±30s context window on whole word/line boundaries and splice
-	// replacement lyrics at exact line byte offsets.
+	// Slice the ±30s context window using aligned word timestamps and splice
+	// replacement lyrics directly into the requested [startS, endS] range.
 	contextPrompt := fullLyrics
 	continuedPrompt := fullLyrics
 	infillLyrics := strings.TrimSpace(req.Lyrics)
 	origSection := ""
 	if hasAligned {
-		res := buildInfillPromptsFromSnap(snap, ctxStart, ctxEnd, req.Lyrics)
+		res := buildInfillPromptsFromWords(words, ctxStart, ctxEnd, startS, endS, req.Lyrics)
 		origSection = res.OrigSection
 		if res.ContextPrompt != "" {
 			contextPrompt = res.ContextPrompt
@@ -853,7 +836,7 @@ func (d *sunoOAuthDriver) fetchAlignedWordsV3(ctx context.Context, doer sunoDoer
 	if err == nil && status >= 200 && status < 300 && len(resp.Alignment) > 0 {
 		return resp.Alignment
 	}
-	// If POST started async alignment, poll briefly so infill can snap cleanly.
+	// If POST started async alignment, poll briefly so infill can slice aligned lyrics cleanly.
 	for i := 0; i < 4 && err == nil && status >= 200 && status < 300; i++ {
 		switch strings.ToLower(strings.TrimSpace(resp.State)) {
 		case "processing", "queued", "pending", "submitted":

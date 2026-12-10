@@ -711,24 +711,29 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 
 	drv := newTestOAuthDriver(srv.URL, nil)
 
-	// 1a. Half-line infill selection (21.72..24.76 cuts "大雨的夜晚" in half) must be rejected.
+	// 1a. Mid-line infill selection (21.72..24.76 inside "大雨的夜晚" [21.72, 28.0])
+	// preserves the caller's exact timing and slices lyrics at word level.
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio/src-1/infill",
 		Body:        []byte(`{"start_s":21.72,"end_s":24.76,"lyrics":"暴雨"}`),
 		AccessToken: "jwt-1",
 	})
-	if err != nil || resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("expected 400 for half-line infill, got err=%v resp=%+v", err, resp)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for mid-line infill, got err=%v resp=%+v", err, resp)
 	}
-	if !strings.Contains(string(resp.Body), "splits lyric line") {
-		t.Fatalf("expected splits lyric line error, got %s", resp.Body)
+	if gotInfill["infill_start_s"] != 21.72 || gotInfill["infill_end_s"] != 24.76 || gotInfill["infill_dur_s"] != 3.04 {
+		t.Fatalf("expected exact mid-line timing [21.72, 24.76] dur 3.04, got start=%v end=%v dur=%v",
+			gotInfill["infill_start_s"], gotInfill["infill_end_s"], gotInfill["infill_dur_s"])
+	}
+	if gotInfill["prompt"] != "[Intro]\n风吹来\n暴雨的夜晚" {
+		t.Fatalf("expected word-spliced prompt, got %q", gotInfill["prompt"])
 	}
 	if len(alignedPOSTBodies) != 1 || alignedPOSTBodies[0]["enable_augmentation"] != true {
 		t.Fatalf("expected enable_augmentation=true for gen clip, got %+v", alignedPOSTBodies)
 	}
 
-	// 1b. Whole-line infill (start_s=21.5, end_s=28.2 snaps to [21.72, 28.0],
+	// 1b. Whole-line infill (start_s=21.5, end_s=28.2 preserves [21.5, 28.2],
 	// duration=50 -> ctxEnd clamped to 50, excluding "尾声" at 55s from prompt).
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
@@ -748,8 +753,8 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 	if gotInfill["continued_aligned_prompt"] != "[Intro]\n风吹来\n暴雨的夜晚\n尾声" {
 		t.Fatalf("expected full continued_aligned_prompt, got %q", gotInfill["continued_aligned_prompt"])
 	}
-	if gotInfill["infill_start_s"] != 21.72 || gotInfill["infill_end_s"] != 28.0 || gotInfill["infill_dur_s"] != 6.28 {
-		t.Fatalf("expected snapped infill timing [21.72, 28.0] dur 6.28, got start=%v end=%v dur=%v",
+	if gotInfill["infill_start_s"] != 21.5 || gotInfill["infill_end_s"] != 28.2 || gotInfill["infill_dur_s"] != 6.7 {
+		t.Fatalf("expected exact infill timing [21.5, 28.2] dur 6.7, got start=%v end=%v dur=%v",
 			gotInfill["infill_start_s"], gotInfill["infill_end_s"], gotInfill["infill_dur_s"])
 	}
 	if gotInfill["infill_context_start_s"] != 0.0 || gotInfill["infill_context_end_s"] != 50.0 {
