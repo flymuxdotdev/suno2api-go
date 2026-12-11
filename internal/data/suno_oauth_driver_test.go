@@ -712,7 +712,8 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 	drv := newTestOAuthDriver(srv.URL, nil)
 
 	// 1a. Mid-line infill selection (21.72..24.76 inside "大雨的夜晚" [21.72, 28.0])
-	// preserves the caller's exact timing and slices lyrics at word level.
+	// extends end_s rightward to the next word's start_s (25.0) to absorb vocal
+	// tails and slices lyrics at word level.
 	resp, err := drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio/src-1/infill",
@@ -722,8 +723,8 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 for mid-line infill, got err=%v resp=%+v", err, resp)
 	}
-	if gotInfill["infill_start_s"] != 21.72 || gotInfill["infill_end_s"] != 24.76 || gotInfill["infill_dur_s"] != 3.04 {
-		t.Fatalf("expected exact mid-line timing [21.72, 24.76] dur 3.04, got start=%v end=%v dur=%v",
+	if gotInfill["infill_start_s"] != 21.72 || gotInfill["infill_end_s"] != 25.0 || gotInfill["infill_dur_s"] != 3.28 {
+		t.Fatalf("expected mid-line timing extended to next word [21.72, 25.0] dur 3.28, got start=%v end=%v dur=%v",
 			gotInfill["infill_start_s"], gotInfill["infill_end_s"], gotInfill["infill_dur_s"])
 	}
 	if gotInfill["prompt"] != "[Intro]\n风吹来\n暴雨的夜晚" {
@@ -733,8 +734,9 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 		t.Fatalf("expected enable_augmentation=true for gen clip, got %+v", alignedPOSTBodies)
 	}
 
-	// 1b. Whole-line infill (start_s=21.5, end_s=28.2 preserves [21.5, 28.2],
-	// duration=50 -> ctxEnd clamped to 50, excluding "尾声" at 55s from prompt).
+	// 1b. Whole-line infill (start_s=21.5, end_s=28.2 extends rightward toward
+	// next word "尾声" at 55s, clamped to clip duration - 0.1s margin -> [21.5, 49.9] dur 28.4,
+	// while excluding post-50s "尾声" from the context prompt).
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,
 		Path:        "/v0/audio/src-1/infill",
@@ -753,8 +755,8 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 	if gotInfill["continued_aligned_prompt"] != "[Intro]\n风吹来\n暴雨的夜晚\n尾声" {
 		t.Fatalf("expected full continued_aligned_prompt, got %q", gotInfill["continued_aligned_prompt"])
 	}
-	if gotInfill["infill_start_s"] != 21.5 || gotInfill["infill_end_s"] != 28.2 || gotInfill["infill_dur_s"] != 6.7 {
-		t.Fatalf("expected exact infill timing [21.5, 28.2] dur 6.7, got start=%v end=%v dur=%v",
+	if gotInfill["infill_start_s"] != 21.5 || gotInfill["infill_end_s"] != 49.9 || gotInfill["infill_dur_s"] != 28.4 {
+		t.Fatalf("expected extended infill timing [21.5, 49.9] dur 28.4, got start=%v end=%v dur=%v",
 			gotInfill["infill_start_s"], gotInfill["infill_end_s"], gotInfill["infill_dur_s"])
 	}
 	if gotInfill["infill_context_start_s"] != 0.0 || gotInfill["infill_context_end_s"] != 50.0 {
@@ -771,7 +773,26 @@ func TestSunoOAuthDriverInfillFullSongAndLyricsV3(t *testing.T) {
 		}
 	}
 
-	// 1c. Concat source clip disables enable_augmentation on aligned_lyrics/v3 POST.
+	// 1c. Short lyric line (< 3s, "风吹来" [10.0, 12.0]) extends to next line's
+	// start_s (21.72), satisfying the 3s minimum instead of failing with 400.
+	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
+		Method:      http.MethodPost,
+		Path:        "/v0/audio/src-1/infill",
+		Body:        []byte(`{"start_s":10.0,"end_s":12.0,"lyrics":"雨落下来"}`),
+		AccessToken: "jwt-1",
+	})
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("short-line infill should succeed after extending to next word, got err=%v resp=%+v", err, resp)
+	}
+	if gotInfill["infill_start_s"] != 10.0 || gotInfill["infill_end_s"] != 21.72 || gotInfill["infill_dur_s"] != 11.72 {
+		t.Fatalf("expected short-line timing extended to [10.0, 21.72] dur 11.72, got start=%v end=%v dur=%v",
+			gotInfill["infill_start_s"], gotInfill["infill_end_s"], gotInfill["infill_dur_s"])
+	}
+	if gotInfill["prompt"] != "[Intro]\n雨落下来\n大雨的夜晚" {
+		t.Fatalf("expected short-line prompt, got %q", gotInfill["prompt"])
+	}
+
+	// 1d. Concat source clip disables enable_augmentation on aligned_lyrics/v3 POST.
 	clipType = "concat"
 	resp, err = drv.Forward(context.Background(), biz.SunoUpstreamRequest{
 		Method:      http.MethodPost,

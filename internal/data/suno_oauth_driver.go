@@ -612,7 +612,7 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	if err := json.Unmarshal(in.Body, &req); err != nil {
 		return v0DriverError(http.StatusBadRequest, "invalid_request", "invalid JSON body"), nil
 	}
-	startS, endS, rangeErr := validateInfillRange(req.StartS, req.EndS)
+	startS, origEndS, rangeErr := validateInfillBounds(req.StartS, req.EndS)
 	if rangeErr != nil {
 		return v0DriverError(http.StatusBadRequest, "invalid_request", rangeErr.Error()), nil
 	}
@@ -654,6 +654,19 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	words := d.fetchAlignedWordsV3(ctx, doer, in.AccessToken, clipID, srcPrompt, enableAugmentation)
 	hasAligned := len(words) > 0
 
+	// Locate the replaced word span on the caller's requested [startS, origEndS],
+	// then extend endS rightward to the next timed lyric word's start_s so
+	// sustained vocal tails past forced-alignment end_s do not leak after the cut.
+	var span infillWordSpan
+	endS := origEndS
+	if hasAligned {
+		span = locateInfillWordSpan(words, startS, origEndS, req.Lyrics)
+		endS = extendInfillEndToNextWord(words, span, startS, origEndS, srcDuration)
+	}
+	if minErr := validateInfillMinDuration(startS, endS); minErr != nil {
+		return v0DriverError(http.StatusBadRequest, "invalid_request", minErr.Error()), nil
+	}
+
 	ctxStart := startS - 30
 	if ctxStart < 0 {
 		ctxStart = 0
@@ -676,13 +689,13 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	dur := roundSunoSeconds(endS - startS)
 
 	// Slice the ±30s context window using aligned word timestamps and splice
-	// replacement lyrics directly into the requested [startS, endS] range.
+	// replacement lyrics directly into the requested [startS, origEndS] span.
 	contextPrompt := fullLyrics
 	continuedPrompt := fullLyrics
 	infillLyrics := strings.TrimSpace(req.Lyrics)
 	origSection := ""
 	if hasAligned {
-		res := buildInfillPromptsFromWords(words, ctxStart, ctxEnd, startS, endS, req.Lyrics)
+		res := buildInfillPromptsForSpan(words, span, ctxStart, ctxEnd, req.Lyrics, req.FullLyrics)
 		origSection = res.OrigSection
 		if res.ContextPrompt != "" {
 			contextPrompt = res.ContextPrompt

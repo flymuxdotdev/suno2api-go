@@ -9,6 +9,16 @@ import (
 const (
 	// infillMinDurationS is Suno's minimum replaceable infill section length.
 	infillMinDurationS = 3.0
+
+	// infillMaxAutoExtendDurS caps automatic end_s extension (into trailing
+	// inter-line gaps / interludes) so an extremely long interlude does not
+	// stretch a short edit indefinitely.
+	infillMaxAutoExtendDurS = 30.0
+
+	// infillClipEndMarginS keeps automatic end_s extension slightly inside
+	// metadata.duration so codec frame rounding cannot push infill_end_s past
+	// the decoded audio stream length.
+	infillClipEndMarginS = 0.1
 )
 
 type studioAlignedWord struct {
@@ -27,23 +37,49 @@ type infillPromptResult struct {
 	OrigSection   string
 }
 
+// infillWordSpan holds the contiguous word slice [secLo, secHi) partitioned
+// from aligned words for the caller's requested [startS, endS] range.
+type infillWordSpan struct {
+	isAnchor []bool
+	anyTimed bool
+	secLo    int
+	secHi    int
+}
+
 func roundSunoSeconds(v float64) float64 {
 	return math.Round(v*10000) / 10000
+}
+
+// validateInfillBounds validates basic ordering of [reqStartS, reqEndS] and
+// rounds both boundaries without enforcing the minimum duration yet.
+func validateInfillBounds(reqStartS, reqEndS float64) (startS, endS float64, err error) {
+	if reqStartS < 0 || reqEndS <= reqStartS {
+		return 0, 0, fmt.Errorf("end_s must be greater than start_s")
+	}
+	return roundSunoSeconds(reqStartS), roundSunoSeconds(reqEndS), nil
+}
+
+// validateInfillMinDuration verifies that the final [startS, endS] span meets
+// Suno's minimum replaceable infill duration.
+func validateInfillMinDuration(startS, endS float64) error {
+	if roundSunoSeconds(endS-startS) < infillMinDurationS {
+		return fmt.Errorf(
+			"infill region [%.2f, %.2f] is %.2fs, which is shorter than the %.0fs minimum",
+			startS, endS, endS-startS, infillMinDurationS,
+		)
+	}
+	return nil
 }
 
 // validateInfillRange validates and rounds [reqStartS, reqEndS] without
 // altering the caller's requested boundaries.
 func validateInfillRange(reqStartS, reqEndS float64) (startS, endS float64, err error) {
-	if reqStartS < 0 || reqEndS <= reqStartS {
-		return 0, 0, fmt.Errorf("end_s must be greater than start_s")
+	startS, endS, err = validateInfillBounds(reqStartS, reqEndS)
+	if err != nil {
+		return 0, 0, err
 	}
-	startS = roundSunoSeconds(reqStartS)
-	endS = roundSunoSeconds(reqEndS)
-	if endS-startS < infillMinDurationS {
-		return 0, 0, fmt.Errorf(
-			"infill region [%.2f, %.2f] is %.2fs, which is shorter than the %.0fs minimum",
-			startS, endS, endS-startS, infillMinDurationS,
-		)
+	if err := validateInfillMinDuration(startS, endS); err != nil {
+		return 0, 0, err
 	}
 	return startS, endS, nil
 }
@@ -214,21 +250,15 @@ func joinWordRange(words []studioAlignedWord, lo, hi int) string {
 	return b.String()
 }
 
-// buildInfillPromptsFromWords slices aligned words into the [ctxStart, ctxEnd]
-// context prompt and full song prompt. The replaced section [startS, endS] is
-// partitioned at contiguous word boundaries (allowing mid-line infill ranges
-// without altering caller timing or reordering out-of-order timestamps), while
-// outer context window edges [ctxStart, ctxEnd] align to whole lyric lines.
-func buildInfillPromptsFromWords(words []studioAlignedWord, ctxStart, ctxEnd, startS, endS float64, replacement string) infillPromptResult {
+// locateInfillWordSpan partitions aligned words into the contiguous slice
+// [secLo, secHi) covered by the caller's requested [startS, endS] range.
+func locateInfillWordSpan(words []studioAlignedWord, startS, endS float64, replacement string) infillWordSpan {
 	if len(words) == 0 {
-		r := strings.TrimSpace(replacement)
-		return infillPromptResult{ContextPrompt: r, FullPrompt: r}
+		return infillWordSpan{}
 	}
-
 	isAnchor, anyTimed := selectTimingAnchors(words)
 	if !anyTimed {
-		r := strings.TrimSpace(replacement)
-		return infillPromptResult{ContextPrompt: r, FullPrompt: r}
+		return infillWordSpan{isAnchor: isAnchor, anyTimed: false}
 	}
 
 	// Partition [secLo, secHi) as a contiguous slice of words so original word
@@ -252,6 +282,94 @@ func buildInfillPromptsFromWords(words []studioAlignedWord, ctxStart, ctxEnd, st
 	for secHi > secLo && (strings.TrimSpace(words[secHi-1].Word) == "" || isSectionTagToken(words[secHi-1].Word)) {
 		secHi--
 	}
+
+	return infillWordSpan{
+		isAnchor: isAnchor,
+		anyTimed: true,
+		secLo:    secLo,
+		secHi:    secHi,
+	}
+}
+
+// extendInfillEndToNextWord extends endS rightward to the start_s of the next
+// timed lyric word after the replaced span. Forced-alignment end_s timestamps
+// routinely stop before sustained vocal tails finish, which otherwise leaks
+// trailing original syllables right after infill_end_s.
+//
+// Invariants:
+//   - Never shrinks endS.
+//   - Leaves pure instrumental/gap selections (secLo >= secHi) untouched.
+//   - Leaves the final lyric line (no following timed lyric word) untouched.
+//   - Skips structural section tags (e.g. "[Chorus]") and anomalous timestamps.
+//   - Caps automatic extension to clipDurationS - infillClipEndMarginS (when
+//     duration is known) and startS + infillMaxAutoExtendDurS.
+func extendInfillEndToNextWord(words []studioAlignedWord, span infillWordSpan, startS, endS, clipDurationS float64) float64 {
+	if !span.anyTimed || span.secLo >= span.secHi {
+		return endS
+	}
+
+	foundNext := false
+	minNextStart := 0.0
+	for i := span.secHi; i < len(words); i++ {
+		if !span.isAnchor[i] {
+			continue
+		}
+		if strings.TrimSpace(words[i].Word) == "" || isSectionTagToken(words[i].Word) {
+			continue
+		}
+		// Ignore anomalous out-of-order words that ended at or before endS.
+		if words[i].EndS <= endS {
+			continue
+		}
+		if !foundNext || words[i].StartS < minNextStart {
+			foundNext = true
+			minNextStart = words[i].StartS
+		}
+	}
+
+	if !foundNext {
+		return endS
+	}
+	targetEnd := minNextStart
+
+	if clipDurationS > 0 {
+		safeClipEnd := clipDurationS - infillClipEndMarginS
+		if safeClipEnd < 0 {
+			safeClipEnd = 0
+		}
+		if targetEnd > safeClipEnd {
+			targetEnd = safeClipEnd
+		}
+	}
+	if maxEnd := startS + infillMaxAutoExtendDurS; targetEnd > maxEnd {
+		targetEnd = maxEnd
+	}
+	targetEnd = roundSunoSeconds(targetEnd)
+	if targetEnd <= endS {
+		return endS
+	}
+	return targetEnd
+}
+
+// buildInfillPromptsFromWords slices aligned words into the [ctxStart, ctxEnd]
+// context prompt and full song prompt. The replaced section [startS, endS] is
+// partitioned at contiguous word boundaries (allowing mid-line infill ranges
+// without reordering out-of-order timestamps), while outer context window edges
+// [ctxStart, ctxEnd] align to whole lyric lines.
+func buildInfillPromptsFromWords(words []studioAlignedWord, ctxStart, ctxEnd, startS, endS float64, replacement string) infillPromptResult {
+	span := locateInfillWordSpan(words, startS, endS, replacement)
+	return buildInfillPromptsForSpan(words, span, ctxStart, ctxEnd, replacement, "")
+}
+
+func buildInfillPromptsForSpan(words []studioAlignedWord, span infillWordSpan, ctxStart, ctxEnd float64, replacement, callerFullLyrics string) infillPromptResult {
+	if len(words) == 0 || !span.anyTimed {
+		r := strings.TrimSpace(replacement)
+		return infillPromptResult{ContextPrompt: r, FullPrompt: r}
+	}
+
+	isAnchor := span.isAnchor
+	secLo, secHi := span.secLo, span.secHi
+	rep := strings.TrimSpace(replacement)
 
 	// Align outer context window edges [ctxLo, ctxHi) to whole lyric lines while
 	// guaranteeing [secLo, secHi) always stays inside [ctxLo, ctxHi).
@@ -333,31 +451,106 @@ func buildInfillPromptsFromWords(words []studioAlignedWord, ctxStart, ctxEnd, st
 	afterCtx := joinWordRange(words, ctxHi, len(words))
 
 	origSection := strings.TrimSpace(rawInSection)
+	var res infillPromptResult
 	if origSection == "" {
 		// Pure instrumental / gap section: insert replacement cleanly on its own line.
 		if rep == "" {
-			return infillPromptResult{
+			res = infillPromptResult{
 				ContextPrompt: strings.TrimSpace(ctxBefore + rawInSection + ctxAfter),
 				FullPrompt:    strings.TrimSpace(beforeCtx + ctxBefore + rawInSection + ctxAfter + afterCtx),
 				OrigSection:   "",
 			}
+		} else {
+			res = infillPromptResult{
+				ContextPrompt: spliceInstrumentalGap(ctxBefore, rep, ctxAfter),
+				FullPrompt:    spliceInstrumentalGap(beforeCtx+ctxBefore, rep, ctxAfter+afterCtx),
+				OrigSection:   "",
+			}
 		}
-		return infillPromptResult{
-			ContextPrompt: spliceInstrumentalGap(ctxBefore, rep, ctxAfter),
-			FullPrompt:    spliceInstrumentalGap(beforeCtx+ctxBefore, rep, ctxAfter+afterCtx),
-			OrigSection:   "",
+	} else {
+		midText := rawInSection
+		if rep != "" {
+			midText = preserveBoundaryWhitespace(rawInSection, rep)
+		}
+		res = infillPromptResult{
+			ContextPrompt: strings.TrimSpace(ctxBefore + midText + ctxAfter),
+			FullPrompt:    strings.TrimSpace(beforeCtx + ctxBefore + midText + ctxAfter + afterCtx),
+			OrigSection:   origSection,
 		}
 	}
 
-	midText := rawInSection
-	if rep != "" {
-		midText = preserveBoundaryWhitespace(rawInSection, rep)
+	// When the caller supplies an explicitly updated full_lyrics, slice the
+	// ±30s context window directly out of it so ContextPrompt stays consistent
+	// with ContinuedAlignedPrompt even if end_s slightly missed a word midpoint.
+	if strings.TrimSpace(callerFullLyrics) != "" {
+		origFull := beforeCtx + ctxBefore + rawInSection + ctxAfter + afterCtx
+		ctxEndsAtLineBreak := ctxHi < len(words) && ctxHi > 0 && strings.HasSuffix(strings.TrimRight(words[ctxHi-1].Word, "\r"), "\n")
+		if sliced, ok := sliceCallerFullLyricsToContext(callerFullLyrics, origFull, beforeCtx, afterCtx, ctxEndsAtLineBreak, rep); ok {
+			res.ContextPrompt = sliced
+		}
 	}
-	return infillPromptResult{
-		ContextPrompt: strings.TrimSpace(ctxBefore + midText + ctxAfter),
-		FullPrompt:    strings.TrimSpace(beforeCtx + ctxBefore + midText + ctxAfter + afterCtx),
-		OrigSection:   origSection,
+
+	return res
+}
+
+func normalizeLineEndings(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.ReplaceAll(s, "\r", "\n")
+}
+
+func sliceCallerFullLyricsToContext(callerFullLyrics, origFull, beforeCtx, afterCtx string, ctxEndsAtLineBreak bool, rep string) (string, bool) {
+	full := strings.TrimSpace(normalizeLineEndings(callerFullLyrics))
+	if full == "" {
+		return "", false
 	}
+	orig := strings.TrimSpace(normalizeLineEndings(origFull))
+	if full == orig {
+		return "", false
+	}
+
+	cur := full
+	beforeNorm := normalizeLineEndings(beforeCtx)
+	if before := strings.TrimSpace(beforeNorm); before != "" {
+		if !strings.HasPrefix(cur, before) {
+			return "", false
+		}
+		rem := cur[len(before):]
+		if rem != "" {
+			if strings.HasSuffix(strings.TrimRight(beforeNorm, " \t"), "\n") {
+				if !strings.HasPrefix(rem, "\n") {
+					return "", false
+				}
+			} else if strings.HasSuffix(beforeNorm, " ") || strings.HasSuffix(beforeNorm, "\t") {
+				if !strings.HasPrefix(rem, " ") && !strings.HasPrefix(rem, "\t") && !strings.HasPrefix(rem, "\n") {
+					return "", false
+				}
+			}
+		}
+		cur = strings.TrimLeft(rem, " \t\n")
+	}
+
+	afterNorm := normalizeLineEndings(afterCtx)
+	if after := strings.TrimSpace(afterNorm); after != "" {
+		if !strings.HasSuffix(cur, after) {
+			return "", false
+		}
+		rem := cur[:len(cur)-len(after)]
+		if rem != "" && ctxEndsAtLineBreak {
+			if !strings.HasSuffix(rem, "\n") {
+				return "", false
+			}
+		}
+		cur = strings.TrimRight(rem, " \t\n")
+	}
+
+	cur = strings.TrimSpace(cur)
+	if cur == "" {
+		return "", false
+	}
+	if repNorm := strings.TrimSpace(normalizeLineEndings(rep)); repNorm != "" && !strings.Contains(cur, repNorm) {
+		return "", false
+	}
+	return cur, true
 }
 
 func preserveBoundaryWhitespace(rawInSection, rep string) string {

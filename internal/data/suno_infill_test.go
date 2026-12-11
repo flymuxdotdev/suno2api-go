@@ -236,3 +236,175 @@ func TestBuildInfillPromptsInstrumentalGap(t *testing.T) {
 		t.Fatalf("got ctx=%q full=%q, want %q", res.ContextPrompt, res.FullPrompt, want)
 	}
 }
+
+func TestExtendInfillEndToNextWord(t *testing.T) {
+	t.Run("extends end_s to next lyric line start_s to absorb vocal tail", func(t *testing.T) {
+		words := []studioAlignedWord{
+			{Word: "一分钟 ", StartS: 10.0, EndS: 11.2, Success: boolPtrTest(true)},
+			{Word: "两分钟\n", StartS: 11.4, EndS: 12.5, Success: boolPtrTest(true)},
+			{Word: "下一句\n", StartS: 14.0, EndS: 16.5, Success: boolPtrTest(true)},
+		}
+		span := locateInfillWordSpan(words, 10.0, 12.5, "一秒钟 两秒钟")
+		got := extendInfillEndToNextWord(words, span, 10.0, 12.5, 60.0)
+		if got != 14.0 {
+			t.Fatalf("got %.4f, want 14.0", got)
+		}
+		// Short line (<3s) becomes valid (>=3s) once extended to next line start_s.
+		if err := validateInfillMinDuration(10.0, got); err != nil {
+			t.Fatalf("expected extended range to satisfy 3s minimum, got %v", err)
+		}
+	})
+
+	t.Run("extends across section tags and instrumental interlude up to 30s cap", func(t *testing.T) {
+		words := []studioAlignedWord{
+			{Word: "主歌尾句\n", StartS: 10.0, EndS: 12.5, Success: boolPtrTest(true)},
+			{Word: "[Instrumental]\n", StartS: 0, EndS: 0},
+			{Word: "[Chorus]\n", StartS: 27.5, EndS: 27.8, Success: boolPtrTest(true)},
+			{Word: "副歌首句\n", StartS: 27.5, EndS: 30.0, Success: boolPtrTest(true)},
+		}
+		span := locateInfillWordSpan(words, 10.0, 12.5, "新尾句")
+		got := extendInfillEndToNextWord(words, span, 10.0, 12.5, 120.0)
+		if got != 27.5 {
+			t.Fatalf("got %.4f, want 27.5", got)
+		}
+
+		// Very long 45s interlude is capped at startS + 30s.
+		longWords := []studioAlignedWord{
+			{Word: "主歌尾句\n", StartS: 10.0, EndS: 12.5, Success: boolPtrTest(true)},
+			{Word: "副歌首句\n", StartS: 57.5, EndS: 60.0, Success: boolPtrTest(true)},
+		}
+		longSpan := locateInfillWordSpan(longWords, 10.0, 12.5, "新尾句")
+		gotLong := extendInfillEndToNextWord(longWords, longSpan, 10.0, 12.5, 120.0)
+		if gotLong != 40.0 {
+			t.Fatalf("got %.4f, want 40.0 (startS+30s cap)", gotLong)
+		}
+	})
+
+	t.Run("keeps end_s unchanged on final lyric line with no following word", func(t *testing.T) {
+		words := []studioAlignedWord{
+			{Word: "前句\n", StartS: 5.0, EndS: 8.0, Success: boolPtrTest(true)},
+			{Word: "最后一句\n", StartS: 40.0, EndS: 43.0, Success: boolPtrTest(true)},
+		}
+		span := locateInfillWordSpan(words, 40.0, 43.0, "新尾句")
+
+		if got := extendInfillEndToNextWord(words, span, 40.0, 43.0, 90.0); got != 43.0 {
+			t.Fatalf("long outro: got %.4f, want 43.0 (unchanged)", got)
+		}
+		if got := extendInfillEndToNextWord(words, span, 40.0, 43.0, 44.0); got != 43.0 {
+			t.Fatalf("short outro: got %.4f, want 43.0 (unchanged)", got)
+		}
+		if got := extendInfillEndToNextWord(words, span, 40.0, 43.0, 0); got != 43.0 {
+			t.Fatalf("unknown duration: got %.4f, want 43.0 (unchanged)", got)
+		}
+	})
+
+	t.Run("never shrinks caller end_s already at or past next word", func(t *testing.T) {
+		words := []studioAlignedWord{
+			{Word: "一分钟 ", StartS: 10.0, EndS: 11.2, Success: boolPtrTest(true)},
+			{Word: "两分钟\n", StartS: 11.4, EndS: 12.5, Success: boolPtrTest(true)},
+			{Word: "下一句\n", StartS: 14.0, EndS: 16.5, Success: boolPtrTest(true)},
+		}
+		span := locateInfillWordSpan(words, 10.0, 14.5, "一秒钟 两秒钟")
+		got := extendInfillEndToNextWord(words, span, 10.0, 14.5, 60.0)
+		if got != 14.5 {
+			t.Fatalf("got %.4f, want 14.5 (must not shrink)", got)
+		}
+	})
+
+	t.Run("skips extension for pure instrumental gap", func(t *testing.T) {
+		words := []studioAlignedWord{
+			{Word: "第一句\n", StartS: 5.0, EndS: 8.0, Success: boolPtrTest(true)},
+			{Word: "第二句\n", StartS: 25.0, EndS: 28.0, Success: boolPtrTest(true)},
+		}
+		span := locateInfillWordSpan(words, 10.0, 16.0, "插入一句")
+		got := extendInfillEndToNextWord(words, span, 10.0, 16.0, 60.0)
+		if got != 16.0 {
+			t.Fatalf("got %.4f, want 16.0 (instrumental gap untouched)", got)
+		}
+	})
+
+	t.Run("handles anomalous out-of-order timestamps safely", func(t *testing.T) {
+		// High spike (100s) right after replaced word followed by real next word (14s),
+		// plus a stray low outlier (1s..2s) later in the song.
+		words := []studioAlignedWord{
+			{Word: "两分钟\n", StartS: 10.0, EndS: 12.5, Success: boolPtrTest(true)},
+			{Word: "噪点\n", StartS: 100.0, EndS: 101.0, Success: boolPtrTest(true)},
+			{Word: "下一句\n", StartS: 14.0, EndS: 16.0, Success: boolPtrTest(true)},
+			{Word: "异常低点\n", StartS: 1.0, EndS: 2.0, Success: boolPtrTest(true)},
+		}
+		span := locateInfillWordSpan(words, 10.0, 12.5, "两秒钟")
+		got := extendInfillEndToNextWord(words, span, 10.0, 12.5, 120.0)
+		if got != 14.0 {
+			t.Fatalf("got %.4f, want 14.0", got)
+		}
+
+		// Overlapping next word (StartS < endS < EndS) must not be skipped over.
+		overlapWords := []studioAlignedWord{
+			{Word: "两分钟\n", StartS: 10.0, EndS: 12.5, Success: boolPtrTest(true)},
+			{Word: "下一句\n", StartS: 12.4, EndS: 14.0, Success: boolPtrTest(true)},
+			{Word: "再下句\n", StartS: 16.0, EndS: 18.0, Success: boolPtrTest(true)},
+		}
+		overlapSpan := locateInfillWordSpan(overlapWords, 10.0, 12.5, "两秒钟")
+		gotOverlap := extendInfillEndToNextWord(overlapWords, overlapSpan, 10.0, 12.5, 60.0)
+		if gotOverlap != 12.5 {
+			t.Fatalf("overlapping next word: got %.4f, want 12.5", gotOverlap)
+		}
+	})
+
+	t.Run("mid-line selection extends only to next word in same line", func(t *testing.T) {
+		words := []studioAlignedWord{
+			{Word: "大雨", StartS: 21.72, EndS: 24.76, Success: boolPtrTest(true)},
+			{Word: "的夜晚\n", StartS: 25.0, EndS: 28.0, Success: boolPtrTest(true)},
+		}
+		span := locateInfillWordSpan(words, 21.72, 24.76, "暴雨")
+		got := extendInfillEndToNextWord(words, span, 21.72, 24.76, 60.0)
+		if got != 25.0 {
+			t.Fatalf("got %.4f, want 25.0", got)
+		}
+	})
+}
+
+func TestBuildInfillPromptsWithCallerFullLyrics(t *testing.T) {
+	words := []studioAlignedWord{
+		{Word: "前奏\n", StartS: 1.0, EndS: 3.0, Success: boolPtrTest(true)},
+		{Word: "上一句\n", StartS: 35.0, EndS: 38.0, Success: boolPtrTest(true)},
+		{Word: "一分钟 ", StartS: 40.0, EndS: 41.2, Success: boolPtrTest(true)},
+		{Word: "两", StartS: 41.4, EndS: 41.8, Success: boolPtrTest(true)},
+		{Word: "分钟\n", StartS: 41.8, EndS: 42.6, Success: boolPtrTest(true)},
+		{Word: "下一句\n", StartS: 44.0, EndS: 46.0, Success: boolPtrTest(true)},
+		{Word: "尾声\n", StartS: 90.0, EndS: 95.0, Success: boolPtrTest(true)},
+	}
+
+	t.Run("updated full_lyrics prevents duplicate trailing word when end_s precedes midpoint", func(t *testing.T) {
+		// end_s=42.1 is before mid("分钟")=42.2; without callerFullLyrics, word slicing
+		// leaves "分钟" in ctxAfter -> "一秒钟 两秒钟分钟". With caller's updated full_lyrics,
+		// ContextPrompt is sliced cleanly to the ±30s window.
+		span := locateInfillWordSpan(words, 40.0, 42.1, "一秒钟 两秒钟")
+		callerFull := "前奏\n上一句\n一秒钟 两秒钟\n下一句\n尾声"
+		res := buildInfillPromptsForSpan(words, span, 10.0, 72.1, "一秒钟 两秒钟", callerFull)
+		wantCtx := "上一句\n一秒钟 两秒钟\n下一句"
+		if res.ContextPrompt != wantCtx {
+			t.Fatalf("ContextPrompt = %q, want %q", res.ContextPrompt, wantCtx)
+		}
+	})
+
+	t.Run("unmodified full_lyrics falls back to splicing replacement lyrics", func(t *testing.T) {
+		span := locateInfillWordSpan(words, 40.0, 42.6, "一秒钟 两秒钟")
+		origFull := "前奏\n上一句\n一分钟 两分钟\n下一句\n尾声"
+		res := buildInfillPromptsForSpan(words, span, 10.0, 72.6, "一秒钟 两秒钟", origFull)
+		wantCtx := "上一句\n一秒钟 两秒钟\n下一句"
+		if res.ContextPrompt != wantCtx {
+			t.Fatalf("ContextPrompt = %q, want %q", res.ContextPrompt, wantCtx)
+		}
+	})
+
+	t.Run("full_lyrics missing replacement lyrics falls back to aligned splice", func(t *testing.T) {
+		span := locateInfillWordSpan(words, 40.0, 42.6, "一秒钟 两秒钟")
+		staleFull := "前奏\n上一句\n别的歌词\n下一句\n尾声"
+		res := buildInfillPromptsForSpan(words, span, 10.0, 72.6, "一秒钟 两秒钟", staleFull)
+		wantCtx := "上一句\n一秒钟 两秒钟\n下一句"
+		if res.ContextPrompt != wantCtx {
+			t.Fatalf("ContextPrompt = %q, want %q", res.ContextPrompt, wantCtx)
+		}
+	})
+}
