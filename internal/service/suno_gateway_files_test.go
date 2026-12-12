@@ -43,8 +43,6 @@ func (s *stubFiles) Get(context.Context, string, string) (*biz.SunoFile, error) 
 	return &biz.SunoFile{ID: uuid.New(), Status: biz.SunoFileError, ErrorCode: "source_not_found", ErrorMessage: "the link was not found or has expired", CreatedAt: time.Now()}, nil
 }
 
-func (s *stubFiles) Delete(context.Context, string, string) error { return nil }
-
 // formPart is one part of a multipart body: a file when filename is set.
 type formPart struct{ name, filename, content string }
 

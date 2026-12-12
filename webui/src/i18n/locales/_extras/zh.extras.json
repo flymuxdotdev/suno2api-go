@@ -24,6 +24,7 @@
   "Dispatch Policy": "调度策略",
   "Download domain (CDN)": "下载域名（CDN）",
   "Every call to the gateway: the key and account, model and operation, status and latency, songs and credits, and why a call failed.": "每次调用网关的记录：密钥与账号、模型与操作类型、状态与耗时、歌曲与积分，以及失败原因。",
+  "Files sent to POST /v0/files are kept until deleted. Set a number of days to delete files no upload, MIDI upload or voice recording has used for that long; each use starts the count again. 0 keeps them (otherwise 1–3650 days).": "通过 POST /v0/files 上传的文件默认一直保留，直到被删除。填写天数后，超过这段时间没有被音频上传、MIDI 上传或声纹录音使用过的文件会被删除；每次使用都会重新计时。0 表示一直保留（否则为 1–3650 天）。",
   "From the MCP OAuth flow. Pasting the saved token JSON also fills in the client ID.": "来自 MCP OAuth 授权流程。粘贴保存的 Token JSON 会同时填好 Client ID。",
   "General": "常规",
   "Get the authorization link": "获取授权链接",

@@ -39,6 +39,10 @@ Declared models: `v6` (default), `v6-mini` (default for speech), `v6-wild`, `chi
 | `POST /v0/lyrics` | Synchronous lyrics generation |
 | `POST /v0/styles/upsample` | Synchronous style tag refinement |
 | `POST /v0/audio/{id}/download` | Synchronous three-state MP3/WAV download |
+| `GET /v0/audio/{id}` | Get audio clip |
+| `GET /v0/audio/{id}/analysis` | Analyze audio |
+| `GET /v0/audio/{id}/lyrics-alignment` | Get word-level lyrics timestamps |
+| `GET /v0/audio/{id}/waveform` | Get audio waveform |
 | `GET /v0/voices/phrase` | Fetch short-lived verification phrase (optional `language` query param) |
 | `GET /v0/voices/{id}` | Look up a voice and its rebuild status |
 | `POST /v0/files` | Store a file: `multipart/form-data` `file` (up to 80 MiB, returns `status: "ready"` immediately) or JSON `file_url` (downloaded asynchronously). Also includes `task_id` for polling a `file_url` file |
@@ -50,7 +54,7 @@ All routes are also served under the `/suno2api` prefix (for example `POST /suno
 
 `suno2api-go` does not report credits in `/v0/` responses. Pricing is configured on the gateway using three usage facts:
 
-- `clips`: billable clip or operation count. Generation operations reserve 2 clips and settle on the number of clips that finish with `status: "complete"`. Stems, MIDI, voice extraction, and billable synchronous operations report 1 unit so administrators can price them or set them to zero. Read/poll helpers (`voice_phrase`, `voice_get`) and file storage (`file_create`) report 0 units. Download operations only settle 1 unit when the response returns `status: "ok"`.
+- `clips`: billable clip or operation count. Generation operations reserve 2 clips and settle on the number of clips that finish with `status: "complete"`. Stems, MIDI, voice extraction, and billable synchronous operations report 1 unit so administrators can price them or set them to zero. Read/poll helpers (`audio_get`, `audio_analysis`, `lyrics_alignment`, `audio_waveform`, `voice_phrase`, `voice_get`) and file storage (`file_create`) report 0 units. Download operations only settle 1 unit when the response returns `status: "ok"`.
 - `operation`: operation category, including separate values for `stems_two`, `stems_twelve`, `stems_extract`, `download_mp3`, and `download_wav`.
 - `max_mode`: boolean indicating whether Suno Max Mode was enabled.
 
@@ -69,5 +73,5 @@ Poll `GET /v0/tasks/{task_id}` until `status` is `complete`. Returned `clips[].i
 
 - Routes that accept an empty body on `suno2api-go` (`covers`, `full-song`, `midi`) must send `{}` with `Content-Type: application/json` through New API native routes.
 - Do not send `duration_guidance` or `duration_strict`; `suno2api-go` rejects both with 400.
-- Live audio `GET` resource lookups (`GET /v0/audio/{id}`, `analysis`, `lyrics-alignment`, `waveform`) and `DELETE /v0/files/{id}` are not exposed by this task plugin due to gateway routing constraints; call `suno2api-go` directly when those endpoints are required.
+- The plugin does not expose file deletion.
 - `suno2api-go` takes a multipart `POST /v0/files` file of up to 80 MiB. New API and any proxy in front of it must let a request body that large through (New API's own request size limit included); otherwise send a `file_url`.

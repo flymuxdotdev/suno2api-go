@@ -111,7 +111,6 @@ func main() {
 		addr                       string
 		path                       string
 		upstreamURL                string
-		profile                    string
 		requestTimeout             time.Duration
 		waitTimeout                time.Duration
 		pollInterval               time.Duration
@@ -124,7 +123,6 @@ func main() {
 	flag.StringVar(&addr, "addr", envString("SUNO2API_MCP_ADDR", defaults.Addr), "HTTP listen address (env: SUNO2API_MCP_ADDR)")
 	flag.StringVar(&path, "path", envString("SUNO2API_MCP_PATH", defaults.Path), "Streamable HTTP MCP endpoint path (env: SUNO2API_MCP_PATH)")
 	flag.StringVar(&upstreamURL, "upstream", envString("SUNO2API_MCP_UPSTREAM_URL", defaults.UpstreamURL), "Upstream Suno /v0/ base URL (Flymux or suno2api-go) (env: SUNO2API_MCP_UPSTREAM_URL)")
-	flag.StringVar(&profile, "profile", envString("SUNO2API_MCP_PROFILE", string(defaults.Profile)), "Tool profile: gateway (Flymux + suno2api-go) or direct (suno2api-go direct) (env: SUNO2API_MCP_PROFILE)")
 	flag.DurationVar(&requestTimeout, "request-timeout", envErrs.duration("SUNO2API_MCP_REQUEST_TIMEOUT", defaults.RequestTimeout), "Per-request upstream timeout (env: SUNO2API_MCP_REQUEST_TIMEOUT)")
 	flag.DurationVar(&waitTimeout, "wait-timeout", envErrs.duration("SUNO2API_MCP_WAIT_TIMEOUT", defaults.WaitTimeout), "Max wait duration for task-wait / audio-wait (env: SUNO2API_MCP_WAIT_TIMEOUT)")
 	flag.DurationVar(&pollInterval, "poll-interval", envErrs.duration("SUNO2API_MCP_POLL_INTERVAL", defaults.PollInterval), "Polling interval for task-wait / audio-wait (env: SUNO2API_MCP_POLL_INTERVAL)")
@@ -167,7 +165,6 @@ func main() {
 		Addr:                       addr,
 		Path:                       path,
 		UpstreamURL:                upstreamURL,
-		Profile:                    mcpserver.Profile(strings.ToLower(strings.TrimSpace(profile))),
 		RequestTimeout:             requestTimeout,
 		WaitTimeout:                waitTimeout,
 		PollInterval:               pollInterval,
@@ -201,7 +198,6 @@ func main() {
 			"addr", normalized.Addr,
 			"path", normalized.Path,
 			"upstream", normalized.UpstreamURL,
-			"profile", normalized.Profile,
 			"require_auth_header", normalized.RequireAuthHeader,
 		)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

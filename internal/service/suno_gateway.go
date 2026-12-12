@@ -51,12 +51,11 @@ type SunoGatewayService struct {
 	ips   *clientip.Resolver
 }
 
-// sunoFiles is what POST/GET/DELETE /v0/files are handed to: the file
+// sunoFiles is what POST/GET /v0/files are handed to: the file
 // usecase, or a stand-in in tests.
 type sunoFiles interface {
 	Create(ctx context.Context, bearer string, in biz.SunoFileCreateInput) (*biz.SunoFile, error)
 	Get(ctx context.Context, bearer, id string) (*biz.SunoFile, error)
-	Delete(ctx context.Context, bearer, id string) error
 }
 
 // NewSunoGatewayService creates a SunoGatewayService.
@@ -664,18 +663,6 @@ func (s *SunoGatewayService) V0GetFile(ctx context.Context, req *sunov0.V0FileID
 	}
 	noStore(ctx)
 	return v0File(f), nil
-}
-
-// V0DeleteFile deletes a file and its bytes.
-func (s *SunoGatewayService) V0DeleteFile(ctx context.Context, req *sunov0.V0FileIDRequest) (*sunov0.V0DeleteFileResponse, error) {
-	if s.files == nil {
-		return nil, kerrors.ServiceUnavailable("STORAGE_UNAVAILABLE", "File storage is not configured")
-	}
-	if err := s.files.Delete(ctx, bearerFromContext(ctx), req.GetId()); err != nil {
-		return nil, err
-	}
-	noStore(ctx)
-	return &sunov0.V0DeleteFileResponse{}, nil
 }
 
 func v0File(f *biz.SunoFile) *sunov0.V0File {

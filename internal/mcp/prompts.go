@@ -7,7 +7,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func registerPrompts(srv *mcp.Server, profile Profile) {
+func registerPrompts(srv *mcp.Server) {
 	srv.AddPrompt(&mcp.Prompt{
 		Name:        "getting-started",
 		Title:       "Get started with Suno",
@@ -20,9 +20,7 @@ func registerPrompts(srv *mcp.Server, profile Profile) {
 		b.WriteString("2. Call `task-wait` with that `task_id` (defaults to `until: \"complete\"`) to wait for the finished clips and audio URLs.\n")
 		b.WriteString("3. Use returned clip `id` values for follow-up operations: `audio-covers-create`, `audio-extensions-create`, `audio-infill-create`, `audio-full-song`, `audio-mashups-create`, `audio-vocals-create`, `audio-instrumental-create`, `audio-stems-create`, `audio-midi`, `voice-from-audio`, or `audio-download`.\n")
 		b.WriteString("4. Standalone helpers and inputs: `lyrics-create`, `styles-upsample`, `sounds-create`, `speech-create`, file storage (`file-create`, `file-retrieve`), uploads (`audio-upload`, `midi-upload`), and voice enrolment (`voice-phrase`, `voice-create`, `voice-retrieve`).\n")
-		if profile == ProfileDirect {
-			b.WriteString("\nAdditional tools available: `audio-retrieve`, `audio-wait`, `audio-analysis`, `audio-lyrics-alignment`, and `audio-waveform`.\n")
-		}
+		b.WriteString("\nUse a clip ID with `audio-retrieve`, `audio-wait`, `audio-analysis`, `audio-lyrics-alignment`, and `audio-waveform`.\n")
 		return &mcp.GetPromptResult{
 			Description: "Suno MCP workflow guide",
 			Messages: []*mcp.PromptMessage{

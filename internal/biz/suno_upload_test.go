@@ -189,8 +189,7 @@ func TestUploadRefusesAFileThatIsNotReady(t *testing.T) {
 	}
 }
 
-// A file deleted between the request and the worker ends the task as the
-// client's doing, before any account is tried.
+// A file purged before the worker runs fails the task before any account is tried.
 func TestUploadOfADeletedFileFailsTheTask(t *testing.T) {
 	f := newUploadFixture(t)
 	ctx := context.Background()
@@ -201,7 +200,7 @@ func TestUploadOfADeletedFileFailsTheTask(t *testing.T) {
 		return &SunoUpstreamResponse{StatusCode: http.StatusOK}, nil
 	}
 	taskID := taskIDOf(t, f.uc.Handle(ctx, uploadRequest(f.rawKey, `{"file_id":"`+file.ID.String()+`"}`)))
-	if err := f.files.Delete(ctx, f.rawKey, file.ID.String()); err != nil {
+	if err := f.fileRepo.Delete(ctx, file.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.uc.SubmitClip(ctx, f.queue.submits[0]); err != nil {

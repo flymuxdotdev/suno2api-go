@@ -520,7 +520,7 @@ export function SunoTuningSettingsForm({
           placeholder='0'
           mono
           hint={t(
-            'Files sent to POST /v0/files are kept until deleted. Set a number of days to delete files no upload, MIDI upload or voice recording has used for that long; each use starts the count again. 0 keeps them (otherwise 1–3650 days).'
+            'Ready files are kept indefinitely by default (0). Set 1–3650 days to remove idle files automatically. Each audio upload, MIDI upload or voice recording that uses a file restarts its timer. Clients cannot delete files.'
           )}
         />
       </SettingsGroup>

@@ -34,7 +34,6 @@ const OperationSunoV0GatewayServiceV0CreateSpeech = "/suno.v0.SunoV0GatewayServi
 const OperationSunoV0GatewayServiceV0CreateStems = "/suno.v0.SunoV0GatewayService/V0CreateStems"
 const OperationSunoV0GatewayServiceV0CreateVoice = "/suno.v0.SunoV0GatewayService/V0CreateVoice"
 const OperationSunoV0GatewayServiceV0CreateVoiceFromAudio = "/suno.v0.SunoV0GatewayService/V0CreateVoiceFromAudio"
-const OperationSunoV0GatewayServiceV0DeleteFile = "/suno.v0.SunoV0GatewayService/V0DeleteFile"
 const OperationSunoV0GatewayServiceV0DownloadAudio = "/suno.v0.SunoV0GatewayService/V0DownloadAudio"
 const OperationSunoV0GatewayServiceV0GetAudio = "/suno.v0.SunoV0GatewayService/V0GetAudio"
 const OperationSunoV0GatewayServiceV0GetAudioAnalysis = "/suno.v0.SunoV0GatewayService/V0GetAudioAnalysis"
@@ -97,8 +96,9 @@ type SunoV0GatewayServiceHTTPServer interface {
 	//     401, 403, 404 or 410 fails at once; a busy one is tried again for up to
 	//     10 minutes.
 	//
-	// A JSON body without `file_url` is refused. A file may be at most 80 MiB. It is kept until deleted, or, when the
-	// operator turns on idle cleanup, until it has not been used for that long.
+	// A JSON body without `file_url` is refused. A file may be at most 80 MiB.
+	// Clients cannot delete files. Ready files are retained indefinitely unless
+	// the operator enables idle cleanup.
 	// It belongs to no API key: its `id` is what grants use of it, so keep it
 	// private. The gateway never serves a file's bytes back.
 	V0CreateFile(context.Context, *V0CreateFileRequest) (*V0File, error)
@@ -211,9 +211,6 @@ type SunoV0GatewayServiceHTTPServer interface {
 	// Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` until
 	// `status` is `complete` and read `voice.id`.
 	V0CreateVoiceFromAudio(context.Context, *V0CreateVoiceFromAudioRequest) (*V0SubmissionResponse, error)
-	// V0DeleteFile **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
-	// uploads and voice recordings already made from it stay.
-	V0DeleteFile(context.Context, *V0FileIDRequest) (*V0DeleteFileResponse, error)
 	// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default),
 	// `m4a` (original compressed audio without transcoding), or `wav`, following
 	// Suno's three-state contract.
@@ -331,7 +328,6 @@ func RegisterSunoV0GatewayServiceHTTPServer(s *http.Server, srv SunoV0GatewaySer
 	r.Handle("GET", "/v0/audio/{id}/waveform", _SunoV0GatewayService_V0GetAudioWaveform0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/files", _SunoV0GatewayService_V0CreateFile0_HTTP_Handler(srv))
 	r.Handle("GET", "/v0/files/{id}", _SunoV0GatewayService_V0GetFile0_HTTP_Handler(srv))
-	r.Handle("DELETE", "/v0/files/{id}", _SunoV0GatewayService_V0DeleteFile0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/audio/uploads", _SunoV0GatewayService_V0UploadAudio0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/midi/uploads", _SunoV0GatewayService_V0CreateMIDIUpload0_HTTP_Handler(srv))
 	r.Handle("POST", "/v0/sounds", _SunoV0GatewayService_V0CreateSounds0_HTTP_Handler(srv))
@@ -734,28 +730,6 @@ func _SunoV0GatewayService_V0GetFile0_HTTP_Handler(srv SunoV0GatewayServiceHTTPS
 	}
 }
 
-func _SunoV0GatewayService_V0DeleteFile0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
-	return func(ctx http.Context) error {
-		var in V0FileIDRequest
-		if err := ctx.BindQuery(&in); err != nil {
-			return err
-		}
-		if err := ctx.BindVars(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, OperationSunoV0GatewayServiceV0DeleteFile)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.V0DeleteFile(ctx, req.(*V0FileIDRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		reply := out.(*V0DeleteFileResponse)
-		return ctx.Result(200, reply)
-	}
-}
-
 func _SunoV0GatewayService_V0UploadAudio0_HTTP_Handler(srv SunoV0GatewayServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in V0UploadAudioRequest
@@ -999,8 +973,9 @@ type SunoV0GatewayServiceHTTPClient interface {
 	//     401, 403, 404 or 410 fails at once; a busy one is tried again for up to
 	//     10 minutes.
 	//
-	// A JSON body without `file_url` is refused. A file may be at most 80 MiB. It is kept until deleted, or, when the
-	// operator turns on idle cleanup, until it has not been used for that long.
+	// A JSON body without `file_url` is refused. A file may be at most 80 MiB.
+	// Clients cannot delete files. Ready files are retained indefinitely unless
+	// the operator enables idle cleanup.
 	// It belongs to no API key: its `id` is what grants use of it, so keep it
 	// private. The gateway never serves a file's bytes back.
 	V0CreateFile(ctx context.Context, req *V0CreateFileRequest, opts ...http.CallOption) (rsp *V0File, err error)
@@ -1113,9 +1088,6 @@ type SunoV0GatewayServiceHTTPClient interface {
 	// Returns a `task_id` receipt immediately; poll `GET /v0/tasks/{id}` until
 	// `status` is `complete` and read `voice.id`.
 	V0CreateVoiceFromAudio(ctx context.Context, req *V0CreateVoiceFromAudioRequest, opts ...http.CallOption) (rsp *V0SubmissionResponse, err error)
-	// V0DeleteFile **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
-	// uploads and voice recordings already made from it stay.
-	V0DeleteFile(ctx context.Context, req *V0FileIDRequest, opts ...http.CallOption) (rsp *V0DeleteFileResponse, err error)
 	// V0DownloadAudio Returns a URL to download the finished audio as `mp3` (the default),
 	// `m4a` (original compressed audio without transcoding), or `wav`, following
 	// Suno's three-state contract.
@@ -1350,8 +1322,9 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateExtension(ctx context.Conte
 //     401, 403, 404 or 410 fails at once; a busy one is tried again for up to
 //     10 minutes.
 //
-// A JSON body without `file_url` is refused. A file may be at most 80 MiB. It is kept until deleted, or, when the
-// operator turns on idle cleanup, until it has not been used for that long.
+// A JSON body without `file_url` is refused. A file may be at most 80 MiB.
+// Clients cannot delete files. Ready files are retained indefinitely unless
+// the operator enables idle cleanup.
 // It belongs to no API key: its `id` is what grants use of it, so keep it
 // private. The gateway never serves a file's bytes back.
 func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateFile(ctx context.Context, in *V0CreateFileRequest, opts ...http.CallOption) (*V0File, error) {
@@ -1649,24 +1622,6 @@ func (c *SunoV0GatewayServiceHTTPClientImpl) V0CreateVoiceFromAudio(ctx context.
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// V0DeleteFile **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
-// uploads and voice recordings already made from it stay.
-func (c *SunoV0GatewayServiceHTTPClientImpl) V0DeleteFile(ctx context.Context, in *V0FileIDRequest, opts ...http.CallOption) (*V0DeleteFileResponse, error) {
-	var out V0DeleteFileResponse
-	pattern := "/v0/files/{id}"
-	path := http.BuildPath(pattern, in, http.WithQueryParams())
-	opts = append([]http.CallOption{
-		http.Accept("application/protojson"),
-		http.Operation(OperationSunoV0GatewayServiceV0DeleteFile),
-		http.PathTemplate(pattern),
-	}, opts...)
-	err := c.cc.Invoke(ctx, "DELETE", path, nil, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

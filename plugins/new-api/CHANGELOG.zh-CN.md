@@ -1,10 +1,16 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.3.1"
+version: "1.4.0"
 locale: "zh-CN"
 ---
 # Changelog
+
+## [1.4.0]
+
+### Added
+
+- 新增音频详情、音频分析、歌词时间轴和波形查询，均上报 0 个计费单位。
 
 ## [1.3.1]
 

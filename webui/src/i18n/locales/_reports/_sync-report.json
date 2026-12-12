@@ -4,13 +4,13 @@
     "en": {
       "file": "en.json",
       "keys": 1134,
-      "extrasCount": 100,
+      "extrasCount": 101,
       "untranslatedCount": 0
     },
     "zh": {
       "file": "zh.json",
       "keys": 1103,
-      "extrasCount": 98,
+      "extrasCount": 99,
       "untranslatedCount": 0
     }
   }

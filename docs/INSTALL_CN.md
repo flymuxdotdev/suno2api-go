@@ -224,18 +224,16 @@ MCP Server 是独立的无状态服务，把 `/v0/` 网关封装成 MCP 工具�
 **单独运行**：
 
 ```bash
-# 直连 suno2api-go（direct，30 个工具）
+# 直连 suno2api-go（30 个工具）
 docker run -d --name suno2api-mcp --restart unless-stopped \
   -p 8090:8090 \
   -e SUNO2API_MCP_UPSTREAM_URL='https://suno.example.com' \
-  -e SUNO2API_MCP_PROFILE='direct' \
   ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 
-# 对接装了 plugins/new-api 的 New API（gateway，25 个工具）
+# 对接装了 plugins/new-api 的 New API（30 个工具）
 docker run -d --name suno2api-mcp --restart unless-stopped \
   -p 8090:8090 \
   -e SUNO2API_MCP_UPSTREAM_URL='https://new-api.example.com/suno2api' \
-  -e SUNO2API_MCP_PROFILE='gateway' \
   ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 ```
 
@@ -246,7 +244,6 @@ docker run -d --name suno2api-mcp --restart unless-stopped \
 | `SUNO2API_MCP_ADDR` | `:8090` | 监听地址 |
 | `SUNO2API_MCP_PATH` | `/mcp` | MCP 端点路径 |
 | `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | 上游 `/v0/` 网关地址 |
-| `SUNO2API_MCP_PROFILE` | `gateway` | `gateway`（25 个工具）或 `direct`（30 个工具） |
 | `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | `task-wait` / `audio-wait` 的最长等待和轮询间隔 |
 | `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | 是否对所有请求（含 `initialize`、`tools/list`）强制要求 `Authorization` |
 | `SUNO2API_MCP_CORS_ORIGINS` | `*` | 允许的 CORS 来源；`*`、逗号分隔列表或留空关闭 |

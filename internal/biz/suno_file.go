@@ -23,8 +23,8 @@ import (
 // operations that take audio (uploads, MIDI uploads, voice recordings) take
 // a file_id and read the bytes from storage in their own background task.
 //
-// A file belongs to no API key: any valid key that knows its id may use or
-// delete it, so the id is the credential. Its storage key is made of its id
+// A file belongs to no API key: any valid key that knows its id may use it.
+// Only the gateway cleans up files. The storage key is made of the id
 // alone: nothing a client sends (a file name, an extension, a link) ever
 // reaches a storage path.
 const (
@@ -509,22 +509,6 @@ func (uc *SunoFileUsecase) Get(ctx context.Context, bearer, rawID string) (*Suno
 		return nil, err
 	}
 	return uc.load(ctx, rawID)
-}
-
-// Delete removes a file and its bytes. Any valid key may delete any file.
-func (uc *SunoFileUsecase) Delete(ctx context.Context, bearer, rawID string) error {
-	if _, err := uc.authenticate(ctx, bearer); err != nil {
-		return err
-	}
-	f, err := uc.load(ctx, rawID)
-	if err != nil {
-		return err
-	}
-	if err := uc.deleteObjectsErr(ctx, f); err != nil {
-		log.Error("suno file objects could not be deleted", "file_id", f.ID, "err", err)
-		return ErrSunoFileStorage
-	}
-	return uc.repo.Delete(ctx, f.ID)
 }
 
 // Resolve returns a ready file for an operation that reads it, and records

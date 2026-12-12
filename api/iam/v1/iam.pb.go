@@ -3115,7 +3115,7 @@ type SunoTuningSettings struct {
 	// >= clip_submit_timeout_seconds and <= 3600; default 900).
 	VoiceWaitTimeoutSeconds int32 `protobuf:"varint,26,opt,name=voice_wait_timeout_seconds,json=voiceWaitTimeoutSeconds,proto3" json:"voice_wait_timeout_seconds,omitempty"`
 	// Deletes a ready file (POST /v0/files) that no operation has used for this
-	// long (seconds; 0 = keep files until they are deleted, the default,
+	// long (seconds; 0 = retain ready files indefinitely, the default,
 	// otherwise 86400..315360000).
 	FileIdleRetentionSeconds int32 `protobuf:"varint,27,opt,name=file_idle_retention_seconds,json=fileIdleRetentionSeconds,proto3" json:"file_idle_retention_seconds,omitempty"`
 	unknownFields            protoimpl.UnknownFields

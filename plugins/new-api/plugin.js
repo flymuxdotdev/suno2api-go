@@ -23,17 +23,32 @@ const TWO_CLIP_OPERATIONS = {
   speech: true,
 };
 
+const AUDIO_READ_PATHS = {
+  audio_get: "",
+  audio_analysis: "/analysis",
+  lyrics_alignment: "/lyrics-alignment",
+  audio_waveform: "/waveform",
+};
+
 const SYNC_OPERATIONS = {
   lyrics: true,
   upsample_style: true,
   download_mp3: true,
   download_wav: true,
   voice_phrase: true,
+  audio_get: true,
+  audio_analysis: true,
+  lyrics_alignment: true,
+  audio_waveform: true,
   voice_get: true,
 };
 
 const FREE_OPERATIONS = {
   voice_phrase: true,
+  audio_get: true,
+  audio_analysis: true,
+  lyrics_alignment: true,
+  audio_waveform: true,
   voice_get: true,
   file_create: true,
 };
@@ -51,7 +66,7 @@ export const meta = {
     en: "Suno2API /v0/ music, stems, MIDI, speech and sound generation",
     zh: "Suno2API /v0/ 音乐、分轨、MIDI、语音与音效生成",
   },
-  version: "1.3.1",
+  version: "1.4.0",
   author: { name: "suno2api-go" },
   models: ["v6", "v6-mini", "v6-wild", "chirp-v5", "chirp-v4-5", "chirp-v4", "chirp-v3-5"],
   fetchMode: "per_task",
@@ -90,6 +105,10 @@ export const meta = {
         "download_mp3",
         "download_wav",
         "voice_phrase",
+        "audio_get",
+        "audio_analysis",
+        "lyrics_alignment",
+        "audio_waveform",
         "voice_get",
         "file_create",
       ],
@@ -117,6 +136,10 @@ export const meta = {
         download_mp3: { en: "Download MP3 / M4A", zh: "下载 MP3 / M4A" },
         download_wav: { en: "Download WAV", zh: "下载无损 WAV" },
         voice_phrase: { en: "Get voice verification phrase", zh: "获取音色验证短语" },
+        audio_get: { en: "Get audio clip", zh: "查询音频详情" },
+        audio_analysis: { en: "Analyze audio", zh: "音频分析" },
+        lyrics_alignment: { en: "Get word-level lyrics timestamps", zh: "查询逐词歌词时间轴" },
+        audio_waveform: { en: "Get audio waveform", zh: "查询音频波形" },
         voice_get: { en: "Get voice", zh: "查询音色" },
         file_create: { en: "Store a file", zh: "存储文件" },
       },
@@ -160,6 +183,10 @@ export const meta = {
     { method: "POST", path: "/v0/lyrics", type: "submit", action: "lyrics", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/styles/upsample", type: "submit", action: "upsample_style", decode: "decodeSyncOperation", render: "renderSync", retainResult: false },
     { method: "POST", path: "/v0/audio/:id/download", type: "submit", action: "download", decode: "decodeDownload", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/audio/:id", type: "submit", action: "audio_get", decode: "decodeAudioGet", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/audio/:id/analysis", type: "submit", action: "audio_analysis", decode: "decodeAudioAnalysis", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/audio/:id/lyrics-alignment", type: "submit", action: "lyrics_alignment", decode: "decodeLyricsAlignment", render: "renderSync", retainResult: false },
+    { method: "GET", path: "/v0/audio/:id/waveform", type: "submit", action: "audio_waveform", decode: "decodeAudioWaveform", render: "renderSync", retainResult: false },
     { method: "GET", path: "/v0/voices/phrase", type: "submit", action: "voice_phrase", decode: "decodeVoicePhrase", render: "renderSync", retainResult: false },
     { method: "GET", path: "/v0/voices/:id", type: "submit", action: "voice_get", decode: "decodeVoiceGet", render: "renderSync", retainResult: false },
   ],
@@ -669,6 +696,11 @@ export function buildSubmitRequest(ctx) {
   }
 
   const clipId = trimmed(req._clipId);
+  if (typeof AUDIO_READ_PATHS[action] === "string") {
+    if (!clipId) throw new Error("audio id path parameter is required");
+    const url = ctx.baseUrl + upstreamPrefix(ctx) + "/v0/audio/" + encodeURIComponent(clipId) + AUDIO_READ_PATHS[action];
+    return { url: url, method: "GET", headers: headers, action: action };
+  }
   const path = routePathForAction(action, clipId);
   const url = ctx.baseUrl + upstreamPrefix(ctx) + path;
 
@@ -937,6 +969,10 @@ function fileActionFromPath(ctx) {
   throw new Error("unsupported file operation path: " + path);
 }
 
+function decodeAudioRead(ctx, action) {
+  return { kind: "submit", model: "v6", action: action, requestBody: { _clipId: requireClipId(ctx) } };
+}
+
 export const native = {
   decodeAudio: function (ctx) {
     const body = requireJsonObject(ctx);
@@ -1030,6 +1066,18 @@ export const native = {
     const lang = queryParam(ctx, "language");
     if (lang) requestBody._language = lang;
     return { kind: "submit", model: "v6", action: "voice_phrase", requestBody: requestBody };
+  },
+  decodeAudioGet: function (ctx) {
+    return decodeAudioRead(ctx, "audio_get");
+  },
+  decodeAudioAnalysis: function (ctx) {
+    return decodeAudioRead(ctx, "audio_analysis");
+  },
+  decodeLyricsAlignment: function (ctx) {
+    return decodeAudioRead(ctx, "lyrics_alignment");
+  },
+  decodeAudioWaveform: function (ctx) {
+    return decodeAudioRead(ctx, "audio_waveform");
   },
   decodeVoiceGet: function (ctx) {
     const id = trimmed((ctx.params || {}).id);

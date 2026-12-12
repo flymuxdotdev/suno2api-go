@@ -226,18 +226,16 @@ MCP サーバーは独立したステートレスなサービスで、`/v0/` ゲ
 **単体で起動する場合**：
 
 ```bash
-# suno2api-go に直接接続（direct、30 ツール）
+# suno2api-go に直接接続（30 ツール）
 docker run -d --name suno2api-mcp --restart unless-stopped \
   -p 8090:8090 \
   -e SUNO2API_MCP_UPSTREAM_URL='https://suno.example.com' \
-  -e SUNO2API_MCP_PROFILE='direct' \
   ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 
-# plugins/new-api を導入した New API 経由（gateway、25 ツール）
+# plugins/new-api を導入した New API 経由（30 ツール）
 docker run -d --name suno2api-mcp --restart unless-stopped \
   -p 8090:8090 \
   -e SUNO2API_MCP_UPSTREAM_URL='https://new-api.example.com/suno2api' \
-  -e SUNO2API_MCP_PROFILE='gateway' \
   ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 ```
 
@@ -248,7 +246,6 @@ Releases の `suno2api-mcp_*` バイナリも同じ環境変数で動きます�
 | `SUNO2API_MCP_ADDR` | `:8090` | 待ち受けアドレス |
 | `SUNO2API_MCP_PATH` | `/mcp` | MCP エンドポイントのパス |
 | `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | 上流の `/v0/` ゲートウェイ |
-| `SUNO2API_MCP_PROFILE` | `gateway` | `gateway`（25 ツール）または `direct`（30 ツール） |
 | `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | `task-wait` / `audio-wait` の最大待ち時間とポーリング間隔 |
 | `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | `initialize` と `tools/list` を含むすべてのリクエストで `Authorization` を必須にする |
 | `SUNO2API_MCP_CORS_ORIGINS` | `*` | 許可する CORS オリジン。`*`、カンマ区切りのリスト、または空で無効 |

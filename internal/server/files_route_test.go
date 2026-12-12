@@ -39,7 +39,6 @@ func TestV0FileRoutes(t *testing.T) {
 	for _, tc := range []struct{ method, path, body string }{
 		{http.MethodPost, "/v0/files", `{"file_url":"https://example.com/a.mp3"}`},
 		{http.MethodGet, "/v0/files/" + uuid.NewString(), ""},
-		{http.MethodDelete, "/v0/files/" + uuid.NewString(), ""},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", "application/json")
@@ -86,6 +85,20 @@ func TestV0FileRoutes(t *testing.T) {
 	}
 	if len(store.objects) != 1 || len(repo.files) != 1 {
 		t.Fatalf("after the upload: objects %v, files %d", store.objects, len(repo.files))
+	}
+
+	// Even the uploading key cannot delete a stored file.
+	for id := range repo.files {
+		req := httptest.NewRequest(http.MethodDelete, "/v0/files/"+id.String(), nil)
+		req.Header.Set("Authorization", "Bearer "+routeTestKey)
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
+			t.Fatalf("DELETE file: status=%d body=%s", rec.Code, rec.Body)
+		}
+		if len(store.objects) != 1 || len(repo.files) != 1 {
+			t.Fatal("DELETE removed the file or its bytes")
+		}
 	}
 
 	// One past 80 MiB is refused, whether its size is declared or not, and

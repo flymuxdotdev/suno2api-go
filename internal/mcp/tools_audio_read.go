@@ -23,7 +23,7 @@ type AudioWaitInput struct {
 	Until string   `json:"until,omitempty" jsonschema:"Stop condition: 'playable' (default, returns once streaming or complete) or 'complete' (waits for finished files)."`
 }
 
-func registerDirectTools(srv *mcp.Server, client *upstreamClient) {
+func registerAudioReadTools(srv *mcp.Server, client *upstreamClient) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "audio-retrieve",
 		Title:       "Retrieve audio clip",

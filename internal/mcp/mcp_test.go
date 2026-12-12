@@ -62,79 +62,72 @@ func firstTextContent(t *testing.T, res *mcp.CallToolResult) string {
 	return tc.Text
 }
 
-func TestProfileToolCountsAndSchemas(t *testing.T) {
+func TestToolCountAndSchemas(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer upstream.Close()
 
-	for _, tc := range []struct {
-		profile   Profile
-		wantTools int
-	}{
-		{profile: ProfileGateway, wantTools: 25},
-		{profile: ProfileDirect, wantTools: 30},
-	} {
-		t.Run(string(tc.profile), func(t *testing.T) {
-			cfg := DefaultConfig()
-			cfg.UpstreamURL = upstream.URL
-			cfg.Profile = tc.profile
-			handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
-			if err != nil {
-				t.Fatalf("NewHTTPHandler: %v", err)
-			}
-			ts := httptest.NewServer(handler)
-			defer ts.Close()
+	cfg := DefaultConfig()
+	cfg.UpstreamURL = upstream.URL
 
-			session, closeClient := connectTestClient(t, ts.URL+"/mcp", nil)
-			defer closeClient()
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("NewHTTPHandler: %v", err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
 
-			toolsRes, err := session.ListTools(context.Background(), nil)
-			if err != nil {
-				t.Fatalf("ListTools: %v", err)
-			}
-			if len(toolsRes.Tools) != tc.wantTools {
-				t.Fatalf("got %d tools, want %d", len(toolsRes.Tools), tc.wantTools)
-			}
+	session, closeClient := connectTestClient(t, ts.URL+"/mcp", nil)
+	defer closeClient()
 
-			for _, tool := range toolsRes.Tools {
-				rawSchema, err := json.Marshal(tool.InputSchema)
-				if err != nil {
-					t.Fatalf("marshal schema for %s: %v", tool.Name, err)
-				}
-				combined := strings.ToLower(tool.Name + " " + tool.Title + " " + tool.Description + " " + string(rawSchema))
-				if strings.Contains(combined, "duration_guidance") || strings.Contains(combined, "duration_strict") {
-					t.Errorf("tool %s schema must not expose unsupported duration flags: %s", tool.Name, string(rawSchema))
-				}
-				for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
-					if strings.Contains(combined, forbidden) {
-						t.Errorf("tool %s leaks internal term %q: %s", tool.Name, forbidden, combined)
-					}
-				}
-			}
+	toolsRes, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	if len(toolsRes.Tools) != 30 {
+		t.Fatalf("got %d tools, want %d", len(toolsRes.Tools), 30)
+	}
 
-			promptsRes, err := session.ListPrompts(context.Background(), nil)
-			if err != nil {
-				t.Fatalf("ListPrompts: %v", err)
+	for _, tool := range toolsRes.Tools {
+		if strings.Contains(tool.Name, "delete") {
+			t.Errorf("unexpected deletion tool %q", tool.Name)
+		}
+		rawSchema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatalf("marshal schema for %s: %v", tool.Name, err)
+		}
+		combined := strings.ToLower(tool.Name + " " + tool.Title + " " + tool.Description + " " + string(rawSchema))
+		if strings.Contains(combined, "duration_guidance") || strings.Contains(combined, "duration_strict") {
+			t.Errorf("tool %s schema must not expose unsupported duration flags: %s", tool.Name, string(rawSchema))
+		}
+		for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
+			if strings.Contains(combined, forbidden) {
+				t.Errorf("tool %s leaks internal term %q: %s", tool.Name, forbidden, combined)
 			}
-			if len(promptsRes.Prompts) != 1 || promptsRes.Prompts[0].Name != "getting-started" {
-				t.Fatalf("unexpected prompts: %#v", promptsRes.Prompts)
-			}
-			promptRes, err := session.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "getting-started"})
-			if err != nil {
-				t.Fatalf("GetPrompt: %v", err)
-			}
-			if len(promptRes.Messages) == 0 {
-				t.Fatalf("expected getting-started prompt message")
-			}
-			promptText := strings.ToLower(promptsRes.Prompts[0].Title + " " + promptsRes.Prompts[0].Description + " " + promptRes.Description + " " + promptRes.Messages[0].Content.(*mcp.TextContent).Text)
-			for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
-				if strings.Contains(promptText, forbidden) {
-					t.Errorf("prompt leaks internal term %q: %s", forbidden, promptText)
-				}
-			}
-		})
+		}
+	}
+
+	promptsRes, err := session.ListPrompts(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListPrompts: %v", err)
+	}
+	if len(promptsRes.Prompts) != 1 || promptsRes.Prompts[0].Name != "getting-started" {
+		t.Fatalf("unexpected prompts: %#v", promptsRes.Prompts)
+	}
+	promptRes, err := session.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "getting-started"})
+	if err != nil {
+		t.Fatalf("GetPrompt: %v", err)
+	}
+	if len(promptRes.Messages) == 0 {
+		t.Fatalf("expected getting-started prompt message")
+	}
+	promptText := strings.ToLower(promptsRes.Prompts[0].Title + " " + promptsRes.Prompts[0].Description + " " + promptRes.Description + " " + promptRes.Messages[0].Content.(*mcp.TextContent).Text)
+	for _, forbidden := range []string{"suno2api", "flymux", "gateway", "upstream"} {
+		if strings.Contains(promptText, forbidden) {
+			t.Errorf("prompt leaks internal term %q: %s", forbidden, promptText)
+		}
 	}
 }
 
@@ -594,7 +587,7 @@ func TestTaskWaitPolling(t *testing.T) {
 	}
 }
 
-func TestAudioWaitDirectProfile(t *testing.T) {
+func TestAudioWait(t *testing.T) {
 	var c2Calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -615,7 +608,7 @@ func TestAudioWaitDirectProfile(t *testing.T) {
 
 	cfg := DefaultConfig()
 	cfg.UpstreamURL = upstream.URL
-	cfg.Profile = ProfileDirect
+
 	cfg.PollInterval = 10 * time.Millisecond
 	cfg.WaitTimeout = 2 * time.Second
 	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
@@ -754,7 +747,7 @@ func TestGatewayFileUploadAndVoiceTools(t *testing.T) {
 
 	cfg := DefaultConfig()
 	cfg.UpstreamURL = upstream.URL
-	cfg.Profile = ProfileGateway
+
 	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("NewHTTPHandler: %v", err)
@@ -882,5 +875,44 @@ func TestGatewayFileUploadAndVoiceTools(t *testing.T) {
 	})
 	if err != nil || res.IsError || lastCreateBody["file_url"] != "https://cdn.example.com/score.mid" {
 		t.Fatalf("midi-upload(file_url) failed: err=%v res=%#v body=%v", err, res, lastCreateBody)
+	}
+}
+
+func TestAudioReadTools(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer sk-reads" {
+			t.Error("expected authenticated GET")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"path": r.URL.Path})
+	}))
+	defer upstream.Close()
+	cfg := DefaultConfig()
+	cfg.UpstreamURL = upstream.URL
+	handler, err := NewHTTPHandler(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+	session, closeClient := connectTestClient(t, ts.URL+"/mcp", map[string]string{"Authorization": "Bearer sk-reads"})
+	defer closeClient()
+	for name, suffix := range map[string]string{
+		"audio-retrieve":         "",
+		"audio-analysis":         "/analysis",
+		"audio-lyrics-alignment": "/lyrics-alignment",
+		"audio-waveform":         "/waveform",
+	} {
+		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+			Name: name, Arguments: map[string]any{"id": "clip-1"},
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var got struct{ Path string }
+		body := firstTextContent(t, res)
+		if res.IsError || json.Unmarshal([]byte(body), &got) != nil || got.Path != "/v0/audio/clip-1"+suffix {
+			t.Errorf("%s: unexpected result %s", name, body)
+		}
 	}
 }

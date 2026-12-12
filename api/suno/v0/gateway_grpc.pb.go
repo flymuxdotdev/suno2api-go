@@ -37,7 +37,6 @@ const (
 	SunoV0GatewayService_V0GetAudioWaveform_FullMethodName     = "/suno.v0.SunoV0GatewayService/V0GetAudioWaveform"
 	SunoV0GatewayService_V0CreateFile_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0CreateFile"
 	SunoV0GatewayService_V0GetFile_FullMethodName              = "/suno.v0.SunoV0GatewayService/V0GetFile"
-	SunoV0GatewayService_V0DeleteFile_FullMethodName           = "/suno.v0.SunoV0GatewayService/V0DeleteFile"
 	SunoV0GatewayService_V0UploadAudio_FullMethodName          = "/suno.v0.SunoV0GatewayService/V0UploadAudio"
 	SunoV0GatewayService_V0CreateMIDIUpload_FullMethodName     = "/suno.v0.SunoV0GatewayService/V0CreateMIDIUpload"
 	SunoV0GatewayService_V0CreateSounds_FullMethodName         = "/suno.v0.SunoV0GatewayService/V0CreateSounds"
@@ -253,16 +252,14 @@ type SunoV0GatewayServiceClient interface {
 	//     401, 403, 404 or 410 fails at once; a busy one is tried again for up to
 	//     10 minutes.
 	//
-	// A JSON body without `file_url` is refused. A file may be at most 80 MiB. It is kept until deleted, or, when the
-	// operator turns on idle cleanup, until it has not been used for that long.
+	// A JSON body without `file_url` is refused. A file may be at most 80 MiB.
+	// Clients cannot delete files. Ready files are retained indefinitely unless
+	// the operator enables idle cleanup.
 	// It belongs to no API key: its `id` is what grants use of it, so keep it
 	// private. The gateway never serves a file's bytes back.
 	V0CreateFile(ctx context.Context, in *V0CreateFileRequest, opts ...grpc.CallOption) (*V0File, error)
 	// **Gateway extension.** Retrieves a file's state.
 	V0GetFile(ctx context.Context, in *V0FileIDRequest, opts ...grpc.CallOption) (*V0File, error)
-	// **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
-	// uploads and voice recordings already made from it stay.
-	V0DeleteFile(ctx context.Context, in *V0FileIDRequest, opts ...grpc.CallOption) (*V0DeleteFileResponse, error)
 	// Uploads an audio file to Suno as a clip, from a `ready` file
 	// (`POST /v0/files`) via `file_id` or directly from a public link via
 	// `file_url` (which the gateway downloads into its object storage
@@ -529,16 +526,6 @@ func (c *sunoV0GatewayServiceClient) V0GetFile(ctx context.Context, in *V0FileID
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(V0File)
 	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0GetFile_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *sunoV0GatewayServiceClient) V0DeleteFile(ctx context.Context, in *V0FileIDRequest, opts ...grpc.CallOption) (*V0DeleteFileResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(V0DeleteFileResponse)
-	err := c.cc.Invoke(ctx, SunoV0GatewayService_V0DeleteFile_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -848,16 +835,14 @@ type SunoV0GatewayServiceServer interface {
 	//     401, 403, 404 or 410 fails at once; a busy one is tried again for up to
 	//     10 minutes.
 	//
-	// A JSON body without `file_url` is refused. A file may be at most 80 MiB. It is kept until deleted, or, when the
-	// operator turns on idle cleanup, until it has not been used for that long.
+	// A JSON body without `file_url` is refused. A file may be at most 80 MiB.
+	// Clients cannot delete files. Ready files are retained indefinitely unless
+	// the operator enables idle cleanup.
 	// It belongs to no API key: its `id` is what grants use of it, so keep it
 	// private. The gateway never serves a file's bytes back.
 	V0CreateFile(context.Context, *V0CreateFileRequest) (*V0File, error)
 	// **Gateway extension.** Retrieves a file's state.
 	V0GetFile(context.Context, *V0FileIDRequest) (*V0File, error)
-	// **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
-	// uploads and voice recordings already made from it stay.
-	V0DeleteFile(context.Context, *V0FileIDRequest) (*V0DeleteFileResponse, error)
 	// Uploads an audio file to Suno as a clip, from a `ready` file
 	// (`POST /v0/files`) via `file_id` or directly from a public link via
 	// `file_url` (which the gateway downloads into its object storage
@@ -1003,9 +988,6 @@ func (UnimplementedSunoV0GatewayServiceServer) V0CreateFile(context.Context, *V0
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0GetFile(context.Context, *V0FileIDRequest) (*V0File, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0GetFile not implemented")
-}
-func (UnimplementedSunoV0GatewayServiceServer) V0DeleteFile(context.Context, *V0FileIDRequest) (*V0DeleteFileResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method V0DeleteFile not implemented")
 }
 func (UnimplementedSunoV0GatewayServiceServer) V0UploadAudio(context.Context, *V0UploadAudioRequest) (*V0SubmissionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method V0UploadAudio not implemented")
@@ -1382,24 +1364,6 @@ func _SunoV0GatewayService_V0GetFile_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
-func _SunoV0GatewayService_V0DeleteFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(V0FileIDRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(SunoV0GatewayServiceServer).V0DeleteFile(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: SunoV0GatewayService_V0DeleteFile_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SunoV0GatewayServiceServer).V0DeleteFile(ctx, req.(*V0FileIDRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _SunoV0GatewayService_V0UploadAudio_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(V0UploadAudioRequest)
 	if err := dec(in); err != nil {
@@ -1658,10 +1622,6 @@ var SunoV0GatewayService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "V0GetFile",
 			Handler:    _SunoV0GatewayService_V0GetFile_Handler,
-		},
-		{
-			MethodName: "V0DeleteFile",
-			Handler:    _SunoV0GatewayService_V0DeleteFile_Handler,
 		},
 		{
 			MethodName: "V0UploadAudio",

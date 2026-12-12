@@ -33,10 +33,8 @@ func NewServer(cfg Config, logger *slog.Logger) (*mcp.Server, error) {
 	)
 
 	registerGatewayTools(srv, client)
-	if normalized.Profile == ProfileDirect {
-		registerDirectTools(srv, client)
-	}
-	registerPrompts(srv, normalized.Profile)
+	registerAudioReadTools(srv, client)
+	registerPrompts(srv)
 
 	return srv, nil
 }
@@ -80,7 +78,6 @@ func NewHTTPHandler(cfg Config, logger *slog.Logger) (http.Handler, error) {
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"status":  "ok",
-			"profile": string(normalized.Profile),
 			"version": normalized.Version,
 		})
 	})

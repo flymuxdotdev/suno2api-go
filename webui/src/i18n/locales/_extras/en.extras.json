@@ -24,6 +24,7 @@
   "Dispatch Policy": "Dispatch Policy",
   "Download domain (CDN)": "Download domain (CDN)",
   "Every call to the gateway: the key and account, model and operation, status and latency, songs and credits, and why a call failed.": "Every call to the gateway: the key and account, model and operation, status and latency, songs and credits, and why a call failed.",
+  "Files sent to POST /v0/files are kept until deleted. Set a number of days to delete files no upload, MIDI upload or voice recording has used for that long; each use starts the count again. 0 keeps them (otherwise 1–3650 days).": "Files sent to POST /v0/files are kept until deleted. Set a number of days to delete files no upload, MIDI upload or voice recording has used for that long; each use starts the count again. 0 keeps them (otherwise 1–3650 days).",
   "From the MCP OAuth flow. Pasting the saved token JSON also fills in the client ID.": "From the MCP OAuth flow. Pasting the saved token JSON also fills in the client ID.",
   "General": "General",
   "Get the authorization link": "Get the authorization link",

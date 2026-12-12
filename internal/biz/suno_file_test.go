@@ -417,12 +417,6 @@ func TestFileBelongsToNoKey(t *testing.T) {
 	if _, err := f.uc.Get(ctx, f.keyB, file.ID.String()); err != nil {
 		t.Fatalf("another key could not read the file: %v", err)
 	}
-	if err := f.uc.Delete(ctx, f.keyB, file.ID.String()); err != nil {
-		t.Fatalf("another key could not delete the file: %v", err)
-	}
-	if _, err := f.repo.Get(ctx, file.ID); !errors.Is(err, ErrSunoFileNotFound) || len(f.store.objects) != 0 {
-		t.Fatalf("after delete: %v, objects %v", err, f.store.objects)
-	}
 	if _, err := f.uc.Get(ctx, f.keyA, "not-a-uuid"); !errors.Is(err, ErrSunoFileNotFound) {
 		t.Fatalf("a bad id = %v; want not found", err)
 	}

@@ -241,12 +241,10 @@ func buildVoiceCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", fmt.Errorf("store source sample: %w", err)
 				}
-				defer c.dropFile(srcFile.ID)
 				verFile, err := c.uploadFile(ctx, filepath.Base(st.voiceVerificationPath), rawVer)
 				if err != nil {
 					return "", fmt.Errorf("store verification recording: %w", err)
 				}
-				defer c.dropFile(verFile.ID)
 
 				task, err := submitAndPoll(ctx, c, "/v0/voices", map[string]any{
 					"file_id":              srcFile.ID,
@@ -280,16 +278,10 @@ func buildVoiceCases(st *probeState) []probeCase {
 				if got.ID != task.Voice.ID || got.Source != "recording" || got.Status != "ready" {
 					return "", fmt.Errorf("GET /v0/voices/%s mismatch: %+v", task.Voice.ID, got)
 				}
-				if err := c.deleteFile(ctx, srcFile.ID); err != nil {
-					return "", err
-				}
-				if err := c.deleteFile(ctx, verFile.ID); err != nil {
-					return "", err
-				}
 				if st.voiceID == "" {
 					st.voiceID = task.Voice.ID
 				}
-				return fmt.Sprintf("task=%s voice=%s source=%s status=%s (files deleted)", task.ID[:8], task.Voice.ID[:8], got.Source, got.Status), nil
+				return fmt.Sprintf("task=%s voice=%s source=%s status=%s", task.ID[:8], task.Voice.ID[:8], got.Source, got.Status), nil
 			},
 		},
 	}

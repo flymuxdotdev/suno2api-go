@@ -1,12 +1,18 @@
 ---
 changelogVersion: 1
 plugin: "suno2api"
-version: "1.3.1"
+version: "1.4.0"
 locale: "en"
 translations:
   zh-CN: CHANGELOG.zh-CN.md
 ---
 # Changelog
+
+## [1.4.0]
+
+### Added
+
+- Add clip retrieval, analysis, lyrics alignment and waveform lookups. All four report zero billable clips.
 
 ## [1.3.1]
 

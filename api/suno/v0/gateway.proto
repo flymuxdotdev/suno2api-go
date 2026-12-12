@@ -285,8 +285,9 @@ service SunoV0GatewayService {
   //     401, 403, 404 or 410 fails at once; a busy one is tried again for up to
   //     10 minutes.
   //
-  // A JSON body without `file_url` is refused. A file may be at most 80 MiB. It is kept until deleted, or, when the
-  // operator turns on idle cleanup, until it has not been used for that long.
+  // A JSON body without `file_url` is refused. A file may be at most 80 MiB.
+  // Clients cannot delete files. Ready files are retained indefinitely unless
+  // the operator enables idle cleanup.
   // It belongs to no API key: its `id` is what grants use of it, so keep it
   // private. The gateway never serves a file's bytes back.
   rpc V0CreateFile(V0CreateFileRequest) returns (V0File) {
@@ -299,12 +300,6 @@ service SunoV0GatewayService {
   // **Gateway extension.** Retrieves a file's state.
   rpc V0GetFile(V0FileIDRequest) returns (V0File) {
     option (google.api.http) = {get: "/v0/files/{id}"};
-  }
-
-  // **Gateway extension.** Deletes a file and its bytes. Clips, MIDI
-  // uploads and voice recordings already made from it stay.
-  rpc V0DeleteFile(V0FileIDRequest) returns (V0DeleteFileResponse) {
-    option (google.api.http) = {delete: "/v0/files/{id}"};
   }
 
   // Uploads an audio file to Suno as a clip, from a `ready` file
@@ -745,8 +740,6 @@ message V0FileIDRequest {
   // File ID, from POST /v0/files.
   string id = 1 [(google.api.field_behavior) = REQUIRED];
 }
-
-message V0DeleteFileResponse {}
 
 message V0UploadAudioRequest {
   // A `ready` file, from POST /v0/files. Exactly one of `file_id` or `file_url` is required.

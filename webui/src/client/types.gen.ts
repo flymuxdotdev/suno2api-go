@@ -486,7 +486,7 @@ export type SunoTuningSettings = {
     voiceWaitTimeoutSeconds: number;
     /**
      * Deletes a ready file (POST /v0/files) that no operation has used for this
-     * long (seconds; 0 = keep files until they are deleted, the default,
+     * long (seconds; 0 = retain ready files indefinitely, the default,
      * otherwise 86400..315360000).
      */
     fileIdleRetentionSeconds: number;
@@ -1432,10 +1432,6 @@ export type V0CreateVoiceRequest = {
      * Exactly one of `verification_file_id` or `verification_file_url` is required.
      */
     verification_file_url?: string;
-};
-
-export type V0DeleteFileResponse = {
-    [key: string]: unknown;
 };
 
 export type V0DownloadAudioRequest = {
@@ -2931,10 +2927,6 @@ export type VoiceSettingsWritable = {
      * Cloning model of a provider with several; empty uses its default.
      */
     model: string;
-};
-
-export type V0DeleteFileResponseWritable = {
-    [key: string]: unknown;
 };
 
 export type FetchSunoAccountModelsRequestWritable = {
@@ -4589,27 +4581,6 @@ export type V0CreateFileResponses = {
 };
 
 export type V0CreateFileResponse = V0CreateFileResponses[keyof V0CreateFileResponses];
-
-export type V0DeleteFileData = {
-    body?: never;
-    path: {
-        /**
-         * File ID, from POST /v0/files.
-         */
-        id: string;
-    };
-    query?: never;
-    url: '/v0/files/{id}';
-};
-
-export type V0DeleteFileResponses = {
-    /**
-     * OK
-     */
-    200: V0DeleteFileResponse;
-};
-
-export type V0DeleteFileResponse2 = V0DeleteFileResponses[keyof V0DeleteFileResponses];
 
 export type V0GetFileData = {
     body?: never;

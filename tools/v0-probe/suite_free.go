@@ -196,7 +196,6 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(waiting.ID)
 
 				// The MIDI route picks an account (it needs v6-wild) before it
 				// looks at the file, so a pool without one answers that first.
@@ -236,10 +235,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					}
 					n++
 				}
-				if err := c.deleteFile(ctx, waiting.ID); err != nil {
-					return "", err
-				}
-				detail := fmt.Sprintf("%d refusals checked, pending file deleted", n)
+				detail := fmt.Sprintf("%d refusals checked", n)
 				if len(skipped) > 0 {
 					detail += "; no v6-wild account, skipped " + strings.Join(skipped, ", ")
 				}
@@ -247,7 +243,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 			},
 		},
 		{
-			Suite: "free", Name: "file_from_url", Endpoint: "POST /v0/files {file_url} + GET + DELETE /v0/files/{id}",
+			Suite: "free", Name: "file_from_url", Endpoint: "POST /v0/files {file_url} + GET",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				if st.fileURL == "" {
 					return "", errSkipCase("set SUNO2API_PROBE_FILE_URL (or --file-url) to a public http(s) link")
@@ -260,7 +256,6 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(f.ID)
 				if f.Status != "processing" && f.Status != "ready" {
 					return "", fmt.Errorf("file_url file status=%s; want processing or ready", f.Status)
 				}
@@ -271,10 +266,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if ready.Size <= 0 {
 					return "", fmt.Errorf("file_url file is ready with size %d", ready.Size)
 				}
-				if err := c.deleteFile(ctx, f.ID); err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("file=%s size=%d filename=%q (deleted)", f.ID[:8], ready.Size, ready.Filename), nil
+				return fmt.Sprintf("file=%s size=%d filename=%q", f.ID[:8], ready.Size, ready.Filename), nil
 			},
 		},
 		{
@@ -285,7 +277,6 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(f.ID)
 				if f.Status != "ready" || f.Filename != "probe-tone.wav" || f.Size != int64(len(wav)) {
 					return "", fmt.Errorf("multipart file status=%s filename=%q size=%d; want ready, probe-tone.wav, %d", f.Status, f.Filename, f.Size, len(wav))
 				}
@@ -300,14 +291,11 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					return "", fmt.Errorf("upload task %s returned no clip", task.ID)
 				}
 				st.uploadedClipID = task.Clips[0].ID
-				if err := c.deleteFile(ctx, f.ID); err != nil {
-					return "", err
-				}
-				return "file=" + f.ID[:8] + " clip_id=" + st.uploadedClipID + " title=" + task.Clips[0].Title + " (file deleted)", nil
+				return "file=" + f.ID[:8] + " clip_id=" + st.uploadedClipID + " title=" + task.Clips[0].Title, nil
 			},
 		},
 		{
-			Suite: "free", Name: "file_upload_large", Endpoint: "POST /v0/files (multipart, 33 MiB) + DELETE /v0/files/{id}",
+			Suite: "free", Name: "file_upload_large", Endpoint: "POST /v0/files (multipart, 33 MiB)",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				// Past the 32 MiB a /v0/ JSON body may be: a file streams
 				// through the gateway into storage, up to 80 MiB.
@@ -316,14 +304,10 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(f.ID)
 				if f.Status != "ready" || f.Size != int64(len(data)) {
 					return "", fmt.Errorf("large file status=%s size=%d; want ready, %d", f.Status, f.Size, len(data))
 				}
-				if err := c.deleteFile(ctx, f.ID); err != nil {
-					return "", err
-				}
-				return fmt.Sprintf("file=%s size=%d (deleted)", f.ID[:8], f.Size), nil
+				return fmt.Sprintf("file=%s size=%d", f.ID[:8], f.Size), nil
 			},
 		},
 		{
@@ -334,7 +318,6 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 				if err != nil {
 					return "", err
 				}
-				defer c.dropFile(f.ID)
 				if f.Status != "ready" || f.Size != int64(len(mid)) {
 					return "", fmt.Errorf("midi file status=%s size=%d; want ready, %d", f.Status, f.Size, len(mid))
 				}
@@ -343,10 +326,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					return "", err
 				}
 				if expectError(resp, http.StatusServiceUnavailable, "no_eligible_account") == nil {
-					if err := c.deleteFile(ctx, f.ID); err != nil {
-						return "", err
-					}
-					return "", errSkipCase("no account with v6-wild for MIDI uploads (file stored, checked and deleted)")
+					return "", errSkipCase("no account with v6-wild for MIDI uploads (file stored and checked)")
 				}
 				if resp.Status != http.StatusOK && resp.Status != http.StatusCreated && resp.Status != http.StatusAccepted {
 					return "", fmt.Errorf("POST /v0/midi/uploads HTTP %d: %s", resp.Status, compactBody(resp.Body))
@@ -363,10 +343,7 @@ func buildFreeStaticCases(st *probeState) []probeCase {
 					return "", fmt.Errorf("midi upload task %s missing midi_upload_id", task.ID)
 				}
 				st.uploadedMIDIID = task.MIDIUpload.MIDIUploadID
-				if err := c.deleteFile(ctx, f.ID); err != nil {
-					return "", err
-				}
-				return "file=" + f.ID[:8] + " midi_upload_id=" + st.uploadedMIDIID + " (file deleted)", nil
+				return "file=" + f.ID[:8] + " midi_upload_id=" + st.uploadedMIDIID, nil
 			},
 		},
 		{

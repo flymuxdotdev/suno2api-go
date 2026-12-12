@@ -224,18 +224,16 @@ The MCP server is a separate stateless service that exposes the `/v0/` gateway a
 **On its own**:
 
 ```bash
-# Direct to suno2api-go (direct, 30 tools)
+# Direct to suno2api-go (30 tools)
 docker run -d --name suno2api-mcp --restart unless-stopped \
   -p 8090:8090 \
   -e SUNO2API_MCP_UPSTREAM_URL='https://suno.example.com' \
-  -e SUNO2API_MCP_PROFILE='direct' \
   ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 
-# Through a New API relay with plugins/new-api installed (gateway, 25 tools)
+# Through a New API relay with plugins/new-api installed (30 tools)
 docker run -d --name suno2api-mcp --restart unless-stopped \
   -p 8090:8090 \
   -e SUNO2API_MCP_UPSTREAM_URL='https://new-api.example.com/suno2api' \
-  -e SUNO2API_MCP_PROFILE='gateway' \
   ghcr.io/flymuxdotdev/suno2api-go-mcp:latest
 ```
 
@@ -246,7 +244,6 @@ The `suno2api-mcp_*` binaries on Releases take the same environment variables.
 | `SUNO2API_MCP_ADDR` | `:8090` | Listen address |
 | `SUNO2API_MCP_PATH` | `/mcp` | MCP endpoint path |
 | `SUNO2API_MCP_UPSTREAM_URL` | `http://127.0.0.1:8000` | Upstream `/v0/` gateway |
-| `SUNO2API_MCP_PROFILE` | `gateway` | `gateway` (25 tools) or `direct` (30 tools) |
 | `SUNO2API_MCP_WAIT_TIMEOUT` / `_POLL_INTERVAL` | `50s` / `3s` | Longest wait and poll interval for `task-wait` / `audio-wait` |
 | `SUNO2API_MCP_REQUIRE_AUTH_HEADER` | `false` | Require `Authorization` on every request, including `initialize` and `tools/list` |
 | `SUNO2API_MCP_CORS_ORIGINS` | `*` | Allowed CORS origins: `*`, a comma-separated list, or empty to disable |

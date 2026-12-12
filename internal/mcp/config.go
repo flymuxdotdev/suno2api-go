@@ -8,18 +8,6 @@ import (
 	"time"
 )
 
-// Profile controls which Suno /v0/ toolset the MCP server exposes.
-type Profile string
-
-const (
-	// ProfileGateway exposes the 25 tools supported by both Flymux
-	// (plugins/new-api/plugin.js) and direct suno2api-go.
-	ProfileGateway Profile = "gateway"
-	// ProfileDirect adds the 5 direct-only suno2api-go tools (live clip reads,
-	// wait, analysis, lyrics alignment, and waveform).
-	ProfileDirect Profile = "direct"
-)
-
 const (
 	DefaultAddr           = ":8090"
 	DefaultPath           = "/mcp"
@@ -36,7 +24,6 @@ type Config struct {
 	Addr                       string
 	Path                       string
 	UpstreamURL                string
-	Profile                    Profile
 	RequestTimeout             time.Duration
 	WaitTimeout                time.Duration
 	PollInterval               time.Duration
@@ -54,7 +41,6 @@ func DefaultConfig() Config {
 		Addr:                       DefaultAddr,
 		Path:                       DefaultPath,
 		UpstreamURL:                DefaultUpstreamURL,
-		Profile:                    ProfileGateway,
 		RequestTimeout:             DefaultRequestTimeout,
 		WaitTimeout:                DefaultWaitTimeout,
 		PollInterval:               DefaultPollInterval,
@@ -99,15 +85,6 @@ func (c Config) Normalize() (Config, error) {
 	// neither a query nor a fragment.
 	if parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.ContainsAny(c.UpstreamURL, "?#") {
 		return c, fmt.Errorf("upstream URL must not contain a query or fragment: %q", c.UpstreamURL)
-	}
-
-	if c.Profile == "" {
-		c.Profile = ProfileGateway
-	}
-	switch c.Profile {
-	case ProfileGateway, ProfileDirect:
-	default:
-		return c, fmt.Errorf("unsupported profile %q: must be %q or %q", c.Profile, ProfileGateway, ProfileDirect)
 	}
 
 	if c.RequestTimeout <= 0 {
