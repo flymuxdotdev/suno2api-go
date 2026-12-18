@@ -7,24 +7,17 @@ import (
 	"net"
 	stdhttp "net/http"
 	"os"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
-	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 	"github.com/flymuxdotdev/suno2api-go/internal/server"
 
 	"github.com/go-kratos/kratos/contrib/otel/v3/tracing"
 	"github.com/go-kratos/kratos/v3"
-	"github.com/go-kratos/kratos/v3/config"
-	"github.com/go-kratos/kratos/v3/config/env"
-	"github.com/go-kratos/kratos/v3/config/file"
 	"github.com/go-kratos/kratos/v3/log"
 	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/go-kratos/kratos/v3/transport/http"
-	"google.golang.org/protobuf/reflect/protoreflect"
 
 	_ "go.uber.org/automaxprocs"
 )
@@ -44,9 +37,9 @@ var (
 )
 
 func init() {
-	flag.StringVar(&flagconf, "conf", "../../configs", "config path, eg: -conf config.yaml")
+	flag.StringVar(&flagconf, "conf", "", "config file or directory path (default: auto-discover or built-in defaults)")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [command]\n\nCommands:\n  (none)            run the server\n  migrate           apply pending database migrations and exit\n  create-superuser  create a super administrator (prompts; or SUPERUSER_EMAIL / SUPERUSER_PASSWORD)\n\nFlags:\n", os.Args[0])
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags] [command]\n\nCommands:\n  (none)            run the server\n  migrate           apply pending database migrations and exit\n  create-superuser  create a super administrator (prompts; or SUPERUSER_EMAIL / SUPERUSER_PASSWORD)\n  healthcheck       check local HTTP /api/health endpoint and exit\n\nFlags:\n", os.Args[0])
 		flag.PrintDefaults()
 	}
 }
@@ -73,165 +66,6 @@ func newApp(logger *slog.Logger, hs *http.Server, metrics *server.Metrics, worke
 		kratos.StopTimeout(stopTimeout),
 		kratos.Server(servers...),
 	)
-}
-
-var configPlaceholderRegexp = regexp.MustCompile(`\$\{([^}]+)\}`)
-
-// newBootstrapResolver expands ${VAR:default} placeholders and converts scalar
-// values strictly according to the target protobuf field's kind. Unlike Kratos'
-// WithResolveActualTypes(true), string fields (secrets, passwords, API keys)
-// are never coerced into numbers/booleans and never have surrounding quotes
-// stripped.
-func newBootstrapResolver(rootDesc protoreflect.MessageDescriptor) config.Resolver {
-	return func(input map[string]any) error {
-		resolveMap(input, input, rootDesc)
-		return nil
-	}
-}
-
-func resolveMap(root, sub map[string]any, desc protoreflect.MessageDescriptor) {
-	for k, v := range sub {
-		var fd protoreflect.FieldDescriptor
-		if desc != nil {
-			fd = desc.Fields().ByName(protoreflect.Name(k))
-			if fd == nil {
-				fd = desc.Fields().ByJSONName(k)
-			}
-		}
-		switch vt := v.(type) {
-		case string:
-			expanded := expandPlaceholders(vt, root)
-			sub[k] = coerceForField(expanded, fd)
-		case map[string]any:
-			var childDesc protoreflect.MessageDescriptor
-			if fd != nil && fd.Kind() == protoreflect.MessageKind {
-				childDesc = fd.Message()
-			}
-			resolveMap(root, vt, childDesc)
-		case []any:
-			var elemDesc protoreflect.MessageDescriptor
-			if fd != nil && fd.Kind() == protoreflect.MessageKind {
-				elemDesc = fd.Message()
-			}
-			for i, item := range vt {
-				switch it := item.(type) {
-				case string:
-					expanded := expandPlaceholders(it, root)
-					vt[i] = coerceForField(expanded, fd)
-				case map[string]any:
-					resolveMap(root, it, elemDesc)
-				}
-			}
-			sub[k] = vt
-		}
-	}
-}
-
-func expandPlaceholders(s string, root map[string]any) string {
-	return configPlaceholderRegexp.ReplaceAllStringFunc(s, func(match string) string {
-		inner := match[2 : len(match)-1]
-		name, defVal, hasDef := strings.Cut(inner, ":")
-		name = strings.TrimSpace(name)
-		if v, ok := lookupConfigValue(root, name); ok {
-			return v
-		}
-		if hasDef {
-			return defVal
-		}
-		return ""
-	})
-}
-
-func lookupConfigValue(root map[string]any, name string) (string, bool) {
-	if raw, ok := root[name]; ok {
-		return scalarToString(raw)
-	}
-	parts := strings.Split(name, ".")
-	cur := root
-	for i, p := range parts {
-		raw, ok := cur[p]
-		if !ok {
-			return "", false
-		}
-		if i == len(parts)-1 {
-			return scalarToString(raw)
-		}
-		next, ok := raw.(map[string]any)
-		if !ok {
-			return "", false
-		}
-		cur = next
-	}
-	return "", false
-}
-
-func scalarToString(v any) (string, bool) {
-	switch t := v.(type) {
-	case string:
-		return t, true
-	case []byte:
-		return string(t), true
-	case bool:
-		return strconv.FormatBool(t), true
-	case int:
-		return strconv.Itoa(t), true
-	case int64:
-		return strconv.FormatInt(t, 10), true
-	case float64:
-		return strconv.FormatFloat(t, 'f', -1, 64), true
-	default:
-		return "", false
-	}
-}
-
-func coerceForField(s string, fd protoreflect.FieldDescriptor) any {
-	if fd == nil {
-		return s
-	}
-	switch fd.Kind() {
-	case protoreflect.BoolKind:
-		if b, err := strconv.ParseBool(strings.TrimSpace(s)); err == nil {
-			return b
-		}
-	case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind,
-		protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
-		if i, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64); err == nil {
-			return i
-		}
-	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind,
-		protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
-		if u, err := strconv.ParseUint(strings.TrimSpace(s), 10, 64); err == nil {
-			return u
-		}
-	case protoreflect.FloatKind, protoreflect.DoubleKind:
-		if f, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil {
-			return f
-		}
-	}
-	return s
-}
-
-// loadConfig reads the config files under path, with every SUNO2API_*
-// variable over them, into a Bootstrap. What it returns releases the
-// config's resources.
-func loadConfig(path string) (*conf.Bootstrap, func(), error) {
-	c := config.New(
-		config.WithSource(
-			file.NewSource(path),
-			env.NewSource("SUNO2API_"),
-		),
-		config.WithResolver(newBootstrapResolver(new(conf.Bootstrap).ProtoReflect().Descriptor())),
-	)
-	if err := c.Load(); err != nil {
-		c.Close()
-		return nil, nil, err
-	}
-	var bc conf.Bootstrap
-	if err := c.Scan(&bc); err != nil {
-		c.Close()
-		return nil, nil, err
-	}
-	return &bc, func() { c.Close() }, nil
 }
 
 func runHealthcheck() error {
@@ -279,11 +113,14 @@ func main() {
 		slog.String("service.version", Version),
 	)
 	log.SetDefault(logger)
-	bc, closeConfig, err := loadConfig(flagconf)
+	exePath, _ := os.Executable()
+	bc, confSource, closeConfig, err := loadBootstrapConfig(flagconf, exePath)
 	if err != nil {
-		panic(err)
+		log.Error("failed to load configuration", "err", err)
+		os.Exit(1)
 	}
 	defer closeConfig()
+	log.Info("configuration loaded", "source", confSource)
 
 	switch cmd := flag.Arg(0); cmd {
 	case "":

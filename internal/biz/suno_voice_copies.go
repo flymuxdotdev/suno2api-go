@@ -36,7 +36,12 @@ const (
 	// voiceReasonNotRebuildable: no copy can be used and the cloning
 	// provider is not configured to make one.
 	voiceReasonNotRebuildable = "cloning_unavailable"
+	// voiceReasonSettingsError: voice rebuilding settings could not be read
+	// right now; treated as transient rather than permanently unrebuildable.
+	voiceReasonSettingsError = "voice_settings_unavailable"
 )
+
+const voiceNotRebuildableClientMsg = "No usable voice copy in this group. Restore the owning account or enable voice rebuilding."
 
 // voiceTouchInterval is how often at most a voice's use is written.
 const voiceTouchInterval = time.Hour
@@ -221,10 +226,13 @@ func (uc *SunoVoiceUsecase) ResolveVoice(ctx context.Context, groupID *uuid.UUID
 		return res, nil
 	}
 
-	if !uc.Rebuildable(ctx) {
+	rebuildable, settingsErr := uc.rebuildableState(ctx)
+	if !rebuildable {
 		reason := voiceReasonNotRebuildable
 		if len(g.cooling) > 0 {
 			reason = voiceReasonCoolingDown
+		} else if settingsErr != nil {
+			reason = voiceReasonSettingsError
 		}
 		return &VoiceResolution{Waiting: true, Reason: reason}, nil
 	}
@@ -371,7 +379,9 @@ func voiceWaitMessage(reason, model string) string {
 	case voiceReasonModelUnsupported:
 		return "the voice is being moved to an account that supports model " + model
 	case voiceReasonNotRebuildable:
-		return "the voice has no usable account and voice cloning is not configured to rebuild it"
+		return voiceNotRebuildableClientMsg
+	case voiceReasonSettingsError:
+		return "voice rebuilding settings could not be read; retrying"
 	default:
 		return "the voice is being restored on an account of the key's group"
 	}
@@ -397,7 +407,8 @@ func (uc *SunoVoiceUsecase) SubmitCandidates(ctx context.Context, groupID *uuid.
 			return nil, UsageErrUpstreamError, trimErr(err.Error()), true
 		}
 	case len(resolution.Candidates) == 0:
-		return nil, UsageErrNoAccount, voiceWaitMessage(resolution.Reason, firstNonEmpty(requestedModel, requiredModel)), true
+		retryable := resolution.Reason != voiceReasonNotRebuildable
+		return nil, UsageErrNoAccount, voiceWaitMessage(resolution.Reason, firstNonEmpty(requestedModel, requiredModel)), retryable
 	}
 	req.VoicePersonas = resolution.Personas()
 	out := make([]*SunoAccount, len(resolution.Candidates))

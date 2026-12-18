@@ -1,8 +1,11 @@
-# Suno2API bootstrap configuration. This file is built into the image; override
-# any ${NAME:default} below with the environment variable SUNO2API_NAME, e.g.
-#   SUNO2API_REDIS_ADDR=redis:6379  SUNO2API_AUTH_SECRET_KEY=...
+# Suno2API bootstrap configuration. This file is embedded in the binary and
+# built into the image; override any ${NAME:default} below with the environment
+# variable SUNO2API_NAME, e.g.
+#   SUNO2API_DATABASE_SOURCE=postgres://...  SUNO2API_REDIS_ADDR=redis:6379
+#   SUNO2API_AUTH_SECRET_KEY=...
 # Durations are written in seconds ("30s", "0.5s", "3600s"). Lists are
-# comma-separated. The defaults suit local development (`make dev-up`).
+# comma-separated. Defaults run a zero-config single-host stack under ./data/
+# (SQLite, DB-backed jobs & sessions, local filesystem media, auto secret.key).
 #
 # Runtime settings (public URL, session/token TTLs, Swagger docs, SSO, SMTP,
 # Captcha, Object Storage, Voice Cloning, and Suno gateway tuning) are managed
@@ -41,20 +44,23 @@ server:
     path: ${METRICS_PATH:/metrics}
 data:
   database:
-    driver: ${DATABASE_DRIVER:postgres}
-    source: ${DATABASE_SOURCE:postgres://suno2api:suno2api@127.0.0.1:25432/suno2api?sslmode=disable}
+    # postgres or sqlite. Leave empty to infer from source.
+    driver: ${DATABASE_DRIVER:}
+    # SQLite file path (default single-host) or PostgreSQL DSN.
+    source: ${DATABASE_SOURCE:./data/suno2api.db}
     # Log every SQL statement. Development only.
     debug: ${DATABASE_DEBUG:false}
     # Apply pending migrations on startup (safe with several instances).
     # Turn off to run `server migrate` as a separate deploy step.
     auto_migrate: ${DATABASE_AUTO_MIGRATE:true}
   storage:
-    local_dir: ${STORAGE_LOCAL_DIR:}
+    # Local filesystem media root used when no cloud object storage is enabled.
+    local_dir: ${STORAGE_LOCAL_DIR:./data/media}
   redis:
     # standalone, sentinel or cluster.
     mode: ${REDIS_MODE:standalone}
-    # standalone: set SUNO2API_REDIS_ADDR to an empty string for single-process state and DB jobs.
-    addr: ${REDIS_ADDR:127.0.0.1:26379}
+    # standalone: host:port. Leave empty for single-host memory state and DB jobs.
+    addr: ${REDIS_ADDR:}
     # sentinel: the sentinels; cluster: some of the nodes. Comma-separated.
     addrs: ["${REDIS_ADDRS:}"]
     # sentinel: name of the monitored master.
@@ -70,11 +76,11 @@ data:
     read_timeout: ${REDIS_READ_TIMEOUT:3s}
     write_timeout: ${REDIS_WRITE_TIMEOUT:3s}
 auth:
-  # Required, no default: 32+ random bytes (`openssl rand -base64 48`).
-  # Encrypts secrets stored in the database; the same on every replica.
-  # `make run` sets a development value.
+  # Optional for single-host runs: when empty, a 32-byte random key is generated
+  # once and persisted at secret_key_file. For multi-replica deployments, set
+  # SUNO2API_AUTH_SECRET_KEY (`openssl rand -base64 48`) identically everywhere.
   secret_key: ${AUTH_SECRET_KEY:}
-  secret_key_file: ${AUTH_SECRET_KEY_FILE:}
+  secret_key_file: ${AUTH_SECRET_KEY_FILE:./data/secret.key}
   # true wherever the console is served over HTTPS.
   cookie_secure: ${AUTH_COOKIE_SECURE:false}
   session_cookie_name: ${AUTH_SESSION_COOKIE_NAME:suno2api_session}

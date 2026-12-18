@@ -427,11 +427,14 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	// read never reaches an upstream account, and it is the only way to work
 	// with voices.
 	if route.VoiceStep != "" {
-		if uc.voices == nil || !uc.voices.Enabled(ctx) {
+		if uc.voices == nil {
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
 		if route.VoiceStep == VoiceStepGetVoice {
 			return uc.voices.GetVoice(ctx, reqID, route.AffinityID)
+		}
+		if !uc.voices.Enabled(ctx) {
+			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
 	}
 
@@ -541,14 +544,18 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		candidates = voiceState.candidates
 	case route.AffinityType == SunoResourceVoice:
 		// A voice_id names a gateway voice, not an upstream resource: the
-		// voice usecase knows which account implements it now.
-		if uc.voices == nil || !uc.voices.Enabled(ctx) {
+		// voice usecase knows which account implements it now. Resolving an
+		// existing copy does not require an audio converter or external cloner.
+		if uc.voices == nil {
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
 		}
 		resolution, verr := uc.voices.ResolveVoice(ctx, key.GroupID, route.AffinityID, route.RequiredModel, route.Model)
-		// A voice with no usable copy does not hold up an async generation:
-		// the submit task waits for one, up to the voice wait timeout.
+		// A voice with no usable copy does not hold up an async generation when
+		// it can cool down or be rebuilt: the submit task waits for one, up to
+		// the voice wait timeout. When rebuilding is disabled and no copy is
+		// cooling down, fail immediately with 409 voice_unavailable.
 		if verr == nil && len(resolution.Candidates) == 0 &&
+			resolution.Reason != voiceReasonNotRebuildable &&
 			route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
 			break
 		}
@@ -564,6 +571,8 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 					return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
 				}
 				msg = failed.Error()
+			case resolution != nil && resolution.Reason == voiceReasonNotRebuildable:
+				status, code, msg = http.StatusConflict, "voice_unavailable", voiceNotRebuildableClientMsg
 			default:
 				// Only without the async pipeline: the client retries.
 				status, code = http.StatusServiceUnavailable, "account_unavailable"

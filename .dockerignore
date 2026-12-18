@@ -1,6 +1,7 @@
 .git
 .claude
 bin
+/data/
 webui/node_modules
 internal/server/webui/dist
 **/*.log

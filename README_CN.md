@@ -55,10 +55,10 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 - **账号调度与故障转移** — 支持优先级与均衡调度、单账号独立代理绑定（HTTP/HTTPS/SOCKS5）、三维度账号冷却（故障/限流、积分、独立 WAV 下载配额），以及资源亲和路由（后续操作自动路由回原账号）。
 - **统一 `/v0/` 数据面与 `Suno-API` 协议兼容** — 提供统一的 `/v0/` 风格异步 REST API，涵盖音乐生成、翻唱（Cover）、续写（Extension）、完整歌曲、局部重绘（Infill）、混音（Mashup）、加人声（Add Vocals）、加伴奏（Add Instrumental）、分轨（Stems）、MIDI 转录、歌词生成、风格扩写、音频波形与分析、歌词对齐、无损/转码 WAV 下载（兼容外部迁移 clip ID）、音效（Sounds）、语音（Speech）、音频/MIDI 上传及音色克隆（支持录音录入与从生成歌曲提取）；同时内置 [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 兼容协议（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）及全局模型映射。
 - **独立 MCP Server** — 内置无状态 **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) 服务（[`cmd/mcp`](cmd/mcp)），提供多达 29 个 Suno 工具（音乐生成、翻唱、续写、分轨、MIDI、歌词、波形与分析、文件上传、音色克隆及阻塞式 `task-wait`），可直接接入 Claude Code、Cursor 等任意 MCP 客户端，详见 [MCP Server](#mcp-server)。
-- **异步媒体管线与对象存储** — 基于 Asynq 后台队列实现非阻塞生成；生成的音频与封面自动转存至任意 S3 兼容对象存储（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等），通过预签名 URL 分发。
-- **跨账号音色克隆** — 网关独立维护 `voice_id`（支持录音验证创建或通过 `/v0/voices/from-audio` 从生成歌曲提取），当原上游账号不可用时，可自动将音色重建至其他健康账号，无需客户端重新录制。重建时由「系统设置 → 音色克隆」配置的克隆服务商读出 Suno 验证短语，可选火山引擎（豆包）或 SiliconFlow（IndexTTS-2，请求内克隆、不在服务商侧保留音色、不需要样本的文字转写；目前克隆中/英两种语言，其他语种登记的音色在重建时改用英文短语（音色与语言无关）；默认使用国际站 `api.siliconflow.com`，国内站账号可在设置中改端点）；每次重建只按一条短语计费。
+- **异步媒体管线与灵活存储** — 支持内置数据库异步任务队列（免 Redis）及多副本 Asynq + Redis 模式；生成的音频与封面默认写入本地文件系统存储（签名 `/media/*` 分发，与 S3 Key 保持纯净 1:1 映射），也可随时在后台热切换至任意 S3 兼容对象存储（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS、UCloud US3、七牛云 Kodo 等）。
+- **音色克隆与跨账号自动重建** — 单账号音色录入（`GET /v0/voices/phrase`、`POST /v0/voices`、`POST /v0/voices/from-audio`）无需外部 TTS API 即可开箱使用；如需在原上游账号不可用时自动跨账号重建，可在「系统设置 → 音色克隆」中启用火山引擎（豆包）、SiliconFlow（IndexTTS-2）或自托管 **OpenAI 兼容** `/audio/speech` TTS 服务（需支持 `references[].audio` data URI 扩展，支持 HTTP/HTTPS、本机回环或私网地址，API Key 可选）。
 - **客户端 API Key 管理** — 支持签发、分组、轮换、启停客户端 API Key，提供每个 Key 的调用统计、逐请求的用量日志与重试链路追踪。网关不向客户计费，Key 没有配额。
-- **多副本部署** — 无状态 API 节点搭配 PostgreSQL 与 Redis（支持 Standalone、Sentinel、Cluster 三种模式），内置分布式刷新锁与定时任务去重。
+- **零配置单机到多副本平滑演进** — 默认单二进制或单容器零配置开箱即用（内置纯 Go SQLite、DB 会话与异步队列、本地文件系统媒体、自动持久化 `secret.key`）；需要水平扩展时，可按需正交接入 PostgreSQL、Redis（Standalone / Sentinel / Cluster）与 S3 对象存储。
 - **管理控制台与权限体系** — 内置 React 19 管理后台，支持基于角色的权限控制（RBAC）、OpenID Connect (OIDC) 单点登录、Prometheus 指标监控（`/metrics`）与鉴权 Swagger 文档（`/swagger`）。
 
 ## 界面预览
@@ -96,9 +96,9 @@ Suno2API 是一个自托管、支持多副本水平扩展的 Suno API 网关平�
 |------|----------|
 | 后端 | Go 1.26, Kratos v3, Ent, Asynq |
 | 前端 | React 19, Vite, TanStack Router / Query, shadcn/ui, Tailwind CSS v4 |
-| 数据库 | PostgreSQL 15+（Atlas / Goose 版本化迁移） |
-| 缓存与队列 | Redis 7+（Standalone / Sentinel / Cluster） |
-| 对象存储 | 任意 S3 兼容存储（RustFS、MinIO、AWS S3、R2、OSS、COS） |
+| 数据库 | SQLite（纯 Go，零配置默认）或 PostgreSQL 15+（Atlas / Goose 版本化迁移） |
+| 缓存与队列 | 内置 DB 会话与任务队列（默认）或 Redis 7+（Standalone / Sentinel / Cluster） |
+| 对象存储 | 本地文件系统（签名 `/media/*`，默认）或任意 S3 兼容存储（RustFS、MinIO、AWS S3、R2、OSS、COS、UCloud US3、七牛云 Kodo） |
 | MCP 服务 | 无状态 Streamable HTTP（`modelcontextprotocol/go-sdk`），30 个 Suno 工具 |
 
 ---
@@ -179,7 +179,41 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 
 ## 部署指南
 
-用 Docker Compose 快速启动：
+### 零配置单机快速上手（单二进制 / 单容器）
+
+无需部署 PostgreSQL、Redis 或 S3，直接运行即可自动在 `./data/` 下持久化 SQLite 数据库、媒体文件与自动生成的 `secret.key`：
+
+**单二进制运行**（从 [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) 下载）：
+
+```bash
+./server create-superuser   # 创建初始超级管理员
+./server                    # 零参数启动，默认监听 http://localhost:8000
+```
+
+**单容器 `docker run` 一键启动：**
+
+```bash
+# 1. 创建初始超级管理员
+docker run --rm -it \
+  -v suno2api_data:/app/data \
+  ghcr.io/flymuxdotdev/suno2api-go:latest \
+  ./server create-superuser
+
+# 2. 启动服务（数据库、媒体与 secret.key 自动持久化在 /app/data；
+#    --stop-timeout 240 覆盖默认 200s 优雅排空期）
+docker run -d --name suno2api \
+  --restart unless-stopped \
+  --stop-timeout 240 \
+  -p 8000:8000 \
+  -v suno2api_data:/app/data \
+  ghcr.io/flymuxdotdev/suno2api-go:latest
+```
+
+打开 `http://<服务器地址>:8000` 登录即可使用（本地媒体存储默认生效）；后续可按需独立升级为 PostgreSQL、Redis 或云端 S3 对象存储。
+
+### 生产 / 多副本部署（Docker Compose）
+
+用 Docker Compose 快速启动（PostgreSQL + Redis + 可选 RustFS S3）：
 
 ```bash
 git clone https://github.com/flymuxdotdev/suno2api-go.git

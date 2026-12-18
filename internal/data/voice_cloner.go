@@ -196,6 +196,13 @@ func (voiceClonerFactory) Providers() []biz.VoiceProviderInfo {
 			Models:    []string{siliconflowDefaultModel, "FunAudioLLM/CosyVoice2-0.5B"},
 			Languages: siliconflowLanguageCodes(),
 		},
+		{
+			ID:              biz.VoiceProviderOpenAICompatible,
+			Languages:       []string{"*"},
+			CustomModel:     true,
+			OptionalAPIKey:  true,
+			RequiresBaseURL: true,
+		},
 	}
 }
 
@@ -209,6 +216,8 @@ func (voiceClonerFactory) Build(cfg biz.VoiceConfig) (biz.VoiceCloner, error) {
 		return NewVolcengineVoiceCloner(cfg.APIKey, cfg.BaseURL, cfg.Timeout), nil
 	case biz.VoiceProviderSiliconFlow:
 		return NewSiliconFlowVoiceCloner(cfg.APIKey, cfg.BaseURL, cfg.Model, cfg.Timeout), nil
+	case biz.VoiceProviderOpenAICompatible:
+		return NewOpenAICompatibleVoiceCloner(cfg.APIKey, cfg.BaseURL, cfg.Model, cfg.Timeout), nil
 	}
 	return nil, fmt.Errorf("voice provider %q is not supported", provider)
 }

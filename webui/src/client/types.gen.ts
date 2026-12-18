@@ -623,6 +623,18 @@ export type VoiceProvider = {
     id: string;
     models: Array<string>;
     languages: Array<string>;
+    /**
+     * Whether the provider accepts a free-form model name instead of a fixed list.
+     */
+    customModel: boolean;
+    /**
+     * Whether api_key may be left empty when enabled or tested.
+     */
+    optionalApiKey: boolean;
+    /**
+     * Whether base_url must be provided (no built-in default endpoint).
+     */
+    requiresBaseUrl: boolean;
 };
 
 export type VoiceSettings = {

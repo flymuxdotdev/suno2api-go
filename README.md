@@ -55,10 +55,10 @@ Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a si
 - **Account Scheduling & Failover** — Priority and balanced selection, per-account proxy binding (HTTP/HTTPS/SOCKS5), three-dimensional cooldowns (fault/rate-limit, credits, and independent WAV download quota), and resource affinity routing so follow-up operations stay on the owning account.
 - **Unified `/v0/` Data Plane & `Suno-API` Compatibility** — Clean `/v0/`-style REST API covering music generation, covers, extensions, full-song, infill, mashups, add vocals, add instrumental, stems, MIDI transcription, lyrics generation, style upsampling, audio waveform & analysis, lyrics alignment, lossless/transcoded WAV downloads (including external migrated clip IDs), sounds, speech, audio/MIDI uploads, and voice cloning (from recordings or generated clips). Also provides a built-in [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) compatible layer (`/suno/submit/{action}`, `/suno/fetch`, `/suno/fetch/{id}`) with gateway-wide global model mapping.
 - **Standalone MCP Server** — Stateless **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) server ([`cmd/mcp`](cmd/mcp)) exposing up to 29 Suno tools (generation, covers, extensions, stems, MIDI, lyrics, waveform/analysis, uploads, voice cloning, and blocking `task-wait`) for Claude Code, Cursor, and any MCP client — see [MCP Server](#mcp-server).
-- **Async Clip Pipeline & Object Storage** — Non-blocking generation powered by Asynq background workers; generated audio and cover art are ingested into any S3-compatible object store (RustFS, MinIO, AWS S3, Cloudflare R2, OSS, COS) and served via presigned URLs.
-- **Account-Independent Voice Cloning** — Gateway-managed voice IDs (from verified recordings or extracted from generated clips via `/v0/voices/from-audio`) outlive individual upstream accounts and automatically rebuild onto another healthy account when the original account becomes unavailable. The cloning provider configured under **System Settings → Voice Cloning** reads Suno's verification phrase for a rebuild: Volcengine (Doubao) or SiliconFlow (IndexTTS-2, cloned in-request with nothing kept on the provider's side and no transcript of the sample wanted; it clones in zh and en, and a voice recorded in another language is rebuilt with an English phrase, since a voice is its timbre whatever was said; the international endpoint `api.siliconflow.com` by default, changeable for a `.cn` account). Each rebuild is billed for one phrase.
+- **Async Clip Pipeline & Flexible Media Storage** — Non-blocking generation backed by an embedded database job queue (zero Redis required) or Asynq + Redis for multi-replica scale; generated audio and cover art default to built-in local filesystem storage (`/media/*` signed URLs, 1:1 key mirror with S3) and can hot-switch anytime to any S3-compatible object store (RustFS, MinIO, AWS S3, Cloudflare R2, OSS, COS, UCloud US3, Qiniu Kodo).
+- **Voice Cloning & Account-Independent Rebuilding** — Single-account voice enrolment (`GET /v0/voices/phrase`, `POST /v0/voices`, `POST /v0/voices/from-audio`) works out of the box with no external TTS API required. For automatic cross-account rebuilding when an upstream account becomes unavailable, configure **System Settings → Voice Cloning** with Volcengine (Doubao), SiliconFlow (IndexTTS-2), or a self-hosted **OpenAI-compatible** `/audio/speech` TTS server that supports the `references[].audio` data URI extension (HTTP/HTTPS, localhost, or private LAN endpoints with optional API key).
 - **Client API Keys** — Issue, group, rotate, enable, and disable client API keys, with per-key call statistics, per-request usage logs and attempt-level tracing. The gateway charges no client: keys have no quotas.
-- **Multi-Replica Ready** — Horizontally scalable stateless API instances backed by PostgreSQL and Redis (Standalone, Sentinel, or Cluster), with distributed refresh locks and deduplicated periodic tasks.
+- **Zero-Config Single Host to Multi-Replica Ready** — Runs out of the box as a single static binary or single Docker container (embedded SQLite, DB-backed sessions & jobs, local media storage, auto-persisted `secret.key`), and scales horizontally by plugging in PostgreSQL, Redis (Standalone, Sentinel, or Cluster), and S3-compatible object storage orthogonally.
 - **Admin Console & IAM** — Embedded React 19 management console with role-based permissions (RBAC), OpenID Connect (OIDC) SSO, Prometheus metrics (`/metrics`), and authenticated Swagger UI (`/swagger`).
 
 ## Screenshots
@@ -96,9 +96,9 @@ Suno2API is a self-hosted, multi-replica API gateway for Suno. Clients call a si
 |-----------|------------|
 | Backend | Go 1.26, Kratos v3, Ent, Asynq |
 | Frontend | React 19, Vite, TanStack Router / Query, shadcn/ui, Tailwind CSS v4 |
-| Database | PostgreSQL 15+ (versioned Atlas / Goose migrations) |
-| Cache / Queue | Redis 7+ (Standalone / Sentinel / Cluster) |
-| Object Storage | S3-compatible (RustFS, MinIO, AWS S3, R2, OSS, COS) |
+| Database | SQLite (pure Go, zero-config default) or PostgreSQL 15+ (versioned Atlas / Goose migrations) |
+| Cache / Queue | Embedded DB jobs & sessions (default) or Redis 7+ (Standalone / Sentinel / Cluster) |
+| Object Storage | Local filesystem (`/media/*` signed URLs, default) or S3-compatible (RustFS, MinIO, AWS S3, R2, OSS, COS, UCloud US3, Qiniu Kodo) |
 | MCP Server | Stateless Streamable HTTP (`modelcontextprotocol/go-sdk`), 30 Suno tools |
 
 ---
@@ -179,7 +179,41 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 
 ## Deployment
 
-Quick start with Docker Compose:
+### Zero-Config Single Host (Single Binary or Single Container)
+
+Suno2API runs out of the box with no external PostgreSQL, Redis, or S3 required — state, SQLite database, local media, and the auto-generated `secret.key` are persisted automatically under `./data/`:
+
+**Single binary** (download from [GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases)):
+
+```bash
+./server create-superuser   # create the initial super administrator
+./server                    # starts on http://localhost:8000 using built-in defaults
+```
+
+**Single Docker container:**
+
+```bash
+# 1. Create the initial super administrator
+docker run --rm -it \
+  -v suno2api_data:/app/data \
+  ghcr.io/flymuxdotdev/suno2api-go:latest \
+  ./server create-superuser
+
+# 2. Start Suno2API (persists DB, media, and secret.key in /app/data;
+#    --stop-timeout 240 outlasts the 200s graceful worker drain)
+docker run -d --name suno2api \
+  --restart unless-stopped \
+  --stop-timeout 240 \
+  -p 8000:8000 \
+  -v suno2api_data:/app/data \
+  ghcr.io/flymuxdotdev/suno2api-go:latest
+```
+
+Sign in at `http://<your-host>:8000` — local filesystem media storage is active immediately, and you can upgrade any component independently (PostgreSQL, Redis, or S3-compatible object storage) whenever you need multi-replica scale.
+
+### Production / Multi-Replica (Docker Compose)
+
+Quick start with Docker Compose (PostgreSQL + Redis + optional RustFS S3):
 
 ```bash
 git clone https://github.com/flymuxdotdev/suno2api-go.git

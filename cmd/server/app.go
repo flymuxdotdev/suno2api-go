@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"log/slog"
+	"net"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/flymuxdotdev/suno2api-go/internal/conf"
@@ -11,6 +16,7 @@ import (
 	"github.com/flymuxdotdev/suno2api-go/internal/service"
 
 	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/log"
 )
 
 // buildApp explicitly assembles all layers (data -> biz -> service -> server)
@@ -18,6 +24,15 @@ import (
 func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd *conf.Update, build biz.BuildInfo, logger *slog.Logger) (*kratos.App, func(), error) {
 	d, cleanupData, err := data.NewData(confData)
 	if err != nil {
+		return nil, nil, err
+	}
+
+	settingRepo := data.NewSettingRepo(d)
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelStartup()
+	auth, secretSource, err := resolveAndVerifyAuthSecret(startupCtx, auth, settingRepo, d.HasEncryptedSecrets)
+	if err != nil {
+		cleanupData()
 		return nil, nil, err
 	}
 
@@ -47,7 +62,6 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 	// Data repositories & external clients.
 	userRepo := data.NewUserRepo(d)
 	roleRepo := data.NewRoleRepo(d)
-	settingRepo := data.NewSettingRepo(d)
 	authStateRepo := data.NewAuthStateRepo(d)
 	adminAPIKeyRepo := data.NewAdminAPIKeyRepo(d)
 	healthRepo := data.NewHealthRepo(d)
@@ -200,11 +214,40 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 		return nil, nil, err
 	}
 
+	log.Info("suno2api runtime components initialized",
+		"db_dialect", d.Dialect(),
+		"redis_enabled", data.RedisClient(d) != nil,
+		"local_storage_dir", localStorageDir,
+		"secret_key_source", secretSource,
+		"http_addr", confServer.GetHttp().GetAddr(),
+	)
+	if _, totalUsers, uerr := userRepo.List(startupCtx, biz.UserFilter{Limit: 1}); uerr == nil && totalUsers == 0 {
+		log.Info("no users exist yet; create the first super administrator before signing in",
+			"console_url", localConsoleURL(confServer.GetHttp().GetAddr()),
+			"command", fmt.Sprintf("%s create-superuser", os.Args[0]),
+		)
+	}
+
 	app := newApp(logger, httpServer, metrics, worker)
 	return app, func() {
 		cleanupMetrics()
 		cleanupData()
 	}, nil
+}
+
+func localConsoleURL(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return "http://localhost:8000"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "http://" + addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // buildUsers assembles only the user usecase for the create-superuser CLI command.

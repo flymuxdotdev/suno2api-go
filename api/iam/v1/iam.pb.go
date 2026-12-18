@@ -2844,12 +2844,18 @@ func (x *MailTestResult) GetError() string {
 // stored in the settings, the models it clones with, and the languages
 // (zh, en, ...) it clones in.
 type VoiceProvider struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Models        []string               `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
-	Languages     []string               `protobuf:"bytes,3,rep,name=languages,proto3" json:"languages,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Models    []string               `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
+	Languages []string               `protobuf:"bytes,3,rep,name=languages,proto3" json:"languages,omitempty"`
+	// Whether the provider accepts a free-form model name instead of a fixed list.
+	CustomModel bool `protobuf:"varint,4,opt,name=custom_model,json=customModel,proto3" json:"custom_model,omitempty"`
+	// Whether api_key may be left empty when enabled or tested.
+	OptionalApiKey bool `protobuf:"varint,5,opt,name=optional_api_key,json=optionalApiKey,proto3" json:"optional_api_key,omitempty"`
+	// Whether base_url must be provided (no built-in default endpoint).
+	RequiresBaseUrl bool `protobuf:"varint,6,opt,name=requires_base_url,json=requiresBaseUrl,proto3" json:"requires_base_url,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *VoiceProvider) Reset() {
@@ -2901,6 +2907,27 @@ func (x *VoiceProvider) GetLanguages() []string {
 		return x.Languages
 	}
 	return nil
+}
+
+func (x *VoiceProvider) GetCustomModel() bool {
+	if x != nil {
+		return x.CustomModel
+	}
+	return false
+}
+
+func (x *VoiceProvider) GetOptionalApiKey() bool {
+	if x != nil {
+		return x.OptionalApiKey
+	}
+	return false
+}
+
+func (x *VoiceProvider) GetRequiresBaseUrl() bool {
+	if x != nil {
+		return x.RequiresBaseUrl
+	}
+	return false
 }
 
 type VoiceSettings struct {
@@ -4403,11 +4430,14 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\x02to\x18\x02 \x01(\tR\x02to\x12\x1d\n" +
 	"\n" +
 	"latency_ms\x18\x03 \x01(\x03R\tlatencyMs\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"U\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\xce\x01\n" +
 	"\rVoiceProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06models\x18\x02 \x03(\tR\x06models\x12\x1c\n" +
-	"\tlanguages\x18\x03 \x03(\tR\tlanguages\"\xc6\x02\n" +
+	"\tlanguages\x18\x03 \x03(\tR\tlanguages\x12!\n" +
+	"\fcustom_model\x18\x04 \x01(\bR\vcustomModel\x12(\n" +
+	"\x10optional_api_key\x18\x05 \x01(\bR\x0eoptionalApiKey\x12*\n" +
+	"\x11requires_base_url\x18\x06 \x01(\bR\x0frequiresBaseUrl\"\xc6\x02\n" +
 	"\rVoiceSettings\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x19\n" +

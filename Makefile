@@ -1,9 +1,6 @@
 GOHOSTOS:=$(shell go env GOHOSTOS)
 GOPATH:=$(shell go env GOPATH)
 VERSION=$(shell git describe --tags --always --dirty)
-# auth.secret_key has no default; local runs use this unless the
-# environment already sets SUNO2API_AUTH_SECRET_KEY. Development only.
-export SUNO2API_AUTH_SECRET_KEY ?= dev-only-insecure-secret-key-change-me-0000
 # Voice cloning decodes the AAC that phones record, and go-mediatoolkit
 # keeps its AAC decoders behind a build tag. Every build and test here
 # carries it; a build without it still runs, but refuses M4A, MP4 and ADTS

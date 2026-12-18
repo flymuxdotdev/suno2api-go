@@ -244,7 +244,8 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			}
 			return uc.settleVoiceFromAudioSuccess(ctx, p, existingVoice, boundAcc, attempts)
 		}
-		if uc.Rebuildable(ctx) {
+		rebuildable, settingsErr := uc.rebuildableState(ctx)
+		if rebuildable {
 			boundInst, bindAttempts, busy, bindErr := uc.bindVoiceFromAudioWithLease(ctx, existingVoice, SunoVoiceBindPayload{
 				VoiceID:    existingVoice.ID,
 				GroupID:    p.GroupID,
@@ -282,7 +283,14 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 			}
 			return uc.settleVoiceFromAudioSuccess(ctx, p, existingVoice, boundAcc, attempts)
 		}
-		uc.failVoiceFromAudioTask(ctx, p, attempts, nil, UsageErrNoAccount, ClipErrStageUpstream, "voice has no ready upstream instance")
+		if settingsErr != nil {
+			if uc.requeueVoiceFromAudio(ctx, p, attempts, nil) {
+				return nil
+			}
+			uc.failVoiceFromAudioTask(ctx, p, attempts, nil, UsageErrUpstreamError, ClipErrStageSubmitTimeout, "voice rebuilding settings could not be read before timeout")
+			return nil
+		}
+		uc.failVoiceFromAudioTask(ctx, p, attempts, nil, UsageErrNoAccount, ClipErrStageUpstream, "the clip's owning account could not create the voice and cross-account voice rebuilding is not enabled")
 		return nil
 	}
 
@@ -489,7 +497,21 @@ func (uc *SunoVoiceUsecase) ProcessVoiceFromAudio(ctx context.Context, p SunoVoi
 		}
 		recordOwnerAttempt(nil)
 		boundAcc = acc
-	} else if needCrossBind && uc.Rebuildable(ctx) {
+	} else if needCrossBind {
+		rebuildable, settingsErr := uc.rebuildableState(ctx)
+		if !rebuildable {
+			cleanupSample()
+			recordOwnerAttempt(createErr)
+			if settingsErr != nil {
+				if uc.requeueVoiceFromAudio(ctx, p, attempts, acc) {
+					return nil
+				}
+				uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrUpstreamError, ClipErrStageSubmitTimeout, "voice rebuilding settings could not be read before timeout")
+				return nil
+			}
+			uc.failVoiceFromAudioTask(ctx, p, attempts, acc, UsageErrNoAccount, ClipErrStageUpstream, "the clip's owning account could not create the voice and cross-account voice rebuilding is not enabled")
+			return nil
+		}
 		recordOwnerAttempt(createErr)
 		sctx, scancel := settleCtx(ctx)
 		defer scancel()

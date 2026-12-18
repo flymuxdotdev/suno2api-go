@@ -62,6 +62,7 @@ type VoiceProvider = NonNullable<VoiceSettings['providers']>[number]
 const PROVIDER_LABELS: Record<string, string> = {
   volcengine: msg('Volcengine (Doubao)'),
   siliconflow: msg('SiliconFlow'),
+  openai_compatible: msg('OpenAI-compatible (Self-hosted)'),
 }
 
 function providerLabel(t: TFunction, id: string): string {
@@ -69,12 +70,19 @@ function providerLabel(t: TFunction, id: string): string {
   return label ? t(label) : id
 }
 
+function findProvider(
+  providers: VoiceProvider[],
+  provider: string
+): VoiceProvider | undefined {
+  return providers.find((p) => p.id === provider)
+}
+
 /** The models of a provider, as the server lists them. */
 function modelsOf(
   providers: VoiceProvider[],
   provider: string
 ): readonly string[] {
-  return providers.find((p) => p.id === provider)?.models ?? []
+  return findProvider(providers, provider)?.models ?? []
 }
 
 function toValues(s: VoiceSettings): VoiceValues {
@@ -94,21 +102,40 @@ function toBody(
 ): VoiceSettingsWritable {
   const timeout = Number.parseInt(v.timeoutSeconds, 10)
   const provider = v.provider || providers[0]?.id || 'volcengine'
+  const info = findProvider(providers, provider)
+  const model = info?.customModel
+    ? v.model.trim()
+    : modelsOf(providers, provider).includes(v.model)
+      ? v.model
+      : ''
   return {
     enabled: v.enabled,
     provider,
     baseUrl: v.baseUrl.trim(),
     apiKey: v.apiKey,
     timeoutSeconds: Number.isFinite(timeout) ? timeout : 60,
-    // Only the chosen provider's models; a model left over from another
-    // provider is dropped rather than refused by the server.
-    model: modelsOf(providers, provider).includes(v.model) ? v.model : '',
+    model,
   }
 }
 
 type VoiceSettingsFormProps = {
   settings: VoiceSettings
   readOnly: boolean
+}
+
+type VoiceTestedState = {
+  snapshotKey: string
+  result: VoiceTestResult
+}
+
+function voiceTestBodySnapshotKey(body: VoiceSettingsWritable): string {
+  return JSON.stringify({
+    provider: body.provider,
+    baseUrl: body.baseUrl,
+    model: body.model,
+    apiKey: body.apiKey,
+    timeoutSeconds: body.timeoutSeconds,
+  })
 }
 
 export function VoiceSettingsForm({
@@ -118,14 +145,33 @@ export function VoiceSettingsForm({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const form = useForm<VoiceValues>({ values: toValues(settings) })
-  const [tested, setTested] = useState<VoiceTestResult | null>(null)
+  const [tested, setTested] = useState<VoiceTestedState | null>(null)
 
-  const [apiKey, provider, baseUrl] = useWatch({
+  const [apiKey, provider, baseUrl, model, timeoutSeconds] = useWatch({
     control: form.control,
-    name: ['apiKey', 'provider', 'baseUrl'],
+    name: ['apiKey', 'provider', 'baseUrl', 'model', 'timeoutSeconds'],
   })
   const providers = settings.providers ?? []
-  const models = modelsOf(providers, provider)
+  const currentProvider = findProvider(providers, provider)
+  const models = currentProvider?.models ?? []
+  const isCustomModel = Boolean(currentProvider?.customModel)
+  const isOptionalApiKey = Boolean(currentProvider?.optionalApiKey)
+  const requiresBaseUrl = Boolean(currentProvider?.requiresBaseUrl)
+  const currentSnapshotKey = voiceTestBodySnapshotKey(
+    toBody(
+      {
+        enabled: false,
+        provider,
+        baseUrl,
+        model,
+        apiKey,
+        timeoutSeconds,
+      },
+      providers
+    )
+  )
+  const visibleTested =
+    tested && tested.snapshotKey === currentSnapshotKey ? tested.result : null
   // The server keeps the stored key only for the stored provider and
   // endpoint; a new one takes a new key, for a test as for a save.
   const targetChanged =
@@ -145,17 +191,44 @@ export function VoiceSettingsForm({
   const test = useMutation({
     ...testVoiceSettingsMutation(),
     onMutate: () => setTested(null),
-    onSuccess: (result) => setTested(result),
+    onSuccess: (result, variables) => {
+      if (!variables.body) {
+        setTested(null)
+        return
+      }
+      setTested({
+        snapshotKey: voiceTestBodySnapshotKey(variables.body),
+        result,
+      })
+    },
   })
 
-  const canTest = Boolean(
-    apiKey.trim() || (settings.apiKeySet && !targetChanged)
-  )
+  const hasEndpoint = !requiresBaseUrl || Boolean(baseUrl.trim())
+  const hasCredentials =
+    isOptionalApiKey ||
+    Boolean(apiKey.trim() || (settings.apiKeySet && !targetChanged))
+  const canTest = hasEndpoint && hasCredentials
 
   return (
     <SettingsForm
       form={form}
-      onSubmit={(values) => save.mutate({ body: toBody(values, providers) })}
+      onSubmit={(values) => {
+        const selectedProvider = findProvider(
+          providers,
+          values.provider || providers[0]?.id || 'volcengine'
+        )
+        if (
+          values.enabled &&
+          selectedProvider?.requiresBaseUrl &&
+          !values.baseUrl.trim()
+        ) {
+          form.setError('baseUrl', {
+            message: t('API endpoint is required.'),
+          })
+          return
+        }
+        save.mutate({ body: toBody(values, providers) })
+      }}
       readOnly={readOnly}
       saving={save.isPending}
     >
@@ -177,9 +250,9 @@ export function VoiceSettingsForm({
         control={form.control}
         name='enabled'
         disabled={!settings.aacSupported}
-        label={t('Enable voice cloning')}
+        label={t('Enable automatic voice rebuilding')}
         description={t(
-          'Allow /v0/voices* enrolment and automatic voice rebuilding across upstream accounts.'
+          'Single-account /v0/voices* enrolment works without a cloner. Enable this to rebuild voices across upstream accounts automatically.'
         )}
       />
 
@@ -194,11 +267,12 @@ export function VoiceSettingsForm({
                 value={field.value}
                 onValueChange={(next) => {
                   field.onChange(next)
-                  // Another provider has other models and another
-                  // endpoint, and the stored key is not for it: a test
-                  // of the old target says nothing about the new one.
+                  // Another provider has other models, another endpoint, and
+                  // must never receive an API key typed for the previous target.
                   form.setValue('model', '')
                   form.setValue('baseUrl', '')
+                  form.setValue('apiKey', '')
+                  form.clearErrors('baseUrl')
                   setTested(null)
                 }}
                 disabled={readOnly}
@@ -220,34 +294,47 @@ export function VoiceSettingsForm({
           )}
         />
 
-        {models.length > 0 && (
-          <FormField
+        {isCustomModel ? (
+          <TextField
             control={form.control}
             name='model'
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{t('Cloning model')}</FormLabel>
-                <Select
-                  value={field.value || models[0]}
-                  onValueChange={field.onChange}
-                  disabled={readOnly}
-                >
-                  <FormControl>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {models.map((m) => (
-                      <SelectItem key={m} value={m}>
-                        {m}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormItem>
+            label={t('Cloning model')}
+            placeholder='IndexTeam/IndexTTS-2'
+            mono
+            hint={t(
+              'Optional model identifier sent to your OpenAI-compatible TTS server.'
             )}
           />
+        ) : (
+          models.length > 0 && (
+            <FormField
+              control={form.control}
+              name='model'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Cloning model')}</FormLabel>
+                  <Select
+                    value={field.value || models[0]}
+                    onValueChange={field.onChange}
+                    disabled={readOnly}
+                  >
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {models.map((m) => (
+                        <SelectItem key={m} value={m}>
+                          {m}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormItem>
+              )}
+            />
+          )
         )}
 
         <TextField
@@ -263,10 +350,20 @@ export function VoiceSettingsForm({
           control={form.control}
           name='baseUrl'
           label={t('API endpoint')}
-          placeholder={t('Provider default')}
+          placeholder={
+            requiresBaseUrl
+              ? 'http://127.0.0.1:8080/v1'
+              : t('Provider default')
+          }
           mono
           full
-          hint={t('Leave empty to use the provider’s default endpoint.')}
+          hint={
+            requiresBaseUrl
+              ? t(
+                  'Self-hosted OpenAI-compatible /audio/speech endpoint (HTTP/HTTPS, localhost, or private IP). /audio/speech is appended once automatically.'
+                )
+              : t('Leave empty to use the provider’s default endpoint.')
+          }
           addon={
             !readOnly && (
               <Button
@@ -293,7 +390,9 @@ export function VoiceSettingsForm({
           name='apiKey'
           render={({ field }) => (
             <FormItem data-settings-span='full'>
-              <FormLabel>{t('API key')}</FormLabel>
+              <FormLabel>
+                {isOptionalApiKey ? t('API key (optional)') : t('API key')}
+              </FormLabel>
               <FormControl>
                 <PasswordInput
                   {...field}
@@ -302,7 +401,9 @@ export function VoiceSettingsForm({
                   placeholder={
                     settings.apiKeySet && !targetChanged
                       ? t('Saved — leave empty to keep the stored key')
-                      : t('Enter the provider API key')
+                      : isOptionalApiKey
+                        ? t('Optional bearer token for self-hosted TTS')
+                        : t('Enter the provider API key')
                   }
                 />
               </FormControl>
@@ -313,24 +414,24 @@ export function VoiceSettingsForm({
           )}
         />
 
-        {tested && (
+        {visibleTested && (
           <div
             data-settings-span='full'
             className={
-              tested.ok
+              visibleTested.ok
                 ? 'space-y-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs'
                 : 'space-y-1 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs'
             }
           >
-            {tested.ok ? (
+            {visibleTested.ok ? (
               <p className='flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400'>
                 <CheckCircle2 className='size-4' />
-                {t('Connected ({{ms}} ms)', { ms: tested.latencyMs })}
+                {t('Connected ({{ms}} ms)', { ms: visibleTested.latencyMs })}
               </p>
             ) : (
               <p className='flex items-center gap-1.5 font-medium text-destructive'>
                 <AlertCircle className='size-4' />
-                {tested.error || t('Connection failed')}
+                {visibleTested.error || t('Connection failed')}
               </p>
             )}
           </div>

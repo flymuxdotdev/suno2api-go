@@ -720,6 +720,12 @@ message VoiceProvider {
   string id = 1;
   repeated string models = 2;
   repeated string languages = 3;
+  // Whether the provider accepts a free-form model name instead of a fixed list.
+  bool custom_model = 4;
+  // Whether api_key may be left empty when enabled or tested.
+  bool optional_api_key = 5;
+  // Whether base_url must be provided (no built-in default endpoint).
+  bool requires_base_url = 6;
 }
 
 message VoiceSettings {

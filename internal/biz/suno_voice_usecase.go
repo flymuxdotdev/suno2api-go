@@ -135,36 +135,32 @@ func (uc *SunoVoiceUsecase) currentTuning(ctx context.Context) SunoTuning {
 	return uc.tuning
 }
 
-// Enabled reports whether voice enrolment is configured and enabled.
-func (uc *SunoVoiceUsecase) Enabled(ctx context.Context) bool {
-	if uc == nil || uc.audio == nil {
-		return false
+// Enabled reports whether basic voice enrolment and local voice operations
+// are available on this gateway. Cross-account automatic rebuilding is
+// governed separately by Rebuildable.
+func (uc *SunoVoiceUsecase) Enabled(_ context.Context) bool {
+	return uc != nil && uc.audio != nil
+}
+
+func (uc *SunoVoiceUsecase) rebuildableState(ctx context.Context) (bool, error) {
+	if uc == nil || uc.cloner == nil || uc.queue == nil {
+		return false, nil
 	}
 	if dc, ok := uc.cloner.(dynamicVoiceCloner); ok {
 		enabled, err := dc.Enabled(ctx)
 		if err != nil {
-			log.Warn("voice settings lookup failed", "err", err)
-			return false
+			log.Warn("voice settings lookup failed; pausing automatic voice rebuilds", "err", err)
+			return false, err
 		}
-		return enabled
+		return enabled, nil
 	}
-	return true
+	return true, nil
 }
 
 // Rebuildable reports whether voices can be rebuilt on another account.
 func (uc *SunoVoiceUsecase) Rebuildable(ctx context.Context) bool {
-	if uc == nil || uc.cloner == nil || uc.queue == nil {
-		return false
-	}
-	if dc, ok := uc.cloner.(dynamicVoiceCloner); ok {
-		enabled, err := dc.Enabled(ctx)
-		if err != nil {
-			log.Warn("voice settings lookup failed", "err", err)
-			return false
-		}
-		return enabled
-	}
-	return true
+	ok, _ := uc.rebuildableState(ctx)
+	return ok
 }
 
 // --- Enrolment ---
@@ -242,6 +238,9 @@ func (uc *SunoVoiceUsecase) phraseAccount(ctx context.Context, phraseID string, 
 // so the gateway's failover loop skips full-slot accounts (409 voice_slots_full)
 // and settles on the first account that issues a phrase.
 func (uc *SunoVoiceUsecase) preparePhrase(ctx context.Context, key *SunoAPIKey, route *SunoGatewayRoute) (*VoiceStepState, error) {
+	if uc.enrolments == nil || uc.accounts == nil {
+		return nil, ErrVoiceUnavailable
+	}
 	language := voiceLanguage(route.VoiceLanguage)
 	if language == "" && strings.TrimSpace(route.VoiceLanguage) != "" {
 		return nil, ErrVoiceInvalidLanguage
@@ -323,6 +322,9 @@ func (uc *SunoVoiceUsecase) completePhrase(ctx context.Context, apiKeyID, accoun
 
 // GetVoice answers GET /v0/voices/{id}.
 func (uc *SunoVoiceUsecase) GetVoice(ctx context.Context, reqID, voiceID string) *SunoGatewayResponse {
+	if uc == nil || uc.voices == nil {
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "voice_cloning_disabled", "Voice cloning is disabled on this gateway")
+	}
 	id, err := uuid.Parse(strings.TrimSpace(voiceID))
 	if err != nil {
 		return v0ErrorResponse(reqID, http.StatusNotFound, "not_found", "Voice not found")

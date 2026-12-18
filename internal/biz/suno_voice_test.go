@@ -1953,8 +1953,8 @@ func TestVoiceRoutesRefusedWhenDisabled(t *testing.T) {
 	refuse(generateWithVoiceRoute("some-voice"), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
 
 	// Enabled for enrolment but without a cloner, a generation whose voice
-	// has no usable account is taken and waits: an operator may configure
-	// cloning, or the account may come back, before it times out.
+	// has no usable account (and is not merely cooling down) fails at once
+	// with 409 voice_unavailable instead of queueing a task that can never rebuild.
 	f := newVoiceFixture(t)
 	f.voiceUC.cloner = nil
 	rawKey2, key := f.addKey(t, "keyB")
@@ -1962,8 +1962,11 @@ func TestVoiceRoutesRefusedWhenDisabled(t *testing.T) {
 	voice := f.seedVoice(t, key, a1, "en")
 	_ = f.accRepo.SetCooldown(context.Background(), a1.ID, time.Now().Add(time.Hour), cooldownOutOfCredits)
 	resp := f.call(t, rawKey2, generateWithVoiceRoute(voice.ID.String()), http.MethodPost, "/v0/audio", []byte(`{"lyrics":"la"}`))
-	if resp.StatusCode != http.StatusOK || len(f.clipQueue.submits) != 1 {
-		t.Fatalf("generation: %d %s; want it taken to wait", resp.StatusCode, resp.Body)
+	if body := decodeVoiceBody(t, resp); resp.StatusCode != http.StatusConflict || body["code"] != "voice_unavailable" || len(f.clipQueue.submits) != 0 {
+		t.Fatalf("generation: %d %s (submits=%d); want 409 voice_unavailable without queueing", resp.StatusCode, resp.Body, len(f.clipQueue.submits))
+	}
+	if body := decodeVoiceBody(t, resp); body["error"] != voiceNotRebuildableClientMsg {
+		t.Fatalf("error = %q; want %q", body["error"], voiceNotRebuildableClientMsg)
 	}
 }
 
@@ -2234,10 +2237,11 @@ func TestResolveVoiceReasons(t *testing.T) {
 		if len(f.queue.binds) != 0 {
 			t.Fatalf("queued rebuilds = %+v; voice cloning is off", f.queue.binds)
 		}
-		// The generation waits: an operator may configure cloning meanwhile.
-		_, _, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{})
-		if !retryable || !strings.Contains(errMsg, "not configured") {
-			t.Fatalf("submit candidates report %q retryable=%v; want a wait", errMsg, retryable)
+		// Without a cloner and with no usable/cooling copy, queued submissions
+		// fail immediately rather than retrying forever.
+		_, errType, errMsg, retryable := f.voiceUC.SubmitCandidates(ctx, nil, voice.ID.String(), &SunoGatewayRequest{})
+		if errType != UsageErrNoAccount || retryable || errMsg != voiceNotRebuildableClientMsg {
+			t.Fatalf("submit candidates report errType=%q errMsg=%q retryable=%v; want UsageErrNoAccount non-retryable", errType, errMsg, retryable)
 		}
 	})
 

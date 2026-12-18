@@ -548,7 +548,14 @@ func convertVoiceSettings(req *v1.VoiceSettings) (biz.VoiceSettingsInput, error)
 func voiceSettingsReply(v biz.VoiceSettings) *v1.VoiceSettings {
 	providers := make([]*v1.VoiceProvider, 0, len(v.Providers))
 	for _, p := range v.Providers {
-		providers = append(providers, &v1.VoiceProvider{Id: p.ID, Models: p.Models, Languages: p.Languages})
+		providers = append(providers, &v1.VoiceProvider{
+			Id:              p.ID,
+			Models:          p.Models,
+			Languages:       p.Languages,
+			CustomModel:     p.CustomModel,
+			OptionalApiKey:  p.OptionalAPIKey,
+			RequiresBaseUrl: p.RequiresBaseURL,
+		})
 	}
 	return &v1.VoiceSettings{
 		Enabled:        v.Enabled,

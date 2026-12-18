@@ -42,6 +42,8 @@ COPY --chown=suno2api:suno2api webui/LICENSE /app/webui/LICENSE
 # The default configuration; override values with SUNO2API_* environment
 # variables (see configs/config.yaml), or mount another /data/conf.
 COPY --chown=suno2api:suno2api configs/config.yaml /data/conf/config.yaml
+# Pre-create writable default data directory for single-container zero-config runs.
+RUN mkdir -p /app/data && chown -R suno2api:suno2api /app/data && chmod 0700 /app/data
 
 WORKDIR /app
 USER suno2api:suno2api

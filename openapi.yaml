@@ -3234,6 +3234,15 @@ components:
                     type: array
                     items:
                         type: string
+                customModel:
+                    type: boolean
+                    description: Whether the provider accepts a free-form model name instead of a fixed list.
+                optionalApiKey:
+                    type: boolean
+                    description: Whether api_key may be left empty when enabled or tested.
+                requiresBaseUrl:
+                    type: boolean
+                    description: Whether base_url must be provided (no built-in default endpoint).
             description: |-
                 A voice cloning provider the server can build: its identifier as
                  stored in the settings, the models it clones with, and the languages

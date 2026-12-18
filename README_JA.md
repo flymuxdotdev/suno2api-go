@@ -55,10 +55,10 @@ Suno2API は、セルフホスト可能でマルチレプリカ構成に対応�
 - **スマートスケジューリング＆フェイルオーバー** — 優先度・バランス選択、アカウントごとのプロキシ設定（HTTP/HTTPS/SOCKS5）、3 次元クールダウン（障害/レート制限・クレジット・独立した WAV ダウンロード枠）、後続操作を元アカウントへルーティングするリソースアフィニティに対応。
 - **統一 `/v0/` データプレーン＆ `Suno-API` 互換** — 音楽生成、カバー、延長（Extension）、フルソング、インフィル、マッシュアップ、ボーカル追加（Add Vocals）、伴奏追加（Add Instrumental）、ステム分離、MIDI 書き起こし、歌詞生成、スタイル拡張、波形取得・音声解析、歌詞アライメント、ロスレス/変換 WAV ダウンロード（移行済み外部 clip ID 対応）、効果音（Sounds）、音声（Speech）、オーディオ/MIDI アップロード、ボイスクローン（録音・生成クリップからの抽出に対応）を提供する `/v0/` スタイル REST API。さらに [`Suno-API/Suno-API`](https://github.com/Suno-API/Suno-API) 互換レイヤー（`/suno/submit/{action}`、`/suno/fetch`、`/suno/fetch/{id}`）とグローバルモデルマッピングも内蔵。
 - **スタンドアロン MCP サーバー** — ステートレスな **Streamable HTTP** [MCP](https://modelcontextprotocol.io/) サーバー（[`cmd/mcp`](cmd/mcp)）を同梱し、最大 29 種の Suno ツール（生成、カバー、延長、ステム、MIDI、歌詞、波形・解析、ファイルアップロード、ボイスクローン、ブロッキング `task-wait`）を Claude Code や Cursor などの MCP クライアントへ公開（詳細は [MCP Server](#mcp-server) を参照）。
-- **非同期メディアパイプライン＆オブジェクトストレージ** — Asynq ワーカーによるノンブロッキング生成。生成された音声とカバー画像は S3 互換ストレージ（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS 等）に自動保存され、署名付き URL で配信。
-- **アカウント非依存ボイスクローン** — ゲートウェイ独自の `voice_id`（録音認証または `/v0/voices/from-audio` による生成クリップからの抽出）を管理し、元アカウントが利用できなくなった際も別の健全なアカウントへ自動でボイスを再構築。再構築時は **システム設定 → ボイスクローン** で設定したクローンプロバイダー（Volcengine（Doubao）または SiliconFlow（IndexTTS-2。リクエスト内でクローンし、プロバイダー側に音色を保存せず、サンプルの文字起こしも不要です。現在 zh/en に対応しています。他の言語で登録された音色は、再構築時に英語のフレーズで処理されます（音色は言語に依存しません）。既定は国際サイト `api.siliconflow.com` で、中国国内アカウントは設定でエンドポイントを変更できます））が Suno の検証フレーズを読み上げます。再構築 1 回あたりフレーズ 1 文の料金のみがかかります。
+- **非同期メディアパイプライン＆柔軟なストレージ** — Redis 不要の組み込み DB ジョブキューからマルチレプリカ向け Asynq + Redis まで対応。生成された音声とカバー画像は既定でローカルファイルシステム（署名付き `/media/*`、S3 キーと 1:1 対応）へ保存され、管理画面からいつでも S3 互換ストレージ（RustFS、MinIO、AWS S3、Cloudflare R2、OSS、COS、UCloud US3、Qiniu Kodo）へ切り替え可能。
+- **ボイスクローン＆アカウント非依存の再構築** — 単一アカウントでのボイス登録（`GET /v0/voices/phrase`、`POST /v0/voices`、`POST /v0/voices/from-audio`）は外部 TTS API なしでそのまま利用可能。元アカウント障害時の自動クロスアカウント再構築を有効にする場合は、**システム設定 → ボイスクローン** で Volcengine（Doubao）、SiliconFlow（IndexTTS-2）、または `references[].audio` data URI 拡張に対応したセルフホスト **OpenAI 互換** `/audio/speech` TTS サーバー（HTTP/HTTPS・localhost・プライベート LAN 対応、API キー任意）を設定できます。
 - **クライアント API キー管理** — API キーの発行、グループ化、ローテーション、有効/無効化に対応し、キーごとの呼び出し統計、リクエスト単位の使用量ログと試行トレースを提供。ゲートウェイはクライアントに課金せず、キーにクォータはありません。
-- **マルチレプリカ高可用性** — PostgreSQL と Redis（Standalone / Sentinel / Cluster）をバックエンドとするステートレス構成、分散リフレッシュロック、定期ジョブの重複排除を実装。
+- **ゼロ設定シングルホストからマルチレプリカまで対応** — 単一バイナリや単一 Docker コンテナでそのまま起動でき（純 Go SQLite、DB 永続セッション・ジョブ、ローカルメディア、自動生成 `secret.key`）、必要に応じて PostgreSQL・Redis（Standalone / Sentinel / Cluster）・S3 互換ストレージを個別に組み合わせてスケール可能。
 - **管理コンソール＆ IAM** — React 19 製の管理画面をバイナリに組み込み済み。RBAC 権限管理、OpenID Connect (OIDC) SSO、Prometheus メトリクス（`/metrics`）、認証付き Swagger UI（`/swagger`）を搭載。
 
 ## スクリーンショット
@@ -96,9 +96,9 @@ Suno2API は、セルフホスト可能でマルチレプリカ構成に対応�
 |----------------|------|
 | バックエンド | Go 1.26, Kratos v3, Ent, Asynq |
 | フロントエンド | React 19, Vite, TanStack Router / Query, shadcn/ui, Tailwind CSS v4 |
-| データベース | PostgreSQL 15+（Atlas / Goose バージョン管理マイグレーション） |
-| キャッシュ・キュー | Redis 7+（Standalone / Sentinel / Cluster） |
-| オブジェクトストレージ | S3 互換ストレージ（RustFS、MinIO、AWS S3、R2、OSS、COS） |
+| データベース | SQLite（純 Go・ゼロ設定の既定）または PostgreSQL 15+（Atlas / Goose バージョン管理マイグレーション） |
+| キャッシュ・キュー | 組み込み DB セッション・ジョブキュー（既定）または Redis 7+（Standalone / Sentinel / Cluster） |
+| オブジェクトストレージ | ローカルファイルシステム（署名付き `/media/*`・既定）または S3 互換ストレージ（RustFS、MinIO、AWS S3、R2、OSS、COS、UCloud US3、Qiniu Kodo） |
 | MCP サーバー | ステートレス Streamable HTTP（`modelcontextprotocol/go-sdk`）、30 Suno ツール |
 
 ---
@@ -179,7 +179,41 @@ claude mcp add --transport http suno http://127.0.0.1:8090/mcp \
 
 ## デプロイ方法
 
-Docker Compose でのクイックスタート：
+### ゼロ設定クイックスタート（単一バイナリ / 単一コンテナ）
+
+外部の PostgreSQL・Redis・S3 なしでそのまま起動でき、SQLite データベース、ローカルメディア、自動生成 `secret.key` は `./data/` 配下に自動保存されます：
+
+**単一バイナリ**（[GitHub Releases](https://github.com/flymuxdotdev/suno2api-go/releases) から取得）：
+
+```bash
+./server create-superuser   # 初期スーパー管理者を作成
+./server                    # 引数なしで起動（既定で http://localhost:8000）
+```
+
+**単一 Docker コンテナ（`docker run`）：**
+
+```bash
+# 1. 初期スーパー管理者を作成
+docker run --rm -it \
+  -v suno2api_data:/app/data \
+  ghcr.io/flymuxdotdev/suno2api-go:latest \
+  ./server create-superuser
+
+# 2. サーバーを起動（DB・メディア・secret.key を /app/data に永続化、
+#    --stop-timeout 240 で 200 秒のグレースフルドレイン期間を確保）
+docker run -d --name suno2api \
+  --restart unless-stopped \
+  --stop-timeout 240 \
+  -p 8000:8000 \
+  -v suno2api_data:/app/data \
+  ghcr.io/flymuxdotdev/suno2api-go:latest
+```
+
+`http://<ホスト>:8000` にサインインしてすぐ利用できます。マルチレプリカ構成が必要になった際は、PostgreSQL・Redis・S3 互換ストレージを個別に移行できます。
+
+### 本番・マルチレプリカ構成（Docker Compose）
+
+Docker Compose でのクイックスタート（PostgreSQL + Redis + 任意の RustFS S3）：
 
 ```bash
 git clone https://github.com/flymuxdotdev/suno2api-go.git

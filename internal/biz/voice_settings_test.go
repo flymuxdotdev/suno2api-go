@@ -41,6 +41,7 @@ func (f *stubVoiceClonerFactory) Providers() []VoiceProviderInfo {
 	return []VoiceProviderInfo{
 		{ID: VoiceProviderVolcengine, Languages: []string{"zh", "en", "ja", "es", "pt", "de", "fr", "ko"}},
 		{ID: VoiceProviderSiliconFlow, Models: models, Languages: []string{"zh", "en"}},
+		{ID: VoiceProviderOpenAICompatible, Languages: []string{"*"}, CustomModel: true, OptionalAPIKey: true, RequiresBaseURL: true},
 	}
 }
 
@@ -299,9 +300,9 @@ func TestSaveVoiceModelRoundTrip(t *testing.T) {
 	if err != nil || view.Provider != "siliconflow" || view.Model != "FunAudioLLM/CosyVoice2-0.5B" {
 		t.Fatalf("Voice = %+v, %v", view, err)
 	}
-	if len(view.Providers) != 2 || view.Providers[0].ID != "siliconflow" || view.Providers[1].ID != "volcengine" ||
-		len(view.Providers[1].Languages) != 8 {
-		t.Fatalf("providers = %+v; want both, in identifier order, with their languages", view.Providers)
+	if len(view.Providers) != 3 || view.Providers[0].ID != "openai_compatible" || view.Providers[1].ID != "siliconflow" || view.Providers[2].ID != "volcengine" ||
+		len(view.Providers[2].Languages) != 8 {
+		t.Fatalf("providers = %+v; want all three, in identifier order, with their languages", view.Providers)
 	}
 }
 
@@ -344,5 +345,63 @@ func TestSaveVoiceSecondModelRoundTrip(t *testing.T) {
 	}
 	if factory.lastCfg.Model != "FunAudioLLM/CosyVoice2-0.5B" {
 		t.Fatalf("the cloner was built with model %q", factory.lastCfg.Model)
+	}
+}
+
+func TestOpenAICompatibleVoiceSettings(t *testing.T) {
+	box, err := secure.NewBox(strings.Repeat("k", 32), "settings-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := newMemSettingRepo()
+	factory := &stubVoiceClonerFactory{aacSupported: true, speakBytes: []byte("RIFFwav")}
+	uc := NewSettingUsecase(repo, nil, box, nil, nil, nil, nil, factory, nil)
+	ctx := superCtx()
+
+	// Requires baseUrl when enabled.
+	if _, err := uc.SaveVoice(ctx, VoiceSettingsInput{
+		Enabled:  true,
+		Provider: VoiceProviderOpenAICompatible,
+	}); err == nil || !strings.Contains(err.Error(), "baseUrl is required") {
+		t.Fatalf("SaveVoice without baseUrl = %v; want baseUrl required error", err)
+	}
+
+	// Allows HTTP localhost / private IP, arbitrary custom model, and empty API key.
+	saved, err := uc.SaveVoice(ctx, VoiceSettingsInput{
+		Enabled:        true,
+		Provider:       VoiceProviderOpenAICompatible,
+		BaseURL:        "http://127.0.0.1:8080/v1/",
+		Model:          "IndexTeam/IndexTTS-2",
+		TimeoutSeconds: 45,
+	})
+	if err != nil {
+		t.Fatalf("SaveVoice(openai_compatible): %v", err)
+	}
+	if !saved.Enabled || saved.APIKeySet || saved.BaseURL != "http://127.0.0.1:8080/v1" || saved.Model != "IndexTeam/IndexTTS-2" {
+		t.Fatalf("saved = %+v", saved)
+	}
+
+	cloner := NewDynamicVoiceCloner(repo, box, factory)
+	if enabled, err := cloner.Enabled(ctx); err != nil || !enabled {
+		t.Fatalf("cloner.Enabled = (%v, %v); want (true, nil)", enabled, err)
+	}
+	if ok, err := cloner.Supports(ctx, "ja"); err != nil || !ok {
+		t.Fatalf("cloner.Supports(ja) = (%v, %v); want (true, nil)", ok, err)
+	}
+	if wav, err := cloner.Speak(ctx, VoiceSpeechInput{Language: "ja", Text: "hi"}); err != nil || string(wav) != "RIFFwav" {
+		t.Fatalf("cloner.Speak = (%q, %v)", string(wav), err)
+	}
+	if factory.lastCfg.BaseURL != "http://127.0.0.1:8080/v1" || factory.lastCfg.Model != "IndexTeam/IndexTTS-2" || factory.lastCfg.APIKey != "" {
+		t.Fatalf("factory.lastCfg = %+v", factory.lastCfg)
+	}
+
+	// TestVoice works against another local HTTP URL without API key.
+	res, err := uc.TestVoice(ctx, VoiceSettingsInput{
+		Provider: VoiceProviderOpenAICompatible,
+		BaseURL:  "http://192.168.1.50:9880/v1/audio/speech",
+		Model:    "my-model",
+	})
+	if err != nil || !res.OK {
+		t.Fatalf("TestVoice = %+v, %v; want OK", res, err)
 	}
 }

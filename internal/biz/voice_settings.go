@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	settingVoice             = "voice"
-	VoiceProviderVolcengine  = "volcengine"
-	VoiceProviderSiliconFlow = "siliconflow"
+	settingVoice                  = "voice"
+	VoiceProviderVolcengine       = "volcengine"
+	VoiceProviderSiliconFlow      = "siliconflow"
+	VoiceProviderOpenAICompatible = "openai_compatible"
 
 	defaultVoiceTimeoutSecs = 60
 	minVoiceTimeoutSecs     = 5
@@ -30,13 +31,19 @@ const (
 // and the languages (zh, en, ...) it clones in. A provider with a single
 // model lists that one, and a settings value naming none settles to it.
 type VoiceProviderInfo struct {
-	ID        string
-	Models    []string
-	Languages []string
+	ID              string
+	Models          []string
+	Languages       []string
+	CustomModel     bool
+	OptionalAPIKey  bool
+	RequiresBaseURL bool
 }
 
 // Supports reports whether the provider clones voices in language.
 func (p VoiceProviderInfo) Supports(language string) bool {
+	if slices.Contains(p.Languages, "*") {
+		return true
+	}
 	return slices.Contains(p.Languages, strings.ToLower(strings.TrimSpace(language)))
 }
 
@@ -63,8 +70,12 @@ func (p VoiceProviderInfo) defaultModel() string {
 
 // settleModel is the model a provider clones with given the settings'
 // choice: that one when it is among the provider's, else its default.
+// Providers with CustomModel keep any operator-supplied model name.
 func (p VoiceProviderInfo) settleModel(model string) string {
 	model = strings.TrimSpace(model)
+	if p.CustomModel {
+		return model
+	}
 	if slices.Contains(p.Models, model) {
 		return model
 	}
@@ -156,8 +167,21 @@ func NewDynamicVoiceCloner(settings SettingRepo, box *secure.Box, factory VoiceC
 	return &DynamicVoiceCloner{settings: settings, box: box, factory: factory}
 }
 
-// Enabled reports whether voice cloning is currently enabled, configured with an
-// API key, and supported by this binary's audio decoders.
+func voiceProviderConfigured(info VoiceProviderInfo, stored storedVoiceSettings) bool {
+	if !stored.Enabled {
+		return false
+	}
+	if !info.OptionalAPIKey && stored.APIKeyBox == "" {
+		return false
+	}
+	if info.RequiresBaseURL && strings.TrimSpace(stored.BaseURL) == "" {
+		return false
+	}
+	return true
+}
+
+// Enabled reports whether voice rebuilding is currently enabled, configured
+// with the required endpoint/key, and supported by this binary's audio decoders.
 func (c *DynamicVoiceCloner) Enabled(ctx context.Context) (bool, error) {
 	if c == nil || c.settings == nil || c.factory == nil || !c.factory.AACSupported() {
 		return false, nil
@@ -166,7 +190,8 @@ func (c *DynamicVoiceCloner) Enabled(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return stored.Enabled && stored.APIKeyBox != "", nil
+	info := VoiceProviderInfos(c.factory)[strings.ToLower(strings.TrimSpace(stored.Provider))]
+	return voiceProviderConfigured(info, stored), nil
 }
 
 func (c *DynamicVoiceCloner) resolve(ctx context.Context) (VoiceCloner, error) {
@@ -177,17 +202,21 @@ func (c *DynamicVoiceCloner) resolve(ctx context.Context) (VoiceCloner, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !stored.Enabled || stored.APIKeyBox == "" {
+	info := VoiceProviderInfos(c.factory)[strings.ToLower(strings.TrimSpace(stored.Provider))]
+	if !voiceProviderConfigured(info, stored) {
 		return nil, ErrVoiceClonerDisabled
 	}
-	if c.box == nil {
-		return nil, errors.New("voice: secret box is not configured")
+	var key string
+	if stored.APIKeyBox != "" {
+		if c.box == nil {
+			return nil, errors.New("voice: secret box is not configured")
+		}
+		key, err = c.box.Open(stored.APIKeyBox)
+		if err != nil {
+			return nil, fmt.Errorf("voice: unseal api key: %w", err)
+		}
 	}
-	key, err := c.box.Open(stored.APIKeyBox)
-	if err != nil {
-		return nil, fmt.Errorf("voice: unseal api key: %w", err)
-	}
-	cfg := buildVoiceConfig(stored.Provider, stored.BaseURL, stored.Model, key, stored.TimeoutSeconds)
+	cfg := buildVoiceConfig(stored.Provider, stored.BaseURL, info.settleModel(stored.Model), key, stored.TimeoutSeconds)
 	return c.factory.Build(cfg)
 }
 
@@ -221,12 +250,15 @@ func (c *DynamicVoiceCloner) Supports(ctx context.Context, language string) (boo
 	if err != nil {
 		return false, err
 	}
-	if !stored.Enabled || stored.APIKeyBox == "" {
+	if !stored.Enabled {
 		return false, ErrVoiceClonerDisabled
 	}
 	info, ok := VoiceProviderInfos(c.factory)[strings.ToLower(strings.TrimSpace(stored.Provider))]
 	if !ok {
 		return false, fmt.Errorf("voice provider %q is not supported", stored.Provider)
+	}
+	if !voiceProviderConfigured(info, stored) {
+		return false, ErrVoiceClonerDisabled
 	}
 	return info.Supports(language), nil
 }
@@ -289,13 +321,20 @@ func validateVoiceInput(providers map[string]VoiceProviderInfo, in VoiceSettings
 	baseURL = strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
 	if baseURL != "" {
 		u, uerr := url.Parse(baseURL)
-		if uerr != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") || u.User != nil ||
+		schemeOK := u != nil && strings.EqualFold(u.Scheme, "https")
+		if provider == VoiceProviderOpenAICompatible && u != nil && strings.EqualFold(u.Scheme, "http") {
+			schemeOK = true
+		}
+		if uerr != nil || u.Host == "" || !schemeOK || u.User != nil ||
 			u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(baseURL, "?#") {
+			if provider == VoiceProviderOpenAICompatible {
+				return "", "", "", 0, Invalid("baseUrl must be a valid http or https URL without query or fragment")
+			}
 			return "", "", "", 0, Invalid("baseUrl must be a valid https URL without query or fragment")
 		}
 	}
 	model = strings.TrimSpace(in.Model)
-	if model != "" && !slices.Contains(info.Models, model) {
+	if !info.CustomModel && model != "" && !slices.Contains(info.Models, model) {
 		if len(info.Models) == 0 {
 			return "", "", "", 0, Invalid("model: " + provider + " takes no model setting")
 		}
@@ -312,7 +351,10 @@ func validateVoiceInput(providers map[string]VoiceProviderInfo, in VoiceSettings
 		if !aacSupported {
 			return "", "", "", 0, Invalid("voice cloning requires a server built with AAC decoding (-tags aacfdk)")
 		}
-		if strings.TrimSpace(in.APIKey) == "" && !hasStoredKey {
+		if info.RequiresBaseURL && baseURL == "" {
+			return "", "", "", 0, Invalid("baseUrl is required for " + provider)
+		}
+		if !info.OptionalAPIKey && strings.TrimSpace(in.APIKey) == "" && !hasStoredKey {
 			return "", "", "", 0, Invalid("apiKey is required when voice cloning is enabled")
 		}
 	}
@@ -375,9 +417,10 @@ func (uc *SettingUsecase) SaveVoice(ctx context.Context, in VoiceSettingsInput) 
 	if err != nil {
 		return VoiceSettings{}, err
 	}
-	// A save that names no model keeps the stored one, as it keeps the
-	// stored key, unless the provider changed: then the provider's default.
-	if model == "" && provider == strings.ToLower(strings.TrimSpace(existing.Provider)) {
+	// A save that names no model keeps the stored one for fixed-list providers,
+	// unless the provider changed: then the provider's default. Providers with
+	// free-form custom models honour whatever value the operator submitted.
+	if !providers[provider].CustomModel && model == "" && provider == strings.ToLower(strings.TrimSpace(existing.Provider)) {
 		model = existing.Model
 	}
 	model = providers[provider].settleModel(model)
@@ -459,11 +502,14 @@ func (uc *SettingUsecase) TestVoice(ctx context.Context, in VoiceSettingsInput) 
 	apiKey := strings.TrimSpace(in.APIKey)
 	if apiKey == "" {
 		if targetChanged {
-			return VoiceTestResult{}, Invalid("apiKey: must be re-entered when changing provider or base URL")
-		}
-		apiKey, err = uc.box.Open(existing.APIKeyBox)
-		if err != nil {
-			return VoiceTestResult{}, Invalid("stored apiKey could not be decrypted; please re-enter it")
+			if !providers[provider].OptionalAPIKey {
+				return VoiceTestResult{}, Invalid("apiKey: must be re-entered when changing provider or base URL")
+			}
+		} else if existing.APIKeyBox != "" {
+			apiKey, err = uc.box.Open(existing.APIKeyBox)
+			if err != nil {
+				return VoiceTestResult{}, Invalid("stored apiKey could not be decrypted; please re-enter it")
+			}
 		}
 	}
 	if uc.voiceFactory == nil {
