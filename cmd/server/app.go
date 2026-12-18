@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"strings"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/flymuxdotdev/suno2api-go/internal/conf"
@@ -31,6 +32,11 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 		cleanupData()
 		return nil, nil, err
 	}
+	mediaSigningKey, err := biz.NewMediaSigningKey(auth)
+	if err != nil {
+		cleanupData()
+		return nil, nil, err
+	}
 	cookies := service.NewCookies(auth)
 	ipResolver, err := service.NewClientIP(confServer)
 	if err != nil {
@@ -48,7 +54,13 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 	mailQueue := data.NewMailQueue(d, mailBox)
 	oidcProvider := data.NewOIDCProvider()
 	captchaProvider := data.NewCaptchaProvider()
-	objectStorageTester := data.NewObjectStorageTester()
+	localStorageDir := strings.TrimSpace(confData.GetStorage().GetLocalDir())
+	localStorageOpts := data.LocalStorageOptions{
+		LocalDir:   localStorageDir,
+		SigningKey: mediaSigningKey,
+		Settings:   settingRepo,
+	}
+	objectStorageTester := data.NewObjectStorageTester(localStorageOpts)
 	mailTester := data.NewMailTester()
 	voiceClonerFactory := data.NewVoiceClonerFactory()
 	tuningStore := biz.NewSunoTuningStore(settingRepo)
@@ -70,7 +82,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 	sunoTaskRepo := data.NewSunoTaskRepo(d)
 	sunoClipQueue := data.NewSunoClipQueue(d, tuningStore)
 
-	objectStore := data.NewObjectStore(settingRepo, box)
+	objectStore := data.NewObjectStore(settingRepo, box, localStorageOpts)
 
 	// Business usecases.
 	authUC := biz.NewAuthUsecase(userRepo, roleRepo, settingRepo, authStateRepo, adminAPIKeyRepo, mailQueue, box, oidcProvider)
@@ -78,6 +90,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 	userUC := biz.NewUserUsecase(userRepo, roleRepo, authStateRepo, adminAPIKeyRepo, settingRepo)
 	roleUC := biz.NewRoleUsecase(roleRepo, authStateRepo)
 	settingUC := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, captchaProvider, objectStorageTester, mailTester, voiceClonerFactory, tuningStore)
+	settingUC.SetLocalStorageDir(localStorageDir)
 	settingUC.SetModelMappingStore(modelMappingStore)
 	settingUC.SetOnAuthSettingsSaved(authUC.InvalidateAuthSettingsCache)
 	healthUC := biz.NewHealthUsecase(healthRepo)
@@ -163,7 +176,9 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 		SunoGateway:   sunoGatewaySvc,
 		SunoAPICompat: service.NewSunoAPICompatService(sunoGatewaySvc, sunoGatewayUC, ipResolver),
 		Docs:          service.NewDocsService(authUC, cookies),
+		Media:         service.NewMediaService(biz.ResolveLocalMediaReader(objectStore)),
 		Authenticator: service.NewAuthenticator(authUC, cookies).WithV0Keys(sunoAPIKeyUC),
+		ClientIP:      ipResolver,
 	}
 
 	metrics, cleanupMetrics, err := server.NewMetrics(confServer)

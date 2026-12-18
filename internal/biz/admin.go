@@ -408,7 +408,16 @@ type SettingUsecase struct {
 	voiceFactory        VoiceClonerFactory
 	tuningStore         *SunoTuningStore
 	modelMappingStore   *SunoModelMappingStore
+	localStorageDir     string
 	onAuthSettingsSaved func()
+}
+
+// SetLocalStorageDir records the server-configured data.storage.local_dir so
+// the settings API can report the read-only root path and effective fallback.
+func (uc *SettingUsecase) SetLocalStorageDir(dir string) {
+	if uc != nil {
+		uc.localStorageDir = strings.TrimSpace(dir)
+	}
 }
 
 // SetModelMappingStore attaches a live SunoModelMappingStore so saves

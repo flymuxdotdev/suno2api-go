@@ -89,7 +89,9 @@ export function SystemSettings() {
       key: 'storage',
       label: t('Object storage'),
       icon: <HardDrive className='size-3.5' />,
-      activeDot: data?.objectStorage?.enabled,
+      activeDot: Boolean(
+        data?.objectStorage?.enabled || data?.objectStorage?.effectiveProvider
+      ),
     },
     {
       key: 'voice',

@@ -267,7 +267,7 @@ func TestUCloudUS3TestErrorClassification(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			exists, err := NewObjectStorageTester().Test(context.Background(), biz.ObjectStorageConfig{
+			exists, err := NewObjectStorageTester(LocalStorageOptions{}).Test(context.Background(), biz.ObjectStorageConfig{
 				Provider:  biz.ObjectStorageProviderUCloudUS3,
 				Endpoint:  srv.URL,
 				Region:    "us-ca",

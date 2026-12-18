@@ -621,6 +621,33 @@ func loadAuthSettings(ctx context.Context, repo SettingRepo) (AuthSettings, erro
 	return s, nil
 }
 
+// LoadExplicitPublicBaseURL returns the operator-configured AuthSettings.PublicBaseURL
+// only when an auth setting record exists and sets a valid non-default origin.
+// It never treats the built-in DefaultPublicBaseURL (http://localhost:5173) as
+// an explicit public URL.
+func LoadExplicitPublicBaseURL(ctx context.Context, repo SettingRepo) (string, error) {
+	if repo == nil {
+		return "", nil
+	}
+	var raw struct {
+		PublicBaseURL string `json:"public_base_url"`
+	}
+	ok, err := repo.Load(ctx, settingAuth, &raw)
+	if err != nil || !ok {
+		return "", err
+	}
+	base := strings.TrimRight(strings.TrimSpace(raw.PublicBaseURL), "/")
+	if base == "" || sameHTTPURL(base, DefaultPublicBaseURL) {
+		return "", nil
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" || (!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", nil
+	}
+	return strings.ToLower(u.Scheme) + "://" + u.Host, nil
+}
+
 // loadAccess reads the cached access, computing it from the roles on a miss.
 func loadAccess(ctx context.Context, users UserRepo, state AuthStateRepo, userID uuid.UUID) (*Access, error) {
 	a, version, err := state.CachedAccess(ctx, userID)

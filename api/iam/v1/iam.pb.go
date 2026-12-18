@@ -2364,7 +2364,7 @@ func (x *CaptchaTestResult) GetError() string {
 
 type ObjectStorageSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// When enabled, overrides the static object_storage section in config.yaml.
+	// When enabled, overrides the default local filesystem fallback (if configured).
 	Enabled bool `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	// Internal endpoint URL (http(s)://host[:port]).
 	Endpoint string `protobuf:"bytes,2,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
@@ -2380,11 +2380,17 @@ type ObjectStorageSettings struct {
 	BucketLookup string `protobuf:"bytes,9,opt,name=bucket_lookup,json=bucketLookup,proto3" json:"bucket_lookup,omitempty"`
 	KeyPrefix    string `protobuf:"bytes,10,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
 	CreateBucket bool   `protobuf:"varint,11,opt,name=create_bucket,json=createBucket,proto3" json:"create_bucket,omitempty"`
-	// Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
+	// Storage provider: "filesystem", "s3" (default), "ucloud_us3", or "qiniu_kodo".
 	Provider string `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
 	// When true, return unsigned permanent public download URLs instead of
-	// short-lived presigned links (requires public read access on the bucket).
-	PublicRead    bool `protobuf:"varint,13,opt,name=public_read,json=publicRead,proto3" json:"public_read,omitempty"`
+	// short-lived presigned links (requires public read access on the bucket;
+	// for "filesystem", only published clips/ objects are served publicly).
+	PublicRead bool `protobuf:"varint,13,opt,name=public_read,json=publicRead,proto3" json:"public_read,omitempty"`
+	// Effective storage provider currently serving objects ("filesystem", "s3",
+	// "ucloud_us3", "qiniu_kodo", or empty when unconfigured).
+	EffectiveProvider string `protobuf:"bytes,14,opt,name=effective_provider,json=effectiveProvider,proto3" json:"effective_provider,omitempty"`
+	// Server-configured local filesystem root (data.storage.local_dir), read-only.
+	LocalDir      string `protobuf:"bytes,15,opt,name=local_dir,json=localDir,proto3" json:"local_dir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2508,6 +2514,20 @@ func (x *ObjectStorageSettings) GetPublicRead() bool {
 		return x.PublicRead
 	}
 	return false
+}
+
+func (x *ObjectStorageSettings) GetEffectiveProvider() string {
+	if x != nil {
+		return x.EffectiveProvider
+	}
+	return ""
+}
+
+func (x *ObjectStorageSettings) GetLocalDir() string {
+	if x != nil {
+		return x.LocalDir
+	}
+	return ""
 }
 
 type ObjectStorageTestResult struct {
@@ -4335,7 +4355,7 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\abalance\x18\x03 \x01(\x01R\abalance\x12\x1d\n" +
 	"\n" +
 	"latency_ms\x18\x04 \x01(\x03R\tlatencyMs\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"\xba\x03\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"\x90\x04\n" +
 	"\x15ObjectStorageSettings\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
 	"\bendpoint\x18\x02 \x01(\tR\bendpoint\x12'\n" +
@@ -4354,7 +4374,9 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\rcreate_bucket\x18\v \x01(\bR\fcreateBucket\x12\x1a\n" +
 	"\bprovider\x18\f \x01(\tR\bprovider\x12\x1f\n" +
 	"\vpublic_read\x18\r \x01(\bR\n" +
-	"publicRead\"\x83\x01\n" +
+	"publicRead\x122\n" +
+	"\x12effective_provider\x18\x0e \x01(\tB\x03\xe0A\x03R\x11effectiveProvider\x12 \n" +
+	"\tlocal_dir\x18\x0f \x01(\tB\x03\xe0A\x03R\blocalDir\"\x83\x01\n" +
 	"\x17ObjectStorageTestResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rbucket_exists\x18\x02 \x01(\bR\fbucketExists\x12\x1d\n" +

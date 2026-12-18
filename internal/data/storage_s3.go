@@ -243,7 +243,7 @@ func (b *s3Backend) PresignGet(ctx context.Context, key string, ttl time.Duratio
 	return u.String(), nil
 }
 
-func (b *s3Backend) isPublicRead() bool { return b.publicRead }
+func (b *s3Backend) isPublicReadKey(string) bool { return b.publicRead }
 
 func (b *s3Backend) Test(ctx context.Context) (bool, error) {
 	exists, err := b.client.BucketExists(ctx, b.bucket)

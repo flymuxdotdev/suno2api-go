@@ -646,7 +646,7 @@ message CaptchaTestResult {
 }
 
 message ObjectStorageSettings {
-  // When enabled, overrides the static object_storage section in config.yaml.
+  // When enabled, overrides the default local filesystem fallback (if configured).
   bool enabled = 1;
   // Internal endpoint URL (http(s)://host[:port]).
   string endpoint = 2;
@@ -662,11 +662,17 @@ message ObjectStorageSettings {
   string bucket_lookup = 9;
   string key_prefix = 10;
   bool create_bucket = 11;
-  // Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
+  // Storage provider: "filesystem", "s3" (default), "ucloud_us3", or "qiniu_kodo".
   string provider = 12;
   // When true, return unsigned permanent public download URLs instead of
-  // short-lived presigned links (requires public read access on the bucket).
+  // short-lived presigned links (requires public read access on the bucket;
+  // for "filesystem", only published clips/ objects are served publicly).
   bool public_read = 13;
+  // Effective storage provider currently serving objects ("filesystem", "s3",
+  // "ucloud_us3", "qiniu_kodo", or empty when unconfigured).
+  string effective_provider = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Server-configured local filesystem root (data.storage.local_dir), read-only.
+  string local_dir = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 message ObjectStorageTestResult {

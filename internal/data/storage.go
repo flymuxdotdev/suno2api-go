@@ -41,29 +41,38 @@ type storageBackend interface {
 	Stat(ctx context.Context, key string) (*biz.ObjectInfo, error)
 	Delete(ctx context.Context, key string) error
 	PresignGet(ctx context.Context, key string, ttl time.Duration, filename string) (string, error)
-	isPublicRead() bool
+	isPublicReadKey(key string) bool
 	Test(ctx context.Context) (bucketExists bool, err error)
 }
+
+var (
+	_ biz.ObjectStore       = (*objectStore)(nil)
+	_ biz.DownloadURLSigner = (*objectStore)(nil)
+	_ biz.LocalMediaReader  = (*objectStore)(nil)
+)
 
 type objectStore struct {
 	fallback storageBackend
 	settings biz.SettingRepo
 	box      *secure.Box
+	local    LocalStorageOptions
 
 	mu     sync.RWMutex
 	dynKey string
 	dyn    storageBackend
 }
 
-type objectStorageTester struct{}
+type objectStorageTester struct {
+	local LocalStorageOptions
+}
 
 // NewObjectStorageTester constructs a connectivity tester for admin settings.
-func NewObjectStorageTester() biz.ObjectStorageTester {
-	return &objectStorageTester{}
+func NewObjectStorageTester(local LocalStorageOptions) biz.ObjectStorageTester {
+	return &objectStorageTester{local: local}
 }
 
 func (t *objectStorageTester) Test(ctx context.Context, cfg biz.ObjectStorageConfig) (bool, error) {
-	b, err := buildStorageBackend(ctx, cfg, false)
+	b, err := buildStorageBackend(ctx, cfg, false, t.local)
 	if err != nil {
 		return false, fmt.Errorf("%w: %v", biz.ErrObjectStorageInvalidConfig, err)
 	}
@@ -77,11 +86,27 @@ func (t *objectStorageTester) Test(ctx context.Context, cfg biz.ObjectStorageCon
 var ErrObjectStorageNotConfigured = errors.New("object storage is not configured in system settings")
 
 // NewObjectStore returns an ObjectStore that reads its live provider
-// configuration from SettingRepo (configured in the admin console).
-func NewObjectStore(settings biz.SettingRepo, box *secure.Box) biz.ObjectStore {
+// configuration from SettingRepo (configured in the admin console). When no
+// storage override is enabled in SettingRepo and local.LocalDir is non-empty,
+// it automatically falls back to a private local filesystem backend.
+func NewObjectStore(settings biz.SettingRepo, box *secure.Box, local LocalStorageOptions) biz.ObjectStore {
+	if local.Settings == nil {
+		local.Settings = settings
+	}
+	var fb storageBackend
+	if strings.TrimSpace(local.LocalDir) != "" {
+		if lb, err := buildFilesystemBackend(biz.ObjectStorageConfig{
+			Provider:   biz.ObjectStorageProviderFilesystem,
+			PublicRead: false,
+		}, local); err == nil {
+			fb = lb
+		}
+	}
 	return &objectStore{
+		fallback: fb,
 		settings: settings,
 		box:      box,
+		local:    local,
 	}
 }
 
@@ -93,8 +118,10 @@ func normalizeStorageProvider(raw string) string {
 	return p
 }
 
-func buildStorageBackend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBucket bool) (storageBackend, error) {
+func buildStorageBackend(ctx context.Context, cfg biz.ObjectStorageConfig, ensureBucket bool, local LocalStorageOptions) (storageBackend, error) {
 	switch normalizeStorageProvider(cfg.Provider) {
+	case biz.ObjectStorageProviderFilesystem:
+		return buildFilesystemBackend(cfg, local)
 	case biz.ObjectStorageProviderS3:
 		return buildS3Backend(ctx, cfg, ensureBucket)
 	case biz.ObjectStorageProviderUCloudUS3:
@@ -119,11 +146,16 @@ func parseStorageEndpointURL(raw string) (*url.URL, error) {
 }
 
 func configFingerprint(cfg biz.ObjectStorageConfig) string {
+	return configFingerprintWithLocal(cfg, "")
+}
+
+func configFingerprintWithLocal(cfg biz.ObjectStorageConfig, localDir string) string {
 	h := sha256.New()
 	for _, part := range []string{
 		normalizeStorageProvider(cfg.Provider),
 		cfg.Endpoint, cfg.PublicEndpoint, cfg.Region, cfg.Bucket,
 		cfg.AccessKey, cfg.SecretKey, cfg.BucketLookup, cfg.KeyPrefix,
+		strings.TrimSpace(localDir),
 	} {
 		_, _ = h.Write([]byte(part))
 		_, _ = h.Write([]byte{0})
@@ -158,7 +190,7 @@ func (s *objectStore) active(ctx context.Context) (storageBackend, error) {
 		}
 		return nil, ErrObjectStorageNotConfigured
 	}
-	fp := configFingerprint(*cfg)
+	fp := configFingerprintWithLocal(*cfg, s.local.LocalDir)
 	s.mu.RLock()
 	if s.dyn != nil && s.dynKey == fp {
 		b := s.dyn
@@ -167,7 +199,7 @@ func (s *objectStore) active(ctx context.Context) (storageBackend, error) {
 	}
 	s.mu.RUnlock()
 
-	b, err := buildStorageBackend(ctx, *cfg, cfg.CreateBucket)
+	b, err := buildStorageBackend(ctx, *cfg, cfg.CreateBucket, s.local)
 	if err != nil {
 		return nil, err
 	}
@@ -259,11 +291,64 @@ func (s *objectStore) DownloadURL(ctx context.Context, key string, ttl time.Dura
 	if err != nil {
 		return biz.ObjectDownloadURL{}, err
 	}
-	if b.isPublicRead() {
+	if b.isPublicReadKey(key) {
 		return biz.ObjectDownloadURL{URL: u}, nil
 	}
 	exp := time.Now().UTC().Add(ttl)
 	return biz.ObjectDownloadURL{URL: u, ExpiresAt: &exp}, nil
+}
+
+// OpenLocalMedia verifies and opens a /media/* request strictly against the
+// currently active local filesystem backend. When a cloud provider is enabled
+// (or storage is unconfigured), it returns biz.ErrMediaUnavailable without
+// decrypting cloud secrets or initializing any remote storage client/bucket.
+func (s *objectStore) OpenLocalMedia(ctx context.Context, req biz.LocalMediaRequest) (*biz.LocalMediaFile, error) {
+	lb, err := s.activeLocalBackend(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return lb.openMedia(ctx, req)
+}
+
+func (s *objectStore) activeLocalBackend(ctx context.Context) (*localBackend, error) {
+	if s.settings == nil || s.box == nil {
+		if lb, ok := s.fallback.(*localBackend); ok {
+			return lb, nil
+		}
+		return nil, biz.ErrMediaUnavailable
+	}
+	enabled, cfg, err := biz.LoadLocalObjectStorageConfig(ctx, s.settings)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		if lb, ok := s.fallback.(*localBackend); ok {
+			return lb, nil
+		}
+		return nil, biz.ErrMediaUnavailable
+	}
+	if cfg == nil {
+		// An enabled non-filesystem (cloud) provider is active: do not
+		// initialize remote backends or expose local files.
+		return nil, biz.ErrMediaUnavailable
+	}
+	fp := configFingerprintWithLocal(*cfg, s.local.LocalDir)
+	s.mu.RLock()
+	if lb, ok := s.dyn.(*localBackend); ok && s.dynKey == fp {
+		s.mu.RUnlock()
+		return lb, nil
+	}
+	s.mu.RUnlock()
+
+	lb, err := buildFilesystemBackend(*cfg, s.local)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.dyn = lb
+	s.dynKey = fp
+	s.mu.Unlock()
+	return lb, nil
 }
 
 const publicReadProbePayload = "suno2api-public-read-probe"

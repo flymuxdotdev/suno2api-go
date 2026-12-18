@@ -190,3 +190,168 @@ func TestObjectStorageProviderValidationAndSwitch(t *testing.T) {
 		}
 	}
 }
+
+func TestObjectStorageFilesystemProviderAndFallbackView(t *testing.T) {
+	repo := newMemSettingRepo()
+	box, err := secure.NewBox(strings.Repeat("k", 32), "test-storage-fs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tester := &captureStorageTester{exists: true}
+	uc := NewSettingUsecase(repo, nil, box, nil, nil, tester, nil, nil, nil)
+	super := superCtx()
+
+	// Without local_dir configured, disabled storage reports empty EffectiveProvider
+	// and rejects enabling or testing filesystem storage.
+	view, err := uc.ObjectStorage(super)
+	if err != nil {
+		t.Fatalf("ObjectStorage: %v", err)
+	}
+	if view.EffectiveProvider != "" || view.LocalDir != "" {
+		t.Fatalf("unconfigured view = %+v, want empty EffectiveProvider and LocalDir", view)
+	}
+	if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+		Enabled:  true,
+		Provider: ObjectStorageProviderFilesystem,
+	}); err == nil {
+		t.Fatal("expected SaveObjectStorage(filesystem) to fail when local_dir is empty")
+	}
+	if _, err := uc.TestObjectStorage(super, ObjectStorageSettingsInput{
+		Provider: ObjectStorageProviderFilesystem,
+	}); err == nil {
+		t.Fatal("expected TestObjectStorage(filesystem) to fail when local_dir is empty")
+	}
+
+	// With local_dir configured, disabled DB storage reports EffectiveProvider="filesystem".
+	uc.SetLocalStorageDir("/var/lib/suno2api/media")
+	view, err = uc.ObjectStorage(super)
+	if err != nil {
+		t.Fatalf("ObjectStorage(with local_dir): %v", err)
+	}
+	if view.EffectiveProvider != ObjectStorageProviderFilesystem || view.LocalDir != "/var/lib/suno2api/media" {
+		t.Fatalf("fallback view = %+v, want filesystem fallback with LocalDir", view)
+	}
+
+	// Save S3 first so a stored SecretKeyBox exists, then switch to filesystem:
+	// cloud credentials must be cleared and not reused.
+	if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+		Enabled:   true,
+		Provider:  ObjectStorageProviderS3,
+		Endpoint:  "https://s3.us-east-1.amazonaws.com",
+		Bucket:    "suno-bucket",
+		AccessKey: "ak",
+		SecretKey: "sk",
+	}); err != nil {
+		t.Fatalf("SaveObjectStorage(s3): %v", err)
+	}
+
+	// Invalid relative key_prefix values must be rejected for filesystem.
+	for _, badPrefix := range []string{
+		"/abs",
+		"../escape",
+		"a/../b",
+		".",
+		"a/./b",
+		"a//b",
+		`a\b`,
+		"a\x00b",
+		"C:drive",
+		"CON",
+		"sub/nul.txt",
+		"COM\u00b9",
+		"COM\u00b2.mp3",
+		"LPT\u00b3",
+		"con .txt",
+		"foo .mp3",
+		"sub /bar",
+		"sub./bar",
+		".suno2api-tmp",
+		"sub/.suno2api-tmp",
+	} {
+		if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+			Enabled:   true,
+			Provider:  ObjectStorageProviderFilesystem,
+			KeyPrefix: badPrefix,
+		}); err == nil {
+			t.Fatalf("expected filesystem SaveObjectStorage to reject keyPrefix %q", badPrefix)
+		}
+	}
+
+	saved, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+		Enabled:        true,
+		Provider:       ObjectStorageProviderFilesystem,
+		PublicEndpoint: "https://media.example.com/",
+		KeyPrefix:      "prod/media/",
+		PublicRead:     true,
+		// Stale cloud fields must be stripped.
+		Endpoint:     "https://s3.us-east-1.amazonaws.com",
+		Bucket:       "stale-bucket",
+		AccessKey:    "stale-ak",
+		SecretKey:    "stale-sk",
+		CreateBucket: true,
+	})
+	if err != nil {
+		t.Fatalf("SaveObjectStorage(filesystem): %v", err)
+	}
+	if saved.Provider != ObjectStorageProviderFilesystem ||
+		saved.EffectiveProvider != ObjectStorageProviderFilesystem ||
+		saved.KeyPrefix != "prod/media" ||
+		saved.PublicEndpoint != "https://media.example.com" ||
+		!saved.PublicRead ||
+		saved.SecretKeySet ||
+		saved.Endpoint != "" ||
+		saved.Bucket != "" ||
+		saved.AccessKey != "" ||
+		saved.CreateBucket {
+		t.Fatalf("unexpected saved filesystem settings: %+v", saved)
+	}
+
+	// TestObjectStorage works for filesystem without secretKey.
+	res, err := uc.TestObjectStorage(super, ObjectStorageSettingsInput{
+		Provider:  ObjectStorageProviderFilesystem,
+		KeyPrefix: "prod/media",
+	})
+	if err != nil || !res.OK || tester.lastCfg.Provider != ObjectStorageProviderFilesystem {
+		t.Fatalf("TestObjectStorage(filesystem) = (%+v, %v), lastCfg=%+v", res, err, tester.lastCfg)
+	}
+
+	// Switching back to S3 must require re-entering secretKey (old cloud secret was cleared).
+	if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
+		Enabled:   true,
+		Provider:  ObjectStorageProviderS3,
+		Endpoint:  "https://s3.us-east-1.amazonaws.com",
+		Bucket:    "suno-bucket",
+		AccessKey: "ak",
+	}); err == nil {
+		t.Fatal("expected switching from filesystem back to S3 without secretKey to fail")
+	}
+}
+
+func TestLoadExplicitPublicBaseURLAndSanitizeFilename(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemSettingRepo()
+
+	if got, err := LoadExplicitPublicBaseURL(ctx, repo); err != nil || got != "" {
+		t.Fatalf("missing auth setting = (%q, %v), want empty", got, err)
+	}
+	// Saving default http://localhost:5173 must NOT be treated as an explicit public URL.
+	if err := repo.Save(ctx, settingAuth, AuthSettings{PublicBaseURL: DefaultPublicBaseURL}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LoadExplicitPublicBaseURL(ctx, repo); err != nil || got != "" {
+		t.Fatalf("default publicBaseUrl = (%q, %v), want empty", got, err)
+	}
+	if err := repo.Save(ctx, settingAuth, AuthSettings{PublicBaseURL: "https://Suno.Example.com/"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LoadExplicitPublicBaseURL(ctx, repo); err != nil || got != "https://Suno.Example.com" {
+		t.Fatalf("explicit publicBaseUrl = (%q, %v), want https://Suno.Example.com", got, err)
+	}
+
+	if got := SanitizeMediaFilename("  ../My\r\nSong/\\Name\x00.mp3  "); got != "..MySongName.mp3" {
+		t.Fatalf("SanitizeMediaFilename = %q", got)
+	}
+	if got := SanitizeMediaFilename(".."); got != "" {
+		t.Fatalf("SanitizeMediaFilename('..') = %q, want empty", got)
+	}
+}

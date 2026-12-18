@@ -228,7 +228,7 @@ export type Me = {
 
 export type ObjectStorageSettings = {
     /**
-     * When enabled, overrides the static object_storage section in config.yaml.
+     * When enabled, overrides the default local filesystem fallback (if configured).
      */
     enabled: boolean;
     /**
@@ -250,14 +250,24 @@ export type ObjectStorageSettings = {
     keyPrefix: string;
     createBucket: boolean;
     /**
-     * Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
+     * Storage provider: "filesystem", "s3" (default), "ucloud_us3", or "qiniu_kodo".
      */
     provider: string;
     /**
      * When true, return unsigned permanent public download URLs instead of
-     * short-lived presigned links (requires public read access on the bucket).
+     * short-lived presigned links (requires public read access on the bucket;
+     * for "filesystem", only published clips/ objects are served publicly).
      */
     publicRead: boolean;
+    /**
+     * Effective storage provider currently serving objects ("filesystem", "s3",
+     * "ucloud_us3", "qiniu_kodo", or empty when unconfigured).
+     */
+    readonly effectiveProvider: string;
+    /**
+     * Server-configured local filesystem root (data.storage.local_dir), read-only.
+     */
+    readonly localDir: string;
 };
 
 export type ObjectStorageTestResult = {
@@ -2844,7 +2854,7 @@ export type MailSettingsWritable = {
 
 export type ObjectStorageSettingsWritable = {
     /**
-     * When enabled, overrides the static object_storage section in config.yaml.
+     * When enabled, overrides the default local filesystem fallback (if configured).
      */
     enabled: boolean;
     /**
@@ -2869,12 +2879,13 @@ export type ObjectStorageSettingsWritable = {
     keyPrefix: string;
     createBucket: boolean;
     /**
-     * Storage provider: "s3" (default), "ucloud_us3", or "qiniu_kodo".
+     * Storage provider: "filesystem", "s3" (default), "ucloud_us3", or "qiniu_kodo".
      */
     provider: string;
     /**
      * When true, return unsigned permanent public download URLs instead of
-     * short-lived presigned links (requires public read access on the bucket).
+     * short-lived presigned links (requires public read access on the bucket;
+     * for "filesystem", only published clips/ objects are served publicly).
      */
     publicRead: boolean;
 };

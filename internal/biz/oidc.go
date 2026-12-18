@@ -167,6 +167,16 @@ func NewSecretBox(c *conf.Auth) (*secure.Box, error) {
 	return box, nil
 }
 
+// NewMediaSigningKey derives an isolated domain-separated HMAC-SHA256 subkey
+// for signing local filesystem /media/* download URLs.
+func NewMediaSigningKey(c *conf.Auth) ([]byte, error) {
+	key, err := secure.DeriveKey(c.GetSecretKey(), "suno2api:local-media-url:v1")
+	if err != nil {
+		return nil, fmt.Errorf("auth.secret_key (set SUNO2API_AUTH_SECRET_KEY): %w", err)
+	}
+	return key, nil
+}
+
 func loadOIDCSettings(ctx context.Context, repo SettingRepo) (OIDCSettings, error) {
 	var s OIDCSettings
 	if _, err := repo.Load(ctx, settingOIDC, &s); err != nil {

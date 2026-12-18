@@ -406,7 +406,7 @@ func (b *ucloudUS3Backend) PresignGet(_ context.Context, key string, ttl time.Du
 	return b.objectURL(b.publicURL, fullKey) + "?" + q.Encode(), nil
 }
 
-func (b *ucloudUS3Backend) isPublicRead() bool { return b.publicRead }
+func (b *ucloudUS3Backend) isPublicReadKey(string) bool { return b.publicRead }
 
 func (b *ucloudUS3Backend) Test(ctx context.Context) (bool, error) {
 	// Native UFile PrefixFileList: GET /?list&limit=1 with CanonicalizedResource "/<bucket>/".

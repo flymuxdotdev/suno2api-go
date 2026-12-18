@@ -349,7 +349,7 @@ func (b *qiniuKodoBackend) PresignGet(_ context.Context, key string, ttl time.Du
 	return fmt.Sprintf("%s&token=%s", urlToSign, token), nil
 }
 
-func (b *qiniuKodoBackend) isPublicRead() bool { return b.publicRead }
+func (b *qiniuKodoBackend) isPublicReadKey(string) bool { return b.publicRead }
 
 func (b *qiniuKodoBackend) Test(ctx context.Context) (bool, error) {
 	limit := uint64(1)

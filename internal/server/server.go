@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/flymuxdotdev/suno2api-go/internal/pkg/clientip"
 	"github.com/flymuxdotdev/suno2api-go/internal/service"
 )
 
@@ -21,6 +22,8 @@ type Services struct {
 	SunoGateway   *service.SunoGatewayService
 	SunoAPICompat *service.SunoAPICompatService
 	Docs          *service.DocsService
+	Media         *service.MediaService
 
 	Authenticator *service.Authenticator
+	ClientIP      *clientip.Resolver
 }

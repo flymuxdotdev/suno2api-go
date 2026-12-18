@@ -4080,7 +4080,7 @@
         "properties": {
           "enabled": {
             "type": "boolean",
-            "description": "When enabled, overrides the static object_storage section in config.yaml."
+            "description": "When enabled, overrides the default local filesystem fallback (if configured)."
           },
           "endpoint": {
             "type": "string",
@@ -4125,11 +4125,21 @@
           },
           "provider": {
             "type": "string",
-            "description": "Storage provider: \"s3\" (default), \"ucloud_us3\", or \"qiniu_kodo\"."
+            "description": "Storage provider: \"filesystem\", \"s3\" (default), \"ucloud_us3\", or \"qiniu_kodo\"."
           },
           "publicRead": {
             "type": "boolean",
-            "description": "When true, return unsigned permanent public download URLs instead of\n short-lived presigned links (requires public read access on the bucket)."
+            "description": "When true, return unsigned permanent public download URLs instead of\n short-lived presigned links (requires public read access on the bucket;\n for \"filesystem\", only published clips/ objects are served publicly)."
+          },
+          "effectiveProvider": {
+            "readOnly": true,
+            "type": "string",
+            "description": "Effective storage provider currently serving objects (\"filesystem\", \"s3\",\n \"ucloud_us3\", \"qiniu_kodo\", or empty when unconfigured)."
+          },
+          "localDir": {
+            "readOnly": true,
+            "type": "string",
+            "description": "Server-configured local filesystem root (data.storage.local_dir), read-only."
           }
         },
         "required": [
@@ -4145,7 +4155,9 @@
           "keyPrefix",
           "createBucket",
           "provider",
-          "publicRead"
+          "publicRead",
+          "effectiveProvider",
+          "localDir"
         ]
       },
       "ObjectStorageTestResult": {
