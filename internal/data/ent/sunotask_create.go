@@ -59,6 +59,20 @@ func (_c *SunoTaskCreate) SetRequestID(v string) *SunoTaskCreate {
 	return _c
 }
 
+// SetSubmittingAttempt sets the "submitting_attempt" field.
+func (_c *SunoTaskCreate) SetSubmittingAttempt(v int) *SunoTaskCreate {
+	_c.mutation.SetSubmittingAttempt(v)
+	return _c
+}
+
+// SetNillableSubmittingAttempt sets the "submitting_attempt" field if the given value is not nil.
+func (_c *SunoTaskCreate) SetNillableSubmittingAttempt(v *int) *SunoTaskCreate {
+	if v != nil {
+		_c.SetSubmittingAttempt(*v)
+	}
+	return _c
+}
+
 // SetAPIKeyID sets the "api_key_id" field.
 func (_c *SunoTaskCreate) SetAPIKeyID(v uuid.UUID) *SunoTaskCreate {
 	_c.mutation.SetAPIKeyID(v)
@@ -350,6 +364,10 @@ func (_c *SunoTaskCreate) createSpec() (*SunoTask, *sqlgraph.CreateSpec) {
 		_spec.SetField(sunotask.FieldRequestID, field.TypeString, value)
 		_node.RequestID = value
 	}
+	if value, ok := _c.mutation.SubmittingAttempt(); ok {
+		_spec.SetField(sunotask.FieldSubmittingAttempt, field.TypeInt, value)
+		_node.SubmittingAttempt = &value
+	}
 	if value, ok := _c.mutation.APIKeyID(); ok {
 		_spec.SetField(sunotask.FieldAPIKeyID, field.TypeUUID, value)
 		_node.APIKeyID = value
@@ -463,6 +481,30 @@ func (u *SunoTaskUpsert) SetRequestID(v string) *SunoTaskUpsert {
 // UpdateRequestID sets the "request_id" field to the value that was provided on create.
 func (u *SunoTaskUpsert) UpdateRequestID() *SunoTaskUpsert {
 	u.SetExcluded(sunotask.FieldRequestID)
+	return u
+}
+
+// SetSubmittingAttempt sets the "submitting_attempt" field.
+func (u *SunoTaskUpsert) SetSubmittingAttempt(v int) *SunoTaskUpsert {
+	u.Set(sunotask.FieldSubmittingAttempt, v)
+	return u
+}
+
+// UpdateSubmittingAttempt sets the "submitting_attempt" field to the value that was provided on create.
+func (u *SunoTaskUpsert) UpdateSubmittingAttempt() *SunoTaskUpsert {
+	u.SetExcluded(sunotask.FieldSubmittingAttempt)
+	return u
+}
+
+// AddSubmittingAttempt adds v to the "submitting_attempt" field.
+func (u *SunoTaskUpsert) AddSubmittingAttempt(v int) *SunoTaskUpsert {
+	u.Add(sunotask.FieldSubmittingAttempt, v)
+	return u
+}
+
+// ClearSubmittingAttempt clears the value of the "submitting_attempt" field.
+func (u *SunoTaskUpsert) ClearSubmittingAttempt() *SunoTaskUpsert {
+	u.SetNull(sunotask.FieldSubmittingAttempt)
 	return u
 }
 
@@ -686,6 +728,34 @@ func (u *SunoTaskUpsertOne) SetRequestID(v string) *SunoTaskUpsertOne {
 func (u *SunoTaskUpsertOne) UpdateRequestID() *SunoTaskUpsertOne {
 	return u.Update(func(s *SunoTaskUpsert) {
 		s.UpdateRequestID()
+	})
+}
+
+// SetSubmittingAttempt sets the "submitting_attempt" field.
+func (u *SunoTaskUpsertOne) SetSubmittingAttempt(v int) *SunoTaskUpsertOne {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.SetSubmittingAttempt(v)
+	})
+}
+
+// AddSubmittingAttempt adds v to the "submitting_attempt" field.
+func (u *SunoTaskUpsertOne) AddSubmittingAttempt(v int) *SunoTaskUpsertOne {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.AddSubmittingAttempt(v)
+	})
+}
+
+// UpdateSubmittingAttempt sets the "submitting_attempt" field to the value that was provided on create.
+func (u *SunoTaskUpsertOne) UpdateSubmittingAttempt() *SunoTaskUpsertOne {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.UpdateSubmittingAttempt()
+	})
+}
+
+// ClearSubmittingAttempt clears the value of the "submitting_attempt" field.
+func (u *SunoTaskUpsertOne) ClearSubmittingAttempt() *SunoTaskUpsertOne {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.ClearSubmittingAttempt()
 	})
 }
 
@@ -1100,6 +1170,34 @@ func (u *SunoTaskUpsertBulk) SetRequestID(v string) *SunoTaskUpsertBulk {
 func (u *SunoTaskUpsertBulk) UpdateRequestID() *SunoTaskUpsertBulk {
 	return u.Update(func(s *SunoTaskUpsert) {
 		s.UpdateRequestID()
+	})
+}
+
+// SetSubmittingAttempt sets the "submitting_attempt" field.
+func (u *SunoTaskUpsertBulk) SetSubmittingAttempt(v int) *SunoTaskUpsertBulk {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.SetSubmittingAttempt(v)
+	})
+}
+
+// AddSubmittingAttempt adds v to the "submitting_attempt" field.
+func (u *SunoTaskUpsertBulk) AddSubmittingAttempt(v int) *SunoTaskUpsertBulk {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.AddSubmittingAttempt(v)
+	})
+}
+
+// UpdateSubmittingAttempt sets the "submitting_attempt" field to the value that was provided on create.
+func (u *SunoTaskUpsertBulk) UpdateSubmittingAttempt() *SunoTaskUpsertBulk {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.UpdateSubmittingAttempt()
+	})
+}
+
+// ClearSubmittingAttempt clears the value of the "submitting_attempt" field.
+func (u *SunoTaskUpsertBulk) ClearSubmittingAttempt() *SunoTaskUpsertBulk {
+	return u.Update(func(s *SunoTaskUpsert) {
+		s.ClearSubmittingAttempt()
 	})
 }
 

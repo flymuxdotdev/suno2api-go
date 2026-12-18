@@ -3,16 +3,20 @@ package data
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"entgo.io/ent/dialect/sql"
 	"github.com/flymuxdotdev/suno2api-go/internal/conf"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/migrate"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/migrations_sqlite"
 	"github.com/flymuxdotdev/suno2api-go/internal/pkg/filelock"
+
+	"entgo.io/ent/dialect/sql"
 )
 
 func sqlitePool(t *testing.T, source string) *Database {
@@ -62,10 +66,14 @@ func TestSQLiteConcurrentMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := b.QueryRow("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='goose_db_version'").Scan(&count); err != nil || count != 21 {
+	if err := b.QueryRow("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='goose_db_version'").Scan(&count); err != nil || count != len(migrate.Tables) {
 		t.Fatalf("tables=%d err=%v", count, err)
 	}
-	if err := a.QueryRow("SELECT count(*) FROM goose_db_version WHERE version_id>0").Scan(&count); err != nil || count != 1 {
+	files, err := fs.Glob(migrationssqlite.FS, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.QueryRow("SELECT count(*) FROM goose_db_version WHERE version_id>0").Scan(&count); err != nil || count != len(files) {
 		t.Fatalf("applied=%d err=%v", count, err)
 	}
 }

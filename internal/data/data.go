@@ -22,6 +22,8 @@ func RedisClient(d *Data) redis.UniversalClient { return d.rdb }
 
 // Data holds the long-lived storage clients shared by repos.
 type Data struct {
+	local   *memoryState
+	jobs    *DBQueue
 	dialect string
 	db      *ent.Client
 	sqlDB   *stdsql.DB
@@ -58,16 +60,30 @@ func NewData(c *conf.Data) (*Data, func(), error) {
 		return nil, nil, err
 	}
 
+	d := &Data{db: db, sqlDB: sqlDB.DB, dialect: sqlDB.dialect, rdb: rdb}
+	var stop func()
+	if rdb == nil {
+		log.Warn("Redis disabled, using database jobs and sessions. Rate limits, caches and account slots apply only to this process. Use a single instance.")
+		d.local = newMemoryState(time.Now)
+		stop = d.local.start()
+		d.jobs = newDBQueue(d)
+	}
 	cleanup := func() {
+		if stop != nil {
+			stop()
+		}
 		log.Info("closing the data resources")
 		if err := db.Close(); err != nil {
 			log.Error("failed closing the database", "err", err)
+		}
+		if rdb == nil {
+			return
 		}
 		if err := rdb.Close(); err != nil {
 			log.Error("failed closing redis", "err", err)
 		}
 	}
-	return &Data{db: db, sqlDB: sqlDB.DB, dialect: sqlDB.dialect, rdb: rdb}, cleanup, nil
+	return d, cleanup, nil
 }
 
 // Database keeps migration metadata with the pool opened from the same source.

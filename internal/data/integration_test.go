@@ -55,6 +55,10 @@ const testRedisDB = 15
 // database (dropped afterwards) and the compose Redis's test database.
 func newIntegrationData(t *testing.T) *Data {
 	t.Helper()
+	return integrationDataWithRedis(t, &conf.Data_Redis{Addr: "127.0.0.1:26379", Db: testRedisDB})
+}
+func integrationDataWithRedis(t *testing.T, redisConfig *conf.Data_Redis) *Data {
+	t.Helper()
 	requireIntegration(t)
 	ctx := context.Background()
 	admin, err := stdsql.Open("pgx", "postgres://suno2api:suno2api@127.0.0.1:25432/postgres?sslmode=disable")
@@ -72,10 +76,14 @@ func newIntegrationData(t *testing.T) *Data {
 
 	d, cleanup, err := NewData(&conf.Data{
 		Database: &conf.Data_Database{Driver: "postgres", Source: "postgres://suno2api:suno2api@127.0.0.1:25432/" + name + "?sslmode=disable", AutoMigrate: true},
-		Redis:    &conf.Data_Redis{Addr: "127.0.0.1:26379", Db: testRedisDB},
+		Redis:    redisConfig,
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if redisConfig == nil {
+		t.Cleanup(cleanup)
+		return d
 	}
 	if err := d.rdb.FlushDB(ctx).Err(); err != nil {
 		t.Fatal(err)

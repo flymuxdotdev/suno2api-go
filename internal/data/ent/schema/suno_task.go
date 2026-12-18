@@ -104,6 +104,7 @@ func (SunoTask) Mixin() []ent.Mixin {
 func (SunoTask) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("request_id").Unique(),
+		field.Int("submitting_attempt").Optional().Nillable(),
 		field.UUID("api_key_id", uuid.Nil),
 		field.UUID("account_id", uuid.Nil).Optional().Nillable(),
 		field.String("operation").Default("generate"),

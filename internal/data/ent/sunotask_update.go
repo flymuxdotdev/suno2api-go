@@ -51,6 +51,33 @@ func (_u *SunoTaskUpdate) SetNillableRequestID(v *string) *SunoTaskUpdate {
 	return _u
 }
 
+// SetSubmittingAttempt sets the "submitting_attempt" field.
+func (_u *SunoTaskUpdate) SetSubmittingAttempt(v int) *SunoTaskUpdate {
+	_u.mutation.ResetSubmittingAttempt()
+	_u.mutation.SetSubmittingAttempt(v)
+	return _u
+}
+
+// SetNillableSubmittingAttempt sets the "submitting_attempt" field if the given value is not nil.
+func (_u *SunoTaskUpdate) SetNillableSubmittingAttempt(v *int) *SunoTaskUpdate {
+	if v != nil {
+		_u.SetSubmittingAttempt(*v)
+	}
+	return _u
+}
+
+// AddSubmittingAttempt adds value to the "submitting_attempt" field.
+func (_u *SunoTaskUpdate) AddSubmittingAttempt(v int) *SunoTaskUpdate {
+	_u.mutation.AddSubmittingAttempt(v)
+	return _u
+}
+
+// ClearSubmittingAttempt clears the value of the "submitting_attempt" field.
+func (_u *SunoTaskUpdate) ClearSubmittingAttempt() *SunoTaskUpdate {
+	_u.mutation.ClearSubmittingAttempt()
+	return _u
+}
+
 // SetAPIKeyID sets the "api_key_id" field.
 func (_u *SunoTaskUpdate) SetAPIKeyID(v uuid.UUID) *SunoTaskUpdate {
 	_u.mutation.SetAPIKeyID(v)
@@ -270,6 +297,15 @@ func (_u *SunoTaskUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.RequestID(); ok {
 		_spec.SetField(sunotask.FieldRequestID, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.SubmittingAttempt(); ok {
+		_spec.SetField(sunotask.FieldSubmittingAttempt, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedSubmittingAttempt(); ok {
+		_spec.AddField(sunotask.FieldSubmittingAttempt, field.TypeInt, value)
+	}
+	if _u.mutation.SubmittingAttemptCleared() {
+		_spec.ClearField(sunotask.FieldSubmittingAttempt, field.TypeInt)
+	}
 	if value, ok := _u.mutation.APIKeyID(); ok {
 		_spec.SetField(sunotask.FieldAPIKeyID, field.TypeUUID, value)
 	}
@@ -351,6 +387,33 @@ func (_u *SunoTaskUpdateOne) SetNillableRequestID(v *string) *SunoTaskUpdateOne 
 	if v != nil {
 		_u.SetRequestID(*v)
 	}
+	return _u
+}
+
+// SetSubmittingAttempt sets the "submitting_attempt" field.
+func (_u *SunoTaskUpdateOne) SetSubmittingAttempt(v int) *SunoTaskUpdateOne {
+	_u.mutation.ResetSubmittingAttempt()
+	_u.mutation.SetSubmittingAttempt(v)
+	return _u
+}
+
+// SetNillableSubmittingAttempt sets the "submitting_attempt" field if the given value is not nil.
+func (_u *SunoTaskUpdateOne) SetNillableSubmittingAttempt(v *int) *SunoTaskUpdateOne {
+	if v != nil {
+		_u.SetSubmittingAttempt(*v)
+	}
+	return _u
+}
+
+// AddSubmittingAttempt adds value to the "submitting_attempt" field.
+func (_u *SunoTaskUpdateOne) AddSubmittingAttempt(v int) *SunoTaskUpdateOne {
+	_u.mutation.AddSubmittingAttempt(v)
+	return _u
+}
+
+// ClearSubmittingAttempt clears the value of the "submitting_attempt" field.
+func (_u *SunoTaskUpdateOne) ClearSubmittingAttempt() *SunoTaskUpdateOne {
+	_u.mutation.ClearSubmittingAttempt()
 	return _u
 }
 
@@ -602,6 +665,15 @@ func (_u *SunoTaskUpdateOne) sqlSave(ctx context.Context) (_node *SunoTask, err 
 	}
 	if value, ok := _u.mutation.RequestID(); ok {
 		_spec.SetField(sunotask.FieldRequestID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SubmittingAttempt(); ok {
+		_spec.SetField(sunotask.FieldSubmittingAttempt, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedSubmittingAttempt(); ok {
+		_spec.AddField(sunotask.FieldSubmittingAttempt, field.TypeInt, value)
+	}
+	if _u.mutation.SubmittingAttemptCleared() {
+		_spec.ClearField(sunotask.FieldSubmittingAttempt, field.TypeInt)
 	}
 	if value, ok := _u.mutation.APIKeyID(); ok {
 		_spec.SetField(sunotask.FieldAPIKeyID, field.TypeUUID, value)

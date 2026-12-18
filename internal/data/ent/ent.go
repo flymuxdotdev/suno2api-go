@@ -13,6 +13,10 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/adminapikey"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authemailtoken"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authsession"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/backgroundjob"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/backgroundjobunique"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/role"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoapikey"
@@ -93,6 +97,10 @@ func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			adminapikey.Table:           adminapikey.ValidColumn,
+			authemailtoken.Table:        authemailtoken.ValidColumn,
+			authsession.Table:           authsession.ValidColumn,
+			backgroundjob.Table:         backgroundjob.ValidColumn,
+			backgroundjobunique.Table:   backgroundjobunique.ValidColumn,
 			role.Table:                  role.ValidColumn,
 			sunoapikey.Table:            sunoapikey.ValidColumn,
 			sunoaccount.Table:           sunoaccount.ValidColumn,

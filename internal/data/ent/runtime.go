@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/adminapikey"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/backgroundjob"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/role"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/schema"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoaccount"
@@ -54,6 +55,36 @@ func init() {
 	adminapikeyDescID := adminapikeyMixinFields0[0].Descriptor()
 	// adminapikey.DefaultID holds the default value on creation for the id field.
 	adminapikey.DefaultID = adminapikeyDescID.Default.(func() uuid.UUID)
+	backgroundjobFields := schema.BackgroundJob{}.Fields()
+	_ = backgroundjobFields
+	// backgroundjobDescUniqueUntil is the schema descriptor for unique_until field.
+	backgroundjobDescUniqueUntil := backgroundjobFields[7].Descriptor()
+	// backgroundjob.DefaultUniqueUntil holds the default value on creation for the unique_until field.
+	backgroundjob.DefaultUniqueUntil = backgroundjobDescUniqueUntil.Default.(int64)
+	// backgroundjobDescLeaseUntil is the schema descriptor for lease_until field.
+	backgroundjobDescLeaseUntil := backgroundjobFields[9].Descriptor()
+	// backgroundjob.DefaultLeaseUntil holds the default value on creation for the lease_until field.
+	backgroundjob.DefaultLeaseUntil = backgroundjobDescLeaseUntil.Default.(int64)
+	// backgroundjobDescLeaseToken is the schema descriptor for lease_token field.
+	backgroundjobDescLeaseToken := backgroundjobFields[10].Descriptor()
+	// backgroundjob.DefaultLeaseToken holds the default value on creation for the lease_token field.
+	backgroundjob.DefaultLeaseToken = backgroundjobDescLeaseToken.Default.(string)
+	// backgroundjobDescAttempts is the schema descriptor for attempts field.
+	backgroundjobDescAttempts := backgroundjobFields[11].Descriptor()
+	// backgroundjob.DefaultAttempts holds the default value on creation for the attempts field.
+	backgroundjob.DefaultAttempts = backgroundjobDescAttempts.Default.(int)
+	// backgroundjobDescCancelRequested is the schema descriptor for cancel_requested field.
+	backgroundjobDescCancelRequested := backgroundjobFields[14].Descriptor()
+	// backgroundjob.DefaultCancelRequested holds the default value on creation for the cancel_requested field.
+	backgroundjob.DefaultCancelRequested = backgroundjobDescCancelRequested.Default.(bool)
+	// backgroundjobDescLastError is the schema descriptor for last_error field.
+	backgroundjobDescLastError := backgroundjobFields[15].Descriptor()
+	// backgroundjob.DefaultLastError holds the default value on creation for the last_error field.
+	backgroundjob.DefaultLastError = backgroundjobDescLastError.Default.(string)
+	// backgroundjobDescID is the schema descriptor for id field.
+	backgroundjobDescID := backgroundjobFields[0].Descriptor()
+	// backgroundjob.DefaultID holds the default value on creation for the id field.
+	backgroundjob.DefaultID = backgroundjobDescID.Default.(func() uuid.UUID)
 	roleMixin := schema.Role{}.Mixin()
 	roleMixinFields0 := roleMixin[0].Fields()
 	_ = roleMixinFields0
@@ -458,27 +489,27 @@ func init() {
 	// sunotask.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	sunotask.UpdateDefaultUpdatedAt = sunotaskDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// sunotaskDescOperation is the schema descriptor for operation field.
-	sunotaskDescOperation := sunotaskFields[3].Descriptor()
+	sunotaskDescOperation := sunotaskFields[4].Descriptor()
 	// sunotask.DefaultOperation holds the default value on creation for the operation field.
 	sunotask.DefaultOperation = sunotaskDescOperation.Default.(string)
 	// sunotaskDescModel is the schema descriptor for model field.
-	sunotaskDescModel := sunotaskFields[4].Descriptor()
+	sunotaskDescModel := sunotaskFields[5].Descriptor()
 	// sunotask.DefaultModel holds the default value on creation for the model field.
 	sunotask.DefaultModel = sunotaskDescModel.Default.(string)
 	// sunotaskDescStatus is the schema descriptor for status field.
-	sunotaskDescStatus := sunotaskFields[5].Descriptor()
+	sunotaskDescStatus := sunotaskFields[6].Descriptor()
 	// sunotask.DefaultStatus holds the default value on creation for the status field.
 	sunotask.DefaultStatus = sunotaskDescStatus.Default.(string)
 	// sunotaskDescErrorStage is the schema descriptor for error_stage field.
-	sunotaskDescErrorStage := sunotaskFields[6].Descriptor()
+	sunotaskDescErrorStage := sunotaskFields[7].Descriptor()
 	// sunotask.DefaultErrorStage holds the default value on creation for the error_stage field.
 	sunotask.DefaultErrorStage = sunotaskDescErrorStage.Default.(string)
 	// sunotaskDescErrorMessage is the schema descriptor for error_message field.
-	sunotaskDescErrorMessage := sunotaskFields[7].Descriptor()
+	sunotaskDescErrorMessage := sunotaskFields[8].Descriptor()
 	// sunotask.DefaultErrorMessage holds the default value on creation for the error_message field.
 	sunotask.DefaultErrorMessage = sunotaskDescErrorMessage.Default.(string)
 	// sunotaskDescCreditsUsed is the schema descriptor for credits_used field.
-	sunotaskDescCreditsUsed := sunotaskFields[8].Descriptor()
+	sunotaskDescCreditsUsed := sunotaskFields[9].Descriptor()
 	// sunotask.DefaultCreditsUsed holds the default value on creation for the credits_used field.
 	sunotask.DefaultCreditsUsed = sunotaskDescCreditsUsed.Default.(int)
 	// sunotaskDescID is the schema descriptor for id field.

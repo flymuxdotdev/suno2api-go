@@ -20,7 +20,7 @@ import (
 func TestNewRedisRejectsBadConfig(t *testing.T) {
 	cases := map[string]*conf.Data_Redis{
 		"unknown mode":                {Mode: "replicated", Addr: "x:1"},
-		"standalone without addr":     {Mode: "standalone"},
+		"standalone without addr":     {Mode: "standalone", Addrs: []string{"x:1"}},
 		"sentinel without master":     {Mode: "sentinel", Addrs: []string{"x:1"}},
 		"sentinel without sentinels":  {Mode: "sentinel", MasterName: "m", Addrs: []string{""}},
 		"cluster without nodes":       {Mode: "cluster"},
@@ -35,6 +35,18 @@ func TestNewRedisRejectsBadConfig(t *testing.T) {
 	}
 }
 
+func TestOptionalRedis(t *testing.T) {
+	for _, cfg := range []*conf.Data_Redis{nil, {}, {Mode: redisStandalone, Addrs: []string{"", ", "}}} {
+		if client, err := newRedis(t.Context(), cfg); err != nil || client != nil {
+			t.Fatalf("optional redis = %v, %v", client, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if client, err := newRedis(ctx, &conf.Data_Redis{Addr: "127.0.0.1:1"}); err == nil || client != nil {
+		t.Fatal("failed ping must abort startup")
+	}
+}
 func TestSplitAddrs(t *testing.T) {
 	// One environment variable can carry the whole list; an unset
 	// placeholder leaves an empty entry.

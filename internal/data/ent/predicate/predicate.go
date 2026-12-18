@@ -9,6 +9,18 @@ import (
 // AdminAPIKey is the predicate function for adminapikey builders.
 type AdminAPIKey func(*sql.Selector)
 
+// AuthEmailToken is the predicate function for authemailtoken builders.
+type AuthEmailToken func(*sql.Selector)
+
+// AuthSession is the predicate function for authsession builders.
+type AuthSession func(*sql.Selector)
+
+// BackgroundJob is the predicate function for backgroundjob builders.
+type BackgroundJob func(*sql.Selector)
+
+// BackgroundJobUnique is the predicate function for backgroundjobunique builders.
+type BackgroundJobUnique func(*sql.Selector)
+
 // Role is the predicate function for role builders.
 type Role func(*sql.Selector)
 

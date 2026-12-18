@@ -99,36 +99,6 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 	submitDeadline := started.Add(submitWait)
 
 	taskID := uuid.New()
-	if err := uc.pipeline.CreateTask(ctx, &SunoTask{
-		ID:               taskID,
-		SubmitDeadlineAt: &submitDeadline,
-		RequestID:        reqID,
-		APIKeyID:         key.ID,
-		Operation:        route.Operation,
-		Model:            route.Model,
-		Status:           ClipUpstreamSubmitted,
-	}); err != nil {
-		log.Error("suno gateway persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue generation"), false
-	}
-
-	uc.recordLog(ctx, &SunoUsageLog{
-		ID:             reqID,
-		TaskID:         taskID.String(),
-		At:             started,
-		KeyID:          key.ID,
-		KeyName:        key.Name,
-		Operation:      route.Operation,
-		Model:          route.Model,
-		RequestedModel: route.RequestedModel,
-		Endpoint:       req.logEndpoint(),
-		Status:         UsageStatusRunning,
-		RequestParams:  extractUsageRequestParams(req.Body),
-		DurationMs:     uc.now().Sub(started).Milliseconds(),
-		ClientIP:       req.ClientIP,
-		UserAgent:      req.UserAgent,
-	})
-
 	payload := SunoSubmitClipPayload{
 		RequestID:   reqID,
 		TaskID:      taskID,
@@ -145,7 +115,44 @@ func (uc *SunoGatewayUsecase) enqueueAsyncGeneration(
 		Attempt:     1,
 		DeadlineAt:  submitDeadline,
 	}
-	if err := uc.pipeline.EnqueueSubmit(ctx, payload, 0); err != nil {
+	var created bool
+	errJob := withJobTransaction(ctx, uc.pipeline.queue, func(ctx context.Context) error {
+		if err := uc.pipeline.CreateTask(ctx, &SunoTask{
+			ID:               taskID,
+			SubmitDeadlineAt: &submitDeadline,
+			RequestID:        reqID,
+			APIKeyID:         key.ID,
+			Operation:        route.Operation,
+			Model:            route.Model,
+			Status:           ClipUpstreamSubmitted,
+		}); err != nil {
+			return err
+		}
+		created = true
+		uc.recordLog(ctx, &SunoUsageLog{
+			ID:             reqID,
+			TaskID:         taskID.String(),
+			At:             started,
+			KeyID:          key.ID,
+			KeyName:        key.Name,
+			Operation:      route.Operation,
+			Model:          route.Model,
+			RequestedModel: route.RequestedModel,
+			Endpoint:       req.logEndpoint(),
+			Status:         UsageStatusRunning,
+			RequestParams:  extractUsageRequestParams(req.Body),
+			DurationMs:     uc.now().Sub(started).Milliseconds(),
+			ClientIP:       req.ClientIP,
+			UserAgent:      req.UserAgent,
+		})
+
+		return uc.pipeline.EnqueueSubmit(ctx, payload, 0)
+	})
+	if err := errJob; err != nil {
+		if !created {
+			log.Error("suno gateway persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
+			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue generation"), false
+		}
 		log.Error("suno gateway enqueue submit failed", "request_id", reqID, "task_id", taskID, "err", err)
 		_, _ = uc.pipeline.MarkTaskFailed(ctx, taskID, ClipErrStageUpstream, "failed to enqueue submission")
 		failed := UsageStatusFailed
@@ -286,6 +293,12 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		return nil
 	}
 
+	if task.SubmittingAttempt != nil {
+		sctx, cancel := settleCtx(ctx)
+		defer cancel()
+		uc.finishSubmitUnknown(sctx, payload, nil, nil, "A previous submission was interrupted before its result was recorded")
+		return nil
+	}
 	if !payload.DeadlineAt.IsZero() && now.After(payload.DeadlineAt) {
 		msg := "submission timed out before upstream accepted the task"
 		if payload.Route.AffinityType == SunoResourceVoice && uc.voices != nil {
@@ -416,6 +429,14 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	}
 
 	deps := uc.failoverDeps()
+	deps.beginSubmission = func(ctx context.Context) (bool, error) {
+		return uc.pipeline.tasks.BeginSubmission(ctx, payload.TaskID, payload.Attempt)
+	}
+	deps.releaseSubmission = func(ctx context.Context) error {
+		sctx, cancel := settleCtx(ctx)
+		defer cancel()
+		return uc.pipeline.tasks.ReleaseSubmission(sctx, payload.TaskID, payload.Attempt)
+	}
 	if claimHeld && uc.state != nil {
 		deps.checkClaim = func(cctx context.Context) bool {
 			ok, rerr := uc.state.RefreshTaskSubmitClaim(cctx, payload.TaskID, claimToken, claimTTL)
@@ -491,6 +512,9 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		drv := uc.drivers[acc.AuthType]
 		return uc.executeAttempt(ctx, drv, acc, req)
 	})
+	if run.FenceError != nil {
+		return run.FenceError
+	}
 	attempts = run.Attempts
 
 	if run.ClaimLost && !run.Succeeded && !run.SawChargedFailure {
@@ -940,34 +964,6 @@ func (uc *SunoGatewayUsecase) enqueueAsyncMIDI(
 ) (*SunoGatewayResponse, bool) {
 	taskID := uuid.New()
 	accID := acc.ID
-	if err := uc.pipeline.CreateTask(ctx, &SunoTask{
-		ID:        taskID,
-		RequestID: reqID,
-		APIKeyID:  key.ID,
-		AccountID: &accID,
-		Operation: "midi",
-		Status:    ClipUpstreamSubmitted,
-	}); err != nil {
-		log.Error("suno gateway persist pending midi task failed", "request_id", reqID, "task_id", taskID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue MIDI transcription"), false
-	}
-
-	uc.recordLog(ctx, &SunoUsageLog{
-		ID:          reqID,
-		TaskID:      taskID.String(),
-		At:          started,
-		KeyID:       key.ID,
-		KeyName:     key.Name,
-		AccountID:   &accID,
-		AccountName: acc.Name,
-		Operation:   "midi",
-		Endpoint:    req.logEndpoint(),
-		Status:      UsageStatusRunning,
-		DurationMs:  uc.now().Sub(started).Milliseconds(),
-		ClientIP:    req.ClientIP,
-		UserAgent:   req.UserAgent,
-	})
-
 	payload := SunoMIDIPayload{
 		RequestID:  reqID,
 		TaskID:     taskID,
@@ -979,7 +975,42 @@ func (uc *SunoGatewayUsecase) enqueueAsyncMIDI(
 		Attempt:    1,
 		DeadlineAt: started.Add(uc.currentTuning(ctx).SubmitTimeout),
 	}
-	if err := uc.pipeline.EnqueueMIDI(ctx, payload, 0); err != nil {
+	var created bool
+	errJob := withJobTransaction(ctx, uc.pipeline.queue, func(ctx context.Context) error {
+		if err := uc.pipeline.CreateTask(ctx, &SunoTask{
+			ID:        taskID,
+			RequestID: reqID,
+			APIKeyID:  key.ID,
+			AccountID: &accID,
+			Operation: "midi",
+			Status:    ClipUpstreamSubmitted,
+		}); err != nil {
+			return err
+		}
+		created = true
+		uc.recordLog(ctx, &SunoUsageLog{
+			ID:          reqID,
+			TaskID:      taskID.String(),
+			At:          started,
+			KeyID:       key.ID,
+			KeyName:     key.Name,
+			AccountID:   &accID,
+			AccountName: acc.Name,
+			Operation:   "midi",
+			Endpoint:    req.logEndpoint(),
+			Status:      UsageStatusRunning,
+			DurationMs:  uc.now().Sub(started).Milliseconds(),
+			ClientIP:    req.ClientIP,
+			UserAgent:   req.UserAgent,
+		})
+
+		return uc.pipeline.EnqueueMIDI(ctx, payload, 0)
+	})
+	if err := errJob; err != nil {
+		if !created {
+			log.Error("suno gateway persist pending midi task failed", "request_id", reqID, "task_id", taskID, "err", err)
+			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue MIDI transcription"), false
+		}
 		log.Error("suno gateway enqueue midi failed", "request_id", reqID, "task_id", taskID, "err", err)
 		stage := ClipErrStageUpstream
 		errMsg := "failed to enqueue MIDI transcription"
@@ -1703,6 +1734,10 @@ func (uc *SunoGatewayUsecase) AbandonSubmission(ctx context.Context, payload Sun
 		if existing, lerr := uc.logs.GetByRequestID(ctx, payload.RequestID); lerr == nil && existing != nil {
 			attempts = append(attempts, existing.Attempts...)
 		}
+	}
+	if task, err := uc.pipeline.GetTask(ctx, payload.TaskID); err == nil && task.SubmittingAttempt != nil {
+		uc.finishSubmitUnknown(ctx, payload, nil, attempts, "The worker stopped before the submission result was recorded")
+		return
 	}
 	msg := "the worker stopped retrying the submission"
 	if cause != nil && strings.TrimSpace(cause.Error()) != "" {

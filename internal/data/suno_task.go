@@ -7,6 +7,7 @@ import (
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/backgroundjob"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/predicate"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/schema"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoclip"
@@ -39,7 +40,7 @@ func (r *sunoTaskRepo) Create(ctx context.Context, t *biz.SunoTask) error {
 	if status == "" {
 		status = biz.ClipUpstreamSubmitted
 	}
-	q := r.data.db.SunoTask.Create().
+	q := r.data.jobClient(ctx).SunoTask.Create().
 		SetID(id).
 		SetRequestID(t.RequestID).
 		SetAPIKeyID(t.APIKeyID).
@@ -80,6 +81,30 @@ func getSunoTask(ctx context.Context, c *ent.Client, id uuid.UUID) (*biz.SunoTas
 	return sunoTaskToBiz(row), nil
 }
 
+func (r *sunoTaskRepo) BeginSubmission(ctx context.Context, id uuid.UUID, attempt int) (bool, error) {
+	update := r.data.db.SunoTask.Update().Where(sunotask.ID(id), sunotask.AccountIDIsNil(), sunotask.StatusEQ(biz.ClipUpstreamSubmitted), sunotask.SubmittingAttemptIsNil())
+	if jobID, token, ok := biz.DeliveryLease(ctx); ok {
+		update.Where(func(s *sql.Selector) {
+			jobs := sql.Table(backgroundjob.Table)
+			active := sql.Select(jobs.C(backgroundjob.FieldID)).From(jobs).Where(sql.And(
+				sql.EQ(jobs.C(backgroundjob.FieldID), jobID),
+				sql.EQ(jobs.C(backgroundjob.FieldLeaseToken), token),
+				sql.EQ(jobs.C(backgroundjob.FieldStatus), string(backgroundjob.StatusRunning)),
+				sql.GT(jobs.C(backgroundjob.FieldLeaseUntil), time.Now().UnixMilli())))
+			s.Where(sql.Exists(active))
+		})
+	}
+	n, err := update.SetSubmittingAttempt(attempt).Save(ctx)
+	return n == 1, err
+}
+func (r *sunoTaskRepo) ReleaseSubmission(ctx context.Context, id uuid.UUID, attempt int) error {
+	n, err := r.data.db.SunoTask.Update().Where(sunotask.ID(id), sunotask.SubmittingAttemptEQ(attempt), sunotask.AccountIDIsNil(), sunotask.StatusEQ(biz.ClipUpstreamSubmitted)).ClearSubmittingAttempt().Save(ctx)
+	if err == nil && n == 0 {
+		return fmt.Errorf("submission fence lost for %s", id)
+	}
+	return err
+}
+
 func (r *sunoTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUID, creditsUsed int) (*biz.SunoTask, bool, error) {
 	// The update and the read that reports it share a transaction: a read
 	// that fails rolls the update back, so the caller's retry finds it still
@@ -95,7 +120,7 @@ func (r *sunoTaskRepo) MarkSubmitted(ctx context.Context, id, accountID uuid.UUI
 				sunotask.StatusEQ(biz.ClipUpstreamSubmitted),
 				sunotask.AccountIDIsNil(),
 			).
-			SetAccountID(accountID).
+			ClearSubmittingAttempt().SetAccountID(accountID).
 			SetStatus(biz.ClipUpstreamQueued).
 			SetCreditsUsed(creditsUsed).
 			Save(ctx)
@@ -134,6 +159,9 @@ func (r *sunoTaskRepo) UpdateStatus(ctx context.Context, id uuid.UUID, upd biz.S
 		q := c.SunoTask.Update().Where(preds...)
 		if upd.Status != "" {
 			q.SetStatus(upd.Status)
+			if upd.Status != biz.ClipUpstreamSubmitted {
+				q.ClearSubmittingAttempt()
+			}
 		}
 		if upd.AccountID != nil {
 			q.SetAccountID(*upd.AccountID)
@@ -240,20 +268,21 @@ func sunoTaskToBiz(row *ent.SunoTask) *biz.SunoTask {
 		return nil
 	}
 	return &biz.SunoTask{
-		ID:               row.ID,
-		RequestID:        row.RequestID,
-		APIKeyID:         row.APIKeyID,
-		AccountID:        row.AccountID,
-		Operation:        row.Operation,
-		Model:            row.Model,
-		Status:           row.Status,
-		ErrorStage:       row.ErrorStage,
-		ErrorMessage:     row.ErrorMessage,
-		CreditsUsed:      row.CreditsUsed,
-		Result:           fromSchemaTaskResult(row.Result),
-		SubmitDeadlineAt: row.SubmitDeadlineAt,
-		CreatedAt:        row.CreatedAt,
-		UpdatedAt:        row.UpdatedAt,
+		SubmittingAttempt: row.SubmittingAttempt,
+		ID:                row.ID,
+		RequestID:         row.RequestID,
+		APIKeyID:          row.APIKeyID,
+		AccountID:         row.AccountID,
+		Operation:         row.Operation,
+		Model:             row.Model,
+		Status:            row.Status,
+		ErrorStage:        row.ErrorStage,
+		ErrorMessage:      row.ErrorMessage,
+		CreditsUsed:       row.CreditsUsed,
+		Result:            fromSchemaTaskResult(row.Result),
+		SubmitDeadlineAt:  row.SubmitDeadlineAt,
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
 	}
 }
 

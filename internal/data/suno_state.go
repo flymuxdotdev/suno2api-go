@@ -17,8 +17,11 @@ type sunoAccountStateRepo struct {
 	data *Data
 }
 
-// NewSunoAccountStateRepo creates a cluster-safe Redis state repo for Suno accounts.
+// NewSunoAccountStateRepo uses shared Redis or process-local account state.
 func NewSunoAccountStateRepo(d *Data) biz.SunoAccountStateRepo {
+	if d.rdb == nil {
+		return &memorySuno{memoryState: d.local}
+	}
 	return &sunoAccountStateRepo{data: d}
 }
 

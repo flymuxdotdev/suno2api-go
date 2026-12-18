@@ -44,8 +44,11 @@ type authState struct {
 	maxSessionTTL time.Duration
 }
 
-// NewAuthStateRepo creates a biz.AuthStateRepo backed by Redis.
+// NewAuthStateRepo creates a biz.AuthStateRepo using Redis or durable database credentials.
 func NewAuthStateRepo(data *Data) biz.AuthStateRepo {
+	if data.rdb == nil {
+		return &dbAuth{memoryAuth: &memoryAuth{memoryState: data.local}, data: data}
+	}
 	return &authState{
 		data:          data,
 		maxSessionTTL: maxSessionLifetime,
@@ -78,11 +81,11 @@ func (s *authState) accessKey(version string, id uuid.UUID) string {
 	return redisKey("access", "{"+id.String()+"}", version)
 }
 
-func (s *authState) effectiveSessionTTL(sessionTTL time.Duration) time.Duration {
+func effectiveSessionTTL(sessionTTL, maxTTL time.Duration) time.Duration {
 	if sessionTTL <= 0 {
 		sessionTTL = biz.DefaultAuthSettings.SessionTTL()
 	}
-	return min(sessionTTL, s.maxSessionTTL)
+	return min(sessionTTL, maxTTL)
 }
 
 func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, userAgent string, sessionTTL time.Duration) (string, error) {
@@ -91,7 +94,7 @@ func (s *authState) CreateSession(ctx context.Context, userID uuid.UUID, ip, use
 	if len(userAgent) > 256 {
 		userAgent = userAgent[:256]
 	}
-	ttl := s.effectiveSessionTTL(sessionTTL)
+	ttl := effectiveSessionTTL(sessionTTL, s.maxSessionTTL)
 	key, index := s.sessionKey(hash), s.userSessionsKey(userID)
 	_, err := s.rdb().Pipelined(ctx, func(p redis.Pipeliner) error {
 		p.HSet(ctx, key, "user_id", userID.String(), "created_at", time.Now().Unix(), "ip", ip, "user_agent", userAgent)
@@ -142,7 +145,7 @@ func (s *authState) GetSession(ctx context.Context, token string, sessionTTL tim
 		_ = s.RevokeSession(ctx, session)
 		return nil, nil
 	}
-	effTTL := s.effectiveSessionTTL(sessionTTL)
+	effTTL := effectiveSessionTTL(sessionTTL, s.maxSessionTTL)
 	decision := evaluateSessionExpiry(createdAt, ttl.Val(), effTTL, s.maxSessionTTL, time.Now())
 	if decision.expired {
 		_ = s.RevokeSession(ctx, session)

@@ -18,7 +18,7 @@ server:
     # Only list proxies you run: anyone listed can claim any client address.
     trusted_proxies: ["${HTTP_TRUSTED_PROXIES:}"]
   # Background worker: sends queued email (with retries) and runs the
-  # maintenance jobs. Needs Redis; keep it on in at least one instance.
+  # maintenance jobs. Keep it on in at least one instance.
   worker:
     enabled: ${WORKER_ENABLED:true}
     concurrency: ${WORKER_CONCURRENCY:10}
@@ -53,7 +53,7 @@ data:
   redis:
     # standalone, sentinel or cluster.
     mode: ${REDIS_MODE:standalone}
-    # standalone: the server.
+    # standalone: set SUNO2API_REDIS_ADDR to an empty string for single-process state and DB jobs.
     addr: ${REDIS_ADDR:127.0.0.1:26379}
     # sentinel: the sentinels; cluster: some of the nodes. Comma-separated.
     addrs: ["${REDIS_ADDRS:}"]

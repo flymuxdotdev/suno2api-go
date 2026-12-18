@@ -486,16 +486,23 @@ func (uc *SunoFileUsecase) createFromURL(ctx context.Context, f *SunoFile, rawUR
 	f.Status, f.Source = SunoFileProcessing, SunoFileSourceURL
 	f.SourceHost = u.Hostname()
 	f.Filename = CleanSunoFileName(path.Base(u.Path))
-	if err := uc.repo.Create(ctx, f); err != nil {
-		return nil, err
-	}
-	// Fetched at once: a link may be short-lived.
-	if err := uc.queue.EnqueueFileFetch(ctx, SunoFileFetchPayload{
-		FileID:     f.ID,
-		URL:        rawURL,
-		MaxBytes:   maxBytes,
-		DeadlineAt: uc.now().Add(SunoFileFetchDeadline),
-	}); err != nil {
+	var created bool
+	err := withJobTransaction(ctx, uc.queue, func(ctx context.Context) error {
+		if err := uc.repo.Create(ctx, f); err != nil {
+			return err
+		}
+		created = true
+		return uc.queue.EnqueueFileFetch(ctx, SunoFileFetchPayload{
+			FileID:     f.ID,
+			URL:        rawURL,
+			MaxBytes:   maxBytes,
+			DeadlineAt: uc.now().Add(SunoFileFetchDeadline),
+		})
+	})
+	if err != nil {
+		if !created {
+			return nil, err
+		}
 		log.Error("suno file fetch could not be queued", "file_id", f.ID, "host", f.SourceHost, "err", err)
 		_ = uc.repo.Delete(context.WithoutCancel(ctx), f.ID)
 		return nil, kerrors.ServiceUnavailable("FILE_FETCH_UNAVAILABLE", "The download could not be queued")

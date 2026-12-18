@@ -13,8 +13,22 @@ import (
 	"github.com/hibiken/asynq"
 )
 
-// TaskService handles background tasks: the transport adapter for the
-// asynq worker, as the API services are for HTTP.
+// retryMetadata supplies the same zero-based retry counts as Asynq.
+type retryMetadata struct{ retried, max int }
+
+func WithTaskRetries(ctx context.Context, retried, maxRetry int) context.Context {
+	return context.WithValue(ctx, retryMetadata{}, retryMetadata{retried, maxRetry})
+}
+func TaskRetries(ctx context.Context) (int, int) {
+	if m, ok := ctx.Value(retryMetadata{}).(retryMetadata); ok {
+		return m.retried, m.max
+	}
+	n, _ := asynq.GetRetryCount(ctx)
+	maxRetry, _ := asynq.GetMaxRetry(ctx)
+	return n, maxRetry
+}
+
+// TaskService adapts background tasks from either queue.
 type TaskService struct {
 	mail        *biz.MailUsecase
 	maintenance *biz.MaintenanceUsecase
@@ -162,8 +176,7 @@ func (s *TaskService) exportSunoWAV(ctx context.Context, t *asynq.Task) error {
 	if err := json.Unmarshal(t.Payload(), &p); err != nil {
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
-	retried, _ := asynq.GetRetryCount(ctx)
-	maxRetry, _ := asynq.GetMaxRetry(ctx)
+	retried, maxRetry := TaskRetries(ctx)
 	return s.gateway.ProcessExportWAV(ctx, p, retried, maxRetry)
 }
 
@@ -175,8 +188,7 @@ func (s *TaskService) exportSunoMP3(ctx context.Context, t *asynq.Task) error {
 	if err := json.Unmarshal(t.Payload(), &p); err != nil {
 		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
 	}
-	retried, _ := asynq.GetRetryCount(ctx)
-	maxRetry, _ := asynq.GetMaxRetry(ctx)
+	retried, maxRetry := TaskRetries(ctx)
 	return s.gateway.ProcessExportMP3(ctx, p, retried, maxRetry)
 }
 

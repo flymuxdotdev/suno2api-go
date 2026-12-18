@@ -1783,6 +1783,8 @@ func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, tas
 	msg := "the submission was not recorded within its deadline; whether Suno made the clips is unknown"
 	onlyUnsubmitted := true
 	switch {
+	case task.SubmittingAttempt != nil:
+		stage = ClipErrStageSubmitUnknown
 	case task.Operation == "midi":
 		stage = ClipErrStagePollTimeout
 		msg = "MIDI transcription timed out"

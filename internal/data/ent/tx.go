@@ -14,6 +14,14 @@ type Tx struct {
 	config
 	// AdminAPIKey is the client for interacting with the AdminAPIKey builders.
 	AdminAPIKey *AdminAPIKeyClient
+	// AuthEmailToken is the client for interacting with the AuthEmailToken builders.
+	AuthEmailToken *AuthEmailTokenClient
+	// AuthSession is the client for interacting with the AuthSession builders.
+	AuthSession *AuthSessionClient
+	// BackgroundJob is the client for interacting with the BackgroundJob builders.
+	BackgroundJob *BackgroundJobClient
+	// BackgroundJobUnique is the client for interacting with the BackgroundJobUnique builders.
+	BackgroundJobUnique *BackgroundJobUniqueClient
 	// Role is the client for interacting with the Role builders.
 	Role *RoleClient
 	// SunoAPIKey is the client for interacting with the SunoAPIKey builders.
@@ -184,6 +192,10 @@ func (tx *Tx) Client() *Client {
 
 func (tx *Tx) init() {
 	tx.AdminAPIKey = NewAdminAPIKeyClient(tx.config)
+	tx.AuthEmailToken = NewAuthEmailTokenClient(tx.config)
+	tx.AuthSession = NewAuthSessionClient(tx.config)
+	tx.BackgroundJob = NewBackgroundJobClient(tx.config)
+	tx.BackgroundJobUnique = NewBackgroundJobUniqueClient(tx.config)
 	tx.Role = NewRoleClient(tx.config)
 	tx.SunoAPIKey = NewSunoAPIKeyClient(tx.config)
 	tx.SunoAccount = NewSunoAccountClient(tx.config)

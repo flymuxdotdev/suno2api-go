@@ -262,6 +262,24 @@ func (r *memSunoTaskRepo) Get(_ context.Context, id uuid.UUID) (*SunoTask, error
 	return cloneTask(t), nil
 }
 
+func (r *memSunoTaskRepo) BeginSubmission(_ context.Context, id uuid.UUID, n int) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t := r.tasks[id]
+	if t == nil || t.IsTerminal() || t.IsSubmitted() || t.SubmittingAttempt != nil {
+		return false, nil
+	}
+	t.SubmittingAttempt = &n
+	return true, nil
+}
+func (r *memSunoTaskRepo) ReleaseSubmission(_ context.Context, id uuid.UUID, n int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t := r.tasks[id]; t != nil && t.SubmittingAttempt != nil && *t.SubmittingAttempt == n {
+		t.SubmittingAttempt = nil
+	}
+	return nil
+}
 func (r *memSunoTaskRepo) MarkSubmitted(_ context.Context, id, accountID uuid.UUID, creditsUsed int) (*SunoTask, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -273,6 +291,7 @@ func (r *memSunoTaskRepo) MarkSubmitted(_ context.Context, id, accountID uuid.UU
 		return cloneTask(t), false, nil
 	}
 	aid := accountID
+	t.SubmittingAttempt = nil
 	t.AccountID = &aid
 	t.Status = ClipUpstreamQueued
 	t.CreditsUsed = creditsUsed
@@ -303,6 +322,7 @@ func (r *memSunoTaskRepo) UpdateStatus(_ context.Context, id uuid.UUID, upd Suno
 	}
 	if upd.Status != "" {
 		t.Status = upd.Status
+		t.SubmittingAttempt = nil
 	}
 	if upd.AccountID != nil {
 		aid := *upd.AccountID

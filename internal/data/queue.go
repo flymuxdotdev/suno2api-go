@@ -44,14 +44,14 @@ const (
 )
 
 type mailQueue struct {
-	client *asynq.Client
+	client taskClient
 	box    *secure.Box
 }
 
-// NewMailQueue creates a biz.MailQueue on the shared Redis client (any mode).
+// NewMailQueue creates a biz.MailQueue using the configured queue.
 // Messages are sealed with box (biz.NewMailBox) while they wait.
 func NewMailQueue(data *Data, box *secure.Box) biz.MailQueue {
-	return &mailQueue{client: asynq.NewClientFromRedisClient(data.rdb), box: box}
+	return &mailQueue{client: data.taskClient(), box: box}
 }
 
 func (q *mailQueue) EnqueueEmail(ctx context.Context, e *biz.Email) error {
@@ -67,24 +67,30 @@ func (q *mailQueue) EnqueueEmail(ctx context.Context, e *biz.Email) error {
 }
 
 type sunoClipQueue struct {
-	client    *asynq.Client
+	client    taskClient
 	inspector *asynq.Inspector
 	rdb       redis.UniversalClient
 	tuning    biz.SunoTuningSource
 }
 
 func (q *sunoClipQueue) currentTuning(ctx context.Context) biz.SunoTuning {
+	if snapshot, ok := ctx.Value(tuningSnapshot{}).(biz.SunoTuning); ok {
+		return snapshot
+	}
 	if q.tuning != nil {
 		return q.tuning.Current(ctx)
 	}
 	return biz.DefaultSunoTuning()
 }
 
-// NewSunoClipQueue creates a biz.SunoClipQueue on the shared Redis client.
+// NewSunoClipQueue creates a biz.SunoClipQueue using the configured queue.
 // One attempt at a task may take what the live tuning says.
 func NewSunoClipQueue(data *Data, tuning biz.SunoTuningSource) biz.SunoClipQueue {
+	if data.rdb == nil {
+		return &sunoClipQueue{client: data.jobs, tuning: tuning}
+	}
 	return &sunoClipQueue{
-		client:    asynq.NewClientFromRedisClient(data.rdb),
+		client:    data.taskClient(),
 		inspector: asynq.NewInspectorFromRedisClient(data.rdb),
 		rdb:       data.rdb,
 		tuning:    tuning,
@@ -282,10 +288,10 @@ func (q *sunoClipQueue) EnqueueExportMP3(ctx context.Context, p biz.SunoExportMP
 	return q.enqueueUniqueExportTask(ctx, biz.TaskSunoExportMP3, taskID, raw, sunoExportMP3MaxRetry, sunoExportMP3AttemptTime)
 }
 
-// NewSunoVoiceQueue creates a biz.SunoVoiceQueue on the shared Redis client.
+// NewSunoVoiceQueue creates a biz.SunoVoiceQueue using the configured queue.
 func NewSunoVoiceQueue(data *Data, tuning biz.SunoTuningSource) biz.SunoVoiceQueue {
 	return &sunoClipQueue{
-		client: asynq.NewClientFromRedisClient(data.rdb),
+		client: data.taskClient(),
 		tuning: tuning,
 	}
 }
@@ -429,12 +435,12 @@ const (
 )
 
 type sunoFileQueue struct {
-	client *asynq.Client
+	client taskClient
 }
 
-// NewSunoFileQueue creates a biz.SunoFileQueue on the shared Redis client.
+// NewSunoFileQueue creates a biz.SunoFileQueue using the configured queue.
 func NewSunoFileQueue(data *Data) biz.SunoFileQueue {
-	return &sunoFileQueue{client: asynq.NewClientFromRedisClient(data.rdb)}
+	return &sunoFileQueue{client: data.taskClient()}
 }
 
 func (q *sunoFileQueue) EnqueueFileFetch(ctx context.Context, p biz.SunoFileFetchPayload) error {

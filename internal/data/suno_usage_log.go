@@ -46,7 +46,7 @@ func (r *sunoUsageLogRepo) Create(ctx context.Context, entry *biz.SunoUsageLog) 
 		})
 	}
 
-	b := r.data.db.SunoUsageLog.Create().
+	b := r.data.jobClient(ctx).SunoUsageLog.Create().
 		SetRequestID(entry.ID).
 		SetAPIKeyID(entry.KeyID).
 		SetAPIKeyName(entry.KeyName).

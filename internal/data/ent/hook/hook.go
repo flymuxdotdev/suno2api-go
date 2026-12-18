@@ -21,6 +21,54 @@ func (f AdminAPIKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value,
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AdminAPIKeyMutation", m)
 }
 
+// The AuthEmailTokenFunc type is an adapter to allow the use of ordinary
+// function as AuthEmailToken mutator.
+type AuthEmailTokenFunc func(context.Context, *ent.AuthEmailTokenMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AuthEmailTokenFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AuthEmailTokenMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AuthEmailTokenMutation", m)
+}
+
+// The AuthSessionFunc type is an adapter to allow the use of ordinary
+// function as AuthSession mutator.
+type AuthSessionFunc func(context.Context, *ent.AuthSessionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AuthSessionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AuthSessionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AuthSessionMutation", m)
+}
+
+// The BackgroundJobFunc type is an adapter to allow the use of ordinary
+// function as BackgroundJob mutator.
+type BackgroundJobFunc func(context.Context, *ent.BackgroundJobMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f BackgroundJobFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.BackgroundJobMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.BackgroundJobMutation", m)
+}
+
+// The BackgroundJobUniqueFunc type is an adapter to allow the use of ordinary
+// function as BackgroundJobUnique mutator.
+type BackgroundJobUniqueFunc func(context.Context, *ent.BackgroundJobUniqueMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f BackgroundJobUniqueFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.BackgroundJobUniqueMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.BackgroundJobUniqueMutation", m)
+}
+
 // The RoleFunc type is an adapter to allow the use of ordinary
 // function as Role mutator.
 type RoleFunc func(context.Context, *ent.RoleMutation) (ent.Value, error)

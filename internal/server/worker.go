@@ -154,6 +154,7 @@ type asynqScheduler interface {
 // scheduled jobs. It is a Kratos server, so the app starts and stops it with
 // the rest.
 type Worker struct {
+	local  *dbWorker
 	server asynqRunner
 	// fileServer serves biz.SunoFileQueueName alone, so file tasks never
 	// wait for a free worker behind long Suno submissions.
@@ -184,8 +185,11 @@ func workerShutdownTimeout(c *conf.Server) (time.Duration, error) {
 }
 
 // NewWorker returns nil when server.worker.enabled is false.
-func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskService, tuning biz.SunoTuningSource) (*Worker, error) {
+func NewWorker(c *conf.Server, rdb redis.UniversalClient, jobs biz.BackgroundQueue, tasks *service.TaskService, tuning biz.SunoTuningSource) (*Worker, error) {
 	if !c.GetWorker().GetEnabled() {
+		if jobs != nil {
+			log.Warn("Database worker disabled. Jobs will be stored until a worker starts.")
+		}
 		return nil, nil
 	}
 	shutdownTimeout, err := workerShutdownTimeout(c)
@@ -196,6 +200,9 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 	if concurrency <= 0 {
 		concurrency = defaultWorkerConcurrency
 	}
+	if rdb == nil {
+		return newDBWorker(c, jobs, tasks, tuning, concurrency, shutdownTimeout)
+	}
 	logger := asynqLogger{}
 	mgr, err := asynq.NewPeriodicTaskManager(asynq.PeriodicTaskManagerOpts{
 		RedisUniversalClient:       rdb,
@@ -205,30 +212,6 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 	})
 	if err != nil {
 		return nil, fmt.Errorf("worker scheduler: %w", err)
-	}
-	retryDelay := func(n int, err error, t *asynq.Task) time.Duration {
-		if t != nil && fileTasks[t.Type()] {
-			return fileRetryDelay(n)
-		}
-		if t != nil && (t.Type() == biz.TaskSunoExportWAV || t.Type() == biz.TaskSunoExportMP3) {
-			idx := n - 1
-			if idx < 0 {
-				idx = 0
-			}
-			if idx >= len(wavExportRetryBackoff) {
-				idx = len(wavExportRetryBackoff) - 1
-			}
-			return wavExportRetryBackoff[idx]
-		}
-		if t != nil && sunoTasks[t.Type()] {
-			base := time.Duration(1<<min(n, 5)) * 5 * time.Second
-			if base > 2*time.Minute {
-				base = 2 * time.Minute
-			}
-			jitter := time.Duration((rand.Float64()*0.3 - 0.15) * float64(base))
-			return base + jitter
-		}
-		return asynq.DefaultRetryDelayFunc(n, err, t)
 	}
 	errorHandler := newWorkerErrorHandler(tasks.FinalizeExhausted)
 	fileConcurrency := int(c.GetWorker().GetFileConcurrency())
@@ -259,10 +242,34 @@ func NewWorker(c *conf.Server, rdb redis.UniversalClient, tasks *service.TaskSer
 	return w, nil
 }
 
+func retryDelay(n int, err error, t *asynq.Task) time.Duration {
+	if t != nil && fileTasks[t.Type()] {
+		return fileRetryDelay(n)
+	}
+	if t != nil && (t.Type() == biz.TaskSunoExportWAV || t.Type() == biz.TaskSunoExportMP3) {
+		idx := n - 1
+		if idx < 0 {
+			idx = 0
+		}
+		if idx >= len(wavExportRetryBackoff) {
+			idx = len(wavExportRetryBackoff) - 1
+		}
+		return wavExportRetryBackoff[idx]
+	}
+	if t != nil && sunoTasks[t.Type()] {
+		base := time.Duration(1<<min(n, 5)) * 5 * time.Second
+		if base > 2*time.Minute {
+			base = 2 * time.Minute
+		}
+		jitter := time.Duration((rand.Float64()*0.3 - 0.15) * float64(base))
+		return base + jitter
+	}
+	return asynq.DefaultRetryDelayFunc(n, err, t)
+}
+
 func newWorkerErrorHandler(finalize func(context.Context, *asynq.Task, error)) asynq.ErrorHandlerFunc {
 	return func(ctx context.Context, t *asynq.Task, err error) {
-		retried, _ := asynq.GetRetryCount(ctx)
-		maxRetry, _ := asynq.GetMaxRetry(ctx)
+		retried, maxRetry := service.TaskRetries(ctx)
 		log.Warn("background task failed", "type", t.Type(), "retried", retried, "max_retry", maxRetry, "err", err)
 		if (maxRetry > 0 && retried >= maxRetry) || errors.Is(err, asynq.SkipRetry) {
 			fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -274,6 +281,9 @@ func newWorkerErrorHandler(finalize func(context.Context, *asynq.Task, error)) a
 
 // Start implements transport.Server.
 func (w *Worker) Start(context.Context) error {
+	if w.local != nil {
+		return w.local.start()
+	}
 	if err := w.server.Start(w.mux); err != nil {
 		return fmt.Errorf("worker: %w", err)
 	}
@@ -294,6 +304,9 @@ func (w *Worker) Start(context.Context) error {
 // immediately, then drain in-flight tasks concurrently so total graceful
 // shutdown stays bounded by one shutdownTimeout rather than summing both.
 func (w *Worker) Stop(context.Context) error {
+	if w.local != nil {
+		return w.local.stop(w.shutdownTimeout)
+	}
 	w.scheduler.Shutdown()
 	w.fileServer.Stop()
 	w.server.Stop()

@@ -70,6 +70,11 @@ func RequestID(v string) predicate.SunoTask {
 	return predicate.SunoTask(sql.FieldEQ(FieldRequestID, v))
 }
 
+// SubmittingAttempt applies equality check predicate on the "submitting_attempt" field. It's identical to SubmittingAttemptEQ.
+func SubmittingAttempt(v int) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldEQ(FieldSubmittingAttempt, v))
+}
+
 // APIKeyID applies equality check predicate on the "api_key_id" field. It's identical to APIKeyIDEQ.
 func APIKeyID(v uuid.UUID) predicate.SunoTask {
 	return predicate.SunoTask(sql.FieldEQ(FieldAPIKeyID, v))
@@ -258,6 +263,56 @@ func RequestIDEqualFold(v string) predicate.SunoTask {
 // RequestIDContainsFold applies the ContainsFold predicate on the "request_id" field.
 func RequestIDContainsFold(v string) predicate.SunoTask {
 	return predicate.SunoTask(sql.FieldContainsFold(FieldRequestID, v))
+}
+
+// SubmittingAttemptEQ applies the EQ predicate on the "submitting_attempt" field.
+func SubmittingAttemptEQ(v int) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldEQ(FieldSubmittingAttempt, v))
+}
+
+// SubmittingAttemptNEQ applies the NEQ predicate on the "submitting_attempt" field.
+func SubmittingAttemptNEQ(v int) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldNEQ(FieldSubmittingAttempt, v))
+}
+
+// SubmittingAttemptIn applies the In predicate on the "submitting_attempt" field.
+func SubmittingAttemptIn(vs ...int) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldIn(FieldSubmittingAttempt, vs...))
+}
+
+// SubmittingAttemptNotIn applies the NotIn predicate on the "submitting_attempt" field.
+func SubmittingAttemptNotIn(vs ...int) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldNotIn(FieldSubmittingAttempt, vs...))
+}
+
+// SubmittingAttemptGT applies the GT predicate on the "submitting_attempt" field.
+func SubmittingAttemptGT(v int) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldGT(FieldSubmittingAttempt, v))
+}
+
+// SubmittingAttemptGTE applies the GTE predicate on the "submitting_attempt" field.
+func SubmittingAttemptGTE(v int) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldGTE(FieldSubmittingAttempt, v))
+}
+
+// SubmittingAttemptLT applies the LT predicate on the "submitting_attempt" field.
+func SubmittingAttemptLT(v int) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldLT(FieldSubmittingAttempt, v))
+}
+
+// SubmittingAttemptLTE applies the LTE predicate on the "submitting_attempt" field.
+func SubmittingAttemptLTE(v int) predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldLTE(FieldSubmittingAttempt, v))
+}
+
+// SubmittingAttemptIsNil applies the IsNil predicate on the "submitting_attempt" field.
+func SubmittingAttemptIsNil() predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldIsNull(FieldSubmittingAttempt))
+}
+
+// SubmittingAttemptNotNil applies the NotNil predicate on the "submitting_attempt" field.
+func SubmittingAttemptNotNil() predicate.SunoTask {
+	return predicate.SunoTask(sql.FieldNotNull(FieldSubmittingAttempt))
 }
 
 // APIKeyIDEQ applies the EQ predicate on the "api_key_id" field.

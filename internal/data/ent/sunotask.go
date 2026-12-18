@@ -26,6 +26,8 @@ type SunoTask struct {
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 	// RequestID holds the value of the "request_id" field.
 	RequestID string `json:"request_id,omitempty"`
+	// SubmittingAttempt holds the value of the "submitting_attempt" field.
+	SubmittingAttempt *int `json:"submitting_attempt,omitempty"`
 	// APIKeyID holds the value of the "api_key_id" field.
 	APIKeyID uuid.UUID `json:"api_key_id,omitempty"`
 	// AccountID holds the value of the "account_id" field.
@@ -58,7 +60,7 @@ func (*SunoTask) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case sunotask.FieldResult:
 			values[i] = new([]byte)
-		case sunotask.FieldCreditsUsed:
+		case sunotask.FieldSubmittingAttempt, sunotask.FieldCreditsUsed:
 			values[i] = new(sql.NullInt64)
 		case sunotask.FieldRequestID, sunotask.FieldOperation, sunotask.FieldModel, sunotask.FieldStatus, sunotask.FieldErrorStage, sunotask.FieldErrorMessage:
 			values[i] = new(sql.NullString)
@@ -104,6 +106,13 @@ func (_m *SunoTask) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field request_id", values[i])
 			} else if value.Valid {
 				_m.RequestID = value.String
+			}
+		case sunotask.FieldSubmittingAttempt:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field submitting_attempt", values[i])
+			} else if value.Valid {
+				_m.SubmittingAttempt = new(int)
+				*_m.SubmittingAttempt = int(value.Int64)
 			}
 		case sunotask.FieldAPIKeyID:
 			if value, ok := values[i].(*uuid.UUID); !ok {
@@ -213,6 +222,11 @@ func (_m *SunoTask) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("request_id=")
 	builder.WriteString(_m.RequestID)
+	builder.WriteString(", ")
+	if v := _m.SubmittingAttempt; v != nil {
+		builder.WriteString("submitting_attempt=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("api_key_id=")
 	builder.WriteString(fmt.Sprintf("%v", _m.APIKeyID))

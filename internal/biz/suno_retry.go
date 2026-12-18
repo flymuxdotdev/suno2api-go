@@ -174,8 +174,9 @@ type failoverResult[T any] struct {
 	UnavailableSkipped int
 	// ClaimLost is true when RefreshTaskSubmitClaim reported that this worker
 	// no longer owned the task's submit claim before an upstream attempt.
-	ClaimLost bool
-	Succeeded bool
+	FenceError error
+	ClaimLost  bool
+	Succeeded  bool
 }
 
 // failoverDeps supplies the shared dependencies needed by executeFailover so
@@ -204,7 +205,9 @@ type failoverDeps struct {
 	// checkClaim, when set, verifies and refreshes the worker's task-level
 	// submit claim before each upstream attempt; returning false stops the loop
 	// so a worker that lost ownership never posts a duplicate submission.
-	checkClaim func(ctx context.Context) bool
+	checkClaim        func(ctx context.Context) bool
+	beginSubmission   func(context.Context) (bool, error)
+	releaseSubmission func(context.Context) error
 }
 
 func (uc *SunoGatewayUsecase) failoverDeps() failoverDeps {
@@ -301,7 +304,35 @@ func executeFailover[T any](
 		attemptStart := nowFn()
 		roundAttempts++
 
+		// A charged failure keeps the fence across the rest of this live
+		// failover round. A later delivery cannot start a second round.
+		if deps.beginSubmission != nil && !res.SawChargedFailure {
+			ok, err := deps.beginSubmission(ctx)
+			if err != nil || !ok {
+				releaseOnFail(nil)
+				res.FenceError = err
+				res.ClaimLost = !ok
+				return res
+			}
+		}
 		val, statusCode, fe := attemptFn(ctx, acc)
+		// A lost response on a leased delivery cannot prove the POST failed.
+		// End it conservatively instead of replaying it on another account.
+		if _, _, leased := DeliveryLease(ctx); leased && deps.beginSubmission != nil && fe != nil && (fe.Stage == StageTransport || chargedFailureCode(fe.UpstreamCode)) {
+			stopped := *fe
+			stopped.Action = ActionStop
+			if stopped.Stage == StageTransport {
+				stopped.UpstreamCode = SunoCodeSubmitUnknown
+			}
+			fe = &stopped
+		}
+		if fe != nil && deps.releaseSubmission != nil && !res.SawChargedFailure && !chargedFailureCode(fe.UpstreamCode) {
+			if err := deps.releaseSubmission(ctx); err != nil {
+				releaseOnFail(fe)
+				res.FenceError = err
+				return res
+			}
+		}
 		durMs := nowFn().Sub(attemptStart).Milliseconds()
 
 		var httpStatusPtr *int

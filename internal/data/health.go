@@ -20,5 +20,8 @@ func (r *healthRepo) PingDatabase(ctx context.Context) error {
 }
 
 func (r *healthRepo) PingRedis(ctx context.Context) error {
+	if r.data.rdb == nil {
+		return nil
+	}
 	return r.data.rdb.Ping(ctx).Err()
 }

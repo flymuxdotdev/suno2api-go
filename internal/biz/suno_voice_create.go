@@ -127,35 +127,6 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceCreate(
 
 	taskID := uuid.New()
 	deadline := started.Add(uc.currentTuning(ctx).SubmitTimeout)
-	if err := uc.tasks.Create(ctx, &SunoTask{
-		ID:               taskID,
-		SubmitDeadlineAt: &deadline,
-		RequestID:        reqID,
-		APIKeyID:         key.ID,
-		Operation:        VoiceOperationCreate,
-		Status:           ClipUpstreamSubmitted,
-	}); err != nil {
-		cleanupCreated()
-		log.Error("suno voice create persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue voice creation"), false
-	}
-
-	if uc.logs != nil {
-		_ = uc.logs.Create(ctx, &SunoUsageLog{
-			ID:         reqID,
-			TaskID:     taskID.String(),
-			At:         started,
-			KeyID:      key.ID,
-			KeyName:    key.Name,
-			Operation:  VoiceOperationEnroll,
-			Endpoint:   req.Method + " " + req.Path,
-			Status:     UsageStatusRunning,
-			DurationMs: uc.now().Sub(started).Milliseconds(),
-			ClientIP:   req.ClientIP,
-			UserAgent:  req.UserAgent,
-		})
-	}
-
 	payload := SunoVoiceCreatePayload{
 		TaskID:             taskID,
 		RequestID:          reqID,
@@ -175,7 +146,43 @@ func (uc *SunoVoiceUsecase) EnqueueVoiceCreate(
 		Attempt:            1,
 		DeadlineAt:         deadline,
 	}
-	if err := uc.queue.EnqueueVoiceCreate(ctx, payload, 0); err != nil {
+	var created bool
+	errJob := withJobTransaction(ctx, uc.queue, func(ctx context.Context) error {
+		if err := uc.tasks.Create(ctx, &SunoTask{
+			ID:               taskID,
+			SubmitDeadlineAt: &deadline,
+			RequestID:        reqID,
+			APIKeyID:         key.ID,
+			Operation:        VoiceOperationCreate,
+			Status:           ClipUpstreamSubmitted,
+		}); err != nil {
+			return err
+		}
+		created = true
+		if uc.logs != nil {
+			_ = uc.logs.Create(ctx, &SunoUsageLog{
+				ID:         reqID,
+				TaskID:     taskID.String(),
+				At:         started,
+				KeyID:      key.ID,
+				KeyName:    key.Name,
+				Operation:  VoiceOperationEnroll,
+				Endpoint:   req.Method + " " + req.Path,
+				Status:     UsageStatusRunning,
+				DurationMs: uc.now().Sub(started).Milliseconds(),
+				ClientIP:   req.ClientIP,
+				UserAgent:  req.UserAgent,
+			})
+		}
+
+		return uc.queue.EnqueueVoiceCreate(ctx, payload, 0)
+	})
+	if err := errJob; err != nil {
+		if !created {
+			cleanupCreated()
+			log.Error("suno voice create persist pending task failed", "request_id", reqID, "task_id", taskID, "err", err)
+			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue voice creation"), false
+		}
 		cleanupCreated()
 		stage := ClipErrStageUpstream
 		msg := "failed to enqueue voice creation"

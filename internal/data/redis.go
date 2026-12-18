@@ -36,6 +36,9 @@ func newRedis(ctx context.Context, c *conf.Data_Redis) (redis.UniversalClient, e
 	var rdb redis.UniversalClient
 	switch mode := c.GetMode(); mode {
 	case redisStandalone, "":
+		if c.GetAddr() == "" && len(addrs) == 0 && c.GetMasterName() == "" {
+			return nil, nil
+		}
 		if c.GetAddr() == "" {
 			return nil, fmt.Errorf("data: redis.addr is required in standalone mode")
 		}

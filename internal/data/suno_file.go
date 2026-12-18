@@ -22,7 +22,7 @@ func NewSunoFileRepo(d *Data) biz.SunoFileRepo {
 }
 
 func (r *sunoFileRepo) Create(ctx context.Context, f *biz.SunoFile) error {
-	q := r.data.db.SunoFile.Create().
+	q := r.data.jobClient(ctx).SunoFile.Create().
 		SetID(f.ID).
 		SetCreatedByKeyID(f.CreatedByKeyID).
 		SetStatus(f.Status).

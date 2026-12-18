@@ -107,6 +107,39 @@ func assertAccountUntouched(t *testing.T, f *gatewayFixture, id uuid.UUID) {
 	}
 }
 
+func TestLeasedSubmitDoesNotRepeatAmbiguousPOST(t *testing.T) {
+	sf, _ := newSubmitUnknownFixture(t, 2, func(*SunoAccount) *SunoUpstreamResponse { return submitUnknownAnswer() }, "a", "b")
+	ctx := WithDeliveryLease(t.Context(), &BackgroundJob{ID: uuid.New(), Token: "owner"})
+	if err := sf.f.uc.SubmitClip(ctx, sf.payload); err != nil {
+		t.Fatal(err)
+	}
+	task, err := sf.tasks.Get(ctx, sf.payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamUnknown || sf.totalCalls() != 1 {
+		t.Fatal(task, err, sf.totalCalls())
+	}
+}
+
+func TestInterruptedSubmitNeverReplays(t *testing.T) {
+	sf, _ := newSubmitUnknownFixture(t, 2, func(*SunoAccount) *SunoUpstreamResponse { panic("worker crash") }, "account")
+	ctx := t.Context()
+	func() {
+		defer func() {
+			if recover() != "worker crash" {
+				t.Fatal("expected simulated crash")
+			}
+		}()
+		_ = sf.f.uc.SubmitClip(ctx, sf.payload)
+	}()
+	sf.payload.Attempt++
+	if err := sf.f.uc.SubmitClip(ctx, sf.payload); err != nil {
+		t.Fatal(err)
+	}
+	task, err := sf.tasks.Get(ctx, sf.payload.TaskID)
+	if err != nil || task.Status != ClipUpstreamUnknown || task.SubmittingAttempt != nil || sf.totalCalls() != 1 {
+		t.Fatalf("task=%+v err=%v calls=%d", task, err, sf.totalCalls())
+	}
+}
+
 func TestClassifySubmitUnknownFailsOverWithoutPenalty(t *testing.T) {
 	fe := classifyUpstreamParts(http.StatusBadGateway, SunoCodeSubmitUnknown, "answer could not be read")
 	if fe.Action != ActionFailover || fe.Effect != EffectNone || fe.RetryableLater || fe.CountsAgainstAccount() {

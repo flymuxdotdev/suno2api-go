@@ -70,12 +70,13 @@ type releaseAssetPO struct {
 }
 
 type systemUpdateStore struct {
-	rdb redis.UniversalClient
+	local *memoryState
+	rdb   redis.UniversalClient
 }
 
-// NewSystemUpdateStore stores update check cache and lock in Redis (cluster-safe single keys).
+// NewSystemUpdateStore uses the selected state backend for update checks and locks.
 func NewSystemUpdateStore(d *Data) biz.SystemUpdateStore {
-	return &systemUpdateStore{rdb: d.rdb}
+	return &systemUpdateStore{rdb: d.rdb, local: d.local}
 }
 
 func systemUpdateCacheKey() string { return redisKey("system", "update_check") }
@@ -83,7 +84,12 @@ func systemUpdateLockKey() string  { return redisKey("system", "update_lock") }
 
 func (s *systemUpdateStore) GetCachedRelease(ctx context.Context) (*biz.SystemUpdateCacheEntry, error) {
 	if s.rdb == nil {
-		return nil, nil
+		v, ok := readState[biz.SystemUpdateCacheEntry](s.local, systemUpdateCacheKey(), false)
+		if !ok {
+			return nil, nil
+		}
+		v.Release.Assets = append([]biz.ReleaseAsset(nil), v.Release.Assets...)
+		return &v, nil
 	}
 	raw, err := s.rdb.Get(ctx, systemUpdateCacheKey()).Bytes()
 	if errors.Is(err, redis.Nil) {
@@ -115,7 +121,12 @@ func (s *systemUpdateStore) GetCachedRelease(ctx context.Context) (*biz.SystemUp
 }
 
 func (s *systemUpdateStore) SetCachedRelease(ctx context.Context, entry *biz.SystemUpdateCacheEntry, ttl time.Duration) error {
-	if s.rdb == nil || entry == nil {
+	if s.rdb == nil && entry != nil {
+		v := *entry
+		v.Release.Assets = append([]biz.ReleaseAsset(nil), v.Release.Assets...)
+		return s.local.put(systemUpdateCacheKey(), v, ttl)
+	}
+	if entry == nil {
 		return nil
 	}
 	assets := make([]releaseAssetPO, len(entry.Release.Assets))
@@ -141,14 +152,15 @@ func (s *systemUpdateStore) SetCachedRelease(ctx context.Context, entry *biz.Sys
 }
 
 func (s *systemUpdateStore) AcquireUpdateLock(ctx context.Context, ttl time.Duration) (string, bool, error) {
-	if s.rdb == nil {
-		return "local", true, nil
-	}
+
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", false, err
 	}
 	token := hex.EncodeToString(b[:])
+	if s.rdb == nil {
+		return token, s.local.lock(systemUpdateLockKey(), token, ttl, false), nil
+	}
 	ok, err := s.rdb.SetNX(ctx, systemUpdateLockKey(), token, ttl).Result()
 	if err != nil {
 		return "", false, err
@@ -157,7 +169,10 @@ func (s *systemUpdateStore) AcquireUpdateLock(ctx context.Context, ttl time.Dura
 }
 
 func (s *systemUpdateStore) ReleaseUpdateLock(ctx context.Context, token string) error {
-	if s.rdb == nil || token == "" {
+	if s.rdb == nil {
+		return s.local.unlock(systemUpdateLockKey(), token)
+	}
+	if token == "" {
 		return nil
 	}
 	return releaseUpdateLockScript.Run(ctx, s.rdb, []string{systemUpdateLockKey()}, token).Err()

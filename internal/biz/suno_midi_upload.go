@@ -54,29 +54,6 @@ func (e *asyncTaskRetryError) Error() string {
 func (uc *SunoGatewayUsecase) enqueueMIDIUpload(ctx context.Context, reqID string, started time.Time, key *SunoAPIKey, route SunoGatewayRoute, file *SunoFile) (*SunoGatewayResponse, bool) {
 	submitDeadline := started.Add(uc.currentTuning(ctx).SubmitTimeout)
 	taskID := uuid.New()
-	if err := uc.pipeline.CreateTask(ctx, &SunoTask{
-		ID:               taskID,
-		SubmitDeadlineAt: &submitDeadline,
-		RequestID:        reqID,
-		APIKeyID:         key.ID,
-		Operation:        SunoOperationMIDIUpload,
-		Status:           ClipUpstreamSubmitted,
-	}); err != nil {
-		log.Error("suno gateway persist pending midi upload failed", "request_id", reqID, "task_id", taskID, "err", err)
-		return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue the MIDI upload"), false
-	}
-	uc.recordLog(ctx, &SunoUsageLog{
-		ID:             reqID,
-		TaskID:         taskID.String(),
-		At:             started,
-		KeyID:          key.ID,
-		KeyName:        key.Name,
-		Operation:      SunoOperationMIDIUpload,
-		RequestedModel: route.RequestedModel,
-		Endpoint:       "POST /v0/midi/uploads",
-		Status:         UsageStatusRunning,
-		DurationMs:     uc.now().Sub(started).Milliseconds(),
-	})
 	payload := SunoMIDIUploadPayload{
 		RequestID:  reqID,
 		TaskID:     taskID,
@@ -89,7 +66,39 @@ func (uc *SunoGatewayUsecase) enqueueMIDIUpload(ctx context.Context, reqID strin
 		Attempt:    1,
 		DeadlineAt: submitDeadline,
 	}
-	if err := uc.pipeline.EnqueueMIDIUpload(ctx, payload, 0); err != nil {
+	var created bool
+	errJob := withJobTransaction(ctx, uc.pipeline.queue, func(ctx context.Context) error {
+		if err := uc.pipeline.CreateTask(ctx, &SunoTask{
+			ID:               taskID,
+			SubmitDeadlineAt: &submitDeadline,
+			RequestID:        reqID,
+			APIKeyID:         key.ID,
+			Operation:        SunoOperationMIDIUpload,
+			Status:           ClipUpstreamSubmitted,
+		}); err != nil {
+			return err
+		}
+		created = true
+		uc.recordLog(ctx, &SunoUsageLog{
+			ID:             reqID,
+			TaskID:         taskID.String(),
+			At:             started,
+			KeyID:          key.ID,
+			KeyName:        key.Name,
+			Operation:      SunoOperationMIDIUpload,
+			RequestedModel: route.RequestedModel,
+			Endpoint:       "POST /v0/midi/uploads",
+			Status:         UsageStatusRunning,
+			DurationMs:     uc.now().Sub(started).Milliseconds(),
+		})
+
+		return uc.pipeline.EnqueueMIDIUpload(ctx, payload, 0)
+	})
+	if err := errJob; err != nil {
+		if !created {
+			log.Error("suno gateway persist pending midi upload failed", "request_id", reqID, "task_id", taskID, "err", err)
+			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Failed to enqueue the MIDI upload"), false
+		}
 		log.Error("suno gateway enqueue midi upload failed", "request_id", reqID, "task_id", taskID, "err", err)
 		_, _ = uc.pipeline.MarkTaskFailed(ctx, taskID, ClipErrStageUpstream, "Failed to enqueue the MIDI upload")
 		uc.closeUsageLogFailed(ctx, reqID, started, nil, nil, UsageErrUpstreamError, "Failed to enqueue the MIDI upload")

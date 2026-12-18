@@ -17,6 +17,10 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/adminapikey"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authemailtoken"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/authsession"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/backgroundjob"
+	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/backgroundjobunique"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/role"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoaccount"
 	"github.com/flymuxdotdev/suno2api-go/internal/data/ent/sunoapikey"
@@ -45,6 +49,14 @@ type Client struct {
 	Schema *migrate.Schema
 	// AdminAPIKey is the client for interacting with the AdminAPIKey builders.
 	AdminAPIKey *AdminAPIKeyClient
+	// AuthEmailToken is the client for interacting with the AuthEmailToken builders.
+	AuthEmailToken *AuthEmailTokenClient
+	// AuthSession is the client for interacting with the AuthSession builders.
+	AuthSession *AuthSessionClient
+	// BackgroundJob is the client for interacting with the BackgroundJob builders.
+	BackgroundJob *BackgroundJobClient
+	// BackgroundJobUnique is the client for interacting with the BackgroundJobUnique builders.
+	BackgroundJobUnique *BackgroundJobUniqueClient
 	// Role is the client for interacting with the Role builders.
 	Role *RoleClient
 	// SunoAPIKey is the client for interacting with the SunoAPIKey builders.
@@ -95,6 +107,10 @@ func NewClient(opts ...Option) *Client {
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
 	c.AdminAPIKey = NewAdminAPIKeyClient(c.config)
+	c.AuthEmailToken = NewAuthEmailTokenClient(c.config)
+	c.AuthSession = NewAuthSessionClient(c.config)
+	c.BackgroundJob = NewBackgroundJobClient(c.config)
+	c.BackgroundJobUnique = NewBackgroundJobUniqueClient(c.config)
 	c.Role = NewRoleClient(c.config)
 	c.SunoAPIKey = NewSunoAPIKeyClient(c.config)
 	c.SunoAccount = NewSunoAccountClient(c.config)
@@ -207,6 +223,10 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		ctx:                   ctx,
 		config:                cfg,
 		AdminAPIKey:           NewAdminAPIKeyClient(cfg),
+		AuthEmailToken:        NewAuthEmailTokenClient(cfg),
+		AuthSession:           NewAuthSessionClient(cfg),
+		BackgroundJob:         NewBackgroundJobClient(cfg),
+		BackgroundJobUnique:   NewBackgroundJobUniqueClient(cfg),
 		Role:                  NewRoleClient(cfg),
 		SunoAPIKey:            NewSunoAPIKeyClient(cfg),
 		SunoAccount:           NewSunoAccountClient(cfg),
@@ -246,6 +266,10 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		ctx:                   ctx,
 		config:                cfg,
 		AdminAPIKey:           NewAdminAPIKeyClient(cfg),
+		AuthEmailToken:        NewAuthEmailTokenClient(cfg),
+		AuthSession:           NewAuthSessionClient(cfg),
+		BackgroundJob:         NewBackgroundJobClient(cfg),
+		BackgroundJobUnique:   NewBackgroundJobUniqueClient(cfg),
 		Role:                  NewRoleClient(cfg),
 		SunoAPIKey:            NewSunoAPIKeyClient(cfg),
 		SunoAccount:           NewSunoAccountClient(cfg),
@@ -294,11 +318,12 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AdminAPIKey, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoFile,
-		c.SunoGroup, c.SunoProxy, c.SunoResource, c.SunoTask, c.SunoUsageLog,
-		c.SunoVoice, c.SunoVoiceInstance, c.SunoVoicePhrase, c.SunoVoiceRecording,
-		c.SunoVoiceVerification, c.SystemSetting, c.TotpRecoveryCode, c.User,
-		c.UserIdentity,
+		c.AdminAPIKey, c.AuthEmailToken, c.AuthSession, c.BackgroundJob,
+		c.BackgroundJobUnique, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip,
+		c.SunoFile, c.SunoGroup, c.SunoProxy, c.SunoResource, c.SunoTask,
+		c.SunoUsageLog, c.SunoVoice, c.SunoVoiceInstance, c.SunoVoicePhrase,
+		c.SunoVoiceRecording, c.SunoVoiceVerification, c.SystemSetting,
+		c.TotpRecoveryCode, c.User, c.UserIdentity,
 	} {
 		n.Use(hooks...)
 	}
@@ -308,11 +333,12 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AdminAPIKey, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip, c.SunoFile,
-		c.SunoGroup, c.SunoProxy, c.SunoResource, c.SunoTask, c.SunoUsageLog,
-		c.SunoVoice, c.SunoVoiceInstance, c.SunoVoicePhrase, c.SunoVoiceRecording,
-		c.SunoVoiceVerification, c.SystemSetting, c.TotpRecoveryCode, c.User,
-		c.UserIdentity,
+		c.AdminAPIKey, c.AuthEmailToken, c.AuthSession, c.BackgroundJob,
+		c.BackgroundJobUnique, c.Role, c.SunoAPIKey, c.SunoAccount, c.SunoClip,
+		c.SunoFile, c.SunoGroup, c.SunoProxy, c.SunoResource, c.SunoTask,
+		c.SunoUsageLog, c.SunoVoice, c.SunoVoiceInstance, c.SunoVoicePhrase,
+		c.SunoVoiceRecording, c.SunoVoiceVerification, c.SystemSetting,
+		c.TotpRecoveryCode, c.User, c.UserIdentity,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -323,6 +349,14 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
 	case *AdminAPIKeyMutation:
 		return c.AdminAPIKey.mutate(ctx, m)
+	case *AuthEmailTokenMutation:
+		return c.AuthEmailToken.mutate(ctx, m)
+	case *AuthSessionMutation:
+		return c.AuthSession.mutate(ctx, m)
+	case *BackgroundJobMutation:
+		return c.BackgroundJob.mutate(ctx, m)
+	case *BackgroundJobUniqueMutation:
+		return c.BackgroundJobUnique.mutate(ctx, m)
 	case *RoleMutation:
 		return c.Role.mutate(ctx, m)
 	case *SunoAPIKeyMutation:
@@ -512,6 +546,538 @@ func (c *AdminAPIKeyClient) mutate(ctx context.Context, m *AdminAPIKeyMutation) 
 		return (&AdminAPIKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown AdminAPIKey mutation op: %q", m.Op())
+	}
+}
+
+// AuthEmailTokenClient is a client for the AuthEmailToken schema.
+type AuthEmailTokenClient struct {
+	config
+}
+
+// NewAuthEmailTokenClient returns a client for the AuthEmailToken from the given config.
+func NewAuthEmailTokenClient(c config) *AuthEmailTokenClient {
+	return &AuthEmailTokenClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `authemailtoken.Hooks(f(g(h())))`.
+func (c *AuthEmailTokenClient) Use(hooks ...Hook) {
+	c.hooks.AuthEmailToken = append(c.hooks.AuthEmailToken, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `authemailtoken.Intercept(f(g(h())))`.
+func (c *AuthEmailTokenClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AuthEmailToken = append(c.inters.AuthEmailToken, interceptors...)
+}
+
+// Create returns a builder for creating a AuthEmailToken entity.
+func (c *AuthEmailTokenClient) Create() *AuthEmailTokenCreate {
+	mutation := newAuthEmailTokenMutation(c.config, OpCreate)
+	return &AuthEmailTokenCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AuthEmailToken entities.
+func (c *AuthEmailTokenClient) CreateBulk(builders ...*AuthEmailTokenCreate) *AuthEmailTokenCreateBulk {
+	return &AuthEmailTokenCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AuthEmailTokenClient) MapCreateBulk(slice any, setFunc func(*AuthEmailTokenCreate, int)) *AuthEmailTokenCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AuthEmailTokenCreateBulk{err: fmt.Errorf("calling to AuthEmailTokenClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AuthEmailTokenCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AuthEmailTokenCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AuthEmailToken.
+func (c *AuthEmailTokenClient) Update() *AuthEmailTokenUpdate {
+	mutation := newAuthEmailTokenMutation(c.config, OpUpdate)
+	return &AuthEmailTokenUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AuthEmailTokenClient) UpdateOne(_m *AuthEmailToken) *AuthEmailTokenUpdateOne {
+	mutation := newAuthEmailTokenMutation(c.config, OpUpdateOne, withAuthEmailToken(_m))
+	return &AuthEmailTokenUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AuthEmailTokenClient) UpdateOneID(id int) *AuthEmailTokenUpdateOne {
+	mutation := newAuthEmailTokenMutation(c.config, OpUpdateOne, withAuthEmailTokenID(id))
+	return &AuthEmailTokenUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AuthEmailToken.
+func (c *AuthEmailTokenClient) Delete() *AuthEmailTokenDelete {
+	mutation := newAuthEmailTokenMutation(c.config, OpDelete)
+	return &AuthEmailTokenDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AuthEmailTokenClient) DeleteOne(_m *AuthEmailToken) *AuthEmailTokenDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AuthEmailTokenClient) DeleteOneID(id int) *AuthEmailTokenDeleteOne {
+	builder := c.Delete().Where(authemailtoken.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AuthEmailTokenDeleteOne{builder}
+}
+
+// Query returns a query builder for AuthEmailToken.
+func (c *AuthEmailTokenClient) Query() *AuthEmailTokenQuery {
+	return &AuthEmailTokenQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAuthEmailToken},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AuthEmailToken entity by its id.
+func (c *AuthEmailTokenClient) Get(ctx context.Context, id int) (*AuthEmailToken, error) {
+	return c.Query().Where(authemailtoken.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AuthEmailTokenClient) GetX(ctx context.Context, id int) *AuthEmailToken {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AuthEmailTokenClient) Hooks() []Hook {
+	return c.hooks.AuthEmailToken
+}
+
+// Interceptors returns the client interceptors.
+func (c *AuthEmailTokenClient) Interceptors() []Interceptor {
+	return c.inters.AuthEmailToken
+}
+
+func (c *AuthEmailTokenClient) mutate(ctx context.Context, m *AuthEmailTokenMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AuthEmailTokenCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AuthEmailTokenUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AuthEmailTokenUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AuthEmailTokenDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AuthEmailToken mutation op: %q", m.Op())
+	}
+}
+
+// AuthSessionClient is a client for the AuthSession schema.
+type AuthSessionClient struct {
+	config
+}
+
+// NewAuthSessionClient returns a client for the AuthSession from the given config.
+func NewAuthSessionClient(c config) *AuthSessionClient {
+	return &AuthSessionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `authsession.Hooks(f(g(h())))`.
+func (c *AuthSessionClient) Use(hooks ...Hook) {
+	c.hooks.AuthSession = append(c.hooks.AuthSession, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `authsession.Intercept(f(g(h())))`.
+func (c *AuthSessionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AuthSession = append(c.inters.AuthSession, interceptors...)
+}
+
+// Create returns a builder for creating a AuthSession entity.
+func (c *AuthSessionClient) Create() *AuthSessionCreate {
+	mutation := newAuthSessionMutation(c.config, OpCreate)
+	return &AuthSessionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AuthSession entities.
+func (c *AuthSessionClient) CreateBulk(builders ...*AuthSessionCreate) *AuthSessionCreateBulk {
+	return &AuthSessionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AuthSessionClient) MapCreateBulk(slice any, setFunc func(*AuthSessionCreate, int)) *AuthSessionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AuthSessionCreateBulk{err: fmt.Errorf("calling to AuthSessionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AuthSessionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AuthSessionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AuthSession.
+func (c *AuthSessionClient) Update() *AuthSessionUpdate {
+	mutation := newAuthSessionMutation(c.config, OpUpdate)
+	return &AuthSessionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AuthSessionClient) UpdateOne(_m *AuthSession) *AuthSessionUpdateOne {
+	mutation := newAuthSessionMutation(c.config, OpUpdateOne, withAuthSession(_m))
+	return &AuthSessionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AuthSessionClient) UpdateOneID(id string) *AuthSessionUpdateOne {
+	mutation := newAuthSessionMutation(c.config, OpUpdateOne, withAuthSessionID(id))
+	return &AuthSessionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AuthSession.
+func (c *AuthSessionClient) Delete() *AuthSessionDelete {
+	mutation := newAuthSessionMutation(c.config, OpDelete)
+	return &AuthSessionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AuthSessionClient) DeleteOne(_m *AuthSession) *AuthSessionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AuthSessionClient) DeleteOneID(id string) *AuthSessionDeleteOne {
+	builder := c.Delete().Where(authsession.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AuthSessionDeleteOne{builder}
+}
+
+// Query returns a query builder for AuthSession.
+func (c *AuthSessionClient) Query() *AuthSessionQuery {
+	return &AuthSessionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAuthSession},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AuthSession entity by its id.
+func (c *AuthSessionClient) Get(ctx context.Context, id string) (*AuthSession, error) {
+	return c.Query().Where(authsession.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AuthSessionClient) GetX(ctx context.Context, id string) *AuthSession {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AuthSessionClient) Hooks() []Hook {
+	return c.hooks.AuthSession
+}
+
+// Interceptors returns the client interceptors.
+func (c *AuthSessionClient) Interceptors() []Interceptor {
+	return c.inters.AuthSession
+}
+
+func (c *AuthSessionClient) mutate(ctx context.Context, m *AuthSessionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AuthSessionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AuthSessionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AuthSessionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AuthSessionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AuthSession mutation op: %q", m.Op())
+	}
+}
+
+// BackgroundJobClient is a client for the BackgroundJob schema.
+type BackgroundJobClient struct {
+	config
+}
+
+// NewBackgroundJobClient returns a client for the BackgroundJob from the given config.
+func NewBackgroundJobClient(c config) *BackgroundJobClient {
+	return &BackgroundJobClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `backgroundjob.Hooks(f(g(h())))`.
+func (c *BackgroundJobClient) Use(hooks ...Hook) {
+	c.hooks.BackgroundJob = append(c.hooks.BackgroundJob, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `backgroundjob.Intercept(f(g(h())))`.
+func (c *BackgroundJobClient) Intercept(interceptors ...Interceptor) {
+	c.inters.BackgroundJob = append(c.inters.BackgroundJob, interceptors...)
+}
+
+// Create returns a builder for creating a BackgroundJob entity.
+func (c *BackgroundJobClient) Create() *BackgroundJobCreate {
+	mutation := newBackgroundJobMutation(c.config, OpCreate)
+	return &BackgroundJobCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of BackgroundJob entities.
+func (c *BackgroundJobClient) CreateBulk(builders ...*BackgroundJobCreate) *BackgroundJobCreateBulk {
+	return &BackgroundJobCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *BackgroundJobClient) MapCreateBulk(slice any, setFunc func(*BackgroundJobCreate, int)) *BackgroundJobCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &BackgroundJobCreateBulk{err: fmt.Errorf("calling to BackgroundJobClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*BackgroundJobCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &BackgroundJobCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for BackgroundJob.
+func (c *BackgroundJobClient) Update() *BackgroundJobUpdate {
+	mutation := newBackgroundJobMutation(c.config, OpUpdate)
+	return &BackgroundJobUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *BackgroundJobClient) UpdateOne(_m *BackgroundJob) *BackgroundJobUpdateOne {
+	mutation := newBackgroundJobMutation(c.config, OpUpdateOne, withBackgroundJob(_m))
+	return &BackgroundJobUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *BackgroundJobClient) UpdateOneID(id uuid.UUID) *BackgroundJobUpdateOne {
+	mutation := newBackgroundJobMutation(c.config, OpUpdateOne, withBackgroundJobID(id))
+	return &BackgroundJobUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for BackgroundJob.
+func (c *BackgroundJobClient) Delete() *BackgroundJobDelete {
+	mutation := newBackgroundJobMutation(c.config, OpDelete)
+	return &BackgroundJobDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *BackgroundJobClient) DeleteOne(_m *BackgroundJob) *BackgroundJobDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *BackgroundJobClient) DeleteOneID(id uuid.UUID) *BackgroundJobDeleteOne {
+	builder := c.Delete().Where(backgroundjob.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &BackgroundJobDeleteOne{builder}
+}
+
+// Query returns a query builder for BackgroundJob.
+func (c *BackgroundJobClient) Query() *BackgroundJobQuery {
+	return &BackgroundJobQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeBackgroundJob},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a BackgroundJob entity by its id.
+func (c *BackgroundJobClient) Get(ctx context.Context, id uuid.UUID) (*BackgroundJob, error) {
+	return c.Query().Where(backgroundjob.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *BackgroundJobClient) GetX(ctx context.Context, id uuid.UUID) *BackgroundJob {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *BackgroundJobClient) Hooks() []Hook {
+	return c.hooks.BackgroundJob
+}
+
+// Interceptors returns the client interceptors.
+func (c *BackgroundJobClient) Interceptors() []Interceptor {
+	return c.inters.BackgroundJob
+}
+
+func (c *BackgroundJobClient) mutate(ctx context.Context, m *BackgroundJobMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&BackgroundJobCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&BackgroundJobUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&BackgroundJobUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&BackgroundJobDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown BackgroundJob mutation op: %q", m.Op())
+	}
+}
+
+// BackgroundJobUniqueClient is a client for the BackgroundJobUnique schema.
+type BackgroundJobUniqueClient struct {
+	config
+}
+
+// NewBackgroundJobUniqueClient returns a client for the BackgroundJobUnique from the given config.
+func NewBackgroundJobUniqueClient(c config) *BackgroundJobUniqueClient {
+	return &BackgroundJobUniqueClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `backgroundjobunique.Hooks(f(g(h())))`.
+func (c *BackgroundJobUniqueClient) Use(hooks ...Hook) {
+	c.hooks.BackgroundJobUnique = append(c.hooks.BackgroundJobUnique, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `backgroundjobunique.Intercept(f(g(h())))`.
+func (c *BackgroundJobUniqueClient) Intercept(interceptors ...Interceptor) {
+	c.inters.BackgroundJobUnique = append(c.inters.BackgroundJobUnique, interceptors...)
+}
+
+// Create returns a builder for creating a BackgroundJobUnique entity.
+func (c *BackgroundJobUniqueClient) Create() *BackgroundJobUniqueCreate {
+	mutation := newBackgroundJobUniqueMutation(c.config, OpCreate)
+	return &BackgroundJobUniqueCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of BackgroundJobUnique entities.
+func (c *BackgroundJobUniqueClient) CreateBulk(builders ...*BackgroundJobUniqueCreate) *BackgroundJobUniqueCreateBulk {
+	return &BackgroundJobUniqueCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *BackgroundJobUniqueClient) MapCreateBulk(slice any, setFunc func(*BackgroundJobUniqueCreate, int)) *BackgroundJobUniqueCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &BackgroundJobUniqueCreateBulk{err: fmt.Errorf("calling to BackgroundJobUniqueClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*BackgroundJobUniqueCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &BackgroundJobUniqueCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for BackgroundJobUnique.
+func (c *BackgroundJobUniqueClient) Update() *BackgroundJobUniqueUpdate {
+	mutation := newBackgroundJobUniqueMutation(c.config, OpUpdate)
+	return &BackgroundJobUniqueUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *BackgroundJobUniqueClient) UpdateOne(_m *BackgroundJobUnique) *BackgroundJobUniqueUpdateOne {
+	mutation := newBackgroundJobUniqueMutation(c.config, OpUpdateOne, withBackgroundJobUnique(_m))
+	return &BackgroundJobUniqueUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *BackgroundJobUniqueClient) UpdateOneID(id string) *BackgroundJobUniqueUpdateOne {
+	mutation := newBackgroundJobUniqueMutation(c.config, OpUpdateOne, withBackgroundJobUniqueID(id))
+	return &BackgroundJobUniqueUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for BackgroundJobUnique.
+func (c *BackgroundJobUniqueClient) Delete() *BackgroundJobUniqueDelete {
+	mutation := newBackgroundJobUniqueMutation(c.config, OpDelete)
+	return &BackgroundJobUniqueDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *BackgroundJobUniqueClient) DeleteOne(_m *BackgroundJobUnique) *BackgroundJobUniqueDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *BackgroundJobUniqueClient) DeleteOneID(id string) *BackgroundJobUniqueDeleteOne {
+	builder := c.Delete().Where(backgroundjobunique.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &BackgroundJobUniqueDeleteOne{builder}
+}
+
+// Query returns a query builder for BackgroundJobUnique.
+func (c *BackgroundJobUniqueClient) Query() *BackgroundJobUniqueQuery {
+	return &BackgroundJobUniqueQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeBackgroundJobUnique},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a BackgroundJobUnique entity by its id.
+func (c *BackgroundJobUniqueClient) Get(ctx context.Context, id string) (*BackgroundJobUnique, error) {
+	return c.Query().Where(backgroundjobunique.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *BackgroundJobUniqueClient) GetX(ctx context.Context, id string) *BackgroundJobUnique {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *BackgroundJobUniqueClient) Hooks() []Hook {
+	return c.hooks.BackgroundJobUnique
+}
+
+// Interceptors returns the client interceptors.
+func (c *BackgroundJobUniqueClient) Interceptors() []Interceptor {
+	return c.inters.BackgroundJobUnique
+}
+
+func (c *BackgroundJobUniqueClient) mutate(ctx context.Context, m *BackgroundJobUniqueMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&BackgroundJobUniqueCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&BackgroundJobUniqueUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&BackgroundJobUniqueUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&BackgroundJobUniqueDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown BackgroundJobUnique mutation op: %q", m.Op())
 	}
 }
 
@@ -3189,14 +3755,16 @@ func (c *UserIdentityClient) mutate(ctx context.Context, m *UserIdentityMutation
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AdminAPIKey, Role, SunoAPIKey, SunoAccount, SunoClip, SunoFile, SunoGroup,
-		SunoProxy, SunoResource, SunoTask, SunoUsageLog, SunoVoice, SunoVoiceInstance,
+		AdminAPIKey, AuthEmailToken, AuthSession, BackgroundJob, BackgroundJobUnique,
+		Role, SunoAPIKey, SunoAccount, SunoClip, SunoFile, SunoGroup, SunoProxy,
+		SunoResource, SunoTask, SunoUsageLog, SunoVoice, SunoVoiceInstance,
 		SunoVoicePhrase, SunoVoiceRecording, SunoVoiceVerification, SystemSetting,
 		TotpRecoveryCode, User, UserIdentity []ent.Hook
 	}
 	inters struct {
-		AdminAPIKey, Role, SunoAPIKey, SunoAccount, SunoClip, SunoFile, SunoGroup,
-		SunoProxy, SunoResource, SunoTask, SunoUsageLog, SunoVoice, SunoVoiceInstance,
+		AdminAPIKey, AuthEmailToken, AuthSession, BackgroundJob, BackgroundJobUnique,
+		Role, SunoAPIKey, SunoAccount, SunoClip, SunoFile, SunoGroup, SunoProxy,
+		SunoResource, SunoTask, SunoUsageLog, SunoVoice, SunoVoiceInstance,
 		SunoVoicePhrase, SunoVoiceRecording, SunoVoiceVerification, SystemSetting,
 		TotpRecoveryCode, User, UserIdentity []ent.Interceptor
 	}

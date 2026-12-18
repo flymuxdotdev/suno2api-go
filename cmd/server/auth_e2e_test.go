@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -132,6 +133,12 @@ func newTestApp(t *testing.T) *testApp {
 		cleanup()
 	})
 
+	return authHTTPFixture(t, cs, ca, d, true)
+}
+
+func authHTTPFixture(t *testing.T, cs *conf.Server, ca *conf.Auth, d *data.Data, seed bool) *testApp {
+	t.Helper()
+	ctx := t.Context()
 	users, roles, settings := data.NewUserRepo(d), data.NewRoleRepo(d), data.NewSettingRepo(d)
 	seedAuth := biz.DefaultAuthSettings
 	seedAuth.PublicBaseURL = "http://console.test"
@@ -178,10 +185,101 @@ func newTestApp(t *testing.T) *testApp {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	if _, err := userUC.CreateSuperuser(ctx, adminEmail, adminPassword, "Admin"); err != nil {
+	if seed {
+		if _, err := userUC.CreateSuperuser(ctx, adminEmail, adminPassword, "Admin"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &testApp{t: t, url: ts.URL, mail: mail, rdb: data.RedisClient(d)}
+}
+
+type deliveredMail chan *biz.Email
+
+func (m deliveredMail) Send(ctx context.Context, msg *biz.Email) error {
+	select {
+	case m <- msg:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestSQLiteNoRedisRestart(t *testing.T) {
+	t.Setenv("SUNO2API_REDIS_ADDR", "")
+	t.Setenv("SUNO2API_REDIS_ADDRS", "")
+	t.Setenv("SUNO2API_REDIS_MASTER_NAME", "")
+	t.Setenv("SUNO2API_REDIS_MODE", "standalone")
+	t.Setenv("SUNO2API_DATABASE_DRIVER", "sqlite")
+	t.Setenv("SUNO2API_DATABASE_SOURCE", filepath.Join(t.TempDir(), "server.db"))
+	t.Setenv("SUNO2API_AUTH_SECRET_KEY", strings.Repeat("s", 32))
+	t.Setenv("SUNO2API_AUTH_COOKIE_SECURE", "false")
+	bc, closeConfig, err := loadConfig("../../configs")
+	if err != nil {
 		t.Fatal(err)
 	}
-	return &testApp{t: t, url: ts.URL, mail: mail, rdb: rdb}
+	defer closeConfig()
+	if addr := bc.Data.Redis.Addr; addr != "" {
+		t.Fatalf("redis addr=%q", addr)
+	}
+	bc.Data.Database.AutoMigrate = true
+	cs := &conf.Server{Http: &conf.Server_HTTP{}, Worker: &conf.Server_Worker{}}
+	box, err := biz.NewMailBox(bc.Auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b *browser
+	t.Run("enqueue", func(t *testing.T) {
+		d, cleanup, err := data.NewData(bc.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(cleanup)
+		if data.RedisClient(d) != nil {
+			t.Fatal("unexpected Redis")
+		}
+		b = authHTTPFixture(t, cs, bc.Auth, d, true).browser()
+		expect(t, b.get("/api/health"), 200, "")
+		b.mustLogin(adminEmail, adminPassword)
+		if w, err := server.NewWorker(cs, nil, d.Jobs(), nil, nil); err != nil || w != nil {
+			t.Fatal(w, err)
+		}
+		if err := data.NewMailQueue(d, box).EnqueueEmail(t.Context(), &biz.Email{Subject: "restart"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if t.Failed() {
+		return
+	}
+	d, cleanup, err := data.NewData(bc.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	b.app = authHTTPFixture(t, cs, bc.Auth, d, false)
+	expect(t, b.get("/api/auth/me"), 200, "")
+	delivered := make(deliveredMail, 1)
+	tasks := service.NewTaskService(biz.NewMailUsecase(delivered, box), biz.NewMaintenanceUsecase(data.NewAuthStateRepo(d)), biz.NewSunoProxyUsecaseWithBox(data.NewSunoProxyRepo(d), nil, nil), nil, nil, nil, nil, nil)
+	cs.Worker.Enabled = true
+	w, err := server.NewWorker(cs, nil, d.Jobs(), tasks, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := w.Stop(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	select {
+	case m := <-delivered:
+		if m.Subject != "restart" {
+			t.Fatal(m.Subject)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("mail not consumed")
+	}
 }
 
 // browser is one cookie jar: one signed-in (or not) browser.

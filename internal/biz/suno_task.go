@@ -83,17 +83,18 @@ type SunoTaskResult struct {
 // SunoTask tracks an asynchronous generation or voice recording submission from
 // receipt through upstream acceptance and terminal completion.
 type SunoTask struct {
-	ID           uuid.UUID
-	RequestID    string
-	APIKeyID     uuid.UUID
-	AccountID    *uuid.UUID
-	Operation    string
-	Model        string
-	Status       string
-	ErrorStage   string
-	ErrorMessage string
-	CreditsUsed  int
-	Result       *SunoTaskResult
+	SubmittingAttempt *int
+	ID                uuid.UUID
+	RequestID         string
+	APIKeyID          uuid.UUID
+	AccountID         *uuid.UUID
+	Operation         string
+	Model             string
+	Status            string
+	ErrorStage        string
+	ErrorMessage      string
+	CreditsUsed       int
+	Result            *SunoTaskResult
 	// SubmitDeadlineAt is when a submission that has not reached Suno is
 	// given up; nil for tasks without one.
 	SubmitDeadlineAt *time.Time
@@ -148,6 +149,10 @@ type SunoTaskUpdate struct {
 
 // SunoTaskRepo persists SunoTask records in Postgres with guarded transitions.
 type SunoTaskRepo interface {
+	// BeginSubmission takes the durable fence for one delivery. Only proven
+	// failures release it explicitly. Acceptance and settlement clear it atomically.
+	BeginSubmission(context.Context, uuid.UUID, int) (bool, error)
+	ReleaseSubmission(context.Context, uuid.UUID, int) error
 	Create(ctx context.Context, task *SunoTask) error
 	Get(ctx context.Context, id uuid.UUID) (*SunoTask, error)
 	// MarkSubmitted atomically records upstream acceptance while the task is
