@@ -17,11 +17,14 @@ import (
 // or the error describing why no candidate can be scheduled.
 type candidateResolution struct {
 	Candidates []*SunoAccount
-	StatusCode int
-	Code       string
-	ErrType    string
-	ErrMsg     string
-	Retryable  bool
+	// PreferredOwnerID is set only when AffinityPreferred resolved to an actual
+	// eligible owner account that was placed at Candidates[0].
+	PreferredOwnerID *uuid.UUID
+	StatusCode       int
+	Code             string
+	ErrType          string
+	ErrMsg           string
+	Retryable        bool
 }
 
 // resolveRouteCandidates unifies resource affinity (Required / Preferred / None),
@@ -141,7 +144,12 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 		}
 	}
 
-	return candidateResolution{Candidates: candidates}
+	var preferredOwnerID *uuid.UUID
+	if route.AffinityMode == AffinityPreferred && owner != nil && len(candidates) > 0 && candidates[0].ID == owner.ID {
+		id := owner.ID
+		preferredOwnerID = &id
+	}
+	return candidateResolution{Candidates: candidates, PreferredOwnerID: preferredOwnerID}
 }
 
 // failoverResult summarizes the outcome of runWithFailover across candidates.
@@ -158,17 +166,45 @@ type failoverResult[T any] struct {
 	// SawSubmitUnknown: an attempt of this round was taken by Suno without
 	// an answer the gateway could track, so a song may still be on its way.
 	SawSubmitUnknown bool
-	Succeeded        bool
+	// ConcurrencySkipped counts candidates skipped in this round solely because
+	// their per-account generation concurrency slots were full.
+	ConcurrencySkipped int
+	// UnavailableSkipped counts candidates skipped after slot acquisition
+	// because a live DB recheck showed the account had become ineligible.
+	UnavailableSkipped int
+	// ClaimLost is true when RefreshTaskSubmitClaim reported that this worker
+	// no longer owned the task's submit claim before an upstream attempt.
+	ClaimLost bool
+	Succeeded bool
 }
 
 // failoverDeps supplies the shared dependencies needed by executeFailover so
 // gateway routes, external audio fetches, voice rebuilds, and voice recordings
 // all share one failover loop, retry budget, and account-health policy.
+type slotAcquireStatus int
+
+const (
+	slotAcquired slotAcquireStatus = iota
+	slotFull
+	slotUnavailable
+)
+
 type failoverDeps struct {
 	accounts      SunoAccountRepo
 	now           func() time.Time
 	currentTuning func(ctx context.Context) SunoTuning
 	applyEffect   func(ctx context.Context, acc *SunoAccount, route SunoGatewayRoute, fe *SunoFailoverError)
+	// acquireSlot, when set, reserves a per-account generation slot before
+	// calling attemptFn and rechecks live account eligibility. Returning
+	// slotFull skips the candidate and increments ConcurrencySkipped;
+	// slotUnavailable skips the candidate without counting saturation.
+	// On non-submit_unknown failures release is invoked AFTER applyEffect so
+	// cooldowns are visible before the slot reopens.
+	acquireSlot func(ctx context.Context, acc *SunoAccount) (slotAcquireStatus, func())
+	// checkClaim, when set, verifies and refreshes the worker's task-level
+	// submit claim before each upstream attempt; returning false stops the loop
+	// so a worker that lost ownership never posts a duplicate submission.
+	checkClaim func(ctx context.Context) bool
 }
 
 func (uc *SunoGatewayUsecase) failoverDeps() failoverDeps {
@@ -238,6 +274,29 @@ func executeFailover[T any](
 		if ctx.Err() != nil {
 			return res
 		}
+		if deps.checkClaim != nil && !deps.checkClaim(ctx) {
+			res.ClaimLost = true
+			return res
+		}
+		var releaseSlot func()
+		if deps.acquireSlot != nil {
+			st, rel := deps.acquireSlot(ctx, acc)
+			switch st {
+			case slotFull:
+				res.ConcurrencySkipped++
+				continue
+			case slotUnavailable:
+				res.UnavailableSkipped++
+				continue
+			}
+			releaseSlot = rel
+		}
+		releaseOnFail := func(fe *SunoFailoverError) {
+			if releaseSlot != nil && (fe == nil || !chargedFailureCode(fe.UpstreamCode)) {
+				releaseSlot()
+				releaseSlot = nil
+			}
+		}
 		res.Account = acc
 		attemptStart := nowFn()
 		roundAttempts++
@@ -290,10 +349,17 @@ func executeFailover[T any](
 			res.AnyRetryable = false
 		}
 
-		// A cancelled context is never the account's fault, but charged /
-		// submit_unknown flags above must still be preserved so callers
-		// settle the task as unknown rather than redelivering it.
+		// A cancelled context is never the account's fault, EXCEPT when a
+		// definitive upstream 429 arrived right as the worker deadline expired:
+		// record its cooldown before releasing the slot so another replica does
+		// not immediately hammer the rate-limited account.
 		if ctx.Err() != nil {
+			if fe.StatusCode == http.StatusTooManyRequests && fe.Effect == EffectCooldown && deps.applyEffect != nil {
+				sctx, cancel := settleCtx(ctx)
+				deps.applyEffect(sctx, acc, route, fe)
+				cancel()
+			}
+			releaseOnFail(fe)
 			return res
 		}
 
@@ -320,6 +386,9 @@ func executeFailover[T any](
 				deps.applyEffect(ctx, acc, route, fe)
 			}
 		}
+		// Release slot AFTER applying account cooldown/effects so another
+		// worker cannot immediately acquire a slot on a just-cooled account.
+		releaseOnFail(fe)
 
 		if onAttempt != nil {
 			onAttempt(acc, res.Attempts)
@@ -360,7 +429,11 @@ func applySunoAccountEffect(
 		if fe.CooldownReason == cooldownOutOfCredits && coolCreditsFn != nil {
 			coolCreditsFn(ctx, accID, t.CooldownOutOfCredits)
 		} else {
-			_ = accounts.SetCooldown(ctx, accID, now.Add(t.cooldownFor(fe.CooldownReason)), fe.CooldownReason)
+			cd := t.cooldownFor(fe.CooldownReason)
+			if fe.CooldownReason == cooldownRateLimited && fe.RetryAfter > 0 {
+				cd = rateLimitCooldownDuration(fe.RetryAfter, cd)
+			}
+			_ = accounts.SetCooldown(ctx, accID, now.Add(cd), fe.CooldownReason)
 		}
 	case EffectAuthStrike:
 		if state != nil {

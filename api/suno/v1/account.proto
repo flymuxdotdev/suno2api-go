@@ -190,10 +190,20 @@ message SunoAccount {
   int32 rpm = 27;
   // Account-level model mapping rules (requested model or prefix* -> actual upstream model).
   map<string, string> model_mapping = 28;
+  // Max concurrent active generation tasks allowed on this account (0 = unlimited).
+  int32 max_concurrency = 29;
+  // Live count of active in-flight generation tasks currently holding slots on this account.
+  int32 active_tasks = 30;
+  // Live count of tasks waiting specifically for a slot on this affinity-bound account.
+  int32 waiting_tasks = 31;
 }
 
 message ListSunoAccountsReply {
   repeated SunoAccount accounts = 1;
+  // Live count of unassigned tasks waiting in pool/group queues for any free account slot.
+  int32 pool_waiting_tasks = 2;
+  // Live unassigned waiting task count keyed by group ID (or "default" for ungrouped keys).
+  map<string, int32> group_waiting_tasks = 3;
 }
 
 message AccountCredentialsInput {
@@ -213,6 +223,8 @@ message ImportSunoAccountRequest {
   repeated AccountModel models = 5;
   // Optional model mapping rules (requested model or prefix* -> actual upstream model).
   map<string, string> model_mapping = 6;
+  // Max concurrent active generation tasks (0 = unlimited; omit to use default 5).
+  optional int32 max_concurrency = 7;
 }
 
 message BatchImportSunoAccountsRequest {
@@ -224,6 +236,8 @@ message BatchImportSunoAccountsRequest {
   repeated AccountModel models = 5;
   // Optional model mapping rules applied to all imported accounts.
   map<string, string> model_mapping = 6;
+  // Max concurrent active generation tasks (0 = unlimited; omit to use default 5).
+  optional int32 max_concurrency = 7;
 }
 
 message BatchImportSunoAccountsReply {
@@ -249,6 +263,8 @@ message UpdateSunoAccountRequest {
   repeated AccountModel models = 8;
   // Account-level model mapping rules. Empty clears mappings.
   map<string, string> model_mapping = 9;
+  // Max concurrent active generation tasks (0 = unlimited; omit to keep current value).
+  optional int32 max_concurrency = 10;
 }
 
 message ReorderSunoAccountsRequest {

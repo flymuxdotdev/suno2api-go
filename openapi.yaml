@@ -4803,6 +4803,10 @@ components:
                     additionalProperties:
                         type: string
                     description: Optional model mapping rules applied to all imported accounts.
+                maxConcurrency:
+                    type: integer
+                    description: Max concurrent active generation tasks (0 = unlimited; omit to use default 5).
+                    format: int32
         suno.v1.CreateSunoAPIKeyRequest:
             required:
                 - key
@@ -4932,6 +4936,10 @@ components:
                     additionalProperties:
                         type: string
                     description: Optional model mapping rules (requested model or prefix* -> actual upstream model).
+                maxConcurrency:
+                    type: integer
+                    description: Max concurrent active generation tasks (0 = unlimited; omit to use default 5).
+                    format: int32
         suno.v1.IssuedSunoAPIKey:
             type: object
             properties:
@@ -4955,6 +4963,16 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/suno.v1.SunoAccount'
+                poolWaitingTasks:
+                    type: integer
+                    description: Live count of unassigned tasks waiting in pool/group queues for any free account slot.
+                    format: int32
+                groupWaitingTasks:
+                    type: object
+                    additionalProperties:
+                        type: integer
+                        format: int32
+                    description: Live unassigned waiting task count keyed by group ID (or "default" for ungrouped keys).
         suno.v1.ListSunoGroupsReply:
             type: object
             properties:
@@ -4962,6 +4980,10 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/suno.v1.SunoGroup'
+                ungroupedWaitingTasks:
+                    type: integer
+                    description: Live count of unassigned tasks waiting from API keys not bound to any group.
+                    format: int32
         suno.v1.ListSunoProxiesReply:
             type: object
             properties:
@@ -5222,6 +5244,18 @@ components:
                     additionalProperties:
                         type: string
                     description: Account-level model mapping rules (requested model or prefix* -> actual upstream model).
+                maxConcurrency:
+                    type: integer
+                    description: Max concurrent active generation tasks allowed on this account (0 = unlimited).
+                    format: int32
+                activeTasks:
+                    type: integer
+                    description: Live count of active in-flight generation tasks currently holding slots on this account.
+                    format: int32
+                waitingTasks:
+                    type: integer
+                    description: Live count of tasks waiting specifically for a slot on this affinity-bound account.
+                    format: int32
         suno.v1.SunoAccountPoolStats:
             type: object
             properties:
@@ -5377,6 +5411,10 @@ components:
                     format: int32
                 keyCount:
                     type: integer
+                    format: int32
+                waitingTasks:
+                    type: integer
+                    description: Live count of unassigned tasks queued in this group waiting for a free account slot.
                     format: int32
         suno.v1.SunoKeyRanking:
             type: object
@@ -5798,6 +5836,10 @@ components:
                     additionalProperties:
                         type: string
                     description: Account-level model mapping rules. Empty clears mappings.
+                maxConcurrency:
+                    type: integer
+                    description: Max concurrent active generation tasks (0 = unlimited; omit to keep current value).
+                    format: int32
         suno.v1.UpdateSunoGroupRequest:
             required:
                 - id

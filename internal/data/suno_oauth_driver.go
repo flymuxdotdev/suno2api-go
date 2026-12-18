@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/netip"
@@ -136,8 +137,179 @@ func (d *sunoOAuthDriver) noRedirectDoerFor(chain biz.ProxyChain) (sunoDoer, err
 	return d.clients.get(chain, d.timeout, false)
 }
 
+type retryAfterSinkKey struct{}
+
+func withRetryAfterSink(ctx context.Context, sink *time.Duration) context.Context {
+	return context.WithValue(ctx, retryAfterSinkKey{}, sink)
+}
+
+func recordRetryAfter(ctx context.Context, d time.Duration) {
+	if sink, ok := ctx.Value(retryAfterSinkKey{}).(*time.Duration); ok && sink != nil {
+		if d > 0 {
+			*sink = d
+		} else {
+			*sink = 0
+		}
+	}
+}
+
+const maxParsedRetryAfter = 365 * 24 * time.Hour
+
+// parseRateLimitRetryAfter parses upstream rate-limit wait headers in the same
+// precedence order as Suno Android 1.98.0 (Retry-After, Retry-After-Seconds,
+// Retry-After-Ms, X-Ms-Retry-After-MS, RateLimit-Reset, X-RateLimit-Reset-After,
+// X-RateLimit-Reset, X-Rate-Limit-Reset). Unusable, elapsed, non-positive, NaN,
+// or infinite header values are skipped so they never mask a valid lower-precedence
+// header or overflow time.Duration.
+func parseRateLimitRetryAfter(h fhttp.Header, now time.Time) time.Duration {
+	if len(h) == 0 {
+		return 0
+	}
+	clampPositiveSec := func(sec float64) (time.Duration, bool) {
+		if math.IsNaN(sec) || math.IsInf(sec, 0) || sec <= 0 {
+			return 0, false
+		}
+		if sec >= maxParsedRetryAfter.Seconds() {
+			return maxParsedRetryAfter, true
+		}
+		d := time.Duration(sec * float64(time.Second))
+		if d <= 0 {
+			return 0, false
+		}
+		return d, true
+	}
+	parsePositiveSec := func(raw string) (time.Duration, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, false
+		}
+		sec, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return 0, false
+		}
+		return clampPositiveSec(sec)
+	}
+	parseHTTPDate := func(raw string) (time.Duration, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, false
+		}
+		ts, err := http.ParseTime(raw)
+		if err != nil {
+			return 0, false
+		}
+		d := ts.Sub(now)
+		if d <= 0 {
+			return 0, false
+		}
+		if d > maxParsedRetryAfter {
+			d = maxParsedRetryAfter
+		}
+		return d, true
+	}
+	parsePositiveMs := func(raw string) (time.Duration, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, false
+		}
+		ms, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(ms) || math.IsInf(ms, 0) || ms <= 0 {
+			return 0, false
+		}
+		if ms >= float64(maxParsedRetryAfter/time.Millisecond) {
+			return maxParsedRetryAfter, true
+		}
+		d := time.Duration(ms * float64(time.Millisecond))
+		if d <= 0 {
+			return 0, false
+		}
+		return d, true
+	}
+	parseResetValue := func(raw string) (time.Duration, bool) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return 0, false
+		}
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+				return 0, false
+			}
+			switch {
+			case v >= 10_000_000_000: // Unix epoch milliseconds
+				if v > 1e16 {
+					return maxParsedRetryAfter, true
+				}
+				d := time.UnixMilli(int64(v)).Sub(now)
+				if d <= 0 {
+					return 0, false
+				}
+				if d > maxParsedRetryAfter {
+					d = maxParsedRetryAfter
+				}
+				return d, true
+			case v >= 1_000_000_000: // Unix epoch seconds (int or fractional)
+				sec, frac := math.Modf(v)
+				d := time.Unix(int64(sec), int64(frac*1e9)).Sub(now)
+				if d <= 0 {
+					return 0, false
+				}
+				if d > maxParsedRetryAfter {
+					d = maxParsedRetryAfter
+				}
+				return d, true
+			default: // Delta seconds
+				return clampPositiveSec(v)
+			}
+		}
+		return parseHTTPDate(raw)
+	}
+
+	if raw := strings.TrimSpace(h.Get("Retry-After")); raw != "" {
+		if d, ok := parsePositiveSec(raw); ok {
+			return d
+		}
+		if d, ok := parseHTTPDate(raw); ok {
+			return d
+		}
+	}
+	if d, ok := parsePositiveSec(h.Get("Retry-After-Seconds")); ok {
+		return d
+	}
+	if d, ok := parsePositiveMs(h.Get("Retry-After-Ms")); ok {
+		return d
+	}
+	if d, ok := parsePositiveMs(h.Get("X-Ms-Retry-After-MS")); ok {
+		return d
+	}
+	if d, ok := parseResetValue(h.Get("RateLimit-Reset")); ok {
+		return d
+	}
+	if d, ok := parseResetValue(h.Get("X-RateLimit-Reset-After")); ok {
+		return d
+	}
+	if d, ok := parseResetValue(h.Get("X-RateLimit-Reset")); ok {
+		return d
+	}
+	if d, ok := parseResetValue(h.Get("X-Rate-Limit-Reset")); ok {
+		return d
+	}
+	return 0
+}
+
 func (d *sunoOAuthDriver) Forward(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
 	ctx = withSunoAnonID(ctx, in.Account)
+	var lastRetryAfter time.Duration
+	ctx = withRetryAfterSink(ctx, &lastRetryAfter)
+	resp, err := d.forwardRoute(ctx, in)
+	if err == nil && resp != nil &&
+		(resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) &&
+		resp.RetryAfter == 0 && lastRetryAfter > 0 {
+		resp.RetryAfter = lastRetryAfter
+	}
+	return resp, err
+}
+
+func (d *sunoOAuthDriver) forwardRoute(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoUpstreamResponse, error) {
 	path := strings.TrimRight(strings.TrimSpace(in.Path), "/")
 	segs := splitV0Path(path)
 
@@ -1080,10 +1252,20 @@ func (d *sunoOAuthDriver) postGenerate(ctx context.Context, doer sunoDoer, in bi
 // be read or decoded becomes 502 submit_unknown.
 func (d *sunoOAuthDriver) submitGenerateOnce(ctx context.Context, doer sunoDoer, token string, genReq *androidGenParams, out any) (int, []byte, error) {
 	status, raw, wrote, err := d.doStudioJSONTraced(ctx, doer, fhttp.MethodPost, "/api/generate/v2/", token, genReq, out)
-	if err != nil && (wrote || (status >= 200 && status < 300)) {
-		log.Error("suno studio generation failed after request was written or accepted", "status", status, "wrote", wrote, "err", err)
-		unknown := submitUnknownResponse("Suno submission may have been accepted before the connection or deadline ended")
-		return unknown.StatusCode, unknown.Body, nil
+	if err != nil {
+		// If Suno already returned definitive rejection headers (e.g. 429/5xx)
+		// and only the response body was truncated, preserve the rejection status
+		// (and any parsed Retry-After header) instead of mislabeling submit_unknown.
+		if status >= 400 {
+			log.Warn("suno studio generation returned rejection status with unreadable body", "status", status, "err", err)
+			fallback := fmt.Appendf(nil, `{"detail":"upstream HTTP %d"}`, status)
+			return status, fallback, nil
+		}
+		if wrote || (status >= 200 && status < 300) {
+			log.Error("suno studio generation failed after request was written or accepted", "status", status, "wrote", wrote, "err", err)
+			unknown := submitUnknownResponse("Suno submission may have been accepted before the connection or deadline ended")
+			return unknown.StatusCode, unknown.Body, nil
+		}
 	}
 	return status, raw, err
 }
@@ -1990,10 +2172,18 @@ func (d *sunoOAuthDriver) doStudioJSONCore(ctx context.Context, doer sunoDoer, m
 		return 0, nil, wrote.Load(), err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	// Capture rate-limit headers BEFORE reading the body (and reset the sink
+	// for non-429/503 responses) so a truncated 429 body still carries Retry-After
+	// and an earlier retry's Retry-After never leaks onto a later response.
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		recordRetryAfter(ctx, parseRateLimitRetryAfter(resp.Header, time.Now()))
+	} else {
+		recordRetryAfter(ctx, 0)
+	}
 	respBody, err := readSunoResponseBody(resp, maxSunoGatewayResponseSize)
 	if err != nil {
 		// The status is kept: a 2xx cut off mid-body was still answered,
-		// which a submission must not take for a network fault.
+		// while a 4xx/5xx cut off mid-body is still a definitive rejection.
 		return resp.StatusCode, nil, wrote.Load(), err
 	}
 	if resp.StatusCode >= 400 && isCloudflareChallenge(resp.Header, respBody) {

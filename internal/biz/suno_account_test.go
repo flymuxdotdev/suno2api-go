@@ -91,6 +91,9 @@ func (r *memSunoAccountRepo) Update(_ context.Context, id uuid.UUID, in SunoAcco
 	a.Note = in.Note
 	a.Priority = in.Priority
 	a.Weight = in.Weight
+	if in.MaxConcurrency != nil {
+		a.MaxConcurrency = *in.MaxConcurrency
+	}
 	a.GroupID = in.GroupID
 	a.ProxyID = in.ProxyID
 	a.Models = append([]SunoAccountModel(nil), in.Models...)
@@ -350,6 +353,17 @@ type memSunoStateRepo struct {
 	// lockErr makes taking the refresh lock fail, as a cache that cannot
 	// be reached would.
 	lockErr error
+	// slotErr makes AcquireAccountSlot fail, for testing fail-open behaviour.
+	slotErr      error
+	slots        map[uuid.UUID]map[string]time.Time
+	accWaits     map[uuid.UUID]map[string]time.Time
+	poolWaits    map[string]map[string]time.Time
+	submitClaims map[uuid.UUID]memSubmitClaim
+}
+
+type memSubmitClaim struct {
+	owner string
+	exp   time.Time
 }
 
 func newMemSunoStateRepo() *memSunoStateRepo {
@@ -361,6 +375,10 @@ func newMemSunoStateRepo() *memSunoStateRepo {
 		unsupportedModels: map[uuid.UUID]map[string]bool{},
 		refreshLock:       map[uuid.UUID]string{},
 		wavCooldown:       map[uuid.UUID]string{},
+		slots:             map[uuid.UUID]map[string]time.Time{},
+		accWaits:          map[uuid.UUID]map[string]time.Time{},
+		poolWaits:         map[string]map[string]time.Time{},
+		submitClaims:      map[uuid.UUID]memSubmitClaim{},
 	}
 }
 
@@ -598,6 +616,225 @@ func (s *memSunoStateRepo) DeleteOAuthJWT(_ context.Context, id uuid.UUID) error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.jwts, id)
+	return nil
+}
+
+func pruneExpiredEntries(entries map[string]time.Time, now time.Time) {
+	for k, exp := range entries {
+		if !exp.After(now) {
+			delete(entries, k)
+		}
+	}
+}
+
+func (s *memSunoStateRepo) AcquireAccountSlot(_ context.Context, accountID uuid.UUID, maxSlots int, taskID string, ttl time.Duration) (bool, error) {
+	return s.acquireSlot(accountID, maxSlots, taskID, ttl, false)
+}
+
+func (s *memSunoStateRepo) AcquireOrResumeAccountSlot(_ context.Context, accountID uuid.UUID, maxSlots int, taskID string, ttl time.Duration) (bool, error) {
+	return s.acquireSlot(accountID, maxSlots, taskID, ttl, true)
+}
+
+func (s *memSunoStateRepo) acquireSlot(accountID uuid.UUID, maxSlots int, taskID string, ttl time.Duration, allowResume bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slotErr != nil {
+		return false, s.slotErr
+	}
+	if s.slots == nil {
+		s.slots = map[uuid.UUID]map[string]time.Time{}
+	}
+	now := time.Now()
+	entries := s.slots[accountID]
+	if entries == nil {
+		entries = map[string]time.Time{}
+		s.slots[accountID] = entries
+	}
+	pruneExpiredEntries(entries, now)
+	if existing, exists := entries[taskID]; exists {
+		if !allowResume {
+			return false, nil
+		}
+		if next := now.Add(ttl); next.After(existing) {
+			entries[taskID] = next
+		}
+		return true, nil
+	}
+	if maxSlots > 0 && len(entries) >= maxSlots {
+		return false, nil
+	}
+	entries[taskID] = now.Add(ttl)
+	return true, nil
+}
+
+func (s *memSunoStateRepo) ReleaseAccountSlot(_ context.Context, accountID uuid.UUID, taskID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entries := s.slots[accountID]; entries != nil {
+		delete(entries, taskID)
+	}
+	return nil
+}
+
+func (s *memSunoStateRepo) GetAccountSlotCounts(_ context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slotErr != nil {
+		return nil, s.slotErr
+	}
+	now := time.Now()
+	out := make(map[uuid.UUID]int, len(accountIDs))
+	for _, id := range accountIDs {
+		entries := s.slots[id]
+		n := 0
+		for _, exp := range entries {
+			if exp.After(now) {
+				n++
+			}
+		}
+		out[id] = n
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) ListAccountSlotMembers(_ context.Context, accountIDs []uuid.UUID, limit int) (map[uuid.UUID][]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slotErr != nil {
+		return nil, s.slotErr
+	}
+	now := time.Now()
+	out := make(map[uuid.UUID][]string, len(accountIDs))
+	for _, id := range accountIDs {
+		var members []string
+		for m, exp := range s.slots[id] {
+			if exp.After(now) {
+				members = append(members, m)
+				if limit > 0 && len(members) >= limit {
+					break
+				}
+			}
+		}
+		if len(members) > 0 {
+			out[id] = members
+		}
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) EnterAccountWait(_ context.Context, accountID uuid.UUID, taskID string, ttl time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.accWaits == nil {
+		s.accWaits = map[uuid.UUID]map[string]time.Time{}
+	}
+	now := time.Now()
+	entries := s.accWaits[accountID]
+	if entries == nil {
+		entries = map[string]time.Time{}
+		s.accWaits[accountID] = entries
+	}
+	pruneExpiredEntries(entries, now)
+	entries[taskID] = now.Add(ttl)
+	return nil
+}
+
+func (s *memSunoStateRepo) LeaveAccountWait(_ context.Context, accountID uuid.UUID, taskID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entries := s.accWaits[accountID]; entries != nil {
+		delete(entries, taskID)
+	}
+	return nil
+}
+
+func (s *memSunoStateRepo) GetAccountWaitCounts(_ context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	out := make(map[uuid.UUID]int, len(accountIDs))
+	for _, id := range accountIDs {
+		entries := s.accWaits[id]
+		pruneExpiredEntries(entries, now)
+		out[id] = len(entries)
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) EnterPoolWait(_ context.Context, poolKey, taskID string, ttl time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.poolWaits == nil {
+		s.poolWaits = map[string]map[string]time.Time{}
+	}
+	now := time.Now()
+	entries := s.poolWaits[poolKey]
+	if entries == nil {
+		entries = map[string]time.Time{}
+		s.poolWaits[poolKey] = entries
+	}
+	pruneExpiredEntries(entries, now)
+	entries[taskID] = now.Add(ttl)
+	return nil
+}
+
+func (s *memSunoStateRepo) LeavePoolWait(_ context.Context, poolKey, taskID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entries := s.poolWaits[poolKey]; entries != nil {
+		delete(entries, taskID)
+	}
+	return nil
+}
+
+func (s *memSunoStateRepo) GetPoolWaitCounts(_ context.Context, poolKeys []string) (map[string]int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	out := make(map[string]int, len(poolKeys))
+	for _, k := range poolKeys {
+		n := 0
+		for _, exp := range s.poolWaits[k] {
+			if exp.After(now) {
+				n++
+			}
+		}
+		out[k] = n
+	}
+	return out, nil
+}
+
+func (s *memSunoStateRepo) AcquireTaskSubmitClaim(_ context.Context, taskID uuid.UUID, ownerToken string, ttl time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.submitClaims == nil {
+		s.submitClaims = map[uuid.UUID]memSubmitClaim{}
+	}
+	now := time.Now()
+	if cur, ok := s.submitClaims[taskID]; ok && cur.exp.After(now) {
+		return false, nil
+	}
+	s.submitClaims[taskID] = memSubmitClaim{owner: ownerToken, exp: now.Add(ttl)}
+	return true, nil
+}
+
+func (s *memSunoStateRepo) RefreshTaskSubmitClaim(_ context.Context, taskID uuid.UUID, ownerToken string, ttl time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.submitClaims[taskID]; ok && cur.owner == ownerToken && cur.exp.After(time.Now()) {
+		cur.exp = time.Now().Add(ttl)
+		s.submitClaims[taskID] = cur
+		return true, nil
+	}
+	return false, nil
+}
+
+func (s *memSunoStateRepo) ReleaseTaskSubmitClaim(_ context.Context, taskID uuid.UUID, ownerToken string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur, ok := s.submitClaims[taskID]; ok && cur.owner == ownerToken {
+		delete(s.submitClaims, taskID)
+	}
 	return nil
 }
 

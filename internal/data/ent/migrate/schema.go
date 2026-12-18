@@ -141,6 +141,7 @@ var (
 		{Name: "cooldown_reason", Type: field.TypeString, Nullable: true},
 		{Name: "priority", Type: field.TypeInt, Default: 0},
 		{Name: "weight", Type: field.TypeInt, Default: 1},
+		{Name: "max_concurrency", Type: field.TypeInt, Default: 5},
 		{Name: "position", Type: field.TypeInt, Default: 0},
 		{Name: "group_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "proxy_id", Type: field.TypeUUID, Nullable: true},
@@ -163,7 +164,7 @@ var (
 			{
 				Name:    "sunoaccount_position_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[18], SunoAccountsColumns[1]},
+				Columns: []*schema.Column{SunoAccountsColumns[19], SunoAccountsColumns[1]},
 			},
 			{
 				Name:    "sunoaccount_status",
@@ -173,12 +174,12 @@ var (
 			{
 				Name:    "sunoaccount_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[19]},
+				Columns: []*schema.Column{SunoAccountsColumns[20]},
 			},
 			{
 				Name:    "sunoaccount_proxy_id",
 				Unique:  false,
-				Columns: []*schema.Column{SunoAccountsColumns[20]},
+				Columns: []*schema.Column{SunoAccountsColumns[21]},
 			},
 		},
 	}
@@ -898,10 +899,11 @@ func init() {
 	}
 	SunoAccountsTable.Annotation = &entsql.Annotation{}
 	SunoAccountsTable.Annotation.Checks = map[string]string{
-		"suno_account_auth_type": "auth_type = 'oauth'",
-		"suno_account_status":    "status IN ('active', 'disabled', 'error')",
-		"suno_account_tier":      "tier IN ('free', 'pro', 'premier')",
-		"suno_account_weight":    "weight >= 1",
+		"suno_account_auth_type":       "auth_type = 'oauth'",
+		"suno_account_max_concurrency": "max_concurrency >= 0",
+		"suno_account_status":          "status IN ('active', 'disabled', 'error')",
+		"suno_account_tier":            "tier IN ('free', 'pro', 'premier')",
+		"suno_account_weight":          "weight >= 1",
 	}
 	SunoClipsTable.Annotation = &entsql.Annotation{}
 	SunoClipsTable.Annotation.Checks = map[string]string{

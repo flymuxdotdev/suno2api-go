@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
@@ -55,13 +56,17 @@ func (d *sunoOAuthDriver) TranscribeMIDI(ctx context.Context, in biz.SunoUpstrea
 		return nil, err
 	}
 	var resp studioMIDIResponse
+	var retryAfter time.Duration
 	midiPath := "/api/gen/" + url.PathEscape(clipID) + "/midi"
-	status, raw, err := d.doStudioJSON(ctx, doer, fhttp.MethodGet, midiPath, in.AccessToken, nil, &resp)
+	status, raw, err := d.doStudioJSON(withRetryAfterSink(ctx, &retryAfter), doer, fhttp.MethodGet, midiPath, in.AccessToken, nil, &resp)
 	if err != nil {
+		if status >= 400 {
+			return nil, voiceUpstreamError(status, nil, retryAfter)
+		}
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
-		return nil, voiceUpstreamError(status, raw)
+		return nil, voiceUpstreamError(status, raw, retryAfter)
 	}
 
 	state := strings.ToLower(strings.TrimSpace(resp.State))

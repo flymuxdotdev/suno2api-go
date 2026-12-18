@@ -10,9 +10,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { apiErrorMessage } from '@/lib/api-error'
 import { useCan } from '@/lib/session'
-import type { GroupInput, GroupWithCounts } from './data/types'
+import type { GroupInput, GroupPool, GroupWithCounts } from './data/types'
 
 const KEY = ['groups']
+const REFRESH_MS = 30_000
 
 function toGroup(dto: SunoGroupDto): GroupWithCounts {
   return {
@@ -25,19 +26,33 @@ function toGroup(dto: SunoGroupDto): GroupWithCounts {
     createdAt: dto.createdAt,
     accountCount: dto.accountCount,
     keyCount: dto.keyCount,
+    waitingTasks: dto.waitingTasks ?? 0,
   }
 }
 
-async function fetchGroups(): Promise<GroupWithCounts[]> {
+async function fetchGroupPool(): Promise<GroupPool> {
   const { data } = await listSunoGroups({ throwOnError: true })
-  return (data.groups ?? []).map(toGroup)
+  return {
+    groups: (data.groups ?? []).map(toGroup),
+    ungroupedWaitingTasks: data.ungroupedWaitingTasks ?? 0,
+  }
+}
+
+/** Account groups and live unassigned queue depth from the backend. */
+export function useGroupPool() {
+  return useQuery({
+    queryKey: KEY,
+    queryFn: fetchGroupPool,
+    refetchInterval: REFRESH_MS,
+  })
 }
 
 /** Every account group from the backend, with account and key counts. */
 export function useGroups() {
   return useQuery({
     queryKey: KEY,
-    queryFn: fetchGroups,
+    queryFn: fetchGroupPool,
+    select: (pool) => pool.groups,
   })
 }
 
@@ -46,9 +61,9 @@ export function useGroupOptions() {
   const can = useCan()
   const { data } = useQuery({
     queryKey: KEY,
-    queryFn: fetchGroups,
+    queryFn: fetchGroupPool,
     enabled: can('group:read'),
-    select: (groups) => groups.map((g) => ({ id: g.id, name: g.name })),
+    select: (pool) => pool.groups.map((g) => ({ id: g.id, name: g.name })),
   })
   return data ?? []
 }

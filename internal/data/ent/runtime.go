@@ -177,20 +177,24 @@ func init() {
 	sunoaccountDescWeight := sunoaccountFields[14].Descriptor()
 	// sunoaccount.DefaultWeight holds the default value on creation for the weight field.
 	sunoaccount.DefaultWeight = sunoaccountDescWeight.Default.(int)
+	// sunoaccountDescMaxConcurrency is the schema descriptor for max_concurrency field.
+	sunoaccountDescMaxConcurrency := sunoaccountFields[15].Descriptor()
+	// sunoaccount.DefaultMaxConcurrency holds the default value on creation for the max_concurrency field.
+	sunoaccount.DefaultMaxConcurrency = sunoaccountDescMaxConcurrency.Default.(int)
 	// sunoaccountDescPosition is the schema descriptor for position field.
-	sunoaccountDescPosition := sunoaccountFields[15].Descriptor()
+	sunoaccountDescPosition := sunoaccountFields[16].Descriptor()
 	// sunoaccount.DefaultPosition holds the default value on creation for the position field.
 	sunoaccount.DefaultPosition = sunoaccountDescPosition.Default.(int)
 	// sunoaccountDescSuccessCount is the schema descriptor for success_count field.
-	sunoaccountDescSuccessCount := sunoaccountFields[19].Descriptor()
+	sunoaccountDescSuccessCount := sunoaccountFields[20].Descriptor()
 	// sunoaccount.DefaultSuccessCount holds the default value on creation for the success_count field.
 	sunoaccount.DefaultSuccessCount = sunoaccountDescSuccessCount.Default.(int64)
 	// sunoaccountDescFailureCount is the schema descriptor for failure_count field.
-	sunoaccountDescFailureCount := sunoaccountFields[20].Descriptor()
+	sunoaccountDescFailureCount := sunoaccountFields[21].Descriptor()
 	// sunoaccount.DefaultFailureCount holds the default value on creation for the failure_count field.
 	sunoaccount.DefaultFailureCount = sunoaccountDescFailureCount.Default.(int64)
 	// sunoaccountDescRefreshFailureCount is the schema descriptor for refresh_failure_count field.
-	sunoaccountDescRefreshFailureCount := sunoaccountFields[21].Descriptor()
+	sunoaccountDescRefreshFailureCount := sunoaccountFields[22].Descriptor()
 	// sunoaccount.DefaultRefreshFailureCount holds the default value on creation for the refresh_failure_count field.
 	sunoaccount.DefaultRefreshFailureCount = sunoaccountDescRefreshFailureCount.Default.(int)
 	// sunoaccountDescID is the schema descriptor for id field.

@@ -181,12 +181,16 @@ type studioCreatePersonaBody struct {
 // voiceCall makes one Studio call and turns a non-2xx answer into an error
 // carrying Suno's own code and message.
 func (d *sunoOAuthDriver) voiceCall(ctx context.Context, doer sunoDoer, method, path, bearer string, body, out any) error {
-	status, raw, err := d.doStudioJSON(ctx, doer, method, path, bearer, body, out)
+	var retryAfter time.Duration
+	status, raw, err := d.doStudioJSON(withRetryAfterSink(ctx, &retryAfter), doer, method, path, bearer, body, out)
 	if err != nil {
+		if status >= 400 {
+			return voiceUpstreamError(status, nil, retryAfter)
+		}
 		return err
 	}
 	if status < 200 || status >= 300 {
-		return voiceUpstreamError(status, raw)
+		return voiceUpstreamError(status, raw, retryAfter)
 	}
 	return nil
 }
@@ -255,14 +259,19 @@ func pace(override, fallback time.Duration) time.Duration {
 
 // voiceUpstreamError classifies a failed Studio call the same way
 // passthroughStudioError does for gateway responses.
-func voiceUpstreamError(status int, raw []byte) error {
+func voiceUpstreamError(status int, raw []byte, retryAfter time.Duration) error {
 	resp := passthroughStudioError(status, raw)
 	var body struct {
 		Error string `json:"error"`
 		Code  string `json:"code"`
 	}
 	_ = json.Unmarshal(resp.Body, &body)
-	return &biz.SunoUpstreamError{StatusCode: status, Code: body.Code, Message: body.Error}
+	return &biz.SunoUpstreamError{
+		StatusCode: status,
+		Code:       body.Code,
+		Message:    body.Error,
+		RetryAfter: retryAfter,
+	}
 }
 
 func (d *sunoOAuthDriver) ListVoicePersonas(ctx context.Context, in biz.SunoUpstreamRequest) (*biz.SunoPersonaList, error) {

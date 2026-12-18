@@ -101,6 +101,9 @@ type SunoUpstreamResponse struct {
 	StatusCode  int
 	ContentType string
 	Body        []byte
+	// RetryAfter is the upstream rate-limit wait duration parsed from
+	// Retry-After / RateLimit-Reset headers on 429/503 responses, if present.
+	RetryAfter time.Duration
 }
 
 // SunoDriver is implemented by each upstream driver ("mcp", and later "oauth").
@@ -1044,6 +1047,7 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	}
 	fe := classifyUpstreamFailure(resp.StatusCode, resp.Body)
 	fe.Response = resp
+	fe.RetryAfter = resp.RetryAfter
 	uc.reconcileVoicePersonaFailure(ctx, acc, req, upReq.PersonaID, resp.StatusCode, fe)
 	return resp, resp.StatusCode, fe
 }
@@ -1433,7 +1437,17 @@ func (uc *SunoGatewayUsecase) ownerState(ctx context.Context, acc *SunoAccount, 
 	if modelBlockedAtRuntime(ctx, uc.state, acc.ID, actualMV) {
 		return false, ""
 	}
-	return acc.Status == SunoAccountStatusActive, ""
+	if acc.Status != SunoAccountStatusActive {
+		return false, ""
+	}
+	// Paid operations respect active rate-limit cooldowns even on required
+	// owners so a burst of stems/MIDI/extend calls cannot keep hammering a 429
+	// account; out-of-credits cooldowns still allow required-owner attempts
+	// (e.g. operations whose upstream cost differs from song credits).
+	if !route.FreeCredits && acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) && acc.CooldownReason == cooldownRateLimited {
+		return false, ""
+	}
+	return true, ""
 }
 
 // settleCtx gives a settlement a few seconds of its own. A caller is free to

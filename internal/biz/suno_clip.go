@@ -211,6 +211,9 @@ type SunoSubmitClipPayload struct {
 	// storage_unavailable, captcha_solve_failed, etc.) so persistent local
 	// faults fail fast instead of looping until DeadlineAt.
 	GatewayFailures int `json:"gateway_failures,omitempty"`
+	// WaitAccountID records the specific account whose affinity wait queue
+	// currently tracks this task (when waiting on a single owning account).
+	WaitAccountID *uuid.UUID `json:"wait_account_id,omitempty"`
 }
 
 // SunoPollClipPayload is the Asynq payload for TaskSunoPollClip.
@@ -244,6 +247,9 @@ type SunoMIDIPayload struct {
 	StartedAt  time.Time `json:"started_at"`
 	Attempt    int       `json:"attempt"`
 	DeadlineAt time.Time `json:"deadline_at"`
+	// SlotHeld tracks whether this MIDI task already holds a per-account
+	// concurrency slot in Redis so subsequent poll attempts do not re-acquire it.
+	SlotHeld bool `json:"slot_held,omitempty"`
 }
 
 // SunoExportWAVPayload is the Asynq payload for TaskSunoExportWAV.
@@ -339,6 +345,7 @@ type SunoClipPipelineUsecase struct {
 	queue        SunoClipQueue
 	store        ObjectStore
 	accounts     SunoAccountRepo
+	state        SunoAccountStateRepo
 	tokens       SunoTokenProvider
 	proxies      SunoProxyResolver
 	drivers      map[string]SunoDriver
@@ -692,12 +699,24 @@ func (o *taskSyncClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 		return
 	}
 	upd := SunoTaskUpdate{CreditsUsed: &creditsUsed}
+	preserveSubmitUnknown := false
+	curTask, gerr := o.tasks.Get(ctx, taskID)
+	if gerr != nil && !errors.Is(gerr, ErrSunoTaskNotFound) {
+		// Never overwrite ErrorStage on a transient task read failure, which
+		// could erase a partial-tracking submit_unknown marker and let a
+		// subsequent observer release an active upstream concurrency lease.
+		log.Warn("suno task sync deferred: task lookup failed", "task_id", taskID, "err", gerr)
+		return
+	}
+	if curTask != nil && curTask.ErrorStage == ClipErrStageSubmitUnknown {
+		preserveSubmitUnknown = true
+	}
 	switch {
 	case completeCount > 0:
 		upd.Status = ClipUpstreamComplete
 	case unknownCount == len(clips):
 		upd.Status = ClipUpstreamUnknown
-		if firstErrStage != "" {
+		if firstErrStage != "" && !preserveSubmitUnknown {
 			upd.ErrorStage = &firstErrStage
 		}
 		if firstErrMsg != "" {
@@ -705,7 +724,7 @@ func (o *taskSyncClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 		}
 	default:
 		upd.Status = ClipUpstreamError
-		if firstErrStage != "" {
+		if firstErrStage != "" && !preserveSubmitUnknown {
 			upd.ErrorStage = &firstErrStage
 		}
 		if firstErrMsg != "" {
@@ -713,6 +732,192 @@ func (o *taskSyncClipObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
 		}
 	}
 	_, _, _ = o.tasks.UpdateStatus(ctx, taskID, upd)
+}
+
+// UseState attaches the shared Redis account state repo so sweep reconciliation
+// can inspect and release orphaned per-account generation slots.
+func (uc *SunoClipPipelineUsecase) UseState(state SunoAccountStateRepo) {
+	uc.state = state
+}
+
+type accountSlotReleaseObserver struct {
+	clips SunoClipRepo
+	tasks SunoTaskRepo
+	state SunoAccountStateRepo
+}
+
+// NewAccountSlotReleaseObserver releases an account's Redis generation slot
+// once every clip of a task reaches an upstream terminal status (complete,
+// error, or poll_timeout/unknown) or when the stale-clip sweep gives up a task.
+// Tasks whose tracking is incomplete (ErrorStage == submit_unknown) keep their
+// lease until TTL or sweep reconciliation so untracked upstream clips cannot
+// cause premature over-admission.
+func NewAccountSlotReleaseObserver(clips SunoClipRepo, tasks SunoTaskRepo, state SunoAccountStateRepo) ClipObserver {
+	return &accountSlotReleaseObserver{clips: clips, tasks: tasks, state: state}
+}
+
+func (o *accountSlotReleaseObserver) OnClipEvent(ctx context.Context, ev ClipEvent) {
+	if o == nil || o.clips == nil || o.state == nil || ev.Clip == nil || ev.Clip.TaskID == nil || ev.Clip.AccountID == uuid.Nil {
+		return
+	}
+	switch ev.Type {
+	case ClipEventUpstreamCompleted, ClipEventMediaReady, ClipEventMediaFailed, ClipEventUpstreamFailed, ClipEventPollTimedOut, ClipEventSubmitUnknown:
+	default:
+		return
+	}
+	taskID := *ev.Clip.TaskID
+	if o.tasks != nil {
+		task, err := o.tasks.Get(ctx, taskID)
+		if err != nil && !errors.Is(err, ErrSunoTaskNotFound) {
+			// Defer release on transient DB error; sweep reconciliation will retry safely.
+			log.Warn("suno slot release deferred: task lookup failed", "task_id", taskID, "err", err)
+			return
+		}
+		if task != nil && task.ErrorStage == ClipErrStageSubmitUnknown {
+			// Partial or unrecorded clip tracking: keep slot held until TTL/reconciliation.
+			return
+		}
+	}
+	clips, err := o.clips.ListByTaskID(ctx, taskID)
+	if err != nil || len(clips) == 0 {
+		return
+	}
+	for _, c := range clips {
+		if c == nil || !c.IsUpstreamTerminal() {
+			return
+		}
+	}
+	if err := o.state.ReleaseAccountSlot(ctx, ev.Clip.AccountID, taskID.String()); err != nil {
+		log.Warn("suno release account slot failed", "account_id", ev.Clip.AccountID, "task_id", taskID, "err", err)
+	}
+}
+
+func (o *accountSlotReleaseObserver) onTaskGivenUp(ctx context.Context, task *SunoTask, errStage, _ string) {
+	if o == nil || o.state == nil || task == nil {
+		return
+	}
+	taskID := task.ID.String()
+	_ = o.state.LeavePoolWait(ctx, PoolWaitKeyDefault, taskID)
+	if task.AccountID != nil && *task.AccountID != uuid.Nil {
+		_ = o.state.LeaveAccountWait(ctx, *task.AccountID, taskID)
+		// Never release the concurrency slot for accepted-but-untracked tasks
+		// (submit_unknown): Suno may still be generating; let the slot TTL govern.
+		if errStage == ClipErrStageSubmitUnknown || task.ErrorStage == ClipErrStageSubmitUnknown {
+			return
+		}
+		if err := o.state.ReleaseAccountSlot(ctx, *task.AccountID, taskID); err != nil {
+			log.Warn("suno release account slot on sweep give-up failed", "account_id", *task.AccountID, "task_id", task.ID, "err", err)
+		}
+	}
+}
+
+func (uc *SunoClipPipelineUsecase) reconcileClipSlot(ctx context.Context, clip *SunoClip) {
+	if clip == nil || !clip.IsUpstreamTerminal() {
+		return
+	}
+	typ := ClipEventUpstreamCompleted
+	switch clip.UpstreamStatus {
+	case ClipUpstreamError:
+		typ = ClipEventUpstreamFailed
+	case ClipUpstreamUnknown:
+		typ = ClipEventPollTimedOut
+	}
+	ev := ClipEvent{Type: typ, Clip: clip}
+	for _, o := range uc.observers {
+		if slotObs, ok := o.(*accountSlotReleaseObserver); ok {
+			slotObs.OnClipEvent(ctx, ev)
+		}
+	}
+}
+
+// reconcileAccountSlots performs a bounded pass over active Redis account slots
+// and releases any lease whose task is already missing or completely terminal
+// in Postgres (handling crashes or transient Redis/Postgres errors on terminal
+// clip events). Tasks marked submit_unknown keep their lease until TTL.
+func (uc *SunoClipPipelineUsecase) reconcileAccountSlots(ctx context.Context) {
+	if uc.state == nil || uc.accounts == nil || uc.tasks == nil {
+		return
+	}
+	accounts, err := uc.accounts.List(ctx)
+	if err != nil || len(accounts) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(accounts))
+	for _, a := range accounts {
+		if a != nil {
+			ids = append(ids, a.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	// Rotate starting account per sweep minute so a busy unlimited account
+	// cannot starve reconciliation of other accounts within sunoSweepBatch.
+	start := int(uc.now().Unix()/60) % len(ids)
+	ordered := make([]uuid.UUID, len(ids))
+	copy(ordered, ids[start:])
+	copy(ordered[len(ids)-start:], ids[:start])
+
+	membersByAcc, err := uc.state.ListAccountSlotMembers(ctx, ordered, sunoSweepBatch)
+	if err != nil {
+		log.Warn("suno sweep list account slot members failed", "err", err)
+		return
+	}
+	if len(membersByAcc) == 0 {
+		return
+	}
+	checked := 0
+	for _, accID := range ordered {
+		for _, member := range membersByAcc[accID] {
+			if checked >= sunoSweepBatch {
+				return
+			}
+			taskID, perr := uuid.Parse(member)
+			if perr != nil {
+				// Non-UUID synthetic leases (e.g. test:<reqID>) manage their own defer release.
+				continue
+			}
+			checked++
+			task, terr := uc.tasks.Get(ctx, taskID)
+			if errors.Is(terr, ErrSunoTaskNotFound) {
+				_ = uc.state.ReleaseAccountSlot(ctx, accID, member)
+				continue
+			}
+			if terr != nil || task == nil {
+				continue
+			}
+			if task.ErrorStage == ClipErrStageSubmitUnknown || task.ErrorStage == SunoCodePreviewUnresolved {
+				continue
+			}
+			// If failover completed the task on a different account than accID,
+			// that account's completion cannot prove accID's earlier ambiguous
+			// attempt (e.g. preview_unresolved / submit_unknown) has ended.
+			if task.AccountID != nil && *task.AccountID != uuid.Nil && *task.AccountID != accID {
+				continue
+			}
+			if task.Status == ClipUpstreamError ||
+				(task.Operation == "midi" && (task.Status == ClipUpstreamComplete || task.Status == ClipUpstreamError)) {
+				_ = uc.state.ReleaseAccountSlot(ctx, accID, member)
+				continue
+			}
+			if uc.clips != nil {
+				clips, cerr := uc.clips.ListByTaskID(ctx, taskID)
+				if cerr != nil || len(clips) == 0 {
+					continue
+				}
+				allTerminal := true
+				for _, c := range clips {
+					if c == nil || !c.IsUpstreamTerminal() {
+						allTerminal = false
+						break
+					}
+				}
+				if allTerminal {
+					_ = uc.state.ReleaseAccountSlot(ctx, accID, member)
+				}
+			}
+		}
+	}
 }
 
 // CanSubmitAsync reports whether the pipeline has a queue and task store for async submission.
@@ -946,6 +1151,7 @@ func (uc *SunoClipPipelineUsecase) PollClip(ctx context.Context, payload SunoPol
 		return err
 	}
 	if clip.IsUpstreamTerminal() {
+		uc.reconcileClipSlot(ctx, clip)
 		return nil
 	}
 	if uc.pastDeadline(payload.DeadlineAt) && !payload.FinalAttempt {
@@ -1500,6 +1706,7 @@ func (uc *SunoClipPipelineUsecase) SweepStale(ctx context.Context) (SunoClipSwee
 			}
 		}
 	}
+	uc.reconcileAccountSlots(ctx)
 	return res, nil
 }
 
@@ -1528,6 +1735,28 @@ func (uc *SunoClipPipelineUsecase) noteAskedAgain(ctx context.Context, clip *Sun
 func (uc *SunoClipPipelineUsecase) giveUpUnrecordedTask(ctx context.Context, task *SunoTask) bool {
 	if uc.tasks == nil || task == nil {
 		return false
+	}
+	if uc.state != nil {
+		claimToken := uuid.NewString()
+		claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, task.ID, claimToken, 30*time.Second)
+		if clErr == nil && !claimed {
+			// A live worker currently holds the task submit claim; do not
+			// finalize the task out from under an active upstream POST.
+			return false
+		}
+		if clErr == nil && claimed {
+			defer func() {
+				rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = uc.state.ReleaseTaskSubmitClaim(rctx, task.ID, claimToken)
+			}()
+			if fresh, ferr := uc.tasks.Get(ctx, task.ID); ferr == nil && fresh != nil {
+				if fresh.IsTerminal() {
+					return false
+				}
+				task = fresh
+			}
+		}
 	}
 	if task.Operation != "midi" && task.Operation != "lyrics" && uc.clips != nil {
 		existingClips, cerr := uc.clips.ListByTaskID(ctx, task.ID)
@@ -1628,7 +1857,7 @@ func (uc *SunoClipPipelineUsecase) settleTask(ctx context.Context, task *SunoTas
 		ev := ClipEvent{Type: typ, Clip: c}
 		for _, o := range uc.observers {
 			switch o.(type) {
-			case *taskSyncClipObserver, *usageLogClipObserver:
+			case *taskSyncClipObserver, *usageLogClipObserver, *accountSlotReleaseObserver:
 				o.OnClipEvent(ctx, ev)
 			}
 		}

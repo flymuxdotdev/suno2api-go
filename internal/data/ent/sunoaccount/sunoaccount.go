@@ -48,6 +48,8 @@ const (
 	FieldPriority = "priority"
 	// FieldWeight holds the string denoting the weight field in the database.
 	FieldWeight = "weight"
+	// FieldMaxConcurrency holds the string denoting the max_concurrency field in the database.
+	FieldMaxConcurrency = "max_concurrency"
 	// FieldPosition holds the string denoting the position field in the database.
 	FieldPosition = "position"
 	// FieldGroupID holds the string denoting the group_id field in the database.
@@ -86,6 +88,7 @@ var Columns = []string{
 	FieldCooldownReason,
 	FieldPriority,
 	FieldWeight,
+	FieldMaxConcurrency,
 	FieldPosition,
 	FieldGroupID,
 	FieldProxyID,
@@ -126,6 +129,8 @@ var (
 	DefaultPriority int
 	// DefaultWeight holds the default value on creation for the "weight" field.
 	DefaultWeight int
+	// DefaultMaxConcurrency holds the default value on creation for the "max_concurrency" field.
+	DefaultMaxConcurrency int
 	// DefaultPosition holds the default value on creation for the "position" field.
 	DefaultPosition int
 	// DefaultSuccessCount holds the default value on creation for the "success_count" field.
@@ -219,6 +224,11 @@ func ByPriority(opts ...sql.OrderTermOption) OrderOption {
 // ByWeight orders the results by the weight field.
 func ByWeight(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldWeight, opts...).ToFunc()
+}
+
+// ByMaxConcurrency orders the results by the max_concurrency field.
+func ByMaxConcurrency(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMaxConcurrency, opts...).ToFunc()
 }
 
 // ByPosition orders the results by the position field.

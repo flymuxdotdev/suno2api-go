@@ -21,10 +21,17 @@ export type Group = {
   createdAt: string
 }
 
-/** A group with how many accounts and keys reference it. */
+/** A group with how many accounts, keys, and queued tasks reference it. */
 export type GroupWithCounts = Group & {
   accountCount: number
   keyCount: number
+  waitingTasks: number
+}
+
+/** Groups list response with the ungrouped pool's unassigned waiting count. */
+export type GroupPool = {
+  groups: GroupWithCounts[]
+  ungroupedWaitingTasks: number
 }
 
 export type GroupInput = Omit<Group, 'id' | 'createdAt'>

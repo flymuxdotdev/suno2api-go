@@ -433,4 +433,102 @@ func exerciseSunoAccountState(t *testing.T, s biz.SunoAccountStateRepo) {
 	if got, err := s.TakeMP3ExportError(ctx, mp3ErrKey); err != nil || got != nil {
 		t.Fatalf("TakeMP3ExportError second = %+v, %v; want nil (GETDEL consumed)", got, err)
 	}
+
+	// Per-account concurrency slots, task submit claim fencing, and wait sets (cluster-safe).
+	otherAcc := uuid.New()
+	if ok, err := s.AcquireAccountSlot(ctx, accID, 2, "slot-1", 5*time.Minute); err != nil || !ok {
+		t.Fatalf("AcquireAccountSlot #1 = %v, %v; want true", ok, err)
+	}
+	// Duplicate live slotID must be refused (fencing overlapping duplicate deliveries).
+	if ok, err := s.AcquireAccountSlot(ctx, accID, 2, "slot-1", 5*time.Minute); err != nil || ok {
+		t.Fatalf("AcquireAccountSlot duplicate live slotID = %v, %v; want false", ok, err)
+	}
+	// AcquireOrResumeAccountSlot resumes its own live slot without exceeding cap.
+	if ok, err := s.AcquireOrResumeAccountSlot(ctx, accID, 2, "slot-1", 5*time.Minute); err != nil || !ok {
+		t.Fatalf("AcquireOrResumeAccountSlot own live slotID = %v, %v; want true", ok, err)
+	}
+	// A shorter lease must not evict or shorten the longer existing slot-1 lease.
+	if ok, err := s.AcquireAccountSlot(ctx, accID, 2, "slot-2", 2*time.Second); err != nil || !ok {
+		t.Fatalf("AcquireAccountSlot #2 = %v, %v; want true", ok, err)
+	}
+	if ok, err := s.AcquireAccountSlot(ctx, accID, 2, "slot-3", time.Minute); err != nil || ok {
+		t.Fatalf("AcquireAccountSlot over cap = %v, %v; want false", ok, err)
+	}
+	// maxConcurrency <= 0 allows unlimited tracking.
+	if ok, err := s.AcquireAccountSlot(ctx, otherAcc, 0, "u-1", time.Minute); err != nil || !ok {
+		t.Fatalf("AcquireAccountSlot unlimited = %v, %v; want true", ok, err)
+	}
+	slotCounts, err := s.GetAccountSlotCounts(ctx, []uuid.UUID{accID, otherAcc, uuid.New()})
+	if err != nil || slotCounts[accID] != 2 || slotCounts[otherAcc] != 1 {
+		t.Fatalf("GetAccountSlotCounts = %+v, %v; want accID=2 otherAcc=1", slotCounts, err)
+	}
+	members, err := s.ListAccountSlotMembers(ctx, []uuid.UUID{accID, otherAcc}, 1)
+	if err != nil || len(members[accID]) != 1 || len(members[otherAcc]) != 1 {
+		t.Fatalf("ListAccountSlotMembers(limit=1) = %+v, %v; want accID=1 otherAcc=1", members, err)
+	}
+	membersAll, err := s.ListAccountSlotMembers(ctx, []uuid.UUID{accID, otherAcc}, 10)
+	if err != nil || len(membersAll[accID]) != 2 || len(membersAll[otherAcc]) != 1 {
+		t.Fatalf("ListAccountSlotMembers(limit=10) = %+v, %v; want accID=2 otherAcc=1", membersAll, err)
+	}
+	if err := s.ReleaseAccountSlot(ctx, accID, "slot-1"); err != nil {
+		t.Fatal("ReleaseAccountSlot:", err)
+	}
+	if err := s.ReleaseAccountSlot(ctx, accID, "slot-2"); err != nil {
+		t.Fatal("ReleaseAccountSlot:", err)
+	}
+	if err := s.ReleaseAccountSlot(ctx, otherAcc, "u-1"); err != nil {
+		t.Fatal("ReleaseAccountSlot:", err)
+	}
+
+	// Task submit claim fencing (single-key SET NX + owner-checked refresh/release).
+	claimTaskID := uuid.New()
+	if ok, err := s.AcquireTaskSubmitClaim(ctx, claimTaskID, "owner-a", time.Minute); err != nil || !ok {
+		t.Fatalf("AcquireTaskSubmitClaim #1 = %v, %v; want true", ok, err)
+	}
+	if ok, err := s.AcquireTaskSubmitClaim(ctx, claimTaskID, "owner-b", time.Minute); err != nil || ok {
+		t.Fatalf("AcquireTaskSubmitClaim competing owner = %v, %v; want false", ok, err)
+	}
+	if ok, err := s.RefreshTaskSubmitClaim(ctx, claimTaskID, "owner-a", 2*time.Minute); err != nil || !ok {
+		t.Fatalf("RefreshTaskSubmitClaim owner-a = %v, %v; want true", ok, err)
+	}
+	if ok, err := s.RefreshTaskSubmitClaim(ctx, claimTaskID, "owner-b", 2*time.Minute); err != nil || ok {
+		t.Fatalf("RefreshTaskSubmitClaim wrong owner = %v, %v; want false", ok, err)
+	}
+	// Wrong owner cannot release.
+	if err := s.ReleaseTaskSubmitClaim(ctx, claimTaskID, "owner-b"); err != nil {
+		t.Fatal("ReleaseTaskSubmitClaim wrong owner:", err)
+	}
+	if ok, err := s.AcquireTaskSubmitClaim(ctx, claimTaskID, "owner-c", time.Minute); err != nil || ok {
+		t.Fatalf("AcquireTaskSubmitClaim after wrong-owner release = %v, %v; want false", ok, err)
+	}
+	if err := s.ReleaseTaskSubmitClaim(ctx, claimTaskID, "owner-a"); err != nil {
+		t.Fatal("ReleaseTaskSubmitClaim owner-a:", err)
+	}
+	if ok, err := s.AcquireTaskSubmitClaim(ctx, claimTaskID, "owner-c", time.Minute); err != nil || !ok {
+		t.Fatalf("AcquireTaskSubmitClaim after valid release = %v, %v; want true", ok, err)
+	}
+	_ = s.ReleaseTaskSubmitClaim(ctx, claimTaskID, "owner-c")
+
+	if err := s.EnterAccountWait(ctx, accID, "w-acc-1", time.Minute); err != nil {
+		t.Fatal("EnterAccountWait:", err)
+	}
+	accWaits, err := s.GetAccountWaitCounts(ctx, []uuid.UUID{accID, otherAcc})
+	if err != nil || accWaits[accID] != 1 || accWaits[otherAcc] != 0 {
+		t.Fatalf("GetAccountWaitCounts = %+v, %v; want accID=1 otherAcc=0", accWaits, err)
+	}
+	if err := s.LeaveAccountWait(ctx, accID, "w-acc-1"); err != nil {
+		t.Fatal("LeaveAccountWait:", err)
+	}
+
+	grpKey := "grp-" + uuid.NewString()
+	if err := s.EnterPoolWait(ctx, grpKey, "w-pool-1", time.Minute); err != nil {
+		t.Fatal("EnterPoolWait:", err)
+	}
+	poolWaits, err := s.GetPoolWaitCounts(ctx, []string{grpKey, biz.PoolWaitKeyDefault})
+	if err != nil || poolWaits[grpKey] != 1 {
+		t.Fatalf("GetPoolWaitCounts = %+v, %v; want grpKey=1", poolWaits, err)
+	}
+	if err := s.LeavePoolWait(ctx, grpKey, "w-pool-1"); err != nil {
+		t.Fatal("LeavePoolWait:", err)
+	}
 }

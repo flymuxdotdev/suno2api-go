@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
@@ -327,4 +328,346 @@ func (s *sunoAccountStateRepo) TakeMP3ExportError(ctx context.Context, key strin
 const (
 	sunoUnsupportedOpTTL    = 24 * time.Hour
 	sunoUnsupportedModelTTL = 30 * time.Minute
+	sunoDefaultSlotTTL      = 15 * time.Minute
+	sunoDefaultWaitTTL      = time.Minute
 )
+
+func (s *sunoAccountStateRepo) accountSlotKey(id uuid.UUID) string {
+	return redisKey("suno_acc_slot", id.String())
+}
+
+func (s *sunoAccountStateRepo) accountWaitKey(id uuid.UUID) string {
+	return redisKey("suno_acc_wait", id.String())
+}
+
+func (s *sunoAccountStateRepo) poolWaitKey(groupKey string) string {
+	if groupKey == "" {
+		groupKey = biz.PoolWaitKeyDefault
+	}
+	return redisKey("suno_pool_wait", groupKey)
+}
+
+func (s *sunoAccountStateRepo) taskSubmitClaimKey(taskID uuid.UUID) string {
+	return redisKey("suno_task_submit", taskID.String())
+}
+
+func (s *sunoAccountStateRepo) redisNowMs(ctx context.Context) int64 {
+	if t, err := s.rdb().Time(ctx).Result(); err == nil && !t.IsZero() {
+		return t.UnixMilli()
+	}
+	return time.Now().UnixMilli()
+}
+
+func ttlMillis(ttl, fallback time.Duration) int64 {
+	if ttl <= 0 {
+		ttl = fallback
+	}
+	ms := ttl.Milliseconds()
+	if ms < 1000 {
+		ms = 1000
+	}
+	return ms
+}
+
+// acquireAccountSlotScript atomically prunes expired leases on the owning Redis
+// primary (scoring every member by its absolute expiry timestamp in ms), refuses
+// duplicate live re-entry for the same slotID, checks maxConcurrency, and keeps
+// the key's PEXPIRE at least as long as the longest live member's expiry.
+var acquireAccountSlotScript = redis.NewScript(`
+redis.replicate_commands()
+local key = KEYS[1]
+local maxConcurrency = tonumber(ARGV[1])
+local ttlMs = tonumber(ARGV[2])
+local slotID = ARGV[3]
+local allowResume = tonumber(ARGV[4]) or 0
+
+local t = redis.call('TIME')
+local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', key, '-inf', nowMs)
+
+local existing = redis.call('ZSCORE', key, slotID)
+if existing ~= false then
+	if allowResume ~= 1 then
+		return 0
+	end
+	local expMs = nowMs + ttlMs
+	local curExp = tonumber(existing) or 0
+	if curExp > expMs then
+		expMs = curExp
+	end
+	redis.call('ZADD', key, expMs, slotID)
+	local top = redis.call('ZREVRANGE', key, 0, 0, 'WITHSCORES')
+	local maxExp = expMs
+	if #top >= 2 then
+		local topScore = tonumber(top[2])
+		if topScore and topScore > maxExp then
+			maxExp = topScore
+		end
+	end
+	local keyTTL = maxExp - nowMs
+	if keyTTL < 1000 then
+		keyTTL = 1000
+	end
+	redis.call('PEXPIRE', key, keyTTL)
+	return 1
+end
+
+if maxConcurrency <= 0 or redis.call('ZCARD', key) < maxConcurrency then
+	local expMs = nowMs + ttlMs
+	redis.call('ZADD', key, expMs, slotID)
+	local top = redis.call('ZREVRANGE', key, 0, 0, 'WITHSCORES')
+	local maxExp = expMs
+	if #top >= 2 then
+		local topScore = tonumber(top[2])
+		if topScore and topScore > maxExp then
+			maxExp = topScore
+		end
+	end
+	local keyTTL = maxExp - nowMs
+	if keyTTL < 1000 then
+		keyTTL = 1000
+	end
+	redis.call('PEXPIRE', key, keyTTL)
+	return 1
+end
+
+return 0
+`)
+
+// enterWaitScript records taskID with an absolute expiration score (nowMs + ttlMs)
+// on the owning Redis primary and keeps key PEXPIRE >= max member expiry.
+var enterWaitScript = redis.NewScript(`
+redis.replicate_commands()
+local key = KEYS[1]
+local ttlMs = tonumber(ARGV[1])
+local taskID = ARGV[2]
+
+local t = redis.call('TIME')
+local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', key, '-inf', nowMs)
+local expMs = nowMs + ttlMs
+redis.call('ZADD', key, expMs, taskID)
+local top = redis.call('ZREVRANGE', key, 0, 0, 'WITHSCORES')
+local maxExp = expMs
+if #top >= 2 then
+	local topScore = tonumber(top[2])
+	if topScore and topScore > maxExp then
+		maxExp = topScore
+	end
+end
+local keyTTL = maxExp - nowMs
+if keyTTL < 1000 then
+	keyTTL = 1000
+end
+redis.call('PEXPIRE', key, keyTTL)
+return 1
+`)
+
+var refreshTaskSubmitClaimScript = redis.NewScript(`
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+	redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[2]))
+	return 1
+end
+return 0
+`)
+
+var releaseTaskSubmitClaimScript = redis.NewScript(`
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+	return redis.call('DEL', KEYS[1])
+end
+return 0
+`)
+
+func (s *sunoAccountStateRepo) AcquireAccountSlot(ctx context.Context, accountID uuid.UUID, maxConcurrency int, slotID string, ttl time.Duration) (bool, error) {
+	if slotID == "" {
+		return true, nil
+	}
+	ms := ttlMillis(ttl, sunoDefaultSlotTTL)
+	n, err := acquireAccountSlotScript.Run(ctx, s.rdb(), []string{s.accountSlotKey(accountID)}, maxConcurrency, ms, slotID, 0).Int()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+func (s *sunoAccountStateRepo) AcquireOrResumeAccountSlot(ctx context.Context, accountID uuid.UUID, maxConcurrency int, slotID string, ttl time.Duration) (bool, error) {
+	if slotID == "" {
+		return true, nil
+	}
+	ms := ttlMillis(ttl, sunoDefaultSlotTTL)
+	n, err := acquireAccountSlotScript.Run(ctx, s.rdb(), []string{s.accountSlotKey(accountID)}, maxConcurrency, ms, slotID, 1).Int()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+func (s *sunoAccountStateRepo) ReleaseAccountSlot(ctx context.Context, accountID uuid.UUID, slotID string) error {
+	if slotID == "" {
+		return nil
+	}
+	return s.rdb().ZRem(ctx, s.accountSlotKey(accountID), slotID).Err()
+}
+
+func (s *sunoAccountStateRepo) GetAccountSlotCounts(ctx context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	out := make(map[uuid.UUID]int, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	minScore := "(" + strconv.FormatInt(s.redisNowMs(ctx), 10)
+	cmds := make([]*redis.IntCmd, len(accountIDs))
+	_, err := s.rdb().Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for i, id := range accountIDs {
+			cmds[i] = pipe.ZCount(ctx, s.accountSlotKey(id), minScore, "+inf")
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return nil, err
+	}
+	for i, cmd := range cmds {
+		if n, cerr := cmd.Result(); cerr == nil {
+			out[accountIDs[i]] = int(n)
+		}
+	}
+	return out, nil
+}
+
+func (s *sunoAccountStateRepo) ListAccountSlotMembers(ctx context.Context, accountIDs []uuid.UUID, limit int) (map[uuid.UUID][]string, error) {
+	out := make(map[uuid.UUID][]string, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	minScore := "(" + strconv.FormatInt(s.redisNowMs(ctx), 10)
+	cmds := make([]*redis.StringSliceCmd, len(accountIDs))
+	_, err := s.rdb().Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for i, id := range accountIDs {
+			q := &redis.ZRangeBy{
+				Min: minScore,
+				Max: "+inf",
+			}
+			if limit > 0 {
+				q.Offset = 0
+				q.Count = int64(limit)
+			}
+			cmds[i] = pipe.ZRangeByScore(ctx, s.accountSlotKey(id), q)
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return nil, err
+	}
+	for i, cmd := range cmds {
+		if members, cerr := cmd.Result(); cerr == nil && len(members) > 0 {
+			out[accountIDs[i]] = members
+		}
+	}
+	return out, nil
+}
+
+func (s *sunoAccountStateRepo) EnterAccountWait(ctx context.Context, accountID uuid.UUID, taskID string, ttl time.Duration) error {
+	if taskID == "" {
+		return nil
+	}
+	ms := ttlMillis(ttl, sunoDefaultWaitTTL)
+	return enterWaitScript.Run(ctx, s.rdb(), []string{s.accountWaitKey(accountID)}, ms, taskID).Err()
+}
+
+func (s *sunoAccountStateRepo) LeaveAccountWait(ctx context.Context, accountID uuid.UUID, taskID string) error {
+	if taskID == "" {
+		return nil
+	}
+	return s.rdb().ZRem(ctx, s.accountWaitKey(accountID), taskID).Err()
+}
+
+func (s *sunoAccountStateRepo) GetAccountWaitCounts(ctx context.Context, accountIDs []uuid.UUID) (map[uuid.UUID]int, error) {
+	out := make(map[uuid.UUID]int, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	minScore := "(" + strconv.FormatInt(s.redisNowMs(ctx), 10)
+	cmds := make([]*redis.IntCmd, len(accountIDs))
+	_, err := s.rdb().Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for i, id := range accountIDs {
+			cmds[i] = pipe.ZCount(ctx, s.accountWaitKey(id), minScore, "+inf")
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return nil, err
+	}
+	for i, cmd := range cmds {
+		if n, cerr := cmd.Result(); cerr == nil {
+			out[accountIDs[i]] = int(n)
+		}
+	}
+	return out, nil
+}
+
+func (s *sunoAccountStateRepo) EnterPoolWait(ctx context.Context, groupKey, taskID string, ttl time.Duration) error {
+	if taskID == "" {
+		return nil
+	}
+	ms := ttlMillis(ttl, sunoDefaultWaitTTL)
+	return enterWaitScript.Run(ctx, s.rdb(), []string{s.poolWaitKey(groupKey)}, ms, taskID).Err()
+}
+
+func (s *sunoAccountStateRepo) LeavePoolWait(ctx context.Context, groupKey, taskID string) error {
+	if taskID == "" {
+		return nil
+	}
+	return s.rdb().ZRem(ctx, s.poolWaitKey(groupKey), taskID).Err()
+}
+
+func (s *sunoAccountStateRepo) GetPoolWaitCounts(ctx context.Context, groupKeys []string) (map[string]int, error) {
+	out := make(map[string]int, len(groupKeys))
+	if len(groupKeys) == 0 {
+		return out, nil
+	}
+	minScore := "(" + strconv.FormatInt(s.redisNowMs(ctx), 10)
+	cmds := make([]*redis.IntCmd, len(groupKeys))
+	_, err := s.rdb().Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for i, gk := range groupKeys {
+			cmds[i] = pipe.ZCount(ctx, s.poolWaitKey(gk), minScore, "+inf")
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return nil, err
+	}
+	for i, cmd := range cmds {
+		if n, cerr := cmd.Result(); cerr == nil {
+			out[groupKeys[i]] = int(n)
+		}
+	}
+	return out, nil
+}
+
+func (s *sunoAccountStateRepo) AcquireTaskSubmitClaim(ctx context.Context, taskID uuid.UUID, ownerToken string, ttl time.Duration) (bool, error) {
+	if taskID == uuid.Nil || ownerToken == "" {
+		return true, nil
+	}
+	if ttl <= 0 {
+		ttl = sunoDefaultWaitTTL
+	}
+	return s.rdb().SetNX(ctx, s.taskSubmitClaimKey(taskID), ownerToken, ttl).Result()
+}
+
+func (s *sunoAccountStateRepo) RefreshTaskSubmitClaim(ctx context.Context, taskID uuid.UUID, ownerToken string, ttl time.Duration) (bool, error) {
+	if taskID == uuid.Nil || ownerToken == "" {
+		return true, nil
+	}
+	ms := ttlMillis(ttl, sunoDefaultWaitTTL)
+	n, err := refreshTaskSubmitClaimScript.Run(ctx, s.rdb(), []string{s.taskSubmitClaimKey(taskID)}, ownerToken, ms).Int()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+func (s *sunoAccountStateRepo) ReleaseTaskSubmitClaim(ctx context.Context, taskID uuid.UUID, ownerToken string) error {
+	if taskID == uuid.Nil || ownerToken == "" {
+		return nil
+	}
+	return releaseTaskSubmitClaimScript.Run(ctx, s.rdb(), []string{s.taskSubmitClaimKey(taskID)}, ownerToken).Err()
+}

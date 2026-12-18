@@ -2145,6 +2145,10 @@ export type BatchImportSunoAccountsRequest = {
     modelMapping?: {
         [key: string]: string;
     };
+    /**
+     * Max concurrent active generation tasks (0 = unlimited; omit to use default 5).
+     */
+    maxConcurrency?: number;
 };
 
 export type CreateSunoApiKeyRequest = {
@@ -2220,6 +2224,10 @@ export type ImportSunoAccountRequest = {
     modelMapping?: {
         [key: string]: string;
     };
+    /**
+     * Max concurrent active generation tasks (0 = unlimited; omit to use default 5).
+     */
+    maxConcurrency?: number;
 };
 
 export type IssuedSunoApiKey = {
@@ -2234,10 +2242,24 @@ export type ListSunoApiKeysReply = {
 
 export type ListSunoAccountsReply = {
     accounts: Array<SunoAccount>;
+    /**
+     * Live count of unassigned tasks waiting in pool/group queues for any free account slot.
+     */
+    poolWaitingTasks: number;
+    /**
+     * Live unassigned waiting task count keyed by group ID (or "default" for ungrouped keys).
+     */
+    groupWaitingTasks: {
+        [key: string]: number;
+    };
 };
 
 export type ListSunoGroupsReply = {
     groups: Array<SunoGroup>;
+    /**
+     * Live count of unassigned tasks waiting from API keys not bound to any group.
+     */
+    ungroupedWaitingTasks: number;
 };
 
 export type ListSunoProxiesReply = {
@@ -2394,6 +2416,18 @@ export type SunoAccount = {
     modelMapping: {
         [key: string]: string;
     };
+    /**
+     * Max concurrent active generation tasks allowed on this account (0 = unlimited).
+     */
+    maxConcurrency: number;
+    /**
+     * Live count of active in-flight generation tasks currently holding slots on this account.
+     */
+    activeTasks: number;
+    /**
+     * Live count of tasks waiting specifically for a slot on this affinity-bound account.
+     */
+    waitingTasks: number;
 };
 
 export type SunoAccountPoolStats = {
@@ -2487,6 +2521,10 @@ export type SunoGroup = {
     createdAt: string;
     accountCount: number;
     keyCount: number;
+    /**
+     * Live count of unassigned tasks queued in this group waiting for a free account slot.
+     */
+    waitingTasks: number;
 };
 
 export type SunoKeyRanking = {
@@ -2733,6 +2771,10 @@ export type UpdateSunoAccountRequest = {
     modelMapping?: {
         [key: string]: string;
     };
+    /**
+     * Max concurrent active generation tasks (0 = unlimited; omit to keep current value).
+     */
+    maxConcurrency?: number;
 };
 
 export type UpdateSunoGroupRequest = {

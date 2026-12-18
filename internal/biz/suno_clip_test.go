@@ -412,6 +412,7 @@ func (r *memSunoClipRepo) ListStale(_ context.Context, before time.Time, limit i
 type memSunoClipQueue struct {
 	mu           sync.Mutex
 	submits      []SunoSubmitClipPayload
+	submitDelays []time.Duration
 	polls        []SunoPollClipPayload
 	ingests      []SunoMediaIngestPayload
 	midis        []SunoMIDIPayload
@@ -426,13 +427,14 @@ type memSunoClipQueue struct {
 	pollErr, ingestErr, midiErr, wavErr, mp3Err, compatLyricsErr, submitErr, midiUploadErr error
 }
 
-func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, _ time.Duration) error {
+func (q *memSunoClipQueue) EnqueueSubmit(_ context.Context, p SunoSubmitClipPayload, delay time.Duration) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.submitErr != nil {
 		return q.submitErr
 	}
 	q.submits = append(q.submits, p)
+	q.submitDelays = append(q.submitDelays, delay)
 	return nil
 }
 

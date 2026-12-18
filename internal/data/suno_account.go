@@ -94,6 +94,7 @@ func (r *sunoAccountRepo) Create(ctx context.Context, a *biz.SunoAccount) (*biz.
 		SetCredentialsEncrypted(a.CredentialsEncrypted).
 		SetPriority(a.Priority).
 		SetWeight(a.Weight).
+		SetMaxConcurrency(a.MaxConcurrency).
 		SetPosition(pos).
 		SetNillableTokenExpiresAt(a.TokenExpiresAt).
 		SetNillableCooldownUntil(a.CooldownUntil).
@@ -140,6 +141,9 @@ func (r *sunoAccountRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoA
 		SetNote(in.Note).
 		SetPriority(in.Priority).
 		SetWeight(in.Weight)
+	if in.MaxConcurrency != nil {
+		b.SetMaxConcurrency(*in.MaxConcurrency)
+	}
 
 	if in.GroupID != nil {
 		b.SetGroupID(*in.GroupID)
@@ -573,6 +577,7 @@ func sunoAccountToBiz(row *ent.SunoAccount) *biz.SunoAccount {
 		CredentialsEncrypted: row.CredentialsEncrypted,
 		Priority:             row.Priority,
 		Weight:               row.Weight,
+		MaxConcurrency:       row.MaxConcurrency,
 		Position:             row.Position,
 		GroupID:              row.GroupID,
 		ProxyID:              row.ProxyID,

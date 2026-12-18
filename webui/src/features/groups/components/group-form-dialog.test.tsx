@@ -29,6 +29,7 @@ describe('GroupFormDialog', () => {
       createdAt: '2026-11-01T00:00:00Z',
       accountCount: 1,
       keyCount: 1,
+      waitingTasks: 0,
     }
 
     const screen = await render(

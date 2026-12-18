@@ -83,6 +83,7 @@ function EditForm({
   const [settings, setSettings] = useState<AccountSettings>({
     groupId: account.group?.id ?? NO_GROUP,
     weight: String(account.weight),
+    maxConcurrency: String(account.maxConcurrency),
     proxyId: account.proxy?.id ?? DIRECT,
   })
   const [models, setModels] = useState<AccountModel[]>(account.models)

@@ -102,13 +102,17 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 	}
 	sunoAccountUC.UseTuningSource(tuningStore)
 	sunoAccountUC.UseUsageLogs(sunoUsageLogRepo)
+	sunoAccountUC.UseGroups(sunoGroupRepo)
 	sunoGroupUC := biz.NewSunoGroupUsecase(sunoGroupRepo)
+	sunoGroupUC.UseState(sunoAccountStateRepo)
 	sunoAPIKeyUC := biz.NewSunoAPIKeyUsecase(sunoAPIKeyRepo)
 	sunoUsageUC := biz.NewSunoUsageUsecase(sunoUsageLogRepo, sunoAccountRepo, sunoAccountStateRepo, sunoAPIKeyRepo, sunoClipRepo, objectStore)
 
 	sunoDrivers := data.NewSunoDrivers(d, objectStore, captchaSolver)
 	sunoClipPipelineUC := biz.NewSunoClipPipelineUsecase(sunoClipRepo, sunoTaskRepo, sunoClipQueue, objectStore, sunoAccountRepo, sunoAccountUC, sunoProxyUC, sunoDrivers)
+	sunoClipPipelineUC.UseState(sunoAccountStateRepo)
 	sunoClipPipelineUC.AddObserver(biz.NewUsageLogClipObserver(sunoUsageLogRepo))
+	sunoClipPipelineUC.AddObserver(biz.NewAccountSlotReleaseObserver(sunoClipRepo, sunoTaskRepo, sunoAccountStateRepo))
 	sunoClipPipelineUC.UseTuningSource(tuningStore)
 	audioConverter := data.NewAudioConverter()
 	sunoGatewayUC := biz.NewSunoGatewayUsecase(sunoAPIKeyUC, sunoAPIKeyRepo, sunoAccountRepo, sunoAccountStateRepo, sunoResourceRepo, sunoUsageLogRepo, sunoAccountUC, sunoProxyUC, sunoClipPipelineUC, sunoDrivers)

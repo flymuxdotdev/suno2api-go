@@ -23,15 +23,18 @@ func NewSunoGroupService(uc *biz.SunoGroupUsecase) *SunoGroupService {
 }
 
 func (s *SunoGroupService) ListSunoGroups(ctx context.Context, _ *emptypb.Empty) (*sunov1.ListSunoGroupsReply, error) {
-	groups, err := s.uc.List(ctx)
+	res, err := s.uc.ListWithQueue(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*sunov1.SunoGroup, len(groups))
-	for i, g := range groups {
+	out := make([]*sunov1.SunoGroup, len(res.Groups))
+	for i, g := range res.Groups {
 		out[i] = sunoGroupToProto(g)
 	}
-	return &sunov1.ListSunoGroupsReply{Groups: out}, nil
+	return &sunov1.ListSunoGroupsReply{
+		Groups:                out,
+		UngroupedWaitingTasks: int32(res.UngroupedWaitingTasks),
+	}, nil
 }
 
 func (s *SunoGroupService) CreateSunoGroup(ctx context.Context, req *sunov1.CreateSunoGroupRequest) (*sunov1.SunoGroup, error) {
@@ -89,5 +92,6 @@ func sunoGroupToProto(g *biz.SunoGroup) *sunov1.SunoGroup {
 		CreatedAt:     timestamppb.New(g.CreatedAt),
 		AccountCount:  int32(g.AccountCount),
 		KeyCount:      int32(g.KeyCount),
+		WaitingTasks:  int32(g.WaitingTasks),
 	}
 }

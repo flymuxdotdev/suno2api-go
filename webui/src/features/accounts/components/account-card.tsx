@@ -20,6 +20,7 @@ import {
 import { AccountMenu, SuggestedAction } from './account-actions'
 import {
   AuthTypeBadge,
+  ConcurrencyBadge,
   HealthStrip,
   StateBadge,
   TierBadge,
@@ -233,6 +234,12 @@ export function AccountCard({
                 {account.lastUsedAt ? relative(account.lastUsedAt) : '—'}
               </span>
             </span>
+          </div>
+          <div className='flex min-w-0 items-center justify-between gap-3'>
+            <span className='shrink-0 text-muted-foreground'>
+              {t('Concurrency')}
+            </span>
+            <ConcurrencyBadge account={account} />
           </div>
           {/* Proxies are managed centrally: just the address here. */}
           <div className='flex min-w-0 items-center justify-between gap-3'>

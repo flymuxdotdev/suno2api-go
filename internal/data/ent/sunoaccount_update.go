@@ -288,6 +288,27 @@ func (_u *SunoAccountUpdate) AddWeight(v int) *SunoAccountUpdate {
 	return _u
 }
 
+// SetMaxConcurrency sets the "max_concurrency" field.
+func (_u *SunoAccountUpdate) SetMaxConcurrency(v int) *SunoAccountUpdate {
+	_u.mutation.ResetMaxConcurrency()
+	_u.mutation.SetMaxConcurrency(v)
+	return _u
+}
+
+// SetNillableMaxConcurrency sets the "max_concurrency" field if the given value is not nil.
+func (_u *SunoAccountUpdate) SetNillableMaxConcurrency(v *int) *SunoAccountUpdate {
+	if v != nil {
+		_u.SetMaxConcurrency(*v)
+	}
+	return _u
+}
+
+// AddMaxConcurrency adds value to the "max_concurrency" field.
+func (_u *SunoAccountUpdate) AddMaxConcurrency(v int) *SunoAccountUpdate {
+	_u.mutation.AddMaxConcurrency(v)
+	return _u
+}
+
 // SetPosition sets the "position" field.
 func (_u *SunoAccountUpdate) SetPosition(v int) *SunoAccountUpdate {
 	_u.mutation.ResetPosition()
@@ -564,6 +585,12 @@ func (_u *SunoAccountUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.AddedWeight(); ok {
 		_spec.AddField(sunoaccount.FieldWeight, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.MaxConcurrency(); ok {
+		_spec.SetField(sunoaccount.FieldMaxConcurrency, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedMaxConcurrency(); ok {
+		_spec.AddField(sunoaccount.FieldMaxConcurrency, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.Position(); ok {
 		_spec.SetField(sunoaccount.FieldPosition, field.TypeInt, value)
@@ -885,6 +912,27 @@ func (_u *SunoAccountUpdateOne) AddWeight(v int) *SunoAccountUpdateOne {
 	return _u
 }
 
+// SetMaxConcurrency sets the "max_concurrency" field.
+func (_u *SunoAccountUpdateOne) SetMaxConcurrency(v int) *SunoAccountUpdateOne {
+	_u.mutation.ResetMaxConcurrency()
+	_u.mutation.SetMaxConcurrency(v)
+	return _u
+}
+
+// SetNillableMaxConcurrency sets the "max_concurrency" field if the given value is not nil.
+func (_u *SunoAccountUpdateOne) SetNillableMaxConcurrency(v *int) *SunoAccountUpdateOne {
+	if v != nil {
+		_u.SetMaxConcurrency(*v)
+	}
+	return _u
+}
+
+// AddMaxConcurrency adds value to the "max_concurrency" field.
+func (_u *SunoAccountUpdateOne) AddMaxConcurrency(v int) *SunoAccountUpdateOne {
+	_u.mutation.AddMaxConcurrency(v)
+	return _u
+}
+
 // SetPosition sets the "position" field.
 func (_u *SunoAccountUpdateOne) SetPosition(v int) *SunoAccountUpdateOne {
 	_u.mutation.ResetPosition()
@@ -1191,6 +1239,12 @@ func (_u *SunoAccountUpdateOne) sqlSave(ctx context.Context) (_node *SunoAccount
 	}
 	if value, ok := _u.mutation.AddedWeight(); ok {
 		_spec.AddField(sunoaccount.FieldWeight, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.MaxConcurrency(); ok {
+		_spec.SetField(sunoaccount.FieldMaxConcurrency, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedMaxConcurrency(); ok {
+		_spec.AddField(sunoaccount.FieldMaxConcurrency, field.TypeInt, value)
 	}
 	if value, ok := _u.mutation.Position(); ok {
 		_spec.SetField(sunoaccount.FieldPosition, field.TypeInt, value)

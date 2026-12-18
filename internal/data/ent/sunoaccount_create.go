@@ -231,6 +231,20 @@ func (_c *SunoAccountCreate) SetNillableWeight(v *int) *SunoAccountCreate {
 	return _c
 }
 
+// SetMaxConcurrency sets the "max_concurrency" field.
+func (_c *SunoAccountCreate) SetMaxConcurrency(v int) *SunoAccountCreate {
+	_c.mutation.SetMaxConcurrency(v)
+	return _c
+}
+
+// SetNillableMaxConcurrency sets the "max_concurrency" field if the given value is not nil.
+func (_c *SunoAccountCreate) SetNillableMaxConcurrency(v *int) *SunoAccountCreate {
+	if v != nil {
+		_c.SetMaxConcurrency(*v)
+	}
+	return _c
+}
+
 // SetPosition sets the "position" field.
 func (_c *SunoAccountCreate) SetPosition(v int) *SunoAccountCreate {
 	_c.mutation.SetPosition(v)
@@ -414,6 +428,10 @@ func (_c *SunoAccountCreate) defaults() {
 		v := sunoaccount.DefaultWeight
 		_c.mutation.SetWeight(v)
 	}
+	if _, ok := _c.mutation.MaxConcurrency(); !ok {
+		v := sunoaccount.DefaultMaxConcurrency
+		_c.mutation.SetMaxConcurrency(v)
+	}
 	if _, ok := _c.mutation.Position(); !ok {
 		v := sunoaccount.DefaultPosition
 		_c.mutation.SetPosition(v)
@@ -470,6 +488,9 @@ func (_c *SunoAccountCreate) check() error {
 	}
 	if _, ok := _c.mutation.Weight(); !ok {
 		return &ValidationError{Name: "weight", err: errors.New(`ent: missing required field "SunoAccount.weight"`)}
+	}
+	if _, ok := _c.mutation.MaxConcurrency(); !ok {
+		return &ValidationError{Name: "max_concurrency", err: errors.New(`ent: missing required field "SunoAccount.max_concurrency"`)}
 	}
 	if _, ok := _c.mutation.Position(); !ok {
 		return &ValidationError{Name: "position", err: errors.New(`ent: missing required field "SunoAccount.position"`)}
@@ -586,6 +607,10 @@ func (_c *SunoAccountCreate) createSpec() (*SunoAccount, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Weight(); ok {
 		_spec.SetField(sunoaccount.FieldWeight, field.TypeInt, value)
 		_node.Weight = value
+	}
+	if value, ok := _c.mutation.MaxConcurrency(); ok {
+		_spec.SetField(sunoaccount.FieldMaxConcurrency, field.TypeInt, value)
+		_node.MaxConcurrency = value
 	}
 	if value, ok := _c.mutation.Position(); ok {
 		_spec.SetField(sunoaccount.FieldPosition, field.TypeInt, value)
@@ -904,6 +929,24 @@ func (u *SunoAccountUpsert) UpdateWeight() *SunoAccountUpsert {
 // AddWeight adds v to the "weight" field.
 func (u *SunoAccountUpsert) AddWeight(v int) *SunoAccountUpsert {
 	u.Add(sunoaccount.FieldWeight, v)
+	return u
+}
+
+// SetMaxConcurrency sets the "max_concurrency" field.
+func (u *SunoAccountUpsert) SetMaxConcurrency(v int) *SunoAccountUpsert {
+	u.Set(sunoaccount.FieldMaxConcurrency, v)
+	return u
+}
+
+// UpdateMaxConcurrency sets the "max_concurrency" field to the value that was provided on create.
+func (u *SunoAccountUpsert) UpdateMaxConcurrency() *SunoAccountUpsert {
+	u.SetExcluded(sunoaccount.FieldMaxConcurrency)
+	return u
+}
+
+// AddMaxConcurrency adds v to the "max_concurrency" field.
+func (u *SunoAccountUpsert) AddMaxConcurrency(v int) *SunoAccountUpsert {
+	u.Add(sunoaccount.FieldMaxConcurrency, v)
 	return u
 }
 
@@ -1361,6 +1404,27 @@ func (u *SunoAccountUpsertOne) AddWeight(v int) *SunoAccountUpsertOne {
 func (u *SunoAccountUpsertOne) UpdateWeight() *SunoAccountUpsertOne {
 	return u.Update(func(s *SunoAccountUpsert) {
 		s.UpdateWeight()
+	})
+}
+
+// SetMaxConcurrency sets the "max_concurrency" field.
+func (u *SunoAccountUpsertOne) SetMaxConcurrency(v int) *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetMaxConcurrency(v)
+	})
+}
+
+// AddMaxConcurrency adds v to the "max_concurrency" field.
+func (u *SunoAccountUpsertOne) AddMaxConcurrency(v int) *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.AddMaxConcurrency(v)
+	})
+}
+
+// UpdateMaxConcurrency sets the "max_concurrency" field to the value that was provided on create.
+func (u *SunoAccountUpsertOne) UpdateMaxConcurrency() *SunoAccountUpsertOne {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdateMaxConcurrency()
 	})
 }
 
@@ -2006,6 +2070,27 @@ func (u *SunoAccountUpsertBulk) AddWeight(v int) *SunoAccountUpsertBulk {
 func (u *SunoAccountUpsertBulk) UpdateWeight() *SunoAccountUpsertBulk {
 	return u.Update(func(s *SunoAccountUpsert) {
 		s.UpdateWeight()
+	})
+}
+
+// SetMaxConcurrency sets the "max_concurrency" field.
+func (u *SunoAccountUpsertBulk) SetMaxConcurrency(v int) *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.SetMaxConcurrency(v)
+	})
+}
+
+// AddMaxConcurrency adds v to the "max_concurrency" field.
+func (u *SunoAccountUpsertBulk) AddMaxConcurrency(v int) *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.AddMaxConcurrency(v)
+	})
+}
+
+// UpdateMaxConcurrency sets the "max_concurrency" field to the value that was provided on create.
+func (u *SunoAccountUpsertBulk) UpdateMaxConcurrency() *SunoAccountUpsertBulk {
+	return u.Update(func(s *SunoAccountUpsert) {
+		s.UpdateMaxConcurrency()
 	})
 }
 

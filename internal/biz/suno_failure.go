@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/go-kratos/kratos/v3/log"
 )
@@ -94,7 +96,55 @@ type SunoFailoverError struct {
 	// fault) rather than failing immediately (e.g. every account in the pool
 	// deterministically lacks the requested model or feature).
 	RetryableLater bool
-	Cause          error
+	// RetryAfter carries the rate-limit backoff duration advertised by upstream
+	// (Retry-After / RateLimit-Reset headers) when present.
+	RetryAfter time.Duration
+	Cause      error
+}
+
+const (
+	rateLimitRetryAfterMin       = 5 * time.Second
+	rateLimitJitterBaseFloor     = 2 * time.Second
+	rateLimitJitterMinSpan       = 6 * time.Second
+	rateLimitJitterRatio         = 0.30
+)
+
+// rateLimitCooldownJitterBounds computes the [min, max] cooldown duration for
+// an upstream-advertised retryAfter so callers never wake up on the exact
+// rate-limit reset boundary.
+func rateLimitCooldownJitterBounds(retryAfter time.Duration) (minD, maxD time.Duration) {
+	base := retryAfter
+	if base < rateLimitRetryAfterMin {
+		base = rateLimitRetryAfterMin
+	}
+	if base > sunoCooldownMax {
+		base = sunoCooldownMax
+	}
+	extraSpan := time.Duration(float64(base) * rateLimitJitterRatio)
+	if extraSpan < rateLimitJitterMinSpan {
+		extraSpan = rateLimitJitterMinSpan
+	}
+	minD = min(base+rateLimitJitterBaseFloor, sunoCooldownMax)
+	maxD = min(base+rateLimitJitterBaseFloor+extraSpan, sunoCooldownMax)
+	if maxD < minD {
+		maxD = minD
+	}
+	return minD, maxD
+}
+
+// rateLimitCooldownDuration returns the cooldown duration for a rate-limited
+// account. When upstream advertised Retry-After / RateLimit-Reset, it adds
+// positive random jitter on top of the clamped reset window; otherwise it falls
+// back to the configured CooldownRateLimited tuning value.
+func rateLimitCooldownDuration(retryAfter, fallback time.Duration) time.Duration {
+	if retryAfter <= 0 {
+		return fallback
+	}
+	minD, maxD := rateLimitCooldownJitterBounds(retryAfter)
+	if maxD <= minD {
+		return minD
+	}
+	return minD + time.Duration(rand.Int64N(int64(maxD-minD)+1))
 }
 
 func (e *SunoFailoverError) Error() string {
@@ -499,6 +549,7 @@ func classifySunoError(err error) *SunoFailoverError {
 	var up *SunoUpstreamError
 	if errors.As(err, &up) {
 		fe := classifyUpstreamParts(up.StatusCode, strings.TrimSpace(up.Code), strings.TrimSpace(up.Message))
+		fe.RetryAfter = up.RetryAfter
 		fe.Cause = err
 		return fe
 	}

@@ -34,7 +34,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { AppHeader } from '@/components/layout/app-header'
 import { SectionPage } from '@/components/layout/section-page'
 import { SearchInput } from '@/components/search-input'
-import { useDeleteGroups, useGroups } from './api'
+import { useDeleteGroups, useGroupPool } from './api'
 import { GroupFormDialog } from './components/group-form-dialog'
 import type { GroupWithCounts } from './data/types'
 
@@ -50,7 +50,7 @@ export function Groups() {
   const canUpdate = can('group:update')
   const canDelete = can('group:delete')
   const hasRowActions = canUpdate || canDelete
-  const { data, isPending, isFetching, refetch } = useGroups()
+  const { data, isPending, isFetching, refetch } = useGroupPool()
   const remove = useDeleteGroups()
   const formatDateTime = useFormatDateTime()
 
@@ -59,7 +59,8 @@ export function Groups() {
   const [form, setForm] = useState<'create' | GroupWithCounts | null>(null)
   const [toDelete, setToDelete] = useState<GroupWithCounts[] | null>(null)
 
-  const groups = useMemo(() => data ?? [], [data])
+  const groups = useMemo(() => data?.groups ?? [], [data])
+  const ungroupedWaitingTasks = data?.ungroupedWaitingTasks ?? 0
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return needle
@@ -100,7 +101,7 @@ export function Groups() {
     0
   )
 
-  const colCount = 7 + (canDelete ? 1 : 0) + (hasRowActions ? 1 : 0)
+  const colCount = 8 + (canDelete ? 1 : 0) + (hasRowActions ? 1 : 0)
 
   return (
     <>
@@ -137,6 +138,19 @@ export function Groups() {
               placeholder={t('Search group name or note')}
               aria-label={t('Search groups')}
             />
+            {ungroupedWaitingTasks > 0 && (
+              <Badge
+                variant='outline'
+                className='border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 tabular-nums dark:text-amber-300'
+                title={t(
+                  'Unassigned generation tasks from unbound API keys waiting for a free account slot'
+                )}
+              >
+                {t('Ungrouped queue: {{count}}', {
+                  count: ungroupedWaitingTasks,
+                })}
+              </Badge>
+            )}
           </div>
 
           <div className='overflow-hidden rounded-lg border'>
@@ -165,6 +179,9 @@ export function Groups() {
                   </TableHead>
                   <TableHead className='bg-table-header text-end'>
                     {t('Bound keys')}
+                  </TableHead>
+                  <TableHead className='bg-table-header text-end'>
+                    {t('Queued')}
                   </TableHead>
                   <TableHead className='bg-table-header'>
                     {t('Dispatch policy')}
@@ -225,6 +242,21 @@ export function Groups() {
                       </TableCell>
                       <TableCell className='text-end tabular-nums'>
                         {g.keyCount}
+                      </TableCell>
+                      <TableCell className='text-end tabular-nums'>
+                        {g.waitingTasks > 0 ? (
+                          <Badge
+                            variant='outline'
+                            className='border-amber-500/40 bg-amber-500/15 px-1.5 py-0 font-mono text-[11px] font-medium text-amber-700 tabular-nums dark:text-amber-300'
+                            title={t(
+                              'Unassigned generation tasks waiting for a free account slot in this group'
+                            )}
+                          >
+                            {g.waitingTasks}
+                          </Badge>
+                        ) : (
+                          <span className='text-muted-foreground'>0</span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge variant='outline' className='font-normal'>

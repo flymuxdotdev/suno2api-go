@@ -54,10 +54,14 @@ message SunoGroup {
   google.protobuf.Timestamp created_at = 7;
   int32 account_count = 8;
   int32 key_count = 9;
+  // Live count of unassigned tasks queued in this group waiting for a free account slot.
+  int32 waiting_tasks = 10;
 }
 
 message ListSunoGroupsReply {
   repeated SunoGroup groups = 1;
+  // Live count of unassigned tasks waiting from API keys not bound to any group.
+  int32 ungrouped_waiting_tasks = 2;
 }
 
 message CreateSunoGroupRequest {

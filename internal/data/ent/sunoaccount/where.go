@@ -130,6 +130,11 @@ func Weight(v int) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldEQ(FieldWeight, v))
 }
 
+// MaxConcurrency applies equality check predicate on the "max_concurrency" field. It's identical to MaxConcurrencyEQ.
+func MaxConcurrency(v int) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldEQ(FieldMaxConcurrency, v))
+}
+
 // Position applies equality check predicate on the "position" field. It's identical to PositionEQ.
 func Position(v int) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldEQ(FieldPosition, v))
@@ -1048,6 +1053,46 @@ func WeightLT(v int) predicate.SunoAccount {
 // WeightLTE applies the LTE predicate on the "weight" field.
 func WeightLTE(v int) predicate.SunoAccount {
 	return predicate.SunoAccount(sql.FieldLTE(FieldWeight, v))
+}
+
+// MaxConcurrencyEQ applies the EQ predicate on the "max_concurrency" field.
+func MaxConcurrencyEQ(v int) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldEQ(FieldMaxConcurrency, v))
+}
+
+// MaxConcurrencyNEQ applies the NEQ predicate on the "max_concurrency" field.
+func MaxConcurrencyNEQ(v int) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldNEQ(FieldMaxConcurrency, v))
+}
+
+// MaxConcurrencyIn applies the In predicate on the "max_concurrency" field.
+func MaxConcurrencyIn(vs ...int) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldIn(FieldMaxConcurrency, vs...))
+}
+
+// MaxConcurrencyNotIn applies the NotIn predicate on the "max_concurrency" field.
+func MaxConcurrencyNotIn(vs ...int) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldNotIn(FieldMaxConcurrency, vs...))
+}
+
+// MaxConcurrencyGT applies the GT predicate on the "max_concurrency" field.
+func MaxConcurrencyGT(v int) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldGT(FieldMaxConcurrency, v))
+}
+
+// MaxConcurrencyGTE applies the GTE predicate on the "max_concurrency" field.
+func MaxConcurrencyGTE(v int) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldGTE(FieldMaxConcurrency, v))
+}
+
+// MaxConcurrencyLT applies the LT predicate on the "max_concurrency" field.
+func MaxConcurrencyLT(v int) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldLT(FieldMaxConcurrency, v))
+}
+
+// MaxConcurrencyLTE applies the LTE predicate on the "max_concurrency" field.
+func MaxConcurrencyLTE(v int) predicate.SunoAccount {
+	return predicate.SunoAccount(sql.FieldLTE(FieldMaxConcurrency, v))
 }
 
 // PositionEQ applies the EQ predicate on the "position" field.

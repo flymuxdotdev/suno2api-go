@@ -54,6 +54,8 @@ type SunoAccount struct {
 	Priority int `json:"priority,omitempty"`
 	// Weight holds the value of the "weight" field.
 	Weight int `json:"weight,omitempty"`
+	// MaxConcurrency holds the value of the "max_concurrency" field.
+	MaxConcurrency int `json:"max_concurrency,omitempty"`
 	// Position holds the value of the "position" field.
 	Position int `json:"position,omitempty"`
 	// GroupID holds the value of the "group_id" field.
@@ -80,7 +82,7 @@ func (*SunoAccount) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case sunoaccount.FieldModels, sunoaccount.FieldModelMapping:
 			values[i] = new([]byte)
-		case sunoaccount.FieldPriority, sunoaccount.FieldWeight, sunoaccount.FieldPosition, sunoaccount.FieldSuccessCount, sunoaccount.FieldFailureCount, sunoaccount.FieldRefreshFailureCount:
+		case sunoaccount.FieldPriority, sunoaccount.FieldWeight, sunoaccount.FieldMaxConcurrency, sunoaccount.FieldPosition, sunoaccount.FieldSuccessCount, sunoaccount.FieldFailureCount, sunoaccount.FieldRefreshFailureCount:
 			values[i] = new(sql.NullInt64)
 		case sunoaccount.FieldName, sunoaccount.FieldNote, sunoaccount.FieldAuthType, sunoaccount.FieldStatus, sunoaccount.FieldStatusMessage, sunoaccount.FieldTier, sunoaccount.FieldPlanID, sunoaccount.FieldCredentialsEncrypted, sunoaccount.FieldCooldownReason:
 			values[i] = new(sql.NullString)
@@ -218,6 +220,12 @@ func (_m *SunoAccount) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field weight", values[i])
 			} else if value.Valid {
 				_m.Weight = int(value.Int64)
+			}
+		case sunoaccount.FieldMaxConcurrency:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field max_concurrency", values[i])
+			} else if value.Valid {
+				_m.MaxConcurrency = int(value.Int64)
 			}
 		case sunoaccount.FieldPosition:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -357,6 +365,9 @@ func (_m *SunoAccount) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("weight=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Weight))
+	builder.WriteString(", ")
+	builder.WriteString("max_concurrency=")
+	builder.WriteString(fmt.Sprintf("%v", _m.MaxConcurrency))
 	builder.WriteString(", ")
 	builder.WriteString("position=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Position))

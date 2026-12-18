@@ -45,6 +45,7 @@ func (SunoAccount) Fields() []ent.Field {
 		field.String("cooldown_reason").Optional().Nillable(),
 		field.Int("priority").Default(0),
 		field.Int("weight").Default(1),
+		field.Int("max_concurrency").Default(5),
 		field.Int("position").Default(0),
 		field.UUID("group_id", uuid.Nil).Optional().Nillable(),
 		field.UUID("proxy_id", uuid.Nil).Optional().Nillable(),
@@ -69,8 +70,9 @@ func (SunoAccount) Annotations() []schema.Annotation {
 		entsql.Annotation{Checks: map[string]string{
 			"suno_account_auth_type": "auth_type = 'oauth'",
 			"suno_account_status":    "status IN ('active', 'disabled', 'error')",
-			"suno_account_tier":      "tier IN ('free', 'pro', 'premier')",
-			"suno_account_weight":    "weight >= 1",
+			"suno_account_tier":            "tier IN ('free', 'pro', 'premier')",
+			"suno_account_weight":          "weight >= 1",
+			"suno_account_max_concurrency": "max_concurrency >= 0",
 		}},
 	}
 }

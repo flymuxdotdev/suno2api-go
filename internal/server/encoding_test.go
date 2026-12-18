@@ -120,7 +120,7 @@ func TestEncodeResponseUsesProtoJSON(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || len(got["groups"].([]any)) != 0 {
+	if len(got) != 2 || len(got["groups"].([]any)) != 0 || got["ungroupedWaitingTasks"] != float64(0) {
 		t.Fatalf("body = %s", rec.Body)
 	}
 }

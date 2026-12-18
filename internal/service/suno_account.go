@@ -28,15 +28,23 @@ func NewSunoAccountService(uc *biz.SunoAccountUsecase, gw *biz.SunoGatewayUsecas
 }
 
 func (s *SunoAccountService) ListSunoAccounts(ctx context.Context, _ *emptypb.Empty) (*sunov1.ListSunoAccountsReply, error) {
-	accounts, err := s.uc.ListAccounts(ctx)
+	res, err := s.uc.ListAccountsWithQueue(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]*sunov1.SunoAccount, len(accounts))
-	for i, a := range accounts {
+	out := make([]*sunov1.SunoAccount, len(res.Accounts))
+	for i, a := range res.Accounts {
 		out[i] = sunoAccountToProto(a)
 	}
-	return &sunov1.ListSunoAccountsReply{Accounts: out}, nil
+	groupWaiting := make(map[string]int32, len(res.GroupWaitingTasks))
+	for k, n := range res.GroupWaitingTasks {
+		groupWaiting[k] = int32(n)
+	}
+	return &sunov1.ListSunoAccountsReply{
+		Accounts:          out,
+		PoolWaitingTasks:  int32(res.PoolWaitingTasks),
+		GroupWaitingTasks: groupWaiting,
+	}, nil
 }
 
 func (s *SunoAccountService) ImportSunoAccount(ctx context.Context, req *sunov1.ImportSunoAccountRequest) (*sunov1.SunoAccount, error) {
@@ -48,13 +56,18 @@ func (s *SunoAccountService) ImportSunoAccount(ctx context.Context, req *sunov1.
 	if err != nil {
 		return nil, err
 	}
+	maxConc, err := parseOptionalNonNegInt("max_concurrency", req.MaxConcurrency)
+	if err != nil {
+		return nil, err
+	}
 	a, err := s.uc.ImportAccount(ctx, biz.SunoAccountImportInput{
-		Credentials:  convertSunoCredentials(req.GetCredentials()),
-		GroupID:      groupID,
-		Weight:       int(req.GetWeight()),
-		ProxyID:      proxyID,
-		Models:       convertSunoAccountModels(req.GetModels()),
-		ModelMapping: req.GetModelMapping(),
+		Credentials:    convertSunoCredentials(req.GetCredentials()),
+		GroupID:        groupID,
+		Weight:         int(req.GetWeight()),
+		MaxConcurrency: maxConc,
+		ProxyID:        proxyID,
+		Models:         convertSunoAccountModels(req.GetModels()),
+		ModelMapping:   req.GetModelMapping(),
 	})
 	if err != nil {
 		return nil, err
@@ -71,11 +84,15 @@ func (s *SunoAccountService) BatchImportSunoAccounts(ctx context.Context, req *s
 	if err != nil {
 		return nil, err
 	}
+	maxConc, err := parseOptionalNonNegInt("max_concurrency", req.MaxConcurrency)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]biz.SunoCredentialsInput, len(req.GetAccounts()))
 	for i, c := range req.GetAccounts() {
 		items[i] = convertSunoCredentials(c)
 	}
-	res, err := s.uc.BatchImportAccounts(ctx, items, groupID, int(req.GetWeight()), proxyID, convertSunoAccountModels(req.GetModels()), req.GetModelMapping())
+	res, err := s.uc.BatchImportAccounts(ctx, items, groupID, int(req.GetWeight()), maxConc, proxyID, convertSunoAccountModels(req.GetModels()), req.GetModelMapping())
 	if err != nil {
 		return nil, err
 	}
@@ -111,15 +128,20 @@ func (s *SunoAccountService) UpdateSunoAccount(ctx context.Context, req *sunov1.
 	if err != nil {
 		return nil, err
 	}
+	maxConc, err := parseOptionalNonNegInt("max_concurrency", req.MaxConcurrency)
+	if err != nil {
+		return nil, err
+	}
 	a, err := s.uc.UpdateAccount(ctx, id, biz.SunoAccountUpdateInput{
-		Name:         req.GetName(),
-		Note:         req.GetNote(),
-		Priority:     int(req.GetPriority()),
-		Weight:       int(req.GetWeight()),
-		GroupID:      groupID,
-		ProxyID:      proxyID,
-		Models:       convertSunoAccountModels(req.GetModels()),
-		ModelMapping: req.GetModelMapping(),
+		Name:           req.GetName(),
+		Note:           req.GetNote(),
+		Priority:       int(req.GetPriority()),
+		Weight:         int(req.GetWeight()),
+		MaxConcurrency: maxConc,
+		GroupID:        groupID,
+		ProxyID:        proxyID,
+		Models:         convertSunoAccountModels(req.GetModels()),
+		ModelMapping:   req.GetModelMapping(),
 	})
 	if err != nil {
 		return nil, err
@@ -312,6 +334,17 @@ func convertSunoAccountModels(in []*sunov1.AccountModel) []biz.SunoAccountModel 
 	return out
 }
 
+func parseOptionalNonNegInt(field string, v *int32) (*int, error) {
+	if v == nil {
+		return nil, nil
+	}
+	if *v < 0 {
+		return nil, biz.Invalid(field + " must be at least 0")
+	}
+	n := int(*v)
+	return &n, nil
+}
+
 func parseOptionalUUID(field, raw string) (*uuid.UUID, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -349,6 +382,7 @@ func sunoAccountToProto(a *biz.SunoAccount) *sunov1.SunoAccount {
 		BillingError:        a.BillingError,
 		Priority:            int32(a.Priority),
 		Weight:              int32(a.Weight),
+		MaxConcurrency:      int32(a.MaxConcurrency),
 		CreatedAt:           timestamppb.New(a.CreatedAt),
 		SuccessCount:        a.SuccessCount,
 		FailureCount:        a.FailureCount,
@@ -356,6 +390,8 @@ func sunoAccountToProto(a *biz.SunoAccount) *sunov1.SunoAccount {
 		Position:            int32(a.Position),
 		TodayTasks:          int32(a.TodayTasks),
 		Rpm:                 int32(a.RPM),
+		ActiveTasks:         int32(a.ActiveTasks),
+		WaitingTasks:        int32(a.WaitingTasks),
 	}
 	if a.GroupID != nil && a.GroupName != "" {
 		out.Group = &sunov1.AccountGroupRef{

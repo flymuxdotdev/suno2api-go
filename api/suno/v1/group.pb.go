@@ -37,6 +37,8 @@ type SunoGroup struct {
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	AccountCount  int32                  `protobuf:"varint,8,opt,name=account_count,json=accountCount,proto3" json:"account_count,omitempty"`
 	KeyCount      int32                  `protobuf:"varint,9,opt,name=key_count,json=keyCount,proto3" json:"key_count,omitempty"`
+	// Live count of unassigned tasks queued in this group waiting for a free account slot.
+	WaitingTasks  int32 `protobuf:"varint,10,opt,name=waiting_tasks,json=waitingTasks,proto3" json:"waiting_tasks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -134,11 +136,20 @@ func (x *SunoGroup) GetKeyCount() int32 {
 	return 0
 }
 
+func (x *SunoGroup) GetWaitingTasks() int32 {
+	if x != nil {
+		return x.WaitingTasks
+	}
+	return 0
+}
+
 type ListSunoGroupsReply struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Groups        []*SunoGroup           `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Groups []*SunoGroup           `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
+	// Live count of unassigned tasks waiting from API keys not bound to any group.
+	UngroupedWaitingTasks int32 `protobuf:"varint,2,opt,name=ungrouped_waiting_tasks,json=ungroupedWaitingTasks,proto3" json:"ungrouped_waiting_tasks,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *ListSunoGroupsReply) Reset() {
@@ -176,6 +187,13 @@ func (x *ListSunoGroupsReply) GetGroups() []*SunoGroup {
 		return x.Groups
 	}
 	return nil
+}
+
+func (x *ListSunoGroupsReply) GetUngroupedWaitingTasks() int32 {
+	if x != nil {
+		return x.UngroupedWaitingTasks
+	}
+	return 0
 }
 
 type CreateSunoGroupRequest struct {
@@ -434,7 +452,7 @@ var File_suno_v1_group_proto protoreflect.FileDescriptor
 
 const file_suno_v1_group_proto_rawDesc = "" +
 	"\n" +
-	"\x13suno/v1/group.proto\x12\asuno.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa9\x02\n" +
+	"\x13suno/v1/group.proto\x12\asuno.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xce\x02\n" +
 	"\tSunoGroup\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -445,9 +463,12 @@ const file_suno_v1_group_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12#\n" +
 	"\raccount_count\x18\b \x01(\x05R\faccountCount\x12\x1b\n" +
-	"\tkey_count\x18\t \x01(\x05R\bkeyCount\"A\n" +
+	"\tkey_count\x18\t \x01(\x05R\bkeyCount\x12#\n" +
+	"\rwaiting_tasks\x18\n" +
+	" \x01(\x05R\fwaitingTasks\"y\n" +
 	"\x13ListSunoGroupsReply\x12*\n" +
-	"\x06groups\x18\x01 \x03(\v2\x12.suno.v1.SunoGroupR\x06groups\"\xae\x01\n" +
+	"\x06groups\x18\x01 \x03(\v2\x12.suno.v1.SunoGroupR\x06groups\x126\n" +
+	"\x17ungrouped_waiting_tasks\x18\x02 \x01(\x05R\x15ungroupedWaitingTasks\"\xae\x01\n" +
 	"\x16CreateSunoGroupRequest\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1a\n" +
