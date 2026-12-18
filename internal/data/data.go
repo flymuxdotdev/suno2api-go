@@ -22,9 +22,10 @@ func RedisClient(d *Data) redis.UniversalClient { return d.rdb }
 
 // Data holds the long-lived storage clients shared by repos.
 type Data struct {
-	db    *ent.Client
-	sqlDB *stdsql.DB
-	rdb   redis.UniversalClient
+	dialect string
+	db      *ent.Client
+	sqlDB   *stdsql.DB
+	rdb     redis.UniversalClient
 }
 
 // NewData opens the database and Redis clients and returns them with a
@@ -42,7 +43,7 @@ func NewData(c *conf.Data) (*Data, func(), error) {
 			return nil, nil, err
 		}
 	}
-	db := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, sqlDB)))
+	db := ent.NewClient(ent.Driver(entsql.OpenDB(sqlDB.dialect, sqlDB.DB)))
 	if c.GetDatabase().GetDebug() {
 		db = db.Debug()
 	}
@@ -66,16 +67,26 @@ func NewData(c *conf.Data) (*Data, func(), error) {
 			log.Error("failed closing redis", "err", err)
 		}
 	}
-	return &Data{db: db, sqlDB: sqlDB, rdb: rdb}, cleanup, nil
+	return &Data{db: db, sqlDB: sqlDB.DB, dialect: sqlDB.dialect, rdb: rdb}, cleanup, nil
 }
 
-// OpenDB opens and pings the Postgres database. It is exported for the
-// `migrate` command, which needs the database without the rest of Data.
-func OpenDB(c *conf.Data_Database) (*stdsql.DB, error) {
-	if driver := c.GetDriver(); driver != "" && driver != dialect.Postgres {
-		return nil, fmt.Errorf("data: unsupported database driver %q, want %q", driver, dialect.Postgres)
+// Database keeps migration metadata with the pool opened from the same source.
+type Database struct {
+	*stdsql.DB
+	dialect string
+	path    string // canonical SQLite file path, empty for memory and Postgres
+}
+
+// OpenDB is shared by NewData and the standalone migrate command.
+func OpenDB(c *conf.Data_Database) (*Database, error) {
+	name, err := resolveDialect(c)
+	if err != nil {
+		return nil, err
 	}
-	db, err := stdsql.Open("pgx", c.GetSource())
+	if name == dialect.SQLite {
+		return openSQLite(c.GetSource())
+	}
+	db, err := stdsql.Open("pgx", normalizeScheme(c.GetSource()))
 	if err != nil {
 		return nil, err
 	}
@@ -89,5 +100,5 @@ func OpenDB(c *conf.Data_Database) (*stdsql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("data: connect to postgres: %w", err)
 	}
-	return db, nil
+	return &Database{DB: db, dialect: name}, nil
 }

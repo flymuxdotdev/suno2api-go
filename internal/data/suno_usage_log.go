@@ -184,9 +184,8 @@ func (r *sunoUsageLogRepo) SyncClipByRequestID(ctx context.Context, requestID st
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	row, err := tx.SunoUsageLog.Query().
-		Where(sunousagelog.RequestIDEQ(requestID)).
-		ForUpdate().
+	row, err := lockRows(r.data.dialect, tx.SunoUsageLog.Query().
+		Where(sunousagelog.RequestIDEQ(requestID))).
 		Only(ctx)
 	if ent.IsNotFound(err) {
 		return nil

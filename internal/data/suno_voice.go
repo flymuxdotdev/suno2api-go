@@ -328,7 +328,7 @@ func (r *sunoVoiceRepo) RestoreVoiceInstance(ctx context.Context, instanceID uui
 	var out *biz.SunoVoiceInstance
 	err = withTx(ctx, r.data.db, func(tx *ent.Tx) error {
 		// Lock the voice row: publishes of one voice go one at a time.
-		if _, err := tx.SunoVoice.Query().Where(sunovoice.IDEQ(row.VoiceID)).ForUpdate().Only(ctx); err != nil {
+		if _, err := lockRows(r.data.dialect, tx.SunoVoice.Query().Where(sunovoice.IDEQ(row.VoiceID))).Only(ctx); err != nil {
 			if ent.IsNotFound(err) {
 				return nil
 			}

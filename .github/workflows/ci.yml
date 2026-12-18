@@ -78,6 +78,8 @@ jobs:
       # Fails when the ent schema changed without `make migration`.
       - name: Migrations match the schema
         run: go run ./cmd/migration -check
+      - name: SQLite migrations match the schema
+        run: make migration-check-sqlite
 
       - name: Service logs on failure
         if: failure()

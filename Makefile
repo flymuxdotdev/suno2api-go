@@ -98,6 +98,14 @@ migration:
 migration-check:
 	go run ./cmd/migration -check
 
+.PHONY: migration-sqlite migration-check-sqlite
+migration-sqlite:
+	@test -n "$(name)" || (echo 'usage: make migration-sqlite name=<snake_case>' && exit 1)
+	go run ./cmd/migration -dialect sqlite -name $(name)
+
+migration-check-sqlite:
+	go run ./cmd/migration -dialect sqlite -check
+
 .PHONY: migration-hash
 # rewrite internal/data/migrations/atlas.sum after editing a migration by hand
 migration-hash:

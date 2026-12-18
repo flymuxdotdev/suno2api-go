@@ -4,7 +4,7 @@
 //	go run ./cmd/migration -check            # fail if the schema has unmigrated changes
 //	go run ./cmd/migration -hash             # rewrite atlas.sum after a hand edit
 //
-// Diffing needs a scratch Postgres: the tool creates a throwaway database on
+// SQLite uses a temporary file. For Postgres, the tool creates a throwaway database on
 // the server named by -dev-url (default: the docker compose one), replays the
 // existing migrations into it, compares the result with the ent schema and
 // drops the database again.
@@ -39,28 +39,38 @@ var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 func main() {
 	var (
-		dir    = flag.String("dir", "internal/data/migrations", "migration directory")
+		engine = flag.String("dialect", "postgres", "postgres or sqlite")
+		dir    = flag.String("dir", "", "migration directory")
 		name   = flag.String("name", "", "name of the new migration, snake_case")
 		check  = flag.Bool("check", false, "exit non-zero if the ent schema has changes no migration covers")
 		hash   = flag.Bool("hash", false, "rewrite atlas.sum for the current files")
 		devURL = flag.String("dev-url", envOr("MIGRATION_DEV_URL", defaultDevURL), "Postgres server used as a scratch database")
 	)
 	flag.Parse()
-	if err := run(*dir, *name, *check, *hash, *devURL); err != nil {
+	if err := run(*engine, *dir, *name, *check, *hash, *devURL); err != nil {
 		fmt.Fprintln(os.Stderr, "migration:", err)
 		os.Exit(1)
 	}
 }
 
-func run(dir, name string, check, hash bool, devURL string) error {
+func run(engine, dir, name string, check, hash bool, devURL string) error {
 	ctx := context.Background()
+	if engine != "postgres" && engine != "sqlite" {
+		return errors.New("expected -dialect postgres or sqlite")
+	}
+	if dir == "" {
+		dir = "internal/data/migrations"
+		if engine == "sqlite" {
+			dir += "_sqlite"
+		}
+	}
 	switch {
 	case hash:
 		return rehash(dir)
 	case check:
-		return checkDrift(ctx, dir, devURL)
+		return checkDrift(ctx, engine, dir, devURL)
 	case namePattern.MatchString(name):
-		files, err := diff(ctx, dir, name, devURL)
+		files, err := diff(ctx, engine, dir, name, devURL)
 		if err != nil {
 			return err
 		}
@@ -79,7 +89,7 @@ func run(dir, name string, check, hash bool, devURL string) error {
 
 // diff writes a migration for the difference between the replayed directory
 // and the ent schema, returning the names of the files it added.
-func diff(ctx context.Context, dir, name, devURL string) ([]string, error) {
+func diff(ctx context.Context, engine, dir, name, devURL string) ([]string, error) {
 	before, err := sqlFiles(dir)
 	if err != nil {
 		return nil, err
@@ -88,17 +98,18 @@ func diff(ctx context.Context, dir, name, devURL string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = withScratchDB(ctx, devURL, func(db *stdsql.DB) error {
-		return migrate.NewSchema(entsql.OpenDB(dialect.Postgres, db)).NamedDiff(ctx, name,
-			schema.WithDir(migrationDir),
-			schema.WithMigrationMode(schema.ModeReplay),
-			schema.WithDialect(dialect.Postgres),
-			// Generated files are reviewed before commit, so destructive
-			// changes are written out rather than silently skipped.
-			schema.WithDropColumn(true),
-			schema.WithDropIndex(true),
-		)
-	})
+	opts := []schema.MigrateOption{
+		schema.WithDir(migrationDir), schema.WithMigrationMode(schema.ModeReplay),
+		// Review destructive changes in the generated SQL before committing.
+		schema.WithDropColumn(true), schema.WithDropIndex(true),
+	}
+	if engine == "sqlite" {
+		err = sqliteDiff(ctx, name, opts)
+	} else {
+		err = withScratchDB(ctx, devURL, func(db *stdsql.DB) error {
+			return migrate.NewSchema(entsql.OpenDB(dialect.Postgres, db)).NamedDiff(ctx, name, append(opts, schema.WithDialect(dialect.Postgres))...)
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +128,7 @@ func diff(ctx context.Context, dir, name, devURL string) ([]string, error) {
 
 // checkDrift diffs into a copy of the directory, so the real one is never
 // touched, and fails when that produced a file.
-func checkDrift(ctx context.Context, dir, devURL string) error {
+func checkDrift(ctx context.Context, engine, dir, devURL string) error {
 	tmp, err := os.MkdirTemp("", "migration-check-")
 	if err != nil {
 		return err
@@ -126,13 +137,17 @@ func checkDrift(ctx context.Context, dir, devURL string) error {
 	if err := os.CopyFS(tmp, os.DirFS(dir)); err != nil {
 		return err
 	}
-	added, err := diff(ctx, tmp, "drift", devURL)
+	added, err := diff(ctx, engine, tmp, "drift", devURL)
 	if err != nil {
 		return err
 	}
 	if len(added) > 0 {
 		body, _ := os.ReadFile(filepath.Join(tmp, added[0]))
-		return fmt.Errorf("the ent schema has changes without a migration; run `make migration name=<name>`:\n%s", body)
+		target := "migration"
+		if engine == "sqlite" {
+			target += "-sqlite"
+		}
+		return fmt.Errorf("the ent schema has changes without a migration; run `make %s name=<name>`:\n%s", target, body)
 	}
 	fmt.Println("migrations match the ent schema")
 	return nil

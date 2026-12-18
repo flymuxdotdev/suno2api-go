@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -56,5 +58,51 @@ func TestLoadConfigPreservesStringSecretsAndDefaults(t *testing.T) {
 	}
 	if got := bc.GetData().GetRedis().GetWriteTimeout().AsDuration(); got != 3*time.Second {
 		t.Fatalf("data.redis.write_timeout = %v, want 3s", got)
+	}
+}
+
+func TestDatabaseConfigAndReservedPaths(t *testing.T) {
+	// Exercise the defaults even when the parent shell selects a different driver.
+	for _, key := range []string{"SUNO2API_DATABASE_DRIVER", "SUNO2API_REDIS_MODE"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("SUNO2API_STORAGE_LOCAL_DIR", "media path")
+	t.Setenv("SUNO2API_AUTH_SECRET_KEY_FILE", "key path")
+	bc, closeConfig, err := loadConfig("../../configs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeConfig()
+	if bc.GetData().GetDatabase().GetDriver() != "postgres" || bc.GetData().GetRedis().GetMode() != "standalone" {
+		t.Fatal("expected PostgreSQL and standalone Redis defaults")
+	}
+	if bc.GetData().GetStorage().GetLocalDir() != "media path" || bc.GetAuth().GetSecretKeyFile() != "key path" {
+		t.Fatal("reserved path overrides not loaded")
+	}
+
+	for _, tc := range []struct{ name, driver string }{{"explicit", "sqlite"}, {"inferred", ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "configured.db")
+			t.Setenv("SUNO2API_DATABASE_DRIVER", tc.driver)
+			t.Setenv("SUNO2API_DATABASE_SOURCE", path)
+			cfg, closeConfig, err := loadConfig("../../configs")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeConfig()
+			db := cfg.GetData().GetDatabase()
+			if db.GetDriver() != tc.driver || db.GetSource() != path {
+				t.Fatal("database environment overrides not loaded")
+			}
+			if err := migrate(cfg.GetData()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

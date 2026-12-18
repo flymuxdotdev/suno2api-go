@@ -121,7 +121,7 @@ func (r *userRepo) Update(ctx context.Context, id uuid.UUID, c biz.UserChanges) 
 	err := withTx(ctx, r.data.db, func(tx *ent.Tx) error {
 		// Serialise changes that could remove the last super user: two
 		// concurrent demotions must not both see the other one remaining.
-		if _, err := tx.Role.Query().Where(role.IsSuper(true)).ForUpdate().IDs(ctx); err != nil {
+		if _, err := lockRows(r.data.dialect, tx.Role.Query().Where(role.IsSuper(true))).IDs(ctx); err != nil {
 			return err
 		}
 		wasSuper, err := isActiveSuper(ctx, tx, id)

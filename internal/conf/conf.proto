@@ -38,6 +38,7 @@ message Auth {
   // Set the Secure flag on cookies. On wherever the console is served
   // over HTTPS, i.e. everywhere but local development.
   bool cookie_secure = 5;
+  string secret_key_file = 6;
 }
 
 message Server {
@@ -86,14 +87,14 @@ message Server {
 
 message Data {
   message Database {
-    // Driver name; only "postgres" is supported.
+    // postgres or sqlite. If omitted, infer from source.
     string driver = 1;
-    // Postgres DSN, e.g. postgres://user:pass@host:5432/db?sslmode=disable.
+    // Postgres DSN or SQLite file path / URI.
     // Keep credentials out of version control.
     string source = 2;
     // Log every generated statement. Development only.
     bool debug = 3;
-    // Apply pending versioned migrations (internal/data/migrations) on
+    // Apply pending versioned migrations on
     // startup. Convenient for development and single-instance deployments;
     // otherwise run `server migrate` as a separate step.
     bool auto_migrate = 4;
@@ -128,6 +129,10 @@ message Data {
     reserved 7;
     reserved "key_prefix";
   }
+  message Storage {
+    string local_dir = 1;
+  }
   Database database = 1;
   Redis redis = 2;
+  Storage storage = 3;
 }

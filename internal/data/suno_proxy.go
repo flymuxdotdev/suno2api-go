@@ -105,9 +105,8 @@ func (r *sunoProxyRepo) CreateMany(ctx context.Context, inputs []biz.SunoProxyIn
 			}
 		}
 		if in.UpstreamProxyID != nil {
-			upstream, err := tx.SunoProxy.Query().
-				Where(sunoproxy.IDEQ(*in.UpstreamProxyID)).
-				ForUpdate().
+			upstream, err := lockRows(r.data.dialect, tx.SunoProxy.Query().
+				Where(sunoproxy.IDEQ(*in.UpstreamProxyID))).
 				Only(ctx)
 			if err != nil {
 				if ent.IsNotFound(err) {
@@ -177,10 +176,9 @@ func (r *sunoProxyRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoPro
 			return slices.Compare(a[:], b[:])
 		})
 	}
-	lockedRows, err := tx.SunoProxy.Query().
+	lockedRows, err := lockRows(r.data.dialect, tx.SunoProxy.Query().
 		Where(sunoproxy.IDIn(lockIDs...)).
-		Order(sunoproxy.ByID(sql.OrderAsc())).
-		ForUpdate().
+		Order(sunoproxy.ByID(sql.OrderAsc()))).
 		All(ctx)
 	if err != nil {
 		return nil, err
@@ -302,10 +300,9 @@ func (r *sunoProxyRepo) Delete(ctx context.Context, ids []uuid.UUID) (*biz.SunoP
 		return slices.Compare(a[:], b[:])
 	})
 
-	pending, err := tx.SunoProxy.Query().
+	pending, err := lockRows(r.data.dialect, tx.SunoProxy.Query().
 		Where(sunoproxy.IDIn(uniqueIDs...)).
-		Order(sunoproxy.ByID(sql.OrderAsc())).
-		ForUpdate().
+		Order(sunoproxy.ByID(sql.OrderAsc()))).
 		IDs(ctx)
 	if err != nil {
 		return nil, err

@@ -41,13 +41,15 @@ server:
     path: ${METRICS_PATH:/metrics}
 data:
   database:
-    driver: postgres
+    driver: ${DATABASE_DRIVER:postgres}
     source: ${DATABASE_SOURCE:postgres://suno2api:suno2api@127.0.0.1:25432/suno2api?sslmode=disable}
     # Log every SQL statement. Development only.
     debug: ${DATABASE_DEBUG:false}
     # Apply pending migrations on startup (safe with several instances).
     # Turn off to run `server migrate` as a separate deploy step.
     auto_migrate: ${DATABASE_AUTO_MIGRATE:true}
+  storage:
+    local_dir: ${STORAGE_LOCAL_DIR:}
   redis:
     # standalone, sentinel or cluster.
     mode: ${REDIS_MODE:standalone}
@@ -72,6 +74,7 @@ auth:
   # Encrypts secrets stored in the database; the same on every replica.
   # `make run` sets a development value.
   secret_key: ${AUTH_SECRET_KEY:}
+  secret_key_file: ${AUTH_SECRET_KEY_FILE:}
   # true wherever the console is served over HTTPS.
   cookie_secure: ${AUTH_COOKIE_SECURE:false}
   session_cookie_name: ${AUTH_SESSION_COOKIE_NAME:suno2api_session}

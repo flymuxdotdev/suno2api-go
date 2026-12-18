@@ -177,7 +177,8 @@ type Auth struct {
 	SessionCookieName string `protobuf:"bytes,3,opt,name=session_cookie_name,json=sessionCookieName,proto3" json:"session_cookie_name,omitempty"`
 	// Set the Secure flag on cookies. On wherever the console is served
 	// over HTTPS, i.e. everywhere but local development.
-	CookieSecure  bool `protobuf:"varint,5,opt,name=cookie_secure,json=cookieSecure,proto3" json:"cookie_secure,omitempty"`
+	CookieSecure  bool   `protobuf:"varint,5,opt,name=cookie_secure,json=cookieSecure,proto3" json:"cookie_secure,omitempty"`
+	SecretKeyFile string `protobuf:"bytes,6,opt,name=secret_key_file,json=secretKeyFile,proto3" json:"secret_key_file,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -231,6 +232,13 @@ func (x *Auth) GetCookieSecure() bool {
 		return x.CookieSecure
 	}
 	return false
+}
+
+func (x *Auth) GetSecretKeyFile() string {
+	if x != nil {
+		return x.SecretKeyFile
+	}
+	return ""
 }
 
 type Server struct {
@@ -297,6 +305,7 @@ type Data struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Database      *Data_Database         `protobuf:"bytes,1,opt,name=database,proto3" json:"database,omitempty"`
 	Redis         *Data_Redis            `protobuf:"bytes,2,opt,name=redis,proto3" json:"redis,omitempty"`
+	Storage       *Data_Storage          `protobuf:"bytes,3,opt,name=storage,proto3" json:"storage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -341,6 +350,13 @@ func (x *Data) GetDatabase() *Data_Database {
 func (x *Data) GetRedis() *Data_Redis {
 	if x != nil {
 		return x.Redis
+	}
+	return nil
+}
+
+func (x *Data) GetStorage() *Data_Storage {
+	if x != nil {
+		return x.Storage
 	}
 	return nil
 }
@@ -561,14 +577,14 @@ func (x *Server_Worker) GetFileConcurrency() int32 {
 
 type Data_Database struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Driver name; only "postgres" is supported.
+	// postgres or sqlite. If omitted, infer from source.
 	Driver string `protobuf:"bytes,1,opt,name=driver,proto3" json:"driver,omitempty"`
-	// Postgres DSN, e.g. postgres://user:pass@host:5432/db?sslmode=disable.
+	// Postgres DSN or SQLite file path / URI.
 	// Keep credentials out of version control.
 	Source string `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
 	// Log every generated statement. Development only.
 	Debug bool `protobuf:"varint,3,opt,name=debug,proto3" json:"debug,omitempty"`
-	// Apply pending versioned migrations (internal/data/migrations) on
+	// Apply pending versioned migrations on
 	// startup. Convenient for development and single-instance deployments;
 	// otherwise run `server migrate` as a separate step.
 	AutoMigrate   bool `protobuf:"varint,4,opt,name=auto_migrate,json=autoMigrate,proto3" json:"auto_migrate,omitempty"`
@@ -793,6 +809,50 @@ func (x *Data_Redis) GetWriteTimeout() *durationpb.Duration {
 	return nil
 }
 
+type Data_Storage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	LocalDir      string                 `protobuf:"bytes,1,opt,name=local_dir,json=localDir,proto3" json:"local_dir,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Data_Storage) Reset() {
+	*x = Data_Storage{}
+	mi := &file_conf_conf_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Data_Storage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Data_Storage) ProtoMessage() {}
+
+func (x *Data_Storage) ProtoReflect() protoreflect.Message {
+	mi := &file_conf_conf_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Data_Storage.ProtoReflect.Descriptor instead.
+func (*Data_Storage) Descriptor() ([]byte, []int) {
+	return file_conf_conf_proto_rawDescGZIP(), []int{4, 2}
+}
+
+func (x *Data_Storage) GetLocalDir() string {
+	if x != nil {
+		return x.LocalDir
+	}
+	return ""
+}
+
 var File_conf_conf_proto protoreflect.FileDescriptor
 
 const file_conf_conf_proto_rawDesc = "" +
@@ -809,12 +869,13 @@ const file_conf_conf_proto_rawDesc = "" +
 	"githubRepo\x12!\n" +
 	"\fgithub_token\x18\x02 \x01(\tR\vgithubToken\x12\x1b\n" +
 	"\tproxy_url\x18\x03 \x01(\tR\bproxyUrl\x12.\n" +
-	"\x13self_update_enabled\x18\x04 \x01(\bR\x11selfUpdateEnabled\"z\n" +
+	"\x13self_update_enabled\x18\x04 \x01(\bR\x11selfUpdateEnabled\"\xa2\x01\n" +
 	"\x04Auth\x12\x1d\n" +
 	"\n" +
 	"secret_key\x18\x01 \x01(\tR\tsecretKey\x12.\n" +
 	"\x13session_cookie_name\x18\x03 \x01(\tR\x11sessionCookieName\x12#\n" +
-	"\rcookie_secure\x18\x05 \x01(\bR\fcookieSecure\"\xc4\x04\n" +
+	"\rcookie_secure\x18\x05 \x01(\bR\fcookieSecure\x12&\n" +
+	"\x0fsecret_key_file\x18\x06 \x01(\tR\rsecretKeyFile\"\xc4\x04\n" +
 	"\x06Server\x12+\n" +
 	"\x04http\x18\x01 \x01(\v2\x17.kratos.api.Server.HTTPR\x04http\x121\n" +
 	"\x06worker\x18\x04 \x01(\v2\x19.kratos.api.Server.WorkerR\x06worker\x124\n" +
@@ -832,10 +893,11 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12 \n" +
 	"\vconcurrency\x18\x02 \x01(\x05R\vconcurrency\x12D\n" +
 	"\x10shutdown_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x0fshutdownTimeout\x12)\n" +
-	"\x10file_concurrency\x18\x04 \x01(\x05R\x0ffileConcurrencyJ\x04\b\x02\x10\x03R\x04grpc\"\xe5\x05\n" +
+	"\x10file_concurrency\x18\x04 \x01(\x05R\x0ffileConcurrencyJ\x04\b\x02\x10\x03R\x04grpc\"\xc1\x06\n" +
 	"\x04Data\x125\n" +
 	"\bdatabase\x18\x01 \x01(\v2\x19.kratos.api.Data.DatabaseR\bdatabase\x12,\n" +
-	"\x05redis\x18\x02 \x01(\v2\x16.kratos.api.Data.RedisR\x05redis\x1as\n" +
+	"\x05redis\x18\x02 \x01(\v2\x16.kratos.api.Data.RedisR\x05redis\x122\n" +
+	"\astorage\x18\x03 \x01(\v2\x18.kratos.api.Data.StorageR\astorage\x1as\n" +
 	"\bDatabase\x12\x16\n" +
 	"\x06driver\x18\x01 \x01(\tR\x06driver\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x14\n" +
@@ -858,7 +920,9 @@ const file_conf_conf_proto_rawDesc = "" +
 	"\fdial_timeout\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\vdialTimeout\x12<\n" +
 	"\fread_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\vreadTimeout\x12>\n" +
 	"\rwrite_timeout\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\fwriteTimeoutJ\x04\b\a\x10\bR\n" +
-	"key_prefixB8Z6github.com/flymuxdotdev/suno2api-go/internal/conf;confb\x06proto3"
+	"key_prefix\x1a&\n" +
+	"\aStorage\x12\x1b\n" +
+	"\tlocal_dir\x18\x01 \x01(\tR\blocalDirB8Z6github.com/flymuxdotdev/suno2api-go/internal/conf;confb\x06proto3"
 
 var (
 	file_conf_conf_proto_rawDescOnce sync.Once
@@ -872,7 +936,7 @@ func file_conf_conf_proto_rawDescGZIP() []byte {
 	return file_conf_conf_proto_rawDescData
 }
 
-var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_conf_conf_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_conf_conf_proto_goTypes = []any{
 	(*Bootstrap)(nil),           // 0: kratos.api.Bootstrap
 	(*Update)(nil),              // 1: kratos.api.Update
@@ -884,7 +948,8 @@ var file_conf_conf_proto_goTypes = []any{
 	(*Server_Worker)(nil),       // 7: kratos.api.Server.Worker
 	(*Data_Database)(nil),       // 8: kratos.api.Data.Database
 	(*Data_Redis)(nil),          // 9: kratos.api.Data.Redis
-	(*durationpb.Duration)(nil), // 10: google.protobuf.Duration
+	(*Data_Storage)(nil),        // 10: kratos.api.Data.Storage
+	(*durationpb.Duration)(nil), // 11: google.protobuf.Duration
 }
 var file_conf_conf_proto_depIdxs = []int32{
 	3,  // 0: kratos.api.Bootstrap.server:type_name -> kratos.api.Server
@@ -896,16 +961,17 @@ var file_conf_conf_proto_depIdxs = []int32{
 	6,  // 6: kratos.api.Server.metrics:type_name -> kratos.api.Server.Metrics
 	8,  // 7: kratos.api.Data.database:type_name -> kratos.api.Data.Database
 	9,  // 8: kratos.api.Data.redis:type_name -> kratos.api.Data.Redis
-	10, // 9: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
-	10, // 10: kratos.api.Server.Worker.shutdown_timeout:type_name -> google.protobuf.Duration
-	10, // 11: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
-	10, // 12: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
-	10, // 13: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	10, // 9: kratos.api.Data.storage:type_name -> kratos.api.Data.Storage
+	11, // 10: kratos.api.Server.HTTP.timeout:type_name -> google.protobuf.Duration
+	11, // 11: kratos.api.Server.Worker.shutdown_timeout:type_name -> google.protobuf.Duration
+	11, // 12: kratos.api.Data.Redis.dial_timeout:type_name -> google.protobuf.Duration
+	11, // 13: kratos.api.Data.Redis.read_timeout:type_name -> google.protobuf.Duration
+	11, // 14: kratos.api.Data.Redis.write_timeout:type_name -> google.protobuf.Duration
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_conf_conf_proto_init() }
@@ -919,7 +985,7 @@ func file_conf_conf_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_conf_conf_proto_rawDesc), len(file_conf_conf_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
