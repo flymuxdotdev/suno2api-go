@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -104,6 +105,22 @@ func buildCoreCases(st *probeState) []probeCase {
 				}
 				st.instrumentalClipID = task.Clips[0].ID
 				return fmt.Sprintf("task=%s clips=%d inst_clip=%s", task.ID[:8], len(task.Clips), task.Clips[0].ID[:8]), nil
+			},
+		},
+		{
+			Suite: "core", Name: "audio_create_v61", Endpoint: "POST /v0/audio (model=v6.1 / chirp-junco)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				return runModelProbe(ctx, c, st, "v6.1", "Probe v6.1 Track",
+					"bright indie synth pop, clean bassline, crisp percussion",
+					[]string{"v6.1", "chirp-junco"})
+			},
+		},
+		{
+			Suite: "core", Name: "audio_create_v61_wild", Endpoint: "POST /v0/audio (model=v6.1-wild / chirp-junco-wild)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				return runModelProbe(ctx, c, st, "v6.1-wild", "Probe v6.1-wild Track",
+					"experimental electro jazz fusion, expressive analog synth",
+					[]string{"v6.1-wild", "chirp-junco-wild", "v6.1", "chirp-junco"})
 			},
 		},
 		{
@@ -211,6 +228,52 @@ func submitAndPoll(ctx context.Context, c *probeClient, path string, body any, t
 		return nil, fmt.Errorf("empty task id: %s", compactBody(resp.Body))
 	}
 	return c.pollTask(ctx, taskID, timeout)
+}
+
+func runModelProbe(ctx context.Context, c *probeClient, st *probeState, model, title, style string, acceptedModels []string) (string, error) {
+	body := map[string]any{
+		"title":        title,
+		"style":        style,
+		"instrumental": true,
+		"duration":     20,
+		"model":        model,
+	}
+	task, err := submitAndPoll(ctx, c, "/v0/audio", body, st.taskTimeout)
+	if err != nil {
+		return "", err
+	}
+	if len(task.Clips) == 0 || task.Clips[0].AudioURL == nil {
+		return "", fmt.Errorf("model %s task %s missing clips/audio_url", model, task.ID)
+	}
+	first := task.Clips[0]
+	media, err := c.verifyAudioURL(ctx, *first.AudioURL)
+	if err != nil {
+		return "", err
+	}
+	gotModel := ""
+	if first.Metadata.Model != nil {
+		gotModel = strings.TrimSpace(*first.Metadata.Model)
+	}
+	if !matchesAcceptedModel(gotModel, acceptedModels) {
+		return "", fmt.Errorf("requested model %q but clip %s reported metadata.model=%q (accepted=%v)", model, first.ID, gotModel, acceptedModels)
+	}
+	if st.secondClipID == "" {
+		st.secondClipID = first.ID
+	}
+	return fmt.Sprintf("task=%s clips=%d clip=%s model=%s %s", shortID(task.ID), len(task.Clips), shortID(first.ID), gotModel, media), nil
+}
+
+func matchesAcceptedModel(got string, accepted []string) bool {
+	g := strings.ToLower(strings.TrimSpace(got))
+	if g == "" {
+		return false
+	}
+	for _, want := range accepted {
+		if g == strings.ToLower(strings.TrimSpace(want)) {
+			return true
+		}
+	}
+	return false
 }
 
 func pollWAVDownload(ctx context.Context, c *probeClient, clipID string, timeout time.Duration) (wavInfo string, firstMs int64, cacheMs int64, err error) {

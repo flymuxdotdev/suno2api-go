@@ -518,25 +518,20 @@ func buildFreeReadOnlyCases(st *probeState) []probeCase {
 				if clipID == "" {
 					return "", errSkipCase("no --clip-id and core suite did not run")
 				}
-				resp, err := c.do(ctx, http.MethodGet, "/v0/audio/"+clipID+"/waveform", nil, nil)
+				return probeWaveform(ctx, c, clipID)
+			},
+		},
+		{
+			Suite: "free", Name: "audio_waveform_external", Endpoint: "GET /v0/audio/{ext_id}/waveform",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.externalClipID == "" {
+					return "", errSkipCase("no --external-clip-id supplied")
+				}
+				detail, err := probeWaveform(ctx, c, st.externalClipID)
 				if err != nil {
 					return "", err
 				}
-				if resp.Status != http.StatusOK {
-					return "", fmt.Errorf("HTTP %d: %s", resp.Status, compactBody(resp.Body))
-				}
-				var out struct {
-					AudioID  string    `json:"audio_id"`
-					Status   string    `json:"status"`
-					Waveform []float64 `json:"waveform"`
-				}
-				if err := json.Unmarshal(resp.Body, &out); err != nil {
-					return "", err
-				}
-				if out.AudioID != clipID || out.Status != "complete" || len(out.Waveform) == 0 {
-					return "", fmt.Errorf("unexpected waveform response: status=%s len=%d", out.Status, len(out.Waveform))
-				}
-				return fmt.Sprintf("status=%s points=%d", out.Status, len(out.Waveform)), nil
+				return fmt.Sprintf("ext=%s %s", shortID(st.externalClipID), detail), nil
 			},
 		},
 		{
@@ -665,4 +660,26 @@ func buildFreeReadOnlyCases(st *probeState) []probeCase {
 			},
 		},
 	}
+}
+
+func probeWaveform(ctx context.Context, c *probeClient, clipID string) (string, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/v0/audio/"+clipID+"/waveform", nil, nil)
+	if err != nil {
+		return "", err
+	}
+	if resp.Status != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d: %s", resp.Status, compactBody(resp.Body))
+	}
+	var out struct {
+		AudioID  string    `json:"audio_id"`
+		Status   string    `json:"status"`
+		Waveform []float64 `json:"waveform"`
+	}
+	if err := json.Unmarshal(resp.Body, &out); err != nil {
+		return "", err
+	}
+	if out.AudioID != clipID || out.Status != "complete" || len(out.Waveform) == 0 {
+		return "", fmt.Errorf("unexpected waveform response: status=%s len=%d", out.Status, len(out.Waveform))
+	}
+	return fmt.Sprintf("status=%s points=%d", out.Status, len(out.Waveform)), nil
 }

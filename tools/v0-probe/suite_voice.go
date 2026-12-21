@@ -65,6 +65,46 @@ func buildVoiceCases(st *probeState) []probeCase {
 			},
 		},
 		{
+			Suite: "voice", Name: "voice_from_audio_external_migrate", Endpoint: "POST /v0/voices/from-audio (ext_id migrate)",
+			Run: func(ctx context.Context, c *probeClient) (string, error) {
+				if st.externalClipID == "" {
+					return "", errSkipCase("no --external-clip-id supplied")
+				}
+				task, err := submitAndPoll(ctx, c, "/v0/voices/from-audio", map[string]any{
+					"audio_id":      st.externalClipID,
+					"name":          "Probe External Clip Voice",
+					"description":   "Voice extracted via cross-account migration probe",
+					"style":         "indie pop, warm vocal",
+					"vocal_start_s": 0.0,
+					"vocal_end_s":   30.0,
+				}, st.taskTimeout)
+				if err != nil {
+					return "", err
+				}
+				if task.Voice == nil || task.Voice.ID == "" {
+					return "", fmt.Errorf("voice_from_audio_external task %s missing voice result", task.ID)
+				}
+				if task.Voice.Source != "generated_clip" || task.Voice.Status != "ready" {
+					return "", fmt.Errorf("unexpected voice result: source=%q status=%q", task.Voice.Source, task.Voice.Status)
+				}
+				resp, err := c.do(ctx, http.MethodGet, "/v0/voices/"+task.Voice.ID, nil, nil)
+				if err != nil {
+					return "", fmt.Errorf("GET /v0/voices/%s: %w", task.Voice.ID, err)
+				}
+				if resp.Status != http.StatusOK {
+					return "", fmt.Errorf("GET /v0/voices/%s HTTP %d: %s", task.Voice.ID, resp.Status, compactBody(resp.Body))
+				}
+				var got v0VoiceResp
+				if err := json.Unmarshal(resp.Body, &got); err != nil {
+					return "", fmt.Errorf("decode voice: %w", err)
+				}
+				if got.ID != task.Voice.ID || got.Source != "generated_clip" || got.Status != "ready" {
+					return "", fmt.Errorf("GET /v0/voices/%s mismatch: %+v", task.Voice.ID, got)
+				}
+				return fmt.Sprintf("ext=%s task=%s voice=%s source=%s", shortID(st.externalClipID), shortID(task.ID), shortID(task.Voice.ID), got.Source), nil
+			},
+		},
+		{
 			Suite: "voice", Name: "voice_get", Endpoint: "GET /v0/voices/{id}",
 			Run: func(ctx context.Context, c *probeClient) (string, error) {
 				if st.voiceID == "" {
