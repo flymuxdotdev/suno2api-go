@@ -68,8 +68,8 @@ func (SunoAccount) Indexes() []ent.Index {
 func (SunoAccount) Annotations() []schema.Annotation {
 	return []schema.Annotation{
 		entsql.Annotation{Checks: map[string]string{
-			"suno_account_auth_type": "auth_type = 'oauth'",
-			"suno_account_status":    "status IN ('active', 'disabled', 'error')",
+			"suno_account_auth_type":       "auth_type = 'oauth'",
+			"suno_account_status":          "status IN ('active', 'disabled', 'error')",
 			"suno_account_tier":            "tier IN ('free', 'pro', 'premier')",
 			"suno_account_weight":          "weight >= 1",
 			"suno_account_max_concurrency": "max_concurrency >= 0",

@@ -179,16 +179,6 @@ export function useAccountPool() {
   })
 }
 
-/** The upstream Suno account list from the backend. */
-export function useAccounts() {
-  return useQuery({
-    queryKey: KEY,
-    queryFn: fetchAccountPool,
-    refetchInterval: REFRESH_MS,
-    select: (pool) => pool.accounts,
-  })
-}
-
 /** Runs an action on one or more accounts. */
 export function useAccountAction() {
   const { t } = useTranslation()

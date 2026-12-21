@@ -10,9 +10,6 @@ export type GroupDispatch = 'inherit' | 'priority' | 'balanced'
 /** Which priority number goes first; inherit uses the global setting. */
 export type GroupPriorityOrder = 'inherit' | 'high' | 'low'
 
-/** Allowed account plan tiers a group may restrict scheduling to. */
-export type GroupTier = 'free' | 'pro' | 'premier' | 'platinum' | 'paid'
-
 export type Group = {
   id: string
   name: string

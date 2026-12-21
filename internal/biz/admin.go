@@ -398,16 +398,16 @@ func joinSorted(s []string) string {
 
 // SettingUsecase holds the runtime-editable settings.
 type SettingUsecase struct {
-	settings            SettingRepo
-	roles               RoleRepo
-	box                 *secure.Box
-	oidc                OIDCProvider
-	captcha             CaptchaProvider
-	storageTester       ObjectStorageTester
-	mailTester          MailTester
-	voiceFactory        VoiceClonerFactory
-	tuningStore         *SunoTuningStore
-	modelMappingStore   *SunoModelMappingStore
+	settings             SettingRepo
+	roles                RoleRepo
+	box                  *secure.Box
+	oidc                 OIDCProvider
+	captcha              CaptchaProvider
+	storageTester        ObjectStorageTester
+	mailTester           MailTester
+	voiceFactory         VoiceClonerFactory
+	tuningStore          *SunoTuningStore
+	modelMappingStore    *SunoModelMappingStore
 	localStorageDir      string
 	onAuthSettingsSaved  func()
 	onObjectStorageSaved func()

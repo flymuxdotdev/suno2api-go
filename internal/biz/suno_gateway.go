@@ -326,23 +326,23 @@ const (
 // SunoGatewayUsecase authenticates client API keys, schedules upstream accounts
 // by capability and resource affinity, handles failover, and logs usage.
 type SunoGatewayUsecase struct {
-	keys               *SunoAPIKeyUsecase
-	keyRepo            SunoAPIKeyRepo
-	accounts           SunoAccountRepo
-	state              SunoAccountStateRepo
-	resources          SunoResourceRepo
-	logs               SunoUsageLogRepo
-	tokens             SunoTokenProvider
-	proxies            SunoProxyResolver
-	pipeline           *SunoClipPipelineUsecase
-	drivers            map[string]SunoDriver
-	voices             *SunoVoiceUsecase
-	groups             SunoGroupRepo
-	audio              AudioConverter
-	files              *SunoFileUsecase
-	fileWaitWindow     time.Duration
-	wavSem             chan struct{}
-	tuning             SunoTuning
+	keys                     *SunoAPIKeyUsecase
+	keyRepo                  SunoAPIKeyRepo
+	accounts                 SunoAccountRepo
+	state                    SunoAccountStateRepo
+	resources                SunoResourceRepo
+	logs                     SunoUsageLogRepo
+	tokens                   SunoTokenProvider
+	proxies                  SunoProxyResolver
+	pipeline                 *SunoClipPipelineUsecase
+	drivers                  map[string]SunoDriver
+	voices                   *SunoVoiceUsecase
+	groups                   SunoGroupRepo
+	audio                    AudioConverter
+	files                    *SunoFileUsecase
+	fileWaitWindow           time.Duration
+	wavSem                   chan struct{}
+	tuning                   SunoTuning
 	tuningSource             SunoTuningSource
 	modelMappingSource       SunoModelMappingSource
 	migrateCoverPollInterval time.Duration

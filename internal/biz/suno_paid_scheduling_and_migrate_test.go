@@ -26,8 +26,8 @@ type spyBillingTokenProvider struct {
 func newSpyBillingTokenProvider(base *fakeTokenProvider) *spyBillingTokenProvider {
 	return &spyBillingTokenProvider{
 		fakeTokenProvider: base,
-		refreshCh:             make(chan uuid.UUID, 16),
-		refreshResult:         map[uuid.UUID]*SunoAccount{},
+		refreshCh:         make(chan uuid.UUID, 16),
+		refreshResult:     map[uuid.UUID]*SunoAccount{},
 	}
 }
 

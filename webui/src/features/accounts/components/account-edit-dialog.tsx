@@ -188,7 +188,10 @@ function EditForm({
           )}
         >
           <Select value={tier} onValueChange={(v) => setTier(v as typeof tier)}>
-            <SelectTrigger className='w-full font-mono text-xs' aria-label={t('Plan tier')}>
+            <SelectTrigger
+              className='w-full font-mono text-xs'
+              aria-label={t('Plan tier')}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

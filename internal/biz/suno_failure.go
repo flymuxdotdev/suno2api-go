@@ -103,10 +103,10 @@ type SunoFailoverError struct {
 }
 
 const (
-	rateLimitRetryAfterMin       = 5 * time.Second
-	rateLimitJitterBaseFloor     = 2 * time.Second
-	rateLimitJitterMinSpan       = 6 * time.Second
-	rateLimitJitterRatio         = 0.30
+	rateLimitRetryAfterMin   = 5 * time.Second
+	rateLimitJitterBaseFloor = 2 * time.Second
+	rateLimitJitterMinSpan   = 6 * time.Second
+	rateLimitJitterRatio     = 0.30
 )
 
 // rateLimitCooldownJitterBounds computes the [min, max] cooldown duration for

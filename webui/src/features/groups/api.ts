@@ -48,15 +48,6 @@ export function useGroupPool() {
   })
 }
 
-/** Every account group from the backend, with account and key counts. */
-export function useGroups() {
-  return useQuery({
-    queryKey: KEY,
-    queryFn: fetchGroupPool,
-    select: (pool) => pool.groups,
-  })
-}
-
 /** The groups as choices for the accounts and API key forms. */
 export function useGroupOptions() {
   const can = useCan()

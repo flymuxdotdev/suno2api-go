@@ -36,12 +36,6 @@ vi.mock('./api', () => ({
     isFetching: false,
     refetch: vi.fn(),
   }),
-  useGroups: () => ({
-    data: sampleGroups,
-    isPending: false,
-    isFetching: false,
-    refetch: vi.fn(),
-  }),
   useDeleteGroups: () => ({ mutate: vi.fn(), isPending: false }),
   useCreateGroup: () => ({ mutate: vi.fn(), isPending: false }),
   useUpdateGroup: () => ({ mutate: vi.fn(), isPending: false }),

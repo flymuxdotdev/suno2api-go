@@ -66,6 +66,7 @@ describe('GroupFormDialog', () => {
           dispatch: 'inherit',
           priorityOrder: 'inherit',
           models: ['v6', 'custom-future-v7'],
+          allowedTiers: [],
         },
       },
       expect.any(Object)
