@@ -204,11 +204,6 @@ func (w *dbWorker) execute(j *biz.BackgroundJob) (err error) {
 	}()
 	ctx, cancel := context.WithCancel(w.work)
 	defer cancel()
-	remove, err := w.jobs.Track(ctx, j, cancel)
-	if err != nil {
-		return err
-	}
-	defer remove()
 	done := make(chan struct{})
 	go func(ctx context.Context) { defer close(done); w.heartbeat(ctx, j, cancel) }(ctx)
 	defer func() { cancel(); <-done }()
@@ -216,11 +211,7 @@ func (w *dbWorker) execute(j *biz.BackgroundJob) (err error) {
 	t := asynq.NewTask(j.Type, j.Payload)
 	cause := errors.New("worker lease expired")
 	if !j.Finalizing {
-		deadline := time.Now().Add(j.Timeout)
-		if !j.Deadline.IsZero() && j.Deadline.Before(deadline) {
-			deadline = j.Deadline
-		}
-		hctx, stop := context.WithDeadline(ctx, deadline)
+		hctx, stop := context.WithTimeout(ctx, j.Timeout)
 		defer stop()
 		cause = hctx.Err()
 		if cause == nil {
@@ -233,7 +224,7 @@ func (w *dbWorker) execute(j *biz.BackgroundJob) (err error) {
 		if cause == nil {
 			return w.jobs.Complete(ctx, j)
 		}
-		if !errors.Is(cause, asynq.SkipRetry) && j.Attempts <= j.MaxRetries && (j.Deadline.IsZero() || time.Now().Before(j.Deadline)) {
+		if !errors.Is(cause, asynq.SkipRetry) && j.Attempts <= j.MaxRetries {
 			return w.jobs.Retry(ctx, j, retryDelay(j.Attempts-1, cause, t), jobFailure(cause))
 		}
 		ok, err := w.jobs.Finalize(ctx, j, jobFailure(cause))

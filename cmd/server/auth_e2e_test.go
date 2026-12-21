@@ -213,7 +213,7 @@ func TestSQLiteNoRedisRestart(t *testing.T) {
 	t.Setenv("SUNO2API_DATABASE_SOURCE", filepath.Join(t.TempDir(), "server.db"))
 	t.Setenv("SUNO2API_AUTH_SECRET_KEY", strings.Repeat("s", 32))
 	t.Setenv("SUNO2API_AUTH_COOKIE_SECURE", "false")
-	bc, closeConfig, err := loadConfig("../../configs")
+	bc, _, closeConfig, err := loadBootstrapConfig("../../configs", "")
 	if err != nil {
 		t.Fatal(err)
 	}

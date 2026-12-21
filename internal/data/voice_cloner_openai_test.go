@@ -75,9 +75,9 @@ func TestOpenAICompatibleURLNormalization(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		norm, err := normalizeOpenAIVoiceBaseURL(tc.raw)
+		norm, err := validateVoiceProviderBaseURL(tc.raw, true)
 		if err != nil {
-			t.Fatalf("normalizeOpenAIVoiceBaseURL(%q): %v", tc.raw, err)
+			t.Fatalf("validateVoiceProviderBaseURL(%q): %v", tc.raw, err)
 		}
 		if got := openaiSpeechURL(norm); got != tc.wantSpeech {
 			t.Errorf("speechURL(%q) = %q, want %q", tc.raw, got, tc.wantSpeech)
@@ -88,8 +88,8 @@ func TestOpenAICompatibleURLNormalization(t *testing.T) {
 	}
 
 	for _, bad := range []string{"", "ftp://127.0.0.1:8080/v1", "http://user:pass@127.0.0.1:8080/v1", "http://127.0.0.1:8080/v1?x=1", "http://127.0.0.1:8080/v1#frag"} {
-		if _, err := normalizeOpenAIVoiceBaseURL(bad); err == nil {
-			t.Errorf("normalizeOpenAIVoiceBaseURL(%q) succeeded, want error", bad)
+		if _, err := validateVoiceProviderBaseURL(bad, true); err == nil {
+			t.Errorf("validateVoiceProviderBaseURL(%q) succeeded, want error", bad)
 		}
 	}
 }

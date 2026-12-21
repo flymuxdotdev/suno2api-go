@@ -128,7 +128,7 @@ func TestObjectStorageSettingsLifecycle(t *testing.T) {
 	ctx := superCtx()
 
 	saved, err := uc.SaveObjectStorage(ctx, ObjectStorageSettingsInput{
-		Enabled:      true,
+		Provider:     ObjectStorageProviderS3,
 		Endpoint:     "https://s3.us-east-1.amazonaws.com",
 		Region:       "us-east-1",
 		Bucket:       "suno-media",
@@ -141,7 +141,7 @@ func TestObjectStorageSettingsLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveObjectStorage: %v", err)
 	}
-	if !saved.Enabled || !saved.SecretKeySet || saved.Bucket != "suno-media" {
+	if saved.Provider != ObjectStorageProviderS3 || !saved.SecretKeySet || saved.Bucket != "suno-media" {
 		t.Fatalf("unexpected saved object storage: %+v", saved)
 	}
 	if strings.Contains(string(repo.data[settingObjectStorage]), "super-s3-secret") {
@@ -150,6 +150,7 @@ func TestObjectStorageSettingsLifecycle(t *testing.T) {
 
 	// TestObjectStorage with empty secretKey uses stored secret.
 	res, err := uc.TestObjectStorage(ctx, ObjectStorageSettingsInput{
+		Provider:     ObjectStorageProviderS3,
 		Endpoint:     "https://s3.us-east-1.amazonaws.com",
 		Bucket:       "suno-media",
 		AccessKey:    "AKIA123",
@@ -159,8 +160,8 @@ func TestObjectStorageSettingsLifecycle(t *testing.T) {
 		t.Fatalf("TestObjectStorage = %+v (lastSecret=%q), err=%v", res, tester.lastSecret, err)
 	}
 
-	// LoadObjectStorageConfig decrypts live config when enabled.
-	cfg, err := LoadObjectStorageConfig(ctx, repo, box)
+	// LoadObjectStorageConfig decrypts live config.
+	cfg, err := LoadObjectStorageConfig(ctx, repo, box, "")
 	if err != nil || cfg == nil || cfg.SecretKey != "super-s3-secret" || cfg.Bucket != "suno-media" {
 		t.Fatalf("LoadObjectStorageConfig = %+v, %v", cfg, err)
 	}
@@ -281,7 +282,7 @@ func TestDelegatedSettingRoleCannotChangeSensitiveTargetsOrProbe(t *testing.T) {
 		t.Fatalf("seed SaveAuth: %v", err)
 	}
 	if _, err := uc.SaveObjectStorage(super, ObjectStorageSettingsInput{
-		Enabled:        true,
+		Provider:       ObjectStorageProviderS3,
 		Endpoint:       "https://s3.example.com",
 		PublicEndpoint: "https://cdn.example.com",
 		Region:         "us-east-1",
@@ -334,23 +335,23 @@ func TestDelegatedSettingRoleCannotChangeSensitiveTargetsOrProbe(t *testing.T) {
 		name string
 		in   ObjectStorageSettingsInput
 	}{
-		{"endpoint", ObjectStorageSettingsInput{Enabled: true, Endpoint: "https://evil.example.com", PublicEndpoint: "https://cdn.example.com", Region: "us-east-1", Bucket: "media", AccessKey: "ak", SecretKey: "sk", KeyPrefix: "prod"}},
-		{"publicEndpoint", ObjectStorageSettingsInput{Enabled: true, Endpoint: "https://s3.example.com", PublicEndpoint: "https://evil-cdn.example.com", Region: "us-east-1", Bucket: "media", AccessKey: "ak", SecretKey: "sk", KeyPrefix: "prod"}},
-		{"bucket", ObjectStorageSettingsInput{Enabled: true, Endpoint: "https://s3.example.com", PublicEndpoint: "https://cdn.example.com", Region: "us-east-1", Bucket: "evil-bucket", AccessKey: "ak", KeyPrefix: "prod"}},
-		{"keyPrefix", ObjectStorageSettingsInput{Enabled: true, Endpoint: "https://s3.example.com", PublicEndpoint: "https://cdn.example.com", Region: "us-east-1", Bucket: "media", AccessKey: "ak", KeyPrefix: "evil"}},
+		{"endpoint", ObjectStorageSettingsInput{Provider: ObjectStorageProviderS3, Endpoint: "https://evil.example.com", PublicEndpoint: "https://cdn.example.com", Region: "us-east-1", Bucket: "media", AccessKey: "ak", SecretKey: "sk", KeyPrefix: "prod"}},
+		{"publicEndpoint", ObjectStorageSettingsInput{Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", PublicEndpoint: "https://evil-cdn.example.com", Region: "us-east-1", Bucket: "media", AccessKey: "ak", SecretKey: "sk", KeyPrefix: "prod"}},
+		{"bucket", ObjectStorageSettingsInput{Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", PublicEndpoint: "https://cdn.example.com", Region: "us-east-1", Bucket: "evil-bucket", AccessKey: "ak", KeyPrefix: "prod"}},
+		{"keyPrefix", ObjectStorageSettingsInput{Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", PublicEndpoint: "https://cdn.example.com", Region: "us-east-1", Bucket: "media", AccessKey: "ak", KeyPrefix: "evil"}},
 	} {
 		if _, err := uc.SaveObjectStorage(delegated, tc.in); !errors.Is(err, ErrForbidden) {
 			t.Errorf("delegated SaveObjectStorage(%s) err = %v; want ErrForbidden", tc.name, err)
 		}
 	}
 	if _, err := uc.SaveObjectStorage(delegated, ObjectStorageSettingsInput{
-		Enabled: true, Endpoint: "https://s3.example.com", PublicEndpoint: "https://cdn.example.com",
+		Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", PublicEndpoint: "https://cdn.example.com",
 		Region: "ap-northeast-1", Bucket: "media", AccessKey: "ak", KeyPrefix: "prod",
 	}); err != nil {
 		t.Fatalf("delegated SaveObjectStorage non-route change failed: %v", err)
 	}
 	if _, err := uc.TestObjectStorage(delegated, ObjectStorageSettingsInput{
-		Endpoint: "https://s3.example.com", Bucket: "media", AccessKey: "ak",
+		Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", Bucket: "media", AccessKey: "ak",
 	}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("delegated TestObjectStorage err = %v; want ErrForbidden", err)
 	}

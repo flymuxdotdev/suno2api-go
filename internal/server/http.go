@@ -2,11 +2,9 @@ package server
 
 import (
 	"context"
-	"net"
 	stdhttp "net/http"
 	"net/netip"
 	"net/url"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -51,38 +49,8 @@ const (
 		"frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 )
 
-func isMediaRequestPath(r *stdhttp.Request) bool {
-	if r.URL.Path == "/media" || strings.HasPrefix(r.URL.Path, "/media/") {
-		return true
-	}
-	raw := rawHTTPPath(r)
-	if raw == "/media" || strings.HasPrefix(raw, "/media/") {
-		return true
-	}
-	lowerRaw := strings.ToLower(raw)
-	if strings.HasPrefix(lowerRaw, "/media%2f") || strings.HasPrefix(lowerRaw, "/%6dedia") {
-		return true
-	}
-	if decoded, err := url.PathUnescape(raw); err == nil {
-		if decoded == "/media" || strings.HasPrefix(decoded, "/media/") {
-			return true
-		}
-	}
-	return false
-}
-
-func rawHTTPPath(r *stdhttp.Request) string {
-	if r.RequestURI != "" && strings.HasPrefix(r.RequestURI, "/") {
-		p := r.RequestURI
-		if i := strings.IndexAny(p, "?#"); i >= 0 {
-			p = p[:i]
-		}
-		return p
-	}
-	if r.URL.RawPath != "" {
-		return r.URL.RawPath
-	}
-	return r.URL.Path
+func isMediaPath(p string) bool {
+	return p == "/media" || strings.HasPrefix(p, "/media/")
 }
 
 func isControlPlaneOperation(_ context.Context, operation string) bool {
@@ -98,7 +66,7 @@ func securityHeaders(cookieSecure bool) http.FilterFunc {
 			hdr.Set("X-Frame-Options", "DENY")
 			hdr.Set("Referrer-Policy", "no-referrer")
 			switch {
-			case isMediaRequestPath(r):
+			case isMediaPath(r.URL.Path):
 				hdr.Set("Content-Security-Policy", mediaCSP)
 			case isDataPlanePath(r.URL.Path) || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/"):
 				hdr.Set("Content-Security-Policy", apiCSP)
@@ -131,158 +99,97 @@ func extractTrustedRequestOrigin(r *stdhttp.Request, ips *clientip.Resolver, coo
 	if r == nil {
 		return ""
 	}
+	scheme := "http"
+	if r.TLS != nil || cookieSecure {
+		scheme = "https"
+	}
+	rawHost := strings.TrimSpace(r.Host)
 	if ips != nil && ips.IsTrustedPeer(r.RemoteAddr) {
-		scheme := "http"
-		if r.TLS != nil || cookieSecure {
-			scheme = "https"
-		}
-		xfpVals := r.Header.Values("X-Forwarded-Proto")
-		if len(xfpVals) > 1 {
+		if vals := r.Header.Values("X-Forwarded-Proto"); len(vals) > 1 {
 			return ""
-		}
-		if len(xfpVals) == 1 {
-			xfp := strings.TrimSpace(xfpVals[0])
-			if strings.ContainsRune(xfp, ',') {
-				return ""
-			}
-			switch strings.ToLower(xfp) {
-			case "http", "https":
-				scheme = strings.ToLower(xfp)
+		} else if len(vals) == 1 {
+			switch strings.ToLower(strings.TrimSpace(vals[0])) {
+			case "http":
+				scheme = "http"
+			case "https":
+				scheme = "https"
 			default:
 				return ""
 			}
 		}
-		xfhVals := r.Header.Values("X-Forwarded-Host")
-		if len(xfhVals) > 1 {
+		if vals := r.Header.Values("X-Forwarded-Host"); len(vals) > 1 {
 			return ""
+		} else if len(vals) == 1 {
+			rawHost = strings.TrimSpace(vals[0])
 		}
-		rawHost := strings.TrimSpace(r.Host)
-		if len(xfhVals) == 1 {
-			rawHost = strings.TrimSpace(xfhVals[0])
-		}
-		// Never trust arbitrary external domains from forwarded/Host headers
-		// when no explicit PublicEndpoint or PublicBaseURL is configured;
-		// only loopback hosts may form an absolute origin from request headers.
-		hostname, normHost, ok := parseTrustedHTTPHost(rawHost)
-		if !ok || !isLoopbackHostname(hostname) {
-			return ""
-		}
-		return scheme + "://" + normHost
 	}
-	if isLoopbackRemoteAddr(r.RemoteAddr) {
-		hostname, normHost, ok := parseTrustedHTTPHost(strings.TrimSpace(r.Host))
-		if !ok || !isLoopbackHostname(hostname) {
-			return ""
-		}
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		return scheme + "://" + normHost
+	normHost, ok := parseValidHost(rawHost)
+	if !ok {
+		return ""
 	}
-	return ""
+	return scheme + "://" + normHost
 }
 
-func isLoopbackRemoteAddr(remoteAddr string) bool {
-	host, _, err := net.SplitHostPort(strings.TrimSpace(remoteAddr))
-	if err != nil {
-		host = strings.TrimSpace(remoteAddr)
+// parseValidHost validates a host[:port] value: DNS hostname, IPv4, or
+// bracketed IPv6, with an optional port in 1..65535. Rejects whitespace,
+// commas, paths, userinfo, queries, fragments, and control characters.
+func parseValidHost(raw string) (string, bool) {
+	if raw == "" || strings.HasSuffix(raw, ":") {
+		return "", false
 	}
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if c <= 0x20 || c == 0x7f {
+			return "", false
+		}
 	}
-	return addr.Unmap().IsLoopback()
-}
-
-func isLoopbackHostname(hostname string) bool {
-	if strings.EqualFold(hostname, "localhost") {
-		return true
-	}
-	addr, err := netip.ParseAddr(hostname)
-	if err != nil {
-		return false
-	}
-	return addr.Unmap().IsLoopback()
-}
-
-func parseTrustedHTTPHost(raw string) (hostname, normHost string, ok bool) {
-	if raw == "" || strings.ContainsAny(raw, " \t\r\n,/\\@?#") {
-		return "", "", false
+	if strings.ContainsAny(raw, ",/\\@?#") {
+		return "", false
 	}
 	u, err := url.Parse("http://" + raw)
 	if err != nil || u.Host != raw || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return "", "", false
+		return "", false
 	}
 	if p := u.Port(); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != p {
-			return "", "", false
+			return "", false
 		}
 	}
 	h := u.Hostname()
 	if h == "" {
-		return "", "", false
+		return "", false
 	}
-	if _, err := netip.ParseAddr(h); err == nil {
-		return h, u.Host, true
+	if addr, err := netip.ParseAddr(h); err == nil {
+		if addr.Zone() != "" {
+			return "", false
+		}
+		return u.Host, true
 	}
 	if !isValidDNSName(h) {
-		return "", "", false
+		return "", false
 	}
-	return h, u.Host, true
+	return u.Host, true
 }
 
-func isValidDNSName(name string) bool {
-	if len(name) == 0 || len(name) > 253 || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") {
+func isValidDNSName(h string) bool {
+	if len(h) == 0 || len(h) > 253 {
 		return false
 	}
-	for _, label := range strings.Split(name, ".") {
-		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+	labels := strings.Split(h, ".")
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
 			return false
 		}
 		for i := 0; i < len(label); i++ {
 			c := label[i]
-			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+			isAlnum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+			if !isAlnum && (c != '-' || i == 0 || i == len(label)-1) {
 				return false
 			}
 		}
 	}
 	return true
-}
-
-// mediaRawPathGuard intercepts non-canonical and percent-encoded /media/*
-// paths before gorilla/mux can rewrite or 301-redirect them.
-func mediaRawPathGuard(media stdhttp.Handler) http.FilterFunc {
-	return func(next stdhttp.Handler) stdhttp.Handler {
-		return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-			if isMediaRequestPath(r) {
-				raw := rawHTTPPath(r)
-				lowerRaw := strings.ToLower(raw)
-				cleaned := path.Clean(r.URL.Path)
-				needsDirect := (raw != "/media" && !strings.HasPrefix(raw, "/media/")) ||
-					cleaned != r.URL.Path ||
-					!strings.HasPrefix(r.URL.Path, "/media/") ||
-					strings.Contains(raw, "//") ||
-					strings.Contains(raw, "..") ||
-					strings.ContainsAny(raw, "\\\x00") ||
-					strings.Contains(lowerRaw, "%2f") ||
-					strings.Contains(lowerRaw, "%5c") ||
-					strings.Contains(lowerRaw, "%2e") ||
-					strings.Contains(lowerRaw, "%00")
-				if needsDirect {
-					if media != nil {
-						media.ServeHTTP(w, r)
-					} else {
-						w.Header().Set("Cache-Control", "private, no-store")
-						stdhttp.Error(w, "Not found", stdhttp.StatusNotFound)
-					}
-					return
-				}
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
 }
 
 // bodyReadDeadline gives the request a deadline for reading its body. The
@@ -327,10 +234,6 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 		ipResolver, _ = clientip.New(c.Http.GetTrustedProxies())
 	}
 	cookieSecure := svc != nil && svc.Authenticator != nil && svc.Authenticator.CookieSecure()
-	var mediaHandler stdhttp.Handler
-	if svc != nil && svc.Media != nil {
-		mediaHandler = svc.Media
-	}
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
@@ -351,7 +254,6 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 			securityHeaders(cookieSecure),
 			requestOriginFilter(ipResolver, cookieSecure),
 			csrfGuard,
-			mediaRawPathGuard(mediaHandler),
 		),
 		http.RequestDecoder(requestDecoder(v0Auth)),
 		http.ResponseEncoder(encodeResponse),
@@ -392,7 +294,6 @@ func NewHTTPServer(c *conf.Server, svc *Services, metrics *Metrics) *http.Server
 		srv.HandlePrefix("/swagger/", svc.Docs)
 	}
 	if svc.Media != nil {
-		srv.Handle("/media", svc.Media)
 		srv.HandlePrefix("/media/", svc.Media)
 	}
 	// A plain handler: no middleware, so probes need no session.
@@ -439,11 +340,6 @@ func notFound(spa stdhttp.Handler) stdhttp.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			w.WriteHeader(stdhttp.StatusNotFound)
 			_, _ = w.Write([]byte(`{"code":"not_found","message":"Not found","data":null}`))
-			return
-		}
-		if r.URL.Path == "/media" || strings.HasPrefix(r.URL.Path, "/media/") {
-			w.Header().Set("Cache-Control", "no-store")
-			stdhttp.Error(w, "Not found", stdhttp.StatusNotFound)
 			return
 		}
 		if spa == nil || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {

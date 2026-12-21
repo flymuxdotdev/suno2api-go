@@ -11,7 +11,7 @@ import (
 // any other way, the server is told so where it reads the file.
 func TestADurationNotInSecondsIsRefused(t *testing.T) {
 	t.Setenv("SUNO2API_HTTP_TIMEOUT", "15m")
-	if _, _, err := loadConfig("../../configs"); err == nil {
+	if _, _, _, err := loadBootstrapConfig("../../configs", ""); err == nil {
 		t.Fatal(`"15m" was taken for a duration; it has to be written "900s"`)
 	}
 }
@@ -26,9 +26,9 @@ func TestLoadConfigPreservesStringSecretsAndDefaults(t *testing.T) {
 	t.Setenv("SUNO2API_REDIS_TLS", "true")
 	t.Setenv("SUNO2API_AUTH_COOKIE_SECURE", "true")
 
-	bc, closeConfig, err := loadConfig("../../configs")
+	bc, _, closeConfig, err := loadBootstrapConfig("../../configs", "")
 	if err != nil {
-		t.Fatalf("loadConfig failed: %v", err)
+		t.Fatalf("loadBootstrapConfig failed: %v", err)
 	}
 	defer closeConfig()
 
@@ -78,7 +78,7 @@ func TestDatabaseConfigAndReservedPaths(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bc, closeConfig, err := loadConfig("../../configs")
+	bc, _, closeConfig, err := loadBootstrapConfig("../../configs", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestDatabaseConfigAndReservedPaths(t *testing.T) {
 
 	t.Setenv("SUNO2API_STORAGE_LOCAL_DIR", "media path")
 	t.Setenv("SUNO2API_AUTH_SECRET_KEY_FILE", "key path")
-	bc2, closeConfig2, err := loadConfig("../../configs")
+	bc2, _, closeConfig2, err := loadBootstrapConfig("../../configs", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestDatabaseConfigAndReservedPaths(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "configured.db")
 			t.Setenv("SUNO2API_DATABASE_DRIVER", tc.driver)
 			t.Setenv("SUNO2API_DATABASE_SOURCE", path)
-			cfg, closeConfig, err := loadConfig("../../configs")
+			cfg, _, closeConfig, err := loadBootstrapConfig("../../configs", "")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -2364,8 +2364,6 @@ func (x *CaptchaTestResult) GetError() string {
 
 type ObjectStorageSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// When enabled, overrides the default local filesystem fallback (if configured).
-	Enabled bool `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	// Internal endpoint URL (http(s)://host[:port]).
 	Endpoint string `protobuf:"bytes,2,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
 	// Optional public endpoint or download domain used when signing download URLs.
@@ -2378,21 +2376,29 @@ type ObjectStorageSettings struct {
 	SecretKeySet bool   `protobuf:"varint,8,opt,name=secret_key_set,json=secretKeySet,proto3" json:"secret_key_set,omitempty"`
 	// "auto", "path" or "dns"; default "auto" (used by provider "s3").
 	BucketLookup string `protobuf:"bytes,9,opt,name=bucket_lookup,json=bucketLookup,proto3" json:"bucket_lookup,omitempty"`
+	// Optional object key prefix for cloud providers (not supported by "filesystem").
 	KeyPrefix    string `protobuf:"bytes,10,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
 	CreateBucket bool   `protobuf:"varint,11,opt,name=create_bucket,json=createBucket,proto3" json:"create_bucket,omitempty"`
-	// Storage provider: "filesystem", "s3" (default), "ucloud_us3", or "qiniu_kodo".
+	// Active storage provider: "filesystem", "s3", "ucloud_us3", "qiniu_kodo",
+	// or empty when unconfigured (local_dir empty and no cloud provider saved).
 	Provider string `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
 	// When true, return unsigned permanent public download URLs instead of
 	// short-lived presigned links (requires public read access on the bucket;
 	// for "filesystem", only published clips/ objects are served publicly).
 	PublicRead bool `protobuf:"varint,13,opt,name=public_read,json=publicRead,proto3" json:"public_read,omitempty"`
-	// Effective storage provider currently serving objects ("filesystem", "s3",
-	// "ucloud_us3", "qiniu_kodo", or empty when unconfigured).
-	EffectiveProvider string `protobuf:"bytes,14,opt,name=effective_provider,json=effectiveProvider,proto3" json:"effective_provider,omitempty"`
 	// Server-configured local filesystem root (data.storage.local_dir), read-only.
-	LocalDir      string `protobuf:"bytes,15,opt,name=local_dir,json=localDir,proto3" json:"local_dir,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	LocalDir string `protobuf:"bytes,15,opt,name=local_dir,json=localDir,proto3" json:"local_dir,omitempty"`
+	// Cloud provider that owns the preserved cloud connection fields and stored
+	// secret_key_set when switching between "filesystem" and cloud providers.
+	CloudProvider string `protobuf:"bytes,16,opt,name=cloud_provider,json=cloudProvider,proto3" json:"cloud_provider,omitempty"`
+	// Preserved local filesystem public_endpoint and public_read settings.
+	LocalPublicEndpoint string `protobuf:"bytes,17,opt,name=local_public_endpoint,json=localPublicEndpoint,proto3" json:"local_public_endpoint,omitempty"`
+	LocalPublicRead     bool   `protobuf:"varint,18,opt,name=local_public_read,json=localPublicRead,proto3" json:"local_public_read,omitempty"`
+	// Preserved cloud storage public_endpoint and public_read settings.
+	CloudPublicEndpoint string `protobuf:"bytes,19,opt,name=cloud_public_endpoint,json=cloudPublicEndpoint,proto3" json:"cloud_public_endpoint,omitempty"`
+	CloudPublicRead     bool   `protobuf:"varint,20,opt,name=cloud_public_read,json=cloudPublicRead,proto3" json:"cloud_public_read,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ObjectStorageSettings) Reset() {
@@ -2423,13 +2429,6 @@ func (x *ObjectStorageSettings) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ObjectStorageSettings.ProtoReflect.Descriptor instead.
 func (*ObjectStorageSettings) Descriptor() ([]byte, []int) {
 	return file_iam_v1_iam_proto_rawDescGZIP(), []int{35}
-}
-
-func (x *ObjectStorageSettings) GetEnabled() bool {
-	if x != nil {
-		return x.Enabled
-	}
-	return false
 }
 
 func (x *ObjectStorageSettings) GetEndpoint() string {
@@ -2516,18 +2515,46 @@ func (x *ObjectStorageSettings) GetPublicRead() bool {
 	return false
 }
 
-func (x *ObjectStorageSettings) GetEffectiveProvider() string {
-	if x != nil {
-		return x.EffectiveProvider
-	}
-	return ""
-}
-
 func (x *ObjectStorageSettings) GetLocalDir() string {
 	if x != nil {
 		return x.LocalDir
 	}
 	return ""
+}
+
+func (x *ObjectStorageSettings) GetCloudProvider() string {
+	if x != nil {
+		return x.CloudProvider
+	}
+	return ""
+}
+
+func (x *ObjectStorageSettings) GetLocalPublicEndpoint() string {
+	if x != nil {
+		return x.LocalPublicEndpoint
+	}
+	return ""
+}
+
+func (x *ObjectStorageSettings) GetLocalPublicRead() bool {
+	if x != nil {
+		return x.LocalPublicRead
+	}
+	return false
+}
+
+func (x *ObjectStorageSettings) GetCloudPublicEndpoint() string {
+	if x != nil {
+		return x.CloudPublicEndpoint
+	}
+	return ""
+}
+
+func (x *ObjectStorageSettings) GetCloudPublicRead() bool {
+	if x != nil {
+		return x.CloudPublicRead
+	}
+	return false
 }
 
 type ObjectStorageTestResult struct {
@@ -4382,9 +4409,8 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\abalance\x18\x03 \x01(\x01R\abalance\x12\x1d\n" +
 	"\n" +
 	"latency_ms\x18\x04 \x01(\x03R\tlatencyMs\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"\x90\x04\n" +
-	"\x15ObjectStorageSettings\x12\x18\n" +
-	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x1a\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"\xeb\x05\n" +
+	"\x15ObjectStorageSettings\x12\x1a\n" +
 	"\bendpoint\x18\x02 \x01(\tR\bendpoint\x12'\n" +
 	"\x0fpublic_endpoint\x18\x03 \x01(\tR\x0epublicEndpoint\x12\x16\n" +
 	"\x06region\x18\x04 \x01(\tR\x06region\x12\x16\n" +
@@ -4401,9 +4427,13 @@ const file_iam_v1_iam_proto_rawDesc = "" +
 	"\rcreate_bucket\x18\v \x01(\bR\fcreateBucket\x12\x1a\n" +
 	"\bprovider\x18\f \x01(\tR\bprovider\x12\x1f\n" +
 	"\vpublic_read\x18\r \x01(\bR\n" +
-	"publicRead\x122\n" +
-	"\x12effective_provider\x18\x0e \x01(\tB\x03\xe0A\x03R\x11effectiveProvider\x12 \n" +
-	"\tlocal_dir\x18\x0f \x01(\tB\x03\xe0A\x03R\blocalDir\"\x83\x01\n" +
+	"publicRead\x12 \n" +
+	"\tlocal_dir\x18\x0f \x01(\tB\x03\xe0A\x03R\blocalDir\x12*\n" +
+	"\x0ecloud_provider\x18\x10 \x01(\tB\x03\xe0A\x03R\rcloudProvider\x127\n" +
+	"\x15local_public_endpoint\x18\x11 \x01(\tB\x03\xe0A\x03R\x13localPublicEndpoint\x12/\n" +
+	"\x11local_public_read\x18\x12 \x01(\bB\x03\xe0A\x03R\x0flocalPublicRead\x127\n" +
+	"\x15cloud_public_endpoint\x18\x13 \x01(\tB\x03\xe0A\x03R\x13cloudPublicEndpoint\x12/\n" +
+	"\x11cloud_public_read\x18\x14 \x01(\bB\x03\xe0A\x03R\x0fcloudPublicReadJ\x04\b\x01\x10\x02J\x04\b\x0e\x10\x0fR\aenabledR\x12effective_provider\"\x83\x01\n" +
 	"\x17ObjectStorageTestResult\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rbucket_exists\x18\x02 \x01(\bR\fbucketExists\x12\x1d\n" +

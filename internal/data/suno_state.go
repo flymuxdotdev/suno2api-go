@@ -203,17 +203,8 @@ func (s *sunoAccountStateRepo) AcquireRefreshLock(ctx context.Context, accountID
 	return token, nil
 }
 
-// releaseRefreshLock gives the right back only to who took it: a holder
-// whose right ran out must not take the next holder's away.
-var releaseRefreshLock = redis.NewScript(`
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-	return redis.call('DEL', KEYS[1])
-end
-return 0
-`)
-
 func (s *sunoAccountStateRepo) ReleaseRefreshLock(ctx context.Context, accountID uuid.UUID, token string) error {
-	return releaseRefreshLock.Run(ctx, s.rdb(), []string{s.refreshLockKey(accountID)}, token).Err()
+	return releaseLockScript.Run(ctx, s.rdb(), []string{s.refreshLockKey(accountID)}, token).Err()
 }
 
 func (s *sunoAccountStateRepo) wavCooldownKey(id uuid.UUID) string {
@@ -474,13 +465,6 @@ end
 return 0
 `)
 
-var releaseTaskSubmitClaimScript = redis.NewScript(`
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-	return redis.call('DEL', KEYS[1])
-end
-return 0
-`)
-
 func (s *sunoAccountStateRepo) AcquireAccountSlot(ctx context.Context, accountID uuid.UUID, maxConcurrency int, slotID string, ttl time.Duration) (bool, error) {
 	if slotID == "" {
 		return true, nil
@@ -672,5 +656,5 @@ func (s *sunoAccountStateRepo) ReleaseTaskSubmitClaim(ctx context.Context, taskI
 	if taskID == uuid.Nil || ownerToken == "" {
 		return nil
 	}
-	return releaseTaskSubmitClaimScript.Run(ctx, s.rdb(), []string{s.taskSubmitClaimKey(taskID)}, ownerToken).Err()
+	return releaseLockScript.Run(ctx, s.rdb(), []string{s.taskSubmitClaimKey(taskID)}, ownerToken).Err()
 }

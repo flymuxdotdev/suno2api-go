@@ -41,13 +41,6 @@ var allowedReleaseDownloadHosts = map[string]bool{
 	"github-releases.githubusercontent.com": true,
 }
 
-var releaseUpdateLockScript = redis.NewScript(`
-if redis.call("GET", KEYS[1]) == ARGV[1] then
-	return redis.call("DEL", KEYS[1])
-end
-return 0
-`)
-
 type systemUpdateCachePO struct {
 	Release   releaseInfoPO `json:"release"`
 	CheckedAt time.Time     `json:"checked_at"`
@@ -175,7 +168,7 @@ func (s *systemUpdateStore) ReleaseUpdateLock(ctx context.Context, token string)
 	if token == "" {
 		return nil
 	}
-	return releaseUpdateLockScript.Run(ctx, s.rdb, []string{systemUpdateLockKey()}, token).Err()
+	return releaseLockScript.Run(ctx, s.rdb, []string{systemUpdateLockKey()}, token).Err()
 }
 
 type githubReleaseClient struct {

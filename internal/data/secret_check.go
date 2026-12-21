@@ -56,17 +56,14 @@ func (d *Data) HasEncryptedSecrets(ctx context.Context) (bool, error) {
 	if hasTOTP {
 		return true, nil
 	}
-	mailJobs, err := d.db.BackgroundJob.Query().
-		Where(backgroundjob.TypeEQ(biz.TaskSendEmail)).
-		Select(backgroundjob.FieldPayload).
-		All(ctx)
+	hasMail, err := d.db.BackgroundJob.Query().
+		Where(backgroundjob.TypeEQ(biz.TaskSendEmail), backgroundjob.StatusNEQ(backgroundjob.StatusArchived)).
+		Exist(ctx)
 	if err != nil {
 		return false, err
 	}
-	for _, job := range mailJobs {
-		if len(job.Payload) > 0 {
-			return true, nil
-		}
+	if hasMail {
+		return true, nil
 	}
 	rows, err := d.db.SystemSetting.Query().All(ctx)
 	if err != nil {

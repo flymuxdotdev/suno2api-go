@@ -217,15 +217,6 @@ func discoverConfigPath(exePath string) string {
 	return ""
 }
 
-// loadConfig reads configuration from explicit path (when non-empty, must exist)
-// or auto-discovered local configs / embedded default template, overlaid with
-// SUNO2API_* environment variables.
-func loadConfig(path string) (*conf.Bootstrap, func(), error) {
-	exePath, _ := os.Executable()
-	bc, _, closeFn, err := loadBootstrapConfig(path, exePath)
-	return bc, closeFn, err
-}
-
 func isSupportedConfigExt(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".yaml", ".yml", ".json", ".toml", ".xml":

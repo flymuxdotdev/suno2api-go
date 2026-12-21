@@ -646,8 +646,8 @@ message CaptchaTestResult {
 }
 
 message ObjectStorageSettings {
-  // When enabled, overrides the default local filesystem fallback (if configured).
-  bool enabled = 1;
+  reserved 1, 14;
+  reserved "enabled", "effective_provider";
   // Internal endpoint URL (http(s)://host[:port]).
   string endpoint = 2;
   // Optional public endpoint or download domain used when signing download URLs.
@@ -660,19 +660,27 @@ message ObjectStorageSettings {
   bool secret_key_set = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
   // "auto", "path" or "dns"; default "auto" (used by provider "s3").
   string bucket_lookup = 9;
+  // Optional object key prefix for cloud providers (not supported by "filesystem").
   string key_prefix = 10;
   bool create_bucket = 11;
-  // Storage provider: "filesystem", "s3" (default), "ucloud_us3", or "qiniu_kodo".
+  // Active storage provider: "filesystem", "s3", "ucloud_us3", "qiniu_kodo",
+  // or empty when unconfigured (local_dir empty and no cloud provider saved).
   string provider = 12;
   // When true, return unsigned permanent public download URLs instead of
   // short-lived presigned links (requires public read access on the bucket;
   // for "filesystem", only published clips/ objects are served publicly).
   bool public_read = 13;
-  // Effective storage provider currently serving objects ("filesystem", "s3",
-  // "ucloud_us3", "qiniu_kodo", or empty when unconfigured).
-  string effective_provider = 14 [(google.api.field_behavior) = OUTPUT_ONLY];
   // Server-configured local filesystem root (data.storage.local_dir), read-only.
   string local_dir = 15 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Cloud provider that owns the preserved cloud connection fields and stored
+  // secret_key_set when switching between "filesystem" and cloud providers.
+  string cloud_provider = 16 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Preserved local filesystem public_endpoint and public_read settings.
+  string local_public_endpoint = 17 [(google.api.field_behavior) = OUTPUT_ONLY];
+  bool local_public_read = 18 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Preserved cloud storage public_endpoint and public_read settings.
+  string cloud_public_endpoint = 19 [(google.api.field_behavior) = OUTPUT_ONLY];
+  bool cloud_public_read = 20 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 message ObjectStorageTestResult {

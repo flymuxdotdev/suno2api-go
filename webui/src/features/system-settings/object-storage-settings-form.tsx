@@ -11,14 +11,7 @@ import type {
   ObjectStorageSettingsWritable,
   ObjectStorageTestResult,
 } from '@/client/types.gen'
-import {
-  AlertCircle,
-  CheckCircle2,
-  FolderOpen,
-  Info,
-  Loader2,
-  PlugZap,
-} from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, Loader2, PlugZap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -48,54 +41,47 @@ import {
 
 type StorageProvider = 'filesystem' | 's3' | 'ucloud_us3' | 'qiniu_kodo'
 
-type StorageValues = {
-  enabled: boolean
+type StorageValues = ObjectStorageSettingsWritable & {
   provider: StorageProvider
-  endpoint: string
-  publicEndpoint: string
-  region: string
-  bucket: string
-  accessKey: string
-  /** A new secret key; empty keeps the stored one. */
-  secretKey: string
-  bucketLookup: 'auto' | 'path' | 'dns'
-  keyPrefix: string
-  createBucket: boolean
-  publicRead: boolean
+  draftCloudProvider: string
+  localPublicEndpoint: string
+  localPublicRead: boolean
 }
 
 type TestedSnapshot = {
   snapshotKey: string
-  provider: StorageProvider
   result: ObjectStorageTestResult
 }
 
-function toProvider(raw?: string): StorageProvider {
-  if (raw === 'filesystem') return 'filesystem'
-  if (raw === 'ucloud_us3') return 'ucloud_us3'
-  if (raw === 'qiniu_kodo') return 'qiniu_kodo'
+function toProvider(raw: string): StorageProvider {
+  if (raw === 'filesystem' || raw === 'ucloud_us3' || raw === 'qiniu_kodo')
+    return raw
   return 's3'
 }
 
-function toValues(s: ObjectStorageSettings): StorageValues {
-  const provider = toProvider(s.provider)
-  const lookup =
-    s.bucketLookup === 'path' || s.bucketLookup === 'dns'
-      ? s.bucketLookup
-      : 'auto'
+function toValues(
+  s: ObjectStorageSettings,
+  provider = toProvider(s.provider)
+): StorageValues {
+  const draftCloudProvider =
+    provider === 'filesystem' ? s.cloudProvider : provider
+  const saved = draftCloudProvider === s.cloudProvider
+  const isS3 = draftCloudProvider === 's3'
   return {
-    enabled: s.enabled,
     provider,
-    endpoint: s.endpoint,
-    publicEndpoint: s.publicEndpoint,
-    region: s.region || (provider === 's3' ? 'us-east-1' : ''),
-    bucket: s.bucket,
-    accessKey: s.accessKey,
+    draftCloudProvider,
+    localPublicEndpoint: s.localPublicEndpoint,
+    localPublicRead: s.localPublicRead,
+    endpoint: saved ? s.endpoint : '',
+    publicEndpoint: saved ? s.cloudPublicEndpoint : '',
+    region: isS3 ? (saved && s.region) || 'us-east-1' : '',
+    bucket: saved ? s.bucket : '',
+    accessKey: saved ? s.accessKey : '',
     secretKey: '',
-    bucketLookup: lookup,
-    keyPrefix: s.keyPrefix,
-    createBucket: s.createBucket,
-    publicRead: s.publicRead,
+    bucketLookup: isS3 ? (saved && s.bucketLookup) || 'auto' : 'dns',
+    keyPrefix: saved ? s.keyPrefix : '',
+    createBucket: saved && s.createBucket,
+    publicRead: saved && s.cloudPublicRead,
   }
 }
 
@@ -104,51 +90,33 @@ function toBody(v: StorageValues): ObjectStorageSettingsWritable {
   const isS3 = v.provider === 's3'
   if (isFilesystem) {
     return {
-      enabled: v.enabled,
       provider: v.provider,
       endpoint: '',
-      publicEndpoint: (v.publicEndpoint ?? '').trim(),
+      publicEndpoint: v.localPublicEndpoint.trim(),
       region: '',
       bucket: '',
       accessKey: '',
       secretKey: '',
       bucketLookup: 'auto',
-      keyPrefix: (v.keyPrefix ?? '').trim(),
+      keyPrefix: '',
       createBucket: false,
-      publicRead: v.publicRead,
+      publicRead: v.localPublicRead,
     }
   }
   return {
-    enabled: v.enabled,
     provider: v.provider,
-    endpoint: (v.endpoint ?? '').trim(),
-    publicEndpoint: (v.publicEndpoint ?? '').trim(),
+    endpoint: v.endpoint.trim(),
+    publicEndpoint: v.publicEndpoint.trim(),
     // UCloud US3 and Qiniu Kodo take no S3 region.
-    region: isS3 ? (v.region ?? '').trim() || 'us-east-1' : '',
-    bucket: (v.bucket ?? '').trim(),
-    accessKey: (v.accessKey ?? '').trim(),
-    secretKey: v.secretKey ?? '',
+    region: isS3 ? v.region.trim() || 'us-east-1' : '',
+    bucket: v.bucket.trim(),
+    accessKey: v.accessKey.trim(),
+    secretKey: v.secretKey,
     bucketLookup: isS3 ? v.bucketLookup : 'dns',
-    keyPrefix: (v.keyPrefix ?? '').trim(),
+    keyPrefix: v.keyPrefix.trim(),
     createBucket: isS3 ? v.createBucket : false,
     publicRead: v.publicRead,
   }
-}
-
-function testSnapshotKey(body: ObjectStorageSettingsWritable): string {
-  return JSON.stringify({
-    provider: body.provider,
-    endpoint: body.endpoint,
-    publicEndpoint: body.publicEndpoint,
-    region: body.region,
-    bucket: body.bucket,
-    accessKey: body.accessKey,
-    secretKey: body.secretKey,
-    bucketLookup: body.bucketLookup,
-    keyPrefix: body.keyPrefix,
-    createBucket: body.createBucket,
-    publicRead: body.publicRead,
-  })
 }
 
 type ObjectStorageSettingsFormProps = {
@@ -162,63 +130,37 @@ export function ObjectStorageSettingsForm({
 }: ObjectStorageSettingsFormProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const form = useForm<StorageValues>({ values: toValues(settings) })
+  const defaults = toValues(settings)
+  const form = useForm<StorageValues>({ values: defaults })
   const [tested, setTested] = useState<TestedSnapshot | null>(null)
-
-  const storedProvider = toProvider(settings.provider)
-  const watched = useWatch({ control: form.control })
-  const currentValues: StorageValues = {
-    enabled: watched.enabled ?? settings.enabled,
-    provider: toProvider(watched.provider ?? storedProvider),
-    endpoint: watched.endpoint ?? '',
-    publicEndpoint: watched.publicEndpoint ?? '',
-    region: watched.region ?? '',
-    bucket: watched.bucket ?? '',
-    accessKey: watched.accessKey ?? '',
-    secretKey: watched.secretKey ?? '',
-    bucketLookup:
-      watched.bucketLookup === 'path' || watched.bucketLookup === 'dns'
-        ? watched.bucketLookup
-        : 'auto',
-    keyPrefix: watched.keyPrefix ?? '',
-    createBucket: watched.createBucket ?? false,
-    publicRead: watched.publicRead ?? false,
-  }
-  const {
-    provider,
-    endpoint,
-    publicEndpoint,
-    bucket,
-    accessKey,
-    secretKey,
-  } = currentValues
+  const currentValues = { ...defaults, ...useWatch({ control: form.control }) }
+  const { provider, endpoint, publicEndpoint, bucket, accessKey, secretKey } =
+    currentValues
 
   const isFilesystem = provider === 'filesystem'
   const isS3 = provider === 's3'
   const isUCloud = provider === 'ucloud_us3'
   const isQiniu = provider === 'qiniu_kodo'
-  const providerChanged = provider !== storedProvider
   const normalizeEndpoint = (raw: string) =>
     raw.trim().replace(/\/+$/, '').toLowerCase()
   const targetChanged =
-    providerChanged ||
+    provider !== settings.cloudProvider ||
     normalizeEndpoint(endpoint) !== normalizeEndpoint(settings.endpoint) ||
     accessKey.trim() !== settings.accessKey.trim() ||
     (isQiniu &&
       normalizeEndpoint(publicEndpoint) !==
-        normalizeEndpoint(settings.publicEndpoint))
+        normalizeEndpoint(settings.cloudPublicEndpoint))
 
-  const currentSnapshotKey = testSnapshotKey(toBody(currentValues))
   const visibleTested =
-    tested &&
-    tested.provider === provider &&
-    tested.snapshotKey === currentSnapshotKey
+    tested?.snapshotKey === JSON.stringify(toBody(currentValues))
       ? tested.result
       : null
 
   const save = useMutation({
     ...updateObjectStorageSettingsMutation(),
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
+      form.reset(toValues(saved))
+      setTested(null)
       await queryClient.invalidateQueries({
         queryKey: getSystemSettingsQueryKey(),
       })
@@ -230,26 +172,13 @@ export function ObjectStorageSettingsForm({
     ...testObjectStorageSettingsMutation(),
     onMutate: () => setTested(null),
     onSuccess: (result, variables) => {
-      const body = variables.body
-      if (!body) {
-        setTested(null)
-        return
-      }
-      setTested({
-        snapshotKey: testSnapshotKey(body),
-        provider: toProvider(body.provider),
-        result,
-      })
+      setTested({ snapshotKey: JSON.stringify(variables.body), result })
     },
   })
 
-  const localDir = (settings.localDir ?? '').trim()
-  const effectiveProvider = (settings.effectiveProvider ?? '').trim()
-  const isFallbackActive =
-    !settings.enabled && effectiveProvider === 'filesystem'
-
-  const effectiveProviderLabel = (() => {
-    switch (effectiveProvider) {
+  const localDir = settings.localDir.trim()
+  const activeLabel = (() => {
+    switch (settings.provider) {
       case 'filesystem':
         return t('Local Filesystem')
       case 's3':
@@ -259,7 +188,7 @@ export function ObjectStorageSettingsForm({
       case 'qiniu_kodo':
         return t('Qiniu Kodo')
       default:
-        return t('Not configured')
+        return t('Storage is not configured. Select a cloud provider.')
     }
   })()
 
@@ -267,43 +196,28 @@ export function ObjectStorageSettingsForm({
     ? Boolean(localDir)
     : Boolean(
         (isQiniu ? publicEndpoint.trim() : endpoint.trim()) &&
-          bucket.trim() &&
-          accessKey.trim() &&
-          (secretKey.trim() || (settings.secretKeySet && !targetChanged))
+        bucket.trim() &&
+        accessKey.trim() &&
+        (secretKey.trim() || (settings.secretKeySet && !targetChanged))
       )
 
   const handleProviderChange = (next: string) => {
     const nextProvider = toProvider(next)
-    const dirtyOpts = { shouldDirty: true }
-    if (nextProvider === storedProvider) {
-      const restored = toValues(settings)
-      form.setValue('provider', restored.provider, dirtyOpts)
-      form.setValue('endpoint', restored.endpoint, dirtyOpts)
-      form.setValue('publicEndpoint', restored.publicEndpoint, dirtyOpts)
-      form.setValue('region', restored.region, dirtyOpts)
-      form.setValue('bucket', restored.bucket, dirtyOpts)
-      form.setValue('accessKey', restored.accessKey, dirtyOpts)
-      form.setValue('secretKey', '', dirtyOpts)
-      form.setValue('bucketLookup', restored.bucketLookup, dirtyOpts)
-      form.setValue('keyPrefix', restored.keyPrefix, dirtyOpts)
-      form.setValue('createBucket', restored.createBucket, dirtyOpts)
-      form.setValue('publicRead', restored.publicRead, dirtyOpts)
+    if (
+      nextProvider === 'filesystem' ||
+      nextProvider === currentValues.draftCloudProvider
+    ) {
+      form.setValue('provider', nextProvider, { shouldDirty: true })
     } else {
-      form.setValue('provider', nextProvider, dirtyOpts)
-      form.setValue('endpoint', '', dirtyOpts)
-      form.setValue('publicEndpoint', '', dirtyOpts)
-      form.setValue('region', nextProvider === 's3' ? 'us-east-1' : '', dirtyOpts)
-      form.setValue('bucket', '', dirtyOpts)
-      form.setValue('accessKey', '', dirtyOpts)
-      form.setValue('secretKey', '', dirtyOpts)
-      form.setValue(
-        'bucketLookup',
-        nextProvider === 's3' || nextProvider === 'filesystem' ? 'auto' : 'dns',
-        dirtyOpts
+      const { localPublicEndpoint, localPublicRead } = currentValues
+      form.reset(
+        {
+          ...toValues(settings, nextProvider),
+          localPublicEndpoint,
+          localPublicRead,
+        },
+        { keepDefaultValues: true }
       )
-      form.setValue('keyPrefix', '', dirtyOpts)
-      form.setValue('createBucket', false, dirtyOpts)
-      form.setValue('publicRead', false, dirtyOpts)
     }
     setTested(null)
   }
@@ -329,44 +243,17 @@ export function ObjectStorageSettingsForm({
     >
       <div
         data-settings-span='full'
-        className='flex flex-col gap-2 rounded-xl border bg-muted/30 p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between'
+        className='flex flex-wrap items-center gap-2 text-sm text-muted-foreground'
       >
-        <div className='space-y-1'>
-          <div className='flex flex-wrap items-center gap-2'>
-            <span className='font-medium text-muted-foreground'>
-              {t('Effective storage')}
-            </span>
-            <Badge variant={effectiveProvider ? 'secondary' : 'outline'}>
-              {effectiveProviderLabel}
-            </Badge>
-            {isFallbackActive && (
-              <Badge variant='outline'>{t('Automatic fallback')}</Badge>
-            )}
-          </div>
-          <p className='flex items-center gap-1.5 text-muted-foreground'>
-            <FolderOpen className='size-3.5 shrink-0' />
-            <span>{t('Configured local directory')}:</span>
-            <code className='font-mono text-foreground'>
-              {localDir || t('Not set')}
-            </code>
-          </p>
-        </div>
+        {settings.provider ? (
+          <>
+            {t('Active storage')}
+            <Badge variant='secondary'>{activeLabel}</Badge>
+          </>
+        ) : (
+          activeLabel
+        )}
       </div>
-
-      <SwitchField
-        control={form.control}
-        name='enabled'
-        label={t('Override object storage from console')}
-        description={
-          localDir
-            ? t(
-                'When off, the server automatically falls back to private local filesystem storage at the configured directory.'
-              )
-            : t(
-                'When off, object storage is disabled and generated audio will not be uploaded.'
-              )
-        }
-      />
 
       <SettingsGroup title={t('Storage connection')}>
         <FormField
@@ -386,7 +273,7 @@ export function ObjectStorageSettingsForm({
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
-                  <SelectItem value='filesystem'>
+                  <SelectItem value='filesystem' disabled={!localDir}>
                     {t('Local Filesystem')}
                   </SelectItem>
                   <SelectItem value='s3'>{t('S3-compatible')}</SelectItem>
@@ -424,33 +311,21 @@ export function ObjectStorageSettingsForm({
             </FormItem>
 
             <TextField
-              key='publicEndpoint'
+              key='localPublicEndpoint'
               control={form.control}
-              name='publicEndpoint'
+              name='localPublicEndpoint'
               label={t('Download domain')}
               placeholder='https://media.example.com'
               mono
               full
               hint={t(
-                'Optional. Base URL for /media/ links. When empty, uses the configured site public URL, the request origin, or a same-origin relative path.'
-              )}
-            />
-
-            <TextField
-              control={form.control}
-              name='keyPrefix'
-              label={t('Key prefix')}
-              placeholder='suno/'
-              mono
-              full
-              hint={t(
-                'Optional relative subdirectory inside the local storage directory. Must not be an absolute path or contain "..".'
+                'Leave blank to generate absolute media URLs using the site’s public base URL or the current request origin. This works locally, on a LAN, in Docker, and behind a reverse proxy.'
               )}
             />
 
             <SwitchField
               control={form.control}
-              name='publicRead'
+              name='localPublicRead'
               label={t('Public generated clips')}
               description={t(
                 'Serve unsigned permanent /media/ URLs for published clips/ only. Uploaded files/ and voice samples always require signed URLs.'

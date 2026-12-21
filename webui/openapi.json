@@ -4078,10 +4078,6 @@
       "ObjectStorageSettings": {
         "type": "object",
         "properties": {
-          "enabled": {
-            "type": "boolean",
-            "description": "When enabled, overrides the default local filesystem fallback (if configured)."
-          },
           "endpoint": {
             "type": "string",
             "description": "Internal endpoint URL (http(s)://host[:port])."
@@ -4118,32 +4114,50 @@
             ]
           },
           "keyPrefix": {
-            "type": "string"
+            "type": "string",
+            "description": "Optional object key prefix for cloud providers (not supported by \"filesystem\")."
           },
           "createBucket": {
             "type": "boolean"
           },
           "provider": {
             "type": "string",
-            "description": "Storage provider: \"filesystem\", \"s3\" (default), \"ucloud_us3\", or \"qiniu_kodo\"."
+            "description": "Active storage provider: \"filesystem\", \"s3\", \"ucloud_us3\", \"qiniu_kodo\",\n or empty when unconfigured (local_dir empty and no cloud provider saved)."
           },
           "publicRead": {
             "type": "boolean",
             "description": "When true, return unsigned permanent public download URLs instead of\n short-lived presigned links (requires public read access on the bucket;\n for \"filesystem\", only published clips/ objects are served publicly)."
           },
-          "effectiveProvider": {
-            "readOnly": true,
-            "type": "string",
-            "description": "Effective storage provider currently serving objects (\"filesystem\", \"s3\",\n \"ucloud_us3\", \"qiniu_kodo\", or empty when unconfigured)."
-          },
           "localDir": {
             "readOnly": true,
             "type": "string",
             "description": "Server-configured local filesystem root (data.storage.local_dir), read-only."
+          },
+          "cloudProvider": {
+            "readOnly": true,
+            "type": "string",
+            "description": "Cloud provider that owns the preserved cloud connection fields and stored\n secret_key_set when switching between \"filesystem\" and cloud providers."
+          },
+          "localPublicEndpoint": {
+            "readOnly": true,
+            "type": "string",
+            "description": "Preserved local filesystem public_endpoint and public_read settings."
+          },
+          "localPublicRead": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "cloudPublicEndpoint": {
+            "readOnly": true,
+            "type": "string",
+            "description": "Preserved cloud storage public_endpoint and public_read settings."
+          },
+          "cloudPublicRead": {
+            "readOnly": true,
+            "type": "boolean"
           }
         },
         "required": [
-          "enabled",
           "endpoint",
           "publicEndpoint",
           "region",
@@ -4156,8 +4170,12 @@
           "createBucket",
           "provider",
           "publicRead",
-          "effectiveProvider",
-          "localDir"
+          "localDir",
+          "cloudProvider",
+          "localPublicEndpoint",
+          "localPublicRead",
+          "cloudPublicEndpoint",
+          "cloudPublicRead"
         ]
       },
       "ObjectStorageTestResult": {
@@ -6048,7 +6066,7 @@
         "properties": {
           "file_id": {
             "type": "string",
-            "description": "A `ready` file (POST /v0/files) holding the source vocal sample (10–30 s,\n at most 10 MB). The gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4\n (AAC), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus).\n Exactly one of `file_id` or `file_url` is required."
+            "description": "A `ready` file (POST /v0/files) holding the source vocal sample (10–30 s,\n at most 10 MB). The gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4\n (AAC), ADTS (AAC), Ogg (Opus) and WebM (Opus).\n Exactly one of `file_id` or `file_url` is required."
           },
           "verification_file_id": {
             "type": "string",

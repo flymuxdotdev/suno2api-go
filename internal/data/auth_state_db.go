@@ -20,8 +20,28 @@ import (
 // Local invalidation cannot reach another process sharing Postgres. Always
 // resolve permissions against the database in the running service.
 type dbAuth struct {
-	*memoryAuth
+	*memoryState
 	data *Data
+}
+
+func (s *dbAuth) SaveOIDCLogin(_ context.Context, state string, l *biz.OIDCLogin, ttl time.Duration) error {
+	return s.put("oidc:"+secure.HashToken(state), *l, ttl)
+}
+
+func (s *dbAuth) TakeOIDCLogin(_ context.Context, state string) (*biz.OIDCLogin, error) {
+	v, ok := readState[biz.OIDCLogin](s.memoryState, "oidc:"+secure.HashToken(state), true)
+	if !ok {
+		return nil, nil
+	}
+	return &v, nil
+}
+
+func (s *dbAuth) Hit(_ context.Context, scope, ident string, limit int, window time.Duration) (bool, error) {
+	return s.increment("hits:"+scope+":"+ident, window) <= limit, nil
+}
+
+func (s *dbAuth) ResetHits(_ context.Context, scope, ident string) error {
+	return s.del("hits:" + scope + ":" + ident)
 }
 
 func (*dbAuth) CachedAccess(context.Context, uuid.UUID) (*biz.Access, string, error) {

@@ -1244,10 +1244,15 @@ func TestPublicReadDownloadURLsOmitExpiresAt(t *testing.T) {
 	}
 	pipeline := NewSunoClipPipelineUsecase(newMemSunoClipRepo(), newMemSunoTaskRepo(), &memSunoClipQueue{}, store, nil, nil, nil, nil)
 
-	// 1. Local audio download omits expires_at when publicRead is true.
+	// 1. Playback audio_url omits attachment filename (inline playback), while
+	// explicit download endpoint carries the attachment filename.
+	clipResp := pipeline.BuildClientClipResponse(ctx, clip)
+	if clipResp.AudioURL == nil || !strings.HasSuffix(*clipResp.AudioURL, "?fn=") {
+		t.Fatalf("BuildClientClipResponse AudioURL = %v; want empty filename for inline playback", clipResp.AudioURL)
+	}
 	dl, ok, err := pipeline.BuildLocalDownloadResponse(ctx, clip, "mp3")
-	if err != nil || !ok || dl.URL == nil || *dl.URL == "" || dl.ExpiresAt != nil {
-		t.Fatalf("BuildLocalDownloadResponse(publicRead) = (%+v, %v, %v); want URL with nil ExpiresAt", dl, ok, err)
+	if err != nil || !ok || dl.URL == nil || *dl.URL == "" || dl.ExpiresAt != nil || !strings.HasSuffix(*dl.URL, "?fn=Public Song.mp3") {
+		t.Fatalf("BuildLocalDownloadResponse(publicRead) = (%+v, %v, %v); want URL with filename and nil ExpiresAt", dl, ok, err)
 	}
 
 	// 2. Gateway presignDownload omits expires_at when publicRead is true.

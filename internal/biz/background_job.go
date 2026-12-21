@@ -14,7 +14,6 @@ type BackgroundJob struct {
 	Payload              []byte
 	Attempts, MaxRetries int
 	Timeout              time.Duration
-	Deadline             time.Time
 	Finalizing           bool
 }
 
@@ -44,8 +43,6 @@ type BackgroundQueue interface {
 	Finalize(context.Context, *BackgroundJob, string) (bool, error)
 	Complete(context.Context, *BackgroundJob) error
 	Recover(context.Context) error
-	Cancel(context.Context, uuid.UUID) error
-	Track(context.Context, *BackgroundJob, context.CancelFunc) (func(), error)
 }
 
 // JobTransaction binds local writes and the first enqueue to one commit.

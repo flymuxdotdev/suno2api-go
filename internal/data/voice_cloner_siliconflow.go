@@ -76,13 +76,6 @@ func siliconflowLanguageCodes() []string {
 	return out
 }
 
-// siliconflowSampleRefused lists the codes that say the sample itself was
-// refused: no clone of it will ever pass. None is known: the provider
-// answers a bad reference with the same 50507 as any other failure, so
-// until a code is told apart every failure may pass later, and a bad
-// sample costs a retried rebuild rather than a voice put in error for good.
-var siliconflowSampleRefused = map[int]bool{}
-
 type siliconflowVoiceCloner struct {
 	apiKey    string
 	baseURL   string
@@ -279,10 +272,9 @@ type siliconflowReference struct {
 	Audio string `json:"audio"`
 }
 
-// siliconflowError is a failed provider call. Nothing wraps
-// biz.ErrVoiceClonerRejected until a code is known to say the sample
-// itself was refused (siliconflowSampleRefused): every other answer may
-// pass later, an unknown code included.
+// siliconflowError is a failed provider call. SiliconFlow returns the same
+// code (50507) for bad samples as for transient failures, so errors are
+// treated as retryable rather than permanently rejecting the voice.
 type siliconflowError struct {
 	httpStatus int
 	code       int
@@ -313,13 +305,6 @@ func (e *siliconflowError) Error() string {
 
 func (e *siliconflowError) unauthorized() bool {
 	return e.httpStatus == http.StatusUnauthorized || e.code == siliconflowUnauthorizedCode
-}
-
-func (e *siliconflowError) Unwrap() error {
-	if siliconflowSampleRefused[e.code] {
-		return biz.ErrVoiceClonerRejected
-	}
-	return nil
 }
 
 // asProviderError names what a connectivity test should tell the

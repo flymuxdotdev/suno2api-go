@@ -5,15 +5,19 @@ import (
 	"mime"
 	stdhttp "net/http"
 	"net/url"
-	"path"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
 
 	"github.com/go-kratos/kratos/v3/log"
 )
 
-const mediaCSP = "default-src 'none'; frame-ancestors 'none'; sandbox"
+const (
+	mediaPublicCacheMaxAge  = 86400
+	mediaPrivateCacheMaxCap = 3600
+)
 
 // MediaService serves local filesystem media objects at /media/* after
 // verifying HMAC signatures or the clips/ public-read whitelist.
@@ -28,10 +32,6 @@ func NewMediaService(reader biz.LocalMediaReader) *MediaService {
 
 func (s *MediaService) ServeHTTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	hdr := w.Header()
-	hdr.Set("X-Content-Type-Options", "nosniff")
-	hdr.Set("X-Frame-Options", "DENY")
-	hdr.Set("Referrer-Policy", "no-referrer")
-	hdr.Set("Content-Security-Policy", mediaCSP)
 
 	if r.Method != stdhttp.MethodGet && r.Method != stdhttp.MethodHead {
 		hdr.Set("Allow", "GET, HEAD")
@@ -45,10 +45,10 @@ func (s *MediaService) ServeHTTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 
-	req, emptyKey := parseMediaHTTPRequest(r)
-	if emptyKey {
+	req, status := parseMediaHTTPRequest(r)
+	if status != 0 {
 		hdr.Set("Cache-Control", "no-store")
-		stdhttp.Error(w, "Not found", stdhttp.StatusNotFound)
+		stdhttp.Error(w, stdhttp.StatusText(status), status)
 		return
 	}
 
@@ -69,7 +69,7 @@ func (s *MediaService) ServeHTTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	}
 	defer file.Content.Close()
 
-	ct, forceAttachment := resolveMediaContentType(file.Info.Key, file.Info.ContentType)
+	ct, forceAttachment := resolveMediaContentType(file.Info.ContentType)
 	hdr.Set("Content-Type", ct)
 	cleanFilename := biz.SanitizeMediaFilename(file.Filename)
 	if forceAttachment {
@@ -88,57 +88,39 @@ func (s *MediaService) ServeHTTP(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		}
 	}
 
-	hdr.Set("Cache-Control", "private, no-store")
+	if file.Public {
+		hdr.Set("Cache-Control", "public, max-age="+strconv.Itoa(mediaPublicCacheMaxAge))
+	} else {
+		maxAge := 0
+		if !file.ExpiresAt.IsZero() {
+			if rem := int(time.Until(file.ExpiresAt).Seconds()); rem > 0 {
+				maxAge = min(rem, mediaPrivateCacheMaxCap)
+			}
+		}
+		hdr.Set("Cache-Control", "private, max-age="+strconv.Itoa(maxAge))
+	}
+
 	if etag := strings.Trim(file.Info.ETag, `"`); etag != "" {
 		hdr.Set("ETag", `"`+etag+`"`)
 	}
 
-	stdhttp.ServeContent(&mediaNoStoreWriter{ResponseWriter: w}, r, "", file.Info.LastModified, file.Content)
+	stdhttp.ServeContent(w, r, "", file.Info.LastModified, file.Content)
 }
 
-// mediaNoStoreWriter preserves Cache-Control: private, no-store across
-// net/http.ServeContent error paths (such as 416 Range Not Satisfiable, where
-// http.Error strips Cache-Control).
-type mediaNoStoreWriter struct {
-	stdhttp.ResponseWriter
-	wroteHeader bool
-}
-
-func (w *mediaNoStoreWriter) WriteHeader(code int) {
-	if !w.wroteHeader {
-		w.wroteHeader = true
-		if w.Header().Get("Cache-Control") == "" {
-			w.Header().Set("Cache-Control", "private, no-store")
-		}
-	}
-	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *mediaNoStoreWriter) Write(p []byte) (int, error) {
-	if !w.wroteHeader {
-		w.WriteHeader(stdhttp.StatusOK)
-	}
-	return w.ResponseWriter.Write(p)
-}
-
-func (w *mediaNoStoreWriter) Unwrap() stdhttp.ResponseWriter {
-	return w.ResponseWriter
-}
-
-func parseMediaHTTPRequest(r *stdhttp.Request) (req biz.LocalMediaRequest, emptyKey bool) {
+func parseMediaHTTPRequest(r *stdhttp.Request) (req biz.LocalMediaRequest, status int) {
 	rawPath := rawRequestPath(r)
 	if rawPath == "/media" || rawPath == "/media/" {
-		return biz.LocalMediaRequest{}, true
+		return biz.LocalMediaRequest{}, stdhttp.StatusNotFound
 	}
 	key, ok := parseCanonicalMediaKey(rawPath, r.URL.Path)
 	if !ok {
-		return biz.LocalMediaRequest{Invalid: true}, false
+		return biz.LocalMediaRequest{}, stdhttp.StatusBadRequest
 	}
 	req.Key = key
-	if !parseStrictMediaQuery(r.URL.RawQuery, &req) {
-		req.Invalid = true
+	if qStatus := parseMediaQuery(r.URL.RawQuery, &req); qStatus != 0 {
+		return biz.LocalMediaRequest{}, qStatus
 	}
-	return req, false
+	return req, 0
 }
 
 func rawRequestPath(r *stdhttp.Request) string {
@@ -176,15 +158,8 @@ func parseCanonicalMediaKey(rawPath, decodedPath string) (string, bool) {
 		if rawSeg == "" {
 			return "", false
 		}
-		upperSeg, ok := normalizePercentHexUpper(rawSeg)
-		if !ok {
-			return "", false
-		}
 		decoded, err := url.PathUnescape(rawSeg)
 		if err != nil {
-			return "", false
-		}
-		if url.PathEscape(decoded) != upperSeg {
 			return "", false
 		}
 		decodedSegs[i] = decoded
@@ -199,90 +174,45 @@ func parseCanonicalMediaKey(rawPath, decodedPath string) (string, bool) {
 	return logicalKey, true
 }
 
-func normalizePercentHexUpper(s string) (string, bool) {
-	if !strings.ContainsRune(s, '%') {
-		return s, true
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	for i := 0; i < len(s); i++ {
-		if s[i] != '%' {
-			b.WriteByte(s[i])
-			continue
-		}
-		if i+2 >= len(s) {
-			return "", false
-		}
-		h1, ok1 := upperHexByte(s[i+1])
-		h2, ok2 := upperHexByte(s[i+2])
-		if !ok1 || !ok2 {
-			return "", false
-		}
-		b.WriteByte('%')
-		b.WriteByte(h1)
-		b.WriteByte(h2)
-		i += 2
-	}
-	return b.String(), true
-}
-
-func upperHexByte(c byte) (byte, bool) {
-	switch {
-	case c >= '0' && c <= '9':
-		return c, true
-	case c >= 'A' && c <= 'F':
-		return c, true
-	case c >= 'a' && c <= 'f':
-		return c - ('a' - 'A'), true
-	default:
-		return 0, false
-	}
-}
-
-func parseStrictMediaQuery(rawQuery string, out *biz.LocalMediaRequest) bool {
+func parseMediaQuery(rawQuery string, out *biz.LocalMediaRequest) int {
 	if rawQuery == "" {
-		return true
+		return 0
 	}
-	for _, pair := range strings.Split(rawQuery, "&") {
-		if pair == "" || strings.ContainsRune(pair, ';') {
-			return false
-		}
-		rawK, rawV, hasEq := strings.Cut(pair, "=")
-		if !hasEq {
-			return false
-		}
-		k, err := url.QueryUnescape(rawK)
-		if err != nil {
-			return false
-		}
-		v, err := url.QueryUnescape(rawV)
-		if err != nil {
-			return false
-		}
-		switch k {
-		case "exp":
-			if out.HasExp {
-				return false
+	if strings.ContainsRune(rawQuery, ';') {
+		return stdhttp.StatusBadRequest
+	}
+	vals, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return stdhttp.StatusBadRequest
+	}
+	if len(vals["exp"]) > 1 || len(vals["sig"]) > 1 || len(vals["filename"]) > 1 {
+		return stdhttp.StatusForbidden
+	}
+	if v, ok := vals["exp"]; ok {
+		out.HasExp, out.Exp = true, v[0]
+	}
+	if v, ok := vals["sig"]; ok {
+		out.HasSig, out.Sig = true, v[0]
+	}
+	if v, ok := vals["filename"]; ok {
+		out.HasName, out.Filename = true, v[0]
+	}
+	// Signed/private requests strictly reject unknown or duplicate query
+	// parameters. Unsigned requests (public-read candidates) ignore extraneous
+	// cache-busting or tracking params such as ?_t=123 or ?v=1.
+	if out.HasExp || out.HasSig {
+		for k, v := range vals {
+			if len(v) != 1 {
+				return stdhttp.StatusForbidden
 			}
-			out.HasExp = true
-			out.Exp = v
-		case "sig":
-			if out.HasSig {
-				return false
+			switch k {
+			case "exp", "sig", "filename":
+			default:
+				return stdhttp.StatusForbidden
 			}
-			out.HasSig = true
-			out.Sig = v
-		case "filename":
-			if out.HasName {
-				return false
-			}
-			out.HasName = true
-			out.Filename = v
-		default:
-			return false
 		}
 	}
-	return true
+	return 0
 }
 
 var safeInlineMediaTypes = map[string]bool{
@@ -308,27 +238,7 @@ var safeInlineMediaTypes = map[string]bool{
 	"image/avif":   true,
 }
 
-var unsafeActiveExtensions = map[string]bool{
-	".html":  true,
-	".htm":   true,
-	".xhtml": true,
-	".svg":   true,
-	".svgz":  true,
-	".js":    true,
-	".mjs":   true,
-	".cjs":   true,
-	".xml":   true,
-	".xsl":   true,
-	".xslt":  true,
-	".swf":   true,
-	".pdf":   true,
-}
-
-func resolveMediaContentType(key, detected string) (contentType string, forceAttachment bool) {
-	ext := strings.ToLower(path.Ext(key))
-	if unsafeActiveExtensions[ext] {
-		return "application/octet-stream", true
-	}
+func resolveMediaContentType(detected string) (contentType string, forceAttachment bool) {
 	mediaType, _, err := mime.ParseMediaType(detected)
 	if err == nil {
 		mediaType = strings.ToLower(strings.TrimSpace(mediaType))

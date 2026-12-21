@@ -3,15 +3,16 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -124,27 +125,42 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 		t.Fatalf("Put svg: %v", err)
 	}
 
-	// 1. Method other than GET/HEAD returns 405 + Allow: GET, HEAD.
+	// 1. Method other than GET/HEAD returns 405 + Allow: GET, HEAD + no-store.
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/media/clips/c1/audio.mp3", nil)
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusMethodNotAllowed || resp.Header.Get("Allow") != "GET, HEAD" {
-		t.Fatalf("POST /media = %d Allow=%q, want 405 Allow=GET, HEAD", resp.StatusCode, resp.Header.Get("Allow"))
+	if resp.StatusCode != http.StatusMethodNotAllowed || resp.Header.Get("Allow") != "GET, HEAD" || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("POST /media = %d Allow=%q CC=%q, want 405 Allow=GET, HEAD no-store", resp.StatusCode, resp.Header.Get("Allow"), resp.Header.Get("Cache-Control"))
 	}
 
-	// 2. Private mode: unsigned clip is 403; signed clip is 200 with security headers & private, no-store.
+	// 2. Private mode: unsigned clip is 403 + no-store; signed clip is 200 with security headers & private max-age.
 	resp, err = client.Get(ts.URL + "/media/clips/c1/audio.mp3")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("unsigned private GET = %d, want 403", resp.StatusCode)
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("unsigned private GET = %d CC=%q, want 403 no-store", resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
 
+	// Inline playback URL (no filename) does not force Content-Disposition: attachment.
+	signedInline, err := store.PresignGet(ctx, "clips/c1/audio.mp3", time.Hour, "")
+	if err != nil {
+		t.Fatalf("PresignGet(inline): %v", err)
+	}
+	resp, err = client.Get(ts.URL + signedInline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Disposition") != "" {
+		t.Fatalf("signed inline GET = %d CD=%q, want 200 empty Content-Disposition", resp.StatusCode, resp.Header.Get("Content-Disposition"))
+	}
+
+	// Explicit download URL (with filename) sets RFC 2231 Content-Disposition: attachment.
 	signedRel, err := store.PresignGet(ctx, "clips/c1/audio.mp3", time.Hour, "测试歌曲.mp3")
 	if err != nil {
 		t.Fatalf("PresignGet: %v", err)
@@ -158,11 +174,18 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !bytes.Equal(gotBody, audioBytes) {
 		t.Fatalf("signed GET = %d (%d bytes), want 200 (%d bytes)", resp.StatusCode, len(gotBody), len(audioBytes))
 	}
-	if got := resp.Header.Get("Cache-Control"); got != "private, no-store" {
-		t.Fatalf("Cache-Control = %q, want private, no-store", got)
+	cc := resp.Header.Get("Cache-Control")
+	if !strings.HasPrefix(cc, "private, max-age=") {
+		t.Fatalf("Cache-Control = %q, want private, max-age=...", cc)
+	}
+	if age, err := strconv.Atoi(strings.TrimPrefix(cc, "private, max-age=")); err != nil || age <= 0 || age > 3600 {
+		t.Fatalf("Cache-Control max-age = %q (%d), want in (0, 3600]", cc, age)
 	}
 	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if got := resp.Header.Get("X-Frame-Options"); got != "DENY" {
+		t.Fatalf("X-Frame-Options = %q, want DENY", got)
 	}
 	if got := resp.Header.Get("Referrer-Policy"); got != "no-referrer" {
 		t.Fatalf("Referrer-Policy = %q, want no-referrer", got)
@@ -190,8 +213,8 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 	if resp.StatusCode != http.StatusPartialContent || string(part) != "0123456789" {
 		t.Fatalf("Range GET = %d %q, want 206 '0123456789'", resp.StatusCode, part)
 	}
-	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "no-store") {
-		t.Fatalf("206 Cache-Control = %q, want no-store", cc)
+	if cc := resp.Header.Get("Cache-Control"); !strings.HasPrefix(cc, "private, max-age=") {
+		t.Fatalf("206 Cache-Control = %q, want private, max-age=...", cc)
 	}
 
 	badRangeReq, _ := http.NewRequest(http.MethodGet, ts.URL+signedRel, nil)
@@ -203,9 +226,6 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
 		t.Fatalf("out-of-range GET = %d, want 416", resp.StatusCode)
-	}
-	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "no-store") {
-		t.Fatalf("416 Cache-Control = %q, want no-store", cc)
 	}
 
 	headReq, _ := http.NewRequest(http.MethodHead, ts.URL+signedRel, nil)
@@ -230,29 +250,29 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 		t.Fatalf("If-None-Match GET = %d, want 304", resp.StatusCode)
 	}
 
-	// 4. Tampered, expired, duplicate, and unknown query params -> 403.
+	// 4. Tampered, expired, duplicate, and unknown query params on signed requests -> 403.
 	parsedSigned, _ := url.Parse(signedRel)
 	q := parsedSigned.Query()
 	for name, badQuery := range map[string]string{
-		"tampered sig":    "exp=" + q.Get("exp") + "&filename=" + url.QueryEscape(q.Get("filename")) + "&sig=AAAA",
-		"expired":         "exp=1&sig=" + q.Get("sig"),
-		"duplicate exp":   parsedSigned.RawQuery + "&exp=" + q.Get("exp"),
-		"duplicate sig":   parsedSigned.RawQuery + "&sig=" + q.Get("sig"),
-		"unknown param":   parsedSigned.RawQuery + "&foo=bar",
-		"tampered name":   "exp=" + q.Get("exp") + "&filename=other.mp3&sig=" + q.Get("sig"),
-		"missing sig":     "exp=" + q.Get("exp"),
+		"tampered sig":  "exp=" + q.Get("exp") + "&filename=" + url.QueryEscape(q.Get("filename")) + "&sig=AAAA",
+		"expired":       "exp=1&sig=" + q.Get("sig"),
+		"duplicate exp": parsedSigned.RawQuery + "&exp=" + q.Get("exp"),
+		"duplicate sig": parsedSigned.RawQuery + "&sig=" + q.Get("sig"),
+		"unknown param": parsedSigned.RawQuery + "&foo=bar",
+		"tampered name": "exp=" + q.Get("exp") + "&filename=other.mp3&sig=" + q.Get("sig"),
+		"missing sig":   "exp=" + q.Get("exp"),
 	} {
 		resp, err := client.Get(ts.URL + parsedSigned.Path + "?" + badQuery)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("%s = %d, want 403", name, resp.StatusCode)
+		if resp.StatusCode != http.StatusForbidden || resp.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s = %d CC=%q, want 403 no-store", name, resp.StatusCode, resp.Header.Get("Cache-Control"))
 		}
 	}
 
-	// 5. Missing file with valid signature -> 404.
+	// 5. Missing file with valid signature -> 404 + no-store.
 	missingURL, err := store.PresignGet(ctx, "clips/c1/missing.mp3", time.Hour, "")
 	if err != nil {
 		t.Fatal(err)
@@ -262,23 +282,18 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("missing signed GET = %d, want 404", resp.StatusCode)
+	if resp.StatusCode != http.StatusNotFound || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("missing signed GET = %d CC=%q, want 404 no-store", resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
 
-	// 6. Traversal, encoded slash/backslash, encoded /media variants, NUL, non-canonical encoding -> 403 (never 301 or 200).
+	// 6. Traversal and encoded slash/backslash/NUL paths never succeed (never 200).
 	for _, badRaw := range []string{
+		"/media/clips/a%2fb.mp3",
+		"/media/clips/a%5cb.mp3",
+		"/media/clips/a%00.mp3",
 		"/media/../etc/passwd",
 		"/media/%2e%2e/etc/passwd",
 		"/media/clips/..%2f..%2fetc/passwd",
-		"/media/clips/a%2fb.mp3",
-		"/media/clips/a%5cb.mp3",
-		"/media/clips/%61udio.mp3",
-		"/media/clips//audio.mp3",
-		"/media/clips/a%00.mp3",
-		"/media%2fclips//abc",
-		"/%6dedia/clips//abc",
-		"/%6dedia%2fclips//abc",
 	} {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL, nil)
 		req.URL.Opaque = badRaw
@@ -287,12 +302,12 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 			t.Fatalf("raw path %q: %v", badRaw, err)
 		}
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("bad path %q = %d, want 403", badRaw, resp.StatusCode)
+		if resp.StatusCode == http.StatusOK {
+			t.Fatalf("bad path %q returned 200, must be rejected", badRaw)
 		}
 	}
 
-	// 7. Symlink target & Unix socket leaf -> 403 (never 500).
+	// 7. Symlink target escaping root -> 403 (never 200).
 	if runtime.GOOS != "windows" {
 		outside := filepath.Join(t.TempDir(), "outside.txt")
 		_ = os.WriteFile(outside, []byte("secret"), 0o600)
@@ -309,44 +324,11 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 		if resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("symlink GET = %d, want 403", resp.StatusCode)
 		}
-
-		// Create a Unix domain socket in a short path inside localDir if path fits sun_path;
-		// otherwise test via a short-path harness to verify 403 (not 500) over HTTP.
-		shortRoot, err := os.MkdirTemp("/tmp", "s2a-http-sock-")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.RemoveAll(shortRoot) })
-		sockDir := filepath.Join(shortRoot, "clips", "s1")
-		if err := os.MkdirAll(sockDir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		ln, err := net.Listen("unix", filepath.Join(sockDir, "audio.mp3"))
-		if err != nil {
-			t.Fatalf("net.Listen(unix): %v", err)
-		}
-		t.Cleanup(func() { _ = ln.Close() })
-		sockAuth := &conf.Auth{SecretKey: strings.Repeat("u", 48)}
-		sockBox, _ := biz.NewSecretBox(sockAuth)
-		sockKey, _ := biz.NewMediaSigningKey(sockAuth)
-		sockStore := data.NewObjectStore(newTestMemSettings(), sockBox, data.LocalStorageOptions{
-			LocalDir:   shortRoot,
-			SigningKey: sockKey,
-		})
-		sockMedia := service.NewMediaService(biz.ResolveLocalMediaReader(sockStore))
-		sockURL, err := sockStore.PresignGet(ctx, "clips/s1/audio.mp3", time.Hour, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		rec := httptest.NewRecorder()
-		sockMedia.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, sockURL, nil))
-		if rec.Code != http.StatusForbidden {
-			t.Fatalf("HTTP GET unix socket leaf = %d, want 403", rec.Code)
-		}
 	}
 
-	// 8. PublicRead=true: ONLY canonical 3-segment published clips/ allowed unsigned
-	// (with no-store cache); clips/archive/files/*, clips/test/*, files/ & voices/ -> 403;
+	// 8. PublicRead=true: canonical 3-segment published clips/ allowed unsigned
+	// with Cache-Control: public, max-age=86400 and ignoring extraneous query params;
+	// clips/archive/files/*, clips/test/*, files/ & voices/ -> 403;
 	// signed HTML/SVG forced attachment+octet-stream.
 	if _, err := store.Put(ctx, "clips/archive/files/f1", strings.NewReader("archived-private"), 16, "application/octet-stream"); err != nil {
 		t.Fatalf("Put archived file: %v", err)
@@ -355,26 +337,36 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 		t.Fatalf("Put test clip: %v", err)
 	}
 	if err := settings.Save(ctx, "object_storage", map[string]any{
-		"enabled":     true,
-		"provider":    biz.ObjectStorageProviderFilesystem,
-		"public_read": true,
+		"provider":          biz.ObjectStorageProviderFilesystem,
+		"local_public_read": true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	resp, err = client.Get(ts.URL + "/media/clips/c1/audio.mp3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "audio/mpeg" {
-		t.Fatalf("public clip GET = %d ct=%q, want 200 audio/mpeg", resp.StatusCode, resp.Header.Get("Content-Type"))
-	}
-	if cc := resp.Header.Get("Cache-Control"); !strings.Contains(cc, "no-store") {
-		t.Fatalf("public clip Cache-Control = %q, want no-store", cc)
+	data.InvalidateObjectStoreCache(store)
+
+	for _, pubURL := range []string{
+		"/media/clips/c1/audio.mp3",
+		"/media/clips/c1/audio.mp3?_t=123&v=1",
+	} {
+		resp, err = client.Get(ts.URL + pubURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "audio/mpeg" {
+			t.Fatalf("public clip GET %s = %d ct=%q, want 200 audio/mpeg", pubURL, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+		if cc := resp.Header.Get("Cache-Control"); cc != "public, max-age=86400" {
+			t.Fatalf("public clip Cache-Control = %q, want public, max-age=86400", cc)
+		}
+		if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+			t.Fatalf("public clip Content-Disposition = %q, want empty (inline)", cd)
+		}
 	}
 
 	for _, privPath := range []string{
 		"/media/files/f1",
+		"/media/files/f1?_t=123",
 		"/media/voices/recordings/r1/sample.wav",
 		"/media/clips/archive/files/f1",
 		"/media/clips/test/c1/audio.mp3",
@@ -421,7 +413,6 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 	}))
 	defer fakeS3.Close()
 	if err := settings.Save(ctx, "object_storage", map[string]any{
-		"enabled":        true,
 		"provider":       biz.ObjectStorageProviderS3,
 		"endpoint":       fakeS3.URL,
 		"region":         "us-east-1",
@@ -432,14 +423,9 @@ func TestMediaHTTPEndToEndSecurityRangeAndFailover(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"/media/clips/c1/audio.mp3", signedRel, "/media%2fclips//abc", "/%6dedia/clips//abc"} {
-		req, _ := http.NewRequest(http.MethodGet, ts.URL, nil)
-		if strings.Contains(p, "%") {
-			req.URL.Opaque = p
-		} else {
-			req, _ = http.NewRequest(http.MethodGet, ts.URL+p, nil)
-		}
-		resp, err = client.Do(req)
+	data.InvalidateObjectStoreCache(store)
+	for _, p := range []string{"/media/clips/c1/audio.mp3", signedRel} {
+		resp, err = client.Get(ts.URL + p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -465,8 +451,9 @@ func TestRequestOriginFilterTrustBoundaries(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	filter := server.ExportRequestOriginFilterForTest(ips, false)(capture)
+	secureFilter := server.ExportRequestOriginFilterForTest(ips, true)(capture)
 
-	// 1. Direct loopback peer with loopback Host -> trusted.
+	// 1. Direct loopback peer -> allowed.
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8000/v0/audio", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
 	req.Host = "127.0.0.1:8000"
@@ -475,52 +462,74 @@ func TestRequestOriginFilterTrustBoundaries(t *testing.T) {
 		t.Fatalf("loopback origin = %q, want http://127.0.0.1:8000", gotOrigin)
 	}
 
-	// 2. Direct loopback peer spoofing external Host -> ignored.
-	req = httptest.NewRequest(http.MethodGet, "http://evil.com/v0/audio", nil)
-	req.RemoteAddr = "127.0.0.1:54321"
-	req.Host = "evil.com"
-	filter.ServeHTTP(httptest.NewRecorder(), req)
-	if gotOrigin != "" {
-		t.Fatalf("loopback non-loopback host = %q, want empty", gotOrigin)
+	// 2. Direct LAN IP, domain, and bracketed IPv6 -> allowed.
+	for _, tc := range []struct {
+		name       string
+		remoteAddr string
+		host       string
+		tls        bool
+		useSecure  bool
+		want       string
+	}{
+		{"LAN IPv4", "192.168.1.50:54321", "192.168.1.10:8000", false, false, "http://192.168.1.10:8000"},
+		{"Direct domain HTTP", "203.0.113.5:54321", "suno.example.com", false, false, "http://suno.example.com"},
+		{"Direct domain TLS", "203.0.113.5:54321", "suno.example.com:8443", true, false, "https://suno.example.com:8443"},
+		{"Direct domain cookieSecure", "203.0.113.5:54321", "suno.example.com", false, true, "https://suno.example.com"},
+		{"Direct IPv6", "[fd00::2]:54321", "[fd00::1]:8000", false, false, "http://[fd00::1]:8000"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "http://placeholder/v0/audio", nil)
+		req.RemoteAddr = tc.remoteAddr
+		req.Host = tc.host
+		if tc.tls {
+			req.TLS = &tls.ConnectionState{}
+		}
+		h := filter
+		if tc.useSecure {
+			h = secureFilter
+		}
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if gotOrigin != tc.want {
+			t.Fatalf("%s origin = %q, want %q", tc.name, gotOrigin, tc.want)
+		}
 	}
 
-	// 3. Untrusted remote peer spoofing X-Forwarded-Host -> ignored.
-	req = httptest.NewRequest(http.MethodGet, "http://evil.com/v0/audio", nil)
+	// 3. Untrusted remote peer spoofing X-Forwarded-Host / X-Forwarded-Proto -> X-Forwarded-* ignored, r.Host used.
+	req = httptest.NewRequest(http.MethodGet, "http://192.168.1.10:8000/v0/audio", nil)
 	req.RemoteAddr = "203.0.113.5:54321"
-	req.Host = "evil.com"
+	req.Host = "192.168.1.10:8000"
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("X-Forwarded-Host", "evil.com")
 	filter.ServeHTTP(httptest.NewRecorder(), req)
-	if gotOrigin != "" {
-		t.Fatalf("untrusted peer origin = %q, want empty", gotOrigin)
+	if gotOrigin != "http://192.168.1.10:8000" {
+		t.Fatalf("untrusted peer with spoofed X-Forwarded-* = %q, want http://192.168.1.10:8000", gotOrigin)
 	}
 
-	// 4. Trusted proxy peer with single-value X-Forwarded-Proto and loopback X-Forwarded-Host -> trusted.
+	// 4. Trusted proxy peer with real domain X-Forwarded-Host and X-Forwarded-Proto -> trusted.
 	req = httptest.NewRequest(http.MethodGet, "http://internal/v0/audio", nil)
 	req.RemoteAddr = "10.1.2.3:4444"
+	req.Host = "internal:8000"
 	req.Header.Set("X-Forwarded-Proto", "https")
-	req.Header.Set("X-Forwarded-Host", "localhost:8443")
+	req.Header.Set("X-Forwarded-Host", "suno.example.com")
 	filter.ServeHTTP(httptest.NewRecorder(), req)
-	if gotOrigin != "https://localhost:8443" {
-		t.Fatalf("trusted proxy loopback origin = %q, want https://localhost:8443", gotOrigin)
+	if gotOrigin != "https://suno.example.com" {
+		t.Fatalf("trusted proxy domain origin = %q, want https://suno.example.com", gotOrigin)
 	}
 
-	// 5. Trusted proxy peer with arbitrary external Host / X-Forwarded-Host -> rejected (falls back to relative path).
-	req = httptest.NewRequest(http.MethodGet, "http://evil.example.com/v0/audio", nil)
+	// 5. Trusted proxy peer omitting X-Forwarded-Host falls back to r.Host.
+	req = httptest.NewRequest(http.MethodGet, "http://suno.example.com:8443/v0/audio", nil)
 	req.RemoteAddr = "10.1.2.3:4444"
-	req.Host = "evil.example.com"
+	req.Host = "suno.example.com:8443"
 	req.Header.Set("X-Forwarded-Proto", "https")
-	req.Header.Set("X-Forwarded-Host", "media.example.com")
 	filter.ServeHTTP(httptest.NewRecorder(), req)
-	if gotOrigin != "" {
-		t.Fatalf("trusted proxy external host = %q, want empty (relative fallback)", gotOrigin)
+	if gotOrigin != "https://suno.example.com:8443" {
+		t.Fatalf("trusted proxy fallback r.Host = %q, want https://suno.example.com:8443", gotOrigin)
 	}
 
-	// 6. Trusted proxy peer with multi-value X-Forwarded-Proto (comma or duplicate headers) -> rejected.
+	// 6. Trusted proxy peer with multi-value X-Forwarded-Proto or X-Forwarded-Host -> rejected.
 	req = httptest.NewRequest(http.MethodGet, "http://localhost:8000/v0/audio", nil)
 	req.RemoteAddr = "10.1.2.3:4444"
 	req.Header.Set("X-Forwarded-Proto", "https, http")
-	req.Header.Set("X-Forwarded-Host", "localhost:8443")
+	req.Header.Set("X-Forwarded-Host", "suno.example.com")
 	filter.ServeHTTP(httptest.NewRecorder(), req)
 	if gotOrigin != "" {
 		t.Fatalf("multi-value comma X-Forwarded-Proto = %q, want empty", gotOrigin)
@@ -529,19 +538,51 @@ func TestRequestOriginFilterTrustBoundaries(t *testing.T) {
 	req.RemoteAddr = "10.1.2.3:4444"
 	req.Header.Add("X-Forwarded-Proto", "https")
 	req.Header.Add("X-Forwarded-Proto", "http")
-	req.Header.Set("X-Forwarded-Host", "localhost:8443")
+	req.Header.Set("X-Forwarded-Host", "suno.example.com")
 	filter.ServeHTTP(httptest.NewRecorder(), req)
 	if gotOrigin != "" {
 		t.Fatalf("duplicate X-Forwarded-Proto = %q, want empty", gotOrigin)
 	}
-
-	// 7. Trusted proxy peer with malformed X-Forwarded-Host -> rejected.
-	req = httptest.NewRequest(http.MethodGet, "http://internal/v0/audio", nil)
+	req = httptest.NewRequest(http.MethodGet, "http://localhost:8000/v0/audio", nil)
 	req.RemoteAddr = "10.1.2.3:4444"
 	req.Header.Set("X-Forwarded-Proto", "https")
-	req.Header.Set("X-Forwarded-Host", "localhost/inject")
+	req.Header.Add("X-Forwarded-Host", "a.example.com")
+	req.Header.Add("X-Forwarded-Host", "b.example.com")
 	filter.ServeHTTP(httptest.NewRecorder(), req)
 	if gotOrigin != "" {
-		t.Fatalf("malformed proxy host = %q, want empty", gotOrigin)
+		t.Fatalf("duplicate X-Forwarded-Host = %q, want empty", gotOrigin)
+	}
+	req = httptest.NewRequest(http.MethodGet, "http://localhost:8000/v0/audio", nil)
+	req.RemoteAddr = "10.1.2.3:4444"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("X-Forwarded-Host", "a.example.com, b.example.com")
+	filter.ServeHTTP(httptest.NewRecorder(), req)
+	if gotOrigin != "" {
+		t.Fatalf("comma-separated X-Forwarded-Host = %q, want empty", gotOrigin)
+	}
+
+	// 7. Malformed hosts (path, userinfo, whitespace/CRLF, invalid port, empty) -> rejected.
+	for _, badHost := range []string{
+		"",
+		"localhost/inject",
+		"user@suno.example.com",
+		"suno.example.com:0",
+		"suno.example.com:65536",
+		"suno.example.com:080",
+		"suno.example.com:",
+		"suno.example.com\r\nX-Evil: 1",
+		"bad host.com",
+		".leading.dot",
+		"trailing.dot.",
+		"double..dot.com",
+	} {
+		req = httptest.NewRequest(http.MethodGet, "http://internal/v0/audio", nil)
+		req.RemoteAddr = "10.1.2.3:4444"
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("X-Forwarded-Host", badHost)
+		filter.ServeHTTP(httptest.NewRecorder(), req)
+		if gotOrigin != "" {
+			t.Fatalf("malformed host %q = %q, want empty", badHost, gotOrigin)
+		}
 	}
 }

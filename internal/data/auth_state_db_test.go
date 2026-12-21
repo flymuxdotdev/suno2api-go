@@ -75,8 +75,35 @@ func TestDBAuthRestart(t *testing.T) {
 func TestDBAuthSlidingAndRevocation(t *testing.T) {
 	d, _ := localTestData(t, ":memory:")
 	now := time.Now().Truncate(time.Second)
-	s := &dbAuth{memoryAuth: &memoryAuth{memoryState: newMemoryState(func() time.Time { return now })}, data: d}
+	s := &dbAuth{memoryState: newMemoryState(func() time.Time { return now }), data: d}
 	ctx := t.Context()
+	hit := func(want bool) {
+		t.Helper()
+		if ok, err := s.Hit(ctx, "x", "a", 1, time.Minute); err != nil || ok != want {
+			t.Fatal(ok, err)
+		}
+	}
+	hit(true)
+	now = now.Add(50 * time.Second)
+	hit(false)
+	now = now.Add(10 * time.Second)
+	hit(true)
+	_ = s.ResetHits(ctx, "x", "a")
+	hit(true)
+	login := &biz.OIDCLogin{Nonce: "a"}
+	_ = s.SaveOIDCLogin(ctx, "key", login, time.Minute)
+	login.Nonce = "b"
+	if got, _ := s.TakeOIDCLogin(ctx, "key"); got == nil || got.Nonce != "a" {
+		t.Fatal(got)
+	}
+	if got, _ := s.TakeOIDCLogin(ctx, "key"); got != nil {
+		t.Fatal("replayed")
+	}
+	_ = s.SaveOIDCLogin(ctx, "key", login, time.Second)
+	now = now.Add(time.Second)
+	if got, _ := s.TakeOIDCLogin(ctx, "key"); got != nil {
+		t.Fatal("expired")
+	}
 	id := uuid.New()
 	token, err := s.CreateSession(ctx, id, "", "", time.Hour)
 	if err != nil {

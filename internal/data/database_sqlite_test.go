@@ -305,7 +305,7 @@ func TestSQLiteRedisS3Integration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &objectStore{fallback: backend}
+	store := &objectStore{staticBackend: backend}
 	file := d.db.SunoFile.Create().SetCreatedByKeyID(uuid.New()).SetStatus("ready").SetSource("upload").SetObjectKey("files/" + uuid.NewString()).SaveX(ctx)
 	if _, err := store.Put(ctx, file.ObjectKey, strings.NewReader("hello"), 5, "text/plain"); err != nil {
 		t.Fatal(err)

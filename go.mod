@@ -11,7 +11,6 @@ require (
 	github.com/daniel-sullivan/go-mediatoolkit v1.4.0
 	github.com/hibiken/asynq v0.26.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/jfreymuth/vorbis v1.0.2
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/pressly/goose/v3 v3.30.1

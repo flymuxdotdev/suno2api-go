@@ -89,9 +89,7 @@ export function SystemSettings() {
       key: 'storage',
       label: t('Object storage'),
       icon: <HardDrive className='size-3.5' />,
-      activeDot: Boolean(
-        data?.objectStorage?.enabled || data?.objectStorage?.effectiveProvider
-      ),
+      activeDot: Boolean(data?.objectStorage?.provider),
     },
     {
       key: 'voice',
@@ -254,7 +252,7 @@ export function SystemSettings() {
                     icon={<HardDrive />}
                     title={t('Object storage')}
                     description={t(
-                      'Store generated audio and cover art in S3-compatible storage, UCloud US3, or Qiniu Kodo.'
+                      'Store generated audio and cover art on the local filesystem or in S3-compatible storage, UCloud US3, or Qiniu Kodo.'
                     )}
                   >
                     <ObjectStorageSettingsForm

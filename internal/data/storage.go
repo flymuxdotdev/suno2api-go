@@ -25,6 +25,10 @@ const (
 	// Presigned URLs are capped at seven days across providers.
 	maxPresignTTL = 7 * 24 * time.Hour
 
+	// Short in-memory TTL for active storage backend and PublicBaseURL snapshots.
+	// Local saves invalidate immediately; multi-replica nodes converge within this TTL.
+	objectStoreCacheTTL = 5 * time.Second
+
 	// 8 MiB multipart chunk size for S3: above the 5 MiB S3/R2/MinIO minimum,
 	// matches S3-compatible providers with fixed 8 MiB UploadPart limits (e.g.
 	// UCloud US3 S3 gateway), and prevents minio-go from allocating a ~537 MiB
@@ -46,20 +50,34 @@ type storageBackend interface {
 }
 
 var (
-	_ biz.ObjectStore       = (*objectStore)(nil)
-	_ biz.DownloadURLSigner = (*objectStore)(nil)
-	_ biz.LocalMediaReader  = (*objectStore)(nil)
+	_ biz.ObjectStore            = (*objectStore)(nil)
+	_ biz.DownloadURLSigner      = (*objectStore)(nil)
+	_ biz.LocalMediaReader       = (*objectStore)(nil)
+	_ biz.ObjectStoreTempCleaner = (*objectStore)(nil)
 )
 
 type objectStore struct {
-	fallback storageBackend
-	settings biz.SettingRepo
-	box      *secure.Box
-	local    LocalStorageOptions
+	// staticBackend is only used by unit/integration tests that construct
+	// &objectStore{staticBackend: ...} without SettingRepo.
+	staticBackend storageBackend
+	settings      biz.SettingRepo
+	box           *secure.Box
+	local         LocalStorageOptions
+	now           func() time.Time
 
-	mu     sync.RWMutex
-	dynKey string
-	dyn    storageBackend
+	mu              sync.RWMutex
+	backendCacheExp time.Time
+	cachedProvider  string
+	cachedKey       string
+	cachedBackend   storageBackend
+
+	localCacheExp  time.Time
+	cachedLocalKey string
+	cachedLocal    *localBackend
+
+	pubBaseMu  sync.RWMutex
+	pubBaseExp time.Time
+	pubBaseVal string
 }
 
 type objectStorageTester struct {
@@ -81,33 +99,90 @@ func (t *objectStorageTester) Test(ctx context.Context, cfg biz.ObjectStorageCon
 	return b.Test(checkCtx)
 }
 
-// ErrObjectStorageNotConfigured is returned when object storage has not been
-// configured and enabled in the admin console's System Settings.
+// ErrObjectStorageNotConfigured is returned when no cloud object storage is
+// configured in System Settings and data.storage.local_dir is empty.
 var ErrObjectStorageNotConfigured = errors.New("object storage is not configured in system settings")
 
-// NewObjectStore returns an ObjectStore that reads its live provider
-// configuration from SettingRepo (configured in the admin console). When no
-// storage override is enabled in SettingRepo and local.LocalDir is non-empty,
-// it automatically falls back to a private local filesystem backend.
+// NewObjectStore returns an ObjectStore that resolves its active provider from
+// SettingRepo (defaulting to first-class local filesystem when local.LocalDir
+// is non-empty) with a short TTL in-memory cache.
 func NewObjectStore(settings biz.SettingRepo, box *secure.Box, local LocalStorageOptions) biz.ObjectStore {
 	if local.Settings == nil {
 		local.Settings = settings
 	}
-	var fb storageBackend
-	if strings.TrimSpace(local.LocalDir) != "" {
-		if lb, err := buildFilesystemBackend(biz.ObjectStorageConfig{
-			Provider:   biz.ObjectStorageProviderFilesystem,
-			PublicRead: false,
-		}, local); err == nil {
-			fb = lb
-		}
-	}
 	return &objectStore{
-		fallback: fb,
 		settings: settings,
 		box:      box,
 		local:    local,
+		now:      time.Now,
 	}
+}
+
+// InvalidateObjectStoreCache drops the local TTL caches on store (when backed
+// by *objectStore) so setting updates take effect immediately on this replica.
+func InvalidateObjectStoreCache(store biz.ObjectStore) {
+	if s, ok := store.(*objectStore); ok {
+		s.InvalidateCache()
+	}
+}
+
+// InvalidateCache clears the cached storage backend snapshot, local media
+// backend snapshot, and PublicBaseURL.
+func (s *objectStore) InvalidateCache() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.backendCacheExp = time.Time{}
+	s.cachedProvider = ""
+	s.cachedKey = ""
+	s.cachedBackend = nil
+	s.localCacheExp = time.Time{}
+	s.cachedLocalKey = ""
+	s.cachedLocal = nil
+	s.mu.Unlock()
+
+	s.pubBaseMu.Lock()
+	s.pubBaseExp = time.Time{}
+	s.pubBaseVal = ""
+	s.pubBaseMu.Unlock()
+}
+
+func (s *objectStore) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+func (s *objectStore) localOpts() LocalStorageOptions {
+	opts := s.local
+	opts.publicBaseURL = s.cachedPublicBaseURL
+	return opts
+}
+
+func (s *objectStore) cachedPublicBaseURL(ctx context.Context) (string, error) {
+	if s.settings == nil {
+		return "", nil
+	}
+	now := s.currentTime()
+	s.pubBaseMu.RLock()
+	if !s.pubBaseExp.IsZero() && now.Before(s.pubBaseExp) {
+		val := s.pubBaseVal
+		s.pubBaseMu.RUnlock()
+		return val, nil
+	}
+	s.pubBaseMu.RUnlock()
+
+	base, err := biz.LoadExplicitPublicBaseURL(ctx, s.settings)
+	if err != nil {
+		return "", err
+	}
+	s.pubBaseMu.Lock()
+	s.pubBaseVal = base
+	s.pubBaseExp = now.Add(objectStoreCacheTTL)
+	s.pubBaseMu.Unlock()
+	return base, nil
 }
 
 func normalizeStorageProvider(raw string) string {
@@ -145,10 +220,6 @@ func parseStorageEndpointURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func configFingerprint(cfg biz.ObjectStorageConfig) string {
-	return configFingerprintWithLocal(cfg, "")
-}
-
 func configFingerprintWithLocal(cfg biz.ObjectStorageConfig, localDir string) string {
 	h := sha256.New()
 	for _, part := range []string{
@@ -174,38 +245,60 @@ func configFingerprintWithLocal(cfg biz.ObjectStorageConfig, localDir string) st
 }
 
 func (s *objectStore) active(ctx context.Context) (storageBackend, error) {
-	if s.settings == nil || s.box == nil {
-		if s.fallback != nil {
-			return s.fallback, nil
-		}
-		return nil, ErrObjectStorageNotConfigured
+	if s.staticBackend != nil {
+		return s.staticBackend, nil
 	}
-	cfg, err := biz.LoadObjectStorageConfig(ctx, s.settings, s.box)
+	now := s.currentTime()
+	s.mu.RLock()
+	if !s.backendCacheExp.IsZero() && now.Before(s.backendCacheExp) {
+		if s.cachedBackend != nil {
+			b := s.cachedBackend
+			s.mu.RUnlock()
+			return b, nil
+		}
+		if s.cachedProvider == "" {
+			s.mu.RUnlock()
+			return nil, ErrObjectStorageNotConfigured
+		}
+	}
+	s.mu.RUnlock()
+
+	cfg, err := biz.LoadObjectStorageConfig(ctx, s.settings, s.box, s.local.LocalDir)
 	if err != nil {
 		return nil, err
 	}
 	if cfg == nil {
-		if s.fallback != nil {
-			return s.fallback, nil
-		}
+		s.mu.Lock()
+		s.cachedProvider = ""
+		s.cachedKey = ""
+		s.cachedBackend = nil
+		s.backendCacheExp = now.Add(objectStoreCacheTTL)
+		s.mu.Unlock()
 		return nil, ErrObjectStorageNotConfigured
 	}
 	fp := configFingerprintWithLocal(*cfg, s.local.LocalDir)
 	s.mu.RLock()
-	if s.dyn != nil && s.dynKey == fp {
-		b := s.dyn
+	if s.cachedBackend != nil && s.cachedKey == fp {
+		b := s.cachedBackend
 		s.mu.RUnlock()
+		s.mu.Lock()
+		if s.cachedKey == fp && s.cachedBackend == b {
+			s.backendCacheExp = now.Add(objectStoreCacheTTL)
+		}
+		s.mu.Unlock()
 		return b, nil
 	}
 	s.mu.RUnlock()
 
-	b, err := buildStorageBackend(ctx, *cfg, cfg.CreateBucket, s.local)
+	b, err := buildStorageBackend(ctx, *cfg, cfg.CreateBucket, s.localOpts())
 	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
-	s.dyn = b
-	s.dynKey = fp
+	s.cachedProvider = normalizeStorageProvider(cfg.Provider)
+	s.cachedKey = fp
+	s.cachedBackend = b
+	s.backendCacheExp = now.Add(objectStoreCacheTTL)
 	s.mu.Unlock()
 	return b, nil
 }
@@ -299,7 +392,7 @@ func (s *objectStore) DownloadURL(ctx context.Context, key string, ttl time.Dura
 }
 
 // OpenLocalMedia verifies and opens a /media/* request strictly against the
-// currently active local filesystem backend. When a cloud provider is enabled
+// currently active local filesystem backend. When a cloud provider is active
 // (or storage is unconfigured), it returns biz.ErrMediaUnavailable without
 // decrypting cloud secrets or initializing any remote storage client/bucket.
 func (s *objectStore) OpenLocalMedia(ctx context.Context, req biz.LocalMediaRequest) (*biz.LocalMediaFile, error) {
@@ -310,43 +403,68 @@ func (s *objectStore) OpenLocalMedia(ctx context.Context, req biz.LocalMediaRequ
 	return lb.openMedia(ctx, req)
 }
 
+// CleanupStaleTempFiles removes leftover staging files older than maxAge under
+// local_dir/.suno2api-tmp.
+func (s *objectStore) CleanupStaleTempFiles(_ context.Context, maxAge time.Duration) (int, error) {
+	return CleanupStaleLocalTempFiles(s.local.LocalDir, maxAge)
+}
+
 func (s *objectStore) activeLocalBackend(ctx context.Context) (*localBackend, error) {
-	if s.settings == nil || s.box == nil {
-		if lb, ok := s.fallback.(*localBackend); ok {
+	if s.staticBackend != nil {
+		if lb, ok := s.staticBackend.(*localBackend); ok {
 			return lb, nil
 		}
 		return nil, biz.ErrMediaUnavailable
 	}
-	enabled, cfg, err := biz.LoadLocalObjectStorageConfig(ctx, s.settings)
+	now := s.currentTime()
+	s.mu.RLock()
+	if !s.localCacheExp.IsZero() && now.Before(s.localCacheExp) {
+		lb := s.cachedLocal
+		s.mu.RUnlock()
+		if lb != nil {
+			return lb, nil
+		}
+		return nil, biz.ErrMediaUnavailable
+	}
+	s.mu.RUnlock()
+
+	_, cfg, err := biz.LoadLocalObjectStorageConfig(ctx, s.settings, s.local.LocalDir)
 	if err != nil {
 		return nil, err
 	}
-	if !enabled {
-		if lb, ok := s.fallback.(*localBackend); ok {
-			return lb, nil
-		}
-		return nil, biz.ErrMediaUnavailable
-	}
 	if cfg == nil {
-		// An enabled non-filesystem (cloud) provider is active: do not
-		// initialize remote backends or expose local files.
+		// Unconfigured or a cloud provider is active: cache local-unavailable
+		// strictly on localCacheExp without touching backendCacheExp/cachedBackend
+		// or decrypting cloud secrets.
+		s.mu.Lock()
+		s.cachedLocal = nil
+		s.cachedLocalKey = ""
+		s.localCacheExp = now.Add(objectStoreCacheTTL)
+		s.mu.Unlock()
 		return nil, biz.ErrMediaUnavailable
 	}
 	fp := configFingerprintWithLocal(*cfg, s.local.LocalDir)
 	s.mu.RLock()
-	if lb, ok := s.dyn.(*localBackend); ok && s.dynKey == fp {
+	if s.cachedLocal != nil && s.cachedLocalKey == fp {
+		lb := s.cachedLocal
 		s.mu.RUnlock()
+		s.mu.Lock()
+		if s.cachedLocalKey == fp && s.cachedLocal == lb {
+			s.localCacheExp = now.Add(objectStoreCacheTTL)
+		}
+		s.mu.Unlock()
 		return lb, nil
 	}
 	s.mu.RUnlock()
 
-	lb, err := buildFilesystemBackend(*cfg, s.local)
+	lb, err := buildFilesystemBackend(*cfg, s.localOpts())
 	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
-	s.dyn = lb
-	s.dynKey = fp
+	s.cachedLocal = lb
+	s.cachedLocalKey = fp
+	s.localCacheExp = now.Add(objectStoreCacheTTL)
 	s.mu.Unlock()
 	return lb, nil
 }

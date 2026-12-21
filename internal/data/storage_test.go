@@ -20,7 +20,7 @@ func TestObjectStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &objectStore{fallback: fb}
+	store := &objectStore{staticBackend: fb}
 	key := "it/" + time.Now().Format("150405.000000000") + ".txt"
 	t.Cleanup(func() { _ = store.Delete(ctx, key) })
 

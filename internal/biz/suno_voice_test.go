@@ -3503,14 +3503,14 @@ func TestVoiceAuditRegressions(t *testing.T) {
 		sctx := superCtx()
 
 		if _, err := uc.SaveObjectStorage(sctx, ObjectStorageSettingsInput{
-			Enabled: true, Endpoint: "https://s3.example.com", Bucket: "my-bucket",
+			Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", Bucket: "my-bucket",
 			AccessKey: "ak", SecretKey: "sk-secret", BucketLookup: "path",
 		}); err != nil {
 			t.Fatalf("initial SaveObjectStorage: %v", err)
 		}
 		// Trailing slash on Endpoint must NOT trigger targetChanged or clear secret.
 		res, err := uc.TestObjectStorage(sctx, ObjectStorageSettingsInput{
-			Endpoint: "https://s3.example.com/", Bucket: "my-bucket",
+			Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com/", Bucket: "my-bucket",
 			AccessKey: "ak", BucketLookup: "path",
 		})
 		if err != nil || !res.OK || tester.lastSecret != "sk-secret" {
@@ -3519,11 +3519,11 @@ func TestVoiceAuditRegressions(t *testing.T) {
 
 		// Invalid bucket name and endpoint with path/userinfo/query are rejected.
 		for _, bad := range []ObjectStorageSettingsInput{
-			{Enabled: true, Endpoint: "https://s3.example.com", Bucket: "INVALID_BUCKET", AccessKey: "ak", SecretKey: "sk"},
-			{Enabled: true, Endpoint: "https://s3.example.com", Bucket: "192.168.1.1", AccessKey: "ak", SecretKey: "sk"},
-			{Enabled: true, Endpoint: "https://user:pass@s3.example.com", Bucket: "valid-bucket", AccessKey: "ak", SecretKey: "sk"},
-			{Enabled: true, Endpoint: "https://s3.example.com/subpath", Bucket: "valid-bucket", AccessKey: "ak", SecretKey: "sk"},
-			{Enabled: true, Endpoint: "https://s3.example.com?q=1", Bucket: "valid-bucket", AccessKey: "ak", SecretKey: "sk"},
+			{Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", Bucket: "INVALID_BUCKET", AccessKey: "ak", SecretKey: "sk"},
+			{Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", Bucket: "192.168.1.1", AccessKey: "ak", SecretKey: "sk"},
+			{Provider: ObjectStorageProviderS3, Endpoint: "https://user:pass@s3.example.com", Bucket: "valid-bucket", AccessKey: "ak", SecretKey: "sk"},
+			{Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com/subpath", Bucket: "valid-bucket", AccessKey: "ak", SecretKey: "sk"},
+			{Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com?q=1", Bucket: "valid-bucket", AccessKey: "ak", SecretKey: "sk"},
 		} {
 			if _, err := uc.SaveObjectStorage(sctx, bad); err == nil {
 				t.Errorf("SaveObjectStorage accepted invalid input %+v", bad)
@@ -3534,7 +3534,7 @@ func TestVoiceAuditRegressions(t *testing.T) {
 		errTester := &errStorageTester{err: errors.New("dial tcp 10.0.0.5:9000: raw internal minio xml secret")}
 		ucErr := NewSettingUsecase(repo, nil, box, nil, nil, errTester, nil, nil, nil)
 		res, err = ucErr.TestObjectStorage(sctx, ObjectStorageSettingsInput{
-			Endpoint: "https://s3.example.com", Bucket: "my-bucket", AccessKey: "ak",
+			Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", Bucket: "my-bucket", AccessKey: "ak",
 		})
 		if err != nil || res.OK {
 			t.Fatalf("expected failed test result, got %+v err=%v", res, err)
@@ -3544,7 +3544,7 @@ func TestVoiceAuditRegressions(t *testing.T) {
 		}
 		errTester.err = fmt.Errorf("%w: raw internal signature detail", ErrObjectStorageAuthFailed)
 		res, err = ucErr.TestObjectStorage(sctx, ObjectStorageSettingsInput{
-			Endpoint: "https://s3.example.com", Bucket: "my-bucket", AccessKey: "ak",
+			Provider: ObjectStorageProviderS3, Endpoint: "https://s3.example.com", Bucket: "my-bucket", AccessKey: "ak",
 		})
 		if err != nil || res.Error != ErrObjectStorageAuthFailed.Error() {
 			t.Fatalf("categorized auth error = %q, want %q", res.Error, ErrObjectStorageAuthFailed.Error())

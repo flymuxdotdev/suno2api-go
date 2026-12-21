@@ -779,6 +779,13 @@ func (uc *SunoFileUsecase) PurgeExpired(ctx context.Context) (int, error) {
 		}
 		deleted++
 	}
+	if cleaner, ok := uc.store.(ObjectStoreTempCleaner); ok {
+		if cleaned, cerr := cleaner.CleanupStaleTempFiles(ctx, 2*time.Hour); cerr != nil {
+			log.Warn("local storage stale temp cleanup failed", "err", cerr)
+		} else if cleaned > 0 {
+			log.Info("cleaned stale local storage temp files", "count", cleaned)
+		}
+	}
 	return deleted, nil
 }
 

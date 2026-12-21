@@ -681,7 +681,6 @@ func convertObjectStorageSettings(req *v1.ObjectStorageSettings) (biz.ObjectStor
 		}
 	}
 	return biz.ObjectStorageSettingsInput{
-		Enabled:        req.GetEnabled(),
 		Provider:       req.GetProvider(),
 		Endpoint:       req.GetEndpoint(),
 		PublicEndpoint: req.GetPublicEndpoint(),
@@ -698,20 +697,23 @@ func convertObjectStorageSettings(req *v1.ObjectStorageSettings) (biz.ObjectStor
 
 func objectStorageSettingsReply(os biz.ObjectStorageSettings) *v1.ObjectStorageSettings {
 	return &v1.ObjectStorageSettings{
-		Enabled:           os.Enabled,
-		Provider:          os.Provider,
-		Endpoint:          os.Endpoint,
-		PublicEndpoint:    os.PublicEndpoint,
-		Region:            os.Region,
-		Bucket:            os.Bucket,
-		AccessKey:         os.AccessKey,
-		SecretKeySet:      os.SecretKeySet,
-		BucketLookup:      os.BucketLookup,
-		KeyPrefix:         os.KeyPrefix,
-		CreateBucket:      os.CreateBucket,
-		PublicRead:        os.PublicRead,
-		EffectiveProvider: os.EffectiveProvider,
-		LocalDir:          os.LocalDir,
+		Provider:            os.Provider,
+		CloudProvider:       os.CloudProvider,
+		Endpoint:            os.Endpoint,
+		PublicEndpoint:      os.PublicEndpoint,
+		Region:              os.Region,
+		Bucket:              os.Bucket,
+		AccessKey:           os.AccessKey,
+		SecretKeySet:        os.SecretKeySet,
+		BucketLookup:        os.BucketLookup,
+		KeyPrefix:           os.KeyPrefix,
+		CreateBucket:        os.CreateBucket,
+		PublicRead:          os.PublicRead,
+		LocalDir:            os.LocalDir,
+		LocalPublicEndpoint: os.LocalPublicEndpoint,
+		LocalPublicRead:     os.LocalPublicRead,
+		CloudPublicEndpoint: os.CloudPublicEndpoint,
+		CloudPublicRead:     os.CloudPublicRead,
 	}
 }
 

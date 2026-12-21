@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/flymuxdotdev/suno2api-go/internal/biz"
@@ -23,18 +22,11 @@ type taskClient interface {
 	EnqueueContext(context.Context, *asynq.Task, ...asynq.Option) (*asynq.TaskInfo, error)
 }
 
-type runningJob struct {
-	token  string
-	cancel context.CancelFunc
-}
-
 // DBQueue shares the Asynq task descriptions with the Redis transport.
-// Only wakeups and cancellation callbacks are local to this process.
+// Only wakeups are local to this process.
 type DBQueue struct {
-	data    *Data
-	wake    map[string]chan struct{}
-	mu      sync.Mutex
-	running map[uuid.UUID]runningJob
+	data *Data
+	wake map[string]chan struct{}
 }
 
 func newDBQueue(d *Data) *DBQueue {
@@ -44,7 +36,6 @@ func newDBQueue(d *Data) *DBQueue {
 			"default":             make(chan struct{}, 128),
 			biz.SunoFileQueueName: make(chan struct{}, 128),
 		},
-		running: make(map[uuid.UUID]runningJob),
 	}
 }
 
@@ -111,7 +102,6 @@ func (q *DBQueue) EnqueueContext(ctx context.Context, t *asynq.Task, opts ...asy
 	timeout := 30 * time.Minute
 	retries := 25
 	var unique time.Duration
-	var deadline *int64
 	for _, o := range opts {
 		switch o.Type() {
 		case asynq.QueueOpt:
@@ -124,13 +114,8 @@ func (q *DBQueue) EnqueueContext(ctx context.Context, t *asynq.Task, opts ...asy
 			timeout = o.Value().(time.Duration)
 		case asynq.ProcessInOpt:
 			run = now.Add(o.Value().(time.Duration))
-		case asynq.ProcessAtOpt:
-			run = o.Value().(time.Time)
 		case asynq.UniqueOpt:
 			unique = o.Value().(time.Duration)
-		case asynq.DeadlineOpt:
-			v := o.Value().(time.Time).UnixMilli()
-			deadline = &v
 		default:
 			return nil, fmt.Errorf("unsupported job option %v", o.Type())
 		}
@@ -154,7 +139,6 @@ func (q *DBQueue) EnqueueContext(ctx context.Context, t *asynq.Task, opts ...asy
 			SetRunAt(run.UnixMilli()).
 			SetTimeoutMs(timeout.Milliseconds()).
 			SetMaxRetries(retries).
-			SetNillableDeadlineAt(deadline).
 			SetCreatedAt(now.UnixMilli()).
 			SetUpdatedAt(now.UnixMilli())
 		if key != "" {
@@ -209,7 +193,7 @@ func (q *DBQueue) Claim(ctx context.Context, queue string, lease time.Duration) 
 	now := time.Now()
 	const pick = `SELECT id FROM background_jobs
  WHERE queue=$1 AND status IN ('pending','retry','finalizing')
- AND run_at<=$2 AND lease_until=0 AND cancel_requested=false
+ AND run_at<=$2 AND lease_until=0
  ORDER BY run_at,id LIMIT 1`
 	var id uuid.UUID
 	query := pick
@@ -240,12 +224,11 @@ func (q *DBQueue) Claim(ctx context.Context, queue string, lease time.Duration) 
 	job := &biz.BackgroundJob{ID: id, Token: uuid.NewString()}
 	var status string
 	var timeout int64
-	var deadline sql.NullInt64
 	err = tx.QueryRowContext(ctx, `UPDATE background_jobs SET lease_token=$1,lease_until=$2,updated_at=$3,
  attempts=attempts+CASE WHEN status='finalizing' THEN 0 ELSE 1 END,
  status=CASE WHEN status='finalizing' THEN status ELSE 'running' END
- WHERE id=$4 AND lease_until=0 AND status IN ('pending','retry','finalizing') AND cancel_requested=false
- RETURNING type,payload,attempts,max_retries,timeout_ms,deadline_at,status`, job.Token, now.Add(lease).UnixMilli(), now.UnixMilli(), id).Scan(&job.Type, &job.Payload, &job.Attempts, &job.MaxRetries, &timeout, &deadline, &status)
+ WHERE id=$4 AND lease_until=0 AND status IN ('pending','retry','finalizing')
+ RETURNING type,payload,attempts,max_retries,timeout_ms,status`, job.Token, now.Add(lease).UnixMilli(), now.UnixMilli(), id).Scan(&job.Type, &job.Payload, &job.Attempts, &job.MaxRetries, &timeout, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -254,9 +237,6 @@ func (q *DBQueue) Claim(ctx context.Context, queue string, lease time.Duration) 
 	}
 	job.Finalizing = status == "finalizing"
 	job.Timeout = time.Duration(timeout) * time.Millisecond
-	if deadline.Valid {
-		job.Deadline = time.UnixMilli(deadline.Int64)
-	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -316,50 +296,6 @@ func (q *DBQueue) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = q.data.db.BackgroundJob.Delete().Where(j.StatusIn(j.StatusArchived, j.StatusCancelled), j.UpdatedAtLT(now.Add(-90*24*time.Hour).UnixMilli())).Exec(ctx)
+	_, err = q.data.db.BackgroundJob.Delete().Where(j.StatusEQ(j.StatusArchived), j.UpdatedAtLT(now.Add(-90*24*time.Hour).UnixMilli())).Exec(ctx)
 	return err
-}
-
-func (q *DBQueue) Track(ctx context.Context, job *biz.BackgroundJob, cancel context.CancelFunc) (func(), error) {
-	q.mu.Lock()
-	q.running[job.ID] = runningJob{job.Token, cancel}
-	q.mu.Unlock()
-	remove := func() {
-		q.mu.Lock()
-		if q.running[job.ID].token == job.Token {
-			delete(q.running, job.ID)
-		}
-		q.mu.Unlock()
-	}
-	ok, err := q.data.db.BackgroundJob.Query().Where(j.ID(job.ID), j.LeaseToken(job.Token), j.CancelRequested(false), j.LeaseUntilGT(time.Now().UnixMilli())).Exist(ctx)
-	if err != nil || !ok {
-		remove()
-		cancel()
-		if err == nil {
-			err = context.Canceled
-		}
-		return nil, err
-	}
-	return remove, nil
-}
-
-func (q *DBQueue) Cancel(ctx context.Context, id uuid.UUID) error {
-	n, err := q.data.db.BackgroundJob.Update().Where(j.ID(id), j.StatusIn(j.StatusRunning, j.StatusPending, j.StatusRetry)).
-		SetStatus(j.StatusCancelled).
-		SetCancelRequested(true).
-		SetPayload([]byte{}).
-		ClearTaskKey().
-		SetLeaseUntil(0).
-		SetLeaseToken("").
-		SetUpdatedAt(time.Now().UnixMilli()).Save(ctx)
-	if err != nil || n == 0 {
-		return err
-	}
-	q.mu.Lock()
-	run := q.running[id]
-	q.mu.Unlock()
-	if run.cancel != nil {
-		run.cancel()
-	}
-	return nil
 }

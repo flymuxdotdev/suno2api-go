@@ -408,8 +408,9 @@ type SettingUsecase struct {
 	voiceFactory        VoiceClonerFactory
 	tuningStore         *SunoTuningStore
 	modelMappingStore   *SunoModelMappingStore
-	localStorageDir     string
-	onAuthSettingsSaved func()
+	localStorageDir      string
+	onAuthSettingsSaved  func()
+	onObjectStorageSaved func()
 }
 
 // SetLocalStorageDir records the server-configured data.storage.local_dir so
@@ -429,10 +430,18 @@ func (uc *SettingUsecase) SetModelMappingStore(store *SunoModelMappingStore) {
 }
 
 // SetOnAuthSettingsSaved registers a hook called after SaveAuth persists new
-// auth settings (e.g., to invalidate AuthUsecase's local cache immediately).
+// auth settings (e.g., to invalidate local caches immediately).
 func (uc *SettingUsecase) SetOnAuthSettingsSaved(fn func()) {
 	if uc != nil {
 		uc.onAuthSettingsSaved = fn
+	}
+}
+
+// SetOnObjectStorageSaved registers a hook called after SaveObjectStorage
+// persists new storage settings (e.g., to invalidate ObjectStore's cache immediately).
+func (uc *SettingUsecase) SetOnObjectStorageSaved(fn func()) {
+	if uc != nil {
+		uc.onObjectStorageSaved = fn
 	}
 }
 

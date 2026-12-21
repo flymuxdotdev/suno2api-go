@@ -50,7 +50,9 @@
   "New link": "重新生成链接",
   "No code in this address.": "这个地址里没有 code。",
   "None (local relay / Mailpit)": "无加密（本地中继 / Mailpit）",
+  "Not configured": "未配置",
   "Not known yet: the billing info has not been read.": "暂未获取：尚未读取到积分信息。",
+  "Not set": "未设置",
   "Official API, needs MCP access": "官方 API，需申请 MCP 权限",
   "Open the link in the browser signed in to this Suno account and approve. The browser then goes to an address starting with http://localhost; that page not loading is expected.": "在已登录该 Suno 账号的浏览器中打开链接并同意授权。随后浏览器会跳转到以 http://localhost 开头的地址，页面打不开是正常的。",
   "Optional — automatically discovered when omitted.": "可选，留空时将自动获取。",
@@ -74,8 +76,6 @@
   "Server address, port, and sender identity used for outgoing emails.": "发信服务器的地址、端口与发件人信息。",
   "Session ID": "会话 ID",
   "Skipped {{count}} proxies still used by accounts": "跳过 {{count}} 个仍被账号使用的代理",
-  "Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2) or UCloud US3.": "将生成的音频与封面存储至 S3 兼容存储（MinIO、AWS S3、R2 等）或 UCloud US3。",
-  "Store generated audio and cover art in S3-compatible storage (MinIO, AWS S3, R2), UCloud US3, or Qiniu Kodo.": "将生成的音频与封面存储至 S3 兼容存储（MinIO、AWS S3、R2 等）、UCloud US3 或七牛云 Kodo。",
   "Style (optional)": "风格（可选）",
   "The OAuth client the grant was issued to.": "授权所属的 OAuth 客户端。",
   "The Suno credentials were rejected. Check the client ID and refresh token.": "Suno 凭据校验失败，请检查 Client ID 和 Refresh Token。",
@@ -97,7 +97,6 @@
   "Uses UCloud US3 native uploads and native private URL signing (supports bound CDN domains).": "使用 UCloud US3 原生协议上传，并以原生私有签名生成下载链接（支持绑定自定义 CDN 加速域名）。",
   "Uses standard S3 SigV4 APIs for AWS S3, Cloudflare R2, MinIO, RustFS, and compatible stores.": "使用标准 S3 SigV4 协议对接 AWS S3、Cloudflare R2、MinIO、RustFS 及其他 S3 兼容对象存储。",
   "Web session from suno.com": "suno.com 网页登录会话",
-  "When off, the server uses the static object_storage section in config.yaml.": "关闭时回退使用 config.yaml 中的静态 object_storage 配置。",
   "Who can create an account and how they sign in.": "谁可以注册账号，以及如何登录。",
   "{{count}} proxies will be deleted; ones still used by accounts are skipped. This cannot be undone.": "将删除 {{count}} 个代理，仍被账号使用的会跳过。此操作无法撤销。"
 }

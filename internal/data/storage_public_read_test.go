@@ -30,8 +30,8 @@ func TestObjectStoragePublicReadURLs(t *testing.T) {
 		}
 		pub := base
 		pub.PublicRead = true
-		if configFingerprint(base) == configFingerprint(pub) {
-			t.Fatal("configFingerprint must change when PublicRead toggles")
+		if configFingerprintWithLocal(base, "") == configFingerprintWithLocal(pub, "") {
+			t.Fatal("configFingerprintWithLocal must change when PublicRead toggles")
 		}
 	})
 
@@ -436,7 +436,7 @@ func TestObjectStoragePublicReadURLs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("buildS3Backend(public): %v", err)
 		}
-		pubStore := &objectStore{fallback: pubBackend}
+		pubStore := &objectStore{staticBackend: pubBackend}
 		dl, err := pubStore.DownloadURL(ctx, "clips/c1/audio.mp3", time.Hour, "Song.mp3")
 		if err != nil || dl.URL != "https://files.example.com/clips/c1/audio.mp3" || dl.ExpiresAt != nil {
 			t.Fatalf("DownloadURL(public) = (%+v, %v); want permanent URL with nil ExpiresAt", dl, err)
@@ -454,7 +454,7 @@ func TestObjectStoragePublicReadURLs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("buildS3Backend(private): %v", err)
 		}
-		privStore := &objectStore{fallback: privBackend}
+		privStore := &objectStore{staticBackend: privBackend}
 		dlPriv, err := privStore.DownloadURL(ctx, "clips/c1/audio.mp3", time.Hour, "Song.mp3")
 		if err != nil || dlPriv.URL == "" || dlPriv.ExpiresAt == nil {
 			t.Fatalf("DownloadURL(private) = (%+v, %v); want signed URL with non-nil ExpiresAt", dlPriv, err)

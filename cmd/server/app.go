@@ -106,7 +106,13 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 	settingUC := biz.NewSettingUsecase(settingRepo, roleRepo, box, oidcProvider, captchaProvider, objectStorageTester, mailTester, voiceClonerFactory, tuningStore)
 	settingUC.SetLocalStorageDir(localStorageDir)
 	settingUC.SetModelMappingStore(modelMappingStore)
-	settingUC.SetOnAuthSettingsSaved(authUC.InvalidateAuthSettingsCache)
+	settingUC.SetOnAuthSettingsSaved(func() {
+		authUC.InvalidateAuthSettingsCache()
+		data.InvalidateObjectStoreCache(objectStore)
+	})
+	settingUC.SetOnObjectStorageSaved(func() {
+		data.InvalidateObjectStoreCache(objectStore)
+	})
 	healthUC := biz.NewHealthUsecase(healthRepo)
 	systemUpdateUC := biz.NewSystemUpdateUsecase(
 		build,
@@ -214,6 +220,14 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 		return nil, nil, err
 	}
 
+	if localStorageDir != "" {
+		if cleaned, cerr := data.CleanupStaleLocalTempFiles(localStorageDir, 2*time.Hour); cerr != nil {
+			log.Warn("startup cleanup of stale local storage temp files failed", "local_storage_dir", localStorageDir, "err", cerr)
+		} else if cleaned > 0 {
+			log.Info("cleaned stale local storage temp files at startup", "local_storage_dir", localStorageDir, "count", cleaned)
+		}
+	}
+
 	log.Info("suno2api runtime components initialized",
 		"db_dialect", d.Dialect(),
 		"redis_enabled", data.RedisClient(d) != nil,
@@ -221,6 +235,13 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 		"secret_key_source", secretSource,
 		"http_addr", confServer.GetHttp().GetAddr(),
 	)
+	if d.Dialect() == "postgres" && data.RedisClient(d) != nil {
+		if provider, _, serr := biz.LoadLocalObjectStorageConfig(startupCtx, settingRepo, localStorageDir); serr == nil && provider == biz.ObjectStorageProviderFilesystem {
+			log.Warn("PostgreSQL and Redis are both enabled while active object storage is local filesystem; multi-replica deployments should configure shared cloud object storage or mount a shared volume for data.storage.local_dir",
+				"local_storage_dir", localStorageDir,
+			)
+		}
+	}
 	if _, totalUsers, uerr := userRepo.List(startupCtx, biz.UserFilter{Limit: 1}); uerr == nil && totalUsers == 0 {
 		log.Info("no users exist yet; create the first super administrator before signing in",
 			"console_url", localConsoleURL(confServer.GetHttp().GetAddr()),

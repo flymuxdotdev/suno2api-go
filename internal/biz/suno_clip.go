@@ -1910,8 +1910,7 @@ func (uc *SunoClipPipelineUsecase) BuildClientClipResponse(ctx context.Context, 
 		resp.CreatedAt = clip.CreatedAt.UTC().Format(time.RFC3339)
 	}
 	if clip.AudioObjectKey != "" && uc.store != nil {
-		filename := sanitizeFilename(clip.Title, clip.ClipID) + "." + audioExtFromObjectKey(clip.AudioObjectKey)
-		if u, err := uc.store.PresignGet(ctx, clip.AudioObjectKey, sunoPresignTTL, filename); err == nil {
+		if u, err := uc.store.PresignGet(ctx, clip.AudioObjectKey, sunoPresignTTL, ""); err == nil {
 			resp.AudioURL = &u
 		}
 	}
@@ -2416,6 +2415,29 @@ func ClipAudioObjectKeyForContentType(clipID, contentType string) string {
 func ClipCoverObjectKey(clipID string) string      { return "clips/" + clipID + "/cover.jpg" }
 func ClipCoverLargeObjectKey(clipID string) string { return "clips/" + clipID + "/cover_large.jpg" }
 func ClipMIDINotesObjectKey(clipID string) string  { return "clips/" + clipID + "/notes.json" }
+
+var publishedClipPublicFilenames = map[string]bool{
+	"audio.mp3":          true,
+	"audio.m4a":          true,
+	"audio.ogg":          true,
+	"audio.wav":          true,
+	"audio_fallback.wav": true,
+	"cover.jpg":          true,
+	"cover_large.jpg":    true,
+	"transcription.mid":  true,
+}
+
+// IsPublicClipObjectKey reports whether key is a canonical 3-segment published
+// clip artifact (clips/<clipID>/<artifact>) eligible for unsigned public read.
+// Private namespaces (files/, voices/, clips/test/<id>/..., clips/<id>/notes.json,
+// and non-artifact files) always return false.
+func IsPublicClipObjectKey(key string) bool {
+	segs, err := ValidateLocalPathSegments(key, false)
+	if err != nil || len(segs) != 3 || segs[0] != "clips" {
+		return false
+	}
+	return publishedClipPublicFilenames[segs[2]]
+}
 
 // EstimateClipCredits returns Suno's deterministic per-clip credit cost.
 func EstimateClipCredits(operation, _ string) int {

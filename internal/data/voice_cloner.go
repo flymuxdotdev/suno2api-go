@@ -68,38 +68,11 @@ func sharedVoiceProviderTransport() *http.Transport {
 	return voiceProviderTransport
 }
 
-// validateVoiceProviderBaseURL checks the base URL a provider is reached
-// at: https, a host, no credentials, nothing after the path. allowInsecure
-// is for tests: it permits http and the loopback servers of httptest.
-func validateVoiceProviderBaseURL(raw string, allowInsecure bool) (string, error) {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("voice provider: invalid URL %q", raw)
-	}
-	if u.User != nil {
-		return "", errors.New("voice provider: URL must not include credentials")
-	}
-	switch u.Scheme {
-	case "https":
-	case "http":
-		if !allowInsecure {
-			return "", errors.New("voice provider: URL must use https")
-		}
-	default:
-		return "", fmt.Errorf("voice provider: unsupported URL scheme %q", u.Scheme)
-	}
-	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(trimmed, "?#") {
-		return "", errors.New("voice provider: URL must not contain query or fragment")
-	}
-	return trimmed, nil
-}
-
-// validateVoiceProviderDownloadURL checks a URL a provider hands out for a
-// download. Unlike a base URL it may carry a query: the presigned object
-// links Volcengine returns for demo clips do.
-func validateVoiceProviderDownloadURL(raw string, allowInsecure bool) (string, error) {
+func validateVoiceProviderURL(raw string, allowInsecure, allowQuery bool) (string, error) {
 	trimmed := strings.TrimSpace(raw)
+	if !allowQuery {
+		trimmed = strings.TrimRight(trimmed, "/")
+	}
 	u, err := url.Parse(trimmed)
 	if err != nil || u.Host == "" {
 		return "", fmt.Errorf("voice provider: invalid URL %q", raw)
@@ -107,7 +80,7 @@ func validateVoiceProviderDownloadURL(raw string, allowInsecure bool) (string, e
 	if u.User != nil {
 		return "", errors.New("voice provider: URL must not include credentials")
 	}
-	switch u.Scheme {
+	switch strings.ToLower(u.Scheme) {
 	case "https":
 	case "http":
 		if !allowInsecure {
@@ -119,7 +92,24 @@ func validateVoiceProviderDownloadURL(raw string, allowInsecure bool) (string, e
 	if u.Fragment != "" {
 		return "", errors.New("voice provider: URL must not contain a fragment")
 	}
+	if !allowQuery && (u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(trimmed, "?#")) {
+		return "", errors.New("voice provider: URL must not contain query or fragment")
+	}
 	return trimmed, nil
+}
+
+// validateVoiceProviderBaseURL checks the base URL a provider is reached
+// at: https (or http when allowInsecure), a host, no credentials, nothing
+// after the path.
+func validateVoiceProviderBaseURL(raw string, allowInsecure bool) (string, error) {
+	return validateVoiceProviderURL(raw, allowInsecure, false)
+}
+
+// validateVoiceProviderDownloadURL checks a URL a provider hands out for a
+// download. Unlike a base URL it may carry a query: the presigned object
+// links Volcengine returns for demo clips do.
+func validateVoiceProviderDownloadURL(raw string, allowInsecure bool) (string, error) {
+	return validateVoiceProviderURL(raw, allowInsecure, true)
 }
 
 // newVoiceProviderClients returns the download clients of a cloner and

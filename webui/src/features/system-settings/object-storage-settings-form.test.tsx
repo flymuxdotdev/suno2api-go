@@ -16,8 +16,11 @@ vi.mock('@/client/sdk.gen', async (importOriginal) => ({
 }))
 
 const BASE_SETTINGS: ObjectStorageSettings = {
-  enabled: true,
   provider: 's3',
+  localPublicEndpoint: '',
+  localPublicRead: false,
+  cloudPublicEndpoint: '',
+  cloudPublicRead: false,
   endpoint: 'https://s3.us-east-1.amazonaws.com',
   publicEndpoint: '',
   region: 'us-east-1',
@@ -28,7 +31,7 @@ const BASE_SETTINGS: ObjectStorageSettings = {
   keyPrefix: 'suno/',
   createBucket: true,
   publicRead: false,
-  effectiveProvider: 's3',
+  cloudProvider: 's3',
   localDir: './data/media',
 }
 
@@ -41,7 +44,7 @@ describe('ObjectStorageSettingsForm', () => {
     })
   })
 
-  it('defaults to S3 and shows S3-specific options', async () => {
+  it('loads the saved S3 configuration and shows S3-specific options', async () => {
     const screen = await render(
       withQueryClient(
         <ObjectStorageSettingsForm settings={BASE_SETTINGS} readOnly={false} />
@@ -57,8 +60,10 @@ describe('ObjectStorageSettingsForm', () => {
   it('hides S3-only fields, region included, and submits provider=ucloud_us3 when configured for UCloud US3', async () => {
     const ucloudSettings = {
       ...BASE_SETTINGS,
+      cloudProvider: 'ucloud_us3',
       provider: 'ucloud_us3',
       endpoint: 'https://example-bucket.internal-us-ca.ufileos.com',
+      cloudPublicEndpoint: 'https://cdn.example.com',
       publicEndpoint: 'https://cdn.example.com',
       region: 'us-ca',
       bucket: 'example-bucket',
@@ -105,8 +110,10 @@ describe('ObjectStorageSettingsForm', () => {
   it('hides S3-only fields and allows empty upload endpoint when configured for Qiniu Kodo', async () => {
     const qiniuSettings = {
       ...BASE_SETTINGS,
+      cloudProvider: 'qiniu_kodo',
       provider: 'qiniu_kodo',
       endpoint: '',
+      cloudPublicEndpoint: 'https://cdn.qiniu-example.com',
       publicEndpoint: 'https://cdn.qiniu-example.com',
       region: '',
       bucket: 'qiniu-bucket',
@@ -163,6 +170,7 @@ describe('ObjectStorageSettingsForm', () => {
         <ObjectStorageSettingsForm
           settings={{
             ...BASE_SETTINGS,
+            cloudPublicEndpoint: 'https://s3-public.example.com',
             publicEndpoint: 'https://s3-public.example.com',
           }}
           readOnly={false}
@@ -179,10 +187,10 @@ describe('ObjectStorageSettingsForm', () => {
     await expect.element(downloadInput).toHaveValue('')
   })
 
-  it('tests connection after switching from S3 to Qiniu Kodo with an empty upload endpoint', async () => {
+  it('disables local storage without a directory and tests a new Qiniu connection with an empty upload endpoint', async () => {
     const emptySettings: ObjectStorageSettings = {
-      enabled: false,
-      provider: 's3',
+      ...BASE_SETTINGS,
+      provider: '',
       endpoint: '',
       publicEndpoint: '',
       region: 'us-east-1',
@@ -193,7 +201,7 @@ describe('ObjectStorageSettingsForm', () => {
       keyPrefix: '',
       createBucket: false,
       publicRead: false,
-      effectiveProvider: '',
+      cloudProvider: '',
       localDir: '',
     }
     const screen = await render(
@@ -202,7 +210,15 @@ describe('ObjectStorageSettingsForm', () => {
       )
     )
 
+    await expect
+      .element(
+        screen.getByText('Storage is not configured. Select a cloud provider.')
+      )
+      .toBeVisible()
     await userEvent.click(screen.getByRole('combobox').first())
+    await expect
+      .element(screen.getByRole('option', { name: 'Local Filesystem' }))
+      .toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(screen.getByRole('option', { name: 'Qiniu Kodo' }))
 
     await userEvent.type(
@@ -242,8 +258,10 @@ describe('ObjectStorageSettingsForm', () => {
   it('allows toggling Public bucket and testing without re-entering secretKey', async () => {
     const qiniuSettings: ObjectStorageSettings = {
       ...BASE_SETTINGS,
+      cloudProvider: 'qiniu_kodo',
       provider: 'qiniu_kodo',
       endpoint: '',
+      cloudPublicEndpoint: 'https://cdn.qiniu-example.com',
       publicEndpoint: 'https://cdn.qiniu-example.com',
       region: '',
       bucket: 'qiniu-bucket',
@@ -270,46 +288,167 @@ describe('ObjectStorageSettingsForm', () => {
     })
   })
 
-  it('shows automatic local filesystem fallback status when console override is off', async () => {
-    const fallbackSettings: ObjectStorageSettings = {
+  it('restores saved Qiniu settings and reuses the secret after reloading on filesystem', async () => {
+    const settings: ObjectStorageSettings = {
       ...BASE_SETTINGS,
-      enabled: false,
-      provider: 's3',
-      effectiveProvider: 'filesystem',
-      localDir: '/srv/suno2api/media',
+      provider: 'filesystem',
+      cloudProvider: 'qiniu_kodo',
+      endpoint: '',
+      publicEndpoint: 'https://local.example.com',
+      localPublicEndpoint: 'https://local.example.com',
+      cloudPublicEndpoint: 'https://cdn.qiniu-example.com',
+      cloudPublicRead: true,
     }
     const screen = await render(
       withQueryClient(
+        <ObjectStorageSettingsForm settings={settings} readOnly={false} />
+      )
+    )
+    const selectQiniu = async () => {
+      await userEvent.click(screen.getByRole('combobox').first())
+      await userEvent.click(screen.getByRole('option', { name: 'Qiniu Kodo' }))
+    }
+    await selectQiniu()
+    const domain = screen.getByLabelText('Download domain')
+    const test = screen.getByRole('button', { name: 'Test connection' })
+    await expect.element(domain).toHaveValue(settings.cloudPublicEndpoint)
+    await expect
+      .element(screen.getByRole('switch', { name: 'Public bucket' }))
+      .toBeChecked()
+    await expect.element(test).toBeEnabled()
+    await userEvent.click(test)
+    await vi.waitFor(() =>
+      expect(sdk.testObjectStorageSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.testObjectStorageSettings.mock.calls[0][0].body).toMatchObject({
+      provider: 'qiniu_kodo',
+      publicEndpoint: settings.cloudPublicEndpoint,
+      publicRead: true,
+      secretKey: '',
+    })
+    await userEvent.type(domain, '2')
+    await expect.element(test).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    await expect.element(domain).toHaveValue(settings.localPublicEndpoint)
+    await expect
+      .element(screen.getByRole('button', { name: 'Save changes' }))
+      .toBeDisabled()
+    await selectQiniu()
+    await expect.element(domain).toHaveValue(settings.cloudPublicEndpoint)
+    await expect.element(test).toBeEnabled()
+  })
+
+  it('prefills the saved local domain and public access when switching from cloud storage', async () => {
+    const settings: ObjectStorageSettings = {
+      ...BASE_SETTINGS,
+      publicEndpoint: 'https://cdn.example.com',
+      cloudPublicEndpoint: 'https://cdn.example.com',
+      localPublicEndpoint: 'https://local.example.com',
+      localPublicRead: true,
+    }
+    const screen = await render(
+      withQueryClient(
+        <ObjectStorageSettingsForm settings={settings} readOnly={false} />
+      )
+    )
+    await userEvent.click(screen.getByRole('combobox').first())
+    await userEvent.click(
+      screen.getByRole('option', { name: 'Local Filesystem' })
+    )
+    await expect
+      .element(screen.getByLabelText('Download domain'))
+      .toHaveValue(settings.localPublicEndpoint)
+    await expect
+      .element(screen.getByRole('switch', { name: 'Public generated clips' }))
+      .toBeChecked()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Test read/write' })
+    )
+    await vi.waitFor(() =>
+      expect(sdk.testObjectStorageSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.testObjectStorageSettings.mock.calls[0][0].body).toMatchObject({
+      provider: 'filesystem',
+      publicEndpoint: settings.localPublicEndpoint,
+      publicRead: true,
+      keyPrefix: '',
+    })
+  })
+
+  it('restores saved S3 credentials and keeps local and cloud drafts separate', async () => {
+    const screen = await render(
+      withQueryClient(
         <ObjectStorageSettingsForm
-          settings={fallbackSettings}
+          settings={{
+            ...BASE_SETTINGS,
+            provider: 'filesystem',
+            localPublicEndpoint: 'https://local.example.com',
+            publicEndpoint: 'https://local.example.com',
+            localPublicRead: true,
+            publicRead: true,
+          }}
           readOnly={false}
         />
       )
     )
-
-    await expect.element(screen.getByText('Effective storage')).toBeVisible()
+    const select = async (name: string) => {
+      await userEvent.click(screen.getByRole('combobox').first())
+      await userEvent.click(screen.getByRole('option', { name }))
+    }
+    await expect.element(screen.getByText('Active storage')).toBeVisible()
+    await userEvent.type(screen.getByLabelText('Download domain'), '/media')
+    await select('S3-compatible')
     await expect
-      .element(screen.getByText('Local Filesystem', { exact: true }).first())
-      .toBeVisible()
-    await expect.element(screen.getByText('Automatic fallback')).toBeVisible()
-    await expect.element(screen.getByText('/srv/suno2api/media')).toBeVisible()
+      .element(screen.getByLabelText('Public endpoint URL'))
+      .toHaveValue('')
+    await expect
+      .element(screen.getByRole('switch', { name: 'Public bucket' }))
+      .not.toBeChecked()
+    await userEvent.type(
+      screen.getByLabelText('Public endpoint URL'),
+      'https://cloud.example.com'
+    )
+    await select('Local Filesystem')
+    await expect
+      .element(screen.getByLabelText('Download domain'))
+      .toHaveValue('https://local.example.com/media')
+    await expect
+      .element(screen.getByRole('switch', { name: 'Public generated clips' }))
+      .toBeChecked()
+    await select('S3-compatible')
+    const test = screen.getByRole('button', { name: 'Test connection' })
+    await userEvent.click(test)
+    await vi.waitFor(() =>
+      expect(sdk.testObjectStorageSettings).toHaveBeenCalledOnce()
+    )
+    expect(sdk.testObjectStorageSettings.mock.calls[0][0].body).toMatchObject({
+      provider: 's3',
+      endpoint: BASE_SETTINGS.endpoint,
+      accessKey: BASE_SETTINGS.accessKey,
+      secretKey: '',
+      keyPrefix: 'suno/',
+      publicRead: false,
+      publicEndpoint: 'https://cloud.example.com',
+    })
+    await userEvent.type(screen.getByLabelText('Access key'), '2')
+    await expect.element(test).toBeDisabled()
   })
 
   it('hides cloud fields, tests read/write, and saves provider=filesystem', async () => {
     const localSettings: ObjectStorageSettings = {
       ...BASE_SETTINGS,
-      enabled: true,
       provider: 'filesystem',
       endpoint: '',
+      localPublicEndpoint: 'https://media.example.com',
       publicEndpoint: 'https://media.example.com',
       region: '',
       bucket: '',
       accessKey: '',
       secretKeySet: false,
-      keyPrefix: 'prod',
+      keyPrefix: '',
       createBucket: false,
       publicRead: false,
-      effectiveProvider: 'filesystem',
+      cloudProvider: '',
       localDir: './data/media',
     }
     const screen = await render(
@@ -330,12 +469,8 @@ describe('ObjectStorageSettingsForm', () => {
     await expect
       .element(screen.getByText('Bucket lookup'))
       .not.toBeInTheDocument()
-    await expect
-      .element(screen.getByText('Access key'))
-      .not.toBeInTheDocument()
-    await expect
-      .element(screen.getByText('Secret key'))
-      .not.toBeInTheDocument()
+    await expect.element(screen.getByText('Access key')).not.toBeInTheDocument()
+    await expect.element(screen.getByText('Secret key')).not.toBeInTheDocument()
     await expect
       .element(screen.getByText('Create bucket if missing'))
       .not.toBeInTheDocument()
@@ -365,7 +500,7 @@ describe('ObjectStorageSettingsForm', () => {
       bucket: '',
       accessKey: '',
       secretKey: '',
-      keyPrefix: 'prod',
+      keyPrefix: '',
       createBucket: false,
       publicRead: false,
     })
@@ -388,7 +523,7 @@ describe('ObjectStorageSettingsForm', () => {
         bucket: '',
         accessKey: '',
         secretKey: '',
-        keyPrefix: 'prod',
+        keyPrefix: '',
         createBucket: false,
         publicRead: true,
       }
@@ -398,7 +533,6 @@ describe('ObjectStorageSettingsForm', () => {
   it('disables Test read/write for filesystem when server localDir is empty', async () => {
     const unconfiguredLocal: ObjectStorageSettings = {
       ...BASE_SETTINGS,
-      enabled: false,
       provider: 'filesystem',
       endpoint: '',
       publicEndpoint: '',
@@ -409,7 +543,7 @@ describe('ObjectStorageSettingsForm', () => {
       keyPrefix: '',
       createBucket: false,
       publicRead: false,
-      effectiveProvider: '',
+      cloudProvider: '',
       localDir: '',
     }
     const screen = await render(
@@ -425,16 +559,17 @@ describe('ObjectStorageSettingsForm', () => {
     await expect.element(testBtn).toBeDisabled()
   })
 
-  it('resets cloud fields and publicRead when switching from S3 to Local Filesystem, and vice versa', async () => {
+  it('resets cloud fields and publicRead when switching from S3 to Local Filesystem, before saving', async () => {
     const publicS3: ObjectStorageSettings = {
       ...BASE_SETTINGS,
-      enabled: true,
       provider: 's3',
       endpoint: 'https://s3.us-east-1.amazonaws.com',
+      cloudPublicEndpoint: 'https://cdn.example.com',
       publicEndpoint: 'https://cdn.example.com',
       bucket: 'suno-media',
       accessKey: 'AKIA123',
       keyPrefix: 'cloud-prefix/',
+      cloudPublicRead: true,
       publicRead: true,
       createBucket: true,
     }
@@ -450,8 +585,12 @@ describe('ObjectStorageSettingsForm', () => {
       screen.getByRole('option', { name: 'Local Filesystem' })
     )
 
-    await expect.element(screen.getByLabelText('Download domain')).toHaveValue('')
-    await expect.element(screen.getByLabelText('Key prefix')).toHaveValue('')
+    await expect
+      .element(screen.getByLabelText('Download domain'))
+      .toHaveValue('')
+    await expect
+      .element(screen.getByLabelText('Key prefix'))
+      .not.toBeInTheDocument()
     await expect
       .element(screen.getByRole('switch', { name: 'Public generated clips' }))
       .not.toBeChecked()
@@ -479,18 +618,19 @@ describe('ObjectStorageSettingsForm', () => {
   it('resets filesystem fields when switching from Local Filesystem to S3 and invalidates stale test results on edits', async () => {
     const publicLocal: ObjectStorageSettings = {
       ...BASE_SETTINGS,
-      enabled: true,
       provider: 'filesystem',
       endpoint: '',
+      localPublicEndpoint: 'https://media.example.com',
       publicEndpoint: 'https://media.example.com',
       region: '',
       bucket: '',
       accessKey: '',
       secretKeySet: false,
-      keyPrefix: 'local-sub',
+      keyPrefix: '',
       createBucket: false,
+      localPublicRead: true,
       publicRead: true,
-      effectiveProvider: 'filesystem',
+      cloudProvider: '',
       localDir: './data/media',
     }
     const screen = await render(
@@ -507,9 +647,7 @@ describe('ObjectStorageSettingsForm', () => {
       .element(screen.getByText('Read/write verified (42 ms)'))
       .toBeVisible()
 
-    // Editing keyPrefix immediately invalidates and hides the stale test result.
-    const prefixInput = screen.getByLabelText('Key prefix')
-    await userEvent.type(prefixInput, '2')
+    await userEvent.type(screen.getByLabelText('Download domain'), '2')
     await expect
       .element(screen.getByText('Read/write verified (42 ms)'))
       .not.toBeInTheDocument()
@@ -523,9 +661,7 @@ describe('ObjectStorageSettingsForm', () => {
       .toBeVisible()
 
     await userEvent.click(screen.getByRole('combobox').first())
-    await userEvent.click(
-      screen.getByRole('option', { name: 'S3-compatible' })
-    )
+    await userEvent.click(screen.getByRole('option', { name: 'S3-compatible' }))
 
     await expect
       .element(screen.getByText('Read/write verified (42 ms)'))

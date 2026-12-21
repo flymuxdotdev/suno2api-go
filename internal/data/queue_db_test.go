@@ -206,20 +206,6 @@ func exerciseJobs(t *testing.T, d *Data, other *DBQueue) {
 		if err := q.Complete(ctx, fresh); err != nil {
 			t.Fatal(err)
 		}
-		enqueue()
-		active := claim()
-		child, cancel := context.WithCancel(ctx)
-		remove, err := q.Track(child, active, cancel)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := q.Cancel(ctx, active.ID); err != nil {
-			t.Fatal(err)
-		}
-		remove()
-		if child.Err() == nil {
-			t.Fatal("not cancelled")
-		}
 	}
 	if _, err := q.EnqueueContext(ctx, asynq.NewTask("later", nil), asynq.ProcessIn(time.Hour)); err != nil {
 		t.Fatal(err)

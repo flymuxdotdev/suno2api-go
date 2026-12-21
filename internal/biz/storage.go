@@ -48,12 +48,11 @@ var (
 // Categorized connectivity errors returned by ObjectStorageTester so the admin
 // UI receives actionable categories without leaking raw storage driver details.
 var (
-	ErrObjectStorageInvalidConfig     = errors.New("invalid object storage configuration")
-	ErrObjectStorageAuthFailed        = errors.New("authentication failed; check access key and secret key")
-	ErrObjectStorageAccessDenied      = errors.New("access denied; check bucket permissions")
-	ErrObjectStorageUnreachable       = errors.New("could not connect to object storage endpoint")
-	ErrObjectStorageTimeout           = errors.New("object storage request timed out")
-	ErrObjectStorageInsufficientSpace = errors.New("insufficient free disk space on local storage volume")
+	ErrObjectStorageInvalidConfig = errors.New("invalid object storage configuration")
+	ErrObjectStorageAuthFailed    = errors.New("authentication failed; check access key and secret key")
+	ErrObjectStorageAccessDenied  = errors.New("access denied; check bucket permissions")
+	ErrObjectStorageUnreachable   = errors.New("could not connect to object storage endpoint")
+	ErrObjectStorageTimeout       = errors.New("object storage request timed out")
 )
 
 // ObjectInfo describes a stored object.
@@ -119,24 +118,27 @@ type LocalMediaRequest struct {
 	HasExp   bool
 	HasSig   bool
 	HasName  bool
-	// Invalid marks requests rejected during raw path or query parsing; when
-	// local storage is active this maps to ErrMediaForbidden, while non-local
-	// active backends still return ErrMediaUnavailable (404).
-	Invalid bool
 }
 
 // LocalMediaFile is an authorized, open local filesystem media object.
 type LocalMediaFile struct {
-	Content     io.ReadSeekCloser
-	Info        *ObjectInfo
-	Filename    string
-	PublicCache bool
+	Content   io.ReadSeekCloser
+	Info      *ObjectInfo
+	Filename  string
+	Public    bool
+	ExpiresAt time.Time
 }
 
 // LocalMediaReader authorizes and opens files for the /media/* HTTP handler
 // using the currently active storage backend snapshot.
 type LocalMediaReader interface {
 	OpenLocalMedia(ctx context.Context, req LocalMediaRequest) (*LocalMediaFile, error)
+}
+
+// ObjectStoreTempCleaner is optionally implemented by local ObjectStore
+// implementations to remove orphaned staging files left behind by crashes.
+type ObjectStoreTempCleaner interface {
+	CleanupStaleTempFiles(ctx context.Context, maxAge time.Duration) (int, error)
 }
 
 // ResolveLocalMediaReader returns store as a LocalMediaReader when supported.
@@ -211,25 +213,27 @@ type ObjectStorageConfig struct {
 
 // ObjectStorageSettings is the non-secret view returned to the admin console.
 type ObjectStorageSettings struct {
-	Enabled           bool
-	Provider          string
-	Endpoint          string
-	PublicEndpoint    string
-	Region            string
-	Bucket            string
-	AccessKey         string
-	SecretKeySet      bool
-	BucketLookup      string
-	KeyPrefix         string
-	CreateBucket      bool
-	PublicRead        bool
-	EffectiveProvider string
-	LocalDir          string
+	Provider            string
+	CloudProvider       string
+	Endpoint            string
+	PublicEndpoint      string
+	Region              string
+	Bucket              string
+	AccessKey           string
+	SecretKeySet        bool
+	BucketLookup        string
+	KeyPrefix           string
+	CreateBucket        bool
+	PublicRead          bool
+	LocalDir            string
+	LocalPublicEndpoint string
+	LocalPublicRead     bool
+	CloudPublicEndpoint string
+	CloudPublicRead     bool
 }
 
 // ObjectStorageSettingsInput is the operator update/test payload.
 type ObjectStorageSettingsInput struct {
-	Enabled        bool
 	Provider       string
 	Endpoint       string
 	PublicEndpoint string
@@ -257,8 +261,18 @@ type ObjectStorageTester interface {
 }
 
 type storedObjectStorageSettings struct {
-	Enabled        bool   `json:"enabled"`
-	Provider       string `json:"provider,omitempty"`
+	// LegacyEnabled is read only for pre-refactor DB records where enabled=false
+	// represented implicit local filesystem fallback; new saves omit it.
+	LegacyEnabled *bool `json:"enabled,omitempty"`
+
+	Provider string `json:"provider,omitempty"`
+
+	// Local filesystem settings (used when Provider == "filesystem").
+	LocalPublicEndpoint string `json:"local_public_endpoint,omitempty"`
+	LocalPublicRead     bool   `json:"local_public_read,omitempty"`
+
+	// Cloud storage settings (preserved when switching to "filesystem").
+	CloudProvider  string `json:"cloud_provider,omitempty"`
 	Endpoint       string `json:"endpoint,omitempty"`
 	PublicEndpoint string `json:"public_endpoint,omitempty"`
 	Region         string `json:"region,omitempty"`
@@ -272,29 +286,98 @@ type storedObjectStorageSettings struct {
 }
 
 func normalizeObjectStorageProvider(raw string) string {
-	p := strings.ToLower(strings.TrimSpace(raw))
-	if p == "" {
-		return ObjectStorageProviderS3
-	}
-	return p
+	return strings.ToLower(strings.TrimSpace(raw))
 }
 
-func loadStoredObjectStorage(ctx context.Context, repo SettingRepo) (storedObjectStorageSettings, error) {
+func isCloudStorageProvider(p string) bool {
+	switch p {
+	case ObjectStorageProviderS3, ObjectStorageProviderUCloudUS3, ObjectStorageProviderQiniuKodo:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s storedObjectStorageSettings) cloudProvider() string {
+	if p := normalizeObjectStorageProvider(s.CloudProvider); isCloudStorageProvider(p) {
+		return p
+	}
+	if p := normalizeObjectStorageProvider(s.Provider); isCloudStorageProvider(p) {
+		return p
+	}
+	return ""
+}
+
+func loadStoredObjectStorage(ctx context.Context, repo SettingRepo, localDir string) (storedObjectStorageSettings, error) {
+	hasLocal := strings.TrimSpace(localDir) != ""
+	defaultCloud := storedObjectStorageSettings{
+		Region:       "us-east-1",
+		BucketLookup: "auto",
+		CreateBucket: true,
+	}
+	if hasLocal {
+		defaultCloud.Provider = ObjectStorageProviderFilesystem
+	}
+	if repo == nil {
+		return defaultCloud, nil
+	}
 	var s storedObjectStorageSettings
 	ok, err := repo.Load(ctx, settingObjectStorage, &s)
 	if err != nil {
 		return storedObjectStorageSettings{}, err
 	}
 	if !ok {
-		return storedObjectStorageSettings{
-			Provider:     ObjectStorageProviderS3,
-			Region:       "us-east-1",
-			BucketLookup: "auto",
-			CreateBucket: true,
-		}, nil
+		return defaultCloud, nil
 	}
-	s.Provider = normalizeObjectStorageProvider(s.Provider)
-	if s.Provider == ObjectStorageProviderS3 {
+	rawProvider := normalizeObjectStorageProvider(s.Provider)
+	s.CloudProvider = normalizeObjectStorageProvider(s.CloudProvider)
+
+	// Migrate pre-refactor records where enabled=false meant implicit local fallback.
+	if s.LegacyEnabled != nil && !*s.LegacyEnabled {
+		if s.CloudProvider == "" {
+			if isCloudStorageProvider(rawProvider) {
+				s.CloudProvider = rawProvider
+			} else if rawProvider == "" && (s.Endpoint != "" || s.Bucket != "" || s.AccessKey != "" || s.SecretKeyBox != "") {
+				s.CloudProvider = ObjectStorageProviderS3
+			}
+		}
+		if hasLocal {
+			s.Provider = ObjectStorageProviderFilesystem
+		} else {
+			s.Provider = ""
+		}
+		s.LegacyEnabled = nil
+	} else {
+		if rawProvider == "" {
+			if s.LegacyEnabled != nil && *s.LegacyEnabled {
+				rawProvider = ObjectStorageProviderS3
+			} else if hasLocal {
+				rawProvider = ObjectStorageProviderFilesystem
+			}
+		}
+		s.Provider = rawProvider
+		// Migrate pre-refactor or flat filesystem JSON where public_endpoint /
+		// public_read were stored in top-level fields instead of local_*.
+		if s.Provider == ObjectStorageProviderFilesystem && s.CloudProvider == "" && s.LocalPublicEndpoint == "" && !s.LocalPublicRead {
+			if s.PublicEndpoint != "" {
+				s.LocalPublicEndpoint = s.PublicEndpoint
+				s.PublicEndpoint = ""
+			}
+			if s.PublicRead {
+				s.LocalPublicRead = true
+				s.PublicRead = false
+			}
+			if s.Endpoint == "" && s.Bucket == "" && s.AccessKey == "" && s.SecretKeyBox == "" {
+				s.KeyPrefix = ""
+			}
+		}
+		if isCloudStorageProvider(s.Provider) && s.CloudProvider == "" {
+			s.CloudProvider = s.Provider
+		}
+		s.LegacyEnabled = nil
+	}
+
+	if s.CloudProvider == ObjectStorageProviderS3 || s.CloudProvider == "" {
 		if s.Region == "" {
 			s.Region = "us-east-1"
 		}
@@ -305,27 +388,36 @@ func loadStoredObjectStorage(ctx context.Context, repo SettingRepo) (storedObjec
 	return s, nil
 }
 
-// LoadObjectStorageConfig returns the active admin-configured ObjectStorageConfig
-// when enabled in SettingRepo, or (nil, nil) when callers should fall back to
-// local_dir (when configured).
-func LoadObjectStorageConfig(ctx context.Context, repo SettingRepo, box *secure.Box) (*ObjectStorageConfig, error) {
-	if repo == nil || box == nil {
-		return nil, nil
-	}
-	s, err := loadStoredObjectStorage(ctx, repo)
-	if err != nil || !s.Enabled {
+// LoadObjectStorageConfig returns the effective ObjectStorageConfig for the
+// active storage provider, or (nil, nil) when storage is unconfigured (no cloud
+// provider saved and localDir is empty).
+func LoadObjectStorageConfig(ctx context.Context, repo SettingRepo, box *secure.Box, localDir string) (*ObjectStorageConfig, error) {
+	s, err := loadStoredObjectStorage(ctx, repo, localDir)
+	if err != nil {
 		return nil, err
 	}
-	provider := normalizeObjectStorageProvider(s.Provider)
+	if s.Provider == "" {
+		return nil, nil
+	}
+	if s.Provider == ObjectStorageProviderFilesystem {
+		return &ObjectStorageConfig{
+			Provider:       ObjectStorageProviderFilesystem,
+			PublicEndpoint: s.LocalPublicEndpoint,
+			PublicRead:     s.LocalPublicRead,
+		}, nil
+	}
+	if box == nil {
+		return nil, ErrObjectStorageInvalidConfig
+	}
 	var secret string
-	if provider != ObjectStorageProviderFilesystem && s.SecretKeyBox != "" {
+	if s.SecretKeyBox != "" {
 		secret, err = box.Open(s.SecretKeyBox)
 		if err != nil {
 			return nil, err
 		}
 	}
 	return &ObjectStorageConfig{
-		Provider:       provider,
+		Provider:       s.Provider,
 		Endpoint:       s.Endpoint,
 		PublicEndpoint: s.PublicEndpoint,
 		Region:         s.Region,
@@ -340,34 +432,27 @@ func LoadObjectStorageConfig(ctx context.Context, repo SettingRepo, box *secure.
 }
 
 // LoadLocalObjectStorageConfig inspects the stored object storage settings
-// without decrypting cloud secrets or building cloud SDK clients. It returns:
-//   - enabled=false, cfg=nil: console override is off (caller may use local fallback)
-//   - enabled=true, cfg=nil: a non-filesystem (cloud) provider is enabled
-//   - enabled=true, cfg!=nil: filesystem provider is explicitly enabled
-func LoadLocalObjectStorageConfig(ctx context.Context, repo SettingRepo) (enabled bool, cfg *ObjectStorageConfig, err error) {
-	if repo == nil {
-		return false, nil, nil
+// without decrypting cloud secrets or building cloud SDK clients. It returns
+// the active provider name and a non-nil config only when the active provider
+// is "filesystem" with a non-empty localDir.
+func LoadLocalObjectStorageConfig(ctx context.Context, repo SettingRepo, localDir string) (provider string, cfg *ObjectStorageConfig, err error) {
+	s, err := loadStoredObjectStorage(ctx, repo, localDir)
+	if err != nil {
+		return "", nil, err
 	}
-	s, err := loadStoredObjectStorage(ctx, repo)
-	if err != nil || !s.Enabled {
-		return false, nil, err
+	if s.Provider != ObjectStorageProviderFilesystem || strings.TrimSpace(localDir) == "" {
+		return s.Provider, nil, nil
 	}
-	provider := normalizeObjectStorageProvider(s.Provider)
-	if provider != ObjectStorageProviderFilesystem {
-		return true, nil, nil
-	}
-	return true, &ObjectStorageConfig{
+	return ObjectStorageProviderFilesystem, &ObjectStorageConfig{
 		Provider:       ObjectStorageProviderFilesystem,
-		PublicEndpoint: s.PublicEndpoint,
-		KeyPrefix:      s.KeyPrefix,
-		PublicRead:     s.PublicRead,
+		PublicEndpoint: s.LocalPublicEndpoint,
+		PublicRead:     s.LocalPublicRead,
 	}, nil
 }
 
 // ValidateLocalPathSegments validates a relative slash-separated path for the
 // local filesystem backend, rejecting empty segments, ".", "..", backslashes,
-// NUL/control bytes, Windows drive letters/reserved device names, and the
-// reserved transient directory (.suno2api-tmp).
+// NUL/control bytes, ':', and the reserved transient directory (.suno2api-tmp).
 func ValidateLocalPathSegments(raw string, allowTrailingSlash bool) ([]string, error) {
 	if raw == "" {
 		return nil, Invalid("path must not be empty")
@@ -401,53 +486,12 @@ func ValidateLocalPathSegments(raw string, allowTrailingSlash bool) ([]string, e
 		if strings.ContainsRune(seg, ':') {
 			return nil, Invalid("path must not contain ':' or Windows drive letters")
 		}
-		if strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") {
-			return nil, Invalid("path segments must not end with '.' or space")
-		}
-		if dot := strings.IndexByte(seg, '.'); dot > 0 && seg[dot-1] == ' ' {
-			return nil, Invalid("path segments must not have trailing spaces before extension")
-		}
-		if isWindowsReservedDeviceName(seg) {
-			return nil, Invalid("path must not use Windows reserved device names")
-		}
 	}
 	return segs, nil
 }
 
-// ValidateLocalKeyPrefix validates and normalizes an optional relative key
-// prefix for local filesystem storage.
-func ValidateLocalKeyPrefix(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-	segs, err := ValidateLocalPathSegments(trimmed, true)
-	if err != nil {
-		return "", Invalid("keyPrefix must be a relative path without '.', '..', empty segments, backslashes, drive letters, reserved names or " + LocalStorageTempDir)
-	}
-	return strings.Join(segs, "/"), nil
-}
-
-func isWindowsReservedDeviceName(seg string) bool {
-	base := seg
-	if i := strings.IndexByte(base, '.'); i >= 0 {
-		base = base[:i]
-	}
-	base = strings.TrimRight(base, " .")
-	switch strings.ToUpper(base) {
-	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
-		"COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-		"COM\u00b9", "COM\u00b2", "COM\u00b3",
-		"LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-		"LPT\u00b9", "LPT\u00b2", "LPT\u00b3":
-		return true
-	}
-	return false
-}
-
 func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret bool) (ObjectStorageSettingsInput, error) {
 	out := ObjectStorageSettingsInput{
-		Enabled:        in.Enabled,
 		Provider:       normalizeObjectStorageProvider(in.Provider),
 		Endpoint:       strings.TrimRight(strings.TrimSpace(in.Endpoint), "/"),
 		PublicEndpoint: strings.TrimRight(strings.TrimSpace(in.PublicEndpoint), "/"),
@@ -462,6 +506,9 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 	}
 	switch out.Provider {
 	case ObjectStorageProviderFilesystem:
+		if out.KeyPrefix != "" {
+			return ObjectStorageSettingsInput{}, Invalid("keyPrefix is not supported for filesystem storage")
+		}
 		out.Endpoint = ""
 		out.Region = ""
 		out.Bucket = ""
@@ -514,11 +561,6 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 		return ObjectStorageSettingsInput{}, err
 	}
 	if out.Provider == ObjectStorageProviderFilesystem {
-		normPrefix, err := ValidateLocalKeyPrefix(out.KeyPrefix)
-		if err != nil {
-			return ObjectStorageSettingsInput{}, err
-		}
-		out.KeyPrefix = normPrefix
 		return out, nil
 	}
 	if out.Provider == ObjectStorageProviderQiniuKodo && isQiniuUploadOnlyHost(out.PublicEndpoint) {
@@ -530,23 +572,21 @@ func validateObjectStorageInput(in ObjectStorageSettingsInput, hasStoredSecret b
 	if out.KeyPrefix != "" && (strings.ContainsAny(out.KeyPrefix, "\\\x00") || hasDotDotSegment(out.KeyPrefix)) {
 		return ObjectStorageSettingsInput{}, Invalid("keyPrefix must not contain '..', backslashes or NUL bytes")
 	}
-	if out.Enabled {
-		if out.Provider == ObjectStorageProviderQiniuKodo {
-			if out.PublicEndpoint == "" {
-				return ObjectStorageSettingsInput{}, Invalid("publicEndpoint is required for Qiniu Kodo when object storage is enabled")
-			}
-		} else if out.Endpoint == "" {
-			return ObjectStorageSettingsInput{}, Invalid("endpoint is required when object storage is enabled")
+	if out.Provider == ObjectStorageProviderQiniuKodo {
+		if out.PublicEndpoint == "" {
+			return ObjectStorageSettingsInput{}, Invalid("publicEndpoint is required for Qiniu Kodo")
 		}
-		if out.Bucket == "" {
-			return ObjectStorageSettingsInput{}, Invalid("bucket is required when object storage is enabled")
-		}
-		if out.AccessKey == "" {
-			return ObjectStorageSettingsInput{}, Invalid("accessKey is required when object storage is enabled")
-		}
-		if out.SecretKey == "" && !hasStoredSecret {
-			return ObjectStorageSettingsInput{}, Invalid("secretKey is required when object storage is enabled")
-		}
+	} else if out.Endpoint == "" {
+		return ObjectStorageSettingsInput{}, Invalid("endpoint is required for cloud object storage")
+	}
+	if out.Bucket == "" {
+		return ObjectStorageSettingsInput{}, Invalid("bucket is required for cloud object storage")
+	}
+	if out.AccessKey == "" {
+		return ObjectStorageSettingsInput{}, Invalid("accessKey is required for cloud object storage")
+	}
+	if out.SecretKey == "" && !hasStoredSecret {
+		return ObjectStorageSettingsInput{}, Invalid("secretKey is required for cloud object storage")
 	}
 	return out, nil
 }
@@ -627,8 +667,6 @@ func classifyObjectStorageTestError(err error) string {
 		return ErrObjectStorageAuthFailed.Error()
 	case errors.Is(err, ErrObjectStorageAccessDenied):
 		return ErrObjectStorageAccessDenied.Error()
-	case errors.Is(err, ErrObjectStorageInsufficientSpace):
-		return ErrObjectStorageInsufficientSpace.Error()
 	case errors.Is(err, ErrObjectStorageTimeout), errors.Is(err, context.DeadlineExceeded):
 		return ErrObjectStorageTimeout.Error()
 	case errors.Is(err, ErrObjectStorageUnreachable):
@@ -638,32 +676,31 @@ func classifyObjectStorageTestError(err error) string {
 	}
 }
 
-func (uc *SettingUsecase) effectiveObjectStorageProvider(s storedObjectStorageSettings) string {
-	if s.Enabled {
-		return normalizeObjectStorageProvider(s.Provider)
-	}
-	if strings.TrimSpace(uc.localStorageDir) != "" {
-		return ObjectStorageProviderFilesystem
-	}
-	return ""
-}
-
 func (uc *SettingUsecase) objectStorageView(s storedObjectStorageSettings) ObjectStorageSettings {
+	pubEndpoint := s.PublicEndpoint
+	pubRead := s.PublicRead
+	if s.Provider == ObjectStorageProviderFilesystem {
+		pubEndpoint = s.LocalPublicEndpoint
+		pubRead = s.LocalPublicRead
+	}
 	return ObjectStorageSettings{
-		Enabled:           s.Enabled,
-		Provider:          normalizeObjectStorageProvider(s.Provider),
-		Endpoint:          s.Endpoint,
-		PublicEndpoint:    s.PublicEndpoint,
-		Region:            s.Region,
-		Bucket:            s.Bucket,
-		AccessKey:         s.AccessKey,
-		SecretKeySet:      s.SecretKeyBox != "",
-		BucketLookup:      s.BucketLookup,
-		KeyPrefix:         s.KeyPrefix,
-		CreateBucket:      s.CreateBucket,
-		PublicRead:        s.PublicRead,
-		EffectiveProvider: uc.effectiveObjectStorageProvider(s),
-		LocalDir:          strings.TrimSpace(uc.localStorageDir),
+		Provider:            s.Provider,
+		CloudProvider:       s.cloudProvider(),
+		Endpoint:            s.Endpoint,
+		PublicEndpoint:      pubEndpoint,
+		Region:              s.Region,
+		Bucket:              s.Bucket,
+		AccessKey:           s.AccessKey,
+		SecretKeySet:        s.SecretKeyBox != "",
+		BucketLookup:        s.BucketLookup,
+		KeyPrefix:           s.KeyPrefix,
+		CreateBucket:        s.CreateBucket,
+		PublicRead:          pubRead,
+		LocalDir:            strings.TrimSpace(uc.localStorageDir),
+		LocalPublicEndpoint: s.LocalPublicEndpoint,
+		LocalPublicRead:     s.LocalPublicRead,
+		CloudPublicEndpoint: s.PublicEndpoint,
+		CloudPublicRead:     s.PublicRead,
 	}
 }
 
@@ -672,7 +709,7 @@ func (uc *SettingUsecase) ObjectStorage(ctx context.Context) (ObjectStorageSetti
 	if _, err := Require(ctx, PermSettingRead); err != nil {
 		return ObjectStorageSettings{}, err
 	}
-	s, err := loadStoredObjectStorage(ctx, uc.settings)
+	s, err := loadStoredObjectStorage(ctx, uc.settings, uc.localStorageDir)
 	if err != nil {
 		return ObjectStorageSettings{}, err
 	}
@@ -680,8 +717,15 @@ func (uc *SettingUsecase) ObjectStorage(ctx context.Context) (ObjectStorageSetti
 }
 
 func objectStorageRouteChanged(cur storedObjectStorageSettings, next ObjectStorageSettingsInput) bool {
-	return normalizeObjectStorageProvider(next.Provider) != normalizeObjectStorageProvider(cur.Provider) ||
-		!sameHTTPURL(normalizeObjectStorageEndpoint(next.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
+	nextProvider := normalizeObjectStorageProvider(next.Provider)
+	if nextProvider != normalizeObjectStorageProvider(cur.Provider) {
+		return true
+	}
+	if nextProvider == ObjectStorageProviderFilesystem {
+		return !sameHTTPURL(normalizeObjectStorageEndpoint(next.PublicEndpoint), normalizeObjectStorageEndpoint(cur.LocalPublicEndpoint)) ||
+			next.PublicRead != cur.LocalPublicRead
+	}
+	return !sameHTTPURL(normalizeObjectStorageEndpoint(next.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
 		!sameHTTPURL(normalizeObjectStorageEndpoint(next.PublicEndpoint), normalizeObjectStorageEndpoint(cur.PublicEndpoint)) ||
 		strings.TrimSpace(next.Bucket) != strings.TrimSpace(cur.Bucket) ||
 		strings.Trim(strings.TrimSpace(next.KeyPrefix), "/") != strings.Trim(strings.TrimSpace(cur.KeyPrefix), "/") ||
@@ -693,7 +737,10 @@ func objectStorageTargetChanged(cur storedObjectStorageSettings, in ObjectStorag
 		return false
 	}
 	nextProvider := normalizeObjectStorageProvider(in.Provider)
-	if nextProvider != normalizeObjectStorageProvider(cur.Provider) ||
+	if nextProvider == ObjectStorageProviderFilesystem {
+		return false
+	}
+	if nextProvider != cur.cloudProvider() ||
 		!strings.EqualFold(normalizeObjectStorageEndpoint(in.Endpoint), normalizeObjectStorageEndpoint(cur.Endpoint)) ||
 		strings.TrimSpace(in.AccessKey) != cur.AccessKey {
 		return true
@@ -707,14 +754,17 @@ func objectStorageTargetChanged(cur storedObjectStorageSettings, in ObjectStorag
 	return false
 }
 
-// SaveObjectStorage validates and stores the object storage settings, keeping
-// the stored encrypted secret key when SecretKey is empty.
+// SaveObjectStorage validates and stores the object storage settings. Switching
+// to "filesystem" preserves previously saved cloud connection settings and
+// encrypted credentials so operators can switch back without re-entering them
+// (changing the cloud provider/endpoint/access key still requires re-entering
+// secretKey).
 func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorageSettingsInput) (ObjectStorageSettings, error) {
 	p, err := Require(ctx, PermSettingUpdate)
 	if err != nil {
 		return ObjectStorageSettings{}, err
 	}
-	existing, err := loadStoredObjectStorage(ctx, uc.settings)
+	existing, err := loadStoredObjectStorage(ctx, uc.settings, uc.localStorageDir)
 	if err != nil {
 		return ObjectStorageSettings{}, err
 	}
@@ -726,32 +776,41 @@ func (uc *SettingUsecase) SaveObjectStorage(ctx context.Context, in ObjectStorag
 	if objectStorageRouteChanged(existing, clean) && !p.Access.IsSuper {
 		return ObjectStorageSettings{}, ErrForbidden
 	}
-	if clean.Enabled && clean.Provider == ObjectStorageProviderFilesystem && strings.TrimSpace(uc.localStorageDir) == "" {
+	if clean.Provider == ObjectStorageProviderFilesystem && strings.TrimSpace(uc.localStorageDir) == "" {
 		return ObjectStorageSettings{}, Invalid("local filesystem storage requires data.storage.local_dir to be configured on the server")
 	}
-	secretBox := existing.SecretKeyBox
-	if targetChanged || clean.Provider == ObjectStorageProviderFilesystem {
-		secretBox = ""
-	}
-	if clean.Provider != ObjectStorageProviderFilesystem && clean.SecretKey != "" {
-		secretBox = uc.box.Seal(clean.SecretKey)
-	}
-	next := storedObjectStorageSettings{
-		Enabled:        clean.Enabled,
-		Provider:       clean.Provider,
-		Endpoint:       clean.Endpoint,
-		PublicEndpoint: clean.PublicEndpoint,
-		Region:         clean.Region,
-		Bucket:         clean.Bucket,
-		AccessKey:      clean.AccessKey,
-		SecretKeyBox:   secretBox,
-		BucketLookup:   clean.BucketLookup,
-		KeyPrefix:      clean.KeyPrefix,
-		CreateBucket:   clean.CreateBucket,
-		PublicRead:     clean.PublicRead,
+
+	next := existing
+	next.LegacyEnabled = nil
+	next.Provider = clean.Provider
+	if clean.Provider == ObjectStorageProviderFilesystem {
+		next.LocalPublicEndpoint = clean.PublicEndpoint
+		next.LocalPublicRead = clean.PublicRead
+	} else {
+		secretBox := existing.SecretKeyBox
+		if targetChanged {
+			secretBox = ""
+		}
+		if clean.SecretKey != "" {
+			secretBox = uc.box.Seal(clean.SecretKey)
+		}
+		next.CloudProvider = clean.Provider
+		next.Endpoint = clean.Endpoint
+		next.PublicEndpoint = clean.PublicEndpoint
+		next.Region = clean.Region
+		next.Bucket = clean.Bucket
+		next.AccessKey = clean.AccessKey
+		next.SecretKeyBox = secretBox
+		next.BucketLookup = clean.BucketLookup
+		next.KeyPrefix = clean.KeyPrefix
+		next.CreateBucket = clean.CreateBucket
+		next.PublicRead = clean.PublicRead
 	}
 	if err := uc.settings.Save(ctx, settingObjectStorage, next); err != nil {
 		return ObjectStorageSettings{}, err
+	}
+	if uc.onObjectStorageSaved != nil {
+		uc.onObjectStorageSaved()
 	}
 	return uc.objectStorageView(next), nil
 }
@@ -766,14 +825,12 @@ func (uc *SettingUsecase) TestObjectStorage(ctx context.Context, in ObjectStorag
 	if !p.Access.IsSuper {
 		return ObjectStorageTestResult{}, ErrForbidden
 	}
-	existing, err := loadStoredObjectStorage(ctx, uc.settings)
+	existing, err := loadStoredObjectStorage(ctx, uc.settings, uc.localStorageDir)
 	if err != nil {
 		return ObjectStorageTestResult{}, err
 	}
-	inForCheck := in
-	inForCheck.Enabled = true
 	targetChanged := objectStorageTargetChanged(existing, in)
-	clean, err := validateObjectStorageInput(inForCheck, existing.SecretKeyBox != "" && !targetChanged)
+	clean, err := validateObjectStorageInput(in, existing.SecretKeyBox != "" && !targetChanged)
 	if err != nil {
 		return ObjectStorageTestResult{}, err
 	}

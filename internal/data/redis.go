@@ -115,6 +115,16 @@ func redisKey(parts ...string) string {
 	return strings.Join(parts, ":")
 }
 
+// releaseLockScript deletes KEYS[1] only when its value still matches the
+// caller's owner token, so a holder whose lease expired cannot clear a newer
+// holder's lock.
+var releaseLockScript = redis.NewScript(`
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+	return redis.call('DEL', KEYS[1])
+end
+return 0
+`)
+
 // scanKeys calls fn for every key matching pattern. A cluster is scanned
 // node by node (SCAN only sees the node it runs on); fn gets the client of
 // the node holding the key.

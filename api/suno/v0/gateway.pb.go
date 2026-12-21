@@ -2243,7 +2243,7 @@ type V0CreateVoiceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A `ready` file (POST /v0/files) holding the source vocal sample (10–30 s,
 	// at most 10 MB). The gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4
-	// (AAC), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus).
+	// (AAC), ADTS (AAC), Ogg (Opus) and WebM (Opus).
 	// Exactly one of `file_id` or `file_url` is required.
 	FileId string `protobuf:"bytes,1,opt,name=file_id,proto3" json:"file_id,omitempty"`
 	// A `ready` file (POST /v0/files) holding the customer's reading of the

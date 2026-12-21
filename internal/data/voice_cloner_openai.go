@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -54,26 +53,6 @@ func sharedOpenAIVoiceTransport() *http.Transport {
 	return openaiVoiceTransport
 }
 
-func normalizeOpenAIVoiceBaseURL(raw string) (string, error) {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("openai_compatible voice provider: invalid base URL")
-	}
-	if u.User != nil {
-		return "", errors.New("openai_compatible voice provider: base URL must not include credentials")
-	}
-	switch strings.ToLower(u.Scheme) {
-	case "http", "https":
-	default:
-		return "", fmt.Errorf("openai_compatible voice provider: unsupported URL scheme %q", u.Scheme)
-	}
-	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(trimmed, "?#") {
-		return "", errors.New("openai_compatible voice provider: base URL must not contain query or fragment")
-	}
-	return trimmed, nil
-}
-
 func openaiSpeechURL(baseURL string) string {
 	if strings.HasSuffix(baseURL, openaiSpeechPath) {
 		return baseURL
@@ -102,7 +81,7 @@ func NewOpenAICompatibleVoiceCloner(apiKey, baseURL, model string, timeout time.
 	if timeout <= 0 {
 		timeout = time.Minute
 	}
-	normBase, cfgErr := normalizeOpenAIVoiceBaseURL(baseURL)
+	normBase, cfgErr := validateVoiceProviderBaseURL(baseURL, true)
 	return &openaiCompatibleVoiceCloner{
 		apiKey:    strings.TrimSpace(apiKey),
 		baseURL:   normBase,
@@ -131,14 +110,7 @@ func (c *openaiCompatibleVoiceCloner) Ping(ctx context.Context) error {
 	if rerr != nil {
 		return rerr
 	}
-	switch {
-	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		return nil
-	case resp.StatusCode == http.StatusUnauthorized:
-		return fmt.Errorf("%w: %w", biz.ErrVoiceProviderUnauthorized, newOpenAIVoiceError(resp.StatusCode))
-	case resp.StatusCode == http.StatusForbidden:
-		return fmt.Errorf("%w: %w", biz.ErrVoiceProviderAccountUnavailable, newOpenAIVoiceError(resp.StatusCode))
-	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed:
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
 		// Minimal self-hosted TTS servers may only expose POST /audio/speech
 		// without /models. Probe /audio/speech with GET: 2xx or 405 confirms
 		// the endpoint is reachable and auth passed.
@@ -151,18 +123,23 @@ func (c *openaiCompatibleVoiceCloner) Ping(ctx context.Context) error {
 		if srerr != nil {
 			return srerr
 		}
-		switch {
-		case (sresp.StatusCode >= 200 && sresp.StatusCode < 300) || sresp.StatusCode == http.StatusMethodNotAllowed:
-			return nil
-		case sresp.StatusCode == http.StatusUnauthorized:
-			return fmt.Errorf("%w: %w", biz.ErrVoiceProviderUnauthorized, newOpenAIVoiceError(sresp.StatusCode))
-		case sresp.StatusCode == http.StatusForbidden:
-			return fmt.Errorf("%w: %w", biz.ErrVoiceProviderAccountUnavailable, newOpenAIVoiceError(sresp.StatusCode))
-		default:
-			return newOpenAIVoiceError(sresp.StatusCode)
-		}
+		return classifyOpenAIPingStatus(sresp.StatusCode, true)
+	}
+	return classifyOpenAIPingStatus(resp.StatusCode, false)
+}
+
+func classifyOpenAIPingStatus(status int, allowMethodNotAllowed bool) error {
+	switch {
+	case status >= 200 && status < 300:
+		return nil
+	case allowMethodNotAllowed && status == http.StatusMethodNotAllowed:
+		return nil
+	case status == http.StatusUnauthorized:
+		return fmt.Errorf("%w: %w", biz.ErrVoiceProviderUnauthorized, newOpenAIVoiceError(status))
+	case status == http.StatusForbidden:
+		return fmt.Errorf("%w: %w", biz.ErrVoiceProviderAccountUnavailable, newOpenAIVoiceError(status))
 	default:
-		return newOpenAIVoiceError(resp.StatusCode)
+		return newOpenAIVoiceError(status)
 	}
 }
 

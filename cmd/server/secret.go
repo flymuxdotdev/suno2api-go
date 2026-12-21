@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -71,41 +70,27 @@ func resolveAndVerifyAuthSecret(
 
 	// Fast path: if the key file already exists, read and validate it without
 	// requiring the parent directory to be writable.
-	if info, statErr := os.Lstat(absPath); statErr == nil {
-		key, err := readValidatedSecretKeyFile(absPath, info)
-		if err != nil {
-			return nil, "", err
-		}
-		if err := verifyOrRegisterAutoKeyMarker(ctx, absPath, key, settings, hasEncrypted, false); err != nil {
-			return nil, "", err
-		}
+	if key, ok, err := tryLoadExistingSecretKey(ctx, absPath, settings, hasEncrypted); err != nil {
+		return nil, "", err
+	} else if ok {
 		resolved.SecretKey = key
 		return resolved, absPath, nil
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return nil, "", fmt.Errorf("inspect auth.secret_key_file %q: %w", absPath, statErr)
 	}
 
 	// Acquire the cross-process lock BEFORE inspecting the DB auto-key marker
 	// for a missing file, so a concurrent first-start peer that creates
 	// secret.key and writes the marker never causes this process to falsely
 	// report a missing key file.
-	dir := filepath.Dir(absPath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		// If the parent directory cannot be created (e.g. read-only mount),
-		// still surface the clearer DB missing-key hint when applicable.
+	if err := os.MkdirAll(filepath.Dir(absPath), 0o700); err != nil {
 		if dbErr := ensureDatabaseAllowsNewAutoKey(ctx, absPath, settings, hasEncrypted); dbErr != nil {
 			return nil, "", dbErr
 		}
 		return nil, "", fmt.Errorf("create directory for auth.secret_key_file %q: %w", absPath, err)
 	}
 
-	lockPath := absPath + ".lock"
-	if linfo, lerr := os.Lstat(lockPath); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
-		return nil, "", fmt.Errorf("auth.secret_key_file lock %q must not be a symlink", lockPath)
-	}
 	lockCtx, cancel := context.WithTimeout(ctx, autoSecretKeyLockTimeout)
 	defer cancel()
-	lock, err := filelock.Acquire(lockCtx, lockPath)
+	lock, err := filelock.Acquire(lockCtx, absPath+".lock")
 	if err != nil {
 		if dbErr := ensureDatabaseAllowsNewAutoKey(ctx, absPath, settings, hasEncrypted); dbErr != nil {
 			return nil, "", dbErr
@@ -114,20 +99,12 @@ func resolveAndVerifyAuthSecret(
 	}
 	defer func() { _ = lock.Close() }()
 
-	// Double-check under the lock: a peer may have created secret.key while we
-	// waited for the lock.
-	if info, statErr := os.Lstat(absPath); statErr == nil {
-		key, err := readValidatedSecretKeyFile(absPath, info)
-		if err != nil {
-			return nil, "", err
-		}
-		if err := verifyOrRegisterAutoKeyMarker(ctx, absPath, key, settings, hasEncrypted, false); err != nil {
-			return nil, "", err
-		}
+	// Double-check under the lock: a peer may have created secret.key while we waited.
+	if key, ok, err := tryLoadExistingSecretKey(ctx, absPath, settings, hasEncrypted); err != nil {
+		return nil, "", err
+	} else if ok {
 		resolved.SecretKey = key
 		return resolved, absPath, nil
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return nil, "", fmt.Errorf("inspect auth.secret_key_file %q: %w", absPath, statErr)
 	}
 
 	// Only after confirming secret.key still does not exist under the lock,
@@ -151,6 +128,29 @@ func resolveAndVerifyAuthSecret(
 	return resolved, absPath, nil
 }
 
+func tryLoadExistingSecretKey(
+	ctx context.Context,
+	absPath string,
+	settings biz.SettingRepo,
+	hasEncrypted func(context.Context) (bool, error),
+) (string, bool, error) {
+	info, err := os.Lstat(absPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("inspect auth.secret_key_file %q: %w", absPath, err)
+	}
+	key, err := readValidatedSecretKeyFile(absPath, info)
+	if err != nil {
+		return "", false, err
+	}
+	if err := verifyOrRegisterAutoKeyMarker(ctx, absPath, key, settings, hasEncrypted, false); err != nil {
+		return "", false, err
+	}
+	return key, true, nil
+}
+
 func generateAutoSecretKey() (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -171,13 +171,6 @@ func readValidatedSecretKeyFile(path string, linfo os.FileInfo) (string, error) 
 		return "", fmt.Errorf("read auth.secret_key_file %q: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
-	finfo, err := f.Stat()
-	if err != nil {
-		return "", fmt.Errorf("stat open auth.secret_key_file %q: %w", path, err)
-	}
-	if !finfo.Mode().IsRegular() || !os.SameFile(linfo, finfo) {
-		return "", fmt.Errorf("auth.secret_key_file %q changed or is not a regular file", path)
-	}
 	data, err := io.ReadAll(io.LimitReader(f, autoSecretKeyMaxBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("read auth.secret_key_file %q: %w", path, err)
@@ -189,11 +182,6 @@ func readValidatedSecretKeyFile(path string, linfo os.FileInfo) (string, error) 
 	if len(key) < secure.MinSecretKeyLen {
 		return "", fmt.Errorf("auth.secret_key_file %q is corrupted or shorter than %d bytes; restore a valid backup or set SUNO2API_AUTH_SECRET_KEY", path, secure.MinSecretKeyLen)
 	}
-	for _, r := range key {
-		if r < 0x21 || r == 0x7f {
-			return "", fmt.Errorf("auth.secret_key_file %q contains invalid control or whitespace characters", path)
-		}
-	}
 	if _, err := secure.NewBox(key, autoSecretKeyCheckPurpose); err != nil {
 		return "", fmt.Errorf("auth.secret_key_file %q is invalid: %w", path, err)
 	}
@@ -201,19 +189,12 @@ func readValidatedSecretKeyFile(path string, linfo os.FileInfo) (string, error) 
 }
 
 func writeSecretKeyAtomically(absPath, key string) error {
-	dir := filepath.Dir(absPath)
-	suffix := make([]byte, 8)
-	if _, err := rand.Read(suffix); err != nil {
-		return fmt.Errorf("temp secret key name: %w", err)
-	}
-	tmpPath := filepath.Join(dir, ".secret.key.tmp-"+hex.EncodeToString(suffix))
-	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := os.CreateTemp(filepath.Dir(absPath), ".secret.key.tmp-*")
 	if err != nil {
-		return fmt.Errorf("create temp secret key file %q: %w", tmpPath, err)
+		return fmt.Errorf("create temp secret key file: %w", err)
 	}
-	cleanup := func() {
-		_ = os.Remove(tmpPath)
-	}
+	tmpPath := f.Name()
+	cleanup := func() { _ = os.Remove(tmpPath) }
 	if _, err := f.WriteString(key + "\n"); err != nil {
 		_ = f.Close()
 		cleanup()
@@ -228,26 +209,11 @@ func writeSecretKeyAtomically(absPath, key string) error {
 		cleanup()
 		return fmt.Errorf("close temp secret key file: %w", err)
 	}
-	defer cleanup()
-	// Publish atomically without ever clobbering an existing target file.
-	// os.Link fails atomically with EEXIST if absPath already exists.
-	if err := os.Link(tmpPath, absPath); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("auth.secret_key_file %q appeared unexpectedly before publish", absPath)
-		}
+	if err := os.Rename(tmpPath, absPath); err != nil {
+		cleanup()
 		return fmt.Errorf("publish auth.secret_key_file %q: %w", absPath, err)
 	}
-	syncParentDir(dir)
 	return nil
-}
-
-func syncParentDir(dir string) {
-	df, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	_ = df.Sync()
-	_ = df.Close()
 }
 
 func ensureDatabaseAllowsNewAutoKey(
@@ -310,7 +276,7 @@ func verifyOrRegisterAutoKeyMarker(
 			return fmt.Errorf("inspect database encrypted settings: %w", herr)
 		}
 		if exists {
-			return fmt.Errorf("database already contains encrypted settings without an auto-key marker; verify your key and set SUNO2API_AUTH_SECRET_KEY explicitly", )
+			return errors.New("database already contains encrypted settings without an auto-key marker; verify your key and set SUNO2API_AUTH_SECRET_KEY explicitly")
 		}
 	}
 	return settings.Save(ctx, autoSecretKeySettingKey, autoSecretKeyMarker{

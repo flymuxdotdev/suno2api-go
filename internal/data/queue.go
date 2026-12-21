@@ -183,13 +183,6 @@ func (q *sunoClipQueue) EnqueueMIDI(ctx context.Context, p biz.SunoMIDIPayload, 
 	return err
 }
 
-var releaseTaskReclaimLock = redis.NewScript(`
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-	return redis.call('DEL', KEYS[1])
-end
-return 0
-`)
-
 // enqueueUniqueExportTask schedules a deduplicated export task (WAV or MP3).
 // When an earlier run was forcibly archived or completed, reclaiming its stale
 // TaskID is serialized across replicas by a single-key Redis lease so two
@@ -232,7 +225,7 @@ func (q *sunoClipQueue) enqueueUniqueExportTask(
 		defer func() {
 			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
-			_ = releaseTaskReclaimLock.Run(rctx, q.rdb, []string{lockKey}, token).Err()
+			_ = releaseLockScript.Run(rctx, q.rdb, []string{lockKey}, token).Err()
 		}()
 	}
 

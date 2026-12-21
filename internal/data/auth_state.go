@@ -47,7 +47,7 @@ type authState struct {
 // NewAuthStateRepo creates a biz.AuthStateRepo using Redis or durable database credentials.
 func NewAuthStateRepo(data *Data) biz.AuthStateRepo {
 	if data.rdb == nil {
-		return &dbAuth{memoryAuth: &memoryAuth{memoryState: data.local}, data: data}
+		return &dbAuth{memoryState: data.local, data: data}
 	}
 	return &authState{
 		data:          data,

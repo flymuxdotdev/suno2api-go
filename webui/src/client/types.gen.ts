@@ -228,10 +228,6 @@ export type Me = {
 
 export type ObjectStorageSettings = {
     /**
-     * When enabled, overrides the default local filesystem fallback (if configured).
-     */
-    enabled: boolean;
-    /**
      * Internal endpoint URL (http(s)://host[:port]).
      */
     endpoint: string;
@@ -247,10 +243,14 @@ export type ObjectStorageSettings = {
      * "auto", "path" or "dns"; default "auto" (used by provider "s3").
      */
     bucketLookup: 'auto' | 'path' | 'dns';
+    /**
+     * Optional object key prefix for cloud providers (not supported by "filesystem").
+     */
     keyPrefix: string;
     createBucket: boolean;
     /**
-     * Storage provider: "filesystem", "s3" (default), "ucloud_us3", or "qiniu_kodo".
+     * Active storage provider: "filesystem", "s3", "ucloud_us3", "qiniu_kodo",
+     * or empty when unconfigured (local_dir empty and no cloud provider saved).
      */
     provider: string;
     /**
@@ -260,14 +260,24 @@ export type ObjectStorageSettings = {
      */
     publicRead: boolean;
     /**
-     * Effective storage provider currently serving objects ("filesystem", "s3",
-     * "ucloud_us3", "qiniu_kodo", or empty when unconfigured).
-     */
-    readonly effectiveProvider: string;
-    /**
      * Server-configured local filesystem root (data.storage.local_dir), read-only.
      */
     readonly localDir: string;
+    /**
+     * Cloud provider that owns the preserved cloud connection fields and stored
+     * secret_key_set when switching between "filesystem" and cloud providers.
+     */
+    readonly cloudProvider: string;
+    /**
+     * Preserved local filesystem public_endpoint and public_read settings.
+     */
+    readonly localPublicEndpoint: string;
+    readonly localPublicRead: boolean;
+    /**
+     * Preserved cloud storage public_endpoint and public_read settings.
+     */
+    readonly cloudPublicEndpoint: string;
+    readonly cloudPublicRead: boolean;
 };
 
 export type ObjectStorageTestResult = {
@@ -1398,7 +1408,7 @@ export type V0CreateVoiceRequest = {
     /**
      * A `ready` file (POST /v0/files) holding the source vocal sample (10–30 s,
      * at most 10 MB). The gateway decodes WAV, AIFF, FLAC, MP3, M4A and MP4
-     * (AAC), ADTS (AAC), Ogg (Vorbis and Opus) and WebM (Opus).
+     * (AAC), ADTS (AAC), Ogg (Opus) and WebM (Opus).
      * Exactly one of `file_id` or `file_url` is required.
      */
     file_id?: string;
@@ -2866,10 +2876,6 @@ export type MailSettingsWritable = {
 
 export type ObjectStorageSettingsWritable = {
     /**
-     * When enabled, overrides the default local filesystem fallback (if configured).
-     */
-    enabled: boolean;
-    /**
      * Internal endpoint URL (http(s)://host[:port]).
      */
     endpoint: string;
@@ -2888,10 +2894,14 @@ export type ObjectStorageSettingsWritable = {
      * "auto", "path" or "dns"; default "auto" (used by provider "s3").
      */
     bucketLookup: 'auto' | 'path' | 'dns';
+    /**
+     * Optional object key prefix for cloud providers (not supported by "filesystem").
+     */
     keyPrefix: string;
     createBucket: boolean;
     /**
-     * Storage provider: "filesystem", "s3" (default), "ucloud_us3", or "qiniu_kodo".
+     * Active storage provider: "filesystem", "s3", "ucloud_us3", "qiniu_kodo",
+     * or empty when unconfigured (local_dir empty and no cloud provider saved).
      */
     provider: string;
     /**
