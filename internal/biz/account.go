@@ -81,10 +81,8 @@ func (uc *AccountUsecase) ChangePassword(ctx context.Context, current, next stri
 	if err := uc.state.RevokeSession(ctx, p.Session); err != nil {
 		return "", err
 	}
-	if uc.keys != nil {
-		if err := uc.keys.DeleteAllByUser(ctx, p.User.ID); err != nil {
-			return "", err
-		}
+	if err := uc.keys.DeleteAllByUser(ctx, p.User.ID); err != nil {
+		return "", err
 	}
 	return newToken, nil
 }
@@ -94,9 +92,6 @@ func (uc *AccountUsecase) ListAdminAPIKeys(ctx context.Context) ([]*AdminAPIKey,
 	p, err := PrincipalFrom(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if uc.keys == nil {
-		return nil, nil
 	}
 	return uc.keys.ListByUser(ctx, p.User.ID)
 }
@@ -109,9 +104,6 @@ func (uc *AccountUsecase) CreateAdminAPIKey(ctx context.Context, name string, ex
 		return nil, "", err
 	}
 	if p.Session == nil {
-		return nil, "", ErrForbidden
-	}
-	if uc.keys == nil {
 		return nil, "", ErrForbidden
 	}
 	name = strings.TrimSpace(name)
@@ -159,9 +151,6 @@ func (uc *AccountUsecase) DeleteAdminAPIKey(ctx context.Context, id uuid.UUID) e
 	}
 	if p.Session == nil {
 		return ErrForbidden
-	}
-	if uc.keys == nil {
-		return ErrAdminAPIKeyNotFound
 	}
 	return uc.keys.DeleteByUser(ctx, p.User.ID, id)
 }

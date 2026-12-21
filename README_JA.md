@@ -230,17 +230,17 @@ Claude Code や Codex などの AI アシスタントにインストールさせ
 
 ### ローカル開発
 
-前提条件：Go 1.26+、Node.js 26+ と pnpm 12+、Docker と Docker Compose、`buf`（`make init` で導入）。
+前提条件：Go 1.26+、Node.js 26+ と pnpm 12+、`buf`（`make init` で導入）。Docker と Docker Compose は任意です（`make dev-up`、結合テスト、PostgreSQL マイグレーション検証時のみ必要）。
 
 ```bash
-# ローカル依存サービスを起動：Postgres (:25432), Redis (:26379), S3/RustFS (:29000), Mailpit (:28025)
-make dev-up
-
-# 初期スーパー管理者を作成
+# 初期スーパー管理者を作成（デフォルトで ./data 配下の SQLite を使用）
 make create-superuser
 
 # バックエンド (:8000) と Vite Web UI (:5173) を同時に起動
 make dev
+
+# 任意：Postgres (:25432), Redis (:26379), S3/RustFS (:29000), Mailpit (:28025) を起動
+make dev-up
 ```
 
 ---

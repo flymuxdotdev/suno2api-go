@@ -9,9 +9,11 @@ import (
 // Studio's names for the models the /v0/ API offers (its "mv"). An
 // account's billing lists the models it may use by these names.
 const (
-	StudioModelV6     = "chirp-hawk"
-	StudioModelV6Mini = "chirp-goose"
-	StudioModelV6Wild = "chirp-hawk-wild"
+	StudioModelV61     = "chirp-junco"
+	StudioModelV61Wild = "chirp-junco-wild"
+	StudioModelV6      = "chirp-hawk"
+	StudioModelV6Mini  = "chirp-goose"
+	StudioModelV6Wild  = "chirp-hawk-wild"
 )
 
 // StudioModelFor names the Studio model a /v0/ model name stands for. A
@@ -22,6 +24,10 @@ func StudioModelFor(model string) string {
 	switch m {
 	case "", "auto", "v6":
 		return StudioModelV6
+	case "v6.1":
+		return StudioModelV61
+	case "v6.1-wild":
+		return StudioModelV61Wild
 	case "v6-mini":
 		return StudioModelV6Mini
 	case "v6-wild":
@@ -42,6 +48,10 @@ func studioModelForMappingTarget(target string) string {
 	switch strings.ToLower(trimmed) {
 	case "", "auto", "v6":
 		return StudioModelV6
+	case "v6.1":
+		return StudioModelV61
+	case "v6.1-wild":
+		return StudioModelV61Wild
 	case "v6-mini":
 		return StudioModelV6Mini
 	case "v6-wild":
@@ -54,7 +64,7 @@ func studioModelForMappingTarget(target string) string {
 func isKnownModelOrStudioMV(model string) bool {
 	m := strings.ToLower(strings.TrimSpace(model))
 	switch m {
-	case "", "auto", "v6", "v6-mini", "v6-wild":
+	case "", "auto", "v6", "v6.1", "v6.1-wild", "v6-mini", "v6-wild":
 		return true
 	default:
 		return strings.HasPrefix(m, "chirp-")
@@ -63,6 +73,10 @@ func isKnownModelOrStudioMV(model string) bool {
 
 func v0AliasForStudioModel(mv string) string {
 	switch strings.ToLower(strings.TrimSpace(mv)) {
+	case StudioModelV61:
+		return "v6.1"
+	case StudioModelV61Wild:
+		return "v6.1-wild"
 	case StudioModelV6:
 		return "v6"
 	case StudioModelV6Mini:

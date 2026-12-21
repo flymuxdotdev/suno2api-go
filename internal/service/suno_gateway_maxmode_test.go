@@ -69,6 +69,32 @@ func TestSunoGatewayServiceMaxModeAndDurationRoutes(t *testing.T) {
 		}
 	}
 
+	t.Run("infill carries max_mode without duration", func(t *testing.T) {
+		for _, maxMode := range []bool{true, false} {
+			gw := &recordingGateway{}
+			svc := &SunoGatewayService{uc: gw}
+			if _, err := svc.V0CreateInfill(ctx, &sunov0.V0InfillAudioRequest{
+				Id:      "src-1",
+				StartS:  10,
+				EndS:    20,
+				Model:   "v6.1",
+				MaxMode: maxMode,
+			}); err != nil {
+				t.Fatalf("infill max_mode=%v: %v", maxMode, err)
+			}
+			if gw.got.Path != "/v0/audio/src-1/infill" || gw.got.Route.MaxMode != maxMode || gw.got.Route.RequiredModel != biz.StudioModelV61 {
+				t.Errorf("request = path %q, route %+v; want MaxMode=%v RequiredModel=%q", gw.got.Path, gw.got.Route, maxMode, biz.StudioModelV61)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(gw.got.Body, &body); err != nil {
+				t.Fatal(err)
+			}
+			if max, has := body["max_mode"]; has != maxMode || (has && max != true) {
+				t.Errorf("body max_mode = %v (present %v), want present %v: %s", max, has, maxMode, gw.got.Body)
+			}
+		}
+	})
+
 	t.Run("speech carries a target length", func(t *testing.T) {
 		gw := &recordingGateway{}
 		svc := &SunoGatewayService{uc: gw}

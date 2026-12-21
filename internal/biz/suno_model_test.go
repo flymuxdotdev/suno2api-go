@@ -10,17 +10,42 @@ import (
 
 func TestStudioModelFor(t *testing.T) {
 	for in, want := range map[string]string{
-		"":            StudioModelV6,
-		"auto":        StudioModelV6,
-		" V6 ":        StudioModelV6,
-		"v6-mini":     StudioModelV6Mini,
-		"v6-wild":     StudioModelV6Wild,
-		"chirp-crow":  "chirp-crow",
-		"no-such-one": StudioModelV6,
+		"":                 StudioModelV6,
+		"auto":             StudioModelV6,
+		" V6 ":             StudioModelV6,
+		"v6.1":             StudioModelV61,
+		" V6.1 ":           StudioModelV61,
+		"v6.1-wild":        StudioModelV61Wild,
+		"v6-mini":          StudioModelV6Mini,
+		"v6-wild":          StudioModelV6Wild,
+		"chirp-junco":      "chirp-junco",
+		"chirp-junco-wild": "chirp-junco-wild",
+		"chirp-crow":       "chirp-crow",
+		"no-such-one":      StudioModelV6,
 	} {
 		if got := StudioModelFor(in); got != want {
 			t.Errorf("StudioModelFor(%q) = %q, want %q", in, got, want)
 		}
+	}
+	for mv, wantAlias := range map[string]string{
+		StudioModelV61:     "v6.1",
+		StudioModelV61Wild: "v6.1-wild",
+		StudioModelV6:      "v6",
+		StudioModelV6Mini:  "v6-mini",
+		StudioModelV6Wild:  "v6-wild",
+	} {
+		if got := v0AliasForStudioModel(mv); got != wantAlias {
+			t.Errorf("v0AliasForStudioModel(%q) = %q, want %q", mv, got, wantAlias)
+		}
+	}
+	if !groupAllowsModel([]string{"v6.1"}, "v6.1", StudioModelV61) {
+		t.Error("groupAllowsModel should allow v6.1 -> chirp-junco")
+	}
+	if !groupAllowsModel([]string{"v6.1-wild"}, "v6.1-wild", StudioModelV61Wild) {
+		t.Error("groupAllowsModel should allow v6.1-wild -> chirp-junco-wild")
+	}
+	if groupAllowsModel([]string{"v6"}, "v6.1", StudioModelV61) {
+		t.Error("groupAllowsModel should not allow v6.1 when only v6 is allowed")
 	}
 }
 

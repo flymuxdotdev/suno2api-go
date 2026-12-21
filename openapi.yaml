@@ -4270,6 +4270,9 @@ components:
                     allOf:
                         - $ref: '#/components/schemas/suno.v0.V0GenerationControls'
                     description: Optional generation-control sliders.
+                max_mode:
+                    type: boolean
+                    description: 'suno.com''s Max Mode: more compute to keep the replaced section consistent, at twice the credits of a normal infill.'
         suno.v0.V0LyricsAlignmentResponse:
             required:
                 - audio_id

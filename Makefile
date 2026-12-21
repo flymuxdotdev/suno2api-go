@@ -51,7 +51,7 @@ all:
 	make generate
 
 .PHONY: dev-up
-# start Postgres, Redis, S3 (RustFS) and Mailpit for local development
+# start optional Postgres, Redis, S3 (RustFS) and Mailpit for integration tests or multi-replica dev
 dev-up:
 	docker compose up -d --wait
 
@@ -66,18 +66,18 @@ dev-down:
 	docker compose --profile redis-modes down
 
 .PHONY: run
-# run the server against the local services (no embedded web UI)
+# run the server (no embedded web UI; defaults to local SQLite and ./data)
 run:
 	go run -tags $(GO_TAG) ./cmd/server -conf ./configs
 
 .PHONY: webui-dev
-# run the Vite dev server; it proxies /api/ to :8000
+# run the Vite dev server; it proxies /api/, /v0/, /media/ and /swagger to :8000
 webui-dev:
 	cd webui && pnpm dev
 
 .PHONY: dev
-# local services, the API on :8000 and the web UI on :5173 together; Ctrl-C stops both
-dev: dev-up
+# API on :8000 (SQLite + local storage by default) and web UI on :5173; Ctrl-C stops both
+dev:
 	mkdir -p bin/ && go build -tags $(GO_TAG) -o ./bin/server-dev ./cmd/server
 	@./bin/server-dev -conf ./configs & api=$$!; \
 	trap 'kill $$api 2>/dev/null; wait $$api 2>/dev/null' INT TERM EXIT; \

@@ -261,6 +261,35 @@ func TestSunoOAuthDriverFineGrainedParams(t *testing.T) {
 					"aug_creativity":       float64(2),
 				},
 			},
+			wantAbsentMeta: []string{"is_max_mode"},
+		},
+		{
+			name: "infill max_mode, negative_style and v6.1 model",
+			req: biz.SunoUpstreamRequest{
+				Method: http.MethodPost,
+				Path:   "/v0/audio/src-1/infill",
+				Body:   []byte(`{"start_s":10,"end_s":20,"lyrics":"new line","style":"mandopop","negative_style":"heavy metal","model":"v6.1","max_mode":true,"vocal_gender":"female","controls":{"weirdness":0.45,"style_influence":0.72,"audio_influence":0.65,"variety":2}}`),
+			},
+			want: map[string]any{
+				"mv":               biz.StudioModelV61,
+				"task":             "infill",
+				"negative_tags":    "heavy metal",
+				"continue_clip_id": "src-1",
+				"infill_start_s":   float64(10),
+				"infill_end_s":     float64(20),
+				"is_remix":         true,
+			},
+			wantMeta: map[string]any{
+				"create_mode":  "custom",
+				"is_max_mode":  true,
+				"vocal_gender": "f",
+				"control_sliders": map[string]any{
+					"weirdness_constraint": 0.45,
+					"style_weight":         0.72,
+					"audio_weight":         0.65,
+					"aug_creativity":       float64(2),
+				},
+			},
 		},
 		{
 			name: "mashup explicit instrumental=false and vocal_gender",

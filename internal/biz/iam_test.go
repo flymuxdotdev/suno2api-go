@@ -333,7 +333,7 @@ func TestAccountChangePasswordRotatesSession(t *testing.T) {
 		uid: {ID: uid, PasswordHash: oldHash},
 	}}
 	state := &fakeAuthStateRepo{}
-	uc := NewAccountUsecase(users, state, nil, nil)
+	uc := NewAccountUsecase(users, state, &fakeAdminAPIKeyRepo{}, nil)
 	oldSessHash := secure.HashToken("old-session-token")
 	ctx := WithPrincipal(context.Background(), &Principal{
 		User:    &User{ID: uid, PasswordHash: oldHash},
@@ -408,8 +408,12 @@ func TestPasswordChangesEndResetLinksAndNeedTheCurrentOne(t *testing.T) {
 		Access:  &Access{IsSuper: true},
 	})
 
-	if _, err := NewAccountUsecase(users, state, nil, nil).ChangePassword(self, "old-password-1", "new-password-2", Client{}); err != nil {
+	keys := &fakeAdminAPIKeyRepo{}
+	if _, err := NewAccountUsecase(users, state, keys, nil).ChangePassword(self, "old-password-1", "new-password-2", Client{}); err != nil {
 		t.Fatal(err)
+	}
+	if len(keys.deletedAllFor) != 1 || keys.deletedAllFor[0] != uid {
+		t.Fatalf("admin keys revoked for %v, want %v", keys.deletedAllFor, uid)
 	}
 	if len(state.revokedLinks) != 1 || state.revokedLinks[0] != uid {
 		t.Fatalf("reset links revoked for %v; want the user's", state.revokedLinks)
@@ -424,7 +428,7 @@ func TestPasswordChangesEndResetLinksAndNeedTheCurrentOne(t *testing.T) {
 	}
 
 	limited := &fakeAuthStateRepo{refuseHits: true}
-	if _, err := NewAccountUsecase(users, limited, nil, nil).ChangePassword(self, "old-password-1", "x-password-4", Client{}); !stderrors.Is(err, ErrRateLimited) {
+	if _, err := NewAccountUsecase(users, limited, keys, nil).ChangePassword(self, "old-password-1", "x-password-4", Client{}); !stderrors.Is(err, ErrRateLimited) {
 		t.Fatalf("ChangePassword over the limit = %v; want ErrRateLimited", err)
 	}
 }

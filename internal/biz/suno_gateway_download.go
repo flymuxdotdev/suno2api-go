@@ -273,22 +273,20 @@ func (uc *SunoGatewayUsecase) handleDownloadMP3(
 
 	// 3. Surface any one-shot terminal error recorded by the background worker
 	// (GETDEL clears it so a subsequent client retry starts a fresh export).
-	if uc.state != nil {
-		if errState, err := uc.state.TakeMP3ExportError(ctx, mp3ErrorKey(clipID, taskGroupID)); err == nil && errState != nil {
-			status := errState.StatusCode
-			if status < 400 || status > 599 {
-				status = http.StatusBadGateway
-			}
-			code := errState.Code
-			if code == "" {
-				code = "mp3_transcode_failed"
-			}
-			msg := errState.Message
-			if msg == "" {
-				msg = "Failed to export MP3"
-			}
-			return v0ErrorResponse(reqID, status, code, msg)
+	if errState, err := uc.state.TakeMP3ExportError(ctx, mp3ErrorKey(clipID, taskGroupID)); err == nil && errState != nil {
+		status := errState.StatusCode
+		if status < 400 || status > 599 {
+			status = http.StatusBadGateway
 		}
+		code := errState.Code
+		if code == "" {
+			code = "mp3_transcode_failed"
+		}
+		msg := errState.Message
+		if msg == "" {
+			msg = "Failed to export MP3"
+		}
+		return v0ErrorResponse(reqID, status, code, msg)
 	}
 
 	// 4. Enqueue asynchronous local MP3 transcode via Asynq (TaskID deduplicates
@@ -363,15 +361,13 @@ func (uc *SunoGatewayUsecase) canAttemptOwnerLossless(
 			return false
 		}
 	}
-	if uc.state != nil {
-		if cooled, _, err := uc.state.IsWAVDownloadCooledDown(ctx, ownerID); err == nil && cooled {
-			return false
-		}
-		// The owner's export of this clip just failed for good: serve the
-		// fallback rather than queue an export that would only fall back again.
-		if marked, err := uc.state.IsWAVLosslessUnavailable(ctx, clipID); err == nil && marked {
-			return false
-		}
+	if cooled, _, err := uc.state.IsWAVDownloadCooledDown(ctx, ownerID); err == nil && cooled {
+		return false
+	}
+	// The owner's export of this clip just failed for good: serve the
+	// fallback rather than queue an export that would only fall back again.
+	if marked, err := uc.state.IsWAVLosslessUnavailable(ctx, clipID); err == nil && marked {
+		return false
 	}
 	return true
 }
@@ -427,22 +423,20 @@ func (uc *SunoGatewayUsecase) handleDownloadWAV(
 
 	// 3. Surface any one-shot terminal error recorded by the background worker
 	// (GETDEL clears it so a subsequent client retry starts a fresh export).
-	if uc.state != nil {
-		if errState, err := uc.state.TakeWAVExportError(ctx, wavErrorKey(clipID, groupID)); err == nil && errState != nil {
-			status := errState.StatusCode
-			if status < 400 || status > 599 {
-				status = http.StatusBadGateway
-			}
-			code := errState.Code
-			if code == "" {
-				code = "upstream_error"
-			}
-			msg := errState.Message
-			if msg == "" {
-				msg = "Failed to export WAV"
-			}
-			return v0ErrorResponse(reqID, status, code, msg)
+	if errState, err := uc.state.TakeWAVExportError(ctx, wavErrorKey(clipID, groupID)); err == nil && errState != nil {
+		status := errState.StatusCode
+		if status < 400 || status > 599 {
+			status = http.StatusBadGateway
 		}
+		code := errState.Code
+		if code == "" {
+			code = "upstream_error"
+		}
+		msg := errState.Message
+		if msg == "" {
+			msg = "Failed to export WAV"
+		}
+		return v0ErrorResponse(reqID, status, code, msg)
 	}
 
 	// 4. Enqueue asynchronous background export via Asynq (TaskID deduplicates
@@ -609,7 +603,7 @@ func (uc *SunoGatewayUsecase) AbandonExportWAV(ctx context.Context, p SunoExport
 }
 
 func (uc *SunoGatewayUsecase) recordWAVExportError(ctx context.Context, errKey string, state *SunoWAVExportError) {
-	if uc.state == nil || state == nil {
+	if state == nil {
 		return
 	}
 	sctx, cancel := settleCtx(ctx)
@@ -733,7 +727,7 @@ func (uc *SunoGatewayUsecase) AbandonExportMP3(ctx context.Context, p SunoExport
 }
 
 func (uc *SunoGatewayUsecase) recordMP3ExportError(ctx context.Context, errKey string, state *SunoWAVExportError) {
-	if uc.state == nil || state == nil {
+	if state == nil {
 		return
 	}
 	sctx, cancel := settleCtx(ctx)
@@ -780,13 +774,11 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
 		return wavWorkerFallback, false, nil
 	}
-	if uc.state != nil {
-		if cooled, _, err := uc.state.IsWAVDownloadCooledDown(ctx, ownerID); err == nil && cooled {
-			return wavWorkerFallback, false, nil
-		}
-		if marked, err := uc.state.IsWAVLosslessUnavailable(ctx, clipID); err == nil && marked {
-			return wavWorkerFallback, false, nil
-		}
+	if cooled, _, err := uc.state.IsWAVDownloadCooledDown(ctx, ownerID); err == nil && cooled {
+		return wavWorkerFallback, false, nil
+	}
+	if marked, err := uc.state.IsWAVLosslessUnavailable(ctx, clipID); err == nil && marked {
+		return wavWorkerFallback, false, nil
 	}
 	// Credit-only cooldowns (out_of_credits / past_due) do NOT block WAV
 	// downloads. Transient fault/rate-limit cooldowns trigger retry rather than
@@ -903,9 +895,7 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 		// copy instead of queueing another export: without the mark, a caller
 		// that may still try the owner would poll "processing" for good.
 		var merr error = errors.New("account state store is not configured")
-		if uc.state != nil {
-			merr = uc.state.MarkWAVLosslessUnavailable(ctx, clipID, sunoWAVLosslessUnavailableTTL)
-		}
+		merr = uc.state.MarkWAVLosslessUnavailable(ctx, clipID, sunoWAVLosslessUnavailableTTL)
 		if merr != nil {
 			log.Warn("suno wav worker could not mark lossless export unavailable", "clip_id", clipID, "err", merr)
 			return wavWorkerRetry, false, &SunoWAVExportError{
@@ -952,17 +942,15 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 			Message:    "Upstream WAV conversion timed out; retry shortly",
 		}
 	case "quota_exhausted", "unavailable":
-		if uc.state != nil {
-			ttl := res.CooldownTTL
-			if ttl <= 0 {
-				if res.Status == "quota_exhausted" {
-					ttl = sunoWAVQuotaCooldownTTL
-				} else {
-					ttl = sunoWAVPlanCooldownTTL
-				}
+		ttl := res.CooldownTTL
+		if ttl <= 0 {
+			if res.Status == "quota_exhausted" {
+				ttl = sunoWAVQuotaCooldownTTL
+			} else {
+				ttl = sunoWAVPlanCooldownTTL
 			}
-			_ = uc.state.SetWAVDownloadCooldown(ctx, acc.ID, ttl, res.Status)
 		}
+		_ = uc.state.SetWAVDownloadCooldown(ctx, acc.ID, ttl, res.Status)
 		log.Info("suno account wav download cooled down; falling back to local transcode",
 			"account_id", acc.ID, "clip_id", clipID, "reason", res.Status)
 		return wavWorkerFallback, false, nil

@@ -108,6 +108,7 @@ type AudioInfillInput struct {
 	NegativeStyle  string              `json:"negative_style,omitempty" jsonschema:"Styles to steer away from."`
 	Title          string              `json:"title,omitempty" jsonschema:"Title of the candidates."`
 	Model          string              `json:"model,omitempty" jsonschema:"Generation model label."`
+	MaxMode        bool                `json:"max_mode,omitempty" jsonschema:"Enable Suno Max Mode (doubles credit cost)."`
 	LyricsUpdated  *bool               `json:"lyrics_updated,omitempty" jsonschema:"Whether the lyrics changed (defaults to true when lyrics or full_lyrics is sent)."`
 	ContextStartS  *float64            `json:"context_start_s,omitempty" jsonschema:"Start of the context window in seconds."`
 	ContextEndS    *float64            `json:"context_end_s,omitempty" jsonschema:"End of the context window in seconds."`
@@ -351,6 +352,7 @@ func registerGatewayTools(srv *mcp.Server, client *upstreamClient) {
 			NegativeStyle  string              `json:"negative_style,omitempty"`
 			Title          string              `json:"title,omitempty"`
 			Model          string              `json:"model,omitempty"`
+			MaxMode        bool                `json:"max_mode,omitempty"`
 			LyricsUpdated  *bool               `json:"lyrics_updated,omitempty"`
 			ContextStartS  *float64            `json:"context_start_s,omitempty"`
 			ContextEndS    *float64            `json:"context_end_s,omitempty"`
@@ -366,6 +368,7 @@ func registerGatewayTools(srv *mcp.Server, client *upstreamClient) {
 			NegativeStyle:  in.NegativeStyle,
 			Title:          in.Title,
 			Model:          in.Model,
+			MaxMode:        in.MaxMode,
 			LyricsUpdated:  in.LyricsUpdated,
 			ContextStartS:  in.ContextStartS,
 			ContextEndS:    in.ContextEndS,

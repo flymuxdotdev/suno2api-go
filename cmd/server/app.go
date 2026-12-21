@@ -212,7 +212,7 @@ func buildApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, upd
 	mailer := data.NewMailer(settingRepo, box)
 	mailUC := biz.NewMailUsecase(mailer, mailBox)
 	maintenanceUC := biz.NewMaintenanceUsecase(authStateRepo)
-	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoAccountUC, sunoClipPipelineUC, sunoGatewayUC, sunoVoiceUC, sunoFileUC)
+	taskSvc := service.NewTaskService(mailUC, maintenanceUC, sunoProxyUC, sunoClipPipelineUC, sunoGatewayUC, sunoVoiceUC, sunoFileUC)
 	worker, err := server.NewWorker(confServer, data.RedisClient(d), d.Jobs(), taskSvc, tuningStore)
 	if err != nil {
 		cleanupMetrics()

@@ -230,17 +230,17 @@ docker compose up -d
 
 ### 本地开发
 
-前置要求：Go 1.26+、Node.js 26+ 与 pnpm 12+、Docker 与 Docker Compose、`buf`（`make init` 安装）。
+前置要求：Go 1.26+、Node.js 26+ 与 pnpm 12+、`buf`（`make init` 安装）。Docker 与 Docker Compose 为可选项（仅在 `make dev-up`、集成测试或 PostgreSQL 迁移校验时需要）。
 
 ```bash
-# 启动本地依赖服务：Postgres (:25432)、Redis (:26379)、S3/RustFS (:29000)、Mailpit (:28025)
-make dev-up
-
-# 创建初始超级管理员
+# 创建初始超级管理员（默认使用 ./data 下的本地 SQLite）
 make create-superuser
 
 # 同时启动后端 (:8000) 与前端 Vite 开发服务器 (:5173)
 make dev
+
+# 可选：启动 Postgres (:25432)、Redis (:26379)、S3/RustFS (:29000)、Mailpit (:28025)
+make dev-up
 ```
 
 ---

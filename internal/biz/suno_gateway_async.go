@@ -199,37 +199,31 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 	// BEFORE reading durable task state or checking deadlines so a delayed
 	// duplicate cannot act on a stale unsubmitted snapshot or close a task
 	// that the legitimate owner is still submitting.
-	var (
-		claimToken string
-		claimTTL   time.Duration
-		claimHeld  bool
-	)
-	if uc.state != nil {
-		claimToken = uuid.NewString()
-		claimTTL = max(uc.currentTuning(ctx).SubmitAttemptTimeout+60*time.Second, 3*time.Minute)
-		claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, payload.TaskID, claimToken, claimTTL)
-		if clErr != nil {
-			log.Warn("suno acquire task submit claim failed; proceeding fail-open", "task_id", payload.TaskID, "err", clErr)
-		} else if !claimed {
-			// Another worker is actively submitting this task right now.
-			// Requeue shortly if deadline allows; if not, simply return nil
-			// so the live owner (or sweep recovery) settles the task cleanly.
-			_, rerr := uc.requeueBusySubmitClaim(ctx, payload)
-			return rerr
-		} else {
-			claimHeld = true
-			defer func() {
-				if !claimHeld {
-					return
-				}
-				claimHeld = false
-				rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				if rerr := uc.state.ReleaseTaskSubmitClaim(rctx, payload.TaskID, claimToken); rerr != nil {
-					log.Warn("suno release task submit claim failed", "task_id", payload.TaskID, "err", rerr)
-				}
-			}()
-		}
+	claimHeld := false
+	claimToken := uuid.NewString()
+	claimTTL := max(uc.currentTuning(ctx).SubmitAttemptTimeout+60*time.Second, 3*time.Minute)
+	claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, payload.TaskID, claimToken, claimTTL)
+	if clErr != nil {
+		log.Warn("suno acquire task submit claim failed; proceeding fail-open", "task_id", payload.TaskID, "err", clErr)
+	} else if !claimed {
+		// Another worker is actively submitting this task right now.
+		// Requeue shortly if deadline allows; if not, simply return nil
+		// so the live owner (or sweep recovery) settles the task cleanly.
+		_, rerr := uc.requeueBusySubmitClaim(ctx, payload)
+		return rerr
+	} else {
+		claimHeld = true
+		defer func() {
+			if !claimHeld {
+				return
+			}
+			claimHeld = false
+			rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if rerr := uc.state.ReleaseTaskSubmitClaim(rctx, payload.TaskID, claimToken); rerr != nil {
+				log.Warn("suno release task submit claim failed", "task_id", payload.TaskID, "err", rerr)
+			}
+		}()
 	}
 
 	// Idempotency guard (checked INSIDE the submit claim): if the task is
@@ -408,7 +402,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		}
 	}
 
-	usesSlot := !route.FreeCredits && uc.state != nil
+	usesSlot := !route.FreeCredits
 	slotTTL := AccountSlotTTL(uc.currentTuning(ctx))
 	runCandidates := candidates
 	preSkippedFull := 0
@@ -437,7 +431,7 @@ func (uc *SunoGatewayUsecase) SubmitClip(ctx context.Context, payload SunoSubmit
 		defer cancel()
 		return uc.pipeline.tasks.ReleaseSubmission(sctx, payload.TaskID, payload.Attempt)
 	}
-	if claimHeld && uc.state != nil {
+	if claimHeld {
 		deps.checkClaim = func(cctx context.Context) bool {
 			ok, rerr := uc.state.RefreshTaskSubmitClaim(cctx, payload.TaskID, claimToken, claimTTL)
 			if rerr != nil {
@@ -1054,27 +1048,25 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 
 	// Fence concurrent deliveries of the same MIDI task so a resumed poll
 	// safely reuses its own account slot without racing another worker.
-	if uc.state != nil {
-		claimToken := uuid.NewString()
-		claimTTL := max(uc.currentTuning(ctx).SubmitAttemptTimeout+60*time.Second, 3*time.Minute)
-		claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, payload.TaskID, claimToken, claimTTL)
-		if clErr != nil {
-			log.Warn("suno midi acquire task claim failed; proceeding fail-open", "task_id", payload.TaskID, "err", clErr)
-		} else if !claimed {
-			_, qerr := uc.requeueMIDI(ctx, payload, sunoSlotWaitMinDelay)
-			return qerr
-		} else {
-			defer func() {
-				rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = uc.state.ReleaseTaskSubmitClaim(rctx, payload.TaskID, claimToken)
-			}()
-		}
+	claimToken := uuid.NewString()
+	claimTTL := max(uc.currentTuning(ctx).SubmitAttemptTimeout+60*time.Second, 3*time.Minute)
+	claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, payload.TaskID, claimToken, claimTTL)
+	if clErr != nil {
+		log.Warn("suno midi acquire task claim failed; proceeding fail-open", "task_id", payload.TaskID, "err", clErr)
+	} else if !claimed {
+		_, qerr := uc.requeueMIDI(ctx, payload, sunoSlotWaitMinDelay)
+		return qerr
+	} else {
+		defer func() {
+			rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = uc.state.ReleaseTaskSubmitClaim(rctx, payload.TaskID, claimToken)
+		}()
 	}
 
 	task, err := uc.pipeline.GetTask(ctx, payload.TaskID)
 	if errors.Is(err, ErrSunoTaskNotFound) {
-		if uc.state != nil && payload.AccountID != uuid.Nil {
+		if payload.AccountID != uuid.Nil {
 			_ = uc.state.LeaveAccountWait(ctx, payload.AccountID, payload.TaskID.String())
 			_ = uc.state.ReleaseAccountSlot(ctx, payload.AccountID, payload.TaskID.String())
 		}
@@ -1084,7 +1076,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 		return err
 	}
 	if task.IsTerminal() {
-		if uc.state != nil && payload.AccountID != uuid.Nil {
+		if payload.AccountID != uuid.Nil {
 			_ = uc.state.LeaveAccountWait(ctx, payload.AccountID, payload.TaskID.String())
 			_ = uc.state.ReleaseAccountSlot(ctx, payload.AccountID, payload.TaskID.String())
 		}
@@ -1106,9 +1098,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 	}
 	if acc.Status != SunoAccountStatusActive ||
 		(!payload.SlotHeld && acc.CooldownUntil != nil && acc.CooldownUntil.After(uc.now()) && acc.CooldownReason == cooldownRateLimited) {
-		if uc.state != nil {
-			_ = uc.state.LeaveAccountWait(ctx, acc.ID, payload.TaskID.String())
-		}
+		_ = uc.state.LeaveAccountWait(ctx, acc.ID, payload.TaskID.String())
 		if again, qerr := uc.requeueMIDI(ctx, payload, uc.currentTuning(ctx).SubmitRetryInterval); again {
 			return nil
 		} else if qerr != nil {
@@ -1159,43 +1149,41 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 	// AcquireOrResumeAccountSlot (guarded by the task claim above) lets a
 	// redelivered attempt seamlessly resume its own live lease instead of
 	// deadlocking on itself.
-	if uc.state != nil {
-		slotID := payload.TaskID.String()
-		acquired, aerr := uc.state.AcquireOrResumeAccountSlot(ctx, acc.ID, acc.MaxConcurrency, slotID, AccountSlotTTL(uc.currentTuning(ctx)))
-		if aerr != nil {
-			log.Warn("suno midi acquire account slot failed; proceeding fail-open", "account_id", acc.ID, "task_id", payload.TaskID, "err", aerr)
-		} else if !acquired {
-			span := sunoSlotWaitMaxDelay - sunoSlotWaitMinDelay
-			delay := sunoSlotWaitMinDelay
-			if span > 0 {
-				delay += time.Duration(rand.Int64N(int64(span) + 1))
-			}
-			waitTTL := delay + sunoSlotWaitEntryBuffer
-			if !payload.DeadlineAt.IsZero() {
-				if rem := payload.DeadlineAt.Sub(uc.now()); rem > 0 && waitTTL > rem {
-					waitTTL = rem
-				}
-			}
-			enteredWait := uc.state.EnterAccountWait(ctx, acc.ID, slotID, waitTTL) == nil
-			again, qerr := uc.requeueMIDI(ctx, payload, delay)
-			if qerr != nil {
-				if enteredWait {
-					rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
-					_ = uc.state.LeaveAccountWait(rctx, acc.ID, slotID)
-					rcancel()
-				}
-				return qerr
-			}
-			if again {
-				return nil
-			}
-			uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrNoAccount, "MIDI transcription timed out waiting for an available account concurrency slot")
-			return nil
-		} else {
-			payload.SlotHeld = true
+	slotID := payload.TaskID.String()
+	acquired, aerr := uc.state.AcquireOrResumeAccountSlot(ctx, acc.ID, acc.MaxConcurrency, slotID, AccountSlotTTL(uc.currentTuning(ctx)))
+	if aerr != nil {
+		log.Warn("suno midi acquire account slot failed; proceeding fail-open", "account_id", acc.ID, "task_id", payload.TaskID, "err", aerr)
+	} else if !acquired {
+		span := sunoSlotWaitMaxDelay - sunoSlotWaitMinDelay
+		delay := sunoSlotWaitMinDelay
+		if span > 0 {
+			delay += time.Duration(rand.Int64N(int64(span) + 1))
 		}
-		_ = uc.state.LeaveAccountWait(ctx, acc.ID, slotID)
+		waitTTL := delay + sunoSlotWaitEntryBuffer
+		if !payload.DeadlineAt.IsZero() {
+			if rem := payload.DeadlineAt.Sub(uc.now()); rem > 0 && waitTTL > rem {
+				waitTTL = rem
+			}
+		}
+		enteredWait := uc.state.EnterAccountWait(ctx, acc.ID, slotID, waitTTL) == nil
+		again, qerr := uc.requeueMIDI(ctx, payload, delay)
+		if qerr != nil {
+			if enteredWait {
+				rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = uc.state.LeaveAccountWait(rctx, acc.ID, slotID)
+				rcancel()
+			}
+			return qerr
+		}
+		if again {
+			return nil
+		}
+		uc.failMIDITask(ctx, payload, ClipUpstreamUnknown, ClipErrStagePollTimeout, UsageErrNoAccount, "MIDI transcription timed out waiting for an available account concurrency slot")
+		return nil
+	} else {
+		payload.SlotHeld = true
 	}
+	_ = uc.state.LeaveAccountWait(ctx, acc.ID, slotID)
 
 	res, merr := midiDrv.TranscribeMIDI(ctx, SunoUpstreamRequest{
 		Account:     acc,
@@ -1225,10 +1213,8 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 			if uerr != nil {
 				return uerr
 			}
-			if uc.state != nil {
-				_ = uc.state.LeaveAccountWait(sctx, acc.ID, payload.TaskID.String())
-				_ = uc.state.ReleaseAccountSlot(sctx, acc.ID, payload.TaskID.String())
-			}
+			_ = uc.state.LeaveAccountWait(sctx, acc.ID, payload.TaskID.String())
+			_ = uc.state.ReleaseAccountSlot(sctx, acc.ID, payload.TaskID.String())
 			if !applied {
 				return nil
 			}
@@ -1264,7 +1250,7 @@ func (uc *SunoGatewayUsecase) ProcessMIDI(ctx context.Context, payload SunoMIDIP
 			if fe.RetryableLater || fe.Action == ActionRequeue || fe.StatusCode == http.StatusUnauthorized {
 				// Release slot AFTER applying account effects when MIDI was not yet
 				// accepted into upstream processing, so a 429 cooldown does not pin a slot.
-				if payload.SlotHeld && task.Status == ClipUpstreamSubmitted && uc.state != nil {
+				if payload.SlotHeld && task.Status == ClipUpstreamSubmitted {
 					rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
 					_ = uc.state.ReleaseAccountSlot(rctx, acc.ID, payload.TaskID.String())
 					rcancel()
@@ -1323,20 +1309,18 @@ func (uc *SunoGatewayUsecase) AbandonMIDI(ctx context.Context, payload SunoMIDIP
 	if uc == nil || uc.pipeline == nil || payload.TaskID == uuid.Nil {
 		return
 	}
-	if uc.state != nil {
-		claimToken := uuid.NewString()
-		claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, payload.TaskID, claimToken, 30*time.Second)
-		if clErr == nil && !claimed {
-			// A live MIDI worker currently owns this task; do not close it out from under it.
-			return
-		}
-		if clErr == nil && claimed {
-			defer func() {
-				rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = uc.state.ReleaseTaskSubmitClaim(rctx, payload.TaskID, claimToken)
-			}()
-		}
+	claimToken := uuid.NewString()
+	claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, payload.TaskID, claimToken, 30*time.Second)
+	if clErr == nil && !claimed {
+		// A live MIDI worker currently owns this task; do not close it out from under it.
+		return
+	}
+	if clErr == nil && claimed {
+		defer func() {
+			rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = uc.state.ReleaseTaskSubmitClaim(rctx, payload.TaskID, claimToken)
+		}()
 	}
 	msg := "MIDI transcription failed after retries"
 	if cause != nil && strings.TrimSpace(cause.Error()) != "" {
@@ -1364,7 +1348,7 @@ func (uc *SunoGatewayUsecase) requeueMIDI(ctx context.Context, payload SunoMIDIP
 func (uc *SunoGatewayUsecase) failMIDITask(ctx context.Context, payload SunoMIDIPayload, taskStatus, errStage, errType, errMsg string) {
 	sctx, cancel := settleCtx(ctx)
 	defer cancel()
-	if uc.state != nil && payload.AccountID != uuid.Nil {
+	if payload.AccountID != uuid.Nil {
 		_ = uc.state.LeaveAccountWait(sctx, payload.AccountID, payload.TaskID.String())
 	}
 
@@ -1389,7 +1373,7 @@ func (uc *SunoGatewayUsecase) failMIDITask(ctx context.Context, payload SunoMIDI
 	}
 	// Release the concurrency slot AFTER winning the terminal write, and ONLY
 	// for confirmed non-ambiguous failures (keep timeout/unknown on TTL).
-	if uc.state != nil && payload.AccountID != uuid.Nil && taskStatus != ClipUpstreamUnknown {
+	if payload.AccountID != uuid.Nil && taskStatus != ClipUpstreamUnknown {
 		_ = uc.state.ReleaseAccountSlot(sctx, payload.AccountID, payload.TaskID.String())
 	}
 	uc.recordKeyUsage(sctx, payload.APIKeyID, false, 0)
@@ -1515,7 +1499,7 @@ func (uc *SunoGatewayUsecase) filterAndOrderCandidatesByLoad(
 	preferredOwnerID *uuid.UUID,
 	candidates []*SunoAccount,
 ) ([]*SunoAccount, int) {
-	if uc.state == nil || len(candidates) == 0 {
+	if len(candidates) == 0 {
 		return candidates, 0
 	}
 	ids := make([]uuid.UUID, len(candidates))
@@ -1634,44 +1618,40 @@ func (uc *SunoGatewayUsecase) waitForSlot(
 		enteredAccID   uuid.UUID
 		enteredPoolKey string
 	)
-	if uc.state != nil {
-		if accID, ok := isSingleAffinityWait(route, candidates); ok {
-			if payload.WaitAccountID != nil && *payload.WaitAccountID != accID {
-				_ = uc.state.LeaveAccountWait(ctx, *payload.WaitAccountID, taskID)
-			}
-			_ = uc.state.LeavePoolWait(ctx, PoolWaitKey(payload.GroupID), taskID)
-			if err := uc.state.EnterAccountWait(ctx, accID, taskID, waitTTL); err != nil {
-				log.Warn("suno enter account wait failed", "account_id", accID, "task_id", payload.TaskID, "err", err)
-			} else {
-				enteredAccID = accID
-			}
-			idCopy := accID
-			next.WaitAccountID = &idCopy
+	if accID, ok := isSingleAffinityWait(route, candidates); ok {
+		if payload.WaitAccountID != nil && *payload.WaitAccountID != accID {
+			_ = uc.state.LeaveAccountWait(ctx, *payload.WaitAccountID, taskID)
+		}
+		_ = uc.state.LeavePoolWait(ctx, PoolWaitKey(payload.GroupID), taskID)
+		if err := uc.state.EnterAccountWait(ctx, accID, taskID, waitTTL); err != nil {
+			log.Warn("suno enter account wait failed", "account_id", accID, "task_id", payload.TaskID, "err", err)
 		} else {
-			if payload.WaitAccountID != nil {
-				_ = uc.state.LeaveAccountWait(ctx, *payload.WaitAccountID, taskID)
-				next.WaitAccountID = nil
-			}
-			poolKey := PoolWaitKey(payload.GroupID)
-			if err := uc.state.EnterPoolWait(ctx, poolKey, taskID, waitTTL); err != nil {
-				log.Warn("suno enter pool wait failed", "group_key", poolKey, "task_id", payload.TaskID, "err", err)
-			} else {
-				enteredPoolKey = poolKey
-			}
+			enteredAccID = accID
+		}
+		idCopy := accID
+		next.WaitAccountID = &idCopy
+	} else {
+		if payload.WaitAccountID != nil {
+			_ = uc.state.LeaveAccountWait(ctx, *payload.WaitAccountID, taskID)
+			next.WaitAccountID = nil
+		}
+		poolKey := PoolWaitKey(payload.GroupID)
+		if err := uc.state.EnterPoolWait(ctx, poolKey, taskID, waitTTL); err != nil {
+			log.Warn("suno enter pool wait failed", "group_key", poolKey, "task_id", payload.TaskID, "err", err)
+		} else {
+			enteredPoolKey = poolKey
 		}
 	}
 
 	if err := uc.pipeline.EnqueueSubmit(ctx, next, delay); err != nil {
 		// Roll back the exact wait marker we just inserted so failed enqueues never leak.
-		if uc.state != nil {
-			rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if enteredAccID != uuid.Nil {
-				_ = uc.state.LeaveAccountWait(rctx, enteredAccID, taskID)
-			}
-			if enteredPoolKey != "" {
-				_ = uc.state.LeavePoolWait(rctx, enteredPoolKey, taskID)
-			}
+		rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if enteredAccID != uuid.Nil {
+			_ = uc.state.LeaveAccountWait(rctx, enteredAccID, taskID)
+		}
+		if enteredPoolKey != "" {
+			_ = uc.state.LeavePoolWait(rctx, enteredPoolKey, taskID)
 		}
 		return false, err
 	}
@@ -1679,7 +1659,7 @@ func (uc *SunoGatewayUsecase) waitForSlot(
 }
 
 func (uc *SunoGatewayUsecase) leaveSubmitWaitQueues(ctx context.Context, payload SunoSubmitClipPayload) {
-	if uc == nil || uc.state == nil || payload.TaskID == uuid.Nil {
+	if uc == nil || payload.TaskID == uuid.Nil {
 		return
 	}
 	taskID := payload.TaskID.String()
@@ -1696,21 +1676,19 @@ func (uc *SunoGatewayUsecase) AbandonSubmission(ctx context.Context, payload Sun
 	if uc == nil || uc.pipeline == nil || payload.TaskID == uuid.Nil {
 		return
 	}
-	if uc.state != nil {
-		claimToken := uuid.NewString()
-		claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, payload.TaskID, claimToken, 30*time.Second)
-		if clErr == nil && !claimed {
-			// A live worker still owns this task's submission; do not close it
-			// out from under the active submitter.
-			return
-		}
-		if clErr == nil && claimed {
-			defer func() {
-				rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = uc.state.ReleaseTaskSubmitClaim(rctx, payload.TaskID, claimToken)
-			}()
-		}
+	claimToken := uuid.NewString()
+	claimed, clErr := uc.state.AcquireTaskSubmitClaim(ctx, payload.TaskID, claimToken, 30*time.Second)
+	if clErr == nil && !claimed {
+		// A live worker still owns this task's submission; do not close it
+		// out from under the active submitter.
+		return
+	}
+	if clErr == nil && claimed {
+		defer func() {
+			rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = uc.state.ReleaseTaskSubmitClaim(rctx, payload.TaskID, claimToken)
+		}()
 	}
 	uc.leaveSubmitWaitQueues(ctx, payload)
 	// The submission went through after all: a task accepted by Suno, or
@@ -1904,31 +1882,29 @@ func (uc *SunoGatewayUsecase) StreamAccountTestGenerate(
 	}
 
 	keepSlot := false
-	if uc.state != nil {
-		slotID := "test:" + reqID
-		acquired, aerr := uc.state.AcquireAccountSlot(ctx, acc.ID, acc.MaxConcurrency, slotID, AccountSlotTTL(uc.currentTuning(ctx)))
-		if aerr != nil {
-			log.Warn("suno account test acquire slot failed; proceeding fail-open", "account_id", acc.ID, "err", aerr)
-		} else if !acquired {
-			msg := "Account concurrency limit reached; wait for an in-flight task to finish"
-			finalErrType = UsageErrNoAccount
-			finalErrMsg = msg
-			_ = send(SunoAccountTestEvent{
-				Stage:   "error",
-				Message: msg,
-				Error:   msg,
-			})
-			return nil
-		} else {
-			defer func() {
-				if keepSlot {
-					return
-				}
-				rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer rcancel()
-				_ = uc.state.ReleaseAccountSlot(rctx, acc.ID, slotID)
-			}()
-		}
+	slotID := "test:" + reqID
+	acquired, aerr := uc.state.AcquireAccountSlot(ctx, acc.ID, acc.MaxConcurrency, slotID, AccountSlotTTL(uc.currentTuning(ctx)))
+	if aerr != nil {
+		log.Warn("suno account test acquire slot failed; proceeding fail-open", "account_id", acc.ID, "err", aerr)
+	} else if !acquired {
+		msg := "Account concurrency limit reached; wait for an in-flight task to finish"
+		finalErrType = UsageErrNoAccount
+		finalErrMsg = msg
+		_ = send(SunoAccountTestEvent{
+			Stage:   "error",
+			Message: msg,
+			Error:   msg,
+		})
+		return nil
+	} else {
+		defer func() {
+			if keepSlot {
+				return
+			}
+			rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer rcancel()
+			_ = uc.state.ReleaseAccountSlot(rctx, acc.ID, slotID)
+		}()
 	}
 
 	attemptStart := uc.now()

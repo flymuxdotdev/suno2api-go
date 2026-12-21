@@ -775,6 +775,7 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 		NegativeStyle string             `json:"negative_style"`
 		Title         string             `json:"title"`
 		Model         string             `json:"model"`
+		MaxMode       bool               `json:"max_mode"`
 		VocalGender   string             `json:"vocal_gender"`
 		Controls      *v0ControlsRequest `json:"controls"`
 		LyricsUpdated *bool              `json:"lyrics_updated"`
@@ -903,6 +904,7 @@ func (d *sunoOAuthDriver) handleCreateInfill(ctx context.Context, in biz.SunoUps
 	genReq := buildBaseAndroidGenerate(in, req.Model, title, req.NegativeStyle, false, captchaToken)
 	genReq.Metadata.VocalGender = normalizeVocalGender(req.VocalGender)
 	genReq.Metadata.ControlSliders = toAndroidControlSliders(req.Controls)
+	applyGenOptions(genReq, req.MaxMode, nil)
 	genReq.Metadata.InfillLyrics = &infillLyrics
 	genReq.Metadata.LyricsUpdated = &lyricsUpdated
 	genReq.Task = "infill"

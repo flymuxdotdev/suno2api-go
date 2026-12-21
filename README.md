@@ -230,17 +230,17 @@ To have an AI assistant such as Claude Code or Codex do the install, point it at
 
 ### Local Development
 
-Prerequisites: Go 1.26+, Node.js 26+ & pnpm 12+, Docker & Docker Compose, and `buf` (`make init`).
+Prerequisites: Go 1.26+, Node.js 26+ & pnpm 12+, and `buf` (`make init`). Docker & Docker Compose are optional (needed only for `make dev-up`, integration tests, and PostgreSQL migrations).
 
 ```bash
-# Start local Postgres (:25432), Redis (:26379), S3/RustFS (:29000), Mailpit (:28025)
-make dev-up
-
-# Create the first super administrator
+# Create the first super administrator (uses local SQLite under ./data by default)
 make create-superuser
 
 # Run backend (:8000) and Vite Web UI (:5173) together
 make dev
+
+# Optional: start Postgres (:25432), Redis (:26379), S3/RustFS (:29000), Mailpit (:28025)
+make dev-up
 ```
 
 ---

@@ -895,7 +895,9 @@ type V0InfillAudioRequest struct {
 	// "male" or "female" (also accepts "m" / "f"). Gender of the generated vocals. Omit to let the model choose.
 	VocalGender string `protobuf:"bytes,14,opt,name=vocal_gender,proto3" json:"vocal_gender,omitempty"`
 	// Optional generation-control sliders.
-	Controls      *V0GenerationControls `protobuf:"bytes,15,opt,name=controls,proto3" json:"controls,omitempty"`
+	Controls *V0GenerationControls `protobuf:"bytes,15,opt,name=controls,proto3" json:"controls,omitempty"`
+	// suno.com's Max Mode: more compute to keep the replaced section consistent, at twice the credits of a normal infill.
+	MaxMode       bool `protobuf:"varint,16,opt,name=max_mode,proto3" json:"max_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1033,6 +1035,13 @@ func (x *V0InfillAudioRequest) GetControls() *V0GenerationControls {
 		return x.Controls
 	}
 	return nil
+}
+
+func (x *V0InfillAudioRequest) GetMaxMode() bool {
+	if x != nil {
+		return x.MaxMode
+	}
+	return false
 }
 
 type V0MashupAudioRequest struct {
@@ -4378,7 +4387,7 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\x0fidempotency_key\x18\x02 \x01(\tR\x0fidempotency_key\x12!\n" +
 	"\tis_infill\x18\x03 \x01(\bH\x00R\tis_infill\x88\x01\x01B\f\n" +
 	"\n" +
-	"_is_infill\"\xd2\x04\n" +
+	"_is_infill\"\xee\x04\n" +
 	"\x14V0InfillAudioRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x1d\n" +
 	"\astart_s\x18\x02 \x01(\x01B\x03\xe0A\x02R\astart_s\x12\x19\n" +
@@ -4395,7 +4404,8 @@ const file_suno_v0_gateway_proto_rawDesc = "" +
 	"\rcontext_end_s\x18\f \x01(\x01H\x02R\rcontext_end_s\x88\x01\x01\x12(\n" +
 	"\x0fidempotency_key\x18\r \x01(\tR\x0fidempotency_key\x12\"\n" +
 	"\fvocal_gender\x18\x0e \x01(\tR\fvocal_gender\x129\n" +
-	"\bcontrols\x18\x0f \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrolsB\x11\n" +
+	"\bcontrols\x18\x0f \x01(\v2\x1d.suno.v0.V0GenerationControlsR\bcontrols\x12\x1a\n" +
+	"\bmax_mode\x18\x10 \x01(\bR\bmax_modeB\x11\n" +
 	"\x0f_lyrics_updatedB\x12\n" +
 	"\x10_context_start_sB\x10\n" +
 	"\x0e_context_end_s\"\xdf\x03\n" +

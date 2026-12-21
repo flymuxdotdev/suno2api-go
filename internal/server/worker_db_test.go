@@ -26,7 +26,21 @@ func testDatabaseWorker(t *testing.T) (*Worker, *data.Data) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := service.NewTaskService(biz.NewMailUsecase(nil, box), biz.NewMaintenanceUsecase(data.NewAuthStateRepo(d)), biz.NewSunoProxyUsecaseWithBox(data.NewSunoProxyRepo(d), nil, nil), nil, &biz.SunoClipPipelineUsecase{}, &biz.SunoGatewayUsecase{}, &biz.SunoVoiceUsecase{}, &biz.SunoFileUsecase{})
+	settings := data.NewSettingRepo(d)
+	store := data.NewObjectStore(settings, box, data.LocalStorageOptions{
+		LocalDir: t.TempDir(), SigningKey: []byte(strings.Repeat("k", 32)), Settings: settings,
+	})
+	proxies := biz.NewSunoProxyUsecaseWithBox(data.NewSunoProxyRepo(d), nil, nil)
+	tasks := data.NewSunoTaskRepo(d)
+	accounts := data.NewSunoAccountRepo(d)
+	state := data.NewSunoAccountStateRepo(d)
+	keys := data.NewSunoAPIKeyRepo(d)
+	logs := data.NewSunoUsageLogRepo(d)
+	clips := biz.NewSunoClipPipelineUsecase(data.NewSunoClipRepo(d), tasks, data.NewSunoClipQueue(d, nil), store, accounts, nil, proxies, nil)
+	gateway := biz.NewSunoGatewayUsecase(nil, keys, accounts, state, data.NewSunoResourceRepo(d), logs, nil, proxies, clips, nil)
+	voices := biz.NewSunoVoiceUsecase(data.NewSunoVoiceRepo(d), data.NewSunoVoiceEnrolmentRepo(d), tasks, keys, accounts, state, nil, proxies, store, nil, nil, nil, data.NewSunoVoiceQueue(d, nil), logs)
+	files := biz.NewSunoFileUsecase(data.NewSunoFileRepo(d), store, data.NewSunoFileQueue(d), nil, nil, nil)
+	svc := service.NewTaskService(biz.NewMailUsecase(nil, box), biz.NewMaintenanceUsecase(data.NewAuthStateRepo(d)), proxies, clips, gateway, voices, files)
 	worker, err := NewWorker(&conf.Server{Worker: &conf.Server_Worker{Enabled: true}}, nil, d.Jobs(), svc, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -60,12 +74,7 @@ func TestDBWorkerHandlersAndTuning(t *testing.T) {
 			t.Fatal(kind, err)
 		}
 	}
-	// The two repositories used by required maintenance handlers run on the
-	// same one-connection database as the queue.
-	periodic := service.NewTaskService(nil, biz.NewMaintenanceUsecase(data.NewAuthStateRepo(d)), biz.NewSunoProxyUsecaseWithBox(data.NewSunoProxyRepo(d), nil, nil), nil, nil, nil, nil, nil)
-	mux := asynq.NewServeMux()
-	periodic.Register(mux)
-	w.handler = mux
+	// Run scheduled handlers against the same SQLite database as the queue.
 	for s, id := range w.entries {
 		w.cron.Entry(id).Job.Run()
 		j, err := d.Jobs().Claim(ctx, "default", jobLease)

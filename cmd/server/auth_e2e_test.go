@@ -258,7 +258,7 @@ func TestSQLiteNoRedisRestart(t *testing.T) {
 	b.app = authHTTPFixture(t, cs, bc.Auth, d, false)
 	expect(t, b.get("/api/auth/me"), 200, "")
 	delivered := make(deliveredMail, 1)
-	tasks := service.NewTaskService(biz.NewMailUsecase(delivered, box), biz.NewMaintenanceUsecase(data.NewAuthStateRepo(d)), biz.NewSunoProxyUsecaseWithBox(data.NewSunoProxyRepo(d), nil, nil), nil, nil, nil, nil, nil)
+	tasks := service.NewTaskService(biz.NewMailUsecase(delivered, box), biz.NewMaintenanceUsecase(data.NewAuthStateRepo(d)), biz.NewSunoProxyUsecaseWithBox(data.NewSunoProxyRepo(d), nil, nil), nil, nil, nil, nil)
 	cs.Worker.Enabled = true
 	w, err := server.NewWorker(cs, nil, d.Jobs(), tasks, nil)
 	if err != nil {
@@ -702,6 +702,13 @@ func TestE2EAdminAPIKeys(t *testing.T) {
 	plainBearer := plainCreated.body["plainKey"].(string)
 	expect(t, callBearer(http.MethodGet, "/api/auth/me", plainBearer, nil), 200, "")
 	expect(t, callBearer(http.MethodGet, "/api/admin/users", plainBearer, nil), 403, "forbidden")
+
+	// A rejected password change preserves the key. A successful one revokes only this user's keys.
+	expect(t, plain.post("/api/account/password", map[string]string{"currentPassword": "wrong-password", "newPassword": "new-password-2"}), 400, "invalid_password")
+	expect(t, callBearer(http.MethodGet, "/api/auth/me", plainBearer, nil), 200, "")
+	expect(t, plain.post("/api/account/password", map[string]string{"currentPassword": "plain-password-1", "newPassword": "new-password-2"}), 200, "")
+	expect(t, callBearer(http.MethodGet, "/api/auth/me", plainBearer, nil), 401, "unauthorized")
+	expect(t, callBearer(http.MethodGet, "/api/auth/me", plainKey, nil), 200, "")
 
 	// Revoking the key invalidates it immediately.
 	expect(t, admin.do(http.MethodDelete, "/api/account/api-keys/"+keyID, nil), 200, "")

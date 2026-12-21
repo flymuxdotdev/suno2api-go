@@ -631,6 +631,8 @@ message V0InfillAudioRequest {
   string vocal_gender = 14 [json_name = "vocal_gender"];
   // Optional generation-control sliders.
   V0GenerationControls controls = 15;
+  // suno.com's Max Mode: more compute to keep the replaced section consistent, at twice the credits of a normal infill.
+  bool max_mode = 16 [json_name = "max_mode"];
 }
 
 message V0MashupAudioRequest {

@@ -316,6 +316,7 @@ func (s *SunoGatewayService) V0CreateInfill(ctx context.Context, req *sunov0.V0I
 		RequiredModel:   biz.StudioModelFor(req.GetModel()),
 		EmitsType:       biz.SunoResourceClip,
 		TracksAsyncClip: true,
+		MaxMode:         req.GetMaxMode(),
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio/"+id+"/infill", bodyMsg, out); err != nil {
@@ -547,9 +548,6 @@ func (s *SunoGatewayService) V0GetAudioWaveform(ctx context.Context, req *sunov0
 // V0CreateFile stores a file: uploaded (multipart, stored as it arrives) or
 // downloaded from a link.
 func (s *SunoGatewayService) V0CreateFile(ctx context.Context, req *sunov0.V0CreateFileRequest) (*sunov0.V0File, error) {
-	if s.files == nil {
-		return nil, kerrors.ServiceUnavailable("STORAGE_UNAVAILABLE", "File storage is not configured")
-	}
 	body, name, upload, err := uploadedFile(ctx)
 	if err != nil {
 		return nil, err
@@ -654,9 +652,6 @@ func multipartReadError(err error) error {
 
 // V0GetFile returns a file's state.
 func (s *SunoGatewayService) V0GetFile(ctx context.Context, req *sunov0.V0FileIDRequest) (*sunov0.V0File, error) {
-	if s.files == nil {
-		return nil, kerrors.ServiceUnavailable("STORAGE_UNAVAILABLE", "File storage is not configured")
-	}
 	f, err := s.files.Get(ctx, bearerFromContext(ctx), req.GetId())
 	if err != nil {
 		return nil, err

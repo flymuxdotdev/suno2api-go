@@ -556,7 +556,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		// cooling down, fail immediately with 409 voice_unavailable.
 		if verr == nil && len(resolution.Candidates) == 0 &&
 			resolution.Reason != voiceReasonNotRebuildable &&
-			route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
+			route.TracksAsyncClip && uc.pipeline.CanSubmitAsync() {
 			break
 		}
 		if verr != nil || len(resolution.Candidates) == 0 {
@@ -636,7 +636,7 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	// 5b. Async task fast-paths: allocate a task_id, persist suno_tasks +
 	// initial usage log, enqueue the background worker, and return immediately (< 50ms).
 	if route.Operation == SunoOperationUpload || route.Operation == SunoOperationMIDIUpload {
-		if uc.pipeline == nil || !uc.pipeline.CanSubmitAsync() {
+		if !uc.pipeline.CanSubmitAsync() {
 			// An upload only runs in the background, where its file is read.
 			return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "upload_unavailable", "Uploads need the task queue, which is not configured")
 		}
@@ -668,14 +668,14 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 		return resp
 	}
-	if route.TracksAsyncClip && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
+	if route.TracksAsyncClip && uc.pipeline.CanSubmitAsync() {
 		resp, enqueued := uc.enqueueAsyncGeneration(ctx, reqID, started, key, route, req)
 		if enqueued {
 			usageCounted = true
 		}
 		return resp
 	}
-	if route.TracksAsyncMIDI && uc.pipeline != nil && uc.pipeline.CanSubmitAsync() {
+	if route.TracksAsyncMIDI && uc.pipeline.CanSubmitAsync() {
 		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, candidates[0], route, req)
 		if enqueued {
 			usageCounted = true
@@ -1110,9 +1110,7 @@ func (uc *SunoGatewayUsecase) reconcileVoicePersonaFailure(
 // tokens Studio refused before: the strikes are consecutive ones.
 func (uc *SunoGatewayUsecase) recordSuccess(ctx context.Context, accID uuid.UUID) {
 	_ = uc.accounts.RecordCallResult(ctx, accID, true, uc.now())
-	if uc.state != nil {
-		_ = uc.state.ClearAuthFailure(ctx, accID)
-	}
+	_ = uc.state.ClearAuthFailure(ctx, accID)
 }
 
 func (uc *SunoGatewayUsecase) markError(ctx context.Context, accID uuid.UUID, message string) {
@@ -1194,14 +1192,12 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 
 	eligible := make([]*SunoAccount, 0, len(pre))
 	for _, a := range pre {
-		if uc.state != nil {
-			if ops, err := uc.state.UnsupportedOperations(ctx, a.ID); err == nil && hasAnyUnsupportedFeature(ops, requiredFeatures) {
-				continue
-			}
-			actualMV, _ := ResolveAccountModel(a, route.Model, route.RequiredModel)
-			if modelBlockedAtRuntime(ctx, uc.state, a.ID, actualMV) {
-				continue
-			}
+		if ops, err := uc.state.UnsupportedOperations(ctx, a.ID); err == nil && hasAnyUnsupportedFeature(ops, requiredFeatures) {
+			continue
+		}
+		actualMV, _ := ResolveAccountModel(a, route.Model, route.RequiredModel)
+		if modelBlockedAtRuntime(ctx, uc.state, a.ID, actualMV) {
+			continue
 		}
 		eligible = append(eligible, a)
 	}
@@ -1287,7 +1283,7 @@ func (uc *SunoGatewayUsecase) resourceOwner(ctx context.Context, resType, resID 
 // queuesRoute says whether a route is answered with a task and made by a
 // worker, which can wait for an account where a request cannot.
 func (uc *SunoGatewayUsecase) queuesRoute(route SunoGatewayRoute) bool {
-	return (route.TracksAsyncClip || route.TracksAsyncMIDI) && uc.pipeline != nil && uc.pipeline.CanSubmitAsync()
+	return (route.TracksAsyncClip || route.TracksAsyncMIDI) && uc.pipeline.CanSubmitAsync()
 }
 
 // groupDispatchPolicy reads the dispatch policy of the key's group. A key with
@@ -1395,7 +1391,7 @@ func groupAllowsModel(allowed []string, v0Model, requiredStudioModel string) boo
 
 func knownV0Model(m string) bool {
 	switch m {
-	case "v6", "v6-mini", "v6-wild":
+	case "v6", "v6.1", "v6.1-wild", "v6-mini", "v6-wild":
 		return true
 	}
 	return false

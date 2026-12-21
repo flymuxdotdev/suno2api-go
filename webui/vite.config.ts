@@ -90,6 +90,11 @@ export default defineConfig({
         timeout: 0,
         proxyTimeout: 0,
       },
+      '/media/': {
+        target: apiProxyTarget,
+        timeout: 0,
+        proxyTimeout: 0,
+      },
       '/swagger': {
         target: apiProxyTarget,
       },

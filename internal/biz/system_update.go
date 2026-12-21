@@ -166,10 +166,8 @@ func NewSystemUpdateUsecase(
 }
 
 func (uc *SystemUpdateUsecase) effectiveChannel() string {
-	if uc.detectRuntime != nil {
-		if ch := uc.detectRuntime(); ch != "" {
-			return ch
-		}
+	if ch := uc.detectRuntime(); ch != "" {
+		return ch
 	}
 	switch strings.ToLower(strings.TrimSpace(uc.build.Channel)) {
 	case BuildChannelKubernetes:
@@ -226,20 +224,12 @@ func (uc *SystemUpdateUsecase) CheckUpdate(ctx context.Context, force bool) (*Sy
 	}
 
 	var cached *SystemUpdateCacheEntry
-	if uc.store != nil {
-		if entry, err := uc.store.GetCachedRelease(ctx); err == nil && entry != nil && entry.Release.TagName != "" {
-			cached = entry
-			if !force {
-				applyReleaseToInfo(info, &entry.Release, entry.CheckedAt, true)
-				return info, nil
-			}
+	if entry, err := uc.store.GetCachedRelease(ctx); err == nil && entry != nil && entry.Release.TagName != "" {
+		cached = entry
+		if !force {
+			applyReleaseToInfo(info, &entry.Release, entry.CheckedAt, true)
+			return info, nil
 		}
-	}
-
-	if uc.releases == nil {
-		info.Warning = "Release check client is not configured."
-		info.CheckedAt = uc.now()
-		return info, nil
 	}
 
 	rel, err := uc.releases.LatestRelease(ctx, uc.repo)
@@ -256,12 +246,10 @@ func (uc *SystemUpdateUsecase) CheckUpdate(ctx context.Context, force bool) (*Sy
 	}
 
 	checkedAt := uc.now()
-	if uc.store != nil {
-		_ = uc.store.SetCachedRelease(ctx, &SystemUpdateCacheEntry{
-			Release:   *rel,
-			CheckedAt: checkedAt,
-		}, systemUpdateCacheTTL)
-	}
+	_ = uc.store.SetCachedRelease(ctx, &SystemUpdateCacheEntry{
+		Release:   *rel,
+		CheckedAt: checkedAt,
+	}, systemUpdateCacheTTL)
 	applyReleaseToInfo(info, rel, checkedAt, false)
 	return info, nil
 }
@@ -289,32 +277,25 @@ func (uc *SystemUpdateUsecase) ApplyUpdate(ctx context.Context) (*SystemUpdateRe
 	if !uc.canSelfUpdate() {
 		return nil, ErrSelfUpdateDisabled
 	}
-	if uc.releases == nil {
-		return nil, ErrUpdateFailed
-	}
 
 	// Detach from the HTTP request deadline so a reverse proxy or client
 	// timeout never interrupts an in-flight download/swap.
 	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), systemUpdateLockTTL)
 	defer cancel()
 
-	var lockToken string
-	if uc.store != nil {
-		token, acquired, err := uc.store.AcquireUpdateLock(uctx, systemUpdateLockTTL)
-		if err != nil {
-			log.Error("system update lock failed", "err", err)
-			return nil, ErrUpdateFailed
-		}
-		if !acquired {
-			return nil, ErrUpdateInProgress
-		}
-		lockToken = token
-		defer func() {
-			rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer rcancel()
-			_ = uc.store.ReleaseUpdateLock(rctx, lockToken)
-		}()
+	lockToken, acquired, err := uc.store.AcquireUpdateLock(uctx, systemUpdateLockTTL)
+	if err != nil {
+		log.Error("system update lock failed", "err", err)
+		return nil, ErrUpdateFailed
 	}
+	if !acquired {
+		return nil, ErrUpdateInProgress
+	}
+	defer func() {
+		rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer rcancel()
+		_ = uc.store.ReleaseUpdateLock(rctx, lockToken)
+	}()
 
 	rel, err := uc.releases.LatestRelease(uctx, uc.repo)
 	if err != nil {
@@ -367,12 +348,10 @@ func (uc *SystemUpdateUsecase) ApplyUpdate(ctx context.Context) (*SystemUpdateRe
 	uc.installedVersion = rel.TagName
 	uc.mu.Unlock()
 
-	if uc.store != nil {
-		_ = uc.store.SetCachedRelease(uctx, &SystemUpdateCacheEntry{
-			Release:   *rel,
-			CheckedAt: uc.now(),
-		}, systemUpdateCacheTTL)
-	}
+	_ = uc.store.SetCachedRelease(uctx, &SystemUpdateCacheEntry{
+		Release:   *rel,
+		CheckedAt: uc.now(),
+	}, systemUpdateCacheTTL)
 
 	log.Info("system binary updated on disk", "previous", cur, "installed", rel.TagName)
 	return &SystemUpdateResult{
