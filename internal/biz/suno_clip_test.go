@@ -72,6 +72,16 @@ func (r *memSunoClipRepo) GetByClipID(_ context.Context, clipID string) (*SunoCl
 	return cloneClip(c), nil
 }
 
+func (r *memSunoClipRepo) SetShadowClipID(_ context.Context, clipID, shadowClipID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c, ok := r.clips[clipID]; ok {
+		c.ShadowClipID = shadowClipID
+		c.UpdatedAt = r.stamp()
+	}
+	return nil
+}
+
 func (r *memSunoClipRepo) ListByTaskID(_ context.Context, taskID uuid.UUID) ([]*SunoClip, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -843,23 +853,26 @@ func TestSunoGatewayThreeTierAffinity(t *testing.T) {
 		t.Fatalf("covers AffinityPreferred expected fallback to a2, got status=%d acc=%v", rCover.StatusCode, usedAccount)
 	}
 
-	// AffinityRequired (stems): owning account a1 is disabled -> 503 account_unavailable!
-	rStems := f.uc.Handle(context.Background(), SunoGatewayRequest{
+	// AffinityRequired (midi_upload): owning account a1 is disabled -> 503 account_unavailable!
+	_ = f.resRepo.UpsertMany(context.Background(), []SunoResource{{
+		ResourceType: SunoResourceMIDIUpload, ResourceID: "midi-owned-by-a1", AccountID: a1.ID, APIKeyID: k.ID,
+	}})
+	rReq := f.uc.Handle(context.Background(), SunoGatewayRequest{
 		Method:      http.MethodPost,
-		Path:        "/v0/audio/clip-owned-by-a1/stems",
-		Body:        []byte(`{"mode":"two"}`),
+		Path:        "/v0/audio",
+		Body:        []byte(`{"midi_upload_id":"midi-owned-by-a1"}`),
 		BearerToken: rawKey,
 		Route: &SunoGatewayRoute{
-			Operation:    "stems",
+			Operation:    "generate",
 			Capability:   SunoCapAudio,
 			AffinityMode: AffinityRequired,
-			AffinityType: SunoResourceClip,
-			AffinityID:   "clip-owned-by-a1",
-			EmitsType:    SunoResourceStemGroup,
+			AffinityType: SunoResourceMIDIUpload,
+			AffinityID:   "midi-owned-by-a1",
+			EmitsType:    SunoResourceClip,
 		},
 	})
-	if rStems.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("stems AffinityRequired expected 503, got %d %s", rStems.StatusCode, rStems.Body)
+	if rReq.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("AffinityRequired expected 503, got %d %s", rReq.StatusCode, rReq.Body)
 	}
 }
 

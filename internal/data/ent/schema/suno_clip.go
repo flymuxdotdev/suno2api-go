@@ -47,6 +47,7 @@ func (SunoClip) Fields() []ent.Field {
 		field.String("audio_object_key").Default(""),
 		field.String("cover_object_key").Default(""),
 		field.String("cover_large_object_key").Default(""),
+		field.String("shadow_clip_id").Default(""),
 		field.Int("credits_used").Default(0),
 	}
 }

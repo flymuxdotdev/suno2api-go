@@ -212,6 +212,7 @@ var (
 		{Name: "audio_object_key", Type: field.TypeString, Default: ""},
 		{Name: "cover_object_key", Type: field.TypeString, Default: ""},
 		{Name: "cover_large_object_key", Type: field.TypeString, Default: ""},
+		{Name: "shadow_clip_id", Type: field.TypeString, Default: ""},
 		{Name: "credits_used", Type: field.TypeInt, Default: 0},
 	}
 	// SunoClipsTable holds the schema information for the "suno_clips" table.
@@ -302,6 +303,7 @@ var (
 		{Name: "dispatch", Type: field.TypeString, Default: "inherit"},
 		{Name: "priority_order", Type: field.TypeString, Default: "inherit"},
 		{Name: "models", Type: field.TypeJSON, Nullable: true},
+		{Name: "allowed_tiers", Type: field.TypeJSON, Nullable: true},
 	}
 	// SunoGroupsTable holds the schema information for the "suno_groups" table.
 	SunoGroupsTable = &schema.Table{

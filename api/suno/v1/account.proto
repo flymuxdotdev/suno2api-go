@@ -249,6 +249,9 @@ message UpdateSunoAccountRequest {
   repeated AccountModel models = 8;
   // Account-level model mapping rules. Empty clears mappings.
   map<string, string> model_mapping = 9;
+  // Optional manual plan tier override ("free", "pro", "premier", "platinum", "paid").
+  // Empty leaves the current tier unchanged.
+  string tier = 10;
 }
 
 message ReorderSunoAccountsRequest {

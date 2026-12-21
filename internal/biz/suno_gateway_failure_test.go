@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -601,7 +602,8 @@ func TestPlan403OnMaxModeDoesNotBlockNormalGenerate(t *testing.T) {
 		t.Fatalf("second max_mode tried %v; want [acc2]", tried)
 	}
 
-	// Ambiguous multi-modifier request (max_mode + duration) fails over without blocking.
+	// Multi-modifier 403 (max_mode + duration) blocks each optional modifier
+	// without blocking normal "generate" so repeated 403s do not loop.
 	acc3 := f.addAccount(t, "free-acc-2", 0, "tok3")
 	f.driver.fn = func(_ context.Context, req SunoUpstreamRequest) (*SunoUpstreamResponse, error) {
 		if req.Account.ID == acc3.ID {
@@ -618,8 +620,9 @@ func TestPlan403OnMaxModeDoesNotBlockNormalGenerate(t *testing.T) {
 	if resp := f.uc.Handle(ctx, comboReq); resp.StatusCode != http.StatusOK {
 		t.Fatalf("combo status = %d body = %s", resp.StatusCode, resp.Body)
 	}
-	if ops, _ := f.stateRepo.UnsupportedOperations(ctx, acc3.ID); len(ops) != 0 {
-		t.Fatalf("ambiguous multi-modifier 403 recorded %v; want none", ops)
+	ops3, _ := f.stateRepo.UnsupportedOperations(ctx, acc3.ID)
+	if !slices.Contains(ops3, "max_mode") || !slices.Contains(ops3, "custom_duration") || slices.Contains(ops3, "generate") {
+		t.Fatalf("multi-modifier 403 recorded %v; want [max_mode custom_duration] without generate", ops3)
 	}
 }
 

@@ -54,6 +54,9 @@ message SunoGroup {
   google.protobuf.Timestamp created_at = 7;
   int32 account_count = 8;
   int32 key_count = 9;
+  // Allowed account plan tiers ("free", "pro", "premier", "platinum", "paid").
+  // Empty means unrestricted.
+  repeated string allowed_tiers = 10;
 }
 
 message ListSunoGroupsReply {
@@ -68,6 +71,7 @@ message CreateSunoGroupRequest {
   // "inherit", "high" or "low".
   string priority_order = 4;
   repeated string models = 5;
+  repeated string allowed_tiers = 6;
 }
 
 message UpdateSunoGroupRequest {
@@ -79,6 +83,7 @@ message UpdateSunoGroupRequest {
   // "inherit", "high" or "low".
   string priority_order = 5;
   repeated string models = 6;
+  repeated string allowed_tiers = 7;
 }
 
 message DeleteSunoGroupsRequest {

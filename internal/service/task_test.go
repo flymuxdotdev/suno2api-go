@@ -67,6 +67,12 @@ func (r *fakeServiceClipRepo) GetByClipID(_ context.Context, clipID string) (*bi
 func (r *fakeServiceClipRepo) ListByTaskID(_ context.Context, _ uuid.UUID) ([]*biz.SunoClip, error) {
 	return nil, nil
 }
+func (r *fakeServiceClipRepo) SetShadowClipID(_ context.Context, clipID, shadowClipID string) error {
+	if c, ok := r.clips[clipID]; ok {
+		c.ShadowClipID = shadowClipID
+	}
+	return nil
+}
 func (r *fakeServiceClipRepo) UpdateUpstream(ctx context.Context, clipID string, upd biz.SunoClipUpstreamUpdate) (*biz.SunoClip, bool, error) {
 	r.lastCtxErr = ctx.Err()
 	r.updateCalls++

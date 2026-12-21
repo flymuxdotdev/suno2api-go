@@ -140,6 +140,9 @@ func (r *sunoAccountRepo) Update(ctx context.Context, id uuid.UUID, in biz.SunoA
 		SetNote(in.Note).
 		SetPriority(in.Priority).
 		SetWeight(in.Weight)
+	if in.Tier != "" {
+		b.SetTier(in.Tier)
+	}
 
 	if in.GroupID != nil {
 		b.SetGroupID(*in.GroupID)
@@ -266,6 +269,19 @@ func (r *sunoAccountRepo) UpdateProfile(ctx context.Context, id uuid.UUID, tier,
 		SetTier(tier).
 		SetPlanID(planID)
 	row, err := b.Save(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, biz.ErrSunoAccountNotFound
+		}
+		return nil, err
+	}
+	return sunoAccountToBiz(row), nil
+}
+
+func (r *sunoAccountRepo) UpdateModels(ctx context.Context, id uuid.UUID, models []biz.SunoAccountModel) (*biz.SunoAccount, error) {
+	row, err := r.data.db.SunoAccount.UpdateOneID(id).
+		SetModels(accountModelsToPO(models)).
+		Save(ctx)
 	if err != nil {
 		if ent.IsNotFound(err) {
 			return nil, biz.ErrSunoAccountNotFound

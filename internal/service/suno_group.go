@@ -41,6 +41,7 @@ func (s *SunoGroupService) CreateSunoGroup(ctx context.Context, req *sunov1.Crea
 		Dispatch:      req.GetDispatch(),
 		PriorityOrder: req.GetPriorityOrder(),
 		Models:        req.GetModels(),
+		AllowedTiers:  req.GetAllowedTiers(),
 	})
 	if err != nil {
 		return nil, err
@@ -59,6 +60,7 @@ func (s *SunoGroupService) UpdateSunoGroup(ctx context.Context, req *sunov1.Upda
 		Dispatch:      req.GetDispatch(),
 		PriorityOrder: req.GetPriorityOrder(),
 		Models:        req.GetModels(),
+		AllowedTiers:  req.GetAllowedTiers(),
 	})
 	if err != nil {
 		return nil, err
@@ -86,6 +88,7 @@ func sunoGroupToProto(g *biz.SunoGroup) *sunov1.SunoGroup {
 		Dispatch:      g.Dispatch,
 		PriorityOrder: g.PriorityOrder,
 		Models:        g.Models,
+		AllowedTiers:  g.AllowedTiers,
 		CreatedAt:     timestamppb.New(g.CreatedAt),
 		AccountCount:  int32(g.AccountCount),
 		KeyCount:      int32(g.KeyCount),

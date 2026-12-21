@@ -295,8 +295,34 @@ func (uc *SunoVoiceUsecase) applyAccountFailure(ctx context.Context, acc *SunoAc
 	if fe.CountsAgainstAccount() && uc.accounts != nil {
 		_ = uc.accounts.RecordCallResult(ctx, acc.ID, false, uc.now())
 	}
-	applySunoAccountEffect(ctx, uc.accounts, uc.state, uc.now(), uc.currentTuning(ctx), acc, operation, "", fe, nil, nil)
+	applySunoAccountEffect(ctx, uc.accounts, uc.state, uc.now(), uc.currentTuning(ctx), acc, []string{operation}, "", fe, nil, nil, uc.triggerPlanBillingHeal)
 	return fe
+}
+
+// triggerPlanBillingHeal mirrors gateway 403 billing self-heal for voice
+// enrolment/rebuild failures on accounts still recorded as paid.
+func (uc *SunoVoiceUsecase) triggerPlanBillingHeal(ctx context.Context, acc *SunoAccount) {
+	if acc == nil || !isPaidTier(acc.Tier) {
+		return
+	}
+	refresher, ok := uc.tokens.(SunoBillingRefresher)
+	if !ok || refresher == nil {
+		return
+	}
+	if uc.state != nil {
+		acquired, err := uc.state.TryAcquireBillingHealThrottle(ctx, acc.ID, sunoPlanHealThrottleTTL)
+		if err != nil || !acquired {
+			return
+		}
+	}
+	accID := acc.ID
+	go func() {
+		rctx, cancel := context.WithTimeout(context.Background(), sunoBillingRefreshTimeout)
+		defer cancel()
+		if _, err := refresher.RefreshAccountBilling(rctx, accID); err != nil {
+			log.Warn("suno voice plan-mismatch async billing refresh failed", "account_id", accID, "err", err)
+		}
+	}()
 }
 
 // failoverDeps connects voice rebuild and source-recording failover to the
@@ -307,7 +333,7 @@ func (uc *SunoVoiceUsecase) failoverDeps() failoverDeps {
 		now:           uc.now,
 		currentTuning: uc.currentTuning,
 		applyEffect: func(ctx context.Context, acc *SunoAccount, route SunoGatewayRoute, fe *SunoFailoverError) {
-			applySunoAccountEffect(ctx, uc.accounts, uc.state, uc.now(), uc.currentTuning(ctx), acc, route.Operation, "", fe, nil, nil)
+			applySunoAccountEffect(ctx, uc.accounts, uc.state, uc.now(), uc.currentTuning(ctx), acc, route.PlanBlockKeys(), "", fe, nil, nil, uc.triggerPlanBillingHeal)
 		},
 	}
 }
@@ -625,12 +651,16 @@ func (uc *SunoVoiceUsecase) selectVoiceCandidates(ctx context.Context, groupID *
 	if err != nil {
 		return nil
 	}
+	grp := loadGroup(ctx, uc.groups, groupID)
 	eligible := make([]*SunoAccount, 0, len(all))
 	for _, acc := range all {
 		if voiceExcluded(exclude, acc.ID) {
 			continue
 		}
-		if ok, _ := uc.accountUsable(ctx, acc, groupID, modelHint...); !ok {
+		if !accountMatchesPlanAndGroup(acc, grp, true) {
+			continue
+		}
+		if ok, _ := uc.accountUsableWithGroup(ctx, acc, groupID, grp, modelHint...); !ok {
 			continue
 		}
 		if uc.voiceClient(acc) == nil {

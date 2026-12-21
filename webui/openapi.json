@@ -7183,6 +7183,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "allowedTiers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -8167,6 +8173,13 @@
           "keyCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "allowedTiers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Allowed account plan tiers (\"free\", \"pro\", \"premier\", \"platinum\", \"paid\").\n Empty means unrestricted."
           }
         },
         "required": [
@@ -8178,7 +8191,8 @@
           "models",
           "createdAt",
           "accountCount",
-          "keyCount"
+          "keyCount",
+          "allowedTiers"
         ]
       },
       "SunoKeyRanking": {
@@ -8956,6 +8970,10 @@
               "type": "string"
             },
             "description": "Account-level model mapping rules. Empty clears mappings."
+          },
+          "tier": {
+            "type": "string",
+            "description": "Optional manual plan tier override (\"free\", \"pro\", \"premier\", \"platinum\", \"paid\").\n Empty leaves the current tier unchanged."
           }
         }
       },
@@ -8990,6 +9008,12 @@
             ]
           },
           "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowedTiers": {
             "type": "array",
             "items": {
               "type": "string"

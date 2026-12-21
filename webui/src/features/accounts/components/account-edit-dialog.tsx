@@ -11,6 +11,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { SUNO_TIERS } from '@/features/groups/data/store'
 import { useFetchAccountModels, useUpdateAccount } from '../api'
 import type { AccountModel, SunoAccount } from '../data/types'
 import {
@@ -79,6 +87,8 @@ function EditForm({
   const fetchModels = useFetchAccountModels()
   const [name, setName] = useState(account.name)
   const [note, setNote] = useState(account.note)
+  const initialTier = SUNO_TIERS.includes(account.tier) ? account.tier : 'free'
+  const [tier, setTier] = useState(initialTier)
   const [priority, setPriority] = useState(String(account.priority))
   const [settings, setSettings] = useState<AccountSettings>({
     groupId: account.group?.id ?? NO_GROUP,
@@ -139,6 +149,7 @@ function EditForm({
             patch: {
               name: name.trim(),
               note: note.trim(),
+              tier: tier !== initialTier ? tier : undefined,
               priority: priorityNum,
               ...input,
               models,
@@ -168,6 +179,25 @@ function EditForm({
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
+        </Field>
+        <Field
+          label={t('Plan tier')}
+          hint={t(
+            'Used for paid-feature and group-tier scheduling. Refreshing billing updates it from Suno.'
+          )}
+        >
+          <Select value={tier} onValueChange={setTier}>
+            <SelectTrigger className='w-full font-mono text-xs' aria-label={t('Plan tier')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SUNO_TIERS.map((v) => (
+                <SelectItem key={v} value={v} className='font-mono text-xs'>
+                  {v}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Field>
         <Field
           id='edit-priority'

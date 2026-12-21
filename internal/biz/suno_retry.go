@@ -16,12 +16,14 @@ import (
 // candidateResolution holds either the ordered candidate accounts for a route
 // or the error describing why no candidate can be scheduled.
 type candidateResolution struct {
-	Candidates []*SunoAccount
-	StatusCode int
-	Code       string
-	ErrType    string
-	ErrMsg     string
-	Retryable  bool
+	Candidates      []*SunoAccount
+	NeedsMigration  bool
+	ExcludedOwnerID uuid.UUID
+	StatusCode      int
+	Code            string
+	ErrType         string
+	ErrMsg          string
+	Retryable       bool
 }
 
 // resolveRouteCandidates unifies resource affinity (Required / Preferred / None),
@@ -69,6 +71,9 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 					owner = acc
 				}
 			case acc == nil:
+				if isMigratableClipRoute(route) && uc.HasPaidMigrationCandidate(ctx, groupID, route, uuid.Nil) {
+					return candidateResolution{NeedsMigration: true}
+				}
 				return candidateResolution{
 					StatusCode: http.StatusServiceUnavailable,
 					Code:       "account_unavailable",
@@ -77,10 +82,26 @@ func (uc *SunoGatewayUsecase) resolveRouteCandidates(
 					Retryable:  false,
 				}
 			default:
+				// Never steal another group's clip.
+				if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
+					return candidateResolution{
+						StatusCode: http.StatusForbidden,
+						Code:       "account_unavailable",
+						ErrType:    UsageErrNoAccount,
+						ErrMsg:     "The resource belongs to an upstream account outside this API key's group",
+						Retryable:  false,
+					}
+				}
 				// Only the owner can serve this route: it is held to the same
 				// capability checks as any pool account, and waited for rather
-				// than replaced when temporarily unavailable.
+				// than replaced when temporarily unavailable — except for
+				// migratable paid clip routes (stems/midi), which transparently
+				// migrate to an eligible paid account when the owner is
+				// disabled, free, or blocked.
 				usable, permanent := uc.ownerState(ctx, acc, groupID, route)
+				if !usable && isMigratableClipRoute(route) && uc.HasPaidMigrationCandidate(ctx, groupID, route, acc.ID) {
+					return candidateResolution{NeedsMigration: true, ExcludedOwnerID: acc.ID}
+				}
 				if permanent != "" {
 					return candidateResolution{
 						StatusCode: http.StatusForbidden,
@@ -346,10 +367,12 @@ func applySunoAccountEffect(
 	now time.Time,
 	t SunoTuning,
 	acc *SunoAccount,
-	operation, actualMV string,
+	operations []string,
+	actualMV string,
 	fe *SunoFailoverError,
 	coolCreditsFn func(ctx context.Context, accID uuid.UUID, fallback time.Duration),
 	markErrFn func(ctx context.Context, accID uuid.UUID, message string),
+	planHealFn func(ctx context.Context, acc *SunoAccount),
 ) {
 	if fe == nil || acc == nil || accounts == nil {
 		return
@@ -380,8 +403,15 @@ func applySunoAccountEffect(
 			_ = accounts.SetStatus(ctx, accID, SunoAccountStatusError, fe.Message)
 		}
 	case EffectBlockOperation:
-		if state != nil && operation != "" {
-			_ = state.MarkOperationUnsupported(ctx, accID, operation)
+		if state != nil {
+			for _, op := range operations {
+				if op = strings.TrimSpace(op); op != "" {
+					_ = state.MarkOperationUnsupported(ctx, accID, op)
+				}
+			}
+		}
+		if planHealFn != nil {
+			planHealFn(ctx, acc)
 		}
 	case EffectBlockModel:
 		if state != nil && actualMV != "" {
@@ -411,11 +441,12 @@ func (uc *SunoGatewayUsecase) applyAccountEffect(ctx context.Context, acc *SunoA
 		uc.now(),
 		uc.currentTuning(ctx),
 		acc,
-		route.PlanBlockKey(),
+		route.PlanBlockKeys(),
 		actualMV,
 		fe,
 		uc.coolOutOfCredits,
 		uc.markError,
+		uc.triggerPlanBillingHeal,
 	)
 }
 

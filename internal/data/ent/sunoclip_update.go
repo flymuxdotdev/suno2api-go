@@ -405,6 +405,20 @@ func (_u *SunoClipUpdate) SetNillableCoverLargeObjectKey(v *string) *SunoClipUpd
 	return _u
 }
 
+// SetShadowClipID sets the "shadow_clip_id" field.
+func (_u *SunoClipUpdate) SetShadowClipID(v string) *SunoClipUpdate {
+	_u.mutation.SetShadowClipID(v)
+	return _u
+}
+
+// SetNillableShadowClipID sets the "shadow_clip_id" field if the given value is not nil.
+func (_u *SunoClipUpdate) SetNillableShadowClipID(v *string) *SunoClipUpdate {
+	if v != nil {
+		_u.SetShadowClipID(*v)
+	}
+	return _u
+}
+
 // SetCreditsUsed sets the "credits_used" field.
 func (_u *SunoClipUpdate) SetCreditsUsed(v int) *SunoClipUpdate {
 	_u.mutation.ResetCreditsUsed()
@@ -568,6 +582,9 @@ func (_u *SunoClipUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.CoverLargeObjectKey(); ok {
 		_spec.SetField(sunoclip.FieldCoverLargeObjectKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ShadowClipID(); ok {
+		_spec.SetField(sunoclip.FieldShadowClipID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.CreditsUsed(); ok {
 		_spec.SetField(sunoclip.FieldCreditsUsed, field.TypeInt, value)
@@ -972,6 +989,20 @@ func (_u *SunoClipUpdateOne) SetNillableCoverLargeObjectKey(v *string) *SunoClip
 	return _u
 }
 
+// SetShadowClipID sets the "shadow_clip_id" field.
+func (_u *SunoClipUpdateOne) SetShadowClipID(v string) *SunoClipUpdateOne {
+	_u.mutation.SetShadowClipID(v)
+	return _u
+}
+
+// SetNillableShadowClipID sets the "shadow_clip_id" field if the given value is not nil.
+func (_u *SunoClipUpdateOne) SetNillableShadowClipID(v *string) *SunoClipUpdateOne {
+	if v != nil {
+		_u.SetShadowClipID(*v)
+	}
+	return _u
+}
+
 // SetCreditsUsed sets the "credits_used" field.
 func (_u *SunoClipUpdateOne) SetCreditsUsed(v int) *SunoClipUpdateOne {
 	_u.mutation.ResetCreditsUsed()
@@ -1165,6 +1196,9 @@ func (_u *SunoClipUpdateOne) sqlSave(ctx context.Context) (_node *SunoClip, err 
 	}
 	if value, ok := _u.mutation.CoverLargeObjectKey(); ok {
 		_spec.SetField(sunoclip.FieldCoverLargeObjectKey, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ShadowClipID(); ok {
+		_spec.SetField(sunoclip.FieldShadowClipID, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.CreditsUsed(); ok {
 		_spec.SetField(sunoclip.FieldCreditsUsed, field.TypeInt, value)

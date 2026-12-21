@@ -378,6 +378,20 @@ func (_c *SunoClipCreate) SetNillableCoverLargeObjectKey(v *string) *SunoClipCre
 	return _c
 }
 
+// SetShadowClipID sets the "shadow_clip_id" field.
+func (_c *SunoClipCreate) SetShadowClipID(v string) *SunoClipCreate {
+	_c.mutation.SetShadowClipID(v)
+	return _c
+}
+
+// SetNillableShadowClipID sets the "shadow_clip_id" field if the given value is not nil.
+func (_c *SunoClipCreate) SetNillableShadowClipID(v *string) *SunoClipCreate {
+	if v != nil {
+		_c.SetShadowClipID(*v)
+	}
+	return _c
+}
+
 // SetCreditsUsed sets the "credits_used" field.
 func (_c *SunoClipCreate) SetCreditsUsed(v int) *SunoClipCreate {
 	_c.mutation.SetCreditsUsed(v)
@@ -529,6 +543,10 @@ func (_c *SunoClipCreate) defaults() {
 		v := sunoclip.DefaultCoverLargeObjectKey
 		_c.mutation.SetCoverLargeObjectKey(v)
 	}
+	if _, ok := _c.mutation.ShadowClipID(); !ok {
+		v := sunoclip.DefaultShadowClipID
+		_c.mutation.SetShadowClipID(v)
+	}
 	if _, ok := _c.mutation.CreditsUsed(); !ok {
 		v := sunoclip.DefaultCreditsUsed
 		_c.mutation.SetCreditsUsed(v)
@@ -615,6 +633,9 @@ func (_c *SunoClipCreate) check() error {
 	}
 	if _, ok := _c.mutation.CoverLargeObjectKey(); !ok {
 		return &ValidationError{Name: "cover_large_object_key", err: errors.New(`ent: missing required field "SunoClip.cover_large_object_key"`)}
+	}
+	if _, ok := _c.mutation.ShadowClipID(); !ok {
+		return &ValidationError{Name: "shadow_clip_id", err: errors.New(`ent: missing required field "SunoClip.shadow_clip_id"`)}
 	}
 	if _, ok := _c.mutation.CreditsUsed(); !ok {
 		return &ValidationError{Name: "credits_used", err: errors.New(`ent: missing required field "SunoClip.credits_used"`)}
@@ -762,6 +783,10 @@ func (_c *SunoClipCreate) createSpec() (*SunoClip, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CoverLargeObjectKey(); ok {
 		_spec.SetField(sunoclip.FieldCoverLargeObjectKey, field.TypeString, value)
 		_node.CoverLargeObjectKey = value
+	}
+	if value, ok := _c.mutation.ShadowClipID(); ok {
+		_spec.SetField(sunoclip.FieldShadowClipID, field.TypeString, value)
+		_node.ShadowClipID = value
 	}
 	if value, ok := _c.mutation.CreditsUsed(); ok {
 		_spec.SetField(sunoclip.FieldCreditsUsed, field.TypeInt, value)
@@ -1146,6 +1171,18 @@ func (u *SunoClipUpsert) SetCoverLargeObjectKey(v string) *SunoClipUpsert {
 // UpdateCoverLargeObjectKey sets the "cover_large_object_key" field to the value that was provided on create.
 func (u *SunoClipUpsert) UpdateCoverLargeObjectKey() *SunoClipUpsert {
 	u.SetExcluded(sunoclip.FieldCoverLargeObjectKey)
+	return u
+}
+
+// SetShadowClipID sets the "shadow_clip_id" field.
+func (u *SunoClipUpsert) SetShadowClipID(v string) *SunoClipUpsert {
+	u.Set(sunoclip.FieldShadowClipID, v)
+	return u
+}
+
+// UpdateShadowClipID sets the "shadow_clip_id" field to the value that was provided on create.
+func (u *SunoClipUpsert) UpdateShadowClipID() *SunoClipUpsert {
+	u.SetExcluded(sunoclip.FieldShadowClipID)
 	return u
 }
 
@@ -1600,6 +1637,20 @@ func (u *SunoClipUpsertOne) SetCoverLargeObjectKey(v string) *SunoClipUpsertOne 
 func (u *SunoClipUpsertOne) UpdateCoverLargeObjectKey() *SunoClipUpsertOne {
 	return u.Update(func(s *SunoClipUpsert) {
 		s.UpdateCoverLargeObjectKey()
+	})
+}
+
+// SetShadowClipID sets the "shadow_clip_id" field.
+func (u *SunoClipUpsertOne) SetShadowClipID(v string) *SunoClipUpsertOne {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.SetShadowClipID(v)
+	})
+}
+
+// UpdateShadowClipID sets the "shadow_clip_id" field to the value that was provided on create.
+func (u *SunoClipUpsertOne) UpdateShadowClipID() *SunoClipUpsertOne {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.UpdateShadowClipID()
 	})
 }
 
@@ -2224,6 +2275,20 @@ func (u *SunoClipUpsertBulk) SetCoverLargeObjectKey(v string) *SunoClipUpsertBul
 func (u *SunoClipUpsertBulk) UpdateCoverLargeObjectKey() *SunoClipUpsertBulk {
 	return u.Update(func(s *SunoClipUpsert) {
 		s.UpdateCoverLargeObjectKey()
+	})
+}
+
+// SetShadowClipID sets the "shadow_clip_id" field.
+func (u *SunoClipUpsertBulk) SetShadowClipID(v string) *SunoClipUpsertBulk {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.SetShadowClipID(v)
+	})
+}
+
+// UpdateShadowClipID sets the "shadow_clip_id" field to the value that was provided on create.
+func (u *SunoClipUpsertBulk) UpdateShadowClipID() *SunoClipUpsertBulk {
+	return u.Update(func(s *SunoClipUpsert) {
+		s.UpdateShadowClipID()
 	})
 }
 

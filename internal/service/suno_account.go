@@ -120,6 +120,7 @@ func (s *SunoAccountService) UpdateSunoAccount(ctx context.Context, req *sunov1.
 		ProxyID:      proxyID,
 		Models:       convertSunoAccountModels(req.GetModels()),
 		ModelMapping: req.GetModelMapping(),
+		Tier:         req.GetTier(),
 	})
 	if err != nil {
 		return nil, err

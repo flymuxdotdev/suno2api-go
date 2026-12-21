@@ -294,8 +294,12 @@ func init() {
 	sunoclipDescCoverLargeObjectKey := sunoclipFields[24].Descriptor()
 	// sunoclip.DefaultCoverLargeObjectKey holds the default value on creation for the cover_large_object_key field.
 	sunoclip.DefaultCoverLargeObjectKey = sunoclipDescCoverLargeObjectKey.Default.(string)
+	// sunoclipDescShadowClipID is the schema descriptor for shadow_clip_id field.
+	sunoclipDescShadowClipID := sunoclipFields[25].Descriptor()
+	// sunoclip.DefaultShadowClipID holds the default value on creation for the shadow_clip_id field.
+	sunoclip.DefaultShadowClipID = sunoclipDescShadowClipID.Default.(string)
 	// sunoclipDescCreditsUsed is the schema descriptor for credits_used field.
-	sunoclipDescCreditsUsed := sunoclipFields[25].Descriptor()
+	sunoclipDescCreditsUsed := sunoclipFields[26].Descriptor()
 	// sunoclip.DefaultCreditsUsed holds the default value on creation for the credits_used field.
 	sunoclip.DefaultCreditsUsed = sunoclipDescCreditsUsed.Default.(int)
 	// sunoclipDescID is the schema descriptor for id field.

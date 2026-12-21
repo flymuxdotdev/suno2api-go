@@ -96,6 +96,7 @@ type SunoClip struct {
 	AudioObjectKey        string
 	CoverObjectKey        string
 	CoverLargeObjectKey   string
+	ShadowClipID          string
 	CreditsUsed           int
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
@@ -185,6 +186,10 @@ type SunoClipRepo interface {
 	// ListStale returns the clips still in the making that were last written
 	// to before the given time, the oldest first, up to limit.
 	ListStale(ctx context.Context, before time.Time, limit int) ([]*SunoClip, error)
+	// SetShadowClipID records the migrated paid-account clip ID for source
+	// clipID so subsequent owner-only operations (stems/midi/voices/from-audio)
+	// reuse it without repeating Upload or Cover.
+	SetShadowClipID(ctx context.Context, clipID, shadowClipID string) error
 }
 
 // SunoSubmitClipPayload is the Asynq payload for TaskSunoSubmitClip.
@@ -235,15 +240,17 @@ type SunoMediaIngestPayload struct {
 
 // SunoMIDIPayload is the Asynq payload for TaskSunoMIDI.
 type SunoMIDIPayload struct {
-	RequestID  string    `json:"request_id"`
-	TaskID     uuid.UUID `json:"task_id"`
-	ClipID     string    `json:"clip_id"`
-	AccountID  uuid.UUID `json:"account_id"`
-	APIKeyID   uuid.UUID `json:"api_key_id"`
-	APIKeyName string    `json:"api_key_name"`
-	StartedAt  time.Time `json:"started_at"`
-	Attempt    int       `json:"attempt"`
-	DeadlineAt time.Time `json:"deadline_at"`
+	RequestID  string     `json:"request_id"`
+	TaskID     uuid.UUID  `json:"task_id"`
+	ClipID     string     `json:"clip_id"`
+	TargetClip string     `json:"target_clip_id,omitempty"`
+	AccountID  uuid.UUID  `json:"account_id"`
+	GroupID    *uuid.UUID `json:"group_id,omitempty"`
+	APIKeyID   uuid.UUID  `json:"api_key_id"`
+	APIKeyName string     `json:"api_key_name"`
+	StartedAt  time.Time  `json:"started_at"`
+	Attempt    int        `json:"attempt"`
+	DeadlineAt time.Time  `json:"deadline_at"`
 }
 
 // SunoExportWAVPayload is the Asynq payload for TaskSunoExportWAV.
@@ -929,6 +936,13 @@ func (uc *SunoClipPipelineUsecase) TrackSubmitted(ctx context.Context, clip *Sun
 // GetClip loads a locally tracked clip by its Suno clip_id.
 func (uc *SunoClipPipelineUsecase) GetClip(ctx context.Context, clipID string) (*SunoClip, error) {
 	return uc.clips.GetByClipID(ctx, clipID)
+}
+
+func (uc *SunoClipPipelineUsecase) SetShadowClipID(ctx context.Context, clipID, shadowClipID string) error {
+	if uc == nil || uc.clips == nil {
+		return nil
+	}
+	return uc.clips.SetShadowClipID(ctx, clipID, shadowClipID)
 }
 
 // PollClip executes one non-blocking poll step against the upstream Suno driver.

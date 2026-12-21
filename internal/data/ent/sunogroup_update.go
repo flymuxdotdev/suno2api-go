@@ -110,6 +110,24 @@ func (_u *SunoGroupUpdate) ClearModels() *SunoGroupUpdate {
 	return _u
 }
 
+// SetAllowedTiers sets the "allowed_tiers" field.
+func (_u *SunoGroupUpdate) SetAllowedTiers(v []string) *SunoGroupUpdate {
+	_u.mutation.SetAllowedTiers(v)
+	return _u
+}
+
+// AppendAllowedTiers appends value to the "allowed_tiers" field.
+func (_u *SunoGroupUpdate) AppendAllowedTiers(v []string) *SunoGroupUpdate {
+	_u.mutation.AppendAllowedTiers(v)
+	return _u
+}
+
+// ClearAllowedTiers clears the value of the "allowed_tiers" field.
+func (_u *SunoGroupUpdate) ClearAllowedTiers() *SunoGroupUpdate {
+	_u.mutation.ClearAllowedTiers()
+	return _u
+}
+
 // Mutation returns the SunoGroupMutation object of the builder.
 func (_u *SunoGroupUpdate) Mutation() *SunoGroupMutation {
 	return _u.mutation
@@ -191,6 +209,17 @@ func (_u *SunoGroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.ModelsCleared() {
 		_spec.ClearField(sunogroup.FieldModels, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.AllowedTiers(); ok {
+		_spec.SetField(sunogroup.FieldAllowedTiers, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAllowedTiers(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, sunogroup.FieldAllowedTiers, value)
+		})
+	}
+	if _u.mutation.AllowedTiersCleared() {
+		_spec.ClearField(sunogroup.FieldAllowedTiers, field.TypeJSON)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
@@ -291,6 +320,24 @@ func (_u *SunoGroupUpdateOne) AppendModels(v []string) *SunoGroupUpdateOne {
 // ClearModels clears the value of the "models" field.
 func (_u *SunoGroupUpdateOne) ClearModels() *SunoGroupUpdateOne {
 	_u.mutation.ClearModels()
+	return _u
+}
+
+// SetAllowedTiers sets the "allowed_tiers" field.
+func (_u *SunoGroupUpdateOne) SetAllowedTiers(v []string) *SunoGroupUpdateOne {
+	_u.mutation.SetAllowedTiers(v)
+	return _u
+}
+
+// AppendAllowedTiers appends value to the "allowed_tiers" field.
+func (_u *SunoGroupUpdateOne) AppendAllowedTiers(v []string) *SunoGroupUpdateOne {
+	_u.mutation.AppendAllowedTiers(v)
+	return _u
+}
+
+// ClearAllowedTiers clears the value of the "allowed_tiers" field.
+func (_u *SunoGroupUpdateOne) ClearAllowedTiers() *SunoGroupUpdateOne {
+	_u.mutation.ClearAllowedTiers()
 	return _u
 }
 
@@ -405,6 +452,17 @@ func (_u *SunoGroupUpdateOne) sqlSave(ctx context.Context) (_node *SunoGroup, er
 	}
 	if _u.mutation.ModelsCleared() {
 		_spec.ClearField(sunogroup.FieldModels, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.AllowedTiers(); ok {
+		_spec.SetField(sunogroup.FieldAllowedTiers, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedAllowedTiers(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, sunogroup.FieldAllowedTiers, value)
+		})
+	}
+	if _u.mutation.AllowedTiersCleared() {
+		_spec.ClearField(sunogroup.FieldAllowedTiers, field.TypeJSON)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &SunoGroup{config: _u.config}

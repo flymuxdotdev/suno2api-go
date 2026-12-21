@@ -4761,6 +4761,7 @@ type SunoClipMutation struct {
 	audio_object_key         *string
 	cover_object_key         *string
 	cover_large_object_key   *string
+	shadow_clip_id           *string
 	credits_used             *int
 	addcredits_used          *int
 	clearedFields            map[string]struct{}
@@ -5892,6 +5893,42 @@ func (m *SunoClipMutation) ResetCoverLargeObjectKey() {
 	m.cover_large_object_key = nil
 }
 
+// SetShadowClipID sets the "shadow_clip_id" field.
+func (m *SunoClipMutation) SetShadowClipID(s string) {
+	m.shadow_clip_id = &s
+}
+
+// ShadowClipID returns the value of the "shadow_clip_id" field in the mutation.
+func (m *SunoClipMutation) ShadowClipID() (r string, exists bool) {
+	v := m.shadow_clip_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldShadowClipID returns the old "shadow_clip_id" field's value of the SunoClip entity.
+// If the SunoClip object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoClipMutation) OldShadowClipID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldShadowClipID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldShadowClipID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldShadowClipID: %w", err)
+	}
+	return oldValue.ShadowClipID, nil
+}
+
+// ResetShadowClipID resets all changes to the "shadow_clip_id" field.
+func (m *SunoClipMutation) ResetShadowClipID() {
+	m.shadow_clip_id = nil
+}
+
 // SetCreditsUsed sets the "credits_used" field.
 func (m *SunoClipMutation) SetCreditsUsed(i int) {
 	m.credits_used = &i
@@ -5982,7 +6019,7 @@ func (m *SunoClipMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoClipMutation) Fields() []string {
-	fields := make([]string, 0, 28)
+	fields := make([]string, 0, 29)
 	if m.created_at != nil {
 		fields = append(fields, sunoclip.FieldCreatedAt)
 	}
@@ -6064,6 +6101,9 @@ func (m *SunoClipMutation) Fields() []string {
 	if m.cover_large_object_key != nil {
 		fields = append(fields, sunoclip.FieldCoverLargeObjectKey)
 	}
+	if m.shadow_clip_id != nil {
+		fields = append(fields, sunoclip.FieldShadowClipID)
+	}
 	if m.credits_used != nil {
 		fields = append(fields, sunoclip.FieldCreditsUsed)
 	}
@@ -6129,6 +6169,8 @@ func (m *SunoClipMutation) Field(name string) (ent.Value, bool) {
 		return m.CoverObjectKey()
 	case sunoclip.FieldCoverLargeObjectKey:
 		return m.CoverLargeObjectKey()
+	case sunoclip.FieldShadowClipID:
+		return m.ShadowClipID()
 	case sunoclip.FieldCreditsUsed:
 		return m.CreditsUsed()
 	}
@@ -6194,6 +6236,8 @@ func (m *SunoClipMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldCoverObjectKey(ctx)
 	case sunoclip.FieldCoverLargeObjectKey:
 		return m.OldCoverLargeObjectKey(ctx)
+	case sunoclip.FieldShadowClipID:
+		return m.OldShadowClipID(ctx)
 	case sunoclip.FieldCreditsUsed:
 		return m.OldCreditsUsed(ctx)
 	}
@@ -6394,6 +6438,13 @@ func (m *SunoClipMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCoverLargeObjectKey(v)
 		return nil
+	case sunoclip.FieldShadowClipID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetShadowClipID(v)
+		return nil
 	case sunoclip.FieldCreditsUsed:
 		v, ok := value.(int)
 		if !ok {
@@ -6572,6 +6623,9 @@ func (m *SunoClipMutation) ResetField(name string) error {
 		return nil
 	case sunoclip.FieldCoverLargeObjectKey:
 		m.ResetCoverLargeObjectKey()
+		return nil
+	case sunoclip.FieldShadowClipID:
+		m.ResetShadowClipID()
 		return nil
 	case sunoclip.FieldCreditsUsed:
 		m.ResetCreditsUsed()
@@ -7688,21 +7742,23 @@ func (m *SunoFileMutation) ResetEdge(name string) error {
 // SunoGroupMutation represents an operation that mutates the SunoGroup nodes in the graph.
 type SunoGroupMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *uuid.UUID
-	created_at     *time.Time
-	updated_at     *time.Time
-	name           *string
-	description    *string
-	dispatch       *string
-	priority_order *string
-	models         *[]string
-	appendmodels   []string
-	clearedFields  map[string]struct{}
-	done           bool
-	oldValue       func(context.Context) (*SunoGroup, error)
-	predicates     []predicate.SunoGroup
+	op                  Op
+	typ                 string
+	id                  *uuid.UUID
+	created_at          *time.Time
+	updated_at          *time.Time
+	name                *string
+	description         *string
+	dispatch            *string
+	priority_order      *string
+	models              *[]string
+	appendmodels        []string
+	allowed_tiers       *[]string
+	appendallowed_tiers []string
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*SunoGroup, error)
+	predicates          []predicate.SunoGroup
 }
 
 var _ ent.Mutation = (*SunoGroupMutation)(nil)
@@ -8090,6 +8146,71 @@ func (m *SunoGroupMutation) ResetModels() {
 	delete(m.clearedFields, sunogroup.FieldModels)
 }
 
+// SetAllowedTiers sets the "allowed_tiers" field.
+func (m *SunoGroupMutation) SetAllowedTiers(s []string) {
+	m.allowed_tiers = &s
+	m.appendallowed_tiers = nil
+}
+
+// AllowedTiers returns the value of the "allowed_tiers" field in the mutation.
+func (m *SunoGroupMutation) AllowedTiers() (r []string, exists bool) {
+	v := m.allowed_tiers
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAllowedTiers returns the old "allowed_tiers" field's value of the SunoGroup entity.
+// If the SunoGroup object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SunoGroupMutation) OldAllowedTiers(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAllowedTiers is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAllowedTiers requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAllowedTiers: %w", err)
+	}
+	return oldValue.AllowedTiers, nil
+}
+
+// AppendAllowedTiers adds s to the "allowed_tiers" field.
+func (m *SunoGroupMutation) AppendAllowedTiers(s []string) {
+	m.appendallowed_tiers = append(m.appendallowed_tiers, s...)
+}
+
+// AppendedAllowedTiers returns the list of values that were appended to the "allowed_tiers" field in this mutation.
+func (m *SunoGroupMutation) AppendedAllowedTiers() ([]string, bool) {
+	if len(m.appendallowed_tiers) == 0 {
+		return nil, false
+	}
+	return m.appendallowed_tiers, true
+}
+
+// ClearAllowedTiers clears the value of the "allowed_tiers" field.
+func (m *SunoGroupMutation) ClearAllowedTiers() {
+	m.allowed_tiers = nil
+	m.appendallowed_tiers = nil
+	m.clearedFields[sunogroup.FieldAllowedTiers] = struct{}{}
+}
+
+// AllowedTiersCleared returns if the "allowed_tiers" field was cleared in this mutation.
+func (m *SunoGroupMutation) AllowedTiersCleared() bool {
+	_, ok := m.clearedFields[sunogroup.FieldAllowedTiers]
+	return ok
+}
+
+// ResetAllowedTiers resets all changes to the "allowed_tiers" field.
+func (m *SunoGroupMutation) ResetAllowedTiers() {
+	m.allowed_tiers = nil
+	m.appendallowed_tiers = nil
+	delete(m.clearedFields, sunogroup.FieldAllowedTiers)
+}
+
 // Where appends a list predicates to the SunoGroupMutation builder.
 func (m *SunoGroupMutation) Where(ps ...predicate.SunoGroup) {
 	m.predicates = append(m.predicates, ps...)
@@ -8124,7 +8245,7 @@ func (m *SunoGroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SunoGroupMutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 8)
 	if m.created_at != nil {
 		fields = append(fields, sunogroup.FieldCreatedAt)
 	}
@@ -8145,6 +8266,9 @@ func (m *SunoGroupMutation) Fields() []string {
 	}
 	if m.models != nil {
 		fields = append(fields, sunogroup.FieldModels)
+	}
+	if m.allowed_tiers != nil {
+		fields = append(fields, sunogroup.FieldAllowedTiers)
 	}
 	return fields
 }
@@ -8168,6 +8292,8 @@ func (m *SunoGroupMutation) Field(name string) (ent.Value, bool) {
 		return m.PriorityOrder()
 	case sunogroup.FieldModels:
 		return m.Models()
+	case sunogroup.FieldAllowedTiers:
+		return m.AllowedTiers()
 	}
 	return nil, false
 }
@@ -8191,6 +8317,8 @@ func (m *SunoGroupMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldPriorityOrder(ctx)
 	case sunogroup.FieldModels:
 		return m.OldModels(ctx)
+	case sunogroup.FieldAllowedTiers:
+		return m.OldAllowedTiers(ctx)
 	}
 	return nil, fmt.Errorf("unknown SunoGroup field %s", name)
 }
@@ -8249,6 +8377,13 @@ func (m *SunoGroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetModels(v)
 		return nil
+	case sunogroup.FieldAllowedTiers:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAllowedTiers(v)
+		return nil
 	}
 	return fmt.Errorf("unknown SunoGroup field %s", name)
 }
@@ -8282,6 +8417,9 @@ func (m *SunoGroupMutation) ClearedFields() []string {
 	if m.FieldCleared(sunogroup.FieldModels) {
 		fields = append(fields, sunogroup.FieldModels)
 	}
+	if m.FieldCleared(sunogroup.FieldAllowedTiers) {
+		fields = append(fields, sunogroup.FieldAllowedTiers)
+	}
 	return fields
 }
 
@@ -8298,6 +8436,9 @@ func (m *SunoGroupMutation) ClearField(name string) error {
 	switch name {
 	case sunogroup.FieldModels:
 		m.ClearModels()
+		return nil
+	case sunogroup.FieldAllowedTiers:
+		m.ClearAllowedTiers()
 		return nil
 	}
 	return fmt.Errorf("unknown SunoGroup nullable field %s", name)
@@ -8327,6 +8468,9 @@ func (m *SunoGroupMutation) ResetField(name string) error {
 		return nil
 	case sunogroup.FieldModels:
 		m.ResetModels()
+		return nil
+	case sunogroup.FieldAllowedTiers:
+		m.ResetAllowedTiers()
 		return nil
 	}
 	return fmt.Errorf("unknown SunoGroup field %s", name)
@@ -17976,8 +18120,8 @@ func (m *SystemSettingMutation) IDs(ctx context.Context) ([]string, error) {
 }
 
 // SetValue sets the "value" field.
-func (m *SystemSettingMutation) SetValue(jm json.RawMessage) {
-	m.value = &jm
+func (m *SystemSettingMutation) SetValue(j json.RawMessage) {
+	m.value = &j
 	m.appendvalue = nil
 }
 
@@ -18007,9 +18151,9 @@ func (m *SystemSettingMutation) OldValue(ctx context.Context) (v json.RawMessage
 	return oldValue.Value, nil
 }
 
-// AppendValue adds jm to the "value" field.
-func (m *SystemSettingMutation) AppendValue(jm json.RawMessage) {
-	m.appendvalue = append(m.appendvalue, jm...)
+// AppendValue adds j to the "value" field.
+func (m *SystemSettingMutation) AppendValue(j json.RawMessage) {
+	m.appendvalue = append(m.appendvalue, j...)
 }
 
 // AppendedValue returns the list of values that were appended to the "value" field in this mutation.

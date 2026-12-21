@@ -132,9 +132,13 @@ type voiceGroupCopies struct {
 
 func (uc *SunoVoiceUsecase) groupCopies(ctx context.Context, copies []voiceCopy, groupID *uuid.UUID, modelHint ...string) voiceGroupCopies {
 	now := uc.now()
+	grp := loadGroup(ctx, uc.groups, groupID)
 	var g voiceGroupCopies
 	for _, c := range copies {
 		if !accountInGroup(c.acc, groupID) {
+			continue
+		}
+		if !accountMatchesPlanAndGroup(c.acc, grp, true) {
 			continue
 		}
 		st := uc.copyState(c.acc, now)
@@ -442,11 +446,18 @@ func voiceRequestModel(req *SunoGatewayRequest) (requiredModel, requestedModel s
 // key group (and the model named by modelHint, Studio MV then /v0/ alias)
 // now.
 func (uc *SunoVoiceUsecase) accountUsable(ctx context.Context, acc *SunoAccount, groupID *uuid.UUID, modelHint ...string) (bool, string) {
+	return uc.accountUsableWithGroup(ctx, acc, groupID, loadGroup(ctx, uc.groups, groupID), modelHint...)
+}
+
+func (uc *SunoVoiceUsecase) accountUsableWithGroup(ctx context.Context, acc *SunoAccount, groupID *uuid.UUID, grp *SunoGroup, modelHint ...string) (bool, string) {
 	if acc == nil || acc.Status != SunoAccountStatusActive {
 		return false, "account_unavailable"
 	}
 	if !accountInGroup(acc, groupID) {
 		return false, "group_mismatch"
+	}
+	if !accountMatchesPlanAndGroup(acc, grp, true) {
+		return false, "account_unavailable"
 	}
 	switch uc.copyState(acc, uc.now()) {
 	case voiceCopyGone:

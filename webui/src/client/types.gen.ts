@@ -2163,6 +2163,7 @@ export type CreateSunoGroupRequest = {
      */
     priorityOrder?: 'inherit' | 'high' | 'low';
     models?: Array<string>;
+    allowedTiers?: Array<string>;
 };
 
 export type CreateSunoProxiesReply = {
@@ -2487,6 +2488,11 @@ export type SunoGroup = {
     createdAt: string;
     accountCount: number;
     keyCount: number;
+    /**
+     * Allowed account plan tiers ("free", "pro", "premier", "platinum", "paid").
+     * Empty means unrestricted.
+     */
+    allowedTiers: Array<string>;
 };
 
 export type SunoKeyRanking = {
@@ -2733,6 +2739,11 @@ export type UpdateSunoAccountRequest = {
     modelMapping?: {
         [key: string]: string;
     };
+    /**
+     * Optional manual plan tier override ("free", "pro", "premier", "platinum", "paid").
+     * Empty leaves the current tier unchanged.
+     */
+    tier?: string;
 };
 
 export type UpdateSunoGroupRequest = {
@@ -2747,6 +2758,7 @@ export type UpdateSunoGroupRequest = {
      */
     priorityOrder?: 'inherit' | 'high' | 'low';
     models?: Array<string>;
+    allowedTiers?: Array<string>;
 };
 
 export type UpdateSunoProxyRequest = {

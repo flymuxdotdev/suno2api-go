@@ -91,6 +91,9 @@ func (r *memSunoAccountRepo) Update(_ context.Context, id uuid.UUID, in SunoAcco
 	a.Note = in.Note
 	a.Priority = in.Priority
 	a.Weight = in.Weight
+	if in.Tier != "" {
+		a.Tier = in.Tier
+	}
 	a.GroupID = in.GroupID
 	a.ProxyID = in.ProxyID
 	a.Models = append([]SunoAccountModel(nil), in.Models...)
@@ -168,6 +171,17 @@ func (r *memSunoAccountRepo) UpdateProfile(_ context.Context, id uuid.UUID, tier
 	}
 	a.Tier = tier
 	a.PlanID = planID
+	return cloneSunoAccount(a), nil
+}
+
+func (r *memSunoAccountRepo) UpdateModels(_ context.Context, id uuid.UUID, models []SunoAccountModel) (*SunoAccount, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, ok := r.accounts[id]
+	if !ok {
+		return nil, ErrSunoAccountNotFound
+	}
+	a.Models = append([]SunoAccountModel(nil), models...)
 	return cloneSunoAccount(a), nil
 }
 
@@ -342,6 +356,8 @@ type memSunoStateRepo struct {
 	authFail          map[uuid.UUID]int
 	unsupported       map[uuid.UUID]map[string]bool
 	unsupportedModels map[uuid.UUID]map[string]bool
+	billingHeal       map[uuid.UUID]time.Time
+	migrateLocks      map[string]string
 	refreshLock       map[uuid.UUID]string
 	wavCooldown       map[uuid.UUID]string
 	wavErr            map[string]*SunoWAVExportError
@@ -447,6 +463,46 @@ func (s *memSunoStateRepo) ClearUnsupportedModels(_ context.Context, id uuid.UUI
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.unsupportedModels, id)
+	return nil
+}
+
+func (s *memSunoStateRepo) TryAcquireBillingHealThrottle(_ context.Context, id uuid.UUID, ttl time.Duration) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.billingHeal == nil {
+		s.billingHeal = map[uuid.UUID]time.Time{}
+	}
+	now := time.Now()
+	if exp, ok := s.billingHeal[id]; ok && now.Before(exp) {
+		return false, nil
+	}
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	s.billingHeal[id] = now.Add(ttl)
+	return true, nil
+}
+
+func (s *memSunoStateRepo) AcquireClipMigrateLock(_ context.Context, sourceClipID string, _ time.Duration) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.migrateLocks == nil {
+		s.migrateLocks = map[string]string{}
+	}
+	if _, held := s.migrateLocks[sourceClipID]; held {
+		return "", nil
+	}
+	tok := uuid.NewString()
+	s.migrateLocks[sourceClipID] = tok
+	return tok, nil
+}
+
+func (s *memSunoStateRepo) ReleaseClipMigrateLock(_ context.Context, sourceClipID, token string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.migrateLocks[sourceClipID] == token {
+		delete(s.migrateLocks, sourceClipID)
+	}
 	return nil
 }
 

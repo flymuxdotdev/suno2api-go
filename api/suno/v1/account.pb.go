@@ -1096,7 +1096,10 @@ type UpdateSunoAccountRequest struct {
 	// User-managed model whitelist. Empty clears restrictions (all models).
 	Models []*AccountModel `protobuf:"bytes,8,rep,name=models,proto3" json:"models,omitempty"`
 	// Account-level model mapping rules. Empty clears mappings.
-	ModelMapping  map[string]string `protobuf:"bytes,9,rep,name=model_mapping,json=modelMapping,proto3" json:"model_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	ModelMapping map[string]string `protobuf:"bytes,9,rep,name=model_mapping,json=modelMapping,proto3" json:"model_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Optional manual plan tier override ("free", "pro", "premier", "platinum", "paid").
+	// Empty leaves the current tier unchanged.
+	Tier          string `protobuf:"bytes,10,opt,name=tier,proto3" json:"tier,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1192,6 +1195,13 @@ func (x *UpdateSunoAccountRequest) GetModelMapping() map[string]string {
 		return x.ModelMapping
 	}
 	return nil
+}
+
+func (x *UpdateSunoAccountRequest) GetTier() string {
+	if x != nil {
+		return x.Tier
+	}
+	return ""
 }
 
 type ReorderSunoAccountsRequest struct {
@@ -2232,7 +2242,7 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x06errors\x18\x03 \x03(\tR\x06errors\"\x7f\n" +
 	"\x1fReimportSunoAccountTokenRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12G\n" +
-	"\vcredentials\x18\x02 \x01(\v2 .suno.v1.AccountCredentialsInputB\x03\xe0A\x02R\vcredentials\"\x8b\x03\n" +
+	"\vcredentials\x18\x02 \x01(\v2 .suno.v1.AccountCredentialsInputB\x03\xe0A\x02R\vcredentials\"\x9f\x03\n" +
 	"\x18UpdateSunoAccountRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -2242,7 +2252,9 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\bgroup_id\x18\x06 \x01(\tR\agroupId\x12\x19\n" +
 	"\bproxy_id\x18\a \x01(\tR\aproxyId\x12-\n" +
 	"\x06models\x18\b \x03(\v2\x15.suno.v1.AccountModelR\x06models\x12X\n" +
-	"\rmodel_mapping\x18\t \x03(\v23.suno.v1.UpdateSunoAccountRequest.ModelMappingEntryR\fmodelMapping\x1a?\n" +
+	"\rmodel_mapping\x18\t \x03(\v23.suno.v1.UpdateSunoAccountRequest.ModelMappingEntryR\fmodelMapping\x12\x12\n" +
+	"\x04tier\x18\n" +
+	" \x01(\tR\x04tier\x1a?\n" +
 	"\x11ModelMappingEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"3\n" +

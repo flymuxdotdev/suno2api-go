@@ -190,6 +190,11 @@ func CoverLargeObjectKey(v string) predicate.SunoClip {
 	return predicate.SunoClip(sql.FieldEQ(FieldCoverLargeObjectKey, v))
 }
 
+// ShadowClipID applies equality check predicate on the "shadow_clip_id" field. It's identical to ShadowClipIDEQ.
+func ShadowClipID(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldEQ(FieldShadowClipID, v))
+}
+
 // CreditsUsed applies equality check predicate on the "credits_used" field. It's identical to CreditsUsedEQ.
 func CreditsUsed(v int) predicate.SunoClip {
 	return predicate.SunoClip(sql.FieldEQ(FieldCreditsUsed, v))
@@ -1818,6 +1823,71 @@ func CoverLargeObjectKeyEqualFold(v string) predicate.SunoClip {
 // CoverLargeObjectKeyContainsFold applies the ContainsFold predicate on the "cover_large_object_key" field.
 func CoverLargeObjectKeyContainsFold(v string) predicate.SunoClip {
 	return predicate.SunoClip(sql.FieldContainsFold(FieldCoverLargeObjectKey, v))
+}
+
+// ShadowClipIDEQ applies the EQ predicate on the "shadow_clip_id" field.
+func ShadowClipIDEQ(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldEQ(FieldShadowClipID, v))
+}
+
+// ShadowClipIDNEQ applies the NEQ predicate on the "shadow_clip_id" field.
+func ShadowClipIDNEQ(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldNEQ(FieldShadowClipID, v))
+}
+
+// ShadowClipIDIn applies the In predicate on the "shadow_clip_id" field.
+func ShadowClipIDIn(vs ...string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldIn(FieldShadowClipID, vs...))
+}
+
+// ShadowClipIDNotIn applies the NotIn predicate on the "shadow_clip_id" field.
+func ShadowClipIDNotIn(vs ...string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldNotIn(FieldShadowClipID, vs...))
+}
+
+// ShadowClipIDGT applies the GT predicate on the "shadow_clip_id" field.
+func ShadowClipIDGT(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldGT(FieldShadowClipID, v))
+}
+
+// ShadowClipIDGTE applies the GTE predicate on the "shadow_clip_id" field.
+func ShadowClipIDGTE(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldGTE(FieldShadowClipID, v))
+}
+
+// ShadowClipIDLT applies the LT predicate on the "shadow_clip_id" field.
+func ShadowClipIDLT(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldLT(FieldShadowClipID, v))
+}
+
+// ShadowClipIDLTE applies the LTE predicate on the "shadow_clip_id" field.
+func ShadowClipIDLTE(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldLTE(FieldShadowClipID, v))
+}
+
+// ShadowClipIDContains applies the Contains predicate on the "shadow_clip_id" field.
+func ShadowClipIDContains(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldContains(FieldShadowClipID, v))
+}
+
+// ShadowClipIDHasPrefix applies the HasPrefix predicate on the "shadow_clip_id" field.
+func ShadowClipIDHasPrefix(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldHasPrefix(FieldShadowClipID, v))
+}
+
+// ShadowClipIDHasSuffix applies the HasSuffix predicate on the "shadow_clip_id" field.
+func ShadowClipIDHasSuffix(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldHasSuffix(FieldShadowClipID, v))
+}
+
+// ShadowClipIDEqualFold applies the EqualFold predicate on the "shadow_clip_id" field.
+func ShadowClipIDEqualFold(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldEqualFold(FieldShadowClipID, v))
+}
+
+// ShadowClipIDContainsFold applies the ContainsFold predicate on the "shadow_clip_id" field.
+func ShadowClipIDContainsFold(v string) predicate.SunoClip {
+	return predicate.SunoClip(sql.FieldContainsFold(FieldShadowClipID, v))
 }
 
 // CreditsUsedEQ applies the EQ predicate on the "credits_used" field.

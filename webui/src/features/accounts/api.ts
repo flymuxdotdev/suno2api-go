@@ -226,6 +226,7 @@ export function useUpdateAccount() {
           proxyId: patch.proxyId ?? '',
           models: patch.models.map(toAccountModelInput),
           modelMapping: patch.modelMapping,
+          tier: patch.tier ?? '',
         },
         throwOnError: true,
       })

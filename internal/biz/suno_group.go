@@ -35,6 +35,7 @@ type SunoGroup struct {
 	Dispatch      string
 	PriorityOrder string
 	Models        []string
+	AllowedTiers  []string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	AccountCount  int
@@ -48,6 +49,7 @@ type SunoGroupInput struct {
 	Dispatch      string
 	PriorityOrder string
 	Models        []string
+	AllowedTiers  []string
 }
 
 // SunoGroupRepo persists Suno groups in Postgres.
@@ -145,11 +147,86 @@ func sanitizeSunoGroupInput(in SunoGroupInput) (SunoGroupInput, error) {
 		}
 	}
 
+	allowedTiers := make([]string, 0, len(in.AllowedTiers))
+	for _, raw := range in.AllowedTiers {
+		t := strings.ToLower(strings.TrimSpace(raw))
+		if t == "" {
+			continue
+		}
+		switch t {
+		case SunoTierFree, SunoTierPro, SunoTierPremier, SunoTierPlatinum, SunoTierPaid:
+		default:
+			return SunoGroupInput{}, Invalid("allowed_tiers must contain only free, pro, premier, platinum, or paid")
+		}
+		if !slices.Contains(allowedTiers, t) {
+			allowedTiers = append(allowedTiers, t)
+		}
+	}
+
 	return SunoGroupInput{
 		Name:          name,
 		Description:   strings.TrimSpace(in.Description),
 		Dispatch:      dispatch,
 		PriorityOrder: priorityOrder,
 		Models:        models,
+		AllowedTiers:  allowedTiers,
 	}, nil
+}
+
+// isPaidTier reports whether the account's normalized plan tier is paid
+// (anything other than "free" / empty).
+func isPaidTier(tier string) bool {
+	return normalizeTier(tier) != SunoTierFree
+}
+
+// groupAllowsTier reports whether an account's normalized plan tier is
+// permitted by a group's AllowedTiers list. An empty list is unrestricted.
+// Including "paid" in AllowedTiers permits any non-free tier as well as the
+// generic "paid" tier.
+func groupAllowsTier(allowedTiers []string, accountTier string) bool {
+	if len(allowedTiers) == 0 {
+		return true
+	}
+	norm := normalizeTier(accountTier)
+	for _, raw := range allowedTiers {
+		t := strings.ToLower(strings.TrimSpace(raw))
+		if t == "" {
+			continue
+		}
+		if t == norm {
+			return true
+		}
+		if t == SunoTierPaid && norm != SunoTierFree {
+			return true
+		}
+	}
+	return false
+}
+
+// loadGroup fetches the group record once for scheduling decisions. Returns
+// nil when groups is nil, groupID is nil, or the lookup fails.
+func loadGroup(ctx context.Context, groups SunoGroupRepo, groupID *uuid.UUID) *SunoGroup {
+	if groups == nil || groupID == nil {
+		return nil
+	}
+	g, err := groups.Get(ctx, *groupID)
+	if err != nil {
+		return nil
+	}
+	return g
+}
+
+// accountMatchesPlanAndGroup checks whether acc satisfies both the route's
+// paid-plan requirement and the group's AllowedTiers allowlist (when set).
+func accountMatchesPlanAndGroup(acc *SunoAccount, group *SunoGroup, requiresPaid bool) bool {
+	if acc == nil {
+		return false
+	}
+	if requiresPaid && !isPaidTier(acc.Tier) {
+		return false
+	}
+	if group != nil && len(group.AllowedTiers) > 0 && !groupAllowsTier(group.AllowedTiers, acc.Tier) {
+		return false
+	}
+	return true
 }
