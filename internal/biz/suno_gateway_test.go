@@ -333,6 +333,7 @@ func (f *gatewayFixture) addAccount(t *testing.T, name string, priority int, tok
 		Name:     name,
 		AuthType: SunoAuthTypeOAuth,
 		Status:   SunoAccountStatusActive,
+		Tier:     SunoTierPro,
 		Priority: priority,
 		Weight:   1,
 	})

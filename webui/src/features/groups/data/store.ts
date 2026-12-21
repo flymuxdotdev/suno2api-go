@@ -9,6 +9,9 @@ import type { Group } from './types'
 /** Model aliases a group can allow (the Suno /v0/ catalogue). */
 export const SUNO_MODELS = ['v6', 'v6-mini', 'v6-wild']
 
+/** Plan tiers a group can restrict scheduling to. */
+export const SUNO_TIERS = ['free', 'pro', 'premier', 'platinum', 'paid']
+
 const DAY = 86_400_000
 const now = Date.now()
 
@@ -20,6 +23,7 @@ const groups: Group[] = [
     dispatch: 'inherit',
     priorityOrder: 'inherit',
     models: [],
+    allowedTiers: [],
     createdAt: new Date(now - 90 * DAY).toISOString(),
   },
   {
@@ -29,6 +33,7 @@ const groups: Group[] = [
     dispatch: 'balanced',
     priorityOrder: 'inherit',
     models: ['v6', 'v6-wild'],
+    allowedTiers: ['premier'],
     createdAt: new Date(now - 60 * DAY).toISOString(),
   },
   {
@@ -38,6 +43,7 @@ const groups: Group[] = [
     dispatch: 'priority',
     priorityOrder: 'high',
     models: [],
+    allowedTiers: [],
     createdAt: new Date(now - 30 * DAY).toISOString(),
   },
 ]

@@ -1162,8 +1162,11 @@ type UpdateSunoAccountRequest struct {
 	ModelMapping map[string]string `protobuf:"bytes,9,rep,name=model_mapping,json=modelMapping,proto3" json:"model_mapping,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Max concurrent active generation tasks (0 = unlimited; omit to keep current value).
 	MaxConcurrency *int32 `protobuf:"varint,10,opt,name=max_concurrency,json=maxConcurrency,proto3,oneof" json:"max_concurrency,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Optional manual plan tier override ("free", "pro", "premier", "platinum", "paid").
+	// Empty leaves the current tier unchanged.
+	Tier          string `protobuf:"bytes,11,opt,name=tier,proto3" json:"tier,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateSunoAccountRequest) Reset() {
@@ -1264,6 +1267,13 @@ func (x *UpdateSunoAccountRequest) GetMaxConcurrency() int32 {
 		return *x.MaxConcurrency
 	}
 	return 0
+}
+
+func (x *UpdateSunoAccountRequest) GetTier() string {
+	if x != nil {
+		return x.Tier
+	}
+	return ""
 }
 
 type ReorderSunoAccountsRequest struct {
@@ -2316,7 +2326,7 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x06errors\x18\x03 \x03(\tR\x06errors\"\x7f\n" +
 	"\x1fReimportSunoAccountTokenRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12G\n" +
-	"\vcredentials\x18\x02 \x01(\v2 .suno.v1.AccountCredentialsInputB\x03\xe0A\x02R\vcredentials\"\xcd\x03\n" +
+	"\vcredentials\x18\x02 \x01(\v2 .suno.v1.AccountCredentialsInputB\x03\xe0A\x02R\vcredentials\"\xe1\x03\n" +
 	"\x18UpdateSunoAccountRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -2328,7 +2338,8 @@ const file_suno_v1_account_proto_rawDesc = "" +
 	"\x06models\x18\b \x03(\v2\x15.suno.v1.AccountModelR\x06models\x12X\n" +
 	"\rmodel_mapping\x18\t \x03(\v23.suno.v1.UpdateSunoAccountRequest.ModelMappingEntryR\fmodelMapping\x12,\n" +
 	"\x0fmax_concurrency\x18\n" +
-	" \x01(\x05H\x00R\x0emaxConcurrency\x88\x01\x01\x1a?\n" +
+	" \x01(\x05H\x00R\x0emaxConcurrency\x88\x01\x01\x12\x12\n" +
+	"\x04tier\x18\v \x01(\tR\x04tier\x1a?\n" +
 	"\x11ModelMappingEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x12\n" +

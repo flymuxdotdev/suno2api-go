@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -125,7 +126,10 @@ type SunoBillingRefresher interface {
 	RefreshAccountBilling(ctx context.Context, id uuid.UUID) (*SunoAccount, error)
 }
 
-const sunoBillingRefreshTimeout = 15 * time.Second
+const (
+	sunoBillingRefreshTimeout = 15 * time.Second
+	sunoPlanHealThrottleTTL   = 5 * time.Minute
+)
 
 // SunoGatewayRoute carries the route metadata resolved by the Kratos PB
 // transport layer (operation, required capability, resource affinity, and
@@ -169,6 +173,10 @@ type SunoGatewayRoute struct {
 	MaxMode bool
 	// HasDuration says the request specified a custom target duration.
 	HasDuration bool
+	// RequiresPaidPlan marks operations or modifiers that Suno restricts to
+	// paid subscriptions so free (including empty-tier) accounts are skipped
+	// before calling upstream.
+	RequiresPaidPlan bool
 	// VoiceStep names the voice enrolment step this route performs, when
 	// it is one; see the VoiceStep constants.
 	VoiceStep string
@@ -219,23 +227,51 @@ func (r SunoGatewayRoute) RequiredFeatures() []string {
 	return append(out, opt...)
 }
 
-// PlanBlockKey returns the capability key to record in
+// NeedsPaidPlan reports whether this route requires a paid Suno plan, either
+// declared via RequiresPaidPlan or implied by paid-only modifiers/operations.
+func (r SunoGatewayRoute) NeedsPaidPlan() bool {
+	if r.RequiresPaidPlan || r.MaxMode || r.HasDuration {
+		return true
+	}
+	if r.Capability == SunoCapVoiceGenerate || r.Capability == SunoCapVoiceEnroll {
+		return true
+	}
+	if r.AffinityType == SunoResourceVoice {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Operation)) {
+	case "stems", "midi", "infill", VoiceOperationEnroll:
+		return true
+	}
+	return false
+}
+
+// PlanBlockKeys returns the capability keys to record in
 // suno_unsupported_op:{accountID} when Suno refuses this route with 403
-// planLacksFeature. When exactly one optional plan-gated modifier is present,
-// only that modifier is blocked so the base operation (e.g. normal "generate")
-// stays usable. When multiple optional modifiers are present together, it is
-// ambiguous which one caused the refusal, so "" is returned (failover without
-// blocking).
-func (r SunoGatewayRoute) PlanBlockKey() string {
+// planLacksFeature. When one or more optional plan-gated modifiers are
+// present, each modifier is recorded individually so the base operation (e.g.
+// normal "generate") stays usable while preventing repeated 403s on any
+// multi-modifier combination.
+func (r SunoGatewayRoute) PlanBlockKeys() []string {
 	opt := r.optionalPlanFeatures()
-	switch len(opt) {
-	case 0:
-		return r.baseFeatureKey()
-	case 1:
-		return opt[0]
-	default:
+	if len(opt) > 0 {
+		return opt
+	}
+	if base := r.baseFeatureKey(); base != "" {
+		return []string{base}
+	}
+	return nil
+}
+
+// PlanBlockKey returns a deterministic primary capability key to record in
+// suno_unsupported_op:{accountID} when Suno refuses this route with 403
+// planLacksFeature.
+func (r SunoGatewayRoute) PlanBlockKey() string {
+	keys := r.PlanBlockKeys()
+	if len(keys) == 0 {
 		return ""
 	}
+	return keys[0]
 }
 
 // SunoGatewayRequest represents an incoming /v0/ HTTP request from a client.
@@ -307,9 +343,13 @@ type SunoGatewayUsecase struct {
 	fileWaitWindow     time.Duration
 	wavSem             chan struct{}
 	tuning             SunoTuning
-	tuningSource       SunoTuningSource
-	modelMappingSource SunoModelMappingSource
-	now                func() time.Time
+	tuningSource             SunoTuningSource
+	modelMappingSource       SunoModelMappingSource
+	migrateCoverPollInterval time.Duration
+	migrateCoverPollTimeout  time.Duration
+	migrateLockMu            sync.Mutex
+	migrateLocks             map[string]*clipMigrateLockEntry
+	now                      func() time.Time
 }
 
 // NewSunoGatewayUsecase constructs the /v0/ data-plane usecase.
@@ -352,6 +392,9 @@ func NewSunoGatewayUsecase(
 // steps through the voice usecase.
 func (uc *SunoGatewayUsecase) UseVoices(voices *SunoVoiceUsecase) {
 	uc.voices = voices
+	if voices != nil {
+		voices.UseClipMigrator(uc)
+	}
 }
 
 // UseGroups lets the gateway enforce per-group model allowlists (group.Models)
@@ -536,7 +579,11 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	}
 
 	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).
-	var candidates []*SunoAccount
+	var (
+		candidates      []*SunoAccount
+		needsMigration  bool
+		excludedOwnerID uuid.UUID
+	)
 	switch {
 	case voiceState != nil && len(voiceState.candidates) > 0:
 		// A voice enrolment step whose candidate order the voice usecase
@@ -604,7 +651,10 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		}
 	default:
 		res := uc.resolveRouteCandidates(ctx, key.GroupID, route, uc.queuesRoute(route))
-		if len(res.Candidates) == 0 {
+		if res.NeedsMigration {
+			needsMigration = true
+			excludedOwnerID = res.ExcludedOwnerID
+		} else if len(res.Candidates) == 0 {
 			if res.Code == "no_eligible_account" {
 				uc.recordLog(ctx, &SunoUsageLog{
 					ID:             reqID,
@@ -629,8 +679,9 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 				msg = "Internal server error"
 			}
 			return v0ErrorResponse(reqID, res.StatusCode, res.Code, msg)
+		} else {
+			candidates = res.Candidates
 		}
-		candidates = res.Candidates
 	}
 
 	// 5b. Async task fast-paths: allocate a task_id, persist suno_tasks +
@@ -676,7 +727,11 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		return resp
 	}
 	if route.TracksAsyncMIDI && uc.pipeline.CanSubmitAsync() {
-		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, candidates[0], route, req)
+		var midiOwner *SunoAccount
+		if !needsMigration && len(candidates) > 0 {
+			midiOwner = candidates[0]
+		}
+		resp, enqueued := uc.enqueueAsyncMIDI(ctx, reqID, started, key, midiOwner, route, req)
 		if enqueued {
 			usageCounted = true
 		}
@@ -684,10 +739,26 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 	}
 
 	// 6. Execute upstream calls with unified error classification & failover.
-	run := runWithFailover(ctx, uc, candidates, route, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
-		drv := uc.drivers[acc.AuthType]
-		return uc.executeAttempt(ctx, drv, acc, req)
-	})
+	var run failoverResult[*SunoUpstreamResponse]
+	if needsMigration {
+		run = uc.executeMigratedSyncRequest(ctx, key, route, req, excludedOwnerID, nil)
+	} else {
+		run = runWithFailover(ctx, uc, candidates, route, nil, nil, func(ctx context.Context, acc *SunoAccount) (*SunoUpstreamResponse, int, *SunoFailoverError) {
+			drv := uc.drivers[acc.AuthType]
+			return uc.executeAttempt(ctx, drv, acc, req)
+		})
+		// If an owner-bound migratable route (stems/midi) hit 403 planLacksFeature
+		// on the original owner, transparently migrate to an eligible paid account.
+		if !run.Succeeded && isMigratableClipRoute(route) && run.LastErr != nil && run.LastErr.Effect == EffectBlockOperation {
+			excludeID := uuid.Nil
+			if run.Account != nil {
+				excludeID = run.Account.ID
+			}
+			if uc.HasPaidMigrationCandidate(ctx, key.GroupID, route, excludeID) {
+				run = uc.executeMigratedSyncRequest(ctx, key, route, req, excludeID, run.Attempts)
+			}
+		}
+	}
 
 	if run.Succeeded && run.Value != nil {
 		acc := run.Account
@@ -1146,6 +1217,33 @@ func (uc *SunoGatewayUsecase) coolOutOfCredits(ctx context.Context, accID uuid.U
 	_ = uc.accounts.SetCooldown(ctx, accID, uc.now().Add(fallback), cooldownOutOfCredits)
 }
 
+// triggerPlanBillingHeal asynchronously refreshes billing (throttled per
+// account in Redis) when an account currently recorded as paid hits 403
+// planLacksFeature, so expired subscriptions downgrade to "free" promptly.
+func (uc *SunoGatewayUsecase) triggerPlanBillingHeal(ctx context.Context, acc *SunoAccount) {
+	if acc == nil || !isPaidTier(acc.Tier) {
+		return
+	}
+	refresher, ok := uc.tokens.(SunoBillingRefresher)
+	if !ok || refresher == nil {
+		return
+	}
+	if uc.state != nil {
+		acquired, err := uc.state.TryAcquireBillingHealThrottle(ctx, acc.ID, sunoPlanHealThrottleTTL)
+		if err != nil || !acquired {
+			return
+		}
+	}
+	accID := acc.ID
+	go func() {
+		rctx, cancel := context.WithTimeout(context.Background(), sunoBillingRefreshTimeout)
+		defer cancel()
+		if _, err := refresher.RefreshAccountBilling(rctx, accID); err != nil {
+			log.Warn("suno plan-mismatch async billing refresh failed", "account_id", accID, "err", err)
+		}
+	}()
+}
+
 // selectCandidates returns the accounts that may take a request now, best
 // first. An account is left out when it is cooling down, when its plan does
 // not offer the operation or the model the route is made with. Credit cache
@@ -1154,10 +1252,12 @@ func (uc *SunoGatewayUsecase) coolOutOfCredits(ctx context.Context, accID uuid.U
 func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoAccount, groupID *uuid.UUID, route SunoGatewayRoute, now time.Time) []*SunoAccount {
 	cap := route.Capability
 	requiredFeatures := route.RequiredFeatures()
+	requiresPaid := route.NeedsPaidPlan()
+	grp := loadGroup(ctx, uc.groups, groupID)
 
 	// Pre-filter purely in memory before making any Redis calls so inactive,
-	// cooling, wrong-group, model-lacking, or driver-incompatible accounts do
-	// not incur N+1 Redis lookups.
+	// cooling, wrong-group, wrong-tier, model-lacking, or driver-incompatible
+	// accounts do not incur N+1 Redis lookups.
 	pre := make([]*SunoAccount, 0, len(all))
 	for _, a := range all {
 		if a.Status != SunoAccountStatusActive {
@@ -1167,6 +1267,9 @@ func (uc *SunoGatewayUsecase) selectCandidates(ctx context.Context, all []*SunoA
 			if a.GroupID == nil || *a.GroupID != *groupID {
 				continue
 			}
+		}
+		if !accountMatchesPlanAndGroup(a, grp, requiresPaid) {
+			continue
 		}
 		if a.CooldownUntil != nil && a.CooldownUntil.After(now) {
 			// Credit-only cooldowns (out_of_credits / past_due) only block
@@ -1432,12 +1535,24 @@ func (uc *SunoGatewayUsecase) ownerState(ctx context.Context, acc *SunoAccount, 
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
 		return false, "The resource belongs to an upstream account outside this API key's group"
 	}
+	grp := loadGroup(ctx, uc.groups, groupID)
+	if grp != nil && len(grp.AllowedTiers) > 0 && !groupAllowsTier(grp.AllowedTiers, acc.Tier) {
+		return false, "The owning upstream account's plan tier is not allowed by this API key's group"
+	}
+	if route.NeedsPaidPlan() && !isPaidTier(acc.Tier) {
+		return false, "The owning upstream account does not have a paid plan for this operation"
+	}
 	if drv := uc.drivers[acc.AuthType]; drv == nil || !drv.Supports(route.Capability) {
 		return false, "No upstream driver supports this operation"
 	}
 	actualMV, allowed := ResolveAccountModel(acc, route.Model, route.RequiredModel)
 	if !allowed {
 		return false, "The owning upstream account does not have access to model " + route.RequiredModel
+	}
+	if uc.state != nil {
+		if ops, err := uc.state.UnsupportedOperations(ctx, acc.ID); err == nil && hasAnyUnsupportedFeature(ops, route.RequiredFeatures()) {
+			return false, ""
+		}
 	}
 	if modelBlockedAtRuntime(ctx, uc.state, acc.ID, actualMV) {
 		return false, ""

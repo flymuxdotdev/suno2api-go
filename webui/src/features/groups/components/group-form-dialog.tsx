@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { LabeledField } from '@/components/labeled-field'
 import { useCreateGroup, useUpdateGroup } from '../api'
-import { SUNO_MODELS } from '../data/store'
+import { SUNO_MODELS, SUNO_TIERS } from '../data/store'
 import type {
   GroupDispatch,
   GroupInput,
@@ -128,6 +128,9 @@ function GroupForm({
   const [models, setModels] = useState<string[]>(() =>
     Array.from(new Set(editing?.models ?? []))
   )
+  const [allowedTiers, setAllowedTiers] = useState<string[]>(() =>
+    Array.from(new Set(editing?.allowedTiers ?? []))
+  )
   const modelChoices = [
     ...SUNO_MODELS,
     ...Array.from(
@@ -150,6 +153,7 @@ function GroupForm({
       ...SUNO_MODELS.filter((m) => models.includes(m)),
       ...models.filter((m) => !SUNO_MODELS.includes(m)),
     ],
+    allowedTiers: SUNO_TIERS.filter((tier) => allowedTiers.includes(tier)),
   })
 
   const dispatchHint: Record<GroupDispatch, string> = {
@@ -258,6 +262,35 @@ function GroupForm({
                   }
                 />
                 {m}
+              </label>
+            ))}
+          </div>
+        </LabeledField>
+        <LabeledField
+          label={t('Allowed plan tiers')}
+          hint={t(
+            'Account plan tiers allowed in this group. None ticked: unrestricted.'
+          )}
+        >
+          <div className='grid grid-cols-3 gap-2 rounded-lg border p-3'>
+            {SUNO_TIERS.map((tier) => (
+              <label
+                key={tier}
+                className='flex cursor-pointer items-center gap-2 font-mono text-xs'
+              >
+                <Checkbox
+                  checked={allowedTiers.includes(tier)}
+                  onCheckedChange={(on) =>
+                    setAllowedTiers((list) =>
+                      on
+                        ? list.includes(tier)
+                          ? list
+                          : [...list, tier]
+                        : list.filter((x) => x !== tier)
+                    )
+                  }
+                />
+                {tier}
               </label>
             ))}
           </div>

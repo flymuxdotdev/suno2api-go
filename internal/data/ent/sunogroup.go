@@ -32,7 +32,9 @@ type SunoGroup struct {
 	// PriorityOrder holds the value of the "priority_order" field.
 	PriorityOrder string `json:"priority_order,omitempty"`
 	// Models holds the value of the "models" field.
-	Models       []string `json:"models,omitempty"`
+	Models []string `json:"models,omitempty"`
+	// AllowedTiers holds the value of the "allowed_tiers" field.
+	AllowedTiers []string `json:"allowed_tiers,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -41,7 +43,7 @@ func (*SunoGroup) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case sunogroup.FieldModels:
+		case sunogroup.FieldModels, sunogroup.FieldAllowedTiers:
 			values[i] = new([]byte)
 		case sunogroup.FieldName, sunogroup.FieldDescription, sunogroup.FieldDispatch, sunogroup.FieldPriorityOrder:
 			values[i] = new(sql.NullString)
@@ -114,6 +116,14 @@ func (_m *SunoGroup) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field models: %w", err)
 				}
 			}
+		case sunogroup.FieldAllowedTiers:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field allowed_tiers", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.AllowedTiers); err != nil {
+					return fmt.Errorf("unmarshal field allowed_tiers: %w", err)
+				}
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -170,6 +180,9 @@ func (_m *SunoGroup) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("models=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Models))
+	builder.WriteString(", ")
+	builder.WriteString("allowed_tiers=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AllowedTiers))
 	builder.WriteByte(')')
 	return builder.String()
 }

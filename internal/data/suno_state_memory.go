@@ -192,6 +192,31 @@ func (s *memorySuno) ReleaseRefreshLock(ctx context.Context, accountID uuid.UUID
 	return s.unlock("refresh:"+accountID.String(), token)
 }
 
+func (s *memorySuno) AcquireClipMigrateLock(ctx context.Context, sourceClipID string, ttl time.Duration) (string, error) {
+	if ttl <= 0 {
+		ttl = 2 * time.Minute
+	}
+	token := uuid.NewString()
+	if !s.lock("clip_migrate:"+sourceClipID, token, ttl, false) {
+		return "", nil
+	}
+	return token, nil
+}
+
+func (s *memorySuno) ReleaseClipMigrateLock(ctx context.Context, sourceClipID, token string) error {
+	if token == "" {
+		return nil
+	}
+	return s.unlock("clip_migrate:"+sourceClipID, token)
+}
+
+func (s *memorySuno) TryAcquireBillingHealThrottle(ctx context.Context, accountID uuid.UUID, ttl time.Duration) (bool, error) {
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	return s.lock("billing_heal:"+accountID.String(), "1", ttl, false), nil
+}
+
 func (s *memorySuno) SetWAVDownloadCooldown(ctx context.Context, accountID uuid.UUID, ttl time.Duration, reason string) error {
 	if ttl <= 0 {
 		ttl = sunoUnsupportedOpTTL

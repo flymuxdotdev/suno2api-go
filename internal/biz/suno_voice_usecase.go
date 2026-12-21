@@ -42,11 +42,18 @@ type SunoVoiceUsecase struct {
 	groups         SunoGroupRepo
 	resources      SunoResourceRepo
 	clips          SunoClipRepo
+	migrator       SunoClipMigrator
 	files          *SunoFileUsecase
 	fileWaitWindow time.Duration
 	tuning         SunoTuning
 	tuningSource   SunoTuningSource
 	now            func() time.Time
+}
+
+// UseClipMigrator wires cross-account clip migration (shadow cache + Upload ->
+// Cover) for POST /v0/voices/from-audio when a clip's owner is unavailable.
+func (uc *SunoVoiceUsecase) UseClipMigrator(m SunoClipMigrator) {
+	uc.migrator = m
 }
 
 // NewSunoVoiceUsecase constructs the voice usecase. cloner may be nil, which

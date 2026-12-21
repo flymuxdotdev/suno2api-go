@@ -353,6 +353,10 @@ func (uc *SunoGatewayUsecase) canAttemptOwnerLossless(
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
 		return false
 	}
+	grp := loadGroup(ctx, uc.groups, groupID)
+	if !accountMatchesPlanAndGroup(acc, grp, true) {
+		return false
+	}
 	if _, ok := uc.drivers[acc.AuthType].(SunoWAVDriver); !ok {
 		return false
 	}
@@ -774,6 +778,10 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 	if groupID != nil && (acc.GroupID == nil || *acc.GroupID != *groupID) {
 		return wavWorkerFallback, false, nil
 	}
+	grp := loadGroup(ctx, uc.groups, groupID)
+	if !accountMatchesPlanAndGroup(acc, grp, true) {
+		return wavWorkerFallback, false, nil
+	}
 	if cooled, _, err := uc.state.IsWAVDownloadCooledDown(ctx, ownerID); err == nil && cooled {
 		return wavWorkerFallback, false, nil
 	}
@@ -795,7 +803,7 @@ func (uc *SunoGatewayUsecase) tryOwnerLosslessWAVWorker(
 	if !ok {
 		return wavWorkerFallback, false, nil
 	}
-	wavRoute := SunoGatewayRoute{Operation: "export", Capability: SunoCapAudio, FreeCredits: true}
+	wavRoute := SunoGatewayRoute{Operation: "export", Capability: SunoCapAudio, FreeCredits: true, RequiresPaidPlan: true}
 	recordOwnerWAVFailure := func(target *SunoAccount, fe *SunoFailoverError) {
 		if ctx.Err() != nil || target == nil || fe == nil || !fe.ShouldFailover() {
 			return

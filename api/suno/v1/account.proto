@@ -265,6 +265,9 @@ message UpdateSunoAccountRequest {
   map<string, string> model_mapping = 9;
   // Max concurrent active generation tasks (0 = unlimited; omit to keep current value).
   optional int32 max_concurrency = 10;
+  // Optional manual plan tier override ("free", "pro", "premier", "platinum", "paid").
+  // Empty leaves the current tier unchanged.
+  string tier = 11;
 }
 
 message ReorderSunoAccountsRequest {

@@ -4870,6 +4870,10 @@ components:
                     type: array
                     items:
                         type: string
+                allowedTiers:
+                    type: array
+                    items:
+                        type: string
         suno.v1.CreateSunoProxiesReply:
             type: object
             properties:
@@ -5453,6 +5457,13 @@ components:
                     type: integer
                     description: Live count of unassigned tasks queued in this group waiting for a free account slot.
                     format: int32
+                allowedTiers:
+                    type: array
+                    items:
+                        type: string
+                    description: |-
+                        Allowed account plan tiers ("free", "pro", "premier", "platinum", "paid").
+                         Empty means unrestricted.
         suno.v1.SunoKeyRanking:
             type: object
             properties:
@@ -5877,6 +5888,11 @@ components:
                     type: integer
                     description: Max concurrent active generation tasks (0 = unlimited; omit to keep current value).
                     format: int32
+                tier:
+                    type: string
+                    description: |-
+                        Optional manual plan tier override ("free", "pro", "premier", "platinum", "paid").
+                         Empty leaves the current tier unchanged.
         suno.v1.UpdateSunoGroupRequest:
             required:
                 - id
@@ -5896,6 +5912,10 @@ components:
                     type: string
                     description: '"inherit", "high" or "low".'
                 models:
+                    type: array
+                    items:
+                        type: string
+                allowedTiers:
                     type: array
                     items:
                         type: string

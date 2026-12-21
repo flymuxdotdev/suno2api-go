@@ -68,6 +68,8 @@ const (
 	FieldCoverObjectKey = "cover_object_key"
 	// FieldCoverLargeObjectKey holds the string denoting the cover_large_object_key field in the database.
 	FieldCoverLargeObjectKey = "cover_large_object_key"
+	// FieldShadowClipID holds the string denoting the shadow_clip_id field in the database.
+	FieldShadowClipID = "shadow_clip_id"
 	// FieldCreditsUsed holds the string denoting the credits_used field in the database.
 	FieldCreditsUsed = "credits_used"
 	// Table holds the table name of the sunoclip in the database.
@@ -104,6 +106,7 @@ var Columns = []string{
 	FieldAudioObjectKey,
 	FieldCoverObjectKey,
 	FieldCoverLargeObjectKey,
+	FieldShadowClipID,
 	FieldCreditsUsed,
 }
 
@@ -164,6 +167,8 @@ var (
 	DefaultCoverObjectKey string
 	// DefaultCoverLargeObjectKey holds the default value on creation for the "cover_large_object_key" field.
 	DefaultCoverLargeObjectKey string
+	// DefaultShadowClipID holds the default value on creation for the "shadow_clip_id" field.
+	DefaultShadowClipID string
 	// DefaultCreditsUsed holds the default value on creation for the "credits_used" field.
 	DefaultCreditsUsed int
 	// DefaultID holds the default value on creation for the "id" field.
@@ -311,6 +316,11 @@ func ByCoverObjectKey(opts ...sql.OrderTermOption) OrderOption {
 // ByCoverLargeObjectKey orders the results by the cover_large_object_key field.
 func ByCoverLargeObjectKey(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCoverLargeObjectKey, opts...).ToFunc()
+}
+
+// ByShadowClipID orders the results by the shadow_clip_id field.
+func ByShadowClipID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldShadowClipID, opts...).ToFunc()
 }
 
 // ByCreditsUsed orders the results by the credits_used field.

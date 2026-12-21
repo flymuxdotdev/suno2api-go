@@ -26,6 +26,7 @@ describe('GroupFormDialog', () => {
       dispatch: 'inherit',
       priorityOrder: 'inherit',
       models: ['v6', 'custom-future-v7'],
+      allowedTiers: [],
       createdAt: '2026-11-01T00:00:00Z',
       accountCount: 1,
       keyCount: 1,

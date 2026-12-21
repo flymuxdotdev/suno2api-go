@@ -12,6 +12,7 @@
   <a href="https://www.docker.com/"><img src="https://img.shields.io/badge/Docker-Ready-2496ED.svg" alt="Docker" height="20" /></a>
   <a href="#mcp-server"><img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-7C3AED.svg" alt="MCP Server" height="20" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License" height="20" /></a>
+  <a href="https://linux.do/"><img src="https://img.shields.io/badge/Community-LINUX%20DO-18181B.svg" alt="LINUX DO" height="20" /></a>
 </p>
 
 **Self-Hosted Multi-Account Suno API Gateway Platform**
@@ -288,6 +289,12 @@ suno2api-go/
    <img alt="Star History Chart" src="https://star-history.dera.page/svg?repos=flymuxdotdev/suno2api-go&type=Date" />
  </picture>
 </a>
+
+---
+
+## Community
+
+Thanks to the [LINUX DO](https://linux.do/) community for its support of open-source projects and technical exchange — feel free to join the discussion there.
 
 ---
 

@@ -45,6 +45,7 @@ func (r *sunoClipRepo) UpsertSubmitted(ctx context.Context, c *biz.SunoClip) err
 		SetNillableDuration(c.Duration).
 		SetSongURL(c.SongURL).
 		SetUpstreamCreatedAt(c.UpstreamCreatedAt).
+		SetShadowClipID(c.ShadowClipID).
 		SetCreditsUsed(c.CreditsUsed).
 		OnConflictColumns(sunoclip.FieldClipID).
 		Ignore().
@@ -247,6 +248,14 @@ func (r *sunoClipRepo) ListStale(ctx context.Context, before time.Time, limit in
 	return out, nil
 }
 
+func (r *sunoClipRepo) SetShadowClipID(ctx context.Context, clipID, shadowClipID string) error {
+	_, err := r.data.db.SunoClip.Update().
+		Where(sunoclip.ClipIDEQ(clipID)).
+		SetShadowClipID(shadowClipID).
+		Save(ctx)
+	return err
+}
+
 func sunoClipToBiz(row *ent.SunoClip) *biz.SunoClip {
 	if row == nil {
 		return nil
@@ -278,6 +287,7 @@ func sunoClipToBiz(row *ent.SunoClip) *biz.SunoClip {
 		AudioObjectKey:        row.AudioObjectKey,
 		CoverObjectKey:        row.CoverObjectKey,
 		CoverLargeObjectKey:   row.CoverLargeObjectKey,
+		ShadowClipID:          row.ShadowClipID,
 		CreditsUsed:           row.CreditsUsed,
 		CreatedAt:             row.CreatedAt,
 		UpdatedAt:             row.UpdatedAt,

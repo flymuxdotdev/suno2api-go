@@ -25,6 +25,7 @@ func (SunoGroup) Fields() []ent.Field {
 		field.String("dispatch").Default("inherit"),
 		field.String("priority_order").Default("inherit"),
 		field.Strings("models").Optional(),
+		field.Strings("allowed_tiers").Optional(),
 	}
 }
 

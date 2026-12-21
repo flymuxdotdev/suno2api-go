@@ -72,6 +72,8 @@ type SunoClip struct {
 	CoverObjectKey string `json:"cover_object_key,omitempty"`
 	// CoverLargeObjectKey holds the value of the "cover_large_object_key" field.
 	CoverLargeObjectKey string `json:"cover_large_object_key,omitempty"`
+	// ShadowClipID holds the value of the "shadow_clip_id" field.
+	ShadowClipID string `json:"shadow_clip_id,omitempty"`
 	// CreditsUsed holds the value of the "credits_used" field.
 	CreditsUsed  int `json:"credits_used,omitempty"`
 	selectValues sql.SelectValues
@@ -88,7 +90,7 @@ func (*SunoClip) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullFloat64)
 		case sunoclip.FieldCreditsUsed:
 			values[i] = new(sql.NullInt64)
-		case sunoclip.FieldClipID, sunoclip.FieldRequestID, sunoclip.FieldOperation, sunoclip.FieldUpstreamStatus, sunoclip.FieldMediaStatus, sunoclip.FieldErrorStage, sunoclip.FieldErrorMessage, sunoclip.FieldTitle, sunoclip.FieldModel, sunoclip.FieldStyle, sunoclip.FieldLyrics, sunoclip.FieldDescription, sunoclip.FieldClipType, sunoclip.FieldSongURL, sunoclip.FieldUpstreamCreatedAt, sunoclip.FieldUpstreamAudioURL, sunoclip.FieldUpstreamCoverURL, sunoclip.FieldUpstreamCoverLargeURL, sunoclip.FieldAudioObjectKey, sunoclip.FieldCoverObjectKey, sunoclip.FieldCoverLargeObjectKey:
+		case sunoclip.FieldClipID, sunoclip.FieldRequestID, sunoclip.FieldOperation, sunoclip.FieldUpstreamStatus, sunoclip.FieldMediaStatus, sunoclip.FieldErrorStage, sunoclip.FieldErrorMessage, sunoclip.FieldTitle, sunoclip.FieldModel, sunoclip.FieldStyle, sunoclip.FieldLyrics, sunoclip.FieldDescription, sunoclip.FieldClipType, sunoclip.FieldSongURL, sunoclip.FieldUpstreamCreatedAt, sunoclip.FieldUpstreamAudioURL, sunoclip.FieldUpstreamCoverURL, sunoclip.FieldUpstreamCoverLargeURL, sunoclip.FieldAudioObjectKey, sunoclip.FieldCoverObjectKey, sunoclip.FieldCoverLargeObjectKey, sunoclip.FieldShadowClipID:
 			values[i] = new(sql.NullString)
 		case sunoclip.FieldCreatedAt, sunoclip.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -279,6 +281,12 @@ func (_m *SunoClip) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.CoverLargeObjectKey = value.String
 			}
+		case sunoclip.FieldShadowClipID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field shadow_clip_id", values[i])
+			} else if value.Valid {
+				_m.ShadowClipID = value.String
+			}
 		case sunoclip.FieldCreditsUsed:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field credits_used", values[i])
@@ -405,6 +413,9 @@ func (_m *SunoClip) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("cover_large_object_key=")
 	builder.WriteString(_m.CoverLargeObjectKey)
+	builder.WriteString(", ")
+	builder.WriteString("shadow_clip_id=")
+	builder.WriteString(_m.ShadowClipID)
 	builder.WriteString(", ")
 	builder.WriteString("credits_used=")
 	builder.WriteString(fmt.Sprintf("%v", _m.CreditsUsed))

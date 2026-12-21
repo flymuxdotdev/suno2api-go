@@ -257,6 +257,7 @@ type SunoAccountUpdateInput struct {
 	ProxyID        *uuid.UUID
 	Models         []SunoAccountModel
 	ModelMapping   map[string]string
+	Tier           string
 }
 
 // SunoAccountTokenUpdate persists refreshed or reimported tokens.
@@ -332,6 +333,7 @@ type SunoAccountRepo interface {
 	// RecoverTokens.
 	UpdateTokens(ctx context.Context, id uuid.UUID, upd SunoAccountTokenUpdate) (*SunoAccount, error)
 	UpdateProfile(ctx context.Context, id uuid.UUID, tier, planID string) (*SunoAccount, error)
+	UpdateModels(ctx context.Context, id uuid.UUID, models []SunoAccountModel) (*SunoAccount, error)
 	// SetStatus writes any status. For the administrator's enable and
 	// disable.
 	SetStatus(ctx context.Context, id uuid.UUID, status, message string) error
@@ -390,6 +392,17 @@ type SunoAccountStateRepo interface {
 	MarkModelUnsupported(ctx context.Context, accountID uuid.UUID, studioModel string) error
 	UnsupportedModels(ctx context.Context, accountID uuid.UUID) ([]string, error)
 	ClearUnsupportedModels(ctx context.Context, accountID uuid.UUID) error
+	// TryAcquireBillingHealThrottle atomically acquires a per-account throttle
+	// window (cluster-safe single-key SET NX EX) so repeated 403 planLacksFeature
+	// responses do not trigger an upstream billing refresh storm.
+	TryAcquireBillingHealThrottle(ctx context.Context, accountID uuid.UUID, ttl time.Duration) (bool, error)
+	// AcquireClipMigrateLock takes a per-source-clip distributed lock across
+	// replicas so concurrent stems/midi/voice requests for the same clip do not
+	// run duplicate Uploads or paid Covers.
+	AcquireClipMigrateLock(ctx context.Context, sourceClipID string, ttl time.Duration) (string, error)
+	// ReleaseClipMigrateLock releases the distributed clip migration lock only
+	// when token still matches the holder.
+	ReleaseClipMigrateLock(ctx context.Context, sourceClipID, token string) error
 	// AcquireRefreshLock takes, across every replica, the right to refresh
 	// an account's session for ttl. It returns the right's token, or an
 	// empty one when another replica holds it.
@@ -779,6 +792,9 @@ func (uc *SunoAccountUsecase) importOne(ctx context.Context, in SunoAccountImpor
 	if b, berr := uc.oauth.GetBilling(ctx, proxyURL, tok.AccessToken, uuid.Nil); berr == nil && b != nil {
 		tier = normalizeTier(b.Tier)
 		planID = strings.TrimSpace(b.Billing.PlanID)
+		if len(models) == 0 && len(b.Models) > 0 {
+			models = normalizeAccountModels(b.Models)
+		}
 		cached = &SunoAccountCachedBilling{
 			Tier:    tier,
 			Billing: &b.Billing,
@@ -971,12 +987,29 @@ func (uc *SunoAccountUsecase) UpdateAccount(ctx context.Context, id uuid.UUID, i
 		return nil, err
 	}
 	in.ModelMapping = normalizedMapping
+	if rawTier := strings.ToLower(strings.TrimSpace(in.Tier)); rawTier != "" {
+		switch rawTier {
+		case SunoTierFree, SunoTierPro, SunoTierPremier, SunoTierPlatinum, SunoTierPaid:
+			in.Tier = rawTier
+		default:
+			return nil, Invalid("tier must be one of free, pro, premier, platinum, or paid")
+		}
+	} else {
+		in.Tier = ""
+	}
 	updated, err := uc.repo.Update(ctx, id, in)
 	if err != nil {
 		return nil, err
 	}
 	if uc.state != nil {
 		_ = uc.state.ClearUnsupportedModels(ctx, id)
+		if in.Tier != "" {
+			_ = uc.state.ClearUnsupportedOperations(ctx, id)
+			if cached, cerr := uc.state.GetBillingCache(ctx, id); cerr == nil && cached != nil && cached.Tier != in.Tier {
+				cached.Tier = in.Tier
+				_ = uc.state.SetBillingCache(ctx, id, cached, sunoBillingCacheTTL)
+			}
+		}
 	}
 	uc.attachCachedBilling(ctx, updated)
 	return updated, nil
@@ -1731,6 +1764,13 @@ func (uc *SunoAccountUsecase) refreshBillingOnce(ctx context.Context, id uuid.UU
 		if tierChanged && uc.state != nil {
 			_ = uc.state.ClearUnsupportedOperations(ctx, id)
 			_ = uc.state.ClearUnsupportedModels(ctx, id)
+		}
+	}
+	if len(account.Models) == 0 && len(b.Models) > 0 {
+		if synced := normalizeAccountModels(b.Models); len(synced) > 0 {
+			if updated, uerr := uc.repo.UpdateModels(ctx, id, synced); uerr == nil {
+				account = updated
+			}
 		}
 	}
 	cached := &SunoAccountCachedBilling{

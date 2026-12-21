@@ -226,7 +226,7 @@ func TestSunoGatewayServiceLyricsAndWaveformRouting(t *testing.T) {
 		t.Fatalf("V0GetAudioWaveform out = %+v", wfOut)
 	}
 	if wfGW.last.Path != "/v0/audio/clip-77/waveform" ||
-		wfGW.last.Route.AffinityMode != biz.AffinityRequired ||
+		wfGW.last.Route.AffinityMode != biz.AffinityPreferred ||
 		wfGW.last.Route.AffinityType != biz.SunoResourceClip ||
 		wfGW.last.Route.AffinityID != "clip-77" ||
 		!wfGW.last.Route.FreeCredits {

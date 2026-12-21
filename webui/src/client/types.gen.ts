@@ -1660,6 +1660,10 @@ export type V0InfillAudioRequest = {
      * Optional generation-control sliders.
      */
     controls?: V0GenerationControls;
+    /**
+     * suno.com's Max Mode: more compute to keep the replaced section consistent, at twice the credits of a normal infill.
+     */
+    max_mode?: boolean;
 };
 
 /**
@@ -2199,6 +2203,7 @@ export type CreateSunoGroupRequest = {
      */
     priorityOrder?: 'inherit' | 'high' | 'low';
     models?: Array<string>;
+    allowedTiers?: Array<string>;
 };
 
 export type CreateSunoProxiesReply = {
@@ -2557,6 +2562,11 @@ export type SunoGroup = {
      * Live count of unassigned tasks queued in this group waiting for a free account slot.
      */
     waitingTasks: number;
+    /**
+     * Allowed account plan tiers ("free", "pro", "premier", "platinum", "paid").
+     * Empty means unrestricted.
+     */
+    allowedTiers: Array<string>;
 };
 
 export type SunoKeyRanking = {
@@ -2807,6 +2817,11 @@ export type UpdateSunoAccountRequest = {
      * Max concurrent active generation tasks (0 = unlimited; omit to keep current value).
      */
     maxConcurrency?: number;
+    /**
+     * Optional manual plan tier override ("free", "pro", "premier", "platinum", "paid").
+     * Empty leaves the current tier unchanged.
+     */
+    tier?: string;
 };
 
 export type UpdateSunoGroupRequest = {
@@ -2821,6 +2836,7 @@ export type UpdateSunoGroupRequest = {
      */
     priorityOrder?: 'inherit' | 'high' | 'low';
     models?: Array<string>;
+    allowedTiers?: Array<string>;
 };
 
 export type UpdateSunoProxyRequest = {

@@ -38,7 +38,10 @@ type SunoGroup struct {
 	AccountCount  int32                  `protobuf:"varint,8,opt,name=account_count,json=accountCount,proto3" json:"account_count,omitempty"`
 	KeyCount      int32                  `protobuf:"varint,9,opt,name=key_count,json=keyCount,proto3" json:"key_count,omitempty"`
 	// Live count of unassigned tasks queued in this group waiting for a free account slot.
-	WaitingTasks  int32 `protobuf:"varint,10,opt,name=waiting_tasks,json=waitingTasks,proto3" json:"waiting_tasks,omitempty"`
+	WaitingTasks int32 `protobuf:"varint,10,opt,name=waiting_tasks,json=waitingTasks,proto3" json:"waiting_tasks,omitempty"`
+	// Allowed account plan tiers ("free", "pro", "premier", "platinum", "paid").
+	// Empty means unrestricted.
+	AllowedTiers  []string `protobuf:"bytes,11,rep,name=allowed_tiers,json=allowedTiers,proto3" json:"allowed_tiers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -143,6 +146,13 @@ func (x *SunoGroup) GetWaitingTasks() int32 {
 	return 0
 }
 
+func (x *SunoGroup) GetAllowedTiers() []string {
+	if x != nil {
+		return x.AllowedTiers
+	}
+	return nil
+}
+
 type ListSunoGroupsReply struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Groups []*SunoGroup           `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
@@ -205,6 +215,7 @@ type CreateSunoGroupRequest struct {
 	// "inherit", "high" or "low".
 	PriorityOrder string   `protobuf:"bytes,4,opt,name=priority_order,json=priorityOrder,proto3" json:"priority_order,omitempty"`
 	Models        []string `protobuf:"bytes,5,rep,name=models,proto3" json:"models,omitempty"`
+	AllowedTiers  []string `protobuf:"bytes,6,rep,name=allowed_tiers,json=allowedTiers,proto3" json:"allowed_tiers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -274,6 +285,13 @@ func (x *CreateSunoGroupRequest) GetModels() []string {
 	return nil
 }
 
+func (x *CreateSunoGroupRequest) GetAllowedTiers() []string {
+	if x != nil {
+		return x.AllowedTiers
+	}
+	return nil
+}
+
 type UpdateSunoGroupRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -284,6 +302,7 @@ type UpdateSunoGroupRequest struct {
 	// "inherit", "high" or "low".
 	PriorityOrder string   `protobuf:"bytes,5,opt,name=priority_order,json=priorityOrder,proto3" json:"priority_order,omitempty"`
 	Models        []string `protobuf:"bytes,6,rep,name=models,proto3" json:"models,omitempty"`
+	AllowedTiers  []string `protobuf:"bytes,7,rep,name=allowed_tiers,json=allowedTiers,proto3" json:"allowed_tiers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -356,6 +375,13 @@ func (x *UpdateSunoGroupRequest) GetPriorityOrder() string {
 func (x *UpdateSunoGroupRequest) GetModels() []string {
 	if x != nil {
 		return x.Models
+	}
+	return nil
+}
+
+func (x *UpdateSunoGroupRequest) GetAllowedTiers() []string {
+	if x != nil {
+		return x.AllowedTiers
 	}
 	return nil
 }
@@ -452,7 +478,7 @@ var File_suno_v1_group_proto protoreflect.FileDescriptor
 
 const file_suno_v1_group_proto_rawDesc = "" +
 	"\n" +
-	"\x13suno/v1/group.proto\x12\asuno.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xce\x02\n" +
+	"\x13suno/v1/group.proto\x12\asuno.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf3\x02\n" +
 	"\tSunoGroup\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -465,23 +491,26 @@ const file_suno_v1_group_proto_rawDesc = "" +
 	"\raccount_count\x18\b \x01(\x05R\faccountCount\x12\x1b\n" +
 	"\tkey_count\x18\t \x01(\x05R\bkeyCount\x12#\n" +
 	"\rwaiting_tasks\x18\n" +
-	" \x01(\x05R\fwaitingTasks\"y\n" +
+	" \x01(\x05R\fwaitingTasks\x12#\n" +
+	"\rallowed_tiers\x18\v \x03(\tR\fallowedTiers\"y\n" +
 	"\x13ListSunoGroupsReply\x12*\n" +
 	"\x06groups\x18\x01 \x03(\v2\x12.suno.v1.SunoGroupR\x06groups\x126\n" +
-	"\x17ungrouped_waiting_tasks\x18\x02 \x01(\x05R\x15ungroupedWaitingTasks\"\xae\x01\n" +
+	"\x17ungrouped_waiting_tasks\x18\x02 \x01(\x05R\x15ungroupedWaitingTasks\"\xd3\x01\n" +
 	"\x16CreateSunoGroupRequest\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\x02R\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1a\n" +
 	"\bdispatch\x18\x03 \x01(\tR\bdispatch\x12%\n" +
 	"\x0epriority_order\x18\x04 \x01(\tR\rpriorityOrder\x12\x16\n" +
-	"\x06models\x18\x05 \x03(\tR\x06models\"\xc3\x01\n" +
+	"\x06models\x18\x05 \x03(\tR\x06models\x12#\n" +
+	"\rallowed_tiers\x18\x06 \x03(\tR\fallowedTiers\"\xe8\x01\n" +
 	"\x16UpdateSunoGroupRequest\x12\x13\n" +
 	"\x02id\x18\x01 \x01(\tB\x03\xe0A\x02R\x02id\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tB\x03\xe0A\x02R\x04name\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1a\n" +
 	"\bdispatch\x18\x04 \x01(\tR\bdispatch\x12%\n" +
 	"\x0epriority_order\x18\x05 \x01(\tR\rpriorityOrder\x12\x16\n" +
-	"\x06models\x18\x06 \x03(\tR\x06models\"0\n" +
+	"\x06models\x18\x06 \x03(\tR\x06models\x12#\n" +
+	"\rallowed_tiers\x18\a \x03(\tR\fallowedTiers\"0\n" +
 	"\x17DeleteSunoGroupsRequest\x12\x15\n" +
 	"\x03ids\x18\x01 \x03(\tB\x03\xe0A\x02R\x03ids\"1\n" +
 	"\x15DeleteSunoGroupsReply\x12\x18\n" +

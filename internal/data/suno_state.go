@@ -188,6 +188,40 @@ func (s *sunoAccountStateRepo) ClearUnsupportedModels(ctx context.Context, accou
 	return s.rdb().Del(ctx, s.unsupportedModelsKey(accountID)).Err()
 }
 
+func (s *sunoAccountStateRepo) billingHealThrottleKey(id uuid.UUID) string {
+	return redisKey("suno_billing_heal", id.String())
+}
+
+func (s *sunoAccountStateRepo) TryAcquireBillingHealThrottle(ctx context.Context, accountID uuid.UUID, ttl time.Duration) (bool, error) {
+	if ttl <= 0 {
+		ttl = 5 * time.Minute
+	}
+	return s.rdb().SetNX(ctx, s.billingHealThrottleKey(accountID), "1", ttl).Result()
+}
+
+func (s *sunoAccountStateRepo) clipMigrateLockKey(sourceClipID string) string {
+	return redisKey("suno_clip_migrate_lock", sourceClipID)
+}
+
+func (s *sunoAccountStateRepo) AcquireClipMigrateLock(ctx context.Context, sourceClipID string, ttl time.Duration) (string, error) {
+	if ttl <= 0 {
+		ttl = 2 * time.Minute
+	}
+	token := uuid.NewString()
+	acquired, err := s.rdb().SetNX(ctx, s.clipMigrateLockKey(sourceClipID), token, ttl).Result()
+	if err != nil || !acquired {
+		return "", err
+	}
+	return token, nil
+}
+
+func (s *sunoAccountStateRepo) ReleaseClipMigrateLock(ctx context.Context, sourceClipID, token string) error {
+	if token == "" {
+		return nil
+	}
+	return releaseLockScript.Run(ctx, s.rdb(), []string{s.clipMigrateLockKey(sourceClipID)}, token).Err()
+}
+
 func (s *sunoAccountStateRepo) refreshLockKey(id uuid.UUID) string {
 	return redisKey("suno_refresh_lock", id.String())
 }

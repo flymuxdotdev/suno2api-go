@@ -168,10 +168,12 @@ func (q *sunoClipQueue) EnqueueMIDI(ctx context.Context, p biz.SunoMIDIPayload, 
 	if err != nil {
 		return err
 	}
+	tuning := q.currentTuning(ctx)
+	timeout := max(tuning.PollAttemptTimeout, tuning.SubmitAttemptTimeout)
 	opts := []asynq.Option{
 		asynq.TaskID(fmt.Sprintf("suno:midi:%s:%d", p.TaskID, p.Attempt)),
 		asynq.MaxRetry(sunoMIDIMaxRetry),
-		asynq.Timeout(q.currentTuning(ctx).PollAttemptTimeout),
+		asynq.Timeout(timeout),
 	}
 	if delay > 0 {
 		opts = append(opts, asynq.ProcessIn(delay))

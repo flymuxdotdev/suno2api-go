@@ -72,6 +72,8 @@ export type AccountPatch = {
   models: AccountModel[]
   /** Account-level model mapping rules (requested model or prefix* -> actual upstream model). */
   modelMapping: Record<string, string>
+  /** Optional manual plan tier override ("free" | "pro" | "premier" | "platinum" | "paid"). */
+  tier?: string
 }
 
 export type SunoAccount = {

@@ -1298,12 +1298,12 @@ func TestApplySunoAccountEffectUsesJitteredRetryAfterOn429(t *testing.T) {
 	})
 
 	before := time.Now()
-	applySunoAccountEffect(context.Background(), accRepo, state, before, DefaultSunoTuning(), acc, "generate", "", &SunoFailoverError{
+	applySunoAccountEffect(context.Background(), accRepo, state, before, DefaultSunoTuning(), acc, []string{"generate"}, "", &SunoFailoverError{
 		StatusCode:     http.StatusTooManyRequests,
 		Effect:         EffectCooldown,
 		CooldownReason: cooldownRateLimited,
 		RetryAfter:     20 * time.Second,
-	}, nil, nil)
+	}, nil, nil, nil)
 
 	updated, err := accRepo.Get(context.Background(), acc.ID)
 	if err != nil {
