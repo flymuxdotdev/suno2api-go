@@ -289,6 +289,17 @@ func (uc *SunoGatewayUsecase) handleDownloadMP3(
 		return v0ErrorResponse(reqID, status, code, msg)
 	}
 
+	// 3b. Uncached external clip (no local suno_clips record and no cached
+	// source audio) requires an upstream account to fetch audio; fail fast
+	// when the target group/pool has no eligible non-cooled account.
+	if clip == nil {
+		if srcKey, _ := uc.findCachedSourceAudioKey(ctx, store, clipID); srcKey == "" {
+			if errResp := uc.checkExternalAudioAccountAvailable(ctx, reqID, taskGroupID); errResp != nil {
+				return errResp
+			}
+		}
+	}
+
 	// 4. Enqueue asynchronous local MP3 transcode via Asynq (TaskID deduplicates
 	// across all replicas without any distributed Redis lock).
 	if uc.pipeline == nil || uc.pipeline.queue == nil {
@@ -441,6 +452,17 @@ func (uc *SunoGatewayUsecase) handleDownloadWAV(
 			msg = "Failed to export WAV"
 		}
 		return v0ErrorResponse(reqID, status, code, msg)
+	}
+
+	// 3b. Uncached external clip (no local suno_clips record and no cached
+	// source audio) requires an upstream account to fetch audio; fail fast
+	// when the target group/pool has no eligible non-cooled account.
+	if clip == nil {
+		if srcKey, _ := uc.findCachedSourceAudioKey(ctx, store, clipID); srcKey == "" {
+			if errResp := uc.checkExternalAudioAccountAvailable(ctx, reqID, groupID); errResp != nil {
+				return errResp
+			}
+		}
 	}
 
 	// 4. Enqueue asynchronous background export via Asynq (TaskID deduplicates
@@ -1019,6 +1041,44 @@ func (uc *SunoGatewayUsecase) loadOrFetchSourceAudioForWorker(
 		log.Warn("suno worker cache external audio before wav transcode failed", "clip_id", clipID, "err", err)
 	}
 	return extRes.Audio, audioExtFromObjectKey(storedKey), "complete", nil
+}
+
+// checkExternalAudioAccountAvailable performs a lightweight preflight check
+// before enqueueing an asynchronous WAV/MP3 export for an uncached external
+// clip (no local suno_clips record and no cached source audio). If no eligible
+// non-cooled account exists in the target group/pool, callers fail fast with
+// 503 no_eligible_account instead of polling "processing" until timeout.
+func (uc *SunoGatewayUsecase) checkExternalAudioAccountAvailable(
+	ctx context.Context,
+	reqID string,
+	groupID *uuid.UUID,
+) *SunoGatewayResponse {
+	if uc.accounts == nil || uc.tokens == nil {
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No active Suno account is available to fetch audio")
+	}
+	fetchRoute := SunoGatewayRoute{
+		Operation:    "export",
+		Capability:   SunoCapAudio,
+		AffinityMode: AffinityNone,
+		FreeCredits:  true,
+	}
+	res := uc.resolveRouteCandidates(ctx, groupID, fetchRoute, false)
+	if len(res.Candidates) == 0 {
+		if res.StatusCode == http.StatusInternalServerError {
+			return v0ErrorResponse(reqID, http.StatusInternalServerError, "internal_error", "Internal server error")
+		}
+		msg := res.ErrMsg
+		if msg == "" {
+			msg = "No active Suno account is available to fetch audio"
+		}
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", msg)
+	}
+	for _, acc := range res.Candidates {
+		if _, ok := uc.drivers[acc.AuthType].(SunoExternalAudioFetcher); ok {
+			return nil
+		}
+	}
+	return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "no_eligible_account", "No capable Suno account is available to fetch audio")
 }
 
 func (uc *SunoGatewayUsecase) fetchExternalAudio(

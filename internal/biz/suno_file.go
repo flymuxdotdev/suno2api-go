@@ -521,17 +521,26 @@ func (uc *SunoFileUsecase) Get(ctx context.Context, bearer, rawID string) (*Suno
 // Resolve returns a ready file for an operation that reads it, and records
 // the use. A file still waiting is ErrSunoFileNotReady, with its error when
 // it failed.
-func (uc *SunoFileUsecase) Resolve(ctx context.Context, rawID string) (*SunoFile, error) {
+// CheckReady verifies that rawID exists and is ready without recording a use.
+func (uc *SunoFileUsecase) CheckReady(ctx context.Context, rawID string) (*SunoFile, error) {
 	f, err := uc.load(ctx, rawID)
 	if err != nil {
 		return nil, err
 	}
 	switch f.Status {
 	case SunoFileReady:
+		return f, nil
 	case SunoFileError:
 		return nil, kerrors.New(http.StatusConflict, "FILE_NOT_READY", "File failed: "+firstNonEmpty(f.ErrorMessage, f.ErrorCode))
 	default:
 		return nil, kerrors.New(http.StatusConflict, "FILE_NOT_READY", "File is "+f.Status+"; poll GET /v0/files/"+f.ID.String()+" until it is ready")
+	}
+}
+
+func (uc *SunoFileUsecase) Resolve(ctx context.Context, rawID string) (*SunoFile, error) {
+	f, err := uc.CheckReady(ctx, rawID)
+	if err != nil {
+		return nil, err
 	}
 	now := uc.now()
 	if err := uc.repo.TouchUsed(ctx, f.ID, now, sunoFileTouchInterval); err != nil {

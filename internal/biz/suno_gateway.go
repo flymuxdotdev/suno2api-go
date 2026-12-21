@@ -578,6 +578,19 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 		return v0ErrorResponse(reqID, http.StatusForbidden, "model_not_allowed", msg)
 	}
 
+	// 4e. For uploads with a client-supplied file_id, validate existence,
+	// readiness, and size read-only before account scheduling so pool
+	// cooldowns or empty pools never mask 404/409/413 with 503.
+	if route.Operation == SunoOperationUpload || route.Operation == SunoOperationMIDIUpload {
+		maxBytes := int64(SunoFileMaxBytes)
+		if route.Operation == SunoOperationMIDIUpload {
+			maxBytes = SunoMIDIUploadMaxBytes
+		}
+		if errResp := uc.precheckUploadFile(ctx, reqID, req.Body, maxBytes); errResp != nil {
+			return errResp
+		}
+	}
+
 	// 5. Resolve candidate accounts (three-tier affinity vs capability-scheduled pool).
 	var (
 		candidates      []*SunoAccount

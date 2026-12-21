@@ -584,3 +584,83 @@ func TestMIDIUploadPastDeadlineDoesNotSubmitToSuno(t *testing.T) {
 		t.Fatalf("expired MIDI task2 = %+v; want error/submit_timeout", task2)
 	}
 }
+
+func TestUploadPrechecksFileIDBeforeAccountScheduling(t *testing.T) {
+	f := newUploadFixture(t)
+	ctx := context.Background()
+
+	ready := f.readyFile(t, []byte("ID3-ready"))
+	waiting, err := f.files.Create(ctx, f.rawKey, SunoFileCreateInput{URL: "https://cdn.example.com/pending.mp3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialFetches := len(f.fileQueue.fetches)
+
+	// Cool down the only account so resolveRouteCandidates returns 503 no_eligible_account.
+	if err := f.accRepo.SetCooldown(ctx, f.account.ID, f.uc.now().Add(time.Hour), cooldownRateLimited); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		req  SunoGatewayRequest
+		code int
+		want string
+	}{
+		{
+			name: "audio upload unknown file_id returns 404",
+			req:  uploadRequest(f.rawKey, `{"file_id":"`+uuid.NewString()+`"}`),
+			code: http.StatusNotFound,
+			want: "file_not_found",
+		},
+		{
+			name: "audio upload processing file_id returns 409",
+			req:  uploadRequest(f.rawKey, `{"file_id":"`+waiting.ID.String()+`"}`),
+			code: http.StatusConflict,
+			want: "file_not_ready",
+		},
+		{
+			name: "midi upload unknown file_id returns 404",
+			req:  midiUploadRequest(f.rawKey, `{"file_id":"`+uuid.NewString()+`"}`),
+			code: http.StatusNotFound,
+			want: "file_not_found",
+		},
+		{
+			name: "midi upload processing file_id returns 409",
+			req:  midiUploadRequest(f.rawKey, `{"file_id":"`+waiting.ID.String()+`"}`),
+			code: http.StatusConflict,
+			want: "file_not_ready",
+		},
+		{
+			name: "audio upload invalid file_url returns 400",
+			req:  uploadRequest(f.rawKey, `{"file_url":"ftp://example.com/song.mp3"}`),
+			code: http.StatusBadRequest,
+			want: "invalid_request",
+		},
+		{
+			name: "audio upload ready file_id returns 503 when pool cooled down",
+			req:  uploadRequest(f.rawKey, `{"file_id":"`+ready.ID.String()+`"}`),
+			code: http.StatusServiceUnavailable,
+			want: "no_eligible_account",
+		},
+		{
+			name: "audio upload valid file_url returns 503 without creating file when pool cooled down",
+			req:  uploadRequest(f.rawKey, `{"file_url":"https://cdn.example.com/new.mp3"}`),
+			code: http.StatusServiceUnavailable,
+			want: "no_eligible_account",
+		},
+	}
+
+	for _, tc := range cases {
+		resp := f.uc.Handle(ctx, tc.req)
+		if resp.StatusCode != tc.code || !bytes.Contains(resp.Body, []byte(`"`+tc.want+`"`)) {
+			t.Errorf("%s: got %d %s; want %d %s", tc.name, resp.StatusCode, resp.Body, tc.code, tc.want)
+		}
+	}
+	if len(f.fileQueue.fetches) != initialFetches {
+		t.Fatalf("file fetches = %d; want %d (valid file_url must not enqueue fetch when no account is eligible)", len(f.fileQueue.fetches), initialFetches)
+	}
+	if len(f.queue.submits) != 0 || len(f.queue.midiUploads) != 0 {
+		t.Fatalf("queued submits=%d midiUploads=%d; want 0", len(f.queue.submits), len(f.queue.midiUploads))
+	}
+}

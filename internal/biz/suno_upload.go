@@ -73,6 +73,35 @@ func clampFileWaitWindow(window time.Duration, now, deadline time.Time) time.Dur
 	return window
 }
 
+// precheckUploadFile validates the upload body and, when file_id is supplied,
+// performs a read-only existence, readiness, and size check before account
+// scheduling so client file errors (400/404/409/413) are not masked by
+// 503 no_eligible_account when the pool is cooling down or empty.
+func (uc *SunoGatewayUsecase) precheckUploadFile(ctx context.Context, reqID string, body []byte, maxBytes int64) *SunoGatewayResponse {
+	if uc.files == nil {
+		return v0ErrorResponse(reqID, http.StatusServiceUnavailable, "storage_unavailable", "File storage is not configured")
+	}
+	var in sunoUploadBody
+	if json.Unmarshal(body, &in) != nil {
+		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", "either file_id or file_url is required")
+	}
+	fileID, fileURL, msg := ValidateSunoFileRef("file_id", "file_url", in.FileID, in.FileURL)
+	if msg != "" {
+		return v0ErrorResponse(reqID, http.StatusBadRequest, "invalid_request", msg)
+	}
+	if fileURL != "" {
+		return nil
+	}
+	f, err := uc.files.CheckReady(ctx, fileID)
+	if err != nil {
+		return fileErrorResponse(reqID, err)
+	}
+	if f.Size > maxBytes {
+		return v0ErrorResponse(reqID, http.StatusRequestEntityTooLarge, "file_too_large", "The file is larger than this operation takes")
+	}
+	return nil
+}
+
 // resolveOrCreateUploadFile handles file_id (must exist, be ready, and fit
 // maxBytes) or file_url (creates a processing file and queues TaskSunoFileFetch
 // with maxBytes) for POST /v0/audio/uploads and POST /v0/midi/uploads.

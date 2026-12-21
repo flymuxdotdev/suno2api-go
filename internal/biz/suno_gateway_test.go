@@ -1861,28 +1861,61 @@ func TestSunoGatewayExternalAudioDownloadReturns503WhenPoolEmpty(t *testing.T) {
 		t.Fatalf("external m4a with empty pool = %d %s; want 503", rM4A.StatusCode, rM4A.Body)
 	}
 
-	// MP3 download for an external clip queues async work; worker returns a retryable error (not terminal 404).
+	// MP3 download for an uncached external clip fails fast with 503 no_eligible_account instead of returning 200 processing.
 	rMP3 := f.uc.Handle(ctx, SunoGatewayRequest{
 		Method: http.MethodPost, Path: "/v0/audio/ext-123/download",
 		Body: []byte(`{"format":"mp3","confirm":true}`), BearerToken: rawKey,
 		Route: &SunoGatewayRoute{AffinityID: "ext-123", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
 	})
-	if rMP3.StatusCode != http.StatusOK || !strings.Contains(string(rMP3.Body), `"status":"processing"`) {
-		t.Fatalf("external mp3 enqueue = %d %s; want 200 processing", rMP3.StatusCode, rMP3.Body)
+	if rMP3.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(rMP3.Body), `"no_eligible_account"`) {
+		t.Fatalf("external mp3 with empty pool = %d %s; want 503 no_eligible_account", rMP3.StatusCode, rMP3.Body)
 	}
-	if err := f.uc.ProcessExportMP3(ctx, SunoExportMP3Payload{ClipID: "ext-123"}, 0, 6); err == nil {
-		t.Fatal("ProcessExportMP3 with empty pool returned nil; want retryable error")
-	}
-	if errState, _ := f.stateRepo.TakeMP3ExportError(ctx, mp3ErrorKey("ext-123", nil)); errState != nil {
-		t.Fatalf("expected no terminal MP3 error written on retryable empty-pool attempt, got %+v", errState)
+	if len(queue.mp3Exports) != 0 {
+		t.Fatalf("mp3Exports = %d; want 0 when pool has no eligible account", len(queue.mp3Exports))
 	}
 
-	// WAV worker with empty pool must return a retryable error (non-nil) and NOT write a terminal 404.
+	// WAV download for an uncached external clip also fails fast with 503 no_eligible_account.
+	rWAV := f.uc.Handle(ctx, SunoGatewayRequest{
+		Method: http.MethodPost, Path: "/v0/audio/ext-123/download",
+		Body: []byte(`{"format":"wav","confirm":true}`), BearerToken: rawKey,
+		Route: &SunoGatewayRoute{AffinityID: "ext-123", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+	})
+	if rWAV.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(rWAV.Body), `"no_eligible_account"`) {
+		t.Fatalf("external wav with empty pool = %d %s; want 503 no_eligible_account", rWAV.StatusCode, rWAV.Body)
+	}
+	if len(queue.wavExports) != 0 {
+		t.Fatalf("wavExports = %d; want 0 when pool has no eligible account", len(queue.wavExports))
+	}
+
+	// When the only account is in a non-credit cooldown, external MP3/WAV exports still fail fast with 503.
+	acc := f.addAccount(t, "acc-cooled", 1, "tok-cooled")
+	if err := f.accRepo.SetCooldown(ctx, acc.ID, f.uc.now().Add(time.Hour), cooldownRateLimited); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"mp3", "wav"} {
+		resp := f.uc.Handle(ctx, SunoGatewayRequest{
+			Method: http.MethodPost, Path: "/v0/audio/ext-123/download",
+			Body: []byte(`{"format":"` + format + `","confirm":true}`), BearerToken: rawKey,
+			Route: &SunoGatewayRoute{AffinityID: "ext-123", LocalClipRead: true, LocalDownload: true, FreeCredits: true},
+		})
+		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), `"no_eligible_account"`) {
+			t.Fatalf("external %s with cooled pool = %d %s; want 503 no_eligible_account", format, resp.StatusCode, resp.Body)
+		}
+	}
+
+	// Workers running when the pool later becomes unavailable still return a retryable error (not terminal 404).
+	if err := f.uc.ProcessExportMP3(ctx, SunoExportMP3Payload{ClipID: "ext-123"}, 0, 6); err == nil {
+		t.Fatal("ProcessExportMP3 with unavailable pool returned nil; want retryable error")
+	}
+	if errState, _ := f.stateRepo.TakeMP3ExportError(ctx, mp3ErrorKey("ext-123", nil)); errState != nil {
+		t.Fatalf("expected no terminal MP3 error written on retryable unavailable-pool attempt, got %+v", errState)
+	}
+
 	if err := f.uc.ProcessExportWAV(ctx, SunoExportWAVPayload{ClipID: "ext-123"}, 0, 8); err == nil {
-		t.Fatal("ProcessExportWAV with empty pool returned nil; want retryable error")
+		t.Fatal("ProcessExportWAV with unavailable pool returned nil; want retryable error")
 	}
 	if errState, _ := f.stateRepo.TakeWAVExportError(ctx, wavErrorKey("ext-123", nil)); errState != nil {
-		t.Fatalf("expected no terminal WAV error written on retryable empty-pool attempt, got %+v", errState)
+		t.Fatalf("expected no terminal WAV error written on retryable unavailable-pool attempt, got %+v", errState)
 	}
 }
 
