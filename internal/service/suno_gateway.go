@@ -113,19 +113,25 @@ func (s *SunoGatewayService) V0CreateAudio(ctx context.Context, req *sunov0.V0Cr
 		HasDuration:      req.Duration != nil && req.GetDuration() > 0,
 		RequiresPaidPlan: req.GetMaxMode() || (req.Duration != nil && req.GetDuration() > 0) || strings.TrimSpace(req.GetVoiceId()) != "",
 	}
+	mid := strings.TrimSpace(req.GetMidiUploadId())
+	if mid != "" && route.Model == "" {
+		route.RequiredModel = biz.StudioModelV6Wild
+	}
 	if vid := strings.TrimSpace(req.GetVoiceId()); vid != "" {
 		route.Capability = biz.SunoCapVoiceGenerate
 		route.AffinityMode = biz.AffinityRequired
 		route.AffinityType = biz.SunoResourceVoice
 		route.AffinityID = vid
 		route.RequiresPaidPlan = true
-	} else if mid := strings.TrimSpace(req.GetMidiUploadId()); mid != "" {
+	} else if mid != "" && biz.IsWildStudioModel(route.RequiredModel) {
+		// Suno's native user_uploaded_midi_id only works on -wild models and
+		// is bound to the uploading account. Non-wild models (v6, v6.1,
+		// v6-mini) silently ignore user_uploaded_midi_id, so they are
+		// flattened to MIDI -> WAV -> 0-credit audio upload -> Cover and
+		// scheduled normally across accounts that serve the target model.
 		route.AffinityMode = biz.AffinityRequired
 		route.AffinityType = biz.SunoResourceMIDIUpload
 		route.AffinityID = mid
-	}
-	if strings.TrimSpace(req.GetMidiUploadId()) != "" && route.Model == "" {
-		route.RequiredModel = biz.StudioModelV6Wild
 	}
 	out := &sunov0.V0SubmissionResponse{}
 	if err := s.executeJSON(ctx, route, stdhttp.MethodPost, "/v0/audio", req, out); err != nil {

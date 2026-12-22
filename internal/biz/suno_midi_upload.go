@@ -235,6 +235,10 @@ func (uc *SunoGatewayUsecase) ProcessMIDIUpload(ctx context.Context, p SunoMIDIU
 		defer cancel()
 		acc := run.Account
 		accID := acc.ID
+		// Keep a canonical copy of the uploaded .mid bytes keyed by midi_upload_id
+		// so non-wild POST /v0/audio requests can render it to WAV and flatten
+		// into a 0-credit audio upload + Cover on any eligible account.
+		uc.persistMIDIUploadSource(sctx, parsed.MIDIUploadID, file.ObjectKey)
 		if uc.resources != nil {
 			if err := uc.resources.UpsertMany(sctx, []SunoResource{{
 				ResourceType: SunoResourceMIDIUpload,

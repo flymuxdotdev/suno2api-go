@@ -548,6 +548,23 @@ func (uc *SunoGatewayUsecase) Handle(ctx context.Context, req SunoGatewayRequest
 			route.Model, route.RequiredModel = ApplyGlobalModelMapping(mapping, route.Model, route.RequiredModel)
 		}
 	}
+	// Keep MIDI affinity aligned with the final target model after global model
+	// mapping: -wild models stay pinned to the MIDI-uploading account (native
+	// user_uploaded_midi_id), while non-wild models schedule freely and flatten
+	// to MIDI -> WAV -> 0-credit upload -> Cover.
+	if route.Operation == "generate" && route.AffinityType != SunoResourceVoice {
+		if mid := extractMIDIUploadID(req.Body); mid != "" {
+			if shouldFlattenMIDIToCover(mid, route.Model, route.RequiredModel) {
+				route.AffinityMode = AffinityNone
+				route.AffinityType = ""
+				route.AffinityID = ""
+			} else {
+				route.AffinityMode = AffinityRequired
+				route.AffinityType = SunoResourceMIDIUpload
+				route.AffinityID = mid
+			}
+		}
+	}
 	req.Route = &route
 
 	// 4d. The key's group may limit the models it generates with. It is
@@ -1077,6 +1094,24 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 	acc *SunoAccount,
 	req SunoGatewayRequest,
 ) (*SunoUpstreamResponse, int, *SunoFailoverError) {
+	var resolvedModel string
+	if req.Route != nil {
+		resolvedModel, _ = ResolveAccountModel(acc, req.Route.Model, req.Route.RequiredModel)
+	}
+	// Non-wild model MIDI compatibility flattening:
+	// Suno's native user_uploaded_midi_id only takes effect on -wild models
+	// (v6-wild / v6.1-wild); non-wild models (v6 / v6.1 / v6-mini) return 200
+	// but ignore it. Flatten non-wild generate+midi_upload_id requests into
+	// MIDI -> WAV -> 0-credit audio upload (cached per account) -> Cover.
+	if req.Method == http.MethodPost && req.Path == "/v0/audio" && req.Route != nil && req.Route.Operation == "generate" {
+		if midiID := extractMIDIUploadID(req.Body); midiID != "" {
+			effectiveMV := firstNonEmpty(resolvedModel, req.Route.RequiredModel)
+			if shouldFlattenMIDIToCover(midiID, req.Route.Model, effectiveMV) {
+				return uc.executeMIDICoverAttempt(ctx, drv, acc, req, midiID)
+			}
+		}
+	}
+
 	token, refreshedAcc, err := uc.tokens.AccessToken(ctx, acc.ID)
 	if err != nil {
 		return nil, 0, classifyTokenFailure(err)
@@ -1092,10 +1127,6 @@ func (uc *SunoGatewayUsecase) executeAttempt(
 		}
 	}
 
-	var resolvedModel string
-	if req.Route != nil {
-		resolvedModel, _ = ResolveAccountModel(acc, req.Route.Model, req.Route.RequiredModel)
-	}
 	upReq := SunoUpstreamRequest{
 		Method:          req.Method,
 		Path:            req.Path,

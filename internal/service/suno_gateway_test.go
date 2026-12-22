@@ -139,12 +139,20 @@ func TestSunoGatewayServiceVoiceIDAndRequiredModelRouting(t *testing.T) {
 		t.Fatalf("V0CreateSpeech RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Mini)
 	}
 
-	// 5. V0CreateAudio with midi_upload_id and empty model sets RequiredModel = StudioModelV6Wild.
+	// 5. V0CreateAudio with midi_upload_id and empty model sets RequiredModel = StudioModelV6Wild and AffinityRequired.
 	if _, err := svc.V0CreateAudio(ctx, &sunov0.V0CreateAudioRequest{MidiUploadId: "midi-1"}); err != nil {
 		t.Fatalf("V0CreateAudio midi: %v", err)
 	}
-	if cap.last.Route.RequiredModel != biz.StudioModelV6Wild {
-		t.Fatalf("V0CreateAudio midi RequiredModel = %q, want %q", cap.last.Route.RequiredModel, biz.StudioModelV6Wild)
+	if cap.last.Route.RequiredModel != biz.StudioModelV6Wild || cap.last.Route.AffinityMode != biz.AffinityRequired || cap.last.Route.AffinityType != biz.SunoResourceMIDIUpload {
+		t.Fatalf("V0CreateAudio midi route = %+v, want RequiredModel=%q AffinityRequired/midi_upload", cap.last.Route, biz.StudioModelV6Wild)
+	}
+
+	// 5b. V0CreateAudio with midi_upload_id and a non-wild model (v6.1) schedules normally (no v6-wild affinity).
+	if _, err := svc.V0CreateAudio(ctx, &sunov0.V0CreateAudioRequest{MidiUploadId: "midi-1", Model: "v6.1"}); err != nil {
+		t.Fatalf("V0CreateAudio midi v6.1: %v", err)
+	}
+	if cap.last.Route.RequiredModel != biz.StudioModelV61 || cap.last.Route.AffinityMode != biz.AffinityNone {
+		t.Fatalf("V0CreateAudio midi v6.1 route = %+v, want RequiredModel=%q AffinityNone", cap.last.Route, biz.StudioModelV61)
 	}
 
 	// 6. V0CreateMIDIUpload also requires StudioModelV6Wild so MIDI uploads do not land on free accounts.

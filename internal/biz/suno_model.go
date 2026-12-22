@@ -16,6 +16,19 @@ const (
 	StudioModelV6Wild  = "chirp-hawk-wild"
 )
 
+// IsWildStudioModel reports whether mv is a Suno "-wild" model (such as
+// chirp-hawk-wild / v6-wild or chirp-junco-wild / v6.1-wild).
+//
+// Live-verified against Suno Studio: native `user_uploaded_midi_id` only works
+// on `-wild` models; non-`-wild` models return HTTP 200 but ignore the MIDI.
+func IsWildStudioModel(mv string) bool {
+	m := strings.ToLower(strings.TrimSpace(mv))
+	if m == "" {
+		return false
+	}
+	return m == StudioModelV6Wild || m == StudioModelV61Wild || strings.HasSuffix(m, "-wild")
+}
+
 // StudioModelFor names the Studio model a /v0/ model name stands for. A
 // request that names none, or one the gateway does not know, is made with
 // v6; a Studio name (chirp-*) is taken as it is.
